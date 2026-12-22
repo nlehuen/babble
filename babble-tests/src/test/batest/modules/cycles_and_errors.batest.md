@@ -38,8 +38,12 @@ interpreter-lean: virtual modules; expects a front-end error
 def x = import("missing.ba")
 ```
 
-```error
-Cannot import missing.ba: no such module
+```diagnostic
+error[E0110]: Cannot import missing.ba: no such module
+  --> <input>:1:9
+   |
+ 1 | def x = import("missing.ba")
+   |         ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Mutual module imports where helper reads export from non-cyclic dep chain work
@@ -56,8 +60,26 @@ assert(a.tag() == "b:a")
 def a = import("cycle_a.ba")
 ```
 
-```error
-Missing type: x (import cycle with cycle_a.ba)
+<!-- # QUESTIONABLE: Import cycle emits 3 cascading E0120 diagnostics with raw JSR-223 'at line number' text leaked into message -->
+
+```diagnostic
+error[E0120]: Missing type: x (import cycle with cycle_a.ba)
+  --> cycle_b.ba:2:22
+   |
+ 2 | export def y = "b" + a.x
+   |                      ^^^
+
+error[E0120]: Missing type: x (import cycle with cycle_a.ba) in cycle_b.ba at line number 2 at column number 22
+  --> cycle_a.ba:1:9
+   |
+ 1 | def b = import("cycle_b.ba")
+   |         ^^^^^^^^^^^^^^^^^^^^
+
+error[E0120]: Missing type: x (import cycle with cycle_a.ba) in cycle_b.ba at line number 2 at column number 22 in cycle_a.ba at line number 1
+  --> <input>:1:9
+   |
+ 1 | def a = import("cycle_a.ba")
+   |         ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected string, got int
@@ -67,8 +89,12 @@ Missing type: x (import cycle with cycle_a.ba)
 def n = import(1)
 ```
 
-```error
-Type error: expected string, got int
+```diagnostic
+error[E0201]: Type error: expected string, got int
+  --> <input>:1:16
+   |
+ 1 | def n = import(1)
+   |                ^
 ```
 
 ## Error: export only applies to the top-level definitions of a file: bad
@@ -80,8 +106,12 @@ def f = fn () -> (
 )
 ```
 
-```error
-export only applies to the top-level definitions of a file: bad
+```diagnostic
+error[E0111]: export only applies to the top-level definitions of a file: bad
+  --> <input>:2:5
+   |
+ 2 |     export def bad = 1
+   |     ^^^^^^
 ```
 
 ## Java package import via import("java.util")

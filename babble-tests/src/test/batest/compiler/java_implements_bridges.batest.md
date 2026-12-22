@@ -155,8 +155,12 @@ java.util.Collections.sort(xs)
 assert(xs.get(0).r == 1 and (xs.get(0) is jl.Comparable) and (xs.get(0) is R))
 ```
 
-```stderr
-Warning: Redundant type test: I is always R
+```diagnostic
+warning[W0004]: Redundant type test: I is always R
+  --> <input>:24:63
+   |
+24 | assert(xs.get(0).r == 1 and (xs.get(0) is jl.Comparable) and (xs.get(0) is R))
+   |                                                               ^^^^^^^^^^^^^^ always true
 ```
 
 ```hir

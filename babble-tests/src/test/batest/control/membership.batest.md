@@ -56,8 +56,12 @@ assert(not x in 5..9 and x + 1 in 1..3 and (x in 1..3) == true)
 assert(x in 1..3 and x not in 5..9 or false)
 ```
 
-```stderr
-Warning: Add explicit parentheses to clarify precedence between 'and' and 'or'
+```diagnostic
+warning[W0012]: Add explicit parentheses to clarify precedence between 'and' and 'or'
+  --> <input>:3:8
+   |
+ 3 | assert(x in 1..3 and x not in 5..9 or false)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^ wrap in '(...)' inside 'or'
 ```
 
 ## The tested value is evaluated before the container
@@ -146,9 +150,12 @@ def r = 2..5
 print(3L in r)
 ```
 
-```error
-# error regex
-.*Impossible membership: long is never in r of int.*
+```diagnostic
+error[E0230]: Impossible membership: long is never in r of int(2..5)
+  --> <input>:2:7
+   |
+ 2 | print(3L in r)
+   |       ^^^^^^^
 ```
 
 ## Error: membership in a list of another numeric type is impossible
@@ -160,9 +167,12 @@ def l = list of int(3)
 print(3L not in l)
 ```
 
-```error
-# error regex
-.*Impossible membership: long is never in l of int.*
+```diagnostic
+error[E0230]: Impossible membership: long is never in l of int
+  --> <input>:2:7
+   |
+ 2 | print(3L not in l)
+   |       ^^^^^^^^^^^
 ```
 
 ## Error: a string is not a container
@@ -173,9 +183,12 @@ print(3L not in l)
 print("e" in "hello")
 ```
 
-```error
-# error regex
-.*Type error: expected range, collection, map, or array, got string.*
+```diagnostic
+error[E0232]: Type error: expected range, collection, map, or array, got string
+  --> <input>:1:14
+   |
+ 1 | print("e" in "hello")
+   |              ^^^^^^^
 ```
 
 ## Error: a nullable container is rejected
@@ -186,9 +199,12 @@ print("e" in "hello")
 def f = fn (x: int, l: list? of int): bool -> (x in l)
 ```
 
-```error
-# error regex
-.*Type error: expected range, collection, map, or array, got .*
+```diagnostic
+error[E0232]: Type error: expected range, collection, map, or array, got list(int)?
+  --> <input>:1:53
+   |
+ 1 | def f = fn (x: int, l: list? of int): bool -> (x in l)
+   |                                                     ^
 ```
 
 ## Error: a value of an unrelated type is never in a collection
@@ -199,9 +215,12 @@ def f = fn (x: int, l: list? of int): bool -> (x in l)
 print("a" in list of int(1))
 ```
 
-```error
-# error regex
-.*Impossible membership: string is never in listofint\(1\) of int.*
+```diagnostic
+error[E0230]: Impossible membership: string is never in listofint(1) of int
+  --> <input>:1:7
+   |
+ 1 | print("a" in list of int(1))
+   |       ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: an unknown container is reported once
@@ -212,7 +231,10 @@ print("a" in list of int(1))
 print(1 in nosuch)
 ```
 
-```error
-# error regex
-.*No such name: nosuch.*
+```diagnostic
+error[E0101]: No such name: nosuch
+  --> <input>:1:12
+   |
+ 1 | print(1 in nosuch)
+   |            ^^^^^^
 ```

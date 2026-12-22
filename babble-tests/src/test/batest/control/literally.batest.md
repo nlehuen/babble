@@ -31,8 +31,12 @@ assert(literally (2) * literally (3) + 1 == 7)
 def x = literally 3 + 4
 ```
 
-```error
-Syntax error: unexpected '3'
+```diagnostic
+error[E0010]: Syntax error: unexpected '3'
+  --> <input>:1:19
+   |
+ 1 | def x = literally 3 + 4
+   |                   ^ expected '('
 ```
 
 ## Names defined in literally do not leak out of it
@@ -43,8 +47,12 @@ def x = literally (def q = 1; q + 1)
 q
 ```
 
-```error
-No such name: q
+```diagnostic
+error[E0101]: No such name: q
+  --> <input>:2:1
+   |
+ 2 | q
+   | ^
 ```
 
 ## Outer variables are visible and assignable inside literally
@@ -63,8 +71,13 @@ assert(a == 11)
 def s: string = literally (1)
 ```
 
-```error
-Type error: expected string, got int
+```diagnostic
+error[E0201]: Type error: expected string, got int
+  --> <input>:1:17
+   |
+ 1 | def s: string = literally (1)
+   |        ------ expected type declared here
+   |                 ^^^^^^^^^^^^^
 ```
 
 ## A literally int widens like an int
@@ -139,8 +152,12 @@ assert(count(100000, 0) == 100000)
 def r = fn (n: int): int -> (literally (recurse(n + 1)))
 ```
 
-```error
-Recursion without a base case: r. If this is intended, wrap the expression with forever (...)
+```diagnostic
+error[E0308]: Recursion without a base case: r. If this is intended, wrap the expression with forever (...)
+  --> <input>:1:30
+   |
+ 1 | def r = fn (n: int): int -> (literally (recurse(n + 1)))
+   |                              ^
 ```
 
 ## return and break leave literally like any block

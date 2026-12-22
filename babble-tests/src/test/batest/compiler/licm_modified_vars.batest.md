@@ -130,8 +130,12 @@ def run = fn (s: S, o: S?, d: any): int -> (
 assert(run(S(5), S(5), S(5)) == 14)
 ```
 
-```stderr
-Warning: Redundant type test: S is always S
+```diagnostic
+warning[W0004]: Redundant type test: S is always S
+  --> <input>:6:45
+   |
+ 6 |   while i < 2 do (a += (d as S).m(1) + (if (s is S) and (o?.m(1) != null) then (1) else (0)); i += 1); a
+   |                                             ^^^^^^ always true
 ```
 
 ```hir

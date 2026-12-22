@@ -4,7 +4,7 @@ This guide applies to all `.batest.md` specification files under `babble-tests/s
 
 ## Why small, readable cases matter: multi-backend oracle plus manual review
 
-Every `.batest.md` case is checked automatically by a **multi-backend execution oracle** — `interpret`, `compile -O0`, `compile -O1`, `compile -O2` (under `-PO2` and `-Pbatest`, with `HirVerifier` and `java.lang.classfile` `ClassFile.verify`, plus any `hir` IR golden blocks matching the active optimization level), and **WebAssembly 3.0** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`, plus `wat` blocks for portable cases) — matched against its expected `stdout`, `stderr`, and `error` blocks, and checked for pure-`SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
+Every `.batest.md` case is checked automatically by a **multi-backend execution oracle** — `interpret`, `compile -O0`, `compile -O1`, `compile -O2` (under `-PO2` and `-Pbatest`, with `HirVerifier` and `java.lang.classfile` `ClassFile.verify`, plus any `hir` IR golden blocks matching the active optimization level), and **WebAssembly 3.0** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`, plus `wat` blocks for portable cases) — matched against its expected `stdout`, `stderr`, `error`, `diagnostic`, and `stacktrace` blocks, and checked for pure-`SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
 
 That automated oracle catches regressions and disagreements *between* backends, **not** shared bugs where the interpreter and compiler make the same mistake, or tests whose expectations were silently wrong from the start. We therefore require a **4th level of verification: manual validation by a human or an LLM reviewer**.
 
@@ -22,7 +22,7 @@ All three readability budgets are **enforced automatically by [`BatestParser`](.
 - **Preamble** (`# babble preamble`) and each **virtual module** (`# babble module=<path>`): strictly **< 800 characters** of Babble code (comments excluded).
 - **Each test case** (combined `babble` / `# babble session` code inside a `##` section): strictly **< 400 characters** of Babble code (comments excluded).
 
-**Markdown prose outside fences, non-Babble blocks (`stdout`, `stderr`, `error`, `hir`, `wat`, `jvm`), and Babble comments (`# ...` and `#( ... #)`) do not count toward the character budgets** (though all lines in the file count toward the 1,000-line file limit).
+**Markdown prose outside fences, non-Babble blocks (`stdout`, `stderr`, `error`, `diagnostic`, `stacktrace`, `hir`, `wat`, `jvm`), and Babble comments (`# ...` and `#( ... #)`) do not count toward the character budgets**. All lines in the file count toward the 1,000-line file limit **except** ```` ```diagnostic ```` block bodies (between the opening and closing fences), `skip` blocks, and `# skip` lines.
 
 When you hit a limit:
 - **File > 1,000 lines**: split the file into cohesive, descriptively named feature files (each `< 1,000` lines).
@@ -74,8 +74,8 @@ Name new files after the language feature (`types/type_aliases.batest.md`, `cont
    - Optionally define shared virtual modules (`# babble module=<path>`) and at most one preamble (`# babble preamble`, < 800 code chars).
 2. **Test cases (`## <Unique Case Name>`)**:
    - Every `##` heading outside a code fence starts a named case (duplicate names in the same file are rejected).
-   - Provide a `babble` block (or sequential `# babble session` blocks), optional case-scoped `# babble module=<path>` overrides, optional behavioral outcome blocks (`stdout`, `stderr`, `error`), and optional IR blocks (`hir`, `mir`).
-   - For happy-path cases, **verify behavior with `assert(...)` and omit `stdout`, `stderr`, and `error`** — omitting them asserts empty stdout, empty stderr, and `Kind.OK` success!
+   - Provide a `babble` block (or sequential `# babble session` blocks), optional case-scoped `# babble module=<path>` overrides, optional behavioral outcome blocks (`stdout`, `stderr`, `error`, `diagnostic`, `stacktrace`), and optional IR blocks (`hir`, `wat`, `jvm`).
+   - For happy-path cases, **verify behavior with `assert(...)` and omit `stdout`, `stderr`, `error`, and `diagnostic`** — omitting them asserts empty stdout, empty runtime stderr, no compiler warnings, and `Kind.OK` success!
 
 ### Example
 
@@ -125,14 +125,18 @@ def bi: Box of int = Box(1)
 def bd: Box of double = bi
 ```
 
-```error
-Type error: expected Box(double), got Box(int)
+```diagnostic
+error[E0201]: Type error: expected Box(double), got Box(int)
+  --> <input>:11:25
+   |
+11 | def bd: Box of double = bi
+   |                         ^^
 ```
 ````
 
 ## Prefer silent `assert(...)` over `stdout` golden blobs
 
-Instead of printing colon-delimited strings and pinning a `stdout` block, assert each invariant inline with `assert(...)` and omit `stdout`/`stderr`/`error` completely. Silence is the signal that everything succeeded; non-empty outcome blocks stand out immediately as explicit `stdout` tests, `stderr` warnings, or `error` expectations.
+Instead of printing colon-delimited strings and pinning a `stdout` block, assert each invariant inline with `assert(...)` and omit `stdout`/`stderr`/`error`/`diagnostic` completely. Silence is the signal that everything succeeded; non-empty outcome blocks stand out immediately as explicit `stdout` tests, `diagnostic` blocks (compiler warnings or compile-time errors), or runtime `error` expectations.
 
 ### Babble `assert` notes
 
@@ -149,11 +153,16 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
     - `;; <kind> <options>` for S-expression / WAT / JVM listing blocks (`hir`, `wat`, `jvm`).
   - `babble` with `# babble preamble [large="..."]` (file header only, at most one).
   - `babble` with `# babble module=<path> [large="..."]` (file header or case-scoped; overrides file-level module of the same path).
-  - `babble` (with optional `# babble large="..."`) for a single compilation unit, or multiple `babble` blocks starting with `# babble session [large="..."]` for sequential `BabbleSession` inputs.
+  - `babble` (with optional `# babble large="..."`) for a single compilation unit, or multiple `babble` blocks starting with `# babble session [large="..."]` for sequential `BabbleSession` inputs (`BatestRunner` updates `SourceLookup` per evaluated input so diagnostics in later inputs display source lines from that failing input rather than input #1).
   - `stdout` (optional `# stdout regex`) — expected normalized stdout (default `""`).
-  - `stderr` (optional `# stderr regex`) — expected normalized non-fatal stderr such as `Warning: ...` (default `""`).
-  - `error` (optional `# error regex`) — expected fatal compile-time or runtime error (`Kind.USER_ERROR`; omitting `error` asserts `Kind.OK`).
-  - `backend:jvm` / `backend:wasm` on any of these three (`# error backend:wasm`, combinable with `regex`, `BIP029-D11`) scopes the block to one backend: the JVM modes (interpret, `-O0`, `-O1`, `-O2`) or WebAssembly (`wasm-O1`, `wasm-O2`). Unscoped blocks apply to both. At most one block of a kind may apply to each backend, a backend no block of a kind covers gets that kind's default, and a Wasm run that also satisfies the JVM's blocks fails (the divergence is gone: merge the blocks). Use it only to declare a known divergence, in `runtime/backend_divergences.batest.md` or next to the feature ; `-crib` then skips that channel when comparing the backends.
+  - `stderr` (optional `# stderr regex`) — strictly reserved for expected normalized **runtime** stderr (default `""`). Compiler warnings must use `diagnostic`, never `stderr`; emitting compiler warnings without a `diagnostic` block fails the harness.
+  - `error` (optional `# error regex`) — strictly reserved for expected **runtime** errors (`Kind.USER_ERROR`; omitting `error` asserts `Kind.OK` unless an error `diagnostic` or `stacktrace` block is present). Failing at compile time when an `error` block is declared fails the harness.
+  - `diagnostic` (exact-only, **no options or `# diagnostic regex` allowed**) — expected diagnostics rendered with `DiagnosticRenderer.Options.RICH_PLAIN` (codes, primary and secondary spans, carets, `= help:` / `= note:`, no ANSI escapes, omitting `--explain` footer, raw concatenated `<input>` line numbers). Used for all compile-time errors and compiler warnings (plus explicit runtime `E06xx` diagnostic checks):
+    - When a case emits both compiler warnings and compile-time errors, both are rendered together in the single `diagnostic` block (warnings before errors, plus any `suppressedSummary`).
+    - When a case emits both compiler warnings and a runtime error, `diagnostic` pins the front-end warnings and `error` pins the runtime exception.
+    - A case cannot declare both an `error` block and a non-warning `diagnostic` block.
+  - `stacktrace` (optional `# stacktrace <opt-levels>`) — expected demangled logical stack trace for runtime errors (e.g., `# stacktrace -O1,-O2` for `[inlined]` variants).
+  - `backend:jvm` / `backend:wasm` on `stdout`, `stderr`, or `error` (`# error backend:wasm`, combinable with `regex`, `BIP029-D11`) scopes the block to one backend: the JVM modes (interpret, `-O0`, `-O1`, `-O2`) or WebAssembly (`wasm-O1`, `wasm-O2`). Unscoped blocks apply to both. At most one block of a kind may apply to each backend, a backend no block of a kind covers gets that kind's default, and a Wasm run that also satisfies the JVM's blocks fails (the divergence is gone: merge the blocks). Use it only to declare a known divergence, in `runtime/backend_divergences.batest.md` or next to the feature; `-crib` then skips that channel when comparing the backends.
   - `skip` (`BIP067-D2`) declares that an execution engine does not judge a file's cases: one `<engine-or-group>[, ...]: <reason>` line per reason, such as `wasm: not portable: java.util.LinkedList`. Engines are `interpreter-java-jvm`, `interpreter-babble-jvm-o2`, `interpreter-babble-wasm-o2`, `interpreter-lean`, `verifier-lean`, `compiler-jvm-o0`/`-o1`/`-o2` and `compiler-wasm-o0`/`-o1`/`-o2`; groups are `wasm`, `babblebabble` and `lean`; a skip of `interpreter-lean` implies one of `verifier-lean`. A case declares its skips in `# skip <engines>: <reason>` lines at the top of its first input `babble` block (after a `# babble ...` directive line); a `skip` fenced block before the first `##` heading applies to every case of the file. Declarations are not program text: parsers drop them before running the case, so they never shift reported line numbers, and neither they nor the header block count toward the 1,000-line file budget. Engines still run declared-skip cases: a skip an engine no longer needs (it passes the case) fails as stale, and a skip nobody declared fails as undeclared. Bless declarations from recorded outcomes with `-Dbatest.updateSkips=true` on the runners and then on `BatestEngineGate` (`exec:java@batest-engine-gate -Dbatest.engines=<ids>`), and review the diff. Blessing never declares a failure: declare one by hand, with a reason a reviewer can judge (`babblebabble: subList is a copy, not a live view`), and only where the engine is known to differ (`babblebabble`, the Lean fragment); a failure of the JVM or Wasm compilers is a `BIP032` jailbreak to fix. Prefer `backend:` blocks for a case Wasm runs but answers differently.
   - The `regex` flag compiles the block body with `Pattern.MULTILINE | Pattern.DOTALL` and matches the whole channel (`matcher(actual).matches()`), so `.*` spans multiple lines automatically. Use `regex` only for text that varies with JDK version, never to loosen a Babble message.
 - **IR golden blocks (`BIP029`, `BIP039`)**:
@@ -182,12 +191,12 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
 
 ## Reviewing `.batest.md` files
 
-- [ ] **4th-level manual check**: verify by reasoning that every case's expected pass, `stdout`, `stderr`, `error`, IR golden, and `babble equivalent` program follows from Babble's specification (an equivalent program should be what a reader expects the optimization to produce, not a copy of the case).
-- [ ] **Flag `# QUESTIONABLE` behavior**: annotate doubtful passing behavior with `# QUESTIONABLE: <reason>` and report it explicitly.
-- [ ] **Size budgets**: file <= 1,000 lines; preamble & virtual modules < 800 code chars; cases < 400 code chars; every `large="..."` override is justified.
-- [ ] **Silent `assert(...)`**: happy-path cases omit `stdout`/`stderr`/`error` unless directly testing output or warnings.
+- [ ] **4th-level manual check**: verify by reasoning that every case's expected pass, `stdout`, `stderr`, `error`, `diagnostic`, `stacktrace`, IR golden, and `babble equivalent` program follows from Babble's specification (an equivalent program should be what a reader expects the optimization to produce, not a copy of the case).
+- [ ] **Flag `# QUESTIONABLE` behavior**: annotate doubtful passing behavior or unexpected compiler diagnostics with `<!-- # QUESTIONABLE: <reason> -->` outside the ```` ```babble ```` fence (e.g., immediately above ```` ```diagnostic ```` so line numbers do not shift) and report it explicitly.
+- [ ] **Size budgets**: file <= 1,000 counted lines (`diagnostic` bodies, `skip` blocks, and `# skip` lines excluded); preamble & virtual modules < 800 code chars; cases < 400 code chars; every `large="..."` override is justified.
+- [ ] **Silent `assert(...)`**: happy-path cases omit `stdout`/`stderr`/`error`/`diagnostic` unless directly testing output, warnings, or errors.
 - [ ] **Backend divergences**: every `backend:` block pair documents a real, explained JVM / WebAssembly difference (fixing the backend is preferred), and no case loosens an expectation with `regex` to paper over one.
-- [ ] **Negative-case & soundness precision**: every `error` case fails for the intended reason and cannot pass by printing text to `stdout`. For guard-elision / soundness tests, never wrap an already-throwing dereference in a blanket `try (s!.length()) catch e (true)` (it passes even if `!` is elided); use a guard-distinguishing sink (e.g., `"" + s!`) or assert the exact error type/message, and verify every tested branch is actually reached (note that `==` on `float` and `double` is IEEE-754, even through `any` or `double?`: `-0.0 == 0.0` is `true` and `NaN == NaN` is `false`; `==` on records and lists, `same()` and `match` patterns compare floating-point components by total order instead, so `-0.0` differs from `0.0` and `NaN` equals `NaN`, `BIP061-D4`).
+- [ ] **Negative-case & soundness precision**: every `diagnostic` / `error` case fails for the intended reason and cannot pass by printing text to `stdout`. For guard-elision / soundness tests, never wrap an already-throwing dereference in a blanket `try (s!.length()) catch e (true)` (it passes even if `!` is elided); use a guard-distinguishing sink (e.g., `"" + s!`) or assert the exact error type/message, and verify every tested branch is actually reached (note that `==` on `float` and `double` is IEEE-754, even through `any` or `double?`: `-0.0 == 0.0` is `true` and `NaN == NaN` is `false`; `==` on records and lists, `same()` and `match` patterns compare floating-point components by total order instead, so `-0.0` differs from `0.0` and `NaN` equals `NaN`, `BIP061-D4`).
 - [ ] **Determinism & SLL hygiene**: passes `ParserGrammarTestCase` pure SLL and has no unimplemented `RM###` references.
 
 ## Commands

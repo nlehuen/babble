@@ -53,8 +53,12 @@ def p = Pair(Box(1), Box(2))
 mutatePairAndReadBox(p, p.a)
 ```
 
-```error
-Exclusivity error: mut target p aliases argument p.a
+```diagnostic
+error[E0306]: Exclusivity error: mut target p aliases argument p.a
+  --> <input>:21:25
+   |
+21 | mutatePairAndReadBox(p, p.a)
+   |                         ^^^
 ```
 
 ## Reverse prefix overlap: mut field pair.a aliases whole pair (BIP027-D5)
@@ -65,8 +69,12 @@ def p = Pair(Box(1), Box(2))
 mutateBoxAndReadPair(p.a, p)
 ```
 
-```error
-Exclusivity error: mut target p.a aliases argument p
+```diagnostic
+error[E0306]: Exclusivity error: mut target p.a aliases argument p
+  --> <input>:21:27
+   |
+21 | mutateBoxAndReadPair(p.a, p)
+   |                           ^
 ```
 
 ## Alias-root prefix overlap: local alias of pair overlaps pair.a
@@ -78,8 +86,12 @@ def alias = p
 mutatePairAndReadBox(alias, p.a)
 ```
 
-```error
-Exclusivity error: mut target alias aliases argument p.a
+```diagnostic
+error[E0306]: Exclusivity error: mut target alias aliases argument p.a
+  --> <input>:22:29
+   |
+22 | mutatePairAndReadBox(alias, p.a)
+   |                             ^^^
 ```
 
 ## Depth-bounded access paths (k = 3): prefix overlap still caught past depth 3
@@ -95,8 +107,12 @@ def d = if c != null then ( c.next ) else ( null )
 touch(n, d)
 ```
 
-```error
-Exclusivity error: mut target n aliases argument d
+```diagnostic
+error[E0306]: Exclusivity error: mut target n aliases argument d
+  --> <input>:26:10
+   |
+26 | touch(n, d)
+   |          ^
 ```
 
 ## Deep loop alias chain (> 8 iterations): widened loop fixpoint detects param mutation
@@ -117,8 +133,18 @@ def f = fn (p: Box, q: mut Box): int -> (
 f(Box(0), Box(0))
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter p (field assignment .v): mark parameter as mut p
+  --> <input>:28:5
+   |
+28 |     a9.v = 1
+   |     ^^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:28:5
+   |
+28 |     a9.v = 1
+   |     ^^^^^^^^
 ```
 
 ## Widened loop traversing linked path chain converges and catches param mutation
@@ -136,8 +162,18 @@ def walkAndMut = fn (head: Node): int -> (
 walkAndMut(Node(1, null))
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter head (field assignment .v): mark parameter as mut head
+  --> <input>:23:9
+   |
+23 |         cur.v = cur.v + 1
+   |         ^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:23:9
+   |
+23 |         cur.v = cur.v + 1
+   |         ^^^^^^^^^^^^^^^^^
 ```
 
 ## Cross-module single-pass HOF: pure callback and transitive nested HOF in pure context
@@ -164,8 +200,12 @@ def bad = fn (): int -> ( hof.applyBox2(readBox, globalBox) )
 bad()
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:23:11
+   |
+23 | def bad = fn (): int -> ( hof.applyBox2(readBox, globalBox) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cross-module HOF mut forwarding: passing mut callback rejects non-mut caller param
@@ -179,8 +219,18 @@ def bad = fn (b: hof.Box): int -> ( hof.applyMutBox(bump, b) )
 bad(hof.Box(1))
 ```
 
-```error
-Cannot mutate parameter b (mut parameter b): mark parameter as mut b
+```diagnostic
+error[E0303]: Cannot mutate parameter b (mut parameter b): mark parameter as mut b
+  --> <input>:22:59
+   |
+22 | def bad = fn (b: hof.Box): int -> ( hof.applyMutBox(bump, b) )
+   |                                                           ^
+
+error[E0306]: Cannot pass const borrowed value to mut borrowed parameter
+  --> <input>:22:59
+   |
+22 | def bad = fn (b: hof.Box): int -> ( hof.applyMutBox(bump, b) )
+   |                                                           ^
 ```
 
 ## Intra-file transitive HOF forwarding with frame-local closure
@@ -206,6 +256,10 @@ def f = fn (n: int): int -> ( if n > 0 then ( g(n - 1) ) else ( 0 ) )
 f(0)
 ```
 
-```error
-Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:22:9
+   |
+22 | def f = fn (n: int): int -> ( if n > 0 then ( g(n - 1) ) else ( 0 ) )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

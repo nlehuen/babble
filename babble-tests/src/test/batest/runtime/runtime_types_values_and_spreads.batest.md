@@ -166,8 +166,12 @@ def x: float | double = dyn(1) as float | double
 assert(x == 1.0 and dyn(null) is any? and dyn(1) is int | string)
 ```
 
-```stderr
-Warning: Redundant type test: any? is always any?
+```diagnostic
+warning[W0004]: Redundant type test: any? is always any?
+  --> <input>:14:21
+   |
+14 | assert(x == 1.0 and dyn(null) is any? and dyn(1) is int | string)
+   |                     ^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Compiled Babble class array component described as array of any
@@ -455,8 +459,12 @@ def ex = java.lang.IllegalStateException("same")
 try ( throw ex ) finally ( throw ex )
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:14:28
+   |
+14 | try ( throw ex ) finally ( throw ex )
+   |                            ^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ```error

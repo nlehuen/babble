@@ -37,8 +37,12 @@ def C = class () static (
 )
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:3:15
+   |
+ 3 |     def bad = fn (): int -> ( this.total )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reading mutable var callback field on external object requires volatile
@@ -50,8 +54,12 @@ def h = Holder(fn (): int -> ( 1 ))
 def bad = fn (): int -> ( h.cb() )
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:3:11
+   |
+ 3 | def bad = fn (): int -> ( h.cb() )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Escaped closure capturing local def scalar stays pure while captured var requires volatile
@@ -77,8 +85,18 @@ def makeBad = fn (): fn (): int -> (
 )
 ```
 
-```error
-Function violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:5:5
+   |
+ 5 |     fn (): int -> ( n )
+   |     ^^^^^^^^^^^^^^^^^^^
+
+error[E0302]: Type error: expected (): int, got volatile (): int
+  --> <input>:5:5
+   |
+ 5 |     fn (): int -> ( n )
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Module-private var encapsulated by exported volatile getter and io setter
@@ -116,8 +134,12 @@ def st = import("state2.ba")
 def bad = fn (): int -> ( st.getCount() )
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:2:11
+   |
+ 2 | def bad = fn (): int -> ( st.getCount() )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## REPL session: earlier def is pure and immutable, earlier var requires volatile
@@ -144,6 +166,10 @@ assert(readK() == 42 and readC() == 10)
 def badReadC = fn (): int -> ( c )
 ```
 
-```error
-Function badReadC violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function badReadC violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:1:16
+   |
+ 1 | def badReadC = fn (): int -> ( c )
+   |                ^^^^^^^^^^^^^^^^^^^
 ```

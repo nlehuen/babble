@@ -40,8 +40,13 @@ assert(maybe == null)
 def x: int = null
 ```
 
-```error
-Type error: expected int, got null
+```diagnostic
+error[E0201]: Type error: expected int, got null
+  --> <input>:2:14
+   |
+ 2 | def x: int = null
+   |        --- expected type declared here
+   |              ^^^^
 ```
 
 ## Error: Not a scope: c
@@ -53,8 +58,12 @@ def c: C? = null
 print(c.x)
 ```
 
-```error
-Not a scope: c
+```diagnostic
+error[E0212]: Not a scope: c
+  --> <input>:4:7
+   |
+ 4 | print(c.x)
+   |       ^^^
 ```
 
 ## Late null reassignment widens an inferred non-null local to T?
@@ -81,8 +90,12 @@ assert(not (d is Named))
 assert((i as string?) == null)
 ```
 
-```stderr
-Warning: Impossible type test: Disk? can never be Named
+```diagnostic
+warning[W0004]: Impossible type test: Disk? can never be Named
+  --> <input>:7:13
+   |
+ 7 | assert(not (d is Named))
+   |             ^^^^^^^^^^ always false
 ```
 
 ## `as T` rejects null at runtime
@@ -105,6 +118,10 @@ def i: int? = null
 def s = i as string
 ```
 
-```error
-Type error: expected string, got int?
+```diagnostic
+error[E0201]: Type error: expected string, got int?
+  --> <input>:3:9
+   |
+ 3 | def s = i as string
+   |         ^
 ```

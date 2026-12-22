@@ -56,8 +56,14 @@ def badDMin = fn commutative (a: double, b: double): double -> (
 )
 ```
 
-```error
-Function badDMin declared commutative violates commutative guarantee
+```diagnostic
+error[E0309]: Function badDMin declared commutative violates commutative guarantee
+  --> <input>:14:15
+   |
+14 | | def badDMin = fn commutative (a: double, b: double): double -> (
+15 | |     if a < b then ( a ) else ( b )
+16 | | )
+   | |^
 ```
 
 ## Case 4
@@ -135,8 +141,12 @@ def DAccum = class (var v: double) (
 )
 ```
 
-```error
-Function add declared commutative violates commutative guarantee
+```diagnostic
+error[E0309]: Function add declared commutative violates commutative guarantee
+  --> <input>:15:15
+   |
+15 |     def add = fn mut commutative (d: double) -> ( this.v += d )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 10
@@ -167,8 +177,12 @@ assert(triPair(2, 3) == Pair(2, 5))
 def subD = fn monotone (a: double, b: double): double -> ( a - b )
 ```
 
-```error
-Function subD declared monotone violates monotone guarantee
+```diagnostic
+error[E0309]: Function subD declared monotone violates monotone guarantee
+  --> <input>:14:12
+   |
+14 | def subD = fn monotone (a: double, b: double): double -> ( a - b )
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## BIP027-D8: SCP-certified fib triggers Unused pure expression when discarded
@@ -181,8 +195,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-Unused pure expression
+```diagnostic
+error[E0314]: Unused pure expression
+  --> <input>:15:5
+   |
+15 |     fib(n)
+   |     ^^^^^^
 ```
 
 ## BIP027-D8: discard(...) is the explicit opt-out for SCP-certified calls
@@ -210,8 +228,12 @@ def f = fn (xs: array of int): int -> (
 )
 ```
 
-```error
-Unused pure expression
+```diagnostic
+error[E0314]: Unused pure expression
+  --> <input>:20:5
+   |
+20 |     sumArray(xs)
+   |     ^^^^^^^^^^^^
 ```
 
 ## BIP027-D8: side-effect-free finite-array for loop in statement position
@@ -224,8 +246,18 @@ def f = fn (xs: array of int): int -> (
 )
 ```
 
-```error
-Unused pure expression
+```diagnostic
+error[E0314]: Unused pure expression
+  --> <input>:15:5
+   |
+15 |     for x in xs do ( x + 1 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0314]: Unused pure expression
+  --> <input>:15:22
+   |
+15 |     for x in xs do ( x + 1 )
+   |                      ^^^^^
 ```
 
 ## BIP027-D8: a discarded collection for loop is not flagged, since a stale subList view throws
@@ -275,8 +307,12 @@ def bad = fn (xs: Node?): int -> (
 )
 ```
 
-```error
-Unused pure expression
+```diagnostic
+error[E0314]: Unused pure expression
+  --> <input>:16:5
+   |
+16 |     len(xs)
+   |     ^^^^^^^
 ```
 
 ## Unguarded `n == 0` recursion is NOT certified terminating, so discarding it is not flagged
@@ -374,8 +410,12 @@ def bad = fn (c: Counter, n: int): int -> (
 )
 ```
 
-```error
-Unused pure expression
+```diagnostic
+error[E0314]: Unused pure expression
+  --> <input>:20:5
+   |
+20 |     c.down(n)
+   |     ^^^^^^^^^
 ```
 
 ## SCP: negative cases (reassigned param, escaping ref) stay non-terminating
@@ -433,8 +473,12 @@ assert(scaleD(2.0) == 7.0 and scaleL(3L) == 5L and negDiv(4.0) == 2.0)
 def badPair = fn injective (a: int, b: int): Pair -> ( Pair(a + b, a + b) )
 ```
 
-```error
-Function badPair declared injective violates injective guarantee
+```diagnostic
+error[E0309]: Function badPair declared injective violates injective guarantee
+  --> <input>:14:15
+   |
+14 | def badPair = fn injective (a: int, b: int): Pair -> ( Pair(a + b, a + b) )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Mut algebraic properties on `mut` parameter and with `return`
@@ -540,8 +584,12 @@ def fBothExit = fn (n: int): int -> (
 assert(fFlip(3) == 3 and fBothExit(3) == 3)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:19:22
+   |
+19 |     if n <= 0 then ( if n == 0 then ( return 0 ) else ( return 0 ) )
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Algebraic: `byte` lossless widening, `char` / `string` concatenation injective

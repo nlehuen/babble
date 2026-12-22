@@ -49,8 +49,12 @@ def xs: java.util.List of Bad = java.util.List.of(Bad())
 java.util.Collections.max(xs)
 ```
 
-```error
-Type error: type argument Bad does not satisfy bound T of java.util.Collections.max
+```diagnostic
+error[E0205]: Type error: type argument Bad does not satisfy bound T of java.util.Collections.max
+  --> <input>:8:1
+   |
+ 8 | java.util.Collections.max(xs)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: type argument java.awt.Point does not satisfy bound T of...
@@ -61,8 +65,12 @@ def ptList: java.util.List of java.awt.Point = java.util.Collections.singletonLi
 java.util.Collections.max(ptList)
 ```
 
-```error
-Type error: type argument java.awt.Point does not satisfy bound T of java.util.Collections.max
+```diagnostic
+error[E0205]: Type error: type argument java.awt.Point does not satisfy bound T of java.util.Collections.max
+  --> <input>:7:1
+   |
+ 7 | java.util.Collections.max(ptList)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 5
@@ -106,8 +114,12 @@ assert(modes.size() == 1)
 def badObjEnum: java.util.EnumSet? of java.lang.Object = null
 ```
 
-```error
-Type error: type argument any does not satisfy bound E of java.util.EnumSet
+```diagnostic
+error[E0205]: Type error: type argument any does not satisfy bound E of java.util.EnumSet
+  --> <input>:6:39
+   |
+ 6 | def badObjEnum: java.util.EnumSet? of java.lang.Object = null
+   |                                       ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: type argument string does not satisfy bound E of java.ut...
@@ -117,8 +129,12 @@ Type error: type argument any does not satisfy bound E of java.util.EnumSet
 def badEnum: java.util.EnumSet? of java.lang.String = null
 ```
 
-```error
-Type error: type argument string does not satisfy bound E of java.util.EnumSet
+```diagnostic
+error[E0205]: Type error: type argument string does not satisfy bound E of java.util.EnumSet
+  --> <input>:6:36
+   |
+ 6 | def badEnum: java.util.EnumSet? of java.lang.String = null
+   |                                    ^^^^^^^^^^^^^^^^
 ```
 
 ## Case 10
@@ -166,8 +182,13 @@ assert(cDyn is java.lang.Appendable and not (rev is java.lang.Comparable))
 def badList: java.util.List of string = java.util.ArrayList(java.util.List.of(1, 2))
 ```
 
-```error
-Type error: expected list(string), got java.util.ArrayList(int)
+```diagnostic
+error[E0201]: Type error: expected list(string), got java.util.ArrayList(int)
+  --> <input>:6:41
+   |
+ 6 | def badList: java.util.List of string = java.util.ArrayList(java.util.List.of(1, 2))
+   |              ------------------------ expected type declared here
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 14
@@ -276,8 +297,12 @@ def uninf of T = fn (): T? -> ( null )
 uninf()
 ```
 
-```error
-Missing type: cannot infer type arguments for uninf
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for uninf
+  --> <input>:7:1
+   |
+ 7 | uninf()
+   | ^^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 1, got 2
@@ -287,8 +312,12 @@ Missing type: cannot infer type arguments for uninf
 def b: Box? of (int, string) = null
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:6:8
+   |
+ 6 | def b: Box? of (int, string) = null
+   |        ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 1, got 2 (2)
@@ -298,8 +327,12 @@ Wrong number of type arguments: expected 1, got 2
 def badJava: java.util.ArrayList? of (int, string) = null
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:6:14
+   |
+ 6 | def badJava: java.util.ArrayList? of (int, string) = null
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 0, got 1
@@ -310,8 +343,12 @@ def Plain = class ()
 def x: Plain of int = Plain()
 ```
 
-```error
-Wrong number of type arguments: expected 0, got 1
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 0, got 1
+  --> <input>:7:8
+   |
+ 7 | def x: Plain of int = Plain()
+   |        ^^^^^^^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 0, got 1 (2)
@@ -321,8 +358,12 @@ Wrong number of type arguments: expected 0, got 1
 def bad: int of int = 1
 ```
 
-```error
-Wrong number of type arguments: expected 0, got 1
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 0, got 1
+  --> <input>:6:10
+   |
+ 6 | def bad: int of int = 1
+   |          ^^^^^^^^^^
 ```
 
 ## A record stays covariant through members that never mention its type parameter

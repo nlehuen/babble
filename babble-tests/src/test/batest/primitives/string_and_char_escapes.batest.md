@@ -24,8 +24,12 @@ assert(xs.get(0) == 7)
 def list = 1
 ```
 
-```error
-Keyword 'list' cannot be used as a local variable name
+```diagnostic
+error[E0126]: Keyword 'list' cannot be used as a local variable name
+  --> <input>:1:5
+   |
+ 1 | def list = 1
+   |     ^^^^
 ```
 
 ## Extended string escapes: \t, \uXXXX, \', \", \\

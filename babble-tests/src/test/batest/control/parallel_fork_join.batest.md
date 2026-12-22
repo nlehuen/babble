@@ -137,8 +137,12 @@ parallel (
 ) then (a + b)
 ```
 
-```error
-No such name: a
+```diagnostic
+error[E0101]: No such name: a
+  --> <input>:3:13
+   |
+ 3 |     def b = a + 1
+   |             ^
 ```
 
 ## Duplicate branch binding rejected
@@ -151,8 +155,14 @@ parallel (
 ) then (a)
 ```
 
-```error
-Duplicate parallel branch name: a
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0102]: Duplicate parallel branch name: a
+  --> <input>:3
+   |
+ 3 |     def a = 2
+   |     ^^^^^^^^^
 ```
 
 ## Var binding not allowed in parallel branch
@@ -165,8 +175,14 @@ parallel (
 ) then (a + b)
 ```
 
-```error
-var is not allowed as a parallel branch binding: use def
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0230]: var is not allowed as a parallel branch binding: use def
+  --> <input>:2
+   |
+ 2 |     var a = 1
+   |     ^^^^^^^^^
 ```
 
 ## Return out of parallel branch rejected
@@ -182,8 +198,12 @@ def f = fn (): int -> (
 f()
 ```
 
-```error
-Cannot return out of a parallel branch
+```diagnostic
+error[E0201]: Cannot return out of a parallel branch
+  --> <input>:3:18
+   |
+ 3 |         def a = (return 1)
+   |                  ^^^^^^^^
 ```
 
 ## Break out of parallel branch rejected
@@ -198,8 +218,12 @@ while true do (
 )
 ```
 
-```error
-break outside of a loop
+```diagnostic
+error[E0104]: break outside of a loop
+  --> <input>:3:18
+   |
+ 3 |         def a = (break; 1)
+   |                  ^^^^^
 ```
 
 ## Return inside nested lambda inside parallel branch allowed
@@ -271,8 +295,12 @@ def res = parallel (
 assert(res == 22.0)
 ```
 
-```stderr
-Warning: Variable 'z' is assigned or updated, but its value is never read
+```diagnostic
+warning[W0017]: Variable 'z' is assigned or updated, but its value is never read
+  --> <input>:4:135
+   |
+ 4 |     def b = try (if k < 0 then (throw exception("neg")) else (match k case 1 then (1) else (k + 10))) catch _: exception (0) finally (var z = 0; z += 1)
+   |                                                                                                                                       ^^^^^^^^^ modified but never read
 ```
 
 ## Parallel join capturing branch result in closure and bare-only join

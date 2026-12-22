@@ -14,8 +14,18 @@ poke()
 println(c.n)
 ```
 
-```error
-Cannot freeze mut shared value: value must be mut unique
+```diagnostic
+error[E0312]: Cannot freeze mut shared value: value must be mut unique
+  --> <input>:4:16
+   |
+ 4 | def c = freeze(move(b))
+   |                ^^^^^^^
+
+error[E0312]: Cannot move b: variable is not unique (mut shared)
+  --> <input>:4:21
+   |
+ 4 | def c = freeze(move(b))
+   |                     ^
 ```
 
 ## A function defined before a module def keeps it from being moved
@@ -32,8 +42,18 @@ owner.get(0).n = 7
 println(peek())
 ```
 
-```error
-Argument for mut unique parameter u must be unique, got mut shared
+```diagnostic
+error[E0312]: Argument for mut unique parameter u must be unique, got mut shared
+  --> <input>:6:6
+   |
+ 6 | take(move(b))
+   |      ^^^^^^^
+
+error[E0312]: Cannot move b: variable is not unique (mut shared)
+  --> <input>:6:11
+   |
+ 6 | take(move(b))
+   |           ^
 ```
 
 ## A def its own initializer hands to a closure cannot be frozen
@@ -49,8 +69,18 @@ hooks.get(0)()
 println(c.n)
 ```
 
-```error
-Cannot freeze mut shared value: value must be mut unique
+```diagnostic
+error[E0312]: Cannot freeze mut shared value: value must be mut unique
+  --> <input>:5:16
+   |
+ 5 | def c = freeze(move(b))
+   |                ^^^^^^^
+
+error[E0312]: Cannot move b: variable is not unique (mut shared)
+  --> <input>:5:21
+   |
+ 5 | def c = freeze(move(b))
+   |                     ^
 ```
 
 ## A module def an enum method names cannot be frozen
@@ -68,8 +98,12 @@ E.A.poke()
 println(c.n)
 ```
 
-```error
-Cannot move b: variable is not unique (reaches a non-unique value)
+```diagnostic
+error[E0312]: Cannot move b: variable is not unique (reaches a non-unique value)
+  --> <input>:7:21
+   |
+ 7 | def c = freeze(move(b))
+   |                     ^
 ```
 
 ## A closure writing a module def is still a const shared closure

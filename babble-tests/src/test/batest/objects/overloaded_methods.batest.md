@@ -76,8 +76,12 @@ def b = Box()
 b.m = b.m
 ```
 
-```error
-Cannot assign method: m
+```diagnostic
+error[E0103]: Cannot assign method: m
+  --> <input>:20:1
+   |
+20 | b.m = b.m
+   | ^^^^^^^^^
 ```
 
 ## Case 5
@@ -169,8 +173,12 @@ def BadLog = class () implements java.lang.Appendable (
 BadLog()
 ```
 
-```error
-BadLog.append has no alternative for java.lang.Appendable.append(java.lang.CharSequence, int, int)
+```diagnostic
+error[E0201]: BadLog.append has no alternative for java.lang.Appendable.append(java.lang.CharSequence, int, int)
+  --> <input>:19:5
+   |
+19 |     def append = overload ( fn (c: char): App -> ( this ), fn (s: CS): App -> ( this ) )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 13
@@ -217,8 +225,12 @@ def Vec2 = record (x: double, y: double) (
 Vec2(1.0, 2.0) * "nope"
 ```
 
-```error
-No applicable overload of Vec2(1.0,2.0).times for (string): candidates are (t: double), (v: Vec2)
+```diagnostic
+error[E0221]: No applicable overload of Vec2(1.0,2.0).times for (string): candidates are (t: double), (v: Vec2)
+  --> <input>:21:1
+   |
+21 | Vec2(1.0, 2.0) * "nope"
+   | ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 17
@@ -323,8 +335,12 @@ def run = fn (b: Box, u: list of int | list of string): string -> ( b + u )
 run(Box(), list(1))
 ```
 
-```error
-Cannot dispatch b.plus on list of int | list of string: its alternatives are not told apart at runtime
+```diagnostic
+error[E0201]: Cannot dispatch b.plus on list of int | list of string: its alternatives are not told apart at runtime
+  --> <input>:19:69
+   |
+19 | def run = fn (b: Box, u: list of int | list of string): string -> ( b + u )
+   |                                                                     ^^^^^
 ```
 
 ## Overloaded operator splitting on a nullable operand exercises non-null check fallthrough on null

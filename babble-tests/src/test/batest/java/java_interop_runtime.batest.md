@@ -70,8 +70,12 @@ def C = class ()
 dyn(C()) < dyn(C())
 ```
 
-```error
-Not comparable: dyn(C()) and dyn(C())
+```diagnostic
+error[E0232]: Not comparable: dyn(C()) and dyn(C())
+  --> <input>:3:1
+   |
+ 3 | dyn(C()) < dyn(C())
+   | ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Not a number: dyn("abc")
@@ -81,8 +85,12 @@ Not comparable: dyn(C()) and dyn(C())
 -dyn("abc")
 ```
 
-```error
-Not a number: dyn("abc")
+```diagnostic
+error[E0208]: Not a number: dyn("abc")
+  --> <input>:2:2
+   |
+ 2 | -dyn("abc")
+   |  ^^^^^^^^^^
 ```
 
 ## Error: Not comparable: dyn(1) and dyn(2)
@@ -92,8 +100,12 @@ Not a number: dyn("abc")
 dyn(1) < dyn(2)
 ```
 
-```error
-Not comparable: dyn(1) and dyn(2)
+```diagnostic
+error[E0232]: Not comparable: dyn(1) and dyn(2)
+  --> <input>:2:1
+   |
+ 2 | dyn(1) < dyn(2)
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## Case 8
@@ -116,9 +128,18 @@ assert(java.lang.String == java.lang.String)
 assert(strCls != java.lang.Integer)
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('A')
-Warning: Self-comparison using '==' ('java.lang.String')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('A')
+  --> <input>:6:8
+   |
+ 6 | assert(A == A)
+   |        ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('java.lang.String')
+  --> <input>:12:8
+   |
+12 | assert(java.lang.String == java.lang.String)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Case 9
@@ -223,8 +244,12 @@ def x = dyn(42)
 x.foo
 ```
 
-```error
-Not a scope: x
+```diagnostic
+error[E0212]: Not a scope: x
+  --> <input>:3:1
+   |
+ 3 | x.foo
+   | ^^^^^
 ```
 
 ## Error: Member used before definition: v
@@ -279,9 +304,18 @@ assert(strCls != java.lang.Integer)
 assert(strCls != "s")
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('a')
-Warning: Self-comparison using '==' ('java.lang.String')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('a')
+  --> <input>:8:8
+   |
+ 8 | assert(a == a)
+   |        ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('java.lang.String')
+  --> <input>:11:8
+   |
+11 | assert(java.lang.String == java.lang.String)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Error: Type error: expected string, got Foo
@@ -306,8 +340,20 @@ def pt = Pt(3)
 pt.x = 4
 ```
 
-```error
-Value members are read-only: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+warning[W0001]: def is redundant on a value class parameter: x
+  --> <input>:2
+   |
+ 2 | def Pt = record (def x: int)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0213]: Value members are read-only: x
+  --> <input>:4:1
+   |
+ 4 | pt.x = 4
+   | ^^^^^^^^
 ```
 
 ## Error: Cannot assign final field: java.lang.Integer.MAX_VALUE
@@ -317,8 +363,12 @@ Value members are read-only: x
 java.lang.Integer.MAX_VALUE = 1
 ```
 
-```error
-Cannot assign final field: java.lang.Integer.MAX_VALUE
+```diagnostic
+error[E0213]: Cannot assign final field: java.lang.Integer.MAX_VALUE
+  --> <input>:2:1
+   |
+ 2 | java.lang.Integer.MAX_VALUE = 1
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 25
@@ -341,8 +391,12 @@ assert(d == 2.5)
 java.lang.Boolean.logicalAnd(dyn("bad"), true)
 ```
 
-```error
-No applicable overload of java.lang.Boolean.logicalAnd for (any, bool)
+```diagnostic
+error[E0221]: No applicable overload of java.lang.Boolean.logicalAnd for (any, bool)
+  --> <input>:2:1
+   |
+ 2 | java.lang.Boolean.logicalAnd(dyn("bad"), true)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No applicable overload of java.lang.Integer.parseInt for (any)
@@ -352,8 +406,12 @@ No applicable overload of java.lang.Boolean.logicalAnd for (any, bool)
 java.lang.Integer.parseInt(dyn(123))
 ```
 
-```error
-No applicable overload of java.lang.Integer.parseInt for (any)
+```diagnostic
+error[E0221]: No applicable overload of java.lang.Integer.parseInt for (any)
+  --> <input>:2:1
+   |
+ 2 | java.lang.Integer.parseInt(dyn(123))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 28
@@ -387,8 +445,12 @@ def n: any? = null
 assert(a is double and b is bool and a is any and not (n is any))
 ```
 
-```stderr
-Warning: Redundant type test: double is always any
+```diagnostic
+warning[W0004]: Redundant type test: double is always any
+  --> <input>:5:38
+   |
+ 5 | assert(a is double and b is bool and a is any and not (n is any))
+   |                                      ^^^^^^^^ always true
 ```
 
 ## Case 30
@@ -408,8 +470,12 @@ def jl: any = jlTyped
 assert(c is I and c is C and c is java.lang.Runnable and jl is java.util.List)
 ```
 
-```stderr
-Warning: Redundant type test: C is always java.lang.Runnable
+```diagnostic
+warning[W0004]: Redundant type test: C is always java.lang.Runnable
+  --> <input>:10:30
+   |
+10 | assert(c is I and c is C and c is java.lang.Runnable and jl is java.util.List)
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Error: Cannot cast to a function type
@@ -420,8 +486,12 @@ def fnAny: any = fn (x: int): int -> ( x + 1 )
 def fnCast = fnAny as fn (x: int): int
 ```
 
-```error
-Cannot cast to a function type
+```diagnostic
+error[E0230]: Cannot cast to a function type
+  --> <input>:3:23
+   |
+ 3 | def fnCast = fnAny as fn (x: int): int
+   |                       ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected P, got P (expected T#, got T#)

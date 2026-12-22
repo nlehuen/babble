@@ -49,8 +49,12 @@ assert(t3.val == 42)
 import("../../missing.ba")
 ```
 
-```error
-Cannot import ../../missing.ba: no such module
+```diagnostic
+error[E0110]: Cannot import ../../missing.ba: no such module
+  --> <input>:3:1
+   |
+ 3 | import("../../missing.ba")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 3

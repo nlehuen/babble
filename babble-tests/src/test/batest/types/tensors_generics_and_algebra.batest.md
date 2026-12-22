@@ -87,8 +87,12 @@ def splitHeads of (B: dim, H: dim, K: dim, D: dim == H * K) = fn (
 splitHeads of (2, 3, 4, 10) ((tensor of (float, 2, 10)).ones())
 ```
 
-```error
-Dimension constraint failed: expected D == H * K, got 10 == 3 * 4
+```diagnostic
+error[E0243]: Dimension constraint failed: expected D == H * K, got 10 == 3 * 4
+  --> <input>:6:1
+   |
+ 6 | splitHeads of (2, 3, 4, 10) ((tensor of (float, 2, 10)).ones())
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unlabeled tensor cannot satisfy labeled tensor parameter
@@ -98,8 +102,12 @@ def takeLabeled = fn (x: tensor of (float, r: 2, c: 3)): int -> ( x.dim(0) )
 takeLabeled((tensor of (float, 2, 3)).ones())
 ```
 
-```error
-Missing axis label: expected r: 2, got unlabeled 2 — use .relabel of (...) ()
+```diagnostic
+error[E0241]: Missing axis label: expected r: 2, got unlabeled 2 — use .relabel of (...) ()
+  --> <input>:2:13
+   |
+ 2 | takeLabeled((tensor of (float, 2, 3)).ones())
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Wrong axis label rejected by subtyping
@@ -109,8 +117,12 @@ def takeLabeled = fn (x: tensor of (float, r: 2, c: 3)): int -> ( x.dim(0) )
 takeLabeled((tensor of (float, x: 2, y: 3)).ones())
 ```
 
-```error
-Axis label mismatch: expected r, got x
+```diagnostic
+error[E0241]: Axis label mismatch: expected r, got x
+  --> <input>:2:13
+   |
+ 2 | takeLabeled((tensor of (float, x: 2, y: 3)).ones())
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Static tensor rank mismatch
@@ -120,8 +132,12 @@ def f = fn (x: tensor of (float, 2, 3)): int -> ( x.dim(0) )
 f((tensor of (float, 2, 3, 1)).ones())
 ```
 
-```error
-Tensor rank mismatch: expected rank 2 (2, 3), got rank 3 (2, 3, 1)
+```diagnostic
+error[E0240]: Tensor rank mismatch: expected rank 2 (2, 3), got rank 3 (2, 3, 1)
+  --> <input>:2:3
+   |
+ 2 | f((tensor of (float, 2, 3, 1)).ones())
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Static tensor dtype mismatch
@@ -131,8 +147,12 @@ def f = fn (x: tensor of (float, 2)): int -> ( x.dim(0) )
 f((tensor of (double, 2)).ones())
 ```
 
-```error
-Tensor dtype mismatch: expected float, got double (use .cast of float ())
+```diagnostic
+error[E0242]: Tensor dtype mismatch: expected float, got double (use .cast of float ())
+  --> <input>:2:3
+   |
+ 2 | f((tensor of (double, 2)).ones())
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Kind mismatch passing type for dim parameter
@@ -142,8 +162,12 @@ def f of (N: dim) = fn (x: tensor of (float, N)): int -> ( N )
 f of float ((tensor of (float, 3)).ones())
 ```
 
-```error
-Expected dimension argument for dim parameter N, got float
+```diagnostic
+error[E0243]: Expected dimension argument for dim parameter N, got float
+  --> <input>:2:6
+   |
+ 2 | f of float ((tensor of (float, 3)).ones())
+   |      ^^^^^
 ```
 
 ## Error: Kind mismatch passing dim for type parameter
@@ -153,8 +177,12 @@ def f of (T, N: dim) = fn (x: tensor of (T, N)): int -> ( N )
 f of (3, 4) ((tensor of (float, 4)).ones())
 ```
 
-```error
-Expected type argument for type parameter T, got 3
+```diagnostic
+error[E0220]: Expected type argument for type parameter T, got 3
+  --> <input>:2:7
+   |
+ 2 | f of (3, 4) ((tensor of (float, 4)).ones())
+   |       ^
 ```
 
 ## Error: Duplicate spread in tensor shape annotation
@@ -163,8 +191,12 @@ Expected type argument for type parameter T, got 3
 def f of (A: shape, B: shape) = fn (x: tensor of (float, A..., B...)): int -> ( x.rank() )
 ```
 
-```error
-At most one shape spread (...) is allowed in a tensor shape
+```diagnostic
+error[E0222]: At most one shape spread (...) is allowed in a tensor shape
+  --> <input>:1:64
+   |
+ 1 | def f of (A: shape, B: shape) = fn (x: tensor of (float, A..., B...)): int -> ( x.rank() )
+   |                                                                ^^^^
 ```
 
 ## Error: Shape spread mismatch across arguments
@@ -177,8 +209,12 @@ def sameBatch of (Batch: shape) = fn (
 sameBatch((tensor of (float, 4, 2)).ones(), (tensor of (float, 5, 3)).ones())
 ```
 
-```error
-Dimension mismatch: expected 4, got 5
+```diagnostic
+error[E0240]: Dimension mismatch: expected 4, got 5
+  --> <input>:5:45
+   |
+ 5 | sameBatch((tensor of (float, 4, 2)).ones(), (tensor of (float, 5, 3)).ones())
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Division by zero in static dim expression
@@ -187,8 +223,12 @@ Dimension mismatch: expected 4, got 5
 def t = (tensor of (float, 4 / 0)).zeros()
 ```
 
-```error
-Division by zero in tensor dimension
+```diagnostic
+error[E0240]: Division by zero in tensor dimension
+  --> <input>:1:28
+   |
+ 1 | def t = (tensor of (float, 4 / 0)).zeros()
+   |                            ^^^^^
 ```
 
 ## Error: Unbound dim variable in shape annotation
@@ -197,6 +237,10 @@ Division by zero in tensor dimension
 def f = fn (x: tensor of (float, UnknownDim)): int -> ( x.dim(0) )
 ```
 
-```error
-Unknown dimension in tensor shape: UnknownDim
+```diagnostic
+error[E0243]: Unknown dimension in tensor shape: UnknownDim
+  --> <input>:1:34
+   |
+ 1 | def f = fn (x: tensor of (float, UnknownDim)): int -> ( x.dim(0) )
+   |                                  ^^^^^^^^^^
 ```

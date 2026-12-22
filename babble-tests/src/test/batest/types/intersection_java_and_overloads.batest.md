@@ -142,8 +142,13 @@ Type error: expected java.lang.Runnable & java.lang.AutoCloseable, got function
 def bad: java.lang.Runnable & java.lang.AutoCloseable = fn () -> ()
 ```
 
-```error
-Not a functional interface: java.lang.Runnable & java.lang.AutoCloseable
+```diagnostic
+error[E0201]: Not a functional interface: java.lang.Runnable & java.lang.AutoCloseable
+  --> <input>:14:57
+   |
+14 | def bad: java.lang.Runnable & java.lang.AutoCloseable = fn () -> ()
+   |          -------------------------------------------- expected type declared here
+   |                                                         ^^^^^^^^^^^
 ```
 
 ## Error: Not a functional interface: Shape & java.lang.Runnable
@@ -152,8 +157,13 @@ Not a functional interface: java.lang.Runnable & java.lang.AutoCloseable
 def bad: Shape & java.lang.Runnable = fn () -> ()
 ```
 
-```error
-Not a functional interface: Shape & java.lang.Runnable
+```diagnostic
+error[E0201]: Not a functional interface: Shape & java.lang.Runnable
+  --> <input>:14:39
+   |
+14 | def bad: Shape & java.lang.Runnable = fn () -> ()
+   |          -------------------------- expected type declared here
+   |                                       ^^^^^^^^^^^
 ```
 
 ## Error: Not a functional interface: java.lang.Runnable & java.lang.AutoClose... (2)
@@ -162,8 +172,12 @@ Not a functional interface: Shape & java.lang.Runnable
 def bad = (fn () -> ()) as (java.lang.Runnable & java.lang.AutoCloseable)
 ```
 
-```error
-Not a functional interface: java.lang.Runnable & java.lang.AutoCloseable
+```diagnostic
+error[E0201]: Not a functional interface: java.lang.Runnable & java.lang.AutoCloseable
+  --> <input>:14:11
+   |
+14 | def bad = (fn () -> ()) as (java.lang.Runnable & java.lang.AutoCloseable)
+   |           ^^^^^^^^^^^^^
 ```
 
 ## Java field assignment still requires explicit conversion constructor
@@ -172,8 +186,12 @@ Not a functional interface: java.lang.Runnable & java.lang.AutoCloseable
 Demo().action = fn () -> ( 1 )
 ```
 
-```error
-Cannot assign a function to org.babblelang.tests.JavaClassDemo.action: convert it first, as Runnable(f)
+```diagnostic
+error[E0230]: Cannot assign a function to org.babblelang.tests.JavaClassDemo.action: convert it first, as Runnable(f)
+  --> <input>:14:17
+   |
+14 | Demo().action = fn () -> ( 1 )
+   |                 ^^^^^^^^^^^^^^
 ```
 
 ## Java-to-Java covariant agreement (LeftObj & RightStr -> string?)
@@ -191,8 +209,12 @@ assert(not same(f1, null) and not same(f2, null))
 def bad = fn (x: Demo.LeftInt & Demo.RightStrVal): any? -> ( x.val() )
 ```
 
-```error
-Conflicting member val in org.babblelang.tests.JavaClassDemo$LeftInt & org.babblelang.tests.JavaClassDemo$RightStrVal
+```diagnostic
+error[E0233]: Conflicting member val in org.babblelang.tests.JavaClassDemo$LeftInt & org.babblelang.tests.JavaClassDemo$RightStrVal
+  --> <input>:14:62
+   |
+14 | def bad = fn (x: Demo.LeftInt & Demo.RightStrVal): any? -> ( x.val() )
+   |                                                              ^^^^^
 ```
 
 ## Babble-to-Java member conflict reports lazily on x.tag()
@@ -202,8 +224,12 @@ def A = interface ( def tag: fn (): int )
 def bad = fn (x: A & Demo.RightStr): any? -> ( x.tag() )
 ```
 
-```error
-Conflicting member tag in A & org.babblelang.tests.JavaClassDemo$RightStr
+```diagnostic
+error[E0233]: Conflicting member tag in A & org.babblelang.tests.JavaClassDemo$RightStr
+  --> <input>:15:48
+   |
+15 | def bad = fn (x: A & Demo.RightStr): any? -> ( x.tag() )
+   |                                                ^^^^^
 ```
 
 ## Compiled `is` with Java and mixed intersections
@@ -215,8 +241,12 @@ assert(r is java.lang.Runnable & java.io.Serializable)
 assert(not (Disk() is Shape & java.io.Serializable))
 ```
 
-```stderr
-Warning: Impossible type test: Disk can never be Shape & java.io.Serializable
+```diagnostic
+warning[W0004]: Impossible type test: Disk can never be Shape & java.io.Serializable
+  --> <input>:16:13
+   |
+16 | assert(not (Disk() is Shape & java.io.Serializable))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always false
 ```
 
 ## Overload set with Shape & Named meet and union runtime split
@@ -240,8 +270,12 @@ def x: Shape & Named = Tile()
 f(x)
 ```
 
-```error
-Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): int and fn (n: Named): int
+```diagnostic
+error[E0108]: Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): int and fn (n: Named): int
+  --> <input>:14:9
+   |
+14 | def f = overload ( fn (s: Shape): int -> ( 1 ), fn (n: Named): int -> ( 2 ) )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Union callable-to-SAM+markers across def, param, and as (BIP022-D7)
@@ -289,8 +323,12 @@ def C = class (def k: int = 7) (
 assert(C().mr.getAsInt() == 7 and C().mr is java.io.Serializable and Demo.isSerializableRunnable(C.sr))
 ```
 
-```stderr
-Warning: Redundant type test: java.util.function.IntSupplier & java.io.Serializable is always java.io.Serializable
+```diagnostic
+warning[W0004]: Redundant type test: java.util.function.IntSupplier & java.io.Serializable is always java.io.Serializable
+  --> <input>:19:35
+   |
+19 | assert(C().mr.getAsInt() == 7 and C().mr is java.io.Serializable and Demo.isSerializableRunnable(C.sr))
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Object SAM-typed def with direct fn RHS materializes as field
@@ -307,8 +345,12 @@ assert(Demo.isSerializableRunnable(o.orr))
 def I = interface ( def ir: java.lang.Runnable & java.io.Serializable = fn () -> () )
 ```
 
-```error
-An interface default must have a function type: ir
+```diagnostic
+error[E0201]: An interface default must have a function type: ir
+  --> <input>:14:29
+   |
+14 | def I = interface ( def ir: java.lang.Runnable & java.io.Serializable = fn () -> () )
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Operator overload union split on shared Shape | shared Named (BIP022-D8)
@@ -329,8 +371,12 @@ assert(B() + x == "SN")
 def bad = fn () -> ( Demo.runSameSigGeneric(fn io () -> ( println("io") )) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:14:11
+   |
+14 | def bad = fn () -> ( Demo.runSameSigGeneric(fn io () -> ( println("io") )) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## -O1 ConstFold/DCE/Inline preserve HirExpr.For.elemSamTarget
@@ -375,8 +421,12 @@ def Base = interface ( def f = fn (): int -> ( 1 ) )
 def Sub = class () implements Base ( def run: java.lang.Runnable = fn () -> ( super.f() ) )
 ```
 
-```error
-super outside of a method
+```diagnostic
+error[E0106]: super outside of a method
+  --> <input>:15:79
+   |
+15 | def Sub = class () implements Base ( def run: java.lang.Runnable = fn () -> ( super.f() ) )
+   |                                                                               ^
 ```
 
 ## SAM-demoted field cannot satisfy Java interface abstract method
@@ -385,8 +435,12 @@ super outside of a method
 def C = class () implements java.lang.Runnable ( def run: java.lang.Runnable = fn () -> () )
 ```
 
-```error
-C does not implement java.lang.Runnable.run
+```diagnostic
+error[E0121]: C does not implement java.lang.Runnable.run
+  --> <input>:14:9
+   |
+14 | def C = class () implements java.lang.Runnable ( def run: java.lang.Runnable = fn () -> () )
+   |         ^
 ```
 
 ## Operator overload union split with int between Shape and Named
@@ -450,8 +504,12 @@ def Base = interface ( def m = fn (): int -> ( 1 ) )
 def Sub = class () implements Base ( def r: java.lang.Runnable = fn () -> ( def g = fn (): int -> ( super.m() ); () ) )
 ```
 
-```error
-super outside of a method
+```diagnostic
+error[E0106]: super outside of a method
+  --> <input>:15:101
+   |
+15 | def Sub = class () implements Base ( def r: java.lang.Runnable = fn () -> ( def g = fn (): int -> ( super.m() ); () ) )
+   |                                                                                                     ^
 ```
 
 ## super.m() inside nested fn within early-demoted record SAM field fails
@@ -461,8 +519,12 @@ def Base = interface ( def m = fn (): int -> ( 1 ) )
 def Sub = record () implements Base ( def r: java.lang.Runnable = fn () -> ( def g = fn (): int -> ( super.m() ); () ) )
 ```
 
-```error
-super outside of a method
+```diagnostic
+error[E0106]: super outside of a method
+  --> <input>:15:102
+   |
+15 | def Sub = record () implements Base ( def r: java.lang.Runnable = fn () -> ( def g = fn (): int -> ( super.m() ); () ) )
+   |                                                                                                      ^
 ```
 
 ## super.m() inside nested fn within safety-net-demoted SAM field fails
@@ -472,8 +534,12 @@ def Base = interface ( def m = fn (): int -> ( 1 ) )
 def Sub = class () implements Base ( def r: java.lang.Runnable | (fn (int): int) = fn () -> ( def g = fn (): int -> ( super.m() ); () ) )
 ```
 
-```error
-super outside of a method
+```diagnostic
+error[E0106]: super outside of a method
+  --> <input>:15:119
+   |
+15 | def Sub = class () implements Base ( def r: java.lang.Runnable | (fn (int): int) = fn () -> ( def g = fn (): int -> ( super.m() ); () ) )
+   |                                                                                                                       ^
 ```
 
 ## Nested class inside SAM-demoted field keeps its own super.m()
@@ -495,8 +561,12 @@ def u: shared Shape | int = freeze(MDisk(1))
 f(u)
 ```
 
-```error
-Cannot pass const shared value to mut shared parameter
+```diagnostic
+error[E0312]: Cannot pass const shared value to mut shared parameter
+  --> <input>:17:3
+   |
+17 | f(u)
+   |   ^
 ```
 
 ## Generic non-operator union split rejects const shared list into mut Box of T
@@ -508,8 +578,12 @@ def u: shared list of int | int = freeze(list.of(1))
 f(u)
 ```
 
-```error
-Cannot pass const shared value to mut shared parameter
+```diagnostic
+error[E0312]: Cannot pass const shared value to mut shared parameter
+  --> <input>:17:3
+   |
+17 | f(u)
+   |   ^
 ```
 
 ## Spread const shared array into mut-element overload union split is rejected
@@ -522,8 +596,12 @@ def u: int | string = 1; def fa: shared array of Shape = freeze((array of Shape)
 f(u, ...fa)
 ```
 
-```error
-Cannot pass const shared value to mut shared parameter
+```diagnostic
+error[E0312]: Cannot pass const shared value to mut shared parameter
+  --> <input>:18:9
+   |
+18 | f(u, ...fa)
+   |         ^^
 ```
 
 ## Generic operator overload accepts const shared list in direct call
@@ -645,8 +723,18 @@ def fl: shared list of M = freeze(list(M(10)))
 leak(...fl)
 ```
 
-```error
-Cannot pass const shared value to mut shared parameter
+```diagnostic
+error[E0303]: Type error: expected mut M elements, got M
+  --> <input>:17:9
+   |
+17 | leak(...fl)
+   |         ^^
+
+error[E0312]: Cannot pass const shared value to mut shared parameter
+  --> <input>:17:9
+   |
+17 | leak(...fl)
+   |         ^^
 ```
 
 ## Spread const shared list into shared T... rest view rejects iterator remove
@@ -657,8 +745,12 @@ def fl: shared list of int = freeze(list(10, 20, 30))
 def it = leakRest(...fl).iterator(); it.next(); it.remove()
 ```
 
-```error
-Cannot call mut method it.remove on iterator over const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method it.remove on iterator over const borrowed value
+  --> <input>:16:49
+   |
+16 | def it = leakRest(...fl).iterator(); it.next(); it.remove()
+   |                                                 ^^^^^^^^^^^
 ```
 
 ## First-class Callable#call rest spread from const shared list rejects iterator remove
@@ -670,8 +762,12 @@ def fl: shared list of int = freeze(list(10, 20, 30))
 def it = g(...fl).iterator(); it.next(); it.remove()
 ```
 
-```error
-Cannot call mut method it.remove on iterator over const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method it.remove on iterator over const borrowed value
+  --> <input>:17:42
+   |
+17 | def it = g(...fl).iterator(); it.next(); it.remove()
+   |                                          ^^^^^^^^^^^
 ```
 
 ## Spread Babble callable list into array of Runnable propagates ScriptRuntime
@@ -704,8 +800,12 @@ def Op = class () ( def neg = overload ( fn of T (): T? -> ( null ), fn (x: int)
 def x = -Op()
 ```
 
-```error
-Missing type: cannot infer type arguments for Op().neg
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for Op().neg
+  --> <input>:15:9
+   |
+15 | def x = -Op()
+   |         ^^^^^
 ```
 
 ## 0-arg overloaded neg returning list of T checks ownVars completeness
@@ -715,8 +815,12 @@ def OpL = class () ( def neg = overload ( fn of T (): list of T -> ( list.of() )
 def xs = -OpL()
 ```
 
-```error
-Missing type: cannot infer type arguments for OpL().neg
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for OpL().neg
+  --> <input>:15:10
+   |
+15 | def xs = -OpL()
+   |          ^^^^^^
 ```
 
 ## Spread const shared array/list into unique parameter succeeds via fresh copy
@@ -784,9 +888,18 @@ def chk = fn (xs: shared array of (java.lang.Runnable & java.io.Serializable)): 
 assert(chk(...fns) and chk(...fa))
 ```
 
-```stderr
-Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.lang.Runnable
-Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+```diagnostic
+warning[W0004]: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.lang.Runnable
+  --> <input>:16:5
+   |
+16 |     xs.get(0) is java.lang.Runnable and xs.get(0) is java.io.Serializable
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+  --> <input>:16:41
+   |
+16 |     xs.get(0) is java.lang.Runnable and xs.get(0) is java.io.Serializable
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Babble SAM and SAM+markers list spreads adapt callables eagerly
@@ -801,9 +914,18 @@ def chkB = fn (xs: list of (java.lang.Runnable & java.io.Serializable)): bool ->
 assert(chkL(...fns) and chkB(...fns))
 ```
 
-```stderr
-Warning: Redundant type test: java.lang.Runnable is always java.lang.Runnable
-Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+```diagnostic
+warning[W0004]: Redundant type test: java.lang.Runnable is always java.lang.Runnable
+  --> <input>:15:66
+   |
+15 | def chkL = fn (xs: shared list of java.lang.Runnable): bool -> ( xs.get(0) is java.lang.Runnable )
+   |                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+  --> <input>:17:5
+   |
+17 |     xs.get(0) is java.io.Serializable
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Union-split overload preserves per-branch SpreadAdapt
@@ -847,8 +969,12 @@ def OpNeg = class () ( def neg of T = fn (): T? -> ( null ) )
 def bad = -OpNeg()
 ```
 
-```error
-Missing type: cannot infer type arguments for OpNeg().neg
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for OpNeg().neg
+  --> <input>:15:11
+   |
+15 | def bad = -OpNeg()
+   |           ^^^^^^^^
 ```
 
 ## Variadic SAM and SAM+markers rest spreads and forwarding
@@ -876,9 +1002,18 @@ def chk = fn (xs: (java.lang.Runnable & java.io.Serializable)...): bool -> (
 assert(chk(...ffns))
 ```
 
-```stderr
-Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.lang.Runnable
-Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+```diagnostic
+warning[W0004]: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.lang.Runnable
+  --> <input>:17:27
+   |
+17 |     for x in xs do ( ok = x is java.lang.Runnable and x is java.io.Serializable )
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+  --> <input>:17:55
+   |
+17 |     for x in xs do ( ok = x is java.lang.Runnable and x is java.io.Serializable )
+   |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Union-split overload non-spread and mixed TO_SAM rest adaptation
@@ -907,9 +1042,18 @@ def ov = overload (
 def u: int | string = "s"; assert(ov(u, fn io () -> ()))
 ```
 
-```stderr
-Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.lang.Runnable
-Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+```diagnostic
+warning[W0004]: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.lang.Runnable
+  --> <input>:17:18
+   |
+17 |         r.run(); r is java.lang.Runnable and r is java.io.Serializable
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+  --> <input>:17:46
+   |
+17 |         r.run(); r is java.lang.Runnable and r is java.io.Serializable
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Generic union-split overload SAM+markers rest adaptation
@@ -1054,8 +1198,12 @@ def RS = type java.lang.Runnable & java.io.Serializable
 def f of (T: RS) = fn (x: T): bool -> ( true ); def a: any = fn () -> (); f(a)
 ```
 
-```error
-Type error: type argument any does not satisfy bound java.lang.Runnable & java.io.Serializable
+```diagnostic
+error[E0205]: Type error: type argument any does not satisfy bound java.lang.Runnable & java.io.Serializable
+  --> <input>:15:75
+   |
+15 | def f of (T: RS) = fn (x: T): bool -> ( true ); def a: any = fn () -> (); f(a)
+   |                                                                           ^^^^
 ```
 
 ## TypeVar with SAM+markers bound rejects (fn ())|int without spurious promotion
@@ -1065,6 +1213,10 @@ def RS = type java.lang.Runnable & java.io.Serializable
 def f of (T: RS) = fn (x: T): bool -> ( true ); def u: (fn ()) | int = fn () -> (); f(u)
 ```
 
-```error
-Type error: type argument ((): any?) | int does not satisfy bound java.lang.Runnable & java.io.Serializable
+```diagnostic
+error[E0205]: Type error: type argument ((): any?) | int does not satisfy bound java.lang.Runnable & java.io.Serializable
+  --> <input>:15:85
+   |
+15 | def f of (T: RS) = fn (x: T): bool -> ( true ); def u: (fn ()) | int = fn () -> (); f(u)
+   |                                                                                     ^^^^
 ```

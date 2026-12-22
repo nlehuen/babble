@@ -220,8 +220,12 @@ def run = fn (ro: int): double -> (
 assert(java.lang.Math.round(run(4) * 100.0) == 1084L)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:6:78
+   |
+ 6 | def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
+   |                                                                              ^^^^^^^^^ never executed
 ```
 
 ```hir

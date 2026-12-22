@@ -370,9 +370,18 @@ def checkNonNeg = fn (s: string, xs: array of int, x: int): bool -> (
 assert(checkNonNeg("abc", (array of int).of(1, 2), -5))
 ```
 
-```stderr
-Warning: Redundant size comparison: s.length() is always >= 0
-Warning: Redundant size comparison: xs.size() is always >= 0
+```diagnostic
+warning[W0004]: Redundant size comparison: s.length() is always >= 0
+  --> <input>:6:13
+   |
+ 6 |     def a = s.length() >= 0
+   |             ^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant size comparison: xs.size() is always >= 0
+  --> <input>:7:13
+   |
+ 7 |     def b = xs.size() >= 0
+   |             ^^^^^^^^^^^^^^ always true
 ```
 
 ```hir

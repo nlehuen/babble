@@ -82,9 +82,18 @@ def caught = try (
 assert(caught == "bad port|root")
 ```
 
-```stderr
-Warning: Redundant type test: exception is always exception
-Warning: Redundant type test: exception is always java.lang.RuntimeException
+```diagnostic
+warning[W0004]: Redundant type test: exception is always exception
+  --> <input>:20:8
+   |
+20 | assert(ex is exception)
+   |        ^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: exception is always java.lang.RuntimeException
+  --> <input>:21:8
+   |
+21 | assert(ex is java.lang.RuntimeException)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## assert(false, ...) throws core exception
@@ -410,8 +419,12 @@ def msg = try (f(); "none") catch e: exception (e.getMessage())
 assert(msg == "inner-fail" and log == list("inner", "outer"))
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:25:13
+   |
+25 |             throw exception("inner-fail")
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ## break and continue unwind inner finally blocks without running outer finally
@@ -455,8 +468,12 @@ def info = try (
 assert(info == "primary|1|secondary")
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:22:9
+   |
+22 |         throw java.lang.IllegalStateException("secondary")
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ## Self-suppression guard: rethrowing the exact same Throwable in finally does not crash
@@ -477,8 +494,12 @@ def count = try (
 assert(count == 0)
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:23:9
+   |
+23 |         throw err
+   |         ^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ## Finally throwing on normal exit propagates normally (no primary in flight)
@@ -499,9 +520,18 @@ def msg = try (
 assert(msg == "cleanup-fail")
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:22:9
+   |
+22 |         throw exception("cleanup-fail")
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
+
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:24:5
+   |
+24 |     "ok"
+   |     ^^^^ never executed
 ```
 
 ## Nested fn or inner loop inside finally may return / break locally
@@ -564,8 +594,12 @@ def info = try (
 assert(info == "from-catch|from-fin")
 ```
 
-```stderr
-Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```diagnostic
+warning[W0015]: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+  --> <input>:24:9
+   |
+24 |         throw java.lang.IllegalStateException("from-fin")
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ abrupt 'throw' inside 'finally'
 ```
 
 ## Error: Cannot return from a finally block
@@ -577,8 +611,12 @@ def f = fn (): int -> (
 )
 ```
 
-```error
-Cannot return from a finally block
+```diagnostic
+error[E0104]: Cannot return from a finally block
+  --> <input>:19:22
+   |
+19 |     try (1) finally (return 2)
+   |                      ^^^^^^^^
 ```
 
 ## Error: Cannot break out of a finally block
@@ -590,8 +628,12 @@ while true do (
 )
 ```
 
-```error
-Cannot break out of a finally block
+```diagnostic
+error[E0104]: Cannot break out of a finally block
+  --> <input>:19:22
+   |
+19 |     try (1) finally (break)
+   |                      ^^^^^
 ```
 
 ## Error: Cannot continue out of a finally block
@@ -603,8 +645,12 @@ while true do (
 )
 ```
 
-```error
-Cannot continue out of a finally block
+```diagnostic
+error[E0104]: Cannot continue out of a finally block
+  --> <input>:19:22
+   |
+19 |     try (1) finally (continue)
+   |                      ^^^^^^^^
 ```
 
 ## Error: Cannot assign to catch parameter: e
@@ -616,8 +662,12 @@ try (parse("x")) catch e: java.lang.NumberFormatException (
 )
 ```
 
-```error
-Cannot assign to catch parameter: e
+```diagnostic
+error[E0220]: Cannot assign to catch parameter: e
+  --> <input>:19:5
+   |
+19 |     e = java.lang.NumberFormatException("y")
+   |     ^
 ```
 
 ## Error: Type error: cannot throw int
@@ -627,8 +677,12 @@ Cannot assign to catch parameter: e
 throw 42
 ```
 
-```error
-Type error: cannot throw int
+```diagnostic
+error[E0231]: Type error: cannot throw int
+  --> <input>:18:7
+   |
+18 | throw 42
+   |       ^^
 ```
 
 ## Error: Type error: cannot throw string
@@ -638,8 +692,12 @@ Type error: cannot throw int
 throw "boom"
 ```
 
-```error
-Type error: cannot throw string
+```diagnostic
+error[E0231]: Type error: cannot throw string
+  --> <input>:18:7
+   |
+18 | throw "boom"
+   |       ^^^^^^
 ```
 
 ## Error: Type error: cannot throw ParseError?
@@ -650,8 +708,12 @@ def x: ParseError? = null
 throw x
 ```
 
-```error
-Type error: cannot throw ParseError?
+```diagnostic
+error[E0231]: Type error: cannot throw ParseError?
+  --> <input>:19:7
+   |
+19 | throw x
+   |       ^
 ```
 
 ## Error: Type error: cannot throw any
@@ -662,8 +724,12 @@ def x: any = 42
 throw x
 ```
 
-```error
-Type error: cannot throw any
+```diagnostic
+error[E0231]: Type error: cannot throw any
+  --> <input>:19:7
+   |
+19 | throw x
+   |       ^
 ```
 
 ## Error: Type error: java.lang.StringBuilder is not a Throwable
@@ -673,8 +739,12 @@ Type error: cannot throw any
 try (parse("x")) catch e: java.lang.StringBuilder (0)
 ```
 
-```error
-Type error: java.lang.StringBuilder is not a Throwable
+```diagnostic
+error[E0230]: Type error: java.lang.StringBuilder is not a Throwable
+  --> <input>:18:27
+   |
+18 | try (parse("x")) catch e: java.lang.StringBuilder (0)
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Cannot catch non-exception type: int
@@ -684,8 +754,12 @@ Type error: java.lang.StringBuilder is not a Throwable
 try (parse("x")) catch e: int (0)
 ```
 
-```error
-Cannot catch non-exception type: int
+```diagnostic
+error[E0231]: Cannot catch non-exception type: int
+  --> <input>:18:27
+   |
+18 | try (parse("x")) catch e: int (0)
+   |                           ^^^
 ```
 
 ## Error: Cannot catch nullable type: java.lang.Exception?
@@ -695,8 +769,12 @@ Cannot catch non-exception type: int
 try (parse("x")) catch e: java.lang.Exception? (0)
 ```
 
-```error
-Cannot catch nullable type: java.lang.Exception?
+```diagnostic
+error[E0212]: Cannot catch nullable type: java.lang.Exception?
+  --> <input>:18:27
+   |
+18 | try (parse("x")) catch e: java.lang.Exception? (0)
+   |                           ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Cannot catch 'frozen' type: frozen ParseError
@@ -706,8 +784,12 @@ Cannot catch nullable type: java.lang.Exception?
 try (parse("x")) catch e: shared ParseError (0)
 ```
 
-```error
-Cannot catch capability-qualified type: sharedParseError
+```diagnostic
+error[E0312]: Cannot catch capability-qualified type: sharedParseError
+  --> <input>:18:27
+   |
+18 | try (parse("x")) catch e: shared ParseError (0)
+   |                           ^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Cannot catch erased type arguments: use Box
@@ -718,8 +800,12 @@ def Box of T = record (v: T)
 try (parse("x")) catch e: Box of int (0)
 ```
 
-```error
-Cannot catch erased type arguments: use Box
+```diagnostic
+error[E0220]: Cannot catch erased type arguments: use Box
+  --> <input>:19:27
+   |
+19 | try (parse("x")) catch e: Box of int (0)
+   |                           ^^^^^^^^^^
 ```
 
 ## Error: Cannot catch type parameter: T
@@ -731,8 +817,12 @@ def f of T = fn io (x: T): int -> (
 )
 ```
 
-```error
-Cannot catch type parameter: T
+```diagnostic
+error[E0220]: Cannot catch type parameter: T
+  --> <input>:19:31
+   |
+19 |     try (parse("x")) catch e: T (0)
+   |                               ^
 ```
 
 ## Error: Redundant catch type: java.io.IOException is already a subtype of ja...
@@ -742,8 +832,12 @@ Cannot catch type parameter: T
 try (parse("x")) catch e: java.lang.Exception | java.io.IOException (0)
 ```
 
-```error
-Redundant catch type: java.io.IOException is already a subtype of java.lang.Exception
+```diagnostic
+error[E0230]: Redundant catch type: java.io.IOException is already a subtype of java.lang.Exception
+  --> <input>:18:27
+   |
+18 | try (parse("x")) catch e: java.lang.Exception | java.io.IOException (0)
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unreachable catch clause: java.lang.NumberFormatException is already...
@@ -753,8 +847,12 @@ Redundant catch type: java.io.IOException is already a subtype of java.lang.Exce
 try (parse("x")) catch: java.lang.Exception (1) catch: java.lang.NumberFormatException (2)
 ```
 
-```error
-Unreachable catch clause: java.lang.NumberFormatException is already caught by java.lang.Exception
+```diagnostic
+error[E0411]: Unreachable catch clause: java.lang.NumberFormatException is already caught by java.lang.Exception
+  --> <input>:18:49
+   |
+18 | try (parse("x")) catch: java.lang.Exception (1) catch: java.lang.NumberFormatException (2)
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unreachable catch clause: ParseError is already caught by AppError
@@ -764,8 +862,12 @@ Unreachable catch clause: java.lang.NumberFormatException is already caught by j
 try (parse("x")) catch: AppError (1) catch: ParseError (2)
 ```
 
-```error
-Unreachable catch clause: ParseError is already caught by AppError
+```diagnostic
+error[E0411]: Unreachable catch clause: ParseError is already caught by AppError
+  --> <input>:18:38
+   |
+18 | try (parse("x")) catch: AppError (1) catch: ParseError (2)
+   |                                      ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unreachable catch clause: ParseError is already caught by earlier catch
@@ -775,8 +877,12 @@ Unreachable catch clause: ParseError is already caught by AppError
 try (parse("x")) catch (1) catch: ParseError (2)
 ```
 
-```error
-Unreachable catch clause: ParseError is already caught by earlier catch
+```diagnostic
+error[E0411]: Unreachable catch clause: ParseError is already caught by earlier catch
+  --> <input>:18:28
+   |
+18 | try (parse("x")) catch (1) catch: ParseError (2)
+   |                            ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unreachable catch clause: catch-all is already caught by java.lang.T...
@@ -786,8 +892,12 @@ Unreachable catch clause: ParseError is already caught by earlier catch
 try (parse("x")) catch: java.lang.Throwable (1) catch (2)
 ```
 
-```error
-Unreachable catch clause: catch-all is already caught by java.lang.Throwable
+```diagnostic
+error[E0411]: Unreachable catch clause: catch-all is already caught by java.lang.Throwable
+  --> <input>:18:49
+   |
+18 | try (parse("x")) catch: java.lang.Throwable (1) catch (2)
+   |                                                 ^^^^^^^^^
 ```
 
 ## Error: Type error: expected int, got string
@@ -797,8 +907,12 @@ Unreachable catch clause: catch-all is already caught by java.lang.Throwable
 def x: int = try (parse("1")) catch ("bad")
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:18:37
+   |
+18 | def x: int = try (parse("1")) catch ("bad")
+   |                                     ^^^^^^^
 ```
 
 ## A catch that does not match lets the exception escape, after the finally block

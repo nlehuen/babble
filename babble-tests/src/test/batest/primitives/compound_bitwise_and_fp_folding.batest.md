@@ -44,13 +44,42 @@ def fn1: fn (int): bool = fCmp1
 assert(fn1(7))
 ```
 
-```stderr
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:7
+   |
+ 2 |     ((x - x) + 0.0f < 1.0f) and not (1.0f < (x - x) + 0.0f) and
+   |       ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:46
+   |
+ 2 |     ((x - x) + 0.0f < 1.0f) and not (1.0f < (x - x) + 0.0f) and
+   |                                              ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:11
+   |
+ 3 |         ((x - x) + 0.0f <= 0.0f) and not (1.0f <= (x - x) + 0.0f) and
+   |           ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:52
+   |
+ 3 |         ((x - x) + 0.0f <= 0.0f) and not (1.0f <= (x - x) + 0.0f) and
+   |                                                    ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:4:11
+   |
+ 4 |         ((x - x) + 0.0f == 0.0f) and not ((x - x) + 0.0f == 1.0f)
+   |           ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:4:44
+   |
+ 4 |         ((x - x) + 0.0f == 0.0f) and not ((x - x) + 0.0f == 1.0f)
+   |                                            ^^^^^ both operands of '-' are identical
 ```
 
 ## Constant float comparisons in e-graph folding (`!=`, `>=`, `>`)
@@ -67,13 +96,42 @@ def fn2: fn (int): bool = fCmp2
 assert(fn2(7))
 ```
 
-```stderr
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:7
+   |
+ 2 |     ((x - x) + 0.0f != 1.0f) and not ((x - x) + 0.0f != 0.0f) and
+   |       ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:40
+   |
+ 2 |     ((x - x) + 0.0f != 1.0f) and not ((x - x) + 0.0f != 0.0f) and
+   |                                        ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:19
+   |
+ 3 |         (1.0f >= (x - x) + 0.0f) and not ((x - x) + 0.0f >= 1.0f) and
+   |                   ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:44
+   |
+ 3 |         (1.0f >= (x - x) + 0.0f) and not ((x - x) + 0.0f >= 1.0f) and
+   |                                            ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:4:18
+   |
+ 4 |         (1.0f > (x - x) + 0.0f) and not ((x - x) + 0.0f > 1.0f)
+   |                  ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:4:43
+   |
+ 4 |         (1.0f > (x - x) + 0.0f) and not ((x - x) + 0.0f > 1.0f)
+   |                                           ^^^^^ both operands of '-' are identical
 ```
 
 ## Constant double comparisons in e-graph folding (`<`, `<=`, `==`)
@@ -89,13 +147,42 @@ def fn3: fn (int): bool = dCmp1
 assert(fn3(9))
 ```
 
-```stderr
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:7
+   |
+ 2 |     ((x - x) + 0.0 < 1.0) and not (1.0 < (x - x) + 0.0) and
+   |       ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:43
+   |
+ 2 |     ((x - x) + 0.0 < 1.0) and not (1.0 < (x - x) + 0.0) and
+   |                                           ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:11
+   |
+ 3 |         ((x - x) + 0.0 <= 0.0) and not (1.0 <= (x - x) + 0.0) and
+   |           ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:49
+   |
+ 3 |         ((x - x) + 0.0 <= 0.0) and not (1.0 <= (x - x) + 0.0) and
+   |                                                 ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:4:11
+   |
+ 4 |         ((x - x) + 0.0 == 0.0) and not ((x - x) + 0.0 == 1.0)
+   |           ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:4:42
+   |
+ 4 |         ((x - x) + 0.0 == 0.0) and not ((x - x) + 0.0 == 1.0)
+   |                                          ^^^^^ both operands of '-' are identical
 ```
 
 ## Constant double comparisons in e-graph folding (`!=`, `>=`, `>`)
@@ -111,13 +198,42 @@ def fn4: fn (int): bool = dCmp2
 assert(fn4(9))
 ```
 
-```stderr
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '-' ('x')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:7
+   |
+ 2 |     ((x - x) + 0.0 != 1.0) and not ((x - x) + 0.0 != 0.0) and
+   |       ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:38
+   |
+ 2 |     ((x - x) + 0.0 != 1.0) and not ((x - x) + 0.0 != 0.0) and
+   |                                      ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:18
+   |
+ 3 |         (1.0 >= (x - x) + 0.0) and not ((x - x) + 0.0 >= 1.0) and
+   |                  ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:3:42
+   |
+ 3 |         (1.0 >= (x - x) + 0.0) and not ((x - x) + 0.0 >= 1.0) and
+   |                                          ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:4:17
+   |
+ 4 |         (1.0 > (x - x) + 0.0) and not ((x - x) + 0.0 > 1.0)
+   |                 ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:4:41
+   |
+ 4 |         (1.0 > (x - x) + 0.0) and not ((x - x) + 0.0 > 1.0)
+   |                                         ^^^^^ both operands of '-' are identical
 ```
 
 ## Non-negative int and long floor-div and mod with non-power-of-two positive divisor

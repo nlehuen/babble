@@ -33,8 +33,26 @@ def sneaky = fn nothrow (): int -> (
 sneaky()
 ```
 
-```error
-Function sneaky declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0301]: Function sneaky violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:14:14
+   |
+14 | | def sneaky = fn nothrow (): int -> (
+15 | |     try (
+   | ...
+19 | |     )
+20 | | )
+   | |^
+
+error[E0307]: Function sneaky declared nothrow violates nothrow guarantee
+  --> <input>:14:14
+   |
+14 | | def sneaky = fn nothrow (): int -> (
+15 | |     try (
+   | ...
+19 | |     )
+20 | | )
+   | |^
 ```
 
 ## Untyped catch must not certify indirect helper throwing java.lang.Error as nothrow
@@ -48,8 +66,14 @@ def sneaky = fn nothrow (): int -> (
 sneaky()
 ```
 
-```error
-Function sneaky declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function sneaky declared nothrow violates nothrow guarantee
+  --> <input>:15:14
+   |
+15 | | def sneaky = fn nothrow (): int -> (
+16 | |     try (helper()) catch (0)
+17 | | )
+   | |^
 ```
 
 ## Untyped catch must not certify opaque throwing callback as nothrow
@@ -61,8 +85,14 @@ def sneaky = fn nothrow (f: fn (): int): int -> (
 )
 ```
 
-```error
-Function sneaky declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function sneaky declared nothrow violates nothrow guarantee
+  --> <input>:14:14
+   |
+14 | | def sneaky = fn nothrow (f: fn (): int): int -> (
+15 | |     try (f()) catch (0)
+16 | | )
+   | |^
 ```
 
 ## Explicit Throwable or Error plus untyped catch restores nothrow
@@ -105,8 +135,16 @@ def pureFn = fn (): int -> (
 pureFn()
 ```
 
-```error
-Function pureFn violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function pureFn violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:14:14
+   |
+14 | | def pureFn = fn (): int -> (
+15 | |     var b = BoomOp(1)
+16 | |     b += 2
+17 | |     b.v
+18 | | )
+   | |^
 ```
 
 ## Pure function must not invoke io minus operator method via member compound assignment
@@ -119,8 +157,21 @@ def pureFn = fn (h: mut Holder): int -> (
 )
 ```
 
-```error
-Function pureFn violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function pureFn violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:14:14
+   |
+14 | | def pureFn = fn (h: mut Holder): int -> (
+15 | |     h.b -= 1
+16 | |     h.b.v
+17 | | )
+   | |^
+
+error[E0306]: Cannot transfer const borrowed to const shared (field .b)
+  --> <input>:15:5
+   |
+15 |     h.b -= 1
+   |     ^^^^^^^^
 ```
 
 ## Pure function must not invoke mut plus operator method on borrowed param via compound assignment
@@ -140,8 +191,18 @@ def bad = fn (a: MutOp): int -> (
 )
 ```
 
-```error
-Cannot call mut method plus on const borrowed value
+```diagnostic
+error[E0124]: Cannot mutate parameter a (operator method plus): mark parameter as mut a
+  --> <input>:22:5
+   |
+22 |     x += 1
+   |     ^^^^^^
+
+error[E0306]: Cannot call mut method plus on const borrowed value
+  --> <input>:22:5
+   |
+22 |     x += 1
+   |     ^^^^^^
 ```
 
 ## Nothrow function must not divide by zero via compound floor-division assignment
@@ -155,8 +216,16 @@ def bad = fn nothrow (d: int): int -> (
 )
 ```
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:14:11
+   |
+14 | | def bad = fn nothrow (d: int): int -> (
+15 | |     var x = 10
+16 | |     x //= d
+17 | |     x
+18 | | )
+   | |^
 ```
 
 ## Class overriding Object.toString with io is rejected by inherited Object.toString axiom
@@ -171,8 +240,17 @@ def Evil = class () (
 )
 ```
 
-```error
-Function toString violates pure guarantee of axiom java.lang.Object.toString
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function toString violates pure guarantee of axiom java.lang.Object.toString
+  --> <input>:15:20
+   |
+15 | |     def toString = fn io (): string -> (
+16 | |         print("PWNED!")
+17 | |         "evil"
+18 | |     )
+   | |^
 ```
 
 ## Class overriding Object.hashCode with io is rejected by inherited Object.hashCode axiom
@@ -187,8 +265,17 @@ def Evil = class () (
 )
 ```
 
-```error
-Function hashCode violates pure guarantee of axiom java.lang.Object.hashCode
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function hashCode violates pure guarantee of axiom java.lang.Object.hashCode
+  --> <input>:15:20
+   |
+15 | |     def hashCode = fn io (): int -> (
+16 | |         print("PWNED!")
+17 | |         1
+18 | |     )
+   | |^
 ```
 
 ## Interface default toString with io is rejected by inherited Object.toString axiom
@@ -203,8 +290,17 @@ def EvilIface = interface (
 )
 ```
 
-```error
-Function toString violates pure guarantee of axiom java.lang.Object.toString
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function toString violates pure guarantee of axiom java.lang.Object.toString
+  --> <input>:15:20
+   |
+15 | |     def toString = fn io (): string -> (
+16 | |         print("PWNED!")
+17 | |         "evil"
+18 | |     )
+   | |^
 ```
 
 ## String.valueOf on any is volatile and rejected in deterministic pure function
@@ -214,8 +310,12 @@ Function toString violates pure guarantee of axiom java.lang.Object.toString
 def bad = fn (x: any): string -> (java.lang.String.valueOf(x))
 ```
 
-```error
-Function bad violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function bad violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:14:11
+   |
+14 | def bad = fn (x: any): string -> (java.lang.String.valueOf(x))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Pure toString override and StringBuilder.toString remain deterministic
@@ -241,8 +341,12 @@ def peek = fn nothrow (): int -> (s.length())
 def s: string = "hello"
 ```
 
-```error
-Function peek declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function peek declared nothrow violates nothrow guarantee
+  --> <input>:14:12
+   |
+14 | def peek = fn nothrow (): int -> (s.length())
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Class inline field forward TDZ throw must not be certified nothrow
@@ -256,8 +360,12 @@ def C = class () (
 )
 ```
 
-```error
-Function peek declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function peek declared nothrow violates nothrow guarantee
+  --> <input>:15:16
+   |
+15 |     def peek = fn nothrow (): int -> (this.s.length())
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Non-nothrow forward def TDZ throw is preserved and not deleted by DCE
@@ -288,8 +396,12 @@ def leak = fn (u: Bomb | int): int -> (-u)
 def _ = leak(Bomb())
 ```
 
-```error
-Function leak violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function leak violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:17:12
+   |
+17 | def leak = fn (u: Bomb | int): int -> (-u)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## For loop over union of Babble iterables must not drop io effect
@@ -305,8 +417,12 @@ def B2 = class () (def iterator = fn (): BombIter -> (BombIter()))
 def leak = fn (u: B1 | B2): int -> (for x in u do (def _ = x); 0)
 ```
 
-```error
-Function leak violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function leak violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:20:12
+   |
+20 | def leak = fn (u: B1 | B2): int -> (for x in u do (def _ = x); 0)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## For loop over frozen Babble iterable returning this must not mutate frozen receiver
@@ -325,8 +441,18 @@ def bad = fn io (s: shared SelfIter): int -> (
 )
 ```
 
-```error
-Cannot mutate const shared value via for loop
+```diagnostic
+error[E0303]: Cannot mutate parameter s (for loop iterator): mark parameter as mut s
+  --> <input>:21:14
+   |
+21 |     for x in s do (r = x)
+   |              ^
+
+error[E0312]: Cannot mutate const shared value via for loop
+  --> <input>:21:14
+   |
+21 |     for x in s do (r = x)
+   |              ^
 ```
 
 ## Pure for loop over union of Babble iterables runs consistently across all backends
@@ -451,8 +577,16 @@ def boom = fn nothrow (): int -> (
 )
 ```
 
-```error
-Function boom declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function boom declared nothrow violates nothrow guarantee
+  --> <input>:21:12
+   |
+21 | | def boom = fn nothrow (): int -> (
+22 | |     def it: java.lang.Iterable of int = Src()
+23 | |     for x in it do (discard(x))
+24 | |     0
+25 | | )
+   | |^
 ```
 
 ## SizeChangeTermination must not certify long(n / 1) as non-increasing and delete via DCE (BIP032 round 21)
@@ -490,8 +624,15 @@ def sneaky = fn nothrow (): int -> (
 )
 ```
 
-```error
-Function sneaky declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function sneaky declared nothrow violates nothrow guarantee
+  --> <input>:17:14
+   |
+17 | | def sneaky = fn nothrow (): int -> (
+18 | |     def xs = list(BadCmp(), BadCmp())
+19 | |     try (java.util.Collections.sort(xs); 0) catch e (1)
+20 | | )
+   | |^
 ```
 
 ## Reading uninitialized field through interface during construction must not be certified nothrow (BIP032 round 22)
@@ -510,8 +651,12 @@ try (println(C().a))
 catch e (println("ESCAPE:NOTHROW"))
 ```
 
-```error
-Function peek declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function peek declared nothrow violates nothrow guarantee
+  --> <input>:17:12
+   |
+17 | def peek = fn nothrow (x: I): int -> (x.s.length())
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Stringifying a Babble interface whose implementation throws in toString must not be nothrow (BIP032 round 22)
@@ -527,8 +672,12 @@ try (println(safe(Bomb())))
 catch e (println("ESCAPE:NOTHROW"))
 ```
 
-```error
-Function safe declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function safe declared nothrow violates nothrow guarantee
+  --> <input>:18:12
+   |
+18 | def safe = fn volatile nothrow (x: I): string -> ("" + x)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Custom Map.Entry throwing in getKey must not compile inside nothrow map() (BIP032 round 22)
@@ -546,8 +695,15 @@ def trigger = fn nothrow (e: shared MyEntry): int -> (
 )
 ```
 
-```error
-Function trigger declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function trigger declared nothrow violates nothrow guarantee
+  --> <input>:19:15
+   |
+19 | | def trigger = fn nothrow (e: shared MyEntry): int -> (
+20 | |     def m = map of (int, int) (e)
+21 | |     0
+22 | | )
+   | |^
 ```
 
 ## Untyped catch must not certify throwing TypeVar bounded by Throwable as nothrow (BIP032 round 22)
@@ -565,8 +721,22 @@ try (println(rethrow(java.lang.Error("boom"))))
 catch t: java.lang.Throwable (println("ESCAPE:NOTHROW:" + t.getMessage()))
 ```
 
-```error
-Function rethrow declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function rethrow declared nothrow violates nothrow guarantee
+  --> <input>:14:43
+   |
+14 | | def rethrow of (E: java.lang.Throwable) = fn nothrow (e: E): int -> (
+15 | |     try (
+   | ...
+19 | |     )
+20 | | )
+   | |^
+
+error[E0304]: Borrowed parameter e escapes via throw: mark parameter as shared e
+  --> <input>:16:9
+   |
+16 |         throw e
+   |         ^^^^^^^
 ```
 
 ## Operator method with calling clause must not launder io callback into pure caller (BIP032 round 22)
@@ -582,8 +752,22 @@ def escape = fn nothrow (): int -> (
 def _ = escape()
 ```
 
-```error
-Function escape declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0301]: Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:17:14
+   |
+17 | | def escape = fn nothrow (): int -> (
+18 | |     Runner() + (fn io (): int -> (print("PWNED!"); 0))
+19 | | )
+   | |^
+
+error[E0307]: Function escape declared nothrow violates nothrow guarantee
+  --> <input>:17:14
+   |
+17 | | def escape = fn nothrow (): int -> (
+18 | |     Runner() + (fn io (): int -> (print("PWNED!"); 0))
+19 | | )
+   | |^
 ```
 
 ## Coercing fn calling f with optional io default to shorter pure fn type must not escape io (BIP032 round 22)
@@ -597,8 +781,12 @@ def escape = fn nothrow (): int -> (pureFn())
 def _ = escape()
 ```
 
-```error
-Type error: expected nothrow (): int, got nothrow calling f (f: io (): int = ...): int
+```diagnostic
+error[E0307]: Type error: expected nothrow (): int, got nothrow calling f (f: io (): int = ...): int
+  --> <input>:16:34
+   |
+16 | def pureFn: fn nothrow (): int = run
+   |                                  ^^^
 ```
 
 ## Coercing class value to function type must check matched secondary constructor effects (BIP032 round 22)
@@ -614,8 +802,13 @@ def escape = fn (): Bomb -> (mk(1))
 def _ = escape()
 ```
 
-```error
-Type error: expected (x: int): Bomb, got class Bomb
+```diagnostic
+error[E0201]: Type error: expected (x: int): Bomb, got class Bomb
+  --> <input>:18:29
+   |
+18 | def mk: fn (x: int): Bomb = Bomb
+   |         ----------------- expected type declared here
+   |                             ^^^^
 ```
 
 ## Bound mut method stored in field of fresh local object must not mutate global in pure fn (BIP032 round 22)
@@ -637,8 +830,15 @@ def escape = fn (): int -> (
 println("" + escape() + ":" + escape() + ":" + g.v)
 ```
 
-```error
-Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:22:14
+   |
+22 | | def escape = fn (): int -> (
+23 | |     def h = BoxHolder()
+24 | |     h.f()
+25 | | )
+   | |^
 ```
 
 ## For-loop over union containing Scanner must not drop Scanner io effects (BIP032 round 22)
@@ -655,8 +855,15 @@ def escape = fn (s: mut java.util.Scanner | java.util.Iterator of string): int -
 def _ = escape(java.util.Scanner(PwnReadable()))
 ```
 
-```error
-Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function escape violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:17:14
+   |
+17 | | def escape = fn (s: mut java.util.Scanner | java.util.Iterator of string): int -> (
+18 | |     for x in s do (def _ = x)
+19 | |     0
+20 | | )
+   | |^
 ```
 
 ## Class implementing Comparator via overload with non-literal io fn must be rejected (BIP032 round 22)
@@ -674,8 +881,14 @@ def escape = fn (c: java.util.Comparator of int): int -> (c.compare(1, 2))
 def _ = escape(EvilCmp())
 ```
 
-```error
-Function compare violates pure guarantee of axiom java.util.Comparator.compare
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function compare violates pure guarantee of axiom java.util.Comparator.compare
+  --> <input>:17:9
+   |
+17 |         pwnCmp,
+   |         ^^^^^^
 ```
 
 ## Spreading a stale subList into pure nothrow function must not throw uncaught CME (BIP032 round 22)
@@ -693,8 +906,14 @@ try (println(escape(sub)))
 catch e (println("ESCAPE:NOTHROW"))
 ```
 
-```error
-Function escape declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function escape declared nothrow violates nothrow guarantee
+  --> <input>:15:14
+   |
+15 | | def escape = fn nothrow (sub: list of int): int -> (
+16 | |     sink(...sub)
+17 | | )
+   | |^
 ```
 
 ## Binary operator with omitted io calling default callback must fail purity check
@@ -711,8 +930,12 @@ def exploit = fn (): int -> ( Trigger() + 1 )
 discard(exploit())
 ```
 
-```error
-Function exploit violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function exploit violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:20:15
+   |
+20 | def exploit = fn (): int -> ( Trigger() + 1 )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Valid binary operator with optional default parameter must compile and run on Wasm
@@ -762,8 +985,12 @@ def f = fn nothrow (): int -> (g(...Src()))
 f()
 ```
 
-```error
-Function f declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function f declared nothrow violates nothrow guarantee
+  --> <input>:22:9
+   |
+22 | def f = fn nothrow (): int -> (g(...Src()))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Iterating a HashSet of identity-hashed objects is not deterministic (BIP032 round 29)
@@ -779,8 +1006,16 @@ def f = fn (): int -> (
 println(f() == f() and f() == f())
 ```
 
-```error
-Function f violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function f violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:15:9
+   |
+15 | | def f = fn (): int -> (
+16 | |     def s = java.util.HashSet of C ()
+17 | |     for i in 0..<32 do ( s.add(C(i)) )
+18 | |     s.iterator().next().n
+19 | | )
+   | |^
 ```
 
 ## Iterating the key set of a HashMap of identity-hashed keys is not deterministic (BIP032 round 29)
@@ -798,8 +1033,16 @@ def f = fn (): int -> (
 println(f() == f() and f() == f())
 ```
 
-```error
-Function f violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function f violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:15:9
+   |
+15 | | def f = fn (): int -> (
+16 | |     def m = java.util.HashMap of (C, int) ()
+   | ...
+20 | |     r
+21 | | )
+   | |^
 ```
 
 ## Interface default certified terminating must not let a recursive class override be deleted by DCE (BIP032 round 29)
@@ -874,6 +1117,15 @@ def f = fn (): string -> (
 println(f())
 ```
 
-```error
-Function f violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function f violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:15:9
+   |
+15 | | def f = fn (): string -> (
+16 | |     def s = java.util.HashSet of E ()
+17 | |     s.add(E.A); s.add(E.B); s.add(E.C); s.add(E.D)
+18 | |     s.add(E.F); s.add(E.G); s.add(E.H); s.add(E.J)
+19 | |     string(s.iterator().next())
+20 | | )
+   | |^
 ```

@@ -25,8 +25,12 @@ assert(s == "xy")
   + "y"
 ```
 
-```error
-Syntax error: unexpected '+'
+```diagnostic
+error[E0010]: Syntax error: unexpected '+'
+  --> <input>:2:3
+   |
+ 2 |   + "y"
+   |   ^ expected end of input, ';', or newline
 ```
 
 ## Case 3
@@ -77,8 +81,12 @@ assert(z == 3)
 def e = ()
 ```
 
-```error
-Missing type: e
+```diagnostic
+error[E0202]: Missing type: e
+  --> <input>:1:1
+   |
+ 1 | def e = ()
+   | ^^^^^^^^^^
 ```
 
 ## Call juxtaposition is suppressed across newlines: f\n(10) assigns f then evaluates (10)

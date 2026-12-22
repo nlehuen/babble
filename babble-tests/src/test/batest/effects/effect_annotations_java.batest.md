@@ -69,8 +69,12 @@ assert(fSam(9) == 10)
 def bad = fn (x: int): int -> ( APC.escapeHatch(x) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:5:11
+   |
+ 5 | def bad = fn (x: int): int -> ( APC.escapeHatch(x) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function bad violates pure guarantee (performs I/O or external mutati...
@@ -79,8 +83,12 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 def bad = fn (x: int): int -> ( HF.annotatedIO(x) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:5:11
+   |
+ 5 | def bad = fn (x: int): int -> ( HF.annotatedIO(x) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Java SAM callback mutating enclosing local violates pure
@@ -94,8 +102,23 @@ def countPure = fn (): int -> (
 )
 ```
 
-```error
-Function countPure violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function countPure violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:5:17
+   |
+ 5 | | def countPure = fn (): int -> (
+ 6 | |     def xs = list("a", "bb")
+ 7 | |     var total = 0
+ 8 | |     xs.forEach(fn (s: string) -> ( total += 1 ))
+ 9 | |     total
+10 | | )
+   | |^
+
+error[E0301]: Function violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:8:16
+   |
+ 8 |     xs.forEach(fn (s: string) -> ( total += 1 ))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## BIP019 structured Java axiom overrides
@@ -116,6 +139,12 @@ assert(java.lang.Math.abs(-3) == 3)
 def BadPlace = ( export axiom java.lang.Math.abs: fn pure; 1 )
 ```
 
-```error
-export only applies to the top-level definitions of a file
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0111]: export only applies to the top-level definitions of a file
+  --> <input>:5
+   |
+ 5 | def BadPlace = ( export axiom java.lang.Math.abs: fn pure; 1 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

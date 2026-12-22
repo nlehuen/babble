@@ -43,8 +43,13 @@ assert(half(100) == 51 and half(0) == 1)
 def x: int(> 0) = 0
 ```
 
-```error
-Type error: expected int(> 0), got int
+```diagnostic
+error[E0201]: Type error: expected int(> 0), got int
+  --> <input>:1:19
+   |
+ 1 | def x: int(> 0) = 0
+   |        -------- expected type declared here
+   |                   ^
 ```
 
 ## Contradictory constraints are an empty bound
@@ -54,8 +59,12 @@ Type error: expected int(> 0), got int
 def x: int(> 10, < 5) = 7
 ```
 
-```error
-Empty scalar bound: int(> 10, < 5)
+```diagnostic
+error[E0239]: Empty scalar bound: int(> 10, < 5)
+  --> <input>:1:8
+   |
+ 1 | def x: int(> 10, < 5) = 7
+   |        ^^^^^^^^^^^^^^
 ```
 
 ## Bound literals must fit the base scalar
@@ -65,8 +74,12 @@ Empty scalar bound: int(> 10, < 5)
 def x: byte(0..300) = 1
 ```
 
-```error
-Invalid scalar bound: literal 300 is out of range for byte (-128..127)
+```diagnostic
+error[E0239]: Invalid scalar bound: literal 300 is out of range for byte (-128..127)
+  --> <input>:1:16
+   |
+ 1 | def x: byte(0..300) = 1
+   |                ^^^
 ```
 
 ## Scalar bounds require a discrete scalar
@@ -76,8 +89,12 @@ Invalid scalar bound: literal 300 is out of range for byte (-128..127)
 def x: float(0..10) = 1.0f
 ```
 
-```error
-Scalar bounds require a discrete scalar type (byte, short, char, int, long), got float
+```diagnostic
+error[E0239]: Scalar bounds require a discrete scalar type (byte, short, char, int, long), got float
+  --> <input>:1:8
+   |
+ 1 | def x: float(0..10) = 1.0f
+   |        ^^^^^^^^^^^^
 ```
 
 ## Statically empty discrete range literals are rejected
@@ -87,8 +104,12 @@ Scalar bounds require a discrete scalar type (byte, short, char, int, long), got
 def z = 5..<5
 ```
 
-```error
-Empty discrete range: 5..<5
+```diagnostic
+error[E0239]: Empty discrete range: 5..<5
+  --> <input>:1:9
+   |
+ 1 | def z = 5..<5
+   |         ^^^^^
 ```
 
 ## Reversed inclusive range literal is empty
@@ -98,8 +119,12 @@ Empty discrete range: 5..<5
 def z = 'z'..'a'
 ```
 
-```error
-Empty discrete range: 'z'..'a'
+```diagnostic
+error[E0239]: Empty discrete range: 'z'..'a'
+  --> <input>:1:9
+   |
+ 1 | def z = 'z'..'a'
+   |         ^^^^^^^^
 ```
 
 ## Unconstrained arguments do not satisfy a bounded parameter
@@ -110,8 +135,12 @@ def f = fn (x: int(> 0)): int -> (x)
 def g = fn (n: int): int -> (f(n))
 ```
 
-```error
-Type error: expected int(> 0), got int
+```diagnostic
+error[E0201]: Type error: expected int(> 0), got int
+  --> <input>:2:32
+   |
+ 2 | def g = fn (n: int): int -> (f(n))
+   |                                ^
 ```
 
 ## Narrowing satisfies a bounded parameter
@@ -148,8 +177,12 @@ def f = fn (x: int(> 0)): int -> (x)
 def g = fn (b: byte): int -> (f(b))
 ```
 
-```error
-Type error: expected int(> 0), got byte
+```diagnostic
+error[E0201]: Type error: expected int(> 0), got byte
+  --> <input>:2:33
+   |
+ 2 | def g = fn (b: byte): int -> (f(b))
+   |                                 ^
 ```
 
 ## Narrower bounds are subtypes of wider bounds
@@ -168,8 +201,12 @@ def narrow = fn (y: int(10..20)): int -> (y)
 def wide = fn (x: int(0..100)): int -> (narrow(x))
 ```
 
-```error
-Type error: expected int(10..20), got int(0..100)
+```diagnostic
+error[E0201]: Type error: expected int(10..20), got int(0..100)
+  --> <input>:2:48
+   |
+ 2 | def wide = fn (x: int(0..100)): int -> (narrow(x))
+   |                                                ^
 ```
 
 ## Disjoint bounded scalars form a union
@@ -190,8 +227,12 @@ def g = fn (x: int(< 0)): int -> (2)
 def o = overload (f, g)
 ```
 
-```error
-Ambiguous overloads of o: o(int) fits fn (x: int(> 0)): int and fn (x: int(< 0)): int
+```diagnostic
+error[E0108]: Ambiguous overloads of o: o(int) fits fn (x: int(> 0)): int and fn (x: int(< 0)): int
+  --> <input>:3:9
+   |
+ 3 | def o = overload (f, g)
+   |         ^^^^^^^^^^^^^^^
 ```
 
 ## Arrays of bounded scalars need 0 as default element
@@ -201,8 +242,12 @@ Ambiguous overloads of o: o(int) fits fn (x: int(> 0)): int and fn (x: int(< 0))
 def a = array of int(> 0) (3)
 ```
 
-```error
-No default element: array of int(> 0) does not include 0
+```diagnostic
+error[E0122]: No default element: array of int(> 0) does not include 0
+  --> <input>:1:9
+   |
+ 1 | def a = array of int(> 0) (3)
+   |         ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Arrays of bounded scalars including 0 zero-fill
@@ -335,8 +380,12 @@ def g = fn (c: char('n'..'z')): int -> (2)
 def o = overload (f, g)
 ```
 
-```error
-Ambiguous overloads of o: o(char) fits fn (c: char('a'..'m')): int and fn (c: char('n'..'z')): int
+```diagnostic
+error[E0108]: Ambiguous overloads of o: o(char) fits fn (c: char('a'..'m')): int and fn (c: char('n'..'z')): int
+  --> <input>:3:9
+   |
+ 3 | def o = overload (f, g)
+   |         ^^^^^^^^^^^^^^^
 ```
 
 ## Overloads accept a bounded byte argument
@@ -357,8 +406,13 @@ assert(o(b) + o("z") == 3)
 def x: int(0..9) = int(2.5)
 ```
 
-```error
-Type error: expected int(0..9), got int
+```diagnostic
+error[E0201]: Type error: expected int(0..9), got int
+  --> <input>:1:20
+   |
+ 1 | def x: int(0..9) = int(2.5)
+   |        --------- expected type declared here
+   |                    ^^^^^^^^
 ```
 
 ## Chained conditional definitions carry every branch value
@@ -419,8 +473,12 @@ assert(not f(3))
 def f = fn (b: byte(0..9)): bool -> (b == 300)
 ```
 
-```error
-Out-of-range comparison: byte(0..9) (range -128..127) compared with 300 using '==' is always false
+```diagnostic
+error[E0238]: Out-of-range comparison: byte(0..9) (range -128..127) compared with 300 using '==' is always false
+  --> <input>:1:38
+   |
+ 1 | def f = fn (b: byte(0..9)): bool -> (b == 300)
+   |                                      ^^^^^^^^ 'byte(0..9)' is always in -128..127 (always false)
 ```
 
 ## A string argument does not satisfy a bounded parameter
@@ -431,6 +489,10 @@ def f = fn (x: int(> 0)): int -> (x)
 f("a")
 ```
 
-```error
-Type error: expected int(> 0), got string
+```diagnostic
+error[E0201]: Type error: expected int(> 0), got string
+  --> <input>:2:3
+   |
+ 2 | f("a")
+   |   ^^^
 ```

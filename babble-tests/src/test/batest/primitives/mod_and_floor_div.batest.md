@@ -171,8 +171,12 @@ java.lang.ArithmeticException: / by zero
 def x = 1.5 % 2
 ```
 
-```error
-Not an integer: 1.5
+```diagnostic
+error[E0201]: Not an integer: 1.5
+  --> <input>:8:9
+   |
+ 8 | def x = 1.5 % 2
+   |         ^^^
 ```
 
 ## Floating-point operand rejected by floor division
@@ -182,8 +186,12 @@ Not an integer: 1.5
 def x = 1.5 // 2
 ```
 
-```error
-Not an integer: 1.5
+```diagnostic
+error[E0201]: Not an integer: 1.5
+  --> <input>:8:9
+   |
+ 8 | def x = 1.5 // 2
+   |         ^^^
 ```
 
 ## Function-local int power-of-two and non-negative dividend lowering
@@ -220,8 +228,12 @@ var fi = sccpI
 assert(fi(10, true) == 3 and fi(10, false) == 3)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:10:5
+   |
+10 |     if fl then ( a = -7; b = 3; d = 1; m = -1; t = 3 ) else ( a = -7; b = 3; d = 1; m = -1; t = 3 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Function-local branch-merged long divisors and constant folding
@@ -237,8 +249,12 @@ var fl2 = sccpL
 assert(fl2(10L, true) == 3L and fl2(10L, false) == 3L)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:10:5
+   |
+10 |     if fl then ( a = -7L; b = 3L; d = 1L; m = -1L; t = 3L ) else ( a = -7L; b = 3L; d = 1L; m = -1L; t = 3L )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Function-local branch-merged int zero divisor throws ArithmeticException
@@ -254,8 +270,12 @@ var fg = gzI
 fg(5, true)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:10:5
+   |
+10 |     if fl then ( z = 0 ) else ( z = 0 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```error
@@ -275,8 +295,12 @@ var fg = gzL
 fg(5L, false)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:10:5
+   |
+10 |     if fl then ( z = 0L ) else ( z = 0L )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```error

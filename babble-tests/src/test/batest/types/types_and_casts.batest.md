@@ -28,9 +28,18 @@ assert(red1.x == 4)
 assert(red2 == 3)
 ```
 
-```stderr
-Warning: Redundant cast: C
-Warning: Redundant cast: int
+```diagnostic
+warning[W0004]: Redundant cast: C
+  --> <input>:12:12
+   |
+12 | def red1 = c as C
+   |            ^^^^^^
+
+warning[W0004]: Redundant cast: int
+  --> <input>:13:12
+   |
+13 | def red2 = 3 as int
+   |            ^^^^^^^^
 ```
 
 ## Case 2
@@ -66,8 +75,12 @@ def d = D()
 def bad = d as I1
 ```
 
-```error
-Type error: expected I1, got D
+```diagnostic
+error[E0201]: Type error: expected I1, got D
+  --> <input>:12:11
+   |
+12 | def bad = d as I1
+   |           ^
 ```
 
 ## Error: Type error: expected int, got string
@@ -77,8 +90,12 @@ Type error: expected I1, got D
 def bad = "x" as int
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:11:11
+   |
+11 | def bad = "x" as int
+   |           ^^^
 ```
 
 ## Error: Type error: expected int, got Box
@@ -172,8 +189,12 @@ def checkClosure = fn (): int | string -> (
 assert(checkClosure() == 9)
 ```
 
-```stderr
-Warning: Redundant type test: int is always int
+```diagnostic
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:14:8
+   |
+14 |     if u is int then (
+   |        ^^^^^^^^ always true
 ```
 
 ## Default for 'a' binds outer b, skipping the later parameter b in the same list
@@ -204,8 +225,13 @@ def Box = class (def v: int) ( def log = ( println(this.v); 1 ) )
 def bad: fn (v: int): Box = Box
 ```
 
-```error
-Type error: expected (v: int): Box, got class Box
+```diagnostic
+error[E0201]: Type error: expected (v: int): Box, got class Box
+  --> <input>:12:29
+   |
+12 | def bad: fn (v: int): Box = Box
+   |          ---------------- expected type declared here
+   |                             ^^^
 ```
 
 ## Error: Type error: expected (): int, got io (): int
@@ -216,8 +242,12 @@ def p = fn io (): int -> ( println(1); 1 )
 def f: fn (): int = p
 ```
 
-```error
-Type error: expected (): int, got io (): int
+```diagnostic
+error[E0311]: Type error: expected (): int, got io (): int
+  --> <input>:12:21
+   |
+12 | def f: fn (): int = p
+   |                     ^
 ```
 
 ## Error: Type error: expected nothrow (): int, got io (): int
@@ -228,8 +258,12 @@ def imp = fn io (): int -> ( println(1); 1 )
 def bad: fn nothrow (): int = imp
 ```
 
-```error
-Type error: expected nothrow (): int, got io (): int
+```diagnostic
+error[E0307]: Type error: expected nothrow (): int, got io (): int
+  --> <input>:12:31
+   |
+12 | def bad: fn nothrow (): int = imp
+   |                               ^^^
 ```
 
 ## Error: Type error: expected (): any?, got java.lang.System.gc
@@ -239,8 +273,13 @@ Type error: expected nothrow (): int, got io (): int
 def bad: fn () = java.lang.System.gc
 ```
 
-```error
-Type error: expected (): any?, got java.lang.System.gc
+```diagnostic
+error[E0201]: Type error: expected (): any?, got java.lang.System.gc
+  --> <input>:11:18
+   |
+11 | def bad: fn () = java.lang.System.gc
+   |          ----- expected type declared here
+   |                  ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected (x: int): any?, got io (values: any?..., to:...
@@ -250,8 +289,12 @@ Type error: expected (): any?, got java.lang.System.gc
 def bad: fn (x: int) = print
 ```
 
-```error
-Type error: expected (x: int): any?, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+```diagnostic
+error[E0222]: Type error: expected (x: int): any?, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+  --> <input>:11:24
+   |
+11 | def bad: fn (x: int) = print
+   |                        ^^^^^
 ```
 
 ## Case 19
@@ -270,8 +313,12 @@ def stack = java.lang.Thread.currentThread().getStackTrace()
 stack.length = 5
 ```
 
-```error
-No such field in array of java.lang.StackTraceElement?: length (use size())
+```diagnostic
+error[E0232]: No such field in array of java.lang.StackTraceElement?: length (use size())
+  --> <input>:12:1
+   |
+12 | stack.length = 5
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No such name in array of java.lang.StackTraceElement?: missing
@@ -282,8 +329,12 @@ def stack = java.lang.Thread.currentThread().getStackTrace()
 def x = stack.missing
 ```
 
-```error
-No such name in array of java.lang.StackTraceElement?: missing
+```diagnostic
+error[E0232]: No such name in array of java.lang.StackTraceElement?: missing
+  --> <input>:12:9
+   |
+12 | def x = stack.missing
+   |         ^^^^^^^^^^^^^
 ```
 
 ## Error: Not a static field: java.awt.Point.x
@@ -293,8 +344,12 @@ No such name in array of java.lang.StackTraceElement?: missing
 def x = java.awt.Point.x
 ```
 
-```error
-Not a static field: java.awt.Point.x
+```diagnostic
+error[E0201]: Not a static field: java.awt.Point.x
+  --> <input>:11:9
+   |
+11 | def x = java.awt.Point.x
+   |         ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected string?, got (x: int): int
@@ -305,8 +360,12 @@ def st = java.io.StreamTokenizer(java.io.StringReader("a"))
 st.sval = fn (x: int) -> ( x )
 ```
 
-```error
-Type error: expected string?, got (x: int): int
+```diagnostic
+error[E0201]: Type error: expected string?, got (x: int): int
+  --> <input>:12:11
+   |
+12 | st.sval = fn (x: int) -> ( x )
+   |           ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 24

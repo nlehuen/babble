@@ -32,8 +32,14 @@ assert(not xor(Pair(true, true)) and xor(Pair(true, false)))
 assert(xor(Pair(false, true)) and not xor(Pair(false, false)))
 ```
 
-```stderr
-Warning: Duplicate adjacent match arms: body is identical to previous arm (combine patterns with '|')
+```diagnostic
+warning[W0014]: Duplicate adjacent match arms: body is identical to previous arm (combine patterns with '|')
+  --> <input>:12:5
+   |
+12 |     case is Pair(false, true) then (true)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ identical body to preceding 'case' arm
+   |
+   = help: merge both cases into an OR-pattern 'case P1 | P2 then'
 ```
 
 ## Exhaustive ADT alias and nullable union without else
@@ -131,9 +137,15 @@ def f = fn (b: bool): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: missing false.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing false
+  --> <input>:9:5
+   |
+ 9 | |     match b
+10 | |     case true then (1)
+   | |^
+   |
+   = help: add a matching arm for false or an 'else' branch
 ```
 
 ## Error: non-exhaustive nullable names missing null
@@ -146,9 +158,15 @@ def f = fn (x: int?): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: missing null.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing null
+  --> <input>:9:5
+   |
+ 9 | |     match x
+10 | |     case def n: int then (n)
+   | |^
+   |
+   = help: add a matching arm for null or an 'else' branch
 ```
 
 ## Error: non-exhaustive nullable names missing non-null type
@@ -161,9 +179,15 @@ def f = fn (x: int?): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: missing int.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing int
+  --> <input>:9:5
+   |
+ 9 | |     match x
+10 | |     case null then (0)
+   | |^
+   |
+   = help: add a matching arm for int or an 'else' branch
 ```
 
 ## Error: non-exhaustive ADT union names missing variant
@@ -176,9 +200,15 @@ def f = fn (s: Shape): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: missing Rect.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing Rect
+  --> <input>:9:5
+   |
+ 9 | |     match s
+10 | |     case is Circle(def r) then (r)
+   | |^
+   |
+   = help: add a matching arm for Rect or an 'else' branch
 ```
 
 ## Error: non-exhaustive nested record names missing tuple
@@ -192,9 +222,16 @@ def f = fn (p: Pair of (bool, bool)): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: missing Pair\(false, true\).*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing Pair(false, true)
+  --> <input>:9:5
+   |
+ 9 | |     match p
+10 | |     case is Pair(true, _) then (1)
+11 | |     case is Pair(false, false) then (2)
+   | |^
+   |
+   = help: add a matching arm for Pair(false, true) or an 'else' branch
 ```
 
 ## Error: non-exhaustive list names shortest uncovered length
@@ -208,9 +245,16 @@ def f = fn (xs: list of int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: missing list\(_, _\).*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing list(_, _)
+  --> <input>:9:5
+   |
+ 9 | |     match xs
+10 | |     case is list() then (0)
+11 | |     case is list(_) then (1)
+   | |^
+   |
+   = help: add a matching arm for list(_, _) or an 'else' branch
 ```
 
 ## Error: non-exhaustive open domain asks for else
@@ -224,9 +268,14 @@ def f = fn (n: int): string -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: add an else branch.*
+```diagnostic
+error[E0410]: Non-exhaustive match: add an else branch
+  --> <input>:9:5
+   |
+ 9 | |     match n
+10 | |     case 0 then ("z")
+11 | |     case 1 then ("o")
+   | |^
 ```
 
 ## Error: guarded case does not satisfy exhaustiveness
@@ -240,9 +289,16 @@ def f = fn (b: bool): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match: missing true.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing true
+  --> <input>:9:5
+   |
+ 9 | |     match b
+10 | |     case true if b then (1)
+11 | |     case false then (0)
+   | |^
+   |
+   = help: add a matching arm for true or an 'else' branch
 ```
 
 ## Error: unreachable duplicate constant arm
@@ -257,9 +313,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 1 then (20)
+   |     ^^^^^^^^^^^^^^^^
 ```
 
 ## Byte, short, and float range matching and subsumption
@@ -283,9 +342,12 @@ def bad = fn (s: short): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 5 then (2)
+   |     ^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable float range subsumed by earlier float range
@@ -300,9 +362,12 @@ def bad = fn (f: float): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 2.0f..5.0f then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable byte scalar inside earlier byte range
@@ -317,9 +382,12 @@ def bad = fn (b: byte): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 3 then (2)
+   |     ^^^^^^^^^^^^^^^
 ```
 
 ## Error: Or-pattern propagates impossible alternative type error
@@ -333,8 +401,12 @@ def bad = fn (n: int): int -> (
 )
 ```
 
-```error
-Impossible pattern: int cannot match "nope"
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match "nope"
+  --> <input>:10:15
+   |
+10 |     case 1 or "nope" then (1)
+   |               ^^^^^^
 ```
 
 ## Exclusive double range containment distinguishes interior from upper bound
@@ -361,9 +433,12 @@ def bad = fn (d: double): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 5.0 then (2)
+   |     ^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable exclusive double range subsumed by earlier inclusive range
@@ -378,9 +453,12 @@ def bad = fn (d: double): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 2.0..<5.0 then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable exclusive int range covered by union of earlier exclusive ranges
@@ -396,9 +474,12 @@ def bad = fn (n: int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:12:5
+   |
+12 |     case 2..<8 then (3)
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Sequence pattern on java.util.Collection supertype of List
@@ -427,9 +508,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 5 then (2)
+   |     ^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable sub-range shadowed by interval union
@@ -445,9 +529,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:12:5
+   |
+12 |     case 3..8 then (3)
+   |     ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable stepped range element
@@ -462,9 +549,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 4 then (2)
+   |     ^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable union type arm after earlier match
@@ -479,9 +569,12 @@ def f = fn (x: int | string): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case is int then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable sequence pattern shadowed by earlier rest
@@ -496,9 +589,12 @@ def f = fn (xs: list of bool): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case is list(true, false) then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable guarded arm after exhaustive prefix
@@ -513,9 +609,12 @@ def f = fn (b: bool): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:12:5
+   |
+12 |     case true if b then (3)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: impossible pattern on incompatible scrutinee type
@@ -529,9 +628,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Impossible pattern: int cannot match is string.*
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match is string
+  --> <input>:10:10
+   |
+10 |     case is string then (1)
+   |          ^^^^^^^^^
 ```
 
 ## Exhaustive match on null type and redundant second null case
@@ -560,9 +662,12 @@ def bad = fn (x: null): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case null then (2)
+   |     ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable is bool case after true and false
@@ -577,9 +682,12 @@ def bad = fn (b: bool): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:12:5
+   |
+12 |     case is bool then (3)
+   |     ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable Or-pattern when every alternative is already covered
@@ -595,9 +703,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:12:5
+   |
+12 |     case 1 or 2 then (3)
+   |     ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Range subsumption and scalar containment across char, long, and double
@@ -621,9 +732,12 @@ def f = fn (c: char): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 'm' then (2)
+   |     ^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable int range covered by union of earlier discrete ranges
@@ -639,9 +753,12 @@ def f = fn (n: int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:12:5
+   |
+12 |     case 2..8 then (3)
+   |     ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable long range subsumed by earlier wider long range
@@ -656,9 +773,12 @@ def f = fn (n: long): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 10L..20L then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unreachable double scalar inside earlier double range
@@ -673,9 +793,12 @@ def f = fn (d: double): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case 5.0 then (2)
+   |     ^^^^^^^^^^^^^^^^^
 ```
 
 ## Sequence exhaustiveness with exact lengths plus rest threshold
@@ -701,9 +824,16 @@ def sz = fn (xs: list of int): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match:.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing list(_)
+  --> <input>:9:5
+   |
+ 9 | |     match xs
+10 | |     case is list() then (0)
+11 | |     case is list(_, _, ...) then (2)
+   | |^
+   |
+   = help: add a matching arm for list(_) or an 'else' branch
 ```
 
 ## Nullable record match covers null and record fields exhaustively
@@ -731,9 +861,16 @@ def checkDesc = fn (c: java.lang.constant.ConstantDesc): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match:.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing PrimitiveClassDescImpl
+  --> <input>:9:5
+   |
+ 9 | |     match c
+10 | |     case is string then (1)
+11 | |     case is java.lang.Integer then (2)
+   | |^
+   |
+   = help: add a matching arm for PrimitiveClassDescImpl or an 'else' branch
 ```
 
 ## Error: unreachable enum case already covered by earlier Or-pattern
@@ -748,9 +885,12 @@ def score = fn (d: java.time.DayOfWeek): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:11:5
+   |
+11 |     case java.time.DayOfWeek.TUESDAY then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Union of two records matched exhaustively with field patterns and wildcards
@@ -783,9 +923,17 @@ def bad = fn (x: R1 | R2): int -> (
 )
 ```
 
-```error
-# error regex
-.*Non-exhaustive match:.*
+```diagnostic
+error[E0410]: Non-exhaustive match: missing R1(false, false)
+  --> <input>:11:5
+   |
+11 | |     match x
+12 | |     case is R1(true, _) then (1)
+13 | |     case is R1(false, true) then (2)
+14 | |     case is R2(_) then (3)
+   | |^
+   |
+   = help: add a matching arm for R1(false, false) or an 'else' branch
 ```
 
 ## Error: unreachable record pattern shadowed by earlier wildcard record arm
@@ -800,7 +948,10 @@ def bad = fn (x: R1): int -> (
 )
 ```
 
-```error
-# error regex
-.*Unreachable case: already matched by earlier case.*
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:12:5
+   |
+12 |     case is R1(true, false) then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

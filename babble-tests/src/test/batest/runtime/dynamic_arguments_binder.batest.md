@@ -102,8 +102,12 @@ def g: DynDup = coerce of (fn (x: int, a: int): int)(fPlain)
 g(1, a: 2)
 ```
 
-```error
-Parameter given twice: a
+```diagnostic
+error[E0201]: Parameter given twice: a
+  --> <input>:19:1
+   |
+19 | g(1, a: 2)
+   | ^^^^^^^^^^
 ```
 
 ## Dynamic named call rejects positional argument after out-of-position named argument

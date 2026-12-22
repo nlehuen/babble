@@ -525,8 +525,12 @@ assert(f(10) == 10 and f(2) == 3)
 zz = 3
 ```
 
-```error
-No such name: zz
+```diagnostic
+error[E0101]: No such name: zz
+  --> <input>:1:1
+   |
+ 1 | zz = 3
+   | ^^
 ```
 
 ## Assigning an undeclared name inside a call argument fails as No such name
@@ -537,8 +541,12 @@ def g = fn (a: int): int -> (a)
 println(g(zz = 3))
 ```
 
-```error
-No such name: zz
+```diagnostic
+error[E0101]: No such name: zz
+  --> <input>:2:11
+   |
+ 2 | println(g(zz = 3))
+   |           ^^
 ```
 
 ## Match double range pattern agrees across all modes on -0.0 and NaN
@@ -688,10 +696,30 @@ assert("a.b".split(".").size() == 0)
 for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) do (println("" + x))
 ```
 
-```stderr
-Warning: Floating-point literal loses precision as double: rounds to '4.9E-324'
-Warning: Floating-point literal loses precision as double: rounds to '9.9E-324'
-Warning: Floating-point literal loses precision as double: rounds to '9.9E-323'
+```diagnostic
+warning[W0009]: Floating-point literal loses precision as double: rounds to '4.9E-324'
+  --> <input>:1:15
+   |
+ 1 | for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) do (println("" + x))
+   |               ^^^^^^^^ cannot be represented with this precision in 64-bit double
+   |
+   = help: write '4.9E-324'
+
+warning[W0009]: Floating-point literal loses precision as double: rounds to '9.9E-324'
+  --> <input>:1:25
+   |
+ 1 | for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) do (println("" + x))
+   |                         ^^^^^^^^ cannot be represented with this precision in 64-bit double
+   |
+   = help: write '9.9E-324'
+
+warning[W0009]: Floating-point literal loses precision as double: rounds to '9.9E-323'
+  --> <input>:1:35
+   |
+ 1 | for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) do (println("" + x))
+   |                                   ^^^^^^^^ cannot be represented with this precision in 64-bit double
+   |
+   = help: write '9.9E-323'
 ```
 
 ```stdout
@@ -778,8 +806,14 @@ def f = fn (): int -> (
 println(f())
 ```
 
-```stderr
-Warning: Division by zero: always throws java.lang.ArithmeticException
+<!-- # QUESTIONABLE: Division/modulo by zero is misclassified as W0004 (Redundant null check or always-true type test) -->
+
+```diagnostic
+warning[W0004]: Division by zero: always throws java.lang.ArithmeticException
+  --> <input>:3:11
+   |
+ 3 |     case (1 // 0) or 1 then (42)
+   |           ^^^^^^
 ```
 
 ```error
@@ -942,8 +976,12 @@ def z = 0
 println(f(z))
 ```
 
-```stderr
-Warning: Variable 'x' is assigned or updated, but its value is never read
+```diagnostic
+warning[W0017]: Variable 'x' is assigned or updated, but its value is never read
+  --> <input>:2:11
+   |
+ 2 |     try ( var x = 10; x //= d; 1 ) catch _ ( 99 )
+   |           ^^^^^^^^^^ modified but never read
 ```
 
 ```stdout
@@ -963,8 +1001,12 @@ def z = 0
 println(f(z))
 ```
 
-```stderr
-Warning: Variable 'x' is assigned or updated, but its value is never read
+```diagnostic
+warning[W0017]: Variable 'x' is assigned or updated, but its value is never read
+  --> <input>:2:15
+   |
+ 2 |     def _ = ( var x = 10; x //= d; 1 )
+   |               ^^^^^^^^^^ modified but never read
 ```
 
 ```error

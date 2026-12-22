@@ -41,8 +41,12 @@ assert(fStr("  abc ", java.util.Locale.ROOT) == 5)
 def badParse = fn nothrow (s: string): int -> ( int(s) )
 ```
 
-```error
-Function badParse declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function badParse declared nothrow violates nothrow guarantee
+  --> <input>:1:16
+   |
+ 1 | def badParse = fn nothrow (s: string): int -> ( int(s) )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function badCharAt declared nothrow violates nothrow guarantee
@@ -52,8 +56,12 @@ Function badParse declared nothrow violates nothrow guarantee
 def badCharAt = fn nothrow (s: string): char -> ( s.charAt(0) )
 ```
 
-```error
-Function badCharAt declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function badCharAt declared nothrow violates nothrow guarantee
+  --> <input>:1:17
+   |
+ 1 | def badCharAt = fn nothrow (s: string): char -> ( s.charAt(0) )
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function badBang declared nothrow violates nothrow guarantee
@@ -63,8 +71,12 @@ Function badCharAt declared nothrow violates nothrow guarantee
 def badBang = fn nothrow (x: int?): int -> ( x! )
 ```
 
-```error
-Function badBang declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function badBang declared nothrow violates nothrow guarantee
+  --> <input>:1:15
+   |
+ 1 | def badBang = fn nothrow (x: int?): int -> ( x! )
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 6
@@ -146,8 +158,21 @@ def badPureList = fn (): list of int -> (
 )
 ```
 
-```error
-Function badPureList violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function badPureList violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:2:19
+   |
+ 2 | | def badPureList = fn (): list of int -> (
+ 3 | |     g.add(3)
+ 4 | |     g
+ 5 | | )
+   | |^
+
+error[E0301]: Cannot mutate external object in pure function (mut Java method g.add): mark function as io
+  --> <input>:3:5
+   |
+ 3 |     g.add(3)
+   |     ^^^^^^^^
 ```
 
 ## Error: Cannot mutate parameter xs (mut Java method xs.add): mark parameter ...
@@ -157,8 +182,12 @@ Function badPureList violates pure guarantee (performs I/O or external mutation)
 def badMut = fn (xs: list of int) -> ( xs.add(1) )
 ```
 
-```error
-Cannot call mut method add on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method add on const borrowed value
+  --> <input>:1:40
+   |
+ 1 | def badMut = fn (xs: list of int) -> ( xs.add(1) )
+   |                                        ^^^^^^^^^
 ```
 
 ## Case 14
@@ -188,8 +217,12 @@ def badSubMut = fn (xs: list of int) -> (
 )
 ```
 
-```error
-Cannot call mut method add on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method add on const borrowed value
+  --> <input>:3:5
+   |
+ 3 |     sub.add(99)
+   |     ^^^^^^^^^^^
 ```
 
 ## Error: Borrowed parameter xs escapes via outer variable sink: mark paramete...
@@ -202,8 +235,12 @@ def badSubEscape = fn io (xs: list of int) -> (
 )
 ```
 
-```error
-Borrowed parameter xs escapes via outer variable sink: mark parameter as shared xs
+```diagnostic
+error[E0304]: Borrowed parameter xs escapes via outer variable sink: mark parameter as shared xs
+  --> <input>:3:5
+   |
+ 3 |     sink = xs.subList(0, 1)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Cannot mutate parameter m (mut Java method ks.remove): mark paramete...
@@ -216,8 +253,12 @@ def badKeySetMut = fn (m: map of (string, int)) -> (
 )
 ```
 
-```error
-Cannot call mut method remove on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method remove on const borrowed value
+  --> <input>:3:5
+   |
+ 3 |     ks.remove("a")
+   |     ^^^^^^^^^^^^^^
 ```
 
 ## Error: Function badGet declared nothrow violates nothrow guarantee
@@ -227,8 +268,12 @@ Cannot call mut method remove on const borrowed value
 def badGet = fn nothrow (xs: list of int): int -> ( xs.get(0) )
 ```
 
-```error
-Function badGet declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function badGet declared nothrow violates nothrow guarantee
+  --> <input>:1:14
+   |
+ 1 | def badGet = fn nothrow (xs: list of int): int -> ( xs.get(0) )
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function badCap declared nothrow violates nothrow guarantee
@@ -238,8 +283,12 @@ Function badGet declared nothrow violates nothrow guarantee
 def badCap = fn nothrow (): list of int -> ( list of int (capacity: 4) )
 ```
 
-```error
-Function badCap declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function badCap declared nothrow violates nothrow guarantee
+  --> <input>:1:14
+   |
+ 1 | def badCap = fn nothrow (): list of int -> ( list of int (capacity: 4) )
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Mutable entry with fresh unique vs borrowed element

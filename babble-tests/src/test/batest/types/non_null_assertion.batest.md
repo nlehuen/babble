@@ -34,8 +34,12 @@ Type error: expected string, got null
 def x = null!
 ```
 
-```error
-Type error: expected any, got null
+```diagnostic
+error[E0201]: Type error: expected any, got null
+  --> <input>:1:9
+   |
+ 1 | def x = null!
+   |         ^^^^
 ```
 
 ## Non-null assertion can throw at runtime and therefore violates nothrow
@@ -48,8 +52,14 @@ def f = fn nothrow (s: string?): string -> (
 assert(f("ok") == "ok")
 ```
 
-```error
-Function f declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function f declared nothrow violates nothrow guarantee
+  --> <input>:1:9
+   |
+ 1 | | def f = fn nothrow (s: string?): string -> (
+ 2 | |     s!
+ 3 | | )
+   | |^
 ```
 
 ## Redundant non-null assertion on a non-nullable value warns and evaluates to the value
@@ -60,6 +70,10 @@ def n: int = 42
 assert(n! == 42)
 ```
 
-```stderr
-Warning: Redundant non-null assertion: int
+```diagnostic
+warning[W0004]: Redundant non-null assertion: int
+  --> <input>:2:8
+   |
+ 2 | assert(n! == 42)
+   |        ^^
 ```

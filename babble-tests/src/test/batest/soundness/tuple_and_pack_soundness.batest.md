@@ -21,9 +21,12 @@ def t = tuple(b)
 print("PWNED!")
 ```
 
-```error
-# error regex
-.*Cannot implicitly freeze.*
+```diagnostic
+error[E0201]: Cannot implicitly freeze named binding b; use freeze(move(b))
+  --> <input>:4:15
+   |
+ 4 | def t = tuple(b)
+   |               ^
 ```
 
 ## Cannot launder mut tuple of mut Box into const shared tuple
@@ -36,9 +39,18 @@ def ct: shared tuple of (Box) = mt
 print("PWNED!")
 ```
 
-```error
-# error regex
-.*Type error.*|.*Cannot pass.*|.*mut.*
+```diagnostic
+error[E0306]: Cannot transfer mut borrowed to const shared (local ct)
+  --> <input>:5:1
+   |
+ 5 | def ct: shared tuple of (Box) = mt
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0209]: Type error: expected tuple of (Box), got tuple of (mut Box)
+  --> <input>:5:33
+   |
+ 5 | def ct: shared tuple of (Box) = mt
+   |                                 ^^
 ```
 
 ## Cannot launder mut Box via tuple spread into const shared tuple
@@ -51,9 +63,24 @@ def ct: shared tuple of (Box) = tuple(...mt)
 print("PWNED!")
 ```
 
-```error
-# error regex
-.*Type error.*|.*Cannot.*|.*mut.*
+```diagnostic
+error[E0312]: Cannot freeze: reaches a non-unique value
+  --> <input>:5:1
+   |
+ 5 | def ct: shared tuple of (Box) = tuple(...mt)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0209]: Type error: expected tuple of (Box), got tuple of (mut Box)
+  --> <input>:5:33
+   |
+ 5 | def ct: shared tuple of (Box) = tuple(...mt)
+   |                                 ^^^^^^^^^^^^
+
+error[E0306]: Cannot pass mut borrowed value to const shared parameter
+  --> <input>:5:42
+   |
+ 5 | def ct: shared tuple of (Box) = tuple(...mt)
+   |                                          ^^
 ```
 
 ## Cannot mutate Box extracted via match from const borrowed tuple
@@ -66,8 +93,18 @@ def f = fn (t: tuple of (Box, int)): int -> (
 print("PWNED!")
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter t (field assignment .v): mark parameter as mut t
+  --> <input>:4:43
+   |
+ 4 |     match t case is tuple(def b, _) then (b.v = 9; b.v)
+   |                                           ^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:4:43
+   |
+ 4 |     match t case is tuple(def b, _) then (b.v = 9; b.v)
+   |                                           ^^^^^^^
 ```
 
 ## Cannot mutate Box extracted via match rest tail from const borrowed tuple
@@ -80,8 +117,18 @@ def f = fn (t: tuple of (int, Box)): int -> (
 print("PWNED!")
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter t (field assignment .v): mark parameter as mut t
+  --> <input>:4:49
+   |
+ 4 |     match t case is tuple(_, ...def tail) then (tail.get(0).v = 9; 1)
+   |                                                 ^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:4:49
+   |
+ 4 |     match t case is tuple(_, ...def tail) then (tail.get(0).v = 9; 1)
+   |                                                 ^^^^^^^^^^^^^^^^^
 ```
 
 ## Cannot launder named mut unique Box into memoized function
@@ -94,8 +141,12 @@ m(b)
 print("PWNED!")
 ```
 
-```error
-Cannot implicitly freeze named binding b; use freeze(move(b))
+```diagnostic
+error[E0201]: Cannot implicitly freeze named binding b; use freeze(move(b))
+  --> <input>:5:3
+   |
+ 5 | m(b)
+   |   ^
 ```
 
 ## Cannot smuggle io callback via compose into pure function or memo
@@ -108,9 +159,12 @@ def pureBad = fn (): int -> (c(1))
 pureBad()
 ```
 
-```error
-# error regex
-.*violates pure guarantee.*
+```diagnostic
+error[E0301]: Function pureBad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:5:15
+   |
+ 5 | def pureBad = fn (): int -> (c(1))
+   |               ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cannot smuggle io callback via partial into pure function
@@ -123,9 +177,12 @@ def pureBad = fn (): int -> (p(2))
 pureBad()
 ```
 
-```error
-# error regex
-.*violates pure guarantee.*
+```diagnostic
+error[E0301]: Function pureBad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:5:15
+   |
+ 5 | def pureBad = fn (): int -> (p(2))
+   |               ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cannot smuggle io callback into Memo or MemoFix class
@@ -137,9 +194,12 @@ def m = func.Memo of (tuple of (int), int) (pwn)
 m.apply(1)
 ```
 
-```error
-# error regex
-.*Type error.*io.*
+```diagnostic
+error[E0311]: Type error: expected (p0: int): int, got io (x: int): int
+  --> <input>:4:45
+   |
+ 4 | def m = func.Memo of (tuple of (int), int) (pwn)
+   |                                             ^^^
 ```
 
 ## Cannot smuggle io step callback into MemoFix class
@@ -154,9 +214,14 @@ def mf = func.MemoFix of (tuple of (int), int) (
 mf.apply(1)
 ```
 
-```error
-# error regex
-.*Type error.*io.*
+```diagnostic
+error[E0209]: Type error: expected (p0: mut MemoFix(tuple of (int), int), p1: int): int, got io (self: mut MemoFix(tuple of (int), int), n: int): int
+  --> <input>:4:5
+   |
+ 4 | |     fn io (self: mut func.MemoFix of (tuple of (int), int), n: int): int -> (
+ 5 | |         print("PWNED!"); n
+ 6 | |     )
+   | |^
 ```
 
 ## Cannot smuggle io callback via interface method into memo
@@ -169,9 +234,18 @@ def i: I = C()
 func.memo(fn (x: int): int -> (i.run(x)))(1)
 ```
 
-```error
-# error regex
-.*violates pure guarantee.*
+```diagnostic
+error[E0301]: Function violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:6:11
+   |
+ 6 | func.memo(fn (x: int): int -> (i.run(x)))(1)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0311]: Type error: expected (p0: int): int, got io (x: int): int
+  --> <input>:6:11
+   |
+ 6 | func.memo(fn (x: int): int -> (i.run(x)))(1)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cannot smuggle volatile identity hashCode through nested tuple in list toString
@@ -182,9 +256,12 @@ def pureF = fn (b: shared Box): string -> (list(tuple(b)).toString())
 print("PWNED!")
 ```
 
-```error
-# error regex
-.*violates pure guarantee.*|.*volatile.*|.*deterministic.*|.*identity.*
+```diagnostic
+error[E0302]: Function pureF violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:3:13
+   |
+ 3 | def pureF = fn (b: shared Box): string -> (list(tuple(b)).toString())
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## BorrowLiveness rejects move of tuple while iterator is live
@@ -199,9 +276,12 @@ it.next()
 print("PWNED!")
 ```
 
-```error
-# error regex
-.*borrowed.*|.*live.*
+```diagnostic
+error[E0306]: Cannot move t: variable is not unique (mut borrowed)
+  --> <input>:6:15
+   |
+ 6 | def t2 = move(t)
+   |               ^
 ```
 
 ## Cannot spread non-tuple value into generic variadic pack
@@ -213,9 +293,12 @@ f(...list(1, 2))
 print("PWNED!")
 ```
 
-```error
-# error regex
-.*cannot spread non-tuple.*
+```diagnostic
+error[E0222]: Type error: cannot spread non-tuple value of type list(int) into variadic pack parameter
+  --> <input>:4:6
+   |
+ 4 | f(...list(1, 2))
+   |      ^^^^^^^^^^
 ```
 
 ## Memo caches null keys and null results across repeated calls
@@ -306,8 +389,12 @@ def b: tuple of (int | string) = tuple("x")
 a.compareTo(b)
 ```
 
-```error
-No such name in tuple of (int | string): compareTo
+```diagnostic
+error[E0209]: No such name in tuple of (int | string): compareTo
+  --> <input>:5:1
+   |
+ 5 | a.compareTo(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Variadic pack tuple rejects ordering against incompatible concrete tuple (BIP032 round 27)
@@ -318,8 +405,12 @@ def f of (A...: int) = fn (a: tuple of (A...), b: tuple of (string)): bool -> (a
 f(tuple(1), tuple("x"))
 ```
 
-```error
-Not comparable: a and b
+```diagnostic
+error[E0232]: Not comparable: a and b
+  --> <input>:3:80
+   |
+ 3 | def f of (A...: int) = fn (a: tuple of (A...), b: tuple of (string)): bool -> (a < b)
+   |                                                                                ^^^^^
 ```
 
 ## A spread tuple element bound to a calling parameter forwards its io effect (BIP032 round 29)
@@ -331,8 +422,12 @@ def pureRun = fn (t: tuple of (int, fn io (): int)): int -> (hof(...t))
 println(pureRun(tuple(1, fn io (): int -> (print("PWNED!"); 0))))
 ```
 
-```error
-Function pureRun violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function pureRun violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:4:15
+   |
+ 4 | def pureRun = fn (t: tuple of (int, fn io (): int)): int -> (hof(...t))
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## A spread tuple element bound to a calling parameter forwards its global mutation (BIP032 round 29)
@@ -346,8 +441,12 @@ println(pureRun(tuple(1, fn io (): int -> (b.v = 5; b.v))))
 println(b.v)
 ```
 
-```error
-Function pureRun violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function pureRun violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:5:15
+   |
+ 5 | def pureRun = fn (t: tuple of (int, fn io (): int)): int -> (hof(...t))
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## A frozen spread tuple element bound to a later mut parameter is rejected (BIP032 round 29)
@@ -364,8 +463,12 @@ println(pureRun(tuple(1, fb)))
 println(fb.v)
 ```
 
-```error
-Cannot pass const borrowed value to mut borrowed parameter
+```diagnostic
+error[E0306]: Cannot pass const borrowed value to mut borrowed parameter
+  --> <input>:5:67
+   |
+ 5 | def pureRun = fn (t: tuple of (int, shared Box)): int -> (bump(...t))
+   |                                                                   ^
 ```
 
 ## Testing a tuple of a function type with is is rejected like a bare function type (BIP032 round 29)
@@ -378,8 +481,20 @@ def f = fn (x: any): int -> (
 println(f(tuple(fn (s: string): int -> (s.length()))))
 ```
 
-```error
-Cannot test a function type with 'is'
+<!-- # QUESTIONABLE: Rejected 'is'/match type test (E0230) cascades into confusing E0212 (Not a scope) on un-narrowed any -->
+
+```diagnostic
+error[E0230]: Cannot test a function type with 'is'
+  --> <input>:4:13
+   |
+ 4 |     if x is tuple of (fn (n: int): int) then (x.get(0)(1)) else (-1)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0212]: Not a scope: x
+  --> <input>:4:47
+   |
+ 4 |     if x is tuple of (fn (n: int): int) then (x.get(0)(1)) else (-1)
+   |                                               ^^^^^
 ```
 
 ## A match type pattern on a tuple of a function type is rejected like a bare function type (BIP032 round 29)
@@ -394,8 +509,12 @@ def f = fn (x: any): int -> (
 println(f(tuple(fn (s: string): int -> (s.length()))))
 ```
 
-```error
-Cannot test a function type with 'is'
+```diagnostic
+error[E0230]: Cannot test a function type with 'is'
+  --> <input>:5:17
+   |
+ 5 |     case def t: tuple of (fn (n: int): int) then (t.get(0)(1))
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Casting to a tuple of a function type is rejected like a cast to a bare function type (BIP032 round 29)
@@ -406,8 +525,12 @@ def f = fn (x: any): int -> ((x as tuple of (fn (n: int): int)).get(0)(1))
 println(f(tuple(fn (s: string): int -> (s.length()))))
 ```
 
-```error
-Cannot cast to a function type
+```diagnostic
+error[E0230]: Cannot cast to a function type
+  --> <input>:3:36
+   |
+ 3 | def f = fn (x: any): int -> ((x as tuple of (fn (n: int): int)).get(0)(1))
+   |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Casting to a tuple of an array of string warns that the element nullness is unchecked (BIP032 round 29)
@@ -418,9 +541,12 @@ def f = fn (x: any): int -> ((x as tuple of (array of string)).get(0).size())
 assert(f(tuple(array.of("ab"))) == 1)
 ```
 
-```stderr
-# stderr regex
-Warning: Unchecked cast: tuple of \(array of string\)
+```diagnostic
+warning[W0003]: Unchecked cast: tuple of (array of string)
+  --> <input>:3:31
+   |
+ 3 | def f = fn (x: any): int -> ((x as tuple of (array of string)).get(0).size())
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading a one-int tuple into a long parameter is rejected (BIP032 round 29)
@@ -431,8 +557,12 @@ def f = fn (a: long): long -> (a + 1)
 assert(f(...tuple(1)) == 2L)
 ```
 
-```error
-Type error: cannot convert spread tuple element int to parameter a: long (convert the element explicitly)
+```diagnostic
+error[E0222]: Type error: cannot convert spread tuple element int to parameter a: long (convert the element explicitly)
+  --> <input>:4:13
+   |
+ 4 | assert(f(...tuple(1)) == 2L)
+   |             ^^^^^^^^
 ```
 
 ## Spreading a mixed double and int tuple into double parameters is rejected (BIP032 round 29)
@@ -443,8 +573,12 @@ def f = fn (a: double, b: double): double -> (a + b)
 assert(f(...tuple(1.0, 2)) == 3.0)
 ```
 
-```error
-Type error: cannot convert spread tuple element int to parameter b: double (convert the element explicitly)
+```diagnostic
+error[E0222]: Type error: cannot convert spread tuple element int to parameter b: double (convert the element explicitly)
+  --> <input>:4:13
+   |
+ 4 | assert(f(...tuple(1.0, 2)) == 3.0)
+   |             ^^^^^^^^^^^^^
 ```
 
 ## Spreading a named int tuple into double parameters is rejected (BIP032 round 29)
@@ -456,8 +590,18 @@ def t = tuple(1, 2)
 assert(f(...t) == 3.0)
 ```
 
-```error
-Type error: cannot convert spread tuple element int to parameter a: double (convert the element explicitly)
+```diagnostic
+error[E0222]: Type error: cannot convert spread tuple element int to parameter a: double (convert the element explicitly)
+  --> <input>:5:13
+   |
+ 5 | assert(f(...t) == 3.0)
+   |             ^
+
+error[E0222]: Type error: cannot convert spread tuple element int to parameter b: double (convert the element explicitly)
+  --> <input>:5:13
+   |
+ 5 | assert(f(...t) == 3.0)
+   |             ^
 ```
 
 ## Spreading an int tuple after a leading argument into a method's double parameter is rejected (BIP032 round 29)
@@ -470,8 +614,12 @@ def C = class () (
 assert(C().m("x", ...tuple(1)) == 2.0)
 ```
 
-```error
-Type error: cannot convert spread tuple element int to parameter a: double (convert the element explicitly)
+```diagnostic
+error[E0222]: Type error: cannot convert spread tuple element int to parameter a: double (convert the element explicitly)
+  --> <input>:6:22
+   |
+ 6 | assert(C().m("x", ...tuple(1)) == 2.0)
+   |                      ^^^^^^^^
 ```
 
 ## Spreading an int tuple into a record constructor's double fields is rejected (BIP032 round 29)
@@ -483,8 +631,18 @@ def p = P(...tuple(1, 2))
 assert(p.x + p.y == 3.0)
 ```
 
-```error
-Type error: cannot convert spread tuple element int to parameter x: double (convert the element explicitly)
+```diagnostic
+error[E0222]: Type error: cannot convert spread tuple element int to parameter x: double (convert the element explicitly)
+  --> <input>:4:14
+   |
+ 4 | def p = P(...tuple(1, 2))
+   |              ^^^^^^^^^^^
+
+error[E0222]: Type error: cannot convert spread tuple element int to parameter y: double (convert the element explicitly)
+  --> <input>:4:14
+   |
+ 4 | def p = P(...tuple(1, 2))
+   |              ^^^^^^^^^^^
 ```
 
 ## Spreading an int tuple into a double or string parameter is rejected (BIP032 round 29)
@@ -495,8 +653,12 @@ def f = fn (a: double | string): string -> ("" + a)
 assert(f(...tuple(1)) == "1.0")
 ```
 
-```error
-Type error: cannot convert spread tuple element int to parameter a: double | string (convert the element explicitly)
+```diagnostic
+error[E0222]: Type error: cannot convert spread tuple element int to parameter a: double | string (convert the element explicitly)
+  --> <input>:4:13
+   |
+ 4 | assert(f(...tuple(1)) == "1.0")
+   |             ^^^^^^^^
 ```
 
 ## Spreading a mixed tuple into a generic function whose type argument joins to double is rejected (BIP032 round 29)
@@ -508,8 +670,12 @@ def r: double = f(...tuple(1, 2.5))
 assert(r == 2.5)
 ```
 
-```error
-Type error: cannot convert spread tuple element int to parameter a: double (convert the element explicitly)
+```diagnostic
+error[E0222]: Type error: cannot convert spread tuple element int to parameter a: double (convert the element explicitly)
+  --> <input>:4:22
+   |
+ 4 | def r: double = f(...tuple(1, 2.5))
+   |                      ^^^^^^^^^^^^^
 ```
 
 ## Spreading exactly typed or boxable elements still binds them (BIP032 round 29)

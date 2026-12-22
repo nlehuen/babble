@@ -398,8 +398,16 @@ def f = fn (c: Color): int -> (
 )
 ```
 
-```error
-Non-exhaustive match: missing Color.BLUE
+```diagnostic
+error[E0410]: Non-exhaustive match: missing Color.BLUE
+  --> <input>:3:5
+   |
+ 3 | |     match c
+ 4 | |     case Color.RED then (1)
+ 5 | |     case Color.GREEN then (2)
+   | |^
+   |
+   = help: add a matching arm for Color.BLUE or an 'else' branch
 ```
 
 ## Compile-time diagnostic: `float` / `double` backing type rejected
@@ -409,8 +417,12 @@ Non-exhaustive match: missing Color.BLUE
 def Bad = enum of double ( def A = 1.0 )
 ```
 
-```error
-Enum backing type cannot be float or double: double
+```diagnostic
+error[E0123]: Enum backing type cannot be float or double: double
+  --> <input>:1:19
+   |
+ 1 | def Bad = enum of double ( def A = 1.0 )
+   |                   ^^^^^^
 ```
 
 ## Compile-time diagnostic: cross-integral duplicate literal
@@ -423,8 +435,12 @@ def Bad = enum of int | long (
 )
 ```
 
-```error
-Duplicate enum value: 1 (already used by A). To define an alias, write 'def B = A'
+```diagnostic
+error[E0102]: Duplicate enum value: 1 (already used by A). To define an alias, write 'def B = A'
+  --> <input>:3:13
+   |
+ 3 |     def B = 1L
+   |             ^^
 ```
 
 ## Compile-time diagnostic: capture rejected
@@ -437,8 +453,14 @@ def make = fn (x: int) -> (
 )
 ```
 
-```error
-Enum cannot capture enclosing variable: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum cannot capture enclosing variable: x
+  --> <input>:2
+   |
+ 2 |     def E = enum of int ( def A = x )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Value-backed `byte` and `short` enums
@@ -537,8 +559,14 @@ assert(Op.ADD1.andThen(Op.ADD10).applyAsInt(5) == 16)
 def Empty = enum ()
 ```
 
-```error
-Enum must declare at least one constant
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum must declare at least one constant
+  --> <input>:1
+   |
+ 1 | def Empty = enum ()
+   | ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: `var` field in enum body rejected
@@ -548,8 +576,14 @@ Enum must declare at least one constant
 def Bad = enum ( def A; var x = 1 )
 ```
 
-```error
-Enum cannot declare mutable fields: x
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum cannot declare mutable fields: x
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def A; var x = 1 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: `init` constructor in enum body rejected
@@ -559,8 +593,14 @@ Enum cannot declare mutable fields: x
 def Bad = enum ( def A; init () -> ( null ) )
 ```
 
-```error
-Enum cannot declare init constructors
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum cannot declare init constructors
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def A; init () -> ( null ) )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: `private` constant rejected
@@ -570,8 +610,14 @@ Enum cannot declare init constructors
 def Bad = enum ( private def A )
 ```
 
-```error
-Enum constant cannot be private: A
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum constant cannot be private: A
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( private def A )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: type annotation on enum constant rejected
@@ -581,8 +627,14 @@ Enum constant cannot be private: A
 def Bad = enum of int ( def A: int = 1 )
 ```
 
-```error
-Enum constant cannot have a type annotation: A
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum constant cannot have a type annotation: A
+  --> <input>:1
+   |
+ 1 | def Bad = enum of int ( def A: int = 1 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: reserved member name rejected
@@ -592,8 +644,14 @@ Enum constant cannot have a type annotation: A
 def Bad = enum ( def ordinal )
 ```
 
-```error
-Enum constant cannot use reserved member name: ordinal
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum constant cannot use reserved member name: ordinal
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def ordinal )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: overriding built-in `equals` rejected
@@ -606,8 +664,14 @@ def Bad = enum (
 )
 ```
 
-```error
-Cannot override built-in enum method: equals
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Cannot override built-in enum method: equals
+  --> <input>:3
+   |
+ 3 |     def equals = fn (o: any?): bool -> ( false )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: `mut` method on enum rejected
@@ -620,8 +684,14 @@ def Bad = enum (
 )
 ```
 
-```error
-Enum method cannot be mut: bump
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum method cannot be mut: bump
+  --> <input>:3
+   |
+ 3 |     def bump = fn mut (): int -> ( 1 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: forward reference to later constant rejected
@@ -634,8 +704,14 @@ def Bad = enum of int (
 )
 ```
 
-```error
-Cannot reference enum constant before its declaration: B
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0201]: Cannot reference enum constant before its declaration: B
+  --> <input>:2
+   |
+ 2 |     def A = B.value
+   |     ^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: mutable backing type rejected
@@ -645,8 +721,12 @@ Cannot reference enum constant before its declaration: B
 def Bad = enum of mut list of int ( def A = list(1) )
 ```
 
-```error
-Enum backing type must be const shared: mutlistofint
+```diagnostic
+error[E0123]: Enum backing type must be const shared: mutlistofint
+  --> <input>:1:19
+   |
+ 1 | def Bad = enum of mut list of int ( def A = list(1) )
+   |                   ^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: `any` backing type rejected
@@ -656,8 +736,12 @@ Enum backing type must be const shared: mutlistofint
 def Bad = enum of any ( def A = 1 )
 ```
 
-```error
-Enum backing type must be deeply immutable: any
+```diagnostic
+error[E0123]: Enum backing type must be deeply immutable: any
+  --> <input>:1:19
+   |
+ 1 | def Bad = enum of any ( def A = 1 )
+   |                   ^^^
 ```
 
 ## Compile-time diagnostic: symbolic constant with value rejected
@@ -667,8 +751,14 @@ Enum backing type must be deeply immutable: any
 def Bad = enum ( def A = 1 )
 ```
 
-```error
-Symbolic enum constant cannot have a value: A. Add 'of <type>' to the enum declaration or refer to an existing constant to define an alias
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Symbolic enum constant cannot have a value: A. Add 'of <type>' to the enum declaration or refer to an existing constant to define an alias
+  --> <input>:1
+   |
+ 1 | def Bad = enum ( def A = 1 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: value-backed constant without value rejected
@@ -678,8 +768,14 @@ Symbolic enum constant cannot have a value: A. Add 'of <type>' to the enum decla
 def Bad = enum of int ( def A )
 ```
 
-```error
-Enum constant A must specify a value of type int
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0123]: Enum constant A must specify a value of type int
+  --> <input>:1
+   |
+ 1 | def Bad = enum of int ( def A )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compile-time diagnostic: direct enum instantiation rejected
@@ -690,8 +786,12 @@ def Color = enum ( def RED; def BLUE )
 def x = Color()
 ```
 
-```error
-Cannot instantiate enum: Color. Use enum constants or Color.fromValue(...)
+```diagnostic
+error[E0222]: Cannot instantiate enum: Color. Use enum constants or Color.fromValue(...)
+  --> <input>:2:9
+   |
+ 2 | def x = Color()
+   |         ^^^^^^^
 ```
 
 ## Compile-time diagnostic: non-pure constant initializer rejected
@@ -702,6 +802,10 @@ def side = fn io (): int -> ( println("hi"); 1 )
 def Bad = enum of int ( def A = side() )
 ```
 
-```error
-Enum constant initializer must be pure: A
+```diagnostic
+error[E0123]: Enum constant initializer must be pure: A
+  --> <input>:2:33
+   |
+ 2 | def Bad = enum of int ( def A = side() )
+   |                                 ^^^^^^
 ```

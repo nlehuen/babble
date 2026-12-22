@@ -47,8 +47,12 @@ in 3
 def bad: fn (x: int): int = compose(ioId, dbl)
 ```
 
-```error
-Type error: expected (x: int): int, got io (p0: int): int
+```diagnostic
+error[E0311]: Type error: expected (x: int): int, got io (p0: int): int
+  --> <input>:11:29
+   |
+11 | def bad: fn (x: int): int = compose(ioId, dbl)
+   |                             ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function p violates pure guarantee (performs I/O or external mutation...
@@ -58,8 +62,12 @@ Type error: expected (x: int): int, got io (p0: int): int
 def p = fn (x: int): int -> (compose(ioId, inc)(x))
 ```
 
-```error
-Function p violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function p violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:11:9
+   |
+11 | def p = fn (x: int): int -> (compose(ioId, inc)(x))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inferred result type: the closure's own summary takes f and g as pure, yet io still reaches p
@@ -70,8 +78,12 @@ def composeInf = fn (f: fn (int): int, g: fn (int): int) -> (fn calling (f, g) (
 def p = fn (x: int): int -> (composeInf(ioId, inc)(x))
 ```
 
-```error
-Function p violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function p violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:12:9
+   |
+12 | def p = fn (x: int): int -> (composeInf(ioId, inc)(x))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## A closure forwarding captured callbacks is not a subtype of a plain function type
@@ -81,8 +93,12 @@ Function p violates pure guarantee (performs I/O or external mutation): mark fun
 def badCompose of (A, B, C) = fn (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
 ```
 
-```error
-Type error: expected (p0: A): C, got calling (f, g) (a: A): C
+```diagnostic
+error[E0201]: Type error: expected (p0: A): C, got calling (f, g) (a: A): C
+  --> <input>:11:78
+   |
+11 | def badCompose of (A, B, C) = fn (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
+   |                                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Parameter in calling clause must be a function: n
@@ -92,8 +108,18 @@ Type error: expected (p0: A): C, got calling (f, g) (a: A): C
 def k = fn (f: fn (int): int, n: int): fn calling (f, n) (int): int -> (fn calling (f, n) (a: int): int -> (f(a) + n))
 ```
 
-```error
-Parameter in calling clause must be a function: n
+```diagnostic
+error[E0201]: Parameter in calling clause must be a function: n
+  --> <input>:11:43
+   |
+11 | def k = fn (f: fn (int): int, n: int): fn calling (f, n) (int): int -> (fn calling (f, n) (a: int): int -> (f(a) + n))
+   |                                           ^^^^^^^^^^^^^^
+
+error[E0201]: Parameter in calling clause must be a function: n
+  --> <input>:11:76
+   |
+11 | def k = fn (f: fn (int): int, n: int): fn calling (f, n) (int): int -> (fn calling (f, n) (a: int): int -> (f(a) + n))
+   |                                                                            ^^^^^^^^^^^^^^
 ```
 
 ## A parameter type cannot name a sibling parameter in its calling clause
@@ -103,8 +129,12 @@ Parameter in calling clause must be a function: n
 def k = fn (f: fn (int): int, h: fn calling f (int): int): int -> (h(f(1)))
 ```
 
-```error
-Unknown parameter in calling clause: f
+```diagnostic
+error[E0220]: Unknown parameter in calling clause: f
+  --> <input>:11:37
+   |
+11 | def k = fn (f: fn (int): int, h: fn calling f (int): int): int -> (h(f(1)))
+   |                                     ^^^^^^^^^
 ```
 
 ## Currying: captured callbacks of nested function types are instantiated one call at a time (pure)
@@ -151,8 +181,15 @@ def bad = fn (f: fn io (int): int): int -> (
 )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:11:11
+   |
+11 | | def bad = fn (f: fn io (int): int): int -> (
+12 | |     def h = fn calling f (a: int): int -> (f(a) + 1)
+13 | |     h(1)
+14 | | )
+   | |^
 ```
 
 ## Case 13
@@ -179,8 +216,12 @@ def combinators = import("combinators.ba")
 def p = fn (x: int): int -> (combinators.compose(ioId, inc)(x))
 ```
 
-```error
-Function p violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function p violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:12:9
+   |
+12 | def p = fn (x: int): int -> (combinators.compose(ioId, inc)(x))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Across session inputs (compose comes from preamble input 0)
@@ -209,8 +250,30 @@ def composeShared of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): 
 assert(composeShared(inc, fn (x: int): string -> ("v" + x))(41) == "v42")
 ```
 
-```error
-Parameter in calling clause must be borrowed: f
+```diagnostic
+error[E0306]: Parameter in calling clause must be borrowed: f
+  --> <input>:11:84
+   |
+11 | def composeShared of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): fn calling (f, g) (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
+   |                                                                                    ^^^^^^^^^^^^^^
+
+error[E0306]: Parameter in calling clause must be borrowed: g
+  --> <input>:11:84
+   |
+11 | def composeShared of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): fn calling (f, g) (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
+   |                                                                                    ^^^^^^^^^^^^^^
+
+error[E0306]: Parameter in calling clause must be borrowed: f
+  --> <input>:11:113
+   |
+11 | def composeShared of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): fn calling (f, g) (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
+   |                                                                                                                 ^^^^^^^^^^^^^^
+
+error[E0306]: Parameter in calling clause must be borrowed: g
+  --> <input>:11:113
+   |
+11 | def composeShared of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): fn calling (f, g) (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
+   |                                                                                                                 ^^^^^^^^^^^^^^
 ```
 
 ## A calling callback may be passed to compose, whose result aliases it (BIP017-D6) and is only called
@@ -229,8 +292,12 @@ def twice = fn calling f (f: fn (x: int): int, x: int): int -> (compose(f, f)(x)
 def p = fn (x: int): int -> (twice(ioId, x))
 ```
 
-```error
-Function p violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function p violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:12:9
+   |
+12 | def p = fn (x: int): int -> (twice(ioId, x))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Returning the composition of a calling callback lets it escape by return
@@ -240,8 +307,12 @@ Function p violates pure guarantee (performs I/O or external mutation): mark fun
 def both = fn calling f (f: fn (x: int): int): fn (x: int): int -> (compose(f, f))
 ```
 
-```error
-Parameter in calling clause escapes via return: remove f from calling
+```diagnostic
+error[E0201]: Parameter in calling clause escapes via return: remove f from calling
+  --> <input>:11:68
+   |
+11 | def both = fn calling f (f: fn (x: int): int): fn (x: int): int -> (compose(f, f))
+   |                                                                    ^^^^^^^^^^^^^^^
 ```
 
 ## Error: Parameter in calling clause escapes via return: remove f from calling
@@ -251,8 +322,12 @@ Parameter in calling clause escapes via return: remove f from calling
 def back = fn (f: fn (x: int): int): fn calling f (x: int): fn (y: int): int -> (fn calling f (x: int) -> (f))
 ```
 
-```error
-Parameter in calling clause escapes via return: remove f from calling
+```diagnostic
+error[E0201]: Parameter in calling clause escapes via return: remove f from calling
+  --> <input>:11:107
+   |
+11 | def back = fn (f: fn (x: int): int): fn calling f (x: int): fn (y: int): int -> (fn calling f (x: int) -> (f))
+   |                                                                                                           ^^^
 ```
 
 ## Error: Parameter in calling clause escapes via call to h.put: remove f from...
@@ -262,8 +337,18 @@ Parameter in calling clause escapes via return: remove f from calling
 def keep = fn (h: mut Holder, f: fn (x: int): int): fn io calling f (x: int): int -> (fn io calling f (x: int): int -> (h.put(f); f(x)))
 ```
 
-```error
-Cannot pass const borrowed value to const shared parameter
+```diagnostic
+error[E0304]: Parameter in calling clause escapes via call to h.put: remove f from calling and mark it as shared
+  --> <input>:11:127
+   |
+11 | def keep = fn (h: mut Holder, f: fn (x: int): int): fn io calling f (x: int): int -> (fn io calling f (x: int): int -> (h.put(f); f(x)))
+   |                                                                                                                               ^
+
+error[E0306]: Cannot pass const borrowed value to const shared parameter
+  --> <input>:11:127
+   |
+11 | def keep = fn (h: mut Holder, f: fn (x: int): int): fn io calling f (x: int): int -> (fn io calling f (x: int): int -> (h.put(f); f(x)))
+   |                                                                                                                               ^
 ```
 
 ## A closure capturing a borrowed parameter may be returned (BIP017-D6)
@@ -281,6 +366,16 @@ def wrap = fn (f: fn (x: int): int): fn (x: int): int -> (fn (x: int): int -> (f
 def stash = fn (h: mut Holder, f: fn (x: int): int) -> (h.put(wrap(f)))
 ```
 
-```error
-Borrowed parameter f escapes via call to h.put: mark parameter as shared f
+```diagnostic
+error[E0304]: Borrowed parameter f escapes via call to h.put: mark parameter as shared f
+  --> <input>:12:63
+   |
+12 | def stash = fn (h: mut Holder, f: fn (x: int): int) -> (h.put(wrap(f)))
+   |                                                               ^^^^^^^
+
+error[E0306]: Cannot pass const borrowed value to const shared parameter
+  --> <input>:12:63
+   |
+12 | def stash = fn (h: mut Holder, f: fn (x: int): int) -> (h.put(wrap(f)))
+   |                                                               ^^^^^^^
 ```

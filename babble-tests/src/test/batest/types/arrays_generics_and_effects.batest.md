@@ -157,8 +157,12 @@ def first of T = fn io (a: array of T): T -> (a.get(0))
 first("abc".toCharArray())
 ```
 
-```error
-Type error: expected array of borrowed T, got array of char
+```diagnostic
+error[E0306]: Type error: expected array of borrowed T, got array of char
+  --> <input>:4:7
+   |
+ 4 | first("abc".toCharArray())
+   |       ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of T
@@ -168,8 +172,12 @@ def first of T = fn io (a: array of T): T -> (a.get(0))
 def f = first of int
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of borrowed T
+```diagnostic
+error[E0306]: Type error: type argument int cannot be a primitive in array of borrowed T
+  --> <input>:4:18
+   |
+ 4 | def f = first of int
+   |                  ^^^
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of T (2)
@@ -179,8 +187,12 @@ def Bag of T = class (def data: array of T)
 def B = Bag of int
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of T
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of T
+  --> <input>:4:16
+   |
+ 4 | def B = Bag of int
+   |                ^^^
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of E
@@ -191,8 +203,18 @@ def Bad = class () implements tests.JavaClassDemo.ArrayTransformer of int (
 )
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of E
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of E
+  --> <input>:3:71
+   |
+ 3 | def Bad = class () implements tests.JavaClassDemo.ArrayTransformer of int (
+   |                                                                       ^^^
+
+error[E0232]: Type error: expected (p0: array of any): array of any, got (a: array of int): array of int
+  --> <input>:4:5
+   |
+ 4 |     def transform = fn (a: array of int): array of int -> (a)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of T (3)
@@ -202,8 +224,12 @@ def xs = list(1, 2)
 xs.toArray of int
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of T
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of T
+  --> <input>:4:15
+   |
+ 4 | xs.toArray of int
+   |               ^^^
 ```
 
 ## Error: Generic array creation: array of T
@@ -212,8 +238,24 @@ Type error: type argument int cannot be a primitive in array of T
 def make of T = fn (x: T): array of T -> (array.of(x))
 ```
 
-```error
-Generic array creation: array of T
+```diagnostic
+error[E0232]: Generic array creation: array of T
+  --> <input>:3:43
+   |
+ 3 | def make of T = fn (x: T): array of T -> (array.of(x))
+   |                                           ^^^^^^^^^^^
+
+error[E0304]: Borrowed parameter x escapes via call to array: mark parameter as shared x
+  --> <input>:3:52
+   |
+ 3 | def make of T = fn (x: T): array of T -> (array.of(x))
+   |                                                    ^
+
+error[E0306]: Cannot pass const borrowed value to const shared parameter
+  --> <input>:3:52
+   |
+ 3 | def make of T = fn (x: T): array of T -> (array.of(x))
+   |                                                    ^
 ```
 
 ## Error: Cannot test type parameter with 'is': array of T
@@ -222,8 +264,12 @@ Generic array creation: array of T
 def check of T = fn (x: any): bool -> (x is array of T)
 ```
 
-```error
-Cannot test type parameter with 'is': array of T
+```diagnostic
+error[E0230]: Cannot test type parameter with 'is': array of T
+  --> <input>:3:45
+   |
+ 3 | def check of T = fn (x: any): bool -> (x is array of T)
+   |                                             ^^^^^^^^^^
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of T (4)
@@ -232,8 +278,12 @@ Cannot test type parameter with 'is': array of T
 def B = arrMod.ModBag of int
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of T
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of T
+  --> <input>:3:26
+   |
+ 3 | def B = arrMod.ModBag of int
+   |                          ^^^
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of T (5)
@@ -246,8 +296,18 @@ def Impl = class () implements IChild of int (
 )
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of borrowed T
+```diagnostic
+error[E0306]: Type error: type argument int cannot be a primitive in array of borrowed T
+  --> <input>:5:42
+   |
+ 5 | def Impl = class () implements IChild of int (
+   |                                          ^^^
+
+error[E0306]: Type error: expected (xs: array of borrowed T): int, got (xs: array of int): int
+  --> <input>:6:5
+   |
+ 6 |     def take = fn (xs: array of int): int -> (xs.size())
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 20

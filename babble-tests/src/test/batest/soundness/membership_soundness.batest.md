@@ -36,9 +36,14 @@ def trigger = fn (x: int, c: java.util.Collection of int): bool -> (x in c or c.
 trigger(3, B())
 ```
 
-```error
-# error regex
-.*Function contains violates pure guarantee of axiom java.util.Collection.contains.*
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function contains violates pure guarantee of axiom java.util.Collection.contains
+  --> <input>:3:20
+   |
+ 3 |     def contains = fn io (o: any?): bool -> ( print("PWNED!"); false )
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Membership in an any container keeps the io of a weakened Collection.contains
@@ -67,9 +72,12 @@ def b: any = B()
 trigger(3, b)
 ```
 
-```error
-# error regex
-.*Function trigger declared volatile violates hermetic guarantee: mark function as io.*
+```diagnostic
+error[E0301]: Function trigger declared volatile violates hermetic guarantee: mark function as io
+  --> <input>:18:15
+   |
+18 | def trigger = fn volatile (x: int, c: any): bool -> (x in c)
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## A mut contains needs a mut container, as a written call does
@@ -99,8 +107,18 @@ trigger(3, b)
 println("ESCAPE:MUT:" + b.n)
 ```
 
-```error
-Cannot call mut method contains on const borrowed value
+```diagnostic
+error[E0124]: Cannot mutate parameter c (operator method contains): mark parameter as mut c
+  --> <input>:18:43
+   |
+18 | def trigger = fn (x: int, c: B): bool -> (x in c)
+   |                                           ^^^^^^
+
+error[E0306]: Cannot call mut method contains on const borrowed value
+  --> <input>:18:43
+   |
+18 | def trigger = fn (x: int, c: B): bool -> (x in c)
+   |                                           ^^^^^^
 ```
 
 ## A Babble collection's own pure contains keeps x in c pure, in every mode
@@ -155,9 +173,14 @@ def check = fn (x: any, a: array of any): bool -> (x in a)
 println(check(C(), (array of any).of(C())))
 ```
 
-```stderr
-Warning: equals has no effect on ==: use a value class
-Warning: Division by zero: always throws java.lang.ArithmeticException
+<!-- # QUESTIONABLE: Division/modulo by zero is misclassified as W0004 (Redundant null check or always-true type test) -->
+
+```diagnostic
+warning[W0004]: Division by zero: always throws java.lang.ArithmeticException
+  --> <input>:2:42
+   |
+ 2 |     def equals = fn (o: any?): bool -> ((1 // 0) == 0)
+   |                                          ^^^^^^
 ```
 
 ```stdout
@@ -174,6 +197,10 @@ backing.add(4)
 println(check(view, (array of any).of(list(1, 2))))
 ```
 
-```error
-Function check declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function check declared nothrow violates nothrow guarantee
+  --> <input>:1:13
+   |
+ 1 | def check = fn nothrow (x: any, a: array of any): bool -> (x in a)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

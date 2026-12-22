@@ -100,8 +100,14 @@ def guardedLate = fn (f: bool): int -> (
 assert(sumLate() == 20 and guardedLate(true) == 20 and guardedLate(false) == -1)
 ```
 
-```stderr
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:7:83
+   |
+ 7 |     try ( if f then ( o = lv ); if not f then ( throw exception("x") ); o += lv ) catch e ( o = -1 )
+   |                                                                                   ^^^^^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir

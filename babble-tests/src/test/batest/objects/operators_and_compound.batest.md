@@ -52,8 +52,12 @@ getBox(b).x *= 2
 getBox(b).x /= 4
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:17:1
+   |
+17 | getBox(b).x /= 4
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## Compound assignment on a member field evaluates the receiver expression only once
@@ -79,8 +83,12 @@ def e = Empty()
 print(e + 1)
 ```
 
-```error
-No such member: plus
+```diagnostic
+error[E0210]: No such member: plus
+  --> <input>:11:7
+   |
+11 | print(e + 1)
+   |       ^^^^^
 ```
 
 ## Error: No such member: neg
@@ -91,8 +99,12 @@ def e = Empty()
 print(-e)
 ```
 
-```error
-No such member: neg
+```diagnostic
+error[E0210]: No such member: neg
+  --> <input>:11:7
+   |
+11 | print(-e)
+   |       ^^
 ```
 
 ## Error: Not a number: x
@@ -104,8 +116,12 @@ var x: any = dyn(true)
 x += 1
 ```
 
-```error
-Not a number: x
+```diagnostic
+error[E0208]: Not a number: x
+  --> <input>:12:1
+   |
+12 | x += 1
+   | ^^^^^^
 ```
 
 ## Compound assignment on captured closure variable and record-typed field

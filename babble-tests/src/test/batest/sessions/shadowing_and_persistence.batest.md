@@ -48,8 +48,12 @@ var v = 1
 v = 2.5
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:1:5
+   |
+ 1 | v = 2.5
+   |     ^^^
 ```
 
 ## Shadowing with def in subsequent input changes type cleanly for later code
@@ -82,8 +86,12 @@ def x = 1
 print(missingName)
 ```
 
-```error
-No such name: missingName
+```diagnostic
+error[E0101]: No such name: missingName
+  --> <input>:1:7
+   |
+ 1 | print(missingName)
+   |       ^^^^^^^^^^^
 ```
 
 ## Runtime error in a later session input aborts the session with that input's diagnostic

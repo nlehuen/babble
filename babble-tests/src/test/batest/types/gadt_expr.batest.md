@@ -106,8 +106,12 @@ assert(a == 2 and b == false)
 def bad = EEqual(EBool(true), EInt(3))
 ```
 
-```error
-Type error: expected EInt, got EBool
+```diagnostic
+error[E0201]: Type error: expected EInt, got EBool
+  --> <input>:25:18
+   |
+25 | def bad = EEqual(EBool(true), EInt(3))
+   |                  ^^^^^^^^^^^
 ```
 
 ## Expr GADT: eval return type matches ExprBool
@@ -118,8 +122,13 @@ def expr1: ExprBool = EEqual(EInt(2), EInt(3))
 def bad: int = eval(expr1)
 ```
 
-```error
-Type error: expected int, got bool
+```diagnostic
+error[E0201]: Type error: expected int, got bool
+  --> <input>:26:16
+   |
+26 | def bad: int = eval(expr1)
+   |          --- expected type declared here
+   |                ^^^^^^^^^^^
 ```
 
 ## Expr GADT: EBool is not assignable to ExprInt
@@ -129,6 +138,11 @@ Type error: expected int, got bool
 def bad: ExprInt = EBool(true)
 ```
 
-```error
-Type error: expected EInt, got EBool
+```diagnostic
+error[E0201]: Type error: expected EInt, got EBool
+  --> <input>:25:20
+   |
+25 | def bad: ExprInt = EBool(true)
+   |          ------- expected type declared here
+   |                    ^^^^^^^^^^^
 ```

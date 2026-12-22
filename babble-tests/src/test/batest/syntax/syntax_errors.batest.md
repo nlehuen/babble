@@ -12,8 +12,12 @@ babblebabble, interpreter-lean: expects a front-end error
 def = 1
 ```
 
-```error
-Syntax error: unexpected '='
+```diagnostic
+error[E0010]: Syntax error: unexpected '='
+  --> <input>:1:5
+   |
+ 1 | def = 1
+   |     ^ unexpected '='
 ```
 
 ## Error: Syntax error: unexpected end of input
@@ -22,8 +26,12 @@ Syntax error: unexpected '='
 def x =
 ```
 
-```error
-Syntax error: unexpected end of input
+```diagnostic
+error[E0012]: Syntax error: unexpected end of input
+  --> <input>:1:8
+   |
+ 1 | def x =
+   |        ^ unexpected end of input
 ```
 
 ## `true ( 1 )` parses as a call condition, so the missing `then` is reported at EOF
@@ -32,8 +40,12 @@ Syntax error: unexpected end of input
 if true ( 1 )
 ```
 
-```error
-Syntax error: unexpected end of input
+```diagnostic
+error[E0010]: Syntax error: unexpected end of input
+  --> <input>:1:14
+   |
+ 1 | if true ( 1 )
+   |              ^ expected 'then'
 ```
 
 ## Error: Syntax error: unexpected '->'
@@ -42,8 +54,12 @@ Syntax error: unexpected end of input
 def f = fn (a: int -> ( a )
 ```
 
-```error
-Syntax error: unexpected '->'
+```diagnostic
+error[E0010]: Syntax error: unexpected '->'
+  --> <input>:1:20
+   |
+ 1 | def f = fn (a: int -> ( a )
+   |                    ^^ expected ')', ',', or newline
 ```
 
 ## Error: Syntax error: unexpected ')'
@@ -52,8 +68,12 @@ Syntax error: unexpected '->'
 1 + )
 ```
 
-```error
-Syntax error: unexpected ')'
+```diagnostic
+error[E0012]: Syntax error: unexpected ')'
+  --> <input>:1:5
+   |
+ 1 | 1 + )
+   |     ^ unexpected ')'
 ```
 
 ## Double trailing '?' on single-arg generic is a syntax error (BIP012-D2)
@@ -62,6 +82,10 @@ Syntax error: unexpected ')'
 def x: list of int?? = null
 ```
 
-```error
-Syntax error: unexpected '?'
+```diagnostic
+error[E0010]: Syntax error: unexpected '?'
+  --> <input>:1:20
+   |
+ 1 | def x: list of int?? = null
+   |                    ^ expected end of input, ';', or newline
 ```

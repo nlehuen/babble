@@ -124,8 +124,12 @@ assert(f(false) == 1)
 def bad of T = fn (x: shared T) -> ( throw x )
 ```
 
-```error
-Type error: cannot throw T
+```diagnostic
+error[E0231]: Type error: cannot throw T
+  --> <input>:16:44
+   |
+16 | def bad of T = fn (x: shared T) -> ( throw x )
+   |                                            ^
 ```
 
 ## Throw union containing non-throwable scalar is rejected
@@ -135,8 +139,12 @@ Type error: cannot throw T
 def bad = fn (x: shared ErrA | int) -> ( throw x )
 ```
 
-```error
-Type error: cannot throw ErrA | int
+```diagnostic
+error[E0231]: Type error: cannot throw ErrA | int
+  --> <input>:16:48
+   |
+16 | def bad = fn (x: shared ErrA | int) -> ( throw x )
+   |                                                ^
 ```
 
 ## Throw intersection of non-throwable Java interfaces is rejected
@@ -146,8 +154,12 @@ Type error: cannot throw ErrA | int
 def bad = fn (x: shared java.lang.Runnable & java.lang.AutoCloseable) -> ( throw x )
 ```
 
-```error
-Type error: cannot throw java.lang.Runnable & java.lang.AutoCloseable
+```diagnostic
+error[E0231]: Type error: cannot throw java.lang.Runnable & java.lang.AutoCloseable
+  --> <input>:16:82
+   |
+16 | def bad = fn (x: shared java.lang.Runnable & java.lang.AutoCloseable) -> ( throw x )
+   |                                                                                  ^
 ```
 
 ## Catch parenthesized frozen type is rejected
@@ -157,8 +169,12 @@ Type error: cannot throw java.lang.Runnable & java.lang.AutoCloseable
 try ( 1 ) catch e: shared (ErrA) ( 2 )
 ```
 
-```error
-Cannot catch capability-qualified type: shared(ErrA)
+```diagnostic
+error[E0312]: Cannot catch capability-qualified type: shared(ErrA)
+  --> <input>:16:20
+   |
+16 | try ( 1 ) catch e: shared (ErrA) ( 2 )
+   |                    ^^^^^^^^^^^^^
 ```
 
 ## Catch type alias expanding to frozen type is rejected
@@ -168,8 +184,12 @@ Cannot catch capability-qualified type: shared(ErrA)
 try ( 1 ) catch e: FrozenErr ( 2 )
 ```
 
-```error
-Cannot catch capability-qualified type: FrozenErr
+```diagnostic
+error[E0312]: Cannot catch capability-qualified type: FrozenErr
+  --> <input>:16:20
+   |
+16 | try ( 1 ) catch e: FrozenErr ( 2 )
+   |                    ^^^^^^^^^
 ```
 
 ## Catch void is rejected as non-exception type
@@ -179,8 +199,12 @@ Cannot catch capability-qualified type: FrozenErr
 try ( 1 ) catch e: void ( 2 )
 ```
 
-```error
-Cannot catch non-exception type: void
+```diagnostic
+error[E0231]: Cannot catch non-exception type: void
+  --> <input>:16:20
+   |
+16 | try ( 1 ) catch e: void ( 2 )
+   |                    ^^^^
 ```
 
 ## Catch array alias hits resolvesToArrayAlias then rejects non-exception
@@ -190,8 +214,12 @@ Cannot catch non-exception type: void
 try ( 1 ) catch e: ArrAlias of int ( 2 )
 ```
 
-```error
-Cannot catch non-exception type: array of int
+```diagnostic
+error[E0231]: Cannot catch non-exception type: array of int
+  --> <input>:16:20
+   |
+16 | try ( 1 ) catch e: ArrAlias of int ( 2 )
+   |                    ^^^^^^^^^^^^^^^
 ```
 
 ## Catch invalid Java interface intersection is rejected
@@ -201,8 +229,12 @@ Cannot catch non-exception type: array of int
 try ( 1 ) catch e: java.lang.Runnable & java.lang.AutoCloseable ( 2 )
 ```
 
-```error
-Cannot catch non-exception type: java.lang.Runnable & java.lang.AutoCloseable
+```diagnostic
+error[E0231]: Cannot catch non-exception type: java.lang.Runnable & java.lang.AutoCloseable
+  --> <input>:16:20
+   |
+16 | try ( 1 ) catch e: java.lang.Runnable & java.lang.AutoCloseable ( 2 )
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Duplicate untyped catch-all clause is unreachable
@@ -212,8 +244,12 @@ Cannot catch non-exception type: java.lang.Runnable & java.lang.AutoCloseable
 try ( 1 ) catch e ( 2 ) catch f ( 3 )
 ```
 
-```error
-Unreachable catch clause: catch-all is already caught by earlier catch
+```diagnostic
+error[E0411]: Unreachable catch clause: catch-all is already caught by earlier catch
+  --> <input>:16:25
+   |
+16 | try ( 1 ) catch e ( 2 ) catch f ( 3 )
+   |                         ^^^^^^^^^^^^^
 ```
 
 ## Catch clause after java.lang.Throwable is unreachable
@@ -223,8 +259,12 @@ Unreachable catch clause: catch-all is already caught by earlier catch
 try ( 1 ) catch e: java.lang.Throwable ( 2 ) catch f: ErrA ( 3 )
 ```
 
-```error
-Unreachable catch clause: ErrA is already caught by java.lang.Throwable
+```diagnostic
+error[E0411]: Unreachable catch clause: ErrA is already caught by java.lang.Throwable
+  --> <input>:16:46
+   |
+16 | try ( 1 ) catch e: java.lang.Throwable ( 2 ) catch f: ErrA ( 3 )
+   |                                              ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Partially subsumed union catch clause reports unreachable catch type
@@ -234,8 +274,12 @@ Unreachable catch clause: ErrA is already caught by java.lang.Throwable
 try ( 1 ) catch e: IBase ( 2 ) catch f: ErrA | ErrB ( 3 )
 ```
 
-```error
-Unreachable catch type: ErrA is already caught by IBase
+```diagnostic
+error[E0411]: Unreachable catch type: ErrA is already caught by IBase
+  --> <input>:16:41
+   |
+16 | try ( 1 ) catch e: IBase ( 2 ) catch f: ErrA | ErrB ( 3 )
+   |                                         ^^^^^^^^^^^
 ```
 
 ## Instance catch clause subsumed by earlier intersection catch
@@ -245,8 +289,12 @@ Unreachable catch type: ErrA is already caught by IBase
 try ( 1 ) catch e: ISub & IOther ( 2 ) catch f: ErrAB ( 3 )
 ```
 
-```error
-Unreachable catch clause: ErrAB is already caught by ISub & IOther
+```diagnostic
+error[E0411]: Unreachable catch clause: ErrAB is already caught by ISub & IOther
+  --> <input>:16:40
+   |
+16 | try ( 1 ) catch e: ISub & IOther ( 2 ) catch f: ErrAB ( 3 )
+   |                                        ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Redundant catch union with Throwable and intersection
@@ -256,6 +304,10 @@ Unreachable catch clause: ErrAB is already caught by ISub & IOther
 try ( 1 ) catch e: java.lang.Throwable | (ISub & IOther) ( 2 )
 ```
 
-```error
-Redundant catch type: ISub & IOther is already a subtype of java.lang.Throwable
+```diagnostic
+error[E0230]: Redundant catch type: ISub & IOther is already a subtype of java.lang.Throwable
+  --> <input>:16:20
+   |
+16 | try ( 1 ) catch e: java.lang.Throwable | (ISub & IOther) ( 2 )
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

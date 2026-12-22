@@ -89,8 +89,14 @@ assert(not xor(tuple(true, true)) and xor(tuple(true, false)))
 assert(xor(tuple(false, true)) and not xor(tuple(false, false)))
 ```
 
-```stderr
-Warning: Duplicate adjacent match arms: body is identical to previous arm (combine patterns with '|')
+```diagnostic
+warning[W0014]: Duplicate adjacent match arms: body is identical to previous arm (combine patterns with '|')
+  --> <input>:6:5
+   |
+ 6 |     case is tuple(false, true) then (true)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ identical body to preceding 'case' arm
+   |
+   = help: merge both cases into an OR-pattern 'case P1 | P2 then'
 ```
 
 ## Non-exhaustive bool pair match reports missing witness
@@ -105,8 +111,15 @@ def bad = fn (p: tuple of (bool, bool)): int -> (
 )
 ```
 
-```error
-Non-exhaustive match: missing tuple(false, false)
+```diagnostic
+error[E0209]: Non-exhaustive match: missing tuple(false, false)
+  --> <input>:3:5
+   |
+ 3 | |     match p
+ 4 | |     case is tuple(true, true) then (1)
+ 5 | |     case is tuple(true, false) then (2)
+ 6 | |     case is tuple(false, true) then (3)
+   | |^
 ```
 
 ## Exhaustive tuple match warns on redundant else branch
@@ -123,8 +136,12 @@ def f = fn (p: tuple of (bool, bool)): int -> (
 assert(f(tuple(false, false)) == 3)
 ```
 
-```stderr
-Warning: Redundant else: match is already exhaustive
+```diagnostic
+warning[W0002]: Redundant else: match is already exhaustive
+  --> <input>:7:5
+   |
+ 7 |     else (4)
+   |     ^^^^^^^^
 ```
 
 ## Exact tuple arity mismatch is rejected at compile time
@@ -138,8 +155,12 @@ def f = fn (p: tuple of (int, string)): int -> (
 )
 ```
 
-```error
-Wrong number of tuple pattern elements: expected 2, got 3
+```diagnostic
+error[E0209]: Wrong number of tuple pattern elements: expected 2, got 3
+  --> <input>:4:10
+   |
+ 4 |     case is tuple(def a, def b, def c) then (a)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Matching tuples from any scrutinee distinguishes arities and non-tuples

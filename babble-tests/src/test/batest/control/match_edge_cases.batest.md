@@ -123,9 +123,12 @@ def r = 2..5
 def f = fn volatile (v: long): int -> (match v case in r then (1) else (0))
 ```
 
-```error
-# error regex
-.*Impossible pattern: long cannot match in r of int.*
+```diagnostic
+error[E0412]: Impossible pattern: long cannot match in r of int(2..5)
+  --> <input>:5:53
+   |
+ 5 | def f = fn volatile (v: long): int -> (match v case in r then (1) else (0))
+   |                                                     ^^^^
 ```
 
 ## Membership in a list of another numeric type is an impossible pattern
@@ -136,9 +139,12 @@ def l = list of int(3)
 def f = fn volatile (v: long): int -> (match v case in l then (1) else (0))
 ```
 
-```error
-# error regex
-.*Impossible pattern: long cannot match in l of int.*
+```diagnostic
+error[E0412]: Impossible pattern: long cannot match in l of int
+  --> <input>:5:53
+   |
+ 5 | def f = fn volatile (v: long): int -> (match v case in l then (1) else (0))
+   |                                                     ^^^^
 ```
 
 ## Membership with matching element types, any elements and widening arrays

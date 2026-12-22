@@ -279,8 +279,14 @@ def readThrough = fn (x: int): int -> (
 assert(readThrough(5) == 110 and readThrough(0) == 0)
 ```
 
-```stderr
-Warning: Mutable variable 'f' is never reassigned; declare it with 'def'
+```diagnostic
+warning[W0018]: Mutable variable 'f' is never reassigned; declare it with 'def'
+  --> <input>:7:5
+   |
+ 7 |     var f: fn (): int = fn (): int -> ( outer )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ never reassigned after initialization
+   |
+   = help: replace 'var f' with 'def f'
 ```
 
 ```hir

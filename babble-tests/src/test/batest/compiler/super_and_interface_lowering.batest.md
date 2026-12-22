@@ -30,9 +30,18 @@ def gVal: G0 = dyn(GG()) as G0
 assert(gVal.deep() == "g0:gg" and (GG() is G0) and (GG() is G1))
 ```
 
-```stderr
-Warning: Redundant type test: GG is always G0
-Warning: Redundant type test: GG is always G1
+```diagnostic
+warning[W0004]: Redundant type test: GG is always G0
+  --> <input>:14:36
+   |
+14 | assert(gVal.deep() == "g0:gg" and (GG() is G0) and (GG() is G1))
+   |                                    ^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: GG is always G1
+  --> <input>:14:53
+   |
+14 | assert(gVal.deep() == "g0:gg" and (GG() is G0) and (GG() is G1))
+   |                                                     ^^^^^^^^^^ always true
 ```
 
 ```hir
@@ -63,8 +72,12 @@ def sp = (class () implements SubP)()
 assert(sp is java.util.function.IntPredicate and sp.test(3))
 ```
 
-```stderr
-Warning: Redundant type test: class is always java.util.function.IntPredicate
+```diagnostic
+warning[W0004]: Redundant type test: class is always java.util.function.IntPredicate
+  --> <input>:12:8
+   |
+12 | assert(sp is java.util.function.IntPredicate and sp.test(3))
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ```hir

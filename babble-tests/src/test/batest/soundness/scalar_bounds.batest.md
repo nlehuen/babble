@@ -656,8 +656,12 @@ def stepAndSmall = fn (k: int, sh: short, c: bool): int -> (
 assert(stepAndSmall(2, short(5), true) == 10)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:4:13
+   |
+ 4 |     def d = if c then (1.5) else (1.5)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Hole eviction priority preserves zero-hole past MAX_HOLES

@@ -60,8 +60,13 @@ def bi: Box of int = Box(1)
 def bd: Box of double = bi
 ```
 
-```error
-Type error: expected Box(double), got Box(int)
+```diagnostic
+error[E0201]: Type error: expected Box(double), got Box(int)
+  --> <input>:9:25
+   |
+ 9 | def bd: Box of double = bi
+   |         ------------- expected type declared here
+   |                         ^^
 ```
 
 ## Erased generics cannot be checked at runtime via `as`
@@ -72,8 +77,12 @@ def anyVal: any = Box(1)
 def bad = anyVal as Box of int
 ```
 
-```error
-Cannot cast to parameterized type: Box of int
+```diagnostic
+error[E0230]: Cannot cast to parameterized type: Box of int
+  --> <input>:9:21
+   |
+ 9 | def bad = anyVal as Box of int
+   |                     ^^^^^^^^^^
 ```
 
 ## Error: Cannot cast to type parameter: T
@@ -83,8 +92,12 @@ Cannot cast to parameterized type: Box of int
 def bad of T = fn (x: any) -> ( x as T )
 ```
 
-```error
-Cannot cast to type parameter: T
+```diagnostic
+error[E0230]: Cannot cast to type parameter: T
+  --> <input>:8:38
+   |
+ 8 | def bad of T = fn (x: any) -> ( x as T )
+   |                                      ^
 ```
 
 ## Error: Missing type arguments: Box
@@ -94,8 +107,12 @@ Cannot cast to type parameter: T
 def b: Box = Box(1)
 ```
 
-```error
-Missing type arguments: Box
+```diagnostic
+error[E0202]: Missing type arguments: Box
+  --> <input>:8:8
+   |
+ 8 | def b: Box = Box(1)
+   |        ^^^
 ```
 
 ## First-class standalone type application (BIP012-D4)
@@ -142,8 +159,12 @@ def ov = overload (fn (x: int): int -> (x), fn (s: string): int -> (s.length()))
 def bad = ov of int
 ```
 
-```error
-Cannot apply type arguments to an overload set: ov
+```diagnostic
+error[E0208]: Cannot apply type arguments to an overload set: ov
+  --> <input>:9:17
+   |
+ 9 | def bad = ov of int
+   |                 ^^^
 ```
 
 ## Error: (listofint) is not generic
@@ -153,8 +174,12 @@ Cannot apply type arguments to an overload set: ov
 def bad = (list of int) of string
 ```
 
-```error
-(listofint) is not generic
+```diagnostic
+error[E0230]: (listofint) is not generic
+  --> <input>:8:28
+   |
+ 8 | def bad = (list of int) of string
+   |                            ^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 1, got 2
@@ -164,8 +189,12 @@ def bad = (list of int) of string
 def bad = list of (int, string)
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:8:19
+   |
+ 8 | def bad = list of (int, string)
+   |                   ^^^^^^^^^^^^^
 ```
 
 ## Error: plain is not generic
@@ -176,8 +205,12 @@ def plain = fn (x: int): int -> (x)
 def bad = plain of int
 ```
 
-```error
-plain is not generic
+```diagnostic
+error[E0230]: plain is not generic
+  --> <input>:9:20
+   |
+ 9 | def bad = plain of int
+   |                    ^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 1, got 2 (2)
@@ -187,8 +220,12 @@ plain is not generic
 def bad = id of (int, string)
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:8:17
+   |
+ 8 | def bad = id of (int, string)
+   |                 ^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of T
@@ -199,8 +236,12 @@ def firstOf of T = fn (xs: array of T): T -> (xs.get(0))
 def bad = firstOf of int
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of borrowed T
+```diagnostic
+error[E0306]: Type error: type argument int cannot be a primitive in array of borrowed T
+  --> <input>:9:22
+   |
+ 9 | def bad = firstOf of int
+   |                      ^^^
 ```
 
 ## Error: (Boxofint) is not generic
@@ -210,8 +251,12 @@ Type error: type argument int cannot be a primitive in array of borrowed T
 def bad = (Box of int) of string
 ```
 
-```error
-(Boxofint) is not generic
+```diagnostic
+error[E0230]: (Boxofint) is not generic
+  --> <input>:8:27
+   |
+ 8 | def bad = (Box of int) of string
+   |                           ^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 1, got 2 (3)
@@ -221,8 +266,12 @@ def bad = (Box of int) of string
 def bad = Box of (int, string)
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:8:18
+   |
+ 8 | def bad = Box of (int, string)
+   |                  ^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of T (2)
@@ -233,8 +282,12 @@ def ArrBox of T = class (def xs: array of T)
 def bad = ArrBox of int
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of T
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of T
+  --> <input>:9:21
+   |
+ 9 | def bad = ArrBox of int
+   |                     ^^^
 ```
 
 ## Error: (java.util.ArrayListofint) is not generic
@@ -244,8 +297,12 @@ Type error: type argument int cannot be a primitive in array of T
 def bad = (java.util.ArrayList of int) of string
 ```
 
-```error
-(java.util.ArrayListofint) is not generic
+```diagnostic
+error[E0230]: (java.util.ArrayListofint) is not generic
+  --> <input>:8:43
+   |
+ 8 | def bad = (java.util.ArrayList of int) of string
+   |                                           ^^^^^^
 ```
 
 ## Generic record swap and expected-type int to double widening

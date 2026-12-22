@@ -22,8 +22,12 @@ assert(s == "hi42!")
 print(1 + "a")
 ```
 
-```error
-Not a number: "a"
+```diagnostic
+error[E0208]: Not a number: "a"
+  --> <input>:1:11
+   |
+ 1 | print(1 + "a")
+   |           ^^^
 ```
 
 ## Error: Not a number: null
@@ -33,8 +37,18 @@ Not a number: "a"
 print(null + "a")
 ```
 
-```error
-Not a number: null
+```diagnostic
+error[E0208]: Not a number: null
+  --> <input>:1:7
+   |
+ 1 | print(null + "a")
+   |       ^^^^
+
+error[E0208]: Not a number: "a"
+  --> <input>:1:14
+   |
+ 1 | print(null + "a")
+   |              ^^^
 ```
 
 ## Case 4
@@ -61,8 +75,12 @@ assert("hello".length() == 5)
 print(1 - "a")
 ```
 
-```error
-Not a number: "a"
+```diagnostic
+error[E0208]: Not a number: "a"
+  --> <input>:1:11
+   |
+ 1 | print(1 - "a")
+   |           ^^^
 ```
 
 ## Error: Not a number: "a" (3)
@@ -72,8 +90,12 @@ Not a number: "a"
 print("a" * 2)
 ```
 
-```error
-Not a number: "a"
+```diagnostic
+error[E0208]: Not a number: "a"
+  --> <input>:1:7
+   |
+ 1 | print("a" * 2)
+   |       ^^^
 ```
 
 ## Error: Not comparable: s and 1
@@ -84,8 +106,12 @@ def s = "abc"
 print(s < 1)
 ```
 
-```error
-Not comparable: s and 1
+```diagnostic
+error[E0232]: Not comparable: s and 1
+  --> <input>:2:7
+   |
+ 2 | print(s < 1)
+   |       ^^^^^
 ```
 
 ## String replace and repeat edge cases (`BIP073-I3`)

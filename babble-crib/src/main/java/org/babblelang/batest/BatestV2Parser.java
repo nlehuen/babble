@@ -32,8 +32,6 @@ public final class BatestV2Parser {
     /** A case-level skip declaration at the top of a case's first {@code babble} block. */
     public static final Pattern SKIP_LINE = Pattern.compile("^#\\s*skip\\s+(.*)$");
 
-    private static final Pattern SKIP_FENCE = Pattern.compile("^ {0,3}`{3,}\\s*skip\\s*$");
-
     private static final Pattern CASE_HEADING = Pattern.compile("^##(?:\\s+(.*))?$");
     private static final Pattern FENCE_OPEN =
             Pattern.compile("^ {0,3}(`{3,})\\s*(\\S+)(?:\\s+(.*))?$");
@@ -52,27 +50,12 @@ public final class BatestV2Parser {
         boolean enforceBudgets = options == null || options.enforceBudgets();
         String normalized = content.replace("\r\n", "\n").replace('\r', '\n');
         String[] lines = normalized.split("\n", -1);
-        int lineCount = lines.length;
-        if (lineCount > 0 && normalized.endsWith("\n") && lines[lineCount - 1].isEmpty()) {
-            lineCount--;
-        }
-        // Skip declarations are metadata, not specification text: neither `;; skip` lines nor a
-        // `skip` block (with the blank line after it) count toward the budget (BIP067-D2).
-        for (int i = 0; i < lines.length; i++) {
-            if (SKIP_LINE.matcher(lines[i]).matches()) {
-                lineCount--;
-            } else if (SKIP_FENCE.matcher(lines[i]).matches()) {
-                int start = i;
-                while (i + 1 < lines.length && !lines[i + 1].strip().startsWith("```")) {
-                    i++;
-                }
-                i++;
-                if (i + 1 < lines.length && lines[i + 1].isBlank()) {
-                    i++;
-                }
-                lineCount -= Math.min(i, lines.length - 1) - start + 1;
-            }
-        }
+        boolean hasTrailingEmpty =
+                lines.length > 0 && normalized.endsWith("\n") && lines[lines.length - 1].isEmpty();
+        int rawLineCount = hasTrailingEmpty ? lines.length - 1 : lines.length;
+        int lineCount =
+                BatestBlockParsers.countEffectiveFileLines(
+                        lines, rawLineCount, hasTrailingEmpty, FENCE_OPEN, SKIP_LINE);
         if (enforceBudgets && lineCount > BatestParser.MAX_FILE_LINES) {
             throw new IllegalArgumentException(
                     "The file "
@@ -109,7 +92,7 @@ public final class BatestV2Parser {
                 List<String> bodyLines = new ArrayList<>();
                 int closeLine = -1;
                 for (int j = i + 1; j < lines.length; j++) {
-                    if (isClosingFence(lines[j], fenceLen)) {
+                    if (BatestBlockParsers.isClosingFence(lines[j], fenceLen)) {
                         closeLine = j + 1;
                         i = j;
                         break;
@@ -178,11 +161,14 @@ public final class BatestV2Parser {
                                 && (";;".equals(commentTok)
                                         || "//".equals(commentTok)
                                         || "babble".equals(kind)
-                                        || "regex"
-                                                .equals(
-                                                        firstLine
-                                                                .substring(wrongPrefix.length())
-                                                                .trim()))) {
+                                        || (!"diagnostic".equals(kind)
+                                                && "regex"
+                                                        .equals(
+                                                                firstLine
+                                                                        .substring(
+                                                                                wrongPrefix
+                                                                                        .length())
+                                                                        .trim())))) {
                             throw new IllegalArgumentException(
                                     sourceName
                                             + ":"
@@ -412,29 +398,6 @@ public final class BatestV2Parser {
             case "babble", "stdout", "stderr", "error", "diagnostic", "stacktrace", "skip" -> "#";
             default -> null;
         };
-    }
-
-    private static boolean isClosingFence(String line, int minBackticks) {
-        int i = 0;
-        while (i < line.length() && i < 3 && line.charAt(i) == ' ') {
-            i++;
-        }
-        int ticks = 0;
-        while (i < line.length() && line.charAt(i) == '`') {
-            ticks++;
-            i++;
-        }
-        if (ticks < minBackticks) {
-            return false;
-        }
-        while (i < line.length()) {
-            char c = line.charAt(i);
-            if (c != ' ' && c != '\t') {
-                return false;
-            }
-            i++;
-        }
-        return true;
     }
 
     private static void handleCaseBlock(
@@ -1189,10 +1152,22 @@ public final class BatestV2Parser {
             BatestFile.TextExpectation expectedStderr =
                     unscoped[1] != null ? unscoped[1] : BatestFile.TextExpectation.EMPTY;
             BatestFile.TextExpectation expectedError = unscoped[2];
+            boolean hasAnyErrorBlock =
+                    expectedError != null || jvmOnly[2] != null || wasmOnly[2] != null;
+            if (hasAnyErrorBlock
+                    && expectedDiagnostic != null
+                    && !expectedDiagnostic.expectsWarningOnly()) {
+                throw new IllegalArgumentException(
+                        sourceName
+                                + ":"
+                                + expectedDiagnostic.headerLine()
+                                + ": case '"
+                                + name
+                                + "' cannot declare both an 'error' block (reserved for runtime"
+                                + " errors) and an error 'diagnostic' block");
+            }
             boolean expectsAnyError =
-                    expectedError != null
-                            || jvmOnly[2] != null
-                            || wasmOnly[2] != null
+                    hasAnyErrorBlock
                             || (expectedDiagnostic != null
                                     && !expectedDiagnostic.expectsWarningOnly())
                             || !stacktraceExpectations.isEmpty();

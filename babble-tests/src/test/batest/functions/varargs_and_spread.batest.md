@@ -260,8 +260,14 @@ assert(a.add(3, 4) == 7 and v.sum(1, 2, 3, 4) == 10)
 def bad = fn (a: int..., b: int...): int -> ( 0 )
 ```
 
-```error
-More than one variadic parameter: b
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0209]: More than one variadic parameter: b
+  --> <input>:4
+   |
+ 4 | def bad = fn (a: int..., b: int...): int -> ( 0 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Variadic parameter with a default: a
@@ -271,8 +277,14 @@ More than one variadic parameter: b
 def bad = fn (a: int... = 1): int -> ( 0 )
 ```
 
-```error
-Variadic parameter with a default: a
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: Variadic parameter with a default: a
+  --> <input>:4
+   |
+ 4 | def bad = fn (a: int... = 1): int -> ( 0 )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No such parameter: xs
@@ -282,8 +294,12 @@ Variadic parameter with a default: a
 sumInts(xs: 1)
 ```
 
-```error
-No such parameter: xs
+```diagnostic
+error[E0220]: No such parameter: xs
+  --> <input>:4:1
+   |
+ 4 | sumInts(xs: 1)
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Error: Spread into a parameter that takes no sequence: x
@@ -294,8 +310,12 @@ def f = fn (x: int): int -> ( x )
 f(...list(1, 2))
 ```
 
-```error
-Spread into a parameter that takes no sequence: x
+```diagnostic
+error[E0222]: Spread into a parameter that takes no sequence: x
+  --> <input>:5:6
+   |
+ 5 | f(...list(1, 2))
+   |      ^^^^^^^^^^
 ```
 
 ## Error: Spread into a parameter that takes no sequence: arg0
@@ -305,8 +325,12 @@ Spread into a parameter that takes no sequence: x
 "hello".substring(...list(1, 2))
 ```
 
-```error
-Spread into a parameter that takes no sequence: arg0
+```diagnostic
+error[E0222]: Spread into a parameter that takes no sequence: arg0
+  --> <input>:4:1
+   |
+ 4 | "hello".substring(...list(1, 2))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected iterable or array, got java.util.Iterator(int)
@@ -317,8 +341,12 @@ def it = list(1, 2).iterator()
 sumInts(...it)
 ```
 
-```error
-Type error: expected iterable or array, got java.util.Iterator(int)
+```diagnostic
+error[E0232]: Type error: expected iterable or array, got java.util.Iterator(int)
+  --> <input>:5:12
+   |
+ 5 | sumInts(...it)
+   |            ^^
 ```
 
 ## Error: Type error: expected int elements, got string
@@ -328,8 +356,12 @@ Type error: expected iterable or array, got java.util.Iterator(int)
 sumInts(...list("a", "b"))
 ```
 
-```error
-Type error: expected int elements, got string
+```diagnostic
+error[E0201]: Type error: expected int elements, got string
+  --> <input>:4:12
+   |
+ 4 | sumInts(...list("a", "b"))
+   |            ^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected int elements, got string (2)
@@ -340,8 +372,12 @@ def f = fn (xs: list of int): int -> ( 0 )
 f(...set("a"))
 ```
 
-```error
-Type error: expected int elements, got string
+```diagnostic
+error[E0201]: Type error: expected int elements, got string
+  --> <input>:5:6
+   |
+ 5 | f(...set("a"))
+   |      ^^^^^^^^
 ```
 
 ## Error: Type error: expected (a: int, r: int...): int, got (a: int, b: ...
@@ -352,8 +388,12 @@ def f = fn (a: int, b: int): int -> ( a + b )
 def g: fn (a: int, r: int...): int = f
 ```
 
-```error
-Type error: expected (a: int, r: int...): int, got (a: int, b: int): int
+```diagnostic
+error[E0222]: Type error: expected (a: int, r: int...): int, got (a: int, b: int): int
+  --> <input>:5:38
+   |
+ 5 | def g: fn (a: int, r: int...): int = f
+   |                                      ^
 ```
 
 ## Error: Missing type: cannot infer type arguments for listOf
@@ -363,8 +403,12 @@ Type error: expected (a: int, r: int...): int, got (a: int, b: int): int
 listOf()
 ```
 
-```error
-Missing type: cannot infer type arguments for listOf
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for listOf
+  --> <input>:4:1
+   |
+ 4 | listOf()
+   | ^^^^^^^^
 ```
 
 ## Error: Cannot mutate parameter cs (mut method c.inc): mark parameter as mut cs
@@ -374,8 +418,12 @@ Missing type: cannot infer type arguments for listOf
 def bad = fn (cs: Counter...) -> ( for c in cs do ( c.inc() ) )
 ```
 
-```error
-Cannot call mut method on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method on const shared value
+  --> <input>:4:53
+   |
+ 4 | def bad = fn (cs: Counter...) -> ( for c in cs do ( c.inc() ) )
+   |                                                     ^^^^^^^
 ```
 
 ## Spread into builtin print with named to Appendable

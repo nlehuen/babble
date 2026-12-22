@@ -107,8 +107,7 @@ final class BabbleBabbleEngines {
             return "expects a front-end error";
         }
         if (!c.expectedStderr().text().isBlank()
-                || (c.expectedDiagnostic() != null
-                        && c.expectedDiagnostic().expectsWarningOnly())) {
+                || (c.expectedDiagnostic() != null && c.expectedDiagnostic().hasWarnings())) {
             return "expects front-end warnings";
         }
         String token = nonPortableToken(entry);

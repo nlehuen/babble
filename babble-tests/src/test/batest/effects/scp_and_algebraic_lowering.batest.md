@@ -37,8 +37,12 @@ interpreter-lean: unsupported: 'int'; expects a front-end error; unsupported: fl
 def f = fn (g: fn io associative (a: int, b: int): int): int -> ( 1 )
 ```
 
-```error
-associative requires a pure binary (T, T): T signature
+```diagnostic
+error[E0309]: associative requires a pure binary (T, T): T signature
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn io associative (a: int, b: int): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: associative returning null rejected
@@ -47,8 +51,12 @@ associative requires a pure binary (T, T): T signature
 def f = fn (g: fn associative (a: int, b: int): null): int -> ( 1 )
 ```
 
-```error
-associative requires a pure binary (T, T): T signature
+```diagnostic
+error[E0309]: associative requires a pure binary (T, T): T signature
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn associative (a: int, b: int): null): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: associative with mismatched return type or nothing return rejected
@@ -57,8 +65,12 @@ associative requires a pure binary (T, T): T signature
 def f = fn (g: fn associative (a: int, b: int): double): int -> ( 1 )
 ```
 
-```error
-associative requires a pure binary (T, T): T signature
+```diagnostic
+error[E0309]: associative requires a pure binary (T, T): T signature
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn associative (a: int, b: int): double): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: associative inferring nothing return rejected
@@ -67,8 +79,18 @@ associative requires a pure binary (T, T): T signature
 def bad = fn associative (a: int, b: int) -> ( throw java.lang.RuntimeException("x") )
 ```
 
-```error
-Function bad declared associative violates associative guarantee
+```diagnostic
+error[E0309]: Function bad declared associative violates associative guarantee
+  --> <input>:16:11
+   |
+16 | def bad = fn associative (a: int, b: int) -> ( throw java.lang.RuntimeException("x") )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0309]: associative requires a pure binary (T, T): T signature
+  --> <input>:16:11
+   |
+16 | def bad = fn associative (a: int, b: int) -> ( throw java.lang.RuntimeException("x") )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: io commutative without mut rejected
@@ -77,8 +99,12 @@ Function bad declared associative violates associative guarantee
 def f = fn (g: fn io commutative (a: int, b: int): int): int -> ( 1 )
 ```
 
-```error
-commutative without mut requires a pure binary (T, T): R signature
+```diagnostic
+error[E0309]: commutative without mut requires a pure binary (T, T): R signature
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn io commutative (a: int, b: int): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: non-axiomatic io idempotent rejected
@@ -87,8 +113,14 @@ commutative without mut requires a pure binary (T, T): R signature
 def f = fn (g: fn io idempotent (x: int): int): int -> ( 1 )
 ```
 
-```error
-idempotent without mut requires a pure unary (T): T signature or an effectful axiom
+<!-- # QUESTIONABLE: Algebraic idempotent signature error is misclassified as E0501 instead of E0309 -->
+
+```diagnostic
+error[E0501]: idempotent without mut requires a pure unary (T): T signature or an effectful axiom
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn io idempotent (x: int): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: idempotent returning null or mismatched type rejected
@@ -97,8 +129,14 @@ idempotent without mut requires a pure unary (T): T signature or an effectful ax
 def f = fn (g: fn idempotent (x: int): null): int -> ( 1 )
 ```
 
-```error
-idempotent without mut requires a pure unary (T): T signature or an effectful axiom
+<!-- # QUESTIONABLE: Algebraic idempotent signature error is misclassified as E0501 instead of E0309 -->
+
+```diagnostic
+error[E0501]: idempotent without mut requires a pure unary (T): T signature or an effectful axiom
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn idempotent (x: int): null): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: idempotent with mismatched return type rejected
@@ -107,8 +145,14 @@ idempotent without mut requires a pure unary (T): T signature or an effectful ax
 def f = fn (g: fn idempotent (x: int): double): int -> ( 1 )
 ```
 
-```error
-idempotent without mut requires a pure unary (T): T signature or an effectful axiom
+<!-- # QUESTIONABLE: Algebraic idempotent signature error is misclassified as E0501 instead of E0309 -->
+
+```diagnostic
+error[E0501]: idempotent without mut requires a pure unary (T): T signature or an effectful axiom
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn idempotent (x: int): double): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: mut monotone rejected
@@ -117,8 +161,12 @@ idempotent without mut requires a pure unary (T): T signature or an effectful ax
 def f = fn (g: fn mut monotone (x: int): int): int -> ( 1 )
 ```
 
-```error
-monotone requires ordered parameter and return types without mut
+```diagnostic
+error[E0309]: monotone requires ordered parameter and return types without mut
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn mut monotone (x: int): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: monotone with non-ordered parameter rejected
@@ -127,8 +175,12 @@ monotone requires ordered parameter and return types without mut
 def f = fn (g: fn monotone (b: Box): int): int -> ( 1 )
 ```
 
-```error
-monotone requires ordered parameter and return types without mut
+```diagnostic
+error[E0309]: monotone requires ordered parameter and return types without mut
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn monotone (b: Box): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: mut injective rejected
@@ -137,8 +189,12 @@ monotone requires ordered parameter and return types without mut
 def f = fn (g: fn mut injective (x: int): int): int -> ( 1 )
 ```
 
-```error
-injective requires at least one parameter, no mut, and a non-null return type
+```diagnostic
+error[E0309]: injective requires at least one parameter, no mut, and a non-null return type
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn mut injective (x: int): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: zero-param injective rejected
@@ -147,8 +203,12 @@ injective requires at least one parameter, no mut, and a non-null return type
 def f = fn (g: fn injective (): int): int -> ( 1 )
 ```
 
-```error
-injective requires at least one parameter, no mut, and a non-null return type
+```diagnostic
+error[E0309]: injective requires at least one parameter, no mut, and a non-null return type
+  --> <input>:16:16
+   |
+16 | def f = fn (g: fn injective (): int): int -> ( 1 )
+   |                ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Signature error: nothing-returning injective rejected
@@ -157,8 +217,18 @@ injective requires at least one parameter, no mut, and a non-null return type
 def bad = fn injective (x: int) -> ( throw java.lang.RuntimeException("x") )
 ```
 
-```error
-Function bad declared injective violates injective guarantee
+```diagnostic
+error[E0309]: Function bad declared injective violates injective guarantee
+  --> <input>:16:11
+   |
+16 | def bad = fn injective (x: int) -> ( throw java.lang.RuntimeException("x") )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0309]: injective requires at least one parameter, no mut, and a non-null return type
+  --> <input>:16:11
+   |
+16 | def bad = fn injective (x: int) -> ( throw java.lang.RuntimeException("x") )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Pure axiomatic idempotent passes signature validation
@@ -355,9 +425,18 @@ def ifUn = fn (b: Box, x: int): int -> ( if b.v > 0 then ( x ) else ( x ) )
 assert(castUn(Box(3)) == 3 and ifUn(Box(1), 4) == 4)
 ```
 
-```stderr
-Warning: Redundant cast: any
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0004]: Redundant cast: any
+  --> <input>:16:36
+   |
+16 | def castUn = fn (b: Box): any -> ( b.v as any )
+   |                                    ^^^^^^^^^^
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:17:42
+   |
+17 | def ifUn = fn (b: Box, x: int): int -> ( if b.v > 0 then ( x ) else ( x ) )
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ## Extraction node budget exhaustion over deep addition chain
@@ -414,8 +493,18 @@ assert(b1.v == 5 and h.a.v == 5)
 def C = class (var v: int) ( def bad = fn mut (b: Box) -> ( b.v = 1 ) )
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter b (field assignment .v): mark parameter as mut b
+  --> <input>:16:61
+   |
+16 | def C = class (var v: int) ( def bad = fn mut (b: Box) -> ( b.v = 1 ) )
+   |                                                             ^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:16:61
+   |
+16 | def C = class (var v: int) ( def bad = fn mut (b: Box) -> ( b.v = 1 ) )
+   |                                                             ^^^^^^^
 ```
 
 ## Reassigned local function and outer mutable or reassigned vars in extractExpr and callSymbol

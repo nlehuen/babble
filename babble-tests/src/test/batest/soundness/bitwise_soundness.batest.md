@@ -11,8 +11,12 @@ def x: double = 1.5
 ~x
 ```
 
-```error
-Not an integer: x
+```diagnostic
+error[E0201]: Not an integer: x
+  --> <input>:2:2
+   |
+ 2 | ~x
+   |  ^
 ```
 
 ## Reject bitwise complement on bool
@@ -21,8 +25,12 @@ Not an integer: x
 ~true
 ```
 
-```error
-Not an integer: true
+```diagnostic
+error[E0201]: Not an integer: true
+  --> <input>:1:2
+   |
+ 1 | ~true
+   |  ^^^^
 ```
 
 ## Reject bitwise AND on float and int
@@ -32,8 +40,12 @@ def x: float = 1.0f
 x & 1
 ```
 
-```error
-Not an integer: x
+```diagnostic
+error[E0201]: Not an integer: x
+  --> <input>:2:1
+   |
+ 2 | x & 1
+   | ^
 ```
 
 ## Reject mixed int and bool bitwise OR
@@ -42,8 +54,12 @@ Not an integer: x
 1 | true
 ```
 
-```error
-Not an integer: true
+```diagnostic
+error[E0201]: Not an integer: true
+  --> <input>:1:5
+   |
+ 1 | 1 | true
+   |     ^^^^
 ```
 
 ## Reject shifts on bool
@@ -52,8 +68,12 @@ Not an integer: true
 true << 1
 ```
 
-```error
-Not an integer: true
+```diagnostic
+error[E0201]: Not an integer: true
+  --> <input>:1:1
+   |
+ 1 | true << 1
+   | ^^^^
 ```
 
 ## Reject shift with double count
@@ -62,8 +82,12 @@ Not an integer: true
 1 << 2.0
 ```
 
-```error
-Not an integer: 2.0
+```diagnostic
+error[E0201]: Not an integer: 2.0
+  --> <input>:1:6
+   |
+ 1 | 1 << 2.0
+   |      ^^^
 ```
 
 ## Reject mut bitwise operator method on frozen receiver
@@ -75,8 +99,18 @@ def MutBits = class (var v: int) (
 def f = fn io (b: shared MutBits): int -> (b | 1)
 ```
 
-```error
-Cannot call mut method bitOr on const shared value
+```diagnostic
+error[E0124]: Cannot mutate parameter b (operator method bitOr): mark parameter as mut b
+  --> <input>:4:44
+   |
+ 4 | def f = fn io (b: shared MutBits): int -> (b | 1)
+   |                                            ^^^^^
+
+error[E0312]: Cannot call mut method bitOr on const shared value
+  --> <input>:4:44
+   |
+ 4 | def f = fn io (b: shared MutBits): int -> (b | 1)
+   |                                            ^^^^^
 ```
 
 ## Reject io bitwise operator method inside pure function
@@ -88,8 +122,12 @@ def IoBits = class (def v: int) (
 def f = fn (b: IoBits): int -> (b & 1)
 ```
 
-```error
-Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:4:9
+   |
+ 4 | def f = fn (b: IoBits): int -> (b & 1)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reject runtime non-integer on dynamic any bitwise op
@@ -99,8 +137,12 @@ def x: any = "bad"
 x | 1
 ```
 
-```error
-Not an integer: x
+```diagnostic
+error[E0201]: Not an integer: x
+  --> <input>:2:1
+   |
+ 2 | x | 1
+   | ^
 ```
 
 ## Reject runtime non-integer on dynamic any bitNot
@@ -110,8 +152,12 @@ def x: any = 1.5
 ~x
 ```
 
-```error
-Not an integer: x
+```diagnostic
+error[E0201]: Not an integer: x
+  --> <input>:2:2
+   |
+ 2 | ~x
+   |  ^
 ```
 
 ## Reject io bitNot operator method inside pure function
@@ -123,8 +169,12 @@ def IoNot = class (def v: int) (
 def f = fn (c: IoNot): int -> (~c)
 ```
 
-```error
-Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:4:9
+   |
+ 4 | def f = fn (c: IoNot): int -> (~c)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reject mut bitNot operator method on frozen receiver
@@ -136,8 +186,18 @@ def MutNot = class (var v: int) (
 def f = fn io (c: shared MutNot): int -> (~c)
 ```
 
-```error
-Cannot call mut method bitNot on const shared value
+```diagnostic
+error[E0124]: Cannot mutate parameter c (operator method bitNot): mark parameter as mut c
+  --> <input>:4:43
+   |
+ 4 | def f = fn io (c: shared MutNot): int -> (~c)
+   |                                           ^^
+
+error[E0312]: Cannot call mut method bitNot on const shared value
+  --> <input>:4:43
+   |
+ 4 | def f = fn io (c: shared MutNot): int -> (~c)
+   |                                           ^^
 ```
 
 ## Reject io shift operator method in compound assignment inside pure function
@@ -149,8 +209,12 @@ def IoShl = class (def v: int) (
 def f = fn (c: IoShl): int -> (var x = c; x <<= 1; x.v)
 ```
 
-```error
-Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:4:9
+   |
+ 4 | def f = fn (c: IoShl): int -> (var x = c; x <<= 1; x.v)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reject frozen argument to unique operator parameter
@@ -163,8 +227,12 @@ def Consumer = class () (
 def f = fn (c: Consumer, b: shared Box): int -> (c & b)
 ```
 
-```error
-Argument for unique parameter of operator method bitAnd cannot be frozen
+```diagnostic
+error[E0124]: Argument for unique parameter of operator method bitAnd cannot be frozen
+  --> <input>:5:54
+   |
+ 5 | def f = fn (c: Consumer, b: shared Box): int -> (c & b)
+   |                                                      ^
 ```
 
 ## Reject moving borrowed parameter into unique operator parameter
@@ -177,8 +245,18 @@ def Consumer = class () (
 def f = fn (c: Consumer, b: Box): int -> (c | b)
 ```
 
-```error
-Borrowed parameter b escapes via operator method bitOr: mark parameter as shared b
+```diagnostic
+error[E0124]: Borrowed parameter b escapes via operator method bitOr: mark parameter as shared b
+  --> <input>:5:43
+   |
+ 5 | def f = fn (c: Consumer, b: Box): int -> (c | b)
+   |                                           ^^^^^
+
+error[E0124]: Argument for unique parameter of operator method bitOr must be unique
+  --> <input>:5:47
+   |
+ 5 | def f = fn (c: Consumer, b: Box): int -> (c | b)
+   |                                               ^
 ```
 
 ## Reject frozen argument to mut operator parameter
@@ -191,8 +269,18 @@ def Mutator = class () (
 def f = fn (m: Mutator, b: shared Box): int -> (m ^ b)
 ```
 
-```error
-Cannot mutate parameter b (operator method bitXor): mark parameter as mut b
+```diagnostic
+error[E0124]: Cannot mutate parameter b (operator method bitXor): mark parameter as mut b
+  --> <input>:5:49
+   |
+ 5 | def f = fn (m: Mutator, b: shared Box): int -> (m ^ b)
+   |                                                 ^^^^^
+
+error[E0124]: Cannot pass const shared value to mut parameter of operator method bitXor
+  --> <input>:5:53
+   |
+ 5 | def f = fn (m: Mutator, b: shared Box): int -> (m ^ b)
+   |                                                     ^
 ```
 
 ## Reject io callback passed to calling operator method in pure function
@@ -204,6 +292,10 @@ def Runner = class (def base: int) (
 def bad = fn (r: Runner): int -> (r + (fn io (): int -> (print("PWNED!"); 1)))
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:4:11
+   |
+ 4 | def bad = fn (r: Runner): int -> (r + (fn io (): int -> (print("PWNED!"); 1)))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

@@ -51,8 +51,12 @@ def appFn: fn io (a: shared any?, b: shared any?, c: shared any?): any? = sb.app
 appFn(null, "bad", 1)
 ```
 
-```error
-Type error: expected io (a: shared any?, b: shared any?, c: shared any?): any?, got java.lang.StringBuilder.append
+```diagnostic
+error[E0312]: Type error: expected io (a: shared any?, b: shared any?, c: shared any?): any?, got java.lang.StringBuilder.append
+  --> <input>:5:75
+   |
+ 5 | def appFn: fn io (a: shared any?, b: shared any?, c: shared any?): any? = sb.append
+   |                                                                           ^^^^^^^^^
 ```
 
 ## JavaLinker.fail on fast-path exception (parseInt fails on 3rd call)
@@ -329,8 +333,12 @@ assert(string(Rf(5)) == "R(5)" and ju.Objects.equals(v, V1(1)))
 assert(ju.List.of(v).hashCode() == ju.List.of(V1(1)).hashCode())
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('v')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('v')
+  --> <input>:12:41
+   |
+12 | assert(vAny != V2(1) and v != V1(2) and v == v and Rf(1) != Rf(1))
+   |                                         ^^^^^^ both sides of '==' are identical
 ```
 
 ## BabbleInterface hierarchy and Values.fromJava round-trip
@@ -347,9 +355,18 @@ assert(x is IC and x is IB and x is IA and not (dyn(O()) is IA))
 assert(x is java.lang.Runnable and not (x is java.io.Serializable))
 ```
 
-```stderr
-Warning: Redundant type test: IC is always IB
-Warning: Redundant type test: IC is always IA
+```diagnostic
+warning[W0004]: Redundant type test: IC is always IB
+  --> <input>:10:20
+   |
+10 | assert(x is IC and x is IB and x is IA and not (dyn(O()) is IA))
+   |                    ^^^^^^^ always true
+
+warning[W0004]: Redundant type test: IC is always IA
+  --> <input>:10:32
+   |
+10 | assert(x is IC and x is IB and x is IA and not (dyn(O()) is IA))
+   |                                ^^^^^^^ always true
 ```
 
 ## Case 26
@@ -492,8 +509,12 @@ assert(a < b and a <= b and b > a and b >= a and a != b)
 dyn("a") < dyn(1)
 ```
 
-```error
-Not comparable: dyn("a") and dyn(1)
+```diagnostic
+error[E0232]: Not comparable: dyn("a") and dyn(1)
+  --> <input>:4:1
+   |
+ 4 | dyn("a") < dyn(1)
+   | ^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Not comparable: dyn(java.awt.Point(1,2)) and dyn(java.awt.Point(3,4))
@@ -502,8 +523,12 @@ Not comparable: dyn("a") and dyn(1)
 dyn(java.awt.Point(1, 2)) < dyn(java.awt.Point(3, 4))
 ```
 
-```error
-Not comparable: dyn(java.awt.Point(1,2)) and dyn(java.awt.Point(3,4))
+```diagnostic
+error[E0232]: Not comparable: dyn(java.awt.Point(1,2)) and dyn(java.awt.Point(3,4))
+  --> <input>:4:1
+   |
+ 4 | dyn(java.awt.Point(1, 2)) < dyn(java.awt.Point(3, 4))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Not comparable: a and b
@@ -514,8 +539,12 @@ def b: any = java.lang.Object()
 a < b
 ```
 
-```error
-Not comparable: a and b
+```diagnostic
+error[E0232]: Not comparable: a and b
+  --> <input>:6:1
+   |
+ 6 | a < b
+   | ^^^^^
 ```
 
 ## Error: Not a number: dyn(true)
@@ -524,8 +553,18 @@ Not comparable: a and b
 dyn(true) + dyn(1)
 ```
 
-```error
-Not a number: dyn(true)
+```diagnostic
+error[E0208]: Not a number: dyn(true)
+  --> <input>:4:1
+   |
+ 4 | dyn(true) + dyn(1)
+   | ^^^^^^^^^
+
+error[E0208]: Not a number: dyn(1)
+  --> <input>:4:13
+   |
+ 4 | dyn(true) + dyn(1)
+   |             ^^^^^^
 ```
 
 ## Error: Not a number: dyn("a")
@@ -534,8 +573,18 @@ Not a number: dyn(true)
 dyn("a") - dyn("b")
 ```
 
-```error
-Not a number: dyn("a")
+```diagnostic
+error[E0208]: Not a number: dyn("a")
+  --> <input>:4:1
+   |
+ 4 | dyn("a") - dyn("b")
+   | ^^^^^^^^
+
+error[E0208]: Not a number: dyn("b")
+  --> <input>:4:12
+   |
+ 4 | dyn("a") - dyn("b")
+   |            ^^^^^^^^
 ```
 
 ## BabbleType static read/write and private static member access
@@ -580,8 +629,12 @@ def amAny: any = am
 assert(am == am and am == a.m1 and am != b.m1 and am != a.m2 and amAny != "x")
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('am')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('am')
+  --> <input>:12:8
+   |
+12 | assert(am == am and am == a.m1 and am != b.m1 and am != a.m2 and amAny != "x")
+   |        ^^^^^^^^ both sides of '==' are identical
 ```
 
 ## JavaClass, JavaObject equals/toString, array length, Java field write
@@ -598,9 +651,18 @@ assert(java.lang.String == java.lang.String and strCls != java.lang.Integer)
 assert(string(java.awt.Point(3, 4)) == "java.awt.Point[x=3,y=4]")
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('o')
-Warning: Self-comparison using '==' ('java.lang.String')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('o')
+  --> <input>:8:8
+   |
+ 8 | assert(o == o and o != java.lang.Object() and pt.x == 7 and arr.size() == 2)
+   |        ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('java.lang.String')
+  --> <input>:10:8
+   |
+10 | assert(java.lang.String == java.lang.String and strCls != java.lang.Integer)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Values.hash in Java HashMap with double, NaN, Point, and Object

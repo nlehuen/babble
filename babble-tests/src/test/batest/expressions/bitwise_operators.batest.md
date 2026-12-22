@@ -16,8 +16,12 @@ assert((-1 & 255) == 255)
 assert((-2 | 1) == -1)
 ```
 
-```stderr
-Warning: Bitwise AND with 0 ('0&255') always evaluates to 0
+```diagnostic
+warning[W0011]: Bitwise AND with 0 ('0&255') always evaluates to 0
+  --> <input>:4:9
+   |
+ 4 | assert((0 & 255) == 0)
+   |         ^^^^^^^ always evaluates to 0
 ```
 
 ## Basic long bitwise and widening
@@ -36,10 +40,24 @@ assert((7 & a) is long)
 assert((1 ^ 2L) is long)
 ```
 
-```stderr
-Warning: Redundant type test: long is always long
-Warning: Redundant type test: long is always long
-Warning: Redundant type test: long is always long
+```diagnostic
+warning[W0004]: Redundant type test: long is always long
+  --> <input>:7:8
+   |
+ 7 | assert((a | 7) is long)
+   |        ^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: long is always long
+  --> <input>:8:8
+   |
+ 8 | assert((7 & a) is long)
+   |        ^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: long is always long
+  --> <input>:9:8
+   |
+ 9 | assert((1 ^ 2L) is long)
+   |        ^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Byte and short promote to int
@@ -58,14 +76,48 @@ assert((s >> 4) is int and (s >> 4) == 15)
 assert((b >>> 1) is int and (b >>> 1) == 7)
 ```
 
-```stderr
-Warning: Redundant type test: int is always int
-Warning: Redundant type test: int is always int
-Warning: Redundant type test: int is always int
-Warning: Redundant type test: int is always int
-Warning: Redundant type test: int is always int
-Warning: Redundant type test: int is always int
-Warning: Redundant type test: int is always int
+```diagnostic
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:3:8
+   |
+ 3 | assert((~b) is int and (~b) == -16)
+   |        ^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:4:8
+   |
+ 4 | assert((b | s) is int and (b | s) == 255)
+   |        ^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:5:8
+   |
+ 5 | assert((b & s) is int and (b & s) == 0)
+   |        ^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:6:8
+   |
+ 6 | assert((b ^ s) is int and (b ^ s) == 255)
+   |        ^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:7:8
+   |
+ 7 | assert((b << 2) is int and (b << 2) == 60)
+   |        ^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:8:8
+   |
+ 8 | assert((s >> 4) is int and (s >> 4) == 15)
+   |        ^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:9:8
+   |
+ 9 | assert((b >>> 1) is int and (b >>> 1) == 7)
+   |        ^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Shifts within bit width
@@ -103,11 +155,30 @@ assert(r3 is int and r3 == 268435455)
 assert(r4 is long and r4 == 8L)
 ```
 
-```stderr
-Warning: Redundant type test: int is always int
-Warning: Redundant type test: int is always int
-Warning: Redundant type test: int is always int
-Warning: Redundant type test: long is always long
+```diagnostic
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:7:8
+   |
+ 7 | assert(r1 is int and r1 == 16)
+   |        ^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:8:8
+   |
+ 8 | assert(r2 is int and r2 == 0)
+   |        ^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: int is always int
+  --> <input>:9:8
+   |
+ 9 | assert(r3 is int and r3 == 268435455)
+   |        ^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: long is always long
+  --> <input>:10:8
+   |
+10 | assert(r4 is long and r4 == 8L)
+   |        ^^^^^^^^^^ always true
 ```
 
 ## Non-short-circuiting bool bitwise operators
@@ -137,11 +208,30 @@ assert(((not false) | false) == true)
 assert((1 | 2) == 3 and (3 & 6) == 2)
 ```
 
-```stderr
-Warning: Add explicit parentheses to clarify precedence between '+' and '<<'
-Warning: Add explicit parentheses to clarify precedence between '+' and '>>'
-Warning: Add explicit parentheses to clarify precedence between '^' and '|'
-Warning: Add explicit parentheses to clarify precedence between '&' and '^'
+```diagnostic
+warning[W0012]: Add explicit parentheses to clarify precedence between '+' and '<<'
+  --> <input>:1:9
+   |
+ 1 | assert((1 + 2 << 3) == 24)
+   |         ^^^^^ wrap in '(...)' inside '<<'
+
+warning[W0012]: Add explicit parentheses to clarify precedence between '+' and '>>'
+  --> <input>:2:15
+   |
+ 2 | assert((16 >> 1 + 1) == 4)
+   |               ^^^^^ wrap in '(...)' inside '>>'
+
+warning[W0012]: Add explicit parentheses to clarify precedence between '^' and '|'
+  --> <input>:3:13
+   |
+ 3 | assert((1 | 2 ^ 3 & 6) == 1)
+   |             ^^^^^^^^^ wrap in '(...)' inside '|'
+
+warning[W0012]: Add explicit parentheses to clarify precedence between '&' and '^'
+  --> <input>:3:17
+   |
+ 3 | assert((1 | 2 ^ 3 & 6) == 1)
+   |                 ^^^^^ wrap in '(...)' inside '^'
 ```
 
 ## Match OR-pattern coexistence
@@ -281,8 +371,12 @@ def folded = (~0 & 255) | (1 << 8) ^ (16 >> 2)
 assert(folded == 511)
 ```
 
-```stderr
-Warning: Add explicit parentheses to clarify precedence between '^' and '|'
+```diagnostic
+warning[W0012]: Add explicit parentheses to clarify precedence between '^' and '|'
+  --> <input>:6:27
+   |
+ 6 | def folded = (~0 & 255) | (1 << 8) ^ (16 >> 2)
+   |                           ^^^^^^^^^^^^^^^^^^^^ wrap in '(...)' inside '|'
 ```
 
 ## MIN_VALUE shifts and complement
@@ -344,8 +438,12 @@ assert((lv >> 1) == 4L and (~lv) == -9L)
 def a = missing & 2
 ```
 
-```error
-No such name: missing
+```diagnostic
+error[E0101]: No such name: missing
+  --> <input>:1:9
+   |
+ 1 | def a = missing & 2
+   |         ^^^^^^^
 ```
 
 ## Error propagation on left operand of <<
@@ -355,8 +453,12 @@ No such name: missing
 def a = missing << 2
 ```
 
-```error
-No such name: missing
+```diagnostic
+error[E0101]: No such name: missing
+  --> <input>:1:9
+   |
+ 1 | def a = missing << 2
+   |         ^^^^^^^
 ```
 
 ## Bitwise bool mixed with int fails
@@ -366,8 +468,12 @@ No such name: missing
 def a = true & 1
 ```
 
-```error
-Not an integer: true
+```diagnostic
+error[E0201]: Not an integer: true
+  --> <input>:1:9
+   |
+ 1 | def a = true & 1
+   |         ^^^^
 ```
 
 ## Bitwise complement constants in nothrow division and mod

@@ -13,10 +13,16 @@ interpreter-lean: expects a compile-time diagnostic
 def f = fn () -> { 1 }
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:17) while span header uses 1-based column (1:18) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0001\]: Lexical error.*
-.*help: Babble uses '\( \.\.\. \)' instead of '\{ \.\.\. \}' for blocks
+error[E0001]: Lexical error at line 1:17: token recognition error at: '{'
+  --> <input>:1:18
+   |
+ 1 | def f = fn () -> { 1 }
+   |                  ^ unexpected character
+   |
+   = help: Babble uses '( ... )' instead of '{ ... }' for blocks
 ```
 
 ## Double equals in def common mistake help
@@ -26,9 +32,13 @@ def x == 1
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected '=='.*
-.*help: use '=' for definitions, not '==' \(comparison\)
+error[E0010]: Syntax error: unexpected '=='
+  --> <input>:1:7
+   |
+ 1 | def x == 1
+   |       ^^ expected end of input, ';', or newline
+   |
+   = help: use '=' for definitions, not '==' (comparison)
 ```
 
 ## Missing then after if condition help
@@ -38,9 +48,11 @@ if 1 < 2 ( 1 )
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error:.*
-.*expected 'then'.*
+error[E0010]: Syntax error: unexpected end of input
+  --> <input>:1:15
+   |
+ 1 | if 1 < 2 ( 1 )
+   |               ^ expected 'then'
 ```
 
 ## Unterminated single-line string literal
@@ -49,10 +61,16 @@ error\[E0010\]: Syntax error:.*
 def s = "unterminated
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:8) while span header uses 1-based column (1:9) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0002\]: Lexical error.*
-.*unterminated string or character literal.*
+error[E0002]: Lexical error at line 1:8: token recognition error at: '"unterminated'
+  --> <input>:1:9
+   |
+ 1 | def s = "unterminated
+   |         ^ unterminated string or character literal
+   |
+   = help: close the literal with a matching delimiter
 ```
 
 ## Unterminated multiline string literal
@@ -62,10 +80,16 @@ def s = """
     hello
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:8) while span header uses 1-based column (1:9) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0002\]: Lexical error.*
-.*unterminated multiline string.*
+error[E0002]: Lexical error at line 1:8: unterminated multiline string
+  --> <input>:1:9
+   |
+ 1 | def s = """
+   |         ^ unterminated multiline string starting here
+   |
+   = help: close the multiline string with '"""'
 ```
 
 ## Invalid escape in multiline string
@@ -76,10 +100,14 @@ def s = """
     """
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:8) while span header uses 1-based column (1:9) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0003\]: Lexical error.*
-.*invalid escape sequence.*
+error[E0003]: Lexical error at line 1:8: unknown escape sequence: \q
+  --> <input>:1:9
+   |
+ 1 | def s = """
+   |         ^ invalid escape sequence in multiline string
 ```
 
 ## Malformed numeric literal
@@ -89,8 +117,11 @@ def n = 0x
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0004\]: Syntax error: unexpected 'x'.*
+error[E0004]: Syntax error: unexpected 'x'
+  --> <input>:1:10
+   |
+ 1 | def n = 0x
+   |          ^ unexpected 'x'
 ```
 
 ## Expected expression after assignment
@@ -100,8 +131,11 @@ def x =
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0012\]: Syntax error: unexpected end of input.*
+error[E0012]: Syntax error: unexpected end of input
+  --> <input>:1:8
+   |
+ 1 | def x =
+   |        ^ unexpected end of input
 ```
 
 ## Expected type annotation after colon
@@ -111,8 +145,11 @@ def x: = 1
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0013\]: Syntax error: unexpected '='.*
+error[E0013]: Syntax error: unexpected '='
+  --> <input>:1:8
+   |
+ 1 | def x: = 1
+   |        ^ unexpected '='
 ```
 
 ## Unclosed delimiter before export declaration
@@ -124,9 +161,14 @@ export def b = 3
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0011\]: Syntax error: unexpected end of input.*
-.*'\(' opened here.*
+error[E0011]: Syntax error: unexpected end of input
+  --> <input>:3:17
+   |
+ 1 | def a = (
+   |         - '(' opened here
+ 2 |     1 + 2
+ 3 | export def b = 3
+   |                 ^ expected ')' before end of input
 ```
 
 ## Multi-error accumulation in single pass
@@ -137,9 +179,17 @@ def b = unknownTwo + 2
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0101\]: No such name: unknownOne.*
-error\[E0101\]: No such name: unknownTwo.*
+error[E0101]: No such name: unknownOne
+  --> <input>:1:9
+   |
+ 1 | def a = unknownOne + 1
+   |         ^^^^^^^^^^
+
+error[E0101]: No such name: unknownTwo
+  --> <input>:2:9
+   |
+ 2 | def b = unknownTwo + 2
+   |         ^^^^^^^^^^
 ```
 
 ## Multi-line elided span exceeding six lines
@@ -157,9 +207,15 @@ def longFn = fn (): int -> (
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0301\]: Function longFn violates pure guarantee.*
-.*\.\.\..*
+error[E0301]: Function longFn violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:14
+   |
+ 1 | | def longFn = fn (): int -> (
+ 2 | |     def a = 1
+   | ...
+ 8 | |     0
+ 9 | | )
+   | |^
 ```
 
 ## Large gap between secondary and primary span shows ellipsis
@@ -178,9 +234,11 @@ b.n
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0305\]:.*
-.*
+error[E0305]: Use of moved variable b
+  --> <input>:10:1
+   |
+10 | b.n
+   | ^
 ```
 
 ## Small gap between secondary and primary span bridges lines
@@ -193,10 +251,15 @@ x = "hi"
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0201\]: Type error: expected int, got string.*
-.*'x' declared here.*
-.*def pad1 = 2.*
+error[E0201]: Type error: expected int, got string
+  --> <input>:4:5
+   |
+ 1 | var x = 1
+   | --------- 'x' declared here
+ 2 | def pad1 = 2
+ 3 | def pad2 = 3
+ 4 | x = "hi"
+   |     ^^^^
 ```
 
 ## Tab-indented source expands tabs consistently
@@ -207,9 +270,12 @@ def x = 10
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0201\]: Type error: expected int, got string.*
-.*    def y: int = "bad".*
+error[E0201]: Type error: expected int, got string
+  --> <input>:2:15
+   |
+ 2 |     def y: int = "bad"
+   |            --- expected type declared here
+   |                  ^^^^^
 ```
 
 ## Member typo suggestion via Levenshtein
@@ -220,9 +286,13 @@ Pt(1, 2).widht
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0210\]: No such member: widht.*
-.*did you mean 'width'\?
+error[E0210]: No such member: widht
+  --> <input>:2:1
+   |
+ 2 | Pt(1, 2).widht
+   | ^^^^^^^^^^^^^^
+   |
+   = help: did you mean 'width'?
 ```
 
 ## Type name typo suggestion via Levenshtein
@@ -232,8 +302,13 @@ def x: strng = "hi"
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0203\]: Unknown type: strng.*
+error[E0203]: Unknown type: strng
+  --> <input>:1:8
+   |
+ 1 | def x: strng = "hi"
+   |        ^^^^^
+   |
+   = help: did you mean 'string'?
 ```
 
 ## Duplicate def field initialization provenance
@@ -249,8 +324,11 @@ def Point = class () (
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0402\]: Cannot assign to def field: x.*
+error[E0402]: Cannot assign to def field: x
+  --> <input>:5:9
+   |
+ 5 |         this.x = 2
+   |         ^^^^^^^^^^
 ```
 
 ## Unreachable match arm with earlier subsuming arm
@@ -265,8 +343,11 @@ def f = fn (x: int): int -> (
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0411\]: Unreachable.*
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:4:9
+   |
+ 4 |         case 1 then ( 20 )
+   |         ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Double equals in var common mistake help
@@ -276,9 +357,13 @@ var x == 1
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected '=='.*
-.*help: use '=' for definitions, not '==' \(comparison\)
+error[E0010]: Syntax error: unexpected '=='
+  --> <input>:1:7
+   |
+ 1 | var x == 1
+   |       ^^ expected end of input, ';', or newline
+   |
+   = help: use '=' for definitions, not '==' (comparison)
 ```
 
 ## Missing do after while condition shows expected do
@@ -288,9 +373,11 @@ while true ( 1 )
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error:.*
-.*expected 'do'.*
+error[E0010]: Syntax error: unexpected end of input
+  --> <input>:1:17
+   |
+ 1 | while true ( 1 )
+   |                 ^ expected 'do'
 ```
 
 ## Expected expression after binary operator
@@ -300,8 +387,11 @@ def x = 1 +
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0012\]: Syntax error: unexpected end of input.*
+error[E0012]: Syntax error: unexpected end of input
+  --> <input>:1:12
+   |
+ 1 | def x = 1 +
+   |            ^ unexpected end of input
 ```
 
 ## Unclosed parenthesis before top-level def declaration
@@ -313,9 +403,14 @@ def b = 3
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0011\]: Syntax error:.*
-.*'\(' opened here.*
+error[E0011]: Syntax error: unexpected end of input
+  --> <input>:3:10
+   |
+ 1 | def a = (
+   |         - '(' opened here
+ 2 |     1 + 2
+ 3 | def b = 3
+   |          ^ expected ')' before end of input
 ```
 
 ## Module export typo suggestion via Levenshtein
@@ -326,9 +421,13 @@ m.sinn(1.0)
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0111\]: No such export: sinn.*
-.*did you mean 'sin'\?
+error[E0111]: No such export: sinn in std/math
+  --> <input>:2:3
+   |
+ 2 | m.sinn(1.0)
+   |   ^^^^
+   |
+   = help: did you mean 'sin'?
 ```
 
 ## Static class member typo suggestion via Levenshtein
@@ -341,21 +440,37 @@ C.mak()
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0210\]: No such member: mak.*
-.*did you mean 'make'\?
+error[E0210]: No such member: mak
+  --> <input>:4:1
+   |
+ 4 | C.mak()
+   | ^^^^^
+   |
+   = help: did you mean 'make'?
 ```
 
 ## Cross-module call type mismatch shows secondary provenance span
 
 ```babble
-def m = import("std/math")
-m.sin("bad")
+def m = import("std/text")
+m.utf8Length(123)
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0201\]: Type error:.*
+error[E0201]: Type error: expected string, got int
+   --> <input>:2:14
+    |
+  2 | m.utf8Length(123)
+    |              ^^^
+    |
+   ::: std/text:93:1
+    |
+ 93 | | export def utf8Length = fn axiom pure nothrow threadsafe (s: string): int -> (
+ 94 | |     def n = s.length()
+    | ...
+116 | |     bytes
+117 | | )
+    | |- 'utf8Length' declared here
 ```
 
 ## Non-exhaustive enum match attaches missing arm help
@@ -370,9 +485,15 @@ def f = fn (c: Color): int -> (
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0410\]: Non-exhaustive match.*
-.*help: add a matching arm for.*
+error[E0410]: Non-exhaustive match: missing Color.BLUE
+  --> <input>:3:5
+   |
+ 3 | |     match c
+ 4 | |         case Color.RED then ( 1 )
+ 5 | |         case Color.GREEN then ( 2 )
+   | |^
+   |
+   = help: add a matching arm for Color.BLUE or an 'else' branch
 ```
 
 ## Malformed floating-point literal with trailing identifier
@@ -382,8 +503,11 @@ def f = 1.5abc
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0004\]: Syntax error: unexpected 'abc'.*
+error[E0004]: Syntax error: unexpected 'abc'
+  --> <input>:1:12
+   |
+ 1 | def f = 1.5abc
+   |            ^^^ unexpected 'abc'
 ```
 
 ## Pure function io violation shows enclosing callable header
@@ -396,8 +520,14 @@ def bad = fn (): int -> (
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0301\]: Function bad violates pure guarantee.*
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:11
+   |
+ 1 | | def bad = fn (): int -> (
+ 2 | |     println("hi")
+ 3 | |     1
+ 4 | | )
+   | |^
 ```
 
 ## Expected expression after minus, multiply, and divide operators
@@ -407,8 +537,11 @@ def a = 1 -
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0012\]: Syntax error: unexpected end of input.*
+error[E0012]: Syntax error: unexpected end of input
+  --> <input>:1:12
+   |
+ 1 | def a = 1 -
+   |            ^ unexpected end of input
 ```
 
 ## Expected expression after multiply operator
@@ -418,8 +551,11 @@ def a = 2 *
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0012\]: Syntax error: unexpected end of input.*
+error[E0012]: Syntax error: unexpected end of input
+  --> <input>:1:12
+   |
+ 1 | def a = 2 *
+   |            ^ unexpected end of input
 ```
 
 ## Expected expression after divide operator
@@ -429,8 +565,11 @@ def a = 4 /
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0012\]: Syntax error: unexpected end of input.*
+error[E0012]: Syntax error: unexpected end of input
+  --> <input>:1:12
+   |
+ 1 | def a = 4 /
+   |            ^ unexpected end of input
 ```
 
 ## Unexpected closing brace triggers block syntax help
@@ -439,10 +578,16 @@ error\[E0012\]: Syntax error: unexpected end of input.*
 def x = 1 }
 ```
 
+<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:10) while span header uses 1-based column (1:11) -->
+
 ```diagnostic
-# diagnostic regex
-error\[E0001\]: Lexical error.*
-.*help: Babble uses '\( \.\.\. \)' instead of '\{ \.\.\. \}' for blocks
+error[E0001]: Lexical error at line 1:10: token recognition error at: '}'
+  --> <input>:1:11
+   |
+ 1 | def x = 1 }
+   |           ^ unexpected character
+   |
+   = help: Babble uses '( ... )' instead of '{ ... }' for blocks
 ```
 
 ## Extra closing parenthesis before syntax error
@@ -452,8 +597,11 @@ def x = (1)) +
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected '\)'.*
+error[E0010]: Syntax error: unexpected ')'
+  --> <input>:1:12
+   |
+ 1 | def x = (1)) +
+   |            ^ unexpected ')'
 ```
 
 ## Missing arrow in function literal shows friendly expected token
@@ -463,9 +611,11 @@ def f = fn (x: int) ( x )
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error:.*
-.*expected.*'->'.*
+error[E0010]: Syntax error: unexpected '('
+  --> <input>:1:21
+   |
+ 1 | def f = fn (x: int) ( x )
+   |                     ^ expected '->'
 ```
 
 ## Missing identifier after def reports unexpected equals
@@ -475,8 +625,11 @@ def = 1
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0010\]: Syntax error: unexpected '='.*
+error[E0010]: Syntax error: unexpected '='
+  --> <input>:1:5
+   |
+ 1 | def = 1
+   |     ^ unexpected '='
 ```
 
 ## Nothrow violation attaches enclosing function header
@@ -489,8 +642,14 @@ def pureFn = fn nothrow (): int -> (
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0307\]:.*nothrow.*
+error[E0307]: Function pureFn declared nothrow violates nothrow guarantee
+  --> <input>:1:14
+   |
+ 1 | | def pureFn = fn nothrow (): int -> (
+ 2 | |     throw exception("boom")
+ 3 | |     1
+ 4 | | )
+   | |^
 ```
 
 ## Unclosed parenthesis before top-level var declaration
@@ -502,9 +661,14 @@ var b = 3
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0011\]: Syntax error:.*
-.*'\(' opened here.*
+error[E0011]: Syntax error: unexpected end of input
+  --> <input>:3:10
+   |
+ 1 | def a = (
+   |         - '(' opened here
+ 2 |     1 + 2
+ 3 | var b = 3
+   |          ^ expected ')' before end of input
 ```
 
 ## Volatile call inside pure function triggers E0302
@@ -517,6 +681,11 @@ def clock = fn (): int -> (
 ```
 
 ```diagnostic
-# diagnostic regex
-error\[E0302\]:.*
+error[E0302]: Function clock violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:2:13
+   |
+ 2 | | def clock = fn (): int -> (
+ 3 | |     v()
+ 4 | | )
+   | |^
 ```

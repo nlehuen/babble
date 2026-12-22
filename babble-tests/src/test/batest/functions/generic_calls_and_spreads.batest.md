@@ -25,8 +25,12 @@ def u: (fn (): int) | int = 1
 u()
 ```
 
-```error
-u is not callable
+```diagnostic
+error[E0214]: u is not callable
+  --> <input>:9:1
+   |
+ 9 | u()
+   | ^^^
 ```
 
 ## Calling union of callables fails when one member rejects argument
@@ -36,8 +40,12 @@ def u: (fn (int): int) | (fn (string): int) = fn (x: int): int -> ( x )
 u(1)
 ```
 
-```error
-Type error: expected string, got int
+```diagnostic
+error[E0201]: Type error: expected string, got int
+  --> <input>:9:3
+   |
+ 9 | u(1)
+   |   ^
 ```
 
 ## Zero-param generic class infers type from expected type
@@ -54,8 +62,12 @@ assert(e.zero() == 0)
 (Empty of int)(1)
 ```
 
-```error
-Too many parameters: 0 declared, 1 given
+```diagnostic
+error[E0220]: Too many parameters: 0 declared, 1 given
+  --> <input>:8:1
+   |
+ 8 | (Empty of int)(1)
+   | ^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic Java SAM called with explicit type arguments
@@ -73,8 +85,12 @@ assert(f.apply(7) == "v=7" and p.test("hi") and not p.test("a"))
 (Bounded of int)(1)
 ```
 
-```error
-Type error: type argument int does not satisfy bound Base
+```diagnostic
+error[E0205]: Type error: type argument int does not satisfy bound Base
+  --> <input>:8:13
+   |
+ 8 | (Bounded of int)(1)
+   |             ^^^
 ```
 
 ## Java class explicit type application wrong arity
@@ -83,8 +99,12 @@ Type error: type argument int does not satisfy bound Base
 (java.util.ArrayList of (int, string))()
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:8:25
+   |
+ 8 | (java.util.ArrayList of (int, string))()
+   |                         ^^^^^^^^^^^^^
 ```
 
 ## Java class explicit type argument fails Java bound
@@ -93,8 +113,12 @@ Wrong number of type arguments: expected 1, got 2
 (java.util.EnumMap of (string, int))()
 ```
 
-```error
-Type error: type argument string does not satisfy bound K of java.util.EnumMap
+```diagnostic
+error[E0205]: Type error: type argument string does not satisfy bound K of java.util.EnumMap
+  --> <input>:8:24
+   |
+ 8 | (java.util.EnumMap of (string, int))()
+   |                        ^^^^^^
 ```
 
 ## Java class explicit primitive type argument rejected for array interface
@@ -103,8 +127,12 @@ Type error: type argument string does not satisfy bound K of java.util.EnumMap
 def bad = Demo.ArrayTransformer of int
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of E
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of E
+  --> <input>:8:36
+   |
+ 8 | def bad = Demo.ArrayTransformer of int
+   |                                    ^^^
 ```
 
 ## Applying type arguments twice to Java method fails
@@ -113,8 +141,12 @@ Type error: type argument int cannot be a primitive in array of E
 def a = (java.util.Collections.emptyList of int) of string
 ```
 
-```error
-(java.util.Collections.emptyListofint) is not generic
+```diagnostic
+error[E0230]: (java.util.Collections.emptyListofint) is not generic
+  --> <input>:8:53
+   |
+ 8 | def a = (java.util.Collections.emptyList of int) of string
+   |                                                     ^^^^^^
 ```
 
 ## Applying type arguments to non-generic Java method fails
@@ -123,8 +155,12 @@ def a = (java.util.Collections.emptyList of int) of string
 def b = ("abc".length) of int
 ```
 
-```error
-("abc".length) is not generic
+```diagnostic
+error[E0230]: ("abc".length) is not generic
+  --> <input>:8:27
+   |
+ 8 | def b = ("abc".length) of int
+   |                           ^^^
 ```
 
 ## Applying type arguments to scalar fails
@@ -134,8 +170,12 @@ def x = 1
 def y = x of int
 ```
 
-```error
-x is not generic
+```diagnostic
+error[E0230]: x is not generic
+  --> <input>:9:14
+   |
+ 9 | def y = x of int
+   |              ^^^
 ```
 
 ## Explicitly parameterized Java method rejects incompatible argument
@@ -144,8 +184,12 @@ x is not generic
 (java.util.Collections.max of int)("bad")
 ```
 
-```error
-No applicable overload of java.util.Collections.max for (string)
+```diagnostic
+error[E0221]: No applicable overload of java.util.Collections.max for (string)
+  --> <input>:8:1
+   |
+ 8 | (java.util.Collections.max of int)("bad")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unapplied generic function instantiates to Java SAM target
@@ -162,8 +206,13 @@ assert(jf.apply(9) == 9)
 def x: string = id
 ```
 
-```error
-Type error: expected string, got fn of T (x: T): T
+```diagnostic
+error[E0201]: Type error: expected string, got fn of T (x: T): T
+  --> <input>:8:17
+   |
+ 8 | def x: string = id
+   |        ------ expected type declared here
+   |                 ^^
 ```
 
 ## Unapplied generic function with uninferable type parameter fails
@@ -173,8 +222,12 @@ def keep of (T, U) = fn (x: T): T -> ( x )
 def f: fn (int): int = keep
 ```
 
-```error
-Missing type: cannot infer type arguments for keep
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for keep
+  --> <input>:9:24
+   |
+ 9 | def f: fn (int): int = keep
+   |                        ^^^^
 ```
 
 ## Unapplied generic function fails bound check on instantiation
@@ -184,8 +237,12 @@ def bId of (T: Base) = fn (x: T): T -> ( x )
 def f: fn (int): int = bId
 ```
 
-```error
-Type error: type argument int does not satisfy bound Base
+```diagnostic
+error[E0205]: Type error: type argument int does not satisfy bound Base
+  --> <input>:9:24
+   |
+ 9 | def f: fn (int): int = bId
+   |                        ^^^
 ```
 
 ## HOF returning nullable capturing closure instantiates captured callings through union
@@ -224,8 +281,12 @@ def f = fn (xs: list of int): int -> ( xs.size() )
 f(...42)
 ```
 
-```error
-Type error: expected iterable or array, got int
+```diagnostic
+error[E0232]: Type error: expected iterable or array, got int
+  --> <input>:9:6
+   |
+ 9 | f(...42)
+   |      ^^
 ```
 
 ## Spreading array into Set falls back to subsumes error
@@ -235,8 +296,12 @@ def f = fn (xs: set of int): int -> ( xs.size() )
 f(...array.of(1, 2))
 ```
 
-```error
-Type error: expected set(int), got array of int
+```diagnostic
+error[E0232]: Type error: expected set(int), got array of int
+  --> <input>:9:6
+   |
+ 9 | f(...array.of(1, 2))
+   |      ^^^^^^^^^^^^^^
 ```
 
 ## Spreading incompatible element list into array parameter fails
@@ -246,8 +311,12 @@ def f = fn (xs: array of int): int -> ( xs.size() )
 f(...list("a"))
 ```
 
-```error
-Type error: expected int elements, got string
+```diagnostic
+error[E0201]: Type error: expected int elements, got string
+  --> <input>:9:6
+   |
+ 9 | f(...list("a"))
+   |      ^^^^^^^^^
 ```
 
 ## Non-callable plus field reports not callable
@@ -258,8 +327,12 @@ def b = Bad()
 b + 2
 ```
 
-```error
-b.plus is not callable
+```diagnostic
+error[E0214]: b.plus is not callable
+  --> <input>:10:1
+   |
+10 | b + 2
+   | ^^^^^
 ```
 
 ## Generic operator plus promotes SAM bound
@@ -279,8 +352,12 @@ def BoxOp = class () ( def plus of (T: Base) = fn (x: T): int -> ( x.tag() ) )
 BoxOp() + 1
 ```
 
-```error
-Type error: type argument int does not satisfy bound Base
+```diagnostic
+error[E0205]: Type error: type argument int does not satisfy bound Base
+  --> <input>:9:1
+   |
+ 9 | BoxOp() + 1
+   | ^^^^^^^^^^^
 ```
 
 ## Generic operator plus rejects primitive array substitution
@@ -290,8 +367,18 @@ def ArrOp = class () ( def plus of T = fn (x: T): array of T -> ( array.of() ) )
 ArrOp() + 1
 ```
 
-```error
-Generic array creation: array of T
+```diagnostic
+error[E0232]: Generic array creation: array of T
+  --> <input>:8:67
+   |
+ 8 | def ArrOp = class () ( def plus of T = fn (x: T): array of T -> ( array.of() ) )
+   |                                                                   ^^^^^^^^^^
+
+error[E0306]: Type error: type argument int cannot be a primitive in array of borrowed T
+  --> <input>:9:1
+   |
+ 9 | ArrOp() + 1
+   | ^^^^^^^^^^^
 ```
 
 ## Generic unary neg rejects uninferable return type
@@ -302,8 +389,12 @@ def c = NegOp()
 -c
 ```
 
-```error
-Missing type: cannot infer type arguments for c.neg
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for c.neg
+  --> <input>:10:1
+   |
+10 | -c
+   | ^^
 ```
 
 ## Double widening allows unannotated supplier lambda and nullable int
@@ -325,8 +416,13 @@ def make of T = fn (f: fn (): shared T): shared Box of T -> ( Box(f()) )
 def d: Box of double = make(fn (): int -> ( 1 ))
 ```
 
-```error
-Type error: expected Box(double), got Box(int)
+```diagnostic
+error[E0201]: Type error: expected Box(double), got Box(int)
+  --> <input>:10:24
+   |
+10 | def d: Box of double = make(fn (): int -> ( 1 ))
+   |        ------------- expected type declared here
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Parenthesized generic selector and Java SAM parameter defer typing until other args solve
@@ -344,8 +440,18 @@ def sink of A = fn (f: fn (A): int): int -> ( 0 )
 sink(fn (x) -> ( x ))
 ```
 
-```error
-Missing type: cannot infer type arguments for sink
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for sink
+  --> <input>:9:1
+   |
+ 9 | sink(fn (x) -> ( x ))
+   | ^^^^^^^^^^^^^^^^^^^^^
+
+error[E0202]: Missing type: x
+  --> <input>:9:10
+   |
+ 9 | sink(fn (x) -> ( x ))
+   |          ^
 ```
 
 ## Generic call partial solve reports first failed argument
@@ -355,8 +461,12 @@ def pair of (A, B) = fn (a: A, xs: list of B): A -> ( a )
 pair(1, 2)
 ```
 
-```error
-Type error: expected list(borrowed B), got int
+```diagnostic
+error[E0306]: Type error: expected list(borrowed B), got int
+  --> <input>:9:9
+   |
+ 9 | pair(1, 2)
+   |         ^
 ```
 
 ## Generic spread constraints infer element type from array and list
@@ -375,6 +485,10 @@ def all of T = fn (xs: T...): int -> ( 0 )
 all(...42)
 ```
 
-```error
-Type error: expected T, got int
+```diagnostic
+error[E0201]: Type error: expected T, got int
+  --> <input>:9:8
+   |
+ 9 | all(...42)
+   |        ^^
 ```

@@ -126,8 +126,12 @@ print("" + sh.get(0) + "," + sh.get(1) + "," + int(t.sum().item()))
 tensor.of()
 ```
 
-```error
-tensor.of() requires at least one element or an expected tensor type
+```diagnostic
+error[E0201]: tensor.of() requires at least one element or an expected tensor type
+  --> <input>:1:1
+   |
+ 1 | tensor.of()
+   | ^^^^^^^^^^^
 ```
 
 ## Error: Unapplied tensor.of invalid element type
@@ -136,8 +140,12 @@ tensor.of() requires at least one element or an expected tensor type
 tensor.of("bad", "x")
 ```
 
-```error
-Invalid tensor element type inferred in tensor.of(): string
+```diagnostic
+error[E0201]: Invalid tensor element type inferred in tensor.of(): string
+  --> <input>:1:1
+   |
+ 1 | tensor.of("bad", "x")
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unapplied tensor.fromArray non-array argument
@@ -146,8 +154,12 @@ Invalid tensor element type inferred in tensor.of(): string
 tensor.fromArray(42)
 ```
 
-```error
-fromArray expects an array of valid tensor dtype, got int
+```diagnostic
+error[E0232]: fromArray expects an array of valid tensor dtype, got int
+  --> <input>:1:1
+   |
+ 1 | tensor.fromArray(42)
+   | ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: tensor.arange zero step
@@ -166,8 +178,12 @@ arange step must be > 0, got 0
 tensor.arange()
 ```
 
-```error
-Wrong number of arguments for tensor.arange: expected 1..3, got 0
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.arange: expected 1..3, got 0
+  --> <input>:1:1
+   |
+ 1 | tensor.arange()
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## Error: tensor.concat too few arguments
@@ -177,8 +193,12 @@ def a = (tensor of (float, 2)).ones()
 tensor.concat(0)
 ```
 
-```error
-tensor.concat requires an axis and at least one tensor
+```diagnostic
+error[E0201]: tensor.concat requires an axis and at least one tensor
+  --> <input>:2:1
+   |
+ 2 | tensor.concat(0)
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: tensor.concat dtype mismatch
@@ -189,8 +209,12 @@ def b = (tensor of (double, 2)).ones()
 tensor.concat(0, a, b)
 ```
 
-```error
-tensor.concat dtype mismatch
+```diagnostic
+error[E0201]: tensor.concat dtype mismatch
+  --> <input>:3:21
+   |
+ 3 | tensor.concat(0, a, b)
+   |                     ^
 ```
 
 ## Error: tensor.where branch dtype mismatch
@@ -202,8 +226,12 @@ def b = (tensor of (double, 2)).ones()
 tensor.where(c, a, b)
 ```
 
-```error
-tensor.where branch dtype mismatch: float vs double
+```diagnostic
+error[E0201]: tensor.where branch dtype mismatch: float vs double
+  --> <input>:4:1
+   |
+ 4 | tensor.where(c, a, b)
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: tensor.contract unlabeled operand
@@ -214,8 +242,12 @@ def b = (tensor of (float, 3, 4)).ones()
 tensor.contract(a, b, "k")
 ```
 
-```error
-tensor.contract requires labeled axes on left operand: (2, 3)
+```diagnostic
+error[E0201]: tensor.contract requires labeled axes on left operand: (2, 3)
+  --> <input>:3:1
+   |
+ 3 | tensor.contract(a, b, "k")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: tensor.contract missing label
@@ -226,8 +258,12 @@ def b = (tensor of (float, k: 3, c: 4)).ones()
 tensor.contract(a, b, "missing")
 ```
 
-```error
-Unknown axis label 'missing' on left operand (r: 2, k: 3)
+```diagnostic
+error[E0201]: Unknown axis label 'missing' on left operand (r: 2, k: 3)
+  --> <input>:3:1
+   |
+ 3 | tensor.contract(a, b, "missing")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Matmul on 0-D scalar tensor
@@ -237,8 +273,12 @@ def a = (tensor of float).ones()
 a.matmul(a)
 ```
 
-```error
-matmul requires operands of rank >= 1
+```diagnostic
+error[E0201]: matmul requires operands of rank >= 1
+  --> <input>:2:1
+   |
+ 2 | a.matmul(a)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: Matmul batch dimension mismatch
@@ -249,8 +289,12 @@ def b = (tensor of (float, 5, 4, 2)).ones()
 a.matmul(b)
 ```
 
-```error
-matmul batch shape mismatch: Dimension mismatch: expected 5, got 2
+```diagnostic
+error[E0201]: matmul batch shape mismatch: Dimension mismatch: expected 5, got 2
+  --> <input>:3:1
+   |
+ 3 | a.matmul(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: Labeled matmul inner label mismatch
@@ -261,8 +305,12 @@ def b = (tensor of (float, y: 3, c: 4)).ones()
 a.matmul(b)
 ```
 
-```error
-matmul inner axis label mismatch: 'x' vs 'y'
+```diagnostic
+error[E0201]: matmul inner axis label mismatch: 'x' vs 'y'
+  --> <input>:3:1
+   |
+ 3 | a.matmul(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: Dot requires 1-D vectors
@@ -272,8 +320,12 @@ def a = (tensor of (float, 2, 2)).ones()
 a.dot(a)
 ```
 
-```error
-dot requires 1-D tensors, got (2, 2)
+```diagnostic
+error[E0201]: dot requires 1-D tensors, got (2, 2)
+  --> <input>:2:1
+   |
+ 2 | a.dot(a)
+   | ^^^^^^^^
 ```
 
 ## Error: Dot length mismatch
@@ -284,8 +336,12 @@ def b = (tensor of (float, 3)).ones()
 a.dot(b)
 ```
 
-```error
-matmul inner dimension mismatch: 2 vs 3
+```diagnostic
+error[E0201]: matmul inner dimension mismatch: 2 vs 3
+  --> <input>:3:1
+   |
+ 3 | a.dot(b)
+   | ^^^^^^^^
 ```
 
 ## Error: Flatten invalid axis range
@@ -295,8 +351,12 @@ def a = (tensor of (float, 2, 3, 4)).ones()
 a.flatten(2, 0)
 ```
 
-```error
-flatten start axis 2 > end axis 0
+```diagnostic
+error[E0201]: flatten start axis 2 > end axis 0
+  --> <input>:2:1
+   |
+ 2 | a.flatten(2, 0)
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unfold invalid window size
@@ -339,8 +399,12 @@ def a = (tensor of float).ones()
 a.index(0, 0)
 ```
 
-```error
-Axis 0 out of bounds for rank 0
+```diagnostic
+error[E0205]: Axis 0 out of bounds for rank 0
+  --> <input>:2:9
+   |
+ 2 | a.index(0, 0)
+   |         ^
 ```
 
 ## Error: Get wrong number of indices
@@ -350,8 +414,12 @@ def a = (tensor of (float, 2, 3)).ones()
 a.get(0)
 ```
 
-```error
-Tensor.get() expects 2 index argument(s) for (2, 3), got 1
+```diagnostic
+error[E0220]: Tensor.get() expects 2 index argument(s) for (2, 3), got 1
+  --> <input>:2:1
+   |
+ 2 | a.get(0)
+   | ^^^^^^^^
 ```
 
 ## Error: Unknown tensor method
@@ -361,8 +429,12 @@ def a = (tensor of (float, 2)).ones()
 a.notAMethod()
 ```
 
-```error
-No such member in tensor of (float, 2): notAMethod
+```diagnostic
+error[E0201]: No such member in tensor of (float, 2): notAMethod
+  --> <input>:2:1
+   |
+ 2 | a.notAMethod()
+   | ^^^^^^^^^^^^
 ```
 
 ## Error: Unknown TensorBuilder method
@@ -372,8 +444,12 @@ def tb = (tensor of (float, 2)).builder()
 tb.notAMethod()
 ```
 
-```error
-No such member in TensorBuilder of (float, 2): notAMethod
+```diagnostic
+error[E0201]: No such member in TensorBuilder of (float, 2): notAMethod
+  --> <input>:2:1
+   |
+ 2 | tb.notAMethod()
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: withDims non-callable argument
@@ -383,8 +459,12 @@ def a: tensor of (float, dyn) = (tensor of (float, 3)).ones()
 a.withDims(42)
 ```
 
-```error
-withDims expects a callback function, got int
+```diagnostic
+error[E0201]: withDims expects a callback function, got int
+  --> <input>:2:12
+   |
+ 2 | a.withDims(42)
+   |            ^^
 ```
 
 ## Error: withDims wrong dim parameter count
@@ -394,8 +474,12 @@ def a: tensor of (float, dyn) = (tensor of (float, 3)).ones()
 a.withDims(fn of (R: dim, C: dim) (x: tensor of (float, R, C)): int -> ( R ))
 ```
 
-```error
-withDims callback parameter shape does not match tensor of (float, $D0)
+```diagnostic
+error[E0220]: withDims callback parameter shape does not match tensor of (float, $D0)
+  --> <input>:2:12
+   |
+ 2 | a.withDims(fn of (R: dim, C: dim) (x: tensor of (float, R, C)): int -> ( R ))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Broadcast to lower rank
@@ -405,8 +489,12 @@ def a = (tensor of (float, 2, 3)).ones()
 a.broadcast of (3) ()
 ```
 
-```error
-Cannot broadcast tensor shape (2, 3) to (3)
+```diagnostic
+error[E0240]: Cannot broadcast tensor shape (2, 3) to (3)
+  --> <input>:2:1
+   |
+ 2 | a.broadcast of (3) ()
+   | ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Broadcast incompatible non-unit dimension
@@ -416,8 +504,12 @@ def a = (tensor of (float, 2, 3)).ones()
 a.broadcast of (4, 3) ()
 ```
 
-```error
-Cannot broadcast tensor shape (2, 3) to (4, 3)
+```diagnostic
+error[E0240]: Cannot broadcast tensor shape (2, 3) to (4, 3)
+  --> <input>:2:1
+   |
+ 2 | a.broadcast of (4, 3) ()
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Incompatible scalar binary op on tensor
@@ -427,6 +519,10 @@ def a = (tensor of (float, 2)).ones()
 a + "bad"
 ```
 
-```error
-Type error: expected float, got string
+```diagnostic
+error[E0201]: Type error: expected float, got string
+  --> <input>:2:5
+   |
+ 2 | a + "bad"
+   |     ^^^^^
 ```

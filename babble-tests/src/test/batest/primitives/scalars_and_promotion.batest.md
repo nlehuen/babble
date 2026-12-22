@@ -109,8 +109,12 @@ assert(jbool == flag and jc == ch and jstr == str)
 def b: byte = 128
 ```
 
-```error
-Out of byte range: 128
+```diagnostic
+error[E0238]: Out of byte range: 128
+  --> <input>:1:15
+   |
+ 1 | def b: byte = 128
+   |               ^^^
 ```
 
 ## Error: Out of byte range: -129
@@ -120,8 +124,12 @@ Out of byte range: 128
 def b: byte = -129
 ```
 
-```error
-Out of byte range: -129
+```diagnostic
+error[E0238]: Out of byte range: -129
+  --> <input>:1:15
+   |
+ 1 | def b: byte = -129
+   |               ^^^^
 ```
 
 ## Error: Out of short range: 32768
@@ -131,8 +139,12 @@ Out of byte range: -129
 def s: short = 32768
 ```
 
-```error
-Out of short range: 32768
+```diagnostic
+error[E0238]: Out of short range: 32768
+  --> <input>:1:16
+   |
+ 1 | def s: short = 32768
+   |                ^^^^^
 ```
 
 ## Explicit double suffix cannot contextually narrow to float
@@ -142,8 +154,13 @@ Out of short range: 32768
 def f: float = 1.5d
 ```
 
-```error
-Type error: expected float, got double
+```diagnostic
+error[E0201]: Type error: expected float, got double
+  --> <input>:1:16
+   |
+ 1 | def f: float = 1.5d
+   |        ----- expected type declared here
+   |                ^^^^
 ```
 
 ## Case 12
@@ -280,8 +297,12 @@ def z: char = 'z'
 assert(a < z and a == 'a' and z > a and a <= a and z >= a)
 ```
 
-```stderr
-Warning: Self-comparison using '<=' ('a')
+```diagnostic
+warning[W0013]: Self-comparison using '<=' ('a')
+  --> <input>:3:41
+   |
+ 3 | assert(a < z and a == 'a' and z > a and a <= a and z >= a)
+   |                                         ^^^^^^ both sides of '<=' are identical
 ```
 
 ## char is strictly non-numeric
@@ -291,8 +312,12 @@ Warning: Self-comparison using '<=' ('a')
 def x = 'a' + 1
 ```
 
-```error
-Not a number: 'a'
+```diagnostic
+error[E0208]: Not a number: 'a'
+  --> <input>:1:9
+   |
+ 1 | def x = 'a' + 1
+   |         ^^^
 ```
 
 ## Case 23
@@ -316,8 +341,12 @@ assert(cs.length() == 5 and cmp.compareTo("hello") == 0)
 def x = (1L).toString()
 ```
 
-```error
-Not a scope: (1L)
+```diagnostic
+error[E0212]: Not a scope: (1L)
+  --> <input>:1:9
+   |
+ 1 | def x = (1L).toString()
+   |         ^^^^^^^^^^^^^
 ```
 
 ## Memberless primitives: char has no members
@@ -327,8 +356,12 @@ Not a scope: (1L)
 def x = 'a'.toString()
 ```
 
-```error
-Not a scope: 'a'
+```diagnostic
+error[E0212]: Not a scope: 'a'
+  --> <input>:1:9
+   |
+ 1 | def x = 'a'.toString()
+   |         ^^^^^^^^^^^^
 ```
 
 ## Case 26

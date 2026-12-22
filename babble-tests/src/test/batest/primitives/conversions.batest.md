@@ -127,8 +127,12 @@ Not a double: "xyz"
 print(double(dynOpt(null)))
 ```
 
-```error
-No applicable overload of double for (any?): candidates are (value: byte | short | int | long | float16 | bfloat16 | float | double), (value: any)
+```diagnostic
+error[E0221]: No applicable overload of double for (any?): candidates are (value: byte | short | int | long | float16 | bfloat16 | float | double), (value: any)
+  --> <input>:12:7
+   |
+12 | print(double(dynOpt(null)))
+   |       ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: f is not callable
@@ -138,8 +142,12 @@ def f = dyn(int)
 print(f())
 ```
 
-```error
-f is not callable
+```diagnostic
+error[E0214]: f is not callable
+  --> <input>:13:7
+   |
+13 | print(f())
+   |       ^^^
 ```
 
 ## Error: No applicable overload of int for ()
@@ -148,8 +156,12 @@ f is not callable
 print(int())
 ```
 
-```error
-No applicable overload of int for (): candidates are (value: byte | short | char | int), (value: any)
+```diagnostic
+error[E0221]: No applicable overload of int for (): candidates are (value: byte | short | char | int), (value: any)
+  --> <input>:12:7
+   |
+12 | print(int())
+   |       ^^^^^
 ```
 
 ## Error: f is not callable (2)
@@ -159,8 +171,12 @@ def f = dyn(classof)
 print(f())
 ```
 
-```error
-f is not callable
+```diagnostic
+error[E0214]: f is not callable
+  --> <input>:13:7
+   |
+13 | print(f())
+   |       ^^^
 ```
 
 ## Error: Missing parameter: v
@@ -169,8 +185,12 @@ f is not callable
 print(classof())
 ```
 
-```error
-Missing parameter: v
+```diagnostic
+error[E0220]: Missing parameter: v
+  --> <input>:12:7
+   |
+12 | print(classof())
+   |       ^^^^^^^^^
 ```
 
 ## Error: classof: a class has no class

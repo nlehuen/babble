@@ -327,8 +327,14 @@ def h = fn (v: long, n: int): string -> (
 assert(h(1, 2) == "below" and h(5, 2) == "in" and h(9, 2) == "above")
 ```
 
-```stderr
-Warning: Expression of type int ('n+1') is evaluated in 32-bit arithmetic before widening to long and may overflow
+```diagnostic
+warning[W0010]: Expression of type int ('n+1') is evaluated in 32-bit arithmetic before widening to long and may overflow
+  --> <input>:21:26
+   |
+21 |     case twice(n)..twice(n + 1) then ("in")
+   |                          ^^^^^ 32-bit int '+' widened to long
+   |
+   = help: widen an operand first (e.g. 'long(x)' or an 'L' literal suffix), or write 'long(n+1)' if 32-bit wrap-around is intended
 ```
 
 ## Guards, guard fallthrough, and guard-to-body narrowing
@@ -416,9 +422,14 @@ case 1 then ("one")
 case _ then ("other")
 ```
 
-```error
-# error regex
-.*Wildcard _ is not allowed as a top-level case.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0222]: Wildcard _ is not allowed as a top-level case: use else (...)
+  --> <input>:20
+   |
+20 | case _ then ("other")
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: unguarded top-level binding rejected in favor of else def
@@ -431,9 +442,14 @@ case 1 then ("one")
 case def y then ("other")
 ```
 
-```error
-# error regex
-.*Unconditional binding in case: use else def y \(\.\.\.\).*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0222]: Unconditional binding in case: use else def y (...) or add a type or guard
+  --> <input>:20
+   |
+20 | case def y then ("other")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: binding inside OR pattern rejected
@@ -446,9 +462,14 @@ case def a: int or def b: string then ("bad")
 else ("ok")
 ```
 
-```error
-# error regex
-.*Pattern binding not allowed in OR-pattern: a.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Pattern binding not allowed in OR-pattern: a
+  --> <input>:19
+   |
+19 | case def a: int or def b: string then ("bad")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: assigning to pattern variable rejected
@@ -464,9 +485,12 @@ case def n: int if n > 0 then (
 else (0)
 ```
 
-```error
-# error regex
-.*Cannot assign to pattern variable: n.*
+```diagnostic
+error[E0412]: Cannot assign to pattern variable: n
+  --> <input>:20:5
+   |
+20 |     n = 10
+   |     ^
 ```
 
 ## Error: ambiguous range pattern on any scrutinee
@@ -479,7 +503,10 @@ case 1..10 then ("hit")
 else ("miss")
 ```
 
-```error
-# error regex
-.*Ambiguous range pattern.*
+```diagnostic
+error[E0412]: Ambiguous range pattern: any. Use case in lo..hi or case == (lo..hi)
+  --> <input>:19:6
+   |
+19 | case 1..10 then ("hit")
+   |      ^^^^^
 ```

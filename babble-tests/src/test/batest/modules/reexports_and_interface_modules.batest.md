@@ -84,8 +84,14 @@ def re = import("reexport.ba")
 def C = class () implements re.HiddenI ( def f = fn (): int -> ( 1 ) )
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:2
+   |
+ 2 | def C = class () implements re.HiddenI ( def f = fn (): int -> ( 1 ) )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unexported module cannot provide interface for implements
@@ -96,8 +102,14 @@ def re = import("reexport.ba")
 def C = class () implements re.secretMod.Shape ( def area = fn (): double -> ( 1.0 ) )
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:2
+   |
+ 2 | def C = class () implements re.secretMod.Shape ( def area = fn (): double -> ( 1.0 ) )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Non-module reassigned export cannot provide interface for implements
@@ -108,8 +120,14 @@ def re = import("reexport.ba")
 def C = class () implements re.mutableVal.Shape
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:2
+   |
+ 2 | def C = class () implements re.mutableVal.Shape
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Implementing an interface from a module still in an import cycle fails statically
@@ -119,8 +137,20 @@ implements needs a statically known interface
 import("cyc_iface_a.ba")
 ```
 
-```error
-implements needs a statically known interface: cyc_iface_a.ba is still being analysed (an import cycle)
+<!-- # QUESTIONABLE: Import cycle emits 3 cascading E0120 diagnostics with raw JSR-223 'at line number' text leaked into message -->
+
+```diagnostic
+error[E0120]: implements needs a statically known interface: cyc_iface_a.ba is still being analysed (an import cycle) in cyc_iface_b.ba at line number 2
+  --> cyc_iface_a.ba:1:10
+   |
+ 1 | def _b = import("cyc_iface_b.ba")
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0120]: implements needs a statically known interface: cyc_iface_a.ba is still being analysed (an import cycle) in cyc_iface_b.ba at line number 2 in cyc_iface_a.ba at line number 1
+  --> <input>:1:1
+   |
+ 1 | import("cyc_iface_a.ba")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cross-module overloaded operator, direct method, static member, and re-exported overload
@@ -144,8 +174,12 @@ def x: re.Shape = Box()
 assert(x is dr.rightShape and x is re.Shape and Box().label() == "r:shape")
 ```
 
-```stderr
-Warning: Redundant type test: rightShape is always Shape
+```diagnostic
+warning[W0004]: Redundant type test: rightShape is always Shape
+  --> <input>:5:31
+   |
+ 5 | assert(x is dr.rightShape and x is re.Shape and Box().label() == "r:shape")
+   |                               ^^^^^^^^^^^^^ always true
 ```
 
 ## Cross-module higher-order effect specialization via calling clause accepts pure callback
@@ -164,8 +198,12 @@ def h = import("hof_calling.ba")
 def bad = fn (n: int): int -> ( h.apply(n, fn io (v: int): int -> ( println(v); v )) )
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:2:11
+   |
+ 2 | def bad = fn (n: int): int -> ( h.apply(n, fn io (v: int): int -> ( println(v); v )) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reading mutable vs immutable module export inside pure and volatile functions

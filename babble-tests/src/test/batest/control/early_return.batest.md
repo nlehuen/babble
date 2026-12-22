@@ -61,8 +61,12 @@ def f = fn (x: int): int -> (
 )
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:3:16
+   |
+ 3 |         return "bad"
+   |                ^^^^^
 ```
 
 ## Error: return outside of a function
@@ -72,6 +76,10 @@ Type error: expected int, got string
 return 1
 ```
 
-```error
-return outside of a function
+```diagnostic
+error[E0104]: return outside of a function
+  --> <input>:1:1
+   |
+ 1 | return 1
+   | ^^^^^^^^
 ```

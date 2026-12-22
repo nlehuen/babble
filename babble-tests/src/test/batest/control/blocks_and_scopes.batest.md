@@ -26,8 +26,12 @@ def y = (
 print(inner)
 ```
 
-```error
-No such name: inner
+```diagnostic
+error[E0101]: No such name: inner
+  --> <input>:5:7
+   |
+ 5 | print(inner)
+   |       ^^^^^
 ```
 
 ## Error: Name already defined: x
@@ -38,8 +42,14 @@ def x = 1
 def x = 2
 ```
 
-```error
-Name already defined: x
+```diagnostic
+error[E0102]: Name already defined: x
+  --> <input>:2:5
+   |
+ 1 | def x = 1
+   | --------- previous definition of 'x' here
+ 2 | def x = 2
+   |     ^
 ```
 
 ## Variable read before definition in same block (hoisted slot)
@@ -124,8 +134,14 @@ assert(f(b: 4) == 5 and g(1, null) == 2)
 def f: fn (a: int..., b: int...): int = fn (a: int): int -> ( a )
 ```
 
-```error
-More than one variadic parameter: b
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0209]: More than one variadic parameter: b
+  --> <input>:1
+   |
+ 1 | def f: fn (a: int..., b: int...): int = fn (a: int): int -> ( a )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Function type rejects variadic parameter with keyword-only separator
@@ -135,8 +151,14 @@ More than one variadic parameter: b
 def f: fn (..., a: int...): int = fn (a: int): int -> ( a )
 ```
 
-```error
-More than one variadic parameter: a
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0209]: More than one variadic parameter: a
+  --> <input>:1
+   |
+ 1 | def f: fn (..., a: int...): int = fn (a: int): int -> ( a )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Function type rejects variadic parameter with default
@@ -146,8 +168,14 @@ More than one variadic parameter: a
 def f: fn (a: int... = ...): int = fn (a: int): int -> ( a )
 ```
 
-```error
-Variadic parameter with a default: a
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: Variadic parameter with a default: a
+  --> <input>:1
+   |
+ 1 | def f: fn (a: int... = ...): int = fn (a: int): int -> ( a )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Function type rejects required parameter after optional positional parameter
@@ -157,8 +185,14 @@ Variadic parameter with a default: a
 def f: fn (a: int = ..., b: int): int = fn (a: int, b: int): int -> ( a + b )
 ```
 
-```error
-Required parameter after an optional one: b
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: Required parameter after an optional one: b
+  --> <input>:1
+   |
+ 1 | def f: fn (a: int = ..., b: int): int = fn (a: int, b: int): int -> ( a + b )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Axiom declaration inside a while test is rejected
@@ -168,8 +202,14 @@ Required parameter after an optional one: b
 while axiom java.lang.Math.abs: fn pure do ( () )
 ```
 
-```error
-Axiom declaration in a while test
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0501]: Axiom declaration in a while test
+  --> <input>:1
+   |
+ 1 | while axiom java.lang.Math.abs: fn pure do ( () )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Assignment to a literal expression is rejected
@@ -179,8 +219,12 @@ Axiom declaration in a while test
 1 = 2
 ```
 
-```error
-Cannot assign to expression
+```diagnostic
+error[E0103]: Cannot assign to expression
+  --> <input>:1:1
+   |
+ 1 | 1 = 2
+   | ^
 ```
 
 ## Assignment through safe navigation is rejected
@@ -192,8 +236,12 @@ def c: C? = C(1)
 c?.x = 2
 ```
 
-```error
-Cannot assign to expression
+```diagnostic
+error[E0103]: Cannot assign to expression
+  --> <input>:3:1
+   |
+ 3 | c?.x = 2
+   | ^^^^
 ```
 
 ## Loop continue inside a finally block is allowed
@@ -227,8 +275,12 @@ def a = f(1)
 def g = f
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:1:13
+   |
+ 1 | def f = fn (x) -> ( x + 1 )
+   |             ^
 ```
 
 ## Unannotated function using recurse as value requires parameter annotation
@@ -239,8 +291,12 @@ def f = fn (x) -> ( def self = recurse; x + 1 )
 f(1)
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:1:13
+   |
+ 1 | def f = fn (x) -> ( def self = recurse; x + 1 )
+   |             ^
 ```
 
 ## Multi-variable narrowing eviction and branch joins preserve surviving narrowings

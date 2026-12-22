@@ -242,23 +242,27 @@ public record BatestFile(
      * {@code color=never}, and {@code showExplainHint=false}.
      */
     public record DiagnosticExpectation(
-            String expected, boolean regex, int headerLine, int bodyStartLine, int bodyEndLine) {
+            String expected, int headerLine, int bodyStartLine, int bodyEndLine) {
         public DiagnosticExpectation {
             expected = expected != null ? expected : "";
         }
 
         public boolean matches(String actual) {
-            String value = actual != null ? actual : "";
-            if (!regex) {
-                return expected.equals(value);
-            }
-            return Pattern.compile(expected, Pattern.MULTILINE | Pattern.DOTALL)
-                    .matcher(value)
-                    .matches();
+            return expected.equals(actual != null ? actual : "");
+        }
+
+        public boolean hasErrorDiagnostic() {
+            return expected.lines()
+                    .anyMatch(line -> line.startsWith("error[") || line.startsWith("error:"));
         }
 
         public boolean expectsWarningOnly() {
-            return expected.startsWith("warning[");
+            return !expected.isEmpty() && !hasErrorDiagnostic();
+        }
+
+        public boolean hasWarnings() {
+            return expected.lines()
+                    .anyMatch(line -> line.startsWith("warning[") || line.startsWith("warning:"));
         }
     }
 

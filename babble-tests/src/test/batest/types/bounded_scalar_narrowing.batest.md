@@ -131,8 +131,12 @@ def pos = fn (x: int(< 2147483647)): int -> (x)
 def f = fn (a: int, b: int): int -> (if a < b then (pos(a)) else (0))
 ```
 
-```error
-Type error: expected int(<= 2147483646), got int
+```diagnostic
+error[E0201]: Type error: expected int(<= 2147483646), got int
+  --> <input>:2:57
+   |
+ 2 | def f = fn (a: int, b: int): int -> (if a < b then (pos(a)) else (0))
+   |                                                         ^
 ```
 
 ## Inferred bounds never report impossible memberships
@@ -144,8 +148,12 @@ assert(x in 1..3 and x not in 5..9 or false)
 assert(not x in 5..9)
 ```
 
-```stderr
-Warning: Add explicit parentheses to clarify precedence between 'and' and 'or'
+```diagnostic
+warning[W0012]: Add explicit parentheses to clarify precedence between 'and' and 'or'
+  --> <input>:2:8
+   |
+ 2 | assert(x in 1..3 and x not in 5..9 or false)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^ wrap in '(...)' inside 'or'
 ```
 
 ## Branch joins keep a single range type
@@ -261,8 +269,12 @@ y = 7
 f(y)
 ```
 
-```error
-Type error: expected int(> 0), got int
+```diagnostic
+error[E0201]: Type error: expected int(> 0), got int
+  --> <input>:4:3
+   |
+ 4 | f(y)
+   |   ^
 ```
 
 ## Long match arm subtraction makes mod nothrow

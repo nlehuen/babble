@@ -330,9 +330,22 @@ def run = fn (k: int): int -> (
 assert(run(0) == 3 and run(1) == 7 and run(2) == 30)
 ```
 
-```stderr
-Warning: Unused catch variable 'e'
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:9:5
+   |
+ 9 |   ) catch e: java.lang.ArithmeticException (1 + 2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
+
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:10:5
+   |
+10 |     catch e: java.lang.IllegalStateException (3 + 4)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir

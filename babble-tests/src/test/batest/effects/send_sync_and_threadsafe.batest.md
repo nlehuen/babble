@@ -35,8 +35,12 @@ def xs = list(1, 2, 3)
 acceptSync(xs)
 ```
 
-```error
-Type error: type argument list(int) does not satisfy bound Sync
+```diagnostic
+error[E0205]: Type error: type argument list(int) does not satisfy bound Sync
+  --> <input>:3:1
+   |
+ 3 | acceptSync(xs)
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Interface extends Send and Sync enforces concrete fields
@@ -66,8 +70,14 @@ def Bad = class (var n: int) implements Shared (
 Bad(1)
 ```
 
-```error
-Bad does not satisfy Sync: member 'n' is not Sync
+```diagnostic
+error[E0205]: Bad does not satisfy Sync: member 'n' is not Sync
+  --> <input>:4:11
+   |
+ 4 | | def Bad = class (var n: int) implements Shared (
+ 5 | |     def get = fn (): int -> (this.n)
+ 6 | | )
+   | |^
 ```
 
 ## Mutable list field violates interface extends Sync
@@ -83,8 +93,14 @@ def Bad = class (def xs: mut list of int) implements Shared (
 Bad(list(1))
 ```
 
-```error
-Bad does not satisfy Sync: member 'xs' is not Sync
+```diagnostic
+error[E0205]: Bad does not satisfy Sync: member 'xs' is not Sync
+  --> <input>:4:11
+   |
+ 4 | | def Bad = class (def xs: mut list of int) implements Shared (
+ 5 | |     def count = fn (): int -> (this.xs.size())
+ 6 | | )
+   | |^
 ```
 
 ## Intersection with Send and Sync
@@ -104,8 +120,12 @@ def x: any = 1
 x is Send
 ```
 
-```error
-Cannot test erased parallelism marker with 'is': Send
+```diagnostic
+error[E0230]: Cannot test erased parallelism marker with 'is': Send
+  --> <input>:2:6
+   |
+ 2 | x is Send
+   |      ^^^^
 ```
 
 ## Runtime is Sync rejected at compile time
@@ -116,8 +136,12 @@ def x: any = 1
 x is Sync
 ```
 
-```error
-Cannot test erased parallelism marker with 'is': Sync
+```diagnostic
+error[E0230]: Cannot test erased parallelism marker with 'is': Sync
+  --> <input>:2:6
+   |
+ 2 | x is Sync
+   |      ^^^^
 ```
 
 ## Runtime as Send cast rejected at compile time
@@ -128,8 +152,12 @@ def x: any = 1
 x as Send
 ```
 
-```error
-Cannot cast to erased parallelism marker: Send
+```diagnostic
+error[E0230]: Cannot cast to erased parallelism marker: Send
+  --> <input>:2:6
+   |
+ 2 | x as Send
+   |      ^^^^
 ```
 
 ## Runtime as Sync cast rejected at compile time
@@ -140,8 +168,12 @@ def x: any = 1
 x as Sync
 ```
 
-```error
-Cannot cast to erased parallelism marker: Sync
+```diagnostic
+error[E0230]: Cannot cast to erased parallelism marker: Sync
+  --> <input>:2:6
+   |
+ 2 | x as Sync
+   |      ^^^^
 ```
 
 ## Pure functions infer threadsafe automatically
@@ -222,8 +254,12 @@ def run = fn io (f: fn io threadsafe (int): int): int -> (f(1))
 run(bump)
 ```
 
-```error
-Type error: expected io threadsafe (p0: int): int, got io (x: int): int
+```diagnostic
+error[E0311]: Type error: expected io threadsafe (p0: int): int, got io (x: int): int
+  --> <input>:7:5
+   |
+ 7 | run(bump)
+   |     ^^^^
 ```
 
 ## Send interface default method also defaults to threadsafe
@@ -300,8 +336,12 @@ def acceptSync of (T: Sync) = fn (v: T): int -> (1)
 acceptSync(MutBox(1))
 ```
 
-```error
-Type error: type argument MutBox(int) does not satisfy bound Sync
+```diagnostic
+error[E0205]: Type error: type argument MutBox(int) does not satisfy bound Sync
+  --> <input>:3:1
+   |
+ 3 | acceptSync(MutBox(1))
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Mutable array rejected where Sync is required
@@ -313,8 +353,12 @@ def arr = array of int (2)
 acceptSync(arr)
 ```
 
-```error
-Type error: type argument array of int does not satisfy bound Sync
+```diagnostic
+error[E0205]: Type error: type argument array of int does not satisfy bound Sync
+  --> <input>:3:1
+   |
+ 3 | acceptSync(arr)
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## Tuple containing mutable list rejected where Sync is required
@@ -326,8 +370,12 @@ def t = tuple(1, list(2, 3))
 acceptSync(t)
 ```
 
-```error
-Type error: type argument tuple of (int, list(int)) does not satisfy bound Sync
+```diagnostic
+error[E0209]: Type error: type argument tuple of (int, list(int)) does not satisfy bound Sync
+  --> <input>:3:1
+   |
+ 3 | acceptSync(t)
+   | ^^^^^^^^^^^^^
 ```
 
 ## Nullable mutable list rejected where Sync is required
@@ -339,8 +387,12 @@ def xs: (mut list of int)? = list(1)
 acceptSync(xs)
 ```
 
-```error
-Type error: type argument list(int)? does not satisfy bound Sync
+```diagnostic
+error[E0205]: Type error: type argument list(int)? does not satisfy bound Sync
+  --> <input>:3:1
+   |
+ 3 | acceptSync(xs)
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Union containing mutable list rejected where Sync is required
@@ -352,8 +404,12 @@ def u: int | mut list of int = list(1)
 acceptSync(u)
 ```
 
-```error
-Type error: type argument int | list(int) does not satisfy bound Sync
+```diagnostic
+error[E0205]: Type error: type argument int | list(int) does not satisfy bound Sync
+  --> <input>:3:1
+   |
+ 3 | acceptSync(u)
+   | ^^^^^^^^^^^^^
 ```
 
 ## Threadsafe closure cannot capture mutable var
@@ -366,8 +422,18 @@ def f = fn threadsafe (): int -> (counter)
 f()
 ```
 
-```error
-Function f declared threadsafe violates threadsafe guarantee
+```diagnostic
+error[E0201]: Function f declared threadsafe violates threadsafe guarantee
+  --> <input>:3:9
+   |
+ 3 | def f = fn threadsafe (): int -> (counter)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0302]: Function f violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:3:9
+   |
+ 3 | def f = fn threadsafe (): int -> (counter)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Threadsafe closure cannot capture non-threadsafe callable
@@ -380,8 +446,12 @@ def f = fn io threadsafe (): int -> (dirty())
 f()
 ```
 
-```error
-Function f declared threadsafe violates threadsafe guarantee
+```diagnostic
+error[E0201]: Function f declared threadsafe violates threadsafe guarantee
+  --> <input>:3:9
+   |
+ 3 | def f = fn io threadsafe (): int -> (dirty())
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Threadsafe closure cannot capture non-threadsafe overload
@@ -397,8 +467,12 @@ def f = fn io threadsafe (): int -> (ov(1))
 f()
 ```
 
-```error
-Function f declared threadsafe violates threadsafe guarantee
+```diagnostic
+error[E0201]: Function f declared threadsafe violates threadsafe guarantee
+  --> <input>:6:9
+   |
+ 6 | def f = fn io threadsafe (): int -> (ov(1))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Parallel branch cannot capture non-threadsafe overload
@@ -413,8 +487,12 @@ def ov = overload (
 parallel (def a = ov(1); def b = 2) then (a + b)
 ```
 
-```error
-Parallel branch must be threadsafe: captures non-threadsafe callable 'ov'
+```diagnostic
+error[E0201]: Parallel branch must be threadsafe: captures non-threadsafe callable 'ov'
+  --> <input>:6:19
+   |
+ 6 | parallel (def a = ov(1); def b = 2) then (a + b)
+   |                   ^^^^^
 ```
 
 ## Parallel branch cannot capture mutable var
@@ -426,8 +504,12 @@ n += 1
 parallel (def a = n; def b = 2) then (a + b)
 ```
 
-```error
-Parallel branch must be threadsafe: captures mutable variable 'n'
+```diagnostic
+error[E0303]: Parallel branch must be threadsafe: captures mutable variable 'n'
+  --> <input>:3:19
+   |
+ 3 | parallel (def a = n; def b = 2) then (a + b)
+   |                   ^
 ```
 
 ## Threadsafe function cannot invoke non-threadsafe io callback parameter
@@ -438,8 +520,12 @@ def run = fn io threadsafe (cb: fn io (): int): int -> (cb())
 run(fn io (): int -> (1))
 ```
 
-```error
-Function run declared threadsafe violates threadsafe guarantee
+```diagnostic
+error[E0201]: Function run declared threadsafe violates threadsafe guarantee
+  --> <input>:1:11
+   |
+ 1 | def run = fn io threadsafe (cb: fn io (): int): int -> (cb())
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Parallel branch cannot call non-threadsafe io callback parameter
@@ -452,6 +538,10 @@ def run = fn io (cb: fn io (): int): int -> (
 run(fn io (): int -> (1))
 ```
 
-```error
-Parallel branch must be threadsafe
+```diagnostic
+error[E0201]: Parallel branch must be threadsafe
+  --> <input>:2:23
+   |
+ 2 |     parallel (def a = cb(); def b = 1) then (a + b)
+   |                       ^^^^
 ```

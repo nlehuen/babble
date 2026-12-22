@@ -18,8 +18,14 @@ def NotIface = class ()
 def Bad = class () implements NotIface
 ```
 
-```error
-implements needs a statically known interface
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0122]: implements needs a statically known interface
+  --> <input>:4
+   |
+ 4 | def Bad = class () implements NotIface
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 2
@@ -56,8 +62,14 @@ assert(c.m() == 1 and c.b() == 2)
 def BadImpl = class () implements java.lang.Object
 ```
 
-```error
-Babble classes can only implement Java interfaces
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0233]: Babble classes can only implement Java interfaces
+  --> <input>:3
+   |
+ 3 | def BadImpl = class () implements java.lang.Object
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Babble interfaces can only extend Java interfaces
@@ -67,8 +79,14 @@ Babble classes can only implement Java interfaces
 def BadExt = interface extends java.lang.Object ()
 ```
 
-```error
-Babble interfaces can only extend Java interfaces
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0233]: Babble interfaces can only extend Java interfaces
+  --> <input>:3
+   |
+ 3 | def BadExt = interface extends java.lang.Object ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: BadBiFn.apply takes 1 arguments, but BiFunction.apply(Object, Object)...
@@ -80,8 +98,14 @@ def BadBiFn = class () implements java.util.function.BiFunction of (any, any, an
 )
 ```
 
-```error
-BadBiFn.apply takes 1 arguments, but BiFunction.apply(Object, Object) passes 2
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: BadBiFn.apply takes 1 arguments, but BiFunction.apply(Object, Object) passes 2
+  --> <input>:4
+   |
+ 4 |     def apply = fn (a: any) -> ( a )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: I1.m has no default
@@ -93,8 +117,12 @@ def C = class () implements I1 (
 )
 ```
 
-```error
-I1.m has no default
+```diagnostic
+error[E0122]: I1.m has no default
+  --> <input>:4:29
+   |
+ 4 |     def m = fn (): int -> ( super.m() )
+   |                             ^^^^^
 ```
 
 ## Error: No default missing to call
@@ -106,8 +134,12 @@ def C = class () implements I1 (
 )
 ```
 
-```error
-No default missing to call
+```diagnostic
+error[E0122]: No default missing to call
+  --> <input>:4:29
+   |
+ 4 |     def m = fn (): int -> ( super.missing() )
+   |                             ^^^^^
 ```
 
 ## Error: ID2 is not implemented directly by C
@@ -121,8 +153,12 @@ def C = class () implements ID1 (
 )
 ```
 
-```error
-ID2 is not implemented directly by C
+```diagnostic
+error[E0230]: ID2 is not implemented directly by C
+  --> <input>:6:29
+   |
+ 6 |     def m = fn (): int -> ( super(ID2).m() )
+   |                             ^^^^^^^^^^
 ```
 
 ## Error: missing is not a member of I
@@ -134,8 +170,12 @@ def I = interface (
 )
 ```
 
-```error
-missing is not a member of I
+```diagnostic
+error[E0210]: missing is not a member of I
+  --> <input>:4:26
+   |
+ 4 |     def foo = fn () -> ( this.missing )
+   |                          ^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected (): int, got (): string
@@ -148,8 +188,12 @@ def BadContainer = class (var v: string) implements Container of int (
 )
 ```
 
-```error
-Type error: expected (): int, got (): string
+```diagnostic
+error[E0201]: Type error: expected (): int, got (): string
+  --> <input>:5:5
+   |
+ 5 |     def get = fn (): string -> ( this.v )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected (): int, got (): string (2)
@@ -161,8 +205,12 @@ def DefStr = interface ( def get = fn (): string -> ( "hi" ) )
 def Bad = class () implements GetInt, DefStr
 ```
 
-```error
-Type error: expected (): int, got (): string
+```diagnostic
+error[E0201]: Type error: expected (): int, got (): string
+  --> <input>:5:11
+   |
+ 5 | def Bad = class () implements GetInt, DefStr
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: C.m is private and cannot implement I1.m
@@ -174,8 +222,12 @@ def C = class () implements I1 (
 )
 ```
 
-```error
-C.m is private and cannot implement I1.m
+```diagnostic
+error[E0121]: C.m is private and cannot implement I1.m
+  --> <input>:4:5
+   |
+ 4 |     private def m = fn (): int -> ( 1 )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: C does not implement I1.m
@@ -186,8 +238,12 @@ def I2 = interface extends I1 ()
 def C = class () implements I2
 ```
 
-```error
-C does not implement I1.m
+```diagnostic
+error[E0121]: C does not implement I1.m
+  --> <input>:4:9
+   |
+ 4 | def C = class () implements I2
+   |         ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected (a: Box, b: Box): int, got (mut a: Box, b :...
@@ -198,8 +254,12 @@ def mutFn = fn (a: mut Box, b: Box): int -> ( a.v = 1; b.v )
 def expectedFn: fn (a: Box, b: Box): int = mutFn
 ```
 
-```error
-Type error: expected (a: Box, b: Box): int, got (a: mut Box, b: Box): int
+```diagnostic
+error[E0303]: Type error: expected (a: Box, b: Box): int, got (a: mut Box, b: Box): int
+  --> <input>:4:44
+   |
+ 4 | def expectedFn: fn (a: Box, b: Box): int = mutFn
+   |                                            ^^^^^
 ```
 
 ## Error: Type error: expected (): null, got io (values: (any | frozen any |...
@@ -209,8 +269,12 @@ Type error: expected (a: Box, b: Box): int, got (a: mut Box, b: Box): int
 def p1: fn (): null = println
 ```
 
-```error
-Type error: expected (): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+```diagnostic
+error[E0222]: Type error: expected (): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+  --> <input>:3:23
+   |
+ 3 | def p1: fn (): null = println
+   |                       ^^^^^^^
 ```
 
 ## Error: Type error: expected (x: int): null, got io (values: (any | froze...
@@ -220,8 +284,12 @@ Type error: expected (): null, got io threadsafe (values: any?..., to: java.lang
 def p2: fn (x: int): null = println
 ```
 
-```error
-Type error: expected (x: int): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+```diagnostic
+error[E0222]: Type error: expected (x: int): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+  --> <input>:3:29
+   |
+ 3 | def p2: fn (x: int): null = println
+   |                             ^^^^^^^
 ```
 
 ## Error: Type error: expected (s: string): null, got io (values: (any | fr...
@@ -231,8 +299,12 @@ Type error: expected (x: int): null, got io threadsafe (values: any?..., to: jav
 def p3: fn (s: string): null = println
 ```
 
-```error
-Type error: expected (s: string): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+```diagnostic
+error[E0222]: Type error: expected (s: string): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+  --> <input>:3:32
+   |
+ 3 | def p3: fn (s: string): null = println
+   |                                ^^^^^^^
 ```
 
 ## Error: Type error: expected (x: int): any?, got io (values: (any | froze...
@@ -242,8 +314,12 @@ Type error: expected (s: string): null, got io threadsafe (values: any?..., to: 
 def p4: fn (x: int): any? = println
 ```
 
-```error
-Type error: expected (x: int): any?, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+```diagnostic
+error[E0222]: Type error: expected (x: int): any?, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+  --> <input>:3:29
+   |
+ 3 | def p4: fn (x: int): any? = println
+   |                             ^^^^^^^
 ```
 
 ## Error: Type error: expected (v: string): null, got io (values: (any | fr...
@@ -253,8 +329,12 @@ Type error: expected (x: int): any?, got io threadsafe (values: any?..., to: jav
 def bad: fn (v: string): null = print
 ```
 
-```error
-Type error: expected (v: string): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+```diagnostic
+error[E0222]: Type error: expected (v: string): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+  --> <input>:3:33
+   |
+ 3 | def bad: fn (v: string): null = print
+   |                                 ^^^^^
 ```
 
 ## Case 21
@@ -275,8 +355,13 @@ assert(fBit(7) == 3)
 def badRand: fn (): double = java.lang.Math.random
 ```
 
-```error
-Type error: expected (): double, got java.lang.Math.random
+```diagnostic
+error[E0201]: Type error: expected (): double, got java.lang.Math.random
+  --> <input>:3:30
+   |
+ 3 | def badRand: fn (): double = java.lang.Math.random
+   |              ------------- expected type declared here
+   |                              ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected (x: any): Holder, got class Holder
@@ -287,8 +372,13 @@ def Holder = class (def x: shared any)
 def badBorrow: fn (x: any): Holder = Holder
 ```
 
-```error
-Type error: expected (x: any): Holder, got class Holder
+```diagnostic
+error[E0201]: Type error: expected (x: any): Holder, got class Holder
+  --> <input>:4:38
+   |
+ 4 | def badBorrow: fn (x: any): Holder = Holder
+   |                ------------------- expected type declared here
+   |                                      ^^^^^^
 ```
 
 ## Case 24
@@ -312,8 +402,13 @@ def MutBox = class (p: mut java.util.ArrayList of int) (def ok: bool = p.add(1))
 def f: fn (p: java.util.ArrayList of int): MutBox = MutBox
 ```
 
-```error
-Type error: expected (p: java.util.ArrayList(int)): MutBox, got class MutBox
+```diagnostic
+error[E0201]: Type error: expected (p: java.util.ArrayList(int)): MutBox, got class MutBox
+  --> <input>:4:53
+   |
+ 4 | def f: fn (p: java.util.ArrayList of int): MutBox = MutBox
+   |        ------------------------------------------ expected type declared here
+   |                                                     ^^^^^^
 ```
 
 ## Case 26
@@ -338,8 +433,12 @@ def tests = import("org.babblelang.tests")
 def fnBad: fn (x: int): int = tests.EffectsTestCase.HostFixtures.annotatedIO
 ```
 
-```error
-Type error: expected (x: int): int, got org.babblelang.tests.EffectsTestCase$HostFixtures.annotatedIO
+```diagnostic
+error[E0311]: Type error: expected (x: int): int, got org.babblelang.tests.EffectsTestCase$HostFixtures.annotatedIO
+  --> <input>:4:31
+   |
+ 4 | def fnBad: fn (x: int): int = tests.EffectsTestCase.HostFixtures.annotatedIO
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 28
@@ -361,8 +460,12 @@ assert(samFn.apply(4) == 5.0)
 java.lang.Runnable(42)
 ```
 
-```error
-No applicable overload of java.lang.Runnable for (int)
+```diagnostic
+error[E0221]: No applicable overload of java.lang.Runnable for (int)
+  --> <input>:3:1
+   |
+ 3 | java.lang.Runnable(42)
+   | ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 31
@@ -398,8 +501,24 @@ def Esc = class (x) (
 )
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:4:18
+   |
+ 4 | def Esc = class (x) (
+   |                  ^
+
+error[E0403]: Constructor violates pure guarantee (performs I/O or external mutation): mark init as io
+  --> <input>:5:5
+   |
+ 5 |     init ( holder.c = this )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0301]: Cannot mutate external object in pure function (field assignment .c): mark function as io
+  --> <input>:5:12
+   |
+ 5 |     init ( holder.c = this )
+   |            ^^^^^^^^^^^^^^^
 ```
 
 ## Case 34
@@ -456,8 +575,12 @@ assert(f() == 2 and f(4) == 5)
 def g = fn (x = null) -> ( x )
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:3:13
+   |
+ 3 | def g = fn (x = null) -> ( x )
+   |             ^^^^^^^^
 ```
 
 ## Error: Missing type: x (2)
@@ -467,8 +590,12 @@ Missing type: x
 var x = null
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:3:1
+   |
+ 3 | var x = null
+   | ^^^^^^^^^^^^
 ```
 
 ## Error: Missing type: x (3)
@@ -478,8 +605,12 @@ Missing type: x
 def f = fn (x) -> ( 1 )
 ```
 
-```error
-Missing type: x
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:3:13
+   |
+ 3 | def f = fn (x) -> ( 1 )
+   |             ^
 ```
 
 ## Error: Missing type: recNoType (recursive)
@@ -489,8 +620,12 @@ Missing type: x
 def recNoType = fn (n: int) -> ( recNoType(n - 1) )
 ```
 
-```error
-Missing type: recNoType (recursive)
+```diagnostic
+error[E0202]: Missing type: recNoType (recursive)
+  --> <input>:3:1
+   |
+ 3 | def recNoType = fn (n: int) -> ( recNoType(n - 1) )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Missing type: function (recursive)
@@ -500,8 +635,12 @@ Missing type: recNoType (recursive)
 def bad = (fn (n: int) -> ( recurse(n - 1) ))(3)
 ```
 
-```error
-Missing type: function (recursive)
+```diagnostic
+error[E0202]: Missing type: function (recursive)
+  --> <input>:3:12
+   |
+ 3 | def bad = (fn (n: int) -> ( recurse(n - 1) ))(3)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Missing type: a (recursive)
@@ -513,8 +652,18 @@ def b = fn () -> ( a() )
 a()
 ```
 
-```error
-Missing type: a (recursive)
+```diagnostic
+error[E0202]: Missing type: a (recursive)
+  --> <input>:3:1
+   |
+ 3 | def a = fn () -> ( b() )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0202]: Missing type: b (recursive)
+  --> <input>:4:1
+   |
+ 4 | def b = fn () -> ( a() )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Missing type: rec (recursive)
@@ -524,8 +673,12 @@ Missing type: a (recursive)
 def rec = rec
 ```
 
-```error
-Missing type: rec (recursive)
+```diagnostic
+error[E0202]: Missing type: rec (recursive)
+  --> <input>:3:1
+   |
+ 3 | def rec = rec
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: Missing type: x (recursive)
@@ -535,8 +688,12 @@ Missing type: rec (recursive)
 var x = x + 1
 ```
 
-```error
-Missing type: x (recursive)
+```diagnostic
+error[E0202]: Missing type: x (recursive)
+  --> <input>:3:1
+   |
+ 3 | var x = x + 1
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: Member used before definition: x
@@ -590,8 +747,13 @@ def mono = fn (x: int): int -> ( x )
 def bad: fn of T (T): T = mono
 ```
 
-```error
-Type error: expected fn of T (p0: T): T, got fn (x: int): int
+```diagnostic
+error[E0201]: Type error: expected fn of T (p0: T): T, got fn (x: int): int
+  --> <input>:4:27
+   |
+ 4 | def bad: fn of T (T): T = mono
+   |          -------------- expected type declared here
+   |                           ^^^^
 ```
 
 ## Polymorphic function type parameter arity mismatch
@@ -602,8 +764,13 @@ def f1 of T = fn (x: T): T -> ( x )
 def bad: fn of (A, B) (A): A = f1
 ```
 
-```error
-Type error: expected fn of (A, B) (p0: A): A, got fn of T (x: T): T
+```diagnostic
+error[E0201]: Type error: expected fn of (A, B) (p0: A): A, got fn of T (x: T): T
+  --> <input>:4:32
+   |
+ 4 | def bad: fn of (A, B) (A): A = f1
+   |          ------------------- expected type declared here
+   |                                ^^
 ```
 
 ## Polymorphic-to-monomorphic bound failure and primitive array substitution rejection
@@ -614,8 +781,12 @@ def fArr of T = fn (xs: array of T): int -> ( xs.size() )
 def bad: fn (array of int): int = fArr
 ```
 
-```error
-Type error: expected (p0: array of int): int, got fn of T (xs: array of borrowed T): int
+```diagnostic
+error[E0306]: Type error: expected (p0: array of int): int, got fn of T (xs: array of borrowed T): int
+  --> <input>:4:35
+   |
+ 4 | def bad: fn (array of int): int = fArr
+   |                                   ^^^^
 ```
 
 ## Rest-parameter function subtyping with trailing keyword-only optionals
@@ -636,6 +807,10 @@ def fixed = fn (a: int, b: int): int -> ( a + b )
 def bad: fn (a: int, xs: int...): int = fixed
 ```
 
-```error
-Type error: expected (a: int, xs: int...): int, got (a: int, b: int): int
+```diagnostic
+error[E0222]: Type error: expected (a: int, xs: int...): int, got (a: int, b: int): int
+  --> <input>:4:41
+   |
+ 4 | def bad: fn (a: int, xs: int...): int = fixed
+   |                                         ^^^^^
 ```

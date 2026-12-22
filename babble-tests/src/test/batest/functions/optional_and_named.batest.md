@@ -21,8 +21,12 @@ def f: fn (x: int, y: int = ...): int = fn (x: int, y: int): int -> ( x + y )
 println(f(1))
 ```
 
-```error
-Type error: expected (x: int, y: int = ...): int, got (x: int, y: int): int
+```diagnostic
+error[E0222]: Type error: expected (x: int, y: int = ...): int, got (x: int, y: int): int
+  --> <input>:1:41
+   |
+ 1 | def f: fn (x: int, y: int = ...): int = fn (x: int, y: int): int -> ( x + y )
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected (x: int, y: int = ...): int, got (x: int, y... (2)
@@ -37,8 +41,12 @@ def C = class () implements I (
 )
 ```
 
-```error
-Type error: expected (x: int, y: int = ...): int, got (x: int, y: int): int
+```diagnostic
+error[E0222]: Type error: expected (x: int, y: int = ...): int, got (x: int, y: int): int
+  --> <input>:5:5
+   |
+ 5 |     def m = fn (x: int, y: int): int -> ( x + y )
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Renamed parameter on function value binds by static type (BIP021 §2.2 (d))
@@ -73,8 +81,14 @@ assert(i.m(y: 9, x: 2) == 29)
 def f = fn (a: int = 1, b: int): int -> ( a + b )
 ```
 
-```error
-Required parameter after an optional one: b
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: Required parameter after an optional one: b
+  --> <input>:1
+   |
+ 1 | def f = fn (a: int = 1, b: int): int -> ( a + b )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Required parameter after an optional one: b (2)
@@ -84,8 +98,14 @@ Required parameter after an optional one: b
 def C = class (a: int = 1, b: int)
 ```
 
-```error
-Required parameter after an optional one: b
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: Required parameter after an optional one: b
+  --> <input>:1
+   |
+ 1 | def C = class (a: int = 1, b: int)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Required parameter after an optional one: b (3)
@@ -95,8 +115,14 @@ Required parameter after an optional one: b
 def f: fn (a: int = ..., b: int): int = fn (a: int = 1, b: int = 2): int -> ( a + b )
 ```
 
-```error
-Required parameter after an optional one: b
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0220]: Required parameter after an optional one: b
+  --> <input>:1
+   |
+ 1 | def f: fn (a: int = ..., b: int): int = fn (a: int = 1, b: int = 2): int -> ( a + b )
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Named argument out of position: b
@@ -107,8 +133,12 @@ def f = fn (a: int, b: int, c: int): int -> ( a + b + c )
 f(b: 2, 1, 3)
 ```
 
-```error
-Named argument out of position: b
+```diagnostic
+error[E0220]: Named argument out of position: b
+  --> <input>:2:1
+   |
+ 2 | f(b: 2, 1, 3)
+   | ^^^^^^^^^^^^^
 ```
 
 ## Positional argument after in-position named argument is allowed (BIP021-D23)
@@ -128,8 +158,12 @@ def f = fn (a: int, b: int): int -> ( a + b )
 f(1, a: 2)
 ```
 
-```error
-Parameter given twice: a
+```diagnostic
+error[E0201]: Parameter given twice: a
+  --> <input>:2:1
+   |
+ 2 | f(1, a: 2)
+   | ^^^^^^^^^^
 ```
 
 ## Error: Parameter given twice: a (2)
@@ -140,8 +174,12 @@ def f = fn (a: int, b: int): int -> ( a + b )
 f(a: 1, a: 2)
 ```
 
-```error
-Parameter given twice: a
+```diagnostic
+error[E0201]: Parameter given twice: a
+  --> <input>:2:1
+   |
+ 2 | f(a: 1, a: 2)
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: Too many parameters: 1 declared, 2 given
@@ -152,8 +190,12 @@ def f = fn (a: int, ..., b: int): int -> ( a + b )
 f(1, 2)
 ```
 
-```error
-Too many parameters: 1 declared, 2 given
+```diagnostic
+error[E0220]: Too many parameters: 1 declared, 2 given
+  --> <input>:2:1
+   |
+ 2 | f(1, 2)
+   | ^^^^^^^
 ```
 
 ## Error: Type error: expected (a: int, b: int): int, got (a: int, ..., b ...
@@ -163,8 +205,12 @@ Too many parameters: 1 declared, 2 given
 def f: fn (a: int, b: int): int = fn (a: int, ..., b: int): int -> ( a + b )
 ```
 
-```error
-Type error: expected (a: int, b: int): int, got (a: int, ..., b: int): int
+```diagnostic
+error[E0222]: Type error: expected (a: int, b: int): int, got (a: int, ..., b: int): int
+  --> <input>:1:35
+   |
+ 1 | def f: fn (a: int, b: int): int = fn (a: int, ..., b: int): int -> ( a + b )
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Positional callee satisfies keyword-only function type
@@ -326,8 +372,12 @@ def f = fn (a: int, b: int = 1): int -> ( a + b )
 print(f(1, z: 2))
 ```
 
-```error
-No such parameter: z
+```diagnostic
+error[E0220]: No such parameter: z
+  --> <input>:2:7
+   |
+ 2 | print(f(1, z: 2))
+   |       ^^^^^^^^^^
 ```
 
 ## Omitting required parameter when using named argument reports missing parameter
@@ -338,8 +388,12 @@ def f = fn (a: int, b: int, c: int = 5): int -> ( a + b + c )
 print(f(a: 1))
 ```
 
-```error
-Missing parameter: b
+```diagnostic
+error[E0220]: Missing parameter: b
+  --> <input>:2:7
+   |
+ 2 | print(f(a: 1))
+   |       ^^^^^^^
 ```
 
 ## Function with defaulted trailing parameter satisfies shorter function type
@@ -359,8 +413,13 @@ def f = fn (a: int, b: int): int -> ( a + b )
 def indirect: fn (a: int): int = f
 ```
 
-```error
-Type error: expected (a: int): int, got (a: int, b: int): int
+```diagnostic
+error[E0201]: Type error: expected (a: int): int, got (a: int, b: int): int
+  --> <input>:2:34
+   |
+ 2 | def indirect: fn (a: int): int = f
+   |               ---------------- expected type declared here
+   |                                  ^
 ```
 
 ## Interface super call with optional and named arguments

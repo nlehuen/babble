@@ -113,8 +113,12 @@ def app = sb.append
 app()
 ```
 
-```error
-No applicable overload of java.lang.StringBuilder.append for ()
+```diagnostic
+error[E0221]: No applicable overload of java.lang.StringBuilder.append for ()
+  --> <input>:3:1
+   |
+ 3 | app()
+   | ^^^^^
 ```
 
 ## Case 9

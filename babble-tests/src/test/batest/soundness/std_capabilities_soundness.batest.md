@@ -14,8 +14,12 @@ def Res = class () implements Closer (
 def leak = io.using(Res(), fn (r: mut Res): Res -> (r))
 ```
 
-```error
-Type error: expected mut io (p0: mut Res): mut unique Res, got (r: mut Res): Res
+```diagnostic
+error[E0312]: Type error: expected mut io (p0: mut Res): mut unique Res, got (r: mut Res): Res
+  --> <input>:5:28
+   |
+ 5 | def leak = io.using(Res(), fn (r: mut Res): Res -> (r))
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## io.using rejects returning @BORROWED resource handle (unique lambda)
@@ -28,8 +32,24 @@ def Res = class () implements Closer (
 def leak = io.using(Res(), fn (r: mut Res): unique Res -> (r))
 ```
 
-```error
-Function declared unique return violates unique guarantee
+```diagnostic
+error[E0312]: Function declared unique return violates unique guarantee
+  --> <input>:5:28
+   |
+ 5 | def leak = io.using(Res(), fn (r: mut Res): unique Res -> (r))
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0312]: Type error: expected mut io (p0: mut Res): mut unique Res, got (r: mut Res): unique Res
+  --> <input>:5:28
+   |
+ 5 | def leak = io.using(Res(), fn (r: mut Res): unique Res -> (r))
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot transfer mut borrowed to const unique (return)
+  --> <input>:5:59
+   |
+ 5 | def leak = io.using(Res(), fn (r: mut Res): unique Res -> (r))
+   |                                                           ^^^
 ```
 
 ## io.using rejects storing @BORROWED resource into external list
@@ -43,8 +63,18 @@ def stolen: mut list of mut Res = list of mut Res ()
 def x: int = io.using(Res(), fn io (r: mut Res): int -> (stolen.add(r); 0))
 ```
 
-```error
-Borrowed parameter r escapes via Java call argument: mark parameter as shared r
+```diagnostic
+error[E0304]: Borrowed parameter r escapes via Java call argument: mark parameter as shared r
+  --> <input>:6:69
+   |
+ 6 | def x: int = io.using(Res(), fn io (r: mut Res): int -> (stolen.add(r); 0))
+   |                                                                     ^
+
+error[E0306]: Cannot pass mut borrowed value to non-borrow Java parameter
+  --> <input>:6:69
+   |
+ 6 | def x: int = io.using(Res(), fn io (r: mut Res): int -> (stolen.add(r); 0))
+   |                                                                     ^
 ```
 
 ## Use-after-move rejected after transferring unique resource to io.using
@@ -62,8 +92,12 @@ def f = fn io (): int -> (
 )
 ```
 
-```error
-Use of moved variable r
+```diagnostic
+error[E0305]: Use of moved variable r
+  --> <input>:9:5
+   |
+ 9 |     r.ping()
+   |     ^
 ```
 
 ## Native enum ErrorKind cannot be instantiated outside its constants
@@ -73,6 +107,10 @@ def io = import("std/io")
 def forged = io.IoErrorKind("FAKE")
 ```
 
-```error
-Cannot instantiate enum: IoErrorKind. Use enum constants or IoErrorKind.fromValue(...)
+```diagnostic
+error[E0222]: Cannot instantiate enum: IoErrorKind. Use enum constants or IoErrorKind.fromValue(...)
+  --> <input>:2:14
+   |
+ 2 | def forged = io.IoErrorKind("FAKE")
+   |              ^^^^^^^^^^^^^^^^^^^^^^
 ```

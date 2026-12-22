@@ -35,8 +35,12 @@ def c = C(1)
 c.x = 2
 ```
 
-```error
-Cannot assign to def member: x
+```diagnostic
+error[E0201]: Cannot assign to def member: x
+  --> <input>:3:1
+   |
+ 3 | c.x = 2
+   | ^^^^^^^
 ```
 
 ## A constructor writes its own members while it runs
@@ -63,8 +67,12 @@ def c = C()
 c.m = c.m
 ```
 
-```error
-Cannot assign method: m
+```diagnostic
+error[E0103]: Cannot assign method: m
+  --> <input>:3:1
+   |
+ 3 | c.m = c.m
+   | ^^^^^^^^^
 ```
 
 ## Writing a missing member
@@ -76,8 +84,12 @@ def c = C()
 c.zz = 1
 ```
 
-```error
-No such member: zz
+```diagnostic
+error[E0210]: No such member: zz
+  --> <input>:3:1
+   |
+ 3 | c.zz = 1
+   | ^^^^^^^^
 ```
 
 ## Records are equal by value, class instances by identity
@@ -141,8 +153,12 @@ def C = class () static ( def k = 1 )
 C.k = 2
 ```
 
-```error
-Cannot assign to def member: k
+```diagnostic
+error[E0201]: Cannot assign to def member: k
+  --> <input>:2:1
+   |
+ 2 | C.k = 2
+   | ^^^^^^^
 ```
 
 ## Static member used before its definition
@@ -223,8 +239,12 @@ def E = class ()
 print(E() + 1)
 ```
 
-```error
-No such member: plus
+```diagnostic
+error[E0210]: No such member: plus
+  --> <input>:2:7
+   |
+ 2 | print(E() + 1)
+   |       ^^^^^^^
 ```
 
 ## A method recurses through this

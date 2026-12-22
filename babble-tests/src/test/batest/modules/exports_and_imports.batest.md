@@ -83,8 +83,12 @@ def m = import("math.ba")
 print(m.secret)
 ```
 
-```error
-No such export: secret in math.ba
+```diagnostic
+error[E0111]: No such export: secret in math.ba
+  --> <input>:2:9
+   |
+ 2 | print(m.secret)
+   |         ^^^^^^
 ```
 
 ## Dynamic Module receiver exercises Bootstrap.SelectCache Module path and Module.getMember
@@ -145,8 +149,14 @@ def bad = fn (x: int): int -> (
 println(bad(1))
 ```
 
-```error
-Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:2:11
+   |
+ 2 | | def bad = fn (x: int): int -> (
+ 3 | |     h.apply(x, fn io (v: int): int -> ( println(v); v ))
+ 4 | | )
+   | |^
 ```
 
 ## Transitive module class identity and local class alias
@@ -190,9 +200,18 @@ assert(Vec(1, 1).plus(Vec(2, 2)) == Vec(3, 3))
 assert(shapes.unitSquare().corner is Vec and shapes.count() == 1)
 ```
 
-```stderr
-Warning: Redundant type test: Square is always Shape
-Warning: Redundant type test: Vec is always Vec
+```diagnostic
+warning[W0004]: Redundant type test: Square is always Shape
+  --> <input>:5:56
+   |
+ 5 | assert(s.area() == 9 and s.opposite() == Vec(4, 5) and s is shapes.Shape)
+   |                                                        ^^^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: Vec is always Vec
+  --> <input>:8:8
+   |
+ 8 | assert(shapes.unitSquare().corner is Vec and shapes.count() == 1)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Hyphen, dot, leading-digit, and Java-keyword module paths with overloaded exports
@@ -221,8 +240,12 @@ def t = kw.Tag(7)
 assert(m.make(7) == "i:7:s:ok" and t is kw.Tag and kw.sumTags((array of kw.Tag).of(t), t) == 14)
 ```
 
-```stderr
-Warning: Redundant type test: Tag is always Tag
+```diagnostic
+warning[W0004]: Redundant type test: Tag is always Tag
+  --> <input>:4:36
+   |
+ 4 | assert(m.make(7) == "i:7:s:ok" and t is kw.Tag and kw.sumTags((array of kw.Tag).of(t), t) == 14)
+   |                                    ^^^^^^^^^^^ always true
 ```
 
 ## Holder name collision (user record Vec3Ba in vec3.ba), sibling local classes, and Object-named top-level functions

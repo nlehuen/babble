@@ -24,8 +24,12 @@ assert(closed)
 def a = import("std/atoms.ba")
 ```
 
-```error
-Use import("std/atoms") without the .ba suffix for standard library modules
+```diagnostic
+error[E0112]: Use import("std/atoms") without the .ba suffix for standard library modules
+  --> <input>:1:9
+   |
+ 1 | def a = import("std/atoms.ba")
+   |         ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reject missing standard library module with clear diagnostic
@@ -35,8 +39,12 @@ Use import("std/atoms") without the .ba suffix for standard library modules
 def missing = import("std/does_not_exist")
 ```
 
-```error
-No such standard library module: std/does_not_exist
+```diagnostic
+error[E0201]: No such standard library module: std/does_not_exist
+  --> <input>:1:15
+   |
+ 1 | def missing = import("std/does_not_exist")
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Implicit prelude atom types work in runtime is checks

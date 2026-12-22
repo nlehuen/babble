@@ -25,8 +25,12 @@ def sumOnly = fn (n: int): int -> (
 )
 ```
 
-```stderr
-Warning: Variable 'dead' is assigned or updated, but its value is never read
+```diagnostic
+warning[W0017]: Variable 'dead' is assigned or updated, but its value is never read
+  --> <input>:3:5
+   |
+ 3 |     var dead = 1
+   |     ^^^^^^^^^^^^ modified but never read
 ```
 
 ```babble
@@ -80,8 +84,12 @@ def early = fn io (x: int): int -> (
 )
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:4:9
+   |
+ 4 |         println("unreachable")
+   |         ^^^^^^^^^^^^^^^^^^^^^^ never executed
 ```
 
 ```babble
@@ -111,8 +119,14 @@ def safeAdd = fn (a: int, b: int): int -> (
 )
 ```
 
-```stderr
-Warning: try block cannot throw; catch clause is unreachable
+```diagnostic
+warning[W0005]: try block cannot throw; catch clause is unreachable
+  --> <input>:4:7
+   |
+ 4 | |     ) catch _: exception (
+ 5 | |         -1
+ 6 | |     )
+   | |^
 ```
 
 ```babble

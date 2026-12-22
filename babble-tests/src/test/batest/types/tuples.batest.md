@@ -56,8 +56,12 @@ assert(dyn.size() == 3 and dyn == tuple(1, "a", true))
 tuple(from: list(10, 20))
 ```
 
-```error
-No such parameter: from
+```diagnostic
+error[E0220]: No such parameter: from
+  --> <input>:2:1
+   |
+ 2 | tuple(from: list(10, 20))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Literal get narrowing and dynamic get union type
@@ -80,8 +84,12 @@ def e = tuple()
 e.get(0)
 ```
 
-```error
-Cannot index empty tuple of ()
+```diagnostic
+error[E0209]: Cannot index empty tuple of ()
+  --> <input>:3:1
+   |
+ 3 | e.get(0)
+   | ^^^^^^^^
 ```
 
 ## Out-of-bounds literal index is rejected at compile time
@@ -92,8 +100,12 @@ def t = tuple(1, "a")
 t.get(2)
 ```
 
-```error
-Tuple index 2 out of bounds for tuple of (int, string)
+```diagnostic
+error[E0209]: Tuple index 2 out of bounds for tuple of (int, string)
+  --> <input>:3:1
+   |
+ 3 | t.get(2)
+   | ^^^^^^^^
 ```
 
 ## Negative literal index is rejected at compile time
@@ -104,8 +116,12 @@ def t = tuple(1, "a")
 t.get(-1)
 ```
 
-```error
-Tuple index -1 out of bounds for tuple of (int, string)
+```diagnostic
+error[E0209]: Tuple index -1 out of bounds for tuple of (int, string)
+  --> <input>:3:1
+   |
+ 3 | t.get(-1)
+   | ^^^^^^^^^
 ```
 
 ## Dynamic out-of-bounds index throws runtime exception
@@ -161,8 +177,12 @@ def t = tuple(1, Box(2))
 t.compareTo(t)
 ```
 
-```error
-No such name in tuple of (int, Box): compareTo
+```diagnostic
+error[E0209]: No such name in tuple of (int, Box): compareTo
+  --> <input>:3:1
+   |
+ 3 | t.compareTo(t)
+   | ^^^^^^^^^^^
 ```
 
 ## Nullable element tuple rejects ordering at compile time
@@ -174,8 +194,12 @@ def b: tuple of (int, string?) = tuple(1, "x")
 a < b
 ```
 
-```error
-Not comparable: a and b
+```diagnostic
+error[E0232]: Not comparable: a and b
+  --> <input>:4:1
+   |
+ 4 | a < b
+   | ^^^^^
 ```
 
 ## Iterable protocol, for loops, and collection from interop
@@ -203,10 +227,24 @@ assert(v1 is tuple of (int, string) and v1 is tuple of (int, string?))
 assert(v2 is tuple of (int, string?) and v2 is tuple of (int, any?) and not (v2 is tuple of (int, string)))
 ```
 
-```stderr
-Warning: Impossible type test: tuple of () can never be tuple of (int)
-Warning: Redundant type test: tuple of (int, string) is always tuple of (int, string?)
-Warning: Redundant type test: tuple of (int, string?) is always tuple of (int, any?)
+```diagnostic
+warning[W0004]: Impossible type test: tuple of () can never be tuple of (int)
+  --> <input>:5:51
+   |
+ 5 | assert(v0 is tuple and v0 is tuple of () and not (v0 is tuple of (int)))
+   |                                                   ^^^^^^^^^^^^^^^^^^^^ always false
+
+warning[W0004]: Redundant type test: tuple of (int, string) is always tuple of (int, string?)
+  --> <input>:6:41
+   |
+ 6 | assert(v1 is tuple of (int, string) and v1 is tuple of (int, string?))
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: tuple of (int, string?) is always tuple of (int, any?)
+  --> <input>:7:42
+   |
+ 7 | assert(v2 is tuple of (int, string?) and v2 is tuple of (int, any?) and not (v2 is tuple of (int, string)))
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Reified is rejection and as cast on tuples
@@ -236,8 +274,12 @@ def v: any = tuple(list(1))
 v is tuple of (list of int)
 ```
 
-```error
-Cannot test erased type arguments with 'is': use 'is list'
+```diagnostic
+error[E0230]: Cannot test erased type arguments with 'is': use 'is list'
+  --> <input>:3:6
+   |
+ 3 | v is tuple of (list of int)
+   |      ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Safe navigation on nullable tuple
@@ -256,8 +298,12 @@ assert(some?.size() == 2 and some?.get(0) == 7 and some?.get(1) == "ok")
 def f = fn (t: tuple): int -> (t.size())
 ```
 
-```error
-Missing type arguments: tuple
+```diagnostic
+error[E0209]: Missing type arguments: tuple
+  --> <input>:2:16
+   |
+ 2 | def f = fn (t: tuple): int -> (t.size())
+   |                ^^^^^
 ```
 
 ## Single-element non-parenthesized tuple type and factory
@@ -276,8 +322,12 @@ assert(t.get(0) == 42 and e.size() == 0 and s.get(0) == 1 and s.get(1) == "ok")
 tuple of (int, string) (1, 2)
 ```
 
-```error
-Type error: expected string, got int
+```diagnostic
+error[E0201]: Type error: expected string, got int
+  --> <input>:2:28
+   |
+ 2 | tuple of (int, string) (1, 2)
+   |                            ^
 ```
 
 ## Explicit tuple factory rejects wrong element count
@@ -287,8 +337,12 @@ Type error: expected string, got int
 tuple of (int, string) (1)
 ```
 
-```error
-Too few tuple elements: expected 2, got 1
+```diagnostic
+error[E0209]: Too few tuple elements: expected 2, got 1
+  --> <input>:2:1
+   |
+ 2 | tuple of (int, string) (1)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unknown tuple member is rejected
@@ -298,8 +352,12 @@ Too few tuple elements: expected 2, got 1
 tuple(1, 2).nope()
 ```
 
-```error
-No such name in tuple of (int, int): nope
+```diagnostic
+error[E0209]: No such name in tuple of (int, int): nope
+  --> <input>:2:1
+   |
+ 2 | tuple(1, 2).nope()
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## Direct equals, same edge cases, and iterator exhaustion
@@ -343,9 +401,18 @@ def t: tuple of (int, string) = tuple(1, "a")
 assert(not (t is tuple of (int, int)) and not (t is tuple of (int)))
 ```
 
-```stderr
-Warning: Impossible type test: tuple of (int, string) can never be tuple of (int, int)
-Warning: Impossible type test: tuple of (int, string) can never be tuple of (int)
+```diagnostic
+warning[W0004]: Impossible type test: tuple of (int, string) can never be tuple of (int, int)
+  --> <input>:3:13
+   |
+ 3 | assert(not (t is tuple of (int, int)) and not (t is tuple of (int)))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^ always false
+
+warning[W0004]: Impossible type test: tuple of (int, string) can never be tuple of (int)
+  --> <input>:3:48
+   |
+ 3 | assert(not (t is tuple of (int, int)) and not (t is tuple of (int)))
+   |                                                ^^^^^^^^^^^^^^^^^^^ always false
 ```
 
 ## Overlapping is check on tuple with widened element succeeds
@@ -356,8 +423,12 @@ def t: tuple of (any, string) = tuple(1, "a")
 assert(t is tuple of (int, string) and not (t is tuple of (bool, string)))
 ```
 
-```stderr
-Warning: Impossible type test: tuple of (int, string) can never be tuple of (bool, string)
+```diagnostic
+warning[W0004]: Impossible type test: tuple of (int, string) can never be tuple of (bool, string)
+  --> <input>:3:45
+   |
+ 3 | assert(t is tuple of (int, string) and not (t is tuple of (bool, string)))
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always false
 ```
 
 ## Constant literal index and dynamic get on tuple
@@ -383,8 +454,12 @@ assert(u1 == tuple(1, "a") and u2 == tuple(1))
 tuple of (int, string) (1, "a", 2)
 ```
 
-```error
-Too many tuple elements: expected 2, got 3
+```diagnostic
+error[E0209]: Too many tuple elements: expected 2, got 3
+  --> <input>:2:1
+   |
+ 2 | tuple of (int, string) (1, "a", 2)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Explicit tuple factory rejects mismatched spread tuple
@@ -395,8 +470,12 @@ def p = tuple(1, 2)
 tuple of (int, string) (...p)
 ```
 
-```error
-Type error: expected tuple of (int, string), got tuple of (int, int)
+```diagnostic
+error[E0209]: Type error: expected tuple of (int, string), got tuple of (int, int)
+  --> <input>:3:1
+   |
+ 3 | tuple of (int, string) (...p)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Tuple constructor rejects spreading non-tuple value
@@ -406,8 +485,12 @@ Type error: expected tuple of (int, string), got tuple of (int, int)
 tuple(...123)
 ```
 
-```error
-Type error: tuple spread ... requires a tuple, got int
+```diagnostic
+error[E0222]: Type error: tuple spread ... requires a tuple, got int
+  --> <input>:2:10
+   |
+ 2 | tuple(...123)
+   |          ^^^
 ```
 
 ## Tuple constructor propagates throw expression
@@ -421,9 +504,18 @@ def r2 = try (g()) catch _ (2)
 assert(r1 == 1 and r2 == 2)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:2:67
+   |
+ 2 | def f = fn (): int -> (def _ = tuple(throw exception("boom"), 1); 0)
+   |                                                                   ^ never executed
+
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:3:69
+   |
+ 3 | def g = fn (): int -> (def _ = tuple(...(throw exception("boom"))); 0)
+   |                                                                     ^ never executed
 ```
 
 ## Tuple get rejects wrong arity, named arg, spread arg, and non-int index
@@ -433,8 +525,12 @@ Warning: Unreachable statement after diverging control flow
 tuple(1, 2).get("bad")
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:2:17
+   |
+ 2 | tuple(1, 2).get("bad")
+   |                 ^^^^^
 ```
 
 ## Tuple get rejects missing index argument
@@ -444,8 +540,12 @@ Type error: expected int, got string
 tuple(1, 2).get()
 ```
 
-```error
-Missing parameter: index
+```diagnostic
+error[E0220]: Missing parameter: index
+  --> <input>:2:1
+   |
+ 2 | tuple(1, 2).get()
+   | ^^^^^^^^^^^^^^^^^
 ```
 
 ## Tuple get with spread index and throw index
@@ -458,8 +558,12 @@ def f = fn (): int -> (t.get(throw exception("boom")); 0)
 assert((try (f()) catch _ (9)) == 9)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:4:56
+   |
+ 4 | def f = fn (): int -> (t.get(throw exception("boom")); 0)
+   |                                                        ^ never executed
 ```
 
 ## Tuple type annotation rejects unknown element types
@@ -469,8 +573,12 @@ Warning: Unreachable statement after diverging control flow
 def bad = fn (t: tuple of UnknownType): int -> (0)
 ```
 
-```error
-Unknown type: UnknownType
+```diagnostic
+error[E0203]: Unknown type: UnknownType
+  --> <input>:2:27
+   |
+ 2 | def bad = fn (t: tuple of UnknownType): int -> (0)
+   |                           ^^^^^^^^^^^
 ```
 
 ## Tuple parenthesized type annotation rejects unknown element type
@@ -480,8 +588,12 @@ Unknown type: UnknownType
 def bad = fn (t: tuple of (UnknownType, int)): int -> (0)
 ```
 
-```error
-Unknown type: UnknownType
+```diagnostic
+error[E0203]: Unknown type: UnknownType
+  --> <input>:2:28
+   |
+ 2 | def bad = fn (t: tuple of (UnknownType, int)): int -> (0)
+   |                            ^^^^^^^^^^^
 ```
 
 ## Tuple factory rejects unknown explicit element types
@@ -491,8 +603,12 @@ Unknown type: UnknownType
 tuple of UnknownType (1)
 ```
 
-```error
-Unknown type: UnknownType
+```diagnostic
+error[E0203]: Unknown type: UnknownType
+  --> <input>:2:10
+   |
+ 2 | tuple of UnknownType (1)
+   |          ^^^^^^^^^^^
 ```
 
 ## Tuple factory rejects unknown parenthesized element type
@@ -502,8 +618,12 @@ Unknown type: UnknownType
 tuple of (UnknownType, int) (1, 2)
 ```
 
-```error
-Unknown type: UnknownType
+```diagnostic
+error[E0203]: Unknown type: UnknownType
+  --> <input>:2:11
+   |
+ 2 | tuple of (UnknownType, int) (1, 2)
+   |           ^^^^^^^^^^^
 ```
 
 ## Tuple with union comparable element supports compareTo
@@ -529,8 +649,12 @@ assert(t1.get(0).v == 5 and t2 == tuple(1, "a"))
 tuple(undefVar)
 ```
 
-```error
-No such name: undefVar
+```diagnostic
+error[E0101]: No such name: undefVar
+  --> <input>:2:7
+   |
+ 2 | tuple(undefVar)
+   |       ^^^^^^^^
 ```
 
 ## Tuple constructor rejects spreading undefined variable
@@ -540,8 +664,12 @@ No such name: undefVar
 tuple(...undefVar)
 ```
 
-```error
-No such name: undefVar
+```diagnostic
+error[E0101]: No such name: undefVar
+  --> <input>:2:10
+   |
+ 2 | tuple(...undefVar)
+   |          ^^^^^^^^
 ```
 
 ## Tuple get supports named index parameter
@@ -557,8 +685,12 @@ assert(tuple(1, 2).get(index: 0) == 1 and tuple(1, 2).get(index: 1) == 2)
 tuple(1, 2).get(undefIdx)
 ```
 
-```error
-No such name: undefIdx
+```diagnostic
+error[E0101]: No such name: undefIdx
+  --> <input>:2:17
+   |
+ 2 | tuple(1, 2).get(undefIdx)
+   |                 ^^^^^^^^
 ```
 
 ## Tuple get with dynamic negative variable and out-of-int-range unary literal

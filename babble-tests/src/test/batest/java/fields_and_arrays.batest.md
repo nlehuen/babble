@@ -40,8 +40,12 @@ assert(Array.getInt(arr, 0) + Array.getInt(arr, 2) == 40)
 java.lang.Integer.MAX_VALUE = 0
 ```
 
-```error
-Cannot assign final field: java.lang.Integer.MAX_VALUE
+```diagnostic
+error[E0213]: Cannot assign final field: java.lang.Integer.MAX_VALUE
+  --> <input>:1:1
+   |
+ 1 | java.lang.Integer.MAX_VALUE = 0
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected int, got string
@@ -51,6 +55,10 @@ def pt = java.awt.Point(1, 2)
 pt.x = "nope"
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:2:8
+   |
+ 2 | pt.x = "nope"
+   |        ^^^^^^
 ```

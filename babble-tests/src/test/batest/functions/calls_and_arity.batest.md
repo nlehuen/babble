@@ -39,8 +39,12 @@ def add = fn (a: int, b: int): int -> ( a + b )
 print(add(1))
 ```
 
-```error
-Missing parameter: b
+```diagnostic
+error[E0220]: Missing parameter: b
+  --> <input>:4:7
+   |
+ 4 | print(add(1))
+   |       ^^^^^^
 ```
 
 ## Error: Too many parameters: 1 declared, 2 given
@@ -51,8 +55,12 @@ def id = fn (a: int): int -> ( a )
 print(id(1, 2))
 ```
 
-```error
-Too many parameters: 1 declared, 2 given
+```diagnostic
+error[E0220]: Too many parameters: 1 declared, 2 given
+  --> <input>:4:7
+   |
+ 4 | print(id(1, 2))
+   |       ^^^^^^^^
 ```
 
 ## Error: 42 is not callable
@@ -62,8 +70,12 @@ Too many parameters: 1 declared, 2 given
 print(42())
 ```
 
-```error
-42 is not callable
+```diagnostic
+error[E0214]: 42 is not callable
+  --> <input>:3:7
+   |
+ 3 | print(42())
+   |       ^^^^
 ```
 
 ## Error: func is not callable
@@ -74,8 +86,12 @@ def callAny = fn (func: any) -> ( func(1) )
 print(callAny(dyn(42)))
 ```
 
-```error
-func is not callable
+```diagnostic
+error[E0214]: func is not callable
+  --> <input>:3:35
+   |
+ 3 | def callAny = fn (func: any) -> ( func(1) )
+   |                                   ^^^^^^^
 ```
 
 ## BIP008-I7 call-site parameter inference widens int call to double
@@ -97,8 +113,12 @@ def mul2 = fn (x) -> ( x * 2 )
 print(mul2("bad"))
 ```
 
-```error
-Not a number: x
+```diagnostic
+error[E0208]: Not a number: x
+  --> <input>:3:24
+   |
+ 3 | def mul2 = fn (x) -> ( x * 2 )
+   |                        ^
 ```
 
 ## Error: Type error: expected int, got string
@@ -110,8 +130,12 @@ assert(add1(2) == 3)
 print(add1("bad"))
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:5:12
+   |
+ 5 | print(add1("bad"))
+   |            ^^^^^
 ```
 
 ## Non-primitive ($direct-only, hasSpec == false) optional params and recursive default
@@ -196,8 +220,12 @@ assert(callIntOpt(g2, 2) == 22)
 assert()
 ```
 
-```error
-Missing parameter: c
+```diagnostic
+error[E0220]: Missing parameter: c
+  --> <input>:3:1
+   |
+ 3 | assert()
+   | ^^^^^^^^
 ```
 
 ## Error: Too many parameters: 2 declared, 3 given
@@ -207,8 +235,12 @@ Missing parameter: c
 assert(true, "a", "b")
 ```
 
-```error
-Too many parameters: 2 declared, 3 given
+```diagnostic
+error[E0220]: Too many parameters: 2 declared, 3 given
+  --> <input>:3:1
+   |
+ 3 | assert(true, "a", "b")
+   | ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected bool, got any
@@ -219,8 +251,12 @@ def v: any = 123
 assert(v)
 ```
 
-```error
-Type error: expected bool, got any
+```diagnostic
+error[E0201]: Type error: expected bool, got any
+  --> <input>:4:8
+   |
+ 4 | assert(v)
+   |        ^
 ```
 
 ## Error: Missing parameter: b (2)
@@ -230,6 +266,10 @@ Type error: expected bool, got any
 print(same(1))
 ```
 
-```error
-Missing parameter: b
+```diagnostic
+error[E0220]: Missing parameter: b
+  --> <input>:3:7
+   |
+ 3 | print(same(1))
+   |       ^^^^^^^
 ```

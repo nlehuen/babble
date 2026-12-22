@@ -100,9 +100,18 @@ assert(im.ping() == 1 and im.val() == 2 and im.pong() == 3)
 assert(im is m.IExp and im is ILocal)
 ```
 
-```stderr
-Warning: Redundant type test: Impl is always IExp
-Warning: Redundant type test: Impl is always ILocal
+```diagnostic
+warning[W0004]: Redundant type test: Impl is always IExp
+  --> <input>:11:8
+   |
+11 | assert(im is m.IExp and im is ILocal)
+   |        ^^^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: Impl is always ILocal
+  --> <input>:11:25
+   |
+11 | assert(im is m.IExp and im is ILocal)
+   |                         ^^^^^^^^^^^^ always true
 ```
 
 ## Case 2
@@ -125,8 +134,12 @@ def Bad = class () implements m.IExp (
 )
 ```
 
-```error
-IExp.ping has no default
+```diagnostic
+error[E0122]: IExp.ping has no default
+  --> <input>:4:32
+   |
+ 4 |     def ping = fn (): int -> ( super(m.IExp).ping() )
+   |                                ^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected int, got module ce_mod_a.ba
@@ -136,8 +149,13 @@ def m = import("ce_mod_a.ba")
 def e3: int = m
 ```
 
-```error
-Type error: expected int, got module ce_mod_a.ba
+```diagnostic
+error[E0201]: Type error: expected int, got module ce_mod_a.ba
+  --> <input>:3:15
+   |
+ 3 | def e3: int = m
+   |         --- expected type declared here
+   |               ^
 ```
 
 ## Error: Not nullable: m
@@ -147,8 +165,12 @@ def m = import("ce_mod_a.ba")
 m?.x
 ```
 
-```error
-Not nullable: m
+```diagnostic
+error[E0212]: Not nullable: m
+  --> <input>:3:1
+   |
+ 3 | m?.x
+   | ^^^^
 ```
 
 ## Error: Cannot assign to an export: x
@@ -158,8 +180,12 @@ def m = import("ce_mod_a.ba")
 m.x = 20
 ```
 
-```error
-Cannot assign to an export: x
+```diagnostic
+error[E0111]: Cannot assign to an export: x
+  --> <input>:3:3
+   |
+ 3 | m.x = 20
+   |   ^
 ```
 
 ## Error: No such export: missingExport in ce_mod_a.ba
@@ -169,8 +195,12 @@ def m = import("ce_mod_a.ba")
 m.missingExport
 ```
 
-```error
-No such export: missingExport in ce_mod_a.ba
+```diagnostic
+error[E0111]: No such export: missingExport in ce_mod_a.ba
+  --> <input>:3:3
+   |
+ 3 | m.missingExport
+   |   ^^^^^^^^^^^^^
 ```
 
 ## Case 8
@@ -207,8 +237,26 @@ def a = import("cyc_a.ba")
 a.x
 ```
 
-```error
-Missing type: x (import cycle with cyc_a.ba)
+<!-- # QUESTIONABLE: Import cycle emits 3 cascading E0120 diagnostics with raw JSR-223 'at line number' text leaked into message -->
+
+```diagnostic
+error[E0120]: Missing type: x (import cycle with cyc_a.ba)
+  --> cyc_b.ba:2:16
+   |
+ 2 | export def y = a.x + 1
+   |                ^^^
+
+error[E0120]: Missing type: x (import cycle with cyc_a.ba) in cyc_b.ba at line number 2 at column number 16
+  --> cyc_a.ba:1:9
+   |
+ 1 | def b = import("cyc_b.ba")
+   |         ^^^^^^^^^^^^^^^^^^
+
+error[E0120]: Missing type: x (import cycle with cyc_a.ba) in cyc_b.ba at line number 2 at column number 16 in cyc_a.ba at line number 1
+  --> <input>:2:9
+   |
+ 2 | def a = import("cyc_a.ba")
+   |         ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected Dup, got Dup (expected ce_mod_b.ba#Dup, got ce_...

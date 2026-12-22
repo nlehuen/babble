@@ -134,9 +134,18 @@ def run = fn (n: int, x: int): double -> (
 assert(run(2, 3) == 14.0)
 ```
 
-```stderr
-Warning: Unreachable statement after diverging control flow
-Warning: Unreachable statement after diverging control flow
+```diagnostic
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:3:56
+   |
+ 3 | def bm = fn (s: list of int): int -> (return s.size(); 0)
+   |                                                        ^ never executed
+
+warning[W0015]: Unreachable statement after diverging control flow
+  --> <input>:4:72
+   |
+ 4 | def bf = fn nothrow (s: shared array of int): int -> (return s.size(); 0)
+   |                                                                        ^ never executed
 ```
 
 ```hir
@@ -212,8 +221,12 @@ def run = fn (n: int, x: int): int -> (
 assert(run(3, 5) == 3)
 ```
 
-```stderr
-Warning: Redundant cast: any?
+```diagnostic
+warning[W0004]: Redundant cast: any?
+  --> <input>:6:31
+   |
+ 6 |   while i < n do (a += bigAny(x as any?); i += 1); a
+   |                               ^^^^^^^^^
 ```
 
 ```hir
@@ -277,8 +290,14 @@ def run = fn (n: int): int -> (
 assert(run(3) == 6)
 ```
 
-```stderr
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:9:7
+   |
+ 9 |     ) catch e: java.lang.ArithmeticException (def c1 = 1; c1)
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir

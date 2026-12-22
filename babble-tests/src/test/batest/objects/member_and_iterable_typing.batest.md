@@ -37,8 +37,12 @@ assert(a.toString() == "[1, 2]" and a.getClass().isArray())
 def f of T = fn (x: T) -> ( x.foo )
 ```
 
-```error
-Not a scope: x
+```diagnostic
+error[E0212]: Not a scope: x
+  --> <input>:13:29
+   |
+13 | def f of T = fn (x: T) -> ( x.foo )
+   |                             ^^^^^
 ```
 
 ## Reading private Babble member from outside fails
@@ -48,8 +52,12 @@ def h = Holder(1, 2)
 h.secret
 ```
 
-```error
-secret is private
+```diagnostic
+error[E0211]: secret is private
+  --> <input>:14:1
+   |
+14 | h.secret
+   | ^^^^^^^^
 ```
 
 ## Unknown property on array keyword fails
@@ -58,8 +66,12 @@ secret is private
 array.foo
 ```
 
-```error
-No such name in array: foo
+```diagnostic
+error[E0232]: No such name in array: foo
+  --> <input>:13:1
+   |
+13 | array.foo
+   | ^^^^^^^^^
 ```
 
 ## Intersection of List and Collection resolves overloaded generic toArray
@@ -95,8 +107,12 @@ assert(getSub(h) == 20 and getBound(h) == 20)
 def setSub = fn (s: mut SubHasVal, v: int) -> ( s.x = v )
 ```
 
-```error
-Cannot assign to def member: x
+```diagnostic
+error[E0201]: Cannot assign to def member: x
+  --> <input>:13:49
+   |
+13 | def setSub = fn (s: mut SubHasVal, v: int) -> ( s.x = v )
+   |                                                 ^^^^^^^
 ```
 
 ## Assigning unannotated inferred field of generic class from outside checks substituted type
@@ -115,8 +131,12 @@ def b = GenBox(1)
 b.val = "no"
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:14:9
+   |
+14 | b.val = "no"
+   |         ^^^^
 ```
 
 ## Assigning missing member on class implementing interface fails
@@ -126,8 +146,12 @@ def h = Holder(1, 2)
 h.nope = 3
 ```
 
-```error
-No such member: nope
+```diagnostic
+error[E0210]: No such member: nope
+  --> <input>:14:1
+   |
+14 | h.nope = 3
+   | ^^^^^^^^^^
 ```
 
 ## Assigning member on scalar reports Not a scope
@@ -137,8 +161,12 @@ def n = 1
 n.foo = 2
 ```
 
-```error
-Not a scope: n
+```diagnostic
+error[E0212]: Not a scope: n
+  --> <input>:14:1
+   |
+14 | n.foo = 2
+   | ^^^^^^^^^
 ```
 
 ## Overloaded method implementing two Java interfaces with same abstract signature deduplicates check
@@ -173,8 +201,12 @@ def BadDef = interface ( def m = fn (): string -> ( "no" ) )
 def C = class () implements Need, BadDef
 ```
 
-```error
-Type error: expected (): int, got (): string
+```diagnostic
+error[E0201]: Type error: expected (): int, got (): string
+  --> <input>:15:9
+   |
+15 | def C = class () implements Need, BadDef
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## For loop over bounded TypeVar and frozen TypeVar
@@ -201,8 +233,12 @@ assert(sumI(java.util.ArrayList(list(2, 3))) == 5 and sumFI(freeze(java.util.Arr
 def bad = fn (x: java.lang.Runnable & java.io.Serializable) -> ( for v in x do ( null ) )
 ```
 
-```error
-Not iterable: java.lang.Runnable & java.io.Serializable
+```diagnostic
+error[E0201]: Not iterable: java.lang.Runnable & java.io.Serializable
+  --> <input>:13:75
+   |
+13 | def bad = fn (x: java.lang.Runnable & java.io.Serializable) -> ( for v in x do ( null ) )
+   |                                                                           ^
 ```
 
 ## For loop over union of Java iterables and union of Java iterators
@@ -240,8 +276,12 @@ def Priv = class () ( private def iterator = fn (): CntIter -> ( CntIter(0) ) )
 for x in Priv() do ( null )
 ```
 
-```error
-Not iterable: Priv
+```diagnostic
+error[E0201]: Not iterable: Priv
+  --> <input>:14:10
+   |
+14 | for x in Priv() do ( null )
+   |          ^^^^^^
 ```
 
 ## For loop rejects Babble class with non-bool hasNext
@@ -251,6 +291,10 @@ def BadNext = class () ( def hasNext = fn (): int -> ( 0 ); def next = fn (): in
 for x in BadNext() do ( null )
 ```
 
-```error
-Not iterable: BadNext
+```diagnostic
+error[E0201]: Not iterable: BadNext
+  --> <input>:14:10
+   |
+14 | for x in BadNext() do ( null )
+   |          ^^^^^^^^^
 ```

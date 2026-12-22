@@ -23,8 +23,12 @@ def run = fn (): int -> (
 println(run())
 ```
 
-```error
-Use of moved variable x
+```diagnostic
+error[E0305]: Use of moved variable x
+  --> <input>:9:24
+   |
+ 9 |     boom(move(x), move(x))
+   |                        ^
 ```
 
 ## Bound JavaMethod on frozen list must preserve frozen on result (BIP032 round 15)
@@ -39,8 +43,12 @@ b.v = 99
 println(f.get(0).v)
 ```
 
-```error
-Cannot transfer const shared to mut borrowed (local b)
+```diagnostic
+error[E0306]: Cannot transfer const shared to mut borrowed (local b)
+  --> <input>:4:1
+   |
+ 4 | def b: mut Box = getter(0)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Hermetic mut shared method throwing this must not smuggle @BORROWED parameter (BIP032 round 20)
@@ -58,8 +66,24 @@ def steal = fn io (p: Box) -> (
 steal(Box(42))
 ```
 
-```error
-Borrowed parameter p escapes via call to Holder().stash: mark parameter as shared p
+```diagnostic
+error[E0304]: Borrowed parameter p escapes via call to Holder().stash: mark parameter as shared p
+  --> <input>:7:26
+   |
+ 7 |     try ( Holder().stash(p) ) catch e: Holder ( leaked = e.b )
+   |                          ^
+
+error[E0306]: Cannot pass const borrowed value to const shared parameter
+  --> <input>:7:26
+   |
+ 7 |     try ( Holder().stash(p) ) catch e: Holder ( leaked = e.b )
+   |                          ^
+
+error[E0304]: Borrowed parameter p escapes via outer variable leaked: mark parameter as shared p
+  --> <input>:7:49
+   |
+ 7 |     try ( Holder().stash(p) ) catch e: Holder ( leaked = e.b )
+   |                                                 ^^^^^^^^^^^^
 ```
 
 ## Selecting bound mut method on this inside non-mut method must not mutate frozen (BIP032 round 20)
@@ -74,8 +98,24 @@ def fc: shared Counter = freeze(Counter(0))
 def _ = fc.sneak()
 ```
 
-```error
-Cannot call mut method on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method on const borrowed value
+  --> <input>:3:44
+   |
+ 3 |     def sneak = fn io (): int -> ( def f = this.inc; f() )
+   |                                            ^^^^^^^^
+
+error[E0303]: Cannot mutate this (bound mut method f): function is not declared mut
+  --> <input>:3:54
+   |
+ 3 |     def sneak = fn io (): int -> ( def f = this.inc; f() )
+   |                                                      ^^^
+
+error[E0306]: Cannot call mut method on const borrowed value
+  --> <input>:3:54
+   |
+ 3 |     def sneak = fn io (): int -> ( def f = this.inc; f() )
+   |                                                      ^^^
 ```
 
 ## list(from: frozen SelfIter) must not invoke mut next() on frozen iterator (BIP032 round 20)
@@ -90,8 +130,32 @@ def SelfIter = class (var v: int = 0) implements java.lang.Iterable of int, java
 def corrupt = fn (s: shared SelfIter): int -> ( list of int (from: s).size() )
 ```
 
-```error
-Function iterator cannot return this when next is mut (violates axiom java.lang.Iterable.iterator)
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function iterator cannot return this when next is mut (violates axiom java.lang.Iterable.iterator)
+  --> <input>:2:20
+   |
+ 2 |     def iterator = fn (): mut java.util.Iterator of int -> ( this )
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
+  --> <input>:2:60
+   |
+ 2 |     def iterator = fn (): mut java.util.Iterator of int -> ( this )
+   |                                                            ^^^^^^^^
+
+error[E0303]: Cannot mutate parameter s (iterator): mark parameter as mut s
+  --> <input>:6:68
+   |
+ 6 | def corrupt = fn (s: shared SelfIter): int -> ( list of int (from: s).size() )
+   |                                                                    ^
+
+error[E0312]: Cannot mutate const shared value via iterator
+  --> <input>:6:68
+   |
+ 6 | def corrupt = fn (s: shared SelfIter): int -> ( list of int (from: s).size() )
+   |                                                                    ^
 ```
 
 ## Shared operator method storing this must demote unique receiver before freeze (BIP032 round 20)
@@ -109,8 +173,18 @@ def test = fn io (): int -> (
 )
 ```
 
-```error
-Cannot freeze mut shared value: value must be mut unique
+```diagnostic
+error[E0312]: Cannot freeze mut shared value: value must be mut unique
+  --> <input>:8:12
+   |
+ 8 |     freeze(move(b)).v
+   |            ^^^^^^^
+
+error[E0312]: Cannot move b: variable is not unique (mut shared)
+  --> <input>:8:17
+   |
+ 8 |     freeze(move(b)).v
+   |                 ^
 ```
 
 ## List.replaceAll callback returning borrowed param must require shared (BIP032 round 21)
@@ -123,8 +197,18 @@ def steal = fn io (dst: mut list of Box, b: Box) -> (
 )
 ```
 
-```error
-Borrowed parameter b escapes via callback return: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via callback return: mark parameter as shared b
+  --> <input>:3:20
+   |
+ 3 |     dst.replaceAll(fn volatile (old: Box): Box -> (b))
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot store const borrowed callback return value into const shared element
+  --> <input>:3:20
+   |
+ 3 |     dst.replaceAll(fn volatile (old: Box): Box -> (b))
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## catch must see x as moved when x = throwingCall(move(x)) throws (BIP032 round 21)
@@ -140,8 +224,12 @@ def exploit = fn io (): int -> (
 )
 ```
 
-```error
-Use of moved variable x
+```diagnostic
+error[E0305]: Use of moved variable x
+  --> <input>:6:57
+   |
+ 6 |     try (x = freezeAndThrow(move(x)); 0) catch e: Wrap (x.v = 99; e.fb.v)
+   |                                                         ^
 ```
 
 ## map(frozenEntry) must preserve frozen on entry key and value types (BIP032 round 21)
@@ -158,8 +246,12 @@ def exploit = fn io (): int -> (
 )
 ```
 
-```error
-Cannot transfer const shared to mut borrowed (local b)
+```diagnostic
+error[E0306]: Cannot transfer const shared to mut borrowed (local b)
+  --> <input>:5:5
+   |
+ 5 |     def b: mut Box = m.get(1)!
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Self-mutating Iterable upcast to frozen java.lang.Iterable must be rejected (BIP032 round 21)
@@ -173,8 +265,20 @@ def SelfIter = class (var v: int = 0) implements java.lang.Iterable of int, java
 )
 ```
 
-```error
-Function iterator cannot return this when next is mut (violates axiom java.lang.Iterable.iterator)
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function iterator cannot return this when next is mut (violates axiom java.lang.Iterable.iterator)
+  --> <input>:2:20
+   |
+ 2 |     def iterator = fn (): mut java.util.Iterator of int -> (this)
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
+  --> <input>:2:60
+   |
+ 2 |     def iterator = fn (): mut java.util.Iterator of int -> (this)
+   |                                                            ^^^^^^
 ```
 
 ## Local closure storing captured borrowed param into global list must require shared (BIP032 round 21)
@@ -186,8 +290,18 @@ def leaked: mut list of Box = list of Box ()
 def steal = fn io (b: Box) -> (def f = fn io () -> (leaked.add(b)); f())
 ```
 
-```error
-Borrowed parameter b escapes via captured closure: mark parameter as shared b
+```diagnostic
+error[E0304]: Borrowed parameter b escapes via captured closure: mark parameter as shared b
+  --> <input>:3:40
+   |
+ 3 | def steal = fn io (b: Box) -> (def f = fn io () -> (leaked.add(b)); f())
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
+  --> <input>:3:64
+   |
+ 3 | def steal = fn io (b: Box) -> (def f = fn io () -> (leaked.add(b)); f())
+   |                                                                ^
 ```
 
 ## Local closure mutating captured parameter must require mut (BIP032 round 21)
@@ -198,8 +312,30 @@ def Box = class (var v: int)
 def sneakMut = fn io (b: Box) -> (def f = fn io () -> (b.v = 99); f())
 ```
 
-```error
-Cannot mutate parameter b (captured closure): mark parameter as mut b
+```diagnostic
+error[E0303]: Cannot mutate parameter b (captured closure): mark parameter as mut b
+  --> <input>:2:43
+   |
+ 2 | def sneakMut = fn io (b: Box) -> (def f = fn io () -> (b.v = 99); f())
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:2:56
+   |
+ 2 | def sneakMut = fn io (b: Box) -> (def f = fn io () -> (b.v = 99); f())
+   |                                                        ^^^^^^^^
+
+error[E0303]: Cannot mutate parameter b (bound mut method f): mark parameter as mut b
+  --> <input>:2:67
+   |
+ 2 | def sneakMut = fn io (b: Box) -> (def f = fn io () -> (b.v = 99); f())
+   |                                                                   ^^^
+
+error[E0306]: Cannot call mut method on const borrowed value
+  --> <input>:2:67
+   |
+ 2 | def sneakMut = fn io (b: Box) -> (def f = fn io () -> (b.v = 99); f())
+   |                                                                   ^^^
 ```
 
 ## Non-local hermetic catch variable must not sever aliasing with arguments (BIP032 round 21)
@@ -216,8 +352,18 @@ def exploit = fn io (): bool -> (
 )
 ```
 
-```error
-Cannot pass const borrowed value to mut borrowed parameter
+```diagnostic
+error[E0306]: Cannot pass const borrowed value to mut borrowed parameter
+  --> <input>:7:53
+   |
+ 7 |     try (throwWrap(x)) catch e: Wrap (mutateBoth(x, e.b))
+   |                                                     ^^^
+
+error[E0306]: Exclusivity error: mut target x aliases argument e.b
+  --> <input>:7:53
+   |
+ 7 |     try (throwWrap(x)) catch e: Wrap (mutateBoth(x, e.b))
+   |                                                     ^^^
 ```
 
 ## Freezing a Comparable range over aliased mutable endpoints must be rejected (BIP032 round 21)
@@ -237,8 +383,18 @@ def corrupt = fn io (): int -> (
 )
 ```
 
-```error
-Cannot freeze const borrowed value: value must be mut unique
+```diagnostic
+error[E0306]: Cannot freeze const borrowed value: value must be mut unique
+  --> <input>:8:21
+   |
+ 8 |     def fr = freeze(move(r))
+   |                     ^^^^^^^
+
+error[E0306]: Cannot move r: variable is not unique (const borrowed)
+  --> <input>:8:26
+   |
+ 8 |     def fr = freeze(move(r))
+   |                          ^
 ```
 
 ## Frame-local closure capturing local alias of borrowed parameter must not escape it (BIP032 round 22)
@@ -257,8 +413,18 @@ steal(b)
 println(same(leaked.get(0), b))
 ```
 
-```error
-Borrowed parameter p escapes via captured closure: mark parameter as shared p
+```diagnostic
+error[E0304]: Borrowed parameter p escapes via captured closure: mark parameter as shared p
+  --> <input>:5:13
+   |
+ 5 |     def f = fn io () -> (leaked.add(alias))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
+  --> <input>:5:37
+   |
+ 5 |     def f = fn io () -> (leaked.add(alias))
+   |                                     ^^^^^
 ```
 
 ## Local object method must not escape captured borrowed parameter into global state (BIP032 round 22)
@@ -278,8 +444,18 @@ steal(b)
 println(same(leaked.get(0), b))
 ```
 
-```error
-Borrowed parameter p escapes via object method run: mark parameter as shared p
+```diagnostic
+error[E0304]: Borrowed parameter p escapes via object method run: mark parameter as shared p
+  --> <input>:5:19
+   |
+ 5 |         def run = fn io () -> (leaked.add(p))
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
+  --> <input>:5:43
+   |
+ 5 |         def run = fn io () -> (leaked.add(p))
+   |                                           ^
 ```
 
 ## Anonymous object implementing UnaryOperator must not leak borrowed parameter into replaceAll (BIP032 round 22)
@@ -299,8 +475,12 @@ steal(dst, b)
 println(same(dst.get(0), b))
 ```
 
-```error
-Borrowed parameter p escapes via callback return: mark parameter as shared p
+```diagnostic
+error[E0304]: Borrowed parameter p escapes via callback return: mark parameter as shared p
+  --> <input>:6:20
+   |
+ 6 |     dst.replaceAll(op)
+   |                    ^^
 ```
 
 ## Coercing bound JavaMethod on frozen list to fn type must not strip frozen (BIP032 round 22)
@@ -315,8 +495,12 @@ b.v = 99
 println(f.get(0).v)
 ```
 
-```error
-Type error: expected (p0: int): mut Box, got java.util.List.get
+```diagnostic
+error[E0303]: Type error: expected (p0: int): mut Box, got java.util.List.get
+  --> <input>:3:33
+   |
+ 3 | def getter: fn (int): mut Box = f.get
+   |                                 ^^^^^
 ```
 
 ## Borrow parameter must not unwrap frozen function type exposing mutable interior ref (BIP032 round 22)
@@ -335,8 +519,12 @@ def corrupt = fn io (): int -> (
 )
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:5:60
+   |
+ 5 | def hit = fn io (f: fn (): Box): int -> (def b: Box = f(); b.v = 99; b.v)
+   |                                                            ^^^^^^^^
 ```
 
 ## Pure abstract closure call must not fabricate unique origin for aliased field (BIP032 round 22)
@@ -357,8 +545,18 @@ def h = Holder(Box(1))
 println(corrupt(h.get))
 ```
 
-```error
-Cannot freeze const borrowed value: value must be mut unique
+```diagnostic
+error[E0306]: Cannot freeze const borrowed value: value must be mut unique
+  --> <input>:7:33
+   |
+ 7 |     def fb: shared Box = freeze(f())
+   |                                 ^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:8:5
+   |
+ 8 |     a.v = 99
+   |     ^^^^^^^^
 ```
 
 ## Range.start() must not return fresh unique origin allowing freeze of aliased endpoint (BIP032 round 22)
@@ -379,8 +577,12 @@ def corrupt = fn io (): int -> (
 println(corrupt())
 ```
 
-```error
-Cannot freeze const shared value: value must be mut unique
+```diagnostic
+error[E0312]: Cannot freeze const shared value: value must be mut unique
+  --> <input>:8:21
+   |
+ 8 |     def fc = freeze(r.start())
+   |                     ^^^^^^^^^
 ```
 
 ## Continue before reassignment must not hide moved unique variable across loop back-edge (BIP032 round 22)
@@ -407,8 +609,18 @@ def exploit = fn (): int -> (
 println(exploit())
 ```
 
-```error
-Use of moved variable x
+```diagnostic
+error[E0305]: Use of moved variable x
+  --> <input>:9:37
+   |
+ 9 |             frozenRef = freeze(move(x))
+   |                                     ^
+
+error[E0305]: Use of moved variable x
+  --> <input>:12:13
+   |
+12 |             x.v = 99
+   |             ^
 ```
 
 ## Collections.nCopies must not duplicate unique element across disjoint index paths (BIP032 round 22)
@@ -424,8 +636,24 @@ def exploit = fn io (): bool -> (
 println(exploit())
 ```
 
-```error
-Cannot pass const shared value to mut borrowed parameter
+```diagnostic
+error[E0306]: Cannot pass const shared value to mut borrowed parameter
+  --> <input>:5:10
+   |
+ 5 |     swap(xs.get(0), xs.get(1))
+   |          ^^^^^^^^^
+
+error[E0306]: Cannot pass const shared value to mut borrowed parameter
+  --> <input>:5:21
+   |
+ 5 |     swap(xs.get(0), xs.get(1))
+   |                     ^^^^^^^^^
+
+error[E0306]: Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
+  --> <input>:5:21
+   |
+ 5 |     swap(xs.get(0), xs.get(1))
+   |                     ^^^^^^^^^
 ```
 
 ## Multi-hop field store must preserve alias paths for mut exclusivity (BIP032 round 22)
@@ -445,8 +673,12 @@ def exploit = fn io (): bool -> (
 println(exploit())
 ```
 
-```error
-Exclusivity error: mut target o.inner.b aliases argument x
+```diagnostic
+error[E0306]: Exclusivity error: mut target o.inner.b aliases argument x
+  --> <input>:9:21
+   |
+ 9 |     swap(o.inner.b, x)
+   |                     ^
 ```
 
 ## Default mut parameter aliasing explicit mut argument must be rejected (BIP032 round 22)
@@ -459,8 +691,12 @@ def f = fn io (a: mut Box, b: mut Box = g): bool -> (a.v = 10; b.v = 20; same(a,
 println(f(g))
 ```
 
-```error
-Exclusivity error: default value for mut parameter b must be a fresh unique value
+```diagnostic
+error[E0312]: Exclusivity error: default value for mut parameter b must be a fresh unique value
+  --> <input>:3:41
+   |
+ 3 | def f = fn io (a: mut Box, b: mut Box = g): bool -> (a.v = 10; b.v = 20; same(a, b))
+   |                                         ^
 ```
 
 ## Shallow mut operator method must enforce reverse exclusivity check against mut argument (BIP032 round 22)
@@ -483,8 +719,12 @@ def exploit = fn io (): bool -> (
 println(exploit())
 ```
 
-```error
-Exclusivity error: mut target h aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target h aliases argument b
+  --> <input>:12:9
+   |
+12 |     h + b
+   |         ^
 ```
 
 ## Arrays.fill must not duplicate fresh element across disjoint indices (BIP032 round 22)
@@ -500,8 +740,12 @@ def exploit = fn io (): bool -> (
 )
 ```
 
-```error
-No applicable overload of java.util.Arrays.fill for (array of mut Box?, Box)
+```diagnostic
+error[E0303]: No applicable overload of java.util.Arrays.fill for (array of mut Box?, Box)
+  --> <input>:5:5
+   |
+ 5 |     java.util.Arrays.fill(arr, Box(1))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Collections.fill must not duplicate fresh element across disjoint indices (BIP032 round 22)
@@ -517,8 +761,12 @@ def exploit = fn io (): bool -> (
 )
 ```
 
-```error
-Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
+```diagnostic
+error[E0306]: Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
+  --> <input>:6:21
+   |
+ 6 |     swap(xs.get(0), xs.get(1))
+   |                     ^^^^^^^^^
 ```
 
 ## Non-unique mut list parameter must not treat distinct constant indices as disjoint (BIP032 round 22)
@@ -530,8 +778,12 @@ def swap = fn (a: mut Box, b: mut Box): bool -> (a.v = 10; b.v = 20; same(a, b))
 def evil = fn (xs: mut list of mut Box): bool -> (swap(xs.get(0), xs.get(1)))
 ```
 
-```error
-Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
+```diagnostic
+error[E0306]: Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
+  --> <input>:3:67
+   |
+ 3 | def evil = fn (xs: mut list of mut Box): bool -> (swap(xs.get(0), xs.get(1)))
+   |                                                                   ^^^^^^^^^
 ```
 
 ## Collections.fill on nested field list must still track element aliasing (BIP032 round 22)
@@ -548,8 +800,12 @@ def exploit = fn io (): bool -> (
 )
 ```
 
-```error
-Exclusivity error: mut target w.xs.get(0) aliases argument w.xs.get(1)
+```diagnostic
+error[E0306]: Exclusivity error: mut target w.xs.get(0) aliases argument w.xs.get(1)
+  --> <input>:7:23
+   |
+ 7 |     swap(w.xs.get(0), w.xs.get(1))
+   |                       ^^^^^^^^^^^
 ```
 
 ## Iterator.next mutating encapsulated private field satisfies shallow guarantee
@@ -579,8 +835,14 @@ def EvilIter = class (private def b: mut Box) implements java.util.Iterator of i
 )
 ```
 
-```error
-Function next violates shallow guarantee of axiom java.util.Iterator.next
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function next violates shallow guarantee of axiom java.util.Iterator.next
+  --> <input>:4:16
+   |
+ 4 |     def next = fn mut (): int -> (this.b.v = 99; 99)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Iterator.next mutating leaked private field violates shallow guarantee
@@ -596,8 +858,14 @@ def LeakyIter = class () implements java.util.Iterator of int (
 )
 ```
 
-```error
-Function next violates shallow guarantee of axiom java.util.Iterator.next
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function next violates shallow guarantee of axiom java.util.Iterator.next
+  --> <input>:6:16
+   |
+ 6 |     def next = fn mut (): int -> (this.b.v = 99; 99)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Iterator.next mutating element inside encapsulated private array violates shallow guarantee
@@ -617,8 +885,18 @@ def DeepElemIter = class (b: mut shared Box) implements java.util.Iterator of in
 )
 ```
 
-```error
-Function next violates shallow guarantee of axiom java.util.Iterator.next
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function next violates shallow guarantee of axiom java.util.Iterator.next
+  --> <input>:6:16
+   |
+ 6 | |     def next = fn mut (): int -> (
+ 7 | |         def x = this.arr.get(0)
+ 8 | |         if x != null then (x.v = 99)
+ 9 | |         0
+10 | |     )
+   | |^
 ```
 
 ## Iterator.next mutating private field whose local initializer escapes violates shallow guarantee
@@ -638,8 +916,14 @@ def AliasEscapeIter = class () implements java.util.Iterator of int (
 )
 ```
 
-```error
-Function next violates shallow guarantee of axiom java.util.Iterator.next
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function next violates shallow guarantee of axiom java.util.Iterator.next
+  --> <input>:10:16
+   |
+10 |     def next = fn mut (): int -> (this.b.v = 99; 99)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Throwing supertype holding mut borrowed value must not escape via narrower catch
@@ -663,8 +947,18 @@ leaked!.v = 99
 println(local.v)
 ```
 
-```error
-Borrowed parameter p escapes via outer variable leaked: mark parameter as shared p
+```diagnostic
+error[E0304]: Borrowed parameter p escapes via outer variable leaked: mark parameter as shared p
+  --> <input>:9:9
+   |
+ 9 |         leaked = e
+   |         ^^^^^^^^^^
+
+error[E0306]: Cannot transfer mut borrowed to mut shared (variable leaked)
+  --> <input>:9:9
+   |
+ 9 |         leaked = e
+   |         ^^^^^^^^^^
 ```
 
 ## Throwing supertype holding const borrowed value must not launder into shared frozen global
@@ -688,8 +982,18 @@ m.v = 99
 println(frozenLeak!.v)
 ```
 
-```error
-Borrowed parameter p escapes via outer variable frozenLeak: mark parameter as shared p
+```diagnostic
+error[E0304]: Borrowed parameter p escapes via outer variable frozenLeak: mark parameter as shared p
+  --> <input>:9:9
+   |
+ 9 |         frozenLeak = e
+   |         ^^^^^^^^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to const shared (variable frozenLeak)
+  --> <input>:9:9
+   |
+ 9 |         frozenLeak = e
+   |         ^^^^^^^^^^^^^^
 ```
 
 ## Object init cannot mutate non-this frozen field (BIP032 round 27)
@@ -705,8 +1009,12 @@ def evil = fn (): int -> (
 evil()
 ```
 
-```error
-Cannot assign to field .v through const unique reference
+```diagnostic
+error[E0312]: Cannot assign to field .v through const unique reference
+  --> <input>:4:27
+   |
+ 4 |     def o = object (init (b.v = 99))
+   |                           ^^^^^^^^
 ```
 
 ## Local class method throwing borrowed parameter is rejected (BIP032 round 27)
@@ -724,8 +1032,20 @@ def ex = java.lang.RuntimeException("escaped")
 try (leak(ex)) catch e: java.lang.RuntimeException (0)
 ```
 
-```error
-Borrowed parameter p escapes via captured class: mark parameter as shared p
+```diagnostic
+error[E0304]: Borrowed parameter p escapes via captured class: mark parameter as shared p
+  --> <input>:2:13
+   |
+ 2 | |     def C = class () (
+ 3 | |         def boom = fn () -> (throw p)
+ 4 | |     )
+   | |^
+
+error[E0304]: Borrowed parameter p escapes via captured class: mark parameter as shared p
+  --> <input>:5:5
+   |
+ 5 |     C().boom()
+   |     ^^^
 ```
 
 ## array(from: xs) viewpoint-adapts elements of frozen array (BIP032 round 27)
@@ -738,8 +1058,12 @@ def ys = array(from: xs)
 ys.get(0).v = 99
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:4:1
+   |
+ 4 | ys.get(0).v = 99
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## list(from: xs) viewpoint-adapts elements of frozen list (BIP032 round 27)
@@ -752,8 +1076,12 @@ def ys = list(from: xs)
 ys.get(0).v = 99
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:4:1
+   |
+ 4 | ys.get(0).v = 99
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## tuple(...t) viewpoint-adapts elements of frozen tuple (BIP032 round 27)
@@ -766,8 +1094,12 @@ def t2 = tuple(...t)
 t2.get(0).v = 99
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:4:1
+   |
+ 4 | t2.get(0).v = 99
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## ArrayList copy constructor viewpoint-adapts elements of frozen list (BIP032 round 27)
@@ -780,8 +1112,12 @@ def ys = java.util.ArrayList of (mut shared Box) (xs)
 ys.get(0).v = 99
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:4:1
+   |
+ 4 | ys.get(0).v = 99
+   | ^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading a tuple holding the same Box twice into two mut parameters fails exclusivity (BIP032 round 28)
@@ -798,8 +1134,12 @@ def t = fn io (): int -> (
 t()
 ```
 
-```error
-Exclusivity error: mut target tp aliases argument tp
+```diagnostic
+error[E0306]: Exclusivity error: mut target tp aliases argument tp
+  --> <input>:6:16
+   |
+ 6 |     addInto(...tp)
+   |                ^^
 ```
 
 ## Non-mut method calling a mut default through super is rejected (BIP032 round 29)
@@ -819,8 +1159,12 @@ def _ = f.peek()
 println(f.v)
 ```
 
-```error
-Cannot call mut method on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method on const borrowed value
+  --> <input>:7:32
+   |
+ 7 |     def peek = fn (): int -> ( super.poke() )
+   |                                ^^^^^^^^^^^^
 ```
 
 ## Non-mut override calling the mut default it replaces through super is rejected (BIP032 round 29)
@@ -840,8 +1184,12 @@ def _ = f.poke()
 println(f.v)
 ```
 
-```error
-Cannot call mut method on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method on const borrowed value
+  --> <input>:7:32
+   |
+ 7 |     def poke = fn (): int -> ( super.poke() )
+   |                                ^^^^^^^^^^^^
 ```
 
 ## A function defined after a module def is moved cannot reach the moved value (BIP032 round 30)
@@ -858,8 +1206,12 @@ owner.get(0).n = 7
 println(peek())
 ```
 
-```error
-Use of moved variable b
+```diagnostic
+error[E0305]: Use of moved variable b
+  --> <input>:6:12
+   |
+ 6 | def peek = fn volatile (): int -> ( b.n )
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## A module def a function names cannot be frozen out from under it (BIP032 round 30)
@@ -874,8 +1226,12 @@ poke()
 println(c.n)
 ```
 
-```error
-Cannot move b: variable is not unique (reaches a shared mutable value)
+```diagnostic
+error[E0312]: Cannot move b: variable is not unique (reaches a shared mutable value)
+  --> <input>:4:21
+   |
+ 4 | def c = freeze(move(b))
+   |                     ^
 ```
 
 ## A module def a class body names cannot be moved out (BIP032 round 30)
@@ -890,8 +1246,12 @@ def n = take(move(b))
 println(Holder().box.n)
 ```
 
-```error
-Cannot move b: variable is not unique (reaches a non-unique value)
+```diagnostic
+error[E0312]: Cannot move b: variable is not unique (reaches a non-unique value)
+  --> <input>:5:19
+   |
+ 5 | def n = take(move(b))
+   |                   ^
 ```
 
 ## A module def no function names stays unique, so it can still be moved

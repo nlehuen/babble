@@ -29,8 +29,12 @@ print("" + toDyn(a) + "," + toMid(a))
 def f = fn (t: tensor of (float, dyn...)): tensor of (float, 2, 2) -> ( t )
 ```
 
-```error
-Tensor rank mismatch: cannot narrow dynamic rank dyn... to (2, 2)
+```diagnostic
+error[E0240]: Tensor rank mismatch: cannot narrow dynamic rank dyn... to (2, 2)
+  --> <input>:1:73
+   |
+ 1 | def f = fn (t: tensor of (float, dyn...)): tensor of (float, 2, 2) -> ( t )
+   |                                                                         ^
 ```
 
 ## Subtyping error: fixed rank too small for prefix + dyn... + suffix
@@ -39,8 +43,12 @@ Tensor rank mismatch: cannot narrow dynamic rank dyn... to (2, 2)
 def f = fn (t: tensor of (float, 2)): tensor of (float, 2, dyn..., 4) -> ( t )
 ```
 
-```error
-Tensor rank mismatch: expected at least rank 2 (2, dyn..., 4), got rank 1 (2)
+```diagnostic
+error[E0240]: Tensor rank mismatch: expected at least rank 2 (2, dyn..., 4), got rank 1 (2)
+  --> <input>:1:76
+   |
+ 1 | def f = fn (t: tensor of (float, 2)): tensor of (float, 2, dyn..., 4) -> ( t )
+   |                                                                            ^
 ```
 
 ## Subtyping error: fixed-rank prefix mismatch into dyn spread
@@ -49,8 +57,12 @@ Tensor rank mismatch: expected at least rank 2 (2, dyn..., 4), got rank 1 (2)
 def f = fn (t: tensor of (float, 3, 2, 4)): tensor of (float, 2, dyn..., 4) -> ( t )
 ```
 
-```error
-Dimension mismatch: expected 2, got 3
+```diagnostic
+error[E0240]: Dimension mismatch: expected 2, got 3
+  --> <input>:1:82
+   |
+ 1 | def f = fn (t: tensor of (float, 3, 2, 4)): tensor of (float, 2, dyn..., 4) -> ( t )
+   |                                                                                  ^
 ```
 
 ## Subtyping error: fixed-rank suffix mismatch into dyn spread
@@ -59,8 +71,12 @@ Dimension mismatch: expected 2, got 3
 def f = fn (t: tensor of (float, 2, 3, 5)): tensor of (float, 2, dyn..., 4) -> ( t )
 ```
 
-```error
-Dimension mismatch: expected 4, got 5
+```diagnostic
+error[E0240]: Dimension mismatch: expected 4, got 5
+  --> <input>:1:82
+   |
+ 1 | def f = fn (t: tensor of (float, 2, 3, 5)): tensor of (float, 2, dyn..., 4) -> ( t )
+   |                                                                                  ^
 ```
 
 ## Subtyping error: fixed rank cannot widen into symbolic spread
@@ -69,8 +85,12 @@ Dimension mismatch: expected 4, got 5
 def f of (B: shape) = fn (t: tensor of (float, 2, 4)): tensor of (float, B..., 4) -> ( t )
 ```
 
-```error
-Tensor shape mismatch: expected (B..., 4), got (2, 4)
+```diagnostic
+error[E0240]: Tensor shape mismatch: expected (B..., 4), got (2, 4)
+  --> <input>:1:88
+   |
+ 1 | def f of (B: shape) = fn (t: tensor of (float, 2, 4)): tensor of (float, B..., 4) -> ( t )
+   |                                                                                        ^
 ```
 
 ## Subtyping: spread-to-spread widening and identity
@@ -92,8 +112,12 @@ print("" + toSame(a).rank() + "," + toDynSp(a).rank())
 def f of (B: shape, C: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, C..., 4) -> ( t )
 ```
 
-```error
-Tensor shape mismatch: expected (C..., 4), got (B..., 4)
+```diagnostic
+error[E0240]: Tensor shape mismatch: expected (C..., 4), got (B..., 4)
+  --> <input>:1:101
+   |
+ 1 | def f of (B: shape, C: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, C..., 4) -> ( t )
+   |                                                                                                     ^
 ```
 
 ## Subtyping error: spread-to-spread arity mismatch
@@ -102,8 +126,12 @@ Tensor shape mismatch: expected (C..., 4), got (B..., 4)
 def f of (B: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, B..., 4, 5) -> ( t )
 ```
 
-```error
-Tensor shape mismatch: expected (B..., 4, 5), got (B..., 4)
+```diagnostic
+error[E0240]: Tensor shape mismatch: expected (B..., 4, 5), got (B..., 4)
+  --> <input>:1:94
+   |
+ 1 | def f of (B: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, B..., 4, 5) -> ( t )
+   |                                                                                              ^
 ```
 
 ## Subtyping error: spread-to-spread suffix dim mismatch
@@ -112,8 +140,12 @@ Tensor shape mismatch: expected (B..., 4, 5), got (B..., 4)
 def f of (B: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, B..., 5) -> ( t )
 ```
 
-```error
-Dimension mismatch: expected 5, got 4
+```diagnostic
+error[E0240]: Dimension mismatch: expected 5, got 4
+  --> <input>:1:91
+   |
+ 1 | def f of (B: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, B..., 5) -> ( t )
+   |                                                                                           ^
 ```
 
 ## Subtyping error: spread cannot widen into fixed rank
@@ -122,8 +154,12 @@ Dimension mismatch: expected 5, got 4
 def f of (B: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, 2, 4) -> ( t )
 ```
 
-```error
-Tensor shape mismatch: expected (2, 4), got (B..., 4)
+```diagnostic
+error[E0240]: Tensor shape mismatch: expected (2, 4), got (B..., 4)
+  --> <input>:1:88
+   |
+ 1 | def f of (B: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, 2, 4) -> ( t )
+   |                                                                                        ^
 ```
 
 ## Subtyping error: tensor dtype mismatch
@@ -132,8 +168,12 @@ Tensor shape mismatch: expected (2, 4), got (B..., 4)
 def f = fn (t: tensor of (double, 2)): tensor of (float, 2) -> ( t )
 ```
 
-```error
-Tensor dtype mismatch: expected float, got double (use .cast of float ())
+```diagnostic
+error[E0242]: Tensor dtype mismatch: expected float, got double (use .cast of float ())
+  --> <input>:1:66
+   |
+ 1 | def f = fn (t: tensor of (double, 2)): tensor of (float, 2) -> ( t )
+   |                                                                  ^
 ```
 
 ## Join tensors: equal, dim-widened, and label-stripped
@@ -178,8 +218,14 @@ var r = (tensor of (float, 2, 3)).zeros()
 r = (tensor of (double, 2)).zeros()
 ```
 
-```error
-Type error: expected tensor of (float, 2, 3), got tensor of (double, 2)
+```diagnostic
+error[E0201]: Type error: expected tensor of (float, 2, 3), got tensor of (double, 2)
+  --> <input>:2:5
+   |
+ 1 | var r = (tensor of (float, 2, 3)).zeros()
+   | ----------------------------------------- 'r' declared here
+ 2 | r = (tensor of (double, 2)).zeros()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unchecked cast labels: any, dyn-rank, and unlabeled
@@ -198,10 +244,24 @@ print("" + t1.rank() + "," + t2.rank() + "," + t3.rank())
 2,2,2
 ```
 
-```stderr
-Warning: Unchecked cast: tensor of (float, b: 2, s: 3)
-Warning: Unchecked cast: tensor of (float, b: 2, s: 3)
-Warning: Unchecked cast: tensor of (float, b: 2, s: 3)
+```diagnostic
+warning[W0003]: Unchecked cast: tensor of (float, b: 2, s: 3)
+  --> <input>:2:10
+   |
+ 2 | def t1 = raw as tensor of (float, b: 2, s: 3)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0003]: Unchecked cast: tensor of (float, b: 2, s: 3)
+  --> <input>:4:10
+   |
+ 4 | def t2 = dr as tensor of (float, b: 2, s: 3)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0003]: Unchecked cast: tensor of (float, b: 2, s: 3)
+  --> <input>:6:10
+   |
+ 6 | def t3 = ul as tensor of (float, b: 2, s: 3)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unchecked cast labels: wrong label vs matching label
@@ -218,9 +278,18 @@ print("" + t4.rank() + "," + t5.rank())
 2,2
 ```
 
-```stderr
-Warning: Unchecked cast: tensor of (float, b: 2, s: 3)
-Warning: Redundant cast: tensor of (float, b: 2, s: 3)
+```diagnostic
+warning[W0003]: Unchecked cast: tensor of (float, b: 2, s: 3)
+  --> <input>:3:10
+   |
+ 3 | def t4 = wl as tensor of (float, b: 2, s: 3)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[W0004]: Redundant cast: tensor of (float, b: 2, s: 3)
+  --> <input>:4:10
+   |
+ 4 | def t5 = t4 as tensor of (float, b: 2, s: 3)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Disjoint tensor overloads: dtype, rank, and static dim
@@ -249,8 +318,12 @@ def ov = overload (
 ov((tensor of (float, 2, 2)).zeros())
 ```
 
-```error
-Ambiguous call to ov for (tensor of (float, 2, 2)): candidates are (x: tensor of (float, 2, dyn)), (x: tensor of (float, dyn, 2))
+```diagnostic
+error[E0221]: Ambiguous call to ov for (tensor of (float, 2, 2)): candidates are (x: tensor of (float, 2, dyn)), (x: tensor of (float, dyn, 2))
+  --> <input>:5:1
+   |
+ 5 | ov((tensor of (float, 2, 2)).zeros())
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Broadcast: scalar 0-D left/right and labeled size-1
@@ -301,8 +374,12 @@ print("" + addSp(t, t) + "," + addMix(m, m))
 def f of (B: shape, C: shape) = fn (a: tensor of (float, B..., 2), b: tensor of (float, C..., 2)) -> ( a + b )
 ```
 
-```error
-Tensor shape mismatch: cannot broadcast (B..., 2) and (C..., 2) (use .broadcast of (...) () explicitly)
+```diagnostic
+error[E0240]: Tensor shape mismatch: cannot broadcast (B..., 2) and (C..., 2) (use .broadcast of (...) () explicitly)
+  --> <input>:1:104
+   |
+ 1 | def f of (B: shape, C: shape) = fn (a: tensor of (float, B..., 2), b: tensor of (float, C..., 2)) -> ( a + b )
+   |                                                                                                        ^^^^^
 ```
 
 ## Broadcast error: disjoint labeled shapes
@@ -313,8 +390,12 @@ def b = (tensor of (float, b: 2, c: 2)).ones()
 a + b
 ```
 
-```error
-Tensor shape mismatch: labeled shapes (a: 2, b: 2) and (b: 2, c: 2) are neither equal nor a label subset of the other
+```diagnostic
+error[E0240]: Tensor shape mismatch: labeled shapes (a: 2, b: 2) and (b: 2, c: 2) are neither equal nor a label subset of the other
+  --> <input>:3:1
+   |
+ 3 | a + b
+   | ^^^^^
 ```
 
 ## Broadcast error: labeled axis dimension mismatch
@@ -325,8 +406,12 @@ def b = (tensor of (float, a: 3, b: 2)).ones()
 a + b
 ```
 
-```error
-Tensor dimension mismatch on labeled axis 'a': 2 vs 3
+```diagnostic
+error[E0201]: Tensor dimension mismatch on labeled axis 'a': 2 vs 3
+  --> <input>:3:1
+   |
+ 3 | a + b
+   | ^^^^^
 ```
 
 ## Broadcast error: direct labeled axis mismatch
@@ -337,8 +422,12 @@ def b = (tensor of (float, b: 2, 2)).ones()
 a + b
 ```
 
-```error
-Tensor shape mismatch: cannot broadcast (a: 2, 2) and (b: 2, 2) (use .broadcast of (...) () explicitly)
+```diagnostic
+error[E0240]: Tensor shape mismatch: cannot broadcast (a: 2, 2) and (b: 2, 2) (use .broadcast of (...) () explicitly)
+  --> <input>:3:1
+   |
+ 3 | a + b
+   | ^^^^^
 ```
 
 ## Einsum: implicit output and batch ellipsis
@@ -392,8 +481,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum(" ", a)
 ```
 
-```error
-Einsum specification must be a non-empty constant string
+```diagnostic
+error[E0201]: Einsum specification must be a non-empty constant string
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum(" ", a)
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: multiple arrows
@@ -403,8 +496,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("ij->ji->ij", a)
 ```
 
-```error
-Malformed einsum specification (multiple '->'): ij->ji->ij
+```diagnostic
+error[E0201]: Malformed einsum specification (multiple '->'): ij->ji->ij
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("ij->ji->ij", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: wrong operand count
@@ -414,8 +511,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("ij,jk->ik", a)
 ```
 
-```error
-Einsum expects 2 tensor operand(s) for 'ij,jk->ik', got 1
+```diagnostic
+error[E0201]: Einsum expects 2 tensor operand(s) for 'ij,jk->ik', got 1
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("ij,jk->ik", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: multiple ellipses in input term
@@ -425,8 +526,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("......->...", a)
 ```
 
-```error
-Einsum term has multiple ellipses: ......
+```diagnostic
+error[E0222]: Einsum term has multiple ellipses: ......
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("......->...", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: invalid subscript char in prefix
@@ -436,8 +541,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("i1->i", a)
 ```
 
-```error
-Invalid einsum subscript character '1'
+```diagnostic
+error[E0201]: Invalid einsum subscript character '1'
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("i1->i", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: invalid subscript char after ellipsis
@@ -447,8 +556,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("...1->...", a)
 ```
 
-```error
-Invalid einsum subscript character '1'
+```diagnostic
+error[E0201]: Invalid einsum subscript character '1'
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("...1->...", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: rank-polymorphic without ellipsis
@@ -457,8 +570,12 @@ Invalid einsum subscript character '1'
 def f of (B: shape) = fn (a: tensor of (float, B..., 2, 2)) -> ( tensor.einsum("ij->ji", a) )
 ```
 
-```error
-Einsum term 'ij' without '...' cannot match rank-polymorphic shape (B..., 2, 2)
+```diagnostic
+error[E0222]: Einsum term 'ij' without '...' cannot match rank-polymorphic shape (B..., 2, 2)
+  --> <input>:1:66
+   |
+ 1 | def f of (B: shape) = fn (a: tensor of (float, B..., 2, 2)) -> ( tensor.einsum("ij->ji", a) )
+   |                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: rank too small for ellipsis term
@@ -468,8 +585,12 @@ def a = (tensor of (float, 2)).ones()
 tensor.einsum("...ijk->...", a)
 ```
 
-```error
-Einsum operand 0 rank too small for '...ijk': got (2)
+```diagnostic
+error[E0222]: Einsum operand 0 rank too small for '...ijk': got (2)
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("...ijk->...", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: ellipsis batch shape mismatch
@@ -480,8 +601,12 @@ def b = (tensor of (float, 5, 3, 2)).ones()
 tensor.einsum("...ij,...jk->...ik", a, b)
 ```
 
-```error
-Einsum ellipsis batch shape mismatch
+```diagnostic
+error[E0201]: Einsum ellipsis batch shape mismatch
+  --> <input>:3:1
+   |
+ 3 | tensor.einsum("...ij,...jk->...ik", a, b)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: spread shape too short for ellipsis term
@@ -490,8 +615,12 @@ Einsum ellipsis batch shape mismatch
 def f of (B: shape) = fn (a: tensor of (float, B...)) -> ( tensor.einsum("...ij->...ji", a) )
 ```
 
-```error
-Einsum operand 0 shape too short: (B...)
+```diagnostic
+error[E0222]: Einsum operand 0 shape too short: (B...)
+  --> <input>:1:60
+   |
+ 1 | def f of (B: shape) = fn (a: tensor of (float, B...)) -> ( tensor.einsum("...ij->...ji", a) )
+   |                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: multiple ellipses in output
@@ -501,8 +630,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("...ij->......", a)
 ```
 
-```error
-Einsum output has multiple ellipses: ......
+```diagnostic
+error[E0222]: Einsum output has multiple ellipses: ......
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("...ij->......", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: invalid output subscript char
@@ -512,8 +645,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("ij->i1", a)
 ```
 
-```error
-Invalid einsum output subscript '1'
+```diagnostic
+error[E0201]: Invalid einsum output subscript '1'
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("ij->i1", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: duplicate output subscript
@@ -523,8 +660,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("ij->ii", a)
 ```
 
-```error
-Duplicate einsum output subscript 'i'
+```diagnostic
+error[E0102]: Duplicate einsum output subscript 'i'
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("ij->ii", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Einsum error: output subscript absent from inputs
@@ -534,8 +675,12 @@ def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("ij->ik", a)
 ```
 
-```error
-Einsum output subscript 'k' not present in inputs
+```diagnostic
+error[E0201]: Einsum output subscript 'k' not present in inputs
+  --> <input>:2:1
+   |
+ 2 | tensor.einsum("ij->ik", a)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Contract error: dyn-rank operand
@@ -544,8 +689,12 @@ Einsum output subscript 'k' not present in inputs
 def c1 = fn (a: tensor of (float, dyn...), b: tensor of (float, k: 2)) -> ( tensor.contract(a, b, "k") )
 ```
 
-```error
-tensor.contract requires fixed-rank labeled tensors
+```diagnostic
+error[E0201]: tensor.contract requires fixed-rank labeled tensors
+  --> <input>:1:77
+   |
+ 1 | def c1 = fn (a: tensor of (float, dyn...), b: tensor of (float, k: 2)) -> ( tensor.contract(a, b, "k") )
+   |                                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Contract error: unlabeled left operand
@@ -556,8 +705,12 @@ def b = (tensor of (float, k: 2)).ones()
 tensor.contract(a, b, "k")
 ```
 
-```error
-tensor.contract requires labeled axes on left operand: (2, 2)
+```diagnostic
+error[E0201]: tensor.contract requires labeled axes on left operand: (2, 2)
+  --> <input>:3:1
+   |
+ 3 | tensor.contract(a, b, "k")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Contract error: unlabeled right operand
@@ -568,8 +721,12 @@ def b = (tensor of (float, 2)).ones()
 tensor.contract(a, b, "k")
 ```
 
-```error
-tensor.contract requires labeled axes on right operand: (2)
+```diagnostic
+error[E0201]: tensor.contract requires labeled axes on right operand: (2)
+  --> <input>:3:1
+   |
+ 3 | tensor.contract(a, b, "k")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Contract error: missing contracted label
@@ -580,8 +737,12 @@ def b = (tensor of (float, n: 2)).ones()
 tensor.contract(a, b, "k")
 ```
 
-```error
-Unknown axis label 'k' on right operand (n: 2)
+```diagnostic
+error[E0201]: Unknown axis label 'k' on right operand (n: 2)
+  --> <input>:3:1
+   |
+ 3 | tensor.contract(a, b, "k")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Contract error: mismatched contracted axis dim
@@ -592,8 +753,12 @@ def b = (tensor of (float, k: 3, n: 2)).ones()
 tensor.contract(a, b, "k")
 ```
 
-```error
-Einsum subscript 'b' dimension mismatch: 2 vs 3
+```diagnostic
+error[E0201]: Einsum subscript 'b' dimension mismatch: 2 vs 3
+  --> <input>:3:1
+   |
+ 3 | tensor.contract(a, b, "k")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## DimAlgebra E-graph: non-var product reshape
@@ -691,8 +856,12 @@ print("" + fDiv3((tensor of (float, 3)).zeros(), (tensor of (float, 2)).zeros())
 def f = fn (x: tensor of (float, 6 / 0)): int -> ( x.rank() )
 ```
 
-```error
-Division by zero in tensor dimension
+```diagnostic
+error[E0240]: Division by zero in tensor dimension
+  --> <input>:1:34
+   |
+ 1 | def f = fn (x: tensor of (float, 6 / 0)): int -> ( x.rank() )
+   |                                  ^^^^^
 ```
 
 ## DimAlgebra error: constant negative dimension expression
@@ -701,8 +870,12 @@ Division by zero in tensor dimension
 def f = fn (x: tensor of (float, 2 - 5)): int -> ( x.rank() )
 ```
 
-```error
-Negative tensor dimension: -3
+```diagnostic
+error[E0240]: Negative tensor dimension: -3
+  --> <input>:1:34
+   |
+ 1 | def f = fn (x: tensor of (float, 2 - 5)): int -> ( x.rank() )
+   |                                  ^^^^^
 ```
 
 ## DimAlgebra error: spread reshape with mismatched spreads
@@ -713,8 +886,12 @@ def f of (B: shape, C: shape) = fn (x: tensor of (float, B..., 6)): tensor of (f
 )
 ```
 
-```error
-Tensor reshape element-count mismatch: cannot reshape (B..., 6) to (C..., 2, 3)
+```diagnostic
+error[E0240]: Tensor reshape element-count mismatch: cannot reshape (B..., 6) to (C..., 2, 3)
+  --> <input>:2:5
+   |
+ 2 |     x.reshape of (C..., 2, 3) ()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## DimAlgebra.unify: monomial multiplication and linear add
@@ -792,8 +969,12 @@ def uMul of (H: dim) = fn (x: tensor of (float, H * 4)): int -> ( H )
 uMul((tensor of (float, 10)).zeros())
 ```
 
-```error
-Type error: expected tensor of (float, 4 * H), got tensor of (float, 10)
+```diagnostic
+error[E0201]: Type error: expected tensor of (float, 4 * H), got tensor of (float, 10)
+  --> <input>:2:6
+   |
+ 2 | uMul((tensor of (float, 10)).zeros())
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## TensorCallSolver error: unsatisfiable deferred multi-var dim equation
@@ -803,8 +984,12 @@ def uDef of (H: dim, D: dim) = fn (x: tensor of (float, H * D), y: tensor of (fl
 uDef((tensor of (float, 10)).zeros(), (tensor of (float, 3)).zeros())
 ```
 
-```error
-Missing type: cannot infer type arguments for uDef
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for uDef
+  --> <input>:2:1
+   |
+ 2 | uDef((tensor of (float, 10)).zeros(), (tensor of (float, 3)).zeros())
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## TensorCallSolver: prefix+spread+suffix unification (fixed & spread)
@@ -831,8 +1016,12 @@ def f of (B: shape) = fn (x: tensor of (float, B...), y: tensor of (float, B...)
 f((tensor of (float, 2, 3)).zeros(), (tensor of (float, 2, 4)).zeros())
 ```
 
-```error
-Dimension mismatch: expected 3, got 4
+```diagnostic
+error[E0240]: Dimension mismatch: expected 3, got 4
+  --> <input>:2:38
+   |
+ 2 | f((tensor of (float, 2, 3)).zeros(), (tensor of (float, 2, 4)).zeros())
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## TensorCallSolver error: conflicting tensor dtype TypeVar
@@ -842,8 +1031,12 @@ def f of (T) = fn (x: tensor of (T, 2), y: tensor of (T, 2)): int -> ( x.rank() 
 f((tensor of (float, 2)).zeros(), (tensor of (double, 2)).zeros())
 ```
 
-```error
-Tensor dtype mismatch: expected float, got double (use .cast of float ())
+```diagnostic
+error[E0242]: Tensor dtype mismatch: expected float, got double (use .cast of float ())
+  --> <input>:2:35
+   |
+ 2 | f((tensor of (float, 2)).zeros(), (tensor of (double, 2)).zeros())
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## TensorCallSolver error: rank too small for prefix+spread+suffix
@@ -853,6 +1046,10 @@ def f of (B: shape) = fn (x: tensor of (float, 2, B..., 3)): int -> ( x.rank() )
 f((tensor of (float, 2)).zeros())
 ```
 
-```error
-Type error: expected tensor of (float, 2, B..., 3), got tensor of (float, 2)
+```diagnostic
+error[E0222]: Type error: expected tensor of (float, 2, B..., 3), got tensor of (float, 2)
+  --> <input>:2:3
+   |
+ 2 | f((tensor of (float, 2)).zeros())
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

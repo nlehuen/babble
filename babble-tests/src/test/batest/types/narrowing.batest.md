@@ -80,8 +80,12 @@ def bad = fn (p: any) -> (
 )
 ```
 
-```error
-Not a scope: p
+```diagnostic
+error[E0212]: Not a scope: p
+  --> <input>:9:32
+   |
+ 9 |     if not (p is Point) then ( p.x ) else ( 0 )
+   |                                ^^^
 ```
 
 ## Narrowing is preserved across unrelated var mutations and evicted on while-loop reassignment
@@ -141,8 +145,12 @@ def bad = fn (p: Point?) -> (
 )
 ```
 
-```error
-Not a scope: cur
+```diagnostic
+error[E0212]: Not a scope: cur
+  --> <input>:16:9
+   |
+16 |         cur.x
+   |         ^^^^^
 ```
 
 ## Case 9
@@ -162,9 +170,18 @@ def obj = Both()
 checkIfaces(obj, obj, 42, "hi")
 ```
 
-```stderr
-Warning: Impossible type test: java.lang.Runnable can never be java.lang.StringBuilder
-Warning: Redundant type test: any is always any
+```diagnostic
+warning[W0004]: Impossible type test: java.lang.Runnable can never be java.lang.StringBuilder
+  --> <input>:12:17
+   |
+12 |     assert(not (y is java.lang.StringBuilder))
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ always false
+
+warning[W0004]: Redundant type test: any is always any
+  --> <input>:15:12
+   |
+15 |     assert(d is any)
+   |            ^^^^^^^^ always true
 ```
 
 ## Case 10
@@ -190,8 +207,12 @@ assert(r5 == 5)
 def bad = 3.5 as int
 ```
 
-```error
-Type error: expected int, got double
+```diagnostic
+error[E0201]: Type error: expected int, got double
+  --> <input>:8:11
+   |
+ 8 | def bad = 3.5 as int
+   |           ^^^
 ```
 
 ## Error: Type error: expected int, got null
@@ -200,8 +221,12 @@ Type error: expected int, got double
 def bad = null as int
 ```
 
-```error
-Type error: expected int, got null
+```diagnostic
+error[E0201]: Type error: expected int, got null
+  --> <input>:8:11
+   |
+ 8 | def bad = null as int
+   |           ^^^^
 ```
 
 ## Error: Type error: expected string, got java.lang.Runnable
@@ -210,8 +235,12 @@ Type error: expected int, got null
 def bad = fn (x: java.lang.Runnable): java.lang.String -> ( x as java.lang.String )
 ```
 
-```error
-Type error: expected string, got java.lang.Runnable
+```diagnostic
+error[E0201]: Type error: expected string, got java.lang.Runnable
+  --> <input>:8:61
+   |
+ 8 | def bad = fn (x: java.lang.Runnable): java.lang.String -> ( x as java.lang.String )
+   |                                                             ^
 ```
 
 ## Case 14

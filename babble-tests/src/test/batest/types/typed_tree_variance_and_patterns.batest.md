@@ -12,9 +12,12 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-Syntax error.*
+```diagnostic
+error[E0010]: Syntax error: unexpected 'var'
+  --> <input>:2:10
+   |
+ 2 |     case var y = 2 then (0)
+   |          ^^^ unexpected 'var'
 ```
 
 ## if in value pattern
@@ -27,9 +30,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: if.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: if. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case if true then (1) else (2) then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## match in value pattern
@@ -42,9 +50,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: match.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: match. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case match 1 case 1 then (1) else (2) then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## while in value pattern
@@ -57,9 +70,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: while.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: while. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case while false do (0) then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## for in value pattern
@@ -72,9 +90,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: for.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: for. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case for x in 0..1 do (x) then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## try in value pattern
@@ -87,9 +110,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: try.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: try. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case try (1) catch e (2) then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## return in value pattern
@@ -105,9 +133,12 @@ def f = fn (): int -> (
 println(f())
 ```
 
-```error
-# error regex
-Syntax error.*
+```diagnostic
+error[E0010]: Syntax error: unexpected 'return'
+  --> <input>:3:14
+   |
+ 3 |         case return 0 then (0)
+   |              ^^^^^^ unexpected 'return'
 ```
 
 ## break in value pattern
@@ -122,9 +153,14 @@ while true then (
 )
 ```
 
-```error
-# error regex
-Syntax error.*
+```diagnostic
+error[E0010]: Syntax error: unexpected 'then'
+  --> <input>:1:12
+   |
+ 1 | while true then (
+   |            ^^^^ expected 'do'
+   |
+   = help: use 'do' before a 'while' or 'for' loop body: 'while <cond> do ( ... )'
 ```
 
 ## continue in value pattern
@@ -139,9 +175,14 @@ while true then (
 )
 ```
 
-```error
-# error regex
-Syntax error.*
+```diagnostic
+error[E0010]: Syntax error: unexpected 'then'
+  --> <input>:1:12
+   |
+ 1 | while true then (
+   |            ^^^^ expected 'do'
+   |
+   = help: use 'do' before a 'while' or 'for' loop body: 'while <cond> do ( ... )'
 ```
 
 ## throw in value pattern
@@ -154,9 +195,12 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-Syntax error.*
+```diagnostic
+error[E0010]: Syntax error: unexpected 'throw'
+  --> <input>:2:10
+   |
+ 2 |     case throw "x" then (0)
+   |          ^^^^^ unexpected 'throw'
 ```
 
 ## fn in value pattern
@@ -169,9 +213,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: fn.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: fn. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case fn () -> (1) then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## class in value pattern
@@ -184,9 +233,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: class.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: class. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case class () then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## record in value pattern
@@ -199,9 +253,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: record.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: record. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case record (x: int) then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## interface in value pattern
@@ -214,9 +273,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: interface.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: interface. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case interface () then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## object in value pattern
@@ -229,9 +293,14 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-.*Not a value pattern: object.*
+<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
+
+```diagnostic
+error[E0412]: Not a value pattern: object. Parenthesize it or bind it with def first
+  --> <input>:2
+   |
+ 2 |     case object () then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## type alias in value pattern
@@ -244,9 +313,12 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-Syntax error.*
+```diagnostic
+error[E0010]: Syntax error: unexpected 'type'
+  --> <input>:2:10
+   |
+ 2 |     case type int then (0)
+   |          ^^^^ unexpected 'type'
 ```
 
 ## axiom in value pattern
@@ -259,9 +331,12 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-Syntax error.*
+```diagnostic
+error[E0010]: Syntax error: unexpected 'axiom'
+  --> <input>:2:10
+   |
+ 2 |     case axiom wasm.m.f: fn (): int then (0)
+   |          ^^^^^ unexpected 'axiom'
 ```
 
 ## init in value pattern
@@ -274,9 +349,12 @@ match 1
     else (1)
 ```
 
-```error
-# error regex
-Syntax error.*
+```diagnostic
+error[E0010]: Syntax error: unexpected 'init'
+  --> <input>:2:10
+   |
+ 2 |     case init () -> (0) then (0)
+   |          ^^^^ unexpected 'init'
 ```
 
 ## Const shared field is covariant
@@ -355,9 +433,12 @@ def use = fn (s: Sink of A): int -> (0)
 println(use(Sink(fn (x: B): int -> (1))))
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0201]: Type error: expected Sink(A), got Sink(B)
+  --> <input>:5:13
+   |
+ 5 | println(use(Sink(fn (x: B): int -> (1))))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Contravariant union parameter prevents covariance
@@ -372,9 +453,12 @@ def use = fn (s: Sink of A): int -> (0)
 println(use(Sink(fn (x: B | string): int -> (1))))
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0201]: Type error: expected Sink(A), got Sink(B | string)
+  --> <input>:5:13
+   |
+ 5 | println(use(Sink(fn (x: B | string): int -> (1))))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Contravariant intersection parameter prevents covariance
@@ -391,9 +475,12 @@ def use = fn (s: Sink of A): int -> (0)
 println(use(Sink(fn (x: (H of B) & M): int -> (1))))
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0201]: Type error: expected Sink(A), got Sink(B)
+  --> <input>:7:13
+   |
+ 7 | println(use(Sink(fn (x: (H of B) & M): int -> (1))))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Const shared box with array field is covariant
@@ -425,9 +512,18 @@ def arr: array of B? = (array of B?)(1)
 println(use(Box(arr)))
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0201]: Type error: expected Box(A), got Box(B?)
+  --> <input>:6:13
+   |
+ 6 | println(use(Box(arr)))
+   |             ^^^^^^^^
+
+error[E0306]: Cannot pass const borrowed value to const shared parameter
+  --> <input>:6:17
+   |
+ 6 | println(use(Box(arr)))
+   |                 ^^^
 ```
 
 ## Overloaded method covariant in return type
@@ -461,9 +557,12 @@ def use = fn (b: Box of A): int -> (0)
 println(use(Box(B())))
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0201]: Type error: expected Box(A), got Box(B)
+  --> <input>:7:13
+   |
+ 7 | println(use(Box(B())))
+   |             ^^^^^^^^
 ```
 
 ## Nested generic class covariance and extra invariant parameter
@@ -494,9 +593,12 @@ def use = fn (w: mut Wrap of A): int -> (0)
 println(use(Wrap(Cell(B()))))
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0201]: Type error: expected Wrap(A), got Wrap(B)
+  --> <input>:6:13
+   |
+ 6 | println(use(Wrap(Cell(B()))))
+   |             ^^^^^^^^^^^^^^^
 ```
 
 ## Const shared box with list and map fields is covariant
@@ -527,9 +629,18 @@ def xs: list of B = list(B())
 println(use(Box(xs)))
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0201]: Type error: expected Box(A), got Box(B)
+  --> <input>:6:13
+   |
+ 6 | println(use(Box(xs)))
+   |             ^^^^^^^
+
+error[E0306]: Cannot pass const borrowed value to const shared parameter
+  --> <input>:6:17
+   |
+ 6 | println(use(Box(xs)))
+   |                 ^^
 ```
 
 ## Single secondary init infers parameter type from call site
@@ -566,9 +677,12 @@ def C = class () (
 println(C(42).v)
 ```
 
-```error
-# error regex
-.*Missing type: x.*
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:3:11
+   |
+ 3 |     init (x) -> (
+   |           ^
 ```
 
 ## Interface method requires parameter annotation
@@ -581,9 +695,12 @@ def I = interface (
 )
 ```
 
-```error
-# error regex
-.*Missing type: x.*
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:2:17
+   |
+ 2 |     def f = fn (x): int -> (1)
+   |                 ^
 ```
 
 ## Class assigned to var is not call-site inferred
@@ -597,9 +714,12 @@ var C = class (x) (
 println(C(1).v)
 ```
 
-```error
-# error regex
-.*Missing type: x.*
+```diagnostic
+error[E0202]: Missing type: x
+  --> <input>:1:16
+   |
+ 1 | var C = class (x) (
+   |                ^
 ```
 
 ## Function returning union widens int member to double
@@ -686,9 +806,12 @@ def sum = fn (xs: list of int | int): int -> (
 println(sum(1))
 ```
 
-```error
-# error regex
-.*Not iterable.*
+```diagnostic
+error[E0201]: Not iterable: list(int) | int
+  --> <input>:3:14
+   |
+ 3 |     for x in xs do (s = s + x)
+   |              ^^
 ```
 
 ## Type argument violating upper bound fails
@@ -702,9 +825,12 @@ def f = fn (b: Box of int): int -> (0)
 println(0)
 ```
 
-```error
-# error regex
-.*does not satisfy bound.*
+```diagnostic
+error[E0205]: Type error: type argument int does not satisfy bound I
+  --> <input>:3:23
+   |
+ 3 | def f = fn (b: Box of int): int -> (0)
+   |                       ^^^
 ```
 
 ## Wrong number of type arguments fails
@@ -717,9 +843,12 @@ def f = fn (b: Box of (int, int)): int -> (0)
 println(0)
 ```
 
-```error
-# error regex
-.*Wrong number of type arguments.*
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:2:16
+   |
+ 2 | def f = fn (b: Box of (int, int)): int -> (0)
+   |                ^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic class with array of T rejects primitive type argument
@@ -732,9 +861,12 @@ def f = fn (b: Buf of int): int -> (0)
 println(0)
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of T
+  --> <input>:2:23
+   |
+ 2 | def f = fn (b: Buf of int): int -> (0)
+   |                       ^^^
 ```
 
 ## Generic class with array of T accepts reference type argument
@@ -761,9 +893,12 @@ def x: any = 2
 println(match x case 1..5 then (1) else (0))
 ```
 
-```error
-# error regex
-.*Ambiguous range pattern.*
+```diagnostic
+error[E0412]: Ambiguous range pattern: any. Use case in lo..hi or case == (lo..hi)
+  --> <input>:2:22
+   |
+ 2 | println(match x case 1..5 then (1) else (0))
+   |                      ^^^^
 ```
 
 ## Ambiguous range pattern on union with range
@@ -775,9 +910,12 @@ def f = fn (x: int | range of int): int -> (match x case 1..5 then (1) else (0))
 println(f(2))
 ```
 
-```error
-# error regex
-.*Ambiguous range pattern.*
+```diagnostic
+error[E0412]: Ambiguous range pattern: int | range(int). Use case in lo..hi or case == (lo..hi)
+  --> <input>:1:58
+   |
+ 1 | def f = fn (x: int | range of int): int -> (match x case 1..5 then (1) else (0))
+   |                                                          ^^^^
 ```
 
 ## Pure range scrutinee uses range equality
@@ -801,9 +939,12 @@ def lo: int? = 1
 println(match 2 case lo..5 then (1) else (0))
 ```
 
-```error
-# error regex
-.*Range bound cannot be null.*
+```diagnostic
+error[E0205]: Range bound cannot be null: int?
+  --> <input>:2:22
+   |
+ 2 | println(match 2 case lo..5 then (1) else (0))
+   |                      ^^
 ```
 
 ## Range pattern with nullable upper bound fails
@@ -815,9 +956,12 @@ def hi: int? = 5
 println(match 2 case 1..hi then (1) else (0))
 ```
 
-```error
-# error regex
-.*Range bound cannot be null.*
+```diagnostic
+error[E0205]: Range bound cannot be null: int?
+  --> <input>:2:25
+   |
+ 2 | println(match 2 case 1..hi then (1) else (0))
+   |                         ^^
 ```
 
 ## Range pattern on incomparable scrutinee fails
@@ -828,9 +972,12 @@ println(match 2 case 1..hi then (1) else (0))
 println(match "a" case 1..5 then (1) else (0))
 ```
 
-```error
-# error regex
-.*Impossible pattern.*
+```diagnostic
+error[E0412]: Impossible pattern: string cannot match 1..5
+  --> <input>:1:24
+   |
+ 1 | println(match "a" case 1..5 then (1) else (0))
+   |                        ^^^^
 ```
 
 ## Range pattern with non-integer step fails
@@ -841,9 +988,12 @@ println(match "a" case 1..5 then (1) else (0))
 println(match 2 case (1..5).step(1.5) then (1) else (0))
 ```
 
-```error
-# error regex
-.*Not an integer.*
+```diagnostic
+error[E0201]: Not an integer: 1.5
+  --> <input>:1:34
+   |
+ 1 | println(match 2 case (1..5).step(1.5) then (1) else (0))
+   |                                  ^^^
 ```
 
 ## Array destructure on non-array scrutinee fails
@@ -855,9 +1005,12 @@ def x: int = 1
 println(match x case def a: array of string(def h) then (1) else (0))
 ```
 
-```error
-# error regex
-.*Impossible pattern.*
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match is array of string
+  --> <input>:2:22
+   |
+ 2 | println(match x case def a: array of string(def h) then (1) else (0))
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Bare array destructure on non-array scrutinee fails
@@ -869,9 +1022,12 @@ def x: int = 1
 println(match x case def a: array(def h) then (1) else (0))
 ```
 
-```error
-# error regex
-.*Impossible pattern.*
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match is array
+  --> <input>:2:22
+   |
+ 2 | println(match x case def a: array(def h) then (1) else (0))
+   |                      ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Bare array destructure on any, shared any, and array union
@@ -902,9 +1058,12 @@ println(f(ai, fa, ai))
 println(match 1 case == "a" then (1) else (0))
 ```
 
-```error
-# error regex
-.*Impossible pattern.*
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match =="a"
+  --> <input>:1:22
+   |
+ 1 | println(match 1 case == "a" then (1) else (0))
+   |                      ^^^^^^
 ```
 
 ## Relational ordering pattern with nullable rhs fails
@@ -916,9 +1075,20 @@ def f = fn io (b: int?): int -> (match 1 case < b then (1) else (0))
 println(f(2))
 ```
 
-```error
-# error regex
-.*Case expression must be pure.*
+<!-- # QUESTIONABLE: Impossible relational pattern inside fn io emits spurious E0303 (Case expression must be pure) alongside E0412 -->
+
+```diagnostic
+error[E0303]: Case expression must be pure: performs I/O or external mutation
+  --> <input>:1:47
+   |
+ 1 | def f = fn io (b: int?): int -> (match 1 case < b then (1) else (0))
+   |                                               ^^^
+
+error[E0412]: Impossible pattern: int cannot match <b
+  --> <input>:1:47
+   |
+ 1 | def f = fn io (b: int?): int -> (match 1 case < b then (1) else (0))
+   |                                               ^^^
 ```
 
 ## Relational ordering pattern on incomparable type fails
@@ -929,9 +1099,12 @@ println(f(2))
 println(match "a" case < 1 then (1) else (0))
 ```
 
-```error
-# error regex
-.*Impossible pattern.*
+```diagnostic
+error[E0412]: Impossible pattern: string cannot match <1
+  --> <input>:1:24
+   |
+ 1 | println(match "a" case < 1 then (1) else (0))
+   |                        ^^^
 ```
 
 ## Relational ordering pattern on null scrutinee fails
@@ -943,9 +1116,20 @@ def f = fn io (x: null): int -> (match x case < 1 then (1) else (0))
 println(f(null))
 ```
 
-```error
-# error regex
-.*Case expression must be pure.*
+<!-- # QUESTIONABLE: Impossible relational pattern inside fn io emits spurious E0303 (Case expression must be pure) alongside E0412 -->
+
+```diagnostic
+error[E0303]: Case expression must be pure: performs I/O or external mutation
+  --> <input>:1:47
+   |
+ 1 | def f = fn io (x: null): int -> (match x case < 1 then (1) else (0))
+   |                                               ^^^
+
+error[E0412]: Impossible pattern: null cannot match <1
+  --> <input>:1:47
+   |
+ 1 | def f = fn io (x: null): int -> (match x case < 1 then (1) else (0))
+   |                                               ^^^
 ```
 
 ## List destructure on non-list scrutinee with binding fails
@@ -957,9 +1141,12 @@ def x: int = 1
 println(match x case def w: list(def h) then (1) else (0))
 ```
 
-```error
-# error regex
-.*Impossible pattern.*
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match is list(any?)
+  --> <input>:2:22
+   |
+ 2 | println(match x case def w: list(def h) then (1) else (0))
+   |                      ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Named argument in list sequence pattern fails
@@ -970,9 +1157,12 @@ println(match x case def w: list(def h) then (1) else (0))
 println(match list(1) case is list(a: def h) then (1) else (0))
 ```
 
-```error
-# error regex
-.*Named argument not allowed in sequence pattern.*
+```diagnostic
+error[E0412]: Named argument not allowed in sequence pattern
+  --> <input>:1:36
+   |
+ 1 | println(match list(1) case is list(a: def h) then (1) else (0))
+   |                                    ^^^^^^^^
 ```
 
 ## List destructure with bad element pattern fails
@@ -983,9 +1173,12 @@ println(match list(1) case is list(a: def h) then (1) else (0))
 println(match list(1) case is list("bad") then (1) else (0))
 ```
 
-```error
-# error regex
-.*Impossible pattern.*
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match "bad"
+  --> <input>:1:36
+   |
+ 1 | println(match list(1) case is list("bad") then (1) else (0))
+   |                                    ^^^^^
 ```
 
 ## List destructure with rest-only pattern and shared list and shared any
@@ -1017,9 +1210,12 @@ def f = fn (b: Buf of int): int -> (0)
 println(0)
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of T
+  --> <input>:4:23
+   |
+ 4 | def f = fn (b: Buf of int): int -> (0)
+   |                       ^^^
 ```
 
 ## Generic class member with array of T rejects primitive type argument
@@ -1034,9 +1230,12 @@ def f = fn (b: Buf of int): int -> (0)
 println(0)
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0306]: Type error: expected array of borrowed T?, got null
+  --> <input>:2:36
+   |
+ 2 |     def m = fn (): array of T? -> (null)
+   |                                    ^^^^
 ```
 
 ## Generic class inheriting generic interface with array of T rejects primitive type argument
@@ -1052,7 +1251,10 @@ def f = fn (b: Sub of int): int -> (0)
 println(0)
 ```
 
-```error
-# error regex
-.*Type error.*
+```diagnostic
+error[E0306]: Type error: expected array of borrowed T?, got null
+  --> <input>:3:36
+   |
+ 3 |     def m = fn (): array of T? -> (null)
+   |                                    ^^^^
 ```

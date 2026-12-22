@@ -32,8 +32,12 @@ assert(string(classof(b)) == "java.lang.Double")
 def a = .5
 ```
 
-```error
-Syntax error: unexpected '.'
+```diagnostic
+error[E0012]: Syntax error: unexpected '.'
+  --> <input>:5:9
+   |
+ 5 | def a = .5
+   |         ^ unexpected '.'
 ```
 
 ## IEEE-754 signed zero equality and reciprocal sign distinction (-0.0 == +0.0)
@@ -70,9 +74,22 @@ assert(not (nan <= 1.0))
 assert(not (nan >= 1.0))
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('nan')
-Warning: Self-comparison using '!=' ('nan')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('nan')
+  --> <input>:7:13
+   |
+ 7 | assert(not (nan == nan))
+   |             ^^^^^^^^^^ both sides of '==' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
+
+warning[W0013]: Self-comparison using '!=' ('nan')
+  --> <input>:8:8
+   |
+ 8 | assert(nan != nan)
+   |        ^^^^^^^^^^ both sides of '!=' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
 ```
 
 ## Mixed int and double arithmetic always promotes to double

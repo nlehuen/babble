@@ -170,8 +170,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.relabel()
 ```
 
-```error
-No such member in tensor of (float, 2, 2): relabel
+```diagnostic
+error[E0201]: No such member in tensor of (float, 2, 2): relabel
+  --> <input>:2:1
+   |
+ 2 | t.relabel()
+   | ^^^^^^^^^
 ```
 
 ## Error: missing of on reshape
@@ -181,8 +185,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.reshape()
 ```
 
-```error
-No such member in tensor of (float, 2, 2): reshape
+```diagnostic
+error[E0201]: No such member in tensor of (float, 2, 2): reshape
+  --> <input>:2:1
+   |
+ 2 | t.reshape()
+   | ^^^^^^^^^
 ```
 
 ## Error: missing of on broadcast
@@ -192,8 +200,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.broadcast()
 ```
 
-```error
-No such member in tensor of (float, 2, 2): broadcast
+```diagnostic
+error[E0201]: No such member in tensor of (float, 2, 2): broadcast
+  --> <input>:2:1
+   |
+ 2 | t.broadcast()
+   | ^^^^^^^^^^^
 ```
 
 ## Error: missing of on cast
@@ -203,8 +215,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.cast()
 ```
 
-```error
-No such member in tensor of (float, 2, 2): cast
+```diagnostic
+error[E0201]: No such member in tensor of (float, 2, 2): cast
+  --> <input>:2:1
+   |
+ 2 | t.cast()
+   | ^^^^^^
 ```
 
 ## Error: clamp wrong arg count
@@ -214,8 +230,12 @@ def t = (tensor of (float, 2)).ones()
 t.clamp(0.0f)
 ```
 
-```error
-Wrong number of arguments for tensor.clamp: expected 2, got 1
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.clamp: expected 2, got 1
+  --> <input>:2:1
+   |
+ 2 | t.clamp(0.0f)
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: pow wrong arg count
@@ -225,8 +245,12 @@ def t = (tensor of (float, 2)).ones()
 t.pow()
 ```
 
-```error
-Wrong number of arguments for tensor.pow: expected 1, got 0
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.pow: expected 1, got 0
+  --> <input>:2:1
+   |
+ 2 | t.pow()
+   | ^^^^^^^
 ```
 
 ## Error: eq wrong arg count
@@ -236,8 +260,12 @@ def t = (tensor of (float, 2)).ones()
 t.eq(t, t)
 ```
 
-```error
-Wrong number of arguments for tensor.eq: expected 1, got 2
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.eq: expected 1, got 2
+  --> <input>:2:1
+   |
+ 2 | t.eq(t, t)
+   | ^^^^^^^^^^
 ```
 
 ## Error: transpose 0-arg on 1-D tensor
@@ -247,8 +275,12 @@ def t = (tensor of (float, 2)).ones()
 t.transpose()
 ```
 
-```error
-transpose() requires rank >= 2, got (2)
+```diagnostic
+error[E0201]: transpose() requires rank >= 2, got (2)
+  --> <input>:2:1
+   |
+ 2 | t.transpose()
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: transpose 1-arg invalid count
@@ -258,8 +290,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.transpose(0)
 ```
 
-```error
-transpose expects 0 or 2 axis arguments, got 1
+```diagnostic
+error[E0220]: transpose expects 0 or 2 axis arguments, got 1
+  --> <input>:2:1
+   |
+ 2 | t.transpose(0)
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Error: permute wrong axis count
@@ -269,8 +305,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.permute(0)
 ```
 
-```error
-permute expects 2 axes, got 1
+```diagnostic
+error[E0303]: permute expects 2 axes, got 1
+  --> <input>:2:1
+   |
+ 2 | t.permute(0)
+   | ^^^^^^^^^^^^
 ```
 
 ## Error: unsqueeze wrong arg count
@@ -280,8 +320,12 @@ def t = (tensor of (float, 2)).ones()
 t.unsqueeze()
 ```
 
-```error
-Wrong number of arguments for tensor.unsqueeze: expected 1, got 0
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.unsqueeze: expected 1, got 0
+  --> <input>:2:1
+   |
+ 2 | t.unsqueeze()
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: squeeze wrong arg count
@@ -291,8 +335,12 @@ def t = (tensor of (float, 1, 2)).ones()
 t.squeeze()
 ```
 
-```error
-Wrong number of arguments for tensor.squeeze: expected 1, got 0
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.squeeze: expected 1, got 0
+  --> <input>:2:1
+   |
+ 2 | t.squeeze()
+   | ^^^^^^^^^^^
 ```
 
 ## Error: slice wrong arg count
@@ -302,8 +350,12 @@ def t = (tensor of (float, 4)).ones()
 t.slice(0, 1)
 ```
 
-```error
-Wrong number of arguments for tensor.slice: expected 3..4, got 2
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.slice: expected 3..4, got 2
+  --> <input>:2:1
+   |
+ 2 | t.slice(0, 1)
+   | ^^^^^^^^^^^^^
 ```
 
 ## Error: index wrong arg count
@@ -313,8 +365,12 @@ def t = (tensor of (float, 4)).ones()
 t.index(0)
 ```
 
-```error
-Wrong number of arguments for tensor.index: expected 2, got 1
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.index: expected 2, got 1
+  --> <input>:2:1
+   |
+ 2 | t.index(0)
+   | ^^^^^^^^^^
 ```
 
 ## Error: unfold wrong arg count
@@ -324,8 +380,12 @@ def t = (tensor of (float, 4)).ones()
 t.unfold(0, 2)
 ```
 
-```error
-Wrong number of arguments for tensor.unfold: expected 3, got 2
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.unfold: expected 3, got 2
+  --> <input>:2:1
+   |
+ 2 | t.unfold(0, 2)
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Error: repeatInterleave wrong arg count
@@ -335,8 +395,12 @@ def t = (tensor of (float, 4)).ones()
 t.repeatInterleave(0)
 ```
 
-```error
-Wrong number of arguments for tensor.repeatInterleave: expected 2, got 1
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.repeatInterleave: expected 2, got 1
+  --> <input>:2:1
+   |
+ 2 | t.repeatInterleave(0)
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: sliceUpdate wrong arg count
@@ -346,8 +410,12 @@ def t = (tensor of (float, 4)).ones()
 t.sliceUpdate(0, 0)
 ```
 
-```error
-Wrong number of arguments for tensor.sliceUpdate: expected 3, got 2
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.sliceUpdate: expected 3, got 2
+  --> <input>:2:1
+   |
+ 2 | t.sliceUpdate(0, 0)
+   | ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: matmul wrong arg count
@@ -357,8 +425,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.matmul()
 ```
 
-```error
-Wrong number of arguments for tensor.matmul: expected 1, got 0
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.matmul: expected 1, got 0
+  --> <input>:2:1
+   |
+ 2 | t.matmul()
+   | ^^^^^^^^^^
 ```
 
 ## Error: matmul non-tensor arg
@@ -368,8 +440,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.matmul(42)
 ```
 
-```error
-matmul requires a tensor operand, got int
+```diagnostic
+error[E0201]: matmul requires a tensor operand, got int
+  --> <input>:2:10
+   |
+ 2 | t.matmul(42)
+   |          ^^
 ```
 
 ## Error: matmul 0-D operand
@@ -380,8 +456,12 @@ def m = (tensor of (float, 2, 2)).ones()
 s.matmul(m)
 ```
 
-```error
-matmul requires operands of rank >= 1
+```diagnostic
+error[E0201]: matmul requires operands of rank >= 1
+  --> <input>:3:1
+   |
+ 3 | s.matmul(m)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: matmul batch rank mismatch
@@ -392,8 +472,12 @@ def b = (tensor of (float, 1, 2, 3, 2)).ones()
 a.matmul(b)
 ```
 
-```error
-matmul batch rank mismatch: (2, 2, 3) vs (1, 2, 3, 2)
+```diagnostic
+error[E0201]: matmul batch rank mismatch: (2, 2, 3) vs (1, 2, 3, 2)
+  --> <input>:3:1
+   |
+ 3 | a.matmul(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: matmul 1D x 1D mismatch
@@ -404,8 +488,12 @@ def b = (tensor of (float, 3)).ones()
 a.matmul(b)
 ```
 
-```error
-matmul inner dimension mismatch: 2 vs 3
+```diagnostic
+error[E0201]: matmul inner dimension mismatch: 2 vs 3
+  --> <input>:3:1
+   |
+ 3 | a.matmul(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: matmul 2D x 1D mismatch
@@ -416,8 +504,12 @@ def b = (tensor of (float, 4)).ones()
 a.matmul(b)
 ```
 
-```error
-matmul inner dimension mismatch: 3 vs 4
+```diagnostic
+error[E0201]: matmul inner dimension mismatch: 3 vs 4
+  --> <input>:3:1
+   |
+ 3 | a.matmul(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: matmul 1D x 2D mismatch
@@ -428,8 +520,12 @@ def b = (tensor of (float, 4, 2)).ones()
 a.matmul(b)
 ```
 
-```error
-matmul inner dimension mismatch: 3 vs 4
+```diagnostic
+error[E0201]: matmul inner dimension mismatch: 3 vs 4
+  --> <input>:3:1
+   |
+ 3 | a.matmul(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: dot wrong arg count
@@ -439,8 +535,12 @@ def a = (tensor of (float, 2)).ones()
 a.dot()
 ```
 
-```error
-Wrong number of arguments for tensor.dot: expected 1, got 0
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.dot: expected 1, got 0
+  --> <input>:2:1
+   |
+ 2 | a.dot()
+   | ^^^^^^^
 ```
 
 ## Error: dot non-tensor arg
@@ -450,8 +550,12 @@ def a = (tensor of (float, 2)).ones()
 a.dot(42)
 ```
 
-```error
-dot requires a 1-D tensor operand, got int
+```diagnostic
+error[E0201]: dot requires a 1-D tensor operand, got int
+  --> <input>:2:7
+   |
+ 2 | a.dot(42)
+   |       ^^
 ```
 
 ## Error: dot dtype mismatch
@@ -462,8 +566,12 @@ def b = (tensor of (double, 2)).ones()
 a.dot(b)
 ```
 
-```error
-Tensor dtype mismatch in dot
+```diagnostic
+error[E0201]: Tensor dtype mismatch in dot
+  --> <input>:3:1
+   |
+ 3 | a.dot(b)
+   | ^^^^^^^^
 ```
 
 ## Error: dot right operand non-1D
@@ -474,8 +582,12 @@ def b = (tensor of (float, 2, 2)).ones()
 a.dot(b)
 ```
 
-```error
-dot requires 1-D tensors, got (2, 2)
+```diagnostic
+error[E0201]: dot requires 1-D tensors, got (2, 2)
+  --> <input>:3:1
+   |
+ 3 | a.dot(b)
+   | ^^^^^^^^
 ```
 
 ## Error: sum too many args
@@ -485,8 +597,12 @@ def a = (tensor of (float, 2, 2)).ones()
 a.sum(0, true, 1)
 ```
 
-```error
-sum accepts at most 2 arguments (axis, keepDims)
+```diagnostic
+error[E0220]: sum accepts at most 2 arguments (axis, keepDims)
+  --> <input>:2:1
+   |
+ 2 | a.sum(0, true, 1)
+   | ^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: sum unknown named arg
@@ -496,8 +612,12 @@ def a = (tensor of (float, 2, 2)).ones()
 a.sum(bad: 0)
 ```
 
-```error
-Unknown parameter 'bad' on tensor.sum
+```diagnostic
+error[E0220]: Unknown parameter 'bad' on tensor.sum
+  --> <input>:2:7
+   |
+ 2 | a.sum(bad: 0)
+   |       ^^^^^^
 ```
 
 ## Error: sum non-const keepDims
@@ -508,8 +628,12 @@ var k = true
 a.sum(0, k)
 ```
 
-```error
-keepDims must be a compile-time boolean literal
+```diagnostic
+error[E0201]: keepDims must be a compile-time boolean literal
+  --> <input>:3:10
+   |
+ 3 | a.sum(0, k)
+   |          ^
 ```
 
 ## Error: nested tensor.of mixed tensor and scalar
@@ -519,8 +643,12 @@ def a = (tensor of (float, 2)).ones()
 tensor.of(a, 1.0f)
 ```
 
-```error
-Nested tensor.of() requires all arguments to be tensors
+```diagnostic
+error[E0220]: Nested tensor.of() requires all arguments to be tensors
+  --> <input>:2:14
+   |
+ 2 | tensor.of(a, 1.0f)
+   |              ^^^^
 ```
 
 ## Error: nested tensor.of dtype mismatch
@@ -531,8 +659,12 @@ def b = (tensor of (double, 2)).ones()
 tensor.of(a, b)
 ```
 
-```error
-Nested tensor.of() dtype mismatch
+```diagnostic
+error[E0201]: Nested tensor.of() dtype mismatch
+  --> <input>:3:14
+   |
+ 3 | tensor.of(a, b)
+   |              ^
 ```
 
 ## Error: nested tensor.of inner shape mismatch
@@ -543,8 +675,12 @@ def b = (tensor of (float, 3)).ones()
 tensor.of(a, b)
 ```
 
-```error
-Nested tensor.of() inner shape mismatch: Dimension mismatch: expected 2, got 3
+```diagnostic
+error[E0201]: Nested tensor.of() inner shape mismatch: Dimension mismatch: expected 2, got 3
+  --> <input>:3:14
+   |
+ 3 | tensor.of(a, b)
+   |              ^
 ```
 
 ## Error: TensorBuilder set/fill/build wrong arg counts
@@ -554,8 +690,12 @@ def b = (tensor of (float, 2)).builder()
 b.fill()
 ```
 
-```error
-Wrong number of arguments for tensor.fill: expected 1, got 0
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.fill: expected 1, got 0
+  --> <input>:2:1
+   |
+ 2 | b.fill()
+   | ^^^^^^^^
 ```
 
 ## Error: TensorBuilder build with extra arg
@@ -565,8 +705,12 @@ def b = (tensor of (float, 2)).builder()
 b.build(1)
 ```
 
-```error
-Wrong number of arguments for tensor.build: expected 0, got 1
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.build: expected 0, got 1
+  --> <input>:2:1
+   |
+ 2 | b.build(1)
+   | ^^^^^^^^^^
 ```
 
 ## Error: TensorBuilder set wrong arg count
@@ -576,8 +720,12 @@ def b = (tensor of (float, 2, 2)).builder()
 b.set(0, 1.0f)
 ```
 
-```error
-TensorBuilder.set expects 2 indices + 1 value, got 2
+```diagnostic
+error[E0201]: TensorBuilder.set expects 2 indices + 1 value, got 2
+  --> <input>:2:1
+   |
+ 2 | b.set(0, 1.0f)
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Error: TensorTypeAnnotations shape var without ellipsis
@@ -586,8 +734,12 @@ TensorBuilder.set expects 2 indices + 1 value, got 2
 def f of (B: shape) = fn (x: tensor of (float, B)): int -> ( x.rank() )
 ```
 
-```error
-Shape parameter B must be spread with '...' in tensor shape
+```diagnostic
+error[E0222]: Shape parameter B must be spread with '...' in tensor shape
+  --> <input>:1:48
+   |
+ 1 | def f of (B: shape) = fn (x: tensor of (float, B)): int -> ( x.rank() )
+   |                                                ^
 ```
 
 ## Error: TensorTypeAnnotations type var in shape position
@@ -596,8 +748,12 @@ Shape parameter B must be spread with '...' in tensor shape
 def f of (T) = fn (x: tensor of (float, T)): int -> ( x.rank() )
 ```
 
-```error
-Expected dim parameter or integer constant in tensor shape, got type parameter T
+```diagnostic
+error[E0243]: Expected dim parameter or integer constant in tensor shape, got type parameter T
+  --> <input>:1:41
+   |
+ 1 | def f of (T) = fn (x: tensor of (float, T)): int -> ( x.rank() )
+   |                                         ^
 ```
 
 ## Error: TensorTypeAnnotations type var in dim expression
@@ -606,8 +762,12 @@ Expected dim parameter or integer constant in tensor shape, got type parameter T
 def f of (T) = fn (x: tensor of (float, T + 1)): int -> ( x.rank() )
 ```
 
-```error
-Expected dim parameter in dimension expression, got T
+```diagnostic
+error[E0243]: Expected dim parameter in dimension expression, got T
+  --> <input>:1:41
+   |
+ 1 | def f of (T) = fn (x: tensor of (float, T + 1)): int -> ( x.rank() )
+   |                                         ^
 ```
 
 ## Error: TensorTypeAnnotations unknown dim in arithmetic expr
@@ -616,8 +776,12 @@ Expected dim parameter in dimension expression, got T
 def f = fn (x: tensor of (float, NoDim + 1)): int -> ( x.rank() )
 ```
 
-```error
-Unknown dimension parameter: NoDim
+```diagnostic
+error[E0243]: Unknown dimension parameter: NoDim
+  --> <input>:1:34
+   |
+ 1 | def f = fn (x: tensor of (float, NoDim + 1)): int -> ( x.rank() )
+   |                                  ^^^^^
 ```
 
 ## Error: TensorTypeAnnotations unknown dim on rhs of add/mul
@@ -626,8 +790,12 @@ Unknown dimension parameter: NoDim
 def f = fn (x: tensor of (float, 2 * NoDim)): int -> ( x.rank() )
 ```
 
-```error
-Unknown dimension parameter: NoDim
+```diagnostic
+error[E0243]: Unknown dimension parameter: NoDim
+  --> <input>:1:38
+   |
+ 1 | def f = fn (x: tensor of (float, 2 * NoDim)): int -> ( x.rank() )
+   |                                      ^^^^^
 ```
 
 ## Error: TensorTypeAnnotations unknown dim in constraint expr
@@ -636,8 +804,12 @@ Unknown dimension parameter: NoDim
 def f of (D: dim == NoDim + 1) = fn (x: tensor of (float, D)): int -> ( x.rank() )
 ```
 
-```error
-Unknown dimension parameter: NoDim
+```diagnostic
+error[E0243]: Unknown dimension parameter: NoDim
+  --> <input>:1:21
+   |
+ 1 | def f of (D: dim == NoDim + 1) = fn (x: tensor of (float, D)): int -> ( x.rank() )
+   |                     ^^^^^
 ```
 
 ## Error: TensorTypeAnnotations invalid tensor dtype and duplicate spread
@@ -646,8 +818,12 @@ Unknown dimension parameter: NoDim
 def f = fn (x: tensor of (float, dyn..., dyn...)): int -> ( x.rank() )
 ```
 
-```error
-At most one shape spread (...) is allowed in a tensor shape
+```diagnostic
+error[E0222]: At most one shape spread (...) is allowed in a tensor shape
+  --> <input>:1:42
+   |
+ 1 | def f = fn (x: tensor of (float, dyn..., dyn...)): int -> ( x.rank() )
+   |                                          ^^^^^^
 ```
 
 ## Error: TensorTypeAnnotations integer overflow in dim literal
@@ -656,8 +832,12 @@ At most one shape spread (...) is allowed in a tensor shape
 def f = fn (x: tensor of (float, 99999999999999999999999)): int -> ( x.rank() )
 ```
 
-```error
-Invalid tensor dimension literal: 99999999999999999999999
+```diagnostic
+error[E0201]: Invalid tensor dimension literal: 99999999999999999999999
+  --> <input>:1:34
+   |
+ 1 | def f = fn (x: tensor of (float, 99999999999999999999999)): int -> ( x.rank() )
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: TensorCallSolver wrong kind passed for dim/shape/type parameter
@@ -667,8 +847,12 @@ def f of (N: dim) = fn (x: tensor of (float, N)): int -> ( x.dim(0) )
 f of float ((tensor of (float, 2)).zeros())
 ```
 
-```error
-Expected dimension argument for dim parameter N, got float
+```diagnostic
+error[E0243]: Expected dimension argument for dim parameter N, got float
+  --> <input>:2:6
+   |
+ 2 | f of float ((tensor of (float, 2)).zeros())
+   |      ^^^^^
 ```
 
 ## Error: TensorCallSolver dim passed for type parameter
@@ -678,8 +862,12 @@ def f of (T) = fn (x: tensor of (T, 2)): int -> ( x.dim(0) )
 f of 4 ((tensor of (float, 2)).zeros())
 ```
 
-```error
-Expected type argument for type parameter T, got 4
+```diagnostic
+error[E0220]: Expected type argument for type parameter T, got 4
+  --> <input>:2:6
+   |
+ 2 | f of 4 ((tensor of (float, 2)).zeros())
+   |      ^
 ```
 
 ## Error: TensorCallSolver type passed for shape parameter
@@ -689,8 +877,12 @@ def f of (B: shape) = fn (x: tensor of (float, B...)): int -> ( x.rank() )
 f of float ((tensor of (float, 2)).zeros())
 ```
 
-```error
-Expected shape argument for shape parameter B, got float
+```diagnostic
+error[E0243]: Expected shape argument for shape parameter B, got float
+  --> <input>:2:6
+   |
+ 2 | f of float ((tensor of (float, 2)).zeros())
+   |      ^^^^^
 ```
 
 ## Error: TensorCallSolver dyn src passed to compound dim pattern
@@ -700,8 +892,12 @@ def f of (H: dim) = fn (x: tensor of (float, H * 2)): int -> ( H )
 def g = fn (d: tensor of (float, dyn)): int -> ( f(d) )
 ```
 
-```error
-Type error: expected tensor of (float, 2 * H), got tensor of (float, dyn)
+```diagnostic
+error[E0201]: Type error: expected tensor of (float, 2 * H), got tensor of (float, dyn)
+  --> <input>:2:52
+   |
+ 2 | def g = fn (d: tensor of (float, dyn)): int -> ( f(d) )
+   |                                                    ^
 ```
 
 ## Error: TensorCallSolver unlabeled passed to labeled generic param
@@ -711,6 +907,10 @@ def f of (D: dim) = fn (x: tensor of (float, b: D)): int -> ( D )
 f((tensor of (float, 4)).zeros())
 ```
 
-```error
-Type error: expected tensor of (float, b: D), got tensor of (float, 4)
+```diagnostic
+error[E0201]: Type error: expected tensor of (float, b: D), got tensor of (float, 4)
+  --> <input>:2:3
+   |
+ 2 | f((tensor of (float, 4)).zeros())
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

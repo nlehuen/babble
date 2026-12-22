@@ -23,8 +23,13 @@ assert(a.size() == 2 and b.get(1) == null and c.get(0) == 7)
 assert(d.get(0) == 1.0 and e.size() == 2 and f.size() == 2)
 ```
 
-```stderr
-Warning: Duplicate set element in set(...): 1
+```diagnostic
+warning[W0007]: Duplicate set element in set(...): 1
+  --> <input>:9:19
+   |
+ 9 | def f = set(1, 2, 1)
+   |             - first occurrence here
+   |                   ^ duplicate element
 ```
 
 ## Case 2
@@ -45,8 +50,12 @@ assert(ent.getKey() == "ans" and ent.getValue() == 42)
 def xs = list()
 ```
 
-```error
-Missing type: cannot infer type arguments for list
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for list
+  --> <input>:1:10
+   |
+ 1 | def xs = list()
+   |          ^^^^^^
 ```
 
 ## Case 4
@@ -124,8 +133,12 @@ assert(sm1.firstKey() == "a" and smDesc.firstKey() == "b")
 def ssNull = sortedset(1, null)
 ```
 
-```error
-Type error: int? is not Comparable (pass comparator: ...)
+```diagnostic
+error[E0222]: Type error: int? is not Comparable (pass comparator: ...)
+  --> <input>:1:14
+   |
+ 1 | def ssNull = sortedset(1, null)
+   |              ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Static Comparable check rejects unordered class when comparator: is omitted
@@ -136,8 +149,12 @@ def Plain = class (def n: int)
 def smBad: sortedmap of (Plain, int) = sortedmap()
 ```
 
-```error
-Type error: Plain is not Comparable (pass comparator: ...)
+```diagnostic
+error[E0222]: Type error: Plain is not Comparable (pass comparator: ...)
+  --> <input>:2:40
+   |
+ 2 | def smBad: sortedmap of (Plain, int) = sortedmap()
+   |                                        ^^^^^^^^^^^
 ```
 
 ## Case 12
@@ -170,8 +187,12 @@ assert(dq.peek() == "first" and bx.value == "hi" and d == 1.0 and emp.size() == 
 def bad = list of (int, string) ()
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:1:19
+   |
+ 1 | def bad = list of (int, string) ()
+   |                   ^^^^^^^^^^^^^
 ```
 
 ## Mutable collection invariance (BIP011-D8)
@@ -182,8 +203,13 @@ def xs: mut list of int = list(1, 2)
 def ys: mut list of int? = xs
 ```
 
-```error
-Type error: expected list(int?), got list(int)
+```diagnostic
+error[E0201]: Type error: expected list(int?), got list(int)
+  --> <input>:2:28
+   |
+ 2 | def ys: mut list of int? = xs
+   |         ---------------- expected type declared here
+   |                            ^^
 ```
 
 ## Mutable generic class invariance (BIP011-D8)
@@ -195,8 +221,13 @@ def b1: mut Box of int = Box(1)
 def b2: mut Box of any = b1
 ```
 
-```error
-Type error: expected Box(any), got Box(int)
+```diagnostic
+error[E0201]: Type error: expected Box(any), got Box(int)
+  --> <input>:3:26
+   |
+ 3 | def b2: mut Box of any = b1
+   |         -------------- expected type declared here
+   |                          ^^
 ```
 
 ## Covariance on immutable record, const shared entry, and java.util.Optional
@@ -223,8 +254,12 @@ def nums = list(1, 2, 3)
 assert(checkBorrow(nums))
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('xs')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('xs')
+  --> <input>:1:52
+   |
+ 1 | def checkBorrow = fn (xs: list of any?): bool -> ( xs == xs )
+   |                                                    ^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Case 19
@@ -240,8 +275,12 @@ assert(r1 == 10 and s is set and s is sortedset)
 assert(m is map and m is sortedmap and e is entry and not ("no" is list))
 ```
 
-```stderr
-Warning: Impossible type test: string can never be list of any?
+```diagnostic
+warning[W0004]: Impossible type test: string can never be list of any?
+  --> <input>:7:60
+   |
+ 7 | assert(m is map and m is sortedmap and e is entry and not ("no" is list))
+   |                                                            ^^^^^^^^^^^^ always false
 ```
 
 ## Case 20
@@ -297,8 +336,12 @@ assert(sm1.firstKey() == "z" and sm2.firstKey() == "z")
 sortedmap(capacity: 4)
 ```
 
-```error
-No such parameter: capacity
+```diagnostic
+error[E0220]: No such parameter: capacity
+  --> <input>:1:1
+   |
+ 1 | sortedmap(capacity: 4)
+   | ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No such parameter: foo
@@ -308,8 +351,12 @@ No such parameter: capacity
 entry(foo: 1, bar: 2)
 ```
 
-```error
-No such parameter: foo
+```diagnostic
+error[E0220]: No such parameter: foo
+  --> <input>:1:1
+   |
+ 1 | entry(foo: 1, bar: 2)
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No such parameter: capacity (2)
@@ -319,8 +366,12 @@ No such parameter: foo
 sortedset(capacity: 4)
 ```
 
-```error
-No such parameter: capacity
+```diagnostic
+error[E0220]: No such parameter: capacity
+  --> <input>:1:1
+   |
+ 1 | sortedset(capacity: 4)
+   | ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No such parameter: comparator
@@ -330,8 +381,12 @@ No such parameter: capacity
 list(comparator: null)
 ```
 
-```error
-No such parameter: comparator
+```diagnostic
+error[E0220]: No such parameter: comparator
+  --> <input>:1:1
+   |
+ 1 | list(comparator: null)
+   | ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: No such parameter: comparator (2)
@@ -341,8 +396,12 @@ No such parameter: comparator
 map(comparator: null)
 ```
 
-```error
-No such parameter: comparator
+```diagnostic
+error[E0220]: No such parameter: comparator
+  --> <input>:1:1
+   |
+ 1 | map(comparator: null)
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected map, got int
@@ -352,8 +411,12 @@ No such parameter: comparator
 sortedmap(from: 123)
 ```
 
-```error
-Type error: expected map, got int
+```diagnostic
+error[E0201]: Type error: expected map, got int
+  --> <input>:1:17
+   |
+ 1 | sortedmap(from: 123)
+   |                 ^^^
 ```
 
 ## Error: Type error: expected java.lang.Iterable, got int
@@ -363,8 +426,12 @@ Type error: expected map, got int
 sortedset(from: 123)
 ```
 
-```error
-Type error: expected java.lang.Iterable, got int
+```diagnostic
+error[E0233]: Type error: expected java.lang.Iterable, got int
+  --> <input>:1:17
+   |
+ 1 | sortedset(from: 123)
+   |                 ^^^
 ```
 
 ## Error: Missing parameter: key
@@ -374,8 +441,12 @@ Type error: expected java.lang.Iterable, got int
 entry()
 ```
 
-```error
-Missing parameter: key
+```diagnostic
+error[E0220]: Missing parameter: key
+  --> <input>:1:1
+   |
+ 1 | entry()
+   | ^^^^^^^
 ```
 
 ## Error: Missing parameter: value
@@ -385,8 +456,12 @@ Missing parameter: key
 entry(1)
 ```
 
-```error
-Missing parameter: value
+```diagnostic
+error[E0220]: Missing parameter: value
+  --> <input>:1:1
+   |
+ 1 | entry(1)
+   | ^^^^^^^^
 ```
 
 ## Error: Too many parameters: 2 declared, 3 given
@@ -396,8 +471,12 @@ Missing parameter: value
 entry(1, 2, 3)
 ```
 
-```error
-Too many parameters: 2 declared, 3 given
+```diagnostic
+error[E0220]: Too many parameters: 2 declared, 3 given
+  --> <input>:1:1
+   |
+ 1 | entry(1, 2, 3)
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Error: No such parameter: foo (2)
@@ -407,6 +486,10 @@ Too many parameters: 2 declared, 3 given
 list(foo: 1)
 ```
 
-```error
-No such parameter: foo
+```diagnostic
+error[E0220]: No such parameter: foo
+  --> <input>:1:1
+   |
+ 1 | list(foo: 1)
+   | ^^^^^^^^^^^^
 ```

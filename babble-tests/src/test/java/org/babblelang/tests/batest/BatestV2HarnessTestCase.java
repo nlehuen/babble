@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.babblelang.batest.BatestBlockParsers;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
 import org.babblelang.batest.BatestParser;
@@ -64,28 +65,43 @@ public class BatestV2HarnessTestCase {
                 ## Explicit error cannot be satisfied by printing the error string
 
                 ```babble
-                println("Type error: expected int, got string")
+                println("boom")
                 ```
 
                 ```error
-                Type error: expected int, got string
+                boom
                 ```
 
-                ## Real compile error succeeds against error block
+                ## Real compile error succeeds against diagnostic block
 
                 ```babble
                 def bad: int = "nope"
                 ```
 
+                ```diagnostic
+                error[E0201]: Type error: expected int, got string
+                  --> <input>:2:16
+                   |
+                 2 | def bad: int = "nope"
+                   |          --- expected type declared here
+                   |                ^^^^^^
+                ```
+
+                ## Real runtime error succeeds against error block
+
+                ```babble
+                assert(false, "boom")
+                ```
+
                 ```error
-                Type error: expected int, got string
+                boom
                 ```
                 """;
 
         BatestFile file = BatestParser.parseString(md, "sample.batest.md");
         Assertions.assertEquals(BatestFile.Format.V2, file.format());
         Assertions.assertEquals("def inc = fn (n: int): int -> ( n + 1 )", file.preamble());
-        Assertions.assertEquals(4, file.cases().size());
+        Assertions.assertEquals(5, file.cases().size());
         Assertions.assertEquals("Silent assert case", file.cases().get(0).name());
 
         // Case 3 asserts a static TypeChecker error (erased in BABBLEBABBLE before BIP035-P6).
@@ -100,17 +116,29 @@ public class BatestV2HarnessTestCase {
             Assertions.assertNull(
                     BatestRunner.evaluateBehavioral(file.cases().get(1), o1), mode.name());
 
-            // Case 2: printing the error text must FAIL an error expectation!
+            // Case 2: printing the error text must FAIL a runtime error expectation!
             var o2 = BatestRunner.run(file, file.cases().get(2), mode);
             String err2 = BatestRunner.evaluateBehavioral(file.cases().get(2), o2);
             Assertions.assertNotNull(
                     err2, "Printing an error message must not satisfy an error block in " + mode);
-            Assertions.assertTrue(err2.contains("expected error"), err2);
+            Assertions.assertTrue(err2.contains("expected runtime error:"), err2);
 
-            // Case 3: real Type error matches error block
-            var o3 = BatestRunner.run(file, file.cases().get(3), mode);
-            Assertions.assertNull(
-                    BatestRunner.evaluateBehavioral(file.cases().get(3), o3), mode.name());
+            // Case 3: real Type error matches diagnostic block
+            var c3 = file.cases().get(3);
+            var o3 = BatestRunner.run(file, c3, mode);
+            Assertions.assertTrue(o3.compileTimeError(), mode.name());
+            Assertions.assertNull(BatestRunner.evaluateBehavioral(c3, o3), mode.name());
+            Assertions.assertEquals(
+                    List.of(),
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(
+                            c3, o3, mode == Mode.COMPILE ? 1 : -1, mode == Mode.COMPILE),
+                    mode.name());
+
+            // Case 4: real runtime error matches error block
+            var c4 = file.cases().get(4);
+            var o4 = BatestRunner.run(file, c4, mode);
+            Assertions.assertFalse(o4.compileTimeError(), mode.name());
+            Assertions.assertNull(BatestRunner.evaluateBehavioral(c4, o4), mode.name());
         }
     }
 
@@ -186,8 +214,12 @@ public class BatestV2HarnessTestCase {
                 assert(f(7) == 7)
                 ```
 
-                ```stderr
-                Warning: Identical operands on '-' ('x')
+                ```diagnostic
+                warning[W0013]: Identical operands on '-' ('x')
+                  --> <input>:1:46
+                   |
+                 1 | def f = fn (x: int): int -> ( (x + 0) * 1 + (x - x) )
+                   |                                              ^^^^^ both operands of '-' are identical
                 ```
 
                 ```hir
@@ -226,12 +258,20 @@ public class BatestV2HarnessTestCase {
         for (BatestFile.BatestCase c : file.cases()) {
             var r0 = BatestRunner.runWithIr(file, c, Mode.COMPILE, 0);
             Assertions.assertNull(BatestRunner.evaluateBehavioral(c, r0.outcome()));
+            Assertions.assertEquals(
+                    List.of(),
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(c, r0.outcome(), 0, true),
+                    c.name() + " diag -O0");
             List<IrAssertionChecker.IrMismatch> m0 =
                     IrAssertionChecker.checkAll(c.irExpectations(), r0.capturedIr(), 0);
             Assertions.assertEquals(List.of(), m0, c.name() + " -O0");
 
             var r1 = BatestRunner.runWithIr(file, c, Mode.COMPILE, 1);
             Assertions.assertNull(BatestRunner.evaluateBehavioral(c, r1.outcome()));
+            Assertions.assertEquals(
+                    List.of(),
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(c, r1.outcome(), 1, true),
+                    c.name() + " diag -O1");
             List<IrAssertionChecker.IrMismatch> m1 =
                     IrAssertionChecker.checkAll(c.irExpectations(), r1.capturedIr(), 1);
             Assertions.assertEquals(List.of(), m1, c.name() + " -O1");
@@ -343,6 +383,243 @@ public class BatestV2HarnessTestCase {
         Assertions.assertFalse(
                 BatestFilter.parse("sample@beta").matches(file, file.cases().get(0)));
         Assertions.assertTrue(BatestFilter.parse("@alpha").matches(file, file.cases().get(0)));
+
+        // Options on diagnostic blocks (including `# diagnostic regex`) are rejected.
+        for (String opt : List.of("regex", "backend:jvm", "foo")) {
+            IllegalArgumentException diagOptErr =
+                    Assertions.assertThrows(
+                            IllegalArgumentException.class,
+                            () ->
+                                    BatestParser.parseString(
+                                            "## A\n```babble\n1\n```\n```diagnostic\n# diagnostic "
+                                                    + opt
+                                                    + "\nerror[E0201]: x\n```\n",
+                                            "diag_opt.batest.md"),
+                            opt);
+            Assertions.assertTrue(
+                    diagOptErr
+                            .getMessage()
+                            .contains("unexpected attribute '" + opt + "' on 'diagnostic' block"),
+                    diagOptErr.getMessage());
+        }
+        // `;; diagnostic regex` is NOT misclassified as a wrong-token `# diagnostic regex` hint.
+        BatestFile literalSemi =
+                BatestParser.parseString(
+                        "## A\n```babble\n1\n```\n```diagnostic\n;; diagnostic regex\n```\n",
+                        "diag_semi.batest.md");
+        Assertions.assertEquals(
+                ";; diagnostic regex", literalSemi.cases().get(0).expectedDiagnostic().expected());
+
+        // Simultaneous `error` block and non-warning `diagnostic` block is rejected.
+        for (String errBlock :
+                List.of(
+                        "```error\nboom\n```\n",
+                        "```error\n# error backend:jvm\njvm\n```\n",
+                        "```error\n# error backend:wasm\nwasm\n```\n")) {
+            IllegalArgumentException conflict =
+                    Assertions.assertThrows(
+                            IllegalArgumentException.class,
+                            () ->
+                                    BatestParser.parseString(
+                                            "## A\n```babble\n1\n```\n"
+                                                    + errBlock
+                                                    + "```diagnostic\nerror[E0201]: bad\n```\n",
+                                            "conflict.batest.md"));
+            Assertions.assertTrue(
+                    conflict.getMessage()
+                            .contains(
+                                    "cannot declare both an 'error' block (reserved for runtime"
+                                            + " errors) and an error 'diagnostic' block"),
+                    conflict.getMessage());
+        }
+        // Warning-only `diagnostic` block + `error` block IS allowed (warning + runtime error).
+        BatestFile warnPlusRuntimeParse =
+                BatestParser.parseString(
+                        "## A\n```babble\n1\n```\n```diagnostic\nwarning[W0004]: Redundant\n```\n```error\nboom\n```\n",
+                        "warn_runtime.batest.md");
+        Assertions.assertTrue(
+                warnPlusRuntimeParse.cases().get(0).expectedDiagnostic().expectsWarningOnly());
+    }
+
+    @Test
+    public void testDiagnosticExpectationFlagsAndChannelSeparation() {
+        // 1. Unit tests for BatestFile.DiagnosticExpectation classification helpers.
+        BatestFile.DiagnosticExpectation empty = new BatestFile.DiagnosticExpectation("", 1, 2, 2);
+        Assertions.assertFalse(empty.hasErrorDiagnostic());
+        Assertions.assertFalse(empty.expectsWarningOnly());
+        Assertions.assertFalse(empty.hasWarnings());
+
+        BatestFile.DiagnosticExpectation warnOnlyWithCodeContainingError =
+                new BatestFile.DiagnosticExpectation(
+                        """
+                        warning[W0004]: Redundant cast: int
+                          --> <input>:1:9
+                           |
+                         1 | def s = "error: ok"; def x = 1 as int
+                           |                              ^^^^^^^^
+                        """,
+                        1,
+                        2,
+                        7);
+        Assertions.assertFalse(warnOnlyWithCodeContainingError.hasErrorDiagnostic());
+        Assertions.assertTrue(warnOnlyWithCodeContainingError.expectsWarningOnly());
+        Assertions.assertTrue(warnOnlyWithCodeContainingError.hasWarnings());
+
+        BatestFile.DiagnosticExpectation errOnly =
+                new BatestFile.DiagnosticExpectation("error[E0201]: Type error", 1, 2, 2);
+        Assertions.assertTrue(errOnly.hasErrorDiagnostic());
+        Assertions.assertFalse(errOnly.expectsWarningOnly());
+        Assertions.assertFalse(errOnly.hasWarnings());
+
+        BatestFile.DiagnosticExpectation bareErr =
+                new BatestFile.DiagnosticExpectation("error: generic", 1, 2, 2);
+        Assertions.assertTrue(bareErr.hasErrorDiagnostic());
+        Assertions.assertFalse(bareErr.expectsWarningOnly());
+
+        BatestFile.DiagnosticExpectation combined =
+                new BatestFile.DiagnosticExpectation(
+                        """
+                        warning[W0004]: Redundant cast: int
+                          --> <input>:1:9
+                           |
+                         1 | def x = 1 as int
+                           |         ^^^^^^^^
+
+                        error[E0201]: Type error: expected int, got string
+                          --> <input>:2:16
+                           |
+                         2 | def bad: int = "nope"
+                           |          --- expected type declared here
+                           |                ^^^^^^
+                        """,
+                        1,
+                        2,
+                        14);
+        Assertions.assertTrue(combined.hasErrorDiagnostic());
+        Assertions.assertFalse(combined.expectsWarningOnly());
+        Assertions.assertTrue(combined.hasWarnings());
+
+        // 2. End-to-end channel separation across INTERPRET and COMPILE.
+        String md =
+                """
+                # Channel separation
+
+                ## Compile error in error block fails
+
+                ```babble
+                def bad: int = "nope"
+                ```
+
+                ```error
+                Type error: expected int, got string
+                ```
+
+                ## Warning without diagnostic block fails
+
+                ```babble
+                def x = 1 as int
+                println(x)
+                ```
+
+                ```stdout
+                1
+                ```
+
+                ## Combined warning and compile error in one diagnostic block
+
+                ```babble
+                def x = 1 as int
+                def bad: int = "nope"
+                ```
+
+                ```diagnostic
+                warning[W0004]: Redundant cast: int
+                  --> <input>:1:9
+                   |
+                 1 | def x = 1 as int
+                   |         ^^^^^^^^
+
+                error[E0201]: Type error: expected int, got string
+                  --> <input>:2:16
+                   |
+                 2 | def bad: int = "nope"
+                   |          --- expected type declared here
+                   |                ^^^^^^
+                ```
+
+                ## Warning plus runtime error uses diagnostic and error
+
+                ```babble
+                def x = 1 as int
+                assert(x == 0, "boom")
+                ```
+
+                ```diagnostic
+                warning[W0004]: Redundant cast: int
+                  --> <input>:1:9
+                   |
+                 1 | def x = 1 as int
+                   |         ^^^^^^^^
+                ```
+
+                ```error
+                boom
+                ```
+                """;
+        BatestFile file = BatestParser.parseString(md, "channels.batest.md");
+        BatestFile.BatestCase compileInError = file.cases().get(0);
+        BatestFile.BatestCase missingWarnDiag = file.cases().get(1);
+        BatestFile.BatestCase combinedCase = file.cases().get(2);
+        BatestFile.BatestCase warnPlusRuntime = file.cases().get(3);
+
+        Assertions.assertFalse(combinedCase.expectedDiagnostic().expectsWarningOnly());
+        Assertions.assertTrue(combinedCase.expectedDiagnostic().hasErrorDiagnostic());
+        Assertions.assertTrue(combinedCase.expectedDiagnostic().hasWarnings());
+        Assertions.assertTrue(warnPlusRuntime.expectedDiagnostic().expectsWarningOnly());
+
+        for (Mode mode : List.of(Mode.INTERPRET, Mode.COMPILE)) {
+            int opt = mode == Mode.COMPILE ? 1 : -1;
+            boolean compiled = mode == Mode.COMPILE;
+
+            var o0 = BatestRunner.run(file, compileInError, mode);
+            Assertions.assertTrue(o0.compileTimeError(), mode.name());
+            String err0 = BatestRunner.evaluateBehavioral(compileInError, o0);
+            Assertions.assertNotNull(err0, mode.name());
+            Assertions.assertTrue(
+                    err0.contains("error block is reserved for runtime errors"), err0);
+
+            var o1 = BatestRunner.run(file, missingWarnDiag, mode);
+            Assertions.assertTrue(o1.hasCompilerWarnings(), mode.name());
+            Assertions.assertEquals("", o1.stderr(), mode.name());
+            String err1 = BatestRunner.evaluateBehavioral(missingWarnDiag, o1);
+            Assertions.assertNotNull(err1, mode.name());
+            Assertions.assertTrue(
+                    err1.contains("unexpected compiler warning(s) without a 'diagnostic' block"),
+                    err1);
+
+            var o2 = BatestRunner.run(file, combinedCase, mode);
+            Assertions.assertTrue(o2.compileTimeError(), mode.name());
+            Assertions.assertTrue(o2.hasCompilerWarnings(), mode.name());
+            Assertions.assertEquals("", o2.stderr(), mode.name());
+            Assertions.assertNull(BatestRunner.evaluateBehavioral(combinedCase, o2), mode.name());
+            Assertions.assertEquals(
+                    List.of(),
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(
+                            combinedCase, o2, opt, compiled),
+                    mode.name());
+
+            var o3 = BatestRunner.run(file, warnPlusRuntime, mode);
+            Assertions.assertFalse(o3.compileTimeError(), mode.name());
+            Assertions.assertTrue(o3.hasCompilerWarnings(), mode.name());
+            Assertions.assertEquals("", o3.stderr(), mode.name());
+            Assertions.assertNull(
+                    BatestRunner.evaluateBehavioral(warnPlusRuntime, o3), mode.name());
+            Assertions.assertEquals(
+                    List.of(),
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(
+                            warnPlusRuntime, o3, opt, compiled),
+                    mode.name());
+        }
     }
 
     @Test
@@ -444,7 +721,13 @@ public class BatestV2HarnessTestCase {
                 String rel = BatestTestCase.BATEST_ROOT.relativize(p).toString().replace('\\', '/');
                 BatestFile file = BatestParser.parse(p, rel);
                 for (BatestFile.BatestCase c : file.cases()) {
-                    if (c.expectedError() != null || c.session()) {
+                    if (c.expectedError() != null
+                            || c.jvmOnly().error() != null
+                            || c.wasmOnly().error() != null
+                            || (c.expectedDiagnostic() != null
+                                    && !c.expectedDiagnostic().expectsWarningOnly())
+                            || !c.stacktraceExpectations().isEmpty()
+                            || c.session()) {
                         continue;
                     }
                     checkedCases++;

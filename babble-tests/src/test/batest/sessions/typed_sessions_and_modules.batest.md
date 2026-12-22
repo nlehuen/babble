@@ -37,9 +37,18 @@ def p: P of (int, string) = P(1, "x")
 assert(p.a == 1 and p.b == "x" and p.code() == 7 and p.tag() == "b" and P.kind == "p" and p is IB and p is IS)
 ```
 
-```stderr
-Warning: Redundant type test: P of (int, string) is always IB
-Warning: Redundant type test: P of (int, string) is always IS
+```diagnostic
+warning[W0004]: Redundant type test: P of (int, string) is always IB
+  --> <input>:2:91
+   |
+ 2 | assert(p.a == 1 and p.b == "x" and p.code() == 7 and p.tag() == "b" and P.kind == "p" and p is IB and p is IS)
+   |                                                                                           ^^^^^^^ always true
+
+warning[W0004]: Redundant type test: P of (int, string) is always IS
+  --> <input>:2:103
+   |
+ 2 | assert(p.a == 1 and p.b == "x" and p.code() == 7 and p.tag() == "b" and P.kind == "p" and p is IB and p is IS)
+   |                                                                                                       ^^^^^^^ always true
 ```
 
 ## Aliasing classes and interfaces from earlier session input resolves session staticSingletons
@@ -62,8 +71,12 @@ def x: any = AliasC(4)
 assert(x is AliasC and x is AliasI and D().v() == 9 and m == 2)
 ```
 
-```stderr
-Warning: Redundant type test: C is always I
+```diagnostic
+warning[W0004]: Redundant type test: C is always I
+  --> <input>:5:24
+   |
+ 5 | assert(x is AliasC and x is AliasI and D().v() == 9 and m == 2)
+   |                        ^^^^^^^^^^^ always true
 ```
 
 ## Axiom declared in earlier session input merges and applies in later input
@@ -97,8 +110,12 @@ def x: any = Impl()
 assert(x is w.SubTag and x is b.Tag and Impl().name() == "t" and bx.v == 9)
 ```
 
-```stderr
-Warning: Redundant type test: SubTag is always Tag
+```diagnostic
+warning[W0004]: Redundant type test: SubTag is always Tag
+  --> <input>:4:26
+   |
+ 4 | assert(x is w.SubTag and x is b.Tag and Impl().name() == "t" and bx.v == 9)
+   |                          ^^^^^^^^^^ always true
 ```
 
 ## Overloaded operator and method defined in earlier session input lower via cross-input signatures
@@ -158,7 +175,16 @@ def e: M = E(2)
 assert(ev(e) == 16 and (e is M) and (e is E) and not (e is B))
 ```
 
-```stderr
-Warning: Redundant type test: M is always M
-Warning: Impossible type test: E can never be B
+```diagnostic
+warning[W0004]: Redundant type test: M is always M
+  --> <input>:6:25
+   |
+ 6 | assert(ev(e) == 16 and (e is M) and (e is E) and not (e is B))
+   |                         ^^^^^^ always true
+
+warning[W0004]: Impossible type test: E can never be B
+  --> <input>:6:55
+   |
+ 6 | assert(ev(e) == 16 and (e is M) and (e is E) and not (e is B))
+   |                                                       ^^^^^^ always false
 ```

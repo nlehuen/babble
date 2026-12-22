@@ -18,8 +18,14 @@ assert(name(0) == "zero" and name(2) == "two")
 def name = fn (d: int(0..2)): string -> (match d case 0 then ("zero") case 1 then ("one"))
 ```
 
-```error
-Non-exhaustive match: missing 2
+```diagnostic
+error[E0410]: Non-exhaustive match: missing 2
+  --> <input>:1:42
+   |
+ 1 | def name = fn (d: int(0..2)): string -> (match d case 0 then ("zero") case 1 then ("one"))
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: add a matching arm for 2 or an 'else' branch
 ```
 
 ## Char bounds are covered by char constants
@@ -37,8 +43,14 @@ assert(rank('a') == 1 and rank('c') == 3)
 def rank = fn (c: char('a'..'c')): int -> (match c case 'a' then (1) case 'c' then (3))
 ```
 
-```error
-Non-exhaustive match: missing 'b'
+```diagnostic
+error[E0410]: Non-exhaustive match: missing 'b'
+  --> <input>:1:44
+   |
+ 1 | def rank = fn (c: char('a'..'c')): int -> (match c case 'a' then (1) case 'c' then (3))
+   |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: add a matching arm for 'b' or an 'else' branch
 ```
 
 ## Holes need no arm
@@ -84,8 +96,12 @@ assert(f(0) == 1 and f(null) == 3)
 def f = fn (d: int(0..2)): int -> (match d case 0 then (1) case 0 then (2) else (3))
 ```
 
-```error
-Unreachable case: already matched by earlier case
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:1:60
+   |
+ 1 | def f = fn (d: int(0..2)): int -> (match d case 0 then (1) case 0 then (2) else (3))
+   |                                                            ^^^^^^^^^^^^^^^
 ```
 
 ## Inferred loop bounds keep defensive arms quiet
@@ -114,8 +130,14 @@ assert(rel(-5L) == -1 and rel(5L) == 1 and rel(50L) == 2)
 def f = fn (d: int(0..1)?): int -> (match d case 0 then (1) case 1 then (2))
 ```
 
-```error
-Non-exhaustive match: missing null
+```diagnostic
+error[E0410]: Non-exhaustive match: missing null
+  --> <input>:1:37
+   |
+ 1 | def f = fn (d: int(0..1)?): int -> (match d case 0 then (1) case 1 then (2))
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: add a matching arm for null or an 'else' branch
 ```
 
 ## Small stepped range arm is an exact set
@@ -144,8 +166,12 @@ Fifty-one even values exceed the exact-set limit, so the arms are not proven to 
 def f = fn (d: int(0..100)): int -> (match d case (0..100).step(2) then (0) case (1..99).step(2) then (1))
 ```
 
-```error
-Non-exhaustive match: add an else branch
+```diagnostic
+error[E0410]: Non-exhaustive match: add an else branch
+  --> <input>:1:38
+   |
+ 1 | def f = fn (d: int(0..100)): int -> (match d case (0..100).step(2) then (0) case (1..99).step(2) then (1))
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Large stepped ranges with an else
@@ -270,8 +296,12 @@ assert(f(0) == 1 and f(2) == 2)
 def f = fn (d: int(0..9)): int -> (match d case 5..<5 then (1) else (2))
 ```
 
-```error
-Empty discrete range: 5..<5
+```diagnostic
+error[E0239]: Empty discrete range: 5..<5
+  --> <input>:1:49
+   |
+ 1 | def f = fn (d: int(0..9)): int -> (match d case 5..<5 then (1) else (2))
+   |                                                 ^^^^^
 ```
 
 ## Int range pattern on a long bound

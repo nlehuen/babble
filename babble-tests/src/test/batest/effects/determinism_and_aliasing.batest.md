@@ -41,8 +41,12 @@ counter = 1
 def badRead = fn (): int -> (counter)
 ```
 
-```error
-Function badRead violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function badRead violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:18:15
+   |
+18 | def badRead = fn (): int -> (counter)
+   |               ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 3
@@ -88,8 +92,12 @@ def gBox = Box(1)
 def badReadExt = fn (): int -> (gBox.v)
 ```
 
-```error
-Function badReadExt violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function badReadExt violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:17:18
+   |
+17 | def badReadExt = fn (): int -> (gBox.v)
+   |                  ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## A `for` loop over a frozen global list is deterministic, like an indexed read
@@ -119,8 +127,16 @@ def loopExt = fn (): int -> (
 )
 ```
 
-```error
-Function loopExt violates deterministic guarantee: mark function as volatile (or io)
+```diagnostic
+error[E0302]: Function loopExt violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:17:15
+   |
+17 | | def loopExt = fn (): int -> (
+18 | |     var n = 0
+19 | |     for y in ys do (n += y)
+20 | |     n
+21 | | )
+   | |^
 ```
 
 ## Local aliasing demotes uniqueness without breaking purity when nothing escapes
@@ -146,8 +162,22 @@ def leakInVolatile = fn volatile (): int -> (
 )
 ```
 
-```error
-Function leakInVolatile declared volatile violates hermetic guarantee: mark function as io
+```diagnostic
+error[E0301]: Function leakInVolatile declared volatile violates hermetic guarantee: mark function as io
+  --> <input>:17:22
+   |
+17 | | def leakInVolatile = fn volatile (): int -> (
+18 | |     def loc = Box(4)
+19 | |     gSlot.child = loc
+20 | |     loc.v
+21 | | )
+   | |^
+
+error[E0301]: Cannot mutate external object in volatile function (field assignment .child): mark function as io
+  --> <input>:19:5
+   |
+19 |     gSlot.child = loc
+   |     ^^^^^^^^^^^^^^^^^
 ```
 
 ## Storing a local fresh object into an external holder demotes it so it can no longer be frozen as unique
@@ -162,8 +192,18 @@ def leakAndFreeze = fn io (): shared Box -> (
 )
 ```
 
-```error
-Cannot freeze mut shared value: value must be mut unique
+```diagnostic
+error[E0312]: Cannot freeze mut shared value: value must be mut unique
+  --> <input>:20:12
+   |
+20 |     freeze(move(loc))
+   |            ^^^^^^^^^
+
+error[E0312]: Cannot move loc: variable is not unique (mut shared)
+  --> <input>:20:17
+   |
+20 |     freeze(move(loc))
+   |                 ^^^
 ```
 
 ## Storing a local fresh object into an external holder in fn io aliases it externally
@@ -201,8 +241,12 @@ assert(pickFn(2)(10) == 13)
 def badUnique: fn (b: Box): unique Box = fn (b: Box): Box -> (b)
 ```
 
-```error
-Type error: expected (b: Box): unique Box, got (b: Box): Box
+```diagnostic
+error[E0312]: Type error: expected (b: Box): unique Box, got (b: Box): Box
+  --> <input>:16:42
+   |
+16 | def badUnique: fn (b: Box): unique Box = fn (b: Box): Box -> (b)
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## EffectSet.satisfies: volatile fn assigned to pure fn type is rejected
@@ -213,6 +257,10 @@ def gBox = Box(1)
 def badVol: fn (): Box = fn volatile (): Box -> (gBox)
 ```
 
-```error
-Type error: expected (): Box, got volatile (): Box
+```diagnostic
+error[E0302]: Type error: expected (): Box, got volatile (): Box
+  --> <input>:17:26
+   |
+17 | def badVol: fn (): Box = fn volatile (): Box -> (gBox)
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

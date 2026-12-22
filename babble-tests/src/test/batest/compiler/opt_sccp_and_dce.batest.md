@@ -16,8 +16,12 @@ def foldBranch = fn (flag: bool): int -> (
 assert(foldBranch(true) == 42 and foldBranch(false) == 42)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:2:13
+   |
+ 2 |     def k = if flag then (4) else (4)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```hir
@@ -56,8 +60,12 @@ def foldMath = fn (flag: bool): double -> (
 assert(foldMath(true) == 13.0 and foldMath(false) == 13.0)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:2:13
+   |
+ 2 |     def a = if flag then (-9) else (-9)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```hir
@@ -132,8 +140,12 @@ def deadLoopParam = fn (n: int): int -> (
 assert(deadLoopParam(5) == 10)
 ```
 
-```stderr
-Warning: Variable 'dead' is assigned or updated, but its value is never read
+```diagnostic
+warning[W0017]: Variable 'dead' is assigned or updated, but its value is never read
+  --> <input>:3:5
+   |
+ 3 |     var dead = 1
+   |     ^^^^^^^^^^^^ modified but never read
 ```
 
 ```hir
@@ -193,11 +205,30 @@ def sccpNum = fn (p: bool): double -> (
 assert(sccpNum(true) == 6.0)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:2:13
+   |
+ 2 |     def i = if p then (6) else (6)
+   |             ^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:3:13
+   |
+ 3 |     def l = if p then (10L) else (10L)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:4:13
+   |
+ 4 |     def f = if p then (4.0f) else (4.0f)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:5:13
+   |
+ 5 |     def d = if p then (8.0) else (8.0)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```hir
@@ -250,10 +281,24 @@ def sccpBoolChar = fn (p: bool): int -> (
 assert(sccpBoolChar(true) == 7)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:2:13
+   |
+ 2 |     def b = if p then (true) else (true)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:3:13
+   |
+ 3 |     def c = if p then ('b') else ('b')
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:4:22
+   |
+ 4 |     def s: string? = if p then (null) else (null)
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```hir
@@ -308,10 +353,24 @@ def sccpRel = fn (p: bool): int -> (
 assert(sccpRel(true) == 3)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:2:13
+   |
+ 2 |     def l = if p then (5L) else (5L)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:3:13
+   |
+ 3 |     def f = if p then (2.5f) else (2.5f)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:4:13
+   |
+ 4 |     def d = if p then (3.5) else (3.5)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```hir
@@ -362,11 +421,30 @@ def sccpJdk = fn (p: bool): double -> (
 assert(sccpJdk(true) == 13.5)
 ```
 
-```stderr
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
-Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```diagnostic
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:2:11
+   |
+ 2 |   def l = if p then (-7L) else (-7L)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:3:11
+   |
+ 3 |   def f = if p then (-2.5f) else (-2.5f)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:4:11
+   |
+ 4 |   def c = if p then ('a') else ('a')
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
+
+warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bodies
+  --> <input>:5:11
+   |
+ 5 |   def s = if p then ("hi") else ("hi")
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both branches execute identical code
 ```
 
 ```hir

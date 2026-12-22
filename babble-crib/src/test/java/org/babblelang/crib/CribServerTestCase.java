@@ -124,8 +124,13 @@ public class CribServerTestCase {
                 def bad: int = "nope"
                 ```
 
-                ```error
-                Type error: expected int, got string
+                ```diagnostic
+                error[E0201]: Type error: expected int, got string
+                  --> <input>:1:16
+                   |
+                 1 | def bad: int = "nope"
+                   |          --- expected type declared here
+                   |                ^^^^^^
                 ```
 
                 ## Session state across inputs
@@ -591,6 +596,112 @@ public class CribServerTestCase {
     }
 
     @Test
+    public void testWasmStacktraceSkippedAndDiagnosticEnforced() throws Exception {
+        Assumptions.assumeTrue(server.isWasmAvailable(), "Node.js required for Wasm crib tests");
+
+        // 1. Wasm-portable case with runtime `error` + `stacktrace` passes across JVM and wasm-O1
+        // (JVM checks both `error` and `stacktrace`; Wasm checks `error` and skips `stacktrace`
+        // since WasmExecWorker lacks source maps).
+        String runtimeWithStacktrace =
+                """
+                ## Portable division by zero with stacktrace
+                ```babble
+                def boom = fn (x: int): int -> ( 10 // x )
+                def caller = fn (n: int): int -> ( boom(n) )
+                caller(0)
+                ```
+                ```error
+                java.lang.ArithmeticException: / by zero
+                ```
+                ```stacktrace
+                at boom (<input>:1)
+                at caller (<input>:2)
+                at <module> (<input>:3)
+                ```
+
+                ## Warning + runtime error + stacktrace passes across JVM and wasm-O1
+                ```babble
+                def boom = fn (x: int): int -> (
+                    def v = 10 as int
+                    v // x
+                )
+                boom(0)
+                ```
+                ```diagnostic
+                warning[W0004]: Redundant cast: int
+                  --> <input>:2:13
+                   |
+                 2 |     def v = 10 as int
+                   |             ^^^^^^^^^
+                ```
+                ```error
+                java.lang.ArithmeticException: / by zero
+                ```
+                ```stacktrace
+                at boom (<input>:3)
+                at <module> (<input>:5)
+                ```
+                """;
+        HttpResponse<String> passResp =
+                postCrib("modes=interpret,O1,wasm-O1", runtimeWithStacktrace);
+        Assertions.assertEquals(200, passResp.statusCode(), passResp.body());
+        CribProtocol.TrialResponse passTrial = CribProtocol.decodeResponse(passResp.body());
+        Assertions.assertTrue(passTrial.ok(), passResp.body());
+        for (CribProtocol.CaseVerdict cv : passTrial.cases()) {
+            Assertions.assertEquals(
+                    CribProtocol.STATUS_PASS, cv.modes().get("wasm-O1").status(), passResp.body());
+        }
+
+        // 2. Wasm `diagnostic` checks remain enforced: missing or mismatched `diagnostic` fails
+        // wasm-O1.
+        String wasmMissingDiag =
+                """
+                ## Missing diagnostic on wasm-O1
+                ```babble
+                def x = 1 as int
+                println(x)
+                ```
+                ```stdout
+                1
+                ```
+                """;
+        HttpResponse<String> failMissing = postCrib("modes=wasm-O1", wasmMissingDiag);
+        Assertions.assertEquals(200, failMissing.statusCode(), failMissing.body());
+        CribProtocol.TrialResponse failMissingTrial =
+                CribProtocol.decodeResponse(failMissing.body());
+        Assertions.assertFalse(failMissingTrial.ok(), failMissing.body());
+        String missingErr =
+                failMissingTrial.cases().get(0).modes().get("wasm-O1").behavioralError();
+        Assertions.assertNotNull(missingErr, failMissing.body());
+        Assertions.assertTrue(
+                missingErr.contains("unexpected compiler warning(s) without a 'diagnostic' block"),
+                missingErr);
+
+        String wasmBadDiag =
+                """
+                ## Mismatched diagnostic on wasm-O1
+                ```babble
+                def x = 1 as int
+                println(x)
+                ```
+                ```stdout
+                1
+                ```
+                ```diagnostic
+                warning[W0004]: Wrong message
+                ```
+                """;
+        HttpResponse<String> failMismatch = postCrib("modes=wasm-O1", wasmBadDiag);
+        Assertions.assertEquals(200, failMismatch.statusCode(), failMismatch.body());
+        CribProtocol.TrialResponse failMismatchTrial =
+                CribProtocol.decodeResponse(failMismatch.body());
+        Assertions.assertFalse(failMismatchTrial.ok(), failMismatch.body());
+        List<String> irErrors = failMismatchTrial.cases().get(0).modes().get("wasm-O1").irErrors();
+        Assertions.assertFalse(irErrors.isEmpty(), failMismatch.body());
+        Assertions.assertTrue(irErrors.get(0).contains("diagnostic mismatch"), irErrors.toString());
+    }
+
+    @Test
     public void testClassLoaderAndTypesCacheStabilityAcrossManyTrials() throws Exception {
         // Exercises JavaClass (ClassValue) and Types.parse (ephemeral T<N> filter) across 25
         // rapid warm trials creating distinct Babble classes and checking classof/as casts.
@@ -673,5 +784,74 @@ public class CribServerTestCase {
                         new PrintWriter(err, true));
         Assertions.assertEquals(2, badCode);
         Assertions.assertTrue(err.toString().contains("Unknown option: --bogus-flag"));
+    }
+
+    @Test
+    public void testDiagnosticChannelSeparationAndWarnings() throws Exception {
+        // 1. Compile-time error in an `error` block fails across modes.
+        String compileTimeInError =
+                """
+                ## Compile error in error block
+                ```babble
+                def bad: int = "nope"
+                ```
+                ```error
+                Type error: expected int, got string
+                ```
+                """;
+        HttpResponse<String> r1 = postCrib("modes=interpret,O1", compileTimeInError);
+        Assertions.assertEquals(200, r1.statusCode(), r1.body());
+        CribProtocol.TrialResponse t1 = CribProtocol.decodeResponse(r1.body());
+        Assertions.assertFalse(t1.ok(), r1.body());
+        String err1 = t1.cases().get(0).modes().get("O1").behavioralError();
+        Assertions.assertNotNull(err1);
+        Assertions.assertTrue(err1.contains("error block is reserved for runtime errors"), err1);
+
+        // 2. Compiler warning without a `diagnostic` block fails; `stderr` stays empty.
+        String warningWithoutDiag =
+                """
+                ## Warning without diagnostic
+                ```babble
+                def x = 1 as int
+                println(x)
+                ```
+                ```stdout
+                1
+                ```
+                """;
+        HttpResponse<String> r2 = postCrib("modes=interpret,O1", warningWithoutDiag);
+        Assertions.assertEquals(200, r2.statusCode(), r2.body());
+        CribProtocol.TrialResponse t2 = CribProtocol.decodeResponse(r2.body());
+        Assertions.assertFalse(t2.ok(), r2.body());
+        String err2 = t2.cases().get(0).modes().get("O1").behavioralError();
+        Assertions.assertNotNull(err2);
+        Assertions.assertTrue(
+                err2.contains("unexpected compiler warning(s) without a 'diagnostic' block"), err2);
+        Assertions.assertEquals("", t2.cases().get(0).modes().get("O1").stderr());
+
+        // 3. Warning + runtime error: `diagnostic` pins warning, `error` pins runtime error.
+        String warningPlusRuntimeError =
+                """
+                ## Warning plus runtime error
+                ```babble
+                def x = 1 as int
+                assert(x == 0, "boom")
+                ```
+                ```diagnostic
+                warning[W0004]: Redundant cast: int
+                  --> <input>:1:9
+                   |
+                 1 | def x = 1 as int
+                   |         ^^^^^^^^
+                ```
+                ```error
+                boom
+                ```
+                """;
+        HttpResponse<String> r3 = postCrib("modes=interpret,O1", warningPlusRuntimeError);
+        Assertions.assertEquals(200, r3.statusCode(), r3.body());
+        CribProtocol.TrialResponse t3 = CribProtocol.decodeResponse(r3.body());
+        Assertions.assertTrue(t3.ok(), r3.body());
+        Assertions.assertEquals("", t3.cases().get(0).modes().get("O1").stderr());
     }
 }

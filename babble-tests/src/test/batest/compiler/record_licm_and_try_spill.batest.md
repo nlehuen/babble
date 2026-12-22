@@ -39,8 +39,14 @@ def run = fn (m: shared Metric, b: Box, n: int): int -> (
 assert(run(Box(5), Box(3), 4) == 58)
 ```
 
-```stderr
-Warning: Unused local variable 'unused'
+```diagnostic
+warning[W0016]: Unused local variable 'unused'
+  --> <input>:12:5
+   |
+12 |     def unused = m.score()
+   |     ^^^^^^^^^^^^^^^^^^^^^^ local variable is never read
+   |
+   = help: remove the unused declaration or bind to '_' / '_unused'
 ```
 
 ```hir
@@ -260,8 +266,14 @@ def run = fn (x: int): double -> (
 assert(run(3) == 39.0)
 ```
 
-```stderr
-Warning: Mutable variable 'v' is never reassigned; declare it with 'def'
+```diagnostic
+warning[W0018]: Mutable variable 'v' is never reassigned; declare it with 'def'
+  --> <input>:12:9
+   |
+12 |         var v = freeze(Vec3(double(x), 1.0, 0.0))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ never reassigned after initialization
+   |
+   = help: replace 'var v' with 'def v'
 ```
 
 ```hir
@@ -322,10 +334,30 @@ def r = fn (fl: bool): double -> (
 assert(r(false) == 7.0 and r(true) == 17.0)
 ```
 
-```stderr
-Warning: Unused catch variable 'e'
-Warning: Mutable variable 'v' is never reassigned; declare it with 'def'
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:9:71
+   |
+ 9 |     Holder(h.items, try ( if fl then ( assert(false) ); h.count + 1 ) catch e ( 9 ))
+   |                                                                       ^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
+
+warning[W0018]: Mutable variable 'v' is never reassigned; declare it with 'def'
+  --> <input>:12:5
+   |
+12 |     var v = Vec3(1.0, try ( if fl then ( assert(false) ); 2.0 ) catch e ( 8.0 ), 3.0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ never reassigned after initialization
+   |
+   = help: replace 'var v' with 'def v'
+
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:12:65
+   |
+12 |     var v = Vec3(1.0, try ( if fl then ( assert(false) ); 2.0 ) catch e ( 8.0 ), 3.0)
+   |                                                                 ^^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir
@@ -388,9 +420,22 @@ def r = fn (fl: bool): int -> ( def b = Box(1); b.put(fl); b.add(try ( if fl the
 assert(r(false) == 9 and r(true) == 11)
 ```
 
-```stderr
-Warning: Unused catch variable 'e'
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:9:92
+   |
+ 9 |     def put = fn mut (fl: bool): int -> ( this.v = try ( if fl then ( assert(false) ); 7 ) catch e ( 8 ); this.v )
+   |                                                                                            ^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
+
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:12:106
+   |
+12 | def r = fn (fl: bool): int -> ( def b = Box(1); b.put(fl); b.add(try ( if fl then ( assert(false) ); 2 ) catch e ( 3 )) )
+   |                                                                                                          ^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir
@@ -451,8 +496,14 @@ def r = fn io (fl: bool): int -> ( top = try ( if fl then ( assert(false) ); 10 
 assert(r(false) == 10 and r(true) == 20)
 ```
 
-```stderr
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:9:83
+   |
+ 9 | def r = fn io (fl: bool): int -> ( top = try ( if fl then ( assert(false) ); 10 ) catch e ( 20 ); top )
+   |                                                                                   ^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir

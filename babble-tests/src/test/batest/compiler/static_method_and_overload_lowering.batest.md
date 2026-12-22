@@ -203,8 +203,14 @@ def run = fn (n: int, d: double): double -> ( double(C.pair(n)) + C.ov(d) )
 println(run(4, 1.5))
 ```
 
-```stderr
-Warning: Unused parameter 'x'
+```diagnostic
+warning[W0016]: Unused parameter 'x'
+  --> <input>:1:16
+   |
+ 1 | def C = class (x: int) static (
+   |                ^^^^^^ parameter is never read
+   |
+   = help: rename to '_' or '_x' if the parameter slot is required
 ```
 
 ```stdout

@@ -40,8 +40,14 @@ def run = fn io (s: string, f: bool): int -> (
 assert(run("3", false) == 15 and run("x", true) == 15)
 ```
 
-```stderr
-Warning: Mutable variable 'v' is never reassigned; declare it with 'def'
+```diagnostic
+warning[W0018]: Mutable variable 'v' is never reassigned; declare it with 'def'
+  --> <input>:20:5
+   |
+20 |     var v = (try (fail(f, a)) catch: exception (a)).get(0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ never reassigned after initialization
+   |
+   = help: replace 'var v' with 'def v'
 ```
 
 ```hir

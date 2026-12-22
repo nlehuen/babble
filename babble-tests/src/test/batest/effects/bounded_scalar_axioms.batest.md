@@ -57,8 +57,12 @@ axiom java.lang.Integer.signum: fn pure nothrow (i: int(!= 0)): int(-1..1, != 0)
 def t = fn nothrow (n: int): int -> (10 // java.lang.Integer.signum(n))
 ```
 
-```error
-Type error: expected int(!= 0), got int
+```diagnostic
+error[E0201]: Type error: expected int(!= 0), got int
+  --> <input>:2:69
+   |
+ 2 | def t = fn nothrow (n: int): int -> (10 // java.lang.Integer.signum(n))
+   |                                                                     ^
 ```
 
 ## Curated string length is non-negative
@@ -116,6 +120,10 @@ assert(z == 3)
 axiom java.lang.String.isEmpty: fn pure nothrow (): bool(> 0)
 ```
 
-```error
-Scalar bounds require a discrete scalar type (byte, short, char, int, long)
+```diagnostic
+error[E0239]: Scalar bounds require a discrete scalar type (byte, short, char, int, long)
+  --> <input>:1:53
+   |
+ 1 | axiom java.lang.String.isEmpty: fn pure nothrow (): bool(> 0)
+   |                                                     ^^^^^^^^^
 ```

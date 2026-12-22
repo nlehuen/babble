@@ -122,7 +122,10 @@ def parseFile (src : String) : File := Id.run do
           | "stdout" => if wasm then c else { c with stdout := some expect }
           | "error" => if wasm then c else { c with error := some expect }
           | "diagnostic" =>
-            if text.startsWith "warning[" then c else { c with expectsDiagnostic := true }
+            let hasDiagError :=
+              (text.splitOn "\n").any (fun l =>
+                l.startsWith "error[" || l.startsWith "error:")
+            if hasDiagError then { c with expectsDiagnostic := true } else c
           | "stacktrace" => { c with expectsStacktrace := true }
           | _ => c
         cur := some c

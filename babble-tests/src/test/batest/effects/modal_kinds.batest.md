@@ -32,8 +32,18 @@ assert(hh.x is Pair)
 def keep = fn (h: mut Holder, p: Pair of (int, Box)) -> ( h.x = p )
 ```
 
-```error
-Borrowed parameter p escapes via field .x: mark parameter as shared p
+```diagnostic
+error[E0304]: Borrowed parameter p escapes via field .x: mark parameter as shared p
+  --> <input>:5:59
+   |
+ 5 | def keep = fn (h: mut Holder, p: Pair of (int, Box)) -> ( h.x = p )
+   |                                                           ^^^^^^^
+
+error[E0306]: Cannot transfer const borrowed to const shared (field .x)
+  --> <input>:5:59
+   |
+ 5 | def keep = fn (h: mut Holder, p: Pair of (int, Box)) -> ( h.x = p )
+   |                                                           ^^^^^^^
 ```
 
 ## A recursive record crosses: its kind assumes itself while it is computed.
@@ -55,8 +65,18 @@ def f = fn (o: java.util.Optional of Box): int -> (
 )
 ```
 
-```error
-Cannot assign to field .v through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter o (field assignment .v): mark parameter as mut o
+  --> <input>:6:5
+   |
+ 6 |     o.get().v = 1
+   |     ^^^^^^^^^^^^^
+
+error[E0306]: Cannot assign to field .v through const borrowed reference
+  --> <input>:6:5
+   |
+ 6 |     o.get().v = 1
+   |     ^^^^^^^^^^^^^
 ```
 
 ## Case 5

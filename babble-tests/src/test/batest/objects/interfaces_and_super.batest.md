@@ -21,8 +21,12 @@ assert(s is Shape)
 assert(s is Rect)
 ```
 
-```stderr
-Warning: Redundant type test: Shape is always Shape
+```diagnostic
+warning[W0004]: Redundant type test: Shape is always Shape
+  --> <input>:11:8
+   |
+11 | assert(s is Shape)
+   |        ^^^^^^^^^^ always true
 ```
 
 ## Case 2
@@ -140,8 +144,12 @@ def I = interface ( def run: fn (): int )
 def Bad = class () implements I
 ```
 
-```error
-Bad does not implement I.run
+```diagnostic
+error[E0121]: Bad does not implement I.run
+  --> <input>:2:11
+   |
+ 2 | def Bad = class () implements I
+   |           ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Ambiguous super.m: A, B. Write super(A).m()
@@ -155,8 +163,12 @@ def C = class () implements A, B (
 )
 ```
 
-```error
-Ambiguous super.m: A, B. Write super(A).m()
+```diagnostic
+error[E0122]: Ambiguous super.m: A, B. Write super(A).m()
+  --> <input>:4:29
+   |
+ 4 |     def m = fn (): int -> ( super.m() )
+   |                             ^^^^^
 ```
 
 ## Error: I is not callable
@@ -167,8 +179,12 @@ def I = interface ( def m = fn (): int -> ( 1 ) )
 print(I())
 ```
 
-```error
-I is not callable
+```diagnostic
+error[E0214]: I is not callable
+  --> <input>:2:7
+   |
+ 2 | print(I())
+   |       ^^^
 ```
 
 ## Diamond super(Parent) inside two-level nested closures in interface default

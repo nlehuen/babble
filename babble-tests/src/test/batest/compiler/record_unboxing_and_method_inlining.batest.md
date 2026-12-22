@@ -253,8 +253,14 @@ def heavyLoop = fn (a: Vec3, s: int): double -> (
 assert(heavyLoop(Vec3(1.0, 2.0, 3.0), 2) == 32.0)
 ```
 
-```stderr
-Warning: Unused catch variable 'e'
+```diagnostic
+warning[W0016]: Unused catch variable 'e'
+  --> <input>:13:68
+   |
+13 |     try ( if s < 0 then ( assert(false) ); acc + a.x * a.y * a.z ) catch e ( 0.0 )
+   |                                                                    ^^^^^^^^^^^^^^^ caught exception binding is never read
+   |
+   = help: replace 'catch e' with 'catch _' or omit the binding name
 ```
 
 ```hir

@@ -185,9 +185,12 @@ case is Tag(def id) then (id)
 else (0)
 ```
 
-```error
-# error regex
-.*Not a record type: Tag.*
+```diagnostic
+error[E0201]: Not a record type: Tag
+  --> <input>:8:6
+   |
+ 8 | case is Tag(def id) then (id)
+   |      ^^^^^^^^^^^^^^
 ```
 
 ## Error: wrong arity in positional record pattern
@@ -200,9 +203,12 @@ case is Point(def x) then (x)
 else (0)
 ```
 
-```error
-# error regex
-.*Wrong number of fields in record pattern.*
+```diagnostic
+error[E0412]: Wrong number of fields in record pattern: Point expects 2, got 1
+  --> <input>:8:14
+   |
+ 8 | case is Point(def x) then (x)
+   |              ^^^^^^^
 ```
 
 ## Error: unknown field in named record pattern
@@ -215,9 +221,12 @@ case is Point(z: 1) then (1)
 else (0)
 ```
 
-```error
-# error regex
-.*Unknown record field: z.*
+```diagnostic
+error[E0201]: Unknown record field: z on Point
+  --> <input>:8:15
+   |
+ 8 | case is Point(z: 1) then (1)
+   |               ^^^^
 ```
 
 ## Error: duplicate field in named record pattern
@@ -230,9 +239,12 @@ case is Point(x: 1, x: 2) then (1)
 else (0)
 ```
 
-```error
-# error regex
-.*Duplicate record field: x.*
+```diagnostic
+error[E0102]: Duplicate record field: x
+  --> <input>:8:21
+   |
+ 8 | case is Point(x: 1, x: 2) then (1)
+   |                     ^^^^
 ```
 
 ## Error: positional after named in record pattern
@@ -245,9 +257,12 @@ case is Point(x: 1, 2) then (1)
 else (0)
 ```
 
-```error
-# error regex
-.*Positional argument after named argument.*
+```diagnostic
+error[E0220]: Positional argument after named argument
+  --> <input>:8:21
+   |
+ 8 | case is Point(x: 1, 2) then (1)
+   |                     ^
 ```
 
 ## Error: rest binding rejected in record pattern
@@ -260,9 +275,12 @@ case is Point(def x, ...def r) then (x)
 else (0)
 ```
 
-```error
-# error regex
-.*Rest binding is not allowed in record pattern.*
+```diagnostic
+error[E0412]: Rest binding is not allowed in record pattern: use ... without def
+  --> <input>:8:22
+   |
+ 8 | case is Point(def x, ...def r) then (x)
+   |                      ^^^^^^^^
 ```
 
 ## List patterns with and without rest
@@ -302,8 +320,12 @@ def bad = fn (x: int, lo: int?): int -> (
 )
 ```
 
-```error
-Range bound cannot be null: int?
+```diagnostic
+error[E0205]: Range bound cannot be null: int?
+  --> <input>:8:14
+   |
+ 8 |         case lo..5 then (1)
+   |              ^^
 ```
 
 ## Range pattern rejects null upper bound
@@ -317,8 +339,12 @@ def bad = fn (x: int, hi: int?): int -> (
 )
 ```
 
-```error
-Range bound cannot be null: int?
+```diagnostic
+error[E0205]: Range bound cannot be null: int?
+  --> <input>:8:17
+   |
+ 8 |         case 1..hi then (1)
+   |                 ^^
 ```
 
 ## Range pattern with incompatible domain is impossible
@@ -332,8 +358,12 @@ def bad = fn (x: int): int -> (
 )
 ```
 
-```error
-Impossible pattern: int cannot match "a".."z"
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match "a".."z"
+  --> <input>:8:14
+   |
+ 8 |         case "a".."z" then (1)
+   |              ^^^^^^^^
 ```
 
 ## Range pattern rejects non-integral step
@@ -347,8 +377,12 @@ def bad = fn (x: int): int -> (
 )
 ```
 
-```error
-Not an integer: 1.5
+```diagnostic
+error[E0201]: Not an integer: 1.5
+  --> <input>:8:27
+   |
+ 8 |         case (1..10).step(1.5) then (1)
+   |                           ^^^
 ```
 
 ## Range pattern propagates undefined bound error
@@ -360,8 +394,12 @@ def r = match 1
     else (0)
 ```
 
-```error
-No such name: missing
+```diagnostic
+error[E0101]: No such name: missing
+  --> <input>:7:10
+   |
+ 7 |     case missing..5 then (1)
+   |          ^^^^^^^
 ```
 
 ## List destructure pattern on non-list is impossible
@@ -375,8 +413,12 @@ def bad = fn (x: int): int -> (
 )
 ```
 
-```error
-Impossible pattern: int cannot match is list(any?)
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match is list(any?)
+  --> <input>:8:14
+   |
+ 8 |         case is list(def a) then (1)
+   |              ^^^^^^^^^^^^^^
 ```
 
 ## List destructure pattern rejects named arguments
@@ -390,8 +432,12 @@ def bad = fn (xs: list of int): int -> (
 )
 ```
 
-```error
-Named argument not allowed in sequence pattern
+```diagnostic
+error[E0412]: Named argument not allowed in sequence pattern
+  --> <input>:8:22
+   |
+ 8 |         case is list(a: 1) then (1)
+   |                      ^^^^
 ```
 
 ## List destructure pattern propagates element pattern error
@@ -405,8 +451,12 @@ def bad = fn (xs: list of int): int -> (
 )
 ```
 
-```error
-Impossible pattern: int cannot match "nope"
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match "nope"
+  --> <input>:8:22
+   |
+ 8 |         case is list("nope") then (1)
+   |                      ^^^^^^
 ```
 
 ## Exhaustive rest-only list destructure covers list member of union
@@ -431,8 +481,12 @@ def bad = fn (x: int): int -> (
 )
 ```
 
-```error
-Impossible pattern: int cannot match is array of int
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match is array of int
+  --> <input>:8:14
+   |
+ 8 |         case is array of int (def h) then (h)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Untyped array destructure on any scrutinee
@@ -457,8 +511,12 @@ def bad = fn (n: int): int -> (
 )
 ```
 
-```error
-Impossible pattern: int cannot match is Point
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match is Point
+  --> <input>:8:14
+   |
+ 8 |         case def p: Point(def x, def y) then (x + y)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: too many positional patterns in Babble record destructure
@@ -472,8 +530,12 @@ def bad = fn (p: Point): int -> (
 )
 ```
 
-```error
-Too many fields in record pattern: Point has 2
+```diagnostic
+error[E0412]: Too many fields in record pattern: Point has 2
+  --> <input>:8:37
+   |
+ 8 |         case is Point(def x, def y, def z) then (x + y + z)
+   |                                     ^^^^^
 ```
 
 ## Generic Babble record destructuring through union preserves type arguments
@@ -511,8 +573,12 @@ def bad = fn (xs: array of int): int -> (
 )
 ```
 
-```error
-Impossible pattern: int cannot match "nope"
+```diagnostic
+error[E0412]: Impossible pattern: int cannot match "nope"
+  --> <input>:8:23
+   |
+ 8 |         case is array("nope") then (1)
+   |                       ^^^^^^
 ```
 
 ## Error: named argument not allowed in array destructure pattern
@@ -526,8 +592,12 @@ def bad = fn (xs: array of int): int -> (
 )
 ```
 
-```error
-Named argument not allowed in sequence pattern
+```diagnostic
+error[E0412]: Named argument not allowed in sequence pattern
+  --> <input>:8:23
+   |
+ 8 |         case is array(a: 1) then (1)
+   |                       ^^^^
 ```
 
 ## List destructuring on borrowed view and mutable list preserves element capabilities

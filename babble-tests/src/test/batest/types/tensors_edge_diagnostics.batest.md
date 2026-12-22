@@ -107,8 +107,12 @@ def s: float16 = 1.0f16
 t + s
 ```
 
-```error
-Cannot mix float16 and bfloat16: convert explicitly
+```diagnostic
+error[E0242]: Cannot mix float16 and bfloat16: convert explicitly
+  --> <input>:3:5
+   |
+ 3 | t + s
+   |     ^
 ```
 
 ## Error: rand wrong arg count
@@ -117,8 +121,12 @@ Cannot mix float16 and bfloat16: convert explicitly
 (tensor of (float, 2)).rand(1L, 2L)
 ```
 
-```error
-Wrong number of arguments for tensor.rand: expected 0..1, got 2
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.rand: expected 0..1, got 2
+  --> <input>:1:1
+   |
+ 1 | (tensor of (float, 2)).rand(1L, 2L)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: fromArray wrong arg count
@@ -127,8 +135,12 @@ Wrong number of arguments for tensor.rand: expected 0..1, got 2
 (tensor of (float, 2)).fromArray()
 ```
 
-```error
-Wrong number of arguments for tensor.fromArray: expected 1, got 0
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.fromArray: expected 1, got 0
+  --> <input>:1:1
+   |
+ 1 | (tensor of (float, 2)).fromArray()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: fromMmap too few args
@@ -137,8 +149,12 @@ Wrong number of arguments for tensor.fromArray: expected 1, got 0
 (tensor of (float, 2)).fromMmap(0, 0L)
 ```
 
-```error
-Wrong number of arguments for tensor.fromMmap: expected 3..4, got 2
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.fromMmap: expected 3..4, got 2
+  --> <input>:1:1
+   |
+ 1 | (tensor of (float, 2)).fromMmap(0, 0L)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: concat invalid axis
@@ -148,8 +164,12 @@ def a = (tensor of (float, 2)).ones()
 tensor.concat(99, a, a)
 ```
 
-```error
-Axis 99 out of bounds for rank 1
+```diagnostic
+error[E0205]: Axis 99 out of bounds for rank 1
+  --> <input>:2:15
+   |
+ 2 | tensor.concat(99, a, a)
+   |               ^^
 ```
 
 ## Error: einsum non-tensor operand
@@ -158,8 +178,12 @@ Axis 99 out of bounds for rank 1
 tensor.einsum("ij->ji", 42)
 ```
 
-```error
-tensor.einsum expects tensor operands, got int
+```diagnostic
+error[E0201]: tensor.einsum expects tensor operands, got int
+  --> <input>:1:25
+   |
+ 1 | tensor.einsum("ij->ji", 42)
+   |                         ^^
 ```
 
 ## Error: einsum non-constant spec
@@ -169,8 +193,12 @@ var sp = "a"; sp = "ij->ji"
 tensor.einsum(sp, (tensor of (float, 2, 2)).ones())
 ```
 
-```error
-tensor.einsum spec must be a compile-time constant string
+```diagnostic
+error[E0201]: tensor.einsum spec must be a compile-time constant string
+  --> <input>:2:15
+   |
+ 2 | tensor.einsum(sp, (tensor of (float, 2, 2)).ones())
+   |               ^^
 ```
 
 ## Error: einsum dtype mismatch
@@ -181,8 +209,12 @@ def b = (tensor of (double, 2, 2)).ones()
 tensor.einsum("ij,jk->ik", a, b)
 ```
 
-```error
-tensor.einsum dtype mismatch: float vs double
+```diagnostic
+error[E0201]: tensor.einsum dtype mismatch: float vs double
+  --> <input>:3:31
+   |
+ 3 | tensor.einsum("ij,jk->ik", a, b)
+   |                               ^
 ```
 
 ## Error: contract too few args
@@ -192,8 +224,12 @@ def a = (tensor of (float, k: 2)).ones()
 tensor.contract(a, a)
 ```
 
-```error
-tensor.contract requires two labeled tensors and at least one axis label
+```diagnostic
+error[E0201]: tensor.contract requires two labeled tensors and at least one axis label
+  --> <input>:2:1
+   |
+ 2 | tensor.contract(a, a)
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: contract non-tensor operand
@@ -202,8 +238,12 @@ tensor.contract requires two labeled tensors and at least one axis label
 tensor.contract(1, 2, "k")
 ```
 
-```error
-tensor.contract requires tensor operands
+```diagnostic
+error[E0201]: tensor.contract requires tensor operands
+  --> <input>:1:1
+   |
+ 1 | tensor.contract(1, 2, "k")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: contract dtype mismatch
@@ -214,8 +254,12 @@ def b = (tensor of (double, k: 2)).ones()
 tensor.contract(a, b, "k")
 ```
 
-```error
-tensor.contract dtype mismatch: float vs double
+```diagnostic
+error[E0201]: tensor.contract dtype mismatch: float vs double
+  --> <input>:3:1
+   |
+ 3 | tensor.contract(a, b, "k")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: contract non-constant axis label
@@ -226,8 +270,12 @@ var lbl = "x"; lbl = "k"
 tensor.contract(a, a, lbl)
 ```
 
-```error
-tensor.contract axis label must be a compile-time constant string
+```diagnostic
+error[E0201]: tensor.contract axis label must be a compile-time constant string
+  --> <input>:3:23
+   |
+ 3 | tensor.contract(a, a, lbl)
+   |                       ^^^
 ```
 
 ## Error: resolveAxis unknown label
@@ -237,8 +285,12 @@ def a = (tensor of (float, r: 2, c: 3)).ones()
 a.sum("missing")
 ```
 
-```error
-Unknown axis label: missing in (r: 2, c: 3)
+```diagnostic
+error[E0241]: Unknown axis label: missing in (r: 2, c: 3)
+  --> <input>:2:7
+   |
+ 2 | a.sum("missing")
+   |       ^^^^^^^^^
 ```
 
 ## Error: resolveAxis non-const axis
@@ -249,8 +301,12 @@ var ax = 1; ax = 0
 a.sum(ax)
 ```
 
-```error
-Axis index must be a compile-time constant int or string label
+```diagnostic
+error[E0201]: Axis index must be a compile-time constant int or string label
+  --> <input>:3:7
+   |
+ 3 | a.sum(ax)
+   |       ^^
 ```
 
 ## Error: resolveAxis negative OOB
@@ -260,8 +316,12 @@ def a = (tensor of (float, 2, 3)).ones()
 a.sum(-5)
 ```
 
-```error
-Axis -5 out of bounds for rank 2
+```diagnostic
+error[E0205]: Axis -5 out of bounds for rank 2
+  --> <input>:2:7
+   |
+ 2 | a.sum(-5)
+   |       ^^
 ```
 
 ## Error: resolveInsertAxis negative OOB
@@ -271,8 +331,12 @@ def a = (tensor of (float, 2)).ones()
 a.unsqueeze(-5)
 ```
 
-```error
-Insert axis -5 out of bounds for rank 1
+```diagnostic
+error[E0205]: Insert axis -5 out of bounds for rank 1
+  --> <input>:2:13
+   |
+ 2 | a.unsqueeze(-5)
+   |             ^^
 ```
 
 ## Error: resolveInsertAxis non-const axis
@@ -283,8 +347,12 @@ var ax = 1; ax = 0
 a.unsqueeze(ax)
 ```
 
-```error
-Axis index must be a compile-time constant int
+```diagnostic
+error[E0201]: Axis index must be a compile-time constant int
+  --> <input>:3:13
+   |
+ 3 | a.unsqueeze(ax)
+   |             ^^
 ```
 
 ## Error: TensorBuilder shape wrong arg count
@@ -294,8 +362,12 @@ def b = (tensor of (float, 2)).builder()
 b.shape(1)
 ```
 
-```error
-Wrong number of arguments for tensor.shape: expected 0, got 1
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.shape: expected 0, got 1
+  --> <input>:2:1
+   |
+ 2 | b.shape(1)
+   | ^^^^^^^^^^
 ```
 
 ## Error: TensorBuilder set non-int index
@@ -305,8 +377,12 @@ def b = (tensor of (float, 2)).builder()
 b.set("x", 1.0f)
 ```
 
-```error
-Type error: expected int, got string
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:2:7
+   |
+ 2 | b.set("x", 1.0f)
+   |       ^^^
 ```
 
 ## Error: sliceUpdate non-tensor value
@@ -316,8 +392,12 @@ def t = (tensor of (float, 2, 3)).ones()
 t.sliceUpdate(0, 0, 42)
 ```
 
-```error
-sliceUpdate expects a tensor value, got int
+```diagnostic
+error[E0201]: sliceUpdate expects a tensor value, got int
+  --> <input>:2:21
+   |
+ 2 | t.sliceUpdate(0, 0, 42)
+   |                     ^^
 ```
 
 ## Error: sliceUpdate dtype mismatch
@@ -328,8 +408,12 @@ def v = (tensor of (double, 1, 3)).ones()
 t.sliceUpdate(0, 0, v)
 ```
 
-```error
-sliceUpdate dtype mismatch: float vs double
+```diagnostic
+error[E0201]: sliceUpdate dtype mismatch: float vs double
+  --> <input>:3:21
+   |
+ 3 | t.sliceUpdate(0, 0, v)
+   |                     ^
 ```
 
 ## Error: sliceUpdate non-slice axis dim mismatch
@@ -340,8 +424,12 @@ def v = (tensor of (float, 1, 4)).ones()
 t.sliceUpdate(0, 0, v)
 ```
 
-```error
-sliceUpdate non-target axis 1 mismatch: 3 vs 4
+```diagnostic
+error[E0201]: sliceUpdate non-target axis 1 mismatch: 3 vs 4
+  --> <input>:3:21
+   |
+ 3 | t.sliceUpdate(0, 0, v)
+   |                     ^
 ```
 
 ## Error: sliceUpdate bad axis
@@ -351,8 +439,12 @@ def t = (tensor of (float, 2, 3)).ones()
 t.sliceUpdate(99, 0, t)
 ```
 
-```error
-Axis 99 out of bounds for rank 2
+```diagnostic
+error[E0205]: Axis 99 out of bounds for rank 2
+  --> <input>:2:15
+   |
+ 2 | t.sliceUpdate(99, 0, t)
+   |               ^^
 ```
 
 ## Error: withDims wrong arg count
@@ -362,8 +454,12 @@ def t = (tensor of (float, 2)).ones()
 t.withDims()
 ```
 
-```error
-Wrong number of arguments for tensor.withDims: expected 1, got 0
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.withDims: expected 1, got 0
+  --> <input>:2:1
+   |
+ 2 | t.withDims()
+   | ^^^^^^^^^^^^
 ```
 
 ## Error: withDims non-function arg
@@ -373,8 +469,12 @@ def t = (tensor of (float, 2)).ones()
 t.withDims(42)
 ```
 
-```error
-withDims expects a callback function, got int
+```diagnostic
+error[E0201]: withDims expects a callback function, got int
+  --> <input>:2:12
+   |
+ 2 | t.withDims(42)
+   |            ^^
 ```
 
 ## Error: withDims callback wrong param count
@@ -384,8 +484,12 @@ def t = (tensor of (float, 2)).ones()
 t.withDims(fn (a: any, b: any): int -> ( 0 ))
 ```
 
-```error
-withDims callback must accept exactly 1 tensor parameter
+```diagnostic
+error[E0220]: withDims callback must accept exactly 1 tensor parameter
+  --> <input>:2:12
+   |
+ 2 | t.withDims(fn (a: any, b: any): int -> ( 0 ))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: topk wrong arg count
@@ -395,8 +499,12 @@ def t = (tensor of (float, 4)).ones()
 t.topk(0)
 ```
 
-```error
-Wrong number of arguments for tensor.topk: expected 2, got 1
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.topk: expected 2, got 1
+  --> <input>:2:1
+   |
+ 2 | t.topk(0)
+   | ^^^^^^^^^
 ```
 
 ## Error: topk bad axis
@@ -406,8 +514,12 @@ def t = (tensor of (float, 4)).ones()
 t.topk(99, 1)
 ```
 
-```error
-Axis 99 out of bounds for rank 1
+```diagnostic
+error[E0205]: Axis 99 out of bounds for rank 1
+  --> <input>:2:8
+   |
+ 2 | t.topk(99, 1)
+   |        ^^
 ```
 
 ## Error: topk k out of range (negative and > dim)
@@ -417,8 +529,12 @@ def t = (tensor of (float, 4)).ones()
 t.topk(0, 10)
 ```
 
-```error
-topk k=10 exceeds axis dimension 4
+```diagnostic
+error[E0201]: topk k=10 exceeds axis dimension 4
+  --> <input>:2:11
+   |
+ 2 | t.topk(0, 10)
+   |           ^^
 ```
 
 ## Error: topk negative k
@@ -428,8 +544,12 @@ def t = (tensor of (float, 4)).ones()
 t.topk(0, -1)
 ```
 
-```error
-topk k=-1 exceeds axis dimension 4
+```diagnostic
+error[E0201]: topk k=-1 exceeds axis dimension 4
+  --> <input>:2:11
+   |
+ 2 | t.topk(0, -1)
+   |           ^^
 ```
 
 ## Error: gather wrong arg count
@@ -439,8 +559,12 @@ def t = (tensor of (float, 4)).ones()
 t.gather(0)
 ```
 
-```error
-Wrong number of arguments for tensor.gather: expected 2, got 1
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.gather: expected 2, got 1
+  --> <input>:2:1
+   |
+ 2 | t.gather(0)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: gather bad axis
@@ -450,8 +574,12 @@ def t = (tensor of (float, 4)).ones()
 t.gather(99, (tensor of (int, 2)).of(0, 1))
 ```
 
-```error
-Axis 99 out of bounds for rank 1
+```diagnostic
+error[E0205]: Axis 99 out of bounds for rank 1
+  --> <input>:2:10
+   |
+ 2 | t.gather(99, (tensor of (int, 2)).of(0, 1))
+   |          ^^
 ```
 
 ## Error: gather non-tensor index
@@ -461,8 +589,12 @@ def t = (tensor of (float, 4)).ones()
 t.gather(0, 42)
 ```
 
-```error
-gather requires an int or long index tensor, got int
+```diagnostic
+error[E0201]: gather requires an int or long index tensor, got int
+  --> <input>:2:13
+   |
+ 2 | t.gather(0, 42)
+   |             ^^
 ```
 
 ## Error: unfold bad axis
@@ -472,8 +604,12 @@ def t = (tensor of (float, 4)).ones()
 t.unfold(99, 2, 1)
 ```
 
-```error
-Axis 99 out of bounds for rank 1
+```diagnostic
+error[E0205]: Axis 99 out of bounds for rank 1
+  --> <input>:2:10
+   |
+ 2 | t.unfold(99, 2, 1)
+   |          ^^
 ```
 
 ## Error: repeatInterleave bad axis
@@ -483,8 +619,12 @@ def t = (tensor of (float, 4)).ones()
 t.repeatInterleave(99, 2)
 ```
 
-```error
-Axis 99 out of bounds for rank 1
+```diagnostic
+error[E0205]: Axis 99 out of bounds for rank 1
+  --> <input>:2:20
+   |
+ 2 | t.repeatInterleave(99, 2)
+   |                    ^^
 ```
 
 ## Error: slice bad axis
@@ -494,8 +634,12 @@ def t = (tensor of (float, 4)).ones()
 t.slice(99, 0, 2)
 ```
 
-```error
-Axis 99 out of bounds for rank 1
+```diagnostic
+error[E0205]: Axis 99 out of bounds for rank 1
+  --> <input>:2:9
+   |
+ 2 | t.slice(99, 0, 2)
+   |         ^^
 ```
 
 ## Error: matmul mismatched labeled contracted axes
@@ -506,8 +650,12 @@ def b = (tensor of (float, q: 3, n: 2)).ones()
 a.matmul(b)
 ```
 
-```error
-matmul inner axis label mismatch: 'k' vs 'q'
+```diagnostic
+error[E0201]: matmul inner axis label mismatch: 'k' vs 'q'
+  --> <input>:3:1
+   |
+ 3 | a.matmul(b)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: tensor of empty args
@@ -516,8 +664,12 @@ matmul inner axis label mismatch: 'k' vs 'q'
 def f = fn (x: tensor of ()): int -> ( 0 )
 ```
 
-```error
-tensor requires at least a dtype argument: tensor of (T, ...)
+```diagnostic
+error[E0240]: tensor requires at least a dtype argument: tensor of (T, ...)
+  --> <input>:1:16
+   |
+ 1 | def f = fn (x: tensor of ()): int -> ( 0 )
+   |                ^^^^^^^^^^^^
 ```
 
 ## Error: tensor of invalid dtype
@@ -526,8 +678,12 @@ tensor requires at least a dtype argument: tensor of (T, ...)
 def f = fn (x: tensor of (string, 2)): int -> ( 0 )
 ```
 
-```error
-Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16, float, double, or bool)
+```diagnostic
+error[E0242]: Invalid tensor dtype: string (expected byte, short, int, long, float16, bfloat16, float, double, or bool)
+  --> <input>:1:27
+   |
+ 1 | def f = fn (x: tensor of (string, 2)): int -> ( 0 )
+   |                           ^^^^^^
 ```
 
 ## Labeled dim type arg on generic fn
@@ -601,8 +757,12 @@ print(el((tensor of (float, 2, 2, 3)).ones(), (tensor of (float, 2, 3, 2)).ones(
 tensor.einsum("ijk->ik", (tensor of (float, 2, 2)).ones())
 ```
 
-```error
-Einsum operand 0 rank mismatch: 'ijk' expects rank 3, got (2, 2)
+```diagnostic
+error[E0201]: Einsum operand 0 rank mismatch: 'ijk' expects rank 3, got (2, 2)
+  --> <input>:1:1
+   |
+ 1 | tensor.einsum("ijk->ik", (tensor of (float, 2, 2)).ones())
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: einsum label mismatch on shared letter
@@ -613,8 +773,12 @@ def b = (tensor of (float, c: 3, d: 2)).ones()
 tensor.einsum("ij,jk->ik", a, b)
 ```
 
-```error
-Einsum subscript 'j' axis label mismatch: 'b' vs 'c'
+```diagnostic
+error[E0201]: Einsum subscript 'j' axis label mismatch: 'b' vs 'c'
+  --> <input>:3:1
+   |
+ 3 | tensor.einsum("ij,jk->ik", a, b)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: einsum ellipsis batch rank mismatch
@@ -625,8 +789,12 @@ def b = (tensor of (float, 1, 2, 4, 5)).ones()
 tensor.einsum("...ij,...jk->...ik", a, b)
 ```
 
-```error
-Einsum ellipsis batch shape mismatch
+```diagnostic
+error[E0201]: Einsum ellipsis batch shape mismatch
+  --> <input>:3:1
+   |
+ 3 | tensor.einsum("...ij,...jk->...ik", a, b)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: contract right operand dyn-rank
@@ -635,8 +803,12 @@ Einsum ellipsis batch shape mismatch
 def f = fn (a: tensor of (float, m: 2, k: 3), b: tensor of (float, dyn...)) -> ( tensor.contract(a, b, "k") )
 ```
 
-```error
-tensor.contract requires fixed-rank labeled tensors
+```diagnostic
+error[E0201]: tensor.contract requires fixed-rank labeled tensors
+  --> <input>:1:82
+   |
+ 1 | def f = fn (a: tensor of (float, m: 2, k: 3), b: tensor of (float, dyn...)) -> ( tensor.contract(a, b, "k") )
+   |                                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## TensorTypes: broadcast on dyn target, spread, dyn src; HalfFloat right-side ops & ranges
@@ -661,8 +833,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.relabel of (BadDim, 2) ()
 ```
 
-```error
-Unknown dimension in tensor shape: BadDim
+```diagnostic
+error[E0243]: Unknown dimension in tensor shape: BadDim
+  --> <input>:2:15
+   |
+ 2 | t.relabel of (BadDim, 2) ()
+   |               ^^^^^^
 ```
 
 ## Error: TensorTypes invalid shape arg on broadcast
@@ -672,8 +848,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.broadcast of (BadDim, 2) ()
 ```
 
-```error
-Unknown dimension in tensor shape: BadDim
+```diagnostic
+error[E0243]: Unknown dimension in tensor shape: BadDim
+  --> <input>:2:17
+   |
+ 2 | t.broadcast of (BadDim, 2) ()
+   |                 ^^^^^^
 ```
 
 ## Error: TensorTypes invalid type arg on non-parameterized tensor method
@@ -683,8 +863,12 @@ def t = (tensor of (float, 2, 2)).ones()
 t.sum of float ()
 ```
 
-```error
-t.sum is not generic
+```diagnostic
+error[E0230]: t.sum is not generic
+  --> <input>:2:10
+   |
+ 2 | t.sum of float ()
+   |          ^^^^^
 ```
 
 ## Error: HalfFloatTypes negated f16 and bf16 suffixed literal overflow
@@ -693,8 +877,12 @@ t.sum is not generic
 def x = -70000.0f16
 ```
 
-```error
-Float16 literal overflows finite range (-65504..65504): -70000.0f16
+```diagnostic
+error[E0242]: Float16 literal overflows finite range (-65504..65504): -70000.0f16
+  --> <input>:1:9
+   |
+ 1 | def x = -70000.0f16
+   |         ^^^^^^^^^^^
 ```
 
 ## Error: HalfFloatTypes negated bf16 suffixed literal overflow
@@ -703,8 +891,12 @@ Float16 literal overflows finite range (-65504..65504): -70000.0f16
 def x = -1e40bf16
 ```
 
-```error
-Out of bfloat16 range: -1e40bf16
+```diagnostic
+error[E0232]: Out of bfloat16 range: -1e40bf16
+  --> <input>:1:9
+   |
+ 1 | def x = -1e40bf16
+   |         ^^^^^^^^^
 ```
 
 ## Error: HalfFloatTypes var widening join float16 and bfloat16
@@ -714,6 +906,12 @@ var x: float16 = 1.0f16
 x = 1.0bf16
 ```
 
-```error
-Type error: expected float16, got bfloat16
+```diagnostic
+error[E0201]: Type error: expected float16, got bfloat16
+  --> <input>:2:5
+   |
+ 1 | var x: float16 = 1.0f16
+   | ----------------------- 'x' declared here
+ 2 | x = 1.0bf16
+   |     ^^^^^^^
 ```

@@ -66,8 +66,12 @@ def s: string? = null
 "hello".startsWith(s)
 ```
 
-```error
-Type error: expected string, got string?
+```diagnostic
+error[E0201]: Type error: expected string, got string?
+  --> <input>:3:20
+   |
+ 3 | "hello".startsWith(s)
+   |                    ^
 ```
 
 ## Error: Type error: expected string, got string? (2)
@@ -77,8 +81,12 @@ def s: string? = "a"
 java.util.List.of(s)
 ```
 
-```error
-Type error: expected string, got string?
+```diagnostic
+error[E0201]: Type error: expected string, got string?
+  --> <input>:3:19
+   |
+ 3 | java.util.List.of(s)
+   |                   ^
 ```
 
 ## Defensive runtime check catches null element in raw-polluted List of int
@@ -128,8 +136,13 @@ def f: mut shared java.util.function.Function of (string, string?) = fn (a: stri
 def s: string = f.apply("x")
 ```
 
-```error
-Type error: expected string, got string?
+```diagnostic
+error[E0201]: Type error: expected string, got string?
+  --> <input>:3:17
+   |
+ 3 | def s: string = f.apply("x")
+   |        ------ expected type declared here
+   |                 ^^^^^^^^^^^^
 ```
 
 ## A non-null type argument of a functional interface still rejects null
@@ -139,6 +152,10 @@ def f: java.util.function.Function of (string, string) = fn (a: string): string 
 f.apply(null)
 ```
 
-```error
-No applicable overload of java.util.function.Function.apply for (null)
+```diagnostic
+error[E0221]: No applicable overload of java.util.function.Function.apply for (null)
+  --> <input>:3:1
+   |
+ 3 | f.apply(null)
+   | ^^^^^^^^^^^^^
 ```

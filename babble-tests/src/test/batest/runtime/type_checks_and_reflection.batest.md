@@ -17,8 +17,12 @@ def dyn = fn (v: any): any -> ( v )
 def e1: int = java.util.regex.Pattern.compile(",").split("a,b")
 ```
 
-```error
-Type error: expected int, got array of string
+```diagnostic
+error[E0232]: Type error: expected int, got array of string
+  --> <input>:2:15
+   |
+ 2 | def e1: int = java.util.regex.Pattern.compile(",").split("a,b")
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected int, got package java.util
@@ -29,8 +33,12 @@ def jp = import("java.util")
 def e4: int = jp
 ```
 
-```error
-Type error: expected int, got package java.util
+```diagnostic
+error[E0209]: Type error: expected int, got package java.util
+  --> <input>:3:15
+   |
+ 3 | def e4: int = jp
+   |               ^^
 ```
 
 ## Error: Type error: expected int, got class java.lang.String
@@ -40,8 +48,13 @@ Type error: expected int, got package java.util
 def e5: int = java.lang.String
 ```
 
-```error
-Type error: expected int, got class java.lang.String
+```diagnostic
+error[E0201]: Type error: expected int, got class java.lang.String
+  --> <input>:2:15
+   |
+ 2 | def e5: int = java.lang.String
+   |         --- expected type declared here
+   |               ^^^^^^^^^^^^^^^^
 ```
 
 ## Case 4
@@ -88,8 +101,12 @@ assert(not (d is IList))
 assert(java.lang.String == java.lang.String)
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('java.lang.String')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('java.lang.String')
+  --> <input>:6:8
+   |
+ 6 | assert(java.lang.String == java.lang.String)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ both sides of '==' are identical
 ```
 
 ## Error: java.lang.NullPointerException
@@ -183,9 +200,18 @@ assert(a is IC and a is IP and a is java.lang.Runnable and not (a is IO))
 assert(Impl().c() == 42)
 ```
 
-```stderr
-Warning: Redundant type test: IC is always IP
-Warning: Redundant type test: IC is always java.lang.Runnable
+```diagnostic
+warning[W0004]: Redundant type test: IC is always IP
+  --> <input>:10:20
+   |
+10 | assert(a is IC and a is IP and a is java.lang.Runnable and not (a is IO))
+   |                    ^^^^^^^ always true
+
+warning[W0004]: Redundant type test: IC is always java.lang.Runnable
+  --> <input>:10:32
+   |
+10 | assert(a is IC and a is IP and a is java.lang.Runnable and not (a is IO))
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^ always true
 ```
 
 ## Case 13
@@ -265,8 +291,12 @@ assert(p is java.awt.Point and arr.size() == 2 and it.hasNext())
 assert(i is int and not (i is double) and d is double and b is bool and s is string)
 ```
 
-```stderr
-Warning: Impossible type test: int can never be double
+```diagnostic
+warning[W0004]: Impossible type test: int can never be double
+  --> <input>:10:26
+   |
+10 | assert(i is int and not (i is double) and d is double and b is bool and s is string)
+   |                          ^^^^^^^^^^^ always false
 ```
 
 ## Case 18

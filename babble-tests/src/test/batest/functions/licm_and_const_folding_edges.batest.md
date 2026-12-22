@@ -71,22 +71,96 @@ def sameLong = fn (x: long): long -> (
 assert(sameInt(5) == 11 and sameLong(7L) == 8L)
 ```
 
-```stderr
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '^' ('x')
-Warning: Identical operands on '&' ('x')
-Warning: Identical operands on '|' ('x')
-Warning: Self-comparison using '==' ('x')
-Warning: Self-comparison using '<=' ('x')
-Warning: Self-comparison using '>=' ('x')
-Warning: Self-comparison using '!=' ('x')
-Warning: Self-comparison using '<' ('x')
-Warning: Self-comparison using '>' ('x')
-Warning: Identical operands on '-' ('x')
-Warning: Identical operands on '^' ('x')
-Warning: Identical operands on '&' ('x')
-Warning: Self-comparison using '==' ('x')
-Warning: Self-comparison using '!=' ('x')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:2:14
+   |
+ 2 |     def a = (x - x) + (x ^ x) + (x & x) + (x | x)
+   |              ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '^' ('x')
+  --> <input>:2:24
+   |
+ 2 |     def a = (x - x) + (x ^ x) + (x & x) + (x | x)
+   |                        ^^^^^ both operands of '^' are identical
+
+warning[W0013]: Identical operands on '&' ('x')
+  --> <input>:2:34
+   |
+ 2 |     def a = (x - x) + (x ^ x) + (x & x) + (x | x)
+   |                                  ^^^^^ both operands of '&' are identical
+
+warning[W0013]: Identical operands on '|' ('x')
+  --> <input>:2:44
+   |
+ 2 |     def a = (x - x) + (x ^ x) + (x & x) + (x | x)
+   |                                            ^^^^^ both operands of '|' are identical
+
+warning[W0013]: Self-comparison using '==' ('x')
+  --> <input>:3:16
+   |
+ 3 |     def c = if x == x and x <= x and x >= x then (1) else (0)
+   |                ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '<=' ('x')
+  --> <input>:3:27
+   |
+ 3 |     def c = if x == x and x <= x and x >= x then (1) else (0)
+   |                           ^^^^^^ both sides of '<=' are identical
+
+warning[W0013]: Self-comparison using '>=' ('x')
+  --> <input>:3:38
+   |
+ 3 |     def c = if x == x and x <= x and x >= x then (1) else (0)
+   |                                      ^^^^^^ both sides of '>=' are identical
+
+warning[W0013]: Self-comparison using '!=' ('x')
+  --> <input>:4:16
+   |
+ 4 |     def d = if x != x or x < x or x > x then (10) else (0)
+   |                ^^^^^^ both sides of '!=' are identical
+
+warning[W0013]: Self-comparison using '<' ('x')
+  --> <input>:4:26
+   |
+ 4 |     def d = if x != x or x < x or x > x then (10) else (0)
+   |                          ^^^^^ both sides of '<' are identical
+
+warning[W0013]: Self-comparison using '>' ('x')
+  --> <input>:4:35
+   |
+ 4 |     def d = if x != x or x < x or x > x then (10) else (0)
+   |                                   ^^^^^ both sides of '>' are identical
+
+warning[W0013]: Identical operands on '-' ('x')
+  --> <input>:8:6
+   |
+ 8 |     (x - x) + (x ^ x) + (x & x) + (if x == x and not (x != x) then (1L) else (0L))
+   |      ^^^^^ both operands of '-' are identical
+
+warning[W0013]: Identical operands on '^' ('x')
+  --> <input>:8:16
+   |
+ 8 |     (x - x) + (x ^ x) + (x & x) + (if x == x and not (x != x) then (1L) else (0L))
+   |                ^^^^^ both operands of '^' are identical
+
+warning[W0013]: Identical operands on '&' ('x')
+  --> <input>:8:26
+   |
+ 8 |     (x - x) + (x ^ x) + (x & x) + (if x == x and not (x != x) then (1L) else (0L))
+   |                          ^^^^^ both operands of '&' are identical
+
+warning[W0013]: Self-comparison using '==' ('x')
+  --> <input>:8:39
+   |
+ 8 |     (x - x) + (x ^ x) + (x & x) + (if x == x and not (x != x) then (1L) else (0L))
+   |                                       ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '!=' ('x')
+  --> <input>:8:55
+   |
+ 8 |     (x - x) + (x ^ x) + (x & x) + (if x == x and not (x != x) then (1L) else (0L))
+   |                                                       ^^^^^^ both sides of '!=' are identical
 ```
 
 ## Same-leaf char and bool folding
@@ -102,17 +176,66 @@ def sameCB = fn (c: char, b: bool): int -> (
 assert(sameCB('k', true) == 3 and sameCB('a', false) == 3)
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('c')
-Warning: Self-comparison using '<=' ('c')
-Warning: Self-comparison using '>=' ('c')
-Warning: Self-comparison using '<' ('c')
-Warning: Self-comparison using '>' ('c')
-Warning: Self-comparison using '!=' ('c')
-Warning: Self-comparison using '==' ('b')
-Warning: Self-comparison using '!=' ('b')
-Warning: Identical operands on '&' ('b')
-Warning: Identical operands on '|' ('b')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('c')
+  --> <input>:2:17
+   |
+ 2 |     def r1 = if c == c and c <= c and c >= c and not (c < c) and not (c > c) and not (c != c) then (1) else (0)
+   |                 ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '<=' ('c')
+  --> <input>:2:28
+   |
+ 2 |     def r1 = if c == c and c <= c and c >= c and not (c < c) and not (c > c) and not (c != c) then (1) else (0)
+   |                            ^^^^^^ both sides of '<=' are identical
+
+warning[W0013]: Self-comparison using '>=' ('c')
+  --> <input>:2:39
+   |
+ 2 |     def r1 = if c == c and c <= c and c >= c and not (c < c) and not (c > c) and not (c != c) then (1) else (0)
+   |                                       ^^^^^^ both sides of '>=' are identical
+
+warning[W0013]: Self-comparison using '<' ('c')
+  --> <input>:2:55
+   |
+ 2 |     def r1 = if c == c and c <= c and c >= c and not (c < c) and not (c > c) and not (c != c) then (1) else (0)
+   |                                                       ^^^^^ both sides of '<' are identical
+
+warning[W0013]: Self-comparison using '>' ('c')
+  --> <input>:2:71
+   |
+ 2 |     def r1 = if c == c and c <= c and c >= c and not (c < c) and not (c > c) and not (c != c) then (1) else (0)
+   |                                                                       ^^^^^ both sides of '>' are identical
+
+warning[W0013]: Self-comparison using '!=' ('c')
+  --> <input>:2:87
+   |
+ 2 |     def r1 = if c == c and c <= c and c >= c and not (c < c) and not (c > c) and not (c != c) then (1) else (0)
+   |                                                                                       ^^^^^^ both sides of '!=' are identical
+
+warning[W0013]: Self-comparison using '==' ('b')
+  --> <input>:3:18
+   |
+ 3 |     def r2 = if (b == b) and not (b != b) and ((b & b) == b) and ((b | b) == b) then (2) else (0)
+   |                  ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '!=' ('b')
+  --> <input>:3:35
+   |
+ 3 |     def r2 = if (b == b) and not (b != b) and ((b & b) == b) and ((b | b) == b) then (2) else (0)
+   |                                   ^^^^^^ both sides of '!=' are identical
+
+warning[W0013]: Identical operands on '&' ('b')
+  --> <input>:3:49
+   |
+ 3 |     def r2 = if (b == b) and not (b != b) and ((b & b) == b) and ((b | b) == b) then (2) else (0)
+   |                                                 ^^^^^ both operands of '&' are identical
+
+warning[W0013]: Identical operands on '|' ('b')
+  --> <input>:3:68
+   |
+ 3 |     def r2 = if (b == b) and not (b != b) and ((b & b) == b) and ((b | b) == b) then (2) else (0)
+   |                                                                    ^^^^^ both operands of '|' are identical
 ```
 
 ## Constant tuple and string core methods

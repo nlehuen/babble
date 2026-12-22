@@ -124,10 +124,6 @@ println(toInt(Flag.ON))
 1
 ```
 
-```stderr
-Warning: Redundant else: match is already exhaustive
-```
-
 ```diagnostic
 warning[W0002]: Redundant else: match is already exhaustive
   --> <input>:6:9

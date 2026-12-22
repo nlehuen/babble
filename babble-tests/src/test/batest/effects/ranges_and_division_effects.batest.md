@@ -31,8 +31,12 @@ assert(divMod(-7) == -1 and mkStep(1, 10).contains(4) and sumSq(4) == 30)
 def bad = fn nothrow (x: int, d: int): int -> ( x % d )
 ```
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:1:11
+   |
+ 1 | def bad = fn nothrow (x: int, d: int): int -> ( x % d )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variable divisor in floor division violates nothrow
@@ -42,8 +46,12 @@ Function bad declared nothrow violates nothrow guarantee
 def bad = fn nothrow (x: int, d: int): int -> ( x // d )
 ```
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:1:11
+   |
+ 1 | def bad = fn nothrow (x: int, d: int): int -> ( x // d )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Zero constant divisor in mod violates nothrow
@@ -53,12 +61,20 @@ Function bad declared nothrow violates nothrow guarantee
 def bad = fn nothrow (x: int): int -> ( x % 0 )
 ```
 
-```stderr
-Warning: Modulo by zero: always throws java.lang.ArithmeticException
-```
+<!-- # QUESTIONABLE: Division/modulo by zero is misclassified as W0004 (Redundant null check or always-true type test) -->
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+warning[W0004]: Modulo by zero: always throws java.lang.ArithmeticException
+  --> <input>:1:41
+   |
+ 1 | def bad = fn nothrow (x: int): int -> ( x % 0 )
+   |                                         ^^^^^
+
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:1:11
+   |
+ 1 | def bad = fn nothrow (x: int): int -> ( x % 0 )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variable step on range violates nothrow
@@ -68,8 +84,12 @@ Function bad declared nothrow violates nothrow guarantee
 def bad = fn nothrow (k: int): range of int -> ( (1..10).step(k) )
 ```
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:1:11
+   |
+ 1 | def bad = fn nothrow (k: int): range of int -> ( (1..10).step(k) )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Variable step in counted for loop violates nothrow
@@ -83,8 +103,16 @@ def bad = fn nothrow (k: int): int -> (
 )
 ```
 
-```error
-Function bad declared nothrow violates nothrow guarantee
+```diagnostic
+error[E0307]: Function bad declared nothrow violates nothrow guarantee
+  --> <input>:1:11
+   |
+ 1 | | def bad = fn nothrow (k: int): int -> (
+ 2 | |     var acc = 0
+ 3 | |     for i in (1..10).step(k) do ( acc += i )
+ 4 | |     acc
+ 5 | | )
+   | |^
 ```
 
 ## Algebraic E-graph certification for floored mod idempotence
@@ -111,8 +139,12 @@ assert(reconSum(-7, 10) == 3 and reconSum(10, -7) == 3)
 def bad = fn idempotent (x: int): int -> ( x // 2 )
 ```
 
-```error
-Function bad declared idempotent violates idempotent guarantee
+```diagnostic
+error[E0309]: Function bad declared idempotent violates idempotent guarantee
+  --> <input>:1:11
+   |
+ 1 | def bad = fn idempotent (x: int): int -> ( x // 2 )
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Recursive seeding for floor division
@@ -130,8 +162,12 @@ assert(fl(2) == 2 and fr(1) == 8)
 def a = missing // 2
 ```
 
-```error
-No such name: missing
+```diagnostic
+error[E0101]: No such name: missing
+  --> <input>:1:9
+   |
+ 1 | def a = missing // 2
+   |         ^^^^^^^
 ```
 
 ## Range arithmetic error: number + range
@@ -141,8 +177,12 @@ No such name: missing
 def bad = 1 + (2..5)
 ```
 
-```error
-Operator +: int and range of int(2..5)
+```diagnostic
+error[E0124]: Operator +: int and range of int(2..5)
+  --> <input>:1:11
+   |
+ 1 | def bad = 1 + (2..5)
+   |           ^^^^^^^^^^
 ```
 
 ## Range arithmetic error: range + number
@@ -152,8 +192,12 @@ Operator +: int and range of int(2..5)
 def bad = (1..5) + 2
 ```
 
-```error
-Operator +: range of int(1..5) and int
+```diagnostic
+error[E0124]: Operator +: range of int(1..5) and int
+  --> <input>:1:11
+   |
+ 1 | def bad = (1..5) + 2
+   |           ^^^^^^^^^^
 ```
 
 ## Range arithmetic error: range variable + number
@@ -164,8 +208,12 @@ def r = 1..5
 def bad = r + 2
 ```
 
-```error
-Operator +: range of int(1..5) and int
+```diagnostic
+error[E0124]: Operator +: range of int(1..5) and int
+  --> <input>:2:11
+   |
+ 2 | def bad = r + 2
+   |           ^^^^^
 ```
 
 ## Arithmetic bounds bind tighter than range operators without parentheses
@@ -185,6 +233,10 @@ assert(list(from: 1 * 2..7 % 4) == list(2, 3))
 def bad = (1..5) // 2
 ```
 
-```error
-Operator //: range of int(1..5) and int
+```diagnostic
+error[E0124]: Operator //: range of int(1..5) and int
+  --> <input>:1:11
+   |
+ 1 | def bad = (1..5) // 2
+   |           ^^^^^^^^^^^
 ```

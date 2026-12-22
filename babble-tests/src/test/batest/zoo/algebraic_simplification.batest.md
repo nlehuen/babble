@@ -20,8 +20,12 @@ def arith = fn (x: int, y: int): int -> (
 )
 ```
 
-```stderr
-Warning: Identical operands on '-' ('y')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('y')
+  --> <input>:3:14
+   |
+ 3 |     def b = (y - y) + (x * 0)
+   |              ^^^^^ both operands of '-' are identical
 ```
 
 ```babble
@@ -90,9 +94,20 @@ def check = fn (a: int, b: int, s: string, x: double, flag: bool): bool -> (
 )
 ```
 
-```stderr
-Warning: Self-comparison using '==' ('s')
-Warning: Self-comparison using '==' ('x')
+```diagnostic
+warning[W0013]: Self-comparison using '==' ('s')
+  --> <input>:2:6
+   |
+ 2 |     (s == s) and (x == x) and (not (not flag) == true) and not (a < b)
+   |      ^^^^^^ both sides of '==' are identical
+
+warning[W0013]: Self-comparison using '==' ('x')
+  --> <input>:2:19
+   |
+ 2 |     (s == s) and (x == x) and (not (not flag) == true) and not (a < b)
+   |                   ^^^^^^ both sides of '==' are identical
+   |
+   = help: use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN
 ```
 
 ```babble

@@ -124,8 +124,12 @@ def p = Point(1, 2.0)
 p.x = 2
 ```
 
-```error
-Value members are read-only: x
+```diagnostic
+error[E0213]: Value members are read-only: x
+  --> <input>:12:1
+   |
+12 | p.x = 2
+   | ^^^^^^^
 ```
 
 ## BIP012-D6: only class and record exist, no modifier keywords before class
@@ -135,8 +139,12 @@ Value members are read-only: x
 def Bad = final class (x: int) ()
 ```
 
-```error
-Syntax error: unexpected 'class'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'class'
+  --> <input>:11:17
+   |
+11 | def Bad = final class (x: int) ()
+   |                 ^^^^^ unexpected 'class'
 ```
 
 ## Record with all 8 primitives, private hidden field, and toString

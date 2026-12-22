@@ -25,8 +25,12 @@ def f = fn io (r: java.lang.Runnable & DiamondI) -> ( null )
 f(fn () -> ( null ))
 ```
 
-```error
-Not a functional interface: java.lang.Runnable & DiamondI
+```diagnostic
+error[E0201]: Not a functional interface: java.lang.Runnable & DiamondI
+  --> <input>:9:3
+   |
+ 9 | f(fn () -> ( null ))
+   |   ^^^^^^^^^^^^^^^^^
 ```
 
 ## Lambda rejected for Runnable intersected with Java-extending abstract Babble interface
@@ -36,8 +40,12 @@ def f = fn io (r: java.lang.Runnable & CloseAbsI) -> ( null )
 f(fn () -> ( null ))
 ```
 
-```error
-Not a functional interface: java.lang.Runnable & CloseAbsI
+```diagnostic
+error[E0201]: Not a functional interface: java.lang.Runnable & CloseAbsI
+  --> <input>:9:3
+   |
+ 9 | f(fn () -> ( null ))
+   |   ^^^^^^^^^^^^^^^^^
 ```
 
 ## Lambda rejected for Runnable intersected with multi-method Java CharSequence
@@ -47,8 +55,12 @@ def h = fn io (r: java.lang.Runnable & java.lang.CharSequence) -> ( null )
 h(fn () -> ( null ))
 ```
 
-```error
-Not a functional interface: java.lang.Runnable & java.lang.CharSequence
+```diagnostic
+error[E0201]: Not a functional interface: java.lang.Runnable & java.lang.CharSequence
+  --> <input>:9:3
+   |
+ 9 | h(fn () -> ( null ))
+   |   ^^^^^^^^^^^^^^^^^
 ```
 
 ## Lambda accepted for Runnable intersected with Babble interface providing Java default
@@ -58,8 +70,12 @@ def g = fn io (r: java.lang.Runnable & CloseDefI) -> ( null )
 g(fn () -> ( null ))
 ```
 
-```error
-Type error: expected java.lang.Runnable & CloseDefI, got (): null
+```diagnostic
+error[E0233]: Type error: expected java.lang.Runnable & CloseDefI, got (): null
+  --> <input>:9:3
+   |
+ 9 | g(fn () -> ( null ))
+   |   ^^^^^^^^^^^^^^^^^
 ```
 
 ## Non-public Java return type widens to closest accessible supertype
@@ -68,8 +84,12 @@ Type error: expected java.lang.Runnable & CloseDefI, got (): null
 def f = fn io (x: mut shared java.lang.AbstractStringBuilder): int -> ( x.append("a") )
 ```
 
-```error
-Type error: expected int, got java.lang.Appendable
+```diagnostic
+error[E0201]: Type error: expected int, got java.lang.Appendable
+  --> <input>:8:73
+   |
+ 8 | def f = fn io (x: mut shared java.lang.AbstractStringBuilder): int -> ( x.append("a") )
+   |                                                                         ^^^^^^^^^^^^^
 ```
 
 ## Collections.sort rejects element failing Comparable super wildcard bound
@@ -78,8 +98,12 @@ Type error: expected int, got java.lang.Appendable
 java.util.Collections.sort(list(java.lang.Object()))
 ```
 
-```error
-Type error: type argument java.lang.Object does not satisfy bound T of java.util.Collections.sort
+```diagnostic
+error[E0205]: Type error: type argument java.lang.Object does not satisfy bound T of java.util.Collections.sort
+  --> <input>:8:1
+   |
+ 8 | java.util.Collections.sort(list(java.lang.Object()))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Collection.addAll rejects incompatible extends wildcard argument
@@ -89,8 +113,12 @@ def dst = list of int ()
 dst.addAll(list("a"))
 ```
 
-```error
-No applicable overload of java.util.List.addAll for (list(string))
+```diagnostic
+error[E0221]: No applicable overload of java.util.List.addAll for (list(string))
+  --> <input>:9:1
+   |
+ 9 | dst.addAll(list("a"))
+   | ^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Collection.addAll rejects nullable collection argument
@@ -101,8 +129,12 @@ def src: list? of int = null
 dst.addAll(src)
 ```
 
-```error
-No applicable overload of java.util.List.addAll for (list(int)?)
+```diagnostic
+error[E0221]: No applicable overload of java.util.List.addAll for (list(int)?)
+  --> <input>:10:1
+   |
+10 | dst.addAll(src)
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## Generic Java class hierarchy scan inspects public generic fields on ANTLR Pair
@@ -130,8 +162,12 @@ def ov = overload ( fn (): int -> ( 0 ), fn (a: string, b: string): int -> ( 1 )
 java.util.Optional.of("hi").map(ov)
 ```
 
-```error
-No applicable overload of java.util.Optional.map for (overload (fn (): int, fn (a: string, b: string): int))
+```diagnostic
+error[E0221]: No applicable overload of java.util.Optional.map for (overload (fn (): int, fn (a: string, b: string): int))
+  --> <input>:9:1
+   |
+ 9 | java.util.Optional.of("hi").map(ov)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Wrong-arity lambda rejected by bounded Java SAM
@@ -140,8 +176,12 @@ No applicable overload of java.util.Optional.map for (overload (fn (): int, fn (
 Demo.runSerializable(fn (x: int) -> ( x ))
 ```
 
-```error
-No applicable overload of org.babblelang.tests.JavaClassDemo.runSerializable for ((x: int): int)
+```diagnostic
+error[E0221]: No applicable overload of org.babblelang.tests.JavaClassDemo.runSerializable for ((x: int): int)
+  --> <input>:8:1
+   |
+ 8 | Demo.runSerializable(fn (x: int) -> ( x ))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Lambda rejected by non-SAM Java generic bound
@@ -150,8 +190,12 @@ No applicable overload of org.babblelang.tests.JavaClassDemo.runSerializable for
 Demo.maxPair(fn (): int -> ( 1 ), fn (): int -> ( 2 ))
 ```
 
-```error
-No applicable overload of org.babblelang.tests.JavaClassDemo.maxPair for ((): int, (): int)
+```diagnostic
+error[E0221]: No applicable overload of org.babblelang.tests.JavaClassDemo.maxPair for ((): int, (): int)
+  --> <input>:8:1
+   |
+ 8 | Demo.maxPair(fn (): int -> ( 1 ), fn (): int -> ( 2 ))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Java overload with two distinct SAM types exercises multi-SAM expectation
@@ -160,8 +204,12 @@ No applicable overload of org.babblelang.tests.JavaClassDemo.maxPair for ((): in
 def f = fn io (es: java.util.concurrent.ExecutorService): int -> ( es.submit(fn () -> ( 1 )) )
 ```
 
-```error
-Ambiguous call to java.util.concurrent.ExecutorService.submit for ((): int)
+```diagnostic
+error[E0221]: Ambiguous call to java.util.concurrent.ExecutorService.submit for ((): int)
+  --> <input>:8:68
+   |
+ 8 | def f = fn io (es: java.util.concurrent.ExecutorService): int -> ( es.submit(fn () -> ( 1 )) )
+   |                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Deferred untyped lambda inference on generic Java spread method and TreeSet comparator
@@ -180,8 +228,12 @@ assert(ts.first() == "z" and out != null and out.size() == 2 and out.get(0) == "
 java.util.function.Function(42)
 ```
 
-```error
-No applicable overload of java.util.function.Function for (int)
+```diagnostic
+error[E0221]: No applicable overload of java.util.function.Function for (int)
+  --> <input>:8:1
+   |
+ 8 | java.util.function.Function(42)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Generic Java SAM rejects primitive element in array parameter
@@ -190,8 +242,12 @@ No applicable overload of java.util.function.Function for (int)
 Demo.ArrayTransformer(fn (a: array of int): array of int -> ( a ))
 ```
 
-```error
-Missing type: cannot infer type arguments for org.babblelang.tests.JavaClassDemo.ArrayTransformer
+```diagnostic
+error[E0206]: Missing type: cannot infer type arguments for org.babblelang.tests.JavaClassDemo.ArrayTransformer
+  --> <input>:8:1
+   |
+ 8 | Demo.ArrayTransformer(fn (a: array of int): array of int -> ( a ))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Inferred primitive type arg for array parameter rejected by solveJava
@@ -200,8 +256,12 @@ Missing type: cannot infer type arguments for org.babblelang.tests.JavaClassDemo
 Demo.echoArrayWithSample(1, array.of(2))
 ```
 
-```error
-No applicable overload of org.babblelang.tests.JavaClassDemo.echoArrayWithSample for (int, array of int)
+```diagnostic
+error[E0221]: No applicable overload of org.babblelang.tests.JavaClassDemo.echoArrayWithSample for (int, array of int)
+  --> <input>:8:1
+   |
+ 8 | Demo.echoArrayWithSample(1, array.of(2))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Explicit primitive type argument on array Java method reports array error
@@ -210,8 +270,12 @@ No applicable overload of org.babblelang.tests.JavaClassDemo.echoArrayWithSample
 (Demo.echoArrayWithSample of int)(1, array.of(2))
 ```
 
-```error
-Type error: type argument int cannot be a primitive in array of T
+```diagnostic
+error[E0220]: Type error: type argument int cannot be a primitive in array of T
+  --> <input>:8:30
+   |
+ 8 | (Demo.echoArrayWithSample of int)(1, array.of(2))
+   |                              ^^^
 ```
 
 ## Spreading callable list into Java SAM array and array into Java List
@@ -243,8 +307,12 @@ assert(n == 0)
 java.lang.Math.abs(...list(1))
 ```
 
-```error
-Spread into a parameter that takes no sequence: arg0
+```diagnostic
+error[E0222]: Spread into a parameter that takes no sequence: arg0
+  --> <input>:8:1
+   |
+ 8 | java.lang.Math.abs(...list(1))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading incompatible list into overloaded Java array method formats spread arg
@@ -253,8 +321,12 @@ Spread into a parameter that takes no sequence: arg0
 java.lang.String.valueOf(...list(1, 2))
 ```
 
-```error
-No applicable overload of java.lang.String.valueOf for (...list(int))
+```diagnostic
+error[E0221]: No applicable overload of java.lang.String.valueOf for (...list(int))
+  --> <input>:8:1
+   |
+ 8 | java.lang.String.valueOf(...list(1, 2))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading non-iterable into Java array method fails
@@ -263,8 +335,12 @@ No applicable overload of java.lang.String.valueOf for (...list(int))
 Demo.readObjectArray(...42)
 ```
 
-```error
-No applicable overload of org.babblelang.tests.JavaClassDemo.readObjectArray for (...int)
+```diagnostic
+error[E0221]: No applicable overload of org.babblelang.tests.JavaClassDemo.readObjectArray for (...int)
+  --> <input>:8:1
+   |
+ 8 | Demo.readObjectArray(...42)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Spreading wrong element list into Java double varargs fails
@@ -273,8 +349,12 @@ No applicable overload of org.babblelang.tests.JavaClassDemo.readObjectArray for
 Demo.vaSumDoubles(...list("a"))
 ```
 
-```error
-No applicable overload of org.babblelang.tests.JavaClassDemo.vaSumDoubles for (...list(string))
+```diagnostic
+error[E0221]: No applicable overload of org.babblelang.tests.JavaClassDemo.vaSumDoubles for (...list(string))
+  --> <input>:8:1
+   |
+ 8 | Demo.vaSumDoubles(...list("a"))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Nullable byte, bool, and char arrays, frozen Java arg, and Cloneable array arg
@@ -296,8 +376,12 @@ def a = array.of(1)
 a.length = 2
 ```
 
-```error
-No such field in array of int: length (use size())
+```diagnostic
+error[E0232]: No such field in array of int: length (use size())
+  --> <input>:9:1
+   |
+ 9 | a.length = 2
+   | ^^^^^^^^^^^^
 ```
 
 ## Assigning unknown field on array fails
@@ -307,8 +391,12 @@ def a = array.of(1)
 a.foo = 2
 ```
 
-```error
-No such field in array of int: foo
+```diagnostic
+error[E0232]: No such field in array of int: foo
+  --> <input>:9:1
+   |
+ 9 | a.foo = 2
+   | ^^^^^^^^^
 ```
 
 ## Assigning missing field on Java instance fails
@@ -318,8 +406,12 @@ def d = Demo()
 d.missing = 1
 ```
 
-```error
-No such field in org.babblelang.tests.JavaClassDemo: missing
+```diagnostic
+error[E0233]: No such field in org.babblelang.tests.JavaClassDemo: missing
+  --> <input>:9:1
+   |
+ 9 | d.missing = 1
+   | ^^^^^^^^^^^^^
 ```
 
 ## Assigning instance field on Java class fails
@@ -328,8 +420,12 @@ No such field in org.babblelang.tests.JavaClassDemo: missing
 Demo.count = 1
 ```
 
-```error
-Not a static field: org.babblelang.tests.JavaClassDemo.count
+```diagnostic
+error[E0233]: Not a static field: org.babblelang.tests.JavaClassDemo.count
+  --> <input>:8:1
+   |
+ 8 | Demo.count = 1
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Assigning untyped any to Java int field fails static type check
@@ -340,8 +436,12 @@ def v: shared any = 42
 d.count = v
 ```
 
-```error
-Type error: expected int, got any
+```diagnostic
+error[E0201]: Type error: expected int, got any
+  --> <input>:10:11
+   |
+10 | d.count = v
+   |           ^
 ```
 
 ## Static final null Java field remains nullable without nullmarked

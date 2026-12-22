@@ -219,8 +219,12 @@ assert(xs.subList(0, 1).size() == 1)
 axiom no.such.MissingClass: class ()
 ```
 
-```error
-Unknown class in axiom: no.such.MissingClass
+```diagnostic
+error[E0501]: Unknown class in axiom: no.such.MissingClass
+  --> <input>:1:7
+   |
+ 1 | axiom no.such.MissingClass: class ()
+   |       ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unknown class in axiom: no.such.MissingClass (2)
@@ -230,8 +234,12 @@ Unknown class in axiom: no.such.MissingClass
 axiom no.such.MissingClass.foo: fn pure
 ```
 
-```error
-Unknown class in axiom: no.such.MissingClass
+```diagnostic
+error[E0501]: Unknown class in axiom: no.such.MissingClass
+  --> <input>:1:7
+   |
+ 1 | axiom no.such.MissingClass.foo: fn pure
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Duplicate axiom class modifier: exact
@@ -241,8 +249,12 @@ Unknown class in axiom: no.such.MissingClass
 axiom java.lang.String: class exact exact ()
 ```
 
-```error
-Duplicate axiom class modifier: exact
+```diagnostic
+error[E0102]: Duplicate axiom class modifier: exact
+  --> <input>:1:1
+   |
+ 1 | axiom java.lang.String: class exact exact ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Duplicate axiom class modifier: notnull
@@ -252,8 +264,12 @@ Duplicate axiom class modifier: exact
 axiom java.lang.String: class notnull notnull ()
 ```
 
-```error
-Duplicate axiom class modifier: notnull
+```diagnostic
+error[E0102]: Duplicate axiom class modifier: notnull
+  --> <input>:1:1
+   |
+ 1 | axiom java.lang.String: class notnull notnull ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Duplicate axiom class modifier: immutable
@@ -263,8 +279,12 @@ Duplicate axiom class modifier: notnull
 axiom java.lang.String: class immutable immutable ()
 ```
 
-```error
-Duplicate axiom class modifier: immutable
+```diagnostic
+error[E0102]: Duplicate axiom class modifier: immutable
+  --> <input>:1:1
+   |
+ 1 | axiom java.lang.String: class immutable immutable ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unknown axiom class modifier: bogus
@@ -274,8 +294,12 @@ Duplicate axiom class modifier: immutable
 axiom java.lang.String: class bogus ()
 ```
 
-```error
-Unknown axiom class modifier: bogus
+```diagnostic
+error[E0501]: Unknown axiom class modifier: bogus
+  --> <input>:1:1
+   |
+ 1 | axiom java.lang.String: class bogus ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Duplicate type parameter in axiom: K
@@ -285,8 +309,12 @@ Unknown axiom class modifier: bogus
 axiom java.util.Map of (K, K): class ()
 ```
 
-```error
-Duplicate type parameter in axiom: K
+```diagnostic
+error[E0102]: Duplicate type parameter in axiom: K
+  --> <input>:1:24
+   |
+ 1 | axiom java.util.Map of (K, K): class ()
+   |                        ^^^^^^
 ```
 
 ## Error: Axiom member must be a function type: inner
@@ -298,8 +326,12 @@ axiom java.lang.String: class (
 )
 ```
 
-```error
-Axiom member must be a function type: inner
+```diagnostic
+error[E0501]: Axiom member must be a function type: inner
+  --> <input>:2:5
+   |
+ 2 |     def inner: class ()
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Constructor axiom new must be declared in static (...): java.lang.St...
@@ -311,8 +343,12 @@ axiom java.lang.String: class (
 )
 ```
 
-```error
-Constructor axiom new must be declared in static (...): java.lang.String
+```diagnostic
+error[E0501]: Constructor axiom new must be declared in static (...): java.lang.String
+  --> <input>:2:5
+   |
+ 2 |     def new: fn pure ()
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Empty axiom: java.lang.Math.abs
@@ -322,8 +358,12 @@ Constructor axiom new must be declared in static (...): java.lang.String
 axiom java.lang.Math.abs: fn
 ```
 
-```error
-Empty axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: Empty axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn
+   |                           ^^
 ```
 
 ## Error: Unknown effect modifier: mystery
@@ -333,8 +373,12 @@ Empty axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn mystery
 ```
 
-```error
-Unknown effect modifier: mystery
+```diagnostic
+error[E0311]: Unknown effect modifier: mystery
+  --> <input>:1:30
+   |
+ 1 | axiom java.lang.Math.abs: fn mystery
+   |                              ^^^^^^^
 ```
 
 ## Error: io cannot be combined with other effect modifiers in axiom: java.lan...
@@ -344,8 +388,12 @@ Unknown effect modifier: mystery
 axiom java.lang.Math.abs: fn io pure
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io pure
+   |                           ^^^^^^^^^^
 ```
 
 ## Error: pure cannot be combined with mut or volatile in axiom: java.lang.Mat...
@@ -355,8 +403,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn pure volatile
 ```
 
-```error
-pure cannot be combined with mut or volatile in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: pure cannot be combined with mut or volatile in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn pure volatile
+   |                           ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Parameter cannot be both shared and unique
@@ -366,8 +418,12 @@ pure cannot be combined with mut or volatile in axiom: java.lang.Math.abs
 axiom java.util.List.add: fn mut (e: shared unique any?): bool
 ```
 
-```error
-Syntax error: unexpected 'unique'
+```diagnostic
+error[E0010]: Syntax error: unexpected 'unique'
+  --> <input>:1:45
+   |
+ 1 | axiom java.util.List.add: fn mut (e: shared unique any?): bool
+   |                                             ^^^^^^ unexpected 'unique'
 ```
 
 ## Error: Duplicate axiom for class: java.lang.Math
@@ -378,8 +434,12 @@ axiom java.lang.Math: class ()
 axiom java.lang.Math: class ()
 ```
 
-```error
-Duplicate axiom for class: java.lang.Math
+```diagnostic
+error[E0102]: Duplicate axiom for class: java.lang.Math
+  --> <input>:2:1
+   |
+ 2 | axiom java.lang.Math: class ()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Duplicate axiom for member: java.lang.Math.abs
@@ -390,8 +450,12 @@ axiom java.lang.Math.abs: fn pure (a: int): int
 axiom java.lang.Math.abs: fn pure (a: int): int
 ```
 
-```error
-Duplicate axiom for member: java.lang.Math.abs
+```diagnostic
+error[E0102]: Duplicate axiom for member: java.lang.Math.abs
+  --> <input>:2:1
+   |
+ 2 | axiom java.lang.Math.abs: fn pure (a: int): int
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Missing type arguments: array
@@ -401,8 +465,12 @@ Duplicate axiom for member: java.lang.Math.abs
 axiom java.util.Arrays.toString: fn pure (a: array!): string!
 ```
 
-```error
-Missing type arguments: array
+```diagnostic
+error[E0202]: Missing type arguments: array
+  --> <input>:1:46
+   |
+ 1 | axiom java.util.Arrays.toString: fn pure (a: array!): string!
+   |                                              ^^^^^^
 ```
 
 ## Error: Wrong number of type arguments: expected 1, got 2
@@ -412,8 +480,12 @@ Missing type arguments: array
 axiom java.util.Arrays.toString: fn pure (a: array! of (int, string!)): string!
 ```
 
-```error
-Wrong number of type arguments: expected 1, got 2
+```diagnostic
+error[E0204]: Wrong number of type arguments: expected 1, got 2
+  --> <input>:1:46
+   |
+ 1 | axiom java.util.Arrays.toString: fn pure (a: array! of (int, string!)): string!
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unknown type: NoSuchType
@@ -423,8 +495,12 @@ Wrong number of type arguments: expected 1, got 2
 axiom java.util.Arrays.toString: fn pure (a: NoSuchType!): string!
 ```
 
-```error
-Unknown type: NoSuchType
+```diagnostic
+error[E0203]: Unknown type: NoSuchType
+  --> <input>:1:46
+   |
+ 1 | axiom java.util.Arrays.toString: fn pure (a: NoSuchType!): string!
+   |                                              ^^^^^^^^^^^
 ```
 
 ## Case 34
@@ -462,8 +538,12 @@ assert(outer(1) == 2)
 export axiom foo: fn (): int
 ```
 
-```error
-Axiom about a Babble name cannot be exported: foo
+```diagnostic
+error[E0111]: Axiom about a Babble name cannot be exported: foo
+  --> <input>:1:1
+   |
+ 1 | export axiom foo: fn (): int
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Axiom about a Babble name requires a signature: foo
@@ -473,8 +553,12 @@ Axiom about a Babble name cannot be exported: foo
 axiom foo: fn pure
 ```
 
-```error
-Axiom about a Babble name requires a signature: foo
+```diagnostic
+error[E0501]: Axiom about a Babble name requires a signature: foo
+  --> <input>:1:1
+   |
+ 1 | axiom foo: fn pure
+   | ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Java member word 'foldable' is not valid on a Babble name axiom: foo
@@ -484,8 +568,12 @@ Axiom about a Babble name requires a signature: foo
 axiom foo: fn foldable (x: int): int
 ```
 
-```error
-Java member word 'foldable' is not valid on a Babble name axiom: foo
+```diagnostic
+error[E0501]: Java member word 'foldable' is not valid on a Babble name axiom: foo
+  --> <input>:1:1
+   |
+ 1 | axiom foo: fn foldable (x: int): int
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Unknown effect word in axiom: unknownWord
@@ -495,8 +583,12 @@ Java member word 'foldable' is not valid on a Babble name axiom: foo
 axiom foo: fn unknownWord (x: int): int
 ```
 
-```error
-Unknown effect word in axiom: unknownWord
+```diagnostic
+error[E0501]: Unknown effect word in axiom: unknownWord
+  --> <input>:1:1
+   |
+ 1 | axiom foo: fn unknownWord (x: int): int
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 40
@@ -522,8 +614,17 @@ def Evil = class (def v: int) implements java.lang.Comparable of Evil (
 )
 ```
 
-```error
-Function compareTo violates pure guarantee of axiom java.lang.Comparable.compareTo
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function compareTo violates pure guarantee of axiom java.lang.Comparable.compareTo
+  --> <input>:2:21
+   |
+ 2 | |     def compareTo = fn io (other: Evil): int -> (
+ 3 | |         println("side")
+ 4 | |         this.v - other.v
+ 5 | |     )
+   | |^
 ```
 
 ## Error: Function compareTo violates pure guarantee of axiom java.lang.Compara... (2)
@@ -538,8 +639,32 @@ def MutEvil = class (def v: int) implements java.lang.Comparable of MutEvil (
 )
 ```
 
-```error
-Type error: parameter other cannot be mut when implementing Comparable.compareTo
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0303]: Type error: parameter other cannot be mut when implementing Comparable.compareTo
+  --> <input>:2:5
+   |
+ 2 | |     def compareTo = fn (other: mut MutEvil): int -> (
+ 3 | |         other.v = 0
+ 4 | |         this.v
+ 5 | |     )
+   | |^
+
+error[E0501]: Function compareTo violates pure guarantee of axiom java.lang.Comparable.compareTo
+  --> <input>:2:21
+   |
+ 2 | |     def compareTo = fn (other: mut MutEvil): int -> (
+ 3 | |         other.v = 0
+ 4 | |         this.v
+ 5 | |     )
+   | |^
+
+error[E0201]: Cannot assign to def member: v
+  --> <input>:3:9
+   |
+ 3 |         other.v = 0
+   |         ^^^^^^^^^^^
 ```
 
 ## Case 43
@@ -684,8 +809,15 @@ axiom java.lang.Math: class static (
 )
 ```
 
-```error
-Duplicate axiom for member: java.lang.Math.abs
+```diagnostic
+error[E0102]: Duplicate axiom for member: java.lang.Math.abs
+  --> <input>:1:1
+   |
+ 1 | | axiom java.lang.Math: class static (
+ 2 | |     def abs: fn pure (a: int): int
+ 3 | |     def abs: fn pure nothrow (a: int): int
+ 4 | | )
+   | |^
 ```
 
 ## Error: Duplicate axiom for member: java.lang.Math.abs (3)
@@ -698,8 +830,12 @@ axiom java.lang.Math: class static (
 axiom java.lang.Math.abs: fn pure nothrow (a: int): int
 ```
 
-```error
-Duplicate axiom for member: java.lang.Math.abs
+```diagnostic
+error[E0102]: Duplicate axiom for member: java.lang.Math.abs
+  --> <input>:4:1
+   |
+ 4 | axiom java.lang.Math.abs: fn pure nothrow (a: int): int
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Case 54
@@ -726,8 +862,14 @@ def BadCmp = class () implements java.util.Comparator of int (
 )
 ```
 
-```error
-Function compare violates pure guarantee of axiom java.util.Comparator.compare
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function compare violates pure guarantee of axiom java.util.Comparator.compare
+  --> <input>:2:19
+   |
+ 2 |     def compare = fn io (a: int, b: int): int -> (println(a); a - b)
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function equals violates pure guarantee of axiom java.lang.Object.equals
@@ -739,12 +881,20 @@ def BadEq = class (def id: int) (
 )
 ```
 
-```stderr
-Warning: equals has no effect on ==: use a value class
-```
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx; Diagnostic span omits column number (line-only) and highlights the entire line -->
 
-```error
-Function equals violates pure guarantee of axiom java.lang.Object.equals
+```diagnostic
+warning[W0001]: equals has no effect on ==: use a value class
+  --> <input>:2
+   |
+ 2 |     def equals = fn io (o: any?): bool -> (println("e"); false)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0501]: Function equals violates pure guarantee of axiom java.lang.Object.equals
+  --> <input>:2:18
+   |
+ 2 |     def equals = fn io (o: any?): bool -> (println("e"); false)
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## exact class axiom does not apply to subclasses (CharSequence exact vs String)
@@ -878,8 +1028,12 @@ assert(java.util.Arrays.equals(a, a))
 axiom java.lang.Math.abs: fn io volatile
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io volatile
+   |                           ^^^^^^^^^^^^^^
 ```
 
 ## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (3)
@@ -889,8 +1043,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn io mut
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io mut
+   |                           ^^^^^^^^^
 ```
 
 ## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (4)
@@ -900,8 +1058,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn io shared
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io shared
+   |                           ^^^^^^^^^^^^
 ```
 
 ## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (5)
@@ -911,8 +1073,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn io nothrow
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io nothrow
+   |                           ^^^^^^^^^^^^^
 ```
 
 ## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (6)
@@ -922,8 +1088,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn io idempotent
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io idempotent
+   |                           ^^^^^^^^^^^^^^^^
 ```
 
 ## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (7)
@@ -933,8 +1103,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn io view
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io view
+   |                           ^^^^^^^^^^
 ```
 
 ## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (8)
@@ -944,8 +1118,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn io shallow
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io shallow
+   |                           ^^^^^^^^^^^^^
 ```
 
 ## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (9)
@@ -955,8 +1133,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn io fresh
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io fresh
+   |                           ^^^^^^^^^^^
 ```
 
 ## Error: io cannot be combined with other effect modifiers in axiom: java.lan... (10)
@@ -966,8 +1148,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn io foldable
 ```
 
-```error
-io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn io foldable
+   |                           ^^^^^^^^^^^^^^
 ```
 
 ## Error: pure cannot be combined with mut or volatile in axiom: java.lang.Mat... (2)
@@ -977,8 +1163,12 @@ io cannot be combined with other effect modifiers in axiom: java.lang.Math.abs
 axiom java.lang.Math.abs: fn pure mut
 ```
 
-```error
-pure cannot be combined with mut or volatile in axiom: java.lang.Math.abs
+```diagnostic
+error[E0501]: pure cannot be combined with mut or volatile in axiom: java.lang.Math.abs
+  --> <input>:1:27
+   |
+ 1 | axiom java.lang.Math.abs: fn pure mut
+   |                           ^^^^^^^^^^^
 ```
 
 ## Descendant contract specificity: class axiom (Object) vs interface axiom (CharSequence)
@@ -1008,8 +1198,14 @@ def VolCmp = class (def v: int) implements java.lang.Comparable of VolCmp (
 )
 ```
 
-```error
-Function compareTo violates deterministic guarantee of axiom java.lang.Comparable.compareTo
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function compareTo violates deterministic guarantee of axiom java.lang.Comparable.compareTo
+  --> <input>:3:19
+   |
+ 3 |   def compareTo = fn volatile (other: VolCmp): int -> (this.v - other.v + ext)
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function compareTo violates borrow guarantee of axiom java.lang.Compa...
@@ -1022,8 +1218,14 @@ def SharedCmp = class (def v: int) implements java.lang.Comparable of SharedCmp 
 )
 ```
 
-```error
-Function compareTo violates borrow guarantee of axiom java.lang.Comparable.compareTo
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function compareTo violates borrow guarantee of axiom java.lang.Comparable.compareTo
+  --> <input>:3:19
+   |
+ 3 |   def compareTo = fn (other: shared SharedCmp): int -> (this.v - other.v)
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function applyAsInt violates nothrow guarantee of axiom java.util.fun...
@@ -1036,8 +1238,14 @@ def BadOp = class () implements java.util.function.IntUnaryOperator (
 )
 ```
 
-```error
-Function applyAsInt violates nothrow guarantee of axiom java.util.function.IntUnaryOperator.applyAsInt
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function applyAsInt violates nothrow guarantee of axiom java.util.function.IntUnaryOperator.applyAsInt
+  --> <input>:3:20
+   |
+ 3 |   def applyAsInt = fn (x: int): int -> (assert(x >= 0); x)
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function applyAsInt violates idempotent guarantee of axiom java.util....
@@ -1050,8 +1258,14 @@ def BadIdem = class () implements java.util.function.IntUnaryOperator (
 )
 ```
 
-```error
-Function applyAsInt violates idempotent guarantee of axiom java.util.function.IntUnaryOperator.applyAsInt
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function applyAsInt violates idempotent guarantee of axiom java.util.function.IntUnaryOperator.applyAsInt
+  --> <input>:3:20
+   |
+ 3 |   def applyAsInt = fn (x: int): int -> (x + 1)
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Function get violates unique guarantee of axiom java.util.function.Su...
@@ -1064,6 +1278,12 @@ def BadSup = class (var x: int = 0) implements java.util.function.Supplier of an
 )
 ```
 
-```error
-Function get violates unique guarantee of axiom java.util.function.Supplier.get
+<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
+
+```diagnostic
+error[E0501]: Function get violates unique guarantee of axiom java.util.function.Supplier.get
+  --> <input>:3:13
+   |
+ 3 |   def get = fn (): any -> (this)
+   |             ^^^^^^^^^^^^^^^^^^^^
 ```

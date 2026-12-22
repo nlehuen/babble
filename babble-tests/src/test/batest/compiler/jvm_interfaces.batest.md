@@ -60,9 +60,18 @@ assert(c.calc(3, 1.5, false) == 5.5 and c.check(4) == 2.0)
 assert((c is Calc) and (c is Impl) and not ("no" is Calc))
 ```
 
-```stderr
-Warning: Redundant type test: Calc is always Calc
-Warning: Impossible type test: string can never be Calc
+```diagnostic
+warning[W0004]: Redundant type test: Calc is always Calc
+  --> <input>:28:9
+   |
+28 | assert((c is Calc) and (c is Impl) and not ("no" is Calc))
+   |         ^^^^^^^^^ always true
+
+warning[W0004]: Impossible type test: string can never be Calc
+  --> <input>:28:45
+   |
+28 | assert((c is Calc) and (c is Impl) and not ("no" is Calc))
+   |                                             ^^^^^^^^^^^^ always false
 ```
 
 ```hir
@@ -141,8 +150,12 @@ def d: Diamond = DiamondImpl()
 assert(d.id(9) == 10 and (d is Base))
 ```
 
-```stderr
-Warning: Redundant type test: Diamond is always Base
+```diagnostic
+warning[W0004]: Redundant type test: Diamond is always Base
+  --> <input>:29:27
+   |
+29 | assert(d.id(9) == 10 and (d is Base))
+   |                           ^^^^^^^^^ always true
 ```
 
 ```hir
@@ -175,9 +188,18 @@ def ca: AbsA = CombinedImpl()
 assert(cb.f(7) == 21 and ca.f(7) == 21 and (cb is AbsA) and (cb is DefB))
 ```
 
-```stderr
-Warning: Redundant type test: Combined is always AbsA
-Warning: Redundant type test: Combined is always DefB
+```diagnostic
+warning[W0004]: Redundant type test: Combined is always AbsA
+  --> <input>:29:45
+   |
+29 | assert(cb.f(7) == 21 and ca.f(7) == 21 and (cb is AbsA) and (cb is DefB))
+   |                                             ^^^^^^^^^^ always true
+
+warning[W0004]: Redundant type test: Combined is always DefB
+  --> <input>:29:62
+   |
+29 | assert(cb.f(7) == 21 and ca.f(7) == 21 and (cb is AbsA) and (cb is DefB))
+   |                                                              ^^^^^^^^^^ always true
 ```
 
 ```hir
@@ -413,8 +435,12 @@ def n: Op = NsImpl(7)
 assert(f.run(6) == 24 and f.base(6) == 106 and n.run(6) == 113 and (n is NsImpl) and (n is Op))
 ```
 
-```stderr
-Warning: Redundant type test: NsImpl is always Op
+```diagnostic
+warning[W0004]: Redundant type test: NsImpl is always Op
+  --> <input>:27:87
+   |
+27 | assert(f.run(6) == 24 and f.base(6) == 106 and n.run(6) == 113 and (n is NsImpl) and (n is Op))
+   |                                                                                       ^^^^^^^ always true
 ```
 
 ```hir
@@ -552,8 +578,12 @@ def s2: sh.Shape = Rect(3.0, 4.0)
 assert(s2.scale(2.0) == 25.0 and (s2 is sh.Shape))
 ```
 
-```stderr
-Warning: Redundant type test: Shape is always Shape
+```diagnostic
+warning[W0004]: Redundant type test: Shape is always Shape
+  --> <input>:29:35
+   |
+29 | assert(s2.scale(2.0) == 25.0 and (s2 is sh.Shape))
+   |                                   ^^^^^^^^^^^^^^ always true
 ```
 
 ```hir
@@ -588,9 +618,18 @@ def Later = class ()
 assert(not check and (Later() is Later))
 ```
 
-```stderr
-Warning: Impossible type test: int can never be Later
-Warning: Redundant type test: Later is always Later
+```diagnostic
+warning[W0004]: Impossible type test: int can never be Later
+  --> <input>:23:13
+   |
+23 | def check = 1 is Later
+   |             ^^^^^^^^^^ always false
+
+warning[W0004]: Redundant type test: Later is always Later
+  --> <input>:25:23
+   |
+25 | assert(not check and (Later() is Later))
+   |                       ^^^^^^^^^^^^^^^^ always true
 ```
 
 ```hir
@@ -733,8 +772,12 @@ def c: mid.C = Impl()
 assert(c.y() + c.z() == 5 and (c is mid.C))
 ```
 
-```stderr
-Warning: Redundant type test: C is always C
+```diagnostic
+warning[W0004]: Redundant type test: C is always C
+  --> <input>:29:32
+   |
+29 | assert(c.y() + c.z() == 5 and (c is mid.C))
+   |                                ^^^^^^^^^^ always true
 ```
 
 ```hir

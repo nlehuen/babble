@@ -27,8 +27,15 @@ def sup = leak(b)
 println("ESCAPE:" + sup.getAsInt())
 ```
 
-```error
-Cannot transfer mut borrowed to mut shared (return)
+```diagnostic
+error[E0306]: Cannot transfer mut borrowed to mut shared (return)
+  --> <input>:2:70
+   |
+ 2 | | def leak = fn (b: Box): mut shared java.util.function.IntSupplier -> (
+ 3 | |     def f = fn volatile (): int -> (b.v)
+ 4 | |     f as java.util.function.IntSupplier
+ 5 | | )
+   | |^
 ```
 
 ## Java SAM constructor upgrades borrowed closure to mut unique and escapes borrowed parameter
@@ -43,8 +50,15 @@ def sup = leak(b)
 println("ESCAPE:" + sup.getAsInt())
 ```
 
-```error
-Cannot transfer mut borrowed to mut shared (return)
+```diagnostic
+error[E0306]: Cannot transfer mut borrowed to mut shared (return)
+  --> <input>:2:70
+   |
+ 2 | | def leak = fn (b: Box): mut shared java.util.function.IntSupplier -> (
+ 3 | |     def f = fn volatile (): int -> (b.v)
+ 4 | |     java.util.function.IntSupplier(f)
+ 5 | | )
+   | |^
 ```
 
 ## array of Box (from: mutListOfMutBox) launders mut elements to const shared
@@ -59,8 +73,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Type error: expected const shared Box elements, got mut shared Box
+```diagnostic
+error[E0311]: Type error: expected const shared Box elements, got mut shared Box
+  --> <input>:5:31
+   |
+ 5 | def arr = array of Box (from: xs)
+   |                               ^^
 ```
 
 ## list.addAll and set.addAll copy mut shared elements into const shared collections
@@ -76,8 +94,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Type error: expected java.util.Collection(Box), got list(mut Box)
+```diagnostic
+error[E0303]: Type error: expected java.util.Collection(Box), got list(mut Box)
+  --> <input>:6:16
+   |
+ 6 | constXs.addAll(mutXs)
+   |                ^^^^^
 ```
 
 ## map.putAll copies mut shared values into const shared map
@@ -94,8 +116,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Type error: expected map(string, Box), got map(string, mut Box)
+```diagnostic
+error[E0303]: Type error: expected map(string, Box), got map(string, mut Box)
+  --> <input>:7:15
+   |
+ 7 | constM.putAll(mutM)
+   |               ^^^^
 ```
 
 ## list.toArray copies mut shared elements into const shared array
@@ -111,8 +137,18 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot pass array of Box? to a Java parameter that stores elements unchecked
+```diagnostic
+error[E0220]: Cannot pass array of Box? to a Java parameter that stores elements unchecked
+  --> <input>:6:20
+   |
+ 6 | def _ = xs.toArray(arr)
+   |                    ^^^
+
+error[E0303]: Type error: expected array of mut Box?, got array of Box?
+  --> <input>:6:20
+   |
+ 6 | def _ = xs.toArray(arr)
+   |                    ^^^
 ```
 
 ## Collections.fill, copy, and addAll store mut shared values into const shared lists
@@ -127,8 +163,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot pass mut shared value to const shared parameter
+```diagnostic
+error[E0312]: Cannot pass mut shared value to const shared parameter
+  --> <input>:5:32
+   |
+ 5 | java.util.Collections.fill(xs, s)
+   |                                ^
 ```
 
 ## list.replaceAll stores mut shared callback result into const shared list
@@ -143,8 +183,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot store mut shared callback return value into const shared element
+```diagnostic
+error[E0312]: Cannot store mut shared callback return value into const shared element
+  --> <input>:5:15
+   |
+ 5 | xs.replaceAll(fn volatile (old: Box): mut shared Box -> (s))
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## map.computeIfAbsent stores mut shared callback result into const shared map
@@ -159,8 +203,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot store mut shared callback return value into const shared element
+```diagnostic
+error[E0312]: Cannot store mut shared callback return value into const shared element
+  --> <input>:5:24
+   |
+ 5 | m.computeIfAbsent("k", fn volatile (k: string): mut shared Box -> (s))
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## map.merge stores mut shared callback result into const shared map
@@ -176,8 +224,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot store mut shared callback return value into const shared element
+```diagnostic
+error[E0312]: Cannot store mut shared callback return value into const shared element
+  --> <input>:6:22
+   |
+ 6 | m.merge("k", Box(2), fn volatile (a: Box, b: Box): mut shared Box -> (s))
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## map.getOrDefault launders mut shared default value into const shared return
@@ -191,8 +243,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer const borrowed to const shared (local fb)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (local fb)
+  --> <input>:5:1
+   |
+ 5 | def fb: shared Box = m.getOrDefault("missing", s)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Java Optional.of launders mut shared Box into const shared Optional element
@@ -206,8 +262,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot pass mut shared value to const shared parameter
+```diagnostic
+error[E0312]: Cannot pass mut shared value to const shared parameter
+  --> <input>:4:33
+   |
+ 4 | def opt = java.util.Optional.of(s)
+   |                                 ^
 ```
 
 ## Java List.of and Collections.singletonList launder mut shared Box to const shared elements
@@ -221,8 +281,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot pass mut shared value to const shared parameter
+```diagnostic
+error[E0312]: Cannot pass mut shared value to const shared parameter
+  --> <input>:4:28
+   |
+ 4 | def xs = java.util.List.of(s)
+   |                            ^
 ```
 
 ## Java Collections.unmodifiableList and List.copyOf launder mut list elements to const shared
@@ -237,8 +301,12 @@ s.v = 99
 println("ESCAPE:" + fb.v)
 ```
 
-```error
-Cannot transfer mut shared to const shared (local fb)
+```diagnostic
+error[E0312]: Cannot transfer mut shared to const shared (local fb)
+  --> <input>:6:1
+   |
+ 6 | def fb: shared Box = uxs.get(0)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Reading public Java reference field on const shared Java object yields mut shared
@@ -251,8 +319,12 @@ ins.top = 99
 println("ESCAPE:" + fg.insets!.top)
 ```
 
-```error
-Cannot transfer const shared to mut shared (local ins)
+```diagnostic
+error[E0312]: Cannot transfer const shared to mut shared (local ins)
+  --> <input>:4:1
+   |
+ 4 | def ins: mut shared java.awt.Insets = fg.insets!
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Collections.copy rejects copying list of mut Box into list of const Box
@@ -265,8 +337,12 @@ def constXs = list of Box (Box(0))
 java.util.Collections.copy(constXs, mutXs)
 ```
 
-```error
-Type error: expected list(borrowed Box)?, got list(mut Box)
+```diagnostic
+error[E0306]: Type error: expected list(borrowed Box)?, got list(mut Box)
+  --> <input>:6:37
+   |
+ 6 | java.util.Collections.copy(constXs, mutXs)
+   |                                     ^^^^^
 ```
 
 ## Collections.addAll rejects varargs mut shared element into const shared list
@@ -278,8 +354,12 @@ def constXs = list of Box ()
 def _ = java.util.Collections.addAll(constXs, s)
 ```
 
-```error
-Cannot pass mut shared value to const shared parameter
+```diagnostic
+error[E0312]: Cannot pass mut shared value to const shared parameter
+  --> <input>:5:47
+   |
+ 5 | def _ = java.util.Collections.addAll(constXs, s)
+   |                                               ^
 ```
 
 ## Collections.replaceAll rejects mut shared element into const shared list
@@ -291,8 +371,12 @@ def constXs = list of Box (Box(0))
 def _ = java.util.Collections.replaceAll(constXs, Box(0), s)
 ```
 
-```error
-Cannot pass mut shared value to const shared parameter
+```diagnostic
+error[E0312]: Cannot pass mut shared value to const shared parameter
+  --> <input>:5:59
+   |
+ 5 | def _ = java.util.Collections.replaceAll(constXs, Box(0), s)
+   |                                                           ^
 ```
 
 ## Arrays.asList preserves mut element capability of array of mut Box
@@ -303,8 +387,18 @@ def xs = java.util.Arrays.asList(arr)
 def fb: mut shared Box = xs.get(0)
 ```
 
-```error
-Cannot transfer const shared to mut shared (local fb)
+```diagnostic
+error[E0312]: Cannot transfer const shared to mut shared (local fb)
+  --> <input>:4:1
+   |
+ 4 | def fb: mut shared Box = xs.get(0)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0303]: Type error: expected Box, got array of mut Box
+  --> <input>:4:26
+   |
+ 4 | def fb: mut shared Box = xs.get(0)
+   |                          ^^^^^^^^^
 ```
 
 ## Optional.orElse joins mut shared fallback with const shared element
@@ -316,8 +410,12 @@ def opt: java.util.Optional of Box = java.util.Optional.empty()
 def fb: shared Box = opt.orElse(s)
 ```
 
-```error
-Cannot transfer const borrowed to const shared (local fb)
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (local fb)
+  --> <input>:5:1
+   |
+ 5 | def fb: shared Box = opt.orElse(s)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Unannotated callback returning mut shared into const list via replaceAll is rejected
@@ -329,8 +427,12 @@ def xs = list of Box (Box(0))
 xs.replaceAll(fn volatile (old: Box) -> (s))
 ```
 
-```error
-Cannot store mut shared callback return value into const shared element
+```diagnostic
+error[E0312]: Cannot store mut shared callback return value into const shared element
+  --> <input>:5:15
+   |
+ 5 | xs.replaceAll(fn volatile (old: Box) -> (s))
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Arrays.asList must not yield a mutable wrapper over a frozen array
@@ -342,8 +444,12 @@ xs.set(0, "MUTATED")
 println(a.get(0))
 ```
 
-```error
-Cannot call mut method set on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method set on const shared value
+  --> <input>:4:1
+   |
+ 4 | xs.set(0, "MUTATED")
+   | ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Collections.synchronizedList must not yield a mutable wrapper over a frozen list
@@ -355,8 +461,12 @@ sl.add(3)
 println(fl.size())
 ```
 
-```error
-Cannot call mut method add on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method add on const shared value
+  --> <input>:4:1
+   |
+ 4 | sl.add(3)
+   | ^^^^^^^^^
 ```
 
 ## Frozen map entry from entrySet().iterator().next() must not allow setValue
@@ -368,8 +478,12 @@ e.setValue(999)
 println(fm.get("a"))
 ```
 
-```error
-Cannot call mut method setValue on const borrowed value
+```diagnostic
+error[E0306]: Cannot call mut method setValue on const borrowed value
+  --> <input>:4:1
+   |
+ 4 | e.setValue(999)
+   | ^^^^^^^^^^^^^^^
 ```
 
 ## Frozen list of mut Box must not yield mutable elements via iterator().next()
@@ -381,8 +495,12 @@ b.v = 999
 println(fl.get(0).v)
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:4:1
+   |
+ 4 | b.v = 999
+   | ^^^^^^^^^
 ```
 
 ## Returning listIterator from helper must not allow mutating frozen list
@@ -395,8 +513,12 @@ it.add(99)
 println(fl.size())
 ```
 
-```error
-Cannot call mut method it.add on iterator over const shared value
+```diagnostic
+error[E0312]: Cannot call mut method it.add on iterator over const shared value
+  --> <input>:5:1
+   |
+ 5 | it.add(99)
+   | ^^^^^^^^^^
 ```
 
 ## Bound listIterator().add passed to calling f must not mutate frozen list
@@ -409,8 +531,12 @@ run(it.add)
 println(fl.size())
 ```
 
-```error
-Cannot call mut method on const shared value
+```diagnostic
+error[E0312]: Cannot call mut method on const shared value
+  --> <input>:5:1
+   |
+ 5 | run(it.add)
+   | ^^^^^^^^^^^
 ```
 
 ## For-loop element capability must respect iterator().next() return capability
@@ -430,8 +556,12 @@ def f: shared Box = freeze(Box(1))
 for x in FIter of (mut shared Box) (f, Box(2)) do (x.v = 999)
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:13:52
+   |
+13 | for x in FIter of (mut shared Box) (f, Box(2)) do (x.v = 999)
+   |                                                    ^^^^^^^^^
 ```
 
 ## List.addAll of a freeze()d list into a mut list of mut Box is rejected (BIP032 round 28)
@@ -444,8 +574,12 @@ ys.get(0).v = 99
 assert(xs.get(0).v == 1)
 ```
 
-```error
-Cannot copy the elements of a const unique container into a container of mut elements
+```diagnostic
+error[E0312]: Cannot copy the elements of a const unique container into a container of mut elements
+  --> <input>:4:11
+   |
+ 4 | ys.addAll(xs)
+   |           ^^
 ```
 
 ## Spreading a freeze()d list into Collections.addAll of a mut list of mut Box is rejected (BIP032 round 28)
@@ -458,8 +592,12 @@ ys.get(0).v = 99
 assert(xs.get(0).v == 1)
 ```
 
-```error
-Cannot pass const shared spread elements to mut shared parameter
+```diagnostic
+error[E0222]: Cannot pass const shared spread elements to mut shared parameter
+  --> <input>:4:37
+   |
+ 4 | java.util.Collections.addAll(ys, ...xs)
+   |                                     ^^
 ```
 
 ## AtomicReference of mut shared Box constructor rejects a const shared Box (BIP032 round 28)
@@ -471,8 +609,12 @@ r.get()!.v = 99
 assert(f.v == 1)
 ```
 
-```error
-Cannot pass const shared value to mut shared parameter
+```diagnostic
+error[E0312]: Cannot pass const shared value to mut shared parameter
+  --> <input>:3:74
+   |
+ 3 | def r = java.util.concurrent.atomic.AtomicReference of (mut shared Box) (f)
+   |                                                                          ^
 ```
 
 ## SimpleEntry of mut shared Box constructor rejects a const shared Box (BIP032 round 28)
@@ -484,8 +626,12 @@ e.getValue().v = 99
 assert(f.v == 1)
 ```
 
-```error
-Cannot pass const shared value to mut shared parameter
+```diagnostic
+error[E0312]: Cannot pass const shared value to mut shared parameter
+  --> <input>:3:77
+   |
+ 3 | def e = java.util.AbstractMap.SimpleEntry of (string, mut shared Box) ("a", f)
+   |                                                                             ^
 ```
 
 ## Objects.requireNonNull keeps the const shared capability of its argument (BIP032 round 28)
@@ -496,8 +642,12 @@ java.util.Objects.requireNonNull(f)!.v = 99
 assert(f.v == 1)
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:3:1
+   |
+ 3 | java.util.Objects.requireNonNull(f)!.v = 99
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Parallel branches cannot mutate a const shared value through Objects.requireNonNull (BIP032 round 28)
@@ -510,6 +660,16 @@ parallel (
 ) then (assert(a + c == 3 and f.v == 0))
 ```
 
-```error
-Cannot assign to field .v through const shared reference
+```diagnostic
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:4:14
+   |
+ 4 |     def a = (java.util.Objects.requireNonNull(f)!.v += 1; 1)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:5:14
+   |
+ 5 |     def c = (java.util.Objects.requireNonNull(f)!.v += 1; 2)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

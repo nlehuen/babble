@@ -15,8 +15,12 @@ def tl = java.lang.ThreadLocal of int ()
 acceptSend(tl)
 ```
 
-```error
-Type error: type argument java.lang.ThreadLocal(int) does not satisfy bound Send
+```diagnostic
+error[E0205]: Type error: type argument java.lang.ThreadLocal(int) does not satisfy bound Send
+  --> <input>:3:1
+   |
+ 3 | acceptSend(tl)
+   | ^^^^^^^^^^^^^^
 ```
 
 ## Reject capturing non-Sync StringBuilder in parallel branch
@@ -31,8 +35,18 @@ parallel (
 ) then (a + b)
 ```
 
-```error
-Parallel branch must be threadsafe: captures non-Sync variable 'sb'
+```diagnostic
+error[E0201]: Parallel branch must be threadsafe: captures non-Sync variable 'sb'
+  --> <input>:4:13
+   |
+ 4 |     def a = sb.length()
+   |             ^^^^^^^^^^^
+
+error[E0201]: Parallel branch must be threadsafe: captures non-Sync variable 'sb2'
+  --> <input>:5:13
+   |
+ 5 |     def b = sb2.length()
+   |             ^^^^^^^^^^^^
 ```
 
 ## Curated Sync AtomicInteger and ConcurrentHashMap work in parallel
@@ -78,8 +92,12 @@ def out = parallel (
 assert(out == 18)
 ```
 
-```stderr
-Warning: Identical operands on '-' ('b')
+```diagnostic
+warning[W0013]: Identical operands on '-' ('b')
+  --> <input>:5:20
+   |
+ 5 | ) then (a.get() + (b - b))
+   |                    ^^^^^ both operands of '-' are identical
 ```
 
 ## Generic record with mut field is Sync when type argument is Sync
@@ -101,8 +119,12 @@ def okSync of (U: Sync) = fn (v: U): int -> (1)
 okSync(MutHold(list(1)))
 ```
 
-```error
-Type error: type argument MutHold(list(int)) does not satisfy bound Sync
+```diagnostic
+error[E0205]: Type error: type argument MutHold(list(int)) does not satisfy bound Sync
+  --> <input>:3:1
+   |
+ 3 | okSync(MutHold(list(1)))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Checked IOException from parallel branch propagates unwrapped to catch

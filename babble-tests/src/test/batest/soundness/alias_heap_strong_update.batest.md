@@ -75,8 +75,12 @@ def test = fn volatile (): int -> (
 test()
 ```
 
-```error
-Cannot move b: variable is not unique (captured by a live closure)
+```diagnostic
+error[E0312]: Cannot move b: variable is not unique (captured by a live closure)
+  --> <input>:11:26
+   |
+11 |     def fb = freeze(move(b))
+   |                          ^
 ```
 
 ## Live closure pins base and prevents strong update from dropping alias
@@ -94,8 +98,12 @@ def test = fn volatile (b: mut shared Box): int -> (
 test(Box(10))
 ```
 
-```error
-Exclusivity error: mut target p.a aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target p.a aliases argument b
+  --> <input>:13:15
+   |
+13 |     swap(p.a, b)
+   |               ^
 ```
 
 ## In-flight closure operand pins captured local during sibling argument evaluation
@@ -110,8 +118,12 @@ def test = fn volatile (): int -> (
 test()
 ```
 
-```error
-Cannot move b: value is borrowed by an in-flight expression operand
+```diagnostic
+error[E0306]: Cannot move b: value is borrowed by an in-flight expression operand
+  --> <input>:11:64
+   |
+11 |     apply2(fn volatile (): int -> (b.x), (b.x = 2; freeze(move(b))))
+   |                                                                ^
 ```
 
 ## Locally aliased allocation demotes to SHARED and falls back to weak update
@@ -128,8 +140,12 @@ def test = fn io (b: mut shared Box) -> (
 test(Box(5))
 ```
 
-```error
-Exclusivity error: mut target q.a aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target q.a aliases argument b
+  --> <input>:13:15
+   |
+13 |     swap(q.a, b)
+   |               ^
 ```
 
 ## Loop recency summarizes prior iteration allocation and blocks strong update
@@ -152,8 +168,12 @@ def test = fn (b: mut shared Box) -> (
 test(Box(5))
 ```
 
-```error
-Exclusivity error: mut target prev!.a aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target prev!.a aliases argument b
+  --> <input>:17:27
+   |
+17 |             swap(prev!.a, b)
+   |                           ^
 ```
 
 ## Shared parameter base falls back to weak update
@@ -168,8 +188,12 @@ def test = fn (p: mut Pair, b: mut shared Box) -> (
 test(Pair(Box(1), Box(2)), Box(3))
 ```
 
-```error
-Exclusivity error: mut target p.a aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target p.a aliases argument b
+  --> <input>:11:15
+   |
+11 |     swap(p.a, b)
+   |               ^
 ```
 
 ## Multi-node branch join base falls back to weak update
@@ -185,8 +209,12 @@ def test = fn (flag: bool, b: mut shared Box) -> (
 test(true, Box(9))
 ```
 
-```error
-Exclusivity error: mut target p.a aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target p.a aliases argument b
+  --> <input>:12:15
+   |
+12 |     swap(p.a, b)
+   |               ^
 ```
 
 ## Exceptional edge before field write preserves prior alias in catch
@@ -209,8 +237,12 @@ def test = fn (flag: bool, b: mut shared Box) -> (
 test(true, Box(1))
 ```
 
-```error
-Exclusivity error: mut target p.a aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target p.a aliases argument b
+  --> <input>:18:19
+   |
+18 |         swap(p.a, b)
+   |                   ^
 ```
 
 ## Non-hermetic mut callee havocs argument and blocks freeze
@@ -227,8 +259,12 @@ def test = fn io (): shared Pair -> (
 test()
 ```
 
-```error
-Cannot move p: variable is not unique (reaches a non-unique value)
+```diagnostic
+error[E0312]: Cannot move p: variable is not unique (reaches a non-unique value)
+  --> <input>:13:17
+   |
+13 |     freeze(move(p))
+   |                 ^
 ```
 
 ## Pure internal-aliasing mut callee blocks freeze and detects field alias
@@ -244,8 +280,18 @@ def test = fn (): shared Pair -> (
 test()
 ```
 
-```error
-Cannot freeze mut shared value: value must be mut unique
+```diagnostic
+error[E0312]: Cannot freeze mut shared value: value must be mut unique
+  --> <input>:12:12
+   |
+12 |     freeze(move(p))
+   |            ^^^^^^^
+
+error[E0312]: Cannot move p: variable is not unique (mut shared)
+  --> <input>:12:17
+   |
+12 |     freeze(move(p))
+   |                 ^
 ```
 
 ## Pure internal-aliasing mut callee causes swap(p.a, p.b) exclusivity error
@@ -261,8 +307,12 @@ def test = fn io () -> (
 test()
 ```
 
-```error
-Exclusivity error: mut target p.a aliases argument p.b
+```diagnostic
+error[E0306]: Exclusivity error: mut target p.a aliases argument p.b
+  --> <input>:12:15
+   |
+12 |     swap(p.a, p.b)
+   |               ^^^
 ```
 
 ## Pure primitive-only mut callee preserves uniqueness for freeze
@@ -291,8 +341,12 @@ def bad = fn (xs: mut list of int): int -> (
 bad(list(1, 2))
 ```
 
-```error
-Cannot mutate collection while iterating over it
+```diagnostic
+error[E0303]: Cannot mutate collection while iterating over it
+  --> <input>:10:21
+   |
+10 |     for x in xs do (ys.add(x))
+   |                     ^^^^^^^^^
 ```
 
 ## Sound for-loop certification preserves ConcurrentModificationException on aliasing list parameters
@@ -385,8 +439,12 @@ def probe = fn (bag: mut Leaky, b: Box): int -> (bag.touch(); b.x)
 def bag = Leaky(); def b = Box(1); bag.add(b); probe(bag, b)
 ```
 
-```error
-Exclusivity error: mut target bag aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target bag aliases argument b
+  --> <input>:15:59
+   |
+15 | def bag = Leaky(); def b = Box(1); bag.add(b); probe(bag, b)
+   |                                                           ^
 ```
 
 ## Frame-local closure reassigning captured var to fresh object stays pure
@@ -416,8 +474,18 @@ def test = fn (p: Box): int -> (
 test(Box(1))
 ```
 
-```error
-Cannot assign to field .x through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter p (field assignment .x): mark parameter as mut p
+  --> <input>:12:5
+   |
+12 |     cur.x = 99
+   |     ^^^^^^^^^^
+
+error[E0306]: Cannot assign to field .x through const borrowed reference
+  --> <input>:12:5
+   |
+12 |     cur.x = 99
+   |     ^^^^^^^^^^
 ```
 
 ## Constant-indexed array strong update clears null and keeps distinct indices disjoint
@@ -452,8 +520,12 @@ def test = fn volatile (): int -> (
 test()
 ```
 
-```error
-Exclusivity error: mut target arr.get(0)! aliases argument arr.get(1)!
+```diagnostic
+error[E0306]: Exclusivity error: mut target arr.get(0)! aliases argument arr.get(1)!
+  --> <input>:14:23
+   |
+14 |     swap(arr.get(0)!, arr.get(1)!)
+   |                       ^^^^^^^^^^^
 ```
 
 ## Frame-local closure with branching captured-var reassignment merges parameter and fresh effects
@@ -472,8 +544,18 @@ def test = fn (flag: bool, p: Box): int -> (
 test(true, Box(2))
 ```
 
-```error
-Cannot assign to field .x through const borrowed reference
+```diagnostic
+error[E0303]: Cannot mutate parameter p (field assignment .x): mark parameter as mut p
+  --> <input>:14:5
+   |
+14 |     cur.x = 7
+   |     ^^^^^^^^^
+
+error[E0306]: Cannot assign to field .x through const borrowed reference
+  --> <input>:14:5
+   |
+14 |     cur.x = 7
+   |     ^^^^^^^^^
 ```
 
 ## Loop-allocated object captured by closure variable remaps through loop recency
@@ -532,8 +614,12 @@ def Holder = class (var a: mut Box) (
 Holder(Box(1)).test(Box(2))
 ```
 
-```error
-Exclusivity error: mut target this.a aliases argument b
+```diagnostic
+error[E0306]: Exclusivity error: mut target this.a aliases argument b
+  --> <input>:12:22
+   |
+12 |         swap(this.a, b)
+   |                      ^
 ```
 
 ## Live closure capturing nested field pins parent graph and blocks freeze
@@ -549,6 +635,10 @@ def test = fn volatile (): int -> (
 test()
 ```
 
-```error
-Cannot move p: variable is not unique (captured by a live closure)
+```diagnostic
+error[E0312]: Cannot move p: variable is not unique (captured by a live closure)
+  --> <input>:11:26
+   |
+11 |     def fp = freeze(move(p))
+   |                          ^
 ```
