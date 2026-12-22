@@ -92,8 +92,11 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 
 ### Decided (`02-decided/`)
 
-| BIP | Title | Date | Status | Summary |
-|-----|-------|------|--------|---------|
+|    BIP     |                                                                   Title                                                                    |    Date    |                            Status                            |                                                                                                                                                                                                                                                                                                                                                                                              Summary                                                                                                                                                                                                                                                                                                                                                                                               |
+|------------|--------------------------------------------------------------------------------------------------------------------------------------------|------------|--------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP077** | [Numerical ergonomics, C2-friendly loop codegen & stdlib completeness](02-decided/bip077_numerical-ergonomics-codegen-and-stdlib.md)       | 2026-12-22 | Decided (`BIP077-D1`–`D7` settled; `BIP077-P1`–`P3` planned) | Self-contained codegen, ergonomics, and stdlib improvements surfaced by `babble-llm/src/main/babble/llm/model.ba` (`BIP075`, `BIP076`): canonical C2-vectorizable `for i in lo..<hi` emission and typed JVM local slots (`[F`), path-based flow narrowing on immutable `def` field chains, `def`-level irrefutable tuple/record destructuring, `ScalarReplacePass` SROA for non-escaping `class`es (`PrefillScratch`), assignable `.at(idx)` read/write l-values on `array`/`slice`/`list`, N-D shaped `tensor.fromUnique`, implicit `: void` returns, explicit `array`/`list` bulk ops, `std/parallel` remaining primitive array overloads (`float`, `byte`, `short`, `char`, `bool`), `std/math` `float`/`fastExp`/`fma`, and `model.ba` dogfood cleanups (`qNorm`/`kNorm`, `?.`, module split). |
+| **BIP078** | [Zero-copy slices, scoped parallel borrows & specialization/BLAS-1 kernels](02-decided/bip078_slices-scoped-parallel-borrows-and-blas1.md) | 2026-12-22 | Decided (`BIP078-D1`–`D5` settled; `BIP078-P1`–`P4` planned) | Eliminates defensive copies (`snapshotHeads()`, `qCopy`), per-worker allocations, sequential scatter loops, manual `(array, offset)` pairs, and manual 4-way unrolling in parallel numerical Babble: implicit scoped `const borrowed` parallel captures for `borrowed fn threadsafe` callbacks (verified in Lean 4 `ParallelDRF.lean`), core unboxed `slice of T` (contextual keyword, always `borrowed`, SROA-scalarized), disjoint parallel `par.forEachChunkMut`, automatic `-O2` constant-argument function cloning (zero `inline` keyword), and canonical 4-way deterministic BLAS-1 `slice` intrinsics (`dot`, `axpy`, `scale`) across all 11 engines.                                                                                                                                       |
+| **BIP079** | [Existential dimension packing for generic records and classes](02-decided/bip079_existential-dim-packing-for-records.md)                  | 2026-12-22 | Decided (`BIP079-D1`–`D4` settled; `BIP079-P1`–`P3` planned) | Restores compile-time `BIP033` dimensional safety on runtime-loaded models (such as GGUF checkpoints in `babble-llm`): dedicated `_` existential wildcard (`TransformerModel of (_)` / `of (_, ...)`), lexical `.withDims(...)` opening reusing `BIP033-D4`, zero-overhead lowering over `BIP033` §9.3's hidden `final int` dim fields, and a documented path toward future path-dependent `dim` fields (`BIP079-D4`).                                                                                                                                                                                                                                                                                                                                                                             |
 
 ### In progress (`03-in-progress/`)
 
@@ -275,6 +278,9 @@ flowchart BT
     BIP074["BIP074\nJDK 25 LTS baseline"]
     BIP075["BIP075\nStreaming HTTP & DeepSeek-R1 LLM"]
     BIP076["BIP076\nHigh-level compiler & minimal native"]
+    BIP077["BIP077\nNumerical ergonomics & stdlib"]
+    BIP078["BIP078\nSlices, parallel borrows & BLAS-1"]
+    BIP079["BIP079\nExistential dim packing"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -398,6 +404,13 @@ flowchart BT
     BIP076 -.->|amends| BIP033
     BIP076 -.->|amends| BIP043
     BIP076 -.->|amends| BIP075
+    BIP077 -.->|amends| BIP020
+    BIP077 -.->|amends| BIP051
+    BIP077 -.->|amends| BIP059
+    BIP077 -.->|amends| BIP069
+    BIP078 -.->|amends| BIP043
+    BIP078 -.->|amends| BIP051
+    BIP079 -.->|amends| BIP033
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -521,6 +534,13 @@ flowchart BT
     BIP076 --> BIP042
     BIP076 --> BIP065
     BIP076 --> BIP075
+    BIP077 --> BIP061
+    BIP077 --> BIP064
+    BIP077 --> BIP076
+    BIP078 --> BIP053
+    BIP078 --> BIP063
+    BIP078 --> BIP077
+    BIP079 --> BIP076
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -531,6 +551,7 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076 implemented
     class BIP018,BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
+    class BIP077,BIP078,BIP079 decided
     class BIP015,BIP050,BIP072 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP036,BIP037,BIP039,BIP049,BIP058,BIP068 archived
     class BIP044,BIP045 reference
@@ -612,6 +633,9 @@ flowchart BT
     click BIP074 "04-implemented/bip074_upgrading-minimum-jdk-to-25.md"
     click BIP075 "04-implemented/bip075_streaming-http-and-deepseek-r1-llm-inference.md"
     click BIP076 "04-implemented/bip076_high-level-compiler-and-runtime-optimizations.md"
+    click BIP077 "02-decided/bip077_numerical-ergonomics-codegen-and-stdlib.md"
+    click BIP078 "02-decided/bip078_slices-scoped-parallel-borrows-and-blas1.md"
+    click BIP079 "02-decided/bip079_existential-dim-packing-for-records.md"
 ```
 
 ## Milestones done
