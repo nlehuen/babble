@@ -321,15 +321,15 @@ export def Framebuffer = class (
             this.wipeOld.set(i, this.pixels.get(i))
             i += 1
         )
-        # Generate jagged column offsets in 2-pixel strips (classic Doom melt look)
+        # Generate balanced jagged column offsets in 2-pixel strips (classic Doom melt look)
         var st = seed * 1664525 + 1013904223
-        var y = -(((st >>> 16) & 255) % 16)
+        var y = -(((st >>> 16) & 255) % 10)
         var x = 0
         def stripW = 2 * this.scale
         while x < this.width do (
             st = st * 1664525 + 1013904223
             def delta = (((st >>> 16) & 255) % 3) - 1
-            y = tables.clampInt(y + delta, -15, 0)
+            y = tables.clampInt(y + delta, -12, 0)
             var k = 0
             while k < stripW and x + k < this.width do (
                 this.wipeY.set(x + k, y * this.scale)
@@ -341,8 +341,8 @@ export def Framebuffer = class (
         null
     )
 
-    # Advance melt wipe by one 35 Hz tic and composite old frame melting down over current frame
-    def tickAndCompositeWipe = fn mut (): bool -> (
+    # Advance melt wipe columns by one 35 Hz tic; returns true while wipe is still active
+    def advanceWipe = fn mut (): bool -> (
         if not this.wiping then (return false)
         var done = true
         def step = 8 * this.scale
@@ -359,6 +359,18 @@ export def Framebuffer = class (
                 )
                 this.wipeY.set(x, wy)
             )
+            x += 1
+        )
+        if done then (this.wiping = false)
+        this.wiping
+    )
+
+    # Composite old melting frame over current framebuffer without advancing wipe state
+    def compositeWipe = fn mut (): void -> (
+        if not this.wiping then (return)
+        var x = 0
+        while x < this.width do (
+            def wy = this.wipeY.get(x)
             if wy < this.height then (
                 def shift = if wy < 0 then (0) else (wy)
                 var py = this.height - 1
@@ -369,7 +381,6 @@ export def Framebuffer = class (
             )
             x += 1
         )
-        if done then (this.wiping = false)
-        this.wiping
+        null
     )
 )

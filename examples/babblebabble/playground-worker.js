@@ -277,7 +277,7 @@ async function startDoomSession({ id, doomMjsUrl, doomWasmBytes, wadBytes, wadNa
           error: err && err.message ? err.message : String(err),
         });
       }
-    }, 28);
+    }, 16);
   } catch (err) {
     stopDoom();
     self.postMessage({

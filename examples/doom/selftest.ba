@@ -74,7 +74,7 @@ def runSyntheticSuite = fn io (): void -> (
     check(colors640 >= 6, "Expected rich 640x400 rendered scene, got " + colors640 + " colors")
     g.applyResolution(320, 200)
 
-    # 3. Fire pistol repeatedly at Zombieman directly ahead -> verify kill & SFX upload/play
+    # 3. Fire pistol repeatedly at Zombieman directly ahead -> verify kill, death animation & SFX
     def startBullets = g.player.ammo.get(0)
     g.handleKey(game.KEY_FIRE, true)
     var k = 0
@@ -86,6 +86,24 @@ def runSyntheticSuite = fn io (): void -> (
     check(g.player.ammo.get(0) < startBullets, "Expected ammo consumption while firing")
     check(g.player.kills >= 1, "Expected player to kill Zombieman straight ahead")
     check(host.uploadedSounds >= 1 and host.playedSounds >= 1, "Expected SFX upload and playback")
+    check(g.player.weaponTotalTics == 14, "Expected pistol weaponTotalTics=14, got " + g.player.weaponTotalTics)
+    # Verify dead Zombieman starts on death frame 'H' and progresses smoothly to corpse 'L'
+    var zIdx = -1
+    var mi = 0
+    while mi < g.level!.mobjs.size() do (
+        if g.level!.mobjs.get(mi).kind == t.MobjKind.ZOMBIEMAN then (
+            zIdx = mi
+            break
+        )
+        mi += 1
+    )
+    check(zIdx >= 0 and g.level!.mobjs.get(zIdx).frameChar == 'H', "Expected dead Zombieman to start death sequence at 'H'")
+    var dTic = 0
+    while dTic < 25 do (
+        g.tickOne()
+        dTic += 1
+    )
+    check(g.level!.mobjs.get(zIdx).frameChar == 'L', "Expected dead Zombieman to finish death sequence at 'L'")
 
     # 4. Walk forward toward manual door (x=256) and press Use to open it
     def xBefore = g.player.x
@@ -149,16 +167,17 @@ def runSyntheticSuite = fn io (): void -> (
     g.tickOne()
     g.handleKey(game.KEY_ESC, false)
 
-    # 8. Exit level -> Intermission -> E1M2 transition
+    # 8. Exit level -> Intermission -> E1M2 transition (including melt wipe completion)
     g.level!.exitRequested = 1
     g.tickOne()
     check(g.screen == t.GameScreen.INTERMISSION, "Expected intermission screen after exit")
     g.renderAndPresent()
     k = 0
-    while k < 25 do (
+    while k < 80 do (
         g.tickOne()
         k += 1
     )
+    check(not g.frame.wiping, "Expected screen melt wipe to finish within 80 tics")
     g.handleKey(game.KEY_ENTER, true)
     g.tickOne()
     g.handleKey(game.KEY_ENTER, false)

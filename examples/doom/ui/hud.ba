@@ -117,7 +117,84 @@ def selectFacePatchName = fn (player: t.Player): string -> (
     "STFST" + pain + player.faceLookDir
 )
 
-# Draw the first-person weapon sprite overlay above the status bar
+# Select weapon animation frame character based on monotonic elapsed tics in the current shot
+def selectWeaponFrame = fn (player: t.Player, tick: int): char -> (
+    if player.weaponState != 3 then (
+        if player.curWeapon == t.WeaponKind.CHAINSAW then (
+            if (tick & 4) == 0 then ('C') else ('D')
+        ) else (
+            'A'
+        )
+    ) else (
+        def total = if player.weaponTotalTics > 0 then (player.weaponTotalTics) else (1)
+        def elapsed = tables.clampInt(total - player.weaponTics, 0, total)
+        match player.curWeapon
+            case t.WeaponKind.FIST then (
+                if elapsed < 4 then ('B') else if elapsed < 8 then ('C') else if elapsed < 12 then ('D') else if elapsed < 15 then ('C') else ('B')
+            )
+            case t.WeaponKind.CHAINSAW then (
+                if (elapsed & 4) == 0 then ('A') else ('B')
+            )
+            case t.WeaponKind.PISTOL then (
+                if elapsed < 4 then ('B') else if elapsed < 9 then ('C') else if elapsed < 12 then ('D') else ('B')
+            )
+            case t.WeaponKind.SHOTGUN then (
+                if elapsed < 6 then ('A') else if elapsed < 11 then ('B') else if elapsed < 16 then ('C') else if elapsed < 21 then ('D') else if elapsed < 26 then ('C') else if elapsed < 31 then ('B') else ('A')
+            )
+            case t.WeaponKind.CHAINGUN then (
+                if (player.refire & 1) == 1 then ('A') else ('B')
+            )
+            case t.WeaponKind.ROCKET then (
+                if elapsed < 14 then ('B') else ('A')
+            )
+            case t.WeaponKind.PLASMA then (
+                if elapsed >= 3 and not player.attackDown then ('B') else ('A')
+            )
+            case t.WeaponKind.BFG then (
+                if elapsed < 16 then ('A') else if elapsed < 26 then ('B') else if elapsed < 31 then ('C') else ('A')
+            )
+    )
+)
+
+# Select optional fullbright muzzle flash sprite prefix & frame character for the current shot
+def selectFlashPrefix = fn (w: t.WeaponKind): string -> (
+    match w
+        case t.WeaponKind.PISTOL then ("PISF")
+        case t.WeaponKind.SHOTGUN then ("SHTF")
+        case t.WeaponKind.CHAINGUN then ("CHGF")
+        case t.WeaponKind.ROCKET then ("MISF")
+        case t.WeaponKind.PLASMA then ("PLSF")
+        case t.WeaponKind.BFG then ("BFGF")
+        else ("")
+)
+
+def selectFlashFrame = fn (player: t.Player): char -> (
+    if player.weaponState != 3 then (return ' ')
+    def total = if player.weaponTotalTics > 0 then (player.weaponTotalTics) else (1)
+    def elapsed = tables.clampInt(total - player.weaponTics, 0, total)
+    match player.curWeapon
+        case t.WeaponKind.PISTOL then (
+            if elapsed < 4 then ('A') else (' ')
+        )
+        case t.WeaponKind.SHOTGUN then (
+            if elapsed < 3 then ('A') else if elapsed < 6 then ('B') else (' ')
+        )
+        case t.WeaponKind.CHAINGUN then (
+            if elapsed < 3 then (if (player.refire & 1) == 1 then ('A') else ('B')) else (' ')
+        )
+        case t.WeaponKind.ROCKET then (
+            if elapsed < 3 then ('A') else if elapsed < 6 then ('B') else if elapsed < 9 then ('C') else if elapsed < 12 then ('D') else (' ')
+        )
+        case t.WeaponKind.PLASMA then (
+            if elapsed < 3 then (if (player.refire & 1) == 1 then ('A') else ('B')) else (' ')
+        )
+        case t.WeaponKind.BFG then (
+            if elapsed >= 16 and elapsed < 21 then ('A') else if elapsed >= 21 and elapsed < 26 then ('B') else (' ')
+        )
+        else (' ')
+)
+
+# Draw the first-person weapon sprite overlay (and optional fullbright muzzle flash) above the status bar
 export def renderWeapon = fn (
     frame: mut shared fb.Framebuffer,
     res: mut shared assets.Assets,
@@ -136,15 +213,11 @@ export def renderWeapon = fn (
         case t.WeaponKind.PLASMA then ("PLSG")
         case t.WeaponKind.BFG then ("BFGG")
 
-    def frameCh = if firing then (
-        if (tick & 2) == 0 then ('B') else ('C')
-    ) else if player.curWeapon == t.WeaponKind.CHAINSAW then (
-        if (tick & 4) == 0 then ('C') else ('D')
-    ) else (
-        'A'
-    )
-
+    def frameCh = selectWeaponFrame(player, tick)
     var patchOpt = res.getSpritePatch(prefix, frameCh, 0)
+    if patchOpt == null and frameCh != 'B' then (
+        patchOpt = res.getSpritePatch(prefix, 'B', 0)
+    )
     if patchOpt == null then (
         patchOpt = res.getSpritePatch(prefix, 'A', 0)
     )
@@ -166,6 +239,22 @@ export def renderWeapon = fn (
     def drawX = if p.leftOffset < 0 then (bobX) else (160 + bobX)
     def drawY = if p.topOffset < 0 then (bobY) else (168 + bobY)
     frame.drawWeaponPatch320(p, drawX, drawY, cm)
+
+    # Fullbright muzzle flash overlay (PISF/SHTF/CHGF/MISF/PLSF/BFGF)
+    def flashFrame = selectFlashFrame(player)
+    if flashFrame != ' ' then (
+        def flashPrefix = selectFlashPrefix(player.curWeapon)
+        if flashPrefix.length() == 4 then (
+            def flashOpt = res.getSpritePatch(flashPrefix, flashFrame, 0)
+            if flashOpt != null then (
+                def fp = flashOpt
+                def flashCm = res.getColormap(if invuln then (32) else (0))
+                def fx = if fp.leftOffset < 0 then (bobX) else (160 + bobX)
+                def fy = if fp.topOffset < 0 then (bobY) else (168 + bobY)
+                frame.drawWeaponPatch320(fp, fx, fy, flashCm)
+            )
+        )
+    )
     null
 )
 

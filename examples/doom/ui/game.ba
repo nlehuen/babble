@@ -403,6 +403,13 @@ export def DoomGame = class (
     def tickOne = fn mut shared io (): void -> (
         this.tickCount += 1
 
+        # Pause gameplay simulation while a screen melt wipe is transitioning
+        if this.frame.wiping then (
+            this.frame.advanceWipe()
+            this.input.clearEdges()
+            return
+        )
+
         if this.input.menuToggle then (
             if this.menuOpen then (
                 if this.menuPage > 0 then (
@@ -601,7 +608,7 @@ export def DoomGame = class (
             this.renderMenuOverlay()
         )
         if this.frame.wiping then (
-            this.frame.tickAndCompositeWipe()
+            this.frame.compositeWipe()
         )
         def palIdx = if this.screen == t.GameScreen.PLAYING then (
             hud.selectPaletteIndex(this.player, this.res.paletteCount())
