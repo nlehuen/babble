@@ -17,6 +17,7 @@ export def K_NULLABLE: int? = 42
 ## Intra-module scalar, half-float, string, null, and enum def folding across functions
 
 ```babble
+# skip interpreter-lean: unsupported: float16 and bfloat16 scalars
 def Palette = enum ( def RED; def GREEN )
 def K_INT: int = 64
 def K_F16: float16 = 1.5f16

@@ -106,3 +106,28 @@ def unb64 = text.decodeBase64("TWE=")
 assert(unb64 != null and text.decodeUtf8(unb64) == "Ma")
 assert(text.decodeBase64("!!!") == null)
 ```
+
+## StringBuilder lifecycle and text edge branches
+
+```babble
+def text = import("std/text")
+def sb = text.stringBuilder(32)
+assert(sb.isEmpty() and sb.length() == 0)
+sb.append("hi")
+assert(not sb.isEmpty() and sb.length() == 2)
+sb.clear()
+assert(sb.isEmpty() and sb.toString() == "")
+assert(text.join(list of string(), ",") == "")
+assert(text.padLeft("abcd", 2, '0') == "abcd" and text.padRight("abcd", 2, '0') == "abcd")
+```
+
+## Lossy decode, trimmed float parse, and empty codec inputs
+
+```babble
+def text = import("std/text")
+def bad = array of byte(1)
+bad.set(0, byte(-1))
+assert(text.decodeUtf8Lossy(bad) == "\uFFFD")
+assert(text.parseDouble(" 2.5 ") == 2.5 and text.parseFloat(" 1.25 ") == 1.25f)
+assert(text.encodeHex(array of byte(0)) == "" and text.encodeBase64(array of byte(0)) == "")
+```

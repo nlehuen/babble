@@ -219,69 +219,18 @@ final class InterpreterTensorOps {
             case OP_MATMUL_ACCUM ->
                     TensorRuntimeBridge.matmulAccum(
                             (Tensor) recv, (Tensor) args[0], plan.accumDtypeName());
-            case OP_MATMUL_MULTI -> {
-                Tensor[] weights = new Tensor[args.length];
-                for (int i = 0; i < args.length; i++) {
-                    weights[i] = (Tensor) args[i];
-                }
-                yield TensorRuntimeBridge.matmulMulti(
-                        weights, (Tensor) recv, plan.accumDtypeName());
-            }
-            case OP_MATMUL_MULTI_GET -> ((Tensor[]) recv)[((Number) args[0]).intValue()];
+            case OP_MATMUL_MULTI,
+                    OP_MATMUL_MULTI_GET,
+                    OP_RMS_NORM,
+                    OP_RMS_NORM_DIV,
+                    OP_LAYER_NORM,
+                    OP_SOFTMAX,
+                    OP_HOIST_CONTIG_FLOAT,
+                    OP_GET_HOISTED_FLOAT ->
+                    throw new IllegalStateException(
+                            "Optimizer-only tensor op in interpreter: " + plan.kind());
             case OP_DOT -> ((Tensor) recv).dot((Tensor) args[0]);
             case OP_DOT_SCALAR -> ((Tensor) recv).dotScalar((Tensor) args[0]);
-            case OP_RMS_NORM, OP_RMS_NORM_DIV ->
-                    TensorRuntimeBridge.rmsNorm(
-                            (Tensor) recv,
-                            (Tensor) args[0],
-                            ((Number) args[1]).doubleValue(),
-                            plan.resolvedAxes(),
-                            plan.keepDims(),
-                            "addsOne".equals(plan.opDetail()),
-                            plan.kind() == TensorCallPlan.OpKind.OP_RMS_NORM_DIV);
-            case OP_LAYER_NORM ->
-                    TensorRuntimeBridge.layerNorm(
-                            (Tensor) recv,
-                            (Tensor) args[0],
-                            (Tensor) args[1],
-                            ((Number) args[2]).doubleValue(),
-                            plan.resolvedAxes(),
-                            plan.keepDims(),
-                            "div".equals(plan.opDetail()));
-            case OP_SOFTMAX ->
-                    TensorRuntimeBridge.softmax(
-                            (Tensor) recv, plan.resolvedAxes(), plan.keepDims());
-            case OP_HOIST_CONTIG_FLOAT -> {
-                int rank =
-                        plan.resolvedAxes() != null && plan.resolvedAxes().length > 0
-                                ? plan.resolvedAxes()[0]
-                                : 1;
-                yield TensorRuntimeBridge.hoistContigFloat((Tensor) recv, rank);
-            }
-            case OP_GET_HOISTED_FLOAT -> {
-                int arity =
-                        plan.resolvedAxes() != null && plan.resolvedAxes().length > 0
-                                ? plan.resolvedAxes()[0]
-                                : 1;
-                float[] arr = (float[]) recv;
-                Tensor t = (Tensor) args[0];
-                if (arity == 2) {
-                    int r = ((Number) args[1]).intValue();
-                    int c = ((Number) args[2]).intValue();
-                    int dim0 = ((Number) args[3]).intValue();
-                    int dim1 = ((Number) args[4]).intValue();
-                    if (arr != null && r >= 0 && r < dim0 && c >= 0 && c < dim1) {
-                        yield arr[r * dim1 + c];
-                    }
-                    yield t.getFloat2D(r, c);
-                }
-                int idx = ((Number) args[1]).intValue();
-                int dim0 = ((Number) args[2]).intValue();
-                if (arr != null && idx >= 0 && idx < dim0) {
-                    yield arr[idx];
-                }
-                yield t.getFloat1D(idx);
-            }
             // Builder methods
             case BUILDER_FILL -> ((TensorBuilder) recv).fill(args[0]);
             case BUILDER_SET -> {

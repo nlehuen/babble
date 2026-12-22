@@ -54,29 +54,45 @@ public final class SpinPool {
     private volatile int activeWorkers;
 
     private SpinPool() {
-        int avail = Math.max(1, Runtime.getRuntime().availableProcessors());
-        int defaultThreads =
-                avail >= 16 ? (avail * 3) / 4 : (avail >= 4 ? Math.max(1, avail / 2) : avail);
-        int override = parsePositiveIntProp("babble.vector.threads");
-        int decOverride = parsePositiveIntProp("babble.vector.decodeThreads");
-        int preOverride = parsePositiveIntProp("babble.vector.prefillThreads");
-
-        int dec = decOverride > 0 ? decOverride : (override > 0 ? override : defaultThreads);
-        int nativeDecDefault = avail >= 16 ? avail / 2 : defaultThreads;
-        int nativeDec =
-                decOverride > 0 ? decOverride : (override > 0 ? override : nativeDecDefault);
-        int pre = preOverride > 0 ? preOverride : (override > 0 ? override : defaultThreads);
-        this.decodeThreads = Math.max(1, Math.min(avail, dec));
-        this.nativeDecodeThreads = Math.max(1, Math.min(avail, nativeDec));
-        this.prefillThreads = Math.max(1, Math.min(avail, pre));
-        this.maxThreads = avail;
-
-        this.workers = new SpinWorker[Math.max(0, maxThreads - 1)];
-        this.parked = new AtomicIntegerArray(maxThreads);
+        this(
+                Math.max(1, Runtime.getRuntime().availableProcessors()),
+                System.getProperty("babble.vector.threads"),
+                System.getProperty("babble.vector.decodeThreads"),
+                System.getProperty("babble.vector.prefillThreads"));
     }
 
-    private static int parsePositiveIntProp(String key) {
-        String v = System.getProperty(key);
+    SpinPool(int avail, String allProp, String decProp, String preProp) {
+        int clampedAvail = Math.max(1, avail);
+        int[] counts = resolveThreadCounts(clampedAvail, allProp, decProp, preProp);
+        this.decodeThreads = counts[0];
+        this.nativeDecodeThreads = counts[1];
+        this.prefillThreads = counts[2];
+        this.maxThreads = clampedAvail;
+
+        this.workers = new SpinWorker[clampedAvail - 1];
+        this.parked = new AtomicIntegerArray(clampedAvail);
+    }
+
+    static int[] resolveThreadCounts(int avail, String allProp, String decProp, String preProp) {
+        int defaultThreads =
+                avail >= 16 ? (avail * 3) / 4 : (avail >= 4 ? Math.max(1, avail / 2) : avail);
+        int override = parsePositiveInt(allProp);
+        int decOverride = parsePositiveInt(decProp);
+        int preOverride = parsePositiveInt(preProp);
+        int nativeDecDefault = avail >= 16 ? avail / 2 : defaultThreads;
+        int dec = pickPositive(decOverride, override, defaultThreads);
+        int nativeDec = pickPositive(decOverride, override, nativeDecDefault);
+        int pre = pickPositive(preOverride, override, defaultThreads);
+        return new int[] {
+            Math.min(avail, dec), Math.min(avail, nativeDec), Math.min(avail, pre),
+        };
+    }
+
+    private static int pickPositive(int specific, int general, int fallback) {
+        return Math.max(1, specific > 0 ? specific : (general > 0 ? general : fallback));
+    }
+
+    static int parsePositiveInt(String v) {
         if (v == null || v.isBlank()) {
             return -1;
         }

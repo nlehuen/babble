@@ -94,3 +94,31 @@ print("ok")
 ```stdout
 ok
 ```
+
+## SysErrorKind enum lookup, default RNGs, and MemoryBuffer bounds
+
+```babble
+def s = import("std/sys")
+for k in list("PERMISSION_DENIED", "NOT_FOUND", "EXEC_FAILED", "INVALID_ARGUMENT", "UNSUPPORTED", "OTHER") do (
+    assert(s.SysErrorKind.valueOf(k)!.name == k)
+)
+def l = s.Lcg32()
+def r = s.Rng()
+var ok = true
+for _ in 0..<16 do (def v = l.nextDouble(); if v < 0.0 or v >= 1.0 then (ok = false))
+assert(ok and l.nextRange(1.0, 5.0) >= 1.0 and r.nextDouble() >= 0.0)
+```
+
+## SystemAllocator explicit align, free, BumpArena reset, and negative index OOB
+
+```babble
+def s = import("std/sys")
+def a = s.SystemAllocator()
+def b = a.alloc(8, 16)
+def badGet = try (b.getByte(-1); false) catch _ (true)
+def badSet = try (b.setByte(-1, byte(0)); false) catch _ (true)
+def g = a.realloc(move(b), 16, 16)
+def ar = s.BumpArena(move(g))
+ar.allocOffset(4, 4); assert(ar.used() == 4); ar.reset(); assert(ar.used() == 0)
+assert(badGet and badSet)
+```

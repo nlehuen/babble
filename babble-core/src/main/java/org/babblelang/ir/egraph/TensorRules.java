@@ -3,6 +3,7 @@ package org.babblelang.ir.egraph;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.IntPredicate;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.runtime.jvm.BFloat16;
 import org.babblelang.runtime.jvm.Float16;
@@ -988,7 +989,7 @@ public final class TensorRules {
         }
         int xRank = xDims.size();
         if (xRank == 1 && (axes.isEmpty() || (axes.size() == 1 && axes.get(0) == 0))) {
-            WeightMatch w1 = unwrapAddsOneIf1D(g, wExprClass, allowAddsOne);
+            WeightMatch w1 = unwrapAddsOne(g, wExprClass, allowAddsOne, id -> hasRank(g, id, 1));
             if (w1 != null && matchesDimIfStatic(g, w1.weightClass(), 0, xDims.get(0))) {
                 return w1;
             }
@@ -1004,7 +1005,9 @@ public final class TensorRules {
                     if (wn.op() == ENode.Op.TENSOR_UNSQUEEZE) {
                         TensorInfo wi = infoOf(wn);
                         if (wi != null && wi.axes().size() == 1 && wi.axes().get(0) == 1) {
-                            WeightMatch inner = unwrapAddsOneIf1D(g, wn.child(0), allowAddsOne);
+                            WeightMatch inner =
+                                    unwrapAddsOne(
+                                            g, wn.child(0), allowAddsOne, id -> hasRank(g, id, 1));
                             if (inner != null
                                     && matchesDimIfStatic(
                                             g, inner.weightClass(), 0, xDims.get(0))) {
@@ -1014,7 +1017,9 @@ public final class TensorRules {
                         }
                     }
                 }
-                WeightMatch col = unwrapAddsOneIfCol2D(g, wExprClass, allowAddsOne);
+                WeightMatch col =
+                        unwrapAddsOne(
+                                g, wExprClass, allowAddsOne, id -> has2DShapeUnitAxis(g, id, 1));
                 if (col != null && matchesDimIfStatic(g, col.weightClass(), 0, xDims.get(0))) {
                     return col;
                 }
@@ -1025,7 +1030,9 @@ public final class TensorRules {
                     if (wn.op() == ENode.Op.TENSOR_UNSQUEEZE) {
                         TensorInfo wi = infoOf(wn);
                         if (wi != null && wi.axes().size() == 1 && wi.axes().get(0) == 0) {
-                            WeightMatch inner = unwrapAddsOneIf1D(g, wn.child(0), allowAddsOne);
+                            WeightMatch inner =
+                                    unwrapAddsOne(
+                                            g, wn.child(0), allowAddsOne, id -> hasRank(g, id, 1));
                             if (inner != null
                                     && matchesDimIfStatic(
                                             g, inner.weightClass(), 0, xDims.get(1))) {
@@ -1035,11 +1042,14 @@ public final class TensorRules {
                         }
                     }
                 }
-                WeightMatch w1 = unwrapAddsOneIf1D(g, wExprClass, allowAddsOne);
+                WeightMatch w1 =
+                        unwrapAddsOne(g, wExprClass, allowAddsOne, id -> hasRank(g, id, 1));
                 if (w1 != null && matchesDimIfStatic(g, w1.weightClass(), 0, xDims.get(1))) {
                     return w1;
                 }
-                WeightMatch row = unwrapAddsOneIfRow2D(g, wExprClass, allowAddsOne);
+                WeightMatch row =
+                        unwrapAddsOne(
+                                g, wExprClass, allowAddsOne, id -> has2DShapeUnitAxis(g, id, 0));
                 if (row != null && matchesDimIfStatic(g, row.weightClass(), 1, xDims.get(1))) {
                     return row;
                 }
@@ -1062,7 +1072,8 @@ public final class TensorRules {
         return actual < 0 || actual == expectedDim;
     }
 
-    private static WeightMatch unwrapAddsOneIf1D(EGraphView g, int wClass, boolean allowAddsOne) {
+    private static WeightMatch unwrapAddsOne(
+            EGraphView g, int wClass, boolean allowAddsOne, IntPredicate shapeMatches) {
         if (allowAddsOne) {
             for (ENode n : g.nodesIn(wClass)) {
                 if (n.op() != ENode.Op.TENSOR_ADD) continue;
@@ -1071,60 +1082,13 @@ public final class TensorRules {
                 for (int side = 0; side < 2; side++) {
                     int base = n.child(side);
                     int scalar = n.child(1 - side);
-                    if (isOneScalar(g, scalar) && hasRank(g, base, 1)) {
+                    if (isOneScalar(g, scalar) && shapeMatches.test(base)) {
                         return new WeightMatch(base, true);
                     }
                 }
             }
         }
-        if (hasRank(g, wClass, 1)) {
-            return new WeightMatch(wClass, false);
-        }
-        return null;
-    }
-
-    private static WeightMatch unwrapAddsOneIfCol2D(
-            EGraphView g, int wClass, boolean allowAddsOne) {
-        if (allowAddsOne) {
-            for (ENode n : g.nodesIn(wClass)) {
-                if (n.op() != ENode.Op.TENSOR_ADD) continue;
-                TensorInfo ai = infoOf(n);
-                if (ai != null && ai.hasCustomBroadcast()) continue;
-                for (int side = 0; side < 2; side++) {
-                    int base = n.child(side);
-                    int scalar = n.child(1 - side);
-                    if (isOneScalar(g, scalar) && has2DShapeUnitAxis(g, base, 1)) {
-                        return new WeightMatch(base, true);
-                    }
-                }
-            }
-        }
-        if (has2DShapeUnitAxis(g, wClass, 1)) {
-            return new WeightMatch(wClass, false);
-        }
-        return null;
-    }
-
-    private static WeightMatch unwrapAddsOneIfRow2D(
-            EGraphView g, int wClass, boolean allowAddsOne) {
-        if (allowAddsOne) {
-            for (ENode n : g.nodesIn(wClass)) {
-                if (n.op() != ENode.Op.TENSOR_ADD) continue;
-                TensorInfo ai = infoOf(n);
-                if (ai != null && ai.hasCustomBroadcast()) continue;
-                for (int side = 0; side < 2; side++) {
-                    int base = n.child(side);
-                    int scalar = n.child(1 - side);
-                    if (isOneScalar(g, scalar) && has2DShapeUnitAxis(g, base, 0)) {
-                        return new WeightMatch(base, true);
-                    }
-                }
-            }
-        }
-        if (has2DShapeUnitAxis(g, wClass, 0)) {
-            return new WeightMatch(wClass, false);
-        }
-        return null;
+        return shapeMatches.test(wClass) ? new WeightMatch(wClass, false) : null;
     }
 
     private static boolean hasRank(EGraphView g, int classId, int expectedRank) {

@@ -461,10 +461,12 @@ final class ModuleConstFolder {
             return null;
         }
         String jvmName = ecr.externalEnumJvmName();
-        if (ecr.classId() >= 0) {
-            HirClass cls = module.clazz(ecr.classId());
-            if (cls == null
-                    || !cls.isEnum()
+        HirClass cls =
+                ecr.classId() >= 0
+                        ? module.clazz(ecr.classId())
+                        : HirEnumOpt.findEnumClass(module, ecr.typeId());
+        if (cls != null) {
+            if (!cls.isEnum()
                     || cls.isObject()
                     || !cls.hasCompiledClass()
                     || cls.jvmName() == null) {
@@ -473,21 +475,10 @@ final class ModuleConstFolder {
             if (jvmName == null) {
                 jvmName = cls.jvmName();
             }
-        } else {
-            HirClass cls = HirEnumOpt.findEnumClass(module, ecr.typeId());
-            if (cls != null) {
-                if (!cls.isEnum()
-                        || cls.isObject()
-                        || !cls.hasCompiledClass()
-                        || cls.jvmName() == null) {
-                    return null;
-                }
-                if (jvmName == null) {
-                    jvmName = cls.jvmName();
-                }
-            } else if (jvmName == null) {
-                jvmName = module.allClassJvmNames().get(ecr.typeId());
-            }
+        } else if (ecr.classId() >= 0) {
+            return null;
+        } else if (jvmName == null) {
+            jvmName = module.allClassJvmNames().get(ecr.typeId());
         }
         if (jvmName == null) {
             return null;

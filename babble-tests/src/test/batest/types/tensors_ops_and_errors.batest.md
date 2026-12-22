@@ -576,3 +576,187 @@ print("" + int(m.sum(0, false).get(1)) + "," + int(n.sum().item() * 10.0f))
 ```stdout
 12,183
 ```
+
+## -O2 tensor E-graph return tail, CSE, and unary/reduce lowering (`BIP076-I3`)
+
+```babble
+def fRet = fn (x: tensor of (float, 2, 2)) -> (
+    def y = x.transpose(0, 1).transpose(0, 1)
+    return (y.silu() + y.abs()) + (-y)
+)
+def fRed = fn (x: tensor of (float, 2, 2)) -> (return x.transpose(0, 1).transpose(0, 1).sum(0, false))
+def m = (tensor of (float, 2, 2)).of(1.0f, -2.0f, 3.0f, -4.0f)
+assert(fRed(m).get(0) == 4.0f and fRet(m).get(0, 0) > 0.7f)
+```
+
+## -O2 tensor E-graph 2D axis-1 RMSNorm (`BIP076-I3`)
+
+```babble
+def rmsAx1 = fn (x: tensor of (float, dyn, dyn), w: tensor of (float, dyn)) -> (
+    def inv = (1.0e-5f + (x * x).mean(1, true)).rsqrt()
+    (x * inv) * (1.0f + w).unsqueeze(0)
+)
+def x = (tensor of (float, 2, 3)).of(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f)
+assert(rmsAx1(x, tensor.of(0.5f, 1.0f, 1.5f)).get(0, 0) > 0.0f)
+```
+
+## -O2 tensor E-graph 2D LayerNorm div (`BIP076-I3`)
+
+```babble
+def lnDiv = fn (x: tensor of (float, dyn, dyn)) -> (
+    def d = x - x.mean(1, true)
+    d / ((d * d).mean(1, true) + 1.0e-5f).sqrt()
+)
+def x = (tensor of (float, 2, 3)).of(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f)
+assert(lnDiv(x).get(0, 2) > 1.0f)
+```
+
+## -O2 tensor E-graph long scalar-matmul and associativity (`BIP076-I3`)
+
+```babble
+def lmm = fn (a: tensor of (long, 2, 2), b: tensor of (long, 2, 2)): tensor of (long, 2, 2) -> (
+    (2L * a).matmul(b) + a.matmul(b * 3L)
+)
+def la = (tensor of (long, 2, 2)).of(1L, 2L, 3L, 4L)
+assert(lmm(la, la).get(0, 0) == 35L)
+```
+
+## Tensor transpose rejects more than 2 arguments
+
+```babble
+def x = (tensor of (float, 2, 2)).ones()
+x.transpose(0, 1, 2)
+```
+
+```error
+Wrong number of arguments for tensor.transpose: expected 0..2, got 3
+```
+
+## Unknown member on tensor reports type error
+
+```babble
+def x = (tensor of (float, 2, 2)).ones()
+x.noSuchMethod()
+```
+
+```error
+No such member in tensor of (float, 2, 2): noSuchMethod
+```
+
+## -O1 tensor LICM inclusive, stepped, aliased, non-zero start, and record field targets (`BIP076-I4`)
+
+```babble
+def Holder = record (t: tensor of (float, dyn))
+def run = fn (h: Holder): float -> (
+    def t = h.t; def n = t.dim(0); var acc = 0.0f
+    for i in 0..t.dim(0) - 1 do (acc += t.get(i))
+    for i in (1..<n).step(2) do (acc += h.t.get(i))
+    for j in 0L..<2L do (acc += t.get(int(j)))
+    acc
+)
+assert(run(Holder((tensor of (float, 4)).of(1.0f, 2.0f, 3.0f, 4.0f))) == 19.0f)
+```
+
+## -O1 tensor LICM reuse barrier and negative-start loop parity (`BIP076-I4`)
+
+```babble
+def run = fn (t: tensor of (float, dyn)): float -> (
+    var acc = 0.0f
+    for i in -2..<0 do (acc += t.get(i))
+    for i in 0..<t.dim(0) do (
+        def tmp = ((tensor of (float, 2)).ones() + 1.0f) * 2.0f
+        acc += t.get(i) + tmp.get(0)
+    )
+    acc
+)
+assert(run((tensor of (float, 2)).of(1.0f, 3.0f)) == 16.0f)
+```
+
+## -O2 tensor E-graph unary, binary, and reduction lowering coverage (`BIP076-I3`)
+
+```babble
+def f = fn (x: tensor of (float, 2, 2)) -> (
+    def y = x.transpose(0, 1).transpose(0, 1)
+    def a = (y.exp().log().sqrt().rsqrt().sigmoid().gelu() - y) / (y.abs() + 1.0f)
+    return a.max(y).min(y).mean(0, false).sum().item() + y.max(0, false).sum().item()
+)
+assert(f((tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)) > 0.0f)
+```
+
+## -O2 tensor E-graph 2D softmax axis-0 (`BIP076-I3`)
+
+```babble
+def sm0 = fn (x: tensor of (float, dyn, dyn)) -> (
+    def e = (x - x.max(0, true)).exp(); e / e.sum(0, true)
+)
+assert(sm0((tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)).sum().item() > 1.99f)
+```
+
+## -O2 tensor E-graph LayerNorm div with affine (`BIP076-I3`)
+
+```babble
+def lnA = fn (x: tensor of (float, dyn, dyn), w: tensor of (float, dyn), b: tensor of (float, dyn)) -> (
+    def d = x - x.mean(1, true)
+    ((d / (1.0e-5f + (d * d).mean(1, true)).sqrt()) * w.unsqueeze(0)) + b.unsqueeze(0)
+)
+def x = (tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)
+assert(lnA(x, tensor.of(1.0f, 1.0f), tensor.of(0.5f, 0.5f)).get(0, 0) < 0.0f)
+```
+
+## -O2 sibling matmul with complex weight and intervening defs (`BIP076-I3`)
+
+```babble
+def proj = fn (a: tensor of (float, 2, 2), b: tensor of (float, 2, 2), x: tensor of (float, 2)) -> (
+    def q = a.transpose(0, 1).matmul(x); def tag = x.dim(0) + 1
+    def k = b.transpose(0, 1).matmul(x); def d = q + k; def v = a.matmul(x)
+    d.get(0) + v.get(0) + float(tag)
+)
+def w = (tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)
+assert(proj(w, w, tensor.of(1.0f, 1.0f)) == 14.0f)
+```
+
+## -O2 tensor E-graph Gemma 1+w RMSNorm on double (`BIP076-I3`)
+
+```babble
+def rD = fn (x: tensor of (double, 2), w: tensor of (double, 2)) -> ((x * ((x * x).mean() + 1e-5).rsqrt()) * (w + 1.0))
+assert(rD(tensor.of(1.0, 3.0), tensor.of(0.5, 0.5)).get(0) > 0.0)
+```
+
+## -O2 tensor E-graph Gemma 1+w RMSNorm on float16 (`BIP076-I3`)
+
+```babble
+def rH = fn (x: tensor of (float16, 2), w: tensor of (float16, 2)) -> ((x * ((x * x).mean() + 1e-3f16).rsqrt()) * (w + 1.0f16))
+assert(rH(tensor.of(1.0f16, 3.0f16), tensor.of(0.5f16, 0.5f16)).get(0) > 0.0f16)
+```
+
+## -O2 tensor E-graph Gemma 1+w RMSNorm on bfloat16 (`BIP076-I3`)
+
+```babble
+def rB = fn (x: tensor of (bfloat16, 2), w: tensor of (bfloat16, 2)) -> ((x * ((x * x).mean() + 1e-3bf16).rsqrt()) * (w + 1.0bf16))
+assert(rB(tensor.of(1.0bf16, 3.0bf16), tensor.of(0.5bf16, 0.5bf16)).get(0) > 0.0bf16)
+```
+
+## -O2 tensor E-graph 2D static col weight on axis-0 RMSNorm (`BIP076-I3`)
+
+```babble
+def rCol = fn (x: tensor of (float, dyn, dyn), w: tensor of (float, dyn, 1)) -> ((x * ((x * x).mean(0, true) + 1e-5f).rsqrt()) * (w + 1.0f))
+assert(rCol((tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f), (tensor of (float, 2, 1)).ones()).get(0, 0) > 0.0f)
+```
+
+## -O2 tensor E-graph 2D static row weight on axis-1 RMSNorm (`BIP076-I3`)
+
+```babble
+def rRow = fn (x: tensor of (float, dyn, dyn), w: tensor of (float, 1, dyn)) -> ((x * ((x * x).mean(1, true) + 1e-5f).rsqrt()) * (w + 1.0f))
+assert(rRow((tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f), (tensor of (float, 1, 2)).ones()).get(0, 0) > 0.0f)
+```
+
+## -O2 tensor E-graph shared DAG CSE and sum/mean/max reduction lowering (`BIP076-I3`)
+
+```babble
+def f = fn (x: tensor of (float, 2, 2)) -> (
+    def y = x.transpose(0, 1).transpose(0, 1)
+    def s = y.sum(0, false) + y.mean(0, false) + y.max(0, false)
+    s.get(0) + s.get(1)
+)
+assert(f((tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)) == 22.0f)
+```

@@ -1586,13 +1586,10 @@ final class DispatchTargetDeriver {
             return false;
         }
         Type t = Type.unrefined(exportType);
-        if (t == null) {
-            return false;
-        }
         if (PrimitiveKind.of(t).isPrimitive()) {
-            return !(rawConst instanceof ModuleDescriptor.ExportedNullConstant)
-                    && !(rawConst instanceof ModuleDescriptor.ExportedEnumConstant)
-                    && !(rawConst instanceof String);
+            return rawConst instanceof Number
+                    || rawConst instanceof Boolean
+                    || rawConst instanceof Character;
         }
         if (t == Type.STRING) {
             return rawConst instanceof String;

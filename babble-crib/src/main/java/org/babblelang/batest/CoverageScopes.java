@@ -115,14 +115,20 @@ public final class CoverageScopes {
                     "org.babblelang.ir.egraph.ScopedHashMap",
                     "org.babblelang.ir.egraph.ConversionRules",
                     "org.babblelang.ir.egraph.PipelineRules",
+                    "org.babblelang.ir.egraph.TensorRules",
+                    "org.babblelang.ir.egraph.EGraphDagExtractor",
                     "org.babblelang.opt.hir.PipelineRewritePass",
                     "org.babblelang.opt.hir.HirPipelineLifter",
                     "org.babblelang.opt.hir.HirPipelineAnalysis",
                     "org.babblelang.opt.hir.HirPipelineLowerer",
+                    "org.babblelang.opt.hir.TensorO2Optimizer",
+                    "org.babblelang.opt.hir.HirTensorLifter",
+                    "org.babblelang.opt.hir.HirTensorLowerer",
                     "org.babblelang.opt.hir.HirStdFuncRewriter",
                     "org.babblelang.opt.hir.HirArrayIdiomPass",
                     "org.babblelang.opt.hir.HirLittleEndianFusion",
-                    "org.babblelang.backend.jvm.BulkArrayOpEmitter");
+                    "org.babblelang.backend.jvm.BulkArrayOpEmitter",
+                    "org.babblelang.backend.jvm.JvmTensorO2Emitter");
 
     private CoverageScopes() {}
 
@@ -157,7 +163,8 @@ public final class CoverageScopes {
         if (qualifiedClass.startsWith("org.babblelang.opt.")
                 || qualifiedClass.startsWith("org.babblelang.ir.egraph.")
                 || "org.babblelang.ir.hir.IrEffect".equals(topClass)
-                || "org.babblelang.backend.jvm.HirSlotAllocator".equals(topClass)) {
+                || "org.babblelang.backend.jvm.HirSlotAllocator".equals(topClass)
+                || "org.babblelang.backend.jvm.JvmTensorOptEmitter".equals(topClass)) {
             return Scope.OPTIMIZER;
         }
         if (qualifiedClass.startsWith("org.babblelang.runtime.jvm.")) {

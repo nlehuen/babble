@@ -542,12 +542,18 @@
                                         <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
                                         <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/TensorRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/EGraphDagExtractor*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                        <exclude>org/babblelang/opt/hir/TensorO2Optimizer*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensorLifter*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensorLowerer*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
                                         <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/JvmTensorO2Emitter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -567,6 +573,7 @@
                                         <include>org/babblelang/ir/egraph/**</include>
                                         <include>org/babblelang/ir/hir/IrEffect*</include>
                                         <include>org/babblelang/backend/jvm/HirSlotAllocator*</include>
+                                        <include>org/babblelang/backend/jvm/JvmTensorOptEmitter*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
@@ -578,8 +585,13 @@
                                         <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
                                         <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/TensorRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/EGraphDagExtractor*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                        <exclude>org/babblelang/opt/hir/TensorO2Optimizer*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensorLifter*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensorLowerer*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
@@ -609,7 +621,9 @@
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
                                         <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/JvmTensorOptEmitter*</exclude>
                                         <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/JvmTensorO2Emitter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -635,12 +649,18 @@
                                         <include>org/babblelang/ir/egraph/ScopedHashMap*</include>
                                         <include>org/babblelang/ir/egraph/ConversionRules*</include>
                                         <include>org/babblelang/ir/egraph/PipelineRules*</include>
+                                        <include>org/babblelang/ir/egraph/TensorRules*</include>
+                                        <include>org/babblelang/ir/egraph/EGraphDagExtractor*</include>
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>
+                                        <include>org/babblelang/opt/hir/TensorO2Optimizer*</include>
+                                        <include>org/babblelang/opt/hir/HirTensorLifter*</include>
+                                        <include>org/babblelang/opt/hir/HirTensorLowerer*</include>
                                         <include>org/babblelang/opt/hir/HirStdFuncRewriter*</include>
                                         <include>org/babblelang/opt/hir/HirArrayIdiomPass*</include>
                                         <include>org/babblelang/opt/hir/HirLittleEndianFusion*</include>
                                         <include>org/babblelang/backend/jvm/BulkArrayOpEmitter*</include>
+                                        <include>org/babblelang/backend/jvm/JvmTensorO2Emitter*</include>
                                         <include>org/babblelang/runtime/jvm/**</include>
                                         <include>org/babblelang/common/**</include>
                                     </includes>
@@ -722,12 +742,18 @@
                                         <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
                                         <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/TensorRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/EGraphDagExtractor*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                        <exclude>org/babblelang/opt/hir/TensorO2Optimizer*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensorLifter*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensorLowerer*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
                                         <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/JvmTensorO2Emitter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -747,6 +773,7 @@
                                         <include>org/babblelang/ir/egraph/**</include>
                                         <include>org/babblelang/ir/hir/IrEffect*</include>
                                         <include>org/babblelang/backend/jvm/HirSlotAllocator*</include>
+                                        <include>org/babblelang/backend/jvm/JvmTensorOptEmitter*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
@@ -758,8 +785,13 @@
                                         <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
                                         <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/TensorRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/EGraphDagExtractor*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
+                                        <exclude>org/babblelang/opt/hir/TensorO2Optimizer*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensorLifter*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensorLowerer*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
@@ -789,7 +821,9 @@
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
                                         <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/JvmTensorOptEmitter*</exclude>
                                         <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/JvmTensorO2Emitter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -815,12 +849,18 @@
                                         <include>org/babblelang/ir/egraph/ScopedHashMap*</include>
                                         <include>org/babblelang/ir/egraph/ConversionRules*</include>
                                         <include>org/babblelang/ir/egraph/PipelineRules*</include>
+                                        <include>org/babblelang/ir/egraph/TensorRules*</include>
+                                        <include>org/babblelang/ir/egraph/EGraphDagExtractor*</include>
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>
+                                        <include>org/babblelang/opt/hir/TensorO2Optimizer*</include>
+                                        <include>org/babblelang/opt/hir/HirTensorLifter*</include>
+                                        <include>org/babblelang/opt/hir/HirTensorLowerer*</include>
                                         <include>org/babblelang/opt/hir/HirStdFuncRewriter*</include>
                                         <include>org/babblelang/opt/hir/HirArrayIdiomPass*</include>
                                         <include>org/babblelang/opt/hir/HirLittleEndianFusion*</include>
                                         <include>org/babblelang/backend/jvm/BulkArrayOpEmitter*</include>
+                                        <include>org/babblelang/backend/jvm/JvmTensorO2Emitter*</include>
                                         <include>org/babblelang/runtime/jvm/**</include>
                                         <include>org/babblelang/common/**</include>
                                     </includes>

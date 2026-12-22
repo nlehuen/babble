@@ -150,6 +150,7 @@ fn bump (d:int) -> int {io}
 ## Shadowed import before trusted-package-looking call preserves TDZ
 
 ```babble
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: expects a front-end error
 def f = fn (): int -> ( K )
 def import = fn io (p: string): int -> ( f() )

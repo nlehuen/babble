@@ -15,17 +15,21 @@ import org.babblelang.ir.hir.HirExpr;
  * HirExpr.TensorFusedKernel} nodes ({@code BIP033-I3}–{@code P5}).
  */
 final class JvmTensorEmitter {
-    private static final String TENSOR = "org/babblelang/runtime/tensor/Tensor";
-    private static final String TENSOR_DESC = "L" + TENSOR + ";";
+    static final String TENSOR = "org/babblelang/runtime/tensor/Tensor";
+    static final String TENSOR_DESC = "L" + TENSOR + ";";
     private static final String BUILDER = "org/babblelang/runtime/tensor/TensorBuilder";
     private static final String BUILDER_DESC = "L" + BUILDER + ";";
-    private static final String BRIDGE = "org/babblelang/runtime/tensor/TensorRuntimeBridge";
+    static final String BRIDGE = "org/babblelang/runtime/tensor/TensorRuntimeBridge";
     private static final String TUPLE_DESC = "Lorg/babblelang/runtime/jvm/Tuple;";
 
     private final HirEmitter emitter;
 
     JvmTensorEmitter(HirEmitter emitter) {
         this.emitter = emitter;
+    }
+
+    HirEmitter emitter() {
+        return emitter;
     }
 
     void emitTensorOp(HirExpr.TensorOp op) {
@@ -413,25 +417,8 @@ final class JvmTensorEmitter {
                         "matmulAccum",
                         "(" + TENSOR_DESC + TENSOR_DESC + "Ljava/lang/String;)" + TENSOR_DESC);
             }
-            case OP_MATMUL_MULTI -> {
-                emitTensorArray(op.args());
-                emitTensor(op.target());
-                if (plan.accumDtypeName() != null) {
-                    mv.ldc(plan.accumDtypeName());
-                } else {
-                    mv.aconst_null();
-                }
-                mv.invokestatic(
-                        BRIDGE,
-                        "matmulMulti",
-                        "([" + TENSOR_DESC + TENSOR_DESC + "Ljava/lang/String;)[" + TENSOR_DESC);
-            }
-            case OP_MATMUL_MULTI_GET -> {
-                emitter.emitBoxed(op.target());
-                mv.checkcast("[" + TENSOR_DESC);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                mv.insn(Opcode.AALOAD);
-            }
+            case OP_MATMUL_MULTI -> JvmTensorO2Emitter.emitMatmulMulti(this, op, plan);
+            case OP_MATMUL_MULTI_GET -> JvmTensorO2Emitter.emitMatmulMultiGet(this, op);
             case OP_DOT -> {
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
@@ -443,48 +430,11 @@ final class JvmTensorEmitter {
                 mv.invokevirtual(TENSOR, "dotScalar", "(" + TENSOR_DESC + ")Ljava/lang/Object;");
                 unboxIfNeeded(op.meta().kind());
             }
-            case OP_RMS_NORM, OP_RMS_NORM_DIV -> {
-                emitTensor(op.target());
-                emitNullableTensor(op.args().get(0));
-                emitter.emitAs(op.args().get(1), PrimitiveKind.DOUBLE);
-                emitConstIntArray(plan.resolvedAxes());
-                mv.loadConstant(plan.keepDims() ? 1 : 0);
-                mv.loadConstant("addsOne".equals(plan.opDetail()) ? 1 : 0);
-                mv.loadConstant(plan.kind() == OpKind.OP_RMS_NORM_DIV ? 1 : 0);
-                mv.invokestatic(
-                        BRIDGE,
-                        "rmsNorm",
-                        "(" + TENSOR_DESC + TENSOR_DESC + "D[IZZZ)" + TENSOR_DESC);
-            }
-            case OP_LAYER_NORM -> {
-                emitTensor(op.target());
-                emitNullableTensor(op.args().get(0));
-                emitNullableTensor(op.args().get(1));
-                emitter.emitAs(op.args().get(2), PrimitiveKind.DOUBLE);
-                emitConstIntArray(plan.resolvedAxes());
-                mv.loadConstant(plan.keepDims() ? 1 : 0);
-                mv.loadConstant("div".equals(plan.opDetail()) ? 1 : 0);
-                mv.invokestatic(
-                        BRIDGE,
-                        "layerNorm",
-                        "(" + TENSOR_DESC + TENSOR_DESC + TENSOR_DESC + "D[IZZ)" + TENSOR_DESC);
-            }
-            case OP_SOFTMAX -> {
-                emitTensor(op.target());
-                emitConstIntArray(plan.resolvedAxes());
-                mv.loadConstant(plan.keepDims() ? 1 : 0);
-                mv.invokestatic(BRIDGE, "softmax", "(" + TENSOR_DESC + "[IZ)" + TENSOR_DESC);
-            }
-            case OP_HOIST_CONTIG_FLOAT -> {
-                emitTensor(op.target());
-                int rank =
-                        plan.resolvedAxes() != null && plan.resolvedAxes().length > 0
-                                ? plan.resolvedAxes()[0]
-                                : 1;
-                mv.loadConstant(rank);
-                mv.invokestatic(BRIDGE, "hoistContigFloat", "(" + TENSOR_DESC + "I)[F");
-            }
-            case OP_GET_HOISTED_FLOAT -> emitGetHoistedFloat(op, plan);
+            case OP_RMS_NORM, OP_RMS_NORM_DIV -> JvmTensorO2Emitter.emitRmsNorm(this, op, plan);
+            case OP_LAYER_NORM -> JvmTensorO2Emitter.emitLayerNorm(this, op, plan);
+            case OP_SOFTMAX -> JvmTensorO2Emitter.emitSoftmax(this, op, plan);
+            case OP_HOIST_CONTIG_FLOAT -> JvmTensorOptEmitter.emitHoistContigFloat(this, op, plan);
+            case OP_GET_HOISTED_FLOAT -> JvmTensorOptEmitter.emitGetHoistedFloat(this, op, plan);
             // Builder methods
             case BUILDER_FILL -> {
                 emitBuilder(op.target());
@@ -511,201 +461,12 @@ final class JvmTensorEmitter {
     }
 
     void emitTensorFusedKernel(HirExpr.TensorFusedKernel fk) {
-        MethodEmitContext mc = emitter.ctx;
-        JvmCodeWriter mv = mc.mv;
-        mc.line(fk.meta().line());
-        int nSteps = fk.steps().size();
-        mv.ldc(fk.dtypeName());
-
-        // String[] ops
-        mv.loadConstant(nSteps);
-        mv.anewarray("java/lang/String");
-        for (int i = 0; i < nSteps; i++) {
-            mv.dup();
-            mv.loadConstant(i);
-            mv.ldc(fk.steps().get(i).op());
-            mv.aastore();
-        }
-        // int[] leftRefs
-        int[] lefts = new int[nSteps];
-        int[] rights = new int[nSteps];
-        for (int i = 0; i < nSteps; i++) {
-            lefts[i] = fk.steps().get(i).leftRef();
-            rights[i] = fk.steps().get(i).rightRef();
-        }
-        emitConstIntArray(lefts);
-        emitConstIntArray(rights);
-        // boolean[] isUnary
-        mv.loadConstant(nSteps);
-        mv.newarray(TypeKind.BOOLEAN);
-        for (int i = 0; i < nSteps; i++) {
-            mv.dup();
-            mv.loadConstant(i);
-            mv.loadConstant(fk.steps().get(i).isUnary() ? 1 : 0);
-            mv.bastore();
-        }
-        emitObjectArray(fk.inputs());
-        mv.loadConstant(fk.reuseFirstUnique() ? 1 : 0);
-        mv.invokestatic(
-                BRIDGE,
-                "evalFusedKernel",
-                "(Ljava/lang/String;[Ljava/lang/String;[I[I[Z[Ljava/lang/Object;Z)" + TENSOR_DESC);
-        mc.stackKind = PrimitiveKind.NONE;
+        JvmTensorOptEmitter.emitTensorFusedKernel(this, fk);
     }
 
-    private void emitGetHoistedFloat(HirExpr.TensorOp op, TensorCallPlan plan) {
-        MethodEmitContext mc = emitter.ctx;
-        JvmCodeWriter mv = mc.mv;
-        int arity =
-                plan.resolvedAxes() != null && plan.resolvedAxes().length > 0
-                        ? plan.resolvedAxes()[0]
-                        : 1;
-        int inBoundsMask =
-                plan.resolvedAxes() != null && plan.resolvedAxes().length > 1
-                        ? plan.resolvedAxes()[1]
-                        : 0;
-
-        int arrSlot = mc.acquireTemp(PrimitiveKind.NONE);
-        if (arity == 2) {
-            int rSlot = mc.acquireTemp(PrimitiveKind.INT);
-            int cSlot = mc.acquireTemp(PrimitiveKind.INT);
-            int dim1Slot = mc.acquireTemp(PrimitiveKind.INT);
-            try {
-                emitter.emitBoxed(op.target());
-                mv.checkcast("[F");
-                mv.astore(arrSlot);
-                HirExpr rowExpr = op.args().get(1);
-                HirExpr colExpr = op.args().get(2);
-                HirExpr dim0Expr = op.args().get(3);
-                HirExpr dim1Expr = op.args().get(4);
-                emitter.emitAs(rowExpr, PrimitiveKind.INT);
-                mv.istore(rSlot);
-                emitter.emitAs(colExpr, PrimitiveKind.INT);
-                mv.istore(cSlot);
-
-                JvmLabel coldPath = new JvmLabel();
-                JvmLabel done = new JvmLabel();
-                mv.aload(arrSlot);
-                mv.ifnull(coldPath);
-
-                boolean inBounds0 = (inBoundsMask & 1) != 0 || isConstBounded(rowExpr, dim0Expr);
-                boolean nonNeg0 = inBounds0 || isNonNegative(rowExpr);
-                if (!inBounds0) {
-                    if (!nonNeg0) {
-                        mv.iload(rSlot);
-                        mv.branch(Opcode.IFLT, coldPath);
-                    }
-                    mv.iload(rSlot);
-                    emitter.emitAs(dim0Expr, PrimitiveKind.INT);
-                    mv.if_icmpge(coldPath);
-                }
-
-                emitter.emitAs(dim1Expr, PrimitiveKind.INT);
-                mv.istore(dim1Slot);
-
-                boolean inBounds1 = (inBoundsMask & 2) != 0 || isConstBounded(colExpr, dim1Expr);
-                boolean nonNeg1 = inBounds1 || isNonNegative(colExpr);
-                if (!inBounds1) {
-                    if (!nonNeg1) {
-                        mv.iload(cSlot);
-                        mv.branch(Opcode.IFLT, coldPath);
-                    }
-                    mv.iload(cSlot);
-                    mv.iload(dim1Slot);
-                    mv.if_icmpge(coldPath);
-                }
-
-                mv.aload(arrSlot);
-                mv.iload(rSlot);
-                mv.iload(dim1Slot);
-                mv.insn(Opcode.IMUL);
-                mv.iload(cSlot);
-                mv.insn(Opcode.IADD);
-                mv.insn(Opcode.FALOAD);
-                mv.goto_(done);
-
-                mv.labelBinding(coldPath);
-                emitTensor(op.args().get(0));
-                mv.iload(rSlot);
-                mv.iload(cSlot);
-                mv.invokevirtual(TENSOR, "getFloat2D", "(II)F");
-
-                mv.labelBinding(done);
-            } finally {
-                mc.releaseTemp(dim1Slot, PrimitiveKind.INT);
-                mc.releaseTemp(cSlot, PrimitiveKind.INT);
-                mc.releaseTemp(rSlot, PrimitiveKind.INT);
-                mc.releaseTemp(arrSlot, PrimitiveKind.NONE);
-            }
-        } else {
-            int idxSlot = mc.acquireTemp(PrimitiveKind.INT);
-            try {
-                emitter.emitBoxed(op.target());
-                mv.checkcast("[F");
-                mv.astore(arrSlot);
-                HirExpr idxExpr = op.args().get(1);
-                HirExpr dim0Expr = op.args().get(2);
-                emitter.emitAs(idxExpr, PrimitiveKind.INT);
-                mv.istore(idxSlot);
-
-                JvmLabel coldPath = new JvmLabel();
-                JvmLabel done = new JvmLabel();
-                mv.aload(arrSlot);
-                mv.ifnull(coldPath);
-
-                boolean inBounds0 = (inBoundsMask & 1) != 0 || isConstBounded(idxExpr, dim0Expr);
-                boolean nonNeg0 = inBounds0 || isNonNegative(idxExpr);
-                if (!inBounds0) {
-                    if (!nonNeg0) {
-                        mv.iload(idxSlot);
-                        mv.branch(Opcode.IFLT, coldPath);
-                    }
-                    mv.iload(idxSlot);
-                    emitter.emitAs(dim0Expr, PrimitiveKind.INT);
-                    mv.if_icmpge(coldPath);
-                }
-
-                mv.aload(arrSlot);
-                mv.iload(idxSlot);
-                mv.insn(Opcode.FALOAD);
-                mv.goto_(done);
-
-                mv.labelBinding(coldPath);
-                emitTensor(op.args().get(0));
-                mv.iload(idxSlot);
-                mv.invokevirtual(TENSOR, "getFloat1D", "(I)F");
-
-                mv.labelBinding(done);
-            } finally {
-                mc.releaseTemp(idxSlot, PrimitiveKind.INT);
-                mc.releaseTemp(arrSlot, PrimitiveKind.NONE);
-            }
-        }
-    }
-
-    private boolean isNonNegative(HirExpr expr) {
-        return emitter.controlOps.loops.isStaticallyNonNegative(expr);
-    }
-
-    private static boolean isConstBounded(HirExpr idxExpr, HirExpr dimExpr) {
-        if (dimExpr instanceof HirExpr.Const c && c.value() instanceof Number n) {
-            var bounds = idxExpr.meta().bounds();
-            return bounds != null && bounds.isNonNegative() && bounds.max() < n.longValue();
-        }
-        return false;
-    }
-
-    private void emitTensor(HirExpr expr) {
+    void emitTensor(HirExpr expr) {
         emitter.emitBoxed(expr);
         emitter.ctx.mv.checkcast(TENSOR);
-    }
-
-    private void emitNullableTensor(HirExpr expr) {
-        if (expr == null || (expr instanceof HirExpr.Const c && c.value() == null)) {
-            emitter.ctx.mv.aconst_null();
-        } else {
-            emitTensor(expr);
-        }
     }
 
     private void emitBuilder(HirExpr expr) {
@@ -725,7 +486,7 @@ final class JvmTensorEmitter {
         }
     }
 
-    private void emitConstIntArray(int[] values) {
+    void emitConstIntArray(int[] values) {
         JvmCodeWriter mv = emitter.ctx.mv;
         int len = values != null ? values.length : 0;
         mv.loadConstant(len);
@@ -746,7 +507,7 @@ final class JvmTensorEmitter {
         }
     }
 
-    private void emitObjectArray(List<HirExpr> exprs) {
+    void emitObjectArray(List<HirExpr> exprs) {
         JvmCodeWriter mv = emitter.ctx.mv;
         mv.loadConstant(exprs.size());
         mv.anewarray("java/lang/Object");
@@ -758,7 +519,7 @@ final class JvmTensorEmitter {
         }
     }
 
-    private void emitTensorArray(List<HirExpr> exprs) {
+    void emitTensorArray(List<HirExpr> exprs) {
         JvmCodeWriter mv = emitter.ctx.mv;
         mv.loadConstant(exprs.size());
         mv.anewarray(TENSOR);

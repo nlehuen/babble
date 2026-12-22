@@ -67,3 +67,31 @@ print(io.using(move(s), fn io (st: mut n.HttpStream): string -> (
 ```stdout
 200|2|v|2|hi
 ```
+
+## NetErrorKind lookup and invalid URL ports
+
+```babble
+def n = import("std/net")
+for k in list("CONNECTION_REFUSED", "TIMED_OUT", "DNS_FAILED", "INVALID_URL", "HTTP_ERROR", "ADDR_IN_USE", "UNSUPPORTED", "OTHER") do (
+    assert(n.NetErrorKind.valueOf(k)!.name == k)
+)
+assert(n.parseUrl("http://[::1]:99999/a") == null and n.parseUrl("http://h:99999/a") == null)
+```
+
+## HttpResponse bytes copy and invalid IP/URL port edges
+
+```babble
+def n = import("std/net"); def t = import("std/text")
+def r = n.HttpResponse(200, freeze(map of (string, string)()), t.encodeUtf8("ab"))
+assert(r.bytes().size() == 2 and n.parseIp("-1.0.0.1") == null)
+assert(n.parseUrl("http://h:0/a") == null and n.parseUrl("http://h:abc/a") == null and n.parseUrl("http://[::1]:0/a") == null)
+```
+
+## BytesHttpStream explicit offset and length read
+
+```babble
+def n = import("std/net"); def io = import("std/io"); def t = import("std/text")
+def st = n.BytesHttpStream(200, map of (string, string)(), io.BytesReader(t.encodeUtf8("xy")), 2L)
+def b = array of byte(3)
+assert(st.read(b, 1, 1) == 1)
+```
