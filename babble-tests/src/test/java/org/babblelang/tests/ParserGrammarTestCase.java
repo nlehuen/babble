@@ -924,11 +924,23 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                     "Playground preset '" + presetName + "' is not formatted cleanly");
             Assertions.assertDoesNotThrow(
                     () -> {
-                        javax.script.ScriptEngine eng =
-                                org.babblelang.engine.BabbleScriptEngineFactory.INSTANCE
-                                        .getScriptEngine();
+                        org.babblelang.engine.BabbleScriptEngine eng =
+                                (org.babblelang.engine.BabbleScriptEngine)
+                                        org.babblelang.engine.BabbleScriptEngineFactory.INSTANCE
+                                                .getScriptEngine();
                         eng.getContext().setWriter(new java.io.StringWriter());
-                        eng.eval(code);
+                        if (code.contains("import(\"doom.ba\")")) {
+                            eng.put(
+                                    org.babblelang.engine.BabbleScriptEngine.MODULE_SOURCE,
+                                    org.babblelang.engine.FileModuleSource.rooted(
+                                            RepoPaths.resolve("examples/babblebabble/guest")));
+                            eng.compileSourceToHir(
+                                    code,
+                                    presetName + ".ba",
+                                    org.babblelang.analysis.CompilationTarget.WASM_JS);
+                        } else {
+                            eng.eval(code);
+                        }
                     },
                     "Execution failed on playground preset " + presetName);
         }
