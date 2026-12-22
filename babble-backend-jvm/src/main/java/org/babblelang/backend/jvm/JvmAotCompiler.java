@@ -240,11 +240,35 @@ public final class JvmAotCompiler {
                     Path dir = clsPath.getParent();
                     int slash = internal.lastIndexOf('/');
                     String pkgPrefix = slash >= 0 ? internal.substring(0, slash + 1) : "";
-                    try (Stream<Path> siblings = Files.list(dir)) {
-                        for (Path p : (Iterable<Path>) siblings::iterator) {
-                            String fn = p.getFileName().toString();
-                            if (fn.endsWith(".class")) {
-                                files.put(pkgPrefix + fn, Files.readAllBytes(p));
+                    try (Stream<Path> tree = Files.walk(dir)) {
+                        for (Path p : (Iterable<Path>) tree::iterator) {
+                            if (Files.isRegularFile(p)
+                                    && p.getFileName().toString().endsWith(".class")) {
+                                String rel = dir.relativize(p).toString().replace('\\', '/');
+                                files.put(pkgPrefix + rel, Files.readAllBytes(p));
+                            }
+                        }
+                    }
+                    Path classesRoot = dir;
+                    for (int i = 0; i < internal.length(); i++) {
+                        if (internal.charAt(i) == '/' && classesRoot != null) {
+                            classesRoot = classesRoot.getParent();
+                        }
+                    }
+                    if (classesRoot != null) {
+                        Path nativeRoot = classesRoot.resolve("META-INF").resolve("native");
+                        if (Files.isDirectory(nativeRoot)) {
+                            try (Stream<Path> nTree = Files.walk(nativeRoot)) {
+                                for (Path p : (Iterable<Path>) nTree::iterator) {
+                                    if (Files.isRegularFile(p)) {
+                                        String rel =
+                                                nativeRoot
+                                                        .relativize(p)
+                                                        .toString()
+                                                        .replace('\\', '/');
+                                        files.put("META-INF/native/" + rel, Files.readAllBytes(p));
+                                    }
+                                }
                             }
                         }
                     }

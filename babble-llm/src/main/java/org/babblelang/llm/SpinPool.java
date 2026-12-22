@@ -1,4 +1,4 @@
-package org.babblelang.llm.vector;
+package org.babblelang.llm;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
@@ -6,27 +6,27 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Adaptive persistent spin-wait worker pool ({@code BIP075-D10}) for {@link VectorTensorBackend}.
+ * Adaptive persistent spin-wait worker pool ({@code BIP075-D10}) shared by {@link
+ * NativeQuantKernels} and {@link org.babblelang.llm.vector.VectorTensorBackend}.
  *
- * <p>Eliminates {@code ForkJoinPool.commonPool()} park/unpark latency and 31-thread SMT contention
- * across consecutive quantized GEMV barriers (empirically lifting 8B Q4_K_M decode from {@code
- * 46.2 GB/s} to {@code 54.4–54.8 GB/s}, 94% of the hardware DRAM roofline). Workers spin briefly
- * via {@link Thread#onSpinWait()} between adjacent matmuls in a token step and park cleanly via
- * {@link LockSupport#parkNanos} during idle REPL waits so idle CPU drops to 0%.
+ * <p>Strictly {@code java.base}-only. Eliminates {@code ForkJoinPool.commonPool()} park/unpark
+ * latency across consecutive quantized GEMV/GEMM barriers while parking workers cleanly via {@link
+ * LockSupport#parkNanos} during idle REPL waits so idle CPU drops to 0%.
  */
-final class SpinPool {
+public final class SpinPool {
     @FunctionalInterface
-    interface Task {
+    public interface Task {
         void run(int workerId, int activeWorkers);
     }
 
-    static final SpinPool INSTANCE = new SpinPool();
+    public static final SpinPool INSTANCE = new SpinPool();
 
     private static final int SPIN_ITERS = 2_000;
     private static final long PARK_NANOS = 50_000L;
 
     private final int maxThreads;
     private final int decodeThreads;
+    private final int nativeDecodeThreads;
     private final int prefillThreads;
     private final Thread[] workers;
     private final AtomicIntegerArray parked;
@@ -39,16 +39,21 @@ final class SpinPool {
 
     private SpinPool() {
         int avail = Math.max(1, Runtime.getRuntime().availableProcessors());
-        int defaultThreads = avail >= 16 ? (avail * 3) / 4 : (avail >= 4 ? Math.max(1, avail / 2) : avail);
+        int defaultThreads =
+                avail >= 16 ? (avail * 3) / 4 : (avail >= 4 ? Math.max(1, avail / 2) : avail);
         int override = parsePositiveIntProp("babble.vector.threads");
         int decOverride = parsePositiveIntProp("babble.vector.decodeThreads");
         int preOverride = parsePositiveIntProp("babble.vector.prefillThreads");
 
         int dec = decOverride > 0 ? decOverride : (override > 0 ? override : defaultThreads);
+        int nativeDecDefault = avail >= 16 ? avail / 2 : defaultThreads;
+        int nativeDec =
+                decOverride > 0 ? decOverride : (override > 0 ? override : nativeDecDefault);
         int pre = preOverride > 0 ? preOverride : (override > 0 ? override : defaultThreads);
         this.decodeThreads = Math.max(1, Math.min(avail, dec));
+        this.nativeDecodeThreads = Math.max(1, Math.min(avail, nativeDec));
         this.prefillThreads = Math.max(1, Math.min(avail, pre));
-        this.maxThreads = Math.max(this.decodeThreads, this.prefillThreads);
+        this.maxThreads = Math.max(Math.max(this.decodeThreads, this.nativeDecodeThreads), this.prefillThreads);
 
         this.workers = new Thread[Math.max(0, maxThreads - 1)];
         this.parked = new AtomicIntegerArray(maxThreads);
@@ -74,11 +79,16 @@ final class SpinPool {
         }
     }
 
-    int decodeThreads() {
+    public int decodeThreads() {
         return decodeThreads;
     }
 
-    int prefillThreads() {
+    /** Optimal decode thread count for memory-bandwidth-bound native VNNI/DotProd GEMV. */
+    public int nativeDecodeThreads() {
+        return nativeDecodeThreads;
+    }
+
+    public int prefillThreads() {
         return prefillThreads;
     }
 
@@ -87,7 +97,7 @@ final class SpinPool {
      * worker {@code 0}). Falls back to synchronous single-thread execution if invoked re-entrantly
      * from a worker thread so nested parallel regions never deadlock.
      */
-    void run(int requestedThreads, Task task) {
+    public void run(int requestedThreads, Task task) {
         int n = Math.max(1, Math.min(maxThreads, requestedThreads));
         if (n <= 1 || !dispatchLock.tryLock()) {
             task.run(0, 1);

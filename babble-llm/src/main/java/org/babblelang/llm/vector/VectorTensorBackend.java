@@ -8,6 +8,7 @@ import jdk.incubator.vector.ByteVector;
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
+import org.babblelang.llm.SpinPool;
 import org.babblelang.runtime.jvm.Float16;
 import org.babblelang.runtime.jvm.mmap.MappedRegion;
 import org.babblelang.runtime.tensor.DType;

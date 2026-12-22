@@ -5,6 +5,7 @@ import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.IntVector;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
+import org.babblelang.llm.SpinPool;
 
 /**
  * Self-contained AVX-512 ({@code 512-bit}) paged Grouped-Query Attention (GQA) kernels ({@code

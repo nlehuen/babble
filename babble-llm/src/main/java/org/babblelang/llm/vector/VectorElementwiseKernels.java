@@ -4,6 +4,7 @@ import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.IntVector;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
+import org.babblelang.llm.SpinPool;
 import org.babblelang.runtime.tensor.DType;
 import org.babblelang.runtime.tensor.Tensor;
 import org.babblelang.runtime.tensor.TensorBackend;

@@ -685,8 +685,15 @@ final class LlmInferTestCase {
                 org.babblelang.runtime.tensor.TensorBackend.current();
         org.babblelang.runtime.tensor.TensorBackend ref =
                 org.babblelang.runtime.tensor.JvmCpuTensorBackend.INSTANCE;
+        boolean isNativeQuant =
+                active instanceof LlmTensorBackend ltb && ltb.hasNativeKernels();
+        String nativeProp = System.getProperty("babble.llm.native", "auto");
+        if ("false".equals(nativeProp)) {
+            Assertions.assertFalse(
+                    isNativeQuant, "Expected native kernels disabled under -Dbabble.llm.native=false");
+        }
 
-        // 1. Quantized Q4_K + Q6_K matmulMulti (2-way & 3-way) and batched prefill GEMM (N=15, 32, 48, 64)
+        // 1. Quantized Q4_K + Q6_K + Q5_K + Q4_0 + Q8_0 matmulMulti and batched prefill GEMM (N=1, 15, 32, 48, 64)
         Path ggufPath = tempDir.resolve("kernels-ref.gguf");
         int k = 512;
         int mQ = 64;
@@ -696,7 +703,8 @@ final class LlmInferTestCase {
                 List.of(
                         q4kTensor("wq", new long[] {k, mQ}, 101),
                         q4kTensor("wk", new long[] {k, mK}, 202),
-                        q6kTensor("wv", new long[] {k, mV}, 303));
+                        q6kTensor("wv", new long[] {k, mV}, 303),
+                        q80Tensor("w8", new long[] {k, mV}, 404));
         Map<String, Object> kv = new LinkedHashMap<>();
         kv.put("general.architecture", "llama");
         kv.put("general.alignment", 32);
@@ -707,6 +715,7 @@ final class LlmInferTestCase {
             long offQ = dataOff;
             long offK = offQ + align32(specs.get(0).data().length);
             long offV = offK + align32(specs.get(1).data().length);
+            long off8 = offV + align32(specs.get(2).data().length);
             var wq =
                     org.babblelang.runtime.tensor.Tensor.fromMapped(
                             mf,
@@ -728,6 +737,13 @@ final class LlmInferTestCase {
                             org.babblelang.runtime.tensor.StorageFormat.Q6_K,
                             org.babblelang.runtime.tensor.DType.FLOAT,
                             new int[] {mV, k});
+            var w8 =
+                    org.babblelang.runtime.tensor.Tensor.fromMapped(
+                            mf,
+                            off8,
+                            org.babblelang.runtime.tensor.StorageFormat.Q8_0,
+                            org.babblelang.runtime.tensor.DType.FLOAT,
+                            new int[] {mV, k});
 
             float[] xVecData = new float[k];
             for (int i = 0; i < k; i++) {
@@ -736,13 +752,20 @@ final class LlmInferTestCase {
             var xVec =
                     org.babblelang.runtime.tensor.Tensor.fromFloatArray(xVecData, new int[] {k});
             var multi3 = org.babblelang.runtime.tensor.TensorBackend.matmul3(wq, wk, wv, xVec);
-            assertTensorClose(ref.matmul(wq, xVec, null), multi3[0], 1e-4f, "matmul3[0]");
-            assertTensorClose(ref.matmul(wk, xVec, null), multi3[1], 1e-4f, "matmul3[1]");
-            assertTensorClose(ref.matmul(wv, xVec, null), multi3[2], 1e-4f, "matmul3[2]");
+            assertMatmulClose(ref.matmul(wq, xVec, null), multi3[0], isNativeQuant, "matmul3[0]");
+            assertMatmulClose(ref.matmul(wk, xVec, null), multi3[1], isNativeQuant, "matmul3[1]");
+            assertMatmulClose(ref.matmul(wv, xVec, null), multi3[2], isNativeQuant, "matmul3[2]");
 
             var multi2 = org.babblelang.runtime.tensor.TensorBackend.matmul2(wq, wv, xVec);
-            assertTensorClose(ref.matmul(wq, xVec, null), multi2[0], 1e-4f, "matmul2[0]");
-            assertTensorClose(ref.matmul(wv, xVec, null), multi2[1], 1e-4f, "matmul2[1]");
+            assertMatmulClose(ref.matmul(wq, xVec, null), multi2[0], isNativeQuant, "matmul2[0]");
+            assertMatmulClose(ref.matmul(wv, xVec, null), multi2[1], isNativeQuant, "matmul2[1]");
+            assertMatmulClose(ref.matmul(w8, xVec, null), active.matmul(w8, xVec, null), isNativeQuant, "Q8_0 N=1");
+            // Also verify transposed X @ W^T path
+            assertMatmulClose(
+                    ref.matmul(xVec, wq.transpose(0, 1), null),
+                    active.matmul(xVec, wq.transpose(0, 1), null),
+                    isNativeQuant,
+                    "Q4K transposed N=1");
 
             // Batched prefill GEMM across N=15 (16-col padded), N=32, N=48, N=64
             for (int n : new int[] {15, 32, 48, 64}) {
@@ -753,10 +776,12 @@ final class LlmInferTestCase {
                 var rhs =
                         org.babblelang.runtime.tensor.Tensor.fromFloatArray(
                                 rhsData, new int[] {k, n});
-                assertTensorClose(
-                        ref.matmul(wq, rhs, null), active.matmul(wq, rhs, null), 2e-4f, "Q4K N=" + n);
-                assertTensorClose(
-                        ref.matmul(wv, rhs, null), active.matmul(wv, rhs, null), 2e-4f, "Q6K N=" + n);
+                assertMatmulClose(
+                        ref.matmul(wq, rhs, null), active.matmul(wq, rhs, null), isNativeQuant, "Q4K N=" + n);
+                assertMatmulClose(
+                        ref.matmul(wv, rhs, null), active.matmul(wv, rhs, null), isNativeQuant, "Q6K N=" + n);
+                assertMatmulClose(
+                        ref.matmul(w8, rhs, null), active.matmul(w8, rhs, null), isNativeQuant, "Q8_0 N=" + n);
             }
         }
 
@@ -977,6 +1002,36 @@ final class LlmInferTestCase {
             }
         }
         return out;
+    }
+
+    private static void assertMatmulClose(
+            org.babblelang.runtime.tensor.Tensor expected,
+            org.babblelang.runtime.tensor.Tensor actual,
+            boolean isNativeQuant,
+            String label) {
+        if (!isNativeQuant) {
+            assertTensorClose(expected, actual, 2e-4f, label);
+            return;
+        }
+        Assertions.assertArrayEquals(expected.shape(), actual.shape(), label + " shape");
+        float[] exp = expected.toFloatArray();
+        float[] act = actual.toFloatArray();
+        double dot = 0.0;
+        double normE = 0.0;
+        double normA = 0.0;
+        double diffSq = 0.0;
+        for (int i = 0; i < exp.length; i++) {
+            dot += (double) exp[i] * act[i];
+            normE += (double) exp[i] * exp[i];
+            normA += (double) act[i] * act[i];
+            double d = (double) exp[i] - act[i];
+            diffSq += d * d;
+        }
+        double relL2 = Math.sqrt(diffSq) / Math.max(1e-9, Math.sqrt(normE));
+        double cos = dot / Math.max(1e-12, Math.sqrt(normE) * Math.sqrt(normA));
+        Assertions.assertTrue(
+                relL2 <= 0.015 && cos >= 0.9998,
+                label + " Q8_K quant accuracy out of bounds: relL2=" + relL2 + ", cos=" + cos);
     }
 
     private static void assertTensorClose(

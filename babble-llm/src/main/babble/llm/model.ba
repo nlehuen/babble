@@ -14,7 +14,7 @@ def asF1 = fn (t: shared any): shared tensor of (float, dyn) -> (t as tensor of 
 def asF2 = fn (t: shared any): shared tensor of (float, dyn, dyn) -> (t as tensor of (float, dyn, dyn))
 
 def KV_PAGE_SIZE: int = 64
-export def PREFILL_BATCH_SIZE: int = 64
+export def PREFILL_BATCH_SIZE: int = 256
 
 export def ModelConfig = record (
     arch: string,
