@@ -74,6 +74,73 @@ def runSyntheticSuite = fn io (): void -> (
     check(colors640 >= 6, "Expected rich 640x400 rendered scene, got " + colors640 + " colors")
     g.applyResolution(320, 200)
 
+    # 2b. Verify sprites behind solid/sloped walls & closed doors never bleed through
+    def savedPx = g.player.x
+    def savedPy = g.player.y
+    def savedPa = g.player.angle
+    var impIdx = -1
+    var ii = 0
+    while ii < g.level!.mobjs.size() do (
+        if g.level!.mobjs.get(ii).kind == t.MobjKind.IMP then (
+            impIdx = ii
+            break
+        )
+        ii += 1
+    )
+    check(impIdx >= 0, "Expected Imp mobj behind closed door in synthetic E1M1")
+    def impObj = g.level!.mobjs.get(impIdx)
+    def savedImpX = impObj.x
+    def savedImpY = impObj.y
+    # Sloped solid wall x=256 straddling Imp depth + off-screen wall clipping check
+    def viewBytes = 320 * 168
+    def snap = array of byte (viewBytes)
+    g.player.x = 200.0
+    g.player.y = 140.0
+    g.player.angle = -1.2
+    impObj.x = 295.0
+    impObj.y = 50.0
+    g.renderAndPresent()
+    var bi = 0
+    while bi < viewBytes do (
+        snap.set(bi, g.frame.pixels.get(bi))
+        bi += 1
+    )
+    impObj.removed = true
+    g.renderAndPresent()
+    var diffCount = 0
+    bi = 0
+    while bi < viewBytes do (
+        if snap.get(bi) != g.frame.pixels.get(bi) then (diffCount += 1)
+        bi += 1
+    )
+    check(diffCount == 0, "Sprite behind sloped solid wall leaked " + diffCount + " pixels")
+    # Off-screen endpoint wall clipping check (wall extends off right edge of viewport)
+    impObj.removed = false
+    g.player.angle = -0.75
+    impObj.x = 295.0
+    impObj.y = 80.0
+    g.renderAndPresent()
+    bi = 0
+    while bi < viewBytes do (
+        snap.set(bi, g.frame.pixels.get(bi))
+        bi += 1
+    )
+    impObj.removed = true
+    g.renderAndPresent()
+    diffCount = 0
+    bi = 0
+    while bi < viewBytes do (
+        if snap.get(bi) != g.frame.pixels.get(bi) then (diffCount += 1)
+        bi += 1
+    )
+    check(diffCount == 0, "Sprite behind off-screen-clipped wall leaked " + diffCount + " pixels")
+    impObj.removed = false
+    impObj.x = savedImpX
+    impObj.y = savedImpY
+    g.player.x = savedPx
+    g.player.y = savedPy
+    g.player.angle = savedPa
+
     # 3. Fire pistol repeatedly at Zombieman directly ahead -> verify kill, death animation & SFX
     def startBullets = g.player.ammo.get(0)
     g.handleKey(game.KEY_FIRE, true)

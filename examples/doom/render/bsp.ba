@@ -11,17 +11,19 @@ def t = import("../play/types.ba")
 def m = import("../play/map.ba")
 
 def NEAR_Z: double = 0.5
-def MAX_DRAWSEGS: int = 2048
+def MAX_DRAWSEGS: int = 4096
 def MAX_VIS_SPRITES: int = 512
 
 # Clipping record for each rendered seg (used for masked mid-textures & sprite occlusion)
 def DrawSeg = class () (
     var x1: int = 0
     var x2: int = 0
-    var scale1: double = 0.0
-    var scale2: double = 0.0
     var minDepth: double = 0.0
     var maxDepth: double = 0.0
+    var v1x: double = 0.0
+    var v1y: double = 0.0
+    var dx: double = 0.0
+    var dy: double = 0.0
     var isSolid: bool = false
     var clipTopOff: int = -1
     var clipBotOff: int = -1
@@ -33,6 +35,7 @@ def DrawSeg = class () (
     var maskedTopWorld: double = 0.0
     var maskedBotWorld: double = 0.0
     var maskedTexYBase: double = 0.0
+    var maskedTexOffsetX: double = 0.0
     var maskedLight: int = 160
 )
 
@@ -41,6 +44,8 @@ def VisSprite = class () (
     var x2: int = 0
     var tz: double = 0.0
     var tx: double = 0.0
+    var worldX: double = 0.0
+    var worldY: double = 0.0
     var worldZ: double = 0.0
     var mobjIdx: int = 0
     var light: int = 160
@@ -80,6 +85,7 @@ export def BspRenderer = class (
     # Pre-allocated DrawSeg pool & clip-slice backing array
     private def drawSegs: mut list of mut DrawSeg = list()
     private var drawSegCount: int = 0
+    private var hasMaskedDrawSegs: bool = false
     private var clipPool: mut array of short = array of short (this.width * 64)
     private var clipPoolPos: int = 0
 
@@ -176,6 +182,7 @@ export def BspRenderer = class (
         # Reset per-frame occlusion & pools
         this.solidCount = 0
         this.drawSegCount = 0
+        this.hasMaskedDrawSegs = false
         this.clipPoolPos = 0
         this.visSpriteCount = 0
         var x = 0
@@ -516,6 +523,13 @@ export def BspRenderer = class (
         def lowerTex = if hasBack and lowerTexId >= 0 then (res.getWallTexture(lowerTexId)) else (null)
 
         # Allocate DrawSeg for sprite/masked-wall clipping
+        def startDelta = (x1 + 0.5) - sx1F
+        def endDelta = (x2 + 0.5) - sx1F
+        def invZAtX1 = invZ1 + startDelta * dInvZ
+        def invZAtX2 = invZ1 + endDelta * dInvZ
+        def depthAtX1 = if invZAtX1 > 0.000001 then (1.0 / invZAtX1) else (1000000.0)
+        def depthAtX2 = if invZAtX2 > 0.000001 then (1.0 / invZAtX2) else (1000000.0)
+
         def dsOpt = this.allocDrawSeg()
         def spanW = x2 - x1 + 1
         var topPoolOff = -1
@@ -524,10 +538,12 @@ export def BspRenderer = class (
             def ds = dsOpt
             ds.x1 = x1
             ds.x2 = x2
-            ds.minDepth = if tz1 < tz2 then (tz1) else (tz2)
-            ds.maxDepth = if tz1 > tz2 then (tz1) else (tz2)
-            ds.scale1 = invZ1
-            ds.scale2 = invZ2
+            ds.minDepth = if depthAtX1 < depthAtX2 then (depthAtX1) else (depthAtX2)
+            ds.maxDepth = if depthAtX1 > depthAtX2 then (depthAtX1) else (depthAtX2)
+            ds.v1x = v1.x
+            ds.v1y = v1.y
+            ds.dx = v2.x - v1.x
+            ds.dy = v2.y - v1.y
             ds.isSolid = isSolidWall
             ds.maskedTexId = -1
             if not isSolidWall then (
@@ -550,12 +566,13 @@ export def BspRenderer = class (
                         ds.maskedTopWorld = if mTop < openTop then (mTop) else (openTop)
                         ds.maskedBotWorld = if mBot > openBot then (mBot) else (openBot)
                         ds.maskedTexYBase = mTop - ds.maskedTopWorld
+                        ds.maskedTexOffsetX = sd.texOffsetX
                         ds.maskedLight = wallLight
-                        def xStartOff = (x1 + 0.5) - sx1F
-                        ds.maskedInvZ1 = invZ1 + xStartOff * dInvZ
-                        ds.maskedU1 = uOverZ1 + xStartOff * dUOverZ
+                        ds.maskedInvZ1 = invZAtX1
+                        ds.maskedU1 = uOverZ1 + startDelta * dUOverZ
                         ds.maskedDinvZ = dInvZ
                         ds.maskedDu = dUOverZ
+                        this.hasMaskedDrawSegs = true
                     )
                 )
             ) else (
@@ -586,8 +603,7 @@ export def BspRenderer = class (
         )
 
         # Rasterize columns x1..x2
-        def startDelta = (x1 + 0.5) - sx1F
-        var curInvZ = invZ1 + startDelta * dInvZ
+        var curInvZ = invZAtX1
         var curUOverZ = uOverZ1 + startDelta * dUOverZ
         var x = x1
         while x <= x2 do (
@@ -717,61 +733,85 @@ export def BspRenderer = class (
         null
     )
 
+    # Render columns [xFrom..xTo] of a masked 2-sided mid-texture DrawSeg
+    private def drawMaskedDrawSegRange = fn mut (
+        frame: mut fb.Framebuffer,
+        res: mut assets.Assets,
+        ds: DrawSeg,
+        xFrom: int,
+        xTo: int
+    ): void -> (
+        if xFrom > xTo or ds.maskedTexId < 0 or ds.clipTopOff < 0 then (return)
+        def texOpt = res.getWallTexture(ds.maskedTexId)
+        if texOpt == null then (return)
+        def tex = texOpt
+        def startOff = xFrom - ds.x1
+        var curInvZ = ds.maskedInvZ1 + startOff * ds.maskedDinvZ
+        var curU = ds.maskedU1 + startOff * ds.maskedDu
+        var x = xFrom
+        while x <= xTo do (
+            def idx = x - ds.x1
+            def topC = int(this.clipPool.get(ds.clipTopOff + idx))
+            def botC = int(this.clipPool.get(ds.clipBotOff + idx))
+            if botC > topC and curInvZ > 0.000001 then (
+                def tz = 1.0 / curInvZ
+                def projScale = this.focalY * curInvZ
+                def yTop = int(math.ceil(this.halfH - (ds.maskedTopWorld - this.camZ) * projScale))
+                def yBot = int(math.ceil(this.halfH - (ds.maskedBotWorld - this.camZ) * projScale))
+                def ys = tables.clampInt(yTop, topC, botC)
+                def ye = tables.clampInt(yBot, topC, botC)
+                if ye > ys then (
+                    def cmIdx = fb.lightColormap(
+                        ds.maskedLight,
+                        tz,
+                        this.extraLight,
+                        this.fullBrightMode,
+                        this.invuln
+                    )
+                    this.drawWallColumn(
+                        frame,
+                        tex,
+                        x,
+                        ys,
+                        ye,
+                        int(math.floor(curU * tz + ds.maskedTexOffsetX)),
+                        ds.maskedTopWorld,
+                        tz,
+                        ds.maskedTexYBase,
+                        res.getColormap(cmIdx),
+                        true
+                    )
+                )
+            )
+            curInvZ += ds.maskedDinvZ
+            curU += ds.maskedDu
+            x += 1
+        )
+        null
+    )
+
     # Render masked 2-sided mid-textures (fences, grates, railings) back-to-front
     private def renderMaskedDrawSegs = fn mut (frame: mut fb.Framebuffer, res: mut assets.Assets): void -> (
+        if not this.hasMaskedDrawSegs then (return)
         var i = this.drawSegCount - 1
         while i >= 0 do (
             def ds = this.drawSegs.get(i)
             if ds.maskedTexId >= 0 and ds.clipTopOff >= 0 then (
-                def texOpt = res.getWallTexture(ds.maskedTexId)
-                if texOpt != null then (
-                    def tex = texOpt
-                    var curInvZ = ds.maskedInvZ1
-                    var curU = ds.maskedU1
-                    var x = ds.x1
-                    while x <= ds.x2 do (
-                        def idx = x - ds.x1
-                        def topC = int(this.clipPool.get(ds.clipTopOff + idx))
-                        def botC = int(this.clipPool.get(ds.clipBotOff + idx))
-                        if botC > topC and curInvZ > 0.000001 then (
-                            def tz = 1.0 / curInvZ
-                            def projScale = this.focalY * curInvZ
-                            def yTop = int(math.ceil(this.halfH - (ds.maskedTopWorld - this.camZ) * projScale))
-                            def yBot = int(math.ceil(this.halfH - (ds.maskedBotWorld - this.camZ) * projScale))
-                            def ys = tables.clampInt(yTop, topC, botC)
-                            def ye = tables.clampInt(yBot, topC, botC)
-                            if ye > ys then (
-                                def cmIdx = fb.lightColormap(
-                                    ds.maskedLight,
-                                    tz,
-                                    this.extraLight,
-                                    this.fullBrightMode,
-                                    this.invuln
-                                )
-                                this.drawWallColumn(
-                                    frame,
-                                    tex,
-                                    x,
-                                    ys,
-                                    ye,
-                                    int(math.floor(curU * tz)),
-                                    ds.maskedTopWorld,
-                                    tz,
-                                    ds.maskedTexYBase,
-                                    res.getColormap(cmIdx),
-                                    true
-                                )
-                            )
-                        )
-                        curInvZ += ds.maskedDinvZ
-                        curU += ds.maskedDu
-                        x += 1
-                    )
-                )
+                this.drawMaskedDrawSegRange(frame, res, ds, ds.x1, ds.x2)
             )
             i -= 1
         )
         null
+    )
+
+    # Exact Doom 3-case DrawSeg-vs-VisSprite occlusion predicate:
+    # - Entire on-screen seg strictly closer than sprite -> in front (true)
+    # - Entire on-screen seg strictly farther than sprite -> behind (false)
+    # - Sloped seg straddling sprite depth -> test sprite center against seg's 2D world line
+    private def isDrawSegInFrontOfSprite = fn nothrow (ds: DrawSeg, vs: VisSprite): bool -> (
+        if ds.maxDepth < vs.tz then (return true)
+        if ds.minDepth > vs.tz then (return false)
+        tables.pointOnBackSide(vs.worldX, vs.worldY, ds.v1x, ds.v1y, ds.dx, ds.dy)
     )
 
     # Project, depth-sort, wall-clip, and rasterize all visible sprites
@@ -809,6 +849,8 @@ export def BspRenderer = class (
                                     vs.x2 = sx2
                                     vs.tz = tz
                                     vs.tx = tx
+                                    vs.worldX = obj.x
+                                    vs.worldY = obj.y
                                     vs.worldZ = obj.z
                                     vs.mobjIdx = i
                                     vs.light = level.sectors.get(obj.sectorId).light
@@ -844,7 +886,7 @@ export def BspRenderer = class (
             s += 1
         )
 
-        # Render each sprite clipped against closer DrawSegs
+        # Render each sprite clipped against closer DrawSegs, then overdraw closer masked walls
         s = 0
         while s < this.visSpriteCount do (
             def vs = this.visSprites.get(this.visOrder.get(s))
@@ -852,6 +894,24 @@ export def BspRenderer = class (
             def patchOpt = res.getSpritePatch(obj.spritePrefix, obj.frameChar, vs.rotIdx)
             if patchOpt != null then (
                 this.drawVisSprite(frame, res, vs, patchOpt)
+                if this.hasMaskedDrawSegs then (
+                    def xStart = tables.clampInt(vs.x1, 0, this.width - 1)
+                    def xEnd = tables.clampInt(vs.x2, 0, this.width - 1)
+                    if xStart <= xEnd then (
+                        var di = this.drawSegCount - 1
+                        while di >= 0 do (
+                            def ds = this.drawSegs.get(di)
+                            if ds.maskedTexId >= 0 and ds.clipTopOff >= 0 and ds.x1 <= xEnd and ds.x2 >= xStart then (
+                                if this.isDrawSegInFrontOfSprite(ds, vs) then (
+                                    def ox1 = if ds.x1 > xStart then (ds.x1) else (xStart)
+                                    def ox2 = if ds.x2 < xEnd then (ds.x2) else (xEnd)
+                                    this.drawMaskedDrawSegRange(frame, res, ds, ox1, ox2)
+                                )
+                            )
+                            di -= 1
+                        )
+                    )
+                )
             )
             s += 1
         )
@@ -882,29 +942,23 @@ export def BspRenderer = class (
             x += 1
         )
 
-        # Clip sprite columns against every DrawSeg closer than vs.tz
+        # Clip sprite columns against every DrawSeg in front of vs
         var di = this.drawSegCount - 1
         while di >= 0 do (
             def ds = this.drawSegs.get(di)
-            if ds.x1 <= xEnd and ds.x2 >= xStart and ds.minDepth < vs.tz then (
+            if ds.x1 <= xEnd and ds.x2 >= xStart and this.isDrawSegInFrontOfSprite(ds, vs) then (
                 def ox1 = if ds.x1 > xStart then (ds.x1) else (xStart)
                 def ox2 = if ds.x2 < xEnd then (ds.x2) else (xEnd)
-                def dsSpan = if ds.x2 > ds.x1 then (1.0 * (ds.x2 - ds.x1)) else (1.0)
                 var cx = ox1
                 while cx <= ox2 do (
-                    def frac = (cx - ds.x1) / dsSpan
-                    def segInvZ = ds.scale1 + frac * (ds.scale2 - ds.scale1)
-                    def segDepth = if segInvZ > 0.000001 then (1.0 / segInvZ) else (1000000.0)
-                    if segDepth < vs.tz then (
-                        if ds.isSolid then (
-                            this.sprTop.set(cx, this.viewH)
-                            this.sprBot.set(cx, 0)
-                        ) else if ds.clipTopOff >= 0 then (
-                            def ct = int(this.clipPool.get(ds.clipTopOff + (cx - ds.x1)))
-                            def cb = int(this.clipPool.get(ds.clipBotOff + (cx - ds.x1)))
-                            if ct > this.sprTop.get(cx) then (this.sprTop.set(cx, ct))
-                            if cb < this.sprBot.get(cx) then (this.sprBot.set(cx, cb))
-                        )
+                    if ds.isSolid then (
+                        this.sprTop.set(cx, this.viewH)
+                        this.sprBot.set(cx, 0)
+                    ) else if ds.clipTopOff >= 0 then (
+                        def ct = int(this.clipPool.get(ds.clipTopOff + (cx - ds.x1)))
+                        def cb = int(this.clipPool.get(ds.clipBotOff + (cx - ds.x1)))
+                        if ct > this.sprTop.get(cx) then (this.sprTop.set(cx, ct))
+                        if cb < this.sprBot.get(cx) then (this.sprBot.set(cx, cb))
                     )
                     cx += 1
                 )
