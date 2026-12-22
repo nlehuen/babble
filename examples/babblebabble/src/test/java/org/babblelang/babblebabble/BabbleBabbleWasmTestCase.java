@@ -107,6 +107,7 @@ public class BabbleBabbleWasmTestCase {
                     stderr: (s) => out.push(String(s)),
                     host: {
                       raytracer: new Proxy({}, { get: () => () => { throw new Error('no raytracer'); } }),
+                      doom: new Proxy({}, { get: () => () => { throw new Error('no doom'); } }),
                       playground: {
                         getSource: () => src,
                         loadModule: () => null,
@@ -234,6 +235,7 @@ public class BabbleBabbleWasmTestCase {
                     await bbMod.runWasmBytes(bbBytes, {
                       host: {
                         raytracer: interpreted,
+                        doom: new Proxy({}, { get: () => () => { throw new Error('no doom'); } }),
                         playground: {
                           getSource: () => fs.readFileSync(scenePath, 'utf8'),
                           loadModule: (spec) => spec === 'raytracer.ba' ? facadeSrc : null,
@@ -330,6 +332,74 @@ public class BabbleBabbleWasmTestCase {
     }
 
     @Test
+    public void interpretsDoomLauncherGuestModuleInPlaygroundWasm(@TempDir Path tmp)
+            throws Exception {
+        Assumptions.assumeTrue(isNodeAvailable(), "Node.js with Wasm 3.0 required");
+        Path bbWasm = compileWasm(PLAYGROUND_ENTRY, tmp.resolve("bb.wasm"));
+        Path doomFacade = BabbleBabblePaths.resolve("examples/babblebabble/guest/doom.ba");
+
+        String runnerJs =
+                """
+                const fs = require('fs');
+                const [bbWasm, facadePath] = process.argv.slice(1);
+                const mjs = require('url').pathToFileURL(bbWasm.replace(/\\.wasm$/, '.mjs')).href;
+                (async () => {
+                  const bbMod = await import(mjs);
+                  const bbBytes = fs.readFileSync(bbWasm);
+                  const facadeSrc = fs.readFileSync(facadePath, 'utf8');
+                  const calls = [];
+                  let res = '';
+                  const guestSrc = `
+                    def doom = import("doom.ba")
+                    doom.launch(
+                        wad: "freedoom1.wad",
+                        episode: 1,
+                        mission: 3,
+                        skill: doom.Skill.ULTRA_VIOLENCE,
+                        width: 640,
+                        height: 400,
+                        godMode: true,
+                        allWeapons: true,
+                        mouseSensitivity: 1.5
+                    )
+                  `;
+                  await bbMod.runWasmBytes(bbBytes, {
+                    host: {
+                      raytracer: new Proxy({}, { get: () => () => { throw new Error('no raytracer'); } }),
+                      doom: {
+                        setWad(name) { calls.push('wad:' + name); return 1; },
+                        configure(ep, mp, sk, w, h, fl, sens) {
+                          calls.push('cfg:' + [ep, mp, sk, w, h, fl, sens].join(','));
+                          return 1;
+                        },
+                        launch() { calls.push('launch'); return 1; },
+                      },
+                      playground: {
+                        getSource: () => guestSrc,
+                        loadModule: (spec) => spec === 'doom.ba' ? facadeSrc : null,
+                        writeOut: () => {},
+                        writeResult: (s) => { res = s; },
+                        writeError: (s) => { throw new Error('guest error: ' + s); },
+                      },
+                    },
+                  });
+                  process.stdout.write(calls.join('|') + '=>' + res);
+                })().catch((e) => { console.error(e); process.exit(1); });
+                """;
+        Process p =
+                nodeProcess("-e", runnerJs, bbWasm.toString(), doomFacade.toString())
+                        .redirectErrorStream(false)
+                        .start();
+        String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        Assertions.assertEquals(0, p.waitFor(), "doom launcher test failed: " + stderr + stdout);
+        // flags = 1 (startImmediately) | 2 (godMode) | 4 (allWeapons) = 7
+        Assertions.assertEquals(
+                "wad:freedoom1.wad|cfg:1,3,4,640,400,7,1.5|launch=>Doom E1M3 (640x400, freedoom1.wad)",
+                stdout);
+    }
+
+    @Test
     public void devServerServesPlaygroundHtml() throws Exception {
         for (String file :
                 List.of(
@@ -402,6 +472,15 @@ public class BabbleBabbleWasmTestCase {
                             HttpResponse.BodyHandlers.ofString());
             Assertions.assertEquals(200, facadeResp.statusCode());
             Assertions.assertTrue(facadeResp.body().contains("export def render"));
+
+            HttpResponse<String> doomFacadeResp =
+                    client.send(
+                            HttpRequest.newBuilder(URI.create(server.url() + "guest/doom.ba"))
+                                    .GET()
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(200, doomFacadeResp.statusCode());
+            Assertions.assertTrue(doomFacadeResp.body().contains("export def launch"));
 
             int raytracerGroup =
                     resp.body().indexOf("<optgroup label=\"Raytracer (linked raytracer.wasm)\">");

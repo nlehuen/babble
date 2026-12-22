@@ -1,0 +1,654 @@
+# Clean-room Doom asset loader & lazy texture/patch/sprite/SFX cache (BIP080-I1).
+# Decodes PLAYPAL, COLORMAP, PNAMES, TEXTURE1/2, Doom column-post patches (including DeePsea
+# tall patches), 64x64 flats, 8-angle mirrored sprites, switch pairs, animations, and DMX PCM SFX.
+
+def wad = import("wad.ba")
+def tables = import("../math/tables.ba")
+
+export def Patch = record (
+    width: int,
+    height: int,
+    leftOffset: int,
+    topOffset: int,
+    pixels: array of short
+)
+
+export def WallTexture = record (
+    id: int,
+    name: string,
+    width: int,
+    height: int,
+    pixels: array of short,
+    hasTransparency: bool
+)
+
+export def TexPatchRef = record (
+    originX: int,
+    originY: int,
+    patchIdx: int
+)
+
+export def TexDef = record (
+    id: int,
+    name: string,
+    width: int,
+    height: int,
+    patches: list of TexPatchRef
+)
+
+export def SfxData = record (
+    sampleRate: int,
+    pcm: array of byte
+)
+
+def makeIntArr8 = fn (v: int): mut unique array of int -> (
+    def a = array of int (8)
+    var i = 0
+    while i < 8 do (
+        a.set(i, v)
+        i += 1
+    )
+    a
+)
+
+export def SpriteFrame = class () (
+    def lumpIdx: mut array of int = makeIntArr8(-1)
+    def flipped: mut array of bool = array of bool (8)
+    var rotatable: bool = false
+    var initialized: bool = false
+
+    def setRot = fn mut (rot: int, lump: int, flip: bool): void -> (
+        if rot == 0 then (
+            var i = 0
+            while i < 8 do (
+                this.lumpIdx.set(i, lump)
+                this.flipped.set(i, flip)
+                i += 1
+            )
+            this.rotatable = false
+        ) else if rot >= 1 and rot <= 8 then (
+            this.lumpIdx.set(rot - 1, lump)
+            this.flipped.set(rot - 1, flip)
+            this.rotatable = true
+        )
+        this.initialized = true
+        null
+    )
+)
+
+# Decode a Doom column-post picture lump into column-major `array of short` (-1 = transparent).
+export def decodePatch = fn (data: array of byte, lumpOff: int, lumpSize: int): Patch -> (
+    if lumpSize < 8 then (
+        return Patch(1, 1, 0, 0, array of short (1))
+    )
+    def w = wad.readU16(data, lumpOff)
+    def h = wad.readU16(data, lumpOff + 2)
+    def leftOff = wad.readI16(data, lumpOff + 4)
+    def topOff = wad.readI16(data, lumpOff + 6)
+    if w <= 0 or h <= 0 or w > 4096 or h > 4096 or lumpSize < 8 + w * 4 then (
+        return Patch(1, 1, 0, 0, array of short (1))
+    )
+    def pixels = array of short (w * h)
+    var fill = 0
+    def total = w * h
+    while fill < total do (
+        pixels.set(fill, short(-1))
+        fill += 1
+    )
+    var x = 0
+    while x < w do (
+        def colOff = wad.readI32(data, lumpOff + 8 + x * 4)
+        if colOff >= 0 and colOff < lumpSize then (
+            var p = lumpOff + colOff
+            def end = lumpOff + lumpSize
+            var topDelta = 0
+            var prevTop = -1
+            var guard = 0
+            while p < end and guard < 512 do (
+                guard += 1
+                def td = wad.readU8(data, p)
+                if td == 255 then (break)
+                # Tall-patch support: if td <= prevTop, accumulate delta relative to prevTop
+                if td <= prevTop then (
+                    topDelta = prevTop + td
+                ) else (
+                    topDelta = td
+                )
+                prevTop = topDelta
+                if p + 3 >= end then (break)
+                def count = wad.readU8(data, p + 1)
+                var row = 0
+                def colBase = x * h
+                while row < count do (
+                    if p + 3 + row >= end then (break)
+                    def py = topDelta + row
+                    if py >= 0 and py < h then (
+                        pixels.set(colBase + py, short(wad.readU8(data, p + 3 + row)))
+                    )
+                    row += 1
+                )
+                p += count + 4
+            )
+        )
+        x += 1
+    )
+    Patch(w, h, leftOff, topOff, freeze(move(pixels)))
+)
+
+def parseTextureLump = fn (
+    archive: wad.WadArchive,
+    lumpName: string,
+    outDefs: mut list of TexDef,
+    byName: mut map of (string, int)
+): void -> (
+    def lump = archive.find(lumpName)
+    if lump == null then (return)
+    def l = lump
+    if l.size < 4 then (return)
+    def data = archive.data
+    def count = wad.readI32(data, l.offset)
+    var i = 0
+    while i < count do (
+        if 4 + i * 4 + 4 > l.size then (break)
+        def relOff = wad.readI32(data, l.offset + 4 + i * 4)
+        def tOff = l.offset + relOff
+        if relOff >= 0 and relOff + 22 <= l.size then (
+            def name = wad.readName8(data, tOff)
+            def w = wad.readU16(data, tOff + 12)
+            def h = wad.readU16(data, tOff + 14)
+            def patchCount = wad.readU16(data, tOff + 20)
+            def patches = list of TexPatchRef ()
+            var p = 0
+            while p < patchCount do (
+                def pOff = tOff + 22 + p * 10
+                if pOff + 10 > l.offset + l.size then (break)
+                def ox = wad.readI16(data, pOff)
+                def oy = wad.readI16(data, pOff + 2)
+                def pidx = wad.readU16(data, pOff + 4)
+                patches.add(TexPatchRef(ox, oy, pidx))
+                p += 1
+            )
+            def id = outDefs.size()
+            outDefs.add(TexDef(id, name, if w > 0 then (w) else (1), if h > 0 then (h) else (1), freeze(move(patches))))
+            if byName.get(name) == null then (
+                byName.put(name, id)
+            )
+        )
+        i += 1
+    )
+    null
+)
+
+export def AnimSeq = record (
+    ids: list of int
+)
+
+export def Assets = class (
+    def archive: wad.WadArchive,
+    def palettes: list of array of byte,
+    def colormaps: list of array of byte,
+    def pnames: list of string,
+    def texDefs: list of TexDef,
+    def texByName: map of (string, int),
+    def flatNames: list of string,
+    def flatData: list of array of byte,
+    def flatByName: map of (string, int),
+    def skyFlatId: int,
+    def switchPairs: map of (int, int),
+    private def flatAnims: list of AnimSeq,
+    private def texAnims: list of AnimSeq,
+    private def spriteMap: mut map of (string, mut SpriteFrame)
+) (
+    private def texCache: mut map of (int, WallTexture) = map()
+    private def patchCacheByName: mut map of (string, Patch) = map()
+    private def patchCacheByIdx: mut map of (int, Patch) = map()
+    private def sfxCache: mut map of (string, SfxData) = map()
+    private def missingPatches: mut set of string = set()
+
+    def paletteCount = fn (): int -> (this.palettes.size())
+
+    def getPalette = fn (idx: int): array of byte -> (
+        def clamped = tables.clampInt(idx, 0, this.palettes.size() - 1)
+        this.palettes.get(clamped)
+    )
+
+    def getColormap = fn (idx: int): array of byte -> (
+        def clamped = tables.clampInt(idx, 0, this.colormaps.size() - 1)
+        this.colormaps.get(clamped)
+    )
+
+    def findTextureId = fn (name: string): int -> (
+        def key = wad.normalizeName(name)
+        if key == "" or key == "-" then (return -1)
+        def id = this.texByName.get(key)
+        if id != null then (id) else (-1)
+    )
+
+    def findFlatId = fn (name: string): int -> (
+        def key = wad.normalizeName(name)
+        def id = this.flatByName.get(key)
+        if id != null then (id) else (0)
+    )
+
+    # Resolve animated texture id at a given game tick (8 tics per animation frame)
+    def animatedTextureId = fn (texId: int, tick: int): int -> (
+        if texId < 0 then (return texId)
+        def frame = tick >> 3
+        var i = 0
+        while i < this.texAnims.size() do (
+            def seq = this.texAnims.get(i).ids
+            var j = 0
+            while j < seq.size() do (
+                if seq.get(j) == texId then (
+                    return seq.get(tables.posMod(j + frame, seq.size()))
+                )
+                j += 1
+            )
+            i += 1
+        )
+        texId
+    )
+
+    def animatedFlatId = fn (flatId: int, tick: int): int -> (
+        if flatId < 0 or flatId >= this.flatData.size() then (return 0)
+        def frame = tick >> 3
+        var i = 0
+        while i < this.flatAnims.size() do (
+            def seq = this.flatAnims.get(i).ids
+            var j = 0
+            while j < seq.size() do (
+                if seq.get(j) == flatId then (
+                    return seq.get(tables.posMod(j + frame, seq.size()))
+                )
+                j += 1
+            )
+            i += 1
+        )
+        flatId
+    )
+
+    def getFlat = fn (flatId: int, tick: int): array of byte -> (
+        def resolved = this.animatedFlatId(flatId, tick)
+        if resolved >= 0 and resolved < this.flatData.size() then (
+            this.flatData.get(resolved)
+        ) else (
+            this.flatData.get(0)
+        )
+    )
+
+    def toggleSwitch = fn (texId: int): int -> (
+        def paired = this.switchPairs.get(texId)
+        if paired != null then (paired) else (-1)
+    )
+
+    def getPatchByLumpIndex = fn mut (lumpIdx: int): Patch? -> (
+        if lumpIdx < 0 or lumpIdx >= this.archive.lumpCount() then (return null)
+        def cached = this.patchCacheByIdx.get(lumpIdx)
+        if cached != null then (return cached)
+        def l = this.archive.getLump(lumpIdx)
+        def decoded = decodePatch(this.archive.data, l.offset, l.size)
+        this.patchCacheByIdx.put(lumpIdx, decoded)
+        decoded
+    )
+
+    def getPatch = fn mut (name: string): Patch? -> (
+        def key = wad.normalizeName(name)
+        def cached = this.patchCacheByName.get(key)
+        if cached != null then (return cached)
+        if key in this.missingPatches then (return null)
+        def idx = this.archive.findIndex(key)
+        if idx < 0 then (
+            this.missingPatches.add(key)
+            return null
+        )
+        def decoded = this.getPatchByLumpIndex(idx)
+        if decoded != null then (
+            this.patchCacheByName.put(key, decoded)
+        )
+        decoded
+    )
+
+    def getWallTexture = fn mut (texId: int): WallTexture? -> (
+        if texId < 0 or texId >= this.texDefs.size() then (return null)
+        def cached = this.texCache.get(texId)
+        if cached != null then (return cached)
+        def td = this.texDefs.get(texId)
+        def w = td.width
+        def h = td.height
+        def pixels = array of short (w * h)
+        var i = 0
+        def total = w * h
+        while i < total do (
+            pixels.set(i, short(-1))
+            i += 1
+        )
+        var p = 0
+        while p < td.patches.size() do (
+            def ref = td.patches.get(p)
+            if ref.patchIdx >= 0 and ref.patchIdx < this.pnames.size() then (
+                def patchOpt = this.getPatch(this.pnames.get(ref.patchIdx))
+                if patchOpt != null then (
+                    def patch = patchOpt
+                    var px = 0
+                    while px < patch.width do (
+                        def dx = ref.originX + px
+                        if dx >= 0 and dx < w then (
+                            def dstCol = dx * h
+                            def srcCol = px * patch.height
+                            var py = 0
+                            while py < patch.height do (
+                                def dy = ref.originY + py
+                                if dy >= 0 and dy < h then (
+                                    def c = patch.pixels.get(srcCol + py)
+                                    if c >= short(0) then (
+                                        pixels.set(dstCol + dy, c)
+                                    )
+                                )
+                                py += 1
+                            )
+                        )
+                        px += 1
+                    )
+                )
+            )
+            p += 1
+        )
+        var hasTrans = false
+        var k = 0
+        while k < total do (
+            if pixels.get(k) < short(0) then (
+                hasTrans = true
+                break
+            )
+            k += 1
+        )
+        def built = WallTexture(td.id, td.name, w, h, freeze(move(pixels)), hasTrans)
+        this.texCache.put(texId, built)
+        built
+    )
+
+    def getSpriteFrame = fn (prefix4: string, frameChar: char): SpriteFrame? -> (
+        def key = wad.normalizeName(prefix4) + frameChar
+        this.spriteMap.get(key)
+    )
+
+    def getSpritePatch = fn mut (prefix4: string, frameChar: char, rotIdx: int): Patch? -> (
+        def sfOpt = this.getSpriteFrame(prefix4, frameChar)
+        if sfOpt == null then (return null)
+        def sf = sfOpt
+        def r = tables.clampInt(rotIdx, 0, 7)
+        def lIdx = sf.lumpIdx.get(r)
+        if lIdx < 0 then (return null)
+        this.getPatchByLumpIndex(lIdx)
+    )
+
+    def isSpriteFlipped = fn (prefix4: string, frameChar: char, rotIdx: int): bool -> (
+        def sfOpt = this.getSpriteFrame(prefix4, frameChar)
+        if sfOpt == null then (return false)
+        def r = tables.clampInt(rotIdx, 0, 7)
+        sfOpt.flipped.get(r)
+    )
+
+    # Decode Doom DMX 8-bit unsigned PCM lump ("DS...")
+    def getSfx = fn mut (lumpName: string): SfxData? -> (
+        def key = wad.normalizeName(lumpName)
+        def cached = this.sfxCache.get(key)
+        if cached != null then (return cached)
+        def lumpOpt = this.archive.find(key)
+        if lumpOpt == null then (return null)
+        def l = lumpOpt
+        if l.size < 8 then (return null)
+        def data = this.archive.data
+        def fmt = wad.readU16(data, l.offset)
+        def rate = wad.readU16(data, l.offset + 2)
+        def count = wad.readI32(data, l.offset + 4)
+        if fmt != 3 or rate <= 0 or count <= 0 then (return null)
+        def avail = l.size - 8
+        def rawLen = if count < avail then (count) else (avail)
+        # DMX format has 16 pad bytes before and after the actual waveform when len > 32
+        def startOff = if rawLen > 32 then (l.offset + 24) else (l.offset + 8)
+        def pcmLen = if rawLen > 32 then (rawLen - 32) else (rawLen)
+        def pcm = array of byte (pcmLen)
+        var i = 0
+        while i < pcmLen do (
+            pcm.set(i, data.get(startOff + i))
+            i += 1
+        )
+        def res = SfxData(rate, freeze(move(pcm)))
+        this.sfxCache.put(key, res)
+        res
+    )
+) static (
+    def load = fn (archive: wad.WadArchive): mut shared Assets -> (
+        # 1. PLAYPAL (up to 14 x 768 bytes)
+        def palettes = list of array of byte ()
+        def palLump = archive.find("PLAYPAL")
+        if palLump != null then (
+            def l = palLump
+            def count = l.size // 768
+            var p = 0
+            while p < count do (
+                def pal = array of byte (768)
+                var j = 0
+                while j < 768 do (
+                    pal.set(j, archive.data.get(l.offset + p * 768 + j))
+                    j += 1
+                )
+                palettes.add(freeze(move(pal)))
+                p += 1
+            )
+        )
+        if palettes.size() == 0 then (
+            def fallback = array of byte (768)
+            var j = 0
+            while j < 256 do (
+                def b = tables.toByte(j)
+                fallback.set(j * 3, b)
+                fallback.set(j * 3 + 1, b)
+                fallback.set(j * 3 + 2, b)
+                j += 1
+            )
+            palettes.add(freeze(move(fallback)))
+        )
+
+        # 2. COLORMAP (34 x 256 bytes)
+        def colormaps = list of array of byte ()
+        def cmLump = archive.find("COLORMAP")
+        if cmLump != null then (
+            def l = cmLump
+            def count = l.size // 256
+            var c = 0
+            while c < count do (
+                def cm = array of byte (256)
+                var j = 0
+                while j < 256 do (
+                    cm.set(j, archive.data.get(l.offset + c * 256 + j))
+                    j += 1
+                )
+                colormaps.add(freeze(move(cm)))
+                c += 1
+            )
+        )
+        if colormaps.size() == 0 then (
+            def idCm = array of byte (256)
+            var j = 0
+            while j < 256 do (
+                idCm.set(j, tables.toByte(j))
+                j += 1
+            )
+            colormaps.add(freeze(move(idCm)))
+        )
+
+        # 3. PNAMES
+        def pnames = list of string ()
+        def pnLump = archive.find("PNAMES")
+        if pnLump != null then (
+            def l = pnLump
+            if l.size >= 4 then (
+                def count = wad.readI32(archive.data, l.offset)
+                var i = 0
+                while i < count and 4 + (i + 1) * 8 <= l.size do (
+                    pnames.add(wad.readName8(archive.data, l.offset + 4 + i * 8))
+                    i += 1
+                )
+            )
+        )
+
+        # 4. TEXTURE1 & TEXTURE2
+        def texDefs = list of TexDef ()
+        def texByName = map of (string, int) ()
+        parseTextureLump(archive, "TEXTURE1", texDefs, texByName)
+        parseTextureLump(archive, "TEXTURE2", texDefs, texByName)
+
+        # 5. Switch pairs (SW1* <-> SW2*)
+        def switchPairs = map of (int, int) ()
+        var ti = 0
+        while ti < texDefs.size() do (
+            def tname = texDefs.get(ti).name
+            if tname.startsWith("SW1") then (
+                def otherName = "SW2" + tname.substring(3)
+                def otherId = texByName.get(otherName)
+                if otherId != null then (
+                    switchPairs.put(ti, otherId)
+                    switchPairs.put(otherId, ti)
+                )
+            )
+            ti += 1
+        )
+
+        # 6. Flats (F_START..F_END / FF_START..FF_END)
+        def flatNames = list of string ()
+        def flatData = list of array of byte ()
+        def flatByName = map of (string, int) ()
+        def flatLumps = archive.lumpsBetween("F_START", "F_END", "FF_START", "FF_END")
+        var fi = 0
+        while fi < flatLumps.size() do (
+            def fl = flatLumps.get(fi)
+            if fl.size >= 4096 then (
+                def pixels = array of byte (4096)
+                var j = 0
+                while j < 4096 do (
+                    pixels.set(j, archive.data.get(fl.offset + j))
+                    j += 1
+                )
+                def id = flatData.size()
+                flatNames.add(fl.name)
+                flatData.add(freeze(move(pixels)))
+                flatByName.put(fl.name, id)
+            )
+            fi += 1
+        )
+        if flatData.size() == 0 then (
+            def dummy = array of byte (4096)
+            flatNames.add("DEFAULT")
+            flatData.add(freeze(move(dummy)))
+            flatByName.put("DEFAULT", 0)
+        )
+        def skyFlatOpt = flatByName.get("F_SKY1")
+        def skyFlatId = if skyFlatOpt != null then (skyFlatOpt) else (-1)
+
+        def appendAnimRange = fn (
+            byName: map of (string, int),
+            out: mut list of AnimSeq,
+            first: string,
+            last: string
+        ): void -> (
+            def aOpt = byName.get(first)
+            def bOpt = byName.get(last)
+            if aOpt != null and bOpt != null and aOpt <= bOpt then (
+                def ids = list of int ()
+                var k = aOpt
+                while k <= bOpt do (
+                    ids.add(k)
+                    k += 1
+                )
+                out.add(AnimSeq(freeze(move(ids))))
+            )
+            null
+        )
+
+        def recordSpriteRot = fn (
+            spriteMap: mut map of (string, mut SpriteFrame),
+            key: string,
+            rot: int,
+            lumpIdx: int,
+            flip: bool
+        ): void -> (
+            def existing = spriteMap.get(key)
+            if existing != null then (
+                existing.setRot(rot, lumpIdx, flip)
+            ) else (
+                def created = SpriteFrame()
+                created.setRot(rot, lumpIdx, flip)
+                spriteMap.put(key, created)
+            )
+            null
+        )
+
+        # 7. Standard Doom 1 animated flats & wall textures
+        def flatAnims = list of AnimSeq ()
+        def flatByNameConst = freeze(move(flatByName))
+        appendAnimRange(flatByNameConst, flatAnims, "NUKAGE1", "NUKAGE3")
+        appendAnimRange(flatByNameConst, flatAnims, "FWATER1", "FWATER4")
+        appendAnimRange(flatByNameConst, flatAnims, "LAVA1", "LAVA4")
+        appendAnimRange(flatByNameConst, flatAnims, "BLOOD1", "BLOOD3")
+        appendAnimRange(flatByNameConst, flatAnims, "SLIME01", "SLIME04")
+        appendAnimRange(flatByNameConst, flatAnims, "SLIME05", "SLIME08")
+        appendAnimRange(flatByNameConst, flatAnims, "SLIME09", "SLIME12")
+
+        def texAnims = list of AnimSeq ()
+        def texByNameConst = freeze(move(texByName))
+        appendAnimRange(texByNameConst, texAnims, "BLODGR1", "BLODGR4")
+        appendAnimRange(texByNameConst, texAnims, "SLADRIP1", "SLADRIP3")
+        appendAnimRange(texByNameConst, texAnims, "FIREBLU1", "FIREBLU2")
+        appendAnimRange(texByNameConst, texAnims, "FIRELAV3", "FIRELAVA")
+        appendAnimRange(texByNameConst, texAnims, "FIREMAG1", "FIREMAG3")
+        appendAnimRange(texByNameConst, texAnims, "FIREWALA", "FIREWALL")
+        appendAnimRange(texByNameConst, texAnims, "GSTFONT1", "GSTFONT3")
+        appendAnimRange(texByNameConst, texAnims, "BFALL1", "BFALL4")
+        appendAnimRange(texByNameConst, texAnims, "SFALL1", "SFALL4")
+        appendAnimRange(texByNameConst, texAnims, "WFALL1", "WFALL4")
+
+        # 8. Sprites (S_START..S_END / SS_START..SS_END)
+        def spriteMap = map of (string, mut SpriteFrame) ()
+        def spriteLumps = archive.lumpsBetween("S_START", "S_END", "SS_START", "SS_END")
+        var si = 0
+        while si < spriteLumps.size() do (
+            def sl = spriteLumps.get(si)
+            def nm = sl.name
+            if nm.length() >= 6 then (
+                def pref = nm.substring(0, 4)
+                def f1 = nm.charAt(4)
+                def r1 = int(nm.charAt(5)) - 48
+                if r1 >= 0 and r1 <= 8 then (
+                    recordSpriteRot(spriteMap, pref + f1, r1, sl.index, false)
+                )
+                if nm.length() >= 8 then (
+                    def f2 = nm.charAt(6)
+                    def r2 = int(nm.charAt(7)) - 48
+                    if r2 >= 0 and r2 <= 8 then (
+                        recordSpriteRot(spriteMap, pref + f2, r2, sl.index, true)
+                    )
+                )
+            )
+            si += 1
+        )
+
+        this(
+            archive,
+            freeze(move(palettes)),
+            freeze(move(colormaps)),
+            freeze(move(pnames)),
+            freeze(move(texDefs)),
+            texByNameConst,
+            freeze(move(flatNames)),
+            freeze(move(flatData)),
+            flatByNameConst,
+            skyFlatId,
+            freeze(move(switchPairs)),
+            freeze(move(flatAnims)),
+            freeze(move(texAnims)),
+            spriteMap
+        )
+    )
+)

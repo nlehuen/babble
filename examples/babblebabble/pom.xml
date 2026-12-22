@@ -199,6 +199,7 @@
                             <excludes>
                                 <exclude>babblebabble/wasm_playground.ba</exclude>
                                 <exclude>babblebabble/wasm_raytracer.ba</exclude>
+                                <exclude>babblebabble/wasm_doom.ba</exclude>
                             </excludes>
                         </configuration>
                     </execution>
@@ -234,6 +235,19 @@
                             <sourceDirectory>${project.basedir}/../raytracer</sourceDirectory>
                             <mainScript>raytracer_link.ba</mainScript>
                             <outputFile>${project.build.directory}/raytracer.wasm</outputFile>
+                            <wasmTarget>wasm-js</wasmTarget>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <!-- Pure-Babble Doom compiled to doom.wasm for the playground's Doom preset (BIP080-I6). -->
+                        <id>compile-wasm-doom</id>
+                        <goals>
+                            <goal>compile-wasm</goal>
+                        </goals>
+                        <configuration>
+                            <sourceDirectory>${project.basedir}/../doom</sourceDirectory>
+                            <mainScript>doom_wasm.ba</mainScript>
+                            <outputFile>${project.build.directory}/doom.wasm</outputFile>
                             <wasmTarget>wasm-js</wasmTarget>
                         </configuration>
                     </execution>

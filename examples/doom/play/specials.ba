@@ -1,0 +1,907 @@
+# Clean-room Doom linedef triggers, sector thinkers (doors, lifts, floors, stairs, crushers,
+# lights, scrolling walls, teleporters, exits), and switch animations (BIP080-I3).
+
+def tables = import("../math/tables.ba")
+def assets = import("../wad/assets.ba")
+def t = import("types.ba")
+def m = import("map.ba")
+
+def ThinkerKind = enum (
+    def DOOR
+    def FLOOR
+    def CEILING
+    def PLAT
+)
+
+def SectorThinker = class (
+    def kind: ThinkerKind,
+    def sectorId: int,
+    var state: int,  # door: 1=up,0=wait,-1=down; plat: -1=down,0=wait,1=up; floor/ceil: 1=up,-1=down
+    var speed: double,
+    var targetH: double,
+    var returnH: double,
+    var waitTics: int,
+    var waitTotal: int,
+    var stayOpen: bool,
+    var crush: bool,
+    var perpetual: bool,
+    var changeFlat: int,
+    var changeSpecial: int
+) (
+    var done: bool = false
+)
+
+export def SpecialsEngine = class () (
+    private def thinkers: mut list of mut SectorThinker = list()
+
+    def clear = fn mut (): void -> (
+        this.thinkers.clear()
+        null
+    )
+
+    private def hasThinker = fn (secId: int): bool -> (
+        var i = 0
+        while i < this.thinkers.size() do (
+            def th = this.thinkers.get(i)
+            if not th.done and th.sectorId == secId then (return true)
+            i += 1
+        )
+        false
+    )
+
+    private def stopThinkersOnTag = fn mut (level: mut m.DoomMap, tag: int, kind: ThinkerKind): void -> (
+        var i = 0
+        while i < this.thinkers.size() do (
+            def th = this.thinkers.get(i)
+            if not th.done and th.kind == kind and level.sectors.get(th.sectorId).tag == tag then (
+                th.done = true
+                level.sectors.get(th.sectorId).activeThinker = false
+            )
+            i += 1
+        )
+        null
+    )
+
+    private def sectorCenterX = fn (level: m.DoomMap, secId: int): double -> (
+        def sl = level.sectorLines.get(secId)
+        if sl.size() == 0 then (return 0.0)
+        def ld = level.linedefs.get(sl.get(0))
+        (ld.x1 + ld.x2) * 0.5
+    )
+
+    private def sectorCenterY = fn (level: m.DoomMap, secId: int): double -> (
+        def sl = level.sectorLines.get(secId)
+        if sl.size() == 0 then (return 0.0)
+        def ld = level.linedefs.get(sl.get(0))
+        (ld.y1 + ld.y2) * 0.5
+    )
+
+    # Check if an actor blocks a closing door / lowering ceiling
+    private def sectorHasObstacle = fn (
+        level: m.DoomMap,
+        player: t.Player,
+        secId: int,
+        newCeil: double
+    ): bool -> (
+        def sec = level.sectors.get(secId)
+        if player.sectorId == secId and newCeil < sec.floorH + t.PLAYER_HEIGHT then (
+            return true
+        )
+        var i = 0
+        while i < level.mobjs.size() do (
+            def obj = level.mobjs.get(i)
+            if not obj.removed and obj.solid and obj.sectorId == secId and newCeil < sec.floorH + obj.height then (
+                return true
+            )
+            i += 1
+        )
+        false
+    )
+
+    def spawnDoor = fn mut (
+        level: mut m.DoomMap,
+        secId: int,
+        mode: int,  # 0=openWaitClose, 1=openStay, 2=closeStay, 3=blazeOpenWaitClose, 4=blazeOpenStay, 5=blazeClose
+        sfx: mut t.SoundSink
+    ): bool -> (
+        if secId < 0 or secId >= level.sectors.size() then (return false)
+        def sec = level.sectors.get(secId)
+        # If manual door is already moving, reverse it (classic Doom manual door toggle)
+        var i = 0
+        while i < this.thinkers.size() do (
+            def th = this.thinkers.get(i)
+            if not th.done and th.sectorId == secId and th.kind == ThinkerKind.DOOR then (
+                if mode == 0 or mode == 3 then (
+                    if th.state == -1 then (
+                        th.state = 1
+                        sfx.playSound("DSDOROPN", this.sectorCenterX(level, secId), this.sectorCenterY(level, secId), false)
+                    ) else (
+                        th.state = -1
+                        sfx.playSound("DSDORCLS", this.sectorCenterX(level, secId), this.sectorCenterY(level, secId), false)
+                    )
+                    return true
+                )
+                return false
+            )
+            i += 1
+        )
+        def speed = if mode >= 3 then (8.0) else (2.0)
+        def openH = level.lowestNeighborCeiling(secId) - 4.0
+        def cx = this.sectorCenterX(level, secId)
+        def cy = this.sectorCenterY(level, secId)
+        if mode == 2 or mode == 5 then (
+            sec.activeThinker = true
+            this.thinkers.add(
+                SectorThinker(ThinkerKind.DOOR, secId, -1, speed, sec.floorH, sec.floorH, 0, 0, true, false, false, -1, -1)
+            )
+            sfx.playSound(if mode == 5 then ("DSBDCLS") else ("DSDORCLS"), cx, cy, false)
+            return true
+        )
+        def stay = mode == 1 or mode == 4
+        sec.activeThinker = true
+        this.thinkers.add(
+            SectorThinker(ThinkerKind.DOOR, secId, 1, speed, openH, sec.floorH, 0, 150, stay, false, false, -1, -1)
+        )
+        sfx.playSound(if mode >= 3 then ("DSBDOPN") else ("DSDOROPN"), cx, cy, false)
+        true
+    )
+
+    private def spawnFloor = fn mut (
+        level: mut m.DoomMap,
+        secId: int,
+        targetH: double,
+        speed: double,
+        changeFlat: int,
+        changeSpecial: int,
+        sfx: mut t.SoundSink
+    ): bool -> (
+        if this.hasThinker(secId) then (return false)
+        def sec = level.sectors.get(secId)
+        def dir = if targetH >= sec.floorH then (1) else (-1)
+        sec.activeThinker = true
+        this.thinkers.add(
+            SectorThinker(ThinkerKind.FLOOR, secId, dir, speed, targetH, sec.floorH, 0, 0, true, false, false, changeFlat, changeSpecial)
+        )
+        sfx.playSound("DSSTNMOV", this.sectorCenterX(level, secId), this.sectorCenterY(level, secId), false)
+        true
+    )
+
+    private def spawnPlat = fn mut (
+        level: mut m.DoomMap,
+        secId: int,
+        speed: double,
+        perpetual: bool,
+        sfx: mut t.SoundSink
+    ): bool -> (
+        if this.hasThinker(secId) then (return false)
+        def sec = level.sectors.get(secId)
+        def lowH = level.lowestNeighborFloor(secId)
+        def highH = sec.floorH
+        sec.activeThinker = true
+        this.thinkers.add(
+            SectorThinker(ThinkerKind.PLAT, secId, -1, speed, lowH, highH, 0, 105, false, false, perpetual, -1, -1)
+        )
+        sfx.playSound("DSPSTART", this.sectorCenterX(level, secId), this.sectorCenterY(level, secId), false)
+        true
+    )
+
+    private def spawnCrusher = fn mut (
+        level: mut m.DoomMap,
+        secId: int,
+        speed: double,
+        sfx: mut t.SoundSink
+    ): bool -> (
+        if this.hasThinker(secId) then (return false)
+        def sec = level.sectors.get(secId)
+        sec.activeThinker = true
+        this.thinkers.add(
+            SectorThinker(ThinkerKind.CEILING, secId, -1, speed, sec.floorH + 8.0, sec.ceilH, 0, 0, false, true, true, -1, -1)
+        )
+        sfx.playSound("DSSTNMOV", this.sectorCenterX(level, secId), this.sectorCenterY(level, secId), false)
+        true
+    )
+
+    # Classic Doom staircase builder (walks adjacent 2-sided front->back sectors sharing the same floor flat)
+    private def buildStairs = fn mut (
+        level: mut m.DoomMap,
+        startSecId: int,
+        stepH: double,
+        speed: double,
+        sfx: mut t.SoundSink
+    ): bool -> (
+        if this.hasThinker(startSecId) then (return false)
+        def baseFlat = level.sectors.get(startSecId).floorFlat
+        var curId = startSecId
+        var curHeight = level.sectors.get(startSecId).floorH + stepH
+        this.spawnFloor(level, curId, curHeight, speed, -1, -1, sfx)
+        var guard = 0
+        while guard < 64 do (
+            guard += 1
+            var nextId = -1
+            def sl = level.sectorLines.get(curId)
+            var i = 0
+            while i < sl.size() do (
+                def ld = level.linedefs.get(sl.get(i))
+                if ld.rightSide >= 0 and ld.leftSide >= 0 then (
+                    def rs = level.sidedefs.get(ld.rightSide).sectorId
+                    def ls = level.sidedefs.get(ld.leftSide).sectorId
+                    if rs == curId and ls != curId then (
+                        def cand = level.sectors.get(ls)
+                        if cand.floorFlat == baseFlat and not this.hasThinker(ls) then (
+                            nextId = ls
+                            break
+                        )
+                    )
+                )
+                i += 1
+            )
+            if nextId < 0 then (break)
+            curId = nextId
+            curHeight += stepH
+            this.spawnFloor(level, curId, curHeight, speed, -1, -1, sfx)
+        )
+        true
+    )
+
+    # Toggle a switch texture (SW1* <-> SW2*) on a linedef's front sidedef
+    private def toggleLineSwitch = fn (
+        level: mut m.DoomMap,
+        res: assets.Assets,
+        lineId: int,
+        repeatable: bool,
+        sfx: mut t.SoundSink
+    ): void -> (
+        def ld = level.linedefs.get(lineId)
+        if ld.rightSide < 0 then (return)
+        def sd = level.sidedefs.get(ld.rightSide)
+        var orig = -1
+        var slot = -1
+        def topPair = res.toggleSwitch(sd.upperTex)
+        def midPair = res.toggleSwitch(sd.midTex)
+        def botPair = res.toggleSwitch(sd.lowerTex)
+        if topPair >= 0 then (
+            orig = sd.upperTex
+            sd.upperTex = topPair
+            slot = 0
+        ) else if midPair >= 0 then (
+            orig = sd.midTex
+            sd.midTex = midPair
+            slot = 1
+        ) else if botPair >= 0 then (
+            orig = sd.lowerTex
+            sd.lowerTex = botPair
+            slot = 2
+        )
+        if slot >= 0 then (
+            sfx.playSound("DSSWTCHN", (ld.x1 + ld.x2) * 0.5, (ld.y1 + ld.y2) * 0.5, false)
+            if repeatable then (
+                ld.switchTimer = 35
+                ld.switchOrigTex = orig
+                ld.switchSide = slot
+            )
+        )
+        null
+    )
+
+    # Check player key requirement for keyed doors/switches
+    private def checkKey = fn (player: mut t.Player, keyMask: int, msg: string, sfx: mut t.SoundSink): bool -> (
+        if (player.keys & keyMask) != 0 then (return true)
+        player.setMessage(msg)
+        sfx.playSound("DSOOF", player.x, player.y, true)
+        false
+    )
+
+    # Teleport player or monster to a TELEPORT_DEST (doomedNum 14) inside a sector with matching tag
+    private def executeTeleport = fn (
+        level: mut m.DoomMap,
+        tag: int,
+        player: mut t.Player?,
+        actorIdx: int,
+        sfx: mut t.SoundSink
+    ): bool -> (
+        var i = 0
+        while i < level.mobjs.size() do (
+            def dest = level.mobjs.get(i)
+            if dest.kind == t.MobjKind.TELEPORT_DEST and level.sectors.get(dest.sectorId).tag == tag then (
+                def sec = level.sectors.get(dest.sectorId)
+                def destX = dest.x
+                def destY = dest.y
+                def destAng = dest.angle
+                def destSec = dest.sectorId
+                if player != null then (
+                    def p = player
+                    sfx.playSound("DSTELEPT", p.x, p.y, false)
+                    p.x = destX
+                    p.y = destY
+                    p.z = sec.floorH
+                    p.viewZ = p.z + t.PLAYER_VIEW_HEIGHT
+                    p.angle = destAng
+                    p.vx = 0.0
+                    p.vy = 0.0
+                    p.vz = 0.0
+                    p.sectorId = destSec
+                    sfx.playSound("DSTELEPT", destX, destY, false)
+                    return true
+                ) else if actorIdx >= 0 and actorIdx < level.mobjs.size() then (
+                    def a = level.mobjs.get(actorIdx)
+                    a.x = destX
+                    a.y = destY
+                    a.z = sec.floorH
+                    a.angle = destAng
+                    a.vx = 0.0
+                    a.vy = 0.0
+                    a.sectorId = destSec
+                    sfx.playSound("DSTELEPT", destX, destY, false)
+                    return true
+                )
+            )
+            i += 1
+        )
+        false
+    )
+
+    # Activate a manual door (DR/D1) or switch (S1/SR) when the player presses Use
+    def useLine = fn mut (
+        level: mut m.DoomMap,
+        res: assets.Assets,
+        player: mut t.Player,
+        lineId: int,
+        sfx: mut t.SoundSink
+    ): bool -> (
+        def ld = level.linedefs.get(lineId)
+        def sp = ld.special
+        if sp == 0 then (return false)
+        if ld.switchTimer > 0 then (return false)
+
+        # Manual doors (act on back sector, tag ignored)
+        if sp == 1 or sp == 26 or sp == 27 or sp == 28 or sp == 31 or sp == 32 or sp == 33 or sp == 34 or sp == 117 or sp == 118 then (
+            if ld.leftSide < 0 then (return false)
+            if (sp == 26 or sp == 32) and not this.checkKey(player, t.KEY_BLUE_CARD | t.KEY_BLUE_SKULL, "YOU NEED A BLUE KEY TO OPEN THIS DOOR", sfx) then (
+                return true
+            )
+            if (sp == 27 or sp == 34) and not this.checkKey(player, t.KEY_YELLOW_CARD | t.KEY_YELLOW_SKULL, "YOU NEED A YELLOW KEY TO OPEN THIS DOOR", sfx) then (
+                return true
+            )
+            if (sp == 28 or sp == 33) and not this.checkKey(player, t.KEY_RED_CARD | t.KEY_RED_SKULL, "YOU NEED A RED KEY TO OPEN THIS DOOR", sfx) then (
+                return true
+            )
+            def backSec = level.sidedefs.get(ld.leftSide).sectorId
+            def mode = if sp == 117 then (3) else if sp == 118 then (4) else if sp == 31 or sp == 32 or sp == 33 or sp == 34 then (1) else (0)
+            this.spawnDoor(level, backSec, mode, sfx)
+            if sp == 31 or sp == 32 or sp == 33 or sp == 34 or sp == 118 then (
+                level.linedefs.get(lineId).special = 0
+            )
+            return true
+        )
+
+        # Exits (S1)
+        if sp == 11 then (
+            this.toggleLineSwitch(level, res, lineId, false, sfx)
+            level.linedefs.get(lineId).special = 0
+            level.exitRequested = 1
+            return true
+        )
+        if sp == 51 then (
+            this.toggleLineSwitch(level, res, lineId, false, sfx)
+            level.linedefs.get(lineId).special = 0
+            level.exitRequested = 2
+            return true
+        )
+
+        # Keyed switches
+        if (sp == 99 or sp == 133) and not this.checkKey(player, t.KEY_BLUE_CARD | t.KEY_BLUE_SKULL, "YOU NEED A BLUE KEY TO ACTIVATE THIS OBJECT", sfx) then (
+            return true
+        )
+        if (sp == 134 or sp == 135) and not this.checkKey(player, t.KEY_RED_CARD | t.KEY_RED_SKULL, "YOU NEED A RED KEY TO ACTIVATE THIS OBJECT", sfx) then (
+            return true
+        )
+        if (sp == 136 or sp == 137) and not this.checkKey(player, t.KEY_YELLOW_CARD | t.KEY_YELLOW_SKULL, "YOU NEED A YELLOW KEY TO ACTIVATE THIS OBJECT", sfx) then (
+            return true
+        )
+
+        # Tagged switch actions (S1 / SR)
+        def isSwitch = sp == 7 or sp == 9 or sp == 14 or sp == 15 or sp == 18 or sp == 20 or sp == 21 or sp == 23 or
+            sp == 29 or sp == 41 or sp == 42 or sp == 43 or sp == 45 or sp == 49 or sp == 50 or sp == 55 or
+            sp == 60 or sp == 61 or sp == 62 or sp == 63 or sp == 64 or sp == 65 or sp == 66 or sp == 67 or
+            sp == 68 or sp == 69 or sp == 70 or sp == 71 or sp == 99 or sp == 101 or sp == 102 or sp == 103 or
+            sp == 111 or sp == 112 or sp == 113 or sp == 114 or sp == 115 or sp == 116 or sp == 122 or sp == 123 or
+            sp == 127 or sp == 131 or sp == 132 or sp == 133 or sp == 134 or sp == 135 or sp == 136 or sp == 137 or
+            sp == 138 or sp == 139 or sp == 140
+        if not isSwitch then (return false)
+
+        def repeatable = sp == 42 or sp == 43 or sp == 45 or sp == 60 or sp == 61 or sp == 62 or sp == 63 or sp == 64 or
+            sp == 65 or sp == 66 or sp == 67 or sp == 68 or sp == 69 or sp == 70 or sp == 99 or sp == 114 or
+            sp == 115 or sp == 116 or sp == 123 or sp == 132 or sp == 134 or sp == 136 or sp == 138 or sp == 139
+        def activated = this.applyTaggedSpecial(level, lineId, sp, sfx)
+        if activated then (
+            this.toggleLineSwitch(level, res, lineId, repeatable, sfx)
+            if not repeatable then (level.linedefs.get(lineId).special = 0)
+        )
+        activated
+    )
+
+    # Trigger walk-over linedef specials (W1/WR) when player crosses a linedef
+    def crossLine = fn mut (
+        level: mut m.DoomMap,
+        player: mut t.Player,
+        lineId: int,
+        sfx: mut t.SoundSink
+    ): void -> (
+        def ld = level.linedefs.get(lineId)
+        def sp = ld.special
+        def tag = ld.tag
+        if sp == 0 then (return)
+        if sp == 52 then (
+            ld.special = 0
+            level.exitRequested = 1
+            return
+        )
+        if sp == 124 then (
+            ld.special = 0
+            level.exitRequested = 2
+            return
+        )
+        if sp == 39 or sp == 97 then (
+            def ok = this.executeTeleport(level, tag, player, -1, sfx)
+            if ok and sp == 39 then (level.linedefs.get(lineId).special = 0)
+            return
+        )
+        def isWalk = sp == 2 or sp == 3 or sp == 4 or sp == 5 or sp == 6 or sp == 8 or sp == 10 or sp == 12 or
+            sp == 13 or sp == 16 or sp == 17 or sp == 19 or sp == 22 or sp == 25 or sp == 30 or sp == 35 or
+            sp == 36 or sp == 37 or sp == 38 or sp == 40 or sp == 44 or sp == 53 or sp == 54 or sp == 56 or
+            sp == 57 or sp == 58 or sp == 59 or sp == 72 or sp == 73 or sp == 74 or sp == 75 or sp == 76 or
+            sp == 77 or sp == 79 or sp == 80 or sp == 81 or sp == 82 or sp == 83 or sp == 84 or sp == 86 or
+            sp == 87 or sp == 88 or sp == 89 or sp == 90 or sp == 91 or sp == 92 or sp == 93 or sp == 94 or
+            sp == 95 or sp == 96 or sp == 98 or sp == 100 or sp == 104 or sp == 105 or sp == 106 or sp == 107 or
+            sp == 108 or sp == 109 or sp == 110 or sp == 119 or sp == 120 or sp == 121 or sp == 128 or sp == 129 or
+            sp == 130 or sp == 141
+        if not isWalk then (return)
+        def repeatable = sp == 72 or sp == 73 or sp == 74 or sp == 75 or sp == 76 or sp == 77 or sp == 79 or sp == 80 or
+            sp == 81 or sp == 82 or sp == 83 or sp == 84 or sp == 86 or sp == 87 or sp == 88 or sp == 89 or
+            sp == 90 or sp == 91 or sp == 92 or sp == 93 or sp == 94 or sp == 95 or sp == 96 or sp == 98 or
+            sp == 105 or sp == 106 or sp == 107 or sp == 120 or sp == 128 or sp == 129
+        def ok = this.applyTaggedSpecial(level, lineId, sp, sfx)
+        if ok and not repeatable then (
+            level.linedefs.get(lineId).special = 0
+        )
+        null
+    )
+
+    # Trigger monster walk-over (teleporters & monster doors)
+    def monsterCrossLine = fn mut (level: mut m.DoomMap, actorIdx: int, lineId: int, sfx: mut t.SoundSink): void -> (
+        def ld = level.linedefs.get(lineId)
+        def sp = ld.special
+        def tag = ld.tag
+        if sp == 125 or sp == 126 or sp == 39 or sp == 97 then (
+            def ok = this.executeTeleport(level, tag, null, actorIdx, sfx)
+            if ok and (sp == 125 or sp == 39) then (level.linedefs.get(lineId).special = 0)
+        ) else if sp == 1 then (
+            if ld.leftSide >= 0 then (
+                this.spawnDoor(level, level.sidedefs.get(ld.leftSide).sectorId, 0, sfx)
+            )
+        )
+        null
+    )
+
+    # Trigger gunshot-activated linedef (G1/GR)
+    def shootLine = fn mut (
+        level: mut m.DoomMap,
+        res: assets.Assets,
+        lineId: int,
+        sfx: mut t.SoundSink
+    ): void -> (
+        def sp = level.linedefs.get(lineId).special
+        if sp == 46 or sp == 24 or sp == 47 then (
+            def ok = this.applyTaggedSpecial(level, lineId, sp, sfx)
+            if ok then (
+                this.toggleLineSwitch(level, res, lineId, sp == 46, sfx)
+                if sp != 46 then (level.linedefs.get(lineId).special = 0)
+            )
+        )
+        null
+    )
+
+    # Core dispatcher for all tag-targeted linedef specials
+    private def applyTaggedSpecial = fn mut (
+        level: mut m.DoomMap,
+        lineId: int,
+        sp: int,
+        sfx: mut t.SoundSink
+    ): bool -> (
+        def ld = level.linedefs.get(lineId)
+        def tag = ld.tag
+        if tag == 0 then (return false)
+        var triggered = false
+        def frontFlat = if ld.rightSide >= 0 then (
+            level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId).floorFlat
+        ) else (
+            -1
+        )
+        var i = 0
+        while i < level.sectors.size() do (
+            def sec = level.sectors.get(i)
+            if sec.tag == tag then (
+                # Doors: open wait close
+                if sp == 4 or sp == 29 or sp == 63 or sp == 90 then (
+                    if this.spawnDoor(level, i, 0, sfx) then (triggered = true)
+                ) else if sp == 2 or sp == 46 or sp == 61 or sp == 86 or sp == 103 then (
+                    # Doors: open stay
+                    if this.spawnDoor(level, i, 1, sfx) then (triggered = true)
+                ) else if sp == 3 or sp == 16 or sp == 42 or sp == 50 or sp == 75 or sp == 76 then (
+                    # Doors: close
+                    if this.spawnDoor(level, i, 2, sfx) then (triggered = true)
+                ) else if sp == 105 or sp == 108 or sp == 111 or sp == 114 then (
+                    # Blazing doors: open wait close
+                    if this.spawnDoor(level, i, 3, sfx) then (triggered = true)
+                ) else if sp == 99 or sp == 106 or sp == 109 or sp == 112 or sp == 115 or sp == 133 or sp == 134 or sp == 135 or sp == 136 or sp == 137 then (
+                    # Blazing doors: open stay
+                    if this.spawnDoor(level, i, 4, sfx) then (triggered = true)
+                ) else if sp == 107 or sp == 110 or sp == 113 or sp == 116 then (
+                    # Blazing doors: close
+                    if this.spawnDoor(level, i, 5, sfx) then (triggered = true)
+                ) else if sp == 10 or sp == 21 or sp == 62 or sp == 88 then (
+                    # Lifts: down wait up stay
+                    if this.spawnPlat(level, i, 4.0, false, sfx) then (triggered = true)
+                ) else if sp == 120 or sp == 121 or sp == 122 or sp == 123 then (
+                    # Blazing lifts
+                    if this.spawnPlat(level, i, 8.0, false, sfx) then (triggered = true)
+                ) else if sp == 53 or sp == 87 then (
+                    # Perpetual lifts
+                    if this.spawnPlat(level, i, 2.0, true, sfx) then (triggered = true)
+                ) else if sp == 54 or sp == 89 then (
+                    this.stopThinkersOnTag(level, tag, ThinkerKind.PLAT)
+                    triggered = true
+                ) else if sp == 5 or sp == 24 or sp == 64 or sp == 91 or sp == 101 then (
+                    # Floor raise to lowest ceiling
+                    if this.spawnFloor(level, i, level.lowestNeighborCeiling(i), 1.0, -1, -1, sfx) then (triggered = true)
+                ) else if sp == 18 or sp == 69 or sp == 119 or sp == 128 then (
+                    # Floor raise to next higher floor
+                    if this.spawnFloor(level, i, level.nextHigherNeighborFloor(i, sec.floorH), 1.0, -1, -1, sfx) then (triggered = true)
+                ) else if sp == 20 or sp == 22 or sp == 47 or sp == 68 or sp == 95 then (
+                    # Floor raise to next higher floor & change texture
+                    if this.spawnFloor(level, i, level.nextHigherNeighborFloor(i, sec.floorH), 0.5, frontFlat, 0, sfx) then (triggered = true)
+                ) else if sp == 14 or sp == 66 or sp == 15 or sp == 67 then (
+                    # Floor raise by 24/32 & change texture
+                    def delta = if sp == 14 or sp == 66 then (32.0) else (24.0)
+                    if this.spawnFloor(level, i, sec.floorH + delta, 0.5, frontFlat, 0, sfx) then (triggered = true)
+                ) else if sp == 58 or sp == 59 or sp == 92 or sp == 93 then (
+                    # Floor raise by 24
+                    def cf = if sp == 59 or sp == 93 then (frontFlat) else (-1)
+                    if this.spawnFloor(level, i, sec.floorH + 24.0, 1.0, cf, -1, sfx) then (triggered = true)
+                ) else if sp == 30 or sp == 96 then (
+                    # Raise floor by shortest lower texture (approximate 24 units)
+                    if this.spawnFloor(level, i, sec.floorH + 24.0, 1.0, -1, -1, sfx) then (triggered = true)
+                ) else if sp == 129 or sp == 130 or sp == 131 or sp == 132 then (
+                    # Turbo floor raise to next higher floor
+                    if this.spawnFloor(level, i, level.nextHigherNeighborFloor(i, sec.floorH), 4.0, -1, -1, sfx) then (triggered = true)
+                ) else if sp == 140 then (
+                    if this.spawnFloor(level, i, sec.floorH + 512.0, 1.0, -1, -1, sfx) then (triggered = true)
+                ) else if sp == 19 or sp == 45 or sp == 83 or sp == 102 then (
+                    # Floor lower to highest neighbor floor
+                    if this.spawnFloor(level, i, level.highestNeighborFloor(i), 1.0, -1, -1, sfx) then (triggered = true)
+                ) else if sp == 36 or sp == 70 or sp == 71 or sp == 98 then (
+                    # Turbo floor lower to 8 above highest neighbor floor
+                    if this.spawnFloor(level, i, level.highestNeighborFloor(i) + 8.0, 4.0, -1, -1, sfx) then (triggered = true)
+                ) else if sp == 23 or sp == 38 or sp == 60 or sp == 82 then (
+                    # Floor lower to lowest neighbor floor
+                    if this.spawnFloor(level, i, level.lowestNeighborFloor(i), 1.0, -1, -1, sfx) then (triggered = true)
+                ) else if sp == 37 or sp == 84 then (
+                    # Floor lower to lowest neighbor & change texture/special
+                    def lf = level.lowestNeighborFloorTex(i)
+                    if this.spawnFloor(level, i, level.lowestNeighborFloor(i), 1.0, lf, 0, sfx) then (triggered = true)
+                ) else if sp == 55 or sp == 56 or sp == 65 or sp == 94 then (
+                    # Floor raise to 8 below lowest ceiling
+                    if this.spawnFloor(level, i, level.lowestNeighborCeiling(i) - 8.0, 1.0, -1, -1, sfx) then (triggered = true)
+                ) else if sp == 7 or sp == 8 then (
+                    # Build stairs 8
+                    if this.buildStairs(level, i, 8.0, 0.25, sfx) then (triggered = true)
+                ) else if sp == 100 or sp == 127 then (
+                    # Build turbo stairs 16
+                    if this.buildStairs(level, i, 16.0, 4.0, sfx) then (triggered = true)
+                ) else if sp == 9 then (
+                    # Donut: lower pillar & raise surrounding ring (simplified to lowering tagged sector)
+                    if this.spawnFloor(level, i, level.lowestNeighborFloor(i), 0.5, -1, 0, sfx) then (triggered = true)
+                ) else if sp == 6 or sp == 25 or sp == 49 or sp == 73 or sp == 77 or sp == 141 then (
+                    def cSpeed = if sp == 6 or sp == 77 then (2.0) else (1.0)
+                    if this.spawnCrusher(level, i, cSpeed, sfx) then (triggered = true)
+                ) else if sp == 57 or sp == 74 then (
+                    this.stopThinkersOnTag(level, tag, ThinkerKind.CEILING)
+                    triggered = true
+                ) else if sp == 40 then (
+                    # Raise ceiling to highest neighbor ceiling
+                    if not this.hasThinker(i) then (
+                        sec.activeThinker = true
+                        this.thinkers.add(SectorThinker(ThinkerKind.CEILING, i, 1, 1.0, level.highestNeighborCeiling(i), sec.ceilH, 0, 0, true, false, false, -1, -1))
+                        triggered = true
+                    )
+                ) else if sp == 41 or sp == 43 or sp == 44 or sp == 72 then (
+                    # Lower ceiling to floor (+8 for 44/72)
+                    def dst = if sp == 44 or sp == 72 then (sec.floorH + 8.0) else (sec.floorH)
+                    if not this.hasThinker(i) then (
+                        sec.activeThinker = true
+                        this.thinkers.add(SectorThinker(ThinkerKind.CEILING, i, -1, 1.0, dst, sec.ceilH, 0, 0, true, false, false, -1, -1))
+                        triggered = true
+                    )
+                ) else if sp == 12 or sp == 80 then (
+                    sec.light = sec.maxNeighborLight
+                    triggered = true
+                ) else if sp == 13 or sp == 81 or sp == 138 then (
+                    sec.light = 255
+                    triggered = true
+                ) else if sp == 35 or sp == 79 or sp == 139 then (
+                    sec.light = 35
+                    triggered = true
+                ) else if sp == 104 then (
+                    sec.light = sec.minNeighborLight
+                    triggered = true
+                ) else if sp == 17 then (
+                    sec.special = 3
+                    triggered = true
+                )
+            )
+            i += 1
+        )
+        triggered
+    )
+
+    # Advance all active sector thinkers, scrolling walls, switch timers, sector lights, and E1M8 boss trigger
+    def tick = fn mut shared (
+        level: mut shared m.DoomMap,
+        player: mut shared t.Player,
+        rng: mut shared tables.DoomRng,
+        sfx: mut shared t.SoundSink
+    ): void -> (
+        # 1. Scroll texture left on special 48 & tick repeatable switch revert timers
+        var li = 0
+        while li < level.linedefs.size() do (
+            def ld = level.linedefs.get(li)
+            if ld.special == 48 and ld.rightSide >= 0 then (
+                def sd = level.sidedefs.get(ld.rightSide)
+                sd.texOffsetX += 1.0
+            )
+            if ld.switchTimer > 0 then (
+                ld.switchTimer -= 1
+                if ld.switchTimer == 0 and ld.rightSide >= 0 and ld.switchOrigTex >= 0 then (
+                    def sd = level.sidedefs.get(ld.rightSide)
+                    if ld.switchSide == 0 then (
+                        sd.upperTex = ld.switchOrigTex
+                    ) else if ld.switchSide == 1 then (
+                        sd.midTex = ld.switchOrigTex
+                    ) else if ld.switchSide == 2 then (
+                        sd.lowerTex = ld.switchOrigTex
+                    )
+                    ld.switchOrigTex = -1
+                    ld.switchSide = -1
+                    sfx.playSound("DSSWTCHN", (ld.x1 + ld.x2) * 0.5, (ld.y1 + ld.y2) * 0.5, false)
+                )
+            )
+            li += 1
+        )
+
+        # 2. Sector special lighting effects
+        var si = 0
+        while si < level.sectors.size() do (
+            def sec = level.sectors.get(si)
+            def sp = sec.special
+            if sp == 1 then (
+                # Random blink off
+                if sec.lightTimer <= 0 then (
+                    if sec.light == sec.baseLight then (
+                        sec.light = sec.minNeighborLight
+                        sec.lightTimer = (rng.nextByte() & 7) + 1
+                    ) else (
+                        sec.light = sec.baseLight
+                        sec.lightTimer = (rng.nextByte() & 63) + 1
+                    )
+                ) else (
+                    sec.lightTimer -= 1
+                )
+            ) else if sp == 2 or sp == 4 or sp == 12 then (
+                # 0.5s strobe
+                def phase = if sp == 12 then (level.levelTics % 20) else ((level.levelTics + si * 7) % 20)
+                sec.light = if phase < 5 then (sec.baseLight) else (sec.minNeighborLight)
+            ) else if sp == 3 or sp == 13 then (
+                # 1.0s strobe
+                def phase = if sp == 13 then (level.levelTics % 40) else ((level.levelTics + si * 11) % 40)
+                sec.light = if phase < 5 then (sec.baseLight) else (sec.minNeighborLight)
+            ) else if sp == 8 then (
+                # Smooth oscillating glow
+                sec.light += sec.lightDir * 8
+                if sec.light <= sec.minNeighborLight then (
+                    sec.light = sec.minNeighborLight
+                    sec.lightDir = 1
+                ) else if sec.light >= sec.baseLight then (
+                    sec.light = sec.baseLight
+                    sec.lightDir = -1
+                )
+            ) else if sp == 17 then (
+                # Fire flicker
+                if (level.levelTics & 3) == 0 then (
+                    def drop = (rng.nextByte() & 3) * 16
+                    sec.light = tables.clampInt(sec.baseLight - drop, sec.minNeighborLight, sec.baseLight)
+                )
+            )
+            si += 1
+        )
+
+        # 3. E1M8 Baron of Hell boss death trigger (tag 666 lowers floor to lowest neighbor)
+        if level.episode == 1 and level.mapNum == 8 and not level.bossSpecialTriggered and (level.levelTics & 15) == 0 then (
+            var anyBaronAlive = false
+            var mi = 0
+            while mi < level.mobjs.size() do (
+                def obj = level.mobjs.get(mi)
+                if not obj.removed and obj.kind == t.MobjKind.BARON and obj.alive then (
+                    anyBaronAlive = true
+                    break
+                )
+                mi += 1
+            )
+            if not anyBaronAlive then (
+                level.bossSpecialTriggered = true
+                var s = 0
+                while s < level.sectors.size() do (
+                    if level.sectors.get(s).tag == 666 then (
+                        this.spawnFloor(level, s, level.lowestNeighborFloor(s), 1.0, -1, -1, sfx)
+                    )
+                    s += 1
+                )
+            )
+        )
+
+        # 4. Tick active sector thinkers
+        var ti = 0
+        while ti < this.thinkers.size() do (
+            def th = this.thinkers.get(ti)
+            if not th.done then (
+                def sec = level.sectors.get(th.sectorId)
+                def cx = this.sectorCenterX(level, th.sectorId)
+                def cy = this.sectorCenterY(level, th.sectorId)
+                match th.kind
+                    case ThinkerKind.DOOR then (
+                        if th.state == 1 then (
+                            sec.ceilH += th.speed
+                            if sec.ceilH >= th.targetH then (
+                                sec.ceilH = th.targetH
+                                if th.stayOpen then (
+                                    th.done = true
+                                    sec.activeThinker = false
+                                ) else (
+                                    th.state = 0
+                                    th.waitTics = th.waitTotal
+                                )
+                            )
+                        ) else if th.state == 0 then (
+                            th.waitTics -= 1
+                            if th.waitTics <= 0 then (
+                                th.state = -1
+                                sfx.playSound(if th.speed > 4.0 then ("DSBDCLS") else ("DSDORCLS"), cx, cy, false)
+                            )
+                        ) else (
+                            def nextCeil = sec.ceilH - th.speed
+                            if this.sectorHasObstacle(level, player, th.sectorId, nextCeil) then (
+                                th.state = 1
+                                sfx.playSound("DSDOROPN", cx, cy, false)
+                            ) else (
+                                sec.ceilH = nextCeil
+                                if sec.ceilH <= th.returnH then (
+                                    sec.ceilH = th.returnH
+                                    th.done = true
+                                    sec.activeThinker = false
+                                )
+                            )
+                        )
+                    )
+                    case ThinkerKind.FLOOR then (
+                        if th.state > 0 then (
+                            sec.floorH += th.speed
+                            if sec.floorH >= th.targetH then (
+                                sec.floorH = th.targetH
+                                if th.changeFlat >= 0 then (sec.floorFlat = th.changeFlat)
+                                if th.changeSpecial >= 0 then (sec.special = th.changeSpecial)
+                                th.done = true
+                                sec.activeThinker = false
+                                sfx.playSound("DSPSTOP", cx, cy, false)
+                            )
+                        ) else (
+                            sec.floorH -= th.speed
+                            if sec.floorH <= th.targetH then (
+                                sec.floorH = th.targetH
+                                if th.changeFlat >= 0 then (sec.floorFlat = th.changeFlat)
+                                if th.changeSpecial >= 0 then (sec.special = th.changeSpecial)
+                                th.done = true
+                                sec.activeThinker = false
+                                sfx.playSound("DSPSTOP", cx, cy, false)
+                            )
+                        )
+                    )
+                    case ThinkerKind.PLAT then (
+                        if th.state == -1 then (
+                            sec.floorH -= th.speed
+                            if sec.floorH <= th.targetH then (
+                                sec.floorH = th.targetH
+                                th.state = 0
+                                th.waitTics = th.waitTotal
+                                sfx.playSound("DSPSTOP", cx, cy, false)
+                            )
+                        ) else if th.state == 0 then (
+                            th.waitTics -= 1
+                            if th.waitTics <= 0 then (
+                                th.state = 1
+                                sfx.playSound("DSPSTART", cx, cy, false)
+                            )
+                        ) else (
+                            sec.floorH += th.speed
+                            if sec.floorH >= th.returnH then (
+                                sec.floorH = th.returnH
+                                if th.perpetual then (
+                                    th.state = 0
+                                    th.waitTics = th.waitTotal
+                                    def tmp = th.targetH
+                                    th.targetH = th.returnH
+                                    th.returnH = tmp
+                                    th.state = -1
+                                ) else (
+                                    th.done = true
+                                    sec.activeThinker = false
+                                    sfx.playSound("DSPSTOP", cx, cy, false)
+                                )
+                            )
+                        )
+                    )
+                    case ThinkerKind.CEILING then (
+                        if th.state == -1 then (
+                            def nextCeil = sec.ceilH - th.speed
+                            if th.crush and this.sectorHasObstacle(level, player, th.sectorId, nextCeil) then (
+                                if (level.levelTics & 3) == 0 then (
+                                    if player.sectorId == th.sectorId and not player.godMode and player.invulnTics <= 0 then (
+                                        player.health -= 10
+                                        player.damageFlash = 24
+                                        if player.health <= 0 then (
+                                            player.health = 0
+                                            player.dead = true
+                                        )
+                                    )
+                                    var mi = 0
+                                    while mi < level.mobjs.size() do (
+                                        def obj = level.mobjs.get(mi)
+                                        if not obj.removed and obj.shootable and obj.sectorId == th.sectorId then (
+                                            obj.health -= 10
+                                            if obj.health <= 0 and obj.alive then (
+                                                obj.alive = false
+                                                obj.solid = false
+                                                obj.shootable = false
+                                            )
+                                        )
+                                        mi += 1
+                                    )
+                                )
+                            )
+                            sec.ceilH = nextCeil
+                            if sec.ceilH <= th.targetH then (
+                                sec.ceilH = th.targetH
+                                if th.perpetual then (
+                                    th.state = 1
+                                ) else (
+                                    th.done = true
+                                    sec.activeThinker = false
+                                )
+                            )
+                        ) else (
+                            sec.ceilH += th.speed
+                            if sec.ceilH >= th.returnH then (
+                                sec.ceilH = th.returnH
+                                if th.perpetual then (
+                                    th.state = -1
+                                ) else (
+                                    th.done = true
+                                    sec.activeThinker = false
+                                )
+                            )
+                        )
+                    )
+            )
+            ti += 1
+        )
+        null
+    )
+)

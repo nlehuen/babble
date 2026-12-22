@@ -100,7 +100,16 @@ public class FrontendJsHygieneTestCase {
                                         .toAbsolutePath()
                                         .toString(),
                                 "selectId",
-                                "scene"));
+                                "scene"),
+                        Map.of(
+                                "htmlPath",
+                                RepoPaths.resolve("examples/doom/index.html")
+                                        .toAbsolutePath()
+                                        .toString(),
+                                "jsPath",
+                                RepoPaths.resolve("examples/doom/doom.js")
+                                        .toAbsolutePath()
+                                        .toString()));
 
         List<Map<String, Object>> diagnostics = runLinter(tmp, fileSpecs, htmlSpecs, htmlPairs);
         if (!diagnostics.isEmpty()) {

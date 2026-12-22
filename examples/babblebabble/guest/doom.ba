@@ -1,0 +1,65 @@
+#(
+    Pure-Babble guest launcher API for the playground's Doom demo (BIP080-I6), served to
+    `import("doom.ba")`.
+
+    The playground interprets a short user-editable Babble script that configures episode, map,
+    skill, resolution, gameplay flags, and WAD filename, then delegates all real-time 35 Hz
+    simulation, BSP rendering, physics, combat, and audio decoding to the linked `doom.wasm`.
+#)
+
+axiom wasm.doom.setWad: fn io (name: string): int
+axiom wasm.doom.configure: fn io (
+    episode: int,
+    mapNum: int,
+    skill: int,
+    width: int,
+    height: int,
+    flags: int,
+    mouseSens: double
+): int
+axiom wasm.doom.launch: fn io (): int
+
+export def Skill = enum of int (
+    def IM_TOO_YOUNG_TO_DIE = 1
+    def HEY_NOT_TOO_ROUGH = 2
+    def HURT_ME_PLENTY = 3
+    def ULTRA_VIOLENCE = 4
+    def NIGHTMARE = 5
+)
+
+def clampInt = fn (v: int, lo: int, hi: int): int -> (
+    if v < lo then (lo) else if v > hi then (hi) else (v)
+)
+
+# Configure and launch the linked `doom.wasm` runtime inside the playground canvas.
+export def launch = fn io (
+    wad: string = "freedoom1.wad",
+    episode: int = 1,
+    mission: int = 1,
+    skill: Skill = Skill.HURT_ME_PLENTY,
+    width: int = 320,
+    height: int = 200,
+    startImmediately: bool = true,
+    godMode: bool = false,
+    allWeapons: bool = false,
+    noMonsters: bool = false,
+    mouseSensitivity: double = 1.0
+): string -> (
+    def ep = clampInt(episode, 1, 4)
+    def mp = clampInt(mission, 1, 9)
+    def w = if width >= 640 then (640) else (320)
+    def h = if w == 640 then (400) else (200)
+    var flags = 0
+    if startImmediately then (flags = flags | 1)
+    if godMode then (flags = flags | 2)
+    if allWeapons then (flags = flags | 4)
+    if noMonsters then (flags = flags | 8)
+
+    wasm.doom.setWad(wad)
+    wasm.doom.configure(ep, mp, skill.value, w, h, flags, mouseSensitivity)
+    def ok = wasm.doom.launch()
+    if ok == 0 then (
+        throw exception("doom.wasm is not loaded in this playground")
+    )
+    "Doom E" + ep + "M" + mp + " (" + w + "x" + h + ", " + wad + ")"
+)

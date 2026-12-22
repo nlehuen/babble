@@ -495,7 +495,7 @@ jobs:
         if-no-files-found: error
 
   dogfood-examples:
-    name: Dogfood Examples (Raytracer, BabbleBabble, LLM & Zstd)
+    name: Dogfood Examples (Raytracer, Doom, BabbleBabble, LLM & Zstd)
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -528,6 +528,12 @@ jobs:
         node examples/raytracer/target/raytracer-ppm.mjs > examples/raytracer/target/wasm.ppm
         cmp -s examples/raytracer/target/wasm.ppm examples/raytracer/assets/scene.ppm
         node src/tools/smoke_browser_pages.mjs --raytracer examples/raytracer --require-browser
+    - name: Build examples/doom via babble-maven-plugin and verify Wasm selftest + CSP browser smoke
+      run: |
+        set -euo pipefail
+        mvn -B -f examples/doom/pom.xml package
+        node examples/doom/target/doom-selftest.mjs
+        node src/tools/smoke_browser_pages.mjs --doom examples/doom --require-browser
     - name: Build and verify standalone examples/babblebabble via babble-maven-plugin
       run: |
         mvn -B -f examples/babblebabble/pom.xml verify -Dbabble.requireBrowser=true

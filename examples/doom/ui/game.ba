@@ -1,0 +1,715 @@
+# Clean-room Doom top-level game state machine: title, menus, playing, intermission, victory,
+# cheat codes, stereo SFX dispatch, and configurable 320x200 / 640x400 rendering (BIP080-I4).
+
+def math = import("std/math")
+def tables = import("../math/tables.ba")
+def wad = import("../wad/wad.ba")
+def assets = import("../wad/assets.ba")
+def fb = import("../render/framebuffer.ba")
+def bsp = import("../render/bsp.ba")
+def t = import("../play/types.ba")
+def m = import("../play/map.ba")
+def spec = import("../play/specials.ba")
+def phys = import("../play/physics.ba")
+def combat = import("../play/combat.ba")
+def save = import("../play/save.ba")
+def hud = import("hud.ba")
+def automap = import("automap.ba")
+
+# Normalized Doom key codes shared between JS hosts and Babble
+export def KEY_UP: int = 1
+export def KEY_DOWN: int = 2
+export def KEY_LEFT: int = 3
+export def KEY_RIGHT: int = 4
+export def KEY_STRAFE_L: int = 5
+export def KEY_STRAFE_R: int = 6
+export def KEY_FIRE: int = 7
+export def KEY_USE: int = 8
+export def KEY_RUN: int = 9
+export def KEY_TAB: int = 10
+export def KEY_ESC: int = 11
+export def KEY_ENTER: int = 12
+export def KEY_BACKSPACE: int = 13
+export def KEY_PLUS: int = 14
+export def KEY_MINUS: int = 15
+export def KEY_F6: int = 16
+export def KEY_F9: int = 17
+export def KEY_1: int = 21
+export def KEY_2: int = 22
+export def KEY_3: int = 23
+export def KEY_4: int = 24
+export def KEY_5: int = 25
+export def KEY_6: int = 26
+export def KEY_7: int = 27
+
+export def HostPlatform = interface (
+    def presentFrame: fn mut shared io (pixels: array of byte, palette: array of byte, width: int, height: int): void
+    def uploadSfx: fn mut shared io (sfxId: int, sampleRate: int, pcm: array of byte): void
+    def playSfx: fn mut shared io (sfxId: int, volume: int, pan: int): void
+    def saveSlot: fn mut shared io (slot: int, label: string, payload: array of byte): int
+    def loadSlot: fn mut shared io (slot: int): mut unique (array of byte)?
+)
+
+export def NullPlatform = class () implements HostPlatform (
+    var presentedFrames: int = 0
+    var uploadedSounds: int = 0
+    var playedSounds: int = 0
+    private def slots: mut map of (int, array of byte) = map()
+
+    def presentFrame = fn mut shared io (pixels: array of byte, palette: array of byte, width: int, height: int): void -> (
+        this.presentedFrames += 1
+        null
+    )
+
+    def uploadSfx = fn mut shared io (sfxId: int, sampleRate: int, pcm: array of byte): void -> (
+        this.uploadedSounds += 1
+        null
+    )
+
+    def playSfx = fn mut shared io (sfxId: int, volume: int, pan: int): void -> (
+        this.playedSounds += 1
+        null
+    )
+
+    def saveSlot = fn mut shared io (slot: int, label: string, payload: array of byte): int -> (
+        def copy = array of byte (payload.size())
+        var i = 0
+        while i < payload.size() do (
+            copy.set(i, payload.get(i))
+            i += 1
+        )
+        this.slots.put(slot, freeze(move(copy)))
+        1
+    )
+
+    def loadSlot = fn mut shared io (slot: int): mut unique (array of byte)? -> (
+        def found = this.slots.get(slot)
+        if found == null then (return null)
+        def src = found
+        def copy = array of byte (src.size())
+        var i = 0
+        while i < src.size() do (
+            copy.set(i, src.get(i))
+            i += 1
+        )
+        copy
+    )
+)
+
+def PendingSfx = record (
+    name: string,
+    x: double,
+    y: double,
+    global: bool
+)
+
+# Pure SoundSink queue flushed to HostPlatform after each simulation tic
+def AudioQueue = class () implements t.SoundSink (
+    private def pending: mut list of PendingSfx = list()
+    private def sfxIds: mut map of (string, int) = map()
+    private var nextId: int = 1
+
+    def playSound = fn mut (sfxName: string, x: double, y: double, global: bool): void -> (
+        if this.pending.size() < 32 then (
+            this.pending.add(PendingSfx(sfxName, x, y, global))
+        )
+        null
+    )
+
+    def flush = fn mut shared io (
+        res: mut shared assets.Assets,
+        host: mut shared HostPlatform,
+        px: double,
+        py: double,
+        pAngle: double
+    ): void -> (
+        var i = 0
+        while i < this.pending.size() do (
+            def ev = this.pending.get(i)
+            var vol = 220
+            var pan = 0
+            var audible = true
+            if not ev.global then (
+                def dx = ev.x - px
+                def dy = ev.y - py
+                def dist = math.sqrt(dx * dx + dy * dy)
+                if dist >= 1200.0 then (
+                    audible = false
+                ) else (
+                    vol = tables.clampInt(int(220.0 * (1.0 - dist / 1200.0)), 12, 220)
+                    if dist > 8.0 then (
+                        def rx = math.sin(pAngle)
+                        def ry = -math.cos(pAngle)
+                        def dotR = (dx * rx + dy * ry) / dist
+                        pan = tables.clampInt(int(dotR * 120.0), -127, 127)
+                    )
+                )
+            )
+            if audible then (
+                def existing = this.sfxIds.get(ev.name)
+                var id = -1
+                if existing != null then (
+                    id = existing
+                ) else (
+                    def dataOpt = res.getSfx(ev.name)
+                    if dataOpt != null then (
+                        id = this.nextId
+                        this.nextId += 1
+                        this.sfxIds.put(ev.name, id)
+                        def s = dataOpt
+                        host.uploadSfx(id, s.sampleRate, s.pcm)
+                    ) else (
+                        this.sfxIds.put(ev.name, 0)
+                        id = 0
+                    )
+                )
+                if id > 0 then (
+                    host.playSfx(id, vol, pan)
+                )
+            )
+            i += 1
+        )
+        this.pending.clear()
+        null
+    )
+)
+
+def skillFromInt = fn (v: int): t.Skill -> (
+    match v
+        case 1 then (t.Skill.IM_TOO_YOUNG_TO_DIE)
+        case 2 then (t.Skill.HEY_NOT_TOO_ROUGH)
+        case 3 then (t.Skill.HURT_ME_PLENTY)
+        case 4 then (t.Skill.ULTRA_VIOLENCE)
+        case 5 then (t.Skill.NIGHTMARE)
+        else (t.Skill.HURT_ME_PLENTY)
+)
+
+export def LaunchConfig = class () (
+    var episode: int = 1
+    var mapNum: int = 1
+    var skill: t.Skill = t.Skill.HURT_ME_PLENTY
+    var width: int = 320
+    var height: int = 200
+    var startImmediately: bool = true
+    var godMode: bool = false
+    var allWeapons: bool = false
+    var noMonsters: bool = false
+    var mouseSensitivity: double = 1.0
+)
+
+export def DoomGame = class (
+    def archive: wad.WadArchive,
+    def res: mut shared assets.Assets,
+    def host: mut shared HostPlatform,
+    def config: mut shared LaunchConfig
+) (
+    var frame: mut shared fb.Framebuffer = fb.Framebuffer(this.config.width, this.config.height)
+    var renderer: mut shared bsp.BspRenderer = bsp.BspRenderer(
+        this.config.width,
+        this.config.height - (if this.config.width >= 640 then (64) else (32))
+    )
+    def player: mut shared t.Player = t.Player()
+    def input: mut t.InputState = t.InputState()
+    def specials: mut shared spec.SpecialsEngine = spec.SpecialsEngine()
+    def rng: mut shared tables.DoomRng = tables.DoomRng(0xD00D_F00D)
+    private def audio: mut shared AudioQueue = AudioQueue()
+
+    var level: mut shared m.DoomMap? = null
+    var screen: t.GameScreen = t.GameScreen.TITLE
+    var skill: t.Skill = this.config.skill
+    var currentEpisode: int = this.config.episode
+    var currentMap: int = this.config.mapNum
+    var nextMapNum: int = 2
+    var tickCount: int = 0
+    var accumMs: double = 0.0
+    var automapOpen: bool = false
+    var automapZoom: double = 0.18
+    var menuOpen: bool = false
+    var menuPage: int = 0  # 0=main, 1=skill select
+    var menuCursor: int = 0
+    var intermissionTics: int = 0
+    var lastMapKillsPct: int = 0
+    var lastMapItemsPct: int = 0
+    var lastMapSecretsPct: int = 0
+    var lastMapTimeSec: int = 0
+
+    def start = fn mut (): void -> (
+        this.applyResolution(this.config.width, this.config.height)
+        if this.config.startImmediately then (
+            this.startNewGame(this.config.episode, this.config.mapNum, this.config.skill, false)
+        ) else (
+            this.screen = t.GameScreen.TITLE
+            this.menuOpen = false
+        )
+        null
+    )
+
+    def applyResolution = fn mut (w: int, h: int): void -> (
+        def targetW = if w >= 640 then (640) else (320)
+        def targetH = if targetW == 640 then (400) else (200)
+        if this.frame.width != targetW or this.frame.height != targetH then (
+            this.frame = fb.Framebuffer(targetW, targetH)
+            this.renderer = bsp.BspRenderer(targetW, this.frame.viewHeight3D())
+        )
+        null
+    )
+
+    def startNewGame = fn mut (ep: int, mapNum: int, sk: t.Skill, withWipe: bool): void -> (
+        if withWipe then (
+            this.frame.startWipe(this.rng.nextByte())
+        )
+        this.skill = sk
+        this.currentEpisode = tables.clampInt(ep, 1, 4)
+        this.currentMap = tables.clampInt(mapNum, 1, 9)
+        this.player.resetForNewGame(this.config.godMode, this.config.allWeapons)
+        this.loadCurrentMap()
+        this.screen = t.GameScreen.PLAYING
+        this.menuOpen = false
+        this.automapOpen = false
+        null
+    )
+
+    private def loadCurrentMap = fn mut (): void -> (
+        this.specials.clear()
+        def loaded = m.loadMap(
+            this.archive,
+            this.res,
+            this.currentEpisode,
+            this.currentMap,
+            this.skill,
+            this.config.noMonsters
+        )
+        this.player.x = loaded.startX
+        this.player.y = loaded.startY
+        this.player.angle = loaded.startAngle
+        this.player.sectorId = loaded.sectorIdAt(loaded.startX, loaded.startY)
+        def sec = loaded.sectors.get(this.player.sectorId)
+        this.player.z = sec.floorH
+        this.player.viewHeight = t.PLAYER_VIEW_HEIGHT
+        this.player.viewZ = this.player.z + t.PLAYER_VIEW_HEIGHT
+        this.player.vx = 0.0
+        this.player.vy = 0.0
+        this.player.vz = 0.0
+        this.player.setMessage("ENTERING " + loaded.name)
+        this.level = loaded
+        null
+    )
+
+    def handleKey = fn mut shared io (keyCode: int, pressed: bool): void -> (
+        match keyCode
+            case KEY_UP then (
+                this.input.forward = pressed
+                if pressed then (this.input.menuUp = true)
+            )
+            case KEY_DOWN then (
+                this.input.backward = pressed
+                if pressed then (this.input.menuDown = true)
+            )
+            case KEY_LEFT then (this.input.turnLeft = pressed)
+            case KEY_RIGHT then (this.input.turnRight = pressed)
+            case KEY_STRAFE_L then (this.input.strafeLeft = pressed)
+            case KEY_STRAFE_R then (this.input.strafeRight = pressed)
+            case KEY_FIRE then (this.input.fire = pressed)
+            case KEY_USE then (this.input.use = pressed)
+            case KEY_RUN then (this.input.run = pressed)
+            case KEY_TAB then (if pressed then (this.input.automapToggle = true))
+            case KEY_ESC then (if pressed then (this.input.menuToggle = true))
+            case KEY_ENTER then (if pressed then (this.input.menuEnter = true))
+            case KEY_BACKSPACE then (if pressed then (this.input.menuBack = true))
+            case KEY_PLUS then (if pressed then (this.input.mapZoomIn = true))
+            case KEY_MINUS then (if pressed then (this.input.mapZoomOut = true))
+            case KEY_F6 then (if pressed then (this.quicksave(0)))
+            case KEY_F9 then (if pressed then (this.quickload(0)))
+            case KEY_1 then (if pressed then (this.input.weaponRequest = 1))
+            case KEY_2 then (if pressed then (this.input.weaponRequest = 2))
+            case KEY_3 then (if pressed then (this.input.weaponRequest = 3))
+            case KEY_4 then (if pressed then (this.input.weaponRequest = 4))
+            case KEY_5 then (if pressed then (this.input.weaponRequest = 5))
+            case KEY_6 then (if pressed then (this.input.weaponRequest = 6))
+            case KEY_7 then (if pressed then (this.input.weaponRequest = 7))
+            else (null)
+        null
+    )
+
+    def handleMouse = fn mut (dx: int, dy: int, buttons: int): void -> (
+        this.input.mouseTurnAccum += dx * 1.0
+        this.input.mouseFire = (buttons & 1) != 0
+        null
+    )
+
+    def quicksave = fn mut shared io (slot: int): bool -> (
+        def lv = this.level
+        if lv == null then (return false)
+        def payload = save.encodeSave(lv, this.player, this.skill)
+        def ok = this.host.saveSlot(slot, lv.name + " HP:" + this.player.health, payload)
+        if ok != 0 then (
+            this.player.setMessage("GAME SAVED (SLOT " + slot + ")")
+            this.audio.playSound("DSSWTCHN", this.player.x, this.player.y, true)
+            this.audio.flush(this.res, this.host, this.player.x, this.player.y, this.player.angle)
+            true
+        ) else (
+            this.player.setMessage("SAVE FAILED")
+            false
+        )
+    )
+
+    def quickload = fn mut shared io (slot: int): bool -> (
+        def raw = this.host.loadSlot(slot)
+        if raw == null then (
+            this.player.setMessage("NO SAVE IN SLOT " + slot)
+            return false
+        )
+        def data = freeze(move(raw))
+        def hdr = save.peekSaveHeader(data)
+        if not hdr.ok then (
+            this.player.setMessage("CORRUPT SAVE DATA")
+            return false
+        )
+        this.currentEpisode = hdr.episode
+        this.currentMap = hdr.mapNum
+        this.skill = skillFromInt(hdr.skillNum)
+        this.loadCurrentMap()
+        def ok = save.applySave(data, this.level!, this.player)
+        if ok then (
+            this.screen = t.GameScreen.PLAYING
+            this.menuOpen = false
+            this.player.setMessage("GAME LOADED (SLOT " + slot + ")")
+            this.audio.playSound("DSSWTCHN", this.player.x, this.player.y, true)
+            this.audio.flush(this.res, this.host, this.player.x, this.player.y, this.player.angle)
+        )
+        ok
+    )
+
+    # Advance simulation by `dtMs` milliseconds (fixed 35 Hz Doom tic rate, max 4 catch-up tics)
+    def advanceMs = fn mut shared io (dtMs: int): bool -> (
+        def clamped = tables.clampInt(dtMs, 0, 120)
+        this.accumMs += clamped * 1.0
+        def ticMs = 1000.0 / 35.0
+        var stepped = false
+        var steps = 0
+        while this.accumMs >= ticMs and steps < 4 do (
+            this.accumMs -= ticMs
+            this.tickOne()
+            stepped = true
+            steps += 1
+        )
+        if stepped then (
+            this.renderAndPresent()
+        )
+        stepped
+    )
+
+    # Advance exactly one 35 Hz game tic
+    def tickOne = fn mut shared io (): void -> (
+        this.tickCount += 1
+
+        if this.input.menuToggle then (
+            if this.menuOpen then (
+                if this.menuPage > 0 then (
+                    this.menuPage = 0
+                    this.menuCursor = 0
+                ) else (
+                    this.menuOpen = false
+                )
+            ) else (
+                this.menuOpen = true
+                this.menuPage = 0
+                this.menuCursor = 0
+            )
+            this.audio.playSound("DSSWTCHN", 0.0, 0.0, true)
+        )
+
+        if this.menuOpen then (
+            this.tickMenu()
+            this.audio.flush(this.res, this.host, this.player.x, this.player.y, this.player.angle)
+            this.input.clearEdges()
+            return
+        )
+
+        match this.screen
+            case t.GameScreen.TITLE then (
+                if this.input.menuEnter or this.input.use or this.input.fire or this.input.mouseFire then (
+                    this.startNewGame(this.config.episode, this.config.mapNum, this.skill, true)
+                )
+            )
+            case t.GameScreen.INTERMISSION then (
+                this.intermissionTics += 1
+                if this.intermissionTics > 20 and (this.input.menuEnter or this.input.use or this.input.fire) then (
+                    this.frame.startWipe(this.rng.nextByte())
+                    this.currentMap = this.nextMapNum
+                    this.player.resetForNextLevel()
+                    this.loadCurrentMap()
+                    this.screen = t.GameScreen.PLAYING
+                    this.automapOpen = false
+                )
+            )
+            case t.GameScreen.VICTORY then (
+                this.intermissionTics += 1
+                if this.intermissionTics > 35 and (this.input.menuEnter or this.input.use) then (
+                    this.startNewGame(1, 1, this.skill, true)
+                )
+            )
+            case t.GameScreen.PLAYING then (
+                if this.input.automapToggle then (
+                    this.automapOpen = not this.automapOpen
+                )
+                if this.automapOpen then (
+                    if this.input.mapZoomIn then (this.automapZoom = math.min(1.2, this.automapZoom * 1.25))
+                    if this.input.mapZoomOut then (this.automapZoom = math.max(0.05, this.automapZoom * 0.8))
+                )
+                if this.level != null then (
+                    def lv = this.level!
+                    if this.player.dead and this.player.deathTics > 25 and (this.input.use or this.input.menuEnter) then (
+                        this.startNewGame(this.currentEpisode, this.currentMap, this.skill, true)
+                    ) else (
+                        lv.levelTics += 1
+                        this.specials.tick(lv, this.player, this.rng, this.audio)
+                        phys.tickPlayer(
+                            lv,
+                            this.res,
+                            this.player,
+                            this.input,
+                            this.specials,
+                            this.skill,
+                            this.config.mouseSensitivity,
+                            this.audio
+                        )
+                        combat.tickWeapons(lv, this.res, this.player, this.input, this.specials, this.skill, this.rng, this.audio)
+                        combat.tickMobjs(lv, this.res, this.player, this.specials, this.skill, this.rng, this.audio)
+
+                        if lv.exitRequested != 0 then (
+                            this.handleLevelExit()
+                        )
+                    )
+                )
+            )
+
+        this.audio.flush(this.res, this.host, this.player.x, this.player.y, this.player.angle)
+        this.input.clearEdges()
+        null
+    )
+
+    private def handleLevelExit = fn mut shared (): void -> (
+        def lv = this.level
+        if lv == null then (return)
+        this.lastMapKillsPct = if lv.totalKills > 0 then ((this.player.kills * 100) // lv.totalKills) else (100)
+        this.lastMapItemsPct = if lv.totalItems > 0 then ((this.player.items * 100) // lv.totalItems) else (100)
+        this.lastMapSecretsPct = if lv.totalSecrets > 0 then ((this.player.secrets * 100) // lv.totalSecrets) else (100)
+        this.lastMapTimeSec = lv.levelTics // 35
+        this.intermissionTics = 0
+        this.frame.startWipe(this.rng.nextByte())
+
+        if lv.exitRequested == 2 then (
+            this.nextMapNum = 9
+            this.screen = t.GameScreen.INTERMISSION
+        ) else if this.currentMap == 8 then (
+            this.screen = t.GameScreen.VICTORY
+        ) else if this.currentMap == 9 then (
+            this.nextMapNum = 4
+            this.screen = t.GameScreen.INTERMISSION
+        ) else (
+            this.nextMapNum = this.currentMap + 1
+            if this.archive.findIndex("E" + this.currentEpisode + "M" + this.nextMapNum) < 0 then (
+                this.screen = t.GameScreen.VICTORY
+            ) else (
+                this.screen = t.GameScreen.INTERMISSION
+            )
+        )
+        null
+    )
+
+    private def tickMenu = fn mut shared io (): void -> (
+        def count = if this.menuPage == 0 then (7) else (5)
+        if this.input.menuUp then (
+            this.menuCursor = tables.posMod(this.menuCursor - 1, count)
+            this.audio.playSound("DSPSTOP", 0.0, 0.0, true)
+        )
+        if this.input.menuDown then (
+            this.menuCursor = tables.posMod(this.menuCursor + 1, count)
+            this.audio.playSound("DSPSTOP", 0.0, 0.0, true)
+        )
+        if this.input.menuBack and this.menuPage > 0 then (
+            this.menuPage = 0
+            this.menuCursor = 0
+        )
+        if this.input.menuEnter or this.input.use then (
+            this.audio.playSound("DSPISTOL", 0.0, 0.0, true)
+            if this.menuPage == 0 then (
+                match this.menuCursor
+                    case 0 then (
+                        this.menuPage = 1
+                        this.menuCursor = 2
+                    )
+                    case 1 then (
+                        this.menuOpen = false
+                    )
+                    case 2 then (
+                        this.quicksave(0)
+                        this.menuOpen = false
+                    )
+                    case 3 then (
+                        this.quickload(0)
+                    )
+                    case 4 then (
+                        this.startNewGame(this.currentEpisode, this.currentMap, this.skill, true)
+                    )
+                    case 5 then (
+                        if this.frame.width == 320 then (
+                            this.applyResolution(640, 400)
+                        ) else (
+                            this.applyResolution(320, 200)
+                        )
+                    )
+                    else (
+                        this.player.godMode = not this.player.godMode
+                        this.player.setMessage(if this.player.godMode then ("DEGREELESSNESS MODE ON") else ("DEGREELESSNESS MODE OFF"))
+                        this.menuOpen = false
+                    )
+            ) else (
+                def chosen = skillFromInt(this.menuCursor + 1)
+                this.startNewGame(1, 1, chosen, true)
+            )
+        )
+        null
+    )
+
+    def renderAndPresent = fn mut shared io (): void -> (
+        match this.screen
+            case t.GameScreen.TITLE then (
+                this.renderTitleScreen()
+            )
+            case t.GameScreen.INTERMISSION then (
+                this.renderIntermissionScreen()
+            )
+            case t.GameScreen.VICTORY then (
+                this.renderVictoryScreen()
+            )
+            case t.GameScreen.PLAYING then (
+                if this.level != null then (
+                    def lv = this.level!
+                    if this.automapOpen then (
+                        automap.renderAutomap(this.frame, this.res, lv, this.player, this.automapZoom)
+                    ) else (
+                        this.renderer.renderScene(this.frame, this.res, lv, this.player, this.tickCount)
+                        hud.renderWeapon(this.frame, this.res, lv, this.player, this.tickCount)
+                    )
+                    hud.renderStatusBar(this.frame, this.res, this.player)
+                )
+            )
+
+        if this.menuOpen then (
+            this.renderMenuOverlay()
+        )
+        if this.frame.wiping then (
+            this.frame.tickAndCompositeWipe()
+        )
+        def palIdx = if this.screen == t.GameScreen.PLAYING then (
+            hud.selectPaletteIndex(this.player, this.res.paletteCount())
+        ) else (
+            0
+        )
+        this.frame.activePaletteIdx = palIdx
+        this.host.presentFrame(this.frame.pixels, this.res.getPalette(palIdx), this.frame.width, this.frame.height)
+        null
+    )
+
+    private def renderTitleScreen = fn mut shared (): void -> (
+        def titleOpt = this.res.getPatch("TITLEPIC")
+        if titleOpt != null then (
+            this.frame.drawPatch320(titleOpt, 0, 0, false, null)
+        ) else (
+            this.frame.clear(0)
+            def logo = this.res.getPatch("M_DOOM")
+            if logo != null then (
+                this.frame.drawPatch320(logo, 94, 24, false, null)
+            )
+        )
+        this.frame.fillRect320(36, 174, 248, 16, 0)
+        this.frame.drawText320(this.res, "PRESS ENTER OR SPACE TO PLAY", 48, 178, 176)
+        null
+    )
+
+    private def renderIntermissionScreen = fn mut shared (): void -> (
+        def bg = this.res.getPatch("WIMAP0")
+        if bg != null then (
+            this.frame.drawPatch320(bg, 0, 0, false, null)
+        ) else (
+            this.frame.clear(0)
+        )
+        this.frame.fillRect320(28, 22, 264, 152, 0)
+        this.frame.drawText320(this.res, "E" + this.currentEpisode + "M" + this.currentMap + " FINISHED!", 96, 32, 176)
+        this.frame.drawText320(this.res, "KILLS:   " + this.lastMapKillsPct + "%", 64, 62, 168)
+        this.frame.drawText320(this.res, "ITEMS:   " + this.lastMapItemsPct + "%", 64, 80, 168)
+        this.frame.drawText320(this.res, "SECRETS: " + this.lastMapSecretsPct + "%", 64, 98, 168)
+        this.frame.drawText320(this.res, "TIME:    " + this.lastMapTimeSec + "S", 64, 116, 168)
+        this.frame.drawText320(this.res, "ENTERING E" + this.currentEpisode + "M" + this.nextMapNum, 96, 142, 4)
+        this.frame.drawText320(this.res, "PRESS ENTER TO CONTINUE", 72, 158, 176)
+        null
+    )
+
+    private def renderVictoryScreen = fn mut shared (): void -> (
+        this.frame.clear(0)
+        this.frame.drawText320(this.res, "EPISODE 1 COMPLETED!", 84, 34, 176)
+        this.frame.drawText320(this.res, "YOU FOUGHT YOUR WAY THROUGH", 48, 66, 4)
+        this.frame.drawText320(this.res, "ALL NINE MAPS IN PURE BABBLE", 44, 82, 4)
+        this.frame.drawText320(this.res, "COMPILED TO WEBASSEMBLY 3.0!", 44, 98, 4)
+        this.frame.drawText320(this.res, "KILLS: " + this.lastMapKillsPct + "%  SECRETS: " + this.lastMapSecretsPct + "%", 56, 128, 168)
+        this.frame.drawText320(this.res, "PRESS ENTER FOR NEW GAME", 68, 164, 176)
+        null
+    )
+
+    private def renderMenuOverlay = fn mut shared (): void -> (
+        this.frame.fillRect320(48, 16, 224, 148, 0)
+        this.frame.fillRect320(48, 16, 224, 1, 176)
+        this.frame.fillRect320(48, 163, 224, 1, 176)
+        def logo = this.res.getPatch("M_DOOM")
+        if logo != null then (
+            this.frame.drawPatch320(logo, 110, 20, false, null)
+        ) else (
+            this.frame.drawText320(this.res, "BABBLE DOOM", 118, 26, 176)
+        )
+
+        def y0 = 76
+        if this.menuPage == 0 then (
+            def resLabel = if this.frame.width == 640 then ("RESOLUTION: 640X400") else ("RESOLUTION: 320X200")
+            def godLabel = if this.player.godMode then ("GOD MODE: ON") else ("GOD MODE: OFF")
+            def items = list(
+                "NEW GAME",
+                "RESUME",
+                "QUICKSAVE (F6)",
+                "QUICKLOAD (F9)",
+                "RESTART LEVEL",
+                resLabel,
+                godLabel
+            )
+            var i = 0
+            while i < items.size() do (
+                def y = y0 + i * 12
+                if i == this.menuCursor then (
+                    this.frame.drawText320(this.res, ">", 62, y, 176)
+                )
+                this.frame.drawText320(this.res, items.get(i), 76, y, if i == this.menuCursor then (176) else (4))
+                i += 1
+            )
+        ) else (
+            this.frame.drawText320(this.res, "CHOOSE SKILL LEVEL:", 76, y0 - 12, 168)
+            def skills = list(
+                "I'M TOO YOUNG TO DIE",
+                "HEY, NOT TOO ROUGH",
+                "HURT ME PLENTY",
+                "ULTRA-VIOLENCE",
+                "NIGHTMARE!"
+            )
+            var i = 0
+            while i < skills.size() do (
+                def y = y0 + i * 13
+                if i == this.menuCursor then (
+                    this.frame.drawText320(this.res, ">", 62, y, 176)
+                )
+                this.frame.drawText320(this.res, skills.get(i), 76, y, if i == this.menuCursor then (176) else (4))
+                i += 1
+            )
+        )
+        null
+    )
+)

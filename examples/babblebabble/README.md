@@ -14,12 +14,16 @@ flowchart LR
     WasmPlay["wasm_playground.ba + playground.html<br/>axiom wasm.playground.* (babble:compile-wasm)"]
     WasmRt["wasm_raytracer.ba<br/>axiom wasm.raytracer.*"]
     RtWasm["raytracer.wasm<br/>examples/raytracer/raytracer_link.ba"]
+    WasmDoom["wasm_doom.ba<br/>axiom wasm.doom.*"]
+    DoomWasm["doom.wasm<br/>examples/doom/doom_wasm.ba"]
 
     JVMBridge --> Core
     JVMCli --> Core
     WasmPlay --> Core
     WasmPlay --> WasmRt
     WasmRt -- "Wasm-to-Wasm imports" --> RtWasm
+    WasmPlay --> WasmDoom
+    WasmDoom -- "Host worker link (35 Hz)" --> DoomWasm
 ```
 
 ### Layers
@@ -31,7 +35,7 @@ flowchart LR
 - **Thin host adapters**:
   - **JVM engine SPI**: `jvm_bridge.ba` + `src/main/java/org/babblelang/babblebabble/` (`BabbleBabbleEngineBackend`, `BabbleBabbleHost`, `BabbleBabbleScript`, `BabbleBabbleSession`) registering `org.babblelang.engine.SelfHostedEngineBackend` via `META-INF/services`.
   - **Standalone JVM CLI**: `jvm_cli.ba` packaged into an executable JAR (`target/babblebabble-cli.jar`).
-  - **Browser & Node.js WebAssembly 3.0 playground**: `wasm_playground.ba` (`axiom wasm.playground.*`) + `playground.html`, plus `wasm_raytracer.ba` (`axiom wasm.raytracer.*`) and [`guest/raytracer.ba`](guest/raytracer.ba) linking all seven shared scenes from [`examples/raytracer/scenes/`](../raytracer/scenes/).
+  - **Browser & Node.js WebAssembly 3.0 playground**: `wasm_playground.ba` (`axiom wasm.playground.*`) + `playground.html`, plus `wasm_raytracer.ba` (`axiom wasm.raytracer.*`) and [`guest/raytracer.ba`](guest/raytracer.ba) linking all seven shared scenes from [`examples/raytracer/scenes/`](../raytracer/scenes/), and `wasm_doom.ba` (`axiom wasm.doom.*`) + [`guest/doom.ba`](guest/doom.ba) launching [`examples/doom/`](../doom/README.md) (`doom.wasm`).
 
 ## Prerequisites
 
@@ -65,6 +69,7 @@ This produces:
 - `examples/babblebabble/target/babblebabble-cli.jar`: standalone executable CLI JAR (`java -jar`).
 - `examples/babblebabble/target/babblebabble-playground.wasm` and `examples/babblebabble/target/babblebabble-playground.mjs`: WebAssembly 3.0 playground module and ES module loader compiled at `-O2`.
 - `examples/babblebabble/target/raytracer.wasm` and `examples/babblebabble/target/raytracer.mjs`: the ray tracer the playground's raytracer demo links to, compiled at `-O2` from [`examples/raytracer/raytracer_link.ba`](../raytracer/raytracer_link.ba).
+- `examples/babblebabble/target/doom.wasm` and `examples/babblebabble/target/doom.mjs`: the pure-Babble Doom Episode 1 engine the playground's Doom preset launches, compiled at `-O2` from [`examples/doom/doom_wasm.ba`](../doom/doom_wasm.ba).
 - `examples/babblebabble/target/scenes/*.ba`: copies of the seven shared pure-Babble scene definitions from [`examples/raytracer/scenes/`](../raytracer/scenes/) served by `-dev-server -d examples/babblebabble`.
 
 To also run the exhaustive portable `.batest.md` parity suite:
@@ -114,6 +119,10 @@ flowchart LR
 - **Linking**: `raytracer_link.ba`'s scalar `export def` functions are WebAssembly exports ([`BIP025`](../../docs/design/04-implemented/bip025_compile-to-wasm.md) §6.2), and `playground-worker.js` passes them as babblebabble.wasm's `raytracer` imports, so each guest call goes from one Wasm module to the other without JavaScript in between. A fresh `raytracer.wasm` instance is linked for each run.
 - **The `wasm` global**: babblebabble ignores `axiom` declarations, so `wasm_playground.ba` binds a `wasm` namespace in the session (`Session.defineGlobal`) whose `wasm.raytracer.*` members call the imports. The same guest files also compile with `babblec -target wasm-js` and link to the same exports, which `BabbleBabbleWasmTestCase` uses to check that the interpreted and compiled scene render identical pixels.
 - **Orbiting, panning, and zooming**: once a scene has rendered, drag the image to orbit around its target, `Shift+drag` to translate the camera and target parallel to the view plane, scroll with the mouse wheel to zoom in or out (one sample per pixel while interacting; adaptive sampling up to the scene's `samples` once you release or stop scrolling), and double-click to reset the view. The run's `raytracer.wasm` instance keeps the world, so camera navigation only calls its `orbit`, `pan`, `zoom`, `resetView`, and `rerender` exports without interpreting the scene again.
+
+### Doom demo: a minimal interpreted Babble launcher driving compiled `doom.wasm`
+
+The **Doom** preset interprets a ~20-line user-editable Babble script that imports [`guest/doom.ba`](guest/doom.ba) and calls `doom.launch(wad: "freedoom1.wad", episode: 1, mission: 1, skill: doom.Skill.HURT_ME_PLENTY, width: 320, height: 200, ...)`. Those calls pass through `wasm_doom.ba` (`axiom wasm.doom.*`) to `playground-worker.js`, which instantiates the separately compiled `doom.wasm` ([`examples/doom/`](../doom/README.md)) and runs the live 35 Hz simulation, BSP software renderer, DMX PCM Web Audio SFX, keyboard + Pointer Lock controls, and `localStorage` quicksave/quickload slots. Click **Load .WAD...** or drop a Doom 1 IWAD (`freedoom1.wad`, `DOOM1.WAD`, `DOOM.WAD`) onto the canvas if `freedoom1.wad` is not already hosted locally (run `./examples/doom/fetch_wad.sh` to fetch Freedoom Phase 1).
 
 ### Option 2: Compiling directly with `babble-cli`
 

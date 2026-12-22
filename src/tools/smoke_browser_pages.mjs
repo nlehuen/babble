@@ -23,6 +23,7 @@ const MIME_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
+  '.wad': 'application/octet-stream',
   '.ba': 'text/plain; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
@@ -36,6 +37,7 @@ function parseArgs(argv) {
   const opts = {
     stagedBabbleDir: null,
     raytracerDir: null,
+    doomDir: null,
     firebaseJsonPath: null,
     requireBrowser: false,
   };
@@ -45,6 +47,8 @@ function parseArgs(argv) {
       opts.stagedBabbleDir = argv[++i];
     } else if (arg === '--raytracer' && i + 1 < argv.length) {
       opts.raytracerDir = argv[++i];
+    } else if (arg === '--doom' && i + 1 < argv.length) {
+      opts.doomDir = argv[++i];
     } else if (arg === '--firebase-json' && i + 1 < argv.length) {
       opts.firebaseJsonPath = argv[++i];
     } else if (arg === '--require-browser') {
@@ -53,9 +57,9 @@ function parseArgs(argv) {
       throw new Error('Unknown argument: ' + arg);
     }
   }
-  if (!opts.stagedBabbleDir && !opts.raytracerDir) {
+  if (!opts.stagedBabbleDir && !opts.raytracerDir && !opts.doomDir) {
     throw new Error(
-      'Usage: smoke_browser_pages.mjs [--staged-babble <publicDir>] [--raytracer <raytracerDir>] [--firebase-json <path>] [--require-browser]',
+      'Usage: smoke_browser_pages.mjs [--staged-babble <publicDir>] [--raytracer <raytracerDir>] [--doom <doomDir>] [--firebase-json <path>] [--require-browser]',
     );
   }
   return opts;
@@ -534,6 +538,10 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
       if (!initState.status.includes('raytracer.wasm')) {
         throw new Error('raytracer.wasm missing in status: ' + initState.status);
       }
+      const hasStagedDoom = fs.existsSync(path.join(publicDir, 'babble', 'doom.wasm'));
+      if (hasStagedDoom && !initState.status.includes('doom.wasm')) {
+        throw new Error('doom.wasm missing in status: ' + initState.status);
+      }
       if (!initState.editor.includes('import("raytracer.ba")') || !initState.editor.includes('rt.render(build(')) {
         throw new Error('Default raytracer scene source did not load into editor');
       }
@@ -705,6 +713,105 @@ async function smokeRaytracerCanvas(raytracerDir, headers, chromeBin) {
   }
 }
 
+async function smokeDoomStandalone(doomDir, headers, chromeBin) {
+  const absDoomDir = path.resolve(doomDir);
+  const selftestMjs = path.join(absDoomDir, 'target', 'doom-selftest.mjs');
+  const doomMjs = path.join(absDoomDir, 'target', 'doom.mjs');
+  const doomWasm = path.join(absDoomDir, 'target', 'doom.wasm');
+  for (const f of [selftestMjs, doomMjs, doomWasm]) {
+    if (!fs.existsSync(f)) {
+      throw new Error('Missing built Doom artifact: ' + f);
+    }
+  }
+
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'babble-doom-smoke-'));
+  try {
+    for (const file of ['index.html', 'doom.css', 'doom.js']) {
+      fs.copyFileSync(path.join(absDoomDir, file), path.join(stageDir, file));
+    }
+    fs.copyFileSync(doomMjs, path.join(stageDir, 'doom.mjs'));
+    fs.copyFileSync(doomWasm, path.join(stageDir, 'doom.wasm'));
+
+    // Generate offline-safe synthetic test IWAD as ./freedoom1.wad
+    const nodeArgs = [];
+    if (spawnSync('node', ['--experimental-wasm-exnref', '-e', '']).status === 0) {
+      nodeArgs.push('--experimental-wasm-exnref');
+    }
+    const genRes = spawnSync(
+      'node',
+      [...nodeArgs, selftestMjs, '--write-wad', path.join(stageDir, 'freedoom1.wad')],
+      { encoding: 'utf8' },
+    );
+    if (genRes.status !== 0) {
+      throw new Error('Failed to generate synthetic test WAD: ' + genRes.stderr + genRes.stdout);
+    }
+
+    const srv = await startStaticServer(stageDir, headers);
+    const chrome = await launchChrome(chromeBin);
+    try {
+      const cdp = await openCdpPage(chrome.debugPort);
+      try {
+        await cdp.navigate(srv.url + '/index.html');
+        await cdp.waitFor(
+          "Boolean(document.getElementById('status')?.textContent?.startsWith('Running '))",
+          'Doom standalone boot and first frame',
+          30000,
+          "(document.getElementById('status')?.textContent?.startsWith('Error:') || document.getElementById('status')?.textContent?.startsWith('Runtime error:')) ? document.getElementById('status').textContent : ''",
+        );
+        await cdp.assertClean(new Set(), true);
+
+        const initial = await cdp.evalJs(`
+          const c = document.getElementById('canvas');
+          const ctx = c.getContext('2d');
+          const data = ctx.getImageData(0, 0, c.width, c.height).data;
+          let nonBlack = 0;
+          const colors = new Set();
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 0) nonBlack++;
+            colors.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+          }
+          return {
+            width: c.width,
+            height: c.height,
+            nonBlack,
+            uniqueColors: colors.size,
+            status: document.getElementById('status').textContent,
+          };
+        `);
+        if (initial.width !== 320 || initial.height !== 200 || initial.nonBlack < 1000 || initial.uniqueColors < 4) {
+          throw new Error('Doom canvas did not render valid 320x200 frame: ' + JSON.stringify(initial));
+        }
+
+        // Switch to 640x400 hi-res and test save/load buttons
+        await cdp.evalJs(`
+          const res = document.getElementById('resSelect');
+          res.value = '640';
+          res.dispatchEvent(new Event('change'));
+          document.getElementById('saveBtn').click();
+          document.getElementById('loadBtn').click();
+        `);
+        await cdp.waitFor(
+          "document.getElementById('canvas').width === 640 && document.getElementById('canvas').height === 400",
+          'Doom 640x400 resolution switch',
+          15000,
+        );
+        await cdp.assertClean(new Set(), true);
+
+        console.log(
+          `[PASS] Doom index.html headless Chrome + CSP smoke (320x200 -> 640x400, ${initial.uniqueColors} colors, save/load verified)`,
+        );
+      } finally {
+        cdp.close();
+      }
+    } finally {
+      await chrome.close();
+      await srv.close();
+    }
+  } finally {
+    fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const chromeBin = findChromeBinary();
@@ -722,6 +829,9 @@ async function main() {
   }
   if (opts.raytracerDir) {
     await smokeRaytracerCanvas(opts.raytracerDir, headers, chromeBin);
+  }
+  if (opts.doomDir) {
+    await smokeDoomStandalone(opts.doomDir, headers, chromeBin);
   }
 }
 

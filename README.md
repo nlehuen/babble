@@ -823,6 +823,19 @@ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -O2 -target nat
 ./raytracer > scene.ppm
 ```
 
+Pure-Babble Doom (`examples/doom`)
+----------------------------------
+
+[examples/doom](examples/doom/README.md) ([BIP080](docs/design/04-implemented/bip080_doom-wasm-and-playground.md)) is a clean-room, Apache-2.0 WITH LLVM-exception pure-Babble Doom Episode 1 engine (`E1M1`–`E1M9`) compiled exclusively to **WebAssembly 3.0** (`WasmGC`, `babblec -O2 -target wasm-js`, no Java backend). It includes a binary WAD loader, front-to-back BSP software renderer (`320x200` and `640x400`), colormap distance lighting, Spectre fuzz, screen melt wipe, Doom physics/collision/combat/AI/specials, DMX 8-bit PCM sound effects over Web Audio API, `localStorage` quicksave/load, and a strict-CSP standalone host ([examples/doom/index.html](examples/doom/index.html)). It defaults to Freedoom Phase 1 (`freedoom1.wad`, BSD-3-Clause, fetched via `examples/doom/fetch_wad.sh` into `target/`) and also accepts any local Doom 1 IWAD (`DOOM1.WAD` / `DOOM.WAD`). Doom is also playable directly inside the [`babblebabble` playground](examples/babblebabble/README.md) through a short editable interpreted Babble launcher (`import("doom.ba")`) linked to compiled `doom.wasm`:
+
+```
+mvn -B install -DskipTests
+mvn -B -f examples/doom/pom.xml package
+node examples/doom/target/doom-selftest.mjs
+./examples/doom/fetch_wad.sh
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/doom -p 8080
+```
+
 Pure-Babble Zstandard (`babble-zstd`)
 -------------------------------------
 
@@ -915,7 +928,7 @@ bundles), add `org.babblelang:babble-maven-plugin` (`compile`, `test-compile`, `
 `compile-wasm`, `format`, `format-check`, with incremental per-module recompilation) alongside a
 regular `org.babblelang:babble-runtime` dependency; see [BIP055](docs/design/04-implemented/bip055_multi-module-maven-and-babble-plugin.md)
 and the standalone dogfood builds in [`examples/raytracer/pom.xml`](examples/raytracer/pom.xml),
-[`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml), [`babble-llm/pom.xml`](babble-llm/pom.xml), and [`babble-zstd/pom.xml`](babble-zstd/pom.xml).
+[`examples/doom/pom.xml`](examples/doom/pom.xml), [`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml), [`babble-llm/pom.xml`](babble-llm/pom.xml), and [`babble-zstd/pom.xml`](babble-zstd/pom.xml).
 
 ### Formatting code
 

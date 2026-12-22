@@ -1,0 +1,255 @@
+# Clean-room Doom HUD, scaled status bar, Doomguy face, keys, and weapon overlay (BIP080-I4).
+
+def math = import("std/math")
+def tables = import("../math/tables.ba")
+def assets = import("../wad/assets.ba")
+def fb = import("../render/framebuffer.ba")
+def t = import("../play/types.ba")
+def m = import("../play/map.ba")
+
+# Choose active PLAYPAL index (0=normal, 1..8=red pain, 9..12=gold bonus, 13=green radsuit)
+export def selectPaletteIndex = fn (player: t.Player, palCount: int): int -> (
+    if palCount <= 1 then (return 0)
+    if player.damageFlash > 0 then (
+        def p = tables.clampInt((player.damageFlash + 7) >> 3, 1, 8)
+        if p < palCount then (return p)
+    )
+    if player.bonusFlash > 0 then (
+        def p = 8 + tables.clampInt((player.bonusFlash + 7) >> 3, 1, 4)
+        if p < palCount then (return p)
+    )
+    if player.radSuitTics > 0 and (player.radSuitTics > 128 or (player.radSuitTics & 8) != 0) then (
+        if 13 < palCount then (return 13)
+    )
+    0
+)
+
+# Draw right-aligned big red status bar number (STTNUM0..9 + optional STTPRCNT)
+def drawBigNum = fn (
+    frame: mut shared fb.Framebuffer,
+    res: mut shared assets.Assets,
+    val: int,
+    rightX: int,
+    y: int,
+    percent: bool
+): void -> (
+    var x = rightX
+    if percent then (
+        def pctOpt = res.getPatch("STTPRCNT")
+        if pctOpt != null then (
+            frame.drawPatch320(pctOpt, x, y, false, null)
+        ) else (
+            frame.drawText320(res, "%", x, y + 4, 176)
+        )
+    )
+    def neg = val < 0
+    var n = if neg then (-val) else (val)
+    if n > 999 then (n = 999)
+    var digits = 0
+    while digits == 0 or n > 0 do (
+        def d = n % 10
+        n = n // 10
+        def pOpt = res.getPatch("STTNUM" + d)
+        if pOpt != null then (
+            def p = pOpt
+            x -= p.width
+            frame.drawPatch320(p, x, y, false, null)
+        ) else (
+            x -= 9
+            frame.drawText320(res, "" + d, x, y + 4, 176)
+        )
+        digits += 1
+    )
+    if neg then (
+        def mOpt = res.getPatch("STTMINUS")
+        if mOpt != null then (
+            x -= mOpt.width
+            frame.drawPatch320(mOpt, x, y, false, null)
+        )
+    )
+    null
+)
+
+# Draw right-aligned small yellow number (STYSNUM0..9)
+def drawSmallNum = fn (
+    frame: mut shared fb.Framebuffer,
+    res: mut shared assets.Assets,
+    val: int,
+    rightX: int,
+    y: int
+): void -> (
+    var x = rightX
+    var n = tables.clampInt(val, 0, 999)
+    var digits = 0
+    while digits == 0 or n > 0 do (
+        def d = n % 10
+        n = n // 10
+        def pOpt = res.getPatch("STYSNUM" + d)
+        if pOpt != null then (
+            def p = pOpt
+            x -= p.width
+            frame.drawPatch320(p, x, y, false, null)
+        ) else (
+            x -= 5
+            frame.drawText320(res, "" + d, x, y, 168)
+        )
+        digits += 1
+    )
+    null
+)
+
+def selectFacePatchName = fn (player: t.Player): string -> (
+    if player.dead or player.health <= 0 then (return "STFDEAD0")
+    if player.godMode or player.invulnTics > 0 then (return "STFGOD0")
+    def pain = if player.health >= 80 then (
+        0
+    ) else if player.health >= 60 then (
+        1
+    ) else if player.health >= 40 then (
+        2
+    ) else if player.health >= 20 then (
+        3
+    ) else (
+        4
+    )
+    if player.faceEvilTics > 0 then (return "STFEVL" + pain)
+    if player.facePainTics > 0 then (return "STFOUCH" + pain)
+    "STFST" + pain + player.faceLookDir
+)
+
+# Draw the first-person weapon sprite overlay above the status bar
+export def renderWeapon = fn (
+    frame: mut shared fb.Framebuffer,
+    res: mut shared assets.Assets,
+    level: m.DoomMap,
+    player: t.Player,
+    tick: int
+): void -> (
+    def firing = player.weaponState == 3
+    def prefix = match player.curWeapon
+        case t.WeaponKind.FIST then ("PUNG")
+        case t.WeaponKind.CHAINSAW then ("SAWG")
+        case t.WeaponKind.PISTOL then ("PISG")
+        case t.WeaponKind.SHOTGUN then ("SHTG")
+        case t.WeaponKind.CHAINGUN then ("CHGG")
+        case t.WeaponKind.ROCKET then ("MISG")
+        case t.WeaponKind.PLASMA then ("PLSG")
+        case t.WeaponKind.BFG then ("BFGG")
+
+    def frameCh = if firing then (
+        if (tick & 2) == 0 then ('B') else ('C')
+    ) else if player.curWeapon == t.WeaponKind.CHAINSAW then (
+        if (tick & 4) == 0 then ('C') else ('D')
+    ) else (
+        'A'
+    )
+
+    var patchOpt = res.getSpritePatch(prefix, frameCh, 0)
+    if patchOpt == null then (
+        patchOpt = res.getSpritePatch(prefix, 'A', 0)
+    )
+    if patchOpt == null then (return)
+
+    def speedSq = player.vx * player.vx + player.vy * player.vy
+    def bobAmp = if firing or player.weaponState != 0 then (0.0) else (math.min(speedSq * 0.06, 8.0))
+    def bobX = int(bobAmp * math.cos(tick * 0.157))
+    def bobY = int(math.abs(bobAmp * math.sin(tick * 0.157))) + int(player.weaponY)
+
+    def sec = level.sectors.get(player.sectorId)
+    def fullBright = player.muzzleFlashTics > 0 or player.lightAmpTics > 0
+    def invuln = player.invulnTics > 0 and (player.invulnTics > 128 or (player.invulnTics & 8) != 0)
+    def cmIdx = fb.lightColormap(sec.light, 0.0, if player.muzzleFlashTics > 0 then (2) else (0), fullBright, invuln)
+    def cm = res.getColormap(cmIdx)
+
+    # Doom weapon patches use 320x200 screen-space negative offsets (origin at 0, 32)
+    def p = patchOpt
+    def drawX = if p.leftOffset < 0 then (bobX) else (160 + bobX)
+    def drawY = if p.topOffset < 0 then (bobY) else (168 + bobY)
+    frame.drawWeaponPatch320(p, drawX, drawY, cm)
+    null
+)
+
+# Draw the 32-pixel classic Doom status bar (scaled to 320x200 / 640x400) + top HUD message
+export def renderStatusBar = fn (
+    frame: mut shared fb.Framebuffer,
+    res: mut shared assets.Assets,
+    player: t.Player
+): void -> (
+    # 1. Background bar
+    def stbar = res.getPatch("STBAR")
+    if stbar != null then (
+        frame.drawPatch320(stbar, 0, 168, false, null)
+    ) else (
+        frame.fillRect320(0, 168, 320, 32, 100)
+        frame.fillRect320(0, 168, 320, 1, 90)
+    )
+    def starms = res.getPatch("STARMS")
+    if starms != null then (
+        frame.drawPatch320(starms, 104, 168, false, null)
+    )
+
+    # 2. Current weapon ammo
+    def ak = t.weaponAmmoKind(player.curWeapon)
+    def aIdx = t.ammoIndex(ak)
+    if aIdx >= 0 then (
+        drawBigNum(frame, res, player.ammo.get(aIdx), 44, 171, false)
+    )
+
+    # 3. Health & Armor
+    drawBigNum(frame, res, player.health, 90, 171, true)
+    drawBigNum(frame, res, player.armor, 221, 171, true)
+
+    # 4. Arms panel (weapons 2..7)
+    var wSlot = 2
+    while wSlot <= 7 do (
+        def owned = player.weapons.get(wSlot - 1)
+        def col = (wSlot - 2) % 3
+        def row = (wSlot - 2) // 3
+        def ax = 111 + col * 12
+        def ay = 172 + row * 10
+        def pName = (if owned then ("STYSNUM") else ("STGNUM")) + wSlot
+        def pOpt = res.getPatch(pName)
+        if pOpt != null then (
+            frame.drawPatch320(pOpt, ax, ay, false, null)
+        ) else (
+            frame.drawText320(res, "" + wSlot, ax, ay, if owned then (168) else (104))
+        )
+        wSlot += 1
+    )
+
+    # 5. Doomguy face
+    var face = res.getPatch(selectFacePatchName(player))
+    if face == null then (face = res.getPatch("STFST01"))
+    if face != null then (
+        frame.drawPatch320(face, 143, 168, false, null)
+    )
+
+    # 6. Keys (blue, yellow, red)
+    if (player.keys & (t.KEY_BLUE_CARD | t.KEY_BLUE_SKULL)) != 0 then (
+        def k = res.getPatch(if (player.keys & t.KEY_BLUE_SKULL) != 0 then ("STKEYS3") else ("STKEYS0"))
+        if k != null then (frame.drawPatch320(k, 239, 171, false, null)) else (frame.fillRect320(239, 171, 7, 5, 148))
+    )
+    if (player.keys & (t.KEY_YELLOW_CARD | t.KEY_YELLOW_SKULL)) != 0 then (
+        def k = res.getPatch(if (player.keys & t.KEY_YELLOW_SKULL) != 0 then ("STKEYS4") else ("STKEYS1"))
+        if k != null then (frame.drawPatch320(k, 239, 181, false, null)) else (frame.fillRect320(239, 181, 7, 5, 184))
+    )
+    if (player.keys & (t.KEY_RED_CARD | t.KEY_RED_SKULL)) != 0 then (
+        def k = res.getPatch(if (player.keys & t.KEY_RED_SKULL) != 0 then ("STKEYS5") else ("STKEYS2"))
+        if k != null then (frame.drawPatch320(k, 239, 191, false, null)) else (frame.fillRect320(239, 191, 7, 5, 52))
+    )
+
+    # 7. Ammo & Max Ammo tallies on right side
+    var a = 0
+    while a < 4 do (
+        def ay = 173 + a * 6
+        drawSmallNum(frame, res, player.ammo.get(a), 288, ay)
+        drawSmallNum(frame, res, player.maxAmmo.get(a), 314, ay)
+        a += 1
+    )
+
+    # 8. Pickup / status message in top-left corner
+    if player.hudMessageTics > 0 and player.hudMessage.length() > 0 then (
+        frame.drawText320(res, player.hudMessage, 4, 4, 176)
+    )
+    null
+)

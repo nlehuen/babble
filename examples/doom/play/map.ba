@@ -1,0 +1,876 @@
+# Clean-room Doom map loader, spatial blockmap, BSP queries, and thing spawner (BIP080-I3).
+# Loads E1M1..E1M9 lumps from WadArchive and builds an internal 128-unit spatial linedef grid
+# so collision and line-of-sight checks stay fast even on limit-removing Freedoom maps.
+
+def math = import("std/math")
+def wad = import("../wad/wad.ba")
+def assets = import("../wad/assets.ba")
+def tables = import("../math/tables.ba")
+def t = import("types.ba")
+
+def BLOCK_SIZE: double = 128.0
+def MAX_BLOCK_DIM: int = 128
+
+export def DoomMap = class (
+    def name: string,
+    def episode: int,
+    def mapNum: int,
+    def vertices: list of t.Vertex,
+    def sectors: mut list of mut t.Sector,
+    def sidedefs: mut list of mut t.SideDef,
+    def linedefs: mut list of mut t.LineDef,
+    def segs: list of t.Seg,
+    def subsectors: list of t.SubSector,
+    def nodes: list of t.BspNode,
+    def mobjs: mut list of mut t.Mobj,
+    def sectorLines: mut list of mut list of int,
+    def blockOriginX: double,
+    def blockOriginY: double,
+    def blockCols: int,
+    def blockRows: int,
+    def blockLines: mut list of mut list of int,
+    def startX: double,
+    def startY: double,
+    def startAngle: double,
+    var totalKills: int,
+    var totalItems: int,
+    var totalSecrets: int,
+    var nextMobjId: int
+) (
+    var exitRequested: int = 0  # 0=none, 1=normal, 2=secret
+    var levelTics: int = 0
+    var bossSpecialTriggered: bool = false
+
+    def pointInSubSector = fn (x: double, y: double): int -> (
+        if this.nodes.size() == 0 then (return 0)
+        var nodeNum = this.nodes.size() - 1
+        var guard = 0
+        while (nodeNum & 0x8000) == 0 and guard < 256 do (
+            guard += 1
+            if nodeNum < 0 or nodeNum >= this.nodes.size() then (return 0)
+            def n = this.nodes.get(nodeNum)
+            if tables.pointOnBackSide(x, y, n.x, n.y, n.dx, n.dy) then (
+                nodeNum = n.leftChild
+            ) else (
+                nodeNum = n.rightChild
+            )
+        )
+        def ss = nodeNum & 0x7FFF
+        if ss >= 0 and ss < this.subsectors.size() then (ss) else (0)
+    )
+
+    def sectorIdAt = fn (x: double, y: double): int -> (
+        if this.subsectors.size() == 0 then (return 0)
+        def ss = this.pointInSubSector(x, y)
+        def sid = this.subsectors.get(ss).sectorId
+        if sid >= 0 and sid < this.sectors.size() then (sid) else (0)
+    )
+
+    def sectorAt = fn (x: double, y: double): t.Sector -> (
+        this.sectors.get(this.sectorIdAt(x, y))
+    )
+
+    def mutSectorAt = fn mut (x: double, y: double): mut t.Sector -> (
+        this.sectors.get(this.sectorIdAt(x, y))
+    )
+
+    def blockCol = fn (x: double): int -> (
+        tables.clampInt(int(math.floor((x - this.blockOriginX) / BLOCK_SIZE)), 0, this.blockCols - 1)
+    )
+
+    def blockRow = fn (y: double): int -> (
+        tables.clampInt(int(math.floor((y - this.blockOriginY) / BLOCK_SIZE)), 0, this.blockRows - 1)
+    )
+
+    def getBlockLines = fn (col: int, row: int): list of int -> (
+        this.blockLines.get(row * this.blockCols + col)
+    )
+
+    def spawnMobj = fn mut (
+        kind: t.MobjKind,
+        doomedNum: int,
+        x: double,
+        y: double,
+        z: double,
+        angle: double,
+        radius: double,
+        height: double,
+        health: int,
+        spritePrefix: string,
+        frameChar: char
+    ): mut t.Mobj -> (
+        def id = this.nextMobjId
+        this.nextMobjId += 1
+        def m = t.Mobj(id, kind, doomedNum, x, y, z, angle, radius, height, health, spritePrefix, frameChar)
+        m.sectorId = this.sectorIdAt(x, y)
+        this.mobjs.add(m)
+        m
+    )
+
+    def findMobjById = fn mut (id: int): mut t.Mobj? -> (
+        if id <= 0 then (return null)
+        var i = 0
+        while i < this.mobjs.size() do (
+            def m = this.mobjs.get(i)
+            if m.id == id and not m.removed then (return m)
+            i += 1
+        )
+        null
+    )
+
+    # Neighbor sector queries (used by doors, lifts, floors, ceilings, stairs, lights)
+    def lowestNeighborCeiling = fn (secId: int): double -> (
+        var best = 32768.0
+        var found = false
+        def lines = this.sectorLines.get(secId)
+        var i = 0
+        while i < lines.size() do (
+            def ld = this.linedefs.get(lines.get(i))
+            if ld.leftSide >= 0 then (
+                def rs = this.sidedefs.get(ld.rightSide).sectorId
+                def ls = this.sidedefs.get(ld.leftSide).sectorId
+                def other = if rs == secId then (ls) else (rs)
+                if other != secId and other >= 0 and other < this.sectors.size() then (
+                    def ch = this.sectors.get(other).ceilH
+                    if not found or ch < best then (
+                        best = ch
+                        found = true
+                    )
+                )
+            )
+            i += 1
+        )
+        if found then (best) else (this.sectors.get(secId).ceilH)
+    )
+
+    def highestNeighborCeiling = fn (secId: int): double -> (
+        var best = -32768.0
+        var found = false
+        def lines = this.sectorLines.get(secId)
+        var i = 0
+        while i < lines.size() do (
+            def ld = this.linedefs.get(lines.get(i))
+            if ld.leftSide >= 0 then (
+                def rs = this.sidedefs.get(ld.rightSide).sectorId
+                def ls = this.sidedefs.get(ld.leftSide).sectorId
+                def other = if rs == secId then (ls) else (rs)
+                if other != secId and other >= 0 and other < this.sectors.size() then (
+                    def ch = this.sectors.get(other).ceilH
+                    if not found or ch > best then (
+                        best = ch
+                        found = true
+                    )
+                )
+            )
+            i += 1
+        )
+        if found then (best) else (this.sectors.get(secId).ceilH)
+    )
+
+    def lowestNeighborFloor = fn (secId: int): double -> (
+        var best = this.sectors.get(secId).floorH
+        def lines = this.sectorLines.get(secId)
+        var i = 0
+        while i < lines.size() do (
+            def ld = this.linedefs.get(lines.get(i))
+            if ld.leftSide >= 0 then (
+                def rs = this.sidedefs.get(ld.rightSide).sectorId
+                def ls = this.sidedefs.get(ld.leftSide).sectorId
+                def other = if rs == secId then (ls) else (rs)
+                if other != secId and other >= 0 and other < this.sectors.size() then (
+                    def fh = this.sectors.get(other).floorH
+                    if fh < best then (best = fh)
+                )
+            )
+            i += 1
+        )
+        best
+    )
+
+    def highestNeighborFloor = fn (secId: int): double -> (
+        var best = -32768.0
+        var found = false
+        def lines = this.sectorLines.get(secId)
+        var i = 0
+        while i < lines.size() do (
+            def ld = this.linedefs.get(lines.get(i))
+            if ld.leftSide >= 0 then (
+                def rs = this.sidedefs.get(ld.rightSide).sectorId
+                def ls = this.sidedefs.get(ld.leftSide).sectorId
+                def other = if rs == secId then (ls) else (rs)
+                if other != secId and other >= 0 and other < this.sectors.size() then (
+                    def fh = this.sectors.get(other).floorH
+                    if not found or fh > best then (
+                        best = fh
+                        found = true
+                    )
+                )
+            )
+            i += 1
+        )
+        if found then (best) else (this.sectors.get(secId).floorH)
+    )
+
+    def nextHigherNeighborFloor = fn (secId: int, currentH: double): double -> (
+        var best = 32768.0
+        var found = false
+        def lines = this.sectorLines.get(secId)
+        var i = 0
+        while i < lines.size() do (
+            def ld = this.linedefs.get(lines.get(i))
+            if ld.leftSide >= 0 then (
+                def rs = this.sidedefs.get(ld.rightSide).sectorId
+                def ls = this.sidedefs.get(ld.leftSide).sectorId
+                def other = if rs == secId then (ls) else (rs)
+                if other != secId and other >= 0 and other < this.sectors.size() then (
+                    def fh = this.sectors.get(other).floorH
+                    if fh > currentH and (not found or fh < best) then (
+                        best = fh
+                        found = true
+                    )
+                )
+            )
+            i += 1
+        )
+        if found then (best) else (currentH)
+    )
+
+    def lowestNeighborFloorTex = fn (secId: int): int -> (
+        var bestH = this.sectors.get(secId).floorH
+        var bestFlat = this.sectors.get(secId).floorFlat
+        def lines = this.sectorLines.get(secId)
+        var i = 0
+        while i < lines.size() do (
+            def ld = this.linedefs.get(lines.get(i))
+            if ld.leftSide >= 0 then (
+                def rs = this.sidedefs.get(ld.rightSide).sectorId
+                def ls = this.sidedefs.get(ld.leftSide).sectorId
+                def other = if rs == secId then (ls) else (rs)
+                if other != secId and other >= 0 and other < this.sectors.size() then (
+                    def s = this.sectors.get(other)
+                    if s.floorH <= bestH then (
+                        bestH = s.floorH
+                        bestFlat = s.floorFlat
+                    )
+                )
+            )
+            i += 1
+        )
+        bestFlat
+    )
+
+    # 3D line-of-sight check between two world points across linedefs in the bounding box
+    def checkSight = fn (x1: double, y1: double, z1: double, x2: double, y2: double, z2: double): bool -> (
+        def rdx = x2 - x1
+        def rdy = y2 - y1
+        def rdz = z2 - z1
+        def minX = if x1 < x2 then (x1) else (x2)
+        def maxX = if x1 > x2 then (x1) else (x2)
+        def minY = if y1 < y2 then (y1) else (y2)
+        def maxY = if y1 > y2 then (y1) else (y2)
+        def c0 = this.blockCol(minX)
+        def c1 = this.blockCol(maxX)
+        def r0 = this.blockRow(minY)
+        def r1 = this.blockRow(maxY)
+        var topSlope = 100.0
+        var botSlope = -100.0
+        var row = r0
+        while row <= r1 do (
+            var col = c0
+            while col <= c1 do (
+                def cell = this.getBlockLines(col, row)
+                var i = 0
+                while i < cell.size() do (
+                    def ld = this.linedefs.get(cell.get(i))
+                    if ld.maxX >= minX and ld.minX <= maxX and ld.maxY >= minY and ld.minY <= maxY then (
+                        def hitT = tables.intersectSegments(x1, y1, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
+                        if hitT > 0.0001 and hitT < 0.9999 then (
+                            if ld.leftSide < 0 then (return false)
+                            def fs = this.sectors.get(this.sidedefs.get(ld.rightSide).sectorId)
+                            def bs = this.sectors.get(this.sidedefs.get(ld.leftSide).sectorId)
+                            def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
+                            def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
+                            if openTop <= openBot then (return false)
+                            def sTop = (openTop - z1) / hitT
+                            def sBot = (openBot - z1) / hitT
+                            if sTop < topSlope then (topSlope = sTop)
+                            if sBot > botSlope then (botSlope = sBot)
+                            if topSlope <= botSlope then (return false)
+                        )
+                    )
+                    i += 1
+                )
+                col += 1
+            )
+            row += 1
+        )
+        rdz >= botSlope and rdz <= topSlope
+    )
+)
+
+# Configure a newly spawned Thing from its DoomEd type number
+def configureThing = fn (
+    m: mut t.Mobj,
+    doomedNum: int,
+    skill: t.Skill,
+    ambush: bool,
+    noMonsters: bool
+): bool -> (
+    m.ambush = ambush
+    # Monsters
+    if doomedNum == 3004 then (
+        if noMonsters then (return false)
+        m.radius = 20.0
+        m.height = 56.0
+        m.health = 20
+        m.speed = 8.0
+        m.painChance = 200
+        m.spritePrefix = "POSS"
+        m.frameChar = 'A'
+        m.solid = true
+        m.shootable = true
+        m.monster = true
+        m.countsKill = true
+        return true
+    ) else if doomedNum == 9 then (
+        if noMonsters then (return false)
+        m.radius = 20.0
+        m.height = 56.0
+        m.health = 30
+        m.speed = 8.0
+        m.painChance = 170
+        m.spritePrefix = "SPOS"
+        m.frameChar = 'A'
+        m.solid = true
+        m.shootable = true
+        m.monster = true
+        m.countsKill = true
+        return true
+    ) else if doomedNum == 3001 then (
+        if noMonsters then (return false)
+        m.radius = 20.0
+        m.height = 56.0
+        m.health = 60
+        m.speed = 8.0
+        m.painChance = 200
+        m.spritePrefix = "TROO"
+        m.frameChar = 'A'
+        m.solid = true
+        m.shootable = true
+        m.monster = true
+        m.countsKill = true
+        return true
+    ) else if doomedNum == 3002 or doomedNum == 58 then (
+        if noMonsters then (return false)
+        m.radius = 30.0
+        m.height = 56.0
+        m.health = 150
+        m.speed = if skill == t.Skill.NIGHTMARE then (16.0) else (10.0)
+        m.mass = 400.0
+        m.painChance = 180
+        m.spritePrefix = "SARG"
+        m.frameChar = 'A'
+        m.solid = true
+        m.shootable = true
+        m.monster = true
+        m.fuzzy = doomedNum == 58
+        m.countsKill = true
+        return true
+    ) else if doomedNum == 3003 then (
+        if noMonsters then (return false)
+        m.radius = 24.0
+        m.height = 64.0
+        m.health = 1000
+        m.speed = 8.0
+        m.mass = 1000.0
+        m.painChance = 50
+        m.spritePrefix = "BOSS"
+        m.frameChar = 'A'
+        m.solid = true
+        m.shootable = true
+        m.monster = true
+        m.countsKill = true
+        return true
+    ) else if doomedNum == 3006 then (
+        if noMonsters then (return false)
+        m.radius = 16.0
+        m.height = 56.0
+        m.health = 100
+        m.speed = 10.0
+        m.mass = 50.0
+        m.painChance = 256
+        m.spritePrefix = "SKUL"
+        m.frameChar = 'A'
+        m.solid = true
+        m.shootable = true
+        m.monster = true
+        m.flying = true
+        m.fullBright = true
+        m.countsKill = false
+        return true
+    ) else if doomedNum == 3005 then (
+        if noMonsters then (return false)
+        m.radius = 31.0
+        m.height = 56.0
+        m.health = 400
+        m.speed = 8.0
+        m.mass = 400.0
+        m.painChance = 128
+        m.spritePrefix = "HEAD"
+        m.frameChar = 'A'
+        m.solid = true
+        m.shootable = true
+        m.monster = true
+        m.flying = true
+        m.countsKill = true
+        return true
+    ) else if doomedNum == 2035 then (
+        # Explosive barrel
+        m.radius = 10.0
+        m.height = 42.0
+        m.health = 20
+        m.spritePrefix = "BAR1"
+        m.frameChar = 'A'
+        m.solid = true
+        m.shootable = true
+        return true
+    ) else if doomedNum == 14 then (
+        # Teleport destination (invisible)
+        m.spritePrefix = ""
+        m.solid = false
+        return true
+    )
+
+    # Pickups & keys
+    m.radius = 20.0
+    m.height = 16.0
+    if doomedNum == 5 then (m.spritePrefix = "BKEY"; m.frameChar = 'A'; return true)
+    if doomedNum == 6 then (m.spritePrefix = "YKEY"; m.frameChar = 'A'; return true)
+    if doomedNum == 13 then (m.spritePrefix = "RKEY"; m.frameChar = 'A'; return true)
+    if doomedNum == 40 then (m.spritePrefix = "BSKU"; m.frameChar = 'A'; return true)
+    if doomedNum == 39 then (m.spritePrefix = "YSKU"; m.frameChar = 'A'; return true)
+    if doomedNum == 38 then (m.spritePrefix = "RSKU"; m.frameChar = 'A'; return true)
+    if doomedNum == 2001 then (m.spritePrefix = "SHOT"; m.frameChar = 'A'; return true)
+    if doomedNum == 2002 then (m.spritePrefix = "MGUN"; m.frameChar = 'A'; return true)
+    if doomedNum == 2003 then (m.spritePrefix = "LAUN"; m.frameChar = 'A'; return true)
+    if doomedNum == 2004 then (m.spritePrefix = "PLAS"; m.frameChar = 'A'; return true)
+    if doomedNum == 2005 then (m.spritePrefix = "CSAW"; m.frameChar = 'A'; return true)
+    if doomedNum == 2006 then (m.spritePrefix = "BFUG"; m.frameChar = 'A'; return true)
+    if doomedNum == 2007 then (m.spritePrefix = "CLIP"; m.frameChar = 'A'; return true)
+    if doomedNum == 2048 then (m.spritePrefix = "AMMO"; m.frameChar = 'A'; return true)
+    if doomedNum == 2008 then (m.spritePrefix = "SHEL"; m.frameChar = 'A'; return true)
+    if doomedNum == 2049 then (m.spritePrefix = "SBOX"; m.frameChar = 'A'; return true)
+    if doomedNum == 2010 then (m.spritePrefix = "ROCK"; m.frameChar = 'A'; return true)
+    if doomedNum == 2046 then (m.spritePrefix = "BROK"; m.frameChar = 'A'; return true)
+    if doomedNum == 2047 then (m.spritePrefix = "CELL"; m.frameChar = 'A'; return true)
+    if doomedNum == 17 then (m.spritePrefix = "CELP"; m.frameChar = 'A'; return true)
+    if doomedNum == 8 then (m.spritePrefix = "BPAK"; m.frameChar = 'A'; return true)
+    if doomedNum == 2011 then (m.spritePrefix = "STIM"; m.frameChar = 'A'; return true)
+    if doomedNum == 2012 then (m.spritePrefix = "MEDI"; m.frameChar = 'A'; return true)
+    if doomedNum == 2013 then (m.spritePrefix = "SOUL"; m.frameChar = 'A'; m.countsItem = true; return true)
+    if doomedNum == 2014 then (m.spritePrefix = "BON1"; m.frameChar = 'A'; m.countsItem = true; return true)
+    if doomedNum == 2015 then (m.spritePrefix = "BON2"; m.frameChar = 'A'; m.countsItem = true; return true)
+    if doomedNum == 2018 then (m.spritePrefix = "ARM1"; m.frameChar = 'A'; return true)
+    if doomedNum == 2019 then (m.spritePrefix = "ARM2"; m.frameChar = 'A'; return true)
+    if doomedNum == 2022 then (m.spritePrefix = "PINV"; m.frameChar = 'A'; m.countsItem = true; return true)
+    if doomedNum == 2023 then (m.spritePrefix = "PSTR"; m.frameChar = 'A'; m.countsItem = true; return true)
+    if doomedNum == 2024 then (m.spritePrefix = "PINS"; m.frameChar = 'A'; m.countsItem = true; return true)
+    if doomedNum == 2025 then (m.spritePrefix = "SUIT"; m.frameChar = 'A'; return true)
+    if doomedNum == 2026 then (m.spritePrefix = "PMAP"; m.frameChar = 'A'; m.countsItem = true; return true)
+    if doomedNum == 2045 then (m.spritePrefix = "PVIS"; m.frameChar = 'A'; m.countsItem = true; return true)
+
+    # Decorations & obstacles
+    if doomedNum == 2028 then (m.spritePrefix = "COLU"; m.frameChar = 'A'; m.radius = 16.0; m.height = 48.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 48 then (m.spritePrefix = "ELEC"; m.frameChar = 'A'; m.radius = 16.0; m.height = 64.0; m.solid = true; return true)
+    if doomedNum == 30 then (m.spritePrefix = "COL1"; m.frameChar = 'A'; m.radius = 16.0; m.height = 52.0; m.solid = true; return true)
+    if doomedNum == 31 then (m.spritePrefix = "COL2"; m.frameChar = 'A'; m.radius = 16.0; m.height = 40.0; m.solid = true; return true)
+    if doomedNum == 32 then (m.spritePrefix = "COL3"; m.frameChar = 'A'; m.radius = 16.0; m.height = 52.0; m.solid = true; return true)
+    if doomedNum == 33 then (m.spritePrefix = "COL4"; m.frameChar = 'A'; m.radius = 16.0; m.height = 40.0; m.solid = true; return true)
+    if doomedNum == 35 then (m.spritePrefix = "CBRA"; m.frameChar = 'A'; m.radius = 16.0; m.height = 48.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 36 then (m.spritePrefix = "COL5"; m.frameChar = 'A'; m.radius = 16.0; m.height = 40.0; m.solid = true; return true)
+    if doomedNum == 37 then (m.spritePrefix = "COL6"; m.frameChar = 'A'; m.radius = 16.0; m.height = 40.0; m.solid = true; return true)
+    if doomedNum == 43 then (m.spritePrefix = "TRE1"; m.frameChar = 'A'; m.radius = 16.0; m.height = 56.0; m.solid = true; return true)
+    if doomedNum == 54 then (m.spritePrefix = "TRE2"; m.frameChar = 'A'; m.radius = 32.0; m.height = 96.0; m.solid = true; return true)
+    if doomedNum == 44 then (m.spritePrefix = "TBLU"; m.frameChar = 'A'; m.radius = 16.0; m.height = 56.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 45 then (m.spritePrefix = "TGRN"; m.frameChar = 'A'; m.radius = 16.0; m.height = 56.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 46 then (m.spritePrefix = "TRED"; m.frameChar = 'A'; m.radius = 16.0; m.height = 56.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 55 then (m.spritePrefix = "SMBT"; m.frameChar = 'A'; m.radius = 16.0; m.height = 40.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 56 then (m.spritePrefix = "SMGT"; m.frameChar = 'A'; m.radius = 16.0; m.height = 40.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 57 then (m.spritePrefix = "SMRT"; m.frameChar = 'A'; m.radius = 16.0; m.height = 40.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 47 then (m.spritePrefix = "SMIT"; m.frameChar = 'A'; m.radius = 16.0; m.height = 40.0; m.solid = true; return true)
+    if doomedNum == 41 then (m.spritePrefix = "CEYE"; m.frameChar = 'A'; m.radius = 16.0; m.height = 56.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 42 then (m.spritePrefix = "FSKU"; m.frameChar = 'A'; m.radius = 16.0; m.height = 48.0; m.solid = true; m.fullBright = true; return true)
+    if doomedNum == 25 then (m.spritePrefix = "POL1"; m.frameChar = 'A'; m.radius = 16.0; m.height = 56.0; m.solid = true; return true)
+    if doomedNum == 26 then (m.spritePrefix = "POL6"; m.frameChar = 'A'; m.radius = 16.0; m.height = 56.0; m.solid = true; return true)
+    if doomedNum == 27 then (m.spritePrefix = "POL4"; m.frameChar = 'A'; m.radius = 16.0; m.height = 56.0; m.solid = true; return true)
+    if doomedNum == 28 then (m.spritePrefix = "POL2"; m.frameChar = 'A'; m.radius = 16.0; m.height = 56.0; m.solid = true; return true)
+    if doomedNum == 29 then (m.spritePrefix = "POL3"; m.frameChar = 'A'; m.radius = 16.0; m.height = 40.0; m.solid = true; return true)
+    if doomedNum == 34 then (m.spritePrefix = "CAND"; m.frameChar = 'A'; m.radius = 16.0; m.height = 16.0; m.fullBright = true; return true)
+    if doomedNum == 10 or doomedNum == 12 then (m.spritePrefix = "PLAY"; m.frameChar = 'W'; return true)
+    if doomedNum == 15 then (m.spritePrefix = "PLAY"; m.frameChar = 'N'; return true)
+    if doomedNum == 18 then (m.spritePrefix = "POSS"; m.frameChar = 'L'; return true)
+    if doomedNum == 19 then (m.spritePrefix = "SPOS"; m.frameChar = 'L'; return true)
+    if doomedNum == 20 then (m.spritePrefix = "TROO"; m.frameChar = 'M'; return true)
+    if doomedNum == 21 then (m.spritePrefix = "SARG"; m.frameChar = 'N'; return true)
+    if doomedNum == 22 then (m.spritePrefix = "HEAD"; m.frameChar = 'L'; return true)
+    if doomedNum == 24 then (m.spritePrefix = "POL5"; m.frameChar = 'A'; return true)
+    if doomedNum == 53 then (m.spritePrefix = "GOR5"; m.frameChar = 'A'; m.radius = 16.0; m.height = 52.0; m.solid = true; return true)
+    if doomedNum == 59 then (m.spritePrefix = "GOR2"; m.frameChar = 'A'; return true)
+    if doomedNum == 60 then (m.spritePrefix = "GOR4"; m.frameChar = 'A'; return true)
+    if doomedNum == 62 then (m.spritePrefix = "GOR5"; m.frameChar = 'A'; return true)
+    if doomedNum == 63 then (m.spritePrefix = "GOR1"; m.frameChar = 'A'; return true)
+    false
+)
+
+def kindForDoomedNum = fn (dn: int): t.MobjKind -> (
+    match dn
+        case 3004 then (t.MobjKind.ZOMBIEMAN)
+        case 9 then (t.MobjKind.SHOTGUN_GUY)
+        case 3001 then (t.MobjKind.IMP)
+        case 3002 then (t.MobjKind.DEMON)
+        case 58 then (t.MobjKind.SPECTRE)
+        case 3003 then (t.MobjKind.BARON)
+        case 3006 then (t.MobjKind.LOST_SOUL)
+        case 3005 then (t.MobjKind.CACODEMON)
+        case 2035 then (t.MobjKind.BARREL)
+        case 14 then (t.MobjKind.TELEPORT_DEST)
+        else (
+            if dn == 5 or dn == 6 or dn == 13 or dn == 38 or dn == 39 or dn == 40 or
+                dn == 8 or dn == 17 or (dn >= 2001 and dn <= 2026) or
+                (dn >= 2045 and dn <= 2049) then (
+                t.MobjKind.PICKUP
+            ) else (
+                t.MobjKind.DECORATION
+            )
+        )
+)
+
+export def loadMap = fn (
+    archive: wad.WadArchive,
+    res: assets.Assets,
+    episode: int,
+    mapNum: int,
+    skill: t.Skill,
+    noMonsters: bool
+): mut shared DoomMap -> (
+    def mapName = "E" + episode + "M" + mapNum
+    def markerIdx = archive.findIndex(mapName)
+    if markerIdx < 0 then (
+        throw exception("Map lump not found in WAD: " + mapName)
+    )
+    def data = archive.data
+
+    # 1. VERTEXES (4 bytes each: i16 x, i16 y)
+    def vLump = archive.findAfter(markerIdx, "VERTEXES", 12)!
+    def vertices = list of t.Vertex ()
+    var minX = 1_000_000.0
+    var minY = 1_000_000.0
+    var maxX = -1_000_000.0
+    var maxY = -1_000_000.0
+    var off = 0
+    while off + 4 <= vLump.size do (
+        def vx = 1.0 * wad.readI16(data, vLump.offset + off)
+        def vy = 1.0 * wad.readI16(data, vLump.offset + off + 2)
+        if vx < minX then (minX = vx)
+        if vx > maxX then (maxX = vx)
+        if vy < minY then (minY = vy)
+        if vy > maxY then (maxY = vy)
+        vertices.add(t.Vertex(vx, vy))
+        off += 4
+    )
+
+    # 2. SECTORS (26 bytes each)
+    def sLump = archive.findAfter(markerIdx, "SECTORS", 12)!
+    def sectors = list of mut t.Sector ()
+    var totalSecrets = 0
+    off = 0
+    while off + 26 <= sLump.size do (
+        def p = sLump.offset + off
+        def flH = 1.0 * wad.readI16(data, p)
+        def clH = 1.0 * wad.readI16(data, p + 2)
+        def flFlat = res.findFlatId(wad.readName8(data, p + 4))
+        def clFlat = res.findFlatId(wad.readName8(data, p + 12))
+        def light = wad.readI16(data, p + 20)
+        def sp = wad.readI16(data, p + 22)
+        def tag = wad.readI16(data, p + 24)
+        if sp == 9 then (totalSecrets += 1)
+        sectors.add(t.Sector(sectors.size(), flH, clH, flFlat, clFlat, light, sp, tag))
+        off += 26
+    )
+
+    # 3. SIDEDEFS (30 bytes each)
+    def sdLump = archive.findAfter(markerIdx, "SIDEDEFS", 12)!
+    def sidedefs = list of mut t.SideDef ()
+    off = 0
+    while off + 30 <= sdLump.size do (
+        def p = sdLump.offset + off
+        def ox = 1.0 * wad.readI16(data, p)
+        def oy = 1.0 * wad.readI16(data, p + 2)
+        def up = res.findTextureId(wad.readName8(data, p + 4))
+        def lo = res.findTextureId(wad.readName8(data, p + 12))
+        def mi = res.findTextureId(wad.readName8(data, p + 20))
+        def secId = tables.clampInt(wad.readI16(data, p + 28), 0, sectors.size() - 1)
+        sidedefs.add(t.SideDef(sidedefs.size(), ox, oy, up, lo, mi, secId))
+        off += 30
+    )
+
+    # 4. LINEDEFS (14 bytes each)
+    def ldLump = archive.findAfter(markerIdx, "LINEDEFS", 12)!
+    def linedefs = list of mut t.LineDef ()
+    def secLinesBuild = list of mut list of int ()
+    var si = 0
+    while si < sectors.size() do (
+        secLinesBuild.add(list of int ())
+        si += 1
+    )
+    off = 0
+    while off + 14 <= ldLump.size do (
+        def p = ldLump.offset + off
+        def v1 = wad.readU16(data, p)
+        def v2 = wad.readU16(data, p + 2)
+        def flags = wad.readU16(data, p + 4)
+        def special = wad.readU16(data, p + 6)
+        def tag = wad.readU16(data, p + 8)
+        def rRaw = wad.readU16(data, p + 10)
+        def lRaw = wad.readU16(data, p + 12)
+        def rSide = if rRaw == 65535 or rRaw >= sidedefs.size() then (-1) else (rRaw)
+        def lSide = if lRaw == 65535 or lRaw >= sidedefs.size() then (-1) else (lRaw)
+        def a = vertices.get(tables.clampInt(v1, 0, vertices.size() - 1))
+        def b = vertices.get(tables.clampInt(v2, 0, vertices.size() - 1))
+        def dx = b.x - a.x
+        def dy = b.y - a.y
+        def len = math.sqrt(dx * dx + dy * dy)
+        def lid = linedefs.size()
+        linedefs.add(t.LineDef(lid, v1, v2, flags, special, tag, rSide, lSide, a.x, a.y, b.x, b.y, len))
+        if rSide >= 0 then (
+            secLinesBuild.get(sidedefs.get(rSide).sectorId).add(lid)
+        )
+        if lSide >= 0 then (
+            def ls = sidedefs.get(lSide).sectorId
+            if rSide < 0 or sidedefs.get(rSide).sectorId != ls then (
+                secLinesBuild.get(ls).add(lid)
+            )
+        )
+        off += 14
+    )
+
+    # Precompute min/max neighbor light for blinking/glowing sector specials
+    si = 0
+    while si < sectors.size() do (
+        def sec = sectors.get(si)
+        var minL = sec.light
+        var maxL = sec.light
+        def sl = secLinesBuild.get(si)
+        var k = 0
+        while k < sl.size() do (
+            def ld = linedefs.get(sl.get(k))
+            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
+                def rs = sidedefs.get(ld.rightSide).sectorId
+                def ls = sidedefs.get(ld.leftSide).sectorId
+                def other = if rs == si then (ls) else (rs)
+                if other != si then (
+                    def ol = sectors.get(other).light
+                    if ol < minL then (minL = ol)
+                    if ol > maxL then (maxL = ol)
+                )
+            )
+            k += 1
+        )
+        sec.minNeighborLight = minL
+        sec.maxNeighborLight = maxL
+        si += 1
+    )
+
+    # 5. SEGS (12 bytes each)
+    def segLump = archive.findAfter(markerIdx, "SEGS", 12)!
+    def segs = list of t.Seg ()
+    off = 0
+    while off + 12 <= segLump.size do (
+        def p = segLump.offset + off
+        def v1 = wad.readU16(data, p)
+        def v2 = wad.readU16(data, p + 2)
+        def rawAng = wad.readI16(data, p + 4)
+        def lineId = tables.clampInt(wad.readU16(data, p + 6), 0, linedefs.size() - 1)
+        def side = wad.readI16(data, p + 8)
+        def segOff = 1.0 * wad.readI16(data, p + 10)
+        def ld = linedefs.get(lineId)
+        def frontSide = if side == 0 then (ld.rightSide) else (ld.leftSide)
+        def backSide = if side == 0 then (ld.leftSide) else (ld.rightSide)
+        def fSec = if frontSide >= 0 then (sidedefs.get(frontSide).sectorId) else (0)
+        def bSec = if backSide >= 0 then (sidedefs.get(backSide).sectorId) else (-1)
+        def angRad = tables.wrapAnglePos((rawAng / 32768.0) * tables.PI)
+        segs.add(t.Seg(v1, v2, angRad, lineId, side, segOff, fSec, bSec))
+        off += 12
+    )
+
+    # 6. SSECTORS (4 bytes each)
+    def ssLump = archive.findAfter(markerIdx, "SSECTORS", 12)!
+    def subsectors = list of t.SubSector ()
+    off = 0
+    while off + 4 <= ssLump.size do (
+        def p = ssLump.offset + off
+        def cnt = wad.readU16(data, p)
+        def first = wad.readU16(data, p + 2)
+        def secId = if first >= 0 and first < segs.size() then (segs.get(first).frontSector) else (0)
+        subsectors.add(t.SubSector(subsectors.size(), cnt, first, secId))
+        off += 4
+    )
+
+    # 7. NODES (28 bytes each)
+    def nLump = archive.findAfter(markerIdx, "NODES", 12)!
+    def nodes = list of t.BspNode ()
+    off = 0
+    while off + 28 <= nLump.size do (
+        def p = nLump.offset + off
+        def nx = 1.0 * wad.readI16(data, p)
+        def ny = 1.0 * wad.readI16(data, p + 2)
+        def ndx = 1.0 * wad.readI16(data, p + 4)
+        def ndy = 1.0 * wad.readI16(data, p + 6)
+        def rTop = 1.0 * wad.readI16(data, p + 8)
+        def rBot = 1.0 * wad.readI16(data, p + 10)
+        def rLeft = 1.0 * wad.readI16(data, p + 12)
+        def rRight = 1.0 * wad.readI16(data, p + 14)
+        def lTop = 1.0 * wad.readI16(data, p + 16)
+        def lBot = 1.0 * wad.readI16(data, p + 18)
+        def lLeft = 1.0 * wad.readI16(data, p + 20)
+        def lRight = 1.0 * wad.readI16(data, p + 22)
+        def rChild = wad.readU16(data, p + 24)
+        def lChild = wad.readU16(data, p + 26)
+        nodes.add(t.BspNode(nx, ny, ndx, ndy, rTop, rBot, rLeft, rRight, lTop, lBot, lLeft, lRight, rChild, lChild))
+        off += 28
+    )
+
+    # 8. Build internal spatial linedef grid (128-unit cells)
+    def originX = minX - 64.0
+    def originY = minY - 64.0
+    def bCols = tables.clampInt(int(math.ceil((maxX - originX + 64.0) / BLOCK_SIZE)), 1, MAX_BLOCK_DIM)
+    def bRows = tables.clampInt(int(math.ceil((maxY - originY + 64.0) / BLOCK_SIZE)), 1, MAX_BLOCK_DIM)
+    def gridBuild = list of mut list of int ()
+    var g = 0
+    while g < bCols * bRows do (
+        gridBuild.add(list of int ())
+        g += 1
+    )
+    var li = 0
+    while li < linedefs.size() do (
+        def ld = linedefs.get(li)
+        def c0 = tables.clampInt(int(math.floor((ld.minX - originX) / BLOCK_SIZE)), 0, bCols - 1)
+        def c1 = tables.clampInt(int(math.floor((ld.maxX - originX) / BLOCK_SIZE)), 0, bCols - 1)
+        def r0 = tables.clampInt(int(math.floor((ld.minY - originY) / BLOCK_SIZE)), 0, bRows - 1)
+        def r1 = tables.clampInt(int(math.floor((ld.maxY - originY) / BLOCK_SIZE)), 0, bRows - 1)
+        var r = r0
+        while r <= r1 do (
+            var c = c0
+            while c <= c1 do (
+                gridBuild.get(r * bCols + c).add(li)
+                c += 1
+            )
+            r += 1
+        )
+        li += 1
+    )
+    # 9. THINGS (10 bytes each)
+    def thLump = archive.findAfter(markerIdx, "THINGS", 12)!
+    def mobjs = list of mut t.Mobj ()
+    var pStartX = 0.0
+    var pStartY = 0.0
+    var pStartAng = 0.0
+    var totalKills = 0
+    var totalItems = 0
+    var nextId = 1
+
+    def skillBit = match skill
+        case t.Skill.IM_TOO_YOUNG_TO_DIE or t.Skill.HEY_NOT_TOO_ROUGH then (1)
+        case t.Skill.HURT_ME_PLENTY then (2)
+        case t.Skill.ULTRA_VIOLENCE or t.Skill.NIGHTMARE then (4)
+
+    def nodesConst = freeze(move(nodes))
+    def subsectorsConst = freeze(move(subsectors))
+    def sectorCount = sectors.size()
+
+    def findSectorForPoint = fn (px: double, py: double): int -> (
+        if subsectorsConst.size() == 0 then (return 0)
+        var ss = 0
+        if nodesConst.size() > 0 then (
+            var nodeNum = nodesConst.size() - 1
+            var guard = 0
+            while (nodeNum & 0x8000) == 0 and guard < 256 do (
+                guard += 1
+                if nodeNum < 0 or nodeNum >= nodesConst.size() then (break)
+                def n = nodesConst.get(nodeNum)
+                if tables.pointOnBackSide(px, py, n.x, n.y, n.dx, n.dy) then (
+                    nodeNum = n.leftChild
+                ) else (
+                    nodeNum = n.rightChild
+                )
+            )
+            ss = nodeNum & 0x7FFF
+            if ss < 0 or ss >= subsectorsConst.size() then (ss = 0)
+        )
+        def sid = subsectorsConst.get(ss).sectorId
+        if sid >= 0 and sid < sectorCount then (sid) else (0)
+    )
+
+    off = 0
+    while off + 10 <= thLump.size do (
+        def p = thLump.offset + off
+        def tx = 1.0 * wad.readI16(data, p)
+        def ty = 1.0 * wad.readI16(data, p + 2)
+        def tang = wad.readI16(data, p + 4)
+        def dn = wad.readU16(data, p + 6)
+        def tflags = wad.readU16(data, p + 8)
+        off += 10
+
+        if dn == 1 then (
+            pStartX = tx
+            pStartY = ty
+            pStartAng = tables.degToRad(tang)
+        ) else if dn != 2 and dn != 3 and dn != 4 and dn != 11 then (
+            # Skip multiplayer-only things (bit 4 = 16)
+            if (tflags & 16) == 0 and ((tflags & skillBit) != 0 or dn == 14) then (
+                def secId = findSectorForPoint(tx, ty)
+                def flH = sectors.get(secId).floorH
+                def kind = kindForDoomedNum(dn)
+                def id = nextId
+                nextId += 1
+                def obj = t.Mobj(id, kind, dn, tx, ty, flH, tables.degToRad(tang), 16.0, 16.0, 100, "", 'A')
+                obj.sectorId = secId
+                if configureThing(obj, dn, skill, (tflags & 8) != 0, noMonsters) then (
+                    if obj.flying then (
+                        obj.z = flH + 24.0
+                    )
+                    if obj.countsKill then (totalKills += 1)
+                    if obj.countsItem then (totalItems += 1)
+                    mobjs.add(obj)
+                )
+            )
+        )
+    )
+
+    DoomMap(
+        mapName,
+        episode,
+        mapNum,
+        freeze(move(vertices)),
+        sectors,
+        sidedefs,
+        linedefs,
+        freeze(move(segs)),
+        subsectorsConst,
+        nodesConst,
+        mobjs,
+        secLinesBuild,
+        originX,
+        originY,
+        bCols,
+        bRows,
+        gridBuild,
+        pStartX,
+        pStartY,
+        pStartAng,
+        totalKills,
+        totalItems,
+        totalSecrets,
+        nextId
+    )
+)

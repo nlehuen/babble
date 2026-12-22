@@ -1,0 +1,689 @@
+# Clean-room pure-Babble synthetic Doom 1 IWAD builder (BIP080-I1, BIP080-D6).
+# Produces a compact, 100% valid binary IWAD containing PLAYPAL, COLORMAP, PNAMES, TEXTURE1,
+# flats, weapon/monster/pickup sprites, HUD patches, DMX PCM SFX, and playable E1M1 & E1M2 maps
+# so selftest.wasm and headless Chrome CI smoke tests run completely offline with zero external WADs.
+
+def tables = import("../math/tables.ba")
+
+def ByteBuf = class () (
+    private var buf: mut array of byte = array of byte (1024)
+    private var len: int = 0
+
+    def size = fn (): int -> (this.len)
+
+    private def grow = fn mut (need: int): void -> (
+        if need <= this.buf.size() then (return)
+        var cap = this.buf.size()
+        while cap < need do (
+            cap = cap * 2
+        )
+        def next = array of byte (cap)
+        var i = 0
+        while i < this.len do (
+            next.set(i, this.buf.get(i))
+            i += 1
+        )
+        this.buf = next
+        null
+    )
+
+    def pushU8 = fn mut (v: int): void -> (
+        this.grow(this.len + 1)
+        this.buf.set(this.len, tables.toByte(v))
+        this.len += 1
+        null
+    )
+
+    def pushI16 = fn mut (v: int): void -> (
+        this.grow(this.len + 2)
+        this.buf.set(this.len, tables.toByte(v))
+        this.buf.set(this.len + 1, tables.toByte(v >>> 8))
+        this.len += 2
+        null
+    )
+
+    def pushI32 = fn mut (v: int): void -> (
+        this.grow(this.len + 4)
+        this.buf.set(this.len, tables.toByte(v))
+        this.buf.set(this.len + 1, tables.toByte(v >>> 8))
+        this.buf.set(this.len + 2, tables.toByte(v >>> 16))
+        this.buf.set(this.len + 3, tables.toByte(v >>> 24))
+        this.len += 4
+        null
+    )
+
+    def pushName8 = fn mut (name: string): void -> (
+        var i = 0
+        while i < 8 do (
+            if i < name.length() then (
+                this.pushU8(int(name.charAt(i)))
+            ) else (
+                this.pushU8(0)
+            )
+            i += 1
+        )
+        null
+    )
+
+    def pushBytes = fn mut (src: array of byte): void -> (
+        this.grow(this.len + src.size())
+        var i = 0
+        while i < src.size() do (
+            this.buf.set(this.len + i, src.get(i))
+            i += 1
+        )
+        this.len += src.size()
+        null
+    )
+
+    def toBytes = fn (): mut unique array of byte -> (
+        def out = array of byte (this.len)
+        var i = 0
+        while i < this.len do (
+            out.set(i, this.buf.get(i))
+            i += 1
+        )
+        out
+    )
+)
+
+def LumpEntry = record (
+    name: string,
+    data: array of byte
+)
+
+# Encode a rectangular Doom column-post patch with simple procedural pattern
+def makePatch = fn (
+    w: int,
+    h: int,
+    leftOff: int,
+    topOff: int,
+    baseColor: int,
+    accentColor: int,
+    borderColor: int,
+    transparentBorder: bool
+): shared array of byte -> (
+    def b = ByteBuf()
+    b.pushI16(w)
+    b.pushI16(h)
+    b.pushI16(leftOff)
+    b.pushI16(topOff)
+    def headerBytes = 8 + w * 4
+    def colStride = if transparentBorder then (h - 2 + 5) else (h + 5)
+    var x = 0
+    while x < w do (
+        if transparentBorder and (x == 0 or x == w - 1) then (
+            b.pushI32(headerBytes + w * colStride)
+        ) else (
+            b.pushI32(headerBytes + x * colStride)
+        )
+        x += 1
+    )
+    x = 0
+    while x < w do (
+        def y0 = if transparentBorder then (1) else (0)
+        def cnt = if transparentBorder then (h - 2) else (h)
+        b.pushU8(y0)
+        b.pushU8(cnt)
+        b.pushU8(0)
+        var y = 0
+        while y < cnt do (
+            def py = y0 + y
+            def c = if x == y0 or x == w - 1 - y0 or py == y0 or py == h - 1 - y0 then (
+                borderColor
+            ) else if ((x >> 2) + (py >> 2)) % 2 == 0 then (
+                baseColor
+            ) else (
+                accentColor
+            )
+            b.pushU8(c)
+            y += 1
+        )
+        b.pushU8(0)
+        b.pushU8(255)
+        x += 1
+    )
+    # Trailing empty column terminator for transparent left/right edges
+    b.pushU8(255)
+    freeze(b.toBytes())
+)
+
+def makeFlat = fn (c1: int, c2: int): shared array of byte -> (
+    def out = array of byte (4096)
+    var y = 0
+    while y < 64 do (
+        var x = 0
+        while x < 64 do (
+            def c = if ((x >> 3) + (y >> 3)) % 2 == 0 then (c1) else (c2)
+            out.set(y * 64 + x, tables.toByte(c))
+            x += 1
+        )
+        y += 1
+    )
+    freeze(move(out))
+)
+
+def makePlaypal = fn (): shared array of byte -> (
+    def b = ByteBuf()
+    var pal = 0
+    while pal < 14 do (
+        var i = 0
+        while i < 256 do (
+            # Build a rich 256-color Doom-like ramp:
+            # 0..31 grayscale, 32..63 reds, 64..95 greens, 96..127 browns,
+            # 128..159 blues, 160..191 golds/yellows, 192..223 steel/cyan, 224..255 fire/sky
+            def grp = i >> 5
+            def shade = (i & 31) * 8 + 7
+            var r = shade
+            var g = shade
+            var bl = shade
+            if grp == 1 then (
+                r = shade
+                g = shade >> 2
+                bl = shade >> 3
+            ) else if grp == 2 then (
+                r = shade >> 2
+                g = shade
+                bl = shade >> 2
+            ) else if grp == 3 then (
+                r = shade
+                g = (shade * 3) >> 2
+                bl = shade >> 2
+            ) else if grp == 4 then (
+                r = shade >> 2
+                g = shade >> 1
+                bl = shade
+            ) else if grp == 5 then (
+                r = shade
+                g = (shade * 7) >> 3
+                bl = shade >> 3
+            ) else if grp == 6 then (
+                r = (shade * 5) >> 3
+                g = (shade * 6) >> 3
+                bl = shade
+            ) else if grp == 7 then (
+                r = shade
+                g = (shade * 5) >> 3
+                bl = shade >> 2
+            )
+            # Apply palette tints: 1..8 red pain, 9..12 gold pickup, 13 green radsuit
+            if pal >= 1 and pal <= 8 then (
+                def f = pal * 22
+                r = tables.clampInt(r + f, 0, 255)
+                g = tables.clampInt(g - (f >> 1), 0, 255)
+                bl = tables.clampInt(bl - (f >> 1), 0, 255)
+            ) else if pal >= 9 and pal <= 12 then (
+                def f = (pal - 8) * 28
+                r = tables.clampInt(r + f, 0, 255)
+                g = tables.clampInt(g + ((f * 3) >> 2), 0, 255)
+            ) else if pal == 13 then (
+                g = tables.clampInt(g + 56, 0, 255)
+            )
+            b.pushU8(r)
+            b.pushU8(g)
+            b.pushU8(bl)
+            i += 1
+        )
+        pal += 1
+    )
+    freeze(b.toBytes())
+)
+
+def makeColormap = fn (): shared array of byte -> (
+    def b = ByteBuf()
+    var cm = 0
+    while cm < 34 do (
+        var i = 0
+        while i < 256 do (
+            if cm == 32 then (
+                # Invulnerability inverted grayscale
+                def shade = 31 - (i & 31)
+                b.pushU8(shade)
+            ) else (
+                def grp = i & 224
+                def shade = i & 31
+                def dark = (shade * (32 - tables.clampInt(cm, 0, 31))) >> 5
+                b.pushU8(grp | dark)
+            )
+            i += 1
+        )
+        cm += 1
+    )
+    freeze(b.toBytes())
+)
+
+def makeSfx = fn (freqDiv: int, samples: int): shared array of byte -> (
+    def b = ByteBuf()
+    b.pushI16(3)
+    b.pushI16(11025)
+    b.pushI32(samples)
+    var i = 0
+    while i < samples do (
+        def phase = (i // freqDiv) % 2
+        def env = 100 - (i * 90) // samples
+        def v = if phase == 0 then (128 + env) else (128 - env)
+        b.pushU8(tables.clampInt(v, 0, 255))
+        i += 1
+    )
+    freeze(b.toBytes())
+)
+
+def makePnames = fn (names: list of string): shared array of byte -> (
+    def b = ByteBuf()
+    b.pushI32(names.size())
+    var i = 0
+    while i < names.size() do (
+        b.pushName8(names.get(i))
+        i += 1
+    )
+    freeze(b.toBytes())
+)
+
+def makeTexture1 = fn (names: list of string, widths: list of int, heights: list of int): shared array of byte -> (
+    def b = ByteBuf()
+    def n = names.size()
+    b.pushI32(n)
+    def baseOff = 4 + n * 4
+    var i = 0
+    while i < n do (
+        b.pushI32(baseOff + i * 32)
+        i += 1
+    )
+    i = 0
+    while i < n do (
+        b.pushName8(names.get(i))
+        b.pushI32(0)
+        b.pushI16(widths.get(i))
+        b.pushI16(heights.get(i))
+        b.pushI32(0)
+        b.pushI16(1)
+        b.pushI16(0)
+        b.pushI16(0)
+        b.pushI16(i)
+        b.pushI16(1)
+        b.pushI16(0)
+        i += 1
+    )
+    freeze(b.toBytes())
+)
+
+def pushThing = fn (things: mut ByteBuf, x: int, y: int, ang: int, kind: int): void -> (
+    things.pushI16(x)
+    things.pushI16(y)
+    things.pushI16(ang)
+    things.pushI16(kind)
+    things.pushI16(7)  # Easy + Medium + Hard
+    null
+)
+
+def pushV = fn (verts: mut ByteBuf, x: int, y: int): void -> (
+    verts.pushI16(x)
+    verts.pushI16(y)
+    null
+)
+
+def addSide = fn (sides: mut ByteBuf, id: int, upper: string, lower: string, mid: string, sector: int): int -> (
+    sides.pushI16(0)
+    sides.pushI16(0)
+    sides.pushName8(upper)
+    sides.pushName8(lower)
+    sides.pushName8(mid)
+    sides.pushI16(sector)
+    id
+)
+
+def addLine = fn (
+    lines: mut ByteBuf,
+    v1: int,
+    v2: int,
+    flags: int,
+    special: int,
+    tag: int,
+    rSide: int,
+    lSide: int
+): void -> (
+    lines.pushI16(v1)
+    lines.pushI16(v2)
+    lines.pushI16(flags)
+    lines.pushI16(special)
+    lines.pushI16(tag)
+    lines.pushI16(rSide)
+    lines.pushI16(lSide)
+    null
+)
+
+def pushSeg = fn (segs: mut ByteBuf, v1: int, v2: int, ang: int, lineIdx: int, side: int): void -> (
+    segs.pushI16(v1)
+    segs.pushI16(v2)
+    segs.pushI16(ang)
+    segs.pushI16(lineIdx)
+    segs.pushI16(side)
+    segs.pushI16(0)
+    null
+)
+
+def pushNode = fn (
+    nodes: mut ByteBuf,
+    x: int,
+    y: int,
+    dx: int,
+    dy: int,
+    rTop: int,
+    rBot: int,
+    rLeft: int,
+    rRight: int,
+    lTop: int,
+    lBot: int,
+    lLeft: int,
+    lRight: int,
+    rightChild: int,
+    leftChild: int
+): void -> (
+    nodes.pushI16(x)
+    nodes.pushI16(y)
+    nodes.pushI16(dx)
+    nodes.pushI16(dy)
+    nodes.pushI16(rTop)
+    nodes.pushI16(rBot)
+    nodes.pushI16(rLeft)
+    nodes.pushI16(rRight)
+    nodes.pushI16(lTop)
+    nodes.pushI16(lBot)
+    nodes.pushI16(lLeft)
+    nodes.pushI16(lRight)
+    nodes.pushI16(rightChild)
+    nodes.pushI16(leftChild)
+    null
+)
+
+def pushSector = fn (
+    sectors: mut ByteBuf,
+    flH: int,
+    clH: int,
+    flTex: string,
+    clTex: string,
+    light: int,
+    sp: int,
+    tag: int
+): void -> (
+    sectors.pushI16(flH)
+    sectors.pushI16(clH)
+    sectors.pushName8(flTex)
+    sectors.pushName8(clTex)
+    sectors.pushI16(light)
+    sectors.pushI16(sp)
+    sectors.pushI16(tag)
+    null
+)
+
+def addTex = fn (
+    lumps: mut list of LumpEntry,
+    texNames: mut list of string,
+    texW: mut list of int,
+    texH: mut list of int,
+    name: string,
+    w: int,
+    h: int,
+    c1: int,
+    c2: int,
+    border: int
+): void -> (
+    texNames.add(name)
+    texW.add(w)
+    texH.add(h)
+    lumps.add(LumpEntry(name, makePatch(w, h, 0, 0, c1, c2, border, false)))
+    null
+)
+
+def addSpr = fn (
+    lumps: mut list of LumpEntry,
+    name: string,
+    w: int,
+    h: int,
+    c1: int,
+    c2: int,
+    border: int
+): void -> (
+    lumps.add(LumpEntry(name, makePatch(w, h, w // 2, h, c1, c2, border, true)))
+    null
+)
+
+# Build a 3-sector playable map:
+#   Sector 0 (Start room): x in [0, 256], y in [0, 256], floor 0, ceil 128, light 192
+#   Sector 1 (Door):       x in [256, 288], y in [96, 160], floor 0, ceil 0 (closed door, tag 0, DR special 1)
+#   Sector 2 (Hall/Exit):  x in [288, 512], y in [0, 256], floor 0, ceil 128, F_SKY1 ceiling, light 208
+# Two BSP partition nodes cleanly separate x < 256, 256 <= x <= 288, and x > 288.
+def addSyntheticMap = fn (lumps: mut list of LumpEntry, mapName: string): void -> (
+    def empty = array of byte (0)
+    lumps.add(LumpEntry(mapName, freeze(move(empty))))
+
+    # THINGS: (x, y, angle, type, flags)
+    def things = ByteBuf()
+    pushThing(things, 64, 128, 0, 1)
+    pushThing(things, 140, 128, 180, 3004)
+    pushThing(things, 110, 64, 0, 2001)
+    pushThing(things, 110, 192, 0, 2011)
+    pushThing(things, 180, 64, 0, 5)
+    pushThing(things, 180, 192, 0, 2035)
+    pushThing(things, 400, 128, 180, 3001)
+    lumps.add(LumpEntry("THINGS", freeze(things.toBytes())))
+
+    # VERTEXES (12 vertices)
+    def verts = ByteBuf()
+    pushV(verts, 0, 0)
+    pushV(verts, 256, 0)
+    pushV(verts, 256, 96)
+    pushV(verts, 256, 160)
+    pushV(verts, 256, 256)
+    pushV(verts, 0, 256)
+    pushV(verts, 288, 96)
+    pushV(verts, 288, 160)
+    pushV(verts, 288, 0)
+    pushV(verts, 512, 0)
+    pushV(verts, 512, 256)
+    pushV(verts, 288, 256)
+
+    # SIDEDEFS & LINEDEFS
+    def sides = ByteBuf()
+    def lines = ByteBuf()
+    addLine(lines, 5, 4, 1, 0, 0, addSide(sides, 0, "-", "-", "WALL1", 0), -1)
+    addLine(lines, 4, 3, 1, 0, 0, addSide(sides, 1, "-", "-", "WALL1", 0), -1)
+    addLine(lines, 3, 2, 4, 1, 0, addSide(sides, 2, "DOOR1", "-", "-", 0), addSide(sides, 3, "DOOR1", "-", "-", 1))
+    addLine(lines, 2, 1, 1, 0, 0, addSide(sides, 4, "-", "-", "WALL1", 0), -1)
+    addLine(lines, 1, 0, 1, 0, 0, addSide(sides, 5, "-", "-", "WALL1", 0), -1)
+    addLine(lines, 0, 5, 1, 0, 0, addSide(sides, 6, "-", "-", "WALL1", 0), -1)
+    addLine(lines, 3, 7, 1, 0, 0, addSide(sides, 7, "-", "-", "STEP1", 1), -1)
+    addLine(lines, 6, 2, 1, 0, 0, addSide(sides, 8, "-", "-", "STEP1", 1), -1)
+    addLine(lines, 7, 6, 4, 1, 0, addSide(sides, 9, "DOOR1", "-", "-", 1), addSide(sides, 10, "DOOR1", "-", "-", 2))
+    addLine(lines, 11, 10, 1, 0, 0, addSide(sides, 11, "-", "-", "WALL1", 2), -1)
+    addLine(lines, 10, 9, 1, 11, 0, addSide(sides, 12, "-", "-", "SW1COMP", 2), -1)
+    addLine(lines, 9, 8, 1, 0, 0, addSide(sides, 13, "-", "-", "WALL1", 2), -1)
+    addLine(lines, 8, 6, 1, 0, 0, addSide(sides, 14, "-", "-", "WALL1", 2), -1)
+    addLine(lines, 7, 11, 1, 0, 0, addSide(sides, 15, "-", "-", "WALL1", 2), -1)
+
+    lumps.add(LumpEntry("LINEDEFS", freeze(lines.toBytes())))
+    lumps.add(LumpEntry("SIDEDEFS", freeze(sides.toBytes())))
+    lumps.add(LumpEntry("VERTEXES", freeze(verts.toBytes())))
+
+    # SEGS (16 segs across 3 convex subsectors)
+    def segs = ByteBuf()
+    pushSeg(segs, 5, 4, 0, 0, 0)
+    pushSeg(segs, 4, 3, -16384, 1, 0)
+    pushSeg(segs, 3, 2, -16384, 2, 0)
+    pushSeg(segs, 2, 1, -16384, 3, 0)
+    pushSeg(segs, 1, 0, -32768, 4, 0)
+    pushSeg(segs, 0, 5, 16384, 5, 0)
+    pushSeg(segs, 3, 7, 0, 6, 0)
+    pushSeg(segs, 7, 6, -16384, 8, 0)
+    pushSeg(segs, 6, 2, -32768, 7, 0)
+    pushSeg(segs, 2, 3, 16384, 2, 1)
+    pushSeg(segs, 11, 10, 0, 9, 0)
+    pushSeg(segs, 10, 9, -16384, 10, 0)
+    pushSeg(segs, 9, 8, -32768, 11, 0)
+    pushSeg(segs, 8, 6, 16384, 12, 0)
+    pushSeg(segs, 6, 7, 16384, 8, 1)
+    pushSeg(segs, 7, 11, 16384, 13, 0)
+    lumps.add(LumpEntry("SEGS", freeze(segs.toBytes())))
+
+    # SSECTORS: (count, firstSeg)
+    def ssectors = ByteBuf()
+    ssectors.pushI16(6)
+    ssectors.pushI16(0)
+    ssectors.pushI16(4)
+    ssectors.pushI16(6)
+    ssectors.pushI16(6)
+    ssectors.pushI16(10)
+    lumps.add(LumpEntry("SSECTORS", freeze(ssectors.toBytes())))
+
+    # NODES (2 nodes, root is index 1)
+    def nodes = ByteBuf()
+    pushNode(nodes, 288, 256, 0, -256, 160, 96, 256, 288, 256, 0, 288, 512, 0x8001, 0x8002)
+    pushNode(nodes, 256, 256, 0, -256, 256, 0, 0, 256, 256, 0, 256, 512, 0x8000, 0)
+    lumps.add(LumpEntry("NODES", freeze(nodes.toBytes())))
+
+    # SECTORS (3 sectors, 26 bytes each)
+    def sectors = ByteBuf()
+    pushSector(sectors, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0)
+    pushSector(sectors, 0, 0, "FLOOR1", "CEIL1", 176, 0, 0)
+    pushSector(sectors, 0, 128, "FLOOR1", "F_SKY1", 208, 9, 0)
+    lumps.add(LumpEntry("SECTORS", freeze(sectors.toBytes())))
+
+    # REJECT (2 bytes of zeros covers 3x3 = 9 bits)
+    def reject = array of byte (2)
+    lumps.add(LumpEntry("REJECT", freeze(move(reject))))
+
+    # BLOCKMAP
+    def bmap = ByteBuf()
+    bmap.pushI16(0)
+    bmap.pushI16(0)
+    bmap.pushI16(0)
+    bmap.pushI16(0)
+    lumps.add(LumpEntry("BLOCKMAP", freeze(bmap.toBytes())))
+    null
+)
+
+# Build the complete synthetic IWAD byte array
+export def buildSyntheticIwad = fn (): mut unique array of byte -> (
+    def lumps = list of LumpEntry ()
+    def empty = fn (): shared array of byte -> (
+        def a = array of byte (0)
+        freeze(move(a))
+    )
+
+    lumps.add(LumpEntry("PLAYPAL", makePlaypal()))
+    lumps.add(LumpEntry("COLORMAP", makeColormap()))
+
+    def texNames = list of string ()
+    def texW = list of int ()
+    def texH = list of int ()
+    addTex(lumps, texNames, texW, texH, "WALL1", 64, 128, 114, 108, 100)
+    addTex(lumps, texNames, texW, texH, "DOOR1", 64, 128, 206, 200, 194)
+    addTex(lumps, texNames, texW, texH, "STEP1", 64, 128, 18, 14, 8)
+    addTex(lumps, texNames, texW, texH, "SW1COMP", 64, 128, 52, 46, 18)
+    addTex(lumps, texNames, texW, texH, "SW2COMP", 64, 128, 86, 80, 18)
+    addTex(lumps, texNames, texW, texH, "SKY1", 256, 128, 148, 142, 152)
+
+    lumps.add(LumpEntry("PNAMES", makePnames(texNames)))
+    lumps.add(LumpEntry("TEXTURE1", makeTexture1(texNames, texW, texH)))
+
+    # Flats
+    lumps.add(LumpEntry("F_START", empty()))
+    lumps.add(LumpEntry("FLOOR1", makeFlat(104, 100)))
+    lumps.add(LumpEntry("CEIL1", makeFlat(12, 16)))
+    lumps.add(LumpEntry("F_SKY1", makeFlat(148, 144)))
+    lumps.add(LumpEntry("NUKAGE1", makeFlat(78, 84)))
+    lumps.add(LumpEntry("F_END", empty()))
+
+    # Sprites (weapons, monsters, pickups, barrel, projectiles)
+    lumps.add(LumpEntry("S_START", empty()))
+    addSpr(lumps, "PISGA0", 48, 60, 20, 14, 6)
+    addSpr(lumps, "PISGB0", 52, 64, 240, 180, 20)
+    addSpr(lumps, "SHTGA0", 64, 64, 108, 16, 6)
+    addSpr(lumps, "SHTGB0", 68, 68, 244, 182, 16)
+    addSpr(lumps, "PUNGA0", 44, 48, 120, 114, 100)
+    addSpr(lumps, "SAWGA0", 56, 60, 204, 198, 10)
+    addSpr(lumps, "CHGGA0", 68, 64, 24, 18, 10)
+    addSpr(lumps, "MISGA0", 60, 64, 112, 20, 10)
+    addSpr(lumps, "PLSGA0", 64, 60, 148, 140, 20)
+    addSpr(lumps, "BFGGA0", 72, 68, 86, 78, 20)
+    addSpr(lumps, "POSSA0", 32, 56, 82, 74, 12)
+    addSpr(lumps, "POSSB0", 32, 56, 84, 72, 12)
+    addSpr(lumps, "POSSE0", 32, 56, 244, 82, 12)
+    addSpr(lumps, "POSSH0", 36, 24, 48, 42, 36)
+    addSpr(lumps, "SPOSA0", 32, 56, 48, 40, 12)
+    addSpr(lumps, "TROOA0", 36, 56, 116, 108, 98)
+    addSpr(lumps, "TROOB0", 36, 56, 118, 106, 98)
+    addSpr(lumps, "TROOE0", 36, 56, 244, 116, 98)
+    addSpr(lumps, "TROOH0", 40, 24, 48, 110, 36)
+    addSpr(lumps, "SARGA0", 44, 56, 54, 46, 38)
+    addSpr(lumps, "BOSSA0", 48, 64, 56, 112, 38)
+    addSpr(lumps, "SKULA0", 28, 32, 240, 116, 40)
+    addSpr(lumps, "SHOTA0", 36, 20, 110, 20, 8)
+    addSpr(lumps, "STIMA0", 20, 20, 28, 54, 16)
+    addSpr(lumps, "MEDIA0", 24, 22, 28, 54, 16)
+    addSpr(lumps, "BKEYA0", 16, 16, 150, 142, 132)
+    addSpr(lumps, "YKEYA0", 16, 16, 184, 176, 168)
+    addSpr(lumps, "RKEYA0", 16, 16, 56, 48, 40)
+    addSpr(lumps, "BAR1A0", 24, 34, 86, 20, 12)
+    addSpr(lumps, "BEXPA0", 40, 44, 248, 186, 56)
+    addSpr(lumps, "BAL1A0", 16, 16, 246, 184, 54)
+    addSpr(lumps, "MISLA0", 18, 18, 242, 112, 16)
+    addSpr(lumps, "PUFFA0", 12, 12, 26, 20, 14)
+    addSpr(lumps, "BLUDA0", 12, 12, 54, 46, 38)
+    lumps.add(LumpEntry("S_END", empty()))
+
+    # UI patches
+    lumps.add(LumpEntry("TITLEPIC", makePatch(320, 200, 0, 0, 44, 38, 180, false)))
+    lumps.add(LumpEntry("STBAR", makePatch(320, 32, 0, 0, 14, 12, 8, false)))
+    lumps.add(LumpEntry("STFST01", makePatch(24, 28, 0, 0, 120, 112, 100, false)))
+    lumps.add(LumpEntry("M_DOOM", makePatch(120, 48, 0, 0, 184, 54, 40, false)))
+
+    # DMX PCM SFX
+    lumps.add(LumpEntry("DSPISTOL", makeSfx(16, 800)))
+    lumps.add(LumpEntry("DSSHOTGN", makeSfx(24, 1200)))
+    lumps.add(LumpEntry("DSDOROPN", makeSfx(32, 1400)))
+    lumps.add(LumpEntry("DSDORCLS", makeSfx(36, 1400)))
+    lumps.add(LumpEntry("DSPLPAIN", makeSfx(20, 900)))
+    lumps.add(LumpEntry("DSITEMUP", makeSfx(10, 600)))
+    lumps.add(LumpEntry("DSPODTH1", makeSfx(28, 1100)))
+    lumps.add(LumpEntry("DSSWTCHN", makeSfx(12, 500)))
+    lumps.add(LumpEntry("DSBAREXP", makeSfx(40, 1800)))
+
+    # Maps E1M1 and E1M2
+    addSyntheticMap(lumps, "E1M1")
+    addSyntheticMap(lumps, "E1M2")
+
+    # Assemble binary IWAD
+    def out = ByteBuf()
+    out.pushU8(73)  # I
+    out.pushU8(87)  # W
+    out.pushU8(65)  # A
+    out.pushU8(68)  # D
+    out.pushI32(lumps.size())
+    var dataSize = 12
+    var i = 0
+    while i < lumps.size() do (
+        dataSize += lumps.get(i).data.size()
+        i += 1
+    )
+    out.pushI32(dataSize)
+    def offsets = array of int (lumps.size())
+    var cursor = 12
+    i = 0
+    while i < lumps.size() do (
+        offsets.set(i, cursor)
+        def d = lumps.get(i).data
+        out.pushBytes(d)
+        cursor += d.size()
+        i += 1
+    )
+    i = 0
+    while i < lumps.size() do (
+        def e = lumps.get(i)
+        out.pushI32(offsets.get(i))
+        out.pushI32(e.data.size())
+        out.pushName8(e.name)
+        i += 1
+    )
+    out.toBytes()
+)

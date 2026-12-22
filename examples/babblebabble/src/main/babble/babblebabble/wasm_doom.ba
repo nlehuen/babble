@@ -1,0 +1,98 @@
+# Host side of the playground's Doom demo (BIP080-I6): binds the guest namespace `wasm.doom`
+# to the host functions that configure and launch the separately compiled `doom.wasm`.
+
+axiom wasm.doom.setWad: fn io (name: string): int
+axiom wasm.doom.configure: fn io (
+    episode: int,
+    mapNum: int,
+    skill: int,
+    width: int,
+    height: int,
+    flags: int,
+    mouseSens: double
+): int
+axiom wasm.doom.launch: fn io (): int
+
+def vals = import("values.ba")
+
+def Args = class (private def fnName: string, private def args: shared list of vals.Val) (
+    def str = fn io (i: int): string -> (
+        def v = this.args.get(i)
+        if v is vals.StringVal then (
+            v.v
+        ) else (
+            vals.runtimeError(this.fnName + ": argument " + (i + 1) + " is not a string")
+            ""
+        )
+    )
+
+    def num = fn io (i: int): double -> (
+        def v = this.args.get(i)
+        if v is vals.DoubleVal then (
+            v.v
+        ) else if v is vals.IntVal then (
+            1.0 * v.v
+        ) else if v is vals.LongVal then (
+            1.0 * v.v
+        ) else if v is vals.FloatVal then (
+            1.0 * v.v
+        ) else (
+            vals.runtimeError(this.fnName + ": argument " + (i + 1) + " is not a number")
+            0.0
+        )
+    )
+
+    def intArg = fn io (i: int): int -> (
+        def v = this.args.get(i)
+        if v is vals.IntVal then (
+            v.v
+        ) else (
+            vals.runtimeError(this.fnName + ": argument " + (i + 1) + " is not an int")
+            0
+        )
+    )
+)
+
+def HostFn = class (
+    private def fnName: string,
+    private def arity: int,
+    private def body: fn io (a: Args): int
+) implements vals.NativeFn (
+    def call = fn shared io (args: shared list of vals.Val, names: list of string?, hook: shared vals.CallHook): shared vals.Val -> (
+        if args.size() != this.arity then (
+            vals.runtimeError(this.fnName + " expects " + this.arity + " arguments, got " + args.size())
+        )
+        vals.IntVal(this.body(Args(this.fnName, args)))
+    )
+)
+
+def host = fn io (name: string, arity: int, body: shared fn io (a: Args): int): unique vals.NativeVal -> (
+    def fullName = "wasm.doom." + name
+    vals.NativeVal(fullName, HostFn(fullName, arity, body))
+)
+
+# The `wasm.doom` sub-namespace mounted inside the playground's `wasm` global.
+export def doomNamespace = fn io (): vals.NamespaceVal -> (
+    def m = map of (string, vals.Val) ()
+    m.put("setWad", host("setWad", 1, fn io (a: Args): int -> (wasm.doom.setWad(a.str(0)))))
+    m.put(
+        "configure",
+        host(
+            "configure",
+            7,
+            fn io (a: Args): int -> (
+                wasm.doom.configure(
+                    a.intArg(0),
+                    a.intArg(1),
+                    a.intArg(2),
+                    a.intArg(3),
+                    a.intArg(4),
+                    a.intArg(5),
+                    a.num(6)
+                )
+            )
+        )
+    )
+    m.put("launch", host("launch", 0, fn io (a: Args): int -> (wasm.doom.launch())))
+    vals.NamespaceVal("wasm.doom", freeze(move(m)))
+)

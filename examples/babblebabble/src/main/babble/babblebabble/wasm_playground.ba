@@ -2,7 +2,8 @@
 # Compiles cleanly with `babblec -target wasm-js -O1/-O2`.
 # Host JS supplies `wasm.playground.getSource()`, `wasm.playground.loadModule(spec)`,
 # `wasm.playground.writeOut(s)`, `wasm.playground.writeResult(s)`, `wasm.playground.writeError(s)`,
-# and links `wasm.raytracer.*` (`wasm_raytracer.ba`) to the exports of raytracer.wasm.
+# links `wasm.raytracer.*` (`wasm_raytracer.ba`) to `raytracer.wasm`, and links
+# `wasm.doom.*` (`wasm_doom.ba`) to `doom.wasm` (BIP080-I6).
 
 axiom wasm.playground.getSource: fn io (): string
 axiom wasm.playground.loadModule: fn io (spec: string): string?
@@ -11,7 +12,16 @@ axiom wasm.playground.writeResult: fn io (text: string): void
 axiom wasm.playground.writeError: fn io (text: string): void
 
 def api = import("api.ba")
+def vals = import("values.ba")
 def raytracer = import("wasm_raytracer.ba")
+def doom = import("wasm_doom.ba")
+
+def buildWasmNamespace = fn io (): vals.NamespaceVal -> (
+    def ns = map of (string, vals.Val) ()
+    ns.put("raytracer", raytracer.raytracerNamespace())
+    ns.put("doom", doom.doomNamespace())
+    vals.NamespaceVal("wasm", freeze(move(ns)))
+)
 
 def HostSink = class () implements api.OutputSink (
     def writeText = fn shared io (text: string): void -> (
@@ -20,7 +30,7 @@ def HostSink = class () implements api.OutputSink (
     )
 )
 
-# Serves `import("raytracer")` and the playground's other guest modules from the page.
+# Serves `import("raytracer")`, `import("doom")`, and other guest modules from the page.
 def HostLoader = class () implements api.ModuleLoader (
     # A relative spec names a module next to the one importing it, as on the JVM host
     def loadSource = fn shared io (spec: string, fromPath: string?): api.LoadedModule? -> (
@@ -36,7 +46,7 @@ export def runPlayground = fn io (): void -> (
     def sink = HostSink()
     def sess = api.newSession(sink, sink, HostLoader(), list())
     def res = try (
-        sess.defineGlobal("wasm", raytracer.wasmNamespace())
+        sess.defineGlobal("wasm", buildWasmNamespace())
         sess.eval(src, "<playground>")
     ) finally (
         sess.close()
