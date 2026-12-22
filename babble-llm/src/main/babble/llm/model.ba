@@ -875,9 +875,10 @@ export def runPrefillBatch = fn (
     for l in 0..<cfg.numLayers do (
         def lw = model.layers.get(l)
         def xNorm = applyNormBatch(xMat, lw.attnNorm, cfg.rmsEps, cfg.rmsAddsOne)
-        var qMat = lw.wq.matmul(xNorm)
-        var kMat = lw.wk.matmul(xNorm)
-        var vMat = lw.wv.matmul(xNorm)
+        def qkv = TB.matmul3(lw.wq, lw.wk, lw.wv, xNorm)
+        var qMat = asF2(qkv.get(0))
+        var kMat = asF2(qkv.get(1))
+        var vMat = asF2(qkv.get(2))
         if lw.bq != null then (qMat = addBiasBatch(qMat, lw.bq!))
         if lw.bk != null then (kMat = addBiasBatch(kMat, lw.bk!))
         if lw.bv != null then (vMat = addBiasBatch(vMat, lw.bv!))
@@ -1008,8 +1009,9 @@ export def runPrefillBatch = fn (
         xMat = xMat + attnProj
 
         def ffnIn = applyNormBatch(xMat, lw.ffnNorm, cfg.rmsEps, cfg.rmsAddsOne)
-        def gateRaw = lw.wGate.matmul(ffnIn)
-        def upRaw = lw.wUp.matmul(ffnIn)
+        def gu = TB.matmul2(lw.wGate, lw.wUp, ffnIn)
+        def gateRaw = asF2(gu.get(0))
+        def upRaw = asF2(gu.get(1))
         def gated = if cfg.useSilu then (
             gateRaw.silu() * upRaw
         ) else (

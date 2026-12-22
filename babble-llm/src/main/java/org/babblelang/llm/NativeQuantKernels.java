@@ -38,6 +38,22 @@ public final class NativeQuantKernels {
     static final int Q8_0_BYTES = 40;
     private static final long PARALLEL_WORK_THRESHOLD = 131_072L;
     private static final int CRITICAL_ROW_CHUNK = 1024;
+    private static final ThreadLocal<byte[]> QUANT_SCRATCH = new ThreadLocal<>();
+
+    /** Splits [0, m) into 16-row-aligned slices so every worker stays on the 16x8 AVX-512 path. */
+    private static int sliceStart(int wid, int active, int m) {
+        if (m >= active * 16) {
+            return ((wid * (m / 16)) / active) * 16;
+        }
+        return (wid * m) / active;
+    }
+
+    private static int sliceEnd(int wid, int active, int m) {
+        if (wid == active - 1) {
+            return m;
+        }
+        return sliceStart(wid + 1, active, m);
+    }
 
     /**
      * Converts a native {@link MemorySegment} backed by an {@code Arena.ofShared()} session into a
@@ -290,7 +306,12 @@ public final class NativeQuantKernels {
     private byte[] quantizeActivations(float[] rhs, int k, int n, boolean kQuant) {
         int nb = kQuant ? (k / 256) : (k / 32);
         int blkBytes = kQuant ? Q8_K_BYTES : Q8_0_BYTES;
-        byte[] xQ = new byte[n * nb * blkBytes];
+        int needed = n * nb * blkBytes;
+        byte[] xQ = QUANT_SCRATCH.get();
+        if (xQ == null || xQ.length < needed) {
+            xQ = new byte[needed];
+            QUANT_SCRATCH.set(xQ);
+        }
         MemorySegment rhsSeg = MemorySegment.ofArray(rhs);
         MemorySegment xQSeg = MemorySegment.ofArray(xQ);
         MethodHandle qh = kQuant ? quantizeQ8K : quantizeQ80;
@@ -357,18 +378,21 @@ public final class NativeQuantKernels {
     }
 
     /**
-     * Fused multi-output decode GEMV ({@code [wq, wk, wv] @ x} or {@code [wGate, wUp] @ x}) over a
-     * single {@link SpinPool} barrier, quantizing {@code x} once to {@code Q8_K}/{@code Q8_0}.
+     * Fused multi-output GEMV/GEMM ({@code [wq, wk, wv] @ x} or {@code [wGate, wUp] @ x}) for both
+     * 1-D decode ({@code x: [K]}) and 2-D prefill ({@code x: [K, N]}) over a single {@link
+     * SpinPool} barrier, quantizing {@code x} once to {@code Q8_K}/{@code Q8_0}.
      */
     Tensor[] tryMatmulMulti(Tensor[] weights, Tensor x, DType accumDType) {
         if (accumDType != null
                 || weights == null
                 || weights.length == 0
                 || x.dtype() != DType.FLOAT
-                || x.rank() != 1) {
+                || (x.rank() != 1 && x.rank() != 2)) {
             return null;
         }
+        boolean is1D = (x.rank() == 1);
         int k = x.dim(0);
+        int n = is1D ? 1 : x.dim(1);
         int nMat = weights.length;
         boolean firstKQuant = isKQuant(weights[0].storage().format());
         MemorySegment[] wBases = new MemorySegment[nMat];
@@ -404,24 +428,28 @@ public final class NativeQuantKernels {
             rowBytesArr[i] = fmt.byteSizeForElements(k);
             handles[i] = matmulHandle(fmt);
             ms[i] = w.dim(0);
-            outs[i] = new float[ms[i]];
+            outs[i] = new float[ms[i] * n];
             outSegs[i] = MemorySegment.ofArray(outs[i]);
             totalRows += ms[i];
         }
 
         float[] xFloat = x.contiguous().storage().floatArray();
-        byte[] xQ = quantizeActivations(xFloat, k, 1, firstKQuant);
+        byte[] xQ = quantizeActivations(xFloat, k, n, firstKQuant);
         MemorySegment xQSeg = MemorySegment.ofArray(xQ);
         final int totR = totalRows;
 
-        if ((long) totR * k >= PARALLEL_WORK_THRESHOLD && totR >= 64) {
+        if ((long) totR * (long) n * (long) k >= PARALLEL_WORK_THRESHOLD && totR >= 64) {
+            int nt =
+                    n == 1
+                            ? SpinPool.INSTANCE.nativeDecodeThreads()
+                            : SpinPool.INSTANCE.prefillThreads();
             SpinPool.INSTANCE.run(
-                    SpinPool.INSTANCE.nativeDecodeThreads(),
+                    nt,
                     (wid, active) -> {
                         for (int gi = 0; gi < nMat; gi++) {
                             int m = ms[gi];
-                            int r0 = (wid * m) / active;
-                            int r1 = ((wid + 1) * m) / active;
+                            int r0 = sliceStart(wid, active, m);
+                            int r1 = sliceEnd(wid, active, m);
                             if (r0 < r1) {
                                 invokeMatmulChunked(
                                         handles[gi],
@@ -430,7 +458,7 @@ public final class NativeQuantKernels {
                                         r0,
                                         r1,
                                         k,
-                                        1,
+                                        n,
                                         xQSeg,
                                         outSegs[gi]);
                             }
@@ -445,7 +473,7 @@ public final class NativeQuantKernels {
                         0,
                         ms[gi],
                         k,
-                        1,
+                        n,
                         xQSeg,
                         outSegs[gi]);
             }
@@ -453,7 +481,10 @@ public final class NativeQuantKernels {
 
         Tensor[] result = new Tensor[nMat];
         for (int i = 0; i < nMat; i++) {
-            result[i] = Tensor.fromUnique(DType.FLOAT, outs[i], ms[i]);
+            result[i] =
+                    is1D
+                            ? Tensor.fromUnique(DType.FLOAT, outs[i], ms[i])
+                            : Tensor.fromUnique(DType.FLOAT, outs[i], ms[i], n);
         }
         java.lang.ref.Reference.reachabilityFence(weights);
         return result;
@@ -528,8 +559,8 @@ public final class NativeQuantKernels {
             SpinPool.INSTANCE.run(
                     nt,
                     (wid, active) -> {
-                        int r0 = (wid * m) / active;
-                        int r1 = ((wid + 1) * m) / active;
+                        int r0 = sliceStart(wid, active, m);
+                        int r1 = sliceEnd(wid, active, m);
                         if (r0 < r1) {
                             invokeMatmulChunked(mh, wBase, rowBytes, r0, r1, k, n, xQSeg, outSeg);
                         }
@@ -592,8 +623,8 @@ public final class NativeQuantKernels {
             SpinPool.INSTANCE.run(
                     nt,
                     (wid, active) -> {
-                        int r0 = (wid * n) / active;
-                        int r1 = ((wid + 1) * n) / active;
+                        int r0 = sliceStart(wid, active, n);
+                        int r1 = sliceEnd(wid, active, n);
                         if (r0 < r1) {
                             invokeMatmulChunked(mh, wBase, rowBytes, r0, r1, k, m, xQSeg, outTSeg);
                         }
