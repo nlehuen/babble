@@ -679,6 +679,326 @@ final class LlmInferTestCase {
         Assertions.assertEquals(interp, o2, "Bit-identical batched/paged/sampled: interpret vs -O2");
     }
 
+    @Test
+    void vectorKernelsMatchCpuReferenceAcrossGemmGqaMultiAndElementwise() throws Exception {
+        org.babblelang.runtime.tensor.TensorBackend active =
+                org.babblelang.runtime.tensor.TensorBackend.current();
+        org.babblelang.runtime.tensor.TensorBackend ref =
+                org.babblelang.runtime.tensor.JvmCpuTensorBackend.INSTANCE;
+
+        // 1. Quantized Q4_K + Q6_K matmulMulti (2-way & 3-way) and batched prefill GEMM (N=15, 32, 48, 64)
+        Path ggufPath = tempDir.resolve("kernels-ref.gguf");
+        int k = 512;
+        int mQ = 64;
+        int mK = 32;
+        int mV = 32;
+        List<TensorSpec> specs =
+                List.of(
+                        q4kTensor("wq", new long[] {k, mQ}, 101),
+                        q4kTensor("wk", new long[] {k, mK}, 202),
+                        q6kTensor("wv", new long[] {k, mV}, 303));
+        Map<String, Object> kv = new LinkedHashMap<>();
+        kv.put("general.architecture", "llama");
+        kv.put("general.alignment", 32);
+        writeGguf(ggufPath, kv, specs);
+
+        try (var mf = org.babblelang.runtime.jvm.mmap.FfmMappedRegion.openRead(ggufPath)) {
+            long dataOff = findGgufDataOffset(ggufPath);
+            long offQ = dataOff;
+            long offK = offQ + align32(specs.get(0).data().length);
+            long offV = offK + align32(specs.get(1).data().length);
+            var wq =
+                    org.babblelang.runtime.tensor.Tensor.fromMapped(
+                            mf,
+                            offQ,
+                            org.babblelang.runtime.tensor.StorageFormat.Q4_K,
+                            org.babblelang.runtime.tensor.DType.FLOAT,
+                            new int[] {mQ, k});
+            var wk =
+                    org.babblelang.runtime.tensor.Tensor.fromMapped(
+                            mf,
+                            offK,
+                            org.babblelang.runtime.tensor.StorageFormat.Q4_K,
+                            org.babblelang.runtime.tensor.DType.FLOAT,
+                            new int[] {mK, k});
+            var wv =
+                    org.babblelang.runtime.tensor.Tensor.fromMapped(
+                            mf,
+                            offV,
+                            org.babblelang.runtime.tensor.StorageFormat.Q6_K,
+                            org.babblelang.runtime.tensor.DType.FLOAT,
+                            new int[] {mV, k});
+
+            float[] xVecData = new float[k];
+            for (int i = 0; i < k; i++) {
+                xVecData[i] = ((i * 37 % 100) - 50) * 0.01f;
+            }
+            var xVec =
+                    org.babblelang.runtime.tensor.Tensor.fromFloatArray(xVecData, new int[] {k});
+            var multi3 = org.babblelang.runtime.tensor.TensorBackend.matmul3(wq, wk, wv, xVec);
+            assertTensorClose(ref.matmul(wq, xVec, null), multi3[0], 1e-4f, "matmul3[0]");
+            assertTensorClose(ref.matmul(wk, xVec, null), multi3[1], 1e-4f, "matmul3[1]");
+            assertTensorClose(ref.matmul(wv, xVec, null), multi3[2], 1e-4f, "matmul3[2]");
+
+            var multi2 = org.babblelang.runtime.tensor.TensorBackend.matmul2(wq, wv, xVec);
+            assertTensorClose(ref.matmul(wq, xVec, null), multi2[0], 1e-4f, "matmul2[0]");
+            assertTensorClose(ref.matmul(wv, xVec, null), multi2[1], 1e-4f, "matmul2[1]");
+
+            // Batched prefill GEMM across N=15 (16-col padded), N=32, N=48, N=64
+            for (int n : new int[] {15, 32, 48, 64}) {
+                float[] rhsData = new float[k * n];
+                for (int i = 0; i < rhsData.length; i++) {
+                    rhsData[i] = ((i * 19 % 97) - 48) * 0.01f;
+                }
+                var rhs =
+                        org.babblelang.runtime.tensor.Tensor.fromFloatArray(
+                                rhsData, new int[] {k, n});
+                assertTensorClose(
+                        ref.matmul(wq, rhs, null), active.matmul(wq, rhs, null), 2e-4f, "Q4K N=" + n);
+                assertTensorClose(
+                        ref.matmul(wv, rhs, null), active.matmul(wv, rhs, null), 2e-4f, "Q6K N=" + n);
+            }
+        }
+
+        // 2. VectorGqaKernels (hDim=128, pageSize=64): decode (single & multi-page + window) + prefill (groupSize=4 & 2)
+        int hDim = 128;
+        int pageSize = 64;
+        int nHeads = 8;
+        int nKv = 2;
+        int totalTokens = 70;
+        List<List<float[]>> kPages = new ArrayList<>();
+        List<List<float[]>> vPages = new ArrayList<>();
+        List<float[]> kTails = new ArrayList<>();
+        List<float[]> vTails = new ArrayList<>();
+        for (int kh = 0; kh < nKv; kh++) {
+            float[] kp0 = new float[pageSize * hDim];
+            float[] vp0 = new float[pageSize * hDim];
+            float[] kt = new float[pageSize * hDim];
+            float[] vt = new float[pageSize * hDim];
+            for (int i = 0; i < kp0.length; i++) {
+                kp0[i] = (((kh * 31 + i * 17) % 101) - 50) * 0.02f;
+                vp0[i] = (((kh * 23 + i * 13) % 97) - 48) * 0.02f;
+                kt[i] = (((kh * 19 + i * 29) % 89) - 44) * 0.02f;
+                vt[i] = (((kh * 11 + i * 7) % 83) - 41) * 0.02f;
+            }
+            kPages.add(List.of(kp0));
+            vPages.add(List.of(vp0));
+            kTails.add(kt);
+            vTails.add(vt);
+        }
+        float scale = (float) (1.0 / Math.sqrt(hDim));
+        float[] qDec = new float[nHeads * hDim];
+        for (int i = 0; i < qDec.length; i++) {
+            qDec[i] = ((i * 29 % 97) - 48) * 0.02f;
+        }
+        // Decode across page boundary (pos=69, with and without sliding window=32)
+        for (int win : new int[] {0, 32}) {
+            var gqaDec =
+                    org.babblelang.runtime.tensor.TensorBackend.tryPagedGqa(
+                            qDec, kPages, vPages, kTails, vTails, totalTokens, pageSize,
+                            totalTokens - 1, 1, nHeads, nKv, hDim, win, scale, false);
+            if (gqaDec != null) {
+                float[] expected =
+                        scalarPagedGqaRef(
+                                qDec, kPages, vPages, kTails, vTails, totalTokens - 1, 1, nHeads,
+                                nKv, hDim, win, scale, false);
+                assertArrayClose(expected, gqaDec.toFloatArray(), 5e-5f, "GQA decode win=" + win);
+            }
+        }
+        // Batched prefill GQA (batch=10, startPos=60 crossing page 0 -> tail, groupSize=4 and groupSize=2)
+        int batch = 10;
+        float[] qPre = new float[batch * nHeads * hDim];
+        for (int i = 0; i < qPre.length; i++) {
+            qPre[i] = ((i * 41 % 103) - 51) * 0.02f;
+        }
+        var gqaPre4 =
+                org.babblelang.runtime.tensor.TensorBackend.tryPagedGqa(
+                        qPre, kPages, vPages, kTails, vTails, totalTokens, pageSize, 60, batch,
+                        nHeads, nKv, hDim, 0, scale, true);
+        if (gqaPre4 != null) {
+            float[] expected =
+                    scalarPagedGqaRef(
+                            qPre, kPages, vPages, kTails, vTails, 60, batch, nHeads, nKv, hDim, 0,
+                            scale, true);
+            assertArrayClose(expected, gqaPre4.toFloatArray(), 5e-5f, "GQA prefill group4");
+        }
+        var gqaPre2 =
+                org.babblelang.runtime.tensor.TensorBackend.tryPagedGqa(
+                        qPre, kPages, vPages, kTails, vTails, totalTokens, pageSize, 60, batch, 4,
+                        nKv, hDim, 16, scale, false);
+        if (gqaPre2 != null) {
+            float[] expected =
+                    scalarPagedGqaRef(
+                            qPre, kPages, vPages, kTails, vTails, 60, batch, 4, nKv, hDim, 16,
+                            scale, false);
+            assertArrayClose(expected, gqaPre2.toFloatArray(), 5e-5f, "GQA prefill group2");
+        }
+
+        // 3. VectorElementwiseKernels: silu, exp, rsqrt, 2-D broadcast, axis-0 mean/sum
+        int rows = 128;
+        int cols = 64;
+        float[] aData = new float[rows * cols];
+        float[] bData = new float[rows * cols];
+        float[] rowW = new float[rows];
+        float[] colS = new float[cols];
+        for (int i = 0; i < aData.length; i++) {
+            aData[i] = ((i % 41) - 20) * 0.1f;
+            bData[i] = ((i % 37) - 18) * 0.1f + 0.05f;
+        }
+        for (int r = 0; r < rows; r++) rowW[r] = 0.5f + r * 0.01f;
+        for (int c = 0; c < cols; c++) colS[c] = 1.0f + c * 0.02f;
+        var aT = org.babblelang.runtime.tensor.Tensor.fromFloatArray(aData, new int[] {rows, cols});
+        var bT = org.babblelang.runtime.tensor.Tensor.fromFloatArray(bData, new int[] {rows, cols});
+        var wCol = org.babblelang.runtime.tensor.Tensor.fromFloatArray(rowW, new int[] {rows, 1});
+        var sRow = org.babblelang.runtime.tensor.Tensor.fromFloatArray(colS, new int[] {1, cols});
+        assertTensorClose(
+                ref.elementwiseUnary(org.babblelang.runtime.tensor.TensorBackend.UnaryOp.SILU, aT, false),
+                active.elementwiseUnary(org.babblelang.runtime.tensor.TensorBackend.UnaryOp.SILU, aT, false),
+                1e-5f,
+                "silu");
+        assertTensorClose(
+                ref.elementwiseUnary(org.babblelang.runtime.tensor.TensorBackend.UnaryOp.EXP, aT, false),
+                active.elementwiseUnary(org.babblelang.runtime.tensor.TensorBackend.UnaryOp.EXP, aT, false),
+                2e-5f,
+                "exp");
+        assertTensorClose(
+                ref.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, wCol, false),
+                active.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, wCol, false),
+                1e-6f,
+                "mul col-broadcast");
+        assertTensorClose(
+                ref.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.ADD, aT, sRow, false),
+                active.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.ADD, aT, sRow, false),
+                1e-6f,
+                "add row-broadcast");
+        assertTensorClose(
+                ref.reduce(org.babblelang.runtime.tensor.TensorBackend.ReduceOp.MEAN, aT, new int[] {0}, true),
+                active.reduce(org.babblelang.runtime.tensor.TensorBackend.ReduceOp.MEAN, aT, new int[] {0}, true),
+                1e-5f,
+                "axis-0 mean");
+        assertTensorClose(
+                ref.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, bT, false),
+                active.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, bT, false),
+                1e-6f,
+                "mul dense");
+    }
+
+    private static long findGgufDataOffset(Path path) throws IOException {
+        byte[] all = Files.readAllBytes(path);
+        // Header + KV + Tensor infos precede aligned data section; locate by walking GGUF header
+        ByteBuffer bb = ByteBuffer.wrap(all).order(ByteOrder.LITTLE_ENDIAN);
+        bb.getInt(); // magic
+        bb.getInt(); // version
+        long nTensors = bb.getLong();
+        long nKv = bb.getLong();
+        for (long i = 0; i < nKv; i++) {
+            skipGgufString(bb);
+            int vt = bb.getInt();
+            if (vt == 8) skipGgufString(bb);
+            else if (vt == 4 || vt == 5) bb.getInt();
+            else throw new IllegalStateException("Unexpected vt=" + vt);
+        }
+        for (long i = 0; i < nTensors; i++) {
+            skipGgufString(bb);
+            int nd = bb.getInt();
+            for (int d = 0; d < nd; d++) bb.getLong();
+            bb.getInt(); // type
+            bb.getLong(); // offset
+        }
+        return align32(bb.position());
+    }
+
+    private static void skipGgufString(ByteBuffer bb) {
+        int len = (int) bb.getLong();
+        bb.position(bb.position() + len);
+    }
+
+    private static float[] scalarPagedGqaRef(
+            float[] qAll,
+            List<List<float[]>> kPages,
+            List<List<float[]>> vPages,
+            List<float[]> kTails,
+            List<float[]> vTails,
+            int startPos,
+            int batch,
+            int nHeads,
+            int nKv,
+            int hDim,
+            int slidingWindow,
+            float scale,
+            boolean outRowMajorDB) {
+        int groupSize = nHeads / nKv;
+        int dModel = nHeads * hDim;
+        float[] out = new float[dModel * batch];
+        for (int m = 0; m < batch; m++) {
+            int pos = startPos + m;
+            int winStart =
+                    (slidingWindow > 0 && pos - slidingWindow + 1 > 0)
+                            ? (pos - slidingWindow + 1)
+                            : 0;
+            int seqLen = pos - winStart + 1;
+            double[] scores = new double[seqLen];
+            for (int h = 0; h < nHeads; h++) {
+                int kh = h / groupSize;
+                int qBase = (m * nHeads + h) * hDim;
+                double maxSc = Double.NEGATIVE_INFINITY;
+                for (int t = 0; t < seqLen; t++) {
+                    int absPos = winStart + t;
+                    float[] kp = absPos < 64 ? kPages.get(kh).get(absPos / 64) : kTails.get(kh);
+                    int off = (absPos % 64) * hDim;
+                    double dot = 0.0;
+                    for (int d = 0; d < hDim; d++) {
+                        dot += (double) qAll[qBase + d] * kp[off + d];
+                    }
+                    double sc = dot * scale;
+                    scores[t] = sc;
+                    if (sc > maxSc) maxSc = sc;
+                }
+                double sum = 0.0;
+                for (int t = 0; t < seqLen; t++) {
+                    scores[t] = Math.exp(scores[t] - maxSc);
+                    sum += scores[t];
+                }
+                for (int d = 0; d < hDim; d++) {
+                    double acc = 0.0;
+                    for (int t = 0; t < seqLen; t++) {
+                        int absPos = winStart + t;
+                        float[] vp = absPos < 64 ? vPages.get(kh).get(absPos / 64) : vTails.get(kh);
+                        acc += (scores[t] / sum) * vp[(absPos % 64) * hDim + d];
+                    }
+                    int idx =
+                            batch == 1
+                                    ? (h * hDim + d)
+                                    : (outRowMajorDB
+                                            ? ((h * hDim + d) * batch + m)
+                                            : ((m * nHeads + h) * hDim + d));
+                    out[idx] = (float) acc;
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void assertTensorClose(
+            org.babblelang.runtime.tensor.Tensor expected,
+            org.babblelang.runtime.tensor.Tensor actual,
+            float tol,
+            String label) {
+        Assertions.assertArrayEquals(expected.shape(), actual.shape(), label + " shape");
+        assertArrayClose(expected.toFloatArray(), actual.toFloatArray(), tol, label);
+    }
+
+    private static void assertArrayClose(float[] exp, float[] act, float tol, String label) {
+        Assertions.assertEquals(exp.length, act.length, label + " len");
+        float maxErr = 0.0f;
+        for (int i = 0; i < exp.length; i++) {
+            float err = Math.abs(exp[i] - act[i]);
+            if (err > maxErr) maxErr = err;
+        }
+        Assertions.assertTrue(
+                maxErr <= tol, label + " maxErr=" + maxErr + " exceeds tol=" + tol);
+    }
+
     private static void writeGgufString(ByteArrayOutputStream out, String s) throws IOException {
         byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
         writeI64(out, bytes.length);

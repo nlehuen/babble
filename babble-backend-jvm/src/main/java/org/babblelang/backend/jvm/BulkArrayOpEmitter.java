@@ -28,7 +28,7 @@ final class BulkArrayOpEmitter {
                         op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
                 emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
                 emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
-                boolean fastPrim = elemKind == PrimitiveKind.BYTE || elemKind == PrimitiveKind.INT;
+                boolean fastPrim = elemKind != PrimitiveKind.NONE && !elemKind.isHalfFloat();
                 if (fastPrim) {
                     emitter.emitAs(op.args().get(2), elemKind);
                 } else {
@@ -58,7 +58,7 @@ final class BulkArrayOpEmitter {
                         op.args().get(1), null, ln, false, castName, "notAScope", null);
                 emitter.emitAs(op.args().get(2), PrimitiveKind.INT);
                 emitter.emitAs(op.args().get(3), PrimitiveKind.INT);
-                boolean fastPrim = elemKind == PrimitiveKind.BYTE || elemKind == PrimitiveKind.INT;
+                boolean fastPrim = elemKind != PrimitiveKind.NONE && !elemKind.isHalfFloat();
                 c.line(ln);
                 mv.invokestatic(
                         RUNTIME + "ArraySupport",

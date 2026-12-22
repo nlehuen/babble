@@ -546,3 +546,33 @@ print(int(f.get(1, 0) + f.get(-1, -1)) + m.get(1, 0) + m.get(-1, -1) + int(d.get
 ```stdout
 282
 ```
+
+## Fused 1D float kernels: RMSNorm, Gemma norm, SiLU*up, and softmax exp (`BIP075-I9`)
+
+```babble
+def x = (tensor of (float, 3)).of(1.0f, 2.0f, 3.0f)
+def w = (tensor of (float, 3)).of(2.0f, 3.0f, 4.0f)
+def r1 = (x * 0.5f) * w
+def r2 = (x * 0.5f) * (w + 1.0f)
+def sg = x.silu() * w
+def ex = (x - 3.0f).exp()
+print("" + int(r1.sum().item()) + "," + int(r2.sum().item()) + "," + int(sg.sum().item() * 10.0f) + "," + int(ex.sum().item() * 100.0f))
+```
+
+```stdout
+10,13,181,150
+```
+
+## Fused 2D broadcast RMSNorm and axis-0 reductions (`BIP075-I9`)
+
+```babble
+def w: tensor of (float, dyn) = (tensor of (float, 3)).of(2.0f, 3.0f, 4.0f)
+def m: tensor of (float, dyn, dyn) = (tensor of (float, 3, 2)).of(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f)
+def v = ((m * m).mean(0, true) + 1e-5f).rsqrt()
+def n = (m * v) * w.unsqueeze(1)
+print("" + int(m.sum(0, false).get(1)) + "," + int(n.sum().item() * 10.0f))
+```
+
+```stdout
+12,183
+```

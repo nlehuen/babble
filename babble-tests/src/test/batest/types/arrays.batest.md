@@ -306,3 +306,85 @@ def single = java.util.Arrays.asList(array.of("only"))
 assert(single.size() == 1 and single.get(0) == "only")
 assert(java.lang.String.format("%s=%d", (array of any).of("x", 7)) == "x=7")
 ```
+
+## Bulk FILL and COPY on bool and short arrays (`BIP075-I10`)
+
+```babble
+def z = array of bool (3); for i in 0..<3 do (z.set(i, true))
+def z2 = array of bool (3); for i in 0..<2 do (z2.set(i + 1, z.get(i)))
+def s = array of short (3); for i in 0..<3 do (s.set(i, short(7)))
+def s2 = array of short (3); for i in 0..<2 do (s2.set(i + 1, s.get(i)))
+assert(not z2.get(0) and z2.get(2) and s2.get(2) == 7)
+```
+
+## Bulk FILL and COPY on char and long arrays (`BIP075-I10`)
+
+```babble
+def c = array of char (3); for i in 0..<3 do (c.set(i, 'Z'))
+def c2 = array of char (3); for i in 0..<2 do (c2.set(i + 1, c.get(i)))
+def b = array of long (3); for i in 0..<3 do (b.set(i, 22L))
+def b2 = array of long (3); for i in 0..<2 do (b2.set(i + 1, b.get(i)))
+assert(c2.get(2) == 'Z' and b2.get(2) == 22L)
+```
+
+## Bulk FILL and COPY on float and double arrays (`BIP075-I10`)
+
+```babble
+def f = array of float (3); for i in 0..<3 do (f.set(i, 1.5f))
+def f2 = array of float (3); for i in 0..<2 do (f2.set(i + 1, f.get(i)))
+def d = array of double (3); for i in 0..<3 do (d.set(i, 2.5))
+def d2 = array of double (3); for i in 0..<2 do (d2.set(i + 1, d.get(i)))
+assert(f2.get(2) == 1.5f and d2.get(2) == 2.5)
+```
+
+## Overlapping forward bulk COPY on primitive float array (`BIP075-I10`)
+
+```babble
+def ov = (array of float).of(1.0f, 2.0f, 3.0f, 4.0f)
+for i in 0..<3 do (ov.set(i + 1, ov.get(i)))
+assert(ov.get(0) == 1.0f and ov.get(3) == 1.0f)
+```
+
+## Zero-length bulk FILL fallback on bool/short/char arrays (`BIP075-I10`)
+
+```babble
+def f0 = fn (n: int): bool -> (
+    def z = array of bool (1); for i in 0..<n do (z.set(i, true))
+    def s = array of short (1); for i in 0..<n do (s.set(i, short(1)))
+    def c = array of char (1); for i in 0..<n do (c.set(i, 'a'))
+    not z.get(0) and s.get(0) == 0 and c.get(0) == char(0)
+)
+assert(f0(0))
+```
+
+## Zero-length bulk FILL fallback on long/float/double arrays (`BIP075-I10`)
+
+```babble
+def f1 = fn (n: int): bool -> (
+    def l = array of long (1); for i in 0..<n do (l.set(i, 1L))
+    def f = array of float (1); for i in 0..<n do (f.set(i, 1.0f))
+    def d = array of double (1); for i in 0..<n do (d.set(i, 1.0))
+    l.get(0) == 0L and f.get(0) == 0.0f and d.get(0) == 0.0
+)
+assert(f1(0))
+```
+
+## Inline JVM instanceof fast checks for primitive arrays (`BIP075-I10`)
+
+```babble
+def lf = list of (array of float) (); lf.add(array.of(9.0f))
+def ld = list of (array of double) (); ld.add(array.of(10.0))
+def lz = list of (array of bool) (); lz.add(array.of(true))
+def ls = list of (array of short) (); ls.add(array.of(short(6)))
+assert(lf.get(0).get(0) == 9.0f and ld.get(0).get(0) == 10.0 and lz.get(0).get(0) and ls.get(0).get(0) == 6)
+```
+
+## Inline JVM instanceof fast checks for char/long arrays and collections (`BIP075-I10`)
+
+```babble
+def lc = list of (array of char) (); lc.add(array.of('A'))
+def ll = list of (array of long) (); ll.add(array.of(8L))
+def nl = list of (list of int) (); nl.add(list(42))
+def bad = fn (x: any): bool -> (try (def _ = x as array of float; false) catch _ (true))
+assert(lc.get(0).get(0) == 'A' and ll.get(0).get(0) == 8L and nl.get(0).get(0) == 42 and bad(123))
+```

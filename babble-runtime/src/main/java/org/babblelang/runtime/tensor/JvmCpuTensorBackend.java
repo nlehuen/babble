@@ -543,6 +543,35 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                     outStore, 0L, outShape, Tensor.contiguousStrides(outShape), true, false);
         }
 
+        // Fast contiguous 2-D float[] column reduction (axis == 0, SUM or MEAN) for batched
+        // RMSNorm (`(xMat * xMat).mean(0, true)` in BIP075-D12).
+        if (rank == 2
+                && reduced[0]
+                && !reduced[1]
+                && (op == ReduceOp.SUM || op == ReduceOp.MEAN)
+                && x.dtype() == DType.FLOAT
+                && x.isContiguous()
+                && x.storage().isMutableDenseArray()
+                && x.offset() == 0L) {
+            int rows = inShape[0];
+            int cols = inShape[1];
+            float[] fa = x.storage().floatArray();
+            double[] colAcc = new double[cols];
+            for (int r = 0; r < rows; r++) {
+                int base = r * cols;
+                for (int c = 0; c < cols; c++) {
+                    colAcc[c] += fa[base + c];
+                }
+            }
+            float[] fo = outStore.floatArray();
+            double invRows = (op == ReduceOp.MEAN && rows > 0) ? (1.0 / rows) : 1.0;
+            for (int c = 0; c < cols; c++) {
+                fo[c] = (float) (colAcc[c] * invRows);
+            }
+            return new Tensor(
+                    outStore, 0L, outShape, Tensor.contiguousStrides(outShape), true, false);
+        }
+
         if (op == ReduceOp.ARGMAX) {
             int targetAxis =
                     axes == null || axes.length == 0 ? -1 : Tensor.normalizeAxis(axes[0], rank);

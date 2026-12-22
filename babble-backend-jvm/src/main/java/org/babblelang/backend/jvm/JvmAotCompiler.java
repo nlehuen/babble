@@ -238,15 +238,12 @@ public final class JvmAotCompiler {
                 try {
                     Path clsPath = Path.of(clsUrl.toURI());
                     Path dir = clsPath.getParent();
-                    String baseName = clsPath.getFileName().toString();
-                    String stem = baseName.substring(0, baseName.length() - ".class".length());
                     int slash = internal.lastIndexOf('/');
                     String pkgPrefix = slash >= 0 ? internal.substring(0, slash + 1) : "";
                     try (Stream<Path> siblings = Files.list(dir)) {
                         for (Path p : (Iterable<Path>) siblings::iterator) {
                             String fn = p.getFileName().toString();
-                            if (fn.equals(baseName)
-                                    || (fn.startsWith(stem + "$") && fn.endsWith(".class"))) {
+                            if (fn.endsWith(".class")) {
                                 files.put(pkgPrefix + fn, Files.readAllBytes(p));
                             }
                         }

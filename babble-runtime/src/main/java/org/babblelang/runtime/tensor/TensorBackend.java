@@ -1,5 +1,6 @@
 package org.babblelang.runtime.tensor;
 
+import java.util.List;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 
@@ -68,6 +69,116 @@ public interface TensorBackend {
     Tensor[] topk(Tensor x, int axis, int k);
 
     Tensor matmul(Tensor a, Tensor b, DType accumDType);
+
+    /**
+     * Optional fused multi-output linear projection ({@code [weights[0] @ x, weights[1] @ x, ...]})
+     * sharing input {@code x} across a single parallel dispatch barrier ({@code BIP075-D10}).
+     */
+    default Tensor[] matmulMulti(Tensor[] weights, Tensor x, DType accumDType) {
+        Tensor[] outs = new Tensor[weights.length];
+        for (int i = 0; i < weights.length; i++) {
+            outs[i] = matmul(weights[i], x, accumDType);
+        }
+        return outs;
+    }
+
+    /**
+     * Optional accelerated execution hook for contiguous {@code float32} fused elementwise kernels
+     * emitted by {@code TensorOptPass} ({@code BIP075-D12}). Return {@code null} to fall back to
+     * {@link TensorRuntimeBridge}'s baseline implementation.
+     */
+    default Tensor evalFusedFloat(
+            String[] ops,
+            int[] leftRefs,
+            int[] rightRefs,
+            boolean[] isUnary,
+            float[][] inArrs,
+            float[] scalarInputs,
+            boolean[] isScalarInput,
+            TensorStorage outStore,
+            Tensor reusedTarget,
+            int[] shape,
+            int len) {
+        return null;
+    }
+
+    /**
+     * Optional accelerated paged Grouped-Query Attention kernel ({@code BIP075-D12}). Returns a
+     * freshly allocated {@code float[batch * nHeads * hDim]} (or {@code float[nHeads * hDim *
+     * batch]} in {@code [D, B]} layout when {@code outRowMajorDB} is {@code true}), or {@code null}
+     * to fall back to the caller's portable Babble loop.
+     */
+    default float[] pagedGqa(
+            float[] qAll,
+            List<?> kPages,
+            List<?> vPages,
+            List<?> kTails,
+            List<?> vTails,
+            int count,
+            int pageSize,
+            int startPos,
+            int batch,
+            int nHeads,
+            int nKv,
+            int hDim,
+            int slidingWindow,
+            float scale,
+            boolean outRowMajorDB) {
+        return null;
+    }
+
+    static Tensor[] matmul2(Tensor w1, Tensor w2, Tensor x) {
+        return current().matmulMulti(new Tensor[] {w1, w2}, x, null);
+    }
+
+    static Tensor[] matmul3(Tensor w1, Tensor w2, Tensor w3, Tensor x) {
+        return current().matmulMulti(new Tensor[] {w1, w2, w3}, x, null);
+    }
+
+    static Tensor tryPagedGqa(
+            float[] qAll,
+            List<?> kPages,
+            List<?> vPages,
+            List<?> kTails,
+            List<?> vTails,
+            int count,
+            int pageSize,
+            int startPos,
+            int batch,
+            int nHeads,
+            int nKv,
+            int hDim,
+            int slidingWindow,
+            float scale,
+            boolean outRowMajorDB) {
+        float[] out =
+                current()
+                        .pagedGqa(
+                                qAll,
+                                kPages,
+                                vPages,
+                                kTails,
+                                vTails,
+                                count,
+                                pageSize,
+                                startPos,
+                                batch,
+                                nHeads,
+                                nKv,
+                                hDim,
+                                slidingWindow,
+                                scale,
+                                outRowMajorDB);
+        if (out == null) {
+            return null;
+        }
+        int dModel = nHeads * hDim;
+        int[] shape =
+                batch == 1
+                        ? new int[] {dModel}
+                        : (outRowMajorDB ? new int[] {dModel, batch} : new int[] {batch, dModel});
+        return Tensor.fromUnique(DType.FLOAT, out, shape);
+    }
 
     Tensor einsum(String spec, Tensor... inputs);
 

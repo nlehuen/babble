@@ -840,6 +840,25 @@ final class ControlAndOpEmitter {
                 return jvm != null ? jvm : emitter.allInterfaceJvmNames.get(typeId);
             }
         }
+        // BIP075-D13: inline instanceof fast-path for primitive arrays and core Java collection /
+        // tensor interfaces before falling back to Types.check. None of these are implemented by
+        // DynamicInstance or JavaValue wrappers, so instanceof returning true guarantees
+        // JavaClassType.accepts == true.
+        if (descriptor.startsWith("java|")) {
+            int lastPipe = descriptor.lastIndexOf('|');
+            if (lastPipe > "java|".length()) {
+                String className = descriptor.substring(lastPipe + 1);
+                return switch (className) {
+                    case "[Z", "[B", "[S", "[C", "[I", "[J", "[F", "[D" -> className;
+                    case "java.util.List" -> "java/util/List";
+                    case "java.util.Map" -> "java/util/Map";
+                    case "java.util.Set" -> "java/util/Set";
+                    case "org.babblelang.runtime.tensor.Tensor" ->
+                            "org/babblelang/runtime/tensor/Tensor";
+                    default -> null;
+                };
+            }
+        }
         return null;
     }
 

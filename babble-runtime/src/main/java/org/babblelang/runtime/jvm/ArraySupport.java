@@ -600,6 +600,40 @@ public final class ArraySupport {
         }
     }
 
+    private static boolean validFillRange(int arrLen, int off, int len) {
+        return len > 0 && off >= 0 && len <= arrLen - off;
+    }
+
+    public static void fill(boolean[] arr, int off, int len, boolean val) {
+        if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
+        else fillAny(arr, off, len, val);
+    }
+
+    public static void fill(short[] arr, int off, int len, short val) {
+        if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
+        else fillAny(arr, off, len, val);
+    }
+
+    public static void fill(char[] arr, int off, int len, char val) {
+        if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
+        else fillAny(arr, off, len, val);
+    }
+
+    public static void fill(long[] arr, int off, int len, long val) {
+        if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
+        else fillAny(arr, off, len, val);
+    }
+
+    public static void fill(float[] arr, int off, int len, float val) {
+        if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
+        else fillAny(arr, off, len, val);
+    }
+
+    public static void fill(double[] arr, int off, int len, double val) {
+        if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
+        else fillAny(arr, off, len, val);
+    }
+
     public static void fillAny(Object arr, int off, int len, Object val) {
         if (len <= 0) return;
         if (arr instanceof Object[] oa && off >= 0 && len <= oa.length - off) {
@@ -642,6 +676,30 @@ public final class ArraySupport {
         for (int i = 0; i < len; i++) {
             dst[dstOff + i] = src[srcOff + i];
         }
+    }
+
+    public static void copyForward(boolean[] dst, int dstOff, boolean[] src, int srcOff, int len) {
+        copyForwardAny(dst, dstOff, src, srcOff, len);
+    }
+
+    public static void copyForward(short[] dst, int dstOff, short[] src, int srcOff, int len) {
+        copyForwardAny(dst, dstOff, src, srcOff, len);
+    }
+
+    public static void copyForward(char[] dst, int dstOff, char[] src, int srcOff, int len) {
+        copyForwardAny(dst, dstOff, src, srcOff, len);
+    }
+
+    public static void copyForward(long[] dst, int dstOff, long[] src, int srcOff, int len) {
+        copyForwardAny(dst, dstOff, src, srcOff, len);
+    }
+
+    public static void copyForward(float[] dst, int dstOff, float[] src, int srcOff, int len) {
+        copyForwardAny(dst, dstOff, src, srcOff, len);
+    }
+
+    public static void copyForward(double[] dst, int dstOff, double[] src, int srcOff, int len) {
+        copyForwardAny(dst, dstOff, src, srcOff, len);
     }
 
     public static void copyForwardAny(Object dst, int dstOff, Object src, int srcOff, int len) {

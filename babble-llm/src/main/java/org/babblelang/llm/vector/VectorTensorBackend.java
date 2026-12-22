@@ -3,9 +3,7 @@ package org.babblelang.llm.vector;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
-import java.util.Arrays;
-import java.util.concurrent.ForkJoinPool;
-import java.util.stream.IntStream;
+import java.util.List;
 import jdk.incubator.vector.ByteVector;
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.VectorOperators;
@@ -18,12 +16,14 @@ import org.babblelang.runtime.tensor.QuantizationKernels;
 import org.babblelang.runtime.tensor.StorageFormat;
 import org.babblelang.runtime.tensor.Tensor;
 import org.babblelang.runtime.tensor.TensorBackend;
+import org.babblelang.runtime.tensor.TensorStorage;
 
 /**
  * Optional {@code jdk.incubator.vector} SIMD {@link TensorBackend} SPI provider ({@code
- * BIP033-D11}). Accelerates GGML quantized GEMV ({@code M=1} decode) and batched quantized GEMM
- * ({@code M>1} prefill) using inlined AVX-512 ({@code 512-bit}) or AVX2 ({@code 256-bit}) vector
- * kernels with zero native code.
+ * BIP033-D11}, {@code BIP075-D9}–{@code D12}). Accelerates GGML quantized decode GEMV ({@code
+ * SpinPool} + AVX-512/AVX2), fused multi-output GEMV ({@link #matmulMulti}), zero-transpose
+ * Broadcast-FMA {@code 12×32} / {@code 6×16} batched prefill GEMM, and parallel AVX-512/AVX2
+ * elementwise, 2-D broadcast, reduction, and fused float32 kernels with zero native code.
  *
  * <p>Registered via {@code META-INF/services/org.babblelang.runtime.tensor.TensorBackend}. When
  * {@code --add-modules jdk.incubator.vector} is omitted, {@link TensorBackend.Holder} catches
@@ -52,24 +52,160 @@ public final class VectorTensorBackend implements TensorBackend {
 
     @Override
     public String name() {
-        return "VectorTensorBackend (" + (F_LANES * 32) + "-bit SIMD)";
+        return "VectorTensorBackend ("
+                + (F_LANES * 32)
+                + "-bit SIMD, SpinPool "
+                + SpinPool.INSTANCE.decodeThreads()
+                + "T/"
+                + SpinPool.INSTANCE.prefillThreads()
+                + "T)";
     }
 
     @Override
     public Tensor elementwiseBinary(BinaryOp op, Tensor a, Tensor b, boolean reuseFirstUnique) {
+        if (HAS_AVX2 && a.dtype() == DType.FLOAT && b.dtype() == DType.FLOAT) {
+            if (a.isContiguous()
+                    && b.isContiguous()
+                    && a.storage().isMutableDenseArray()
+                    && b.storage().isMutableDenseArray()
+                    && a.offset() == 0L
+                    && b.offset() == 0L
+                    && java.util.Arrays.equals(a.shape(), b.shape())) {
+                int[] shape = a.shape();
+                int total = (int) a.size();
+                boolean canReuse = reuseFirstUnique && a.canReuseInPlace();
+                float[] fa = a.storage().floatArray();
+                float[] fo = canReuse ? fa : new float[total];
+                if (VectorElementwiseKernels.tryBinaryFloat(
+                        HAS_AVX512,
+                        SpinPool.INSTANCE,
+                        op,
+                        fa,
+                        b.storage().floatArray(),
+                        fo,
+                        total)) {
+                    return canReuse ? a : Tensor.fromUnique(DType.FLOAT, fo, shape);
+                }
+            }
+            Tensor bcast =
+                    VectorElementwiseKernels.tryBinaryBroadcast2DFloat(
+                            HAS_AVX512, op, a, b, reuseFirstUnique);
+            if (bcast != null) {
+                return bcast;
+            }
+        }
         return JvmCpuTensorBackend.INSTANCE.elementwiseBinary(op, a, b, reuseFirstUnique);
     }
 
     @Override
     public Tensor elementwiseBinaryScalar(
             BinaryOp op, Tensor a, double scalar, boolean scalarOnLeft, boolean reuseFirstUnique) {
+        if (HAS_AVX2
+                && a.dtype() == DType.FLOAT
+                && a.isContiguous()
+                && a.storage().isMutableDenseArray()
+                && a.offset() == 0L) {
+            int[] shape = a.shape();
+            int total = (int) a.size();
+            boolean canReuse = reuseFirstUnique && a.canReuseInPlace();
+            float[] fa = a.storage().floatArray();
+            float[] fo = canReuse ? fa : new float[total];
+            if (VectorElementwiseKernels.tryBinaryScalarFloat(
+                    HAS_AVX512, op, fa, (float) scalar, scalarOnLeft, fo, total)) {
+                return canReuse ? a : Tensor.fromUnique(DType.FLOAT, fo, shape);
+            }
+        }
         return JvmCpuTensorBackend.INSTANCE.elementwiseBinaryScalar(
                 op, a, scalar, scalarOnLeft, reuseFirstUnique);
     }
 
     @Override
     public Tensor elementwiseUnary(UnaryOp op, Tensor x, boolean reuseFirstUnique) {
+        if (HAS_AVX2
+                && x.dtype() == DType.FLOAT
+                && x.isContiguous()
+                && x.storage().isMutableDenseArray()
+                && x.offset() == 0L) {
+            int[] shape = x.shape();
+            int total = (int) x.size();
+            boolean canReuse = reuseFirstUnique && x.canReuseInPlace();
+            float[] fx = x.storage().floatArray();
+            float[] fo = canReuse ? fx : new float[total];
+            if (VectorElementwiseKernels.tryUnaryFloat(
+                    HAS_AVX512, SpinPool.INSTANCE, op, fx, fo, total)) {
+                return canReuse ? x : Tensor.fromUnique(DType.FLOAT, fo, shape);
+            }
+        }
         return JvmCpuTensorBackend.INSTANCE.elementwiseUnary(op, x, reuseFirstUnique);
+    }
+
+    @Override
+    public Tensor evalFusedFloat(
+            String[] ops,
+            int[] leftRefs,
+            int[] rightRefs,
+            boolean[] isUnary,
+            float[][] inArrs,
+            float[] scalarInputs,
+            boolean[] isScalarInput,
+            TensorStorage outStore,
+            Tensor reusedTarget,
+            int[] shape,
+            int len) {
+        if (!HAS_AVX2) {
+            return null;
+        }
+        return VectorElementwiseKernels.evalFusedFloat(
+                HAS_AVX512,
+                SpinPool.INSTANCE,
+                ops,
+                leftRefs,
+                rightRefs,
+                isUnary,
+                inArrs,
+                scalarInputs,
+                isScalarInput,
+                outStore,
+                reusedTarget,
+                shape,
+                len);
+    }
+
+    @Override
+    public float[] pagedGqa(
+            float[] qAll,
+            List<?> kPages,
+            List<?> vPages,
+            List<?> kTails,
+            List<?> vTails,
+            int count,
+            int pageSize,
+            int startPos,
+            int batch,
+            int nHeads,
+            int nKv,
+            int hDim,
+            int slidingWindow,
+            float scale,
+            boolean outRowMajorDB) {
+        return VectorGqaKernels.pagedGqa(
+                HAS_AVX512,
+                SpinPool.INSTANCE,
+                qAll,
+                kPages,
+                vPages,
+                kTails,
+                vTails,
+                count,
+                pageSize,
+                startPos,
+                batch,
+                nHeads,
+                nKv,
+                hDim,
+                slidingWindow,
+                scale,
+                outRowMajorDB);
     }
 
     @Override
@@ -84,6 +220,14 @@ public final class VectorTensorBackend implements TensorBackend {
 
     @Override
     public Tensor reduce(ReduceOp op, Tensor x, int[] axes, boolean keepDims) {
+        if (HAS_AVX2) {
+            Tensor ax0 =
+                    VectorElementwiseKernels.tryReduceAxis0Float(
+                            HAS_AVX512, op, x, axes, keepDims);
+            if (ax0 != null) {
+                return ax0;
+            }
+        }
         return JvmCpuTensorBackend.INSTANCE.reduce(op, x, axes, keepDims);
     }
 
@@ -112,6 +256,109 @@ public final class VectorTensorBackend implements TensorBackend {
             Tensor target, int axis, int start, Tensor value, boolean reuseFirstUnique) {
         return JvmCpuTensorBackend.INSTANCE.sliceUpdate(
                 target, axis, start, value, reuseFirstUnique);
+    }
+
+    @Override
+    public Tensor[] matmulMulti(Tensor[] weights, Tensor x, DType accumDType) {
+        if (!HAS_AVX2
+                || weights == null
+                || weights.length < 2
+                || x.dtype() != DType.FLOAT
+                || x.rank() != 1
+                || (accumDType != null && accumDType != DType.FLOAT)) {
+            return TensorBackend.super.matmulMulti(weights, x, accumDType);
+        }
+        int k = x.dim(0);
+        int nMat = weights.length;
+        MemorySegment[] segs = new MemorySegment[nMat];
+        long[] startBytes = new long[nMat];
+        long[] rowBytesArr = new long[nMat];
+        StorageFormat[] fmts = new StorageFormat[nMat];
+        int[] ms = new int[nMat];
+        float[][] outs = new float[nMat][];
+        int totalRows = 0;
+        boolean needSubSums = false;
+        for (int i = 0; i < nMat; i++) {
+            Tensor w = weights[i];
+            if (w.dtype() != DType.FLOAT || w.rank() != 2 || w.dim(1) != k) {
+                return TensorBackend.super.matmulMulti(weights, x, accumDType);
+            }
+            long[] st = w.strides();
+            StorageFormat fmt = w.storage().format();
+            if (!fmt.isMmap()
+                    || st[0] != (long) k
+                    || st[1] != 1L
+                    || !supportsSimdFormat(fmt, w.offset(), k)) {
+                return TensorBackend.super.matmulMulti(weights, x, accumDType);
+            }
+            MemorySegment seg = QuantizationKernels.resolveSegment(w.storage().mapped());
+            if (seg == null) {
+                return TensorBackend.super.matmulMulti(weights, x, accumDType);
+            }
+            segs[i] = seg;
+            fmts[i] = fmt;
+            ms[i] = w.dim(0);
+            rowBytesArr[i] = fmt.byteSizeForElements(k);
+            startBytes[i] =
+                    w.storage().mappedByteOffset()
+                            + (w.offset() / fmt.blockElements()) * fmt.blockBytes();
+            outs[i] = new float[ms[i]];
+            totalRows += ms[i];
+            if (fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q5_K) {
+                needSubSums = true;
+            }
+        }
+        float[] xFloat = x.contiguous().storage().floatArray();
+        float[] xSub =
+                needSubSums ? QuantizationKernels.computeSubBlockSums(xFloat, 0, k) : null;
+        final int totR = totalRows;
+        if ((long) totR * (long) k >= PARALLEL_WORK_THRESHOLD && totR >= 64) {
+            SpinPool.INSTANCE.run(
+                    SpinPool.INSTANCE.decodeThreads(),
+                    (wid, active) -> {
+                        float[] laneBuf = new float[F_LANES];
+                        // Split EVERY matrix proportionally across workers so mixed Q4_K / Q6_K
+                        // (e.g. wq/wk Q4_K + wv Q6_K) has zero tail-worker load imbalance!
+                        for (int gi = 0; gi < nMat; gi++) {
+                            int m = ms[gi];
+                            int r0 = (wid * m) / active;
+                            int r1 = ((wid + 1) * m) / active;
+                            if (r0 >= r1) continue;
+                            MemorySegment seg = segs[gi];
+                            long sb = startBytes[gi];
+                            long rb = rowBytesArr[gi];
+                            StorageFormat fmt = fmts[gi];
+                            float[] dst = outs[gi];
+                            for (int r = r0; r < r1; r++) {
+                                dst[r] =
+                                        dotRowSimd(
+                                                seg, sb + r * rb, fmt, k, xFloat, 0, xSub, laneBuf);
+                            }
+                        }
+                    });
+        } else {
+            float[] laneBuf = new float[F_LANES];
+            for (int gi = 0; gi < nMat; gi++) {
+                long rb = rowBytesArr[gi];
+                for (int r = 0; r < ms[gi]; r++) {
+                    outs[gi][r] =
+                            dotRowSimd(
+                                    segs[gi],
+                                    startBytes[gi] + r * rb,
+                                    fmts[gi],
+                                    k,
+                                    xFloat,
+                                    0,
+                                    xSub,
+                                    laneBuf);
+                }
+            }
+        }
+        Tensor[] result = new Tensor[nMat];
+        for (int i = 0; i < nMat; i++) {
+            result[i] = Tensor.fromUnique(DType.FLOAT, outs[i], ms[i]);
+        }
+        return result;
     }
 
     @Override
@@ -191,9 +438,21 @@ public final class VectorTensorBackend implements TensorBackend {
 
         Tensor bContig = b2.contiguous();
         float[] bFloat = bContig.storage().floatArray();
+        boolean useBatchedBroadcast =
+                n >= 4 && (fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q6_K);
+        int vecPadAlign = HAS_AVX512 ? 16 : 8;
+        int nEff = useBatchedBroadcast ? ((n + vecPadAlign - 1) & ~(vecPadAlign - 1)) : n;
+
         float[] rhs;
-        if (n == 1) {
+        if (n == 1 || (useBatchedBroadcast && nEff == n)) {
+            // Zero-transpose fast path: N=1 vector or Broadcast-FMA reading row-major [K, N]!
             rhs = bFloat;
+        } else if (useBatchedBroadcast) {
+            // Zero-pad remainder columns (e.g. N=15 -> 16) so Broadcast-FMA never hits scalar tail!
+            rhs = new float[k * nEff];
+            for (int p = 0; p < k; p++) {
+                System.arraycopy(bFloat, p * n, rhs, p * nEff, n);
+            }
         } else {
             rhs = new float[n * k];
             for (int col = 0; col < n; col++) {
@@ -204,11 +463,9 @@ public final class VectorTensorBackend implements TensorBackend {
             }
         }
 
-        float[] out = new float[m * n];
-        boolean useBatchedDequant =
-                n >= 4 && HAS_AVX512 && (fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q6_K);
+        float[] outWork = new float[m * nEff];
         boolean needSubSums =
-                !useBatchedDequant && (fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q5_K);
+                !useBatchedBroadcast && (fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q5_K);
         float[][] colSubSums = null;
         if (needSubSums) {
             colSubSums = new float[n][];
@@ -218,32 +475,61 @@ public final class VectorTensorBackend implements TensorBackend {
         }
 
         long work = (long) m * (long) n * (long) k;
+        final int fNEff = nEff;
         if (work >= PARALLEL_WORK_THRESHOLD && m >= 64) {
-            int chunks = Math.min(m, Math.max(1, ForkJoinPool.getCommonPoolParallelism() * 2));
-            int chunkSize = (m + chunks - 1) / chunks;
+            int reqThreads =
+                    useBatchedBroadcast
+                            ? SpinPool.INSTANCE.prefillThreads()
+                            : SpinPool.INSTANCE.decodeThreads();
             final float[][] fSub = colSubSums;
-            ForkJoinPool.commonPool()
-                    .submit(() ->
-                            IntStream.range(0, chunks)
-                                    .parallel()
-                                    .forEach(c -> {
-                                        int r0 = c * chunkSize;
-                                        int r1 = Math.min(m, r0 + chunkSize);
-                                        if (useBatchedDequant) {
-                                            runLeftBatchedF512(
-                                                    seg, startByte, rowBytes, fmt, r0, r1, k, n,
-                                                    rhs, out);
-                                        } else {
-                                            runLeftRows(
-                                                    seg, startByte, rowBytes, fmt, r0, r1, k, n,
-                                                    rhs, fSub, out);
-                                        }
-                                    }))
-                    .join();
-        } else if (useBatchedDequant) {
-            runLeftBatchedF512(seg, startByte, rowBytes, fmt, 0, m, k, n, rhs, out);
+            final int rowAlign = useBatchedBroadcast ? (HAS_AVX512 ? 12 : 6) : 1;
+            SpinPool.INSTANCE.run(
+                    reqThreads,
+                    (wid, active) -> {
+                        int rawChunk = (m + active - 1) / active;
+                        int chunk =
+                                rowAlign > 1
+                                        ? ((rawChunk + rowAlign - 1) / rowAlign) * rowAlign
+                                        : rawChunk;
+                        int r0 = Math.min(m, wid * chunk);
+                        int r1 = Math.min(m, r0 + chunk);
+                        if (r0 >= r1) return;
+                        if (useBatchedBroadcast) {
+                            if (HAS_AVX512) {
+                                VectorGemmKernels.runLeftBatchedF512(
+                                        seg, startByte, rowBytes, fmt, r0, r1, k, fNEff, rhs,
+                                        outWork);
+                            } else {
+                                VectorGemmKernels.runLeftBatchedF256(
+                                        seg, startByte, rowBytes, fmt, r0, r1, k, fNEff, rhs,
+                                        outWork);
+                            }
+                        } else {
+                            runLeftRows(
+                                    seg, startByte, rowBytes, fmt, r0, r1, k, n, rhs, fSub,
+                                    outWork);
+                        }
+                    });
+        } else if (useBatchedBroadcast) {
+            if (HAS_AVX512) {
+                VectorGemmKernels.runLeftBatchedF512(
+                        seg, startByte, rowBytes, fmt, 0, m, k, nEff, rhs, outWork);
+            } else {
+                VectorGemmKernels.runLeftBatchedF256(
+                        seg, startByte, rowBytes, fmt, 0, m, k, nEff, rhs, outWork);
+            }
         } else {
-            runLeftRows(seg, startByte, rowBytes, fmt, 0, m, k, n, rhs, colSubSums, out);
+            runLeftRows(seg, startByte, rowBytes, fmt, 0, m, k, n, rhs, colSubSums, outWork);
+        }
+
+        float[] out;
+        if (nEff == n) {
+            out = outWork;
+        } else {
+            out = new float[m * n];
+            for (int r = 0; r < m; r++) {
+                System.arraycopy(outWork, r * nEff, out, r * n, n);
+            }
         }
 
         Tensor res = Tensor.fromUnique(DType.FLOAT, out, m, n);
@@ -282,21 +568,19 @@ public final class VectorTensorBackend implements TensorBackend {
         float[] out = new float[m * n];
         long work = (long) m * (long) n * (long) k;
         if (work >= PARALLEL_WORK_THRESHOLD && n >= 64) {
-            int chunks = Math.min(n, Math.max(1, ForkJoinPool.getCommonPoolParallelism() * 2));
-            int chunkSize = (n + chunks - 1) / chunks;
             final float[][] fSub = rowSubSums;
-            ForkJoinPool.commonPool()
-                    .submit(() ->
-                            IntStream.range(0, chunks)
-                                    .parallel()
-                                    .forEach(c -> {
-                                        int c0 = c * chunkSize;
-                                        int c1 = Math.min(n, c0 + chunkSize);
-                                        runTransposedCols(
-                                                seg, startByte, rowBytes, fmt, c0, c1, m, k, n,
-                                                aFloat, fSub, out);
-                                    }))
-                    .join();
+            SpinPool.INSTANCE.run(
+                    SpinPool.INSTANCE.decodeThreads(),
+                    (wid, active) -> {
+                        int chunk = (n + active - 1) / active;
+                        int c0 = Math.min(n, wid * chunk);
+                        int c1 = Math.min(n, c0 + chunk);
+                        if (c0 < c1) {
+                            runTransposedCols(
+                                    seg, startByte, rowBytes, fmt, c0, c1, m, k, n, aFloat, fSub,
+                                    out);
+                        }
+                    });
         } else {
             runTransposedCols(
                     seg, startByte, rowBytes, fmt, 0, n, m, k, n, aFloat, rowSubSums, out);
@@ -420,9 +704,7 @@ public final class VectorTensorBackend implements TensorBackend {
         };
     }
 
-    // ================================================================ AVX-512 (512-bit) kernels
-    // Every hot loop stays fully self-contained (zero Vector parameters/returns) so HotSpot C2
-    // keeps all ByteVector/FloatVector values in ZMM registers with zero vector boxing.
+    // ================================================================ AVX-512 (512-bit) GEMV
 
     private static float dotQ4K_F512(
             MemorySegment seg,
@@ -461,8 +743,7 @@ public final class VectorTensorBackend implements TensorBackend {
             long qOff = off + 16L;
             int xb = xOff + b * 256;
             for (int c = 0; c < 4; c++) {
-                int sLo;
-                int sHi;
+                int sLo, sHi;
                 if (c == 0) {
                     sLo = sc03 & 63;
                     sHi = (sc03 >>> 8) & 63;
@@ -564,21 +845,23 @@ public final class VectorTensorBackend implements TensorBackend {
                                                     .lanewise(VectorOperators.LSHL, 4))
                                     .sub(sub32);
 
-                    FloatVector f1 = (FloatVector) q1b.convertShape(VectorOperators.B2F, F512, 0);
-                    FloatVector f2 = (FloatVector) q2b.convertShape(VectorOperators.B2F, F512, 0);
-                    FloatVector f3 = (FloatVector) q3b.convertShape(VectorOperators.B2F, F512, 0);
-                    FloatVector f4 = (FloatVector) q4b.convertShape(VectorOperators.B2F, F512, 0);
-
                     int idx = xh + lBase;
-                    FloatVector x0 = FloatVector.fromArray(F512, x, idx);
-                    FloatVector x2 = FloatVector.fromArray(F512, x, idx + 32);
-                    FloatVector x4 = FloatVector.fromArray(F512, x, idx + 64);
-                    FloatVector x6 = FloatVector.fromArray(F512, x, idx + 96);
-
-                    totalAcc = f1.mul(x0).fma(FloatVector.broadcast(F512, d0), totalAcc);
-                    totalAcc = f2.mul(x2).fma(FloatVector.broadcast(F512, d2), totalAcc);
-                    totalAcc = f3.mul(x4).fma(FloatVector.broadcast(F512, d4), totalAcc);
-                    totalAcc = f4.mul(x6).fma(FloatVector.broadcast(F512, d6), totalAcc);
+                    totalAcc =
+                            ((FloatVector) q1b.convertShape(VectorOperators.B2F, F512, 0))
+                                    .mul(FloatVector.fromArray(F512, x, idx))
+                                    .fma(FloatVector.broadcast(F512, d0), totalAcc);
+                    totalAcc =
+                            ((FloatVector) q2b.convertShape(VectorOperators.B2F, F512, 0))
+                                    .mul(FloatVector.fromArray(F512, x, idx + 32))
+                                    .fma(FloatVector.broadcast(F512, d2), totalAcc);
+                    totalAcc =
+                            ((FloatVector) q3b.convertShape(VectorOperators.B2F, F512, 0))
+                                    .mul(FloatVector.fromArray(F512, x, idx + 64))
+                                    .fma(FloatVector.broadcast(F512, d4), totalAcc);
+                    totalAcc =
+                            ((FloatVector) q4b.convertShape(VectorOperators.B2F, F512, 0))
+                                    .mul(FloatVector.fromArray(F512, x, idx + 96))
+                                    .fma(FloatVector.broadcast(F512, d6), totalAcc);
                 }
             }
         }
@@ -626,8 +909,7 @@ public final class VectorTensorBackend implements TensorBackend {
             long qOff = off + 48L;
             int xb = xOff + b * 256;
             for (int c = 0; c < 4; c++) {
-                int sLo;
-                int sHi;
+                int sLo, sHi;
                 if (c == 0) {
                     sLo = sc03 & 63;
                     sHi = (sc03 >>> 8) & 63;
@@ -684,13 +966,14 @@ public final class VectorTensorBackend implements TensorBackend {
                                         .or(hiHi1)
                                         .convertShape(VectorOperators.B2F, F512, 0);
 
-                FloatVector x0 = FloatVector.fromArray(F512, x, xBase);
-                FloatVector x1 = FloatVector.fromArray(F512, x, xBase + 16);
-                FloatVector x2 = FloatVector.fromArray(F512, x, xBase + 32);
-                FloatVector x3 = FloatVector.fromArray(F512, x, xBase + 48);
-
-                FloatVector pLo = qLo0.fma(x0, qLo1.mul(x1));
-                FloatVector pHi = qHi0.fma(x2, qHi1.mul(x3));
+                FloatVector pLo =
+                        qLo0.fma(
+                                FloatVector.fromArray(F512, x, xBase),
+                                qLo1.mul(FloatVector.fromArray(F512, x, xBase + 16)));
+                FloatVector pHi =
+                        qHi0.fma(
+                                FloatVector.fromArray(F512, x, xBase + 32),
+                                qHi1.mul(FloatVector.fromArray(F512, x, xBase + 48)));
                 acc = pLo.fma(FloatVector.broadcast(F512, d * sLo), acc);
                 acc = pHi.fma(FloatVector.broadcast(F512, d * sHi), acc);
             }
@@ -753,215 +1036,7 @@ public final class VectorTensorBackend implements TensorBackend {
         return sumLanes16(laneBuf);
     }
 
-    // ================================================================ AVX-512 Batched Prefill GEMM
-    // Dequantizes each 256-weight block ONCE into L1 float[256] and runs 4-token-unrolled AVX-512
-    // FMA across all `n` prompt tokens simultaneously (amortizing DRAM weight reads by `n`).
-
-    private static void runLeftBatchedF512(
-            MemorySegment seg,
-            long startByte,
-            long rowBytes,
-            StorageFormat fmt,
-            int r0,
-            int r1,
-            int k,
-            int n,
-            float[] rhs,
-            float[] out) {
-        int nb = k / 256;
-        boolean isQ4K = fmt == StorageFormat.Q4_K;
-        long blkBytes = isQ4K ? 144L : 210L;
-        float[] wBlk = new float[256];
-        float[] laneBuf = new float[16];
-        for (int row = r0; row < r1; row++) {
-            long rowOff = startByte + row * rowBytes;
-            int oBase = row * n;
-            Arrays.fill(out, oBase, oBase + n, 0.0f);
-            for (int b = 0; b < nb; b++) {
-                long blkOff = rowOff + b * blkBytes;
-                if (isQ4K) {
-                    dequantQ4KBlock_F512(seg, blkOff, wBlk);
-                } else {
-                    dequantQ6KBlock_F512(seg, blkOff, wBlk);
-                }
-                int xb = b * 256;
-                int col = 0;
-                for (; col + 3 < n; col += 4) {
-                    int x0 = col * k + xb;
-                    int x1 = (col + 1) * k + xb;
-                    int x2 = (col + 2) * k + xb;
-                    int x3 = (col + 3) * k + xb;
-                    FloatVector a0 = FloatVector.zero(F512);
-                    FloatVector a1 = FloatVector.zero(F512);
-                    FloatVector a2 = FloatVector.zero(F512);
-                    FloatVector a3 = FloatVector.zero(F512);
-                    for (int i = 0; i < 256; i += 16) {
-                        FloatVector wv = FloatVector.fromArray(F512, wBlk, i);
-                        a0 = wv.fma(FloatVector.fromArray(F512, rhs, x0 + i), a0);
-                        a1 = wv.fma(FloatVector.fromArray(F512, rhs, x1 + i), a1);
-                        a2 = wv.fma(FloatVector.fromArray(F512, rhs, x2 + i), a2);
-                        a3 = wv.fma(FloatVector.fromArray(F512, rhs, x3 + i), a3);
-                    }
-                    a0.intoArray(laneBuf, 0);
-                    out[oBase + col] += sumLanes16(laneBuf);
-                    a1.intoArray(laneBuf, 0);
-                    out[oBase + col + 1] += sumLanes16(laneBuf);
-                    a2.intoArray(laneBuf, 0);
-                    out[oBase + col + 2] += sumLanes16(laneBuf);
-                    a3.intoArray(laneBuf, 0);
-                    out[oBase + col + 3] += sumLanes16(laneBuf);
-                }
-                for (; col < n; col++) {
-                    int xc = col * k + xb;
-                    FloatVector a0 = FloatVector.zero(F512);
-                    for (int i = 0; i < 256; i += 16) {
-                        a0 =
-                                FloatVector.fromArray(F512, wBlk, i)
-                                        .fma(FloatVector.fromArray(F512, rhs, xc + i), a0);
-                    }
-                    a0.intoArray(laneBuf, 0);
-                    out[oBase + col] += sumLanes16(laneBuf);
-                }
-            }
-        }
-    }
-
-    private static void dequantQ4KBlock_F512(MemorySegment seg, long off, float[] out) {
-        ByteVector mask0F = ByteVector.broadcast(B128, (byte) 0x0F);
-        float d = Float16.toFloat(seg.get(SHORT_LE, off));
-        float dmin = Float16.toFloat(seg.get(SHORT_LE, off + 2L));
-        int sc03 = seg.get(INT_LE, off + 4L);
-        int sc47 = seg.get(INT_LE, off + 8L);
-        int sc8b = seg.get(INT_LE, off + 12L);
-        long qOff = off + 16L;
-        for (int c = 0; c < 4; c++) {
-            int sLo;
-            int sHi;
-            int mLo;
-            int mHi;
-            if (c == 0) {
-                sLo = sc03 & 63;
-                sHi = (sc03 >>> 8) & 63;
-                mLo = sc47 & 63;
-                mHi = (sc47 >>> 8) & 63;
-            } else if (c == 1) {
-                sLo = (sc03 >>> 16) & 63;
-                sHi = (sc03 >>> 24) & 63;
-                mLo = (sc47 >>> 16) & 63;
-                mHi = (sc47 >>> 24) & 63;
-            } else if (c == 2) {
-                sLo = (sc8b & 15) | ((sc03 >>> 2) & 48);
-                sHi = ((sc8b >>> 8) & 15) | ((sc03 >>> 10) & 48);
-                mLo = ((sc8b >>> 4) & 15) | ((sc47 >>> 2) & 48);
-                mHi = ((sc8b >>> 12) & 15) | ((sc47 >>> 10) & 48);
-            } else {
-                sLo = ((sc8b >>> 16) & 15) | ((sc03 >>> 18) & 48);
-                sHi = ((sc8b >>> 24) & 15) | ((sc03 >>> 26) & 48);
-                mLo = ((sc8b >>> 20) & 15) | ((sc47 >>> 18) & 48);
-                mHi = ((sc8b >>> 28) & 15) | ((sc47 >>> 26) & 48);
-            }
-            FloatVector vdLo = FloatVector.broadcast(F512, d * sLo);
-            FloatVector vmLo = FloatVector.broadcast(F512, -dmin * mLo);
-            FloatVector vdHi = FloatVector.broadcast(F512, d * sHi);
-            FloatVector vmHi = FloatVector.broadcast(F512, -dmin * mHi);
-            long qBase = qOff + c * 32L;
-            ByteVector qb0 = ByteVector.fromMemorySegment(B128, seg, qBase, LE);
-            ByteVector qb1 = ByteVector.fromMemorySegment(B128, seg, qBase + 16L, LE);
-            int dst = c * 64;
-            ((FloatVector) qb0.and(mask0F).convertShape(VectorOperators.B2F, F512, 0))
-                    .fma(vdLo, vmLo)
-                    .intoArray(out, dst);
-            ((FloatVector) qb1.and(mask0F).convertShape(VectorOperators.B2F, F512, 0))
-                    .fma(vdLo, vmLo)
-                    .intoArray(out, dst + 16);
-            ((FloatVector)
-                            qb0.lanewise(VectorOperators.LSHR, 4)
-                                    .and(mask0F)
-                                    .convertShape(VectorOperators.B2F, F512, 0))
-                    .fma(vdHi, vmHi)
-                    .intoArray(out, dst + 32);
-            ((FloatVector)
-                            qb1.lanewise(VectorOperators.LSHR, 4)
-                                    .and(mask0F)
-                                    .convertShape(VectorOperators.B2F, F512, 0))
-                    .fma(vdHi, vmHi)
-                    .intoArray(out, dst + 48);
-        }
-    }
-
-    private static void dequantQ6KBlock_F512(MemorySegment seg, long off, float[] out) {
-        ByteVector mask0F = ByteVector.broadcast(B128, (byte) 0x0F);
-        ByteVector mask03 = ByteVector.broadcast(B128, (byte) 0x03);
-        ByteVector sub32 = ByteVector.broadcast(B128, (byte) 32);
-        float d = Float16.toFloat(seg.get(SHORT_LE, off + 208L));
-        for (int half = 0; half < 2; half++) {
-            long qlOff = off + half * 64L;
-            long qhOff = off + 128L + half * 32L;
-            long scOff = off + 192L + half * 8L;
-            int outHalf = half * 128;
-            for (int is = 0; is < 2; is++) {
-                FloatVector d0 =
-                        FloatVector.broadcast(F512, d * seg.get(ValueLayout.JAVA_BYTE, scOff + is));
-                FloatVector d2 =
-                        FloatVector.broadcast(
-                                F512, d * seg.get(ValueLayout.JAVA_BYTE, scOff + is + 2));
-                FloatVector d4 =
-                        FloatVector.broadcast(
-                                F512, d * seg.get(ValueLayout.JAVA_BYTE, scOff + is + 4));
-                FloatVector d6 =
-                        FloatVector.broadcast(
-                                F512, d * seg.get(ValueLayout.JAVA_BYTE, scOff + is + 6));
-                int lBase = is * 16;
-                ByteVector ql0 = ByteVector.fromMemorySegment(B128, seg, qlOff + lBase, LE);
-                ByteVector ql1 = ByteVector.fromMemorySegment(B128, seg, qlOff + lBase + 32L, LE);
-                ByteVector qh = ByteVector.fromMemorySegment(B128, seg, qhOff + lBase, LE);
-
-                ByteVector q1b =
-                        ql0.and(mask0F)
-                                .or(qh.and(mask03).lanewise(VectorOperators.LSHL, 4))
-                                .sub(sub32);
-                ByteVector q2b =
-                        ql1.and(mask0F)
-                                .or(
-                                        qh.lanewise(VectorOperators.LSHR, 2)
-                                                .and(mask03)
-                                                .lanewise(VectorOperators.LSHL, 4))
-                                .sub(sub32);
-                ByteVector q3b =
-                        ql0.lanewise(VectorOperators.LSHR, 4)
-                                .and(mask0F)
-                                .or(
-                                        qh.lanewise(VectorOperators.LSHR, 4)
-                                                .and(mask03)
-                                                .lanewise(VectorOperators.LSHL, 4))
-                                .sub(sub32);
-                ByteVector q4b =
-                        ql1.lanewise(VectorOperators.LSHR, 4)
-                                .and(mask0F)
-                                .or(
-                                        qh.lanewise(VectorOperators.LSHR, 6)
-                                                .and(mask03)
-                                                .lanewise(VectorOperators.LSHL, 4))
-                                .sub(sub32);
-
-                int idx = outHalf + lBase;
-                ((FloatVector) q1b.convertShape(VectorOperators.B2F, F512, 0))
-                        .mul(d0)
-                        .intoArray(out, idx);
-                ((FloatVector) q2b.convertShape(VectorOperators.B2F, F512, 0))
-                        .mul(d2)
-                        .intoArray(out, idx + 32);
-                ((FloatVector) q3b.convertShape(VectorOperators.B2F, F512, 0))
-                        .mul(d4)
-                        .intoArray(out, idx + 64);
-                ((FloatVector) q4b.convertShape(VectorOperators.B2F, F512, 0))
-                        .mul(d6)
-                        .intoArray(out, idx + 96);
-            }
-        }
-    }
-
-    // ================================================================ AVX2 (256-bit) kernels
+    // ================================================================ AVX2 (256-bit) GEMV
 
     private static float dotQ4K_F256(
             MemorySegment seg,
@@ -999,8 +1074,7 @@ public final class VectorTensorBackend implements TensorBackend {
             long qOff = off + 16L;
             int xb = xOff + b * 256;
             for (int c = 0; c < 4; c++) {
-                int sLo;
-                int sHi;
+                int sLo, sHi;
                 if (c == 0) {
                     sLo = sc03 & 63;
                     sHi = (sc03 >>> 8) & 63;
@@ -1070,48 +1144,71 @@ public final class VectorTensorBackend implements TensorBackend {
                         ByteVector ql1 =
                                 ByteVector.fromMemorySegment(B64, seg, qlOff + l + 32L, LE);
                         ByteVector qh = ByteVector.fromMemorySegment(B64, seg, qhOff + l, LE);
-                        ByteVector q1b =
-                                ql0.and(mask0F)
-                                        .or(qh.and(mask03).lanewise(VectorOperators.LSHL, 4))
-                                        .sub(sub32);
-                        ByteVector q2b =
-                                ql1.and(mask0F)
-                                        .or(
-                                                qh.lanewise(VectorOperators.LSHR, 2)
-                                                        .and(mask03)
-                                                        .lanewise(VectorOperators.LSHL, 4))
-                                        .sub(sub32);
-                        ByteVector q3b =
-                                ql0.lanewise(VectorOperators.LSHR, 4)
-                                        .and(mask0F)
-                                        .or(
-                                                qh.lanewise(VectorOperators.LSHR, 4)
-                                                        .and(mask03)
-                                                        .lanewise(VectorOperators.LSHL, 4))
-                                        .sub(sub32);
-                        ByteVector q4b =
-                                ql1.lanewise(VectorOperators.LSHR, 4)
-                                        .and(mask0F)
-                                        .or(
-                                                qh.lanewise(VectorOperators.LSHR, 6)
-                                                        .and(mask03)
-                                                        .lanewise(VectorOperators.LSHL, 4))
-                                        .sub(sub32);
                         int idx = xh + l;
                         acc =
-                                ((FloatVector) q1b.convertShape(VectorOperators.B2F, F256, 0))
+                                ((FloatVector)
+                                                ql0.and(mask0F)
+                                                        .or(
+                                                                qh.and(mask03)
+                                                                        .lanewise(
+                                                                                VectorOperators
+                                                                                        .LSHL,
+                                                                                4))
+                                                        .sub(sub32)
+                                                        .convertShape(VectorOperators.B2F, F256, 0))
                                         .mul(FloatVector.fromArray(F256, x, idx))
                                         .fma(d0, acc);
                         acc =
-                                ((FloatVector) q2b.convertShape(VectorOperators.B2F, F256, 0))
+                                ((FloatVector)
+                                                ql1.and(mask0F)
+                                                        .or(
+                                                                qh.lanewise(
+                                                                                VectorOperators
+                                                                                        .LSHR,
+                                                                                2)
+                                                                        .and(mask03)
+                                                                        .lanewise(
+                                                                                VectorOperators
+                                                                                        .LSHL,
+                                                                                4))
+                                                        .sub(sub32)
+                                                        .convertShape(VectorOperators.B2F, F256, 0))
                                         .mul(FloatVector.fromArray(F256, x, idx + 32))
                                         .fma(d2, acc);
                         acc =
-                                ((FloatVector) q3b.convertShape(VectorOperators.B2F, F256, 0))
+                                ((FloatVector)
+                                                ql0.lanewise(VectorOperators.LSHR, 4)
+                                                        .and(mask0F)
+                                                        .or(
+                                                                qh.lanewise(
+                                                                                VectorOperators
+                                                                                        .LSHR,
+                                                                                4)
+                                                                        .and(mask03)
+                                                                        .lanewise(
+                                                                                VectorOperators
+                                                                                        .LSHL,
+                                                                                4))
+                                                        .sub(sub32)
+                                                        .convertShape(VectorOperators.B2F, F256, 0))
                                         .mul(FloatVector.fromArray(F256, x, idx + 64))
                                         .fma(d4, acc);
                         acc =
-                                ((FloatVector) q4b.convertShape(VectorOperators.B2F, F256, 0))
+                                ((FloatVector)
+                                                ql1.lanewise(VectorOperators.LSHR, 4)
+                                                        .and(mask0F)
+                                                        .or(
+                                                                qh.lanewise(
+                                                                                VectorOperators
+                                                                                        .LSHR,
+                                                                                6)
+                                                                        .and(mask03)
+                                                                        .lanewise(
+                                                                                VectorOperators
+                                                                                        .LSHL,
+                                                                                4))
+                                                        .sub(sub32)
+                                                        .convertShape(VectorOperators.B2F, F256, 0))
                                         .mul(FloatVector.fromArray(F256, x, idx + 96))
                                         .fma(d6, acc);
                     }
@@ -1160,8 +1257,7 @@ public final class VectorTensorBackend implements TensorBackend {
             long qOff = off + 48L;
             int xb = xOff + b * 256;
             for (int c = 0; c < 4; c++) {
-                int sLo;
-                int sHi;
+                int sLo, sHi;
                 if (c == 0) {
                     sLo = sc03 & 63;
                     sHi = (sc03 >>> 8) & 63;

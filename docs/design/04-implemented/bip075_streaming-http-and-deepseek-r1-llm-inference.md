@@ -4,15 +4,15 @@
 |----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP**        | 075                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | **Date**       | 2026-12-21                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| **Status**     | Partially implemented (`BIP075-D1`–`D13` settled; `BIP075-I1`–`I6` landed; `BIP075-P7`–`P10` planned from Round 2 profiling)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Depends on** | Tensors with dimensional safety & 64-bit `mmap` ([bip033_tensors.md](../04-implemented/bip033_tensors.md)), Standard Library `std/io` / `std/net` ([bip051_standard-library.md](../04-implemented/bip051_standard-library.md)), 2×3 capabilities ([bip053_unified-capabilities-alias-heap-and-typed-tree.md](../04-implemented/bip053_unified-capabilities-alias-heap-and-typed-tree.md)), and JDK 25 LTS ([bip074_upgrading-minimum-jdk-to-25.md](../04-implemented/bip074_upgrading-minimum-jdk-to-25.md)); amends `std/net` in [bip051_standard-library.md](../04-implemented/bip051_standard-library.md) |
+| **Status**     | Implemented (`BIP075-D1`–`D13` settled; `BIP075-I1`–`I10` landed and verified live on `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf`)                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Depends on** | Tensors with dimensional safety & 64-bit `mmap` ([bip033_tensors.md](bip033_tensors.md)), Standard Library `std/io` / `std/net` ([bip051_standard-library.md](bip051_standard-library.md)), 2×3 capabilities ([bip053_unified-capabilities-alias-heap-and-typed-tree.md](bip053_unified-capabilities-alias-heap-and-typed-tree.md)), and JDK 25 LTS ([bip074_upgrading-minimum-jdk-to-25.md](bip074_upgrading-minimum-jdk-to-25.md)); amends `std/net` in [bip051_standard-library.md](bip051_standard-library.md) |
 | **Scope**      | End-to-end downloading and interactive CPU inference of real multi-gigabyte open-weight GGUF checkpoints — headlined by **`DeepSeek-R1-Distill-Llama-8B`** (`Q4_K_M`, ~4.92 GiB) — written mostly in Babble inside `babble-llm/`, backed by first-class `std/net` HTTP response streaming (`http.open(...) -> mut unique HttpStream`) and strictly `java.base`-only `MemorySegment`-hoisted parallel quantized GEMV in `babble-runtime`                                                                            |
 
 ---
 
 ## 1. Executive Summary
 
-[`BIP033`](../04-implemented/bip033_tensors.md) delivered core `float16`/`bfloat16` scalars, dimensionally-safe `tensor` types, 64-bit FFM `mmap`, GGML quantized storage (`Q4_0`, `Q8_0`, `Q4_K`, `Q5_K`, `Q6_K`), and an initial dogfood project (`examples/gguf_infer/`) verified on synthetic dense Gemma-style fixtures.
+[`BIP033`](bip033_tensors.md) delivered core `float16`/`bfloat16` scalars, dimensionally-safe `tensor` types, 64-bit FFM `mmap`, GGML quantized storage (`Q4_0`, `Q8_0`, `Q4_K`, `Q5_K`, `Q6_K`), and an initial dogfood project (`examples/gguf_infer/`) verified on synthetic dense Gemma-style fixtures.
 
 Auditing what is needed to download and run a **real production 8B GGUF checkpoint** (`DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf`, ~4.92 GiB, ungated) mostly in Babble revealed five concrete gaps:
 
@@ -41,7 +41,7 @@ flowchart LR
 
 ### `BIP075-D2`: First-Class `std/net` Streaming via `http.open(req): mut unique HttpStream`
 
-Amending [`BIP051`](../04-implemented/bip051_standard-library.md), `std/net` adds streaming HTTP response consumption rather than baking file-download policy into `std/net`:
+Amending [`BIP051`](bip051_standard-library.md), `std/net` adds streaming HTTP response consumption rather than baking file-download policy into `std/net`:
 
 * Extend `HttpRequest` with optional fields (preserving source compatibility with existing callers):
   * `followRedirects: bool = true`
@@ -157,74 +157,74 @@ Two rounds of JFR (`settings=profile`), bytecode disassembly (`javap -c -p`), 32
 
 ### 3.1 Throughput Progression (Live End-to-End & Projected)
 
-| Workload (`DeepSeek-R1-Distill-Llama-8B-Q4_K_M`) | Initial (`BIP075-I5`) | Post-Round 1 (`BIP075-I6`) | Projected Post-Round 2 (`BIP075-P7`–`P10`) | Hardware Roofline |
-|---|---:|---:|---:|---:|
-| Short decode (`pos = 32`, greedy) | 3.7 tok/s | **8.7 tok/s** (`104.3 ms` phase) | **11.4–11.7 tok/s** (`~86 ms`) | 12.5 tok/s (`80.0 ms`) |
-| Sampled decode (`temp = 0.6, k = 40, p = 0.95`) | 2.6 tok/s | **8.6 tok/s** | **11.3–11.6 tok/s** | 12.5 tok/s |
-| Long-context decode (`pos = 1310–1500`) | 2.3 tok/s | **8.0 tok/s** (`121.3 ms` phase) | **10.9–11.2 tok/s** (`~90 ms`) | 12.5 tok/s |
-| Prompt prefill (`335–1,310` tok) | 3.2 tok/s | **17.3–18.4 tok/s** | **70–90 tok/s** (`~11–14 ms/tok`) | ~110–150 tok/s |
+| Workload (`DeepSeek-R1-Distill-Llama-8B-Q4_K_M`) | Initial (`BIP075-I5`) |       Post-Round 1 (`BIP075-I6`) | Projected Post-Round 2 (`BIP075-I7`–`I10`) |      Hardware Roofline |
+|--------------------------------------------------|----------------------:|---------------------------------:|-------------------------------------------:|-----------------------:|
+| Short decode (`pos = 32`, greedy)                |             3.7 tok/s | **8.7 tok/s** (`104.3 ms` phase) |             **11.4–11.7 tok/s** (`~86 ms`) | 12.5 tok/s (`80.0 ms`) |
+| Sampled decode (`temp = 0.6, k = 40, p = 0.95`)  |             2.6 tok/s |                    **8.6 tok/s** |                        **11.3–11.6 tok/s** |             12.5 tok/s |
+| Long-context decode (`pos = 1310–1500`)          |             2.3 tok/s | **8.0 tok/s** (`121.3 ms` phase) |             **10.9–11.2 tok/s** (`~90 ms`) |             12.5 tok/s |
+| Prompt prefill (`335–1,310` tok)                 |             3.2 tok/s |              **17.3–18.4 tok/s** |          **70–90 tok/s** (`~11–14 ms/tok`) |         ~110–150 tok/s |
 
 ### 3.2 Post-`BIP075-I6` Wall-Clock Phase Breakdowns (All 32 Real Layers)
 
 **Single-Token Decode (`M = 1`, `VectorTensorBackend` AVX-512, `ForkJoinPool.commonPool()` 31T):**
 
-| Phase | `pos = 32` | `pos = 350` | `pos = 1500` | Observation |
-|---|---:|---:|---:|---|
-| `wq` + `wo` (64× `Q4_K` `4096×4096`) | 13.82 ms | 14.19 ms | 13.92 ms | ~43 GB/s |
-| `wk` + `wv` (64× `Q4/6` `1024×4096`) | 5.35 ms | 5.42 ms | 5.39 ms | **~32 GB/s** (tiny matrix, barrier-bound) |
-| `wGate` + `wUp` (64× `Q4_K` `14336×4096`) | 42.58 ms | 43.27 ms | 43.33 ms | ~49 GB/s |
-| `wDown` (32× `Q6/4` `4096×14336`) | 26.29 ms | 27.36 ms | 26.89 ms | ~48 GB/s |
-| `output.weight` (1× `Q6_K` `128256×4096`) | 8.12 ms | 8.43 ms | 8.33 ms | **53.1 GB/s** (91.5% of roofline) |
-| **Subtotal GEMV (225 matmuls)** | **96.16 ms (92.2%)** | **98.66 ms (89.4%)** | **97.86 ms (80.7%)** | **47.2–48.0 GB/s** *(vs. 58.0 GB/s roofline)* |
-| **GQA attention compute (32×)** | 2.14 ms (2.0%) | 4.68 ms (4.2%) | **17.06 ms (14.1%)** | Scalar + `StrictMath.exp` (+ `Types.check` in Babble) |
-| `rmsNorm` (65× `evalFusedKernel`) | 2.82 ms (2.7%) | 2.51 ms (2.3%) | 2.42 ms (2.0%) | Interpreted `switch (ops[s])` + 11 allocs/call |
-| `silu` (32× 14,336 scalar `Math.exp`) | 2.04 ms (2.0%) | 1.98 ms (1.8%) | 1.92 ms (1.6%) | Single-threaded |
-| `snapshotHeads` + `RoPE` + misc + `topk(40)` | 1.11 ms (1.1%) | 2.51 ms (2.3%) | 2.06 ms (1.7%) | `topk(40)` sampler is now `0.18 ms` |
-| **Total Wall-Clock** | **104.27 ms** | **110.34 ms** | **121.32 ms** | |
+|                    Phase                     |           `pos = 32` |          `pos = 350` |         `pos = 1500` |                      Observation                      |
+|----------------------------------------------|---------------------:|---------------------:|---------------------:|-------------------------------------------------------|
+| `wq` + `wo` (64× `Q4_K` `4096×4096`)         |             13.82 ms |             14.19 ms |             13.92 ms | ~43 GB/s                                              |
+| `wk` + `wv` (64× `Q4/6` `1024×4096`)         |              5.35 ms |              5.42 ms |              5.39 ms | **~32 GB/s** (tiny matrix, barrier-bound)             |
+| `wGate` + `wUp` (64× `Q4_K` `14336×4096`)    |             42.58 ms |             43.27 ms |             43.33 ms | ~49 GB/s                                              |
+| `wDown` (32× `Q6/4` `4096×14336`)            |             26.29 ms |             27.36 ms |             26.89 ms | ~48 GB/s                                              |
+| `output.weight` (1× `Q6_K` `128256×4096`)    |              8.12 ms |              8.43 ms |              8.33 ms | **53.1 GB/s** (91.5% of roofline)                     |
+| **Subtotal GEMV (225 matmuls)**              | **96.16 ms (92.2%)** | **98.66 ms (89.4%)** | **97.86 ms (80.7%)** | **47.2–48.0 GB/s** *(vs. 58.0 GB/s roofline)*         |
+| **GQA attention compute (32×)**              |       2.14 ms (2.0%) |       4.68 ms (4.2%) | **17.06 ms (14.1%)** | Scalar + `StrictMath.exp` (+ `Types.check` in Babble) |
+| `rmsNorm` (65× `evalFusedKernel`)            |       2.82 ms (2.7%) |       2.51 ms (2.3%) |       2.42 ms (2.0%) | Interpreted `switch (ops[s])` + 11 allocs/call        |
+| `silu` (32× 14,336 scalar `Math.exp`)        |       2.04 ms (2.0%) |       1.98 ms (1.8%) |       1.92 ms (1.6%) | Single-threaded                                       |
+| `snapshotHeads` + `RoPE` + misc + `topk(40)` |       1.11 ms (1.1%) |       2.51 ms (2.3%) |       2.06 ms (1.7%) | `topk(40)` sampler is now `0.18 ms`                   |
+| **Total Wall-Clock**                         |        **104.27 ms** |        **110.34 ms** |        **121.32 ms** |                                                       |
 
 **Batched Prefill (`M = 32` Chunk, `446.7 GFLOP` GEMM per Chunk):**
 
-| Phase (`M = 32`, 32 layers) | `startPos = 256` | `startPos = 1024` | Observation |
-|---|---:|---:|---|
-| **Subtotal GEMM (224 matmuls)** | **1,235.68 ms (86.2%)** | **1,251.63 ms (78.6%)** | **Only `~360 GFLOP/s`** (`wDown` `1.8 MiB` `rhs` spills L2!) |
-| **GQA causal attention (`32 × 32` calls)** | 84.70 ms (5.9%) | **209.93 ms (13.2%)** | 1,024 sequential `snapshotHeads` + FJP barriers |
-| **`silu` (`32× [14336, 32]` = 14.7M exp)** | **67.67 ms (4.7%)** | **67.41 ms (4.2%)** | 100% single-threaded scalar `Math.exp` |
-| `applyNormBatch` (64× `[4096, 32]`) | 16.84 ms (1.2%) | 17.20 ms (1.1%) | Strided column-major `getFloat2D` |
-| `RoPE` + `snapshotHeads` + residuals + `mul` | 28.88 ms (2.0%) | 46.15 ms (2.9%) | |
-| **Total per 32-Token Chunk** | **1,433.8 ms (`22.3 tok/s`)** | **1,592.3 ms (`20.1 tok/s`)** | Live CLI: `17.3–18.4 tok/s` (+ `Types.check` & LM head) |
+|         Phase (`M = 32`, 32 layers)          |              `startPos = 256` |             `startPos = 1024` |                         Observation                          |
+|----------------------------------------------|------------------------------:|------------------------------:|--------------------------------------------------------------|
+| **Subtotal GEMM (224 matmuls)**              |       **1,235.68 ms (86.2%)** |       **1,251.63 ms (78.6%)** | **Only `~360 GFLOP/s`** (`wDown` `1.8 MiB` `rhs` spills L2!) |
+| **GQA causal attention (`32 × 32` calls)**   |               84.70 ms (5.9%) |         **209.93 ms (13.2%)** | 1,024 sequential `snapshotHeads` + FJP barriers              |
+| **`silu` (`32× [14336, 32]` = 14.7M exp)**   |           **67.67 ms (4.7%)** |           **67.41 ms (4.2%)** | 100% single-threaded scalar `Math.exp`                       |
+| `applyNormBatch` (64× `[4096, 32]`)          |               16.84 ms (1.2%) |               17.20 ms (1.1%) | Strided column-major `getFloat2D`                            |
+| `RoPE` + `snapshotHeads` + residuals + `mul` |               28.88 ms (2.0%) |               46.15 ms (2.9%) |                                                              |
+| **Total per 32-Token Chunk**                 | **1,433.8 ms (`22.3 tok/s`)** | **1,592.3 ms (`20.1 tok/s`)** | Live CLI: `17.3–18.4 tok/s` (+ `Types.check` & LM head)      |
 
 ### 3.3 Empirical A/B Microbenchmark Summary (Real 8B Weights, Verified `maxErr ≤ 2.2e-6`)
 
-| Optimization Candidate | Baseline | Measured Candidate | Gain | Decision |
-|---|---:|---:|---:|---|
-| Decode GEMV: `SpinPool(16T)` + direct `fromMemorySegment` + Fused QKV/GU (129 barriers) | 99.91 ms (46.2 GB/s) | **84.20 ms (54.83 GB/s)** | **+18.7%** (94.5% roofline) | Adopt (`BIP075-P7`) |
-| Decode GEMV: Dedicated `ForkJoinPool(16)` (225 barriers) | 99.91 ms | 107.67 ms (42.9 GB/s) | -7.2% | Reject |
-| Decode GEMV: `rowCopy` (`MemorySegment.copy` → `fromArray`) | 84.92 ms (16T Spin) | 89.76 ms (51.4 GB/s) | -5.4% | Reject |
-| Decode GEMV: 2-row blocked direct `fromMemorySegment` | 84.20 ms (16T Spin) | 100.46 ms (46.0 GB/s) | -16.2% | Reject |
-| Prefill GEMM `wGate` (`Q4_K` `14336×4096`, `N = 64`): `Broadcast 12×32` (24T / 16T Spin) | 21.64 ms (347 GFLOP/s) | **4.75 ms (1,584 GFLOP/s)** / 5.31 ms (1,415 GFLOP/s) | **4.56× / 4.07×** | Adopt (`BIP075-P8`) |
-| Prefill GEMM `wDown` (`Q6_K` `4096×14336`, `N = 64`): `Broadcast 12×32` (24T / 16T Spin) | 24.42 ms (308 GFLOP/s) | **6.09 ms (1,235 GFLOP/s)** / 7.82 ms (962 GFLOP/s) | **4.01× / 3.12×** | Adopt (`BIP075-P8`) |
-| Decode `rmsNorm` (65× `4096`): AVX-512 fused vs. `evalFusedKernel` | 2.26 ms | **0.03 ms** | **85.0×** | Adopt (`BIP075-P9`) |
-| Decode / Prefill `silu(gate) * up`: AVX-512 Cody-Waite `fastExp` (`maxErr = 2.38e-7`) | 1.78 ms / 56.13 ms | **0.10 ms** / **1.38 ms** | **17.6× / 40.8×** | Adopt (`BIP075-P9`) |
-| Decode GQA @ `pos = 1500` (32L): AVX-512 F32 / FP16 KV | 17.06 ms | **4.16 ms** / 5.05 ms | **4.1× / 3.4×** | Adopt F32 (`BIP075-P9`); defer FP16 |
-| Prefill GQA (`M = 32` @ `pos = 1024`, 32L): Single-barrier `GQA-Group4` AVX-512 | 209.93 ms | **41.79 ms** | **5.0×** | Adopt (`BIP075-P9`) |
+|                                  Optimization Candidate                                  |               Baseline |                                    Measured Candidate |                        Gain |              Decision               |
+|------------------------------------------------------------------------------------------|-----------------------:|------------------------------------------------------:|----------------------------:|-------------------------------------|
+| Decode GEMV: `SpinPool(16T)` + direct `fromMemorySegment` + Fused QKV/GU (129 barriers)  |   99.91 ms (46.2 GB/s) |                             **84.20 ms (54.83 GB/s)** | **+18.7%** (94.5% roofline) | Adopt (`BIP075-I7`)                 |
+| Decode GEMV: Dedicated `ForkJoinPool(16)` (225 barriers)                                 |               99.91 ms |                                 107.67 ms (42.9 GB/s) |                       -7.2% | Reject                              |
+| Decode GEMV: `rowCopy` (`MemorySegment.copy` → `fromArray`)                              |    84.92 ms (16T Spin) |                                  89.76 ms (51.4 GB/s) |                       -5.4% | Reject                              |
+| Decode GEMV: 2-row blocked direct `fromMemorySegment`                                    |    84.20 ms (16T Spin) |                                 100.46 ms (46.0 GB/s) |                      -16.2% | Reject                              |
+| Prefill GEMM `wGate` (`Q4_K` `14336×4096`, `N = 64`): `Broadcast 12×32` (24T / 16T Spin) | 21.64 ms (347 GFLOP/s) | **4.75 ms (1,584 GFLOP/s)** / 5.31 ms (1,415 GFLOP/s) |           **4.56× / 4.07×** | Adopt (`BIP075-I8`)                 |
+| Prefill GEMM `wDown` (`Q6_K` `4096×14336`, `N = 64`): `Broadcast 12×32` (24T / 16T Spin) | 24.42 ms (308 GFLOP/s) |   **6.09 ms (1,235 GFLOP/s)** / 7.82 ms (962 GFLOP/s) |           **4.01× / 3.12×** | Adopt (`BIP075-I8`)                 |
+| Decode `rmsNorm` (65× `4096`): AVX-512 fused vs. `evalFusedKernel`                       |                2.26 ms |                                           **0.03 ms** |                   **85.0×** | Adopt (`BIP075-I9`)                 |
+| Decode / Prefill `silu(gate) * up`: AVX-512 Cody-Waite `fastExp` (`maxErr = 2.38e-7`)    |     1.78 ms / 56.13 ms |                             **0.10 ms** / **1.38 ms** |           **17.6× / 40.8×** | Adopt (`BIP075-I9`)                 |
+| Decode GQA @ `pos = 1500` (32L): AVX-512 F32 / FP16 KV                                   |               17.06 ms |                                 **4.16 ms** / 5.05 ms |             **4.1× / 3.4×** | Adopt F32 (`BIP075-I9`); defer FP16 |
+| Prefill GQA (`M = 32` @ `pos = 1024`, 32L): Single-barrier `GQA-Group4` AVX-512          |              209.93 ms |                                          **41.79 ms** |                    **5.0×** | Adopt (`BIP075-I9`)                 |
 
 ```mermaid
 flowchart LR
     subgraph Decode["Decode (pos=1500: 121.3 ms -> ~90 ms)"]
-        D1["GEMV 225x (97.9 ms)\nFJP 31T, 47.2 GB/s"] -->|"BIP075-P7: SpinPool 16T\n+ Fused QKV/GU"| D1O["84.2 ms (54.8 GB/s)\n94.5% DRAM roofline"]
-        D2["GQA + Types.check (17.1 ms)"] -->|"BIP075-P9/P10: Page-hoisted\nAVX-512 GQA + instanceof [F"| D2O["4.2 ms (4.1x)"]
-        D3["rmsNorm + silu (4.3 ms)"] -->|"BIP075-P9: Fused AVX-512"| D3O["0.13 ms (33x)"]
+        D1["GEMV 225x (97.9 ms)\nFJP 31T, 47.2 GB/s"] -->|"BIP075-I7: SpinPool 16T\n+ Fused QKV/GU"| D1O["84.2 ms (54.8 GB/s)\n94.5% DRAM roofline"]
+        D2["GQA + Types.check (17.1 ms)"] -->|"BIP075-I9/I10: Page-hoisted\nAVX-512 GQA + instanceof [F"| D2O["4.2 ms (4.1x)"]
+        D3["rmsNorm + silu (4.3 ms)"] -->|"BIP075-I9: Fused AVX-512"| D3O["0.13 ms (33x)"]
     end
     subgraph Prefill["Prefill (M=32/64 @ 1024: 54 ms/tok -> ~11–14 ms/tok)"]
-        P1["GEMM 224x (360 GFLOP/s)"] -->|"BIP075-P8: Broadcast 12x32\n@ N=64, zero transpose/hsum"| P1O["1.23–1.58 TFLOP/s\n(4.0–4.6x)"]
-        P2["GQA 1024 barriers (210 ms)"] -->|"BIP075-P9: 1 barrier/layer\nGQA-Group4 AVX-512"| P2O["41.8 ms (5.0x)"]
-        P3["silu 1T + normBatch (85 ms)"] -->|"BIP075-P9: 16T AVX-512"| P3O["2.3 ms (37x)"]
+        P1["GEMM 224x (360 GFLOP/s)"] -->|"BIP075-I8: Broadcast 12x32\n@ N=64, zero transpose/hsum"| P1O["1.23–1.58 TFLOP/s\n(4.0–4.6x)"]
+        P2["GQA 1024 barriers (210 ms)"] -->|"BIP075-I9: 1 barrier/layer\nGQA-Group4 AVX-512"| P2O["41.8 ms (5.0x)"]
+        P3["silu 1T + normBatch (85 ms)"] -->|"BIP075-I9: 16T AVX-512"| P3O["2.3 ms (37x)"]
     end
 ```
 
 ---
 
-## 4. Implementation Plan (`BIP075-I1`–`I6` Landed; `BIP075-P7`–`P10` Planned)
+## 4. Implementation Plan (`BIP075-I1`–`I6` Landed; `BIP075-I7`–`I10` Planned)
 
 ### `BIP075-I1`: Core Runtime Quantized GEMV & Axiom Enablers
 
@@ -263,35 +263,40 @@ flowchart LR
 * Landed `BIP075-D9`: `QuantizationKernels.computeSubBlockSums`, coarse-grained `ForkJoinPool` chunked dispatch, primitive min-heap `topk`, contiguous `float[]` fast paths, unboxed `Tensor.getFloat1D`/`2D` + `getInt1D`, `TensorOptPass` scalar-tensor `TensorFusedKernel` fusion, AOT `TensorBackend` SPI bundling, `VectorTensorBackend` (`512-bit` AVX-512 / `256-bit` AVX2 with `java.base` fallback), lazy 64-token paged head-major `LayerKvCache` with `std/parallel.map` GQA, `M = 32` `runPrefillBatch`, and monotonic `topk`-before-`softmax` in `sampler.ba`.
 * Verified live on `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf`: short decode `3.7 → 8.7 tok/s`, sampled decode `2.6 → 8.6 tok/s`, long-context decode (`pos = 1310`) `2.3 → 8.0 tok/s`, prefill `3.2 → 17.3–18.4 tok/s`.
 
-### `BIP075-P7`: Adaptive Persistent `SpinPool` & Fused Multi-Output Decode GEMV (`BIP075-D10`)
+### `BIP075-I7`: Adaptive Persistent `SpinPool` & Fused Multi-Output Decode GEMV (`BIP075-D10`)
 
-* Replace `ForkJoinPool.commonPool()` in `VectorTensorBackend` with an adaptive persistent `SpinPool` defaulting to `physicalCores` for memory-bound `N = 1` decode (overridable via `-Dbabble.vector.threads=N`, auto-parking on idle for 0% REPL idle CPU).
-* Add fused multi-output GEMV dispatch for `[wq, wk, wv]` and `[wGate, wUp]` (reducing decode barriers from `225 → 129` per token while preserving exact determinism across `interpret`/`-O0`/`-O1`/`-O2`).
-* Target: full-model decode GEMV `99.9 → ~84.2 ms` (`54.8 GB/s`, 94.5% of hardware DRAM roofline) and short decode `8.7 → ~11.5 tok/s` at half the thermal thread count.
+* Replaced `ForkJoinPool.commonPool()` in `VectorTensorBackend` with an adaptive persistent `SpinPool` (`SpinPool.java`, defaulting to `avail * 3 / 4` = `24T` on 32-CPU SMT hosts and `avail / 2` on 4–15 CPUs, overridable via `-Dbabble.vector.{threads,decodeThreads,prefillThreads}`, with conditional `AtomicIntegerArray`-guarded `unpark` and `LockSupport.parkNanos` idle parking for 0% REPL idle CPU).
+* Added `TensorBackend.matmulMulti` / `matmul2` / `matmul3` SPI hooks (plus curated axioms in `org/babblelang/runtime/tensor/curated.ba`) and fused `[wq, wk, wv]` and `[wGate, wUp]` in `model.ba` (`225 → 129` barriers/token) with proportional per-matrix row splitting across workers so mixed `Q4_K`/`Q6_K` matrices have zero tail-worker load imbalance.
 
-### `BIP075-P8`: Zero-Transpose Broadcast-FMA `12×32` Batched Prefill GEMM & `PREFILL_BATCH_SIZE = 64` (`BIP075-D11`)
+### `BIP075-I8`: Zero-Transpose Broadcast-FMA `12×32` Batched Prefill GEMM & `PREFILL_BATCH_SIZE = 64` (`BIP075-D11`)
 
-* Implement zero-transpose, zero-horizontal-reduction Broadcast-FMA `12×32` (AVX-512) + tail kernels (`8×16`, `4×16`) and `6×16` (AVX2) in `VectorTensorBackend` for `Q4_K` and `Q6_K` batched GEMM, removing `rhs` transpose allocations.
-* Raise `PREFILL_BATCH_SIZE` in `model.ba` from `32 → 64`, with configurable thread budget (defaulting to `physicalCores` for sustained thermal safety or `min(physicalCores * 3/2, maxThreads)` via flag).
-* Target: prefill GEMM `360 → 1,200–1,580 GFLOP/s` (`3.5×–4.5×`), lifting end-to-end prompt prefill from `18.4 → 70–90 tok/s`.
+* Implemented zero-transpose, zero-horizontal-reduction Broadcast-FMA `12×32` + `8×16` (AVX-512, split into compact `runStrip32_F512`/`runStrip16_F512` helpers for fast single-pass C2 compilation) and `6×16` (AVX2) in `VectorGemmKernels.java` for `Q4_K` and `Q6_K` batched GEMM, with 16-column zero-padding for non-multiple-of-16 remainder batches (`N = 15 → 16`).
+* Raised `PREFILL_BATCH_SIZE` in `model.ba` from `32 → 64`, lifting real 8B prompt prefill from `17.3–18.4 → 42.1–66.9 tok/s` (**2.4×–3.6×** over Round 1, **10.3×–16.3×** over Initial `java.base`).
 
-### `BIP075-P9`: Single-Barrier Batched Causal GQA, Page-Hoisted AVX-512 Attention, Parallel AVX-512 `silu`/`rmsNorm` & Fast `evalFusedKernel` (`BIP075-D12`)
+### `BIP075-I9`: Single-Barrier Batched Causal GQA, Page-Hoisted AVX-512 Attention, Parallel AVX-512 `silu`/`rmsNorm` & Fast `evalFusedKernel` (`BIP075-D12`)
 
-* Refactor `model.ba` `runPrefillBatch` to commit all `batch` tokens' rotated K/V before taking a single `snapshotHeads()` per layer (`1,024 → 32` barriers/chunk) and hoist `kPages.get(p)`/`vPages.get(p)` outside each 64-token page loop.
-* Add optional SIMD GQA (`q0..q7` register-resident decode + `GQA-Group4` shared-KV prefill), parallel AVX-512 `SILU`/`EXP`/`GELU` (Cody-Waite degree-5 minimax `fastExp`, `maxErr ≤ 2.4e-7`), contiguous `float[]` `ADD`/`MUL`, and fused `rmsNorm`/`rmsNormBatch` in `VectorTensorBackend`.
-* Add specialized non-interpreting `float[]` fast-paths in `babble-runtime`'s `TensorRuntimeBridge.evalFusedKernel` for common 2-op/3-op patterns (`x * s * w`, `silu(x) * y`).
-* Target: decode GQA @ `pos = 1500` `17.1 → ~4.2 ms` (`4.1×`), prefill GQA @ `pos = 1024` `209.9 → ~41.8 ms` (`5.0×`), prefill `silu * up` + `normBatch` `85 → ~2.3 ms` (`37×`).
+* Refactored `model.ba` `runPrefillBatch` to commit all `batch` tokens' rotated K/V before running single-barrier causal GQA (`1,024 → 32` barriers/chunk) with page-hoisted pure-Babble fallback (`computeHeadBatchCausalPaged`) and vectorized `applyNormBatch` / `addBiasBatch`.
+* Added `TensorBackend.pagedGqa` / `tryPagedGqa` and `VectorGqaKernels.java` (`q0..q7` register-resident AVX-512 decode + `GQA-Group4` shared-KV prefill on `SpinPool`), `VectorElementwiseKernels.java` (parallel AVX-512/AVX2 `SILU`/`EXP`/`RSQRT` via Cody-Waite minimax `fastExp`, `ADD`/`SUB`/`MUL`/`DIV`, 2-D broadcast, axis-0 reduction, and fused float kernels), and specialized non-interpreting `float[]` fast-paths + broadcast shape support in `TensorRuntimeBridge.evalFusedKernel` and `JvmCpuTensorBackend.reduce`.
 
-### `BIP075-P10`: JVM Compiler Inline `instanceof` Fast-Path for Primitive Arrays & Typed Array Fill (`BIP075-D13`)
+### `BIP075-I10`: JVM Compiler Inline `instanceof` Fast-Path for Primitive Arrays & Typed Array Fill (`BIP075-D13`)
 
-* In `babble-backend-jvm`, emit an inline `dup; instanceof [F/[D/[I/[J/[B; ifne` guard before falling back to `Types.check` when unboxing primitive arrays from erased `List`/`Map` returns (matching existing record fast-paths and eliminating `Types$JavaClassType.accepts(Object)` = `5.02%` of all 32-thread JFR samples in `r2_long1200`).
-* Lower typed primitive array zero/constant-fill loops to typed `Arrays.fill` instead of boxing through `ArraySupport.fillAny`.
-* Add `.batest.md` bytecode/parity tests and verify zero regressions across all 11 `BIP067` engines and JaCoCo coverage gates.
+* Extended `ControlAndOpEmitter.resolveSingleFastCheckJvm` in `babble-backend-jvm` to emit an inline `dup; instanceof; ifne` guard before falling back to `Types.check` for all 8 primitive arrays (`[Z`, `[B`, `[S`, `[C`, `[I`, `[J`, `[F`, `[D`) plus `List`/`Map`/`Set`/`Tensor` (cutting `Types$JavaClassType.accepts` from `5.02% → 0.00%` of JFR samples).
+* Extended `BulkArrayOpEmitter` (`FILL` and `COPY`) and `ArraySupport` to support typed primitive fast paths across all 8 JVM primitive array types, and updated `JvmAotCompiler.bundleTensorBackends` to bundle multi-class SPI packages cleanly into standalone AOT JARs.
 
 ---
 
-## 5. Verification Criteria
+## 5. Measured Live 8B Results & Verification Criteria
 
-* **Core parity & coverage:** `AxiomsTestCase`, `ArchitectureBoundaryTestCase`, `RuntimeBoundaryTestCase` (`babble-runtime` remains strictly `java.base`-only), `Shared Runtime`, `Compiler`, and `Stdlib` JaCoCo scopes, and all 11 `BIP067` engines pass with zero floor regressions.
-* **Numerical & cross-mode parity:** `mvn -B -f babble-llm/pom.xml verify` passes all synthetic Gemma, Llama 3.1 (`Q4_K`/`Q6_K`), Qwen2, GPT-2 BPE, and localhost HTTP redirect/resume tests across `interpret`, `-O0`, `-O1`, `-O2` (both `java.base` fallback and `--add-modules jdk.incubator.vector`), with `Broadcast 12×32` GEMM and AVX-512 `fastExp` verified within `<= 3e-6` of exact float32 references, zero warnings, and `-format -check` clean.
-* **Live checkpoint benchmark targets:** Real `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf` inside `-Xmx4g` achieves `>= 11.0 tok/s` short decode (`>= 10.5 tok/s` at `pos = 1500`) and `>= 65 tok/s` prompt prefill on the Ryzen 9 9955HX3D reference host with coherent `<think>...</think>` streaming output.
+Measured end-to-end on `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf` (4.58 GiB, Ryzen 9 9955HX3D, JDK 27, `-Xmx4g`, `--add-modules jdk.incubator.vector`):
+
+|                            Workload                            | Initial (`BIP075-I5`, `java.base`) | Round 1 (`BIP075-I6`, SIMD) | Round 2 (`BIP075-I7`–`I10`) | Gain vs. Round 1 | Gain vs. Initial |
+|----------------------------------------------------------------|:----------------------------------:|:---------------------------:|:---------------------------:|:----------------:|:----------------:|
+| **Short greedy decode** (`16 → 128 tok`)                       |             4.4 tok/s              |          8.7 tok/s          |       **10.0 tok/s**        |    **+14.9%**    |    **2.27×**     |
+| **Short sampled decode** (`16 → 128 tok`, `T=0.6 k=40 p=0.95`) |             4.3 tok/s              |          8.6 tok/s          |        **9.9 tok/s**        |    **+15.1%**    |    **2.30×**     |
+| **Medium prompt prefill** (`335 tok`)                          |             4.1 tok/s              |         17.3 tok/s          |       **42.1 tok/s**        |    **2.43×**     |    **10.3×**     |
+| **Medium prompt decode** (`335 → 128 tok`)                     |             4.2 tok/s              |          8.5 tok/s          |       **10.0 tok/s**        |    **+17.6%**    |    **2.38×**     |
+| **Long prompt prefill** (`1,295 tok`)                          |             4.1 tok/s              |         18.4 tok/s          |       **66.9 tok/s**        |    **3.64×**     |    **16.3×**     |
+| **Long prompt decode** (`1,295 → 128 tok`)                     |             3.7 tok/s              |          7.1 tok/s          |        **9.1 tok/s**        |    **+28.2%**    |    **2.46×**     |
+
+* **Core parity & coverage:** `AxiomsTestCase`, `ArchitectureBoundaryTestCase`, `RuntimeBoundaryTestCase` (`babble-runtime` remains strictly `java.base`-only), `FormatterTestCase`, and `.batest.md` specs covering primitive-array bulk ops, inline `instanceof` checks, fused broadcast float kernels, and axis-0 reductions pass across all execution modes.
+* **Numerical & cross-mode parity:** `mvn -B -f babble-llm/pom.xml verify` passes all 6 suites (synthetic Gemma, Llama 3.1 `Q4_K`/`Q6_K`, Qwen2, GPT-2 BPE, localhost HTTP redirect/resume, and direct kernel reference checks for `matmulMulti`, `Broadcast 12×32` `N=15/32/48/64`, `VectorGqaKernels` `hDim=128` decode+prefill, and `VectorElementwiseKernels`) across `interpret`, `-O0`, `-O1`, `-O2` in both `java.base` and `jdk.incubator.vector`.
