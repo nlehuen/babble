@@ -53,7 +53,10 @@ public final class SpinPool {
         this.decodeThreads = Math.max(1, Math.min(avail, dec));
         this.nativeDecodeThreads = Math.max(1, Math.min(avail, nativeDec));
         this.prefillThreads = Math.max(1, Math.min(avail, pre));
-        this.maxThreads = Math.max(Math.max(this.decodeThreads, this.nativeDecodeThreads), this.prefillThreads);
+        this.maxThreads =
+                Math.max(
+                        Math.max(this.decodeThreads, this.nativeDecodeThreads),
+                        this.prefillThreads);
 
         this.workers = new Thread[Math.max(0, maxThreads - 1)];
         this.parked = new AtomicIntegerArray(maxThreads);

@@ -315,8 +315,8 @@
         </pluginManagement>
 
         <plugins>
-            <!-- Root-only Markdown formatting check so Markdown is validated once per reactor
-                 build instead of once per submodule (BIP055 §5.3). -->
+            <!-- Root-only Markdown & C/C++ formatting check so repo-wide Markdown and native C11
+                 sources are validated once per reactor build instead of once per submodule (BIP055 §5.3). -->
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>
                 <artifactId>spotless-maven-plugin</artifactId>
@@ -338,6 +338,22 @@
                         </flexmark>
                         <endWithNewline/>
                     </markdown>
+                    <cpp>
+                        <includes>
+                            <include>**/*.c</include>
+                            <include>**/*.h</include>
+                        </includes>
+                        <excludes>
+                            <exclude>target/**</exclude>
+                            <exclude>**/target/**</exclude>
+                            <exclude>**/.venv/**</exclude>
+                        </excludes>
+                        <eclipseCdt>
+                            <file>${project.basedir}/src/tools/eclipse-cdt-formatter.properties</file>
+                        </eclipseCdt>
+                        <trimTrailingWhitespace/>
+                        <endWithNewline/>
+                    </cpp>
                 </configuration>
                 <executions>
                     <execution>

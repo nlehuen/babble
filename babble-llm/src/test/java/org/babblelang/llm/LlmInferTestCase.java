@@ -71,7 +71,8 @@ final class LlmInferTestCase {
         String o2 = evalMode("compile", 2, driver);
 
         Assertions.assertNotNull(interp);
-        Assertions.assertTrue(interp.contains("|122.0|"), "Expected static GQA+SGD=122.0: " + interp);
+        Assertions.assertTrue(
+                interp.contains("|122.0|"), "Expected static GQA+SGD=122.0: " + interp);
         Assertions.assertEquals(interp, o0, "Bit-identical logits/tokens: interpret vs -O0");
         Assertions.assertEquals(interp, o1, "Bit-identical logits/tokens: interpret vs -O1");
         Assertions.assertEquals(interp, o2, "Bit-identical logits/tokens: interpret vs -O2");
@@ -113,7 +114,8 @@ final class LlmInferTestCase {
         String o1 = evalMode("compile", 1, driver);
         String o2 = evalMode("compile", 2, driver);
 
-        // Verify BOS(0), <｜User｜>(2), hi(22), " "(space)+202(23), 6(13), <｜Assistant｜>(3), <think>(4), \n(5)
+        // Verify BOS(0), <｜User｜>(2), hi(22), " "(space)+202(23), 6(13), <｜Assistant｜>(3),
+        // <think>(4), \n(5)
         Assertions.assertTrue(
                 interp.contains("<think>\n"),
                 "Expected DeepSeek-R1 chat template & streaming UTF-8 decode: " + interp);
@@ -166,47 +168,46 @@ final class LlmInferTestCase {
         try (ServerSocket ss = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))) {
             int port = ss.getLocalPort();
             Thread server =
-                    new Thread(
-                            () -> {
-                                try {
-                                    // Request 1: /redirect -> 302 Found to /model.gguf
-                                    try (Socket s1 = ss.accept()) {
-                                        reqCount.incrementAndGet();
-                                        readHttpRequest(s1.getInputStream());
-                                        OutputStream os = s1.getOutputStream();
-                                        os.write(
-                                                ("HTTP/1.1 302 Found\r\n"
-                                                                + "Location: /model.gguf\r\n"
-                                                                + "Content-Length: 0\r\n"
-                                                                + "Connection: close\r\n\r\n")
-                                                        .getBytes(StandardCharsets.US_ASCII));
-                                        os.flush();
+                    new Thread(() -> {
+                        try {
+                            // Request 1: /redirect -> 302 Found to /model.gguf
+                            try (Socket s1 = ss.accept()) {
+                                reqCount.incrementAndGet();
+                                readHttpRequest(s1.getInputStream());
+                                OutputStream os = s1.getOutputStream();
+                                os.write(
+                                        ("HTTP/1.1 302 Found\r\n"
+                                                        + "Location: /model.gguf\r\n"
+                                                        + "Content-Length: 0\r\n"
+                                                        + "Connection: close\r\n\r\n")
+                                                .getBytes(StandardCharsets.US_ASCII));
+                                os.flush();
+                            }
+                            // Request 2: /model.gguf with Range: bytes=64- -> 206 Partial
+                            try (Socket s2 = ss.accept()) {
+                                reqCount.incrementAndGet();
+                                String req2 = readHttpRequest(s2.getInputStream());
+                                for (String line : req2.split("\r\n")) {
+                                    if (line.toLowerCase(java.util.Locale.ROOT)
+                                            .startsWith("range:")) {
+                                        seenRange.set(line.trim());
                                     }
-                                    // Request 2: /model.gguf with Range: bytes=64- -> 206 Partial
-                                    try (Socket s2 = ss.accept()) {
-                                        reqCount.incrementAndGet();
-                                        String req2 = readHttpRequest(s2.getInputStream());
-                                        for (String line : req2.split("\r\n")) {
-                                            if (line.toLowerCase(java.util.Locale.ROOT)
-                                                    .startsWith("range:")) {
-                                                seenRange.set(line.trim());
-                                            }
-                                        }
-                                        int rem = payload.length - split;
-                                        OutputStream os = s2.getOutputStream();
-                                        os.write(
-                                                ("HTTP/1.1 206 Partial Content\r\n"
-                                                                + "Content-Length: "
-                                                                + rem
-                                                                + "\r\n"
-                                                                + "Connection: close\r\n\r\n")
-                                                        .getBytes(StandardCharsets.US_ASCII));
-                                        os.write(payload, split, rem);
-                                        os.flush();
-                                    }
-                                } catch (IOException ignored) {
                                 }
-                            });
+                                int rem = payload.length - split;
+                                OutputStream os = s2.getOutputStream();
+                                os.write(
+                                        ("HTTP/1.1 206 Partial Content\r\n"
+                                                        + "Content-Length: "
+                                                        + rem
+                                                        + "\r\n"
+                                                        + "Connection: close\r\n\r\n")
+                                                .getBytes(StandardCharsets.US_ASCII));
+                                os.write(payload, split, rem);
+                                os.flush();
+                            }
+                        } catch (IOException ignored) {
+                        }
+                    });
             server.setDaemon(true);
             server.start();
 
@@ -247,9 +248,7 @@ final class LlmInferTestCase {
         engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
         engine.getContext()
                 .setAttribute(
-                        ScriptEngine.FILENAME,
-                        MAIN_SCRIPT.toString(),
-                        ScriptContext.ENGINE_SCOPE);
+                        ScriptEngine.FILENAME, MAIN_SCRIPT.toString(), ScriptContext.ENGINE_SCOPE);
         CompiledScript compiled = engine.compile(script);
         Object res = compiled.eval(new SimpleBindings());
         return String.valueOf(res);
@@ -269,7 +268,15 @@ final class LlmInferTestCase {
         int nLayers = 2; // layer 0 local sliding window, layer 1 global
 
         List<String> tokens =
-                List.of("<pad>", "<eos>", "<bos>", "\u2581hello", "\u2581world", "\u2581babble", "\u2581tensors", "!");
+                List.of(
+                        "<pad>",
+                        "<eos>",
+                        "<bos>",
+                        "\u2581hello",
+                        "\u2581world",
+                        "\u2581babble",
+                        "\u2581tensors",
+                        "!");
 
         List<TensorSpec> tensors = new ArrayList<>();
         // Row-major [vocab, dModel] -> GGUF inner-first [dModel, vocab]
@@ -280,10 +287,19 @@ final class LlmInferTestCase {
             tensors.add(f32Tensor(p + "attn_norm.weight", new long[] {dModel}, 20 + l));
             tensors.add(f32Tensor(p + "post_attention_norm.weight", new long[] {dModel}, 30 + l));
             // Mix Q8_0 quantized weights and F32 weights to exercise fused Q8_0 dequantizing GEMV!
-            tensors.add(q80Tensor(p + "attn_q.weight", new long[] {dModel, nHeads * headDim}, 40 + l));
-            tensors.add(q80Tensor(p + "attn_k.weight", new long[] {dModel, nKvHeads * headDim}, 50 + l));
-            tensors.add(q80Tensor(p + "attn_v.weight", new long[] {dModel, nKvHeads * headDim}, 60 + l));
-            tensors.add(q80Tensor(p + "attn_output.weight", new long[] {nHeads * headDim, dModel}, 70 + l));
+            tensors.add(
+                    q80Tensor(p + "attn_q.weight", new long[] {dModel, nHeads * headDim}, 40 + l));
+            tensors.add(
+                    q80Tensor(
+                            p + "attn_k.weight", new long[] {dModel, nKvHeads * headDim}, 50 + l));
+            tensors.add(
+                    q80Tensor(
+                            p + "attn_v.weight", new long[] {dModel, nKvHeads * headDim}, 60 + l));
+            tensors.add(
+                    q80Tensor(
+                            p + "attn_output.weight",
+                            new long[] {nHeads * headDim, dModel},
+                            70 + l));
             tensors.add(f32Tensor(p + "ffn_norm.weight", new long[] {dModel}, 80 + l));
             tensors.add(f32Tensor(p + "post_ffw_norm.weight", new long[] {dModel}, 90 + l));
             tensors.add(q80Tensor(p + "ffn_gate.weight", new long[] {dModel, ffnDim}, 100 + l));
@@ -361,10 +377,19 @@ final class LlmInferTestCase {
         for (int l = 0; l < nLayers; l++) {
             String p = "blk." + l + ".";
             tensors.add(f32Tensor(p + "attn_norm.weight", new long[] {dModel}, 20 + l));
-            tensors.add(q4kTensor(p + "attn_q.weight", new long[] {dModel, nHeads * headDim}, 40 + l));
-            tensors.add(q4kTensor(p + "attn_k.weight", new long[] {dModel, nKvHeads * headDim}, 50 + l));
-            tensors.add(q6kTensor(p + "attn_v.weight", new long[] {dModel, nKvHeads * headDim}, 60 + l));
-            tensors.add(q4kTensor(p + "attn_output.weight", new long[] {nHeads * headDim, dModel}, 70 + l));
+            tensors.add(
+                    q4kTensor(p + "attn_q.weight", new long[] {dModel, nHeads * headDim}, 40 + l));
+            tensors.add(
+                    q4kTensor(
+                            p + "attn_k.weight", new long[] {dModel, nKvHeads * headDim}, 50 + l));
+            tensors.add(
+                    q6kTensor(
+                            p + "attn_v.weight", new long[] {dModel, nKvHeads * headDim}, 60 + l));
+            tensors.add(
+                    q4kTensor(
+                            p + "attn_output.weight",
+                            new long[] {nHeads * headDim, dModel},
+                            70 + l));
             tensors.add(f32Tensor(p + "ffn_norm.weight", new long[] {dModel}, 80 + l));
             tensors.add(q4kTensor(p + "ffn_gate.weight", new long[] {dModel, ffnDim}, 100 + l));
             tensors.add(q4kTensor(p + "ffn_up.weight", new long[] {dModel, ffnDim}, 110 + l));
@@ -404,7 +429,15 @@ final class LlmInferTestCase {
         int nLayers = 1;
 
         List<String> tokens =
-                List.of("<pad>", "<eos>", "<bos>", "\u2581hello", "\u2581world", "\u2581qwen", "!", "?");
+                List.of(
+                        "<pad>",
+                        "<eos>",
+                        "<bos>",
+                        "\u2581hello",
+                        "\u2581world",
+                        "\u2581qwen",
+                        "!",
+                        "?");
         List<TensorSpec> tensors = new ArrayList<>();
         tensors.add(f32Tensor("token_embd.weight", new long[] {dModel, vocab}, 13));
         tensors.add(f32Tensor("output_norm.weight", new long[] {dModel}, 17));
@@ -676,7 +709,8 @@ final class LlmInferTestCase {
         String interp = evalMode("interpret", 0, driver);
         String o2 = evalMode("compile", 2, driver);
         Assertions.assertTrue(interp.startsWith("true|true|"), "Unexpected result: " + interp);
-        Assertions.assertEquals(interp, o2, "Bit-identical batched/paged/sampled: interpret vs -O2");
+        Assertions.assertEquals(
+                interp, o2, "Bit-identical batched/paged/sampled: interpret vs -O2");
     }
 
     @Test
@@ -685,15 +719,16 @@ final class LlmInferTestCase {
                 org.babblelang.runtime.tensor.TensorBackend.current();
         org.babblelang.runtime.tensor.TensorBackend ref =
                 org.babblelang.runtime.tensor.JvmCpuTensorBackend.INSTANCE;
-        boolean isNativeQuant =
-                active instanceof LlmTensorBackend ltb && ltb.hasNativeKernels();
+        boolean isNativeQuant = active instanceof LlmTensorBackend ltb && ltb.hasNativeKernels();
         String nativeProp = System.getProperty("babble.llm.native", "auto");
         if ("false".equals(nativeProp)) {
             Assertions.assertFalse(
-                    isNativeQuant, "Expected native kernels disabled under -Dbabble.llm.native=false");
+                    isNativeQuant,
+                    "Expected native kernels disabled under -Dbabble.llm.native=false");
         }
 
-        // 1. Quantized Q4_K + Q6_K + Q5_K + Q4_0 + Q8_0 matmulMulti and batched prefill GEMM (N=1, 15, 32, 48, 64)
+        // 1. Quantized Q4_K + Q6_K + Q5_K + Q4_0 + Q8_0 matmulMulti and batched prefill GEMM (N=1,
+        // 15, 32, 48, 64)
         Path ggufPath = tempDir.resolve("kernels-ref.gguf");
         int k = 512;
         int mQ = 64;
@@ -749,8 +784,7 @@ final class LlmInferTestCase {
             for (int i = 0; i < k; i++) {
                 xVecData[i] = ((i * 37 % 100) - 50) * 0.01f;
             }
-            var xVec =
-                    org.babblelang.runtime.tensor.Tensor.fromFloatArray(xVecData, new int[] {k});
+            var xVec = org.babblelang.runtime.tensor.Tensor.fromFloatArray(xVecData, new int[] {k});
             var multi3 = org.babblelang.runtime.tensor.TensorBackend.matmul3(wq, wk, wv, xVec);
             assertMatmulClose(ref.matmul(wq, xVec, null), multi3[0], isNativeQuant, "matmul3[0]");
             assertMatmulClose(ref.matmul(wk, xVec, null), multi3[1], isNativeQuant, "matmul3[1]");
@@ -759,7 +793,11 @@ final class LlmInferTestCase {
             var multi2 = org.babblelang.runtime.tensor.TensorBackend.matmul2(wq, wv, xVec);
             assertMatmulClose(ref.matmul(wq, xVec, null), multi2[0], isNativeQuant, "matmul2[0]");
             assertMatmulClose(ref.matmul(wv, xVec, null), multi2[1], isNativeQuant, "matmul2[1]");
-            assertMatmulClose(ref.matmul(w8, xVec, null), active.matmul(w8, xVec, null), isNativeQuant, "Q8_0 N=1");
+            assertMatmulClose(
+                    ref.matmul(w8, xVec, null),
+                    active.matmul(w8, xVec, null),
+                    isNativeQuant,
+                    "Q8_0 N=1");
             // Also verify transposed X @ W^T path
             assertMatmulClose(
                     ref.matmul(xVec, wq.transpose(0, 1), null),
@@ -777,15 +815,25 @@ final class LlmInferTestCase {
                         org.babblelang.runtime.tensor.Tensor.fromFloatArray(
                                 rhsData, new int[] {k, n});
                 assertMatmulClose(
-                        ref.matmul(wq, rhs, null), active.matmul(wq, rhs, null), isNativeQuant, "Q4K N=" + n);
+                        ref.matmul(wq, rhs, null),
+                        active.matmul(wq, rhs, null),
+                        isNativeQuant,
+                        "Q4K N=" + n);
                 assertMatmulClose(
-                        ref.matmul(wv, rhs, null), active.matmul(wv, rhs, null), isNativeQuant, "Q6K N=" + n);
+                        ref.matmul(wv, rhs, null),
+                        active.matmul(wv, rhs, null),
+                        isNativeQuant,
+                        "Q6K N=" + n);
                 assertMatmulClose(
-                        ref.matmul(w8, rhs, null), active.matmul(w8, rhs, null), isNativeQuant, "Q8_0 N=" + n);
+                        ref.matmul(w8, rhs, null),
+                        active.matmul(w8, rhs, null),
+                        isNativeQuant,
+                        "Q8_0 N=" + n);
             }
         }
 
-        // 2. VectorGqaKernels (hDim=128, pageSize=64): decode (single & multi-page + window) + prefill (groupSize=4 & 2)
+        // 2. VectorGqaKernels (hDim=128, pageSize=64): decode (single & multi-page + window) +
+        // prefill (groupSize=4 & 2)
         int hDim = 128;
         int pageSize = 64;
         int nHeads = 8;
@@ -820,17 +868,42 @@ final class LlmInferTestCase {
         for (int win : new int[] {0, 32}) {
             var gqaDec =
                     org.babblelang.runtime.tensor.TensorBackend.tryPagedGqa(
-                            qDec, kPages, vPages, kTails, vTails, totalTokens, pageSize,
-                            totalTokens - 1, 1, nHeads, nKv, hDim, win, scale, false);
+                            qDec,
+                            kPages,
+                            vPages,
+                            kTails,
+                            vTails,
+                            totalTokens,
+                            pageSize,
+                            totalTokens - 1,
+                            1,
+                            nHeads,
+                            nKv,
+                            hDim,
+                            win,
+                            scale,
+                            false);
             if (gqaDec != null) {
                 float[] expected =
                         scalarPagedGqaRef(
-                                qDec, kPages, vPages, kTails, vTails, totalTokens - 1, 1, nHeads,
-                                nKv, hDim, win, scale, false);
+                                qDec,
+                                kPages,
+                                vPages,
+                                kTails,
+                                vTails,
+                                totalTokens - 1,
+                                1,
+                                nHeads,
+                                nKv,
+                                hDim,
+                                win,
+                                scale,
+                                false);
                 assertArrayClose(expected, gqaDec.toFloatArray(), 5e-5f, "GQA decode win=" + win);
             }
         }
-        // Batched prefill GQA (batch=10, startPos=60 crossing page 0 -> tail, groupSize=4 and groupSize=2)
+        // Batched prefill GQA (batch=10, startPos=60 crossing page 0 -> tail, groupSize=4 and
+        // groupSize=2)
         int batch = 10;
         float[] qPre = new float[batch * nHeads * hDim];
         for (int i = 0; i < qPre.length; i++) {
@@ -838,8 +911,21 @@ final class LlmInferTestCase {
         }
         var gqaPre4 =
                 org.babblelang.runtime.tensor.TensorBackend.tryPagedGqa(
-                        qPre, kPages, vPages, kTails, vTails, totalTokens, pageSize, 60, batch,
-                        nHeads, nKv, hDim, 0, scale, true);
+                        qPre,
+                        kPages,
+                        vPages,
+                        kTails,
+                        vTails,
+                        totalTokens,
+                        pageSize,
+                        60,
+                        batch,
+                        nHeads,
+                        nKv,
+                        hDim,
+                        0,
+                        scale,
+                        true);
         if (gqaPre4 != null) {
             float[] expected =
                     scalarPagedGqaRef(
@@ -849,8 +935,21 @@ final class LlmInferTestCase {
         }
         var gqaPre2 =
                 org.babblelang.runtime.tensor.TensorBackend.tryPagedGqa(
-                        qPre, kPages, vPages, kTails, vTails, totalTokens, pageSize, 60, batch, 4,
-                        nKv, hDim, 16, scale, false);
+                        qPre,
+                        kPages,
+                        vPages,
+                        kTails,
+                        vTails,
+                        totalTokens,
+                        pageSize,
+                        60,
+                        batch,
+                        4,
+                        nKv,
+                        hDim,
+                        16,
+                        scale,
+                        false);
         if (gqaPre2 != null) {
             float[] expected =
                     scalarPagedGqaRef(
@@ -877,33 +976,51 @@ final class LlmInferTestCase {
         var wCol = org.babblelang.runtime.tensor.Tensor.fromFloatArray(rowW, new int[] {rows, 1});
         var sRow = org.babblelang.runtime.tensor.Tensor.fromFloatArray(colS, new int[] {1, cols});
         assertTensorClose(
-                ref.elementwiseUnary(org.babblelang.runtime.tensor.TensorBackend.UnaryOp.SILU, aT, false),
-                active.elementwiseUnary(org.babblelang.runtime.tensor.TensorBackend.UnaryOp.SILU, aT, false),
+                ref.elementwiseUnary(
+                        org.babblelang.runtime.tensor.TensorBackend.UnaryOp.SILU, aT, false),
+                active.elementwiseUnary(
+                        org.babblelang.runtime.tensor.TensorBackend.UnaryOp.SILU, aT, false),
                 1e-5f,
                 "silu");
         assertTensorClose(
-                ref.elementwiseUnary(org.babblelang.runtime.tensor.TensorBackend.UnaryOp.EXP, aT, false),
-                active.elementwiseUnary(org.babblelang.runtime.tensor.TensorBackend.UnaryOp.EXP, aT, false),
+                ref.elementwiseUnary(
+                        org.babblelang.runtime.tensor.TensorBackend.UnaryOp.EXP, aT, false),
+                active.elementwiseUnary(
+                        org.babblelang.runtime.tensor.TensorBackend.UnaryOp.EXP, aT, false),
                 2e-5f,
                 "exp");
         assertTensorClose(
-                ref.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, wCol, false),
-                active.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, wCol, false),
+                ref.elementwiseBinary(
+                        org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, wCol, false),
+                active.elementwiseBinary(
+                        org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, wCol, false),
                 1e-6f,
                 "mul col-broadcast");
         assertTensorClose(
-                ref.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.ADD, aT, sRow, false),
-                active.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.ADD, aT, sRow, false),
+                ref.elementwiseBinary(
+                        org.babblelang.runtime.tensor.TensorBackend.BinaryOp.ADD, aT, sRow, false),
+                active.elementwiseBinary(
+                        org.babblelang.runtime.tensor.TensorBackend.BinaryOp.ADD, aT, sRow, false),
                 1e-6f,
                 "add row-broadcast");
         assertTensorClose(
-                ref.reduce(org.babblelang.runtime.tensor.TensorBackend.ReduceOp.MEAN, aT, new int[] {0}, true),
-                active.reduce(org.babblelang.runtime.tensor.TensorBackend.ReduceOp.MEAN, aT, new int[] {0}, true),
+                ref.reduce(
+                        org.babblelang.runtime.tensor.TensorBackend.ReduceOp.MEAN,
+                        aT,
+                        new int[] {0},
+                        true),
+                active.reduce(
+                        org.babblelang.runtime.tensor.TensorBackend.ReduceOp.MEAN,
+                        aT,
+                        new int[] {0},
+                        true),
                 1e-5f,
                 "axis-0 mean");
         assertTensorClose(
-                ref.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, bT, false),
-                active.elementwiseBinary(org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, bT, false),
+                ref.elementwiseBinary(
+                        org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, bT, false),
+                active.elementwiseBinary(
+                        org.babblelang.runtime.tensor.TensorBackend.BinaryOp.MUL, aT, bT, false),
                 1e-6f,
                 "mul dense");
     }
@@ -1050,8 +1167,7 @@ final class LlmInferTestCase {
             float err = Math.abs(exp[i] - act[i]);
             if (err > maxErr) maxErr = err;
         }
-        Assertions.assertTrue(
-                maxErr <= tol, label + " maxErr=" + maxErr + " exceeds tol=" + tol);
+        Assertions.assertTrue(maxErr <= tol, label + " maxErr=" + maxErr + " exceeds tol=" + tol);
     }
 
     private static void writeGgufString(ByteArrayOutputStream out, String s) throws IOException {

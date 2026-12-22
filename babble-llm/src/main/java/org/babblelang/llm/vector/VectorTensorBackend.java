@@ -223,8 +223,7 @@ public final class VectorTensorBackend implements TensorBackend {
     public Tensor reduce(ReduceOp op, Tensor x, int[] axes, boolean keepDims) {
         if (HAS_AVX2) {
             Tensor ax0 =
-                    VectorElementwiseKernels.tryReduceAxis0Float(
-                            HAS_AVX512, op, x, axes, keepDims);
+                    VectorElementwiseKernels.tryReduceAxis0Float(HAS_AVX512, op, x, axes, keepDims);
             if (ax0 != null) {
                 return ax0;
             }
@@ -310,8 +309,7 @@ public final class VectorTensorBackend implements TensorBackend {
             }
         }
         float[] xFloat = x.contiguous().storage().floatArray();
-        float[] xSub =
-                needSubSums ? QuantizationKernels.computeSubBlockSums(xFloat, 0, k) : null;
+        float[] xSub = needSubSums ? QuantizationKernels.computeSubBlockSums(xFloat, 0, k) : null;
         final int totR = totalRows;
         if ((long) totR * (long) k >= PARALLEL_WORK_THRESHOLD && totR >= 64) {
             SpinPool.INSTANCE.run(
@@ -950,10 +948,14 @@ public final class VectorTensorBackend implements TensorBackend {
 
                 FloatVector qLo0 =
                         (FloatVector)
-                                qb0.and(mask0F).or(hiLo0).convertShape(VectorOperators.B2F, F512, 0);
+                                qb0.and(mask0F)
+                                        .or(hiLo0)
+                                        .convertShape(VectorOperators.B2F, F512, 0);
                 FloatVector qLo1 =
                         (FloatVector)
-                                qb1.and(mask0F).or(hiLo1).convertShape(VectorOperators.B2F, F512, 0);
+                                qb1.and(mask0F)
+                                        .or(hiLo1)
+                                        .convertShape(VectorOperators.B2F, F512, 0);
                 FloatVector qHi0 =
                         (FloatVector)
                                 qb0.lanewise(VectorOperators.LSHR, 4)
@@ -1163,10 +1165,7 @@ public final class VectorTensorBackend implements TensorBackend {
                                 ((FloatVector)
                                                 ql1.and(mask0F)
                                                         .or(
-                                                                qh.lanewise(
-                                                                                VectorOperators
-                                                                                        .LSHR,
-                                                                                2)
+                                                                qh.lanewise(VectorOperators.LSHR, 2)
                                                                         .and(mask03)
                                                                         .lanewise(
                                                                                 VectorOperators
@@ -1181,10 +1180,7 @@ public final class VectorTensorBackend implements TensorBackend {
                                                 ql0.lanewise(VectorOperators.LSHR, 4)
                                                         .and(mask0F)
                                                         .or(
-                                                                qh.lanewise(
-                                                                                VectorOperators
-                                                                                        .LSHR,
-                                                                                4)
+                                                                qh.lanewise(VectorOperators.LSHR, 4)
                                                                         .and(mask03)
                                                                         .lanewise(
                                                                                 VectorOperators
@@ -1199,10 +1195,7 @@ public final class VectorTensorBackend implements TensorBackend {
                                                 ql1.lanewise(VectorOperators.LSHR, 4)
                                                         .and(mask0F)
                                                         .or(
-                                                                qh.lanewise(
-                                                                                VectorOperators
-                                                                                        .LSHR,
-                                                                                6)
+                                                                qh.lanewise(VectorOperators.LSHR, 6)
                                                                         .and(mask03)
                                                                         .lanewise(
                                                                                 VectorOperators

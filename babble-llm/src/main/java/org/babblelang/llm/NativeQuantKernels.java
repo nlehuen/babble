@@ -43,7 +43,8 @@ public final class NativeQuantKernels {
      * Converts a native {@link MemorySegment} backed by an {@code Arena.ofShared()} session into a
      * zero-overhead {@code GlobalSession} address view for {@code Linker.Option.critical(true)}
      * calls, eliminating cross-thread {@code SharedSession.acquire0/release0} atomic contention.
-     * Callers keep the owning {@link Tensor} alive via {@link java.lang.ref.Reference#reachabilityFence}.
+     * Callers keep the owning {@link Tensor} alive via {@link
+     * java.lang.ref.Reference#reachabilityFence}.
      */
     private static MemorySegment unguardedAddress(MemorySegment seg, long startByte) {
         MemorySegment slice = seg.asSlice(startByte);
@@ -87,9 +88,7 @@ public final class NativeQuantKernels {
      */
     public static NativeQuantKernels tryLoad() {
         String mode =
-                System.getProperty("babble.llm.native", "auto")
-                        .trim()
-                        .toLowerCase(Locale.ROOT);
+                System.getProperty("babble.llm.native", "auto").trim().toLowerCase(Locale.ROOT);
         if ("false".equals(mode) || "off".equals(mode) || "0".equals(mode)) {
             return null;
         }
@@ -237,8 +236,7 @@ public final class NativeQuantKernels {
             bytes = in.readAllBytes();
         }
         String hash = shortSha256(bytes);
-        Path cacheDir =
-                Path.of(System.getProperty("java.io.tmpdir"), "babble-llm-native-" + hash);
+        Path cacheDir = Path.of(System.getProperty("java.io.tmpdir"), "babble-llm-native-" + hash);
         Path target = cacheDir.resolve(libName);
         if (!Files.isRegularFile(target)) {
             Files.createDirectories(cacheDir);
@@ -267,9 +265,7 @@ public final class NativeQuantKernels {
     }
 
     private static boolean isKQuant(StorageFormat fmt) {
-        return fmt == StorageFormat.Q4_K
-                || fmt == StorageFormat.Q6_K
-                || fmt == StorageFormat.Q5_K;
+        return fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q6_K || fmt == StorageFormat.Q5_K;
     }
 
     private static boolean supportsFormat(StorageFormat fmt, long elemOff, int k) {
@@ -463,7 +459,10 @@ public final class NativeQuantKernels {
         return result;
     }
 
-    /** Attempts native quantized matmul ({@code W @ X} or {@code X @ W^T}); returns {@code null} to fall back. */
+    /**
+     * Attempts native quantized matmul ({@code W @ X} or {@code X @ W^T}); returns {@code null} to
+     * fall back.
+     */
     Tensor tryMatmul(Tensor a, Tensor b, DType accumDType) {
         if (accumDType != null || a.dtype() != DType.FLOAT || b.dtype() != DType.FLOAT) {
             return null;

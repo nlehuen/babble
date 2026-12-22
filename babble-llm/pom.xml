@@ -13,6 +13,7 @@
         <maven.compiler.release>25</maven.compiler.release>
         <babble.version>1.0-SNAPSHOT</babble.version>
         <junit.version>6.1.3</junit.version>
+        <spotless.version>3.12.0</spotless.version>
         <babble.llm.skipNative>false</babble.llm.skipNative>
     </properties>
 
@@ -77,6 +78,45 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <version>${spotless.version}</version>
+                <configuration>
+                    <java>
+                        <includes>
+                            <include>src/main/java/**/*.java</include>
+                            <include>src/test/java/**/*.java</include>
+                        </includes>
+                        <googleJavaFormat>
+                            <style>AOSP</style>
+                        </googleJavaFormat>
+                        <removeUnusedImports/>
+                        <trimTrailingWhitespace/>
+                        <endWithNewline/>
+                    </java>
+                    <cpp>
+                        <includes>
+                            <include>src/main/native/**/*.c</include>
+                            <include>src/main/native/**/*.h</include>
+                        </includes>
+                        <eclipseCdt>
+                            <file>${project.basedir}/../src/tools/eclipse-cdt-formatter.properties</file>
+                        </eclipseCdt>
+                        <trimTrailingWhitespace/>
+                        <endWithNewline/>
+                    </cpp>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>spotless-check</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>

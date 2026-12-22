@@ -89,7 +89,8 @@ final class VectorElementwiseKernels {
                             nt,
                             (wid, active) -> {
                                 int step = hasAvx512 ? 16 : 8;
-                                int chunk = (((len + active - 1) / active) + step - 1) & ~(step - 1);
+                                int chunk =
+                                        (((len + active - 1) / active) + step - 1) & ~(step - 1);
                                 int i0 = Math.min(len, wid * chunk);
                                 int i1 = Math.min(len, i0 + chunk);
                                 if (i0 < i1) {
@@ -350,11 +351,7 @@ final class VectorElementwiseKernels {
     // ---------------------------------------------------------------- reductions (full & axis 0)
 
     static Tensor tryReduceAxis0Float(
-            boolean hasAvx512,
-            TensorBackend.ReduceOp op,
-            Tensor x,
-            int[] axes,
-            boolean keepDims) {
+            boolean hasAvx512, TensorBackend.ReduceOp op, Tensor x, int[] axes, boolean keepDims) {
         if ((op != TensorBackend.ReduceOp.SUM && op != TensorBackend.ReduceOp.MEAN)
                 || x.dtype() != DType.FLOAT
                 || x.rank() != 2
@@ -843,25 +840,33 @@ final class VectorElementwiseKernels {
         switch (op) {
             case ADD -> {
                 for (; i + 7 < i1; i += 8) {
-                    FloatVector.fromArray(F256, a, i).add(FloatVector.fromArray(F256, b, i)).intoArray(out, i);
+                    FloatVector.fromArray(F256, a, i)
+                            .add(FloatVector.fromArray(F256, b, i))
+                            .intoArray(out, i);
                 }
                 for (; i < i1; i++) out[i] = a[i] + b[i];
             }
             case SUB -> {
                 for (; i + 7 < i1; i += 8) {
-                    FloatVector.fromArray(F256, a, i).sub(FloatVector.fromArray(F256, b, i)).intoArray(out, i);
+                    FloatVector.fromArray(F256, a, i)
+                            .sub(FloatVector.fromArray(F256, b, i))
+                            .intoArray(out, i);
                 }
                 for (; i < i1; i++) out[i] = a[i] - b[i];
             }
             case MUL -> {
                 for (; i + 7 < i1; i += 8) {
-                    FloatVector.fromArray(F256, a, i).mul(FloatVector.fromArray(F256, b, i)).intoArray(out, i);
+                    FloatVector.fromArray(F256, a, i)
+                            .mul(FloatVector.fromArray(F256, b, i))
+                            .intoArray(out, i);
                 }
                 for (; i < i1; i++) out[i] = a[i] * b[i];
             }
             case DIV -> {
                 for (; i + 7 < i1; i += 8) {
-                    FloatVector.fromArray(F256, a, i).div(FloatVector.fromArray(F256, b, i)).intoArray(out, i);
+                    FloatVector.fromArray(F256, a, i)
+                            .div(FloatVector.fromArray(F256, b, i))
+                            .intoArray(out, i);
                 }
                 for (; i < i1; i++) out[i] = a[i] / b[i];
             }
@@ -880,28 +885,34 @@ final class VectorElementwiseKernels {
         int i = 0;
         switch (op) {
             case ADD -> {
-                for (; i + 7 < len; i += 8) FloatVector.fromArray(F256, a, i).add(vs).intoArray(out, i);
+                for (; i + 7 < len; i += 8)
+                    FloatVector.fromArray(F256, a, i).add(vs).intoArray(out, i);
                 for (; i < len; i++) out[i] = a[i] + s;
             }
             case SUB -> {
                 if (scalarOnLeft) {
-                    for (; i + 7 < len; i += 8) vs.sub(FloatVector.fromArray(F256, a, i)).intoArray(out, i);
+                    for (; i + 7 < len; i += 8)
+                        vs.sub(FloatVector.fromArray(F256, a, i)).intoArray(out, i);
                     for (; i < len; i++) out[i] = s - a[i];
                 } else {
-                    for (; i + 7 < len; i += 8) FloatVector.fromArray(F256, a, i).sub(vs).intoArray(out, i);
+                    for (; i + 7 < len; i += 8)
+                        FloatVector.fromArray(F256, a, i).sub(vs).intoArray(out, i);
                     for (; i < len; i++) out[i] = a[i] - s;
                 }
             }
             case MUL -> {
-                for (; i + 7 < len; i += 8) FloatVector.fromArray(F256, a, i).mul(vs).intoArray(out, i);
+                for (; i + 7 < len; i += 8)
+                    FloatVector.fromArray(F256, a, i).mul(vs).intoArray(out, i);
                 for (; i < len; i++) out[i] = a[i] * s;
             }
             case DIV -> {
                 if (scalarOnLeft) {
-                    for (; i + 7 < len; i += 8) vs.div(FloatVector.fromArray(F256, a, i)).intoArray(out, i);
+                    for (; i + 7 < len; i += 8)
+                        vs.div(FloatVector.fromArray(F256, a, i)).intoArray(out, i);
                     for (; i < len; i++) out[i] = s / a[i];
                 } else {
-                    for (; i + 7 < len; i += 8) FloatVector.fromArray(F256, a, i).div(vs).intoArray(out, i);
+                    for (; i + 7 < len; i += 8)
+                        FloatVector.fromArray(F256, a, i).div(vs).intoArray(out, i);
                     for (; i < len; i++) out[i] = a[i] / s;
                 }
             }

@@ -48,13 +48,37 @@ final class VectorGemmKernels {
         int col = 0;
         for (; col + 31 < n; col += 32) {
             runStrip32_F512(
-                    seg, startByte, rowBytes, isQ4K, nb, blkBytes, r0, r1, n, col, rhsRowMajor,
-                    out, qBuf, w);
+                    seg,
+                    startByte,
+                    rowBytes,
+                    isQ4K,
+                    nb,
+                    blkBytes,
+                    r0,
+                    r1,
+                    n,
+                    col,
+                    rhsRowMajor,
+                    out,
+                    qBuf,
+                    w);
         }
         if (col + 15 < n) {
             runStrip16_F512(
-                    seg, startByte, rowBytes, isQ4K, nb, blkBytes, r0, r1, n, col, rhsRowMajor,
-                    out, qBuf, w);
+                    seg,
+                    startByte,
+                    rowBytes,
+                    isQ4K,
+                    nb,
+                    blkBytes,
+                    r0,
+                    r1,
+                    n,
+                    col,
+                    rhsRowMajor,
+                    out,
+                    qBuf,
+                    w);
             col += 16;
         }
         if (col < n) {
@@ -65,8 +89,14 @@ final class VectorGemmKernels {
                 java.util.Arrays.fill(acc, 0.0f);
                 for (int b = 0; b < nb; b++) {
                     dequantPanel_F512(
-                            seg, baseRowOff + (long) b * blkBytes, rowBytes, isQ4K, 1, blkBytes,
-                            qBuf, w);
+                            seg,
+                            baseRowOff + (long) b * blkBytes,
+                            rowBytes,
+                            isQ4K,
+                            1,
+                            blkBytes,
+                            qBuf,
+                            w);
                     int kb = b * 256;
                     for (int i = 0; i < 256; i++) {
                         float wv = w[i];
@@ -136,7 +166,13 @@ final class VectorGemmKernels {
             long baseRowOff = startByte + row * rowBytes;
             for (int b = 0; b < nb; b++) {
                 dequantPanel_F512(
-                        seg, baseRowOff + (long) b * blkBytes, rowBytes, isQ4K, 12, blkBytes, qBuf,
+                        seg,
+                        baseRowOff + (long) b * blkBytes,
+                        rowBytes,
+                        isQ4K,
+                        12,
+                        blkBytes,
+                        qBuf,
                         w);
                 int kb = b * 256;
                 for (int i = 0; i < 256; i++) {
@@ -208,13 +244,34 @@ final class VectorGemmKernels {
         }
         for (; row + 3 < r1; row += 4) {
             tile4x32_F512(
-                    seg, startByte + row * rowBytes, rowBytes, isQ4K, nb, blkBytes, qBuf, w, n, col,
-                    rhsRowMajor, out, row);
+                    seg,
+                    startByte + row * rowBytes,
+                    rowBytes,
+                    isQ4K,
+                    nb,
+                    blkBytes,
+                    qBuf,
+                    w,
+                    n,
+                    col,
+                    rhsRowMajor,
+                    out,
+                    row);
         }
         for (; row < r1; row++) {
             tile1x32_F512(
-                    seg, startByte + row * rowBytes, isQ4K, nb, blkBytes, qBuf, w, n, col,
-                    rhsRowMajor, out, row);
+                    seg,
+                    startByte + row * rowBytes,
+                    isQ4K,
+                    nb,
+                    blkBytes,
+                    qBuf,
+                    w,
+                    n,
+                    col,
+                    rhsRowMajor,
+                    out,
+                    row);
         }
     }
 
@@ -242,7 +299,13 @@ final class VectorGemmKernels {
             long baseRowOff = startByte + row * rowBytes;
             for (int b = 0; b < nb; b++) {
                 dequantPanel_F512(
-                        seg, baseRowOff + (long) b * blkBytes, rowBytes, isQ4K, 8, blkBytes, qBuf,
+                        seg,
+                        baseRowOff + (long) b * blkBytes,
+                        rowBytes,
+                        isQ4K,
+                        8,
+                        blkBytes,
+                        qBuf,
                         w);
                 int kb = b * 256;
                 for (int i = 0; i < 256; i++) {
@@ -268,8 +331,18 @@ final class VectorGemmKernels {
         }
         for (; row < r1; row++) {
             tile1x16_F512(
-                    seg, startByte + row * rowBytes, isQ4K, nb, blkBytes, qBuf, w, n, col,
-                    rhsRowMajor, out, row);
+                    seg,
+                    startByte + row * rowBytes,
+                    isQ4K,
+                    nb,
+                    blkBytes,
+                    qBuf,
+                    w,
+                    n,
+                    col,
+                    rhsRowMajor,
+                    out,
+                    row);
         }
     }
 
@@ -394,7 +467,8 @@ final class VectorGemmKernels {
         a0.intoArray(out, row * n + col);
     }
 
-    // ================================================================ AVX2 (256-bit) Broadcast 6x16
+    // ================================================================ AVX2 (256-bit) Broadcast
+    // 6x16
 
     static void runLeftBatchedF256(
             MemorySegment seg,
@@ -476,7 +550,8 @@ final class VectorGemmKernels {
                 FloatVector a0L = FloatVector.zero(F256), a0H = FloatVector.zero(F256);
                 long baseRowOff = startByte + row * rowBytes;
                 for (int b = 0; b < nb; b++) {
-                    MemorySegment.copy(seg, BYTE_V, baseRowOff + (long) b * blkBytes, qBuf, 0, blkBytes);
+                    MemorySegment.copy(
+                            seg, BYTE_V, baseRowOff + (long) b * blkBytes, qBuf, 0, blkBytes);
                     if (isQ4K) {
                         dequantQ4KBlock_F256(qBuf, 0, w, 0);
                     } else {
@@ -501,7 +576,8 @@ final class VectorGemmKernels {
                 long baseRowOff = startByte + row * rowBytes;
                 java.util.Arrays.fill(acc, 0.0f);
                 for (int b = 0; b < nb; b++) {
-                    MemorySegment.copy(seg, BYTE_V, baseRowOff + (long) b * blkBytes, qBuf, 0, blkBytes);
+                    MemorySegment.copy(
+                            seg, BYTE_V, baseRowOff + (long) b * blkBytes, qBuf, 0, blkBytes);
                     if (isQ4K) {
                         dequantQ4KBlock_F256(qBuf, 0, w, 0);
                     } else {
@@ -601,8 +677,7 @@ final class VectorGemmKernels {
         ByteVector mask03 = ByteVector.broadcast(B128, (byte) 0x03);
         ByteVector sub32 = ByteVector.broadcast(B128, (byte) 32);
         float d =
-                Float16.toFloat(
-                        (short) ((src[off + 208] & 0xFF) | ((src[off + 209] & 0xFF) << 8)));
+                Float16.toFloat((short) ((src[off + 208] & 0xFF) | ((src[off + 209] & 0xFF) << 8)));
         for (int half = 0; half < 2; half++) {
             int qlOff = off + half * 64;
             int qhOff = off + 128 + half * 32;
@@ -731,8 +806,7 @@ final class VectorGemmKernels {
         ByteVector mask03 = ByteVector.broadcast(B64, (byte) 0x03);
         ByteVector sub32 = ByteVector.broadcast(B64, (byte) 32);
         float d =
-                Float16.toFloat(
-                        (short) ((src[off + 208] & 0xFF) | ((src[off + 209] & 0xFF) << 8)));
+                Float16.toFloat((short) ((src[off + 208] & 0xFF) | ((src[off + 209] & 0xFF) << 8)));
         for (int half = 0; half < 2; half++) {
             int qlOff = off + half * 64;
             int qhOff = off + 128 + half * 32;

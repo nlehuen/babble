@@ -12,13 +12,13 @@ import org.babblelang.runtime.tensor.TensorStorage;
  *
  * <ol>
  *   <li><b>Tier 1 (Native FFM)</b>: optional {@link NativeQuantKernels} ({@code libbabble_vnni}
- *       with runtime CPUID/HWCAP dispatch to AVX-512 VNNI {@code vpdpbusd}, AVX2+FMA, ARM64
- *       DotProd {@code sdot}, or C11 scalar) — works even when {@code --add-modules
- *       jdk.incubator.vector} is omitted.
+ *       with runtime CPUID/HWCAP dispatch to AVX-512 VNNI {@code vpdpbusd}, AVX2+FMA, ARM64 DotProd
+ *       {@code sdot}, or C11 scalar) — works even when {@code --add-modules jdk.incubator.vector}
+ *       is omitted.
  *   <li><b>Tier 2 (Pure Java SIMD)</b>: optional {@code
- *       org.babblelang.llm.vector.VectorTensorBackend} ({@code jdk.incubator.vector} AVX-512 /
- *       AVX2 FP32 + paged GQA + elementwise), loaded reflectively so omitting the incubator module
- *       never causes a {@link LinkageError}.
+ *       org.babblelang.llm.vector.VectorTensorBackend} ({@code jdk.incubator.vector} AVX-512 / AVX2
+ *       FP32 + paged GQA + elementwise), loaded reflectively so omitting the incubator module never
+ *       causes a {@link LinkageError}.
  *   <li><b>Tier 3 (Pure {@code java.base})</b>: {@link JvmCpuTensorBackend#INSTANCE}, always
  *       available on every JVM and OS/architecture.
  * </ol>

@@ -46,13 +46,13 @@
  * Portable helpers (LE loads, FP16 -> FP32, Q4_K/Q5_K scale/min unpacking)
  * ============================================================================ */
 
-static inline uint16_t read_u16_le(const uint8_t* p) {
+static inline uint16_t read_u16_le(const uint8_t *p) {
     uint16_t v;
     memcpy(&v, p, sizeof(v));
     return v;
 }
 
-static inline uint32_t read_u32_le(const uint8_t* p) {
+static inline uint32_t read_u32_le(const uint8_t *p) {
     uint32_t v;
     memcpy(&v, p, sizeof(v));
     return v;
@@ -60,7 +60,7 @@ static inline uint32_t read_u32_le(const uint8_t* p) {
 
 static inline float fp16_to_fp32_scalar(uint16_t h) {
     uint32_t sign = ((uint32_t)(h & 0x8000u)) << 16;
-    uint32_t exp  = (h >> 10) & 0x1Fu;
+    uint32_t exp = (h >> 10) & 0x1Fu;
     uint32_t mant = h & 0x03FFu;
     uint32_t bits;
     if (exp == 0) {
@@ -85,35 +85,35 @@ static inline float fp16_to_fp32_scalar(uint16_t h) {
     return f;
 }
 
-static inline void unpack_k4_scales_mins(const uint8_t* sc_ptr, int sc[8], int mn[8]) {
+static inline void unpack_k4_scales_mins(const uint8_t *sc_ptr, int sc[8], int mn[8]) {
     uint32_t sc03 = read_u32_le(sc_ptr);
     uint32_t sc47 = read_u32_le(sc_ptr + 4);
     uint32_t sc8b = read_u32_le(sc_ptr + 8);
-    sc[0] = (int)(sc03 & 63u);
-    sc[1] = (int)((sc03 >> 8) & 63u);
-    sc[2] = (int)((sc03 >> 16) & 63u);
-    sc[3] = (int)((sc03 >> 24) & 63u);
-    sc[4] = (int)((sc8b & 15u) | ((sc03 >> 2) & 48u));
-    sc[5] = (int)(((sc8b >> 8) & 15u) | ((sc03 >> 10) & 48u));
-    sc[6] = (int)(((sc8b >> 16) & 15u) | ((sc03 >> 18) & 48u));
-    sc[7] = (int)(((sc8b >> 24) & 15u) | ((sc03 >> 26) & 48u));
+    sc[0] = (int) (sc03 & 63u);
+    sc[1] = (int) ((sc03 >> 8) & 63u);
+    sc[2] = (int) ((sc03 >> 16) & 63u);
+    sc[3] = (int) ((sc03 >> 24) & 63u);
+    sc[4] = (int) ((sc8b & 15u) | ((sc03 >> 2) & 48u));
+    sc[5] = (int) (((sc8b >> 8) & 15u) | ((sc03 >> 10) & 48u));
+    sc[6] = (int) (((sc8b >> 16) & 15u) | ((sc03 >> 18) & 48u));
+    sc[7] = (int) (((sc8b >> 24) & 15u) | ((sc03 >> 26) & 48u));
 
-    mn[0] = (int)(sc47 & 63u);
-    mn[1] = (int)((sc47 >> 8) & 63u);
-    mn[2] = (int)((sc47 >> 16) & 63u);
-    mn[3] = (int)((sc47 >> 24) & 63u);
-    mn[4] = (int)(((sc8b >> 4) & 15u) | ((sc47 >> 2) & 48u));
-    mn[5] = (int)(((sc8b >> 12) & 15u) | ((sc47 >> 10) & 48u));
-    mn[6] = (int)(((sc8b >> 20) & 15u) | ((sc47 >> 18) & 48u));
-    mn[7] = (int)(((sc8b >> 28) & 15u) | ((sc47 >> 26) & 48u));
+    mn[0] = (int) (sc47 & 63u);
+    mn[1] = (int) ((sc47 >> 8) & 63u);
+    mn[2] = (int) ((sc47 >> 16) & 63u);
+    mn[3] = (int) ((sc47 >> 24) & 63u);
+    mn[4] = (int) (((sc8b >> 4) & 15u) | ((sc47 >> 2) & 48u));
+    mn[5] = (int) (((sc8b >> 12) & 15u) | ((sc47 >> 10) & 48u));
+    mn[6] = (int) (((sc8b >> 20) & 15u) | ((sc47 >> 18) & 48u));
+    mn[7] = (int) (((sc8b >> 28) & 15u) | ((sc47 >> 26) & 48u));
 }
 
 /* ============================================================================
  * Portable C11 activation quantization (Q8_K and Q8_0)
  * ============================================================================ */
 
-static void quantize_q8_k_scalar(
-    const float* rhs, int k, int n, int col_start, int col_end, babble_q8_k* dst) {
+static void quantize_q8_k_scalar(const float *rhs, int k, int n, int col_start, int col_end,
+        babble_q8_k *dst) {
     const int nb = k / 256;
     float tmp[256];
     for (int col = col_start; col < col_end; col++) {
@@ -125,17 +125,19 @@ static void quantize_q8_k_scalar(
                     float v = rhs[kb + i];
                     tmp[i] = v;
                     float a = fabsf(v);
-                    if (a > amax) amax = a;
+                    if (a > amax)
+                        amax = a;
                 }
             } else {
                 for (int i = 0; i < 256; i++) {
-                    float v = rhs[(size_t)(kb + i) * (size_t)n + (size_t)col];
+                    float v = rhs[(size_t)(kb + i) * (size_t) n + (size_t) col];
                     tmp[i] = v;
                     float a = fabsf(v);
-                    if (a > amax) amax = a;
+                    if (a > amax)
+                        amax = a;
                 }
             }
-            babble_q8_k* blk = &dst[(size_t)b * (size_t)n + (size_t)col];
+            babble_q8_k *blk = &dst[(size_t) b * (size_t) n + (size_t) col];
             if (amax == 0.0f) {
                 blk->d = 0.0f;
                 memset(blk->qs, 0, 256);
@@ -149,13 +151,15 @@ static void quantize_q8_k_scalar(
                 int s16 = 0;
                 const int base = sb * 16;
                 for (int l = 0; l < 16; l++) {
-                    int q = (int)lrintf(tmp[base + l] * inv_d);
-                    if (q > 127) q = 127;
-                    else if (q < -127) q = -127;
-                    blk->qs[base + l] = (int8_t)q;
+                    int q = (int) lrintf(tmp[base + l] * inv_d);
+                    if (q > 127)
+                        q = 127;
+                    else if (q < -127)
+                        q = -127;
+                    blk->qs[base + l] = (int8_t) q;
                     s16 += q;
                 }
-                blk->bsums16[sb] = (int16_t)s16;
+                blk->bsums16[sb] = (int16_t) s16;
             }
             for (int j = 0; j < 8; j++) {
                 blk->bsums8[j] = (int16_t)(blk->bsums16[2 * j] + blk->bsums16[2 * j + 1]);
@@ -164,12 +168,12 @@ static void quantize_q8_k_scalar(
     }
 }
 
-static void quantize_q8_0_scalar(
-    const float* rhs, int k, int n, int col_start, int col_end, babble_q8_0_act* dst) {
+static void quantize_q8_0_scalar(const float *rhs, int k, int n, int col_start, int col_end,
+        babble_q8_0_act *dst) {
     const int nb = k / 32;
     float tmp[32];
     for (int col = col_start; col < col_end; col++) {
-        babble_q8_0_act* out_col = dst + (size_t)col * (size_t)nb;
+        babble_q8_0_act *out_col = dst + (size_t) col * (size_t) nb;
         for (int b = 0; b < nb; b++) {
             const int kb = b * 32;
             float amax = 0.0f;
@@ -178,17 +182,19 @@ static void quantize_q8_0_scalar(
                     float v = rhs[kb + i];
                     tmp[i] = v;
                     float a = fabsf(v);
-                    if (a > amax) amax = a;
+                    if (a > amax)
+                        amax = a;
                 }
             } else {
                 for (int i = 0; i < 32; i++) {
-                    float v = rhs[(size_t)(kb + i) * (size_t)n + (size_t)col];
+                    float v = rhs[(size_t)(kb + i) * (size_t) n + (size_t) col];
                     tmp[i] = v;
                     float a = fabsf(v);
-                    if (a > amax) amax = a;
+                    if (a > amax)
+                        amax = a;
                 }
             }
-            babble_q8_0_act* blk = &out_col[b];
+            babble_q8_0_act *blk = &out_col[b];
             if (amax == 0.0f) {
                 blk->d = 0.0f;
                 memset(blk->qs, 0, 32);
@@ -199,13 +205,15 @@ static void quantize_q8_0_scalar(
             blk->d = amax / 127.0f;
             int sum = 0;
             for (int i = 0; i < 32; i++) {
-                int q = (int)lrintf(tmp[i] * inv_d);
-                if (q > 127) q = 127;
-                else if (q < -127) q = -127;
-                blk->qs[i] = (int8_t)q;
+                int q = (int) lrintf(tmp[i] * inv_d);
+                if (q > 127)
+                    q = 127;
+                else if (q < -127)
+                    q = -127;
+                blk->qs[i] = (int8_t) q;
                 sum += q;
             }
-            blk->sum = (int16_t)sum;
+            blk->sum = (int16_t) sum;
         }
     }
 }
@@ -214,63 +222,62 @@ static void quantize_q8_0_scalar(
  * Portable C11 scalar matmul reference kernels (all 5 quantized formats)
  * ============================================================================ */
 
-static void matmul_q4k_scalar(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_k* x_q, float* out) {
+static void matmul_q4k_scalar(const uint8_t *w_base, int64_t row_bytes, int r0, int r1, int k,
+        int n, const babble_q8_k *x_q, float *out) {
     const int nb = k / 256;
     for (int row = r0; row < r1; row++) {
-        const uint8_t* w_row = w_base + (int64_t)row * row_bytes;
+        const uint8_t *w_row = w_base + (int64_t) row * row_bytes;
         for (int col = 0; col < n; col++) {
             float sum = 0.0f;
             for (int b = 0; b < nb; b++) {
-                const uint8_t* blk = w_row + (size_t)b * 144u;
+                const uint8_t *blk = w_row + (size_t) b * 144u;
                 float d = fp16_to_fp32_scalar(read_u16_le(blk));
                 float dmin = fp16_to_fp32_scalar(read_u16_le(blk + 2));
                 int sc[8], mn[8];
                 unpack_k4_scales_mins(blk + 4, sc, mn);
-                const babble_q8_k* xb = &x_q[(size_t)b * (size_t)n + (size_t)col];
+                const babble_q8_k *xb = &x_q[(size_t) b * (size_t) n + (size_t) col];
                 int min_dot = 0;
-                for (int j = 0; j < 8; j++) min_dot += mn[j] * (int)xb->bsums8[j];
+                for (int j = 0; j < 8; j++)
+                    min_dot += mn[j] * (int) xb->bsums8[j];
                 int acc = 0;
-                const uint8_t* qs = blk + 16;
+                const uint8_t *qs = blk + 16;
                 for (int c = 0; c < 4; c++) {
                     int s_lo = 0, s_hi = 0;
-                    const uint8_t* q = qs + c * 32;
-                    const int8_t* xlo = xb->qs + c * 64;
-                    const int8_t* xhi = xlo + 32;
+                    const uint8_t *q = qs + c * 32;
+                    const int8_t *xlo = xb->qs + c * 64;
+                    const int8_t *xhi = xlo + 32;
                     for (int l = 0; l < 32; l++) {
                         uint8_t v = q[l];
-                        s_lo += (int)(v & 0x0Fu) * (int)xlo[l];
-                        s_hi += (int)(v >> 4) * (int)xhi[l];
+                        s_lo += (int) (v & 0x0Fu) * (int) xlo[l];
+                        s_hi += (int) (v >> 4) * (int) xhi[l];
                     }
                     acc += sc[2 * c] * s_lo + sc[2 * c + 1] * s_hi;
                 }
-                sum += (d * xb->d) * (float)acc - (dmin * xb->d) * (float)min_dot;
+                sum += (d * xb->d) * (float) acc - (dmin * xb->d) * (float) min_dot;
             }
-            out[(size_t)row * (size_t)n + (size_t)col] = sum;
+            out[(size_t) row * (size_t) n + (size_t) col] = sum;
         }
     }
 }
 
-static void matmul_q6k_scalar(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_k* x_q, float* out) {
+static void matmul_q6k_scalar(const uint8_t *w_base, int64_t row_bytes, int r0, int r1, int k,
+        int n, const babble_q8_k *x_q, float *out) {
     const int nb = k / 256;
     for (int row = r0; row < r1; row++) {
-        const uint8_t* w_row = w_base + (int64_t)row * row_bytes;
+        const uint8_t *w_row = w_base + (int64_t) row * row_bytes;
         for (int col = 0; col < n; col++) {
             float sum = 0.0f;
             for (int b = 0; b < nb; b++) {
-                const uint8_t* blk = w_row + (size_t)b * 210u;
+                const uint8_t *blk = w_row + (size_t) b * 210u;
                 float d = fp16_to_fp32_scalar(read_u16_le(blk + 208));
-                const int8_t* sc = (const int8_t*)(blk + 192);
-                const babble_q8_k* xb = &x_q[(size_t)b * (size_t)n + (size_t)col];
+                const int8_t *sc = (const int8_t*) (blk + 192);
+                const babble_q8_k *xb = &x_q[(size_t) b * (size_t) n + (size_t) col];
                 int acc = 0;
                 for (int half = 0; half < 2; half++) {
-                    const uint8_t* ql = blk + half * 64;
-                    const uint8_t* qh = blk + 128 + half * 32;
-                    const int8_t* sch = sc + half * 8;
-                    const int8_t* xh = xb->qs + half * 128;
+                    const uint8_t *ql = blk + half * 64;
+                    const uint8_t *qh = blk + 128 + half * 32;
+                    const int8_t *sch = sc + half * 8;
+                    const int8_t *xh = xb->qs + half * 128;
                     for (int is = 0; is < 2; is++) {
                         int s0 = 0, s2 = 0, s4 = 0, s6 = 0;
                         int base = is * 16;
@@ -279,115 +286,114 @@ static void matmul_q6k_scalar(
                             uint8_t ql0 = ql[l];
                             uint8_t ql1 = ql[l + 32];
                             uint8_t hv = qh[l];
-                            int q0 = (int)((ql0 & 0x0Fu) | ((hv & 3u) << 4)) - 32;
-                            int q1 = (int)((ql1 & 0x0Fu) | (((hv >> 2) & 3u) << 4)) - 32;
-                            int q2 = (int)((ql0 >> 4) | (((hv >> 4) & 3u) << 4)) - 32;
-                            int q3 = (int)((ql1 >> 4) | (((hv >> 6) & 3u) << 4)) - 32;
-                            s0 += q0 * (int)xh[l];
-                            s2 += q1 * (int)xh[l + 32];
-                            s4 += q2 * (int)xh[l + 64];
-                            s6 += q3 * (int)xh[l + 96];
+                            int q0 = (int) ((ql0 & 0x0Fu) | ((hv & 3u) << 4)) - 32;
+                            int q1 = (int) ((ql1 & 0x0Fu) | (((hv >> 2) & 3u) << 4)) - 32;
+                            int q2 = (int) ((ql0 >> 4) | (((hv >> 4) & 3u) << 4)) - 32;
+                            int q3 = (int) ((ql1 >> 4) | (((hv >> 6) & 3u) << 4)) - 32;
+                            s0 += q0 * (int) xh[l];
+                            s2 += q1 * (int) xh[l + 32];
+                            s4 += q2 * (int) xh[l + 64];
+                            s6 += q3 * (int) xh[l + 96];
                         }
-                        acc += (int)sch[is] * s0 + (int)sch[is + 2] * s2
-                             + (int)sch[is + 4] * s4 + (int)sch[is + 6] * s6;
+                        acc += (int) sch[is] * s0 + (int) sch[is + 2] * s2 + (int) sch[is + 4] * s4
+                                + (int) sch[is + 6] * s6;
                     }
                 }
-                sum += (d * xb->d) * (float)acc;
+                sum += (d * xb->d) * (float) acc;
             }
-            out[(size_t)row * (size_t)n + (size_t)col] = sum;
+            out[(size_t) row * (size_t) n + (size_t) col] = sum;
         }
     }
 }
 
-static void matmul_q5k_scalar(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_k* x_q, float* out) {
+static void matmul_q5k_scalar(const uint8_t *w_base, int64_t row_bytes, int r0, int r1, int k,
+        int n, const babble_q8_k *x_q, float *out) {
     const int nb = k / 256;
     for (int row = r0; row < r1; row++) {
-        const uint8_t* w_row = w_base + (int64_t)row * row_bytes;
+        const uint8_t *w_row = w_base + (int64_t) row * row_bytes;
         for (int col = 0; col < n; col++) {
             float sum = 0.0f;
             for (int b = 0; b < nb; b++) {
-                const uint8_t* blk = w_row + (size_t)b * 176u;
+                const uint8_t *blk = w_row + (size_t) b * 176u;
                 float d = fp16_to_fp32_scalar(read_u16_le(blk));
                 float dmin = fp16_to_fp32_scalar(read_u16_le(blk + 2));
                 int sc[8], mn[8];
                 unpack_k4_scales_mins(blk + 4, sc, mn);
-                const babble_q8_k* xb = &x_q[(size_t)b * (size_t)n + (size_t)col];
+                const babble_q8_k *xb = &x_q[(size_t) b * (size_t) n + (size_t) col];
                 int min_dot = 0;
-                for (int j = 0; j < 8; j++) min_dot += mn[j] * (int)xb->bsums8[j];
-                const uint8_t* qh = blk + 16;
-                const uint8_t* qs = blk + 48;
+                for (int j = 0; j < 8; j++)
+                    min_dot += mn[j] * (int) xb->bsums8[j];
+                const uint8_t *qh = blk + 16;
+                const uint8_t *qs = blk + 48;
                 int acc = 0;
                 for (int c = 0; c < 4; c++) {
                     int s_lo = 0, s_hi = 0;
-                    const uint8_t* q = qs + c * 32;
-                    const int8_t* xlo = xb->qs + c * 64;
-                    const int8_t* xhi = xlo + 32;
+                    const uint8_t *q = qs + c * 32;
+                    const int8_t *xlo = xb->qs + c * 64;
+                    const int8_t *xhi = xlo + 32;
                     uint8_t u1 = (uint8_t)(1u << (2 * c));
                     uint8_t u2 = (uint8_t)(1u << (2 * c + 1));
                     for (int l = 0; l < 32; l++) {
                         uint8_t v = q[l];
                         uint8_t h = qh[l];
-                        int q1 = (int)(v & 0x0Fu) + ((h & u1) ? 16 : 0);
-                        int q2 = (int)(v >> 4) + ((h & u2) ? 16 : 0);
-                        s_lo += q1 * (int)xlo[l];
-                        s_hi += q2 * (int)xhi[l];
+                        int q1 = (int) (v & 0x0Fu) + ((h & u1) ? 16 : 0);
+                        int q2 = (int) (v >> 4) + ((h & u2) ? 16 : 0);
+                        s_lo += q1 * (int) xlo[l];
+                        s_hi += q2 * (int) xhi[l];
                     }
                     acc += sc[2 * c] * s_lo + sc[2 * c + 1] * s_hi;
                 }
-                sum += (d * xb->d) * (float)acc - (dmin * xb->d) * (float)min_dot;
+                sum += (d * xb->d) * (float) acc - (dmin * xb->d) * (float) min_dot;
             }
-            out[(size_t)row * (size_t)n + (size_t)col] = sum;
+            out[(size_t) row * (size_t) n + (size_t) col] = sum;
         }
     }
 }
 
-static void matmul_q40_scalar(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_0_act* x_q, float* out) {
+static void matmul_q40_scalar(const uint8_t *w_base, int64_t row_bytes, int r0, int r1, int k,
+        int n, const babble_q8_0_act *x_q, float *out) {
     const int nb = k / 32;
     for (int row = r0; row < r1; row++) {
-        const uint8_t* w_row = w_base + (int64_t)row * row_bytes;
+        const uint8_t *w_row = w_base + (int64_t) row * row_bytes;
         for (int col = 0; col < n; col++) {
-            const babble_q8_0_act* xc = x_q + (size_t)col * (size_t)nb;
+            const babble_q8_0_act *xc = x_q + (size_t) col * (size_t) nb;
             float sum = 0.0f;
             for (int b = 0; b < nb; b++) {
-                const uint8_t* blk = w_row + (size_t)b * 18u;
+                const uint8_t *blk = w_row + (size_t) b * 18u;
                 float d = fp16_to_fp32_scalar(read_u16_le(blk));
-                const babble_q8_0_act* xb = &xc[b];
+                const babble_q8_0_act *xb = &xc[b];
                 int dot = 0;
                 for (int j = 0; j < 16; j++) {
                     uint8_t v = blk[2 + j];
-                    dot += (int)(v & 0x0Fu) * (int)xb->qs[j];
-                    dot += (int)(v >> 4) * (int)xb->qs[j + 16];
+                    dot += (int) (v & 0x0Fu) * (int) xb->qs[j];
+                    dot += (int) (v >> 4) * (int) xb->qs[j + 16];
                 }
-                sum += (d * xb->d) * (float)(dot - 8 * (int)xb->sum);
+                sum += (d * xb->d) * (float) (dot - 8 * (int) xb->sum);
             }
-            out[(size_t)row * (size_t)n + (size_t)col] = sum;
+            out[(size_t) row * (size_t) n + (size_t) col] = sum;
         }
     }
 }
 
-static void matmul_q80_scalar(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_0_act* x_q, float* out) {
+static void matmul_q80_scalar(const uint8_t *w_base, int64_t row_bytes, int r0, int r1, int k,
+        int n, const babble_q8_0_act *x_q, float *out) {
     const int nb = k / 32;
     for (int row = r0; row < r1; row++) {
-        const uint8_t* w_row = w_base + (int64_t)row * row_bytes;
+        const uint8_t *w_row = w_base + (int64_t) row * row_bytes;
         for (int col = 0; col < n; col++) {
-            const babble_q8_0_act* xc = x_q + (size_t)col * (size_t)nb;
+            const babble_q8_0_act *xc = x_q + (size_t) col * (size_t) nb;
             float sum = 0.0f;
             for (int b = 0; b < nb; b++) {
-                const uint8_t* blk = w_row + (size_t)b * 34u;
+                const uint8_t *blk = w_row + (size_t) b * 34u;
                 float d = fp16_to_fp32_scalar(read_u16_le(blk));
-                const int8_t* wq = (const int8_t*)(blk + 2);
-                const babble_q8_0_act* xb = &xc[b];
+                const int8_t *wq = (const int8_t*) (blk + 2);
+                const babble_q8_0_act *xb = &xc[b];
                 int dot = 0;
-                for (int j = 0; j < 32; j++) dot += (int)wq[j] * (int)xb->qs[j];
-                sum += (d * xb->d) * (float)dot;
+                for (int j = 0; j < 32; j++)
+                    dot += (int) wq[j] * (int) xb->qs[j];
+                sum += (d * xb->d) * (float) dot;
             }
-            out[(size_t)row * (size_t)n + (size_t)col] = sum;
+            out[(size_t) row * (size_t) n + (size_t) col] = sum;
         }
     }
 }
@@ -1464,7 +1470,8 @@ static void matmul_q6k_arm_dotprod(
 static int detect_isa_once(void) {
     static volatile int cached = -1;
     int v = cached;
-    if (v >= 0) return v;
+    if (v >= 0)
+        return v;
     int detected = BABBLE_ISA_SCALAR;
 #if defined(BABBLE_X86_64) && (defined(__GNUC__) || defined(__clang__))
     __builtin_cpu_init();
@@ -1510,8 +1517,8 @@ BABBLE_EXPORT int babble_vnni_active_isa(void) {
     return detect_isa_once();
 }
 
-BABBLE_EXPORT void babble_quantize_q8_k(
-    const float* rhs_row_major, int k, int n, int col_start, int col_end, babble_q8_k* dst) {
+BABBLE_EXPORT void babble_quantize_q8_k(const float *rhs_row_major, int k, int n, int col_start,
+        int col_end, babble_q8_k *dst) {
 #ifdef BABBLE_X86_64
     if (detect_isa_once() == BABBLE_ISA_AVX512_VNNI) {
         quantize_q8_k_avx512(rhs_row_major, k, n, col_start, col_end, dst);
@@ -1521,14 +1528,13 @@ BABBLE_EXPORT void babble_quantize_q8_k(
     quantize_q8_k_scalar(rhs_row_major, k, n, col_start, col_end, dst);
 }
 
-BABBLE_EXPORT void babble_quantize_q8_0(
-    const float* rhs_row_major, int k, int n, int col_start, int col_end, babble_q8_0_act* dst) {
+BABBLE_EXPORT void babble_quantize_q8_0(const float *rhs_row_major, int k, int n, int col_start,
+        int col_end, babble_q8_0_act *dst) {
     quantize_q8_0_scalar(rhs_row_major, k, n, col_start, col_end, dst);
 }
 
-BABBLE_EXPORT void babble_matmul_q4k_q8k(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_k* x_q, float* out) {
+BABBLE_EXPORT void babble_matmul_q4k_q8k(const uint8_t *w_base, int64_t row_bytes, int r0, int r1,
+        int k, int n, const babble_q8_k *x_q, float *out) {
     int isa = detect_isa_once();
 #ifdef BABBLE_X86_64
     if (isa == BABBLE_ISA_AVX512_VNNI) {
@@ -1545,14 +1551,13 @@ BABBLE_EXPORT void babble_matmul_q4k_q8k(
         return;
     }
 #else
-    (void)isa;
+    (void) isa;
 #endif
     matmul_q4k_scalar(w_base, row_bytes, r0, r1, k, n, x_q, out);
 }
 
-BABBLE_EXPORT void babble_matmul_q6k_q8k(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_k* x_q, float* out) {
+BABBLE_EXPORT void babble_matmul_q6k_q8k(const uint8_t *w_base, int64_t row_bytes, int r0, int r1,
+        int k, int n, const babble_q8_k *x_q, float *out) {
     int isa = detect_isa_once();
 #ifdef BABBLE_X86_64
     if (isa == BABBLE_ISA_AVX512_VNNI) {
@@ -1569,14 +1574,13 @@ BABBLE_EXPORT void babble_matmul_q6k_q8k(
         return;
     }
 #else
-    (void)isa;
+    (void) isa;
 #endif
     matmul_q6k_scalar(w_base, row_bytes, r0, r1, k, n, x_q, out);
 }
 
-BABBLE_EXPORT void babble_matmul_q5k_q8k(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_k* x_q, float* out) {
+BABBLE_EXPORT void babble_matmul_q5k_q8k(const uint8_t *w_base, int64_t row_bytes, int r0, int r1,
+        int k, int n, const babble_q8_k *x_q, float *out) {
     int isa = detect_isa_once();
 #ifdef BABBLE_X86_64
     if (isa == BABBLE_ISA_AVX512_VNNI) {
@@ -1584,14 +1588,13 @@ BABBLE_EXPORT void babble_matmul_q5k_q8k(
         return;
     }
 #else
-    (void)isa;
+    (void) isa;
 #endif
     matmul_q5k_scalar(w_base, row_bytes, r0, r1, k, n, x_q, out);
 }
 
-BABBLE_EXPORT void babble_matmul_q40_q80(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_0_act* x_q, float* out) {
+BABBLE_EXPORT void babble_matmul_q40_q80(const uint8_t *w_base, int64_t row_bytes, int r0, int r1,
+        int k, int n, const babble_q8_0_act *x_q, float *out) {
     int isa = detect_isa_once();
 #ifdef BABBLE_X86_64
     if (isa == BABBLE_ISA_AVX512_VNNI) {
@@ -1599,14 +1602,13 @@ BABBLE_EXPORT void babble_matmul_q40_q80(
         return;
     }
 #else
-    (void)isa;
+    (void) isa;
 #endif
     matmul_q40_scalar(w_base, row_bytes, r0, r1, k, n, x_q, out);
 }
 
-BABBLE_EXPORT void babble_matmul_q80_q80(
-    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
-    const babble_q8_0_act* x_q, float* out) {
+BABBLE_EXPORT void babble_matmul_q80_q80(const uint8_t *w_base, int64_t row_bytes, int r0, int r1,
+        int k, int n, const babble_q8_0_act *x_q, float *out) {
     int isa = detect_isa_once();
 #ifdef BABBLE_X86_64
     if (isa == BABBLE_ISA_AVX512_VNNI) {
@@ -1614,7 +1616,7 @@ BABBLE_EXPORT void babble_matmul_q80_q80(
         return;
     }
 #else
-    (void)isa;
+    (void) isa;
 #endif
     matmul_q80_scalar(w_base, row_bytes, r0, r1, k, n, x_q, out);
 }
