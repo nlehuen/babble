@@ -16,6 +16,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Locale;
+import org.babblelang.runtime.jvm.SpinPool;
 import org.babblelang.runtime.jvm.mmap.MappedRegion;
 import org.babblelang.runtime.tensor.DType;
 import org.babblelang.runtime.tensor.QuantizationKernels;

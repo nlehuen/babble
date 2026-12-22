@@ -1,6 +1,6 @@
 package org.babblelang.llm;
 
-import java.util.List;
+import org.babblelang.runtime.jvm.SpinPool;
 import org.babblelang.runtime.tensor.DType;
 import org.babblelang.runtime.tensor.JvmCpuTensorBackend;
 import org.babblelang.runtime.tensor.Tensor;
@@ -8,51 +8,28 @@ import org.babblelang.runtime.tensor.TensorBackend;
 import org.babblelang.runtime.tensor.TensorStorage;
 
 /**
- * Strictly {@code java.base}-only 3-tier {@link TensorBackend} SPI façade ({@code BIP075}):
+ * Strictly {@code java.base}-only 2-tier {@link TensorBackend} SPI façade ({@code BIP075}, {@code
+ * BIP076-D8}):
  *
  * <ol>
  *   <li><b>Tier 1 (Native FFM)</b>: optional {@link NativeQuantKernels} ({@code libbabble_vnni}
  *       with runtime CPUID/HWCAP dispatch to AVX-512 VNNI {@code vpdpbusd}, AVX2+FMA, ARM64 DotProd
- *       {@code sdot}, or C11 scalar) — works even when {@code --add-modules jdk.incubator.vector}
- *       is omitted.
- *   <li><b>Tier 2 (Pure Java SIMD)</b>: optional {@code
- *       org.babblelang.llm.vector.VectorTensorBackend} ({@code jdk.incubator.vector} AVX-512 / AVX2
- *       FP32 + paged GQA + elementwise), loaded reflectively so omitting the incubator module never
- *       causes a {@link LinkageError}.
- *   <li><b>Tier 3 (Pure {@code java.base})</b>: {@link JvmCpuTensorBackend#INSTANCE}, always
+ *       {@code sdot}, or C11 scalar) for quantized matmul primitives, delegating all non-matmul ops
+ *       to {@link JvmCpuTensorBackend#INSTANCE}.
+ *   <li><b>Tier 2 (Pure {@code java.base})</b>: {@link JvmCpuTensorBackend#INSTANCE} backed by
+ *       parallel C2-auto-vectorizable {@code float[]} kernels over {@link SpinPool}, always
  *       available on every JVM and OS/architecture.
  * </ol>
  */
 public final class LlmTensorBackend implements TensorBackend {
-    private static final String VECTOR_BACKEND_CLASS =
-            "org.babblelang.llm.vector.VectorTensorBackend";
-
     private final NativeQuantKernels nativeKernels;
-    private final TensorBackend fallbackDelegate;
-    private final boolean hasVectorBackend;
 
     public LlmTensorBackend() {
         this.nativeKernels = NativeQuantKernels.tryLoad();
-        TensorBackend vec = tryLoadVectorBackend();
-        this.hasVectorBackend = vec != null;
-        this.fallbackDelegate = vec != null ? vec : JvmCpuTensorBackend.INSTANCE;
-    }
-
-    private static TensorBackend tryLoadVectorBackend() {
-        try {
-            Class<?> cls = Class.forName(VECTOR_BACKEND_CLASS);
-            return (TensorBackend) cls.getDeclaredConstructor().newInstance();
-        } catch (Throwable ignored) {
-            return null;
-        }
     }
 
     public boolean hasNativeKernels() {
         return nativeKernels != null;
-    }
-
-    public boolean hasVectorBackend() {
-        return hasVectorBackend;
     }
 
     public String nativeIsaName() {
@@ -61,13 +38,6 @@ public final class LlmTensorBackend implements TensorBackend {
 
     @Override
     public String name() {
-        if (nativeKernels != null && hasVectorBackend) {
-            return "LlmTensorBackend (native "
-                    + nativeKernels.isaName()
-                    + " + "
-                    + fallbackDelegate.name()
-                    + ")";
-        }
         if (nativeKernels != null) {
             return "LlmTensorBackend (native "
                     + nativeKernels.isaName()
@@ -77,7 +47,7 @@ public final class LlmTensorBackend implements TensorBackend {
                     + SpinPool.INSTANCE.prefillThreads()
                     + "T)";
         }
-        return "LlmTensorBackend (" + fallbackDelegate.name() + ")";
+        return "LlmTensorBackend (" + JvmCpuTensorBackend.INSTANCE.name() + ")";
     }
 
     @Override
@@ -88,7 +58,7 @@ public final class LlmTensorBackend implements TensorBackend {
                 return fast;
             }
         }
-        return fallbackDelegate.matmul(a, b, accumDType);
+        return JvmCpuTensorBackend.INSTANCE.matmul(a, b, accumDType);
     }
 
     @Override
@@ -99,44 +69,44 @@ public final class LlmTensorBackend implements TensorBackend {
                 return fast;
             }
         }
-        return fallbackDelegate.matmulMulti(weights, x, accumDType);
+        return JvmCpuTensorBackend.INSTANCE.matmulMulti(weights, x, accumDType);
     }
 
     @Override
     public Tensor elementwiseBinary(BinaryOp op, Tensor a, Tensor b, boolean reuseFirstUnique) {
-        return fallbackDelegate.elementwiseBinary(op, a, b, reuseFirstUnique);
+        return JvmCpuTensorBackend.INSTANCE.elementwiseBinary(op, a, b, reuseFirstUnique);
     }
 
     @Override
     public Tensor elementwiseBinaryScalar(
             BinaryOp op, Tensor a, double scalar, boolean scalarOnLeft, boolean reuseFirstUnique) {
-        return fallbackDelegate.elementwiseBinaryScalar(
+        return JvmCpuTensorBackend.INSTANCE.elementwiseBinaryScalar(
                 op, a, scalar, scalarOnLeft, reuseFirstUnique);
     }
 
     @Override
     public Tensor elementwiseUnary(UnaryOp op, Tensor a, boolean reuseFirstUnique) {
-        return fallbackDelegate.elementwiseUnary(op, a, reuseFirstUnique);
+        return JvmCpuTensorBackend.INSTANCE.elementwiseUnary(op, a, reuseFirstUnique);
     }
 
     @Override
     public Tensor clamp(Tensor x, double lo, double hi, boolean reuseFirstUnique) {
-        return fallbackDelegate.clamp(x, lo, hi, reuseFirstUnique);
+        return JvmCpuTensorBackend.INSTANCE.clamp(x, lo, hi, reuseFirstUnique);
     }
 
     @Override
     public Tensor cast(Tensor x, DType target) {
-        return fallbackDelegate.cast(x, target);
+        return JvmCpuTensorBackend.INSTANCE.cast(x, target);
     }
 
     @Override
     public Tensor reduce(ReduceOp op, Tensor a, int[] axes, boolean keepDims) {
-        return fallbackDelegate.reduce(op, a, axes, keepDims);
+        return JvmCpuTensorBackend.INSTANCE.reduce(op, a, axes, keepDims);
     }
 
     @Override
     public Tensor[] topk(Tensor x, int axis, int k) {
-        return fallbackDelegate.topk(x, axis, k);
+        return JvmCpuTensorBackend.INSTANCE.topk(x, axis, k);
     }
 
     @Override
@@ -152,7 +122,7 @@ public final class LlmTensorBackend implements TensorBackend {
             Tensor reusedTarget,
             int[] shape,
             int len) {
-        return fallbackDelegate.evalFusedFloat(
+        return JvmCpuTensorBackend.INSTANCE.evalFusedFloat(
                 ops,
                 leftRefs,
                 rightRefs,
@@ -167,58 +137,24 @@ public final class LlmTensorBackend implements TensorBackend {
     }
 
     @Override
-    public float[] pagedGqa(
-            float[] qAll,
-            List<?> kPages,
-            List<?> vPages,
-            List<?> kTails,
-            List<?> vTails,
-            int count,
-            int pageSize,
-            int startPos,
-            int batch,
-            int nHeads,
-            int nKv,
-            int hDim,
-            int slidingWindow,
-            float scale,
-            boolean outRowMajorDB) {
-        return fallbackDelegate.pagedGqa(
-                qAll,
-                kPages,
-                vPages,
-                kTails,
-                vTails,
-                count,
-                pageSize,
-                startPos,
-                batch,
-                nHeads,
-                nKv,
-                hDim,
-                slidingWindow,
-                scale,
-                outRowMajorDB);
-    }
-
-    @Override
     public Tensor einsum(String spec, Tensor... inputs) {
-        return fallbackDelegate.einsum(spec, inputs);
+        return JvmCpuTensorBackend.INSTANCE.einsum(spec, inputs);
     }
 
     @Override
     public Tensor gather(Tensor table, int axis, Tensor indices) {
-        return fallbackDelegate.gather(table, axis, indices);
+        return JvmCpuTensorBackend.INSTANCE.gather(table, axis, indices);
     }
 
     @Override
     public Tensor where(Tensor cond, Tensor x, Tensor y) {
-        return fallbackDelegate.where(cond, x, y);
+        return JvmCpuTensorBackend.INSTANCE.where(cond, x, y);
     }
 
     @Override
     public Tensor sliceUpdate(
             Tensor target, int axis, int start, Tensor value, boolean reuseFirstUnique) {
-        return fallbackDelegate.sliceUpdate(target, axis, start, value, reuseFirstUnique);
+        return JvmCpuTensorBackend.INSTANCE.sliceUpdate(
+                target, axis, start, value, reuseFirstUnique);
     }
 }

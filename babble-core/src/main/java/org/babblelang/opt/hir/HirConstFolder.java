@@ -85,69 +85,13 @@ final class HirConstFolder {
             case Short ignored -> PrimitiveKind.SHORT;
             case Integer ignored -> PrimitiveKind.INT;
             case Long ignored -> PrimitiveKind.LONG;
+            case org.babblelang.runtime.jvm.Float16 ignored -> PrimitiveKind.FLOAT16;
+            case org.babblelang.runtime.jvm.BFloat16 ignored -> PrimitiveKind.BFLOAT16;
             case Float ignored -> PrimitiveKind.FLOAT;
             case Double ignored -> PrimitiveKind.DOUBLE;
             case Character ignored -> PrimitiveKind.CHAR;
             case null, default -> PrimitiveKind.NONE;
         };
-    }
-
-    static HirExpr.Const tryFoldModuleExportGet(HirExpr.ModuleExportGet g, HirModule module) {
-        LoweringTargets.ModuleExportTarget target = g.target();
-        Object val = target.constantValue();
-        if (val == null
-                || !target.definitelyInitialized()
-                || g.meta().checkedType() != null
-                || !HirPurity.isPureNothrowTerminating(g.receiver(), module)) {
-            return null;
-        }
-        PrimitiveKind kind = primitiveKindOf(val);
-        if (!kind.isPrimitive() || g.meta().kind() != kind) {
-            return null;
-        }
-        return applyWidening(val, kind, g.meta());
-    }
-
-    static HirExpr.Const tryFoldLocalNameRead(
-            HirExpr.NameRead nr, java.util.Map<String, Object> localConstDefs) {
-        if (localConstDefs.isEmpty()
-                || !nr.finalBinding()
-                || !nr.definitelyDefined()
-                || nr.meta().checkedType() != null) {
-            return null;
-        }
-        Object val = localConstDefs.get(nr.name());
-        if (val == null) {
-            return null;
-        }
-        if (val instanceof String) {
-            if (nr.meta().kind() != PrimitiveKind.NONE || nr.meta().wideningRank() >= 0) {
-                return null;
-            }
-            ExprMeta strMeta =
-                    new ExprMeta(
-                            nr.meta().span(),
-                            nr.meta().inlineSite(),
-                            PrimitiveKind.NONE,
-                            -1,
-                            null,
-                            org.babblelang.analysis.model.EffectSet.EMPTY,
-                            true,
-                            true,
-                            true,
-                            false,
-                            null,
-                            true,
-                            true,
-                            false);
-            return new HirExpr.Const(val, strMeta);
-        }
-        PrimitiveKind kind = primitiveKindOf(val);
-        if (!kind.isPrimitive() || nr.meta().kind() != kind) {
-            return null;
-        }
-        return applyWidening(
-                val, kind, nr.meta().withEffects(org.babblelang.analysis.model.EffectSet.EMPTY));
     }
 
     static HirExpr tryFoldUnary(HirExpr.Unary u) {

@@ -334,4 +334,35 @@ public class WasmProgramLinkerTestCase {
                 new byte[] {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00},
                 Arrays.copyOf(bytes, 8));
     }
+
+    @Test
+    public void testTensorNormGenAndFastExpVerifyAndEncode() {
+        WasmModule mod = new WasmModule("tensor_norm_verify");
+        WasmTypeSystem ts = new WasmTypeSystem(mod, CompilationTarget.WASM_JS);
+        var rt = new org.babblelang.runtime.wasm.WasmRuntimeGen(mod, ts, CompilationTarget.WASM_JS);
+        var ops =
+                new org.babblelang.runtime.wasm.WasmRuntimeOpsGen(
+                        mod, ts, rt, CompilationTarget.WASM_JS);
+        var arrOps = new org.babblelang.runtime.wasm.WasmArrayOpsGen(mod, ts, rt, ops);
+        var tensorCore = new org.babblelang.runtime.wasm.WasmTensorCoreGen(mod, ts, rt, arrOps);
+        var tensorViews =
+                new org.babblelang.runtime.wasm.WasmTensorViewGen(mod, ts, rt, tensorCore);
+        var tensorOps =
+                new org.babblelang.runtime.wasm.WasmTensorOpsGen(
+                        mod, ts, rt, tensorCore, tensorViews);
+        assertTrue(tensorOps.norm.fnFastExpFloat >= 0);
+        assertTrue(tensorOps.norm.fnFastTanhFloat >= 0);
+        assertTrue(tensorOps.norm.fnUnaryFloatFast >= 0);
+        assertTrue(tensorOps.norm.fnRmsNorm >= 0);
+        assertTrue(tensorOps.norm.fnLayerNorm >= 0);
+        assertTrue(tensorOps.norm.fnSoftmax >= 0);
+        assertTrue(tensorOps.norm.fnMatmulMulti >= 0);
+        rt.finalizeStrings();
+
+        WasmVerifier.verify(mod);
+        byte[] bytes = WasmWriter.encode(mod);
+        assertArrayEquals(
+                new byte[] {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00},
+                Arrays.copyOf(bytes, 8));
+    }
 }

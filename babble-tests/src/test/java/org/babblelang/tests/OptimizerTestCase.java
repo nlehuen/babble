@@ -1335,4 +1335,49 @@ public class OptimizerTestCase {
         }
         return calls;
     }
+
+    @Test
+    public void testTrustedRuntimePackageChainBeforeModuleConstDefFoldsInBytecode()
+            throws Exception {
+        String source =
+                """
+                def DT = import("org.babblelang.runtime.tensor").DType
+                def KV_PAGE_SIZE: int = 64
+                def compute = fn (n: int): int -> ( n * KV_PAGE_SIZE )
+                def dtPresent = fn io (): bool -> ( DT.FLOAT.byteWidth() > 0 )
+                if dtPresent() then ( compute(3) ) else ( 0 )
+                """;
+        Assertions.assertEquals(192, assertThreeWayEqual(source));
+        for (int opt : new int[] {1, 2}) {
+            BabbleScriptEngine engine = newEngine();
+            engine.put(BabbleScriptEngine.MODE, "compile");
+            engine.put(BabbleCompiler.OPT_LEVEL, opt);
+            CompiledBabbleScript cbs = (CompiledBabbleScript) engine.compile(source);
+            byte[] scriptBytes =
+                    cbs.getClasses().get(cbs.getScriptClass().getName().replace('.', '/'));
+            if (scriptBytes == null) {
+                scriptBytes = cbs.getClasses().get(cbs.getScriptClass().getName());
+            }
+            ClassModel cm = ClassFile.of().parse(scriptBytes);
+            MethodModel computeMethod =
+                    cm.methods().stream()
+                            .filter(m -> m.methodName().stringValue().equals("compute"))
+                            .findFirst()
+                            .orElseThrow();
+            boolean hasIndyNameLookup = false;
+            boolean hasBipush64 = false;
+            for (CodeElement elem : computeMethod.code().orElseThrow()) {
+                if (elem instanceof InvokeDynamicInstruction) {
+                    hasIndyNameLookup = true;
+                } else if (elem instanceof ConstantInstruction.ArgumentConstantInstruction aci
+                        && aci.constantValue() == 64) {
+                    hasBipush64 = true;
+                }
+            }
+            Assertions.assertFalse(
+                    hasIndyNameLookup,
+                    "Expected KV_PAGE_SIZE to fold without Namespace indy at -O" + opt);
+            Assertions.assertTrue(hasBipush64, "Expected bipush 64 in compute() at -O" + opt);
+        }
+    }
 }

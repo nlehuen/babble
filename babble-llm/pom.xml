@@ -144,12 +144,6 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.16.0</version>
-                <configuration>
-                    <compilerArgs>
-                        <arg>--add-modules</arg>
-                        <arg>jdk.incubator.vector</arg>
-                    </compilerArgs>
-                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.babblelang</groupId>
@@ -200,23 +194,13 @@
                 </configuration>
                 <executions>
                     <execution>
-                        <id>vector-tests</id>
+                        <id>native-tests</id>
                         <phase>test</phase>
                         <goals>
                             <goal>test</goal>
                         </goals>
                         <configuration>
-                            <argLine>--add-modules jdk.incubator.vector -Dbabble.llm.native=false</argLine>
-                        </configuration>
-                    </execution>
-                    <execution>
-                        <id>native-vector-tests</id>
-                        <phase>test</phase>
-                        <goals>
-                            <goal>test</goal>
-                        </goals>
-                        <configuration>
-                            <argLine>--enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector</argLine>
+                            <argLine>--enable-native-access=ALL-UNNAMED</argLine>
                         </configuration>
                     </execution>
                 </executions>

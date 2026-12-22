@@ -369,6 +369,24 @@ final class WasmTensorEmitter {
                 emitTensor(op.args().get(0));
                 c.i32Const(WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())).call(ops.fnMatmul);
             }
+            case OP_MATMUL_MULTI -> {
+                for (HirExpr w : op.args()) {
+                    emitTensor(w);
+                }
+                c.arrayNewFixed(ts.anyArrType, op.args().size());
+                emitTensor(op.target());
+                c.i32Const(
+                        plan.accumDtypeName() != null
+                                ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
+                                : -1);
+                c.call(ops.norm.fnMatmulMulti).structNew(ts.tupleType);
+            }
+            case OP_MATMUL_MULTI_GET -> {
+                fn.emitBoxed(op.target());
+                c.refCast(ts.tupleType).structGet(ts.tupleType, 0);
+                fn.emitAs(op.args().get(0), PrimitiveKind.INT);
+                c.arrayGet(ts.anyArrType).refCast(ts.tensorType);
+            }
             case OP_DOT -> {
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
@@ -379,6 +397,76 @@ final class WasmTensorEmitter {
                 emitTensor(op.args().get(0));
                 c.call(ops.fnDotScalar);
                 unboxIfNeeded(op.meta().kind(), line);
+                return;
+            }
+            case OP_RMS_NORM, OP_RMS_NORM_DIV -> {
+                emitTensor(op.target());
+                emitNullableTensor(op.args().get(0));
+                fn.emitAs(op.args().get(1), PrimitiveKind.DOUBLE);
+                emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
+                c.i32Const(plan.keepDims() ? 1 : 0);
+                c.i32Const("addsOne".equals(plan.opDetail()) ? 1 : 0);
+                c.i32Const(plan.kind() == OpKind.OP_RMS_NORM_DIV ? 1 : 0);
+                c.call(ops.norm.fnRmsNorm);
+            }
+            case OP_LAYER_NORM -> {
+                emitTensor(op.target());
+                emitNullableTensor(op.args().get(0));
+                emitNullableTensor(op.args().get(1));
+                fn.emitAs(op.args().get(2), PrimitiveKind.DOUBLE);
+                emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
+                c.i32Const(plan.keepDims() ? 1 : 0);
+                c.i32Const("div".equals(plan.opDetail()) ? 1 : 0);
+                c.call(ops.norm.fnLayerNorm);
+            }
+            case OP_SOFTMAX -> {
+                emitTensor(op.target());
+                emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
+                c.i32Const(plan.keepDims() ? 1 : 0);
+                c.call(ops.norm.fnSoftmax);
+            }
+            case OP_HOIST_CONTIG_FLOAT -> {
+                int rank =
+                        plan.resolvedAxes() != null && plan.resolvedAxes().length > 0
+                                ? plan.resolvedAxes()[0]
+                                : 1;
+                int tLoc = ctx.newLocal("$hcT", WasmValType.ref(ts.tensorType));
+                emitTensor(op.target());
+                c.localSet(tLoc);
+                c.localGet(tLoc)
+                        .structGet(ts.tensorType, 0)
+                        .i32Const(WasmTensorCoreGen.DT_FLOAT)
+                        .op(WasmInstr.SimpleOp.I32_EQ)
+                        .localGet(tLoc)
+                        .structGet(ts.tensorType, 3)
+                        .i64Const(0L)
+                        .op(WasmInstr.SimpleOp.I64_EQ)
+                        .op(WasmInstr.SimpleOp.I32_AND)
+                        .localGet(tLoc)
+                        .structGet(ts.tensorType, 1)
+                        .arrayLen()
+                        .i32Const(rank)
+                        .op(WasmInstr.SimpleOp.I32_EQ)
+                        .op(WasmInstr.SimpleOp.I32_AND)
+                        .localGet(tLoc)
+                        .call(core.fnIsContig)
+                        .op(WasmInstr.SimpleOp.I32_AND);
+                c.if_(ts.anyRef());
+                c.globalGet(fn.linker().arrays().gTdFloat)
+                        .refAsNonNull()
+                        .i32Const(0)
+                        .localGet(tLoc)
+                        .structGet(ts.tensorType, 5)
+                        .refCast(ts.f32ArrType)
+                        .structNew(ts.floatArrayType);
+                c.else_();
+                c.refNull(ts.anyType);
+                c.end();
+                ctx.stackKind = PrimitiveKind.NONE;
+                return;
+            }
+            case OP_GET_HOISTED_FLOAT -> {
+                emitGetHoistedFloat(op, plan, line);
                 return;
             }
             // Builder
@@ -669,9 +757,139 @@ final class WasmTensorEmitter {
         c.i32Const(outRank).i32Const(totalSyms).call(ops.fnEinsumCompiled);
     }
 
+    private void emitGetHoistedFloat(HirExpr.TensorOp op, TensorCallPlan plan, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int arity =
+                plan.resolvedAxes() != null && plan.resolvedAxes().length > 0
+                        ? plan.resolvedAxes()[0]
+                        : 1;
+        int inBoundsMask =
+                plan.resolvedAxes() != null && plan.resolvedAxes().length > 1
+                        ? plan.resolvedAxes()[1]
+                        : 0;
+        int arrRefLoc = ctx.newLocal("$hgArr", ts.anyRef());
+        fn.emitBoxed(op.target());
+        c.localSet(arrRefLoc);
+
+        if (arity == 2) {
+            int rLoc = ctx.newLocal("$hgR", WasmValType.I32);
+            int cLoc = ctx.newLocal("$hgC", WasmValType.I32);
+            int dim0Loc = ctx.newLocal("$hgD0", WasmValType.I32);
+            int dim1Loc = ctx.newLocal("$hgD1", WasmValType.I32);
+            fn.emitAs(op.args().get(1), PrimitiveKind.INT);
+            c.localSet(rLoc);
+            fn.emitAs(op.args().get(2), PrimitiveKind.INT);
+            c.localSet(cLoc);
+
+            c.localGet(arrRefLoc).refIsNull().if_(WasmValType.F32);
+            emitTensor(op.args().get(0));
+            c.localGet(rLoc).localGet(cLoc).arrayNewFixed(ts.i32ArrType, 2).call(core.fnGet);
+            unboxIfNeeded(PrimitiveKind.FLOAT, line);
+            c.else_();
+            fn.emitAs(op.args().get(4), PrimitiveKind.INT);
+            c.localSet(dim1Loc);
+            if ((inBoundsMask & 3) == 3) {
+                c.localGet(arrRefLoc)
+                        .refCast(ts.floatArrayType)
+                        .structGet(ts.floatArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .localGet(rLoc)
+                        .localGet(dim1Loc)
+                        .op(WasmInstr.SimpleOp.I32_MUL)
+                        .localGet(cLoc)
+                        .op(WasmInstr.SimpleOp.I32_ADD)
+                        .arrayGet(ts.f32ArrType);
+            } else {
+                fn.emitAs(op.args().get(3), PrimitiveKind.INT);
+                c.localSet(dim0Loc);
+                c.localGet(rLoc)
+                        .i32Const(0)
+                        .op(WasmInstr.SimpleOp.I32_GE_S)
+                        .localGet(rLoc)
+                        .localGet(dim0Loc)
+                        .op(WasmInstr.SimpleOp.I32_LT_S)
+                        .op(WasmInstr.SimpleOp.I32_AND)
+                        .localGet(cLoc)
+                        .i32Const(0)
+                        .op(WasmInstr.SimpleOp.I32_GE_S)
+                        .op(WasmInstr.SimpleOp.I32_AND)
+                        .localGet(cLoc)
+                        .localGet(dim1Loc)
+                        .op(WasmInstr.SimpleOp.I32_LT_S)
+                        .op(WasmInstr.SimpleOp.I32_AND)
+                        .if_(WasmValType.F32);
+                c.localGet(arrRefLoc)
+                        .refCast(ts.floatArrayType)
+                        .structGet(ts.floatArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .localGet(rLoc)
+                        .localGet(dim1Loc)
+                        .op(WasmInstr.SimpleOp.I32_MUL)
+                        .localGet(cLoc)
+                        .op(WasmInstr.SimpleOp.I32_ADD)
+                        .arrayGet(ts.f32ArrType);
+                c.else_();
+                emitTensor(op.args().get(0));
+                c.localGet(rLoc).localGet(cLoc).arrayNewFixed(ts.i32ArrType, 2).call(core.fnGet);
+                unboxIfNeeded(PrimitiveKind.FLOAT, line);
+                c.end();
+            }
+            c.end();
+        } else {
+            int idxLoc = ctx.newLocal("$hgIdx", WasmValType.I32);
+            int dim0Loc = ctx.newLocal("$hgD0", WasmValType.I32);
+            fn.emitAs(op.args().get(1), PrimitiveKind.INT);
+            c.localSet(idxLoc);
+
+            c.localGet(arrRefLoc).refIsNull().if_(WasmValType.F32);
+            emitTensor(op.args().get(0));
+            c.localGet(idxLoc).arrayNewFixed(ts.i32ArrType, 1).call(core.fnGet);
+            unboxIfNeeded(PrimitiveKind.FLOAT, line);
+            c.else_();
+            if ((inBoundsMask & 1) != 0) {
+                c.localGet(arrRefLoc)
+                        .refCast(ts.floatArrayType)
+                        .structGet(ts.floatArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .localGet(idxLoc)
+                        .arrayGet(ts.f32ArrType);
+            } else {
+                fn.emitAs(op.args().get(2), PrimitiveKind.INT);
+                c.localSet(dim0Loc);
+                c.localGet(idxLoc)
+                        .i32Const(0)
+                        .op(WasmInstr.SimpleOp.I32_GE_S)
+                        .localGet(idxLoc)
+                        .localGet(dim0Loc)
+                        .op(WasmInstr.SimpleOp.I32_LT_S)
+                        .op(WasmInstr.SimpleOp.I32_AND)
+                        .if_(WasmValType.F32);
+                c.localGet(arrRefLoc)
+                        .refCast(ts.floatArrayType)
+                        .structGet(ts.floatArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .localGet(idxLoc)
+                        .arrayGet(ts.f32ArrType);
+                c.else_();
+                emitTensor(op.args().get(0));
+                c.localGet(idxLoc).arrayNewFixed(ts.i32ArrType, 1).call(core.fnGet);
+                unboxIfNeeded(PrimitiveKind.FLOAT, line);
+                c.end();
+            }
+            c.end();
+        }
+        ctx.stackKind = PrimitiveKind.FLOAT;
+    }
+
     private void emitTensor(HirExpr e) {
         fn.emitBoxed(e);
         fn.ctx().code.refCast(ts.tensorType);
+    }
+
+    private void emitNullableTensor(HirExpr e) {
+        if (e == null || (e instanceof HirExpr.Const cst && cst.value() == null)) {
+            fn.ctx().code.refNull(ts.tensorType);
+        } else {
+            fn.emitBoxed(e);
+            fn.ctx().code.refCastNull(ts.tensorType);
+        }
     }
 
     private void emitBuilder(HirExpr e) {

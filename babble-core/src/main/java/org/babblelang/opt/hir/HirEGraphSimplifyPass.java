@@ -38,13 +38,26 @@ public final class HirEGraphSimplifyPass implements HirPass {
         int[] rewrites = {0};
         boolean verify =
                 (context != null && context.verify()) || Boolean.getBoolean("babble.verify");
-        Map<String, Object> localConstDefs =
+        int optLevel = context != null ? context.optLevel() : 1;
+        ModuleConstFolder.LocalConstScope localConstDefs =
                 CrossModuleInlineExporter.collectUnshadowedLocalConstDefs(module);
         HirModule updated =
                 HirRewriter.rewriteModule(
                         module,
-                        (ownerId, fnId, stmts) ->
-                                simplifyBody(stmts, localConstDefs, module, verify, rewrites),
+                        (ownerId, fnId, stmts) -> {
+                            List<HirExpr> out =
+                                    simplifyBody(
+                                            stmts,
+                                            localConstDefs.forBody(ownerId, fnId),
+                                            module,
+                                            optLevel,
+                                            verify,
+                                            rewrites);
+                            return (ownerId == 0 && fnId == -1)
+                                    ? ModuleConstFolder.refreshIfChanged(
+                                            module, stmts, out, localConstDefs)
+                                    : out;
+                        },
                         expr ->
                                 simplifyExpr(
                                         expr,
@@ -52,6 +65,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                         Set.of(),
                                         localConstDefs,
                                         module,
+                                        optLevel,
                                         verify,
                                         rewrites),
                         module::nextVarId);
@@ -60,8 +74,9 @@ public final class HirEGraphSimplifyPass implements HirPass {
 
     private List<HirExpr> simplifyBody(
             List<HirExpr> stmts,
-            Map<String, Object> localConstDefs,
+            ModuleConstFolder.LocalConstScope localConstDefs,
             HirModule module,
+            int optLevel,
             boolean verify,
             int[] rewrites) {
         Set<Integer> assigned = new HashSet<>();
@@ -69,21 +84,31 @@ public final class HirEGraphSimplifyPass implements HirPass {
             collectAssignedVars(s, assigned);
         }
         return simplifyStatements(
-                stmts, new HashMap<>(), assigned, localConstDefs, module, verify, rewrites);
+                stmts,
+                new HashMap<>(),
+                assigned,
+                localConstDefs,
+                module,
+                optLevel,
+                verify,
+                rewrites);
     }
 
     private List<HirExpr> simplifyStatements(
             List<HirExpr> stmts,
             Map<Integer, HirExpr> env,
             Set<Integer> assigned,
-            Map<String, Object> localConstDefs,
+            ModuleConstFolder.LocalConstScope localConstDefs,
             HirModule module,
+            int optLevel,
             boolean verify,
             int[] rewrites) {
         List<HirExpr> copy = null;
         for (int i = 0; i < stmts.size(); i++) {
             HirExpr old = stmts.get(i);
-            HirExpr nw = simplifyExpr(old, env, assigned, localConstDefs, module, verify, rewrites);
+            HirExpr nw =
+                    simplifyExpr(
+                            old, env, assigned, localConstDefs, module, optLevel, verify, rewrites);
             if (nw != old) {
                 if (copy == null) {
                     copy = new ArrayList<>(stmts);
@@ -114,8 +139,9 @@ public final class HirEGraphSimplifyPass implements HirPass {
             HirExpr expr,
             Map<Integer, HirExpr> env,
             Set<Integer> assigned,
-            Map<String, Object> localConstDefs,
+            ModuleConstFolder.LocalConstScope localConstDefs,
             HirModule module,
+            int optLevel,
             boolean verify,
             int[] rewrites) {
         if (expr == null) {
@@ -133,6 +159,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                             assigned,
                             localConstDefs,
                             module,
+                            optLevel,
                             verify,
                             rewrites);
             HirExpr.Block nb =
@@ -153,7 +180,15 @@ public final class HirEGraphSimplifyPass implements HirPass {
         }
         if (expr instanceof HirExpr.If i) {
             HirExpr nc =
-                    simplifyExpr(i.cond(), env, assigned, localConstDefs, module, verify, rewrites);
+                    simplifyExpr(
+                            i.cond(),
+                            env,
+                            assigned,
+                            localConstDefs,
+                            module,
+                            optLevel,
+                            verify,
+                            rewrites);
             HirExpr nt =
                     simplifyExpr(
                             i.thenBranch(),
@@ -161,6 +196,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                             assigned,
                             localConstDefs,
                             module,
+                            optLevel,
                             verify,
                             rewrites);
             HirExpr ne =
@@ -171,6 +207,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                     assigned,
                                     localConstDefs,
                                     module,
+                                    optLevel,
                                     verify,
                                     rewrites)
                             : null;
@@ -186,7 +223,8 @@ public final class HirEGraphSimplifyPass implements HirPass {
             return rebuilt;
         }
         if (expr instanceof HirExpr.Match m) {
-            return simplifyMatch(m, env, assigned, localConstDefs, module, verify, rewrites);
+            return simplifyMatch(
+                    m, env, assigned, localConstDefs, module, optLevel, verify, rewrites);
         }
         if (expr instanceof HirExpr.Try t) {
             List<HirExpr> ntb =
@@ -196,6 +234,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                             assigned,
                             localConstDefs,
                             module,
+                            optLevel,
                             verify,
                             rewrites);
             List<HirExpr.HirCatch> ncs = null;
@@ -208,6 +247,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                 assigned,
                                 localConstDefs,
                                 module,
+                                optLevel,
                                 verify,
                                 rewrites);
                 if (ncb != cc.body()) {
@@ -234,6 +274,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                             assigned,
                             localConstDefs,
                             module,
+                            optLevel,
                             verify,
                             rewrites);
             return (ntb == t.tryBody() && ncs == null && nfb == t.finallyBody())
@@ -255,7 +296,15 @@ public final class HirEGraphSimplifyPass implements HirPass {
         }
         if (expr instanceof HirExpr.While w) {
             HirExpr nc =
-                    simplifyExpr(w.cond(), env, assigned, localConstDefs, module, verify, rewrites);
+                    simplifyExpr(
+                            w.cond(),
+                            env,
+                            assigned,
+                            localConstDefs,
+                            module,
+                            optLevel,
+                            verify,
+                            rewrites);
             if (nc instanceof HirExpr.Const c && !Truth.test(c.value())) {
                 rewrites[0]++;
                 return new HirExpr.Const(
@@ -268,6 +317,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                             assigned,
                             localConstDefs,
                             module,
+                            optLevel,
                             verify,
                             rewrites);
             return (nc == w.cond() && nb == w.body()) ? w : new HirExpr.While(nc, nb, w.meta());
@@ -281,6 +331,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                     assigned,
                                     localConstDefs,
                                     module,
+                                    optLevel,
                                     verify,
                                     rewrites)
                             : null;
@@ -294,11 +345,19 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                 assigned,
                                 localConstDefs,
                                 module,
+                                optLevel,
                                 verify,
                                 rewrites);
                 HirExpr ne =
                         simplifyExpr(
-                                cr.end(), env, assigned, localConstDefs, module, verify, rewrites);
+                                cr.end(),
+                                env,
+                                assigned,
+                                localConstDefs,
+                                module,
+                                optLevel,
+                                verify,
+                                rewrites);
                 HirExpr nk =
                         cr.step() != null
                                 ? simplifyExpr(
@@ -307,6 +366,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                         assigned,
                                         localConstDefs,
                                         module,
+                                        optLevel,
                                         verify,
                                         rewrites)
                                 : null;
@@ -323,6 +383,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                             assigned,
                             localConstDefs,
                             module,
+                            optLevel,
                             verify,
                             rewrites);
             return (ni == f.iterable() && ncr == cr && nb == f.body())
@@ -361,6 +422,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                 return new HirExpr.EnumConstRef(
                         null,
                         ecr.classId(),
+                        ecr.externalEnumJvmName(),
                         ecr.typeId(),
                         ecr.enumName(),
                         ecr.constantName(),
@@ -371,7 +433,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
         }
 
         if (expr instanceof HirExpr.NameRead nr) {
-            HirExpr.Const folded = HirConstFolder.tryFoldLocalNameRead(nr, localConstDefs);
+            HirExpr folded = ModuleConstFolder.tryFoldLocalNameRead(nr, localConstDefs, module);
             if (folded != null) {
                 rewrites[0]++;
                 return folded;
@@ -390,12 +452,13 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                         assigned,
                                         localConstDefs,
                                         module,
+                                        optLevel,
                                         verify,
                                         rewrites));
 
-        // Constant-propagate immutable primitive exports from non-cyclic modules
+        // Constant-propagate immutable exports from non-cyclic modules
         if (cur instanceof HirExpr.ModuleExportGet meg) {
-            HirExpr.Const folded = HirConstFolder.tryFoldModuleExportGet(meg, module);
+            HirExpr folded = ModuleConstFolder.tryFoldModuleExportGet(meg, module, optLevel);
             if (folded != null) {
                 rewrites[0]++;
                 return folded;
@@ -501,13 +564,21 @@ public final class HirEGraphSimplifyPass implements HirPass {
             HirExpr.Match m,
             Map<Integer, HirExpr> env,
             Set<Integer> assigned,
-            Map<String, Object> localConstDefs,
+            ModuleConstFolder.LocalConstScope localConstDefs,
             HirModule module,
+            int optLevel,
             boolean verify,
             int[] rewrites) {
         HirExpr ns =
                 simplifyExpr(
-                        m.scrutinee(), env, assigned, localConstDefs, module, verify, rewrites);
+                        m.scrutinee(),
+                        env,
+                        assigned,
+                        localConstDefs,
+                        module,
+                        optLevel,
+                        verify,
+                        rewrites);
         boolean changed = ns != m.scrutinee();
         List<HirExpr.MatchArm> narms = new ArrayList<>(m.arms().size());
         for (HirExpr.MatchArm arm : m.arms()) {
@@ -521,6 +592,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                             assigned,
                                             localConstDefs,
                                             module,
+                                            optLevel,
                                             verify,
                                             rewrites));
             Map<Integer, HirExpr> armEnv = new HashMap<>(env);
@@ -535,6 +607,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                     assigned,
                                     localConstDefs,
                                     module,
+                                    optLevel,
                                     verify,
                                     rewrites)
                             : null;
@@ -559,6 +632,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                             assigned,
                             localConstDefs,
                             module,
+                            optLevel,
                             verify,
                             rewrites);
             if (np != arm.pattern() || ng != arm.guard() || nb != arm.body()) {
@@ -578,7 +652,14 @@ public final class HirEGraphSimplifyPass implements HirPass {
             }
             HirExpr neb =
                     simplifyExpr(
-                            ne.body(), elseEnv, assigned, localConstDefs, module, verify, rewrites);
+                            ne.body(),
+                            elseEnv,
+                            assigned,
+                            localConstDefs,
+                            module,
+                            optLevel,
+                            verify,
+                            rewrites);
             if (neb != ne.body()) {
                 changed = true;
                 ne = new HirExpr.MatchElse(ne.var(), neb, ne.bodyWideningRank(), ne.line());

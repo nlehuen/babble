@@ -116,6 +116,7 @@ public final class WasmTensorOpsGen {
     public final int fnDot;
     public final int fnDotScalar;
     public final int fnEinsumCompiled;
+    public final WasmTensorNormGen norm;
 
     public WasmTensorOpsGen(
             WasmModule mod,
@@ -226,6 +227,8 @@ public final class WasmTensorOpsGen {
         this.fnDot = dDot.funcIndex();
         this.fnDotScalar = dDotScalar.funcIndex();
         this.fnEinsumCompiled = dEinsum.funcIndex();
+
+        this.norm = new WasmTensorNormGen(mod, ts, rt, core, views, this);
 
         emitMathForward(dExp, rt.impF64Exp, 0);
         emitMathForward(dLog, rt.impF64Log, 1);
@@ -447,7 +450,31 @@ public final class WasmTensorOpsGen {
                 .call(core.fnFlatOffset)
                 .call(core.fnReadF64)
                 .localSet(x);
+        c.localGet(dt)
+                .i32Const(WasmTensorCoreGen.DT_FLOAT)
+                .op(SimpleOp.I32_EQ)
+                .localGet(1)
+                .i32Const(U_SIGMOID)
+                .op(SimpleOp.I32_EQ)
+                .localGet(1)
+                .i32Const(U_SILU)
+                .op(SimpleOp.I32_EQ)
+                .op(SimpleOp.I32_OR)
+                .localGet(1)
+                .i32Const(U_GELU)
+                .op(SimpleOp.I32_EQ)
+                .op(SimpleOp.I32_OR)
+                .op(SimpleOp.I32_AND)
+                .if_();
+        c.localGet(1)
+                .localGet(x)
+                .op(SimpleOp.F32_DEMOTE_F64)
+                .call(norm.fnUnaryFloatFast)
+                .op(SimpleOp.F64_PROMOTE_F32)
+                .localSet(r);
+        c.else_();
         emitApplyUnaryF64(c, 1, x, r);
+        c.end();
         c.localGet(dt).localGet(outData).localGet(i).localGet(r).call(core.fnWriteF64);
         c.end();
         c.localGet(coords).localGet(sh).call(core.fnIncCoords).drop();
@@ -601,16 +628,12 @@ public final class WasmTensorOpsGen {
         c.else_();
         c.localGet(0).localSet(a);
         c.localGet(1).localSet(b);
-        c.localGet(0).structGet(ts.tensorType, 1).arrayLen().op(SimpleOp.I32_EQZ).if_();
-        c.localGet(1).structGet(ts.tensorType, 1).localTee(outSh);
-        c.localGet(0).localGet(outSh).refAsNonNull().call(views.fnBroadcast).localSet(a);
-        c.drop();
-        c.i32Const(0).localSet(canReuse);
-        c.else_();
-        c.localGet(0).structGet(ts.tensorType, 1).localSet(outSh);
-        c.localGet(1).structGet(ts.tensorType, 1).arrayLen().op(SimpleOp.I32_EQZ).if_();
-        c.localGet(1).localGet(outSh).refAsNonNull().call(views.fnBroadcast).localSet(b);
-        c.end();
+        c.localGet(0)
+                .structGet(ts.tensorType, 1)
+                .localGet(1)
+                .structGet(ts.tensorType, 1)
+                .call(norm.fnComputeBroadcastShape)
+                .localSet(outSh);
         c.localGet(6)
                 .localGet(isCmp)
                 .op(SimpleOp.I32_EQZ)
@@ -628,6 +651,24 @@ public final class WasmTensorOpsGen {
                 .call(core.fnIsContig)
                 .op(SimpleOp.I32_AND)
                 .localSet(canReuse);
+        c.localGet(0)
+                .structGet(ts.tensorType, 1)
+                .localGet(outSh)
+                .refAsNonNull()
+                .call(norm.fnShapesEqual)
+                .op(SimpleOp.I32_EQZ)
+                .if_();
+        c.localGet(0).localGet(outSh).refAsNonNull().call(views.fnBroadcast).localSet(a);
+        c.i32Const(0).localSet(canReuse);
+        c.end();
+        c.localGet(1)
+                .structGet(ts.tensorType, 1)
+                .localGet(outSh)
+                .refAsNonNull()
+                .call(norm.fnShapesEqual)
+                .op(SimpleOp.I32_EQZ)
+                .if_();
+        c.localGet(1).localGet(outSh).refAsNonNull().call(views.fnBroadcast).localSet(b);
         c.end();
         c.end();
 
@@ -982,6 +1023,14 @@ public final class WasmTensorOpsGen {
                 .localSet(outData);
         c.localGet(outSh).call(core.fnTotalSize).localSet(outSz);
         c.localGet(redSh).call(core.fnTotalSize).localSet(redCount);
+        c.localGet(redCount).op(SimpleOp.I32_EQZ).if_();
+        c.localGet(1).i32Const(R_MAX).op(SimpleOp.I32_EQ).if_();
+        core.emitThrow(c, "Cannot compute MAX over empty axis");
+        c.else_().localGet(1).i32Const(R_MIN).op(SimpleOp.I32_EQ).if_();
+        core.emitThrow(c, "Cannot compute MIN over empty axis");
+        c.else_().localGet(1).i32Const(R_ARGMAX).op(SimpleOp.I32_EQ).if_();
+        core.emitThrow(c, "Cannot compute ARGMAX over empty axis");
+        c.end().end().end().end();
         c.localGet(outR).arrayNewDefault(ts.i32ArrType).localSet(outCoords);
         c.localGet(redRank).arrayNewDefault(ts.i32ArrType).localSet(redCoords);
         c.localGet(rank).arrayNewDefault(ts.i32ArrType).localSet(srcCoords);
@@ -1253,8 +1302,12 @@ public final class WasmTensorOpsGen {
         int outDt = fn.addLocal("outDt", WasmValType.I32, 3);
         int aSh = fn.addLocal("aSh", core.refI32Arr, 3);
         int bSh = fn.addLocal("bSh", core.refI32Arr, 3);
+        int origASh = fn.addLocal("origASh", core.refI32Arr, 3);
+        int origBSh = fn.addLocal("origBSh", core.refI32Arr, 3);
         int aR = fn.addLocal("aR", WasmValType.I32, 3);
         int bR = fn.addLocal("bR", WasmValType.I32, 3);
+        int origAR = fn.addLocal("origAR", WasmValType.I32, 3);
+        int origBR = fn.addLocal("origBR", WasmValType.I32, 3);
         int a2 = fn.addLocal("a2", core.refTensor, 3);
         int b2 = fn.addLocal("b2", core.refTensor, 3);
         int squeezeA = fn.addLocal("sqA", WasmValType.I32, 3);
@@ -1263,6 +1316,7 @@ public final class WasmTensorOpsGen {
         int batchSh = fn.addLocal("batchSh", core.refI32Arr, 3);
         int m = fn.addLocal("m", WasmValType.I32, 3);
         int kDim = fn.addLocal("kDim", WasmValType.I32, 3);
+        int kB = fn.addLocal("kB", WasmValType.I32, 3);
         int n = fn.addLocal("n", WasmValType.I32, 3);
         int outSh = fn.addLocal("outSh", core.refI32Arr, 3);
         int out = fn.addLocal("out", core.refTensor, 3);
@@ -1285,6 +1339,59 @@ public final class WasmTensorOpsGen {
         int pos = fn.addLocal("pos", WasmValType.I32, 3);
 
         c.localGet(0).structGet(ts.tensorType, 0).localTee(dt).localSet(outDt);
+        c.localGet(dt).localGet(1).structGet(ts.tensorType, 0).op(SimpleOp.I32_NE).if_();
+        rt.emitStringLit(c, "matmul dtype mismatch: ");
+        c.localGet(dt).call(core.fnDtypeName).call(rt.fnStrConcat);
+        rt.emitStringLit(c, " vs ");
+        c.call(rt.fnStrConcat);
+        c.localGet(1).structGet(ts.tensorType, 0).call(core.fnDtypeName).call(rt.fnStrConcat);
+        c.i32Const(0).call(rt.fnThrowMsg).unreachable();
+        c.end();
+
+        c.localGet(0).structGet(ts.tensorType, 1).localTee(origASh).arrayLen().localSet(origAR);
+        c.localGet(1).structGet(ts.tensorType, 1).localTee(origBSh).arrayLen().localSet(origBR);
+        c.localGet(origAR)
+                .op(SimpleOp.I32_EQZ)
+                .localGet(origBR)
+                .op(SimpleOp.I32_EQZ)
+                .op(SimpleOp.I32_OR)
+                .if_();
+        core.emitThrow(c, "matmul requires rank >= 1 operands");
+        c.end();
+
+        c.localGet(origAR)
+                .i32Const(1)
+                .op(SimpleOp.I32_EQ)
+                .localGet(origBR)
+                .i32Const(1)
+                .op(SimpleOp.I32_EQ)
+                .op(SimpleOp.I32_AND)
+                .if_();
+        c.localGet(origASh)
+                .i32Const(0)
+                .arrayGet(ts.i32ArrType)
+                .localGet(origBSh)
+                .i32Const(0)
+                .arrayGet(ts.i32ArrType)
+                .op(SimpleOp.I32_NE)
+                .if_();
+        rt.emitStringLit(c, "matmul 1-D dimension mismatch: ");
+        c.localGet(origASh)
+                .i32Const(0)
+                .arrayGet(ts.i32ArrType)
+                .call(rt.fnIntToStr)
+                .call(rt.fnStrConcat);
+        rt.emitStringLit(c, " vs ");
+        c.call(rt.fnStrConcat);
+        c.localGet(origBSh)
+                .i32Const(0)
+                .arrayGet(ts.i32ArrType)
+                .call(rt.fnIntToStr)
+                .call(rt.fnStrConcat);
+        c.i32Const(0).call(rt.fnThrowMsg).unreachable();
+        c.end();
+        c.end();
+
         c.localGet(0).localSet(a2);
         c.localGet(1).localSet(b2);
         c.i32Const(0).localSet(squeezeA);
@@ -1298,6 +1405,39 @@ public final class WasmTensorOpsGen {
 
         c.localGet(a2).structGet(ts.tensorType, 1).localTee(aSh).arrayLen().localSet(aR);
         c.localGet(b2).structGet(ts.tensorType, 1).localTee(bSh).arrayLen().localSet(bR);
+        c.localGet(aSh)
+                .localGet(aR)
+                .i32Const(2)
+                .op(SimpleOp.I32_SUB)
+                .arrayGet(ts.i32ArrType)
+                .localSet(m);
+        c.localGet(aSh)
+                .localGet(aR)
+                .i32Const(1)
+                .op(SimpleOp.I32_SUB)
+                .arrayGet(ts.i32ArrType)
+                .localSet(kDim);
+        c.localGet(bSh)
+                .localGet(bR)
+                .i32Const(2)
+                .op(SimpleOp.I32_SUB)
+                .arrayGet(ts.i32ArrType)
+                .localSet(kB);
+        c.localGet(bSh)
+                .localGet(bR)
+                .i32Const(1)
+                .op(SimpleOp.I32_SUB)
+                .arrayGet(ts.i32ArrType)
+                .localSet(n);
+        c.localGet(kDim).localGet(kB).op(SimpleOp.I32_NE).if_();
+        rt.emitStringLit(c, "matmul inner dimension mismatch: ");
+        c.localGet(origASh).call(norm.fnFormatShape).call(rt.fnStrConcat);
+        rt.emitStringLit(c, " x ");
+        c.call(rt.fnStrConcat);
+        c.localGet(origBSh).call(norm.fnFormatShape).call(rt.fnStrConcat);
+        c.i32Const(0).call(rt.fnThrowMsg).unreachable();
+        c.end();
+
         c.localGet(aR).i32Const(2).op(SimpleOp.I32_SUB).localSet(aBr);
         c.localGet(bR).i32Const(2).op(SimpleOp.I32_SUB).localSet(bBr);
         c.localGet(aBr)
@@ -1329,36 +1469,31 @@ public final class WasmTensorOpsGen {
         c.i32Const(0).op(SimpleOp.I32_GE_S).if_(WasmValType.I32);
         c.localGet(bSh).localGet(idx).arrayGet(ts.i32ArrType);
         c.else_().i32Const(1).end().localSet(db);
+        c.localGet(da)
+                .localGet(db)
+                .op(SimpleOp.I32_NE)
+                .localGet(da)
+                .i32Const(1)
+                .op(SimpleOp.I32_NE)
+                .op(SimpleOp.I32_AND)
+                .localGet(db)
+                .i32Const(1)
+                .op(SimpleOp.I32_NE)
+                .op(SimpleOp.I32_AND)
+                .if_();
+        core.emitThrow(c, "Cannot broadcast shapes");
+        c.end();
         c.localGet(batchSh)
                 .localGet(i)
-                .localGet(da)
                 .localGet(db)
                 .localGet(da)
-                .localGet(db)
-                .op(SimpleOp.I32_GT_S)
+                .localGet(da)
+                .i32Const(1)
+                .op(SimpleOp.I32_EQ)
                 .select()
                 .arraySet(ts.i32ArrType);
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
         c.end().end();
-
-        c.localGet(aSh)
-                .localGet(aR)
-                .i32Const(2)
-                .op(SimpleOp.I32_SUB)
-                .arrayGet(ts.i32ArrType)
-                .localSet(m);
-        c.localGet(aSh)
-                .localGet(aR)
-                .i32Const(1)
-                .op(SimpleOp.I32_SUB)
-                .arrayGet(ts.i32ArrType)
-                .localSet(kDim);
-        c.localGet(bSh)
-                .localGet(bR)
-                .i32Const(1)
-                .op(SimpleOp.I32_SUB)
-                .arrayGet(ts.i32ArrType)
-                .localSet(n);
 
         c.localGet(batchR)
                 .i32Const(2)

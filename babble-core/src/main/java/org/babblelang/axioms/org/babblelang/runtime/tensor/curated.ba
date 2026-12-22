@@ -42,13 +42,6 @@ axiom org.babblelang.runtime.tensor.Tensor: class notnull send sync (
     def fromMapped: fn fresh (region: org.babblelang.runtime.jvm.mmap.MappedRegion!, byteOffset: long, format: org.babblelang.runtime.tensor.StorageFormat!, dtype: org.babblelang.runtime.tensor.DType!, shape: (array of int)!): tensor!
 )
 
-axiom org.babblelang.runtime.tensor.TensorBackend: class notnull (
-) static (
-    def matmul2: fn fresh (w1: tensor!, w2: tensor!, x: tensor!): (array of tensor!)!
-    def matmul3: fn fresh (w1: tensor!, w2: tensor!, w3: tensor!, x: tensor!): (array of tensor!)!
-    def tryPagedGqa: fn fresh (qAll: (array of float)!, kPages: java.util.List!, vPages: java.util.List!, kTails: java.util.List!, vTails: java.util.List!, count: int, pageSize: int, startPos: int, batch: int, nHeads: int, nKv: int, hDim: int, slidingWindow: int, scale: float, outRowMajorDB: bool): tensor?
-)
-
 axiom org.babblelang.runtime.tensor.TensorBuilder: class notnull (
     def build: fn mut fresh (): tensor!
     def fill: fn mut (value: any!): org.babblelang.runtime.tensor.TensorBuilder!

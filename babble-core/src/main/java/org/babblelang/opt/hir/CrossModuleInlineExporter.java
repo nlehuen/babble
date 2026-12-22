@@ -38,7 +38,8 @@ final class CrossModuleInlineExporter {
         if (exports.isEmpty()) {
             return Map.of();
         }
-        Map<String, Object> localConstDefs = collectTopLevelConstDefs(module, false);
+        Map<String, Object> localConstDefs =
+                ModuleConstFolder.collectTopLevelConstDefs(module, module.topLevelStatements());
         if (localConstDefs.isEmpty()) {
             return Map.of();
         }
@@ -53,113 +54,17 @@ final class CrossModuleInlineExporter {
     }
 
     /**
-     * Collects top-level immutable primitive and {@link String} {@code def} constants that are
-     * uniquely defined, never targeted by {@link HirExpr.NameAssign}, and never shadowed by any
-     * child lexical {@code Namespace} declaration anywhere in {@code module} ({@code BIP064-D5}).
+     * Collects top-level immutable scalar, {@link String}, {@code null}, and {@code enum} {@code
+     * def} constants (both TDZ-safe prefix constants for nested functions/classes and sequential
+     * top-level constants for definitely-defined top-level reads) that are uniquely defined, never
+     * targeted by {@link HirExpr.NameAssign}, and never shadowed by any child lexical {@code
+     * Namespace} declaration anywhere in {@code module} ({@code BIP064-D5}, {@code BIP076-D2}).
      */
-    static Map<String, Object> collectUnshadowedLocalConstDefs(HirModule module) {
-        return collectTopLevelConstDefs(module, true);
+    static ModuleConstFolder.LocalConstScope collectUnshadowedLocalConstDefs(HirModule module) {
+        return ModuleConstFolder.collectLocalConstScope(module);
     }
 
-    private static Map<String, Object> collectTopLevelConstDefs(
-            HirModule module, boolean excludeChildNamespaceNames) {
-        Set<String> immutableTopDefs = new HashSet<>();
-        String[] topNames = module.topLevelDeclaredNames();
-        boolean[] topFinals = module.topLevelDeclaredFinals();
-        for (int i = 0; i < topNames.length && i < topFinals.length; i++) {
-            if (topFinals[i]) {
-                immutableTopDefs.add(topNames[i]);
-            }
-        }
-        if (immutableTopDefs.isEmpty()) {
-            return Map.of();
-        }
-        Set<String> blocked = collectBlockedConstNames(module, excludeChildNamespaceNames);
-        Set<String> seenTopDefs = new HashSet<>();
-        Map<String, Object> localConstDefs = new LinkedHashMap<>();
-        scanTopLevelConstStatements(
-                module.topLevelStatements(),
-                immutableTopDefs,
-                blocked,
-                seenTopDefs,
-                excludeChildNamespaceNames,
-                localConstDefs);
-        return localConstDefs.isEmpty() ? Map.of() : localConstDefs;
-    }
-
-    private static void scanTopLevelConstStatements(
-            List<HirExpr> stmts,
-            Set<String> immutableTopDefs,
-            Set<String> blocked,
-            Set<String> seenTopDefs,
-            boolean allowStrings,
-            Map<String, Object> localConstDefs) {
-        for (HirExpr stmt : stmts) {
-            if (stmt instanceof HirExpr.Block b
-                    && !b.opensNamespaceScope()
-                    && b.innerWideningRank() < 0
-                    && b.meta().wideningRank() < 0
-                    && b.meta().checkedType() == null) {
-                scanTopLevelConstStatements(
-                        b.statements(),
-                        immutableTopDefs,
-                        blocked,
-                        seenTopDefs,
-                        allowStrings,
-                        localConstDefs);
-                continue;
-            }
-            HirExpr unwrapped = HirRewriter.unwrapTransparent(stmt);
-            if (!(unwrapped instanceof HirExpr.Def d)
-                    || d.var() != null
-                    || d.target().kind() != LoweringTargets.DefKind.LEXICAL) {
-                continue;
-            }
-            if (!seenTopDefs.add(d.name())) {
-                localConstDefs.remove(d.name());
-                continue;
-            }
-            if (d.value() == null
-                    || d.meta().wideningRank() >= 0
-                    || !immutableTopDefs.contains(d.name())
-                    || blocked.contains(d.name())) {
-                continue;
-            }
-            HirExpr val = HirRewriter.unwrapTransparent(d.value());
-            if (val instanceof HirExpr.Const c
-                    && c.value() != null
-                    && c.meta().checkedType() == null
-                    && c.meta().wideningRank() < 0
-                    && d.value().meta().wideningRank() < 0) {
-                if (c.meta().kind().isPrimitive()
-                        && HirConstFolder.primitiveKindOf(c.value()) == c.meta().kind()) {
-                    localConstDefs.put(d.name(), c.value());
-                } else if (allowStrings
-                        && c.value() instanceof String
-                        && c.meta().kind() == PrimitiveKind.NONE) {
-                    localConstDefs.put(d.name(), c.value());
-                }
-            } else if (val instanceof HirExpr.NameRead nr
-                    && nr.finalBinding()
-                    && nr.meta().checkedType() == null
-                    && nr.meta().wideningRank() < 0
-                    && d.value().meta().wideningRank() < 0) {
-                Object aliased = localConstDefs.get(nr.name());
-                if (aliased != null) {
-                    if (nr.meta().kind().isPrimitive()
-                            && HirConstFolder.primitiveKindOf(aliased) == nr.meta().kind()) {
-                        localConstDefs.put(d.name(), aliased);
-                    } else if (allowStrings
-                            && aliased instanceof String
-                            && nr.meta().kind() == PrimitiveKind.NONE) {
-                        localConstDefs.put(d.name(), aliased);
-                    }
-                }
-            }
-        }
-    }
-
-    private static Set<String> collectBlockedConstNames(
+    static Set<String> collectBlockedConstNames(
             HirModule module, boolean excludeChildNamespaceNames) {
         Set<String> blocked = new HashSet<>();
         for (HirExpr s : module.topLevelStatements()) {

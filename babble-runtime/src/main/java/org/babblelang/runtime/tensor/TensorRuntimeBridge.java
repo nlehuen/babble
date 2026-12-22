@@ -95,6 +95,52 @@ public final class TensorRuntimeBridge {
         return a.matmulAccum(b, DType.fromBabbleName(accumDtype));
     }
 
+    public static Tensor[] matmulMulti(Tensor[] weights, Tensor x, String accumDtype) {
+        DType acc =
+                (accumDtype == null || accumDtype.isEmpty())
+                        ? null
+                        : DType.fromBabbleName(accumDtype);
+        return TensorBackend.current().matmulMulti(weights, x, acc);
+    }
+
+    public static Tensor rmsNorm(
+            Tensor x,
+            Tensor weight,
+            double eps,
+            int[] axes,
+            boolean keepDims,
+            boolean addsOne,
+            boolean divMode) {
+        return CpuFloatKernels.rmsNorm(x, weight, eps, axes, keepDims, addsOne, divMode);
+    }
+
+    public static Tensor layerNorm(
+            Tensor x,
+            Tensor weight,
+            Tensor bias,
+            double eps,
+            int[] axes,
+            boolean keepDims,
+            boolean divMode) {
+        return CpuFloatKernels.layerNorm(x, weight, bias, eps, axes, keepDims, divMode);
+    }
+
+    public static Tensor softmax(Tensor x, int[] axes, boolean keepDims) {
+        return CpuFloatKernels.softmax(x, axes, keepDims);
+    }
+
+    public static float[] hoistContigFloat(Tensor t, int expectedRank) {
+        if (t != null
+                && t.isContiguous()
+                && t.offset() == 0L
+                && t.rank() == expectedRank
+                && t.storage().isMutableDenseArray()
+                && t.dtype() == DType.FLOAT) {
+            return t.storage().floatArray();
+        }
+        return null;
+    }
+
     public static Tensor cast(Tensor t, String targetDtype) {
         return t.cast(DType.fromBabbleName(targetDtype));
     }
@@ -183,7 +229,6 @@ public final class TensorRuntimeBridge {
         }
 
         if (allContigSameShape && dtype == DType.FLOAT) {
-            float[] outArr = outStore.floatArray();
             float[][] inArrs = new float[nInputs][];
             float[] scalarFloats = new float[nInputs];
             for (int i = 0; i < nInputs; i++) {
@@ -210,7 +255,7 @@ public final class TensorRuntimeBridge {
             if (accel != null) {
                 return accel;
             }
-            if (!tryFastFloatFused(
+            return CpuFloatKernels.evalFusedFloat(
                     ops,
                     leftRefs,
                     rightRefs,
@@ -218,25 +263,10 @@ public final class TensorRuntimeBridge {
                     inArrs,
                     scalarFloats,
                     isScalarInput,
-                    outArr,
-                    len)) {
-                double[] regs = new double[nInputs + nSteps];
-                for (int idx = 0; idx < len; idx++) {
-                    for (int i = 0; i < nInputs; i++) {
-                        regs[i] = isScalarInput[i] ? scalarFloats[i] : inArrs[i][idx];
-                    }
-                    for (int s = 0; s < nSteps; s++) {
-                        float lv = (float) regs[leftRefs[s]];
-                        if (isUnary[s]) {
-                            regs[nInputs + s] = evalFloatUnary(ops[s], lv);
-                        } else {
-                            float rv = (float) regs[rightRefs[s]];
-                            regs[nInputs + s] = evalFloatBinary(ops[s], lv, rv);
-                        }
-                    }
-                    outArr[idx] = (float) regs[nInputs + nSteps - 1];
-                }
-            }
+                    outStore,
+                    reusedTarget,
+                    shape,
+                    len);
         } else if (!tryFastBroadcast2DNormFloat(
                 dtype, ops, leftRefs, rightRefs, isUnary, inputs, shape, outStore)) {
             double[] regs = new double[nInputs + nSteps];
@@ -274,116 +304,8 @@ public final class TensorRuntimeBridge {
     }
 
     /**
-     * Specialized non-interpreting {@code float[]} fast paths for common 2-op / 3-op fused chains
-     * ({@code BIP075-D12}): RMSNorm ({@code x * inv * w} and {@code x * inv * (w + 1)}), SwiGLU
-     * ({@code silu(gate) * up}), and shifted softmax ({@code (x - m).exp()}). Exact IEEE-754 {@code
-     * float} evaluation order matches the unfused interpreter bit-for-bit.
-     */
-    private static boolean tryFastFloatFused(
-            String[] ops,
-            int[] leftRefs,
-            int[] rightRefs,
-            boolean[] isUnary,
-            float[][] inArrs,
-            float[] scalarFloats,
-            boolean[] isScalarInput,
-            float[] outArr,
-            int len) {
-        int nInputs = inArrs.length;
-        if (ops.length == 2) {
-            // Pattern 1: (a * s) * b  (Llama/Qwen RMSNorm: x * inv * w)
-            if (!isUnary[0]
-                    && !isUnary[1]
-                    && "MUL".equals(ops[0])
-                    && "MUL".equals(ops[1])
-                    && nInputs == 3
-                    && leftRefs[0] == 0
-                    && rightRefs[0] == 1
-                    && !isScalarInput[0]
-                    && isScalarInput[1]
-                    && leftRefs[1] == 3
-                    && rightRefs[1] == 2
-                    && !isScalarInput[2]) {
-                float[] a0 = inArrs[0];
-                float s1 = scalarFloats[1];
-                float[] a2 = inArrs[2];
-                for (int i = 0; i < len; i++) {
-                    outArr[i] = (a0[i] * s1) * a2[i];
-                }
-                return true;
-            }
-            // Pattern 2: silu(a) * b  (SwiGLU FFN)
-            if (isUnary[0]
-                    && !isUnary[1]
-                    && "SILU".equals(ops[0])
-                    && "MUL".equals(ops[1])
-                    && nInputs == 2
-                    && leftRefs[0] == 0
-                    && !isScalarInput[0]
-                    && leftRefs[1] == 2
-                    && rightRefs[1] == 1
-                    && !isScalarInput[1]) {
-                float[] a0 = inArrs[0];
-                float[] a1 = inArrs[1];
-                for (int i = 0; i < len; i++) {
-                    float v = a0[i];
-                    outArr[i] = ((float) (v / (1.0 + Math.exp(-v)))) * a1[i];
-                }
-                return true;
-            }
-            // Pattern 3: (a - s).exp()
-            if (!isUnary[0]
-                    && isUnary[1]
-                    && "SUB".equals(ops[0])
-                    && "EXP".equals(ops[1])
-                    && nInputs == 2
-                    && leftRefs[0] == 0
-                    && rightRefs[0] == 1
-                    && !isScalarInput[0]
-                    && isScalarInput[1]
-                    && leftRefs[1] == 2) {
-                float[] a0 = inArrs[0];
-                float s1 = scalarFloats[1];
-                for (int i = 0; i < len; i++) {
-                    outArr[i] = (float) Math.exp(a0[i] - s1);
-                }
-                return true;
-            }
-        } else if (ops.length == 3) {
-            // Pattern 4: (a * s1) * (b + s3)  (Gemma RMSNorm: x * inv * (w + 1.0f))
-            if (!isUnary[0]
-                    && !isUnary[1]
-                    && !isUnary[2]
-                    && "MUL".equals(ops[0])
-                    && "ADD".equals(ops[1])
-                    && "MUL".equals(ops[2])
-                    && nInputs == 4
-                    && leftRefs[0] == 0
-                    && rightRefs[0] == 1
-                    && !isScalarInput[0]
-                    && isScalarInput[1]
-                    && leftRefs[1] == 2
-                    && rightRefs[1] == 3
-                    && !isScalarInput[2]
-                    && isScalarInput[3]
-                    && leftRefs[2] == 4
-                    && rightRefs[2] == 5) {
-                float[] a0 = inArrs[0];
-                float s1 = scalarFloats[1];
-                float[] a2 = inArrs[2];
-                float s3 = scalarFloats[3];
-                for (int i = 0; i < len; i++) {
-                    outArr[i] = (a0[i] * s1) * (a2[i] + s3);
-                }
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * Fast path for 2-D batched RMSNorm fused broadcast: {@code (xMat[R, C] * inv[1, C]) * w[R, 1]}
-     * in exact IEEE-754 {@code float} order ({@code BIP075-D12}).
+     * in exact IEEE-754 {@code float} order ({@code BIP075-D12}, {@code BIP076-D6}).
      */
     private static boolean tryFastBroadcast2DNormFloat(
             DType dtype,
@@ -438,61 +360,20 @@ public final class TensorRuntimeBridge {
                 || s2[1] != 1) {
             return false;
         }
-        float[] xArr = t0.storage().floatArray();
-        float[] invArr = t1.storage().floatArray();
-        float[] wArr = t2.storage().floatArray();
-        float[] outArr = outStore.floatArray();
-        for (int r = 0; r < rows; r++) {
-            int base = r * cols;
-            float wr = wArr[r];
-            for (int c = 0; c < cols; c++) {
-                outArr[base + c] = (xArr[base + c] * invArr[c]) * wr;
-            }
-        }
+        CpuFloatKernels.runBroadcast2DNormFloat(
+                t0.storage().floatArray(),
+                t1.storage().floatArray(),
+                t2.storage().floatArray(),
+                outStore.floatArray(),
+                rows,
+                cols);
         return true;
     }
 
-    private static float evalFloatUnary(String op, float v) {
-        return switch (op) {
-            case "NEG" -> -v;
-            case "ABS" -> Math.abs(v);
-            case "EXP" -> (float) Math.exp(v);
-            case "LOG" -> (float) Math.log(v);
-            case "SQRT" -> (float) Math.sqrt(v);
-            case "RSQRT" -> (float) (1.0 / Math.sqrt(v));
-            case "SIN" -> (float) Math.sin(v);
-            case "COS" -> (float) Math.cos(v);
-            case "TANH" -> (float) Math.tanh(v);
-            case "SIGMOID" -> (float) (1.0 / (1.0 + Math.exp(-v)));
-            case "SILU" -> (float) (v / (1.0 + Math.exp(-v)));
-            case "GELU" -> {
-                double d = v;
-                yield (float)
-                        (0.5
-                                * d
-                                * (1.0
-                                        + Math.tanh(
-                                                Math.sqrt(2.0 / Math.PI)
-                                                        * (d + 0.044715 * d * d * d))));
-            }
-            default -> throw new TensorShapeException("Unknown fused unary op: " + op);
-        };
-    }
-
-    private static float evalFloatBinary(String op, float a, float b) {
-        return switch (op) {
-            case "ADD" -> a + b;
-            case "SUB" -> a - b;
-            case "MUL" -> a * b;
-            case "DIV" -> a / b;
-            case "MAX" -> Math.max(a, b);
-            case "MIN" -> Math.min(a, b);
-            case "POW" -> (float) Math.pow(a, b);
-            default -> throw new TensorShapeException("Unknown fused binary op: " + op);
-        };
-    }
-
     private static double evalGeneralUnary(DType dt, String op, double v) {
+        if (dt == DType.FLOAT && ("SIGMOID".equals(op) || "SILU".equals(op) || "GELU".equals(op))) {
+            return CpuFloatKernels.evalFloatUnaryOp(op, (float) v);
+        }
         double r =
                 switch (op) {
                     case "NEG" -> -v;

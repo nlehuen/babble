@@ -78,11 +78,20 @@ public record TensorCallPlan(
         OP_REDUCE,
         OP_TOPK,
         OP_GATHER,
-        // Contractions
+        // Contractions & fused normalization/softmax (BIP076-I3)
         OP_MATMUL,
         OP_MATMUL_ACCUM,
+        OP_MATMUL_MULTI,
+        OP_MATMUL_MULTI_GET,
         OP_DOT,
         OP_DOT_SCALAR,
+        OP_RMS_NORM,
+        OP_RMS_NORM_DIV,
+        OP_LAYER_NORM,
+        OP_SOFTMAX,
+        // Internal LICM contiguous tensor hoist ops (BIP076-I4)
+        OP_HOIST_CONTIG_FLOAT,
+        OP_GET_HOISTED_FLOAT,
         // Builder methods
         BUILDER_SET,
         BUILDER_FILL,
@@ -131,6 +140,9 @@ public record TensorCallPlan(
                             OP_GET,
                             OP_ITEM,
                             OP_DOT_SCALAR,
+                            OP_MATMUL_MULTI,
+                            OP_HOIST_CONTIG_FLOAT,
+                            OP_GET_HOISTED_FLOAT,
                             OP_WITH_DIMS,
                             BUILDER_SET,
                             BUILDER_FILL ->

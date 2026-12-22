@@ -18,6 +18,15 @@ import java.util.Set;
  * wrapping {@code org.babblelang.analysis.ModuleInterface}.
  */
 public final class ModuleDescriptor {
+    /** Sentinel representing an exported constant {@code null} binding ({@code BIP076-D2}). */
+    public enum ExportedNullConstant {
+        INSTANCE
+    }
+
+    /** Exported Babble {@code enum} constant metadata ({@code BIP076-D2}). */
+    public record ExportedEnumConstant(
+            String typeId, String enumName, String jvmName, String constantName, int ordinal) {}
+
     private final Set<String> exports;
     private final Map<String, Integer> exportIndices;
     private final Set<ModuleDescriptor> dependencies = new LinkedHashSet<>();

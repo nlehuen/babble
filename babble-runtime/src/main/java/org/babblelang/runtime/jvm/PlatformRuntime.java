@@ -263,6 +263,10 @@ public interface PlatformRuntime {
             Runnable workerLoop =
                     () -> {
                         while (!cancelled.get()) {
+                            if (Thread.currentThread().isInterrupted()) {
+                                cancelled.set(true);
+                                return;
+                            }
                             int lo = nextIdx.getAndAdd(step);
                             if (lo >= count) {
                                 return;
@@ -292,6 +296,22 @@ public interface PlatformRuntime {
                 }
                 workerLoop.run();
                 awaitTasks(handles, cancelled, true);
+            } else if (!SpinPool.INSTANCE.isCurrentThreadWorker()) {
+                ScriptRuntime parentRuntime = ScriptRuntime.currentOrNull();
+                boolean ranOnSpinPool =
+                        SpinPool.INSTANCE.tryRun(
+                                workers,
+                                true,
+                                (wid, active) -> {
+                                    if (wid == 0) {
+                                        workerLoop.run();
+                                    } else {
+                                        ScriptRuntime.runWith(parentRuntime, workerLoop);
+                                    }
+                                });
+                if (!ranOnSpinPool) {
+                    submitWorkers(ForkJoinPool.commonPool(), workers, workerLoop, cancelled);
+                }
             } else {
                 submitWorkers(ForkJoinPool.commonPool(), workers, workerLoop, cancelled);
             }

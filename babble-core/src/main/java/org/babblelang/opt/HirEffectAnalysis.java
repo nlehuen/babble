@@ -10,6 +10,8 @@ import java.util.Set;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TensorCallPlan;
+import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
@@ -437,8 +439,13 @@ public final class HirEffectAnalysis {
                             META_SHAPE,
                             META_DTYPE,
                             META_IS_CONTIGUOUS,
+                            OP_HOIST_CONTIG_FLOAT,
                             VIEW_RELABEL ->
                             hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
+                    case META_DIM ->
+                            (!hasCheck && isSafeStaticMetaDim(to.plan()))
+                                    ? IrEffect.PURE_NOTHROW
+                                    : IrEffect.PURE_MAY_THROW;
                     case BUILDER_SET, BUILDER_FILL, BUILDER_BUILD, OP_WITH_DIMS, FACTORY_RAND ->
                             IrEffect.IMPURE_THROW;
                     default ->
@@ -993,6 +1000,25 @@ public final class HirEffectAnalysis {
             vals.add(arg.value());
         }
         return callWriteBarrier(base, receiver, vals);
+    }
+
+    private static boolean isSafeStaticMetaDim(TensorCallPlan plan) {
+        if (plan == null) {
+            return false;
+        }
+        TensorShape shape = plan.targetShape();
+        if (shape == null
+                || !shape.isFixedRank()
+                || plan.resolvedAxes() == null
+                || plan.resolvedAxes().length != 1) {
+            return false;
+        }
+        int rank = shape.fixedRank();
+        int ax = plan.resolvedAxes()[0];
+        if (ax < 0) {
+            ax += rank;
+        }
+        return ax >= 0 && ax < rank;
     }
 
     private static boolean isMutableRef(HirExpr expr) {

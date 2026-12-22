@@ -49,6 +49,7 @@ final class HirNameInitAnalysis {
         private final Set<HirExpr> fileScopeNameReads;
         private final Set<HirExpr> nonCyclicImports;
         private final Set<HirExpr> publicStaticDefSelects;
+        private final Set<String> trustedPackageDefs = new HashSet<>();
 
         Analyzer(
                 Map<Integer, HirClass> classes,
@@ -80,6 +81,9 @@ final class HirNameInitAnalysis {
                         && d.target().kind() == LoweringTargets.DefKind.LEXICAL) {
                     if (isNonEscapingHeaderExpr(d.value(), headerInitialized, false)) {
                         headerInitialized.add(d.name());
+                        if (isTrustedJavaPackageChain(d.value())) {
+                            trustedPackageDefs.add(d.name());
+                        }
                         continue;
                     }
                 }
@@ -373,9 +377,20 @@ final class HirNameInitAnalysis {
                 case HirExpr.ModuleExportGet meg ->
                         isNonEscapingHeaderExpr(meg.receiver(), knownDefs, inStaticBlock);
                 case HirExpr.DynamicSelect ds ->
-                        !ds.safe()
-                                && publicStaticDefSelects.contains(ds)
-                                && isNonEscapingHeaderExpr(ds.receiver(), knownDefs, inStaticBlock);
+                        (!ds.safe()
+                                        && publicStaticDefSelects.contains(ds)
+                                        && isNonEscapingHeaderExpr(
+                                                ds.receiver(), knownDefs, inStaticBlock))
+                                || isTrustedJavaPackageChain(ds);
+                case HirExpr.EnumConstRef e ->
+                        isNonEscapingHeaderExpr(e.receiver(), knownDefs, inStaticBlock);
+                case HirExpr.Widen w ->
+                        isNonEscapingHeaderExpr(w.operand(), knownDefs, inStaticBlock);
+                case HirExpr.ProvenConvert pv ->
+                        isNonEscapingHeaderExpr(pv.operand(), knownDefs, inStaticBlock);
+                case HirExpr.Convert cv ->
+                        !cv.isChecked()
+                                && isNonEscapingHeaderExpr(cv.operand(), knownDefs, inStaticBlock);
                 case HirExpr.JavaFieldGet jf ->
                         jf.target().isStatic()
                                 && Modifier.isFinal(jf.target().field().getModifiers())
@@ -438,6 +453,47 @@ final class HirNameInitAnalysis {
                 }
                 default -> false;
             };
+        }
+
+        private boolean isTrustedJavaPackageChain(HirExpr expr) {
+            HirExpr u = unwrapTransparent(expr);
+            if (u instanceof HirExpr.DynamicSelect ds) {
+                return !ds.safe()
+                        && ds.staticFieldSlotIndex() < 0
+                        && ds.interfaceTypeId() == null
+                        && isTrustedJavaPackageChain(ds.receiver());
+            }
+            if (u instanceof HirExpr.DynamicCall dc) {
+                if (!nonCyclicImports.contains(dc) || dc.args().size() != 1) {
+                    return false;
+                }
+                HirCallArg arg = dc.args().get(0);
+                if (arg.spread() || arg.name() != null) {
+                    return false;
+                }
+                return unwrapTransparent(dc.callee()) instanceof HirExpr.NameRead nr
+                        && "import".equals(nr.name())
+                        && unwrapTransparent(arg.value()) instanceof HirExpr.Const c
+                        && c.value() instanceof String pkg
+                        && isTrustedJavaPackagePrefix(pkg);
+            }
+            if (u instanceof HirExpr.NameRead nr) {
+                return (nr.definitelyDefined()
+                                && ("java".equals(nr.name()) || "javax".equals(nr.name()))
+                                && !fileScopeNameReads.contains(nr))
+                        || (fileScopeNameReads.contains(nr)
+                                && trustedPackageDefs.contains(nr.name()));
+            }
+            return false;
+        }
+
+        private static boolean isTrustedJavaPackagePrefix(String pkg) {
+            return "java".equals(pkg)
+                    || pkg.startsWith("java.")
+                    || "javax".equals(pkg)
+                    || pkg.startsWith("javax.")
+                    || "org.babblelang.runtime".equals(pkg)
+                    || pkg.startsWith("org.babblelang.runtime.");
         }
 
         private static HirExpr unwrapTransparent(HirExpr expr) {
@@ -648,6 +704,7 @@ final class HirNameInitAnalysis {
                             : new HirExpr.EnumConstRef(
                                     nr,
                                     e.classId(),
+                                    e.externalEnumJvmName(),
                                     e.typeId(),
                                     e.enumName(),
                                     e.constantName(),

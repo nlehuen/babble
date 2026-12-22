@@ -1,5 +1,5 @@
-# Babble LLM CLI, interactive REPL, downloader & library entry point (BIP033-I6, BIP075).
-# Usage: java --add-modules jdk.incubator.vector -Xmx4g -jar target/llm.jar [--download]
+# Babble LLM CLI, interactive REPL, downloader & library entry point (BIP033-I6, BIP075, BIP076).
+# Usage: java --enable-native-access=ALL-UNNAMED -Xmx4g -jar target/llm.jar [--download]
 #        [--preset deepseek-r1-8b|deepseek-r1-1.5b] [--model <path.gguf>] [--prompt <text>]
 #        [--interactive] [--max-tokens 256] [--max-seq 2048] [--temp 0.6] [--top-k 40]
 #        [--top-p 0.95] [--seed 42] [--raw]

@@ -714,7 +714,7 @@ final class LlmInferTestCase {
     }
 
     @Test
-    void vectorKernelsMatchCpuReferenceAcrossGemmGqaMultiAndElementwise() throws Exception {
+    void kernelsMatchCpuReferenceAcrossGemmMultiAndElementwise() throws Exception {
         org.babblelang.runtime.tensor.TensorBackend active =
                 org.babblelang.runtime.tensor.TensorBackend.current();
         org.babblelang.runtime.tensor.TensorBackend ref =
@@ -785,14 +785,23 @@ final class LlmInferTestCase {
                 xVecData[i] = ((i * 37 % 100) - 50) * 0.01f;
             }
             var xVec = org.babblelang.runtime.tensor.Tensor.fromFloatArray(xVecData, new int[] {k});
-            var multi3 = org.babblelang.runtime.tensor.TensorBackend.matmul3(wq, wk, wv, xVec);
-            assertMatmulClose(ref.matmul(wq, xVec, null), multi3[0], isNativeQuant, "matmul3[0]");
-            assertMatmulClose(ref.matmul(wk, xVec, null), multi3[1], isNativeQuant, "matmul3[1]");
-            assertMatmulClose(ref.matmul(wv, xVec, null), multi3[2], isNativeQuant, "matmul3[2]");
+            var multi3 =
+                    active.matmulMulti(
+                            new org.babblelang.runtime.tensor.Tensor[] {wq, wk, wv}, xVec, null);
+            assertMatmulClose(
+                    ref.matmul(wq, xVec, null), multi3[0], isNativeQuant, "matmulMulti3[0]");
+            assertMatmulClose(
+                    ref.matmul(wk, xVec, null), multi3[1], isNativeQuant, "matmulMulti3[1]");
+            assertMatmulClose(
+                    ref.matmul(wv, xVec, null), multi3[2], isNativeQuant, "matmulMulti3[2]");
 
-            var multi2 = org.babblelang.runtime.tensor.TensorBackend.matmul2(wq, wv, xVec);
-            assertMatmulClose(ref.matmul(wq, xVec, null), multi2[0], isNativeQuant, "matmul2[0]");
-            assertMatmulClose(ref.matmul(wv, xVec, null), multi2[1], isNativeQuant, "matmul2[1]");
+            var multi2 =
+                    active.matmulMulti(
+                            new org.babblelang.runtime.tensor.Tensor[] {wq, wv}, xVec, null);
+            assertMatmulClose(
+                    ref.matmul(wq, xVec, null), multi2[0], isNativeQuant, "matmulMulti2[0]");
+            assertMatmulClose(
+                    ref.matmul(wv, xVec, null), multi2[1], isNativeQuant, "matmulMulti2[1]");
             assertMatmulClose(
                     ref.matmul(w8, xVec, null),
                     active.matmul(w8, xVec, null),
@@ -829,136 +838,32 @@ final class LlmInferTestCase {
                         active.matmul(w8, rhs, null),
                         isNativeQuant,
                         "Q8_0 N=" + n);
+                if (n == 15 || n == 32) {
+                    var batchMulti =
+                            active.matmulMulti(
+                                    new org.babblelang.runtime.tensor.Tensor[] {wq, wk, wv},
+                                    rhs,
+                                    null);
+                    assertMatmulClose(
+                            ref.matmul(wq, rhs, null),
+                            batchMulti[0],
+                            isNativeQuant,
+                            "matmulMulti3[0] N=" + n);
+                    assertMatmulClose(
+                            ref.matmul(wk, rhs, null),
+                            batchMulti[1],
+                            isNativeQuant,
+                            "matmulMulti3[1] N=" + n);
+                    assertMatmulClose(
+                            ref.matmul(wv, rhs, null),
+                            batchMulti[2],
+                            isNativeQuant,
+                            "matmulMulti3[2] N=" + n);
+                }
             }
         }
 
-        // 2. VectorGqaKernels (hDim=128, pageSize=64): decode (single & multi-page + window) +
-        // prefill (groupSize=4 & 2)
-        int hDim = 128;
-        int pageSize = 64;
-        int nHeads = 8;
-        int nKv = 2;
-        int totalTokens = 70;
-        List<List<float[]>> kPages = new ArrayList<>();
-        List<List<float[]>> vPages = new ArrayList<>();
-        List<float[]> kTails = new ArrayList<>();
-        List<float[]> vTails = new ArrayList<>();
-        for (int kh = 0; kh < nKv; kh++) {
-            float[] kp0 = new float[pageSize * hDim];
-            float[] vp0 = new float[pageSize * hDim];
-            float[] kt = new float[pageSize * hDim];
-            float[] vt = new float[pageSize * hDim];
-            for (int i = 0; i < kp0.length; i++) {
-                kp0[i] = (((kh * 31 + i * 17) % 101) - 50) * 0.02f;
-                vp0[i] = (((kh * 23 + i * 13) % 97) - 48) * 0.02f;
-                kt[i] = (((kh * 19 + i * 29) % 89) - 44) * 0.02f;
-                vt[i] = (((kh * 11 + i * 7) % 83) - 41) * 0.02f;
-            }
-            kPages.add(List.of(kp0));
-            vPages.add(List.of(vp0));
-            kTails.add(kt);
-            vTails.add(vt);
-        }
-        float scale = (float) (1.0 / Math.sqrt(hDim));
-        float[] qDec = new float[nHeads * hDim];
-        for (int i = 0; i < qDec.length; i++) {
-            qDec[i] = ((i * 29 % 97) - 48) * 0.02f;
-        }
-        // Decode across page boundary (pos=69, with and without sliding window=32)
-        for (int win : new int[] {0, 32}) {
-            var gqaDec =
-                    org.babblelang.runtime.tensor.TensorBackend.tryPagedGqa(
-                            qDec,
-                            kPages,
-                            vPages,
-                            kTails,
-                            vTails,
-                            totalTokens,
-                            pageSize,
-                            totalTokens - 1,
-                            1,
-                            nHeads,
-                            nKv,
-                            hDim,
-                            win,
-                            scale,
-                            false);
-            if (gqaDec != null) {
-                float[] expected =
-                        scalarPagedGqaRef(
-                                qDec,
-                                kPages,
-                                vPages,
-                                kTails,
-                                vTails,
-                                totalTokens - 1,
-                                1,
-                                nHeads,
-                                nKv,
-                                hDim,
-                                win,
-                                scale,
-                                false);
-                assertArrayClose(expected, gqaDec.toFloatArray(), 5e-5f, "GQA decode win=" + win);
-            }
-        }
-        // Batched prefill GQA (batch=10, startPos=60 crossing page 0 -> tail, groupSize=4 and
-        // groupSize=2)
-        int batch = 10;
-        float[] qPre = new float[batch * nHeads * hDim];
-        for (int i = 0; i < qPre.length; i++) {
-            qPre[i] = ((i * 41 % 103) - 51) * 0.02f;
-        }
-        var gqaPre4 =
-                org.babblelang.runtime.tensor.TensorBackend.tryPagedGqa(
-                        qPre,
-                        kPages,
-                        vPages,
-                        kTails,
-                        vTails,
-                        totalTokens,
-                        pageSize,
-                        60,
-                        batch,
-                        nHeads,
-                        nKv,
-                        hDim,
-                        0,
-                        scale,
-                        true);
-        if (gqaPre4 != null) {
-            float[] expected =
-                    scalarPagedGqaRef(
-                            qPre, kPages, vPages, kTails, vTails, 60, batch, nHeads, nKv, hDim, 0,
-                            scale, true);
-            assertArrayClose(expected, gqaPre4.toFloatArray(), 5e-5f, "GQA prefill group4");
-        }
-        var gqaPre2 =
-                org.babblelang.runtime.tensor.TensorBackend.tryPagedGqa(
-                        qPre,
-                        kPages,
-                        vPages,
-                        kTails,
-                        vTails,
-                        totalTokens,
-                        pageSize,
-                        60,
-                        batch,
-                        4,
-                        nKv,
-                        hDim,
-                        16,
-                        scale,
-                        false);
-        if (gqaPre2 != null) {
-            float[] expected =
-                    scalarPagedGqaRef(
-                            qPre, kPages, vPages, kTails, vTails, 60, batch, 4, nKv, hDim, 16,
-                            scale, false);
-            assertArrayClose(expected, gqaPre2.toFloatArray(), 5e-5f, "GQA prefill group2");
-        }
-
-        // 3. VectorElementwiseKernels: silu, exp, rsqrt, 2-D broadcast, axis-0 mean/sum
+        // 2. CpuFloatKernels: silu, exp, rsqrt, 2-D broadcast, axis-0 mean/sum
         int rows = 128;
         int cols = 64;
         float[] aData = new float[rows * cols];
@@ -1086,7 +991,11 @@ final class LlmInferTestCase {
                 double maxSc = Double.NEGATIVE_INFINITY;
                 for (int t = 0; t < seqLen; t++) {
                     int absPos = winStart + t;
-                    float[] kp = absPos < 64 ? kPages.get(kh).get(absPos / 64) : kTails.get(kh);
+                    int pIdx = absPos / 64;
+                    float[] kp =
+                            pIdx < kPages.get(kh).size()
+                                    ? kPages.get(kh).get(pIdx)
+                                    : kTails.get(kh);
                     int off = (absPos % 64) * hDim;
                     double dot = 0.0;
                     for (int d = 0; d < hDim; d++) {
@@ -1105,7 +1014,11 @@ final class LlmInferTestCase {
                     double acc = 0.0;
                     for (int t = 0; t < seqLen; t++) {
                         int absPos = winStart + t;
-                        float[] vp = absPos < 64 ? vPages.get(kh).get(absPos / 64) : vTails.get(kh);
+                        int pIdx = absPos / 64;
+                        float[] vp =
+                                pIdx < vPages.get(kh).size()
+                                        ? vPages.get(kh).get(pIdx)
+                                        : vTails.get(kh);
                         acc += (scores[t] / sum) * vp[(absPos % 64) * hDim + d];
                     }
                     int idx =
@@ -1168,6 +1081,283 @@ final class LlmInferTestCase {
             if (err > maxErr) maxErr = err;
         }
         Assertions.assertTrue(maxErr <= tol, label + " maxErr=" + maxErr + " exceeds tol=" + tol);
+    }
+
+    @Test
+    void pureBabbleDecodeGqaMatchesScalarRefAcrossAllModes() throws Exception {
+        record DecodeCase(String name, int count, int win, int nHeads, int nKv, int hDim) {}
+        List<DecodeCase> cases =
+                List.of(
+                        new DecodeCase("short-tail", 20, 0, 8, 2, 16),
+                        new DecodeCase("exact-page-64", 64, 0, 8, 2, 16),
+                        new DecodeCase("multi-page-128", 70, 0, 8, 2, 128),
+                        new DecodeCase("multi-page-win32", 70, 32, 8, 2, 128),
+                        new DecodeCase("split-k-270", 270, 0, 8, 2, 32),
+                        new DecodeCase("group2-non4-hdim10", 70, 25, 6, 3, 10));
+
+        StringBuilder script = new StringBuilder("def mdl = import(\"model.ba\")\n");
+        script.append("def math = import(\"std/math\")\n");
+        script.append(
+                """
+                def runDec = fn (totalTokens: int, win: int, nHeads: int, nKv: int, hDim: int): string -> (
+                    def cache = mdl.LayerKvCache(nKv, hDim)
+                    for pos in 0..<totalTokens do (
+                        def slot = pos % 64
+                        def base = slot * hDim
+                        for kh in 0..<nKv do (
+                            def kt = cache.kTails.get(kh)
+                            def vt = cache.vTails.get(kh)
+                            for d in 0..<hDim do (
+                                def idx = pos * hDim + d
+                                kt.set(base + d, float(((kh * 31 + idx * 17) % 101) - 50) * 0.02f)
+                                vt.set(base + d, float(((kh * 23 + idx * 13) % 97) - 48) * 0.02f)
+                            )
+                        )
+                        cache.count = pos + 1
+                        if cache.count % 64 == 0 then (
+                            cache.commitFullPage()
+                        )
+                    )
+                    def q = array of float (nHeads * hDim)
+                    for i in 0..<(nHeads * hDim) do (
+                        q.set(i, float(((i * 29) % 97) - 48) * 0.02f)
+                    )
+                    def endPos = totalTokens - 1
+                    def startPos = if win > 0 and endPos - win + 1 > 0 then (endPos - win + 1) else (0)
+                    def scale = float(1.0 / math.sqrt(double(hDim)))
+                    def out = mdl.computeLayerAttention(q, cache, startPos, endPos, nHeads, nHeads // nKv, hDim, scale)
+                    var res = ""
+                    for i in 0..<out.size() do (
+                        if i > 0 then (res = res + ",")
+                        res = res + string(java.lang.Float.floatToRawIntBits(out.get(i)))
+                    )
+                    res
+                )
+                var all = ""
+                """);
+        for (int i = 0; i < cases.size(); i++) {
+            DecodeCase c = cases.get(i);
+            if (i > 0) {
+                script.append("all = all + \"|\"\n");
+            }
+            script.append(
+                    "all = all + runDec(%d, %d, %d, %d, %d)\n"
+                            .formatted(c.count(), c.win(), c.nHeads(), c.nKv(), c.hDim()));
+        }
+        script.append("all\n");
+
+        String[] modes = {"interpret", "compile", "compile", "compile"};
+        int[] opts = {0, 0, 1, 2};
+        String[] modeNames = {"interpret", "-O0", "-O1", "-O2"};
+        for (int m = 0; m < modes.length; m++) {
+            String raw = evalMode(modes[m], opts[m], script.toString());
+            String[] parts = raw.split("\\|", -1);
+            Assertions.assertEquals(cases.size(), parts.length, modeNames[m] + " case count");
+            for (int cIdx = 0; cIdx < cases.size(); cIdx++) {
+                DecodeCase c = cases.get(cIdx);
+                float[] actual = parseBitsList(parts[cIdx]);
+                float[] expected =
+                        runScalarDecodeRef(c.count(), c.win(), c.nHeads(), c.nKv(), c.hDim());
+                assertArrayClose(expected, actual, 5e-5f, modeNames[m] + " decode " + c.name());
+            }
+        }
+    }
+
+    @Test
+    void pureBabblePrefillGqaMatchesScalarRefAcrossAllModes() throws Exception {
+        record PrefillCase(
+                String name,
+                int count,
+                int startPos,
+                int batch,
+                int win,
+                int nHeads,
+                int nKv,
+                int hDim) {}
+        List<PrefillCase> cases =
+                List.of(
+                        new PrefillCase("short-batch10", 10, 0, 10, 0, 8, 2, 16),
+                        new PrefillCase("exact-page-64", 64, 56, 8, 0, 8, 2, 16),
+                        new PrefillCase("cross-page-global", 70, 60, 10, 0, 8, 2, 64),
+                        new PrefillCase("cross-page-win16", 70, 60, 10, 16, 8, 2, 64),
+                        new PrefillCase("cross-page-hdim128", 70, 62, 8, 0, 8, 2, 128),
+                        new PrefillCase("multi-page-group2-hdim10", 140, 120, 20, 40, 6, 3, 10));
+
+        StringBuilder script = new StringBuilder("def mdl = import(\"model.ba\")\n");
+        script.append("def math = import(\"std/math\")\n");
+        script.append(
+                """
+                def runPre = fn (totalTokens: int, startPos: int, batch: int, win: int, nHeads: int, nKv: int, hDim: int): string -> (
+                    def cache = mdl.LayerKvCache(nKv, hDim)
+                    for pos in 0..<totalTokens do (
+                        def slot = pos % 64
+                        def base = slot * hDim
+                        for kh in 0..<nKv do (
+                            def kt = cache.kTails.get(kh)
+                            def vt = cache.vTails.get(kh)
+                            for d in 0..<hDim do (
+                                def idx = pos * hDim + d
+                                kt.set(base + d, float(((kh * 31 + idx * 17) % 101) - 50) * 0.02f)
+                                vt.set(base + d, float(((kh * 23 + idx * 13) % 97) - 48) * 0.02f)
+                            )
+                        )
+                        cache.count = pos + 1
+                        if cache.count % 64 == 0 then (
+                            cache.commitFullPage()
+                        )
+                    )
+                    def q = array of float (batch * nHeads * hDim)
+                    for i in 0..<(batch * nHeads * hDim) do (
+                        q.set(i, float(((i * 41) % 103) - 51) * 0.02f)
+                    )
+                    def scale = float(1.0 / math.sqrt(double(hDim)))
+                    def out = mdl.computePrefillAttention(freeze(move(q)), cache, startPos, batch, nHeads, nKv, hDim, win, scale)
+                    var res = ""
+                    for i in 0..<out.size() do (
+                        if i > 0 then (res = res + ",")
+                        res = res + string(java.lang.Float.floatToRawIntBits(out.get(i)))
+                    )
+                    res
+                )
+                var all = ""
+                """);
+        for (int i = 0; i < cases.size(); i++) {
+            PrefillCase c = cases.get(i);
+            if (i > 0) {
+                script.append("all = all + \"|\"\n");
+            }
+            script.append(
+                    "all = all + runPre(%d, %d, %d, %d, %d, %d, %d)\n"
+                            .formatted(
+                                    c.count(),
+                                    c.startPos(),
+                                    c.batch(),
+                                    c.win(),
+                                    c.nHeads(),
+                                    c.nKv(),
+                                    c.hDim()));
+        }
+        script.append("all\n");
+
+        String[] modes = {"interpret", "compile", "compile", "compile"};
+        int[] opts = {0, 0, 1, 2};
+        String[] modeNames = {"interpret", "-O0", "-O1", "-O2"};
+        for (int m = 0; m < modes.length; m++) {
+            String raw = evalMode(modes[m], opts[m], script.toString());
+            String[] parts = raw.split("\\|", -1);
+            Assertions.assertEquals(cases.size(), parts.length, modeNames[m] + " case count");
+            for (int cIdx = 0; cIdx < cases.size(); cIdx++) {
+                PrefillCase c = cases.get(cIdx);
+                float[] actual = parseBitsList(parts[cIdx]);
+                float[] expected =
+                        runScalarPrefillRef(
+                                c.count(),
+                                c.startPos(),
+                                c.batch(),
+                                c.win(),
+                                c.nHeads(),
+                                c.nKv(),
+                                c.hDim());
+                assertArrayClose(expected, actual, 5e-5f, modeNames[m] + " prefill " + c.name());
+            }
+        }
+    }
+
+    private static float[] parseBitsList(String csv) {
+        String[] toks = csv.split(",");
+        float[] out = new float[toks.length];
+        for (int i = 0; i < toks.length; i++) {
+            out[i] = Float.intBitsToFloat(Integer.parseInt(toks[i]));
+        }
+        return out;
+    }
+
+    private static float[] runScalarDecodeRef(
+            int totalTokens, int win, int nHeads, int nKv, int hDim) {
+        List<List<float[]>> kPages = new ArrayList<>();
+        List<List<float[]>> vPages = new ArrayList<>();
+        List<float[]> kTails = new ArrayList<>();
+        List<float[]> vTails = new ArrayList<>();
+        populateSyntheticKv(totalTokens, nKv, hDim, kPages, vPages, kTails, vTails);
+        float[] q = new float[nHeads * hDim];
+        for (int i = 0; i < q.length; i++) {
+            q[i] = (((i * 29) % 97) - 48) * 0.02f;
+        }
+        float scale = (float) (1.0 / Math.sqrt(hDim));
+        return scalarPagedGqaRef(
+                q,
+                kPages,
+                vPages,
+                kTails,
+                vTails,
+                totalTokens - 1,
+                1,
+                nHeads,
+                nKv,
+                hDim,
+                win,
+                scale,
+                false);
+    }
+
+    private static float[] runScalarPrefillRef(
+            int totalTokens, int startPos, int batch, int win, int nHeads, int nKv, int hDim) {
+        List<List<float[]>> kPages = new ArrayList<>();
+        List<List<float[]>> vPages = new ArrayList<>();
+        List<float[]> kTails = new ArrayList<>();
+        List<float[]> vTails = new ArrayList<>();
+        populateSyntheticKv(totalTokens, nKv, hDim, kPages, vPages, kTails, vTails);
+        float[] q = new float[batch * nHeads * hDim];
+        for (int i = 0; i < q.length; i++) {
+            q[i] = (((i * 41) % 103) - 51) * 0.02f;
+        }
+        float scale = (float) (1.0 / Math.sqrt(hDim));
+        return scalarPagedGqaRef(
+                q, kPages, vPages, kTails, vTails, startPos, batch, nHeads, nKv, hDim, win, scale,
+                true);
+    }
+
+    private static void populateSyntheticKv(
+            int totalTokens,
+            int nKv,
+            int hDim,
+            List<List<float[]>> kPages,
+            List<List<float[]>> vPages,
+            List<float[]> kTails,
+            List<float[]> vTails) {
+        int fullPages = totalTokens / 64;
+        for (int kh = 0; kh < nKv; kh++) {
+            List<float[]> kpList = new ArrayList<>();
+            List<float[]> vpList = new ArrayList<>();
+            for (int p = 0; p < fullPages; p++) {
+                float[] kp = new float[64 * hDim];
+                float[] vp = new float[64 * hDim];
+                for (int s = 0; s < 64; s++) {
+                    int pos = p * 64 + s;
+                    for (int d = 0; d < hDim; d++) {
+                        int idx = pos * hDim + d;
+                        kp[s * hDim + d] = (((kh * 31 + idx * 17) % 101) - 50) * 0.02f;
+                        vp[s * hDim + d] = (((kh * 23 + idx * 13) % 97) - 48) * 0.02f;
+                    }
+                }
+                kpList.add(kp);
+                vpList.add(vp);
+            }
+            float[] kt = new float[64 * hDim];
+            float[] vt = new float[64 * hDim];
+            for (int pos = fullPages * 64; pos < totalTokens; pos++) {
+                int s = pos % 64;
+                for (int d = 0; d < hDim; d++) {
+                    int idx = pos * hDim + d;
+                    kt[s * hDim + d] = (((kh * 31 + idx * 17) % 101) - 50) * 0.02f;
+                    vt[s * hDim + d] = (((kh * 23 + idx * 13) % 97) - 48) * 0.02f;
+                }
+            }
+            kPages.add(kpList);
+            vPages.add(vpList);
+            kTails.add(kt);
+            vTails.add(vt);
+        }
     }
 
     private static void writeGgufString(ByteArrayOutputStream out, String s) throws IOException {

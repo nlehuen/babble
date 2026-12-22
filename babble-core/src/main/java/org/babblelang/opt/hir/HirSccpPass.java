@@ -50,14 +50,13 @@ public final class HirSccpPass implements HirPass {
     @Override
     public Result run(HirModule module, PassContext context) {
         int[] rewrites = {0};
-        Map<String, Object> localConstDefs =
-                CrossModuleInlineExporter.collectUnshadowedLocalConstDefs(module);
+        var localConsts = CrossModuleInlineExporter.collectUnshadowedLocalConstDefs(module);
         Map<Integer, IntBounds> fnReturnBounds = new HashMap<>();
         // Pre-summarize return IntBounds for non-namespace discrete-integral functions
         // (BIP047-D17).
         for (HirFunction fn : module.functions().values()) {
             if (!fn.namespaceScope() && IntBounds.isDiscreteIntegral(fn.returnKind())) {
-                Runner r = new Runner(module, localConstDefs, fnReturnBounds, rewrites);
+                Runner r = new Runner(module, localConsts, fnReturnBounds, rewrites);
                 IntBounds rb = r.summarizeFunctionReturnBounds(fn);
                 if (rb != null && !rb.isFull(fn.returnKind())) {
                     fnReturnBounds.put(fn.id(), rb);
@@ -68,7 +67,8 @@ public final class HirSccpPass implements HirPass {
                 HirRewriter.rewriteModule(
                         module,
                         (ownerId, fnId, stmts) -> {
-                            Runner r = new Runner(module, localConstDefs, fnReturnBounds, rewrites);
+                            var bodyConsts = localConsts.forBody(ownerId, fnId);
+                            Runner r = new Runner(module, bodyConsts, fnReturnBounds, rewrites);
                             HirFunction fn = fnId >= 0 ? module.function(fnId) : null;
                             if (fn != null
                                     && !fn.namespaceScope()
@@ -82,10 +82,13 @@ public final class HirSccpPass implements HirPass {
                                 }
                                 return out;
                             }
-                            return r.runBody(stmts);
+                            return (ownerId == 0 && fnId == -1)
+                                    ? ModuleConstFolder.refreshIfChanged(
+                                            module, stmts, r.runBody(stmts), localConsts)
+                                    : r.runBody(stmts);
                         },
                         expr ->
-                                new Runner(module, localConstDefs, fnReturnBounds, rewrites)
+                                new Runner(module, localConsts, fnReturnBounds, rewrites)
                                         .eval(expr, new Flow(), true)
                                         .expr(),
                         module::nextVarId);
@@ -107,7 +110,7 @@ public final class HirSccpPass implements HirPass {
 
     private static final class Runner {
         private final HirModule module;
-        private final Map<String, Object> localConstDefs;
+        private final ModuleConstFolder.LocalConstScope localConstDefs;
         private final Map<Integer, IntBounds> fnReturnBounds;
         private final int[] rewrites;
         private final Deque<LoopCtx> loops = new ArrayDeque<>();
@@ -119,7 +122,7 @@ public final class HirSccpPass implements HirPass {
 
         Runner(
                 HirModule module,
-                Map<String, Object> localConstDefs,
+                ModuleConstFolder.LocalConstScope localConstDefs,
                 Map<Integer, IntBounds> fnReturnBounds,
                 int[] rewrites) {
             this.module = module;
@@ -313,7 +316,7 @@ public final class HirSccpPass implements HirPass {
                     (rewriting && recv.expr() != g.receiver())
                             ? new HirExpr.ModuleExportGet(recv.expr(), g.target(), g.meta())
                             : g;
-            HirExpr.Const folded = HirConstFolder.tryFoldModuleExportGet(cur, module);
+            HirExpr folded = ModuleConstFolder.tryFoldModuleExportGet(cur, module, 2);
             if (folded != null) {
                 return commitFold(cur, folded, rewriting);
             }
@@ -332,7 +335,7 @@ public final class HirSccpPass implements HirPass {
         }
 
         private Eval evalNameRead(HirExpr.NameRead nr, boolean rewriting) {
-            HirExpr.Const folded = HirConstFolder.tryFoldLocalNameRead(nr, localConstDefs);
+            HirExpr folded = ModuleConstFolder.tryFoldLocalNameRead(nr, localConstDefs, module);
             if (folded != null) {
                 return commitFold(nr, folded, rewriting);
             }
@@ -1954,8 +1957,8 @@ public final class HirSccpPass implements HirPass {
             return finishDirectCallEval(call, null, call.targetFunctionId(), rewriting);
         }
 
-        private Eval commitFold(HirExpr cur, HirExpr.Const fc, boolean rewriting) {
-            Lat lat = latOfConst(fc);
+        private Eval commitFold(HirExpr cur, HirExpr fc, boolean rewriting) {
+            Lat lat = fc instanceof HirExpr.Const c ? latOfConst(c) : Lat.BOTTOM;
             if (rewriting) {
                 rewrites[0]++;
                 return new Eval(fc, lat);

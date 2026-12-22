@@ -45,6 +45,9 @@ public final class EGraph implements EGraphView {
     /** Extracted minimum-cost expression tree. */
     public record ExtractedTree(ENode node, List<ExtractedTree> children) {}
 
+    /** Extracted minimum-cost expression DAG preserving canonical e-class IDs for CSE. */
+    public record ExtractedDag(int classId, ENode node, List<ExtractedDag> children) {}
+
     private final List<Integer> parent = new ArrayList<>();
     private final List<Set<ENode>> classes = new ArrayList<>();
     private final List<List<ParentEdge>> parents = new ArrayList<>();
@@ -404,6 +407,21 @@ public final class EGraph implements EGraphView {
      * child-weighted {@link CostModel} ({@code BIP042-D3}).
      */
     public ExtractedTree extract(int rootId, CostModel costModel) {
+        Map<Integer, BestNode> best = computeBestNodes(costModel);
+        return buildTree(find(rootId), best);
+    }
+
+    /**
+     * Extracts a DAG-preserving minimum-cost expression rooted at {@code rootId} under {@code
+     * costModel}, memoizing canonical e-classes so shared subexpressions map to identical {@link
+     * ExtractedDag} instances.
+     */
+    public ExtractedDag extractDag(int rootId, CostModel costModel) {
+        Map<Integer, BestNode> best = computeBestNodes(costModel);
+        return buildDag(find(rootId), best, new HashMap<>(), new HashSet<>());
+    }
+
+    private Map<Integer, BestNode> computeBestNodes(CostModel costModel) {
         rebuild();
         Map<Integer, BestNode> best = new HashMap<>();
         boolean changed = true;
@@ -428,7 +446,41 @@ public final class EGraph implements EGraphView {
                 }
             }
         }
-        return buildTree(find(rootId), best);
+        return best;
+    }
+
+    private ExtractedDag buildDag(
+            int classId,
+            Map<Integer, BestNode> best,
+            Map<Integer, ExtractedDag> memo,
+            Set<Integer> visiting) {
+        int root = find(classId);
+        ExtractedDag cached = memo.get(root);
+        if (cached != null) {
+            return cached;
+        }
+        BestNode b = best.get(root);
+        if (b == null) {
+            throw new IllegalStateException(
+                    "E-class #" + root + " has no extractable acyclic node");
+        }
+        if (!visiting.add(root)) {
+            throw new IllegalStateException("Cycle detected extracting E-class #" + root);
+        }
+        ENode node = b.node();
+        List<ExtractedDag> kids;
+        if (node.arity() == 0) {
+            kids = List.of();
+        } else {
+            kids = new ArrayList<>(node.arity());
+            for (int i = 0; i < node.arity(); i++) {
+                kids.add(buildDag(node.child(i), best, memo, visiting));
+            }
+        }
+        visiting.remove(root);
+        ExtractedDag dag = new ExtractedDag(root, node, List.copyOf(kids));
+        memo.put(root, dag);
+        return dag;
     }
 
     private int computeNodeCost(ENode node, Map<Integer, BestNode> best, CostModel costModel) {
@@ -525,6 +577,33 @@ public final class EGraph implements EGraphView {
             case PIPE_FILTER -> 20;
             case PIPE_FOLD -> 30;
             case PIPE_MATERIALIZE -> 200;
+            case TENSOR_TRANSPOSE,
+                    TENSOR_PERMUTE,
+                    TENSOR_RESHAPE,
+                    TENSOR_UNSQUEEZE,
+                    TENSOR_SQUEEZE ->
+                    3;
+            case TENSOR_NEG,
+                    TENSOR_ABS,
+                    TENSOR_ADD,
+                    TENSOR_SUB,
+                    TENSOR_MUL,
+                    TENSOR_DIV,
+                    TENSOR_MAX,
+                    TENSOR_MIN ->
+                    4;
+            case TENSOR_EXP,
+                    TENSOR_LOG,
+                    TENSOR_SQRT,
+                    TENSOR_RSQRT,
+                    TENSOR_SILU,
+                    TENSOR_SIGMOID,
+                    TENSOR_GELU ->
+                    8;
+            case TENSOR_RMS_NORM, TENSOR_RMS_NORM_DIV, TENSOR_SOFTMAX, TENSOR_FUSED_ELEM -> 12;
+            case TENSOR_LAYER_NORM -> 14;
+            case TENSOR_SUM, TENSOR_MEAN, TENSOR_RMAX -> 15;
+            case TENSOR_MATMUL -> 50;
         };
     }
 }

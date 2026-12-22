@@ -870,4 +870,176 @@ public class ParallelRuntimeAndInterpreterTestCase {
                 r.run()
                 """);
     }
+
+    @Test
+    @org.junit.jupiter.api.parallel.ResourceLock(org.junit.jupiter.api.parallel.Resources.GLOBAL)
+    public void spinPoolHandlesContentionNestedParallelForErrorsAndInterruptsSafely()
+            throws Exception {
+        org.babblelang.runtime.jvm.SpinPool pool = org.babblelang.runtime.jvm.SpinPool.INSTANCE;
+        Assertions.assertFalse(pool.isCurrentThreadWorker());
+        Assertions.assertTrue(pool.decodeThreads() >= 1);
+        Assertions.assertTrue(pool.nativeDecodeThreads() >= 1);
+        Assertions.assertTrue(pool.prefillThreads() >= 1);
+
+        // 1. Nested SpinPool.run falls back cleanly; nested PlatformRuntime.parallelFor inside
+        //    a SpinPool worker falls back to ForkJoinPool without deadlock and covers all items.
+        int n = 64;
+        AtomicIntegerArray nestedCounts = new AtomicIntegerArray(n);
+        AtomicBoolean sawWorkerThread = new AtomicBoolean(false);
+        pool.run(
+                Math.max(2, Runtime.getRuntime().availableProcessors()),
+                (wid, active) -> {
+                    if (wid > 0) {
+                        sawWorkerThread.set(pool.isCurrentThreadWorker());
+                    }
+                    // Re-entrant SpinPool.run must execute synchronously on (0, 1)
+                    AtomicInteger reentrantActive = new AtomicInteger();
+                    pool.run(4, (rw, ra) -> reentrantActive.set(ra));
+                    Assertions.assertEquals(1, reentrantActive.get());
+
+                    if (wid == 0) {
+                        PlatformRuntime.current()
+                                .parallelFor(
+                                        n,
+                                        0,
+                                        4,
+                                        (lo, hi) -> {
+                                            for (int i = lo; i < hi; i++) {
+                                                nestedCounts.incrementAndGet(i);
+                                            }
+                                        });
+                    }
+                });
+        for (int i = 0; i < n; i++) {
+            Assertions.assertEquals(1, nestedCounts.get(i));
+        }
+
+        // 2. Contended SpinPool: while one thread holds dispatchLock inside tryRun, a second
+        //    thread's parallelFor falls back to ForkJoinPool.commonPool() and completes.
+        if (Runtime.getRuntime().availableProcessors() >= 2) {
+            CountDownLatch lockHeld = new CountDownLatch(1);
+            CountDownLatch releaseLock = new CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicReference<Throwable> holderErr =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            Thread holder =
+                    new Thread(() -> {
+                        try {
+                            while (!pool.tryRun(
+                                    2,
+                                    false,
+                                    (wid, active) -> {
+                                        if (wid == 0) {
+                                            lockHeld.countDown();
+                                            try {
+                                                releaseLock.await(
+                                                        5, java.util.concurrent.TimeUnit.SECONDS);
+                                            } catch (InterruptedException ie) {
+                                                Thread.currentThread().interrupt();
+                                            }
+                                        }
+                                    })) {
+                                Thread.yield();
+                            }
+                        } catch (Throwable t) {
+                            holderErr.set(t);
+                        }
+                    });
+            holder.start();
+            Assertions.assertTrue(lockHeld.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            try {
+                AtomicIntegerArray fallbackCounts = new AtomicIntegerArray(32);
+                Assertions.assertFalse(pool.tryRun(2, false, (w, a) -> {}));
+                PlatformRuntime.current()
+                        .parallelFor(
+                                32,
+                                0,
+                                4,
+                                (lo, hi) -> {
+                                    for (int i = lo; i < hi; i++) {
+                                        fallbackCounts.incrementAndGet(i);
+                                    }
+                                });
+                for (int i = 0; i < 32; i++) {
+                    Assertions.assertEquals(1, fallbackCounts.get(i));
+                }
+            } finally {
+                releaseLock.countDown();
+                holder.join(5_000);
+            }
+            Assertions.assertNull(holderErr.get());
+
+            // 3. Structured lifetime when worker 0 throws an Error: barrier waits for worker 1.
+            AtomicInteger activeWorkers = new AtomicInteger();
+            CountDownLatch worker1Entered = new CountDownLatch(1);
+            AssertionError err =
+                    Assertions.assertThrows(
+                            AssertionError.class,
+                            () ->
+                                    pool.tryRun(
+                                            2,
+                                            false,
+                                            (wid, active) -> {
+                                                activeWorkers.incrementAndGet();
+                                                try {
+                                                    if (wid == 0) {
+                                                        worker1Entered.await();
+                                                        throw new AssertionError("worker0-error");
+                                                    } else {
+                                                        worker1Entered.countDown();
+                                                        Thread.sleep(20);
+                                                    }
+                                                } catch (InterruptedException ie) {
+                                                    Thread.currentThread().interrupt();
+                                                } finally {
+                                                    activeWorkers.decrementAndGet();
+                                                }
+                                            }));
+            Assertions.assertEquals("worker0-error", err.getMessage());
+            Assertions.assertEquals(0, activeWorkers.get());
+
+            // 4. Interrupting caller during parallelFor on SpinPool cancels & awaits worker 1.
+            new org.babblelang.engine.BabbleScriptEngineFactory().getScriptEngine();
+            CountDownLatch pfWorkerStarted = new CountDownLatch(1);
+            AtomicInteger pfActive = new AtomicInteger();
+            java.util.concurrent.atomic.AtomicReference<Throwable> pfThrown =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            AtomicBoolean pfInterrupted = new AtomicBoolean(false);
+            Thread pfCaller =
+                    new Thread(() -> {
+                        try {
+                            PlatformRuntime.current()
+                                    .parallelFor(
+                                            16,
+                                            0,
+                                            1,
+                                            (lo, hi) -> {
+                                                pfActive.incrementAndGet();
+                                                try {
+                                                    if (lo > 0) {
+                                                        pfWorkerStarted.countDown();
+                                                    }
+                                                    Thread.sleep(10_000);
+                                                } catch (InterruptedException ie) {
+                                                    Thread.currentThread().interrupt();
+                                                } finally {
+                                                    pfActive.decrementAndGet();
+                                                }
+                                            });
+                        } catch (Throwable t) {
+                            pfThrown.set(t);
+                            pfInterrupted.set(Thread.currentThread().isInterrupted());
+                            Thread.interrupted();
+                        }
+                    });
+            pfCaller.start();
+            Assertions.assertTrue(pfWorkerStarted.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            pfCaller.interrupt();
+            pfCaller.join(5_000);
+            Assertions.assertFalse(pfCaller.isAlive());
+            Assertions.assertInstanceOf(
+                    org.babblelang.engine.ExecutionInterruptedError.class, pfThrown.get());
+            Assertions.assertTrue(pfInterrupted.get());
+            Assertions.assertEquals(0, pfActive.get());
+        }
+    }
 }

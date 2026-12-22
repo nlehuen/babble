@@ -115,6 +115,11 @@ final class WasmTensorCoreBodyGen {
 
     void emitOf(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
+        int effSh = fn.addLocal("effSh", g.refI32Arr, 4);
+        int shLen = fn.addLocal("shLen", WasmValType.I32, 4);
+        int knownProd = fn.addLocal("knownProd", WasmValType.I32, 4);
+        int negIdx = fn.addLocal("negIdx", WasmValType.I32, 4);
+        int subSh = fn.addLocal("subSh", WasmValType.refNull(g.ts.i32ArrType), 4);
         int t = fn.addLocal("t", g.refTensor, 4);
         int data = fn.addLocal("data", g.refAnyNonNull, 4);
         int i = fn.addLocal("i", WasmValType.I32, 4);
@@ -124,13 +129,97 @@ final class WasmTensorCoreBodyGen {
         int subCoords = fn.addLocal("subCoords", WasmValType.refNull(g.ts.i32ArrType), 4);
         int j = fn.addLocal("j", WasmValType.I32, 4);
         int pos = fn.addLocal("pos", WasmValType.I32, 4);
+        c.localGet(1).call(g.fnCloneI32Arr).localTee(effSh).arrayLen().localSet(shLen);
+        c.localGet(2).arrayLen().localSet(n);
+        // Infer -1 (dyn) dimensions from vals / sub0 before allocating storage
+        c.localGet(3).if_();
+        c.localGet(shLen).i32Const(0).op(SimpleOp.I32_GT_S).if_();
+        c.localGet(effSh)
+                .i32Const(0)
+                .arrayGet(g.ts.i32ArrType)
+                .i32Const(-1)
+                .op(SimpleOp.I32_EQ)
+                .if_();
+        c.localGet(effSh).i32Const(0).localGet(n).arraySet(g.ts.i32ArrType);
+        c.end();
+        c.localGet(n).i32Const(0).op(SimpleOp.I32_GT_S).if_();
+        c.localGet(2)
+                .i32Const(0)
+                .arrayGet(g.ts.anyArrType)
+                .refCast(g.ts.tensorType)
+                .structGet(g.ts.tensorType, 1)
+                .localSet(subSh);
+        c.i32Const(1).localSet(i);
+        c.block().loop();
+        c.localGet(i).localGet(shLen).op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(effSh)
+                .localGet(i)
+                .arrayGet(g.ts.i32ArrType)
+                .i32Const(-1)
+                .op(SimpleOp.I32_EQ)
+                .localGet(i)
+                .i32Const(1)
+                .op(SimpleOp.I32_SUB)
+                .localGet(subSh)
+                .refAsNonNull()
+                .arrayLen()
+                .op(SimpleOp.I32_LT_S)
+                .op(SimpleOp.I32_AND)
+                .if_();
+        c.localGet(effSh)
+                .localGet(i)
+                .localGet(subSh)
+                .refAsNonNull()
+                .localGet(i)
+                .i32Const(1)
+                .op(SimpleOp.I32_SUB)
+                .arrayGet(g.ts.i32ArrType)
+                .arraySet(g.ts.i32ArrType);
+        c.end();
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        c.end();
+        c.end();
+        c.else_();
+        c.i32Const(1).localSet(knownProd);
+        c.i32Const(-1).localSet(negIdx);
+        c.i32Const(0).localSet(i);
+        c.block().loop();
+        c.localGet(i).localGet(shLen).op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(effSh).localGet(i).arrayGet(g.ts.i32ArrType).localTee(j);
+        c.i32Const(-1).op(SimpleOp.I32_EQ).if_();
+        c.localGet(negIdx).i32Const(0).op(SimpleOp.I32_LT_S).if_();
+        c.localGet(i).localSet(negIdx);
+        c.end();
+        c.else_();
+        c.localGet(j).i32Const(0).op(SimpleOp.I32_GE_S).if_();
+        c.localGet(knownProd).localGet(j).op(SimpleOp.I32_MUL).localSet(knownProd);
+        c.end();
+        c.end();
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        c.localGet(negIdx)
+                .i32Const(0)
+                .op(SimpleOp.I32_GE_S)
+                .localGet(knownProd)
+                .i32Const(0)
+                .op(SimpleOp.I32_GT_S)
+                .op(SimpleOp.I32_AND)
+                .if_();
+        c.localGet(effSh)
+                .localGet(negIdx)
+                .localGet(n)
+                .localGet(knownProd)
+                .op(SimpleOp.I32_DIV_S)
+                .arraySet(g.ts.i32ArrType);
+        c.end();
+        c.end();
         c.localGet(0)
-                .localGet(1)
+                .localGet(effSh)
                 .call(g.fnZeros)
                 .localTee(t)
                 .structGet(g.ts.tensorType, 5)
                 .localSet(data);
-        c.localGet(2).arrayLen().localSet(n);
         c.localGet(3).if_();
         // Nested: vals are sub-tensors stacked along axis 0
         c.i32Const(0).localSet(pos);

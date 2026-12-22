@@ -214,7 +214,7 @@ assert(s1?.length() == 3 and s2?.length() == null)
 ```
 
 ```hir
-;; hir -O0,-O1 top-level
+;; hir -O0 top-level
 top-level:
   (def Vec (class-ref Vec))
   (def s1 (jnew StringBuilder "abc"))
@@ -223,12 +223,12 @@ top-level:
 ```
 
 ```hir
-;; hir -O2 top-level
+;; hir -O1,-O2 top-level
 top-level:
   (def Vec (class-ref Vec))
   (def s1 (jnew StringBuilder "abc"))
   (def s2 null)
-  (call name(assert) (and (==:bool (safe-call name(s1)?.length) 3:int) (==:bool (safe-call name(s2)?.length) null)))
+  (call name(assert) (and (==:bool (safe-call name(s1)?.length) 3:int) (==:bool (safe-call null?.length) null)))
 ```
 
 ## emitReturnToJava double->void POP2 on Runnable and Object->double on DoubleSupplier

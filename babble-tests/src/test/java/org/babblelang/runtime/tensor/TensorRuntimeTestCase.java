@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import org.babblelang.runtime.jvm.BFloat16;
 import org.babblelang.runtime.jvm.Float16;
 import org.babblelang.runtime.jvm.RuntimeDiagnosticFormat;
@@ -821,5 +822,290 @@ public class TensorRuntimeTestCase {
         assertEquals(4.0f, fusedMmap.getFloat1D(0), 1e-5f);
         assertEquals(7.0f, fusedMmap.getFloat1D(1), 1e-5f);
         assertEquals(10.0f, fusedMmap.getFloat1D(2), 1e-5f);
+    }
+
+    @Test
+    public void fastExpFloatEdgeCasesAccuracyAndContiguousVsStridedParity() {
+        // Exact boundary & special values
+        assertEquals(
+                Float.floatToRawIntBits(1.0f),
+                Float.floatToRawIntBits(CpuFloatKernels.fastExpFloat(0.0f)));
+        assertEquals(
+                Float.floatToRawIntBits(1.0f),
+                Float.floatToRawIntBits(CpuFloatKernels.fastExpFloat(-0.0f)));
+        assertEquals(
+                Float.POSITIVE_INFINITY, CpuFloatKernels.fastExpFloat(Float.POSITIVE_INFINITY));
+        assertEquals(0.0f, CpuFloatKernels.fastExpFloat(Float.NEGATIVE_INFINITY));
+        assertEquals(0.0f, CpuFloatKernels.fastExpFloat(-104.0f));
+        assertTrue(Float.isNaN(CpuFloatKernels.fastExpFloat(Float.NaN)));
+
+        // Two-step scaling prevents premature +Infinity in [88.38f, 88.72284f)
+        float exp885 = CpuFloatKernels.fastExpFloat(88.5f);
+        assertTrue(
+                Float.isFinite(exp885) && exp885 > 1e38f, "exp(88.5) should be finite: " + exp885);
+        float exp8872 = CpuFloatKernels.fastExpFloat(88.72283f);
+        assertTrue(
+                Float.isFinite(exp8872) && exp8872 > 3e38f,
+                "exp(88.72283) should be finite: " + exp8872);
+
+        // Max ULP <= 3 across [-87.3f, 88.72283f]
+        int maxUlp = 0;
+        for (int k = 0; k <= 4000; k++) {
+            float x = -87.3f + (k / 4000.0f) * (88.72283f + 87.3f);
+            float approx = CpuFloatKernels.fastExpFloat(x);
+            float exact = (float) Math.exp(x);
+            assertTrue(Float.isFinite(approx), "Non-finite approx at x=" + x);
+            int ulp = Math.abs(Float.floatToRawIntBits(approx) - Float.floatToRawIntBits(exact));
+            if (ulp > maxUlp) {
+                maxUlp = ulp;
+            }
+        }
+        assertTrue(maxUlp <= 3, "Expected max ULP <= 3, got " + maxUlp);
+
+        // Contiguous vs non-contiguous view vs fused kernel bit-identity on DType.FLOAT
+        float[] vals = {-3.5f, -1.0f, -0.0f, 0.0f, 1.0f, 3.5f, -88.5f, Float.NaN};
+        Tensor c1 = Tensor.fromArray(DType.FLOAT, vals, 2, 4);
+        Tensor v1 = c1.transpose(0, 1);
+        for (TensorBackend.UnaryOp op :
+                new TensorBackend.UnaryOp[] {
+                    TensorBackend.UnaryOp.SILU,
+                    TensorBackend.UnaryOp.SIGMOID,
+                    TensorBackend.UnaryOp.GELU,
+                    TensorBackend.UnaryOp.EXP
+                }) {
+            Tensor uc =
+                    c1.dtype() == DType.FLOAT
+                            ? JvmCpuTensorBackend.INSTANCE.elementwiseUnary(op, c1, false)
+                            : null;
+            Tensor uv =
+                    JvmCpuTensorBackend.INSTANCE.elementwiseUnary(op, v1, false).transpose(0, 1);
+            for (int r = 0; r < 2; r++) {
+                for (int c = 0; c < 4; c++) {
+                    assertEquals(
+                            Float.floatToRawIntBits(uc.getFloat2D(r, c)),
+                            Float.floatToRawIntBits(uv.getFloat2D(r, c)),
+                            "Mismatch for " + op + " at (" + r + "," + c + ")");
+                }
+            }
+        }
+        // Fused silu(x) * 1.0f matches elementwiseUnary(SILU) bit-for-bit
+        Tensor ones = Tensor.ones(DType.FLOAT, 2, 4);
+        Tensor fusedSilu =
+                TensorRuntimeBridge.evalFusedKernel(
+                        "float",
+                        new String[] {"SILU", "MUL"},
+                        new int[] {0, 2},
+                        new int[] {0, 1},
+                        new boolean[] {true, false},
+                        new Object[] {c1, ones},
+                        false);
+        Tensor directSilu =
+                JvmCpuTensorBackend.INSTANCE.elementwiseUnary(
+                        TensorBackend.UnaryOp.SILU, c1, false);
+        for (int r = 0; r < 2; r++) {
+            for (int c = 0; c < 4; c++) {
+                assertEquals(
+                        Float.floatToRawIntBits(directSilu.getFloat2D(r, c)),
+                        Float.floatToRawIntBits(fusedSilu.getFloat2D(r, c)));
+            }
+        }
+    }
+
+    @Test
+    public void rmsNormLayerNormSoftmaxBitIdenticalWithUnfusedAndEdgeCases() {
+        java.util.Random rng = new java.util.Random(77);
+        // 1. 1-D float RMSNorm, LayerNorm, Softmax
+        int d = 64;
+        float[] x1Arr = new float[d];
+        float[] w1Arr = new float[d];
+        float[] b1Arr = new float[d];
+        for (int i = 0; i < d; i++) {
+            x1Arr[i] = (rng.nextFloat() - 0.5f) * 4.0f;
+            w1Arr[i] = rng.nextFloat() + 0.5f;
+            b1Arr[i] = (rng.nextFloat() - 0.5f) * 0.25f;
+        }
+        Tensor x1 = Tensor.fromArray(DType.FLOAT, x1Arr, d);
+        Tensor w1 = Tensor.fromArray(DType.FLOAT, w1Arr, d);
+        Tensor b1 = Tensor.fromArray(DType.FLOAT, b1Arr, d);
+        int[] ax0 = {0};
+        double eps = 1e-5;
+
+        Tensor unfusedRms1 = x1.mul(x1.mul(x1).mean(ax0, true).addScalar(eps).rsqrt()).mul(w1);
+        Tensor fusedRms1 = TensorRuntimeBridge.rmsNorm(x1, w1, eps, ax0, true, false, false);
+        assertBitIdentical(unfusedRms1, fusedRms1);
+
+        Tensor unfusedRms1Add1 =
+                x1.mul(x1.mul(x1).mean(ax0, true).addScalar(eps).rsqrt()).mul(w1.addScalar(1.0));
+        Tensor fusedRms1Add1 = TensorRuntimeBridge.rmsNorm(x1, w1, eps, ax0, true, true, false);
+        assertBitIdentical(unfusedRms1Add1, fusedRms1Add1);
+
+        Tensor unfusedRms1Div = x1.div(x1.mul(x1).mean(ax0, true).addScalar(eps).sqrt()).mul(w1);
+        Tensor fusedRms1Div = TensorRuntimeBridge.rmsNorm(x1, w1, eps, ax0, true, false, true);
+        assertBitIdentical(unfusedRms1Div, fusedRms1Div);
+
+        Tensor diff1 = x1.sub(x1.mean(ax0, true));
+        Tensor unfusedLn1 =
+                diff1.mul(diff1.mul(diff1).mean(ax0, true).addScalar(eps).rsqrt()).mul(w1).add(b1);
+        Tensor fusedLn1 = TensorRuntimeBridge.layerNorm(x1, w1, b1, eps, ax0, true, false);
+        assertBitIdentical(unfusedLn1, fusedLn1);
+
+        Tensor shifted1 = x1.sub(x1.max(ax0, true));
+        Tensor exps1 = shifted1.exp();
+        Tensor unfusedSm1 = exps1.div(exps1.sum(ax0, true));
+        Tensor fusedSm1 = TensorRuntimeBridge.softmax(x1, ax0, true);
+        assertBitIdentical(unfusedSm1, fusedSm1);
+
+        // 2. 2-D [rows, cols] batched axis=0 & axis=1 (including parallel size >= 65_536)
+        int rows = 512;
+        int cols = 128; // 65_536 elems triggers SpinPool parallel path
+        float[] x2Arr = new float[rows * cols];
+        float[] wrArr = new float[rows];
+        float[] brArr = new float[rows];
+        float[] wcArr = new float[cols];
+        float[] bcArr = new float[cols];
+        for (int i = 0; i < x2Arr.length; i++) x2Arr[i] = (rng.nextFloat() - 0.5f) * 3.0f;
+        for (int r = 0; r < rows; r++) {
+            wrArr[r] = rng.nextFloat() + 0.25f;
+            brArr[r] = rng.nextFloat() - 0.5f;
+        }
+        for (int c = 0; c < cols; c++) {
+            wcArr[c] = rng.nextFloat() + 0.25f;
+            bcArr[c] = rng.nextFloat() - 0.5f;
+        }
+        Tensor x2 = Tensor.fromArray(DType.FLOAT, x2Arr, rows, cols);
+        Tensor wr = Tensor.fromArray(DType.FLOAT, wrArr, rows);
+        Tensor br = Tensor.fromArray(DType.FLOAT, brArr, rows);
+        Tensor wc = Tensor.fromArray(DType.FLOAT, wcArr, cols);
+        Tensor bc = Tensor.fromArray(DType.FLOAT, bcArr, cols);
+        int[] ax1 = {1};
+
+        // Axis 0 (applyNormBatch pattern: (x * inv) * w.unsqueeze(1))
+        Tensor unfusedRms2Ax0 =
+                x2.mul(x2.mul(x2).mean(ax0, true).addScalar(eps).rsqrt()).mul(wr.unsqueeze(1));
+        assertBitIdentical(
+                unfusedRms2Ax0,
+                TensorRuntimeBridge.rmsNorm(x2, wr.unsqueeze(1), eps, ax0, true, false, false));
+        assertBitIdentical(
+                unfusedRms2Ax0, TensorRuntimeBridge.rmsNorm(x2, wr, eps, ax0, true, false, false));
+
+        Tensor diff2Ax0 = x2.sub(x2.mean(ax0, true));
+        Tensor unfusedLn2Ax0 =
+                diff2Ax0.mul(diff2Ax0.mul(diff2Ax0).mean(ax0, true).addScalar(eps).rsqrt())
+                        .mul(wr.unsqueeze(1))
+                        .add(br.unsqueeze(1));
+        assertBitIdentical(
+                unfusedLn2Ax0,
+                TensorRuntimeBridge.layerNorm(
+                        x2, wr.unsqueeze(1), br.unsqueeze(1), eps, ax0, true, false));
+
+        // Axis 1
+        Tensor unfusedRms2Ax1 =
+                x2.mul(x2.mul(x2).mean(ax1, true).addScalar(eps).rsqrt()).mul(wc.unsqueeze(0));
+        assertBitIdentical(
+                unfusedRms2Ax1, TensorRuntimeBridge.rmsNorm(x2, wc, eps, ax1, true, false, false));
+
+        Tensor diff2Ax1 = x2.sub(x2.mean(ax1, true));
+        Tensor unfusedLn2Ax1 =
+                diff2Ax1.div(diff2Ax1.mul(diff2Ax1).mean(ax1, true).addScalar(eps).sqrt())
+                        .mul(wc.unsqueeze(0))
+                        .add(bc.unsqueeze(0));
+        assertBitIdentical(
+                unfusedLn2Ax1, TensorRuntimeBridge.layerNorm(x2, wc, bc, eps, ax1, true, true));
+
+        // Softmax axis 0 & axis 1
+        Tensor sm2Ax0Unfused = x2.sub(x2.max(ax0, true)).exp();
+        sm2Ax0Unfused = sm2Ax0Unfused.div(sm2Ax0Unfused.sum(ax0, true));
+        assertBitIdentical(sm2Ax0Unfused, TensorRuntimeBridge.softmax(x2, ax0, true));
+
+        Tensor sm2Ax1Unfused = x2.sub(x2.max(ax1, true)).exp();
+        sm2Ax1Unfused = sm2Ax1Unfused.div(sm2Ax1Unfused.sum(ax1, true));
+        assertBitIdentical(sm2Ax1Unfused, TensorRuntimeBridge.softmax(x2, ax1, true));
+
+        // Empty-axis softmax must throw exact TensorShapeException("Cannot compute MAX over empty
+        // axis")
+        Tensor empty = Tensor.zeros(DType.FLOAT, 2, 0);
+        TensorShapeException emptyEx =
+                assertThrows(
+                        TensorShapeException.class,
+                        () -> TensorRuntimeBridge.softmax(empty, ax1, true));
+        assertEquals("Cannot compute MAX over empty axis", emptyEx.getMessage());
+
+        // Double fallback parity
+        Tensor xd = Tensor.fromArray(DType.DOUBLE, new double[] {1.0, 2.0, 3.0}, 3);
+        Tensor wd = Tensor.fromArray(DType.DOUBLE, new double[] {2.0, 3.0, 4.0}, 3);
+        Tensor rmsD = TensorRuntimeBridge.rmsNorm(xd, wd, 1e-6, ax0, true, false, false);
+        Tensor rmsDUnfused = xd.mul(xd.mul(xd).mean(ax0, true).addScalar(1e-6).rsqrt()).mul(wd);
+        assertEquals(rmsDUnfused, rmsD);
+    }
+
+    @Test
+    public void parallelFloatKernelsAndMatmulMultiValidationOrder() {
+        // Exercise SpinPool parallel paths >= 65_536 elements for binary, broadcast2D, scalar,
+        // unary, argmax
+        int rows = 256;
+        int cols = 256;
+        int len = rows * cols;
+        float[] aArr = new float[len];
+        float[] bArr = new float[len];
+        for (int i = 0; i < len; i++) {
+            aArr[i] = ((i % 17) - 8) * 0.25f;
+            bArr[i] = ((i % 13) + 1) * 0.5f;
+        }
+        aArr[len - 7] = 999.0f;
+        Tensor a = Tensor.fromArray(DType.FLOAT, aArr, rows, cols);
+        Tensor b = Tensor.fromArray(DType.FLOAT, bArr, rows, cols);
+        Tensor rowVec = Tensor.fromArray(DType.FLOAT, Arrays.copyOf(bArr, cols), 1, cols);
+        Tensor colVec = Tensor.fromArray(DType.FLOAT, Arrays.copyOf(bArr, rows), rows, 1);
+
+        assertEquals(aArr[0] + bArr[0], a.add(b).getFloat2D(0, 0), 1e-5f);
+        assertEquals(aArr[0] - bArr[0], a.sub(b).getFloat2D(0, 0), 1e-5f);
+        assertEquals(aArr[0] * bArr[0], a.mul(b).getFloat2D(0, 0), 1e-5f);
+        assertEquals(aArr[0] / bArr[0], a.div(b).getFloat2D(0, 0), 1e-5f);
+        assertEquals(aArr[0] + bArr[0], a.add(rowVec).getFloat2D(0, 0), 1e-5f);
+        assertEquals(aArr[0] * bArr[0], a.mul(colVec).getFloat2D(0, 0), 1e-5f);
+        assertEquals(aArr[0] + 2.0f, a.addScalar(2.0).getFloat2D(0, 0), 1e-5f);
+        assertEquals(2.0f - aArr[0], a.subScalar(2.0, true).getFloat2D(0, 0), 1e-5f);
+        assertEquals(len - 7, (Integer) a.argmax(null, false).item());
+        assertEquals(cols, a.sum(new int[] {0}, false).dim(0));
+        assertTrue(a.silu().getFloat2D(0, 0) < 0.0f);
+
+        // matmulMulti: valid multi-projection + strict left-to-right shape validation order
+        Tensor w0 = Tensor.fromFloatArray(new float[] {1, 2, 3, 4}, 2, 2);
+        Tensor w1 = Tensor.fromFloatArray(new float[] {5, 6, 7, 8}, 2, 2);
+        Tensor wBad1 = Tensor.fromFloatArray(new float[] {1, 2, 3, 4, 5, 6}, 2, 3);
+        Tensor wBad2 = Tensor.zeros(DType.DOUBLE, 2, 2);
+        Tensor x = Tensor.fromFloatArray(new float[] {2, 3}, 2);
+        Tensor[] mm = TensorRuntimeBridge.matmulMulti(new Tensor[] {w0, w1}, x, null);
+        assertEquals(2, mm.length);
+        assertEquals(w0.matmul(x), mm[0]);
+        assertEquals(w1.matmul(x), mm[1]);
+
+        TensorShapeException ex1 =
+                assertThrows(
+                        TensorShapeException.class,
+                        () ->
+                                TensorRuntimeBridge.matmulMulti(
+                                        new Tensor[] {w0, wBad1, wBad2}, x, null));
+        assertTrue(ex1.getMessage().contains("inner dimension mismatch"));
+        TensorShapeException ex2 =
+                assertThrows(
+                        TensorShapeException.class,
+                        () ->
+                                TensorRuntimeBridge.matmulMulti(
+                                        new Tensor[] {w0, wBad2, wBad1}, x, null));
+        assertTrue(ex2.getMessage().contains("dtype mismatch"));
+    }
+
+    private static void assertBitIdentical(Tensor expected, Tensor actual) {
+        assertArrayEquals(expected.shape(), actual.shape());
+        assertEquals(expected.dtype(), actual.dtype());
+        float[] e = expected.toFloatArray();
+        float[] a = actual.toFloatArray();
+        for (int i = 0; i < e.length; i++) {
+            assertEquals(
+                    Float.floatToRawIntBits(e[i]),
+                    Float.floatToRawIntBits(a[i]),
+                    "Bit mismatch at flat index " + i + ": expected " + e[i] + " vs " + a[i]);
+        }
     }
 }

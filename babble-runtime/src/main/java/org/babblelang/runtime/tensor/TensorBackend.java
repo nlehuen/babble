@@ -1,6 +1,5 @@
 package org.babblelang.runtime.tensor;
 
-import java.util.List;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 
@@ -102,84 +101,6 @@ public interface TensorBackend {
         return null;
     }
 
-    /**
-     * Optional accelerated paged Grouped-Query Attention kernel ({@code BIP075-D12}). Returns a
-     * freshly allocated {@code float[batch * nHeads * hDim]} (or {@code float[nHeads * hDim *
-     * batch]} in {@code [D, B]} layout when {@code outRowMajorDB} is {@code true}), or {@code null}
-     * to fall back to the caller's portable Babble loop.
-     */
-    default float[] pagedGqa(
-            float[] qAll,
-            List<?> kPages,
-            List<?> vPages,
-            List<?> kTails,
-            List<?> vTails,
-            int count,
-            int pageSize,
-            int startPos,
-            int batch,
-            int nHeads,
-            int nKv,
-            int hDim,
-            int slidingWindow,
-            float scale,
-            boolean outRowMajorDB) {
-        return null;
-    }
-
-    static Tensor[] matmul2(Tensor w1, Tensor w2, Tensor x) {
-        return current().matmulMulti(new Tensor[] {w1, w2}, x, null);
-    }
-
-    static Tensor[] matmul3(Tensor w1, Tensor w2, Tensor w3, Tensor x) {
-        return current().matmulMulti(new Tensor[] {w1, w2, w3}, x, null);
-    }
-
-    static Tensor tryPagedGqa(
-            float[] qAll,
-            List<?> kPages,
-            List<?> vPages,
-            List<?> kTails,
-            List<?> vTails,
-            int count,
-            int pageSize,
-            int startPos,
-            int batch,
-            int nHeads,
-            int nKv,
-            int hDim,
-            int slidingWindow,
-            float scale,
-            boolean outRowMajorDB) {
-        float[] out =
-                current()
-                        .pagedGqa(
-                                qAll,
-                                kPages,
-                                vPages,
-                                kTails,
-                                vTails,
-                                count,
-                                pageSize,
-                                startPos,
-                                batch,
-                                nHeads,
-                                nKv,
-                                hDim,
-                                slidingWindow,
-                                scale,
-                                outRowMajorDB);
-        if (out == null) {
-            return null;
-        }
-        int dModel = nHeads * hDim;
-        int[] shape =
-                batch == 1
-                        ? new int[] {dModel}
-                        : (outRowMajorDB ? new int[] {dModel, batch} : new int[] {batch, dModel});
-        return Tensor.fromUnique(DType.FLOAT, out, shape);
-    }
-
     Tensor einsum(String spec, Tensor... inputs);
 
     Tensor gather(Tensor table, int axis, Tensor indices);
@@ -224,8 +145,8 @@ public interface TensorBackend {
                         return candidate;
                     }
                 } catch (ServiceConfigurationError | LinkageError ignored) {
-                    // Optional accelerated SPI providers (e.g., jdk.incubator.vector) degrade
-                    // cleanly to JvmCpuTensorBackend when their JDK module is not enabled.
+                    // Optional SPI providers that cannot initialize degrade cleanly to
+                    // JvmCpuTensorBackend.
                 }
             }
             return JvmCpuTensorBackend.INSTANCE;

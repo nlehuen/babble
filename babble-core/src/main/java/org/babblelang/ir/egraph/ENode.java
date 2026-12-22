@@ -64,10 +64,44 @@ public final class ENode {
         PIPE_GUARD_RANGE,
         PIPE_FOR_EACH,
         PIPE_FOLD,
-        PIPE_FOLD_PAIRWISE;
+        PIPE_FOLD_PAIRWISE,
+        // Tensor dialect (BIP076-I3)
+        TENSOR_NEG,
+        TENSOR_EXP,
+        TENSOR_LOG,
+        TENSOR_SQRT,
+        TENSOR_RSQRT,
+        TENSOR_ABS,
+        TENSOR_SILU,
+        TENSOR_SIGMOID,
+        TENSOR_GELU,
+        TENSOR_ADD,
+        TENSOR_SUB,
+        TENSOR_MUL,
+        TENSOR_DIV,
+        TENSOR_MAX,
+        TENSOR_MIN,
+        TENSOR_SUM,
+        TENSOR_MEAN,
+        TENSOR_RMAX,
+        TENSOR_TRANSPOSE,
+        TENSOR_PERMUTE,
+        TENSOR_RESHAPE,
+        TENSOR_UNSQUEEZE,
+        TENSOR_SQUEEZE,
+        TENSOR_MATMUL,
+        TENSOR_RMS_NORM,
+        TENSOR_RMS_NORM_DIV,
+        TENSOR_LAYER_NORM,
+        TENSOR_SOFTMAX,
+        TENSOR_FUSED_ELEM;
 
         public boolean isPipelineOp() {
             return ordinal() >= PIPE_SRC.ordinal() && ordinal() <= PIPE_FOLD_PAIRWISE.ordinal();
+        }
+
+        public boolean isTensorOp() {
+            return ordinal() >= TENSOR_NEG.ordinal() && ordinal() <= TENSOR_FUSED_ELEM.ordinal();
         }
 
         public boolean isCommutativeBinaryOp() {
@@ -152,6 +186,17 @@ public final class ENode {
 
     public static ENode opaque(String symbol, PrimitiveKind kind) {
         return new ENode(Op.OPAQUE, symbol, null, kind, EMPTY);
+    }
+
+    public static ENode opaqueWithLiteral(String symbol, PrimitiveKind kind, Object literal) {
+        return new ENode(Op.OPAQUE, symbol, literal, kind, EMPTY);
+    }
+
+    public static ENode tensor(Op op, Object tensorInfo, int... children) {
+        if (!op.isTensorOp()) {
+            throw new IllegalArgumentException("Expected tensor ENode.Op, got " + op);
+        }
+        return new ENode(op, null, tensorInfo, PrimitiveKind.NONE, children);
     }
 
     public static ENode unary(Op op, PrimitiveKind kind, int child) {

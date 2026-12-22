@@ -820,7 +820,21 @@ final class TensorMethodTyping {
         }
         checker.walk.tensorPlans.put(
                 ctx,
-                TensorCallPlan.simple(OpKind.OP_GET, TensorTypes.dtypeNameOf(t.element()), false));
+                new TensorCallPlan(
+                        OpKind.OP_GET,
+                        null,
+                        TensorTypes.dtypeNameOf(t.element()),
+                        null,
+                        t.shape(),
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false));
         return t.element();
     }
 

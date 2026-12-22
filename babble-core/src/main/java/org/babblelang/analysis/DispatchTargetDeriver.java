@@ -366,12 +366,9 @@ final class DispatchTargetDeriver {
             if (targetMod.isTyped() && targetMod.exports().contains(name) && index >= 0) {
                 boolean defInit = ctx.isNonCyclicNonDynamicTarget(targetMod);
                 Type exportType = targetMod.exportedType(name);
+                Object rawConst = defInit ? targetMod.exportedConstant(name) : null;
                 Object constVal =
-                        (defInit
-                                        && exportType != null
-                                        && PrimitiveKind.of(exportType).isPrimitive())
-                                ? targetMod.exportedConstant(name)
-                                : null;
+                        isEligibleExportedConstant(exportType, rawConst) ? rawConst : null;
                 LoweringTargets.ModuleExportTarget target =
                         new LoweringTargets.ModuleExportTarget(
                                 index,
@@ -1582,5 +1579,32 @@ final class DispatchTargetDeriver {
             cur = unwrapWiden(b.statements().get(0));
         }
         return cur;
+    }
+
+    private static boolean isEligibleExportedConstant(Type exportType, Object rawConst) {
+        if (exportType == null || rawConst == null) {
+            return false;
+        }
+        Type t = Type.unrefined(exportType);
+        if (t == null) {
+            return false;
+        }
+        if (PrimitiveKind.of(t).isPrimitive()) {
+            return !(rawConst instanceof ModuleDescriptor.ExportedNullConstant)
+                    && !(rawConst instanceof ModuleDescriptor.ExportedEnumConstant)
+                    && !(rawConst instanceof String);
+        }
+        if (t == Type.STRING) {
+            return rawConst instanceof String;
+        }
+        if (t == Type.NULL) {
+            return rawConst == ModuleDescriptor.ExportedNullConstant.INSTANCE;
+        }
+        if (t instanceof Type.Instance inst && inst.descriptor().isEnum()) {
+            return rawConst instanceof ModuleDescriptor.ExportedEnumConstant eec
+                    && eec.jvmName() != null
+                    && inst.descriptor().id.equals(eec.typeId());
+        }
+        return false;
     }
 }

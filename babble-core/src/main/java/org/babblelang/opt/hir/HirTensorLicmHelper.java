@@ -1,0 +1,834 @@
+package org.babblelang.opt.hir;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalLong;
+import java.util.Set;
+import org.babblelang.analysis.DimAlgebra;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TensorCallPlan;
+import org.babblelang.analysis.model.TensorCallPlan.OpKind;
+import org.babblelang.analysis.model.TensorShape;
+import org.babblelang.analysis.model.TensorShape.ShapeItem;
+import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirModule;
+import org.babblelang.ir.hir.HirVar;
+import org.babblelang.ir.hir.IrEffect;
+import org.babblelang.opt.HirEffectAnalysis;
+import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirRewriter;
+
+/**
+ * Counted-loop contiguous {@code float} tensor LICM hoisting helper ({@code BIP076-D5}, {@code
+ * BIP076-P4}).
+ *
+ * <p>Inside any counted {@code for} loop ({@code f.countedRange() != null}) in a frame-scoped
+ * function, detects loop-invariant 1-D and 2-D {@link OpKind#OP_GET} reads of {@code float}
+ * tensors, hoists {@link OpKind#OP_HOIST_CONTIG_FLOAT} and {@link OpKind#META_DIM} bindings before
+ * the loop, and rewrites the inner reads to {@link OpKind#OP_GET_HOISTED_FLOAT}.
+ */
+final class HirTensorLicmHelper {
+    private HirTensorLicmHelper() {}
+
+    record DimAlias(int tensorVarId, int axis) {}
+
+    record FunctionTensorContext(
+            Set<Integer> assignedVars,
+            Map<Integer, DimAlias> dimAliases,
+            Map<Integer, TensorShape> knownShapes) {
+        static final FunctionTensorContext EMPTY =
+                new FunctionTensorContext(Set.of(), Map.of(), Map.of());
+
+        static FunctionTensorContext analyze(HirFunction fn) {
+            if (fn == null || fn.namespaceScope()) {
+                return EMPTY;
+            }
+            Set<Integer> assigned = new HashSet<>();
+            for (HirExpr s : fn.body()) {
+                collectAssignedVars(s, assigned);
+            }
+            Map<Integer, DimAlias> aliases = new HashMap<>();
+            Map<Integer, TensorShape> shapes = new HashMap<>();
+            for (HirExpr s : fn.body()) {
+                collectDefs(s, assigned, aliases, shapes);
+            }
+            return new FunctionTensorContext(assigned, aliases, shapes);
+        }
+
+        private static void collectAssignedVars(HirExpr expr, Set<Integer> out) {
+            if (expr == null) {
+                return;
+            }
+            if (expr instanceof HirExpr.VarAssign a) {
+                out.add(a.var().id());
+            } else if (expr instanceof HirExpr.Def d && d.var() != null && d.var().cell()) {
+                out.add(d.var().id());
+            }
+            HirRewriter.rewriteChildren(
+                    expr,
+                    child -> {
+                        collectAssignedVars(child, out);
+                        return child;
+                    });
+        }
+
+        private static void collectDefs(
+                HirExpr expr,
+                Set<Integer> assigned,
+                Map<Integer, DimAlias> aliases,
+                Map<Integer, TensorShape> shapes) {
+            if (expr == null || expr instanceof HirExpr.Literally) {
+                return;
+            }
+            if (expr instanceof HirExpr.Def d
+                    && d.var() != null
+                    && !d.var().cell()
+                    && !assigned.contains(d.var().id())
+                    && d.value() != null) {
+                HirExpr rhs = HirLicmPass.unwrapNarrow(d.value());
+                if (rhs instanceof HirExpr.TensorOp to && to.plan() != null) {
+                    if (to.plan().kind() == OpKind.META_DIM
+                            && to.plan().resolvedAxes() != null
+                            && to.plan().resolvedAxes().length == 1
+                            && to.plan().resolvedAxes()[0] >= 0
+                            && HirLicmPass.unwrapNarrow(to.target()) instanceof HirExpr.VarRead tvr
+                            && !tvr.var().cell()
+                            && !assigned.contains(tvr.var().id())) {
+                        aliases.put(
+                                d.var().id(),
+                                new DimAlias(tvr.var().id(), to.plan().resolvedAxes()[0]));
+                    } else if (to.plan().targetShape() != null) {
+                        shapes.put(d.var().id(), to.plan().targetShape());
+                    }
+                }
+            }
+            HirRewriter.rewriteChildren(
+                    expr,
+                    child -> {
+                        collectDefs(child, assigned, aliases, shapes);
+                        return child;
+                    });
+        }
+    }
+
+    private record HoistKey(Object targetKey, int arity) {}
+
+    private record HoistedTensor(
+            HirExpr targetRef, HirVar arrVar, HirVar dim0Var, HirVar dim1Var) {}
+
+    /**
+     * Rewrites loop-invariant 1-D and 2-D {@code float} {@link OpKind#OP_GET} operations inside a
+     * counted {@code for} loop to {@link OpKind#OP_GET_HOISTED_FLOAT}, appending hoisted {@link
+     * OpKind#OP_HOIST_CONTIG_FLOAT} and {@link OpKind#META_DIM} definitions into {@code
+     * hoistedVars}/{@code hoistedDefs}.
+     */
+    static List<HirExpr> hoistContiguousTensorGets(
+            HirExpr.For f,
+            List<HirExpr> body,
+            List<HirExpr.For> enclosingCountedFors,
+            FunctionTensorContext fnCtx,
+            Set<Integer> modified,
+            List<IrEffect> barriers,
+            Set<Integer> localGuardVars,
+            Set<Integer> localBoundsGuardVars,
+            int ownerFnId,
+            HirModule module,
+            HirEffectAnalysis fx,
+            int[] nextVarId,
+            List<HirVar> hoistedVars,
+            List<HirExpr> hoistedDefs) {
+        if (f.countedRange() == null || body.isEmpty()) {
+            return body;
+        }
+        Map<HoistKey, HoistedTensor> hoistedMap = new LinkedHashMap<>();
+        boolean[] anyChanged = {false};
+        List<HirExpr> out =
+                HirRewriter.rewriteList(
+                        body,
+                        stmt ->
+                                rewriteExpr(
+                                        stmt,
+                                        f,
+                                        body,
+                                        enclosingCountedFors,
+                                        fnCtx,
+                                        modified,
+                                        barriers,
+                                        localGuardVars,
+                                        localBoundsGuardVars,
+                                        ownerFnId,
+                                        module,
+                                        fx,
+                                        nextVarId,
+                                        hoistedVars,
+                                        hoistedDefs,
+                                        hoistedMap,
+                                        anyChanged));
+        return anyChanged[0] ? out : body;
+    }
+
+    private static HirExpr rewriteExpr(
+            HirExpr expr,
+            HirExpr.For currentFor,
+            List<HirExpr> loopBody,
+            List<HirExpr.For> enclosingCountedFors,
+            FunctionTensorContext fnCtx,
+            Set<Integer> modified,
+            List<IrEffect> barriers,
+            Set<Integer> localGuardVars,
+            Set<Integer> localBoundsGuardVars,
+            int ownerFnId,
+            HirModule module,
+            HirEffectAnalysis fx,
+            int[] nextVarId,
+            List<HirVar> hoistedVars,
+            List<HirExpr> hoistedDefs,
+            Map<HoistKey, HoistedTensor> hoistedMap,
+            boolean[] anyChanged) {
+        if (expr == null || expr instanceof HirExpr.Literally) {
+            return expr; // BIP048-D5
+        }
+        HirExpr cur =
+                HirRewriter.rewriteChildren(
+                        expr,
+                        child ->
+                                rewriteExpr(
+                                        child,
+                                        currentFor,
+                                        loopBody,
+                                        enclosingCountedFors,
+                                        fnCtx,
+                                        modified,
+                                        barriers,
+                                        localGuardVars,
+                                        localBoundsGuardVars,
+                                        ownerFnId,
+                                        module,
+                                        fx,
+                                        nextVarId,
+                                        hoistedVars,
+                                        hoistedDefs,
+                                        hoistedMap,
+                                        anyChanged));
+        if (!(cur instanceof HirExpr.TensorOp to)
+                || to.plan() == null
+                || to.plan().kind() != OpKind.OP_GET
+                || to.meta().checkedType() != null
+                || to.meta().kind() != PrimitiveKind.FLOAT
+                || to.target() == null) {
+            return cur;
+        }
+        int arity = to.args().size();
+        if (arity != 1 && arity != 2) {
+            return cur;
+        }
+        TensorShape targetShape = to.plan().targetShape();
+        if (targetShape == null || !targetShape.isFixedRank() || targetShape.fixedRank() != arity) {
+            return cur;
+        }
+        HirExpr target = to.target();
+        if (!HirLicmPass.isInvariantTensorExpr(
+                target, modified, barriers, localGuardVars, localBoundsGuardVars, module, fx)) {
+            return cur;
+        }
+        if (hasReuseBarrierInBody(loopBody, target)) {
+            return cur;
+        }
+
+        HoistKey key = new HoistKey(targetKey(target), arity);
+        HoistedTensor entry =
+                hoistedMap.computeIfAbsent(
+                        key,
+                        ignored ->
+                                emitHoistedDefs(
+                                        target,
+                                        targetShape,
+                                        arity,
+                                        to.meta().line(),
+                                        fnCtx,
+                                        ownerFnId,
+                                        nextVarId,
+                                        hoistedVars,
+                                        hoistedDefs));
+
+        int line = to.meta().line();
+        int inBoundsMask =
+                computeInBoundsMask(
+                        currentFor,
+                        enclosingCountedFors,
+                        target,
+                        targetShape,
+                        to.args(),
+                        fnCtx,
+                        module,
+                        fx);
+        List<HirExpr> newArgs = new ArrayList<>(arity == 1 ? 3 : 5);
+        newArgs.add(entry.targetRef);
+        newArgs.addAll(to.args());
+        newArgs.add(new HirExpr.VarRead(entry.dim0Var, intReadMeta(line)));
+        if (arity == 2) {
+            newArgs.add(new HirExpr.VarRead(entry.dim1Var, intReadMeta(line)));
+        }
+
+        TensorCallPlan getPlan =
+                new TensorCallPlan(
+                        OpKind.OP_GET_HOISTED_FLOAT,
+                        null,
+                        "float",
+                        null,
+                        null,
+                        new int[] {arity, inBoundsMask},
+                        null,
+                        null,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false);
+        anyChanged[0] = true;
+        return new HirExpr.TensorOp(
+                getPlan,
+                new HirExpr.VarRead(entry.arrVar, objReadMeta(line)),
+                List.of(),
+                newArgs,
+                false,
+                to.meta());
+    }
+
+    private static HoistedTensor emitHoistedDefs(
+            HirExpr target,
+            TensorShape targetShape,
+            int arity,
+            int line,
+            FunctionTensorContext fnCtx,
+            int ownerFnId,
+            int[] nextVarId,
+            List<HirVar> hoistedVars,
+            List<HirExpr> hoistedDefs) {
+        HirExpr targetRef = target;
+        if (!isCheapReusableTarget(target)) {
+            HirVar valVar = newLicmVar(nextVarId, ownerFnId, PrimitiveKind.NONE);
+            hoistedVars.add(valVar);
+            hoistedDefs.add(
+                    new HirExpr.Def(
+                            valVar.name(),
+                            new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                            valVar,
+                            target,
+                            objDefMeta(line)));
+            targetRef = new HirExpr.VarRead(valVar, objReadMeta(line));
+        }
+
+        TensorShape knownShape = targetShape;
+        if (HirLicmPass.unwrapNarrow(target) instanceof HirExpr.VarRead tvr) {
+            TensorShape defShape = fnCtx.knownShapes.get(tvr.var().id());
+            if (defShape != null
+                    && defShape.isFixedRank()
+                    && defShape.fixedRank() == arity
+                    && (knownShape == null || !defShape.hasDyn())) {
+                knownShape = defShape;
+            }
+        }
+
+        HirVar arrVar = newLicmVar(nextVarId, ownerFnId, PrimitiveKind.NONE);
+        hoistedVars.add(arrVar);
+        TensorCallPlan hoistPlan =
+                new TensorCallPlan(
+                        OpKind.OP_HOIST_CONTIG_FLOAT,
+                        null,
+                        "float",
+                        null,
+                        knownShape,
+                        new int[] {arity},
+                        null,
+                        null,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false);
+        HirExpr hoistExpr =
+                new HirExpr.TensorOp(
+                        hoistPlan, targetRef, List.of(), List.of(), false, objReadMeta(line));
+        hoistedDefs.add(
+                new HirExpr.Def(
+                        arrVar.name(),
+                        new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                        arrVar,
+                        hoistExpr,
+                        objDefMeta(line)));
+
+        HirVar dim0Var =
+                emitDimDef(
+                        targetRef,
+                        0,
+                        knownShape,
+                        line,
+                        ownerFnId,
+                        nextVarId,
+                        hoistedVars,
+                        hoistedDefs);
+        HirVar dim1Var =
+                arity == 2
+                        ? emitDimDef(
+                                targetRef,
+                                1,
+                                knownShape,
+                                line,
+                                ownerFnId,
+                                nextVarId,
+                                hoistedVars,
+                                hoistedDefs)
+                        : null;
+        return new HoistedTensor(targetRef, arrVar, dim0Var, dim1Var);
+    }
+
+    private static HirVar emitDimDef(
+            HirExpr targetRef,
+            int axis,
+            TensorShape knownShape,
+            int line,
+            int ownerFnId,
+            int[] nextVarId,
+            List<HirVar> hoistedVars,
+            List<HirExpr> hoistedDefs) {
+        HirVar dimVar = newLicmVar(nextVarId, ownerFnId, PrimitiveKind.INT);
+        hoistedVars.add(dimVar);
+        TensorCallPlan dimPlan =
+                new TensorCallPlan(
+                        OpKind.META_DIM,
+                        null,
+                        "float",
+                        null,
+                        knownShape,
+                        new int[] {axis},
+                        null,
+                        null,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false);
+        HirExpr axConst =
+                new HirExpr.Const(axis, ExprMeta.of(line, PrimitiveKind.INT, true, false));
+        HirExpr dimExpr =
+                new HirExpr.TensorOp(
+                        dimPlan, targetRef, List.of(), List.of(axConst), false, intReadMeta(line));
+        hoistedDefs.add(
+                new HirExpr.Def(
+                        dimVar.name(),
+                        new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                        dimVar,
+                        dimExpr,
+                        intDefMeta(line)));
+        return dimVar;
+    }
+
+    private static int computeInBoundsMask(
+            HirExpr.For currentFor,
+            List<HirExpr.For> enclosingCountedFors,
+            HirExpr target,
+            TensorShape targetShape,
+            List<HirExpr> idxArgs,
+            FunctionTensorContext fnCtx,
+            HirModule module,
+            HirEffectAnalysis fx) {
+        int mask = 0;
+        for (int axis = 0; axis < idxArgs.size(); axis++) {
+            if (isArgProvenInBounds(
+                    idxArgs.get(axis),
+                    axis,
+                    target,
+                    targetShape,
+                    currentFor,
+                    enclosingCountedFors,
+                    fnCtx,
+                    module,
+                    fx)) {
+                mask |= (1 << axis);
+            }
+        }
+        return mask;
+    }
+
+    private static boolean isArgProvenInBounds(
+            HirExpr idxExpr,
+            int axis,
+            HirExpr target,
+            TensorShape targetShape,
+            HirExpr.For currentFor,
+            List<HirExpr.For> enclosingCountedFors,
+            FunctionTensorContext fnCtx,
+            HirModule module,
+            HirEffectAnalysis fx) {
+        TensorShape shape = targetShape;
+        if (HirLicmPass.unwrapNarrow(target) instanceof HirExpr.VarRead tvr) {
+            TensorShape defShape = fnCtx.knownShapes.get(tvr.var().id());
+            if (defShape != null
+                    && defShape.isFixedRank()
+                    && (shape == null || !defShape.hasDyn())) {
+                shape = defShape;
+            }
+        }
+        if (shape != null && shape.isFixedRank() && axis < shape.fixedRank()) {
+            ShapeItem.Axis ax = (ShapeItem.Axis) shape.items().get(axis);
+            OptionalLong dimConst = DimAlgebra.tryConstEval(ax.dim());
+            IntBounds bounds = HirEffectAnalysis.boundsOf(idxExpr);
+            if (dimConst.isPresent()
+                    && bounds != null
+                    && bounds.isNonNegative()
+                    && bounds.max() < dimConst.getAsLong()) {
+                return true;
+            }
+        }
+        if (!(HirLicmPass.unwrapNarrow(idxExpr) instanceof HirExpr.VarRead vr)) {
+            return false;
+        }
+        int varId = vr.var().id();
+        if (isLoopVarInDimRange(currentFor, varId, axis, target, fnCtx, module, fx, false)) {
+            return true;
+        }
+        for (int i = enclosingCountedFors.size() - 1; i >= 0; i--) {
+            HirExpr.For outer = enclosingCountedFors.get(i);
+            if (isLoopVarInDimRange(outer, varId, axis, target, fnCtx, module, fx, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isLoopVarInDimRange(
+            HirExpr.For lf,
+            int varId,
+            int axis,
+            HirExpr target,
+            FunctionTensorContext fnCtx,
+            HirModule module,
+            HirEffectAnalysis fx,
+            boolean enclosingLoop) {
+        if (lf == null
+                || lf.countedRange() == null
+                || lf.loopVar() == null
+                || lf.loopVar().id() != varId
+                || lf.loopVar().isCaptured()
+                || lf.loopVar().cell()) {
+            return false;
+        }
+        if (enclosingLoop && !isTargetInvariantInFor(lf, target, fnCtx, module, fx)) {
+            return false;
+        }
+        if (isVarModifiedIn(lf.body(), varId)) {
+            return false;
+        }
+        HirExpr.CountedRangeLoop cr = lf.countedRange();
+        if (cr.elemKind() != PrimitiveKind.INT) {
+            return false;
+        }
+        if (!isNonNegativeExpr(cr.start())) {
+            return false;
+        }
+        if (cr.step() != null && !HirEffectAnalysis.isProvenPositiveInteger(cr.step())) {
+            return false;
+        }
+        HirExpr endExpr = cr.end();
+        if (cr.inclusive()) {
+            HirExpr unwrappedEnd = HirLicmPass.unwrapNarrow(endExpr);
+            if (unwrappedEnd instanceof HirExpr.Binary b
+                    && b.op() == HirExpr.BinaryOp.SUB
+                    && HirLicmPass.unwrapNarrow(b.right()) instanceof HirExpr.Const rc
+                    && rc.value() instanceof Number n
+                    && n.longValue() == 1L) {
+                endExpr = b.left();
+            } else {
+                return false;
+            }
+        }
+        return matchesTensorDim(endExpr, target, axis, lf, enclosingLoop, fnCtx, module, fx);
+    }
+
+    private static boolean matchesTensorDim(
+            HirExpr expr,
+            HirExpr target,
+            int axis,
+            HirExpr.For lf,
+            boolean enclosingLoop,
+            FunctionTensorContext fnCtx,
+            HirModule module,
+            HirEffectAnalysis fx) {
+        HirExpr cur = HirLicmPass.unwrapNarrow(expr);
+        if (cur instanceof HirExpr.TensorOp to
+                && to.plan() != null
+                && to.plan().kind() == OpKind.META_DIM
+                && to.plan().resolvedAxes() != null
+                && to.plan().resolvedAxes().length == 1
+                && to.plan().resolvedAxes()[0] == axis) {
+            if (!targetKey(to.target()).equals(targetKey(target))) {
+                return false;
+            }
+            if (enclosingLoop && !isTargetInvariantInFor(lf, to.target(), fnCtx, module, fx)) {
+                return false;
+            }
+            return true;
+        }
+        if (cur instanceof HirExpr.VarRead vr && !vr.var().cell()) {
+            DimAlias da = fnCtx.dimAliases.get(vr.var().id());
+            if (da != null
+                    && da.axis() == axis
+                    && HirLicmPass.unwrapNarrow(target) instanceof HirExpr.VarRead tvr
+                    && tvr.var().id() == da.tensorVarId()
+                    && !fnCtx.assignedVars.contains(tvr.var().id())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTargetInvariantInFor(
+            HirExpr.For lf,
+            HirExpr target,
+            FunctionTensorContext fnCtx,
+            HirModule module,
+            HirEffectAnalysis fx) {
+        if (HirLicmPass.unwrapNarrow(target) instanceof HirExpr.VarRead tvr
+                && (tvr.var().cell() || fnCtx.assignedVars.contains(tvr.var().id()))) {
+            return false;
+        }
+        if (hasReuseBarrierInBody(lf.body(), target)) {
+            return false;
+        }
+        Set<Integer> outerModified = new HashSet<>();
+        if (lf.loopVar() != null) {
+            outerModified.add(lf.loopVar().id());
+        }
+        for (HirVar v : lf.bodyDeclaredVars()) {
+            outerModified.add(v.id());
+        }
+        if (lf.iterable() != null) {
+            HirPurity.collectModifiedVars(lf.iterable(), outerModified);
+        }
+        if (lf.countedRange() != null) {
+            HirPurity.collectModifiedVars(lf.countedRange().start(), outerModified);
+            HirPurity.collectModifiedVars(lf.countedRange().end(), outerModified);
+            HirPurity.collectModifiedVars(lf.countedRange().step(), outerModified);
+        }
+        for (HirExpr s : lf.body()) {
+            HirPurity.collectModifiedVars(s, outerModified);
+        }
+        List<IrEffect> outerBarriers = new ArrayList<>();
+        if (lf.iterable() != null) {
+            HirLicmPass.collectLoopBarriers(lf.iterable(), fx, outerBarriers);
+        }
+        if (lf.countedRange() != null) {
+            HirLicmPass.collectLoopBarriers(lf.countedRange().start(), fx, outerBarriers);
+            HirLicmPass.collectLoopBarriers(lf.countedRange().end(), fx, outerBarriers);
+            HirLicmPass.collectLoopBarriers(lf.countedRange().step(), fx, outerBarriers);
+        }
+        for (HirExpr s : lf.body()) {
+            HirLicmPass.collectLoopBarriers(s, fx, outerBarriers);
+        }
+        Set<Integer> outerNullGuards = new HashSet<>();
+        Set<Integer> outerBoundsGuards = new HashSet<>();
+        if (lf.countedRange() != null) {
+            HirLicmPass.collectGuardTestedVarsInTree(
+                    lf.countedRange().start(), outerNullGuards, outerBoundsGuards);
+            HirLicmPass.collectGuardTestedVarsInTree(
+                    lf.countedRange().end(), outerNullGuards, outerBoundsGuards);
+            HirLicmPass.collectGuardTestedVarsInTree(
+                    lf.countedRange().step(), outerNullGuards, outerBoundsGuards);
+        }
+        for (HirExpr s : lf.body()) {
+            HirLicmPass.collectGuardTestedVarsInTree(s, outerNullGuards, outerBoundsGuards);
+        }
+        return HirLicmPass.isInvariantTensorExpr(
+                target,
+                outerModified,
+                outerBarriers,
+                outerNullGuards,
+                outerBoundsGuards,
+                module,
+                fx);
+    }
+
+    private static boolean isNonNegativeExpr(HirExpr expr) {
+        if (HirEffectAnalysis.isProvenNonNegativeInt(expr)) {
+            return true;
+        }
+        HirExpr cur = HirLicmPass.unwrapNarrow(expr);
+        return cur instanceof HirExpr.Const c
+                && c.value() instanceof Number n
+                && n.longValue() >= 0L;
+    }
+
+    private static boolean isVarModifiedIn(List<HirExpr> stmts, int varId) {
+        boolean[] found = {false};
+        for (HirExpr s : stmts) {
+            scanVarModified(s, varId, found);
+            if (found[0]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void scanVarModified(HirExpr expr, int varId, boolean[] found) {
+        if (expr == null || found[0]) {
+            return;
+        }
+        if (expr instanceof HirExpr.VarAssign a && a.var().id() == varId) {
+            found[0] = true;
+            return;
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    scanVarModified(child, varId, found);
+                    return child;
+                });
+    }
+
+    private static boolean hasReuseBarrierInBody(List<HirExpr> stmts, HirExpr target) {
+        int targetVarId =
+                HirLicmPass.unwrapNarrow(target) instanceof HirExpr.VarRead vr ? vr.var().id() : -1;
+        boolean[] found = {false};
+        for (HirExpr s : stmts) {
+            scanReuseBarrier(s, targetVarId, found);
+            if (found[0]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void scanReuseBarrier(HirExpr expr, int targetVarId, boolean[] found) {
+        if (expr == null || found[0] || expr instanceof HirExpr.Literally) {
+            return;
+        }
+        if (expr instanceof HirExpr.TensorOp to && to.reuseFirstUnique()) {
+            if (targetVarId < 0 || mentionsVar(to.target(), targetVarId)) {
+                found[0] = true;
+                return;
+            }
+        } else if (expr instanceof HirExpr.TensorFusedKernel fk && fk.reuseFirstUnique()) {
+            if (targetVarId < 0
+                    || (!fk.inputs().isEmpty() && mentionsVar(fk.inputs().get(0), targetVarId))) {
+                found[0] = true;
+                return;
+            }
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    scanReuseBarrier(child, targetVarId, found);
+                    return child;
+                });
+    }
+
+    private static boolean mentionsVar(HirExpr expr, int varId) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr instanceof HirExpr.VarRead vr && vr.var().id() == varId) {
+            return true;
+        }
+        boolean[] found = {false};
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    if (!found[0] && mentionsVar(child, varId)) {
+                        found[0] = true;
+                    }
+                    return child;
+                });
+        return found[0];
+    }
+
+    private static boolean isCheapReusableTarget(HirExpr target) {
+        HirExpr cur = HirLicmPass.unwrapNarrow(target);
+        if (cur instanceof HirExpr.VarRead || cur instanceof HirExpr.NameRead) {
+            return true;
+        }
+        if (cur instanceof HirExpr.ModuleExportGet meg) {
+            return meg.target().definitelyInitialized();
+        }
+        if (cur instanceof HirExpr.ThisFieldGet g) {
+            HirExpr recv = HirLicmPass.unwrapNarrow(g.receiver());
+            return recv instanceof HirExpr.VarRead || recv instanceof HirExpr.ThisRef;
+        }
+        return false;
+    }
+
+    private static Object targetKey(HirExpr target) {
+        HirExpr cur = HirLicmPass.unwrapNarrow(target);
+        if (cur instanceof HirExpr.VarRead vr) {
+            return "var#" + vr.var().id();
+        }
+        return cur;
+    }
+
+    private static HirVar newLicmVar(int[] nextVarId, int ownerFnId, PrimitiveKind kind) {
+        int id = nextVarId[0]++;
+        return new HirVar(
+                id,
+                "$licm" + id,
+                VariableKind.DEFINITION,
+                ownerFnId,
+                kind,
+                false,
+                true,
+                false,
+                true);
+    }
+
+    private static ExprMeta objDefMeta(int line) {
+        return new ExprMeta(
+                line,
+                PrimitiveKind.NONE,
+                -1,
+                null,
+                EffectSet.EMPTY,
+                false,
+                false,
+                false,
+                false,
+                null,
+                false,
+                false);
+    }
+
+    private static ExprMeta objReadMeta(int line) {
+        return ExprMeta.of(line, PrimitiveKind.NONE);
+    }
+
+    private static ExprMeta intDefMeta(int line) {
+        return new ExprMeta(
+                line,
+                PrimitiveKind.INT,
+                -1,
+                null,
+                EffectSet.EMPTY,
+                true,
+                false,
+                false,
+                false,
+                null,
+                true,
+                false);
+    }
+
+    private static ExprMeta intReadMeta(int line) {
+        return ExprMeta.of(line, PrimitiveKind.INT, true, false);
+    }
+}
