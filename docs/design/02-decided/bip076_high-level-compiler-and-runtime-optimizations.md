@@ -1,6 +1,6 @@
 # BIP076: High-Level Compiler & `java.base` Tensor/Loop Optimizations with a Minimal Native Hardware Boundary
 
-* **Status:** Decided (`BIP076-D1`–`D9` settled; `BIP076-Q1`–`Q6` resolved; `BIP076-P1`–`P5` planned)
+* **Status:** Decided (`BIP076-D1`–`D9` settled; `BIP076-Q1`–`Q6` resolved; `BIP076-P1`–`P6` planned)
 * **Date:** 2026-12-22
 * **Depends on:** `BIP033`, `BIP042`, `BIP043`, `BIP053`, `BIP064`, `BIP065`, `BIP075`
 * **Amends:** `BIP033`, `BIP043`, `BIP075`
@@ -95,7 +95,7 @@ flowchart TD
 * Rewrite `model.ba`'s pure-Babble causal GQA attention so it needs zero C11 and zero `jdk.incubator.vector`:
   * **GQA KV-head grouping:** Dispatch over `(kvHead, queryBlock)` via `std/parallel` so all `G = nHeads / nKv` query heads (4 in Llama-3 8B) share each K/V page load once instead of 4×.
   * **FlashAttention-style online softmax tiling:** Process KV pages in fixed tiles (`KV_PAGE_SIZE = 64`), maintaining running `(max, sumExp, acc[hDim])` without materializing a full `scores[maxSeq]` array across the entire context.
-  * **C2-auto-vectorizable tiled `Q·K^T` and `P·V` loops:** Structure `Q·K^T` over a tile of query/key pairs (`scores[j] += q_d * k[j][d]`, broadcast-FMA across a 16-wide tile with **no** loop-carried `fadd` dependency!) alongside the already-vectorizable `V` AXPY loop (`out[d] += w * v[d]`), so HotSpot C2 emits 512-bit AVX-512 FMA directly from Babble-compiled bytecode!
+  * **C2-auto-vectorizable tiled `Q·K^T`, softmax, and `P·V` loops:** Structure `Q·K^T` over a tile of query/key pairs (`scores[j] += q_d * k[j][d]`, broadcast-FMA across a 16-wide tile with **no** loop-carried `fadd` dependency!), compute tile exponentials with a branchless pure-Babble Cody-Waite polynomial `exp` helper on `array of float` (avoiding scalar `math.exp(...)` stubs), and keep the already-vectorizable `V` AXPY loop (`out[d] += w * v[d]`), so HotSpot C2 emits 512-bit AVX-512 FMA directly from Babble-compiled bytecode!
 * Parallelize RoPE rotation and KV-cache scatter in `model.ba` across batch tokens/heads using `BIP043` `std/parallel` (`par.forEach` / `par.map`) on top of `BIP076-D5`'s hoisted contiguous tensor indexing.
 
 ### `BIP076-D8`: Retiring `jdk.incubator.vector` Entirely & Shrinking `TensorBackend` SPI
@@ -129,32 +129,49 @@ All design questions (`BIP076-Q1`–`Q6`) are resolved:
 
 ## 4. Planned Implementation Phases
 
+```mermaid
+flowchart LR
+    P1["P1: Module Constant\nFolding (D2)"] --> P5["P5: Pure-Babble Tiled\nFlashAttention GQA (D7)"]
+    P2["P2: babble-runtime SpinPool,\nParallel java.base Kernels &\nfastExpFloat (D6)"] --> P3["P3: E-Graph TensorOptPass\n& Sibling Matmul Fusion (D3, D4)"]
+    P2 --> P4["P4: Contiguous Tensor LICM\n& Parallel RoPE (D5)"]
+    P2 --> P5
+    P4 --> P5
+    P3 --> P6["P6: Drop jdk.incubator.vector\n& Full Benchmark Gate (D8, D9)"]
+    P5 --> P6
+```
+
 ### `BIP076-P1`: Cross-Function Module Constant Folding (`BIP076-D2`)
 
-* Implement intra-module and cross-module immutable scalar `def` constant propagation in `HirConstFolder` / `HirSccpPass` (respecting `literally (...)`, side effects, and `CompileManifest` reverse dependencies).
-* Verify with `hir`/`jvm`/`wat` goldens (`compiler/module_const_fold.batest.md`), preemptive `BIP032` trials (TDZ, throwing initializers, `var` vs. `def`), and bytecode inspection of `ModelBa`, `examples/raytracer`, and `babble-zstd`.
+* Implement intra-module (`-O1`/`-O2`) and cross-module (`-O2`) immutable module scalar and `enum` `def` constant propagation in `HirConstFolder` / `HirSccpPass` with the static TDZ-safety guard (respecting `literally (...)` and `CompileManifest` reverse dependencies).
+* Verify with `hir`/`jvm`/`wat` goldens (`compiler/module_const_fold.batest.md`), preemptive `BIP032` trials (TDZ before init, throwing initializers, `var` vs. `def`), and bytecode inspection of `ModelBa`, `examples/raytracer`, and `babble-zstd`.
 
-### `BIP076-P2`: E-Graph `TensorOptPass` Fusion & Parallel C2-Vectorizable `java.base` Runtime (`BIP076-D3`, `BIP076-D4`, `BIP076-D6`)
+### `BIP076-P2`: `babble-runtime` `SpinPool`, Parallel C2-Vectorizable `java.base` Kernels & `fastExpFloat` (`BIP076-D6`)
 
-* Add a `TENSOR_*` e-node dialect, `HirTensorLifter`, `TensorRules`, and DAG-aware cost-guided extraction (mirroring `BIP042`'s `PipelineRewritePass`) inside `TensorOptPass` for view/scale algebra and `rmsNorm` / `layerNorm` / `softmax` / `residual + norm` fusion, followed by a post-extraction sibling `MATMUL_MULTI` fusion pass (`w1.matmul(x)`, `w2.matmul(x)`, `w3.matmul(x)`).
-* Upgrade `JvmCpuTensorBackend` and `TensorRuntimeBridge` (`babble-runtime`, `java.base`-only) with parallel C2-auto-vectorizable `float[]` kernels and the agreed `fastExp` policy (`BIP076-Q3`), wired to the shared low-latency worker pool (`BIP076-Q1`).
-* Verify `-Pbatest` 7-scope coverage (`Shared Runtime`, `Optimizer`, `Compiler`) and `RuntimeBoundaryTestCase`.
+* Promote `SpinPool` (`java.base`-only, lazy daemon init, idle parking to 0% CPU) into `babble-runtime`, wiring it into both `JvmCpuTensorBackend` and flat (non-nested) `PlatformRuntime.parallelFor` in `Jdk25PlatformRuntime` (propagating `ScopedValue` `ScriptRuntime`, preserving `ParallelProtocol.lean` fail-fast cancellation, and falling back to `ForkJoinPool` for nested `parallel (...)`).
+* Parallelize `JvmCpuTensorBackend` and `TensorRuntimeBridge` over `SpinPool` with C2-auto-vectorizable `float[]` loops across elementwise, fused elementwise, reduction, fallback `Q4_K`/`Q6_K` quantized matmul, and new single-pass runtime entry points for `rmsNorm` (`* rsqrt` and exact `/ sqrt` variants), `layerNorm`, and `softmax`.
+* Land shared deterministic Cody-Waite `fastExpFloat` for `float32` ML activations (`silu`, `sigmoid`, `gelu`, `softmax`) identically across `JvmCpuTensorBackend` and `WasmTensorOpsGen`, keeping strict `Math.exp`/`fdlibm` on `exp()` and `double`.
+* Verify `RuntimeBoundaryTestCase`, `BIP032` concurrency/cancellation stress tests, and `-Pbatest` `Shared Runtime` coverage.
 
-### `BIP076-P3`: Contiguous Tensor LICM Hoisting & Pure-Babble Parallel RoPE (`BIP076-D5`)
+### `BIP076-P3`: E-Graph `TensorOptPass` & Automatic Sibling `MATMUL_MULTI` Fusion (`BIP076-D3`, `BIP076-D4`)
 
-* Implement counted-loop contiguous tensor array/stride hoisting in `HirLicmPass` + `JvmTensorEmitter` (eliminating per-element `Tensor.getFloat2D` overhead inside hot loops).
-* Refactor `model.ba` RoPE + KV-cache scatter to run in parallel via `std/parallel` over hoisted contiguous tensor accesses.
+* Add the `-O2` `TENSOR_*` e-node dialect, `HirTensorLifter`, strictly bit-exact `TensorRules`, and DAG-aware cost-guided extraction (mirroring `BIP042`'s `PipelineRewritePass`) inside `TensorOptPass` targeting `BIP076-P2`'s fused `rmsNorm` / `layerNorm` / `softmax` runtime entry points and view/scale algebra (keeping fast direct view/elementwise fusion at `-O1`).
+* Add the post-extraction straight-line sibling `MATMUL_MULTI` fusion pass (supporting `dyn` shapes with left-to-right validation) and migrate `model.ba` from manual `TB.matmul2`/`TB.matmul3` calls back to idiomatic `.matmul(...)`.
+* Verify with `hir`/`jvm`/`wat` goldens, `-Pbatest` `Optimizer`/`Compiler` coverage, and `BIP032` exception-order / aliasing trials.
 
-### `BIP076-P4`: Pure-Babble Tiled FlashAttention-Style GQA in `model.ba` (`BIP076-D7`)
+### `BIP076-P4`: Contiguous Tensor LICM Hoisting & Pure-Babble Parallel RoPE (`BIP076-D5`)
 
-* Replace `model.ba`'s scalar `computeHeadBatchCausalPaged` with a pure-Babble, KV-head-grouped (`GQA-Group4`), single-pass online-softmax tiled attention kernel whose `Q·K^T` and `P·V` inner loops auto-vectorize to 512-bit AVX-512 FMA under HotSpot C2.
+* Implement counted-loop contiguous tensor array/stride hoisting in `HirLicmPass` + `JvmTensorEmitter` (eliminating per-element `Tensor.getFloat2D` overhead inside hot loops with zero new surface API).
+* Refactor `model.ba` RoPE + KV-cache scatter to run in parallel via `std/parallel` (backed by `BIP076-P2`'s `SpinPool`) over hoisted contiguous tensor accesses. *(Independent of `BIP076-P3`.)*
+
+### `BIP076-P5`: Pure-Babble Tiled FlashAttention-Style GQA in `model.ba` (`BIP076-D7`)
+
+* Building on `BIP076-P1` (`KV_PAGE_SIZE` constant-folded), `BIP076-P2` (`SpinPool` `std/parallel`), and `BIP076-P4` (fast contiguous indexing), replace `model.ba`'s scalar `computeHeadBatchCausalPaged` with a pure-Babble, KV-head-grouped (`GQA-Group4`), single-pass online-softmax tiled attention kernel using C2-vectorizable broadcast-FMA `Q·K^T`/`P·V` loops and a branchless pure-Babble Cody-Waite polynomial tile `exp`.
 * Verify exact numerical parity against the scalar reference across `interpret`, `-O0`, `-O1`, `-O2`, and short/long/sliding-window contexts.
 
-### `BIP076-P5`: Drop `jdk.incubator.vector` Completely & Benchmark Plain `java.base` + Minimal C11 (`BIP076-D8`, `BIP076-D9`)
+### `BIP076-P6`: Drop `jdk.incubator.vector` Completely & End-to-End Verification (`BIP076-D8`, `BIP076-D9`)
 
-* Delete `org.babblelang.llm.vector.*` (`VectorTensorBackend`, `VectorGemmKernels`, `VectorGqaKernels`, `VectorElementwiseKernels`), drop `--add-modules jdk.incubator.vector` from `babble-llm/pom.xml` (simplifying Surefire to 2 clean tiers: pure `java.base` and `java.base` + native FFM) and all docs, and remove `TensorBackend.pagedGqa` + manual `TB.matmul2`/`TB.matmul3`/`TB.tryPagedGqa` calls from `model.ba` and `babble-runtime`.
-* Ensure pure `java.base` fallback quantized matmul (`JvmCpuTensorBackend` / `QuantizationKernels` over `SpinPool`) remains fast and C2-vectorizable when native is disabled (`-Dbabble.llm.native=false` / `-Dbabble.llm.skipNative=true` / `--illegal-native-access=deny`).
-* Benchmark `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf` on plain `java --enable-native-access=ALL-UNNAMED -Xmx4g -jar babble-llm/target/llm.jar` alongside `examples/raytracer`, `babble-zstd`, and `examples/babblebabble`.
+* Once `BIP076-P1`–`P5` hit target speed without incubator modules, delete `org.babblelang.llm.vector.*` (`VectorTensorBackend`, `VectorGemmKernels`, `VectorGqaKernels`, `VectorElementwiseKernels`), remove `--add-modules jdk.incubator.vector` from `babble-llm/pom.xml` (simplifying Surefire to 2 clean tiers: pure `java.base` and `java.base` + native FFM) and all docs, and remove `TensorBackend.pagedGqa` + `TB.tryPagedGqa` + manual `TB.matmul2`/`TB.matmul3` hooks from `babble-runtime` and `model.ba`.
+* Benchmark `DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf` on plain `java --enable-native-access=ALL-UNNAMED -Xmx4g -jar babble-llm/target/llm.jar` alongside `examples/raytracer`, `babble-zstd`, and `examples/babblebabble`, and promote `BIP076` to `04-implemented/`.
 
 ---
 
