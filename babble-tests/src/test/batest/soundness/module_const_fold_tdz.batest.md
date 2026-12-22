@@ -46,7 +46,6 @@ Name used before definition: K
 ## Forward read before def after throwing initializer stops TDZ-safe prefix
 
 ```babble
-# skip interpreter-lean: expects a front-end error
 def f = fn (): int -> ( K )
 def boom = fn (): int -> ( throw exception("boom") )
 def _x = boom()
