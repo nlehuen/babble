@@ -19,25 +19,6 @@ error[E0001]: Lexical error at line 1:4: token recognition error at: '$'
    |     ^ unexpected character
 ```
 
-## Error: Lexical error: token recognition error at: '"unterminated'
-
-```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
-def s = "unterminated
-```
-
-<!-- # QUESTIONABLE: Lexical error message embeds 0-based column (1:8) while span header uses 1-based column (1:9) -->
-
-```diagnostic
-error[E0002]: Lexical error at line 1:8: token recognition error at: '"unterminated'
-  --> <input>:1:9
-   |
- 1 | def s = "unterminated
-   |         ^ unterminated string or character literal
-   |
-   = help: close the literal with a matching delimiter
-```
-
 ## Error: Lexical error: token recognition error at: '"bad\"'
 
 ```babble

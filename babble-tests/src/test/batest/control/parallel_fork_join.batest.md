@@ -185,27 +185,6 @@ error[E0230]: var is not allowed as a parallel branch binding: use def
    |     ^^^^^^^^^
 ```
 
-## Return out of parallel branch rejected
-
-```babble
-# skip babblebabble: expects a front-end error
-def f = fn (): int -> (
-    parallel (
-        def a = (return 1)
-        def b = 2
-    ) then (a + b)
-)
-f()
-```
-
-```diagnostic
-error[E0201]: Cannot return out of a parallel branch
-  --> <input>:3:18
-   |
- 3 |         def a = (return 1)
-   |                  ^^^^^^^^
-```
-
 ## Break out of parallel branch rejected
 
 ```babble

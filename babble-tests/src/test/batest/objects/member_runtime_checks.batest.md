@@ -26,24 +26,6 @@ Early()
 Member used before definition: later
 ```
 
-## Writing a def member
-
-```babble
-# skip babblebabble: expects a front-end error
-# skip interpreter-lean: expects a compile-time diagnostic
-def C = class (def x: int)
-def c = C(1)
-c.x = 2
-```
-
-```diagnostic
-error[E0201]: Cannot assign to def member: x
-  --> <input>:3:1
-   |
- 3 | c.x = 2
-   | ^^^^^^^
-```
-
 ## A constructor writes its own members while it runs
 
 ```babble

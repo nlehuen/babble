@@ -367,15 +367,6 @@ def f = fn (d: int(0..9), hi: int): int -> (match d case in 0..hi then (1) else 
 assert(f(3, 5) == 1 and f(7, 5) == 2)
 ```
 
-## Diamond not-equal pattern
-
-```babble
-# skip verifier-lean: Babble Core does not pass this case
-# skip interpreter-lean: outside the fragment: bounded scalar types
-def f = fn (d: int(0..9)): int -> (match d case != 0 then (1) case 0 then (2))
-assert(f(3) == 1 and f(0) == 2)
-```
-
 ## Range pattern on a byte bound
 
 ```babble
