@@ -1,5 +1,6 @@
 # Clean-room Doom weapons, hitscan/projectile combat, barrel explosions, and Episode 1 monster AI (BIP080-I3).
 
+def collections = import("std/collections")
 def math = import("std/math")
 def tables = import("../math/tables.ba")
 def assets = import("../wad/assets.ba")
@@ -8,6 +9,11 @@ def m = import("map.ba")
 def spec = import("specials.ba")
 def phys = import("physics.ba")
 
+def AlertNode = record (
+    sectorId: int,
+    blocks: int
+)
+
 # Propagate gunshot alert noise across connected open sectors (0-1 BFS respecting 2-line ML_SOUNDBLOCK)
 def alertMonsters = fn (level: mut m.DoomMap, player: t.Player): void -> (
     def startSec = level.sectors.get(player.sectorId)
@@ -15,17 +21,16 @@ def alertMonsters = fn (level: mut m.DoomMap, player: t.Player): void -> (
     startSec.soundAlertX = player.x
     startSec.soundAlertY = player.y
 
-    def qSec = list of int ()
-    def qBlocks = list of int ()
+    def q = collections.Deque of AlertNode ()
     def bestBlocks = map of (int, int) ()
-    qSec.add(player.sectorId)
-    qBlocks.add(0)
+    q.pushLast(AlertNode(player.sectorId, 0))
     bestBlocks.put(player.sectorId, 0)
-    var head = 0
-    while head < qSec.size() and head < 512 do (
-        def sid = qSec.get(head)
-        def blocks = qBlocks.get(head)
-        head += 1
+    var visited = 0
+    while not q.isEmpty() and visited < 512 do (
+        def cur = q.popFirst()!
+        def sid = cur.sectorId
+        def blocks = cur.blocks
+        visited += 1
         def bestCur = bestBlocks.get(sid)
         if bestCur == null or blocks <= bestCur then (
             def lines = level.sectorLines.get(sid)
@@ -39,8 +44,8 @@ def alertMonsters = fn (level: mut m.DoomMap, player: t.Player): void -> (
                     if other != sid then (
                         def s1 = level.sectors.get(sid)
                         def s2 = level.sectors.get(other)
-                        def openTop = if s1.ceilH < s2.ceilH then (s1.ceilH) else (s2.ceilH)
-                        def openBot = if s1.floorH > s2.floorH then (s1.floorH) else (s2.floorH)
+                        def openTop = math.min(s1.ceilH, s2.ceilH)
+                        def openBot = math.max(s1.floorH, s2.floorH)
                         if openTop > openBot then (
                             def nb = blocks + (if (ld.flags & t.ML_SOUNDBLOCK) != 0 then (1) else (0))
                             if nb < 2 then (
@@ -50,8 +55,7 @@ def alertMonsters = fn (level: mut m.DoomMap, player: t.Player): void -> (
                                     s2.soundAlertTick = level.levelTics
                                     s2.soundAlertX = player.x
                                     s2.soundAlertY = player.y
-                                    qSec.add(other)
-                                    qBlocks.add(nb)
+                                    q.pushLast(AlertNode(other, nb))
                                 )
                             )
                         )
@@ -162,7 +166,7 @@ def applySplashDamage = fn (
 ): void -> (
     # Damage player if within radius (skip self-damage for BFG when attackerId == 0 and not damageOwner)
     if attackerId != 0 or damageOwner then (
-        def pDist = tables.dist2d(cx, cy, player.x, player.y)
+        def pDist = math.hypot(player.x - cx, player.y - cy)
         if pDist < radius and level.checkSight(cx, cy, cz, player.x, player.y, player.z + 28.0) then (
             def dmg = int(radius - pDist)
             if dmg > 0 then (
@@ -175,7 +179,7 @@ def applySplashDamage = fn (
     while i < level.mobjs.size() do (
         def obj = level.mobjs.get(i)
         if not obj.removed and obj.shootable and obj.alive then (
-            def d = tables.dist2d(cx, cy, obj.x, obj.y)
+            def d = math.hypot(obj.x - cx, obj.y - cy)
             if d < radius and level.checkSight(cx, cy, cz, obj.x, obj.y, obj.z + obj.height * 0.5) then (
                 def dmg = int(radius - d)
                 if dmg > 0 then (
@@ -354,10 +358,10 @@ def fireHitscan = fn (
 
     def x2 = ox + rdx
     def y2 = oy + rdy
-    def minX = if ox < x2 then (ox) else (x2)
-    def maxX = if ox > x2 then (ox) else (x2)
-    def minY = if oy < y2 then (oy) else (y2)
-    def maxY = if oy > y2 then (oy) else (y2)
+    def minX = math.min(ox, x2)
+    def maxX = math.max(ox, x2)
+    def minY = math.min(oy, y2)
+    def maxY = math.max(oy, y2)
 
     # 2. Nearest blocking linedef hit along the sloped ray z(t) = oz + aimSlope * maxRange * t
     # Also track nearest G1/GR gunshot switch even if on an open 2-sided linedef
@@ -390,8 +394,8 @@ def fireHitscan = fn (
                     ) else (
                         def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
                         def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
-                        def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
-                        def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
+                        def openTop = math.min(fs.ceilH, bs.ceilH)
+                        def openBot = math.max(fs.floorH, bs.floorH)
                         def zAtHit = oz + aimSlope * maxRange * hitT
                         if openTop <= openBot or zAtHit > openTop or zAtHit < openBot then (
                             wallT = hitT
@@ -509,7 +513,7 @@ def spawnProjectile = fn (
 def hasAmmoFor = fn (player: t.Player, w: t.WeaponKind): bool -> (
     def ak = t.weaponAmmoKind(w)
     if ak == t.AmmoKind.NONE then (return true)
-    def idx = t.ammoIndex(ak)
+    def idx = ak.value
     def cost = if w == t.WeaponKind.BFG then (40) else (1)
     player.ammo.get(idx) >= cost
 )
@@ -527,7 +531,7 @@ def pickBestAvailableWeapon = fn (player: t.Player): t.WeaponKind -> (
 def consumeAmmo = fn (player: mut t.Player, w: t.WeaponKind): bool -> (
     def ak = t.weaponAmmoKind(w)
     if ak == t.AmmoKind.NONE then (return true)
-    def idx = t.ammoIndex(ak)
+    def idx = ak.value
     def cost = if w == t.WeaponKind.BFG then (40) else (1)
     def cur = player.ammo.get(idx)
     if cur < cost then (return false)
@@ -545,10 +549,10 @@ def autoAimTarget = fn (level: m.DoomMap, player: t.Player): AimResult -> (
     while i < level.mobjs.size() do (
         def obj = level.mobjs.get(i)
         if not obj.removed and obj.shootable and obj.alive then (
-            def d = tables.dist2d(player.x, player.y, obj.x, obj.y)
+            def d = math.hypot(obj.x - player.x, obj.y - player.y)
             if d > 8.0 and d < bestDist then (
                 def ang = math.atan2(obj.y - player.y, obj.x - player.x)
-                if math.abs(tables.angleDiff(player.angle, ang)) < 0.14 then (
+                if math.abs(math.angleDiff(player.angle, ang)) < 0.14 then (
                     def tz = obj.z + obj.height * 0.5
                     if level.checkSight(player.x, player.y, oz, obj.x, obj.y, tz) then (
                         bestDist = d
@@ -880,8 +884,8 @@ export def tickMobjs = fn (
                                         )
                                         def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
                                         def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
-                                        def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
-                                        def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
+                                        def openTop = math.min(fs.ceilH, bs.ceilH)
+                                        def openBot = math.max(fs.floorH, bs.floorH)
                                         if nz < openBot or nz + obj.height > openTop then (
                                             hit = true
                                             break
@@ -1141,10 +1145,10 @@ def tickMonster = fn (
                     obj.heardSound = true
                 )
             )
-            def dist = tables.dist2d(obj.x, obj.y, player.x, player.y)
+            def dist = math.hypot(player.x - obj.x, player.y - obj.y)
             if dist < 1536.0 then (
                 def angToP = math.atan2(player.y - obj.y, player.x - obj.x)
-                def inFov = math.abs(tables.angleDiff(obj.angle, angToP)) < math.HALF_PI or dist < 96.0 or obj.heardSound
+                def inFov = math.abs(math.angleDiff(obj.angle, angToP)) < math.HALF_PI or dist < 96.0 or obj.heardSound
                 if inFov and level.checkSight(obj.x, obj.y, obj.z + 32.0, player.x, player.y, player.z + 32.0) then (
                     obj.targetId = 0
                     obj.state = t.MonsterState.CHASE
@@ -1195,7 +1199,7 @@ def tickMonster = fn (
                     else ('D')
             )
 
-            def dist = tables.dist2d(obj.x, obj.y, tgtX, tgtY)
+            def dist = math.hypot(tgtX - obj.x, tgtY - obj.y)
             def angToTgt = math.atan2(tgtY - obj.y, tgtX - obj.x)
             def hasSight = dist < 1600.0 and level.checkSight(obj.x, obj.y, obj.z + 32.0, tgtX, tgtY, tgtZ)
 
@@ -1253,10 +1257,10 @@ def tickMonster = fn (
                 )
                 obj.sectorId = level.sectorIdAt(nx, ny)
                 # Check monster walk-over lines across full (ox,oy)-(nx,ny) bbox with deduplication
-                def mMinX = if ox < nx then (ox) else (nx)
-                def mMaxX = if ox > nx then (ox) else (nx)
-                def mMinY = if oy < ny then (oy) else (ny)
-                def mMaxY = if oy > ny then (oy) else (ny)
+                def mMinX = math.min(ox, nx)
+                def mMaxX = math.max(ox, nx)
+                def mMinY = math.min(oy, ny)
+                def mMaxY = math.max(oy, ny)
                 def seenLines = set of int ()
                 var mr = level.blockRow(mMinY)
                 def mrEnd = level.blockRow(mMaxY)
@@ -1297,7 +1301,7 @@ def tickMonster = fn (
                     )
                     li += 1
                 )
-                obj.moveAngle = tables.wrapAnglePos(angToTgt + ((rng.nextByte() % 7) - 3) * 0.75)
+                obj.moveAngle = math.wrapAnglePositive(angToTgt + ((rng.nextByte() % 7) - 3) * 0.75)
                 obj.moveCount = 4
             )
         )
@@ -1331,7 +1335,7 @@ def executeMonsterAttack = fn (
     sfx: mut t.SoundSink
 ): void -> (
     def obj = level.mobjs.get(mobjIdx)
-    def dist = tables.dist2d(obj.x, obj.y, tgtX, tgtY)
+    def dist = math.hypot(tgtX - obj.x, tgtY - obj.y)
     def oz = obj.z + 32.0
     def invisJitter = if obj.targetId == 0 and player.invisTics > 0 then ((rng.nextSignedByte() / 256.0) * 0.25) else (0.0)
     def aim = obj.angle + invisJitter

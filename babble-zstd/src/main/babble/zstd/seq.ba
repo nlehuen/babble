@@ -2,83 +2,11 @@
 # Decodes Raw/RLE/Compressed/Treeless literals, FSE sequence tables, backward sequence
 # bitstreams, repeat offsets (RFC 8878 §3.1.1.5), dictionary prefixes, and overlapping copies.
 
+def bin = import("std/binary")
 def common = import("common.ba")
 def fse = import("fse.ba")
 def huff = import("huff.ba")
 def dict = import("dict.ba")
-
-# Ring window retaining the last min(windowSize, maxWindowSize) decoded bytes of a frame.
-export def RingWindow = class () (
-    private var buf: mut array of byte = array of byte (16)
-    private var cap: int = 0
-    private var writePos: int = 0
-    private var filled: int = 0
-
-    def reset = fn mut (windowCap: int): void -> (
-        this.cap = windowCap
-        this.writePos = 0
-        this.filled = 0
-        if windowCap > 0 and this.buf.size() > windowCap and this.buf.size() > 65536 then (
-            this.buf = array of byte (if windowCap < 4096 then (windowCap) else (4096))
-        )
-    )
-
-    def append = fn mut (src: array of byte, off: int, len: int): void -> (
-        if len <= 0 or this.cap <= 0 then (return)
-        if this.filled + len > this.buf.size() and this.buf.size() < this.cap then (
-            var newSize = this.buf.size()
-            if newSize < 4096 then (newSize = 4096)
-            def target = if this.filled + len > this.cap then (this.cap) else (this.filled + len)
-            while newSize < target do (
-                newSize = newSize * 2
-            )
-            if newSize > this.cap then (newSize = this.cap)
-            def next = array of byte (newSize)
-            var i = 0
-            while i < this.filled do (
-                next.set(i, this.buf.get(i))
-                i += 1
-            )
-            this.buf = next
-            this.writePos = this.filled
-        )
-        if len >= this.cap then (
-            def start = off + len - this.cap
-            var i = 0
-            while i < this.cap do (
-                this.buf.set(i, src.get(start + i))
-                i += 1
-            )
-            this.writePos = 0
-            this.filled = this.cap
-            return
-        )
-        def bSize = this.buf.size()
-        var rem = len
-        var sp = off
-        while rem > 0 do (
-            def avail = bSize - this.writePos
-            def chunk = if rem < avail then (rem) else (avail)
-            var i = 0
-            while i < chunk do (
-                this.buf.set(this.writePos + i, src.get(sp + i))
-                i += 1
-            )
-            this.writePos += chunk
-            if this.writePos == bSize then (this.writePos = 0)
-            sp += chunk
-            rem -= chunk
-        )
-        this.filled += len
-        if this.filled > this.cap then (this.filled = this.cap)
-    )
-
-    def getBack = fn (dist: int): byte -> (
-        var idx = this.writePos - dist
-        if idx < 0 then (idx += this.buf.size())
-        this.buf.get(idx)
-    )
-)
 
 # Mutable per-frame decoder state shared across blocks of a frame.
 export def BlockState = class () (
@@ -293,7 +221,7 @@ export def decodeCompressedBlock = fn (
     maxBlockSize: int,
     windowSize: long,
     totalFrameDecoded: long,
-    ringWindow: RingWindow,
+    ringWindow: bin.ByteRingBuffer,
     d: dict.Dictionary?,
     state: mut BlockState,
     litBuf: mut array of byte,

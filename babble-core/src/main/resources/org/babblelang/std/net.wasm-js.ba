@@ -19,6 +19,7 @@ export def parseIp = core.parseIp
 export def SocketAddr = core.SocketAddr
 export def Url = core.Url
 export def parseUrl = core.parseUrl
+export def resolveUrl = core.resolveUrl
 export def HttpRequest = core.HttpRequest
 export def HttpResponse = core.HttpResponse
 export def HttpStream = core.HttpStream

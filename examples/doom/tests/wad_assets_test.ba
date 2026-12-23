@@ -1,5 +1,6 @@
 # Unit tests for examples/doom/wad/wad.ba and examples/doom/wad/assets.ba (BIP080).
 
+def bin = import("std/binary")
 def wad = import("../wad/wad.ba")
 def assets = import("../wad/assets.ba")
 def mb = import("map_builder.ba")
@@ -9,12 +10,12 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
     r.beginSuite("wad_assets")
 
     r.run("le_binary_readers_and_name_normalization", fn io (): void -> (
-        def b = mb.ByteBuf()
-        b.pushU8(200)
-        b.pushI16(-1234)
-        b.pushI16(40000)
-        b.pushI32(0x1234_5678)
-        b.pushName8("e1m1")
+        def b = bin.ByteBuf(64)
+        b.writeByte(200)
+        b.writeI16LE(-1234)
+        b.writeI16LE(40000)
+        b.writeI32LE(0x1234_5678)
+        b.writeFixedAscii("e1m1", 8)
         def bytes = freeze(b.toBytes())
         h.assertEqInt(200, bytes.getU8(0), "readU8")
         h.assertEqInt(-1234, bytes.getI16LE(1), "readI16 negative")
@@ -55,43 +56,43 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
 
         # 32-bit overflow numLumps * 16
         h.assertThrows(fn (): void -> (
-            def b = mb.ByteBuf()
-            b.pushU8(73); b.pushU8(87); b.pushU8(65); b.pushU8(68)
-            b.pushI32(0x1000_0000)
-            b.pushI32(12)
+            def b = bin.ByteBuf(64)
+            b.writeByte(73); b.writeByte(87); b.writeByte(65); b.writeByte(68)
+            b.writeI32LE(0x1000_0000)
+            b.writeI32LE(12)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
         ), "reject numLumps * 16 int overflow")
 
         # Negative dirOffset
         h.assertThrows(fn (): void -> (
-            def b = mb.ByteBuf()
-            b.pushU8(73); b.pushU8(87); b.pushU8(65); b.pushU8(68)
-            b.pushI32(0)
-            b.pushI32(-4)
+            def b = bin.ByteBuf(64)
+            b.writeByte(73); b.writeByte(87); b.writeByte(65); b.writeByte(68)
+            b.writeI32LE(0)
+            b.writeI32LE(-4)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
         ), "reject negative dirOffset")
 
         # Negative lump size
         h.assertThrows(fn (): void -> (
-            def b = mb.ByteBuf()
-            b.pushU8(73); b.pushU8(87); b.pushU8(65); b.pushU8(68)
-            b.pushI32(1)
-            b.pushI32(12)
-            b.pushI32(12)
-            b.pushI32(-1)
-            b.pushName8("BAD")
+            def b = bin.ByteBuf(64)
+            b.writeByte(73); b.writeByte(87); b.writeByte(65); b.writeByte(68)
+            b.writeI32LE(1)
+            b.writeI32LE(12)
+            b.writeI32LE(12)
+            b.writeI32LE(-1)
+            b.writeFixedAscii("BAD", 8)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
         ), "reject negative lump size")
 
         # Lump pos + size overflow
         h.assertThrows(fn (): void -> (
-            def b = mb.ByteBuf()
-            b.pushU8(73); b.pushU8(87); b.pushU8(65); b.pushU8(68)
-            b.pushI32(1)
-            b.pushI32(12)
-            b.pushI32(0x7FFF_FFF0)
-            b.pushI32(64)
-            b.pushName8("OVF")
+            def b = bin.ByteBuf(64)
+            b.writeByte(73); b.writeByte(87); b.writeByte(65); b.writeByte(68)
+            b.writeI32LE(1)
+            b.writeI32LE(12)
+            b.writeI32LE(0x7FFF_FFF0)
+            b.writeI32LE(64)
+            b.writeFixedAscii("OVF", 8)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
         ), "reject lump pos+size overflow")
         null
@@ -218,13 +219,13 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         lumps.add(mb.LumpEntry("COLORMAP", mb.makeColormap()))
         lumps.add(mb.LumpEntry("DSVALID", mb.makeSfx(11025, 200)))
         # Bad format != 3
-        def badFmt = mb.ByteBuf()
-        badFmt.pushI16(9)
-        badFmt.pushI16(11025)
-        badFmt.pushI32(100)
+        def badFmt = bin.ByteBuf(64)
+        badFmt.writeI16LE(9)
+        badFmt.writeI16LE(11025)
+        badFmt.writeI32LE(100)
         var i = 0
         while i < 100 do (
-            badFmt.pushU8(128)
+            badFmt.writeByte(128)
             i += 1
         )
         lumps.add(mb.LumpEntry("DSBAD", freeze(badFmt.toBytes())))

@@ -1,0 +1,473 @@
+# Layer 1: Pure Portable Binary Buffers, Checked Cursors, Bitstreams & Ring Buffers (BIP083-D2).
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+def text = import("std/text")
+
+def minInt = fn nothrow (a: int, b: int): int -> (if a < b then (a) else (b))
+def maxInt = fn nothrow (a: int, b: int): int -> (if a > b then (a) else (b))
+
+# Pack up to 4 ASCII characters into a little-endian 32-bit FourCC tag
+# (e.g. packFourCC("IWAD") matches data.getI32LE(0) for bytes ['I','W','A','D']).
+export def packFourCC = fn (s: string): int -> (
+    var out = 0
+    var i = 0
+    def n = s.length()
+    while i < 4 and i < n do (
+        out = out | ((int(s.charAt(i)) & 255) << (i * 8))
+        i += 1
+    )
+    out
+)
+
+# Unpack a little-endian 32-bit FourCC tag back to its ASCII string (skipping trailing/zero bytes).
+export def unpackFourCC = fn (v: int): string -> (
+    def sb = text.StringBuilder(4)
+    var i = 0
+    while i < 4 do (
+        def c = (v >>> (i * 8)) & 255
+        if c != 0 then (sb.appendChar(char(c)))
+        i += 1
+    )
+    sb.toString()
+)
+
+# Growable unboxed byte buffer with typed LE/BE writers and bulk copies.
+export def ByteBuf = class (initialCapacity: int = 64) (
+    private var buf: mut array of byte = array of byte (if initialCapacity < 16 then (16) else (initialCapacity))
+    private var len: int = 0
+
+    def ensure = fn mut (extra: int): void -> (
+        if extra < 0 then (throw exception("Negative extra capacity: " + extra))
+        def needed = this.len + extra
+        if needed <= this.buf.size() then (return)
+        var newCap = this.buf.size() * 2
+        if newCap < needed then (newCap = needed)
+        this.buf = this.buf.copyOf(newCap)
+    )
+
+    def size = fn nothrow (): int -> (this.len)
+    def isEmpty = fn nothrow (): bool -> (this.len == 0)
+
+    def clear = fn mut nothrow (): void -> (
+        this.len = 0
+    )
+
+    def get = fn (idx: int): byte -> (
+        if idx < 0 or idx >= this.len then (throw exception("ByteBuf index out of bounds: " + idx))
+        this.buf.get(idx)
+    )
+
+    def set = fn mut (idx: int, b: byte): void -> (
+        if idx < 0 or idx >= this.len then (throw exception("ByteBuf index out of bounds: " + idx))
+        this.buf.set(idx, b)
+    )
+
+    def sliceView = fn (off: int, n: int): slice of byte -> (
+        if off < 0 or n < 0 or off + n > this.len then (
+            throw exception("ByteBuf sliceView out of bounds: off=" + off + ", len=" + n)
+        )
+        this.buf.sliceLen(off, n)
+    )
+
+    def writeByte = fn mut (v: int): void -> (
+        this.ensure(1)
+        this.buf.at(this.len) = byte.wrap(v)
+        this.len += 1
+    )
+
+    def writeRawByte = fn mut (b: byte): void -> (
+        this.ensure(1)
+        this.buf.at(this.len) = b
+        this.len += 1
+    )
+
+    def writeBytes = fn mut (src: array of byte, off: int = 0, len: int = -1): void -> (
+        def actualLen = if len < 0 then (src.size() - off) else (len)
+        if off < 0 or actualLen < 0 or off + actualLen > src.size() then (
+            throw exception("Invalid source byte range: off=" + off + ", len=" + actualLen)
+        )
+        if actualLen == 0 then (return)
+        this.ensure(actualLen)
+        src.copyTo(this.buf, this.len, off, actualLen)
+        this.len += actualLen
+    )
+
+    def writeBuf = fn mut (other: ByteBuf): void -> (
+        if other.size() == 0 then (return)
+        def n = other.size()
+        this.ensure(n)
+        other.copyTo(0, this.buf, this.len, n)
+        this.len += n
+    )
+
+    def writeI16LE = fn mut (v: int): void -> (
+        this.ensure(2)
+        this.buf.setI16LE(this.len, v)
+        this.len += 2
+    )
+
+    def writeI16BE = fn mut (v: int): void -> (
+        this.ensure(2)
+        this.buf.setI16BE(this.len, v)
+        this.len += 2
+    )
+
+    def writeU24LE = fn mut (v: int): void -> (
+        this.ensure(3)
+        this.buf.setI16LE(this.len, v)
+        this.buf.at(this.len + 2) = byte.wrap(v >>> 16)
+        this.len += 3
+    )
+
+    def writeU24BE = fn mut (v: int): void -> (
+        this.ensure(3)
+        this.buf.at(this.len) = byte.wrap(v >>> 16)
+        this.buf.setI16BE(this.len + 1, v)
+        this.len += 3
+    )
+
+    def writeI32LE = fn mut (v: int): void -> (
+        this.ensure(4)
+        this.buf.setI32LE(this.len, v)
+        this.len += 4
+    )
+
+    def writeI32BE = fn mut (v: int): void -> (
+        this.ensure(4)
+        this.buf.setI32BE(this.len, v)
+        this.len += 4
+    )
+
+    def writeI64LE = fn mut (v: long): void -> (
+        this.ensure(8)
+        this.buf.setI64LE(this.len, v)
+        this.len += 8
+    )
+
+    def writeI64BE = fn mut (v: long): void -> (
+        this.ensure(8)
+        this.buf.setI64BE(this.len, v)
+        this.len += 8
+    )
+
+    def writeF32LE = fn mut (v: float): void -> (
+        this.ensure(4)
+        this.buf.setF32LE(this.len, v)
+        this.len += 4
+    )
+
+    def writeF32BE = fn mut (v: float): void -> (
+        this.ensure(4)
+        this.buf.setF32BE(this.len, v)
+        this.len += 4
+    )
+
+    def writeF64LE = fn mut (v: double): void -> (
+        this.ensure(8)
+        this.buf.setF64LE(this.len, v)
+        this.len += 8
+    )
+
+    def writeF64BE = fn mut (v: double): void -> (
+        this.ensure(8)
+        this.buf.setF64BE(this.len, v)
+        this.len += 8
+    )
+
+    def writeFixedAscii = fn mut (s: string, width: int): void -> (
+        if width <= 0 then (return)
+        this.ensure(width)
+        def n = s.length()
+        for i in 0..<width do (
+            def c = if i < n then (int(s.charAt(i)) & 0x7F) else (0)
+            this.buf.at(this.len + i) = byte.wrap(c)
+        )
+        this.len += width
+    )
+
+    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): void -> (
+        if srcOff < 0 or dstOff < 0 or len < 0 or srcOff + len > this.len or dstOff + len > dst.size() then (
+            throw exception("ByteBuf copyTo out of bounds")
+        )
+        if len > 0 then (
+            this.buf.copyTo(dst, dstOff, srcOff, len)
+        )
+    )
+
+    def toBytes = fn (): mut unique array of byte -> (
+        this.buf.copyOf(this.len)
+    )
+)
+
+# Checked nothrow binary cursor with sticky error flag (BIP028, BIP051-D8).
+export def BinaryReader = class (
+    private def data: array of byte,
+    offset: int = 0,
+    len: int = -1
+) (
+    private def startPos: int = if offset < 0 or offset > this.data.size() then (0) else (offset)
+    private def endPos: int = if offset < 0 or offset > this.data.size() then (0) else (
+        def rawLen = if len < 0 then (this.data.size() - offset) else (len)
+        if rawLen < 0 or offset + rawLen > this.data.size() then (offset) else (offset + rawLen)
+    )
+    private var cur: int = this.startPos
+    private var err: bool = offset < 0 or offset > this.data.size() or (len >= 0 and offset + len > this.data.size())
+
+    def pos = fn nothrow (): int -> (this.cur - this.startPos)
+    def remaining = fn nothrow (): int -> (this.endPos - this.cur)
+    def hasBytes = fn nothrow (n: int): bool -> (not this.err and n >= 0 and this.cur + n <= this.endPos)
+    def failed = fn nothrow (): bool -> (this.err)
+
+    private def take = fn mut nothrow (n: int): int -> (
+        if this.err or n < 0 or this.cur + n > this.endPos then (
+            this.err = true
+            return -1
+        )
+        def p = this.cur
+        this.cur += n
+        p
+    )
+
+    def skip = fn mut nothrow (n: int): void -> (
+        this.take(n)
+    )
+
+    def alignTo = fn mut nothrow (align: int): void -> (
+        if this.err or align <= 1 then (return)
+        def rel = this.cur - this.startPos
+        def rem = rel % align
+        if rem != 0 then (this.take(align - rem))
+    )
+
+    def readU8 = fn mut (): int -> (
+        def p = this.take(1)
+        if p < 0 then (0) else (this.data.getU8(p))
+    )
+
+    def readI8 = fn mut (): int -> (
+        def p = this.take(1)
+        if p < 0 then (0) else (int(this.data.get(p)))
+    )
+
+    def readI16LE = fn mut (): int -> (
+        def p = this.take(2)
+        if p < 0 then (0) else (int(this.data.getI16LE(p)))
+    )
+
+    def readI16BE = fn mut (): int -> (
+        def p = this.take(2)
+        if p < 0 then (0) else (int(this.data.getI16BE(p)))
+    )
+
+    def readU16LE = fn mut (): int -> (
+        def p = this.take(2)
+        if p < 0 then (0) else (this.data.getU16LE(p))
+    )
+
+    def readU16BE = fn mut (): int -> (
+        def p = this.take(2)
+        if p < 0 then (0) else (this.data.getU16BE(p))
+    )
+
+    def readU24LE = fn mut (): int -> (
+        def p = this.take(3)
+        if p < 0 then (0) else (
+            this.data.getU8(p) | (this.data.getU8(p + 1) << 8) | (this.data.getU8(p + 2) << 16)
+        )
+    )
+
+    def readU24BE = fn mut (): int -> (
+        def p = this.take(3)
+        if p < 0 then (0) else (
+            (this.data.getU8(p) << 16) | (this.data.getU8(p + 1) << 8) | this.data.getU8(p + 2)
+        )
+    )
+
+    def readI32LE = fn mut (): int -> (
+        def p = this.take(4)
+        if p < 0 then (0) else (this.data.getI32LE(p))
+    )
+
+    def readI32BE = fn mut (): int -> (
+        def p = this.take(4)
+        if p < 0 then (0) else (this.data.getI32BE(p))
+    )
+
+    def readU32LE = fn mut (): long -> (
+        def p = this.take(4)
+        if p < 0 then (0L) else (this.data.getI32LE(p).toUnsignedLong())
+    )
+
+    def readU32BE = fn mut (): long -> (
+        def p = this.take(4)
+        if p < 0 then (0L) else (this.data.getI32BE(p).toUnsignedLong())
+    )
+
+    def readI64LE = fn mut (): long -> (
+        def p = this.take(8)
+        if p < 0 then (0L) else (this.data.getI64LE(p))
+    )
+
+    def readI64BE = fn mut (): long -> (
+        def p = this.take(8)
+        if p < 0 then (0L) else (this.data.getI64BE(p))
+    )
+
+    def readF32LE = fn mut (): float -> (
+        def p = this.take(4)
+        if p < 0 then (0.0f) else (this.data.getF32LE(p))
+    )
+
+    def readF32BE = fn mut (): float -> (
+        def p = this.take(4)
+        if p < 0 then (0.0f) else (this.data.getF32BE(p))
+    )
+
+    def readF64LE = fn mut (): double -> (
+        def p = this.take(8)
+        if p < 0 then (0.0) else (this.data.getF64LE(p))
+    )
+
+    def readF64BE = fn mut (): double -> (
+        def p = this.take(8)
+        if p < 0 then (0.0) else (this.data.getF64BE(p))
+    )
+
+    def readBytes = fn mut (n: int): mut unique array of byte -> (
+        def p = this.take(n)
+        if p < 0 then (array of byte (0)) else (this.data.sliceLen(p, n).toArray())
+    )
+
+    def readFixedAscii = fn mut (width: int): string -> (
+        def p = this.take(width)
+        if p < 0 then (return "")
+        def sb = text.StringBuilder(width)
+        for i in 0..<width do (
+            def b = this.data.getU8(p + i)
+            if b == 0 then (break)
+            sb.appendChar(char(b))
+        )
+        sb.toString()
+    )
+)
+
+# General-purpose LSB-first forward bitstream reader (borrows src slice per call, nothrow).
+export def ForwardBitReader = class () (
+    private var bytePos: int = 0
+    private var bits: long = 0L
+    private var bitsCount: int = 0
+    private var totalConsumed: int = 0
+
+    def refill = fn mut (src: slice of byte): void -> (
+        while this.bitsCount <= 56 and this.bytePos < src.size() do (
+            def b = src.getU8(this.bytePos)
+            this.bits = this.bits | (long(b) << this.bitsCount)
+            this.bitsCount += 8
+            this.bytePos += 1
+        )
+    )
+
+    def readBits = fn mut (src: slice of byte, n: int): int? -> (
+        if n < 0 or n > 32 then (return null)
+        if n == 0 then (return 0)
+        if this.bitsCount < n then (this.refill(src))
+        if this.bitsCount < n then (return null)
+        def mask = if n == 32 then (0xFFFF_FFFFL) else ((1L << n) - 1L)
+        def val = int.wrap(this.bits & mask)
+        this.bits = this.bits >>> n
+        this.bitsCount -= n
+        this.totalConsumed += n
+        val
+    )
+
+    def bitsRead = fn nothrow (): int -> (this.totalConsumed)
+    def bytesRead = fn nothrow (): int -> ((this.totalConsumed + 7) >>> 3)
+)
+
+# General-purpose LSB-first forward bitstream writer (borrows dst ByteBuf per call).
+export def ForwardBitWriter = class () (
+    private var bits: long = 0L
+    private var bitsCount: int = 0
+
+    def writeBits = fn mut (out: mut ByteBuf, value: int, n: int): void -> (
+        if n <= 0 then (return)
+        def mask = if n >= 32 then (0xFFFF_FFFFL) else ((1L << n) - 1L)
+        this.bits = this.bits | ((long(value) & mask) << this.bitsCount)
+        this.bitsCount += n
+        while this.bitsCount >= 8 do (
+            out.writeByte(int.wrap(this.bits & 255L))
+            this.bits = this.bits >>> 8
+            this.bitsCount -= 8
+        )
+    )
+
+    def flush = fn mut (out: mut ByteBuf): void -> (
+        if this.bitsCount > 0 then (
+            out.writeByte(int.wrap(this.bits & 255L))
+            this.bits = 0L
+            this.bitsCount = 0
+        )
+    )
+)
+
+# Lazily-growing capped circular byte buffer retaining the last maxCapacity bytes.
+export def ByteRingBuffer = class (maxCapacity: int = 0) (
+    private var cap: int = if maxCapacity < 0 then (0) else (maxCapacity)
+    private var buf: mut array of byte = array of byte (if this.cap > 0 and this.cap < 16 then (this.cap) else (16))
+    private var writePos: int = 0
+    private var filled: int = 0
+
+    def size = fn nothrow (): int -> (this.filled)
+    def capacity = fn nothrow (): int -> (this.cap)
+
+    def reset = fn mut (newMaxCap: int = -1): void -> (
+        if newMaxCap >= 0 then (this.cap = newMaxCap)
+        this.writePos = 0
+        this.filled = 0
+        if this.cap > 0 and this.buf.size() > this.cap and this.buf.size() > 65536 then (
+            this.buf = array of byte (minInt(this.cap, 4096))
+        )
+    )
+
+    def append = fn mut (src: array of byte, off: int = 0, len: int = -1): void -> (
+        def actualLen = if len < 0 then (src.size() - off) else (len)
+        if actualLen <= 0 or this.cap <= 0 then (return)
+        if this.filled + actualLen > this.buf.size() and this.buf.size() < this.cap then (
+            var newSize = maxInt(this.buf.size(), 4096)
+            def target = minInt(this.filled + actualLen, this.cap)
+            while newSize < target do (newSize *= 2)
+            if newSize > this.cap then (newSize = this.cap)
+            this.buf = this.buf.copyOf(newSize)
+            this.writePos = this.filled
+        )
+        def ringSize = minInt(this.buf.size(), this.cap)
+        if actualLen >= this.cap then (
+            def start = off + actualLen - this.cap
+            src.copyTo(this.buf, 0, start, this.cap)
+            this.writePos = 0
+            this.filled = this.cap
+            return
+        )
+        var rem = actualLen
+        var sp = off
+        while rem > 0 do (
+            def chunk = minInt(rem, ringSize - this.writePos)
+            src.copyTo(this.buf, this.writePos, sp, chunk)
+            this.writePos += chunk
+            if this.writePos == ringSize then (this.writePos = 0)
+            sp += chunk
+            rem -= chunk
+        )
+        this.filled = minInt(this.filled + actualLen, this.cap)
+    )
+
+    def getBack = fn (dist: int): byte -> (
+        if dist <= 0 or dist > this.filled then (
+            throw exception("ByteRingBuffer getBack out of bounds: dist=" + dist + ", size=" + this.filled)
+        )
+        def ringSize = minInt(this.buf.size(), this.cap)
+        var idx = this.writePos - dist
+        if idx < 0 then (idx += ringSize)
+        this.buf.get(idx)
+    )
+)

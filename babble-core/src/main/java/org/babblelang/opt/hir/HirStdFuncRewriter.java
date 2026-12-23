@@ -268,6 +268,19 @@ final class HirStdFuncRewriter {
         return null;
     }
 
+    private static HirExpr unwrapCallee(HirExpr expr) {
+        HirExpr cur = unwrapChain(expr);
+        while (true) {
+            if (cur instanceof HirExpr.TypeApply ta) {
+                cur = unwrapChain(ta.inner());
+            } else if (cur instanceof HirExpr.OverloadSelect os) {
+                cur = unwrapChain(os.set());
+            } else {
+                return cur;
+            }
+        }
+    }
+
     private MethodCallView asMethodCall(HirExpr expr) {
         HirExpr u = unwrapChain(expr);
         if (u instanceof HirExpr.DirectThisMethodCall dm) {
@@ -278,10 +291,7 @@ final class HirStdFuncRewriter {
             return new MethodCallView(dm.receiver(), dm.memberName(), args, expr.meta());
         }
         if (u instanceof HirExpr.DynamicCall dc) {
-            HirExpr callee = unwrapChain(dc.callee());
-            if (callee instanceof HirExpr.TypeApply ta) {
-                callee = unwrapChain(ta.inner());
-            }
+            HirExpr callee = unwrapCallee(dc.callee());
             if (callee instanceof HirExpr.DynamicSelect ds && !ds.safe()) {
                 List<HirExpr> args = extractPositionalArgs(dc.args());
                 if (args == null) {
@@ -318,14 +328,21 @@ final class HirStdFuncRewriter {
                 && dbc.externalTarget().moduleKey() != null
                 && dbc.externalTarget().moduleKey().startsWith("std:func@")
                 && "seq".equals(dbc.externalTarget().exportName())
+                && dbc.externalTarget().overloadAltIndex() <= 0
                 && dbc.args().size() == 1) {
             return dbc.args().get(0);
         }
         if (u instanceof HirExpr.DynamicCall dc) {
-            HirExpr callee = unwrapChain(dc.callee());
-            if (callee instanceof HirExpr.TypeApply ta) {
-                callee = unwrapChain(ta.inner());
+            HirExpr rawCallee = unwrapChain(dc.callee());
+            while (rawCallee instanceof HirExpr.TypeApply ta) {
+                rawCallee = unwrapChain(ta.inner());
             }
+            // BIP083-D5: std/func.seq is overloaded (arm #0 = Iterable, arms #1..#8 = array of T).
+            // Only fuse the Iterable arm (#0); array overloads cannot lower to JAVA_ITERABLE.
+            if (!(rawCallee instanceof HirExpr.OverloadSelect os) || os.index() != 0) {
+                return null;
+            }
+            HirExpr callee = unwrapCallee(os.set());
             if (callee instanceof HirExpr.VarRead vr
                     && stdFuncSeqVarIds.contains(vr.var().id())
                     && dc.args().size() == 1
@@ -333,15 +350,15 @@ final class HirStdFuncRewriter {
                     && !(dc.args().get(0).value() instanceof HirExpr.SpreadAdapt)) {
                 return dc.args().get(0).value();
             }
-        }
-        MethodCallView mv = asMethodCall(u);
-        if (mv != null && "seq".equals(mv.methodName()) && mv.args().size() == 1) {
-            HirExpr recv = HirRewriter.unwrapTransparent(mv.receiver());
-            if (recv instanceof HirExpr.VarRead vr && stdFuncVarIds.contains(vr.var().id())) {
-                return mv.args().get(0);
-            }
-            if (recv instanceof HirExpr.NameRead nr && stdFuncNames.contains(nr.name())) {
-                return mv.args().get(0);
+            MethodCallView mv = asMethodCall(u);
+            if (mv != null && "seq".equals(mv.methodName()) && mv.args().size() == 1) {
+                HirExpr recv = HirRewriter.unwrapTransparent(mv.receiver());
+                if (recv instanceof HirExpr.VarRead vr && stdFuncVarIds.contains(vr.var().id())) {
+                    return mv.args().get(0);
+                }
+                if (recv instanceof HirExpr.NameRead nr && stdFuncNames.contains(nr.name())) {
+                    return mv.args().get(0);
+                }
             }
         }
         return null;

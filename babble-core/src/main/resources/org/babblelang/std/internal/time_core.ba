@@ -8,6 +8,8 @@ export def Duration = record (
     def inMicros = fn (): long -> (this.nanos // 1000L)
     def inMillis = fn (): long -> (this.nanos // 1000000L)
     def inSeconds = fn (): long -> (this.nanos // 1000000000L)
+    def inMillisDouble = fn (): double -> (double(this.nanos) / 1000000.0)
+    def inSecondsDouble = fn (): double -> (double(this.nanos) / 1000000000.0)
     def isZero = fn (): bool -> (this.nanos == 0L)
     def isNegative = fn (): bool -> (this.nanos < 0L)
 
@@ -70,6 +72,30 @@ export def FakeClock = class (
 
     def sleep = fn mut (d: Duration): void -> (
         if d.nanos > 0L then (this.advance(d))
-        null
+    )
+)
+
+export def Stopwatch = class (
+    private def clk: mut shared Clock
+) (
+    private var start: Instant = this.clk.now()
+
+    def elapsed = fn io (): Duration -> (
+        this.clk.now().since(this.start)
+    )
+
+    def elapsedMillis = fn io (): double -> (
+        this.elapsed().inMillisDouble()
+    )
+
+    def lap = fn mut io (): Duration -> (
+        def now = this.clk.now()
+        def d = now.since(this.start)
+        this.start = now
+        d
+    )
+
+    def reset = fn mut io (): void -> (
+        this.start = this.clk.now()
     )
 )

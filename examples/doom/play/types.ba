@@ -1,5 +1,7 @@
 # Clean-room Doom core gameplay types, enums, map structures, actors, and player state (BIP080-I3).
 
+def math = import("std/math")
+
 export def Skill = enum of int (
     def IM_TOO_YOUNG_TO_DIE = 1
     def HEY_NOT_TOO_ROUGH = 2
@@ -155,10 +157,10 @@ export def LineDef = class (
 ) (
     def dx: double = this.x2 - this.x1
     def dy: double = this.y2 - this.y1
-    def minX: double = if this.x1 < this.x2 then (this.x1) else (this.x2)
-    def maxX: double = if this.x1 > this.x2 then (this.x1) else (this.x2)
-    def minY: double = if this.y1 < this.y2 then (this.y1) else (this.y2)
-    def maxY: double = if this.y1 > this.y2 then (this.y1) else (this.y2)
+    def minX: double = math.min(this.x1, this.x2)
+    def maxX: double = math.max(this.x1, this.x2)
+    def minY: double = math.min(this.y1, this.y2)
+    def maxY: double = math.max(this.y1, this.y2)
     var mapped: bool = (this.flags & ML_MAPPED) != 0
     var switchTimer: int = 0
     var switchOrigTex: int = -1
@@ -499,38 +501,4 @@ export def weaponAmmoKind = fn (w: WeaponKind): AmmoKind -> (
         case WeaponKind.SHOTGUN then (AmmoKind.SHELLS)
         case WeaponKind.ROCKET then (AmmoKind.ROCKETS)
         case WeaponKind.PLASMA or WeaponKind.BFG then (AmmoKind.CELLS)
-)
-
-export def weaponIndex = fn (w: WeaponKind): int -> (
-    match w
-        case WeaponKind.FIST then (0)
-        case WeaponKind.PISTOL then (1)
-        case WeaponKind.SHOTGUN then (2)
-        case WeaponKind.CHAINGUN then (3)
-        case WeaponKind.ROCKET then (4)
-        case WeaponKind.PLASMA then (5)
-        case WeaponKind.BFG then (6)
-        case WeaponKind.CHAINSAW then (7)
-)
-
-export def weaponByIndex = fn (idx: int): WeaponKind -> (
-    match idx
-        case 0 then (WeaponKind.FIST)
-        case 1 then (WeaponKind.PISTOL)
-        case 2 then (WeaponKind.SHOTGUN)
-        case 3 then (WeaponKind.CHAINGUN)
-        case 4 then (WeaponKind.ROCKET)
-        case 5 then (WeaponKind.PLASMA)
-        case 6 then (WeaponKind.BFG)
-        case 7 then (WeaponKind.CHAINSAW)
-        else (WeaponKind.PISTOL)
-)
-
-export def ammoIndex = fn (a: AmmoKind): int -> (
-    match a
-        case AmmoKind.BULLETS then (0)
-        case AmmoKind.SHELLS then (1)
-        case AmmoKind.ROCKETS then (2)
-        case AmmoKind.CELLS then (3)
-        case AmmoKind.NONE then (-1)
 )

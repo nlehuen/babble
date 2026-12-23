@@ -488,10 +488,14 @@ public class CribProbeTestCase {
                         "def text = import(\"std/text\")\n"
                                 + "assert(text.padLeft(\"hi\", 2) == \"hi\")\n"
                                 + "assert(text.padLeft(\"hi\", 4) == \"  hi\")");
+        int padLeftRemLine = findStdTextLine("def rem = width - s.length()");
+        int padLeftIfLine = findStdTextLine("if rem <= 0 then (return s)");
         Map<String, Object> parsed =
                 probed(
                         "modes=O0,O1&timeout=20000"
-                                + probes("babble.std.text.ba:343", "text.ba:344:br"),
+                                + probes(
+                                        "babble.std.text.ba:" + padLeftRemLine,
+                                        "text.ba:" + padLeftIfLine + ":br"),
                         textBody);
         Assertions.assertEquals(Boolean.TRUE, probe(parsed, 0).get("credited"), parsed.toString());
         Assertions.assertEquals("all", probe(parsed, 1).get("credited"), parsed.toString());
@@ -517,6 +521,20 @@ public class CribProbeTestCase {
 
     // ------------------------------------------------------------------ Suite baselines
     // (BIP041-I6)
+
+    private static int findStdTextLine(String needle) throws IOException {
+        Path p = Path.of("../babble-core/src/main/resources/org/babblelang/std/text.ba");
+        if (!Files.isRegularFile(p)) {
+            p = Path.of("babble-core/src/main/resources/org/babblelang/std/text.ba");
+        }
+        List<String> lines = Files.readAllLines(p);
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).contains(needle)) {
+                return i + 1;
+            }
+        }
+        throw new AssertionError("No line containing '" + needle + "' in " + p);
+    }
 
     private static int findCharRangeLine(String needle) throws IOException {
         Path p =
@@ -584,7 +602,8 @@ public class CribProbeTestCase {
         String charRangeLine =
                 "org.babblelang.runtime.jvm.CharRange:"
                         + findCharRangeLine("if (value < startChar)");
-        String stdBranch = "babble.std.text.ba:344:br";
+        String stdBranch =
+                "babble.std.text.ba:" + findStdTextLine("if rem <= 0 then (return s)") + ":br";
 
         try (CribServer baseServer = new CribServer(cfg)) {
             baseServer.start();

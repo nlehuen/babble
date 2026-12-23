@@ -23,6 +23,7 @@ axiom wasm.image.begin: fn io nothrow (width: int, height: int): void
 axiom wasm.image.setPixel: fn io nothrow (x: int, y: int, r: int, g: int, b: int): void
 axiom wasm.image.endRow: fn io nothrow (y: int): void
 
+def collections = import("std/collections")
 def math = import("std/math")
 def core = import("core/core.ba")
 def sink = import("io/sink.ba")
@@ -50,11 +51,11 @@ def ImageSink = class () implements sink.PixelSink (
 
 # --- Handle tables ---
 
-def materials = list of Material ()
-def fields = list of MaterialField ()
-def frames = list of LocalFrame ()
-def shapes = list of Hittable ()
-def sdfs = list of Sdf ()
+def materials = collections.HandleTable of Material ()
+def fields = collections.HandleTable of MaterialField ()
+def frames = collections.HandleTable of LocalFrame ()
+def shapes = collections.HandleTable of Hittable ()
+def sdfs = collections.HandleTable of Sdf ()
 def world = list of Hittable ()
 def lightOf = map of (int, core.Light) ()
 def lights = list of core.Light ()
@@ -84,36 +85,23 @@ var lastSeed: int = 0
 def ADAPTIVE_TOLERANCE: double = 0.01
 def ADAPTIVE_MIN_SAMPLES: int = 16
 
-def validMaterial = fn io (h: int): bool -> (h >= 0 and h < materials.size())
-def validField = fn io (h: int): bool -> (h >= 0 and h < fields.size())
-def validFrame = fn io (h: int): bool -> (h >= 0 and h < frames.size())
-def validShape = fn io (h: int): bool -> (h >= 0 and h < shapes.size())
-def validSdf = fn io (h: int): bool -> (h >= 0 and h < sdfs.size())
+def validMaterial = fn io (h: int): bool -> (materials.isValid(h))
+def validField = fn io (h: int): bool -> (fields.isValid(h))
+def validFrame = fn io (h: int): bool -> (frames.isValid(h))
+def validShape = fn io (h: int): bool -> (shapes.isValid(h))
+def validSdf = fn io (h: int): bool -> (sdfs.isValid(h))
 
-def addMaterial = fn io (m: shared Material): int -> (
-    materials.add(m)
-    materials.size() - 1
-)
+def addMaterial = fn io (m: shared Material): int -> (materials.alloc(m))
+def addField = fn io (f: shared MaterialField): int -> (fields.alloc(f))
+def addFrame = fn io (f: LocalFrame): int -> (frames.alloc(f))
+def addShape = fn io (s: shared Hittable): int -> (shapes.alloc(s))
+def addSdf = fn io (s: shared Sdf): int -> (sdfs.alloc(s))
 
-def addField = fn io (f: shared MaterialField): int -> (
-    fields.add(f)
-    fields.size() - 1
-)
-
-def addFrame = fn io (f: LocalFrame): int -> (
-    frames.add(f)
-    frames.size() - 1
-)
-
-def addShape = fn io (s: shared Hittable): int -> (
-    shapes.add(s)
-    shapes.size() - 1
-)
-
-def addSdf = fn io (s: shared Sdf): int -> (
-    sdfs.add(s)
-    sdfs.size() - 1
-)
+def matAt = fn io (h: int): shared Material -> (materials.get(h)!)
+def fieldAt = fn io (h: int): shared MaterialField -> (fields.get(h)!)
+def frameAt = fn io (h: int): LocalFrame -> (frames.get(h)!)
+def shapeAt = fn io (h: int): shared Hittable -> (shapes.get(h)!)
+def sdfAt = fn io (h: int): shared Sdf -> (sdfs.get(h)!)
 
 # Clears every table, the world, the background and the camera.
 export def reset = fn io (): int -> (
@@ -195,7 +183,7 @@ export def localFrame = fn io (
 
 export def sphere = fn io (x: double, y: double, z: double, radius: double, mat: int): int -> (
     if not validMaterial(mat) then (return -1)
-    addShape(core.Sphere(Vec3(x, y, z), radius, materials.get(mat)))
+    addShape(core.Sphere(Vec3(x, y, z), radius, matAt(mat)))
 )
 
 export def quad = fn io (
@@ -211,7 +199,7 @@ export def quad = fn io (
     mat: int
 ): int -> (
     if not validMaterial(mat) then (return -1)
-    addShape(core.Quad(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), materials.get(mat)))
+    addShape(core.Quad(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), matAt(mat)))
 )
 
 export def triangle = fn io (
@@ -228,7 +216,7 @@ export def triangle = fn io (
 ): int -> (
     if not validMaterial(mat) then (return -1)
     addShape(
-        core.Triangle(Vec3(ax, ay, az), Vec3(bx, by, bz), Vec3(cx, cy, cz), materials.get(mat))
+        core.Triangle(Vec3(ax, ay, az), Vec3(bx, by, bz), Vec3(cx, cy, cz), matAt(mat))
     )
 )
 
@@ -263,17 +251,17 @@ export def box = fn io (
     mat: int
 ): int -> (
     if not validMaterial(mat) then (return -1)
-    addShape(core.Box(Vec3(ax, ay, az), Vec3(bx, by, bz), materials.get(mat)))
+    addShape(core.Box(Vec3(ax, ay, az), Vec3(bx, by, bz), matAt(mat)))
 )
 
 export def translate = fn io (shape: int, dx: double, dy: double, dz: double): int -> (
     if not validShape(shape) then (return -1)
-    addShape(core.Translate(shapes.get(shape), Vec3(dx, dy, dz)))
+    addShape(core.Translate(shapeAt(shape), Vec3(dx, dy, dz)))
 )
 
 export def rotateY = fn io (shape: int, angleDeg: double): int -> (
     if not validShape(shape) then (return -1)
-    addShape(core.RotateY(shapes.get(shape), angleDeg))
+    addShape(core.RotateY(shapeAt(shape), angleDeg))
 )
 
 # A signed distance field rendered by sphere tracing (`field` and `outlineMat` may be -1 for null).
@@ -292,12 +280,12 @@ export def raymarch = fn io (
     if not validSdf(sdf) or not validMaterial(mat) then (return -1)
     if field != -1 and not validField(field) then (return -1)
     if outlineMat != -1 and not validMaterial(outlineMat) then (return -1)
-    def mf: shared MaterialField? = if field == -1 then (null) else (fields.get(field))
-    def om: shared Material? = if outlineMat == -1 then (null) else (materials.get(outlineMat))
+    def mf: shared MaterialField? = if field == -1 then (null) else (fieldAt(field))
+    def om: shared Material? = if outlineMat == -1 then (null) else (matAt(outlineMat))
     addShape(
         core.RaymarchedSdf(
-            sdfs.get(sdf),
-            materials.get(mat),
+            sdfAt(sdf),
+            matAt(mat),
             materialField: mf,
             maxSteps: maxSteps,
             hitEps: hitEps,
@@ -389,7 +377,7 @@ export def sdfFrillStud = fn io (
     radialOffset: double
 ): int -> (
     if not validSdf(shield) then (return -1)
-    def s = sdfs.get(shield)
+    def s = sdfAt(shield)
     if s is core.FrillShieldSdf then (
         addSdf(s.stud(angleDeg, Vec3(rx, ry, rz), radialOffset))
     ) else (
@@ -399,84 +387,84 @@ export def sdfFrillStud = fn io (
 
 export def sdfPlaceInFrame = fn io (frame: int, inner: int): int -> (
     if not validFrame(frame) or not validSdf(inner) then (return -1)
-    addSdf(frames.get(frame).place(sdfs.get(inner)))
+    addSdf(frameAt(frame).place(sdfAt(inner)))
 )
 
 export def sdfUnion = fn io (a: int, b: int): int -> (
     if not validSdf(a) or not validSdf(b) then (return -1)
-    addSdf(core.SdfUnion(sdfs.get(a), sdfs.get(b)))
+    addSdf(core.SdfUnion(sdfAt(a), sdfAt(b)))
 )
 
 export def sdfIntersection = fn io (a: int, b: int): int -> (
     if not validSdf(a) or not validSdf(b) then (return -1)
-    addSdf(core.SdfIntersection(sdfs.get(a), sdfs.get(b)))
+    addSdf(core.SdfIntersection(sdfAt(a), sdfAt(b)))
 )
 
 export def sdfSubtraction = fn io (base: int, cut: int): int -> (
     if not validSdf(base) or not validSdf(cut) then (return -1)
-    addSdf(core.SdfSubtraction(sdfs.get(base), sdfs.get(cut)))
+    addSdf(core.SdfSubtraction(sdfAt(base), sdfAt(cut)))
 )
 
 export def sdfSmoothUnion = fn io (a: int, b: int, k: double): int -> (
     if not validSdf(a) or not validSdf(b) then (return -1)
-    addSdf(core.SdfSmoothUnion(sdfs.get(a), sdfs.get(b), k))
+    addSdf(core.SdfSmoothUnion(sdfAt(a), sdfAt(b), k))
 )
 
 export def sdfSmoothSubtraction = fn io (base: int, cut: int, k: double): int -> (
     if not validSdf(base) or not validSdf(cut) then (return -1)
-    addSdf(core.SdfSmoothSubtraction(sdfs.get(base), sdfs.get(cut), k))
+    addSdf(core.SdfSmoothSubtraction(sdfAt(base), sdfAt(cut), k))
 )
 
 export def sdfSmoothIntersection = fn io (a: int, b: int, k: double): int -> (
     if not validSdf(a) or not validSdf(b) then (return -1)
-    addSdf(core.SdfSmoothIntersection(sdfs.get(a), sdfs.get(b), k))
+    addSdf(core.SdfSmoothIntersection(sdfAt(a), sdfAt(b), k))
 )
 
 export def sdfRound = fn io (inner: int, radius: double): int -> (
     if not validSdf(inner) then (return -1)
-    addSdf(core.SdfRound(sdfs.get(inner), radius))
+    addSdf(core.SdfRound(sdfAt(inner), radius))
 )
 
 export def sdfOnion = fn io (inner: int, thickness: double): int -> (
     if not validSdf(inner) then (return -1)
-    addSdf(core.SdfOnion(sdfs.get(inner), thickness))
+    addSdf(core.SdfOnion(sdfAt(inner), thickness))
 )
 
 export def sdfTranslate = fn io (inner: int, dx: double, dy: double, dz: double): int -> (
     if not validSdf(inner) then (return -1)
-    addSdf(core.SdfTranslate(sdfs.get(inner), Vec3(dx, dy, dz)))
+    addSdf(core.SdfTranslate(sdfAt(inner), Vec3(dx, dy, dz)))
 )
 
 export def sdfRotateX = fn io (inner: int, angleDeg: double): int -> (
     if not validSdf(inner) then (return -1)
-    addSdf(core.SdfRotateX(sdfs.get(inner), angleDeg))
+    addSdf(core.SdfRotateX(sdfAt(inner), angleDeg))
 )
 
 export def sdfRotateY = fn io (inner: int, angleDeg: double): int -> (
     if not validSdf(inner) then (return -1)
-    addSdf(core.SdfRotateY(sdfs.get(inner), angleDeg))
+    addSdf(core.SdfRotateY(sdfAt(inner), angleDeg))
 )
 
 export def sdfRotateZ = fn io (inner: int, angleDeg: double): int -> (
     if not validSdf(inner) then (return -1)
-    addSdf(core.SdfRotateZ(sdfs.get(inner), angleDeg))
+    addSdf(core.SdfRotateZ(sdfAt(inner), angleDeg))
 )
 
 export def sdfScale = fn io (inner: int, factor: double): int -> (
     if not validSdf(inner) then (return -1)
-    addSdf(core.SdfScale(sdfs.get(inner), factor))
+    addSdf(core.SdfScale(sdfAt(inner), factor))
 )
 
 export def sdfTwist = fn io (inner: int, rate: double): int -> (
     if not validSdf(inner) then (return -1)
-    addSdf(core.SdfTwist(sdfs.get(inner), rate))
+    addSdf(core.SdfTwist(sdfAt(inner), rate))
 )
 
 # --- Material fields ---
 
 export def fieldSolid = fn io (mat: int): int -> (
     if not validMaterial(mat) then (return -1)
-    addField(core.SolidMaterialField(materials.get(mat)))
+    addField(core.SolidMaterialField(matAt(mat)))
 )
 
 export def fieldTileFloor = fn io (
@@ -491,9 +479,9 @@ export def fieldTileFloor = fn io (
     )
     addField(
         core.TileFloorMaterialField(
-            materials.get(matDark),
-            materials.get(matLight),
-            materials.get(matGrout),
+            matAt(matDark),
+            matAt(matLight),
+            matAt(matGrout),
             tileSize,
             groutWidth
         )
@@ -511,10 +499,10 @@ export def fieldSdfThreshold = fn io (
     )
     addField(
         core.SdfThresholdMaterialField(
-            sdfs.get(sdf),
+            sdfAt(sdf),
             threshold,
-            materials.get(insideMat),
-            fields.get(outsideField)
+            matAt(insideMat),
+            fieldAt(outsideField)
         )
     )
 )
@@ -536,14 +524,14 @@ export def fieldToonBody = fn io (
     )
     addField(
         core.ToonBodyMaterialField(
-            sdfs.get(torsoAndTail),
-            sdfs.get(legs),
-            sdfs.get(toes),
-            sdfs.get(bellyRegion),
-            materials.get(matBody),
-            materials.get(matBelly),
-            materials.get(matCream),
-            materials.get(matInk)
+            sdfAt(torsoAndTail),
+            sdfAt(legs),
+            sdfAt(toes),
+            sdfAt(bellyRegion),
+            matAt(matBody),
+            matAt(matBelly),
+            matAt(matCream),
+            matAt(matInk)
         )
     )
 )
@@ -564,19 +552,19 @@ export def fieldToonFrill = fn io (
         not validMaterial(matCream) or not validMaterial(matSoftCrease) or not validMaterial(matInk) then (
         return -1
     )
-    def sh = sdfs.get(shield)
+    def sh = sdfAt(shield)
     if sh is core.FrillShieldSdf then (
         addField(
             core.ToonFrillMaterialField(
                 sh,
-                sdfs.get(osteoderms),
-                frames.get(headFrame),
-                frames.get(frillFrame),
-                materials.get(matFrill),
-                materials.get(matFrillRim),
-                materials.get(matCream),
-                materials.get(matSoftCrease),
-                materials.get(matInk)
+                sdfAt(osteoderms),
+                frameAt(headFrame),
+                frameAt(frillFrame),
+                matAt(matFrill),
+                matAt(matFrillRim),
+                matAt(matCream),
+                matAt(matSoftCrease),
+                matAt(matInk)
             )
         )
     ) else (
@@ -598,12 +586,12 @@ export def fieldToonFace = fn io (
     )
     addField(
         core.ToonFaceMaterialField(
-            frames.get(headFrame),
-            materials.get(matHead),
-            materials.get(matCheek),
-            materials.get(matWhite),
-            materials.get(matEyeDark),
-            materials.get(matInk)
+            frameAt(headFrame),
+            matAt(matHead),
+            matAt(matCheek),
+            matAt(matWhite),
+            matAt(matEyeDark),
+            matAt(matInk)
         )
     )
 )
@@ -621,11 +609,11 @@ export def fieldToonPacifier = fn io (
     )
     addField(
         core.ToonPacifierMaterialField(
-            sdfs.get(ringSdf),
-            sdfs.get(buttonSdf),
-            materials.get(matPacifier),
-            materials.get(matPacifierDark),
-            materials.get(matInk)
+            sdfAt(ringSdf),
+            sdfAt(buttonSdf),
+            matAt(matPacifier),
+            matAt(matPacifierDark),
+            matAt(matInk)
         )
     )
 )
@@ -634,7 +622,7 @@ export def fieldToonPacifier = fn io (
 
 export def add = fn io (shape: int): int -> (
     if not validShape(shape) then (return -1)
-    world.add(shapes.get(shape))
+    world.add(shapeAt(shape))
     def light = lightOf.get(shape)
     if light != null then (
         lights.add(light)

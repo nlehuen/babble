@@ -54,8 +54,7 @@ export def resolvePreset = fn (name: string): ModelPreset -> (
 )
 
 export def defaultCacheDir = fn io (): string -> (
-    def home = sys.env.get("HOME")
-    if home != null and home.length() > 0 then (home + "/.cache/babble-gguf") else (".cache/babble-gguf")
+    sys.cacheDir("babble-gguf") otherwise ".cache/babble-gguf"
 )
 
 export def defaultModelPath = fn io (presetName: string): string -> (
@@ -63,28 +62,9 @@ export def defaultModelPath = fn io (presetName: string): string -> (
     defaultCacheDir() + "/" + preset.filename
 )
 
-def isHuggingFaceHost = fn volatile (host: string): bool -> (
-    def lo = host.toLowerCase()
+def isHuggingFaceHost = fn (host: string): bool -> (
+    def lo = text.toAsciiLower(host)
     lo == "huggingface.co" or lo.endsWith(".huggingface.co")
-)
-
-export def resolveRedirectUrl = fn (baseUrl: string, location: string): string -> (
-    if location.startsWith("http://") or location.startsWith("https://") then (
-        return location
-    )
-    def base = net.parseUrl(baseUrl)
-    if base == null then (return location)
-    if location.startsWith("//") then (
-        return base.scheme + ":" + location
-    )
-    def portPart = if base.port != null then (":" + string(base.port)) else ("")
-    def origin = base.scheme + "://" + base.host + portPart
-    if location.startsWith("/") then (
-        return origin + location
-    )
-    def slash = base.path.lastIndexOf("/")
-    def dirPath = if slash >= 0 then (base.path.substring(0, slash + 1)) else ("/")
-    origin + dirPath + location
 )
 
 def hasValidGgufMagic = fn io (path: string): bool -> (
@@ -96,57 +76,26 @@ def hasValidGgufMagic = fn io (path: string): bool -> (
     ))
 )
 
-def writeStderr = fn io (msg: string) -> (
-    io.stderr.write(text.encodeUtf8(msg))
-    io.stderr.flush()
-)
-
-def formatMiB = fn (bytes: long): string -> (
-    def tenths = (bytes * 10L) // (1024L * 1024L)
-    string(tenths // 10L) + "." + string(tenths % 10L)
-)
-
-def isRedirectStatus = fn (status: int): bool -> (
-    status == 301 or status == 302 or status == 303 or status == 307 or status == 308
-)
-
-def openFollowingRedirects = fn io (
+def openDownloadStream = fn io (
     initialUrl: string,
     rangeStart: long,
     hfToken: string?,
     readTimeoutMs: int
 ): mut unique net.HttpStream -> (
-    var curUrl = initialUrl
-    var hops = 0
-    while hops < 10 do (
-        def parsed = net.parseUrl(curUrl)
-        if parsed == null then (
-            throw exception("Invalid download URL: " + curUrl)
-        )
-        def hdrs = map of (string, string) ()
-        hdrs.put("User-Agent", "babble-llm/1.0")
-        if rangeStart > 0L then (
-            hdrs.put("Range", "bytes=" + string(rangeStart) + "-")
-        )
-        if hfToken != null and hfToken.length() > 0 and isHuggingFaceHost(parsed.host) then (
-            hdrs.put("Authorization", "Bearer " + hfToken)
-        )
-        def req = net.HttpRequest("GET", curUrl, freeze(hdrs), null, false, readTimeoutMs)
-        def stream = net.http.open(req)
-        def st = stream.status()
-        if isRedirectStatus(st) then (
-            def loc = stream.headers().get("location")
-            stream.close()
-            if loc == null or loc.length() == 0 then (
-                throw exception("HTTP redirect (" + string(st) + ") missing Location header: " + curUrl)
-            )
-            curUrl = resolveRedirectUrl(curUrl, loc)
-            hops = hops + 1
-        ) else (
-            return stream
-        )
+    def parsed = net.parseUrl(initialUrl)
+    if parsed == null then (
+        throw exception("Invalid download URL: " + initialUrl)
     )
-    throw exception("Too many HTTP redirects downloading " + initialUrl)
+    def hdrs = map of (string, string) ()
+    hdrs.put("User-Agent", "babble-llm/1.0")
+    if rangeStart > 0L then (
+        hdrs.put("Range", "bytes=" + string(rangeStart) + "-")
+    )
+    if hfToken != null and hfToken.length() > 0 and isHuggingFaceHost(parsed.host) then (
+        hdrs.put("Authorization", "Bearer " + hfToken)
+    )
+    def req = net.HttpRequest("GET", initialUrl, freeze(hdrs), null, true, readTimeoutMs)
+    net.http.open(req)
 )
 
 export def downloadModel = fn io (
@@ -162,7 +111,7 @@ export def downloadModel = fn io (
     if not force and io.fs.exists(destPath) then (
         if hasValidGgufMagic(destPath) then (
             if not quiet then (
-                writeStderr("[download] Using cached model: " + destPath + "\n")
+                io.eprintln("[download] Using cached model: " + destPath)
             )
             return destPath
         )
@@ -178,14 +127,14 @@ export def downloadModel = fn io (
 
     if not quiet then (
         if existingBytes > 0L then (
-            writeStderr("[download] Resuming " + destPath + " from " + formatMiB(existingBytes) + " MiB...\n")
+            io.eprintln("[download] Resuming " + destPath + " from " + text.formatBytes(existingBytes) + "...")
         ) else (
-            writeStderr("[download] Downloading " + url + " -> " + destPath + "\n")
+            io.eprintln("[download] Downloading " + url + " -> " + destPath)
         )
     )
 
     def resultStatus = io.using(
-        openFollowingRedirects(url, existingBytes, hfToken, 60000),
+        openDownloadStream(url, existingBytes, hfToken, 60000),
         fn io (st: mut net.HttpStream): long -> (
             def status = st.status()
             if status == 416 and existingBytes > 0L then (
@@ -201,42 +150,40 @@ export def downloadModel = fn io (
             def written = io.using(
                 io.fs.openWrite(partPath, appendMode),
                 fn io (fw: mut io.FileWriter): long -> (
-                    def buf = array of byte (262144)
-                    var curWritten = startBytes
-                    var sessionBytes = 0L
-                    def startMs = time.clock.epochMillis()
-                    var lastPrintMs = startMs
-                    while true do (
-                        def n = st.read(buf, 0, 262144)
-                        if n <= 0 then (break)
-                        fw.write(buf, 0, n)
-                        curWritten = curWritten + long(n)
-                        sessionBytes = sessionBytes + long(n)
-                        if not quiet then (
-                            def nowMs = time.clock.epochMillis()
-                            if nowMs - lastPrintMs >= 500L then (
-                                def elapsedMs = nowMs - startMs
-                                def bps = if elapsedMs > 0L then (
-                                    (sessionBytes * 1000L) // elapsedMs
-                                ) else (0L)
-                                def speed = formatMiB(bps)
-                                if expectedTotal > 0L then (
-                                    def pct = (curWritten * 100L) // expectedTotal
-                                    writeStderr(
-                                        "\r[download] " + formatMiB(curWritten) + " / " + formatMiB(expectedTotal) +
-                                            " MiB (" + string(pct) + "%) - " + speed + " MiB/s   "
+                    def sw = time.stopwatch()
+                    var lastPrintMs = 0L
+                    def copied = io.copyWithProgress(
+                        st,
+                        fw,
+                        fn io (sessionBytes: long): void -> (
+                            if not quiet then (
+                                def elapsedMs = sw.elapsed().inMillis()
+                                if elapsedMs - lastPrintMs >= 500L then (
+                                    def curWritten = startBytes + sessionBytes
+                                    def bps = if elapsedMs > 0L then (
+                                        (sessionBytes * 1000L) // elapsedMs
+                                    ) else (0L)
+                                    def speed = text.formatBytes(bps)
+                                    if expectedTotal > 0L then (
+                                        def pct = (curWritten * 100L) // expectedTotal
+                                        io.eprint(
+                                            "\r[download] " + text.formatBytes(curWritten) + " / " +
+                                                text.formatBytes(expectedTotal) + " (" + string(pct) +
+                                                "%) - " + speed + "/s   "
+                                        )
+                                    ) else (
+                                        io.eprint(
+                                            "\r[download] " + text.formatBytes(curWritten) + " - " + speed + "/s   "
+                                        )
                                     )
-                                ) else (
-                                    writeStderr(
-                                        "\r[download] " + formatMiB(curWritten) + " MiB - " + speed + " MiB/s   "
-                                    )
+                                    lastPrintMs = elapsedMs
                                 )
-                                lastPrintMs = nowMs
                             )
-                        )
+                        ),
+                        262144
                     )
                     fw.flush()
-                    curWritten
+                    startBytes + copied
                 )
             )
             if expectedTotal >= 0L and written != expectedTotal then (
@@ -258,7 +205,7 @@ export def downloadModel = fn io (
         throw exception("HTTP 416 resume failed: partial file is not valid GGUF: " + partPath)
     )
     if not quiet then (
-        writeStderr("\r[download] Finished " + formatMiB(resultStatus) + " MiB.                    \n")
+        io.eprint("\r[download] Finished " + text.formatBytes(resultStatus) + ".                    \n")
     )
     if not hasValidGgufMagic(partPath) then (
         throw exception("Downloaded file is not a valid GGUF v2/v3 file: " + partPath)

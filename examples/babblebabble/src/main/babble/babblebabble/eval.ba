@@ -919,10 +919,10 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
 
     if e is ast.NegateExpr then (
         def op = e.operand
-        if op is ast.IntLit and not op.valid and ops.stripUnderscores(op.text) == "2147483648" then (
+        if op is ast.IntLit and not op.valid and op.text.replace("_", "") == "2147483648" then (
             return vals.intVal(-2147483647 - 1)
         )
-        if op is ast.LongLit and not op.valid and ops.stripUnderscores(op.text) == "9223372036854775808L" then (
+        if op is ast.LongLit and not op.valid and op.text.replace("_", "") == "9223372036854775808L" then (
             return vals.LongVal(-9223372036854775807L - 1L)
         )
         def v = evalExpr(rt, op, env, null)

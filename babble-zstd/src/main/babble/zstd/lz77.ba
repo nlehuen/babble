@@ -1,6 +1,8 @@
 # Pure-Babble LZ77 Match Finder (levels 1..19 across FAST..LAZY2), Repeat Offset
 # Tracking, and Cheapest-Mode Sequence Section Encoder (RFC 8878 §3.1.1.3.2, BIP060-I5).
 
+def bin = import("std/binary")
+def math = import("std/math")
 def common = import("common.ba")
 def fse = import("fse.ba")
 def dict = import("dict.ba")
@@ -115,7 +117,7 @@ export def paramsForLevel = fn (level: int, srcSizeHint: long, dictSize: int): L
         def totalHint = srcSizeHint + long(dictSize)
         if totalHint < 8388608L then (
             def t = if totalHint <= 1L then (1) else (int(totalHint))
-            def needLog = common.highestBit32(t - 1) + 1
+            def needLog = math.highestBit(t - 1) + 1
             var targetW = needLog
             if targetW < common.MIN_WINDOW_LOG then (targetW = common.MIN_WINDOW_LOG)
             if targetW < wLog then (wLog = targetW)
@@ -342,7 +344,7 @@ export def MatchFinder = class () (
         if d != null and d.content.size() > 0 then (
             def maxSeed = 1 << common.MAX_ENCODER_WINDOW_LOG
             def dLen = d.content.size()
-            def seedLen = if dLen > maxSeed then (maxSeed) else (dLen)
+            def seedLen = math.min(dLen, maxSeed)
             def seedOff = dLen - seedLen
             this.ensureHist(seedLen + common.MAX_BLOCK_SIZE)
             d.content.copyTo(this.histBuf, 0, seedOff, seedLen)
@@ -372,7 +374,7 @@ export def MatchFinder = class () (
             this.ensureHist(this.histLen + incoming)
             return
         )
-        def keep = if this.histLen > this.windowSize then (this.windowSize) else (this.histLen)
+        def keep = math.min(this.histLen, this.windowSize)
         def shift = this.histLen - keep
         if shift > 0 then (
             this.histBuf.copyTo(this.histBuf, dstOff: 0, srcOff: shift, len: keep)
@@ -570,7 +572,7 @@ export def MatchFinder = class () (
     )
 
     def encodeSequences = fn mut (): mut unique array of byte -> (
-        def out = common.ByteBuf(this.store.seqCount * 4 + 32)
+        def out = bin.ByteBuf(this.store.seqCount * 4 + 32)
         encodeSequencesSection(this.store, this.seqState, out)
         out.toBytes()
     )
@@ -644,7 +646,7 @@ export def MatchFinder = class () (
                 def nextPos = pos + mLen
                 if this.chainMask > 0 and mLen > 1 then (
                     var ip = pos + 1
-                    def ipLimit = if nextPos - 1 < searchLimit then (nextPos - 1) else (searchLimit)
+                    def ipLimit = math.min(nextPos - 1, searchLimit)
                     def maxInserts = if isLazy2 then (32) else (16)
                     var ins = 0
                     while ip <= ipLimit and ins < maxInserts do (
@@ -695,7 +697,7 @@ def estimateTableBits = fn (counts: array of int, maxSym: int, accLog: int, prob
         if c > 0 then (
             def p = probs.get(s)
             def absP = if p == -1 then (1) else (p)
-            def bitsPerSym = accLog - common.highestBit32(absP)
+            def bitsPerSym = accLog - math.highestBit(absP)
             totalBits += c * bitsPerSym
         )
         s += 1
@@ -768,7 +770,7 @@ def chooseSeqMode = fn (
     # or when seqCount >= 16 so custom distribution can beat predefined).
     if bestTable == null or seqCount >= 16 then (
         def norm = fse.normalizeCounts(counts, seqCount, maxSym, maxAccLog)
-        def hdrBuf = common.ByteBuf(32)
+        def hdrBuf = bin.ByteBuf(32)
         fse.writeFseHeader(norm.probs, norm.numSymbols, norm.accuracyLog, hdrBuf)
         def hdrBytes = hdrBuf.toBytes()
         def fseCost = hdrBytes.size() * 8 + estimateTableBits(counts, maxSym, norm.accuracyLog, norm.probs)
@@ -789,7 +791,7 @@ def chooseSeqMode = fn (
 export def encodeSequencesSection = fn (
     store: SeqStore,
     seqState: mut EncoderSeqState,
-    out: mut common.ByteBuf
+    out: mut bin.ByteBuf
 ): void -> (
     def n = store.seqCount
     if n == 0 then (
@@ -803,7 +805,7 @@ export def encodeSequencesSection = fn (
         out.writeByte(n & 255)
     ) else (
         out.writeByte(255)
-        out.writeU16LE(n - 32512)
+        out.writeI16LE(n - 32512)
     )
 
     def llCodes = array of int (n)

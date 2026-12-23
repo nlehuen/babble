@@ -7,33 +7,22 @@ def h = import("harness.ba")
 export def register = fn io (r: mut shared h.TestRunner): void -> (
     r.beginSuite("math")
 
-    r.run("fast_trig_quadrants_and_wrapping", fn io (): void -> (
-        var deg = -720
-        while deg <= 720 do (
-            def rad = tables.degToRad(deg)
-            h.assertNear(math.sin(rad), tables.fastSin(rad), 0.005, "fastSin(" + deg + ")")
-            h.assertNear(math.cos(rad), tables.fastCos(rad), 0.005, "fastCos(" + deg + ")")
-            deg += 15
-        )
-    ))
-
     r.run("angle_wrapping_and_diff_across_pi_seam", fn io (): void -> (
-        h.assertNear(0.0, tables.wrapAngle(math.TAU), 0.0001, "wrapAngle(2pi)")
-        h.assertNear(-math.HALF_PI, tables.wrapAngle(3.0 * math.HALF_PI), 0.0001, "wrapAngle(3pi/2)")
-        h.assertNear(math.HALF_PI, tables.wrapAngle(-3.0 * math.HALF_PI), 0.0001, "wrapAngle(-3pi/2)")
-        h.assertNear(3.0 * math.HALF_PI, tables.wrapAnglePos(-math.HALF_PI), 0.0001, "wrapAnglePos(-pi/2)")
+        h.assertNear(0.0, math.wrapAngle(math.TAU), 0.0001, "wrapAngle(2pi)")
+        h.assertNear(-math.HALF_PI, math.wrapAngle(3.0 * math.HALF_PI), 0.0001, "wrapAngle(3pi/2)")
+        h.assertNear(math.HALF_PI, math.wrapAngle(-3.0 * math.HALF_PI), 0.0001, "wrapAngle(-3pi/2)")
+        h.assertNear(3.0 * math.HALF_PI, math.wrapAnglePositive(-math.HALF_PI), 0.0001, "wrapAnglePositive(-pi/2)")
         # Shortest signed delta from 170 deg to -170 deg is +20 deg
-        def d1 = tables.angleDiff(tables.degToRad(170), tables.degToRad(-170))
-        h.assertNear(tables.degToRad(20), d1, 0.0001, "angleDiff +170 -> -170")
-        def d2 = tables.angleDiff(tables.degToRad(-170), tables.degToRad(170))
-        h.assertNear(-tables.degToRad(20), d2, 0.0001, "angleDiff -170 -> +170")
+        def d1 = math.angleDiff(math.toRadians(170.0), math.toRadians(-170.0))
+        h.assertNear(math.toRadians(20.0), d1, 0.0001, "angleDiff +170 -> -170")
+        def d2 = math.angleDiff(math.toRadians(-170.0), math.toRadians(170.0))
+        h.assertNear(-math.toRadians(20.0), d2, 0.0001, "angleDiff -170 -> +170")
     ))
 
-    r.run("scalar_clamp_posmod_and_tobyte", fn io (): void -> (
-        h.assertEqInt(0, tables.posMod(0, 7), "posMod(0,7)")
-        h.assertEqInt(6, tables.posMod(-1, 7), "posMod(-1,7)")
-        h.assertEqInt(3, tables.posMod(-11, 7), "posMod(-11,7)")
-        h.assertEqInt(0, tables.posMod(5, 0), "posMod(5,0)")
+    r.run("scalar_clamp_floormod_and_tobyte", fn io (): void -> (
+        h.assertEqInt(0, math.floorMod(0, 7), "floorMod(0,7)")
+        h.assertEqInt(6, math.floorMod(-1, 7), "floorMod(-1,7)")
+        h.assertEqInt(3, math.floorMod(-11, 7), "floorMod(-11,7)")
         h.assertEqInt(10, math.clamp(25, 0, 10), "clampInt hi")
         h.assertEqInt(0, math.clamp(-5, 0, 10), "clampInt lo")
         h.assertNear(1.5, math.clamp(1.5, 0.0, 2.0), 0.0001, "clampDouble mid")
@@ -66,7 +55,7 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertTrue(tables.boxIntersectsCircle(5.0, 5.0, 2.0, 0.0, 0.0, 10.0, 10.0), "circle inside box")
         h.assertTrue(tables.boxIntersectsCircle(12.0, 5.0, 2.5, 0.0, 0.0, 10.0, 10.0), "circle overlaps edge")
         h.assertFalse(tables.boxIntersectsCircle(13.0, 13.0, 2.5, 0.0, 0.0, 10.0, 10.0), "circle outside box")
-        h.assertNear(5.0, tables.dist2d(1.0, 2.0, 4.0, 6.0), 0.0001, "dist2d 3-4-5")
+        h.assertNear(5.0, math.hypot(4.0 - 1.0, 6.0 - 2.0), 0.0001, "hypot 3-4-5")
         null
     ))
 

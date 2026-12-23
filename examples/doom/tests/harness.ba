@@ -2,6 +2,7 @@
 # Supports suite grouping, --filter, --list, --verbose, --dump-ppm, typed assertions,
 # deterministic FNV-1a framebuffer checksums, and a recording HostPlatform mock.
 
+def collections = import("std/collections")
 def io = import("std/io")
 def math = import("std/math")
 def game = import("../ui/game.ba")
@@ -109,19 +110,15 @@ export def assertThrows = fn (body: fn (): void, msg: string): void -> (
 )
 
 export def countDistinctColors = fn (pixels: array of byte): int -> (
-    def seen = array of bool (256)
+    def seen = collections.BitSet(256)
     for i in 0..<pixels.size() do (
-        seen.at(pixels.at(i).toUnsignedInt()) = true
+        seen.set(pixels.at(i).toUnsignedInt())
     )
-    var total = 0
-    for c in 0..<256 do (
-        if seen.at(c) then (total += 1)
-    )
-    total
+    seen.cardinality()
 )
 
 export def snapshotPixels = fn (pixels: array of byte, len: int): mut unique array of byte -> (
-    def n = if len < pixels.size() then (len) else (pixels.size())
+    def n = math.min(len, pixels.size())
     pixels.sliceLen(0, n).toArray()
 )
 

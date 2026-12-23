@@ -382,6 +382,14 @@ export def BitSet = class (initialBits: int = 64) (
         )
         out
     )
+) static (
+    def of = fn (bits: int...): mut unique BitSet -> (
+        def out = this(64)
+        for b in bits do (
+            out.set(b)
+        )
+        out
+    )
 )
 
 export def LruCache of (K, V) = class (cap: int) (
@@ -492,6 +500,157 @@ export def LruCache of (K, V) = class (cap: int) (
         this.count = 0
         this.head = -1
         this.tail = -1
-        null
+    )
+)
+
+# Unboxed growable primitive int buffer (BIP083-D5).
+export def IntBuf = class (initialCapacity: int = 16) (
+    private var buf: mut array of int = array of int (if initialCapacity < 8 then (8) else (initialCapacity))
+    private var len: int = 0
+
+    def ensure = fn mut (extra: int): void -> (
+        if extra < 0 then (throw exception("Negative extra capacity: " + extra))
+        def needed = this.len + extra
+        if needed <= this.buf.size() then (return)
+        var newCap = this.buf.size() * 2
+        if newCap < needed then (newCap = needed)
+        this.buf = this.buf.copyOf(newCap)
+    )
+
+    def size = fn nothrow (): int -> (this.len)
+    def isEmpty = fn nothrow (): bool -> (this.len == 0)
+
+    def clear = fn mut nothrow (): void -> (
+        this.len = 0
+    )
+
+    def push = fn mut (v: int): void -> (
+        this.ensure(1)
+        this.buf.set(this.len, v)
+        this.len += 1
+    )
+
+    def get = fn (idx: int): int -> (
+        if idx < 0 or idx >= this.len then (throw exception("IntBuf index out of bounds: " + idx))
+        this.buf.get(idx)
+    )
+
+    def set = fn mut (idx: int, v: int): void -> (
+        if idx < 0 or idx >= this.len then (throw exception("IntBuf index out of bounds: " + idx))
+        this.buf.set(idx, v)
+    )
+
+    def toArray = fn (): mut unique array of int -> (
+        this.buf.copyOf(this.len)
+    )
+)
+
+# Unboxed growable primitive short buffer (BIP083-D5).
+export def ShortBuf = class (initialCapacity: int = 16) (
+    private var buf: mut array of short = array of short (if initialCapacity < 8 then (8) else (initialCapacity))
+    private var len: int = 0
+
+    def ensure = fn mut (extra: int): void -> (
+        if extra < 0 then (throw exception("Negative extra capacity: " + extra))
+        def needed = this.len + extra
+        if needed <= this.buf.size() then (return)
+        var newCap = this.buf.size() * 2
+        if newCap < needed then (newCap = needed)
+        this.buf = this.buf.copyOf(newCap)
+    )
+
+    def size = fn nothrow (): int -> (this.len)
+    def isEmpty = fn nothrow (): bool -> (this.len == 0)
+
+    def clear = fn mut nothrow (): void -> (
+        this.len = 0
+    )
+
+    def push = fn mut (v: short): void -> (
+        this.ensure(1)
+        this.buf.set(this.len, v)
+        this.len += 1
+    )
+
+    def get = fn (idx: int): short -> (
+        if idx < 0 or idx >= this.len then (throw exception("ShortBuf index out of bounds: " + idx))
+        this.buf.get(idx)
+    )
+
+    def set = fn mut (idx: int, v: short): void -> (
+        if idx < 0 or idx >= this.len then (throw exception("ShortBuf index out of bounds: " + idx))
+        this.buf.set(idx, v)
+    )
+
+    def toArray = fn (): mut unique array of short -> (
+        this.buf.copyOf(this.len)
+    )
+)
+
+# Single-threaded integer-indexed slot arena with free-list recycling (BIP083-D5).
+export def HandleTable of T = class (initialCapacity: int = 16) (
+    private var slots: mut array of (colList.Box? of T) = (array of (colList.Box? of T))(if initialCapacity < 8 then (8) else (initialCapacity))
+    private var alive: mut array of bool = array of bool (if initialCapacity < 8 then (8) else (initialCapacity))
+    private var freeList: mut array of int = array of int (if initialCapacity < 8 then (8) else (initialCapacity))
+    private var freeLen: int = 0
+    private var highWater: int = 0
+    private var count: int = 0
+
+    private def grow = fn mut (): void -> (
+        def newCap = this.slots.size() * 2
+        def nextSlots = (array of (colList.Box? of T))(newCap)
+        for i in 0..<this.highWater do (nextSlots.set(i, this.slots.get(i)))
+        this.slots = nextSlots
+        this.alive = this.alive.copyOf(newCap)
+        this.freeList = this.freeList.copyOf(newCap)
+    )
+
+    def size = fn nothrow (): int -> (this.count)
+    def isEmpty = fn nothrow (): bool -> (this.count == 0)
+
+    def alloc = fn mut (value: T): int -> (
+        var id = -1
+        if this.freeLen > 0 then (
+            this.freeLen -= 1
+            id = this.freeList.get(this.freeLen)
+        ) else (
+            if this.highWater >= this.slots.size() then (this.grow())
+            id = this.highWater
+            this.highWater += 1
+        )
+        this.slots.set(id, colList.Box(value))
+        this.alive.set(id, true)
+        this.count += 1
+        id
+    )
+
+    def isValid = fn (id: int): bool -> (
+        id >= 0 and id < this.highWater and this.alive.get(id)
+    )
+
+    def get = fn (id: int): T? -> (
+        if id < 0 or id >= this.highWater or not this.alive.get(id) then (return null)
+        this.slots.get(id)!.value
+    )
+
+    def remove = fn mut (id: int): T? -> (
+        if id < 0 or id >= this.highWater or not this.alive.get(id) then (return null)
+        def prev = this.slots.get(id)!.value
+        this.slots.set(id, null)
+        this.alive.set(id, false)
+        this.freeList.set(this.freeLen, id)
+        this.freeLen += 1
+        this.count -= 1
+        prev
+    )
+
+    def clear = fn mut (): void -> (
+        for i in 0..<this.highWater do (
+            this.slots.set(i, null)
+            this.alive.set(i, false)
+        )
+        this.freeLen = 0
+        this.highWater = 0
+        this.count = 0
     )
 )

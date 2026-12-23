@@ -378,10 +378,10 @@ public class ZstdEdgeCasesAndCoverageTestCase {
     public void xxhashOneShotMatchesReferenceVectors() throws Exception {
         Launcher launcher =
                 Launcher.open(BabbleZstd.class.getClassLoader(), new StringWriter(), List.of());
-        Module xxhashMod = launcher.loadModule("zstd/xxhash.ba");
-        Callable xxh64 = (Callable) Members.select(xxhashMod, "xxh64", "xxhash");
-        Callable xxh64Low32 = (Callable) Members.select(xxhashMod, "xxh64Low32", "xxhash");
-        Callable stateCtor = (Callable) Members.select(xxhashMod, "Xxh64State", "xxhash");
+        Module xxhashMod = launcher.loadModule("std/hash");
+        Callable xxh64 = (Callable) Members.select(xxhashMod, "xxh64", "hash");
+        Callable xxh64Low32 = (Callable) Members.select(xxhashMod, "xxh64Low32", "hash");
+        Callable stateCtor = (Callable) Members.select(xxhashMod, "Xxh64", "hash");
         ScriptRuntime rt = new ScriptRuntime(null, null, null);
 
         // Official XXH64 test vectors:
@@ -408,7 +408,7 @@ public class ZstdEdgeCasesAndCoverageTestCase {
                 ((Number)
                                 xxh64Low32.call(
                                         rt,
-                                        new Object[] {shortBuf, 0, shortBuf.length},
+                                        new Object[] {shortBuf, 0, shortBuf.length, 0L},
                                         null,
                                         null))
                         .intValue();
@@ -432,7 +432,7 @@ public class ZstdEdgeCasesAndCoverageTestCase {
                 ((Number) xxh64.call(rt, new Object[] {longBuf, 0, longBuf.length, 0L}, null, null))
                         .longValue();
         int lowLong =
-                ((Number) xxh64Low32.call(rt, new Object[] {longBuf, 0, -1}, null, null))
+                ((Number) xxh64Low32.call(rt, new Object[] {longBuf, 0, -1, 0L}, null, null))
                         .intValue();
         assertEquals((int) fullLong, lowLong);
 

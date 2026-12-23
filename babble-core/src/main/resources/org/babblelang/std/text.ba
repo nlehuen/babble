@@ -17,16 +17,7 @@ export def StringBuilder = class (initialCapacity: int = 16) (
         if needed <= this.buf.size() then (return)
         var nextCap: int = this.buf.size() * 2
         if nextCap < needed then (nextCap = needed)
-        def next = array of char (nextCap)
-        def old = this.buf
-        def n = this.len
-        var i: int = 0
-        while i < n do (
-            next.set(i, old.get(i))
-            i += 1
-        )
-        this.buf = next
-        null
+        this.buf = this.buf.copyOf(nextCap)
     )
 
     def length = fn nothrow (): int -> (this.len)
@@ -34,14 +25,12 @@ export def StringBuilder = class (initialCapacity: int = 16) (
 
     def clear = fn mut nothrow (): void -> (
         this.len = 0
-        null
     )
 
     def appendChar = fn mut (c: char): void -> (
         this.ensure(1)
         this.buf.set(this.len, c)
         this.len += 1
-        null
     )
 
     def append = fn mut (s: string): void -> (
@@ -57,7 +46,62 @@ export def StringBuilder = class (initialCapacity: int = 16) (
             )
             this.len = base + n
         )
-        null
+    )
+
+    def appendSlice = fn mut (s: string, start: int, end: int): void -> (
+        if start < 0 or end < start or end > s.length() then (
+            throw exception("Invalid appendSlice range: " + start + ".." + end)
+        )
+        def n = end - start
+        if n > 0 then (
+            this.ensure(n)
+            def dst = this.buf
+            def base = this.len
+            for i in 0..<n do (
+                dst.set(base + i, s.charAt(start + i))
+            )
+            this.len = base + n
+        )
+    )
+
+    def appendRepeat = fn mut (c: char, count: int): void -> (
+        if count <= 0 then (return)
+        this.ensure(count)
+        def dst = this.buf
+        def base = this.len
+        for i in 0..<count do (
+            dst.set(base + i, c)
+        )
+        this.len = base + count
+    )
+
+    def appendInt = fn mut (v: int): void -> (
+        this.append(formatInt(v, 10))
+    )
+
+    def appendLong = fn mut (v: long): void -> (
+        this.append(formatLong(v, 10))
+    )
+
+    def appendDouble = fn mut (v: double): void -> (
+        this.append("" + v)
+    )
+
+    def appendBool = fn mut (b: bool): void -> (
+        this.append(if b then ("true") else ("false"))
+    )
+
+    def appendCodePoint = fn mut (cp: int): void -> (
+        if cp < 0 or cp > 0x10_FFFF then (
+            throw exception("Invalid Unicode code point: " + cp)
+        )
+        if cp < 0x1_0000 then (
+            this.appendChar(char(cp))
+        ) else (
+            def u = cp - 0x1_0000
+            this.appendChar(char(0xD800 + (u >>> 10)))
+            this.appendChar(char(0xDC00 + (u & 0x3FF)))
+        )
     )
 
     def appendLine = fn mut (s: string = ""): void -> (
@@ -74,6 +118,8 @@ export def stringBuilder = fn (initialCapacity: int = 16): mut unique StringBuil
 
 # ASCII and whitespace character predicates (zero Unicode table overhead)
 export def isAsciiDigit = fn nothrow (c: char): bool -> (c >= '0' and c <= '9')
+export def isAsciiBinDigit = fn nothrow (c: char): bool -> (c == '0' or c == '1')
+export def isAsciiOctDigit = fn nothrow (c: char): bool -> (c >= '0' and c <= '7')
 export def isAsciiLower = fn nothrow (c: char): bool -> (c >= 'a' and c <= 'z')
 export def isAsciiUpper = fn nothrow (c: char): bool -> (c >= 'A' and c <= 'Z')
 export def isAsciiAlpha = fn nothrow (c: char): bool -> (isAsciiLower(c) or isAsciiUpper(c))
@@ -81,12 +127,53 @@ export def isAsciiAlnum = fn nothrow (c: char): bool -> (isAsciiAlpha(c) or isAs
 export def isAsciiHexDigit = fn nothrow (c: char): bool -> (
     isAsciiDigit(c) or (c >= 'a' and c <= 'f') or (c >= 'A' and c <= 'F')
 )
+export def isNewline = fn nothrow (c: char): bool -> (c == '\n' or c == '\r')
 export def isWhitespace = fn nothrow (c: char): bool -> (
     c == ' ' or c == '\t' or c == '\n' or c == '\r' or c == '\f'
 )
 
-def digitValue = fn nothrow (c: char): int -> (
-    if c >= '0' and c <= '9' then (int(c) - 48) else if c >= 'a' and c <= 'z' then (int(c) - 87) else if c >= 'A' and c <= 'Z' then (int(c) - 55) else (-1)
+export def toAsciiUpper = overload (
+    fn axiom pure nothrow threadsafe (c: char): char -> (if c >= 'a' and c <= 'z' then (char(int(c) - 32)) else (c)),
+    fn (s: string): string -> (
+        def n = s.length()
+        var changed = false
+        for i in 0..<n do (
+            def c = s.charAt(i)
+            if c >= 'a' and c <= 'z' then (changed = true; break)
+        )
+        if not changed then (return s)
+        def out = array of char (n)
+        for i in 0..<n do (
+            def c = s.charAt(i)
+            out.set(i, if c >= 'a' and c <= 'z' then (char(int(c) - 32)) else (c))
+        )
+        fromChars(out, 0, n)
+    )
+)
+
+export def toAsciiLower = overload (
+    fn axiom pure nothrow threadsafe (c: char): char -> (if c >= 'A' and c <= 'Z' then (char(int(c) + 32)) else (c)),
+    fn (s: string): string -> (
+        def n = s.length()
+        var changed = false
+        for i in 0..<n do (
+            def c = s.charAt(i)
+            if c >= 'A' and c <= 'Z' then (changed = true; break)
+        )
+        if not changed then (return s)
+        def out = array of char (n)
+        for i in 0..<n do (
+            def c = s.charAt(i)
+            out.set(i, if c >= 'A' and c <= 'Z' then (char(int(c) + 32)) else (c))
+        )
+        fromChars(out, 0, n)
+    )
+)
+
+export def digitValue = fn nothrow (c: char, radix: int = 36): int -> (
+    if radix < 2 or radix > 36 then (return -1)
+    def d = if c >= '0' and c <= '9' then (int(c) - 48) else if c >= 'a' and c <= 'z' then (int(c) - 87) else if c >= 'A' and c <= 'Z' then (int(c) - 55) else (-1)
+    if d >= radix then (-1) else (d)
 )
 
 # UTF-8 encoding and decoding
@@ -322,6 +409,253 @@ export def parseBool = fn nothrow (s: string): bool? -> (
     if s == "true" then (true) else if s == "false" then (false) else (null)
 )
 
+export def parseUnsignedLong = fn axiom pure nothrow threadsafe (s: string, radix: int = 10): long? -> (
+    if radix < 2 or radix > 36 then (return null)
+    def n = s.length()
+    if n == 0 then (return null)
+    var i: int = 0
+    if s.charAt(0) == '+' then (i = 1)
+    if i >= n then (return null)
+    def rLong = long(radix)
+    # Unsigned 64-bit overflow check using signed-shifted comparison
+    var acc: long = 0L
+    def maxDiv: long = if radix == 16 then (0x0FFF_FFFF_FFFF_FFFFL) else if radix == 10 then (1844674407370955161L) else if radix == 2 then (0x7FFF_FFFF_FFFF_FFFFL) else if radix == 8 then (0x1FFF_FFFF_FFFF_FFFFL) else (
+        # Exact unsigned division of 0xFFFF_FFFF_FFFF_FFFFL by radix
+        def hi = (0x7FFF_FFFF_FFFF_FFFFL // rLong) * 2L
+        def rem = (0x7FFF_FFFF_FFFF_FFFFL % rLong) * 2L + 1L
+        hi + (rem // rLong)
+    )
+    def maxMod: long = -1L - maxDiv * rLong
+    def signBit: long = -9223372036854775807L - 1L
+    while i < n do (
+        def d = digitValue(s.charAt(i), radix)
+        if d < 0 then (return null)
+        def accU = acc ^ signBit
+        def maxDivU = maxDiv ^ signBit
+        if accU > maxDivU or (acc == maxDiv and long(d) > maxMod) then (return null)
+        acc = acc * rLong + long(d)
+        i += 1
+    )
+    acc
+)
+
+export def parseUnsignedInt = fn axiom pure nothrow threadsafe (s: string, radix: int = 10): int? -> (
+    def v = parseUnsignedLong(s, radix)
+    if v == null then (return null)
+    if (v >>> 32) != 0L then (return null)
+    int.wrap(v)
+)
+
+# Wasm-portable IEEE-754 hexadecimal floating-point parser (e.g. "0x1.8p1", "-0x1.fp-3")
+export def parseHexDouble = fn axiom pure nothrow threadsafe (s: string): double? -> (
+    def trimmed = s.trim()
+    def n = trimmed.length()
+    if n < 4 then (return null)
+    var i = 0
+    var neg = false
+    if trimmed.charAt(0) == '-' then (
+        neg = true
+        i = 1
+    ) else if trimmed.charAt(0) == '+' then (
+        i = 1
+    )
+    if i + 2 >= n or trimmed.charAt(i) != '0' or (trimmed.charAt(i + 1) != 'x' and trimmed.charAt(i + 1) != 'X') then (
+        return null
+    )
+    i += 2
+    var sawDot = false
+    var sawDigit = false
+    var sig: long = 0L
+    var sigBits: int = 0
+    var binExp: int = 0
+    var sticky: bool = false
+    while i < n do (
+        def c = trimmed.charAt(i)
+        if c == 'p' or c == 'P' then (
+            i += 1
+            break
+        ) else if c == '.' then (
+            if sawDot then (return null)
+            sawDot = true
+            i += 1
+        ) else (
+            def d = digitValue(c, 16)
+            if d < 0 then (return null)
+            sawDigit = true
+            if sig == 0L and d == 0 then (
+                if sawDot then (binExp -= 4)
+            ) else if sigBits < 60 then (
+                sig = (sig << 4) | long(d)
+                sigBits += 4
+                if sawDot then (binExp -= 4)
+            ) else (
+                if d != 0 then (sticky = true)
+                if not sawDot then (binExp += 4)
+            )
+            i += 1
+        )
+    )
+    if not sawDigit or i >= n then (return null)
+    def expParsed = parseInt(trimmed.substring(i), 10)
+    if expParsed == null then (return null)
+    if sig == 0L then (return if neg then (-0.0) else (0.0))
+    # Normalize sig so top bit is at position 55 (53 mantissa bits + guard + round + sticky)
+    def lz = java.lang.Long.numberOfLeadingZeros(sig)
+    def shift = lz - 8
+    var exp2 = binExp + expParsed + (63 - lz)
+    if shift > 0 then (
+        sig = sig << shift
+    ) else if shift < 0 then (
+        def drop = -shift
+        if (sig & ((1L << drop) - 1L)) != 0L then (sticky = true)
+        sig = sig >>> drop
+    )
+    if sticky then (sig = sig | 1L)
+    if exp2 > 1023 then (return if neg then (-1.0 / 0.0) else (1.0 / 0.0))
+    var biasedExp: long = 0L
+    var mantissa: long = 0L
+    if exp2 >= -1022 then (
+        # Round-to-nearest-even from bit 3
+        def low3 = sig & 7L
+        var rounded = sig >>> 3
+        if low3 > 4L or (low3 == 4L and (rounded & 1L) != 0L) then (
+            rounded += 1L
+            if rounded == (1L << 53) then (
+                rounded = rounded >>> 1
+                exp2 += 1
+            )
+        )
+        if exp2 > 1023 then (return if neg then (-1.0 / 0.0) else (1.0 / 0.0))
+        biasedExp = long(exp2 + 1023)
+        mantissa = rounded & 0x000F_FFFF_FFFF_FFFFL
+    ) else (
+        # Subnormal
+        def subShift = -1022 - exp2 + 3
+        if subShift >= 57 then (return if neg then (-0.0) else (0.0))
+        def remMask = (1L << subShift) - 1L
+        def halfBit = 1L << (subShift - 1)
+        def rem = sig & remMask
+        var rounded = sig >>> subShift
+        if rem > halfBit or (rem == halfBit and (rounded & 1L) != 0L) then (
+            rounded += 1L
+        )
+        if rounded == (1L << 52) then (
+            biasedExp = 1L
+            mantissa = 0L
+        ) else (
+            biasedExp = 0L
+            mantissa = rounded
+        )
+    )
+    def bits = (if neg then (-9223372036854775807L - 1L) else (0L)) | (biasedExp << 52) | mantissa
+    java.lang.Double.longBitsToDouble(bits)
+)
+
+# Splitting, trimming, affixes, and tabs
+export def split = fn (s: string, sep: string): mut unique list of string -> (
+    def out = list of string ()
+    def n = s.length()
+    def sepLen = sep.length()
+    if sepLen == 0 then (
+        for i in 0..<n do (out.add(string(s.charAt(i))))
+        return out
+    )
+    var start = 0
+    while true do (
+        def idx = s.indexOf(sep, start)
+        if idx < 0 then (
+            out.add(s.substring(start))
+            break
+        )
+        out.add(s.substring(start, idx))
+        start = idx + sepLen
+    )
+    out
+)
+
+export def splitLines = fn (s: string): mut unique list of string -> (
+    def out = list of string ()
+    def n = s.length()
+    var start = 0
+    var i = 0
+    while i < n do (
+        def c = s.charAt(i)
+        if c == '\n' or c == '\r' then (
+            out.add(s.substring(start, i))
+            if c == '\r' and i + 1 < n and s.charAt(i + 1) == '\n' then (i += 1)
+            start = i + 1
+        )
+        i += 1
+    )
+    out.add(s.substring(start))
+    out
+)
+
+export def normalizeNewlines = fn (s: string): string -> (
+    if s.indexOf("\r") < 0 then (return s)
+    def n = s.length()
+    def sb = StringBuilder(n)
+    var runStart = 0
+    var i = 0
+    while i < n do (
+        if s.charAt(i) == '\r' then (
+            if i > runStart then (sb.appendSlice(s, runStart, i))
+            sb.appendChar('\n')
+            if i + 1 < n and s.charAt(i + 1) == '\n' then (i += 1)
+            runStart = i + 1
+        )
+        i += 1
+    )
+    if runStart < n then (sb.appendSlice(s, runStart, n))
+    sb.toString()
+)
+
+export def trimStart = fn (s: string): string -> (
+    def n = s.length()
+    var i = 0
+    while i < n and isWhitespace(s.charAt(i)) do (i += 1)
+    if i == 0 then (s) else (s.substring(i))
+)
+
+export def trimEnd = fn (s: string): string -> (
+    var end = s.length()
+    while end > 0 and isWhitespace(s.charAt(end - 1)) do (end -= 1)
+    if end == s.length() then (s) else (s.substring(0, end))
+)
+
+export def trimEndHorizontal = fn (s: string): string -> (
+    var end = s.length()
+    while end > 0 and (s.charAt(end - 1) == ' ' or s.charAt(end - 1) == '\t') do (end -= 1)
+    if end == s.length() then (s) else (s.substring(0, end))
+)
+
+export def stripPrefix = fn (s: string, prefix: string): string? -> (
+    if s.startsWith(prefix) then (s.substring(prefix.length())) else (null)
+)
+
+export def stripSuffix = fn (s: string, suffix: string): string? -> (
+    if s.endsWith(suffix) then (s.substring(0, s.length() - suffix.length())) else (null)
+)
+
+export def expandTabs = fn (s: string, tabWidth: int = 4): string -> (
+    if tabWidth <= 0 or s.indexOf("\t") < 0 then (return s)
+    def n = s.length()
+    def sb = StringBuilder(n)
+    var col = 0
+    for i in 0..<n do (
+        def c = s.charAt(i)
+        if c == '\t' then (
+            def spaces = tabWidth - (col % tabWidth)
+            sb.appendRepeat(' ', spaces)
+            col += spaces
+        ) else (
+            sb.appendChar(c)
+            if c == '\n' or c == '\r' then (col = 0) else (col += 1)
+        )
+    )
+    sb.toString()
+)
+
 # Formatting and string utilities
 export def join = fn (items: Iterable of string, sep: string): string -> (
     def sb = StringBuilder()
@@ -334,9 +668,160 @@ export def join = fn (items: Iterable of string, sep: string): string -> (
     sb.toString()
 )
 
-export def repeat = fn (s: string, n: int): string -> (
-    if n <= 0 or s.isEmpty() then (return "")
-    s.repeat(n)
+export def joinToString = overload (
+    fn of T io (items: Iterable of T, sep: string = ", ", prefix: string = "", suffix: string = ""): string -> (
+        def sb = StringBuilder()
+        sb.append(prefix)
+        var first: bool = true
+        for item in items do (
+            if not first then (sb.append(sep))
+            sb.append("" + item)
+            first = false
+        )
+        sb.append(suffix)
+        sb.toString()
+    ),
+    fn of T calling transform (
+        items: Iterable of T,
+        transform: fn (borrowed T): string,
+        sep: string = ", ",
+        prefix: string = "",
+        suffix: string = ""
+    ): string -> (
+        def sb = StringBuilder()
+        sb.append(prefix)
+        var first: bool = true
+        for item in items do (
+            if not first then (sb.append(sep))
+            sb.append(transform(item))
+            first = false
+        )
+        sb.append(suffix)
+        sb.toString()
+    )
+)
+
+export def repeat = overload (
+    fn (s: string, n: int): string -> (if n <= 0 or s.isEmpty() then ("") else (s.repeat(n))),
+    fn (c: char, n: int): string -> (
+        if n <= 0 then (return "")
+        def chars = array of char (n)
+        chars.fill(c)
+        fromChars(chars, 0, n)
+    )
+)
+
+export def formatLong = fn (n: long, radix: int = 10): string -> (
+    if radix < 2 or radix > 36 then (throw exception("Invalid radix: " + radix))
+    if n == 0L then (return "0")
+    def digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    def tmp = array of char (65)
+    var count: int = 0
+    def neg = n < 0L
+    def rLong = long(radix)
+    var v: long = n
+    if neg then (
+        if v == -9223372036854775807L - 1L then (
+            def half = v >>> 1
+            def qHalf = half // rLong
+            def rem = int(((half % rLong) << 1) + (v & 1L))
+            tmp.set(0, digits.charAt(rem % radix))
+            count = 1
+            v = (qHalf << 1) + long(rem // radix)
+        ) else (
+            v = -v
+        )
+    )
+    while v > 0L do (
+        tmp.set(count, digits.charAt(int(v % rLong)))
+        count += 1
+        v = v // rLong
+    )
+    def total = if neg then (count + 1) else (count)
+    def out = array of char (total)
+    var pos = 0
+    if neg then (
+        out.set(0, '-')
+        pos = 1
+    )
+    var i = count - 1
+    while i >= 0 do (
+        out.set(pos, tmp.get(i))
+        pos += 1
+        i -= 1
+    )
+    fromChars(out, 0, total)
+)
+
+export def formatInt = fn (n: int, radix: int = 10): string -> (
+    formatLong(long(n), radix)
+)
+
+def formatHexLong = fn (n: long, width: int = 0, upper: bool = false): string -> (
+    def alphabet = if upper then ("0123456789ABCDEF") else ("0123456789abcdef")
+    def tmp = array of char (16)
+    var v = n
+    var count = 0
+    if v == 0L then (
+        tmp.set(0, '0')
+        count = 1
+    ) else (
+        while v != 0L do (
+            tmp.set(count, alphabet.charAt(int(v & 15L)))
+            count += 1
+            v = v >>> 4
+        )
+    )
+    def pad = if width > count then (width - count) else (0)
+    def out = array of char (pad + count)
+    for i in 0..<pad do (out.set(i, '0'))
+    var pos = pad
+    var i = count - 1
+    while i >= 0 do (
+        out.set(pos, tmp.get(i))
+        pos += 1
+        i -= 1
+    )
+    fromChars(out, 0, pad + count)
+)
+
+export def formatHex = overload (
+    fn (n: int, width: int = 0, upper: bool = false): string -> (formatHexLong(n.toUnsignedLong(), width, upper)),
+    fn (n: long, width: int = 0, upper: bool = false): string -> (formatHexLong(n, width, upper))
+)
+
+export def formatFixed = fn (value: double, decimals: int): string -> (
+    if java.lang.Double.isNaN(value) then (return "NaN")
+    if java.lang.Double.isInfinite(value) then (return if value < 0.0 then ("-Infinity") else ("Infinity"))
+    def dec = if decimals < 0 then (0) else if decimals > 12 then (12) else (decimals)
+    var scale = 1.0
+    for _ in 0..<dec do (scale *= 10.0)
+    def neg = value < 0.0
+    def absVal = if neg then (-value) else (value)
+    def scaled = java.lang.Math.round(absVal * scale)
+    def intScale = long(scale)
+    def whole = scaled // intScale
+    def frac = scaled % intScale
+    def sb = StringBuilder()
+    if neg and scaled != 0L then (sb.appendChar('-'))
+    sb.appendLong(whole)
+    if dec > 0 then (
+        sb.appendChar('.')
+        sb.append(padLeft(formatLong(frac, 10), dec, '0'))
+    )
+    sb.toString()
+)
+
+export def formatBytes = fn (bytes: long): string -> (
+    def neg = bytes < 0L
+    def absB = if neg then (-bytes) else (bytes)
+    def prefix = if neg then ("-") else ("")
+    if absB < 1024L then (return prefix + formatLong(absB, 10) + " B")
+    def d = double(absB)
+    if absB < 1048576L then (return prefix + formatFixed(d / 1024.0, 1) + " KiB")
+    if absB < 1073741824L then (return prefix + formatFixed(d / 1048576.0, 1) + " MiB")
+    if absB < 1099511627776L then (return prefix + formatFixed(d / 1073741824.0, 2) + " GiB")
+    prefix + formatFixed(d / 1099511627776.0, 2) + " TiB"
 )
 
 export def padLeft = fn (s: string, width: int, pad: char = ' '): string -> (
@@ -503,4 +988,158 @@ export def decodeBase64 = fn (s: string): mut unique array? of byte -> (
         i += 4
     )
     out
+)
+
+# Incremental streaming UTF-8 decoder with strict continuation-byte validation (BIP083-D3).
+export def Utf8Decoder = class () (
+    private var buf: mut array of byte = array of byte (32)
+    private var len: int = 0
+
+    private def ensure = fn mut (extra: int): void -> (
+        def needed = this.len + extra
+        if needed <= this.buf.size() then (return)
+        var newCap = this.buf.size() * 2
+        if newCap < needed then (newCap = needed)
+        this.buf = this.buf.copyOf(newCap)
+    )
+
+    def pendingCount = fn nothrow (): int -> (this.len)
+
+    def clear = fn mut nothrow (): void -> (
+        this.len = 0
+    )
+
+    def pushByte = fn mut (b: byte): void -> (
+        this.ensure(1)
+        this.buf.set(this.len, b)
+        this.len += 1
+    )
+
+    def pushBytes = fn mut (src: array of byte, offset: int = 0, len: int = -1): void -> (
+        def actualLen = if len < 0 then (src.size() - offset) else (len)
+        if offset < 0 or actualLen < 0 or offset + actualLen > src.size() then (
+            throw exception("Invalid UTF-8 byte slice")
+        )
+        if actualLen == 0 then (return)
+        this.ensure(actualLen)
+        src.copyTo(this.buf, this.len, offset, actualLen)
+        this.len += actualLen
+    )
+
+    def drain = fn mut (): string -> (
+        if this.len == 0 then (return "")
+        var validEnd = 0
+        var i = 0
+        while i < this.len do (
+            def b0 = this.buf.getU8(i)
+            if b0 < 0x80 then (
+                i += 1
+                validEnd = i
+            ) else (
+                def need = if (b0 & 0xE0) == 0xC0 then (2) else if (b0 & 0xF0) == 0xE0 then (3) else if (b0 & 0xF8) == 0xF0 then (4) else (1)
+                if need == 1 then (
+                    # Invalid leading byte: emit replacement immediately
+                    i += 1
+                    validEnd = i
+                ) else (
+                    # Check whether available bytes already fail continuation validation
+                    var badAt = -1
+                    var k = 1
+                    while k < need and i + k < this.len do (
+                        if (this.buf.getU8(i + k) & 0xC0) != 0x80 then (
+                            badAt = k
+                            break
+                        )
+                        k += 1
+                    )
+                    if badAt > 0 then (
+                        i += 1
+                        validEnd = i
+                    ) else if i + need > this.len then (
+                        break
+                    ) else (
+                        i += need
+                        validEnd = i
+                    )
+                )
+            )
+        )
+        if validEnd == 0 then (return "")
+        def decoded = decodeUtf8Lossy(this.buf, 0, validEnd)
+        def rem = this.len - validEnd
+        if rem > 0 then (
+            this.buf.copyTo(this.buf, 0, validEnd, rem)
+        )
+        this.len = rem
+        decoded
+    )
+
+    def flush = fn mut (): string -> (
+        if this.len == 0 then (return "")
+        def decoded = decodeUtf8Lossy(this.buf, 0, this.len)
+        this.len = 0
+        decoded
+    )
+)
+
+# Lightweight character cursor for lexical/tokenizer scanning (BIP083-D3).
+export def StringScanner = class (
+    private def src: string
+) (
+    private var idx: int = 0
+
+    def pos = fn nothrow (): int -> (this.idx)
+    def length = fn nothrow (): int -> (this.src.length())
+    def remaining = fn nothrow (): int -> (this.src.length() - this.idx)
+    def eof = fn nothrow (): bool -> (this.idx >= this.src.length())
+
+    def peek = fn (): char -> (
+        this.src.charAt(this.idx)
+    )
+
+    def peekAt = fn (offset: int): char? -> (
+        def p = this.idx + offset
+        if p < 0 or p >= this.src.length() then (null) else (this.src.charAt(p))
+    )
+
+    def advance = fn mut (): char -> (
+        def c = this.src.charAt(this.idx)
+        this.idx += 1
+        c
+    )
+
+    def skip = fn mut (n: int): void -> (
+        if n > 0 then (
+            this.idx += n
+            if this.idx > this.src.length() then (this.idx = this.src.length())
+        )
+    )
+
+    def startsWith = fn (prefix: string): bool -> (
+        def pLen = prefix.length()
+        if this.idx + pLen > this.src.length() then (return false)
+        for i in 0..<pLen do (
+            if this.src.charAt(this.idx + i) != prefix.charAt(i) then (return false)
+        )
+        true
+    )
+
+    def takeWhile = fn mut calling pred (pred: fn (char): bool): string -> (
+        def start = this.idx
+        def n = this.src.length()
+        while this.idx < n and pred(this.src.charAt(this.idx)) do (
+            this.idx += 1
+        )
+        this.src.substring(start, this.idx)
+    )
+
+    def takeWhileMax = fn mut calling pred (maxLen: int, pred: fn (char): bool): string -> (
+        def start = this.idx
+        def n = this.src.length()
+        def limit = if maxLen < 0 or start + maxLen > n then (n) else (start + maxLen)
+        while this.idx < limit and pred(this.src.charAt(this.idx)) do (
+            this.idx += 1
+        )
+        this.src.substring(start, this.idx)
+    )
 )

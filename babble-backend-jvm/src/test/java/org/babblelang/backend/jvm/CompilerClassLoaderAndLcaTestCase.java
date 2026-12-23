@@ -304,6 +304,22 @@ public class CompilerClassLoaderAndLcaTestCase {
     }
 
     @Test
+    public void testScriptClassLoaderShadowsParentAotClassesInSession() throws Exception {
+        ClassLoader parent =
+                new NamedLoader(
+                        CompilerClassLoaderAndLcaTestCase.class.getClassLoader(),
+                        Map.of("babble.std.FakeMod", emptyPublicClass("babble/std/FakeMod")));
+        ScriptClassLoader dep =
+                new ScriptClassLoader(
+                        parent,
+                        Map.of("babble.std.FakeMod", emptyPublicClass("babble/std/FakeMod")));
+        CompositeClassLoader composite = new CompositeClassLoader(parent, List.of(dep));
+
+        Assertions.assertSame(dep, dep.loadClass("babble.std.FakeMod").getClassLoader());
+        Assertions.assertSame(dep, composite.loadClass("babble.std.FakeMod").getClassLoader());
+    }
+
+    @Test
     public void testArgumentsRequireAndRejectLeftoversHelpers() {
         org.babblelang.runtime.jvm.Arguments.require("ok", "x");
         Assertions.assertThrows(

@@ -133,3 +133,104 @@ assert(redir.read(array of byte (4)) == 0)
 assert(failsNet(fn io () -> (netMod.http.open(netMod.HttpRequest("GET", "bad-url")))))
 ss.close()
 ```
+
+## Loopback HTTP redirect following, cross-origin Authorization stripping, and redirect loop guard (`BIP083-D6`)
+
+```babble
+# babble large="tests 302/303 redirect following, cross-origin Authorization header stripping, and >10 hop redirect loop protection"
+def ss1 = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+def ss2 = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+def url1 = "http://127.0.0.1:" + string(ss1.getLocalPort())
+def url2 = "http://127.0.0.1:" + string(ss2.getLocalPort())
+
+def readReq = fn io (sock: mut shared java.net.Socket): string -> (
+    def buf = array of byte (1024)
+    def n = sock.getInputStream().read(buf, 0, 1024)
+    if n <= 0 then ("") else (text.decodeUtf8Lossy(buf, 0, n))
+)
+
+# 1. Cross-origin (different port) 303 redirect strips Authorization and switches POST -> GET
+def t1 = java.lang.Thread(fn io (): null -> (
+    def s = ss1.accept()
+    readReq(s)
+    def out = s.getOutputStream()
+    out.write(text.encodeUtf8("HTTP/1.1 303 See Other\r\nLocation: " + url2 + "/final\r\nConnection: close\r\n\r\n"))
+    out.flush(); s.close(); null
+))
+def t2 = java.lang.Thread(fn io (): null -> (
+    def s = ss2.accept()
+    def reqText = readReq(s)
+    def hasAuth = text.toAsciiLower(reqText).indexOf("authorization:") >= 0
+    def isGet = reqText.startsWith("GET /final")
+    def body = (if isGet then ("GET") else ("OTHER")) + "|" + (if hasAuth then ("AUTH") else ("NOAUTH"))
+    def out = s.getOutputStream()
+    out.write(text.encodeUtf8("HTTP/1.1 200 OK\r\nContent-Length: " + string(body.length()) + "\r\nConnection: close\r\n\r\n" + body))
+    out.flush(); s.close(); null
+))
+t1.start(); t2.start()
+def hdrs = map of (string, string) ()
+hdrs.put("Authorization", "Bearer secret")
+hdrs.put("Range", "bytes=0-10")
+def resp = netMod.http.send(netMod.HttpRequest("POST", url1 + "/start", freeze(hdrs), "payload", true, 5000))
+t1.join(); t2.join()
+assert(resp.status == 200 and resp.text() == "GET|NOAUTH")
+
+# 2. >10 redirect hops throws NetError
+def tLoop = java.lang.Thread(fn io (): null -> (
+    for _ in 0..<11 do (
+        def s = ss1.accept()
+        readReq(s)
+        def out = s.getOutputStream()
+        out.write(text.encodeUtf8("HTTP/1.1 302 Found\r\nLocation: /loop\r\nConnection: close\r\n\r\n"))
+        out.flush(); s.close()
+    )
+    null
+))
+tLoop.start()
+assert(failsNet(fn io () -> (netMod.http.get(url1 + "/loop"))))
+tLoop.join()
+
+# 3. 302 without Location returns the 302 response directly; 302 with invalid Location throws NetError; 302 POST -> GET
+def tNoLoc = java.lang.Thread(fn io (): null -> (
+    def s = ss1.accept()
+    readReq(s)
+    def out = s.getOutputStream()
+    out.write(text.encodeUtf8("HTTP/1.1 302 Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
+    out.flush(); s.close(); null
+))
+tNoLoc.start()
+def rNoLoc = netMod.http.get(url1 + "/noloc")
+tNoLoc.join()
+assert(rNoLoc.status == 302)
+
+def tBadLoc = java.lang.Thread(fn io (): null -> (
+    def s = ss1.accept()
+    readReq(s)
+    def out = s.getOutputStream()
+    out.write(text.encodeUtf8("HTTP/1.1 302 Found\r\nLocation: http://bad:99999/x\r\nConnection: close\r\n\r\n"))
+    out.flush(); s.close(); null
+))
+tBadLoc.start()
+assert(failsNet(fn io () -> (netMod.http.get(url1 + "/badloc"))))
+tBadLoc.join()
+
+def t302Post = java.lang.Thread(fn io (): null -> (
+    def s1 = ss1.accept()
+    readReq(s1)
+    def o1 = s1.getOutputStream()
+    o1.write(text.encodeUtf8("HTTP/1.1 302 Found\r\nLocation: /after302\r\nConnection: close\r\n\r\n"))
+    o1.flush(); s1.close()
+    def s2 = ss1.accept()
+    def req2 = readReq(s2)
+    def body = if req2.startsWith("GET /after302") then ("GET_OK") else ("BAD")
+    def o2 = s2.getOutputStream()
+    o2.write(text.encodeUtf8("HTTP/1.1 200 OK\r\nContent-Length: " + string(body.length()) + "\r\nConnection: close\r\n\r\n" + body))
+    o2.flush(); s2.close(); null
+))
+t302Post.start()
+def r302 = netMod.http.send(netMod.HttpRequest("POST", url1 + "/post302", map(), "body", true, 5000))
+t302Post.join()
+assert(r302.status == 200 and r302.text() == "GET_OK")
+
+ss1.close(); ss2.close()
+```

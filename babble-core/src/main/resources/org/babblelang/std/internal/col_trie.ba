@@ -18,7 +18,9 @@ export def Trie of V = interface extends Iterable of (colList.MapEntry of (strin
     def entriesWithPrefix: fn (prefix: string): Iterable of (colList.MapEntry of (string, V))
     def keysWithPrefix: fn (prefix: string): Iterable of string
     def longestPrefixOf: fn (text: string): colList.MapEntry? of (string, V)
+    def longestPrefixAt: fn (text: string, offset: int): colList.MapEntry? of (string, V)
     def commonPrefixesOf: fn (text: string): Iterable of (colList.MapEntry of (string, V))
+    def commonPrefixesAt: fn (text: string, offset: int): Iterable of (colList.MapEntry of (string, V))
 )
 
 export def MutableTrie of V = interface extends Trie of V (
@@ -580,18 +582,21 @@ export def DaTrie of V = class (
         tc.newKeyIterable(this.entriesWithPrefix(prefix))
     )
 
-    def longestPrefixOf = fn (text: string): colList.MapEntry? of (string, V) -> (
+    def longestPrefixAt = fn (text: string, offset: int): colList.MapEntry? of (string, V) -> (
+        if offset < 0 or offset > text.length() then (
+            throw exception("Offset out of bounds: " + offset)
+        )
         if this.entryCount == 0 then (return null)
         def cap = this.base.size()
         var bestEnd = -1
         var bestTid = -1
         def rootTerm = this.base.get(tc.ROOT) + tc.TERM_CODE
         if rootTerm < cap and this.check.get(rootTerm) == tc.ROOT then (
-            bestEnd = 0
+            bestEnd = offset
             bestTid = -this.base.get(rootTerm) - 1
         )
         var s = tc.ROOT
-        var ci = 0
+        var ci = offset
         def n = text.length()
         while ci < n do (
             def u = int(text.charAt(ci))
@@ -625,10 +630,14 @@ export def DaTrie of V = class (
             )
         )
         if bestEnd < 0 then (return null)
-        colList.MapEntry(text.substring(0, bestEnd), this.tailVals.get(bestTid)!.value)
+        colList.MapEntry(text.substring(offset, bestEnd), this.tailVals.get(bestTid)!.value)
     )
 
-    def commonPrefixesOf = fn (text: string): Iterable of (colList.MapEntry of (string, V)) -> (
+    def longestPrefixOf = fn (text: string): colList.MapEntry? of (string, V) -> (
+        this.longestPrefixAt(text, 0)
+    )
+
+    def commonPrefixesAt = fn (text: string, offset: int): Iterable of (colList.MapEntry of (string, V)) -> (
         tc.newCommonPrefixIterable(
             this.base,
             this.check,
@@ -638,8 +647,13 @@ export def DaTrie of V = class (
             this.tailVals,
             text,
             this.modCnt,
-            this.modCnt.value
+            this.modCnt.value,
+            offset
         )
+    )
+
+    def commonPrefixesOf = fn (text: string): Iterable of (colList.MapEntry of (string, V)) -> (
+        this.commonPrefixesAt(text, 0)
     )
 
     def put = fn mut (key: string, value: V): V? -> (

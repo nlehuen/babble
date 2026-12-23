@@ -1,6 +1,8 @@
 # Internal Layer 2: Portable core definitions for std/sys (BIP051-D2, BIP051-D15, BIP051-D23).
 # Zero host dependencies; safe on JVM, wasm-js, and wasm-bare.
 
+def text = import("std/text")
+
 export def SysErrorKind = enum (
     def PERMISSION_DENIED
     def NOT_FOUND
@@ -142,8 +144,18 @@ def splitMix64Next = fn (state: long): long -> (
     z ^ (z >>> 31)
 )
 
+# Shared PRNG interface implemented by both Rng (Xoshiro256**) and Lcg32 (BIP083-D6).
+export def Random = interface (
+    def nextInt: fn mut (): int
+    def nextIntBound: fn mut (bound: int): int
+    def nextDouble: fn mut (): double
+    def nextFloat: fn mut (): float
+    def nextBool: fn mut (): bool
+    def nextRange: fn mut (minVal: double, maxVal: double): double
+)
+
 # Pure deterministic Xoshiro256** PRNG (BIP051-I5, uses BIP051-I0 64-bit bitwise ops)
-export def Rng = class (seed: long = -7046029254386353131L) (
+export def Rng = class (seed: long = -7046029254386353131L) implements Random (
     private var s0: long = 0L
     private var s1: long = 0L
     private var s2: long = 0L
@@ -185,6 +197,10 @@ export def Rng = class (seed: long = -7046029254386353131L) (
         double(this.nextLong() >>> 11) * (1.0 / 9007199254740992.0)
     )
 
+    def nextFloat = fn mut (): float -> (
+        float(this.nextLong() >>> 40) * (1.0f / 16777216.0f)
+    )
+
     def nextBool = fn mut (): bool -> ((this.nextLong() & 1L) != 0L)
 
     def nextRange = fn mut (minVal: double, maxVal: double): double -> (
@@ -199,8 +215,7 @@ export def Rng = class (seed: long = -7046029254386353131L) (
             var v = this.nextLong()
             var k = 0
             while k < 8 and i < n do (
-                def rawByte = int(v & 255L)
-                out.set(i, byte(if rawByte >= 128 then (rawByte - 256) else (rawByte)))
+                out.set(i, byte.wrap(int.wrap(v)))
                 v = v >>> 8
                 i += 1
                 k += 1
@@ -211,10 +226,15 @@ export def Rng = class (seed: long = -7046029254386353131L) (
 )
 
 # Deterministic 32-bit LCG PRNG matching examples/raytracer/core/rng.ba bit-for-bit (BIP051-D23).
-export def Lcg32 = class (private var seed: int = 1337) (
+export def Lcg32 = class (private var seed: int = 1337) implements Random (
     def nextInt = fn mut (): int -> (
         this.seed = this.seed * 1664525 + 1013904223
         this.seed
+    )
+
+    def nextIntBound = fn mut (bound: int): int -> (
+        if bound <= 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Bound must be positive"))
+        (this.nextInt() >>> 1) % bound
     )
 
     def nextDouble = fn mut (): double -> (
@@ -227,8 +247,22 @@ export def Lcg32 = class (private var seed: int = 1337) (
         u / 2147483648.0
     )
 
+    def nextFloat = fn mut (): float -> (
+        float(this.nextInt() >>> 8) * (1.0f / 16777216.0f)
+    )
+
+    def nextBool = fn mut (): bool -> (
+        (this.nextInt() & 1) != 0
+    )
+
     def nextRange = fn mut (minVal: double, maxVal: double): double -> (
         minVal + (maxVal - minVal) * this.nextDouble()
+    )
+
+    def getState = fn nothrow (): int -> (this.seed)
+
+    def reset = fn mut nothrow (newSeed: int): void -> (
+        this.seed = newSeed
     )
 ) static (
     def forRow = fn (seed: int, row: int): mut unique Lcg32 -> (
@@ -238,4 +272,22 @@ export def Lcg32 = class (private var seed: int = 1337) (
         rng.nextInt()
         rng
     )
+)
+
+export def resolveCacheDir = fn (appName: string, osName: string, home: string?, xdgCache: string?, localAppData: string?): string? -> (
+    if xdgCache != null and xdgCache.length() > 0 then (
+        return xdgCache + "/" + appName
+    )
+    def osLower = text.toAsciiLower(osName)
+    if osLower.indexOf("mac") >= 0 or osLower.indexOf("darwin") >= 0 then (
+        if home != null and home.length() > 0 then (return home + "/Library/Caches/" + appName)
+        return null
+    )
+    if osLower.indexOf("win") >= 0 then (
+        if localAppData != null and localAppData.length() > 0 then (return localAppData + "/" + appName)
+        if home != null and home.length() > 0 then (return home + "/AppData/Local/" + appName)
+        return null
+    )
+    if home != null and home.length() > 0 then (return home + "/.cache/" + appName)
+    null
 )

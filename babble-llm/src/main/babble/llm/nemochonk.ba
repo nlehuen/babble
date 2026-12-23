@@ -9,6 +9,7 @@
 #   - Clamped Squared-ReLU (`relu(16 * tanh(x / 16))^2`) dense FFNs and shortcut latent MoE
 #     (512 MXFP4 routed experts with top-10 sigmoid + load-balancing bias + shared expert)
 
+def collections = import("std/collections")
 def io = import("std/io")
 def math = import("std/math")
 def par = import("std/parallel")
@@ -1019,41 +1020,8 @@ def selectIndexerTopK = fn (
         )
     )
 
-    # Sort selected indices ascending (heapsort, O(k log k)) for deterministic summation order
-    def n = k
-    var start = (n // 2) - 1
-    while start >= 0 do (
-        var root = start
-        while 2 * root + 1 < n do (
-            var child = 2 * root + 1
-            if child + 1 < n and heapIdx.get(child) < heapIdx.get(child + 1) then (child = child + 1)
-            if heapIdx.get(root) < heapIdx.get(child) then (
-                def tmp = heapIdx.get(root)
-                heapIdx.set(root, heapIdx.get(child))
-                heapIdx.set(child, tmp)
-                root = child
-            ) else (break)
-        )
-        start = start - 1
-    )
-    var end = n - 1
-    while end > 0 do (
-        def tmp = heapIdx.get(end)
-        heapIdx.set(end, heapIdx.get(0))
-        heapIdx.set(0, tmp)
-        var root = 0
-        while 2 * root + 1 < end do (
-            var child = 2 * root + 1
-            if child + 1 < end and heapIdx.get(child) < heapIdx.get(child + 1) then (child = child + 1)
-            if heapIdx.get(root) < heapIdx.get(child) then (
-                def t2 = heapIdx.get(root)
-                heapIdx.set(root, heapIdx.get(child))
-                heapIdx.set(child, t2)
-                root = child
-            ) else (break)
-        )
-        end = end - 1
-    )
+    # Sort selected indices ascending for deterministic summation order
+    collections.sortArray(heapIdx)
     freeze(heapIdx)
 )
 

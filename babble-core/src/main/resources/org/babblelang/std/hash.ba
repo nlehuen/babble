@@ -1,9 +1,9 @@
-# Internal XXH64 checksum implementation (RFC 8878 §3.1.1, BIP060-I1).
-# Pure portable Babble importing only std/math.
+# Layer 1: Pure Portable Non-Cryptographic Hashing (XXH64) (BIP083-D2).
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
 
-def math = import("std/math")
+def rotl64 = fn nothrow (x: long, k: int): long -> (java.lang.Long.rotateLeft(x, k))
 
-# XXH64 primes as 64-bit unsigned hex literals (BIP069-D8)
+# XXH64 primes (64-bit unsigned hex literals, BIP069-D8)
 def PRIME64_1: long = 0x9E37_79B1_85EB_CA87L
 def PRIME64_2: long = 0xC2B2_AE3D_27D4_EB4FL
 def PRIME64_3: long = 0x1656_67B1_9E37_79F9L
@@ -11,7 +11,7 @@ def PRIME64_4: long = 0x85EB_CA77_C2B2_AE63L
 def PRIME64_5: long = 0x27D4_EB2F_1656_67C5L
 
 def round = fn nothrow (acc: long, input: long): long -> (
-    math.rotateLeft(acc + input * PRIME64_2, 31) * PRIME64_1
+    rotl64(acc + input * PRIME64_2, 31) * PRIME64_1
 )
 
 def mergeRound = fn nothrow (acc: long, val: long): long -> (
@@ -31,36 +31,39 @@ def finalizeTail = fn (h0: long, buf: array of byte, off: int, len: int): long -
     def end = off + len
     while p + 8 <= end do (
         def k1 = round(0L, buf.getI64LE(p))
-        h = math.rotateLeft(h ^ k1, 27) * PRIME64_1 + PRIME64_4
+        h = rotl64(h ^ k1, 27) * PRIME64_1 + PRIME64_4
         p += 8
     )
     if p + 4 <= end then (
-        h = math.rotateLeft(h ^ (buf.getI32LE(p).toUnsignedLong() * PRIME64_1), 23) * PRIME64_2 + PRIME64_3
+        h = rotl64(h ^ (buf.getI32LE(p).toUnsignedLong() * PRIME64_1), 23) * PRIME64_2 + PRIME64_3
         p += 4
     )
     while p < end do (
-        h = math.rotateLeft(h ^ (long(buf.getU8(p)) * PRIME64_5), 11) * PRIME64_1
+        h = rotl64(h ^ (long(buf.getU8(p)) * PRIME64_5), 11) * PRIME64_1
         p += 1
     )
     avalanche(h)
 )
 
-export def Xxh64State = class (
-    private def seed: long = 0L
+# Streaming XXH64 hasher (RFC 8878 §3.1.1).
+export def Xxh64 = class (
+    initialSeed: long = 0L
 ) (
-    private var v1: long = this.seed + PRIME64_1 + PRIME64_2
-    private var v2: long = this.seed + PRIME64_2
-    private var v3: long = this.seed
-    private var v4: long = this.seed - PRIME64_1
+    private var seed: long = initialSeed
+    private var v1: long = initialSeed + PRIME64_1 + PRIME64_2
+    private var v2: long = initialSeed + PRIME64_2
+    private var v3: long = initialSeed
+    private var v4: long = initialSeed - PRIME64_1
     private var totalLen: long = 0L
     private def buf: mut array of byte = array of byte (32)
     private var bufLen: int = 0
 
-    def reset = fn mut (): void -> (
-        this.v1 = this.seed + PRIME64_1 + PRIME64_2
-        this.v2 = this.seed + PRIME64_2
-        this.v3 = this.seed
-        this.v4 = this.seed - PRIME64_1
+    def reset = fn mut (newSeed: long = this.seed): void -> (
+        this.seed = newSeed
+        this.v1 = newSeed + PRIME64_1 + PRIME64_2
+        this.v2 = newSeed + PRIME64_2
+        this.v3 = newSeed
+        this.v4 = newSeed - PRIME64_1
         this.totalLen = 0L
         this.bufLen = 0
     )
@@ -72,14 +75,15 @@ export def Xxh64State = class (
         this.v4 = round(this.v4, data.getI64LE(off + 24))
     )
 
-    def update = fn mut (data: array of byte, off: int, len: int): void -> (
-        if len <= 0 then (return)
-        this.totalLen += long(len)
+    def update = fn mut (data: array of byte, off: int = 0, len: int = -1): void -> (
+        def actualLen = if len < 0 then (data.size() - off) else (len)
+        if actualLen <= 0 then (return)
+        this.totalLen += long(actualLen)
         var p = off
-        def end = off + len
-        if this.bufLen + len < 32 then (
-            data.copyTo(this.buf, this.bufLen, p, len)
-            this.bufLen += len
+        def end = off + actualLen
+        if this.bufLen + actualLen < 32 then (
+            data.copyTo(this.buf, this.bufLen, p, actualLen)
+            this.bufLen += actualLen
             return
         )
         if this.bufLen > 0 then (
@@ -102,7 +106,7 @@ export def Xxh64State = class (
 
     def digest = fn (): long -> (
         var h = if this.totalLen >= 32L then (
-            var acc = math.rotateLeft(this.v1, 1) + math.rotateLeft(this.v2, 7) + math.rotateLeft(this.v3, 12) + math.rotateLeft(this.v4, 18)
+            var acc = rotl64(this.v1, 1) + rotl64(this.v2, 7) + rotl64(this.v3, 12) + rotl64(this.v4, 18)
             acc = mergeRound(acc, this.v1)
             acc = mergeRound(acc, this.v2)
             acc = mergeRound(acc, this.v3)
@@ -119,6 +123,7 @@ export def Xxh64State = class (
     )
 )
 
+# One-shot XXH64 hash over a byte slice.
 export def xxh64 = fn (data: array of byte, off: int = 0, len: int = -1, seed: long = 0L): long -> (
     def actualLen = if len < 0 then (data.size() - off) else (len)
     var p = off
@@ -135,7 +140,7 @@ export def xxh64 = fn (data: array of byte, off: int = 0, len: int = -1, seed: l
             v4 = round(v4, data.getI64LE(p + 24))
             p += 32
         )
-        var acc = math.rotateLeft(v1, 1) + math.rotateLeft(v2, 7) + math.rotateLeft(v3, 12) + math.rotateLeft(v4, 18)
+        var acc = rotl64(v1, 1) + rotl64(v2, 7) + rotl64(v3, 12) + rotl64(v4, 18)
         acc = mergeRound(acc, v1)
         acc = mergeRound(acc, v2)
         acc = mergeRound(acc, v3)
@@ -147,6 +152,6 @@ export def xxh64 = fn (data: array of byte, off: int = 0, len: int = -1, seed: l
     finalizeTail(h, data, p, end - p)
 )
 
-export def xxh64Low32 = fn (data: array of byte, off: int = 0, len: int = -1): int -> (
-    int.wrap(xxh64(data, off, len, 0L))
+export def xxh64Low32 = fn (data: array of byte, off: int = 0, len: int = -1, seed: long = 0L): int -> (
+    int.wrap(xxh64(data, off, len, seed))
 )

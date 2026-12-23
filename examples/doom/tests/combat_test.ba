@@ -1,5 +1,6 @@
 # Unit & scenario tests for examples/doom/play/combat.ba (BIP080).
 
+def math = import("std/math")
 def tables = import("../math/tables.ba")
 def wad = import("../wad/wad.ba")
 def assets = import("../wad/assets.ba")
@@ -312,7 +313,7 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         )
         h.assertTrue(player.health < 100, "Charging Lost Soul from 160 units deals impact damage (hp=" + player.health + ")")
         h.assertFalse(ls.skullFly, "Lost Soul exits skullFly on player impact")
-        h.assertTrue(tables.dist2d(ls.x, ls.y, player.x, player.y) >= ls.radius + t.PLAYER_RADIUS - 2.0, "Lost Soul does not trap player inside hitbox")
+        h.assertTrue(math.hypot(player.x - ls.x, player.y - ls.y) >= ls.radius + t.PLAYER_RADIUS - 2.0, "Lost Soul does not trap player inside hitbox")
 
         # Part B: E1M8 Baron death lowers tag 666 sector floor
         def lumps = list of mb.LumpEntry ()

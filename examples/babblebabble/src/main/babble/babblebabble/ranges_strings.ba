@@ -601,7 +601,7 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
         )
         case "split" then (
             def delim = (args.get(0) as vals.StringVal).v
-            def parts = vals.splitLiteral(s, delim)
+            def parts = text.split(s, delim)
             def items = list of Val ()
             for p in parts do (
                 items.add(vals.StringVal(p))

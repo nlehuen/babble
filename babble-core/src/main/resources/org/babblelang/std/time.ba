@@ -7,3 +7,14 @@ export def Duration = core.Duration
 export def Instant = core.Instant
 export def Clock = core.Clock
 export def FakeClock = core.FakeClock
+export def Stopwatch = core.Stopwatch
+
+export def stopwatch = fn io (clk: mut shared core.Clock): mut shared core.Stopwatch -> (
+    core.Stopwatch(clk)
+)
+
+export def measure of T = fn io calling f (f: fn io (): shared T, clk: core.Clock): tuple of (shared T, core.Duration) -> (
+    def t0 = clk.now()
+    def res = f()
+    tuple(res, clk.now().since(t0))
+)

@@ -164,6 +164,16 @@ public class StdHostCapabilitiesTestCase {
         Object t1 = invoke(rt, clock, "now");
         Object elapsed = invoke(rt, t1, "since", t0);
         Assertions.assertTrue(((Number) invoke(rt, elapsed, "inNanos")).longValue() >= 0L);
+
+        // BIP083-D6: homeDir, cacheDir, and stopwatch
+        String home = (String) invoke(rt, sys, "homeDir");
+        Assertions.assertNotNull(home);
+        Assertions.assertFalse(home.isEmpty());
+        String cache = (String) invoke(rt, sys, "cacheDir", "babble-test");
+        Assertions.assertNotNull(cache);
+        Assertions.assertTrue(cache.endsWith("babble-test"));
+        Object sw = invoke(rt, time, "stopwatch", clock);
+        Assertions.assertTrue(((Number) invoke(rt, sw, "elapsedMillis")).doubleValue() >= 0.0);
     }
 
     @Test
@@ -294,11 +304,16 @@ public class StdHostCapabilitiesTestCase {
                     def st = io.fs.stat(p)
                     def resp = net.http.get(u)
                     def t0 = time.clock.now()
+                    def sw = time.stopwatch()
                     def rnd = sys.secureRandomBytes(8)
-                    print(txt, "|", st.size, "|", resp.status, "|", resp.text(), "|", rnd.size(), "|", t0.monotonicNanos >= 0L)
+                    def home = sys.homeDir() otherwise ""
+                    def cache = sys.cacheDir("babble-test") otherwise ""
+                    def rawOk = io.rawStdout.write((array of byte)(0), 0, 0) == 0 and io.rawStderr.write((array of byte)(0), 0, 0) == 0
+                    print(txt, "|", st.size, "|", resp.status, "|", resp.text(), "|", rnd.size(), "|", t0.monotonicNanos >= 0L, "|", sw.elapsedMillis() >= 0.0, "|", home.length() > 0, "|", cache.endsWith("babble-test"), "|", rawOk)
                     """;
             String out = runWasmJs(tempDir, script, f.toString(), url);
-            Assertions.assertEquals("from-wasm|9|201|wasm-fetch-ok|8|true", out);
+            Assertions.assertEquals(
+                    "from-wasm|9|201|wasm-fetch-ok|8|true|true|true|true|true", out);
         } finally {
             http.stop(0);
         }

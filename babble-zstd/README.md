@@ -10,7 +10,7 @@
   - Raw, RLE, and Compressed blocks (Raw/RLE/Compressed/Treeless Huffman 1-stream & 4-stream literals, Predefined/RLE/FSE/Repeat sequence modes, repeat offsets, overlapping matches).
   - Compression levels `1..19` across five `CompressionStrategy` tiers (`FAST`, `DFAST`, `GREEDY`, `LAZY`, `LAZY2`), capped at an 8 MiB window (`windowLog <= 23`) with adaptive small-input table scaling.
   - Raw content dictionaries (`rawDictionary`) and formatted RFC 8878 §5 (`0xEC30A437`) dictionaries (`dictionary`) with `libzstd`-compatible `dictId` validation.
-  - XXH64 content checksums (internal `xxhash.ba`) and configurable zip-bomb `maxWindowSize` / `maxOutputSize` limits.
+  - XXH64 content checksums (`std/hash`) and configurable zip-bomb `maxWindowSize` / `maxOutputSize` limits.
 - **Dual-layer streaming API**: zero-allocation caller-buffered `step(...)` / `flushStep(...)` / `finishStep(...)` backpressure core plus ergonomic allocating `feed`/`write`/`flush`/`finish` wrappers.
 - **Three entrypoints**:
   1. **Babble library**: `import("zstd/zstd.ba")` (pre-compiled `.class` + bundled `.ba` resources).

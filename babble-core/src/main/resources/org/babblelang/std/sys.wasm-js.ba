@@ -4,6 +4,7 @@ def core = import("./internal/sys_core.ba")
 def text = import("std/text")
 
 axiom wasm.babble_sys.os_name: fn io (): string!
+axiom wasm.babble_sys.home_dir: fn io (): string?
 axiom wasm.babble_sys.arch_name: fn io (): string!
 axiom wasm.babble_sys.cpu_count: fn io (): int
 axiom wasm.babble_sys.env_get: fn io (name: string!): string?
@@ -23,6 +24,7 @@ export def Process = core.Process
 export def HeapMemoryBuffer = core.HeapMemoryBuffer
 export def SystemAllocator = core.SystemAllocator
 export def BumpArena = core.BumpArena
+export def Random = core.Random
 export def Rng = core.Rng
 export def Lcg32 = core.Lcg32
 
@@ -105,6 +107,14 @@ def loadArgs = fn io (): shared list of string -> (
 export def env: core.Env = JsEnv()
 export def process: core.Process = JsProcess()
 export def args: list of string = loadArgs()
+
+export def homeDir = fn io (): string? -> (
+    wasm.babble_sys.home_dir()
+)
+
+export def cacheDir = fn io (appName: string): string? -> (
+    core.resolveCacheDir(appName, wasm.babble_sys.os_name(), homeDir(), env.get("XDG_CACHE_HOME"), env.get("LOCALAPPDATA"))
+)
 
 export def secureRandomBytes = fn io (n: int): mut unique array of byte -> (
     if n < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))

@@ -13,6 +13,7 @@ export def Process = core.Process
 export def HeapMemoryBuffer = core.HeapMemoryBuffer
 export def SystemAllocator = core.SystemAllocator
 export def BumpArena = core.BumpArena
+export def Random = core.Random
 export def Rng = core.Rng
 export def Lcg32 = core.Lcg32
 
@@ -77,16 +78,20 @@ export def env: core.Env = JvmEnv()
 export def process: core.Process = JvmProcess()
 export def args: list of string = cliArgs.readCliArgs()
 
+export def homeDir = fn io (): string? -> (
+    def h = java.lang.System.getProperty("user.home")
+    if h == null or h.length() == 0 then (null) else (h)
+)
+
+export def cacheDir = fn io (appName: string): string? -> (
+    def osName = java.lang.System.getProperty("os.name") otherwise ""
+    core.resolveCacheDir(appName, osName, homeDir(), env.get("XDG_CACHE_HOME"), env.get("LOCALAPPDATA"))
+)
+
 export def secureRandomBytes = fn io (n: int): mut unique array of byte -> (
     if n < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
     def tmp = array of byte (n)
     def sr = java.security.SecureRandom()
     sr.nextBytes(tmp)
-    def out = array of byte (n)
-    var i = 0
-    while i < n do (
-        out.set(i, tmp.get(i))
-        i += 1
-    )
-    out
+    tmp.copyOf(n)
 )
