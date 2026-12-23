@@ -1,0 +1,253 @@
+# Unit tests for examples/doom/wad/wad.ba and examples/doom/wad/assets.ba (BIP080).
+
+def wad = import("../wad/wad.ba")
+def assets = import("../wad/assets.ba")
+def mb = import("map_builder.ba")
+def h = import("harness.ba")
+
+export def register = fn io (r: mut shared h.TestRunner): void -> (
+    r.beginSuite("wad_assets")
+
+    r.run("le_binary_readers_and_name_normalization", fn io (): void -> (
+        def b = mb.ByteBuf()
+        b.pushU8(200)
+        b.pushI16(-1234)
+        b.pushI16(40000)
+        b.pushI32(0x1234_5678)
+        b.pushName8("e1m1")
+        def bytes = freeze(b.toBytes())
+        h.assertEqInt(200, wad.readU8(bytes, 0), "readU8")
+        h.assertEqInt(-1234, wad.readI16(bytes, 1), "readI16 negative")
+        h.assertEqInt(40000, wad.readU16(bytes, 3), "readU16 > 32767")
+        h.assertEqInt(0x1234_5678, wad.readI32(bytes, 5), "readI32")
+        h.assertEqStr("E1M1", wad.readName8(bytes, 9), "readName8 uppercase")
+        h.assertEqStr("LONGNAME", wad.normalizeName("longname_extra"), "normalizeName truncates at 8")
+        null
+    ))
+
+    r.run("iwad_pwad_parse_and_override_convention", fn io (): void -> (
+        def lumps = list of mb.LumpEntry ()
+        def d1 = array of byte (4)
+        d1.set(0, byte(11))
+        def d2 = array of byte (4)
+        d2.set(0, byte(22))
+        lumps.add(mb.LumpEntry("FOO", freeze(d1)))
+        lumps.add(mb.LumpEntry("FOO", freeze(d2)))
+        def pwad = wad.WadArchive.parse(freeze(mb.assembleWad(false, lumps)))
+        h.assertFalse(pwad.isIwad, "PWAD flag")
+        h.assertEqInt(2, pwad.lumpCount(), "lump count")
+        def found = pwad.find("foo")!
+        h.assertEqInt(1, found.index, "last lump wins")
+        h.assertEqInt(22, wad.readU8(pwad.copyLumpBytes(found), 0), "override lump contents")
+        null
+    ))
+
+    r.run("malformed_wad_rejection_matrix", fn io (): void -> (
+        # Too small
+        h.assertThrows(fn (): void -> (
+            def _ = wad.WadArchive.parse(freeze(array of byte (8)))
+            null
+        ), "reject < 12 bytes")
+
+        # Bad magic
+        h.assertThrows(fn (): void -> (
+            def a = array of byte (12)
+            a.set(0, byte(88))
+            def _ = wad.WadArchive.parse(freeze(a))
+            null
+        ), "reject bad magic")
+
+        # 32-bit overflow numLumps * 16
+        h.assertThrows(fn (): void -> (
+            def b = mb.ByteBuf()
+            b.pushU8(73); b.pushU8(87); b.pushU8(65); b.pushU8(68)
+            b.pushI32(0x1000_0000)
+            b.pushI32(12)
+            def _ = wad.WadArchive.parse(freeze(b.toBytes()))
+            null
+        ), "reject numLumps * 16 int overflow")
+
+        # Negative dirOffset
+        h.assertThrows(fn (): void -> (
+            def b = mb.ByteBuf()
+            b.pushU8(73); b.pushU8(87); b.pushU8(65); b.pushU8(68)
+            b.pushI32(0)
+            b.pushI32(-4)
+            def _ = wad.WadArchive.parse(freeze(b.toBytes()))
+            null
+        ), "reject negative dirOffset")
+
+        # Negative lump size
+        h.assertThrows(fn (): void -> (
+            def b = mb.ByteBuf()
+            b.pushU8(73); b.pushU8(87); b.pushU8(65); b.pushU8(68)
+            b.pushI32(1)
+            b.pushI32(12)
+            b.pushI32(12)
+            b.pushI32(-1)
+            b.pushName8("BAD")
+            def _ = wad.WadArchive.parse(freeze(b.toBytes()))
+            null
+        ), "reject negative lump size")
+
+        # Lump pos + size overflow
+        h.assertThrows(fn (): void -> (
+            def b = mb.ByteBuf()
+            b.pushU8(73); b.pushU8(87); b.pushU8(65); b.pushU8(68)
+            b.pushI32(1)
+            b.pushI32(12)
+            b.pushI32(0x7FFF_FFF0)
+            b.pushI32(64)
+            b.pushName8("OVF")
+            def _ = wad.WadArchive.parse(freeze(b.toBytes()))
+            null
+        ), "reject lump pos+size overflow")
+        null
+    ))
+
+    r.run("decode_patch_standard_tall_and_malformed_fallback", fn io (): void -> (
+        # Standard solid patch
+        def sp = mb.makeSolidPatch(8, 12, -3, -4, 77)
+        def p = assets.decodePatch(sp, 0, sp.size())
+        h.assertEqInt(8, p.width, "patch width")
+        h.assertEqInt(12, p.height, "patch height")
+        h.assertEqInt(-3, p.leftOffset, "leftOffset")
+        h.assertEqInt(-4, p.topOffset, "topOffset")
+        h.assertEqInt(77, int(p.pixels.get(0)), "pixel color")
+
+        # DeePsea tall patch (>254 px tall, column-major pixels[x * h + y])
+        def tpBytes = mb.makeTallPatch(4, 300, 55, 99)
+        def tp = assets.decodePatch(tpBytes, 0, tpBytes.size())
+        h.assertEqInt(300, tp.height, "tall patch height")
+        h.assertEqInt(-1, int(tp.pixels.get(10)), "transparent top")
+        h.assertEqInt(55, int(tp.pixels.get(160)), "first post pixel")
+        h.assertEqInt(99, int(tp.pixels.get(270)), "DeePsea tall post pixel at y=270")
+
+        # Malformed truncated patch must return transparent (-1), never opaque black (0)
+        def bad = assets.decodePatch(freeze(array of byte (4)), 0, 4)
+        h.assertEqInt(-1, int(bad.pixels.get(0)), "malformed patch transparent fallback")
+        null
+    ))
+
+    r.run("pnames_p_start_namespace_precedence_over_flat", fn io (): void -> (
+        def lumps = list of mb.LumpEntry ()
+        lumps.add(mb.LumpEntry("PLAYPAL", mb.makePlaypal()))
+        lumps.add(mb.LumpEntry("COLORMAP", mb.makeColormap()))
+        # Wall patch STEP99 inside P_START..P_END has color 42
+        lumps.add(mb.LumpEntry("P_START", mb.emptyBytes()))
+        lumps.add(mb.LumpEntry("STEP99", mb.makeSolidPatch(16, 16, 0, 0, 42)))
+        lumps.add(mb.LumpEntry("P_END", mb.emptyBytes()))
+        # Later flat with the SAME name STEP99 has color 99 (raw 4096-byte flat, not a patch!)
+        lumps.add(mb.LumpEntry("F_START", mb.emptyBytes()))
+        lumps.add(mb.LumpEntry("STEP99", mb.makeFlat(99, 99)))
+        lumps.add(mb.LumpEntry("F_END", mb.emptyBytes()))
+        def names = list of string ()
+        names.add("STEP99")
+        def widths = list of int ()
+        widths.add(16)
+        def heights = list of int ()
+        heights.add(16)
+        def pids = list of int ()
+        pids.add(0)
+        lumps.add(mb.LumpEntry("PNAMES", mb.makePnames(names)))
+        lumps.add(mb.LumpEntry("TEXTURE1", mb.makeTextureLump(names, widths, heights, pids)))
+
+        def archive = wad.WadArchive.parse(freeze(mb.assembleWad(true, lumps)))
+        def res = assets.Assets.load(archive)
+        def texId = res.findTextureId("STEP99")
+        h.assertTrue(texId >= 0, "STEP99 texture found")
+        def wt = res.getWallTexture(texId)!
+        h.assertEqInt(42, int(wt.pixels.get(0)), "wall texture resolves from P_START..P_END, not shadowed by flat")
+        null
+    ))
+
+    r.run("sprites_8angle_mirrored_and_switch_pairs_and_animations", fn io (): void -> (
+        def lumps = list of mb.LumpEntry ()
+        mb.addBaseAssets(lumps)
+        # Add mirrored 8-angle sprite TESTA1, TESTA2A8, TESTA3A7, TESTA4A6, TESTA5 inside S_START..S_END
+        lumps.add(mb.LumpEntry("S_START", mb.emptyBytes()))
+        lumps.add(mb.LumpEntry("TESTA1", mb.makeSolidPatch(8, 8, 4, 8, 10)))
+        lumps.add(mb.LumpEntry("TESTA2A8", mb.makeSolidPatch(8, 8, 4, 8, 20)))
+        lumps.add(mb.LumpEntry("TESTA3A7", mb.makeSolidPatch(8, 8, 4, 8, 30)))
+        lumps.add(mb.LumpEntry("TESTA4A6", mb.makeSolidPatch(8, 8, 4, 8, 40)))
+        lumps.add(mb.LumpEntry("TESTA5", mb.makeSolidPatch(8, 8, 4, 8, 50)))
+        lumps.add(mb.LumpEntry("S_END", mb.emptyBytes()))
+        # Also test TEXTURE2 loading
+        def t2Names = list of string ()
+        t2Names.add("TEX2ONLY")
+        def t2W = list of int ()
+        t2W.add(64)
+        def t2H = list of int ()
+        t2H.add(128)
+        def t2P = list of int ()
+        t2P.add(0)
+        lumps.add(mb.LumpEntry("TEXTURE2", mb.makeTextureLump(t2Names, t2W, t2H, t2P)))
+
+        def archive = wad.WadArchive.parse(freeze(mb.assembleWad(true, lumps)))
+        def res = assets.Assets.load(archive)
+
+        # Sprite 8-angle mirroring: rot 1 (angle 2) not flipped, rot 7 (angle 8) flipped!
+        h.assertTrue(res.getSpritePatch("TEST", 'A', 1) != null, "rot 1 exists")
+        h.assertFalse(res.isSpriteFlipped("TEST", 'A', 1), "angle 2 not flipped")
+        h.assertTrue(res.isSpriteFlipped("TEST", 'A', 7), "angle 8 is mirrored")
+        h.assertTrue(res.isSpriteFlipped("TEST", 'A', 5), "angle 6 is mirrored")
+        h.assertFalse(res.isSpriteFlipped("TEST", 'A', 4), "angle 5 not flipped")
+
+        # TEXTURE2 loaded
+        h.assertTrue(res.findTextureId("TEX2ONLY") >= 0, "TEXTURE2 loaded")
+
+        # Switch pair SW1COMP <-> SW2COMP
+        def sw1 = res.findTextureId("SW1COMP")
+        def sw2 = res.findTextureId("SW2COMP")
+        h.assertEqInt(sw2, res.toggleSwitch(sw1), "SW1 -> SW2")
+        h.assertEqInt(sw1, res.toggleSwitch(sw2), "SW2 -> SW1")
+
+        # Animated textures & flats cycle every 8 tics
+        def rr1 = res.findTextureId("ROCKRED1")
+        def rr2 = res.findTextureId("ROCKRED2")
+        h.assertEqInt(rr1, res.animatedTextureId(rr1, 0), "ROCKRED tick 0")
+        h.assertEqInt(rr2, res.animatedTextureId(rr1, 8), "ROCKRED tick 8")
+        def bd1 = res.findTextureId("BLODRIP1")
+        def bd2 = res.findTextureId("BLODRIP2")
+        h.assertEqInt(bd2, res.animatedTextureId(bd1, 8), "BLODRIP tick 8")
+        def db1 = res.findTextureId("DBRAIN1")
+        def db2 = res.findTextureId("DBRAIN2")
+        h.assertEqInt(db2, res.animatedTextureId(db1, 8), "DBRAIN tick 8")
+        def swf1 = res.findFlatId("SWATER1")
+        def swf2 = res.findFlatId("SWATER2")
+        h.assertEqInt(swf2, res.animatedFlatId(swf1, 8), "SWATER tick 8")
+        def rrk5 = res.findFlatId("RROCK05")
+        def rrk6 = res.findFlatId("RROCK06")
+        h.assertEqInt(rrk6, res.animatedFlatId(rrk5, 8), "RROCK05 tick 8")
+        null
+    ))
+
+    r.run("dmx_sfx_header_and_padding_stripping", fn io (): void -> (
+        def lumps = list of mb.LumpEntry ()
+        lumps.add(mb.LumpEntry("PLAYPAL", mb.makePlaypal()))
+        lumps.add(mb.LumpEntry("COLORMAP", mb.makeColormap()))
+        lumps.add(mb.LumpEntry("DSVALID", mb.makeSfx(11025, 200)))
+        # Bad format != 3
+        def badFmt = mb.ByteBuf()
+        badFmt.pushI16(9)
+        badFmt.pushI16(11025)
+        badFmt.pushI32(100)
+        var i = 0
+        while i < 100 do (
+            badFmt.pushU8(128)
+            i += 1
+        )
+        lumps.add(mb.LumpEntry("DSBAD", freeze(badFmt.toBytes())))
+
+        def archive = wad.WadArchive.parse(freeze(mb.assembleWad(true, lumps)))
+        def res = assets.Assets.load(archive)
+        def sfx = res.getSfx("DSVALID")!
+        h.assertEqInt(11025, sfx.sampleRate, "DMX sample rate")
+        # 200 samples minus 32 bytes (16 lead + 16 trail DMX pad) = 168
+        h.assertEqInt(168, sfx.pcm.size(), "DMX pad stripped")
+        h.assertTrue(res.getSfx("DSBAD") == null, "non-DMX format rejected")
+        h.assertTrue(res.getSfx("DSMISSING") == null, "missing SFX returns null")
+        null
+    ))
+    null
+)

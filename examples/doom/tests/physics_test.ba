@@ -1,0 +1,406 @@
+# Unit & scenario tests for examples/doom/play/types.ba, map.ba, and physics.ba (BIP080).
+
+def tables = import("../math/tables.ba")
+def wad = import("../wad/wad.ba")
+def assets = import("../wad/assets.ba")
+def t = import("../play/types.ba")
+def m = import("../play/map.ba")
+def spec = import("../play/specials.ba")
+def phys = import("../play/physics.ba")
+def combat = import("../play/combat.ba")
+def mb = import("map_builder.ba")
+def h = import("harness.ba")
+
+def WorldCtx = class (
+    def level: mut shared m.DoomMap,
+    def res: mut shared assets.Assets,
+    def player: mut shared t.Player
+)
+
+def setupWorld = fn (wadBytes: shared array of byte): mut shared WorldCtx -> (
+    def archive = wad.WadArchive.parse(wadBytes)
+    def res = assets.Assets.load(archive)
+    def level = m.loadMap(archive, res, 1, 1, t.Skill.HURT_ME_PLENTY, false)
+    def player = t.Player()
+    player.resetForNewGame(false, false)
+    player.x = level.startX
+    player.y = level.startY
+    player.angle = level.startAngle
+    player.sectorId = level.sectorIdAt(player.x, player.y)
+    def sec = level.sectors.get(player.sectorId)
+    player.z = sec.floorH
+    player.floorZ = sec.floorH
+    player.viewZ = player.z + t.PLAYER_VIEW_HEIGHT
+    WorldCtx(level, res, player)
+)
+
+export def register = fn io (r: mut shared h.TestRunner): void -> (
+    r.beginSuite("physics")
+
+    r.run("check_sight_elevation_sills_and_blocking_walls", fn io (): void -> (
+        # Three-sector map: S0 floor 0..512, S1 sill floor 48..512, S2 floor 0..512
+        def cfg = mb.ThreeSectorCfg()
+        cfg.s0Floor = 0; cfg.s0Ceil = 512
+        cfg.s1Floor = 48; cfg.s1Ceil = 512
+        cfg.s2Floor = 0; cfg.s2Ceil = 512
+        def ctx = setupWorld(mb.buildThreeSectorIwad(cfg, list()))
+        def level = ctx.level
+
+        # Elevation delta |dz| = 240 > 100 must succeed when unobstructed!
+        h.assertTrue(level.checkSight(64.0, 128.0, 0.0, 400.0, 128.0, 240.0), "LOS across dz=240 > 100")
+        # Looking over a 48-unit sill from z=32 to z=320 must succeed
+        h.assertTrue(level.checkSight(160.0, 128.0, 32.0, 460.0, 128.0, 320.0), "LOS over 48-unit sill")
+        # Looking horizontally at z=20 directly into the 48-unit sill must fail
+        h.assertFalse(level.checkSight(64.0, 128.0, 20.0, 400.0, 128.0, 20.0), "LOS blocked by 48-unit sill")
+
+        # Closing S1 ceiling down to floor (closed door) must block LOS
+        level.sectors.get(1).ceilH = 48.0
+        h.assertFalse(level.checkSight(64.0, 128.0, 80.0, 400.0, 128.0, 80.0), "LOS blocked by closed door")
+        null
+    ))
+
+    r.run("map_spawns_ceiling_props_flying_clamp_and_mapped_flag", fn io (): void -> (
+        def cfg = mb.TwoRoomCfg()
+        cfg.fFloor = 0; cfg.fCeil = 96
+        cfg.portalFlags = t.ML_TWOSIDED | t.ML_MAPPED
+        def things = list of mb.ThingSpec ()
+        things.add(mb.ThingSpec(128, 128, 0, 53, 7))    # Ceiling prop (hanging leg, height 52 -> z = 96 - 52 = 44)
+        things.add(mb.ThingSpec(160, 128, 0, 3006, 7))  # Lost Soul (flying, clamped <= ceil - height)
+        def ctx = setupWorld(mb.buildTwoRoomIwad(cfg, things))
+        def level = ctx.level
+
+        h.assertTrue(level.linedefs.get(1).mapped, "ML_MAPPED flag sets ld.mapped=true")
+        var foundHang = false
+        var foundFly = false
+        var i = 0
+        while i < level.mobjs.size() do (
+            def obj = level.mobjs.get(i)
+            if obj.doomedNum == 53 then (
+                foundHang = true
+                h.assertNear(96.0 - obj.height, obj.z, 0.01, "ceiling prop hangs at ceilH - height")
+            ) else if obj.doomedNum == 3006 then (
+                foundFly = true
+                h.assertTrue(obj.z + obj.height <= 96.01, "flying spawn clamped below ceiling")
+            )
+            i += 1
+        )
+        h.assertTrue(foundHang and foundFly, "spawned both ceiling prop and flying monster")
+        null
+    ))
+
+    r.run("player_reset_next_level_and_death_exit", fn io (): void -> (
+        def p = t.Player()
+        p.resetForNewGame(false, false)
+        p.weapons.set(2, true)
+        p.ammo.set(1, 12)
+        p.keys = t.KEY_BLUE_CARD
+        p.damageFlash = 20
+        p.muzzleFlashTics = 4
+        p.computerMap = true
+        p.resetForNextLevel()
+        h.assertTrue(p.weapons.get(2), "live exit preserves weapons")
+        h.assertEqInt(12, p.ammo.get(1), "live exit preserves shells")
+        h.assertEqInt(0, p.keys, "next level clears keys")
+        h.assertEqInt(0, p.damageFlash, "next level clears damageFlash")
+        h.assertEqInt(0, p.muzzleFlashTics, "next level clears muzzleFlashTics")
+        h.assertFalse(p.computerMap, "next level clears computerMap")
+
+        # 0-HP death exit must reset to fresh 100 HP pistol start!
+        p.health = 0
+        p.dead = true
+        p.weapons.set(2, true)
+        p.resetForNextLevel()
+        h.assertFalse(p.dead, "death exit revives player")
+        h.assertEqInt(100, p.health, "death exit restores 100 HP")
+        h.assertFalse(p.weapons.get(2), "death exit strips extra weapons (pistol start)")
+        null
+    ))
+
+    r.run("ledge_edge_on_ground_no_paralysis", fn io (): void -> (
+        # Front sector floor=64, back sector floor=0, splitX=256.
+        # Put player center at x=260 (4 units into lower sector!) so radius 16 still overlaps upper ledge (x<=256)!
+        def cfg = mb.TwoRoomCfg()
+        cfg.splitX = 256
+        cfg.fFloor = 64; cfg.fCeil = 256
+        cfg.bFloor = 0; cfg.bCeil = 256
+        def ctx = setupWorld(mb.buildTwoRoomIwad(cfg, list()))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = spec.SpecialsEngine()
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+        def inp = t.InputState()
+
+        player.x = 260.0
+        player.y = 128.0
+        player.z = 64.0
+        player.floorZ = 64.0
+        player.sectorId = level.sectorIdAt(player.x, player.y)
+        h.assertEqInt(1, player.sectorId, "player center is in lower sector 1")
+
+        # Hold backward (or forward) — player must accelerate cleanly off the ledge edge, NOT stay paralyzed!
+        inp.backward = true
+        var k = 0
+        while k < 10 do (
+            phys.tickPlayer(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+            k += 1
+        )
+        h.assertTrue(player.x < 250.0, "player straddling ledge edge retains ground control: x=" + player.x)
+        null
+    ))
+
+    r.run("diagonal_wall_tangent_sliding", fn io (): void -> (
+        # Pentagon with 45-degree diagonal wall from (128,256) to (256,128).
+        # Walk straight +X into the diagonal wall at y=192: without tangent sliding, x and y would both stop!
+        def lumps = list of mb.LumpEntry ()
+        mb.addBaseAssets(lumps)
+        mb.addDiagonalRoomMap(lumps, "E1M1", list())
+        def ctx = setupWorld(freeze(mb.assembleWad(true, lumps)))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = spec.SpecialsEngine()
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+        def inp = t.InputState()
+
+        player.x = 160.0
+        player.y = 192.0
+        player.angle = 0.0  # facing +X directly toward diagonal wall (x + y = 384 -> at y=192, wall is x=192)
+        inp.forward = true
+        var k = 0
+        while k < 25 do (
+            phys.tickPlayer(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+            k += 1
+        )
+        # Sliding along (128,256)->(256,128) when pushing +X moves player south-east (x > 175, y < 180)
+        h.assertTrue(player.x > 175.0 and player.y < 180.0, "player slides diagonally along 45-deg wall: (" + player.x + "," + player.y + ")")
+        null
+    ))
+
+    r.run("step_up_headroom_and_landing_viewheight_clamp", fn io (): void -> (
+        # Step-up 24 passes, 28 blocks; headroom curZ + height > ceilZ blocks
+        def cfg24 = mb.TwoRoomCfg()
+        cfg24.splitX = 128
+        cfg24.fFloor = 0; cfg24.fCeil = 128
+        cfg24.bFloor = 24; cfg24.bCeil = 128
+        def lvl24 = setupWorld(mb.buildTwoRoomIwad(cfg24, list())).level
+        h.assertTrue(phys.checkPosition(lvl24, 130.0, 128.0, 0.0, 16.0, 56.0, false, -1, false).ok, "24-unit step passes")
+
+        def cfg28 = mb.TwoRoomCfg()
+        cfg28.splitX = 128
+        cfg28.fFloor = 0; cfg28.fCeil = 128
+        cfg28.bFloor = 28; cfg28.bCeil = 128
+        def lvl28 = setupWorld(mb.buildTwoRoomIwad(cfg28, list())).level
+        h.assertFalse(phys.checkPosition(lvl28, 130.0, 128.0, 0.0, 16.0, 56.0, false, -1, false).ok, "28-unit step blocked")
+
+        # Headroom: room B has ceilH = 128, floorH = 0, but actor is falling/flying at curZ = 90 with height 56 -> 90+56=146 > 128!
+        h.assertFalse(phys.checkPosition(lvl24, 130.0, 128.0, 90.0, 16.0, 56.0, false, -1, false).ok, "curZ + height > ceilZ blocked")
+        # noClip bypasses walls
+        h.assertTrue(phys.checkPosition(lvl28, 130.0, 128.0, 0.0, 16.0, 56.0, false, -1, true).ok, "noClip bypasses step")
+
+        # High-velocity landing must clamp viewHeight >= PLAYER_VIEW_HEIGHT * 0.5 (never dip below floor)
+        def ctxBox = setupWorld(mb.buildSingleBoxIwad(256, 0, 512, 192, 0, list()))
+        def lvlBox = ctxBox.level
+        def resBox = ctxBox.res
+        def player = ctxBox.player
+        def specials = spec.SpecialsEngine()
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+        def inp = t.InputState()
+        player.z = 5.0
+        player.vz = -120.0
+        var k = 0
+        while k < 10 do (
+            phys.tickPlayer(lvlBox, resBox, player, inp, specials, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+            h.assertTrue(player.viewHeight >= t.PLAYER_VIEW_HEIGHT * 0.5 - 0.01, "viewHeight clamped on hard landing")
+            k += 1
+        )
+        null
+    ))
+
+    r.run("pickup_z_overlap_and_all_pickup_effects", fn io (): void -> (
+        # Elevated pickup on 64-unit pedestal cannot be collected from floor z=0
+        def cfg = mb.TwoRoomCfg()
+        cfg.splitX = 128
+        cfg.fFloor = 0; cfg.fCeil = 256
+        cfg.bFloor = 64; cfg.bCeil = 256
+        def things = list of mb.ThingSpec ()
+        things.add(mb.ThingSpec(136, 128, 0, 2019, 7))  # Blue armor on z=64 pedestal
+        def ctx = setupWorld(mb.buildTwoRoomIwad(cfg, things))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = spec.SpecialsEngine()
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+        def inp = t.InputState()
+
+        player.x = 112.0  # 24 units horizontally from pedestal item (within pickup XY radius!)
+        player.y = 128.0
+        player.z = 0.0
+        phys.tickPlayer(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+        h.assertEqInt(0, player.armor, "Cannot grab Blue Armor sitting 64 units above player")
+
+        # Now test major pickups at player's Z in a box room
+        def pThings = list of mb.ThingSpec ()
+        pThings.add(mb.ThingSpec(64, 128, 0, 2012, 7))  # Medikit (+25 HP)
+        pThings.add(mb.ThingSpec(64, 128, 0, 2018, 7))  # Green Armor (100, type 1)
+        pThings.add(mb.ThingSpec(64, 128, 0, 8, 7))     # Backpack (doubles maxAmmo)
+        pThings.add(mb.ThingSpec(64, 128, 0, 5, 7))     # Blue Keycard
+        pThings.add(mb.ThingSpec(64, 128, 0, 2025, 7))  # RadSuit
+        pThings.add(mb.ThingSpec(64, 128, 0, 2026, 7))  # Computer Area Map
+        pThings.add(mb.ThingSpec(64, 128, 0, 2023, 7))  # Berserk
+        pThings.add(mb.ThingSpec(64, 128, 0, 2045, 7))  # Light Amp Visor
+        def ctx2 = setupWorld(mb.buildSingleBoxIwad(256, 0, 128, 192, 0, pThings))
+        def lvl2 = ctx2.level
+        def res2 = ctx2.res
+        def p2 = ctx2.player
+        p2.health = 50
+        def ld0 = lvl2.linedefs.get(0)
+        ld0.mapped = false
+        phys.tickPlayer(lvl2, res2, p2, inp, specials, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+        h.assertEqInt(100, p2.health, "Medikit + Berserk restores health to 100")
+        h.assertEqInt(100, p2.armor, "Green armor granted")
+        h.assertTrue(p2.backpack and p2.maxAmmo.get(0) == 400, "Backpack doubles bullet maxAmmo to 400")
+        h.assertTrue((p2.keys & t.KEY_BLUE_CARD) != 0, "Blue keycard collected")
+        h.assertTrue(p2.radSuitTics > 0 and p2.lightAmpTics > 0 and p2.berserk, "Powerups applied")
+        h.assertTrue(p2.computerMap, "Computer Area Map granted")
+        h.assertFalse(ld0.mapped, "Computer Area Map pickup does not overwrite ld.mapped")
+        null
+    ))
+
+    r.run("trigger_use_sorting_walkover_passthrough_and_closed_barrier", fn io (): void -> (
+        # Three-sector map:
+        #   Line A (x=192): walk-over special 88 (NOT a Use special) with open gap 0..128
+        #   Line B (x=320): DR door special 1 (S2 is door sector)
+        # Put player at x=180 facing +X; move Line B close to x=220 via adjusting vertex? Simpler: check open walk-over line at x=192, closed door at x=220?
+        # Use TwoRoomCfg with portal at x=192 having walk-over special 88, then back wall at x=224? Better: mutate vertex 4,5 x to 224!
+        def sfx = t.NullSoundSink()
+        def c2 = mb.TwoRoomCfg()
+        c2.splitX = 192
+        c2.portalSpecial = 103  # S1 open door (front-side only switch!)
+        c2.portalTag = 1
+        c2.bTag = 1
+        c2.bCeil = 0
+        def ctxSw = setupWorld(mb.buildTwoRoomIwad(c2, list()))
+        def lvlSw = ctxSw.level
+        def resSw = ctxSw.res
+        def pSw = ctxSw.player
+        def spSw = spec.SpecialsEngine()
+        # Approach from BACK side (x=216, facing -X = PI): S1 switch must NOT activate from back side!
+        pSw.x = 216.0
+        pSw.y = 128.0
+        pSw.angle = tables.PI
+        phys.triggerUse(lvlSw, resSw, pSw, spSw, sfx)
+        h.assertEqInt(0, spSw.thinkerCount(), "Switch line must not activate from back side")
+        # Approach from FRONT side (x=168, facing +X = 0): S1 switch MUST activate!
+        pSw.x = 168.0
+        pSw.angle = 0.0
+        phys.triggerUse(lvlSw, resSw, pSw, spSw, sfx)
+        h.assertEqInt(1, spSw.thinkerCount(), "Switch line activates from front side")
+        null
+    ))
+
+    r.run("walk_lines_dedup_and_front_to_back_teleporter", fn io (): void -> (
+        # Two-room with teleporter special 97 (WR teleport, tag 1) on portal x=192 and teleport destination in S1 (x=400, y=128)
+        def cfg = mb.TwoRoomCfg()
+        cfg.splitX = 192
+        cfg.portalSpecial = 97
+        cfg.portalTag = 1
+        cfg.bTag = 1
+        def things = list of mb.ThingSpec ()
+        things.add(mb.ThingSpec(400, 128, 90, 14, 7))  # Teleport destination
+        def ctx = setupWorld(mb.buildTwoRoomIwad(cfg, things))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = spec.SpecialsEngine()
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+        def inp = t.InputState()
+
+        # Walk BACK-to-FRONT across x=192 (from S1 x=204 moving -X into S0): teleporter must NOT trigger from behind!
+        player.x = 204.0
+        player.y = 128.0
+        player.angle = tables.PI
+        player.sectorId = 1
+        inp.forward = true
+        var k = 0
+        while k < 8 do (
+            phys.tickPlayer(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+            k += 1
+        )
+        h.assertTrue(player.x < 192.0, "Crossing teleporter from back to front does not teleport: x=" + player.x)
+
+        # Now walk FRONT-to-BACK across x=192 (from S0 moving +X into S1): must teleport cleanly to x=400!
+        player.x = 180.0
+        player.y = 128.0
+        player.vx = 0.0
+        player.vy = 0.0
+        player.angle = 0.0
+        player.sectorId = 0
+        k = 0
+        while k < 12 and player.x < 350.0 do (
+            phys.tickPlayer(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+            k += 1
+        )
+        h.assertNear(400.0, player.x, 20.0, "Front-to-back crossing teleports player to x=400")
+        null
+    ))
+
+    r.run("sector_hazards_radsuit_and_e1m8_exit_sector_11", fn io (): void -> (
+        # Standard nukage sector 7 deals damage unless RadSuit active
+        def ctxN = setupWorld(mb.buildSingleBoxIwad(256, 0, 128, 192, 7, list()))
+        def lvlNuk = ctxN.level
+        def resN = ctxN.res
+        def pN = ctxN.player
+        def spN = spec.SpecialsEngine()
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+        def inp = t.InputState()
+        pN.radSuitTics = 100
+        var k = 0
+        while k < 35 do (
+            lvlNuk.levelTics += 1
+            phys.tickPlayer(lvlNuk, resN, pN, inp, spN, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+            k += 1
+        )
+        h.assertEqInt(100, pN.health, "RadSuit blocks sector 7 acid damage")
+        pN.radSuitTics = 0
+        k = 0
+        while k < 35 do (
+            lvlNuk.levelTics += 1
+            phys.tickPlayer(lvlNuk, resN, pN, inp, spN, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+            k += 1
+        )
+        h.assertTrue(pN.health < 100, "Sector 7 deals damage without RadSuit")
+
+        # E1M8 exit sector 11: bypasses godMode & invulnTics, caps damage so 15 HP drops to 1..10 HP (never dies!), requests exit
+        def ctx11 = setupWorld(mb.buildSingleBoxIwad(256, 0, 128, 192, 11, list()))
+        def lvl11 = ctx11.level
+        def res11 = ctx11.res
+        def p11 = ctx11.player
+        p11.health = 15
+        p11.godMode = true
+        p11.invulnTics = 500
+        k = 0
+        while k < 40 and lvl11.exitRequested == 0 do (
+            lvl11.levelTics += 1
+            phys.tickPlayer(lvl11, res11, p11, inp, spN, t.Skill.HURT_ME_PLENTY, 1.0, dmg, rng, sfx)
+            k += 1
+        )
+        h.assertEqInt(1, lvl11.exitRequested, "Sector 11 triggers exit even with godMode & invulnTics")
+        h.assertFalse(p11.dead, "Sector 11 must not kill player at 15 HP")
+        h.assertTrue(p11.health >= 1 and p11.health <= 10, "Sector 11 leaves player alive at 1..10 HP, got " + p11.health)
+        null
+    ))
+    null
+)

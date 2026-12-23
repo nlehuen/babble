@@ -528,11 +528,10 @@ jobs:
         node examples/raytracer/target/raytracer-ppm.mjs > examples/raytracer/target/wasm.ppm
         cmp -s examples/raytracer/target/wasm.ppm examples/raytracer/assets/scene.ppm
         node src/tools/smoke_browser_pages.mjs --raytracer examples/raytracer --require-browser
-    - name: Build examples/doom via babble-maven-plugin and verify Wasm selftest + CSP browser smoke
+    - name: Build and verify examples/doom via babble-maven-plugin (Wasm suites, host ABI & CSP browser E2E)
       run: |
         set -euo pipefail
-        mvn -B -f examples/doom/pom.xml package
-        node examples/doom/target/doom-selftest.mjs
+        mvn -B -f examples/doom/pom.xml verify
         node src/tools/smoke_browser_pages.mjs --doom examples/doom --require-browser
     - name: Build and verify standalone examples/babblebabble via babble-maven-plugin
       run: |

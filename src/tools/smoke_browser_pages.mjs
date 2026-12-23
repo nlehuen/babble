@@ -778,8 +778,57 @@ async function smokeDoomStandalone(doomDir, headers, chromeBin) {
             status: document.getElementById('status').textContent,
           };
         `);
-        if (initial.width !== 320 || initial.height !== 200 || initial.nonBlack < 1000 || initial.uniqueColors < 4) {
-          throw new Error('Doom canvas did not render valid 320x200 frame: ' + JSON.stringify(initial));
+        if (
+          initial.width !== 320 ||
+          initial.height !== 200 ||
+          initial.nonBlack < 1000 ||
+          initial.uniqueColors < 4 ||
+          !initial.status.includes('E1M1')
+        ) {
+          throw new Error('Doom canvas did not render valid 320x200 E1M1 frame: ' + JSON.stringify(initial));
+        }
+
+        // Verify keyboard input (Escape opens menu -> pixels change -> Escape closes) + blur stuck-key release
+        const menuDelta = await cdp.evalJs(`
+          const c = document.getElementById('canvas');
+          const ctx = c.getContext('2d');
+          const snap = () => new Uint8Array(ctx.getImageData(0, 0, c.width, c.height).data);
+          const before = snap();
+          window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true }));
+          window.dispatchEvent(new Event('blur'));
+          window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true }));
+          window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Escape', bubbles: true }));
+          await new Promise((r) => setTimeout(r, 120));
+          const duringMenu = snap();
+          let diffs = 0;
+          for (let i = 0; i < before.length; i += 4) {
+            if (before[i] !== duringMenu[i] || before[i + 1] !== duringMenu[i + 1] || before[i + 2] !== duringMenu[i + 2]) {
+              diffs++;
+            }
+          }
+          window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true }));
+          window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Escape', bubbles: true }));
+          return diffs;
+        `);
+        if (menuDelta < 100) {
+          throw new Error('Expected Escape menu overlay to change canvas pixels, got diffs=' + menuDelta);
+        }
+
+        // Verify 4:3 orientation-independent fullscreen CSS rule is loaded
+        const hasFullscreen43 = await cdp.evalJs(`
+          let found = false;
+          for (const sheet of document.styleSheets) {
+            for (const rule of sheet.cssRules || []) {
+              const txt = rule.cssText || '';
+              if (txt.includes('fullscreen') && txt.includes('min(100vw') && txt.includes('min(100vh')) {
+                found = true;
+              }
+            }
+          }
+          return found;
+        `);
+        if (!hasFullscreen43) {
+          throw new Error('Expected orientation-independent 4:3 fullscreen CSS rule in doom.css');
         }
 
         // Switch to 640x400 hi-res and test save/load buttons
@@ -797,8 +846,36 @@ async function smokeDoomStandalone(doomDir, headers, chromeBin) {
         );
         await cdp.assertClean(new Set(), true);
 
+        // Corrupt IndexedDB WAD recovery: poison babble-doom-wads-v1 with HTML garbage, reload, and verify recovery
+        await cdp.evalJs(`
+          await new Promise((resolve, reject) => {
+            const req = indexedDB.open('babble-doom-wads-v1', 1);
+            req.onupgradeneeded = () => {
+              if (!req.result.objectStoreNames.contains('wads')) {
+                req.result.createObjectStore('wads');
+              }
+            };
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction('wads', 'readwrite');
+              tx.objectStore('wads').put(new TextEncoder().encode('<html>404 Not Found</html>'), 'freedoom1.wad');
+              tx.oncomplete = () => { db.close(); resolve(); };
+              tx.onerror = () => { db.close(); reject(tx.error); };
+            };
+            req.onerror = () => reject(req.error);
+          });
+        `);
+        await cdp.navigate(srv.url + '/index.html');
+        await cdp.waitFor(
+          "Boolean(document.getElementById('status')?.textContent?.startsWith('Running '))",
+          'Doom recovery from poisoned IndexedDB WAD cache',
+          30000,
+          "(document.getElementById('status')?.textContent?.startsWith('Error:') || document.getElementById('status')?.textContent?.startsWith('Runtime error:')) ? document.getElementById('status').textContent : ''",
+        );
+        await cdp.assertClean(new Set(), true);
+
         console.log(
-          `[PASS] Doom index.html headless Chrome + CSP smoke (320x200 -> 640x400, ${initial.uniqueColors} colors, save/load verified)`,
+          `[PASS] Doom index.html headless Chrome + CSP E2E (320x200 -> 640x400, ${initial.uniqueColors} colors, menu/blur/4:3 CSS/save-load/corrupt-IDB recovery verified)`,
         );
       } finally {
         cdp.close();

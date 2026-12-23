@@ -1,0 +1,118 @@
+# Unit tests for examples/doom/math/tables.ba (BIP080).
+
+def math = import("std/math")
+def tables = import("../math/tables.ba")
+def h = import("harness.ba")
+
+export def register = fn io (r: mut shared h.TestRunner): void -> (
+    r.beginSuite("math")
+
+    r.run("fast_trig_quadrants_and_wrapping", fn io (): void -> (
+        var deg = -720
+        while deg <= 720 do (
+            def rad = tables.degToRad(deg)
+            h.assertNear(math.sin(rad), tables.fastSin(rad), 0.005, "fastSin(" + deg + ")")
+            h.assertNear(math.cos(rad), tables.fastCos(rad), 0.005, "fastCos(" + deg + ")")
+            deg += 15
+        )
+        null
+    ))
+
+    r.run("angle_wrapping_and_diff_across_pi_seam", fn io (): void -> (
+        h.assertNear(0.0, tables.wrapAngle(tables.TAU), 0.0001, "wrapAngle(2pi)")
+        h.assertNear(-tables.HALF_PI, tables.wrapAngle(3.0 * tables.HALF_PI), 0.0001, "wrapAngle(3pi/2)")
+        h.assertNear(tables.HALF_PI, tables.wrapAngle(-3.0 * tables.HALF_PI), 0.0001, "wrapAngle(-3pi/2)")
+        h.assertNear(3.0 * tables.HALF_PI, tables.wrapAnglePos(-tables.HALF_PI), 0.0001, "wrapAnglePos(-pi/2)")
+        # Shortest signed delta from 170 deg to -170 deg is +20 deg
+        def d1 = tables.angleDiff(tables.degToRad(170), tables.degToRad(-170))
+        h.assertNear(tables.degToRad(20), d1, 0.0001, "angleDiff +170 -> -170")
+        def d2 = tables.angleDiff(tables.degToRad(-170), tables.degToRad(170))
+        h.assertNear(-tables.degToRad(20), d2, 0.0001, "angleDiff -170 -> +170")
+        null
+    ))
+
+    r.run("scalar_clamp_posmod_and_tobyte", fn io (): void -> (
+        h.assertEqInt(0, tables.posMod(0, 7), "posMod(0,7)")
+        h.assertEqInt(6, tables.posMod(-1, 7), "posMod(-1,7)")
+        h.assertEqInt(3, tables.posMod(-11, 7), "posMod(-11,7)")
+        h.assertEqInt(0, tables.posMod(5, 0), "posMod(5,0)")
+        h.assertEqInt(10, tables.clampInt(25, 0, 10), "clampInt hi")
+        h.assertEqInt(0, tables.clampInt(-5, 0, 10), "clampInt lo")
+        h.assertNear(1.5, tables.clampDouble(1.5, 0.0, 2.0), 0.0001, "clampDouble mid")
+        h.assertNear(2.0, tables.clampDouble(9.0, 0.0, 2.0), 0.0001, "clampDouble hi")
+        h.assertEqInt(255, int(tables.toByte(255)) & 255, "toByte(255)")
+        h.assertEqInt(128, int(tables.toByte(128)) & 255, "toByte(128)")
+        h.assertEqInt(0, int(tables.toByte(256)) & 255, "toByte(256)")
+        null
+    ))
+
+    r.run("cross2d_and_point_on_back_side", fn io (): void -> (
+        # Partition (0,0) -> (0,10) pointing +Y: right side is +X (false), left side is -X (true)
+        h.assertFalse(tables.pointOnBackSide(5.0, 5.0, 0.0, 0.0, 0.0, 10.0), "right of +Y partition")
+        h.assertTrue(tables.pointOnBackSide(-5.0, 5.0, 0.0, 0.0, 0.0, 10.0), "left of +Y partition")
+        # Horizontal partition (0,0) -> (10,0): right side is -Y (false), left side is +Y (true)
+        h.assertFalse(tables.pointOnBackSide(5.0, -3.0, 0.0, 0.0, 10.0, 0.0), "right of +X partition")
+        h.assertTrue(tables.pointOnBackSide(5.0, 3.0, 0.0, 0.0, 10.0, 0.0), "left of +X partition")
+        h.assertTrue(tables.cross2d(0.0, 0.0, 10.0, 0.0, 5.0, 2.0) > 0.0, "cross2d positive on left")
+        h.assertTrue(tables.cross2d(0.0, 0.0, 10.0, 0.0, 5.0, -2.0) < 0.0, "cross2d negative on right")
+        null
+    ))
+
+    r.run("point_to_seg_dist_and_box_circle", fn io (): void -> (
+        # Perpendicular interior projection
+        h.assertNear(9.0, tables.pointToSegDistSq(5.0, 3.0, 0.0, 0.0, 10.0, 0.0), 0.0001, "interior distSq")
+        # Clamped to start endpoint
+        h.assertNear(25.0, tables.pointToSegDistSq(-3.0, 4.0, 0.0, 0.0, 10.0, 0.0), 0.0001, "start clamp distSq")
+        # Degenerate zero-length segment
+        h.assertNear(25.0, tables.pointToSegDistSq(3.0, 4.0, 0.0, 0.0, 0.0, 0.0), 0.0001, "zero-len seg distSq")
+        # Box vs circle: (cx, cy, r, minX, minY, maxX, maxY)
+        h.assertTrue(tables.boxIntersectsCircle(5.0, 5.0, 2.0, 0.0, 0.0, 10.0, 10.0), "circle inside box")
+        h.assertTrue(tables.boxIntersectsCircle(12.0, 5.0, 2.5, 0.0, 0.0, 10.0, 10.0), "circle overlaps edge")
+        h.assertFalse(tables.boxIntersectsCircle(13.0, 13.0, 2.5, 0.0, 0.0, 10.0, 10.0), "circle outside box")
+        h.assertNear(5.0, tables.dist2d(1.0, 2.0, 4.0, 6.0), 0.0001, "dist2d 3-4-5")
+        null
+    ))
+
+    r.run("intersect_segments_cases", fn io (): void -> (
+        # intersectSegments(ax, ay, adx, ady, bx, by, bdx, bdy)
+        # Standard perpendicular cross at t = 0.5: (0,5)->(10,5) vs (5,0)->(5,10)
+        def tCross = tables.intersectSegments(0.0, 5.0, 10.0, 0.0, 5.0, 0.0, 0.0, 10.0)
+        h.assertNear(0.5, tCross, 0.0001, "crossing segments")
+        # Parallel segments
+        h.assertTrue(tables.intersectSegments(0.0, 0.0, 10.0, 0.0, 0.0, 5.0, 10.0, 0.0) < 0.0, "parallel")
+        # Collinear segments
+        h.assertTrue(tables.intersectSegments(0.0, 0.0, 10.0, 0.0, 5.0, 0.0, 10.0, 0.0) < 0.0, "collinear")
+        # Disjoint non-parallel segments
+        h.assertTrue(tables.intersectSegments(0.0, 0.0, 2.0, 0.0, 5.0, -5.0, 0.0, 10.0) < 0.0, "disjoint")
+        # T-junction endpoint touch at t = 1.0
+        def tEdge = tables.intersectSegments(0.0, 0.0, 10.0, 0.0, 10.0, -5.0, 0.0, 10.0)
+        h.assertNear(1.0, tEdge, 0.0001, "T-junction endpoint")
+        null
+    ))
+
+    r.run("doom_rng_determinism_and_state_restore", fn io (): void -> (
+        def rng1 = tables.DoomRng()
+        def rng2 = tables.DoomRng()
+        rng1.reset(42)
+        rng2.reset(42)
+        var i = 0
+        while i < 50 do (
+            def a = rng1.nextByte()
+            def b = rng2.nextByte()
+            h.assertEqInt(a, b, "RNG parity at step " + i)
+            h.assertTrue(a >= 0 and a <= 255, "nextByte range")
+            i += 1
+        )
+        def snap = rng1.getState()
+        def expectedNext = rng1.nextByte()
+        def expectedRange = rng1.nextRange(17)
+        h.assertTrue(expectedRange >= 0 and expectedRange < 17, "nextRange bounds")
+        rng2.reset(snap)
+        h.assertEqInt(expectedNext, rng2.nextByte(), "state restore nextByte")
+        h.assertEqInt(expectedRange, rng2.nextRange(17), "state restore nextRange")
+        def sb = rng1.nextSignedByte()
+        h.assertTrue(sb >= -255 and sb <= 255, "nextSignedByte bounds")
+        null
+    ))
+    null
+)
