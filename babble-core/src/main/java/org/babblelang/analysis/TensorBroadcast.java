@@ -78,8 +78,9 @@ final class TensorBroadcast {
                 }
                 if (la.dim() instanceof DimExpr.Dyn || ra.dim() instanceof DimExpr.Dyn) {
                     String lbl = la.label() != null ? la.label() : ra.label();
-                    DimExpr dim = la.dim() instanceof DimExpr.Dyn ? ra.dim() : la.dim();
-                    out.add(new ShapeItem.Axis(lbl, dim));
+                    DimExpr dyn = la.dim() instanceof DimExpr.Dyn ? la.dim() : ra.dim();
+                    DimExpr other = la.dim() instanceof DimExpr.Dyn ? ra.dim() : la.dim();
+                    out.add(new ShapeItem.Axis(lbl, mergeWithDyn(dyn, other)));
                     continue;
                 }
                 if (!DimAlgebra.areEquivalent(la.dim(), ra.dim(), constraints)) {
@@ -158,13 +159,18 @@ final class TensorBroadcast {
         return new Result(true, new TensorShape(outItems), leftMap, rightMap, null);
     }
 
+    private static DimExpr mergeWithDyn(DimExpr dyn, DimExpr other) {
+        var c = DimAlgebra.tryConstEval(other);
+        return (c.isPresent() && c.getAsLong() > 1L) ? other : dyn;
+    }
+
     private static DimExpr mergeLabeledDim(
             DimExpr ld, DimExpr rd, List<DimConstraint> constraints) {
         if (ld instanceof DimExpr.Dyn) {
-            return rd;
+            return mergeWithDyn(ld, rd);
         }
         if (rd instanceof DimExpr.Dyn) {
-            return ld;
+            return mergeWithDyn(rd, ld);
         }
         if (DimAlgebra.areEquivalent(ld, rd, constraints)) {
             return ld;

@@ -1,6 +1,6 @@
 # Pure-Babble GGUF v3 binary file reader over 64-bit MappedRegion (BIP033-P6).
 # Parses GGUF v3 headers, typed KV metadata, and tensor table, returning zero-copy
-# mmap-backed tensors (F32, F16, BF16, Q4_0, Q8_0, Q4_K, Q5_K, Q6_K).
+# mmap-backed tensors (F32, F16, BF16, Q4_0, Q8_0, Q2_K, Q4_K, Q5_K, Q6_K, MXFP4).
 
 def io = import("std/io")
 def text = import("std/text")
@@ -29,6 +29,10 @@ export def TensorInfo = record (
     byteOffset: long
 )
 
+export def IntArray = record (
+    items: shared list of int
+)
+
 export def GgufMeta = record (
     version: int,
     alignment: long,
@@ -36,6 +40,7 @@ export def GgufMeta = record (
     strings: shared map of (string, string),
     ints: shared map of (string, long),
     floats: shared map of (string, double),
+    intArrays: shared map of (string, IntArray),
     vocabTokens: shared list of string,
     vocabScores: shared list of double,
     vocabMerges: shared list of string,
@@ -49,10 +54,12 @@ export def ggmlTypeToFormat = fn (ggmlType: int): string -> (
         case 1 then ("f16")
         case 2 then ("q4_0")
         case 8 then ("q8_0")
+        case 10 then ("q2_k")
         case 12 then ("q4_k")
         case 13 then ("q5_k")
         case 14 then ("q6_k")
         case 30 then ("bf16")
+        case 39 then ("mxfp4")
         else (throw exception("Unsupported GGML tensor type: " + string(ggmlType)))
 )
 
@@ -145,6 +152,7 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
     def strings = map of (string, string) ()
     def ints = map of (string, long) ()
     def floats = map of (string, double) ()
+    def intArrays = map of (string, IntArray) ()
     var vocabTokens: shared list of string = freeze(list of string ())
     var vocabScores: shared list of double = freeze(list of double ())
     var vocabMerges: shared list of string = freeze(list of string ())
@@ -188,6 +196,10 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
                     def arr = list of double ()
                     for _ in 0..<count do (arr.add(c.readF64(region)))
                     vocabScores = freeze(move(arr))
+                ) else if (elemType == VT_INT32 or elemType == VT_UINT32) and count <= 4096 then (
+                    def arr = list of int ()
+                    for _ in 0..<count do (arr.add(c.readI32(region)))
+                    intArrays.put(key, IntArray(freeze(move(arr))))
                 ) else (
                     for _ in 0..<count do (c.skipScalar(region, elemType))
                 )
@@ -235,6 +247,7 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
         freeze(move(strings)),
         freeze(move(ints)),
         freeze(move(floats)),
+        freeze(move(intArrays)),
         vocabTokens,
         vocabScores,
         vocabMerges,
@@ -245,6 +258,16 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
 
 export def metaInt = fn (m: GgufMeta, key: string, fallback: int): int -> (
     if m.ints.containsKey(key) then (int(m.ints.get(key)!)) else (fallback)
+)
+
+export def metaIntArray = fn (m: GgufMeta, key: string, count: int, fallback: int): shared list of int -> (
+    if m.intArrays.containsKey(key) then (
+        return m.intArrays.get(key)!.items
+    )
+    def v = metaInt(m, key, fallback)
+    def out = list of int ()
+    for _ in 0..<count do (out.add(v))
+    freeze(move(out))
 )
 
 export def metaFloat = fn (m: GgufMeta, key: string, fallback: double): double -> (
@@ -276,4 +299,13 @@ export def load2D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): 
     def rows = info.dims.get(0)
     def cols = info.dims.get(1)
     (tensor of (float, dyn, dyn)).fromMmap(region, info.byteOffset, fmt, rows, cols)
+)
+
+export def load3D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn, dyn, dyn) -> (
+    def info = m.tensors.get(name)!
+    def fmt = ggmlTypeToFormat(info.ggmlType)
+    def d0 = info.dims.get(0)
+    def d1 = info.dims.get(1)
+    def d2 = info.dims.get(2)
+    (tensor of (float, dyn, dyn, dyn)).fromMmap(region, info.byteOffset, fmt, d0, d1, d2)
 )

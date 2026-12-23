@@ -1,8 +1,9 @@
 # Babble LLM CLI, interactive REPL, downloader & library entry point (BIP033-I6, BIP075, BIP076).
 # Usage: java --enable-native-access=ALL-UNNAMED -Xmx4g -jar target/llm.jar [--download]
-#        [--preset deepseek-r1-8b|deepseek-r1-1.5b] [--model <path.gguf>] [--prompt <text>]
-#        [--interactive] [--max-tokens 256] [--max-seq 2048] [--temp 0.6] [--top-k 40]
-#        [--top-p 0.95] [--seed 42] [--raw]
+#        [--preset deepseek-r1-8b|deepseek-r1-1.5b|mistral-5-nano|mistral-5-nano-q2]
+#        [--model <path.gguf>] [--prompt <text>] [--interactive] [--max-tokens 256]
+#        [--max-seq 2048] [--temp 0.6] [--top-k 40] [--top-p 0.95] [--seed 42]
+#        [--reasoning-effort low|high|max] [--raw]
 
 def io = import("std/io")
 def sys = import("std/sys")
@@ -11,6 +12,7 @@ def time = import("std/time")
 def gguf = import("./gguf.ba")
 def tok = import("./tokenizer.ba")
 def mdl = import("./model.ba")
+def nc = import("./nemochonk.ba")
 def smp = import("./sampler.ba")
 def nn = import("./nn.ba")
 def dl = import("./download.ba")
@@ -26,8 +28,19 @@ def effectiveKvLen = fn (cfgMax: int, requestedCap: int): int -> (
     if requestedCap > 0 and requestedCap < cfgMax then (requestedCap) else (cfgMax)
 )
 
-export def formatChatPrompt = fn (tokenizer: tok.Tokenizer, userPrompt: string, useChat: bool): string -> (
+export def formatChatPrompt = fn (
+    tokenizer: tok.Tokenizer,
+    userPrompt: string,
+    useChat: bool,
+    reasoningEffort: string = "high"
+): string -> (
     if not useChat then (return userPrompt)
+    if tokenizer.tokenToId.containsKey("[INST]") and tokenizer.tokenToId.containsKey("[/INST]") and
+        tokenizer.tokenToId.containsKey("[MODEL_SETTINGS]") and
+        tokenizer.tokenToId.containsKey("[/MODEL_SETTINGS]") then (
+        return "[MODEL_SETTINGS]{\"reasoning_effort\": \"" + reasoningEffort +
+            "\"}[/MODEL_SETTINGS][INST]" + userPrompt + "[/INST]"
+    )
     def dsUser = "<\uFF5CUser\uFF5C>"
     def dsAsst = "<\uFF5CAssistant\uFF5C>"
     def dsBos = "<\uFF5Cbegin\u2581of\u2581sentence\uFF5C>"
@@ -38,6 +51,25 @@ export def formatChatPrompt = fn (tokenizer: tok.Tokenizer, userPrompt: string, 
     )
     if tokenizer.tokenToId.containsKey("<|im_start|>") and tokenizer.tokenToId.containsKey("<|im_end|>") then (
         return "<|im_start|>user\n" + userPrompt + "<|im_end|>\n<|im_start|>assistant\n"
+    )
+    userPrompt
+)
+
+def formatFollowUpPrompt = fn (
+    tokenizer: tok.Tokenizer,
+    userPrompt: string,
+    useChat: bool
+): string -> (
+    if not useChat then (return userPrompt)
+    if tokenizer.tokenToId.containsKey("[INST]") and tokenizer.tokenToId.containsKey("[/INST]") then (
+        def eos = if tokenizer.tokenToId.containsKey("</s>") then ("</s>") else ("")
+        return eos + "[INST]" + userPrompt + "[/INST]"
+    )
+    if tokenizer.tokenToId.containsKey("<\uFF5CUser\uFF5C>") then (
+        return "<\uFF5CUser\uFF5C>" + userPrompt + "<\uFF5CAssistant\uFF5C><think>\n"
+    )
+    if tokenizer.tokenToId.containsKey("<|im_start|>") and tokenizer.tokenToId.containsKey("<|im_end|>") then (
+        return "<|im_end|>\n<|im_start|>user\n" + userPrompt + "<|im_end|>\n<|im_start|>assistant\n"
     )
     userPrompt
 )
@@ -91,6 +123,33 @@ def prefillPrompt = fn (
     tuple(logits, pos)
 )
 
+def prefillPromptNemoChonk = fn (
+    model: nc.NemoChonkModel,
+    promptIds: list of int,
+    startPos: int,
+    kvLen: int,
+    state: mut nc.NemoChonkState
+): tuple of (tensor of (float, dyn), int) -> (
+    def avail = kvLen - startPos
+    def total = if promptIds.size() < avail then (promptIds.size()) else (avail)
+    var pos = startPos
+    var logits: shared tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+    var idx = 0
+    while idx < total do (
+        def rem = total - idx
+        def chunkLen = if rem > mdl.PREFILL_BATCH_SIZE then (mdl.PREFILL_BATCH_SIZE) else (rem)
+        def chunk = list of int ()
+        for j in 0..<chunkLen do (
+            chunk.add(promptIds.get(idx + j))
+        )
+        def isLast = idx + chunkLen >= total
+        logits = nc.runPrefillBatch(model, chunk, pos, state, isLast)
+        pos = pos + chunkLen
+        idx = idx + chunkLen
+    )
+    tuple(logits, pos)
+)
+
 export def runInference = fn io (
     modelPath: string,
     prompt: string,
@@ -103,15 +162,42 @@ export def runInference = fn io (
 ): InferResult -> (
     io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): InferResult -> (
         def meta = gguf.parseHeader(mf)
-        def cfg = mdl.readConfig(meta)
+        def arch = gguf.metaString(meta, "general.architecture", "gemma4")
         def tokenizer = tok.fromGguf(meta)
-        def model = mdl.loadWeights(mf, meta, cfg)
-
         def promptIds = tokenizer.encode(prompt)
+        def rng = sys.Lcg32(seed)
+
+        if arch == "nemochonk" then (
+            def cfg = nc.readConfig(meta)
+            def model = nc.loadWeights(mf, meta, cfg)
+            def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
+            def state = nc.allocateState(cfg)
+            def pf = prefillPromptNemoChonk(model, promptIds, 0, kvLen, state)
+            var logits: tensor of (float, dyn) = pf.get(0)
+            var pos = pf.get(1)
+            def generated = list of int ()
+            for _ in 0..<maxTokens do (
+                if pos >= kvLen then (break)
+                def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+                    smp.sampleToken(lv, temperature, topK, topP, rng)
+                ))
+                generated.add(nextId)
+                if nextId == tokenizer.eosId then (break)
+                logits = nc.runForwardStep(model, nextId, pos, state, true)
+                pos = pos + 1
+            )
+            def outLogits = list of float ()
+            def vSz = logits.dim(0)
+            for i in 0..<vSz do (outLogits.add(logits.get(i)))
+            def genFrozen = freeze(move(generated))
+            return InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(move(outLogits)))
+        )
+
+        def cfg = mdl.readConfig(meta)
+        def model = mdl.loadWeights(mf, meta, cfg)
         def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
         def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
 
-        def rng = sys.Lcg32(seed)
         def pf = prefillPrompt(model, promptIds, 0, kvLen, kvCaches)
         var logits: tensor of (float, dyn) = pf.get(0)
         var pos = pf.get(1)
@@ -136,6 +222,55 @@ export def runInference = fn io (
         def genFrozen = freeze(move(generated))
         InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(move(outLogits)))
     ))
+)
+
+def runStreamingTurnNemoChonk = fn io (
+    model: nc.NemoChonkModel,
+    tokenizer: tok.Tokenizer,
+    promptText: string,
+    maxTokens: int,
+    kvLen: int,
+    temperature: float,
+    topK: int,
+    topP: float,
+    rng: mut sys.Lcg32,
+    state: mut nc.NemoChonkState,
+    startPos: int,
+    includeBos: bool
+): int -> (
+    def promptIds = tokenizer.encode(promptText, includeBos)
+    def prefillStartMs = time.clock.epochMillis()
+    def pf = prefillPromptNemoChonk(model, promptIds, startPos, kvLen, state)
+    var logits: tensor of (float, dyn) = pf.get(0)
+    var pos = pf.get(1)
+    def prefilled = pos - startPos
+    def prefillMs = time.clock.epochMillis() - prefillStartMs
+
+    def decoder = tokenizer.newStreamDecoder()
+    def decodeStartMs = time.clock.epochMillis()
+    var genCount = 0
+    for _ in 0..<maxTokens do (
+        if pos >= kvLen then (break)
+        def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+            smp.sampleToken(lv, temperature, topK, topP, rng)
+        ))
+        if nextId == tokenizer.eosId then (break)
+        writeStdout(decoder.push(nextId))
+        genCount = genCount + 1
+        if genCount < maxTokens and pos < kvLen then (
+            logits = nc.runForwardStep(model, nextId, pos, state, true)
+            pos = pos + 1
+        )
+    )
+    writeStdout(decoder.flush())
+    writeStdout("\n")
+    def decodeMs = time.clock.epochMillis() - decodeStartMs
+    writeStderr(
+        "[stats] prefill " + string(prefilled) + " tok (" +
+            formatTenths(long(prefilled) * 1000L, prefillMs) + " tok/s), decode " +
+            string(genCount) + " tok (" + formatTenths(long(genCount) * 1000L, decodeMs) + " tok/s)\n"
+    )
+    pos
 )
 
 def runStreamingTurn = fn io (
@@ -237,6 +372,7 @@ def main = fn io (): void -> (
     var topK = 40
     var topP = 0.95f
     var seed = 42
+    var reasoningEffort = "high"
 
     var i = 0
     while i < args.size() do (
@@ -287,6 +423,9 @@ def main = fn io (): void -> (
         ) else if a == "--seed" and i + 1 < args.size() then (
             seed = int(args.get(i + 1))
             i = i + 2
+        ) else if a == "--reasoning-effort" and i + 1 < args.size() then (
+            reasoningEffort = args.get(i + 1)
+            i = i + 2
         ) else (
             i = i + 1
         )
@@ -305,8 +444,56 @@ def main = fn io (): void -> (
     io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): void -> (
         def loadStartMs = time.clock.epochMillis()
         def meta = gguf.parseHeader(mf)
-        def cfg = mdl.readConfig(meta)
+        def arch = gguf.metaString(meta, "general.architecture", "gemma4")
         def tokenizer = tok.fromGguf(meta)
+        def rng = sys.Lcg32(seed)
+
+        if arch == "nemochonk" then (
+            def cfg = nc.readConfig(meta)
+            def model = nc.loadWeights(mf, meta, cfg)
+            def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
+            def loadMs = time.clock.epochMillis() - loadStartMs
+            writeStderr(
+                "[llm] loaded " + cfg.arch + " (" + string(cfg.numLayers) + "L, d=" + string(cfg.hiddenDim) +
+                    ", vocab=" + string(cfg.vocabSize) + ", experts=" + string(cfg.numExperts) +
+                    " top-" + string(cfg.numExpertsUsed) + ", kv=" + string(kvLen) + ") in " +
+                    string(loadMs) + " ms\n"
+            )
+            def state = nc.allocateState(cfg)
+            if interactive then (
+                writeStderr("[llm] Interactive REPL (type /exit to quit, /reset to clear context)\n")
+                var pos = 0
+                while true do (
+                    writeStderr("\n> ")
+                    def line = readStdinLine()
+                    if line == null or line == "/exit" or line == "/quit" then (break)
+                    if line == "/reset" then (
+                        state.reset()
+                        pos = 0
+                        writeStderr("[llm] Context reset.\n")
+                    ) else if line.length() > 0 then (
+                        def formatted = if pos == 0 then (
+                            formatChatPrompt(tokenizer, line, useChat, reasoningEffort)
+                        ) else (
+                            formatFollowUpPrompt(tokenizer, line, useChat)
+                        )
+                        pos = runStreamingTurnNemoChonk(
+                            model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
+                            state, pos, pos == 0
+                        )
+                    )
+                )
+            ) else (
+                def formatted = formatChatPrompt(tokenizer, prompt, useChat, reasoningEffort)
+                runStreamingTurnNemoChonk(
+                    model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
+                    state, 0, true
+                )
+            )
+            return null
+        )
+
+        def cfg = mdl.readConfig(meta)
         def model = mdl.loadWeights(mf, meta, cfg)
         def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
         def loadMs = time.clock.epochMillis() - loadStartMs
@@ -317,7 +504,6 @@ def main = fn io (): void -> (
         )
 
         def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
-        def rng = sys.Lcg32(seed)
 
         if interactive then (
             writeStderr("[llm] Interactive REPL (type /exit to quit, /reset to clear context)\n")
@@ -332,11 +518,9 @@ def main = fn io (): void -> (
                     writeStderr("[llm] Context reset.\n")
                 ) else if line.length() > 0 then (
                     def formatted = if pos == 0 then (
-                        formatChatPrompt(tokenizer, line, useChat)
-                    ) else if useChat and tokenizer.tokenToId.containsKey("<\uFF5CUser\uFF5C>") then (
-                        "<\uFF5CUser\uFF5C>" + line + "<\uFF5CAssistant\uFF5C><think>\n"
+                        formatChatPrompt(tokenizer, line, useChat, reasoningEffort)
                     ) else (
-                        line
+                        formatFollowUpPrompt(tokenizer, line, useChat)
                     )
                     pos = runStreamingTurn(
                         model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
@@ -345,7 +529,7 @@ def main = fn io (): void -> (
                 )
             )
         ) else (
-            def formatted = formatChatPrompt(tokenizer, prompt, useChat)
+            def formatted = formatChatPrompt(tokenizer, prompt, useChat, reasoningEffort)
             runStreamingTurn(
                 model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
                 kvCaches, 0, true

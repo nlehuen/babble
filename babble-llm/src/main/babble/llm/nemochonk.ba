@@ -1,0 +1,1605 @@
+# Pure-Babble Mistral 5 Nano (NemoChonk) hybrid inference engine (BIP033, BIP075, BIP076).
+# Implements the exact architecture of mistralai/NemoChonk-Nano-95B-A7B-Preview matching
+# llama.cpp's src/models/nemochonk.cpp:
+#   - 3-stream wide-residual hyper-connections (hc_*_read, hc_*_write, hc_*_mix, hc_head_read)
+#   - Gated DeltaProduct (GDP) linear attention (depthwise causal conv1d + SiLU, r=3 Householder
+#     delta-net updates with L2-normalized Q/K, softplus decay on u=0, read on u=r-1, Mamba2
+#     output gate + per-head RMSNorm)
+#   - NoPE Sparse Multi-Query Attention (MQA) with DeepSeek-style Lightning Indexer top-k selection
+#   - Clamped Squared-ReLU (`relu(16 * tanh(x / 16))^2`) dense FFNs and shortcut latent MoE
+#     (512 MXFP4 routed experts with top-10 sigmoid + load-balancing bias + shared expert)
+
+def io = import("std/io")
+def math = import("std/math")
+def par = import("std/parallel")
+def gguf = import("./gguf.ba")
+def mdl = import("./model.ba")
+
+def KV_PAGE_SIZE: int = 64
+def MIN_SCORE: float = -1.0e30f
+def NORM_WEIGHT_EPS: float = 6.103515625e-5f
+def GDN_L2_EPS: float = 1.0e-6f
+
+export def NemoChonkConfig = record (
+    arch: string,
+    vocabSize: int,
+    hiddenDim: int,
+    numLayers: int,
+    maxSeqLen: int,
+    numHeads: int,
+    headDim: int,
+    rmsEps: float,
+    layerNormEps: float,
+    headCountKv: shared list of int,
+    ffnLengths: shared list of int,
+    expFfnLengths: shared list of int,
+    ssmConvKernel: int,
+    ssmInnerSize: int,
+    ssmStateSize: int,
+    ssmGroupCount: int,
+    ssmHouseholderCount: int,
+    ssmDecayMin: float,
+    indexerHeads: int,
+    indexerHeadDim: int,
+    indexerTopK: int,
+    numStreams: int,
+    numExperts: int,
+    numExpertsUsed: int,
+    moeLatentSize: int,
+    expertWeightsScale: float,
+    expertWeightsNorm: bool,
+    routerBiasOnLogits: bool,
+    reluClamp: float
+)
+
+export def NemoChonkLayer = record (
+    isRecr: bool,
+    hasDenseFfn: bool,
+    hasMoe: bool,
+    attnNorm: shared tensor of (float, dyn),
+    hcAttnRead: shared array of float,
+    hcAttnWrite: shared array of float,
+    hcAttnMix: shared array of float,
+    wq: shared tensor of (float, dyn, dyn),
+    wk: shared tensor of (float, dyn, dyn),
+    wv: shared tensor of (float, dyn, dyn),
+    wo: shared tensor of (float, dyn, dyn),
+    # GDP-only weights (null on MQA layers)
+    wg: shared tensor? of (float, dyn, dyn),
+    ssmConv1d: shared array? of float,
+    ssmAlpha: shared tensor? of (float, dyn, dyn),
+    ssmBeta: shared tensor? of (float, dyn, dyn),
+    ssmA: shared array? of float,
+    ssmDtBias: shared array? of float,
+    ssmNorm: shared array? of float,
+    # MQA Lightning Indexer weights (null on GDP layers)
+    indexerQNorm: shared tensor? of (float, dyn),
+    indexerQNormB: shared tensor? of (float, dyn),
+    indexerKNorm: shared tensor? of (float, dyn),
+    indexerKNormB: shared tensor? of (float, dyn),
+    indexerAttnQB: shared tensor? of (float, dyn, dyn),
+    indexerAttnK: shared tensor? of (float, dyn, dyn),
+    indexerProj: shared tensor? of (float, dyn, dyn),
+    # FFN / MoE weights (null when layer has no FFN)
+    ffnNorm: shared tensor? of (float, dyn),
+    hcFfnRead: shared array? of float,
+    hcFfnWrite: shared array? of float,
+    hcFfnMix: shared array? of float,
+    ffnUp: shared tensor? of (float, dyn, dyn),
+    ffnDown: shared tensor? of (float, dyn, dyn),
+    # Latent shortcut MoE weights (null unless hasMoe)
+    hcMoeRead: shared array? of float,
+    ffnPreExpNorm: shared tensor? of (float, dyn),
+    ffnGateInp: shared tensor? of (float, dyn, dyn),
+    ffnExpProbsB: shared tensor? of (float, dyn),
+    ffnLatentDown: shared tensor? of (float, dyn, dyn),
+    ffnLatentUp: shared tensor? of (float, dyn, dyn),
+    ffnRoutedNorm: shared tensor? of (float, dyn),
+    ffnUpExps: shared tensor? of (float, dyn, dyn, dyn),
+    ffnDownExps: shared tensor? of (float, dyn, dyn, dyn),
+    ffnUpShexp: shared tensor? of (float, dyn, dyn),
+    ffnDownShexp: shared tensor? of (float, dyn, dyn)
+)
+
+export def NemoChonkModel = record (
+    config: NemoChonkConfig,
+    tokenEmbd: shared tensor of (float, dyn, dyn),
+    outputNorm: shared tensor of (float, dyn),
+    outputWeight: shared tensor of (float, dyn, dyn),
+    hcHeadRead: shared array of float,
+    layers: shared list of NemoChonkLayer
+)
+
+def makeEmptySsmStates = fn (nHeads: int, vDim: int, dDim: int): mut shared list of (shared array of float) -> (
+    def out = list of (shared array of float) ()
+    for _ in 0..<nHeads do (
+        out.add(freeze(array of float (vDim * dDim)))
+    )
+    out
+)
+
+export def GdpLayerState = class (channels: int, convHist: int, nHeads: int, vDim: int, dDim: int) (
+    def nChannels: int = channels
+    def histLen: int = convHist
+    def numHeads: int = nHeads
+    def vHeadDim: int = vDim
+    def dState: int = dDim
+    var convState: mut array of float = array of float (channels * convHist)
+    def ssmStates: mut list of (shared array of float) = makeEmptySsmStates(nHeads, vDim, dDim)
+
+    def reset = fn mut (): void -> (
+        this.convState = array of float (this.nChannels * this.histLen)
+        for h in 0..<this.numHeads do (
+            this.ssmStates.set(h, freeze(array of float (this.vHeadDim * this.dState)))
+        )
+        null
+    )
+)
+
+export def IndexerKCache = class (dim: int) (
+    def headDim: int = dim
+    def pages: mut list of (shared array of float) = list of (shared array of float) ()
+    var tail: mut array of float = array of float (KV_PAGE_SIZE * dim)
+    var count: int = 0
+
+    def reset = fn mut (): void -> (
+        this.pages.clear()
+        this.tail = array of float (KV_PAGE_SIZE * this.headDim)
+        this.count = 0
+        null
+    )
+
+    def append = fn mut (kVec: array of float, offset: int): void -> (
+        def slot = this.count % KV_PAGE_SIZE
+        def dstBase = slot * this.headDim
+        for d in 0..<this.headDim do (
+            this.tail.set(dstBase + d, kVec.get(offset + d))
+        )
+        this.count = this.count + 1
+        if this.count % KV_PAGE_SIZE == 0 then (
+            def n = KV_PAGE_SIZE * this.headDim
+            def frozen = array of float (n)
+            for i in 0..<n do (frozen.set(i, this.tail.get(i)))
+            this.pages.add(freeze(move(frozen)))
+        )
+        null
+    )
+
+    def readAt = fn (pos: int): array of float -> (
+        def pageIdx = pos // KV_PAGE_SIZE
+        def tailStart = this.count - (this.count % KV_PAGE_SIZE)
+        if pageIdx * KV_PAGE_SIZE < tailStart then (
+            this.pages.get(pageIdx)
+        ) else (
+            this.tail
+        )
+    )
+)
+
+export def MqaLayerState = class (nKv: int, hDim: int, idxDim: int) (
+    def kv: mut mdl.LayerKvCache = mdl.LayerKvCache(nKv, hDim)
+    def idxK: mut IndexerKCache = IndexerKCache(idxDim)
+
+    def reset = fn mut (): void -> (
+        this.kv.reset()
+        this.idxK.reset()
+        null
+    )
+)
+
+export def NemoChonkState = class (
+    def gdpLayers: mut list of (mut GdpLayerState?),
+    def mqaLayers: mut list of (mut MqaLayerState?)
+) (
+    def reset = fn mut (): void -> (
+        for g in this.gdpLayers do (
+            if g != null then (g.reset())
+        )
+        for m in this.mqaLayers do (
+            if m != null then (m.reset())
+        )
+        null
+    )
+)
+
+export def allocateState = fn (cfg: NemoChonkConfig): mut NemoChonkState -> (
+    def h = cfg.ssmGroupCount
+    def d = cfg.ssmStateSize
+    def v = cfg.ssmInnerSize // h
+    def r = cfg.ssmHouseholderCount
+    def channels = h * (d + r * (d + v))
+    def histLen = cfg.ssmConvKernel - 1
+    def gdps = list of (mut GdpLayerState?) ()
+    def mqas = list of (mut MqaLayerState?) ()
+    for i in 0..<cfg.numLayers do (
+        if cfg.headCountKv.get(i) == 0 then (
+            gdps.add(GdpLayerState(channels, histLen, h, v, d))
+            mqas.add(null)
+        ) else (
+            def nKv = cfg.headCountKv.get(i)
+            gdps.add(null)
+            mqas.add(MqaLayerState(nKv, cfg.headDim, cfg.indexerHeadDim))
+        )
+    )
+    NemoChonkState(gdps, mqas)
+)
+
+export def readConfig = fn (meta: gguf.GgufMeta): NemoChonkConfig -> (
+    def arch = gguf.metaString(meta, "general.architecture", "nemochonk")
+    def vocabSize = if meta.vocabTokens.size() > 0 then (
+        meta.vocabTokens.size()
+    ) else (gguf.metaInt(meta, arch + ".vocab_size", 262144))
+    def hiddenDim = gguf.metaInt(meta, arch + ".embedding_length", 3072)
+    def numLayers = gguf.metaInt(meta, arch + ".block_count", 40)
+    def maxSeqLen = gguf.metaInt(meta, arch + ".context_length", 1048576)
+    def numHeads = gguf.metaInt(meta, arch + ".attention.head_count", 16)
+    def headDim = gguf.metaInt(meta, arch + ".attention.key_length", 256)
+    def rmsEps = float(gguf.metaFloat(meta, arch + ".attention.layer_norm_rms_epsilon", 1.0e-5))
+    def layerNormEps = float(gguf.metaFloat(meta, arch + ".attention.layer_norm_epsilon", 1.0e-6))
+
+    def headCountKv = gguf.metaIntArray(meta, arch + ".attention.head_count_kv", numLayers, 0)
+    def ffnLengths = gguf.metaIntArray(meta, arch + ".feed_forward_length", numLayers, 0)
+    def expFfnLengths = gguf.metaIntArray(meta, arch + ".expert_feed_forward_length", numLayers, 0)
+
+    def ssmConvKernel = gguf.metaInt(meta, arch + ".ssm.conv_kernel", 4)
+    def ssmInnerSize = gguf.metaInt(meta, arch + ".ssm.inner_size", 1536)
+    def ssmStateSize = gguf.metaInt(meta, arch + ".ssm.state_size", 128)
+    def ssmGroupCount = gguf.metaInt(meta, arch + ".ssm.group_count", 24)
+    def ssmDecayMin = float(gguf.metaFloat(meta, arch + ".ssm.decay_min", 0.0))
+
+    def indexerHeads = gguf.metaInt(meta, arch + ".attention.indexer.head_count", 4)
+    def indexerHeadDim = gguf.metaInt(meta, arch + ".attention.indexer.key_length", 128)
+    def indexerTopK = gguf.metaInt(meta, arch + ".attention.indexer.top_k", 2048)
+
+    def numStreams = gguf.metaInt(meta, arch + ".hyper_connection.count", 3)
+    def numExperts = gguf.metaInt(meta, arch + ".expert_count", 512)
+    def numExpertsUsed = gguf.metaInt(meta, arch + ".expert_used_count", 10)
+    def moeLatentSize = gguf.metaInt(meta, arch + ".moe_latent_size", 768)
+    def expertWeightsScale = float(gguf.metaFloat(meta, arch + ".expert_weights_scale", 3.16))
+    def expertWeightsNorm = gguf.metaInt(meta, arch + ".expert_weights_norm", 1) != 0
+    def biasSpace = gguf.metaString(meta, arch + ".router_bias_space", "score")
+    def routerBiasOnLogits = biasSpace == "logit"
+
+    NemoChonkConfig(
+        arch,
+        vocabSize,
+        hiddenDim,
+        numLayers,
+        maxSeqLen,
+        numHeads,
+        headDim,
+        rmsEps,
+        layerNormEps,
+        headCountKv,
+        ffnLengths,
+        expFfnLengths,
+        ssmConvKernel,
+        ssmInnerSize,
+        ssmStateSize,
+        ssmGroupCount,
+        3,
+        ssmDecayMin,
+        indexerHeads,
+        indexerHeadDim,
+        indexerTopK,
+        numStreams,
+        numExperts,
+        numExpertsUsed,
+        moeLatentSize,
+        expertWeightsScale,
+        expertWeightsNorm,
+        routerBiasOnLogits,
+        16.0f
+    )
+)
+
+def load1DDense = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared tensor of (float, dyn) -> (
+    gguf.load1D(region, meta, name).contiguous()
+)
+
+def load1DArray = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared array of float -> (
+    def t = gguf.load1D(region, meta, name).contiguous()
+    def n = t.dim(0)
+    def arr = array of float (n)
+    for i in 0..<n do (arr.set(i, t.get(i)))
+    freeze(move(arr))
+)
+
+def load2DFlatArray = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared array of float -> (
+    def t = gguf.load2D(region, meta, name).contiguous()
+    def rows = t.dim(0)
+    def cols = t.dim(1)
+    def arr = array of float (rows * cols)
+    for r in 0..<rows do (
+        def rOff = r * cols
+        for c in 0..<cols do (
+            arr.set(rOff + c, t.get(r, c))
+        )
+    )
+    freeze(move(arr))
+)
+
+export def loadWeights = fn io (
+    region: io.MappedRegion,
+    meta: gguf.GgufMeta,
+    cfg: NemoChonkConfig
+): NemoChonkModel -> (
+    def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight")
+    def outputNorm = load1DDense(region, meta, "output_norm.weight")
+    def outputWeight = if meta.tensors.containsKey("output.weight") then (
+        gguf.load2D(region, meta, "output.weight")
+    ) else (tokenEmbd)
+    def hcHeadRead = load1DArray(region, meta, "hc_head_read.weight")
+
+    def layers = list of NemoChonkLayer ()
+    for i in 0..<cfg.numLayers do (
+        def p = "blk." + string(i) + "."
+        def isRecr = cfg.headCountKv.get(i) == 0
+        def hasDenseFfn = cfg.ffnLengths.get(i) > 0
+        def hasMoe = cfg.expFfnLengths.get(i) > 0
+
+        def attnNorm = load1DDense(region, meta, p + "attn_norm.weight")
+        def hcAttnRead = load1DArray(region, meta, p + "hc_attn_read.weight")
+        def hcAttnWrite = load1DArray(region, meta, p + "hc_attn_write.weight")
+        def hcAttnMix = load2DFlatArray(region, meta, p + "hc_attn_mix.weight")
+
+        def wq = gguf.load2D(region, meta, p + "attn_q.weight")
+        def wk = gguf.load2D(region, meta, p + "attn_k.weight")
+        def wv = gguf.load2D(region, meta, p + "attn_v.weight")
+        def wo = gguf.load2D(region, meta, p + "attn_output.weight")
+
+        var wg: shared tensor? of (float, dyn, dyn) = null
+        var ssmConv1d: shared array? of float = null
+        var ssmAlpha: shared tensor? of (float, dyn, dyn) = null
+        var ssmBeta: shared tensor? of (float, dyn, dyn) = null
+        var ssmA: shared array? of float = null
+        var ssmDtBias: shared array? of float = null
+        var ssmNorm: shared array? of float = null
+
+        var indexerQNorm: shared tensor? of (float, dyn) = null
+        var indexerQNormB: shared tensor? of (float, dyn) = null
+        var indexerKNorm: shared tensor? of (float, dyn) = null
+        var indexerKNormB: shared tensor? of (float, dyn) = null
+        var indexerAttnQB: shared tensor? of (float, dyn, dyn) = null
+        var indexerAttnK: shared tensor? of (float, dyn, dyn) = null
+        var indexerProj: shared tensor? of (float, dyn, dyn) = null
+
+        if isRecr then (
+            wg = gguf.load2D(region, meta, p + "attn_gate.weight")
+            ssmConv1d = load2DFlatArray(region, meta, p + "ssm_conv1d.weight")
+            ssmAlpha = gguf.load2D(region, meta, p + "ssm_alpha.weight")
+            ssmBeta = gguf.load2D(region, meta, p + "ssm_beta.weight")
+            ssmA = load1DArray(region, meta, p + "ssm_a.weight")
+            ssmDtBias = load1DArray(region, meta, p + "ssm_dt.bias")
+            ssmNorm = load1DArray(region, meta, p + "ssm_norm.weight")
+        ) else (
+            indexerQNorm = load1DDense(region, meta, p + "indexer.q_norm.weight")
+            indexerQNormB = load1DDense(region, meta, p + "indexer.q_norm.bias")
+            indexerKNorm = load1DDense(region, meta, p + "indexer.k_norm.weight")
+            indexerKNormB = load1DDense(region, meta, p + "indexer.k_norm.bias")
+            indexerAttnQB = gguf.load2D(region, meta, p + "indexer.attn_q_b.weight")
+            indexerAttnK = gguf.load2D(region, meta, p + "indexer.attn_k.weight")
+            indexerProj = gguf.load2D(region, meta, p + "indexer.proj.weight")
+        )
+
+        var ffnNorm: shared tensor? of (float, dyn) = null
+        var hcFfnRead: shared array? of float = null
+        var hcFfnWrite: shared array? of float = null
+        var hcFfnMix: shared array? of float = null
+        var ffnUp: shared tensor? of (float, dyn, dyn) = null
+        var ffnDown: shared tensor? of (float, dyn, dyn) = null
+
+        var hcMoeRead: shared array? of float = null
+        var ffnPreExpNorm: shared tensor? of (float, dyn) = null
+        var ffnGateInp: shared tensor? of (float, dyn, dyn) = null
+        var ffnExpProbsB: shared tensor? of (float, dyn) = null
+        var ffnLatentDown: shared tensor? of (float, dyn, dyn) = null
+        var ffnLatentUp: shared tensor? of (float, dyn, dyn) = null
+        var ffnRoutedNorm: shared tensor? of (float, dyn) = null
+        var ffnUpExps: shared tensor? of (float, dyn, dyn, dyn) = null
+        var ffnDownExps: shared tensor? of (float, dyn, dyn, dyn) = null
+        var ffnUpShexp: shared tensor? of (float, dyn, dyn) = null
+        var ffnDownShexp: shared tensor? of (float, dyn, dyn) = null
+
+        if hasDenseFfn or hasMoe then (
+            ffnNorm = load1DDense(region, meta, p + "ffn_norm.weight")
+            hcFfnRead = load1DArray(region, meta, p + "hc_ffn_read.weight")
+            hcFfnWrite = load1DArray(region, meta, p + "hc_ffn_write.weight")
+            hcFfnMix = load2DFlatArray(region, meta, p + "hc_ffn_mix.weight")
+        )
+        if hasDenseFfn then (
+            ffnUp = gguf.load2D(region, meta, p + "ffn_up.weight")
+            ffnDown = gguf.load2D(region, meta, p + "ffn_down.weight")
+        ) else if hasMoe then (
+            hcMoeRead = load1DArray(region, meta, p + "hc_moe_read.weight")
+            ffnPreExpNorm = load1DDense(region, meta, p + "ffn_pre_exp_norm.weight")
+            ffnGateInp = gguf.load2D(region, meta, p + "ffn_gate_inp.weight")
+            ffnExpProbsB = load1DDense(region, meta, p + "exp_probs_b.bias")
+            ffnLatentDown = gguf.load2D(region, meta, p + "ffn_latent_down.weight")
+            ffnLatentUp = gguf.load2D(region, meta, p + "ffn_latent_up.weight")
+            ffnRoutedNorm = load1DDense(region, meta, p + "ffn_routed_norm.weight")
+            ffnUpExps = gguf.load3D(region, meta, p + "ffn_up_exps.weight")
+            ffnDownExps = gguf.load3D(region, meta, p + "ffn_down_exps.weight")
+            ffnUpShexp = gguf.load2D(region, meta, p + "ffn_up_shexp.weight")
+            ffnDownShexp = gguf.load2D(region, meta, p + "ffn_down_shexp.weight")
+        )
+
+        layers.add(
+            NemoChonkLayer(
+                isRecr,
+                hasDenseFfn,
+                hasMoe,
+                attnNorm,
+                hcAttnRead,
+                hcAttnWrite,
+                hcAttnMix,
+                wq,
+                wk,
+                wv,
+                wo,
+                wg,
+                ssmConv1d,
+                ssmAlpha,
+                ssmBeta,
+                ssmA,
+                ssmDtBias,
+                ssmNorm,
+                indexerQNorm,
+                indexerQNormB,
+                indexerKNorm,
+                indexerKNormB,
+                indexerAttnQB,
+                indexerAttnK,
+                indexerProj,
+                ffnNorm,
+                hcFfnRead,
+                hcFfnWrite,
+                hcFfnMix,
+                ffnUp,
+                ffnDown,
+                hcMoeRead,
+                ffnPreExpNorm,
+                ffnGateInp,
+                ffnExpProbsB,
+                ffnLatentDown,
+                ffnLatentUp,
+                ffnRoutedNorm,
+                ffnUpExps,
+                ffnDownExps,
+                ffnUpShexp,
+                ffnDownShexp
+            )
+        )
+    )
+    NemoChonkModel(cfg, tokenEmbd, outputNorm, outputWeight, hcHeadRead, freeze(move(layers)))
+)
+
+# ---- Normalization & Activation Primitives ----
+
+def applyRmsNorm1D = fn (
+    x: tensor of (float, dyn),
+    w: shared tensor of (float, dyn),
+    eps: float
+): shared tensor of (float, dyn) -> (
+    def sq = (x * x).mean().item()
+    def inv = float(1.0 / math.sqrt(double(sq) + double(eps)))
+    x * inv * w
+)
+
+def applyRmsNormBatch = fn (
+    xMat: tensor of (float, dyn, dyn),
+    w: shared tensor of (float, dyn),
+    eps: float
+): shared tensor of (float, dyn, dyn) -> (
+    def sq = (xMat * xMat).mean(0, true)
+    def inv = (sq + eps).rsqrt()
+    (xMat * inv) * w.unsqueeze(1)
+)
+
+def applyLayerNorm1D = fn (
+    x: tensor of (float, dyn),
+    w: shared tensor of (float, dyn),
+    b: shared tensor of (float, dyn),
+    eps: float
+): shared tensor of (float, dyn) -> (
+    def mu = x.mean().item()
+    def centered = x - mu
+    def variance = (centered * centered).mean().item()
+    def inv = float(1.0 / math.sqrt(double(variance) + double(eps)))
+    (centered * inv) * w + b
+)
+
+def applyLayerNormBatch = fn (
+    xMat: tensor of (float, dyn, dyn),
+    w: shared tensor of (float, dyn),
+    b: shared tensor of (float, dyn),
+    eps: float
+): shared tensor of (float, dyn, dyn) -> (
+    def mu = xMat.mean(0, true)
+    def centered = xMat - mu
+    def variance = (centered * centered).mean(0, true)
+    def inv = (variance + eps).rsqrt()
+    (centered * inv) * w.unsqueeze(1) + b.unsqueeze(1)
+)
+
+# Clamped squared ReLU: relu(limit * tanh(x / limit))^2 (matches llama.cpp build_relu_clamp + sqr)
+def clampedReluSqr1D = fn (x: tensor of (float, dyn), limit: float): shared tensor of (float, dyn) -> (
+    def c = ((x * (1.0f / limit)).tanh() * limit).clamp(0.0f, limit)
+    c * c
+)
+
+def clampedReluSqrBatch = fn (
+    xMat: tensor of (float, dyn, dyn),
+    limit: float
+): shared tensor of (float, dyn, dyn) -> (
+    def c = ((xMat * (1.0f / limit)).tanh() * limit).clamp(0.0f, limit)
+    c * c
+)
+
+def siluScalar = fn threadsafe (x: float): float -> (
+    x / (1.0f + float(math.exp(double(-x))))
+)
+
+def softplusScalar = fn (x: float): float -> (
+    if x > 20.0f then (x) else (float(math.log(1.0 + math.exp(double(x)))))
+)
+
+# ---- Hyper-Connection Multi-Stream Helpers ----
+
+def hcRead1D = fn (
+    streams: list of (shared tensor of (float, dyn)),
+    weights: array of float,
+    norm: shared tensor of (float, dyn),
+    eps: float
+): shared tensor of (float, dyn) -> (
+    var acc = streams.get(0) * weights.get(0)
+    for s in 1..<streams.size() do (
+        acc = acc + streams.get(s) * weights.get(s)
+    )
+    applyRmsNorm1D(acc, norm, eps)
+)
+
+def hcWrite1D = fn (
+    streams: mut list of (shared tensor of (float, dyn)),
+    mix: array of float,
+    weights: array of float,
+    update: shared tensor of (float, dyn)
+): void -> (
+    def nS = streams.size()
+    def next = list of (shared tensor of (float, dyn)) ()
+    for dst in 0..<nS do (
+        var acc = update * weights.get(dst)
+        def mOff = dst * nS
+        for src in 0..<nS do (
+            def mv = mix.get(mOff + src)
+            if mv != 0.0f then (
+                acc = acc + streams.get(src) * mv
+            )
+        )
+        next.add(acc)
+    )
+    for s in 0..<nS do (
+        streams.set(s, next.get(s))
+    )
+    null
+)
+
+def hcReadBatch = fn (
+    streams: list of (shared tensor of (float, dyn, dyn)),
+    weights: array of float,
+    norm: shared tensor of (float, dyn),
+    eps: float
+): shared tensor of (float, dyn, dyn) -> (
+    var acc = streams.get(0) * weights.get(0)
+    for s in 1..<streams.size() do (
+        acc = acc + streams.get(s) * weights.get(s)
+    )
+    applyRmsNormBatch(acc, norm, eps)
+)
+
+def hcWriteBatch = fn (
+    streams: mut list of (shared tensor of (float, dyn, dyn)),
+    mix: array of float,
+    weights: array of float,
+    update: shared tensor of (float, dyn, dyn)
+): void -> (
+    def nS = streams.size()
+    def next = list of (shared tensor of (float, dyn, dyn)) ()
+    for dst in 0..<nS do (
+        var acc = update * weights.get(dst)
+        def mOff = dst * nS
+        for src in 0..<nS do (
+            def mv = mix.get(mOff + src)
+            if mv != 0.0f then (
+                acc = acc + streams.get(src) * mv
+            )
+        )
+        next.add(acc)
+    )
+    for s in 0..<nS do (
+        streams.set(s, next.get(s))
+    )
+    null
+)
+
+# ---- Gated DeltaProduct (GDP) Linear Attention ----
+
+# Runs `batch` tokens through one GDP head `ih`, returning packed [out(batch * v) | newState(v * d)].
+def runGdpHead = fn threadsafe (
+    ih: int,
+    prevState: shared array of float,
+    mixed: shared array of float,
+    gArr: shared array of float,
+    betaArr: shared array of float,
+    batch: int,
+    h: int,
+    d: int,
+    v: int,
+    r: int
+): shared array of float -> (
+    def channels = h * (d + r * (d + v))
+    def stateLen = v * d
+    def outLen = batch * v
+    def res = array of float (outLen + stateLen)
+    for i in 0..<stateLen do (
+        res.set(outLen + i, prevState.get(i))
+    )
+    def qBuf = array of float (d)
+    def kBuf = array of float (d)
+    def qScale = float(1.0 / math.sqrt(double(d)))
+    def kBaseOff = h * d
+    def vBaseOff = h * d * (1 + r)
+
+    for t in 0..<batch do (
+        def mBase = t * channels
+        # L2-normalize q[ih] with eps = 1e-6 (matches build_gdn_l2_norm)
+        def qOff = mBase + ih * d
+        var qSq = 0.0f
+        for i in 0..<d do (
+            def qv = mixed.get(qOff + i)
+            qBuf.set(i, qv)
+            qSq = qSq + qv * qv
+        )
+        def qInv = float(1.0 / math.sqrt(double(qSq) + double(GDN_L2_EPS)))
+        for i in 0..<d do (
+            qBuf.set(i, qBuf.get(i) * qInv)
+        )
+
+        # r Householder updates: decay on u == 0, read after u == r - 1
+        def decay = float(math.exp(double(gArr.get(t * h + ih))))
+        for u in 0..<r do (
+            if u == 0 then (
+                var idx = 0
+                while idx < stateLen do (
+                    res.set(outLen + idx, res.get(outLen + idx) * decay)
+                    idx = idx + 1
+                )
+            )
+            def kOff = mBase + kBaseOff + (u * h + ih) * d
+            var kSq = 0.0f
+            for i in 0..<d do (
+                def kv = mixed.get(kOff + i)
+                kBuf.set(i, kv)
+                kSq = kSq + kv * kv
+            )
+            def kInv = float(1.0 / math.sqrt(double(kSq) + double(GDN_L2_EPS)))
+            for i in 0..<d do (
+                kBuf.set(i, kBuf.get(i) * kInv)
+            )
+
+            def vOff = mBase + vBaseOff + (u * h + ih) * v
+            def bVal = betaArr.get((t * r + u) * h + ih)
+
+            for j in 0..<v do (
+                def rowBase = outLen + j * d
+                var s0 = 0.0f
+                var s1 = 0.0f
+                var s2 = 0.0f
+                var s3 = 0.0f
+                var i = 0
+                while i + 3 < d do (
+                    s0 = s0 + res.get(rowBase + i) * kBuf.get(i)
+                    s1 = s1 + res.get(rowBase + i + 1) * kBuf.get(i + 1)
+                    s2 = s2 + res.get(rowBase + i + 2) * kBuf.get(i + 2)
+                    s3 = s3 + res.get(rowBase + i + 3) * kBuf.get(i + 3)
+                    i = i + 4
+                )
+                while i < d do (
+                    s0 = s0 + res.get(rowBase + i) * kBuf.get(i)
+                    i = i + 1
+                )
+                def pred = (s0 + s1) + (s2 + s3)
+                def delta = (mixed.get(vOff + j) - pred) * bVal
+                i = 0
+                while i < d do (
+                    res.set(rowBase + i, res.get(rowBase + i) + delta * kBuf.get(i))
+                    i = i + 1
+                )
+            )
+        )
+
+        # Read output at u = r - 1
+        def oBase = t * v
+        for j in 0..<v do (
+            def rowBase = outLen + j * d
+            var s0 = 0.0f
+            var s1 = 0.0f
+            var s2 = 0.0f
+            var s3 = 0.0f
+            var i = 0
+            while i + 3 < d do (
+                s0 = s0 + res.get(rowBase + i) * qBuf.get(i)
+                s1 = s1 + res.get(rowBase + i + 1) * qBuf.get(i + 1)
+                s2 = s2 + res.get(rowBase + i + 2) * qBuf.get(i + 2)
+                s3 = s3 + res.get(rowBase + i + 3) * qBuf.get(i + 3)
+                i = i + 4
+            )
+            while i < d do (
+                s0 = s0 + res.get(rowBase + i) * qBuf.get(i)
+                i = i + 1
+            )
+            res.set(oBase + j, ((s0 + s1) + (s2 + s3)) * qScale)
+        )
+    )
+    freeze(move(res))
+)
+
+def runGdpStep = fn (
+    x: shared tensor of (float, dyn),
+    lw: NemoChonkLayer,
+    st: mut GdpLayerState,
+    cfg: NemoChonkConfig
+): shared tensor of (float, dyn) -> (
+    def h = cfg.ssmGroupCount
+    def d = cfg.ssmStateSize
+    def v = cfg.ssmInnerSize // h
+    def r = cfg.ssmHouseholderCount
+    def kConv = cfg.ssmConvKernel
+    def histLen = kConv - 1
+    def channels = h * (d + r * (d + v))
+
+    # Sibling projections on x (auto-fused into OP_MATMUL_MULTI at -O2)
+    def qRaw = lw.wq.matmul(x)
+    def kRaw = lw.wk.matmul(x)
+    def vRaw = lw.wv.matmul(x)
+    def gGate = lw.wg!.matmul(x)
+    def alphaRaw = lw.ssmAlpha!.matmul(x)
+    def betaRaw = lw.ssmBeta!.matmul(x)
+
+    # Depthwise causal conv1d + SiLU over concat(qRaw, kRaw, vRaw)
+    def convW = lw.ssmConv1d!
+    def convSt = st.convState
+    def mixedBuf = array of float (channels)
+    def qLen = h * d
+    def kLen = h * d * r
+    for c in 0..<channels do (
+        def curVal = if c < qLen then (
+            qRaw.get(c)
+        ) else if c < qLen + kLen then (
+            kRaw.get(c - qLen)
+        ) else (
+            vRaw.get(c - qLen - kLen)
+        )
+        def hOff = c * histLen
+        def wOff = c * kConv
+        var sum = convW.get(wOff + histLen) * curVal
+        for j in 0..<histLen do (
+            sum = sum + convW.get(wOff + j) * convSt.get(hOff + j)
+        )
+        for j in 0..<(histLen - 1) do (
+            convSt.set(hOff + j, convSt.get(hOff + j + 1))
+        )
+        if histLen > 0 then (
+            convSt.set(hOff + histLen - 1, curVal)
+        )
+        mixedBuf.set(c, siluScalar(sum))
+    )
+    def mixed = freeze(move(mixedBuf))
+
+    def ssmA = lw.ssmA!
+    def ssmDtBias = lw.ssmDtBias!
+    def gBuf = array of float (h)
+    for ih in 0..<h do (
+        var gv = softplusScalar(alphaRaw.get(ih) + ssmDtBias.get(ih)) * ssmA.get(ih)
+        if cfg.ssmDecayMin < 0.0f then (
+            if gv < cfg.ssmDecayMin then (gv = cfg.ssmDecayMin)
+            if gv > 0.0f then (gv = 0.0f)
+        )
+        gBuf.set(ih, gv)
+    )
+    def gArr = freeze(move(gBuf))
+
+    def betaSig = betaRaw.sigmoid()
+    def betaBuf = array of float (h * r)
+    for i in 0..<(h * r) do (
+        betaBuf.set(i, betaSig.get(i))
+    )
+    def betaArr = freeze(move(betaBuf))
+
+    def prevStates = list of (shared array of float) ()
+    for ih in 0..<h do (prevStates.add(st.ssmStates.get(ih)))
+    def prevSnap = freeze(move(prevStates))
+
+    def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
+        runGdpHead(ih, prevSnap.get(ih), mixed, gArr, betaArr, 1, h, d, v, r)
+    ))
+
+    def gateSilu = gGate.silu()
+    def ssmNorm = lw.ssmNorm!
+    def outArr = array of float (v * h)
+    def stateLen = v * d
+    for ih in 0..<h do (
+        def hr = headResults.get(ih)
+        def newS = array of float (stateLen)
+        for i in 0..<stateLen do (newS.set(i, hr.get(v + i)))
+        st.ssmStates.set(ih, freeze(move(newS)))
+
+        def hOff = ih * v
+        var sq = 0.0f
+        for j in 0..<v do (
+            def gated = hr.get(j) * gateSilu.get(hOff + j)
+            outArr.set(hOff + j, gated)
+            sq = sq + gated * gated
+        )
+        def invRms = float(1.0 / math.sqrt(double(sq) / double(v) + double(cfg.rmsEps)))
+        for j in 0..<v do (
+            outArr.set(hOff + j, outArr.get(hOff + j) * invRms * ssmNorm.get(hOff + j))
+        )
+    )
+    def outVec = (tensor of (float, dyn)).fromUnique(move(outArr))
+    lw.wo.matmul(outVec)
+)
+
+def runGdpBatch = fn (
+    xMat: shared tensor of (float, dyn, dyn),
+    lw: NemoChonkLayer,
+    st: mut GdpLayerState,
+    cfg: NemoChonkConfig
+): shared tensor of (float, dyn, dyn) -> (
+    def batch = xMat.dim(1)
+    def h = cfg.ssmGroupCount
+    def d = cfg.ssmStateSize
+    def v = cfg.ssmInnerSize // h
+    def r = cfg.ssmHouseholderCount
+    def kConv = cfg.ssmConvKernel
+    def histLen = kConv - 1
+    def channels = h * (d + r * (d + v))
+
+    def qMat = lw.wq.matmul(xMat)
+    def kMat = lw.wk.matmul(xMat)
+    def vMat = lw.wv.matmul(xMat)
+    def gGateMat = lw.wg!.matmul(xMat)
+    def alphaMat = lw.ssmAlpha!.matmul(xMat)
+    def betaMat = lw.ssmBeta!.matmul(xMat)
+
+    def convW = lw.ssmConv1d!
+    def convSt = st.convState
+    def mixedBuf = array of float (batch * channels)
+    def qLen = h * d
+    def kLen = h * d * r
+    for t in 0..<batch do (
+        def mBase = t * channels
+        for c in 0..<channels do (
+            def curVal = if c < qLen then (
+                qMat.get(c, t)
+            ) else if c < qLen + kLen then (
+                kMat.get(c - qLen, t)
+            ) else (
+                vMat.get(c - qLen - kLen, t)
+            )
+            def hOff = c * histLen
+            def wOff = c * kConv
+            var sum = convW.get(wOff + histLen) * curVal
+            for j in 0..<histLen do (
+                sum = sum + convW.get(wOff + j) * convSt.get(hOff + j)
+            )
+            for j in 0..<(histLen - 1) do (
+                convSt.set(hOff + j, convSt.get(hOff + j + 1))
+            )
+            if histLen > 0 then (
+                convSt.set(hOff + histLen - 1, curVal)
+            )
+            mixedBuf.set(mBase + c, siluScalar(sum))
+        )
+    )
+    def mixed = freeze(move(mixedBuf))
+
+    def ssmA = lw.ssmA!
+    def ssmDtBias = lw.ssmDtBias!
+    def gBuf = array of float (batch * h)
+    for t in 0..<batch do (
+        for ih in 0..<h do (
+            var gv = softplusScalar(alphaMat.get(ih, t) + ssmDtBias.get(ih)) * ssmA.get(ih)
+            if cfg.ssmDecayMin < 0.0f then (
+                if gv < cfg.ssmDecayMin then (gv = cfg.ssmDecayMin)
+                if gv > 0.0f then (gv = 0.0f)
+            )
+            gBuf.set(t * h + ih, gv)
+        )
+    )
+    def gArr = freeze(move(gBuf))
+
+    def betaSig = betaMat.sigmoid()
+    def betaBuf = array of float (batch * h * r)
+    for t in 0..<batch do (
+        def bBase = t * h * r
+        for i in 0..<(h * r) do (
+            betaBuf.set(bBase + i, betaSig.get(i, t))
+        )
+    )
+    def betaArr = freeze(move(betaBuf))
+
+    def prevStates = list of (shared array of float) ()
+    for ih in 0..<h do (prevStates.add(st.ssmStates.get(ih)))
+    def prevSnap = freeze(move(prevStates))
+
+    def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
+        runGdpHead(ih, prevSnap.get(ih), mixed, gArr, betaArr, batch, h, d, v, r)
+    ))
+
+    def gateSilu = gGateMat.silu()
+    def ssmNorm = lw.ssmNorm!
+    def innerDim = v * h
+    def outBuf = array of float (innerDim * batch)
+    def outLen = batch * v
+    def stateLen = v * d
+    for ih in 0..<h do (
+        def hr = headResults.get(ih)
+        def newS = array of float (stateLen)
+        for i in 0..<stateLen do (newS.set(i, hr.get(outLen + i)))
+        st.ssmStates.set(ih, freeze(move(newS)))
+
+        def hOff = ih * v
+        for t in 0..<batch do (
+            def tOff = t * v
+            var sq = 0.0f
+            for j in 0..<v do (
+                def gated = hr.get(tOff + j) * gateSilu.get(hOff + j, t)
+                outBuf.set((hOff + j) * batch + t, gated)
+                sq = sq + gated * gated
+            )
+            def invRms = float(1.0 / math.sqrt(double(sq) / double(v) + double(cfg.rmsEps)))
+            for j in 0..<v do (
+                def idx = (hOff + j) * batch + t
+                outBuf.set(idx, outBuf.get(idx) * invRms * ssmNorm.get(hOff + j))
+            )
+        )
+    )
+    def outMat = (tensor of (float, dyn)).fromUnique(move(outBuf)).unfold(0, batch, batch)
+    lw.wo.matmul(outMat)
+)
+
+# ---- Sparse NoPE MQA + Lightning Indexer ----
+
+# True if candidate (sa, ia) is strictly worse than (sb, ib): lower score, or tied score with
+# larger position index (matching stable top-k tie-breaking in llama.cpp).
+def isWorseTopK = fn (sa: float, ia: int, sb: float, ib: int): bool -> (
+    sa < sb or (sa == sb and ia > ib)
+)
+
+# Selects top-K positions in [0..maxPos] with highest indexer scores and returns them sorted ascending.
+def selectIndexerTopK = fn (
+    idxQ: array of float,
+    idxW: array of float,
+    idxCache: IndexerKCache,
+    maxPos: int,
+    idxHeads: int,
+    idxDim: int,
+    topK: int
+): shared array of int -> (
+    def total = maxPos + 1
+    def k = if total < topK then (total) else (topK)
+    # Min-heap of size k: root [0] is the worst kept entry (lowest score, highest index on ties)
+    def heapScore = array of float (k)
+    def heapIdx = array of int (k)
+    var heapLen = 0
+
+    for pos in 0..<total do (
+        def page = idxCache.readAt(pos)
+        def kOff = (pos % KV_PAGE_SIZE) * idxDim
+        var score = 0.0f
+        for h in 0..<idxHeads do (
+            def qOff = h * idxDim
+            var dot = 0.0f
+            for d in 0..<idxDim do (
+                dot = dot + idxQ.get(qOff + d) * page.get(kOff + d)
+            )
+            if dot > 0.0f then (
+                score = score + dot * idxW.get(h)
+            )
+        )
+        if heapLen < k then (
+            var idx = heapLen
+            heapScore.set(idx, score)
+            heapIdx.set(idx, pos)
+            heapLen = heapLen + 1
+            while idx > 0 do (
+                def parent = (idx - 1) // 2
+                if isWorseTopK(
+                    heapScore.get(idx), heapIdx.get(idx), heapScore.get(parent), heapIdx.get(parent)
+                ) then (
+                    def ts = heapScore.get(parent)
+                    def ti = heapIdx.get(parent)
+                    heapScore.set(parent, heapScore.get(idx))
+                    heapIdx.set(parent, heapIdx.get(idx))
+                    heapScore.set(idx, ts)
+                    heapIdx.set(idx, ti)
+                    idx = parent
+                ) else (break)
+            )
+        ) else if isWorseTopK(heapScore.get(0), heapIdx.get(0), score, pos) then (
+            heapScore.set(0, score)
+            heapIdx.set(0, pos)
+            var idx = 0
+            while true do (
+                def left = 2 * idx + 1
+                def right = left + 1
+                var worst = idx
+                if left < k and isWorseTopK(
+                    heapScore.get(left), heapIdx.get(left), heapScore.get(worst), heapIdx.get(worst)
+                ) then (worst = left)
+                if right < k and isWorseTopK(
+                    heapScore.get(right), heapIdx.get(right), heapScore.get(worst), heapIdx.get(worst)
+                ) then (worst = right)
+                if worst == idx then (break)
+                def ts = heapScore.get(idx)
+                def ti = heapIdx.get(idx)
+                heapScore.set(idx, heapScore.get(worst))
+                heapIdx.set(idx, heapIdx.get(worst))
+                heapScore.set(worst, ts)
+                heapIdx.set(worst, ti)
+                idx = worst
+            )
+        )
+    )
+
+    # Sort selected indices ascending (heapsort, O(k log k)) for deterministic summation order
+    def n = k
+    var start = (n // 2) - 1
+    while start >= 0 do (
+        var root = start
+        while 2 * root + 1 < n do (
+            var child = 2 * root + 1
+            if child + 1 < n and heapIdx.get(child) < heapIdx.get(child + 1) then (child = child + 1)
+            if heapIdx.get(root) < heapIdx.get(child) then (
+                def tmp = heapIdx.get(root)
+                heapIdx.set(root, heapIdx.get(child))
+                heapIdx.set(child, tmp)
+                root = child
+            ) else (break)
+        )
+        start = start - 1
+    )
+    var end = n - 1
+    while end > 0 do (
+        def tmp = heapIdx.get(end)
+        heapIdx.set(end, heapIdx.get(0))
+        heapIdx.set(0, tmp)
+        var root = 0
+        while 2 * root + 1 < end do (
+            var child = 2 * root + 1
+            if child + 1 < end and heapIdx.get(child) < heapIdx.get(child + 1) then (child = child + 1)
+            if heapIdx.get(root) < heapIdx.get(child) then (
+                def t2 = heapIdx.get(root)
+                heapIdx.set(root, heapIdx.get(child))
+                heapIdx.set(child, t2)
+                root = child
+            ) else (break)
+        )
+        end = end - 1
+    )
+    freeze(move(heapIdx))
+)
+
+# Exact MQA attention over a selected list of KV positions (nKv == 1).
+def computeSparseMqa = fn (
+    qArr: shared array of float,
+    snap: mdl.KvHeadSnapshot,
+    selPos: shared array of int,
+    nHeads: int,
+    hDim: int,
+    scale: float
+): mut unique array of float -> (
+    def kLen = selPos.size()
+    def lastFullPage = (snap.tailStart // KV_PAGE_SIZE) - 1
+    def headOuts = par.map(0..<nHeads, fn threadsafe (h: int): shared array of float -> (
+        def qBase = h * hDim
+        def scores = array of float (kLen)
+        var maxScore = MIN_SCORE
+        for j in 0..<kLen do (
+            def pos = selPos.get(j)
+            def p = pos // KV_PAGE_SIZE
+            def slot = pos % KV_PAGE_SIZE
+            def kp: array of float = if p <= lastFullPage then (snap.kPages.get(p)) else (snap.kTail)
+            def kOff = slot * hDim
+            var dot = 0.0f
+            for d in 0..<hDim do (
+                dot = dot + qArr.get(qBase + d) * kp.get(kOff + d)
+            )
+            def sc = dot * scale
+            scores.set(j, sc)
+            if sc > maxScore then (maxScore = sc)
+        )
+        var sumExp = 0.0f
+        for j in 0..<kLen do (
+            def ev = float(math.exp(double(scores.get(j) - maxScore)))
+            scores.set(j, ev)
+            sumExp = sumExp + ev
+        )
+        def invSum = 1.0f / sumExp
+        def acc = array of float (hDim)
+        for j in 0..<kLen do (
+            def w = scores.get(j) * invSum
+            def pos = selPos.get(j)
+            def p = pos // KV_PAGE_SIZE
+            def slot = pos % KV_PAGE_SIZE
+            def vp: array of float = if p <= lastFullPage then (snap.vPages.get(p)) else (snap.vTail)
+            def vOff = slot * hDim
+            for d in 0..<hDim do (
+                acc.set(d, acc.get(d) + w * vp.get(vOff + d))
+            )
+        )
+        freeze(move(acc))
+    ))
+    def out = array of float (nHeads * hDim)
+    for h in 0..<nHeads do (
+        def ho = headOuts.get(h)
+        def oBase = h * hDim
+        for d in 0..<hDim do (out.set(oBase + d, ho.get(d)))
+    )
+    out
+)
+
+def runMqaStep = fn (
+    x: shared tensor of (float, dyn),
+    lw: NemoChonkLayer,
+    mqaState: mut MqaLayerState,
+    pos: int,
+    cfg: NemoChonkConfig
+): shared tensor of (float, dyn) -> (
+    def kvCache = mqaState.kv
+    def idxCache = mqaState.idxK
+    def nHeads = cfg.numHeads
+    def hDim = cfg.headDim
+    def idxDim = cfg.indexerHeadDim
+    def idxHeads = cfg.indexerHeads
+    def scale = float(1.0 / math.sqrt(double(hDim)))
+
+    def qFlat = lw.wq.matmul(x)
+    def kFlat = lw.wk.matmul(x)
+    def vFlat = lw.wv.matmul(x)
+
+    # Store K and V into paged KV cache (NoPE: no RoPE)
+    def slot = pos % KV_PAGE_SIZE
+    def dstBase = slot * hDim
+    def kt = kvCache.kTails.get(0)
+    def vt = kvCache.vTails.get(0)
+    for d in 0..<hDim do (
+        kt.set(dstBase + d, kFlat.get(d))
+        vt.set(dstBase + d, vFlat.get(d))
+    )
+    kvCache.count = pos + 1
+    if kvCache.count % KV_PAGE_SIZE == 0 then (
+        kvCache.commitFullPage()
+    )
+
+    # Always compute & cache lightning indexer key k = LayerNorm(indexer_attn_k @ x)
+    def idxKRaw = lw.indexerAttnK!.matmul(x)
+    def idxKNorm = applyLayerNorm1D(idxKRaw, lw.indexerKNorm!, lw.indexerKNormB!, cfg.layerNormEps)
+    def idxKArr = array of float (idxDim)
+    for d in 0..<idxDim do (idxKArr.set(d, idxKNorm.get(d)))
+    idxCache.append(idxKArr, 0)
+
+    def qArr = array of float (nHeads * hDim)
+    for i in 0..<(nHeads * hDim) do (qArr.set(i, qFlat.get(i)))
+
+    def attnOutArr = if pos + 1 <= cfg.indexerTopK then (
+        mdl.computeLayerAttention(qArr, kvCache, 0, pos, nHeads, nHeads, hDim, scale)
+    ) else (
+        def qNormed = applyLayerNorm1D(x, lw.indexerQNorm!, lw.indexerQNormB!, cfg.layerNormEps)
+        def idxQFlat = lw.indexerAttnQB!.matmul(qNormed)
+        def idxQArr = array of float (idxHeads * idxDim)
+        for i in 0..<(idxHeads * idxDim) do (idxQArr.set(i, idxQFlat.get(i)))
+        def idxProjRaw = lw.indexerProj!.matmul(x)
+        def wScale = float(1.0 / math.sqrt(double(idxDim * idxHeads)))
+        def idxWArr = array of float (idxHeads)
+        for h in 0..<idxHeads do (idxWArr.set(h, idxProjRaw.get(h) * wScale))
+        def selPos = selectIndexerTopK(idxQArr, idxWArr, idxCache, pos, idxHeads, idxDim, cfg.indexerTopK)
+        def snap = kvCache.snapshotHeads().get(0)
+        computeSparseMqa(freeze(move(qArr)), snap, selPos, nHeads, hDim, scale)
+    )
+    def attnVec = (tensor of (float, dyn)).fromUnique(move(attnOutArr))
+    lw.wo.matmul(attnVec)
+)
+
+def runMqaBatch = fn (
+    xMat: shared tensor of (float, dyn, dyn),
+    lw: NemoChonkLayer,
+    mqaState: mut MqaLayerState,
+    startPos: int,
+    cfg: NemoChonkConfig
+): shared tensor of (float, dyn, dyn) -> (
+    def kvCache = mqaState.kv
+    def idxCache = mqaState.idxK
+    def batch = xMat.dim(1)
+    def nHeads = cfg.numHeads
+    def hDim = cfg.headDim
+    def idxDim = cfg.indexerHeadDim
+    def idxHeads = cfg.indexerHeads
+    def scale = float(1.0 / math.sqrt(double(hDim)))
+
+    def qMat = lw.wq.matmul(xMat)
+    def kMat = lw.wk.matmul(xMat)
+    def vMat = lw.wv.matmul(xMat)
+    def idxKRaw = lw.indexerAttnK!.matmul(xMat)
+    def idxKNorm = applyLayerNormBatch(idxKRaw, lw.indexerKNorm!, lw.indexerKNormB!, cfg.layerNormEps)
+
+    def qAll = array of float (batch * nHeads * hDim)
+    def idxKTmp = array of float (idxDim)
+    for m in 0..<batch do (
+        def pos = startPos + m
+        def slot = pos % KV_PAGE_SIZE
+        def dstBase = slot * hDim
+        def kt = kvCache.kTails.get(0)
+        def vt = kvCache.vTails.get(0)
+        for d in 0..<hDim do (
+            kt.set(dstBase + d, kMat.get(d, m))
+            vt.set(dstBase + d, vMat.get(d, m))
+        )
+        kvCache.count = pos + 1
+        if kvCache.count % KV_PAGE_SIZE == 0 then (
+            kvCache.commitFullPage()
+        )
+        for d in 0..<idxDim do (idxKTmp.set(d, idxKNorm.get(d, m)))
+        idxCache.append(idxKTmp, 0)
+
+        def qmOff = m * nHeads * hDim
+        for i in 0..<(nHeads * hDim) do (
+            qAll.set(qmOff + i, qMat.get(i, m))
+        )
+    )
+
+    def attnMat = if startPos + batch <= cfg.indexerTopK then (
+        def denseBuf = mdl.computePrefillAttention(freeze(move(qAll)), kvCache, startPos, batch, nHeads, 1, hDim, 0, scale)
+        (tensor of (float, dyn)).fromUnique(move(denseBuf)).unfold(0, batch, batch)
+    ) else (
+        def qNormed = applyLayerNormBatch(xMat, lw.indexerQNorm!, lw.indexerQNormB!, cfg.layerNormEps)
+        def idxQMat = lw.indexerAttnQB!.matmul(qNormed)
+        def idxProjMat = lw.indexerProj!.matmul(xMat)
+        def wScale = float(1.0 / math.sqrt(double(idxDim * idxHeads)))
+        def snap = kvCache.snapshotHeads().get(0)
+        def outBuf = array of float (nHeads * hDim * batch)
+        def idxQArr = array of float (idxHeads * idxDim)
+        def idxWArr = array of float (idxHeads)
+        for m in 0..<batch do (
+            def pos = startPos + m
+            def qTok = array of float (nHeads * hDim)
+            def qmOff = m * nHeads * hDim
+            for i in 0..<(nHeads * hDim) do (qTok.set(i, qAll.get(qmOff + i)))
+            def tokOut = if pos + 1 <= cfg.indexerTopK then (
+                mdl.computeLayerAttention(qTok, kvCache, 0, pos, nHeads, nHeads, hDim, scale)
+            ) else (
+                for i in 0..<(idxHeads * idxDim) do (idxQArr.set(i, idxQMat.get(i, m)))
+                for h in 0..<idxHeads do (idxWArr.set(h, idxProjMat.get(h, m) * wScale))
+                def selPos = selectIndexerTopK(idxQArr, idxWArr, idxCache, pos, idxHeads, idxDim, cfg.indexerTopK)
+                computeSparseMqa(freeze(move(qTok)), snap, selPos, nHeads, hDim, scale)
+            )
+            for i in 0..<(nHeads * hDim) do (
+                outBuf.set(i * batch + m, tokOut.get(i))
+            )
+        )
+        (tensor of (float, dyn)).fromUnique(move(outBuf)).unfold(0, batch, batch)
+    )
+    lw.wo.matmul(attnMat)
+)
+
+# ---- Latent Shortcut Mixture-of-Experts (MoE) ----
+
+# Selects top-K expert indices (sorted by descending selection score) and computes normalized,
+# scaled weights from unbiased sigmoid probs.
+def routeToken = fn (
+    selScores: array of float,
+    probs: array of float,
+    nExperts: int,
+    topK: int,
+    normWeights: bool,
+    weightScale: float
+): tuple of (shared array of int, shared array of float) -> (
+    def topIdx = array of int (topK)
+    def topSel = array of float (topK)
+    for k in 0..<topK do (
+        topIdx.set(k, -1)
+        topSel.set(k, MIN_SCORE)
+    )
+    for e in 0..<nExperts do (
+        def sc = selScores.get(e)
+        if sc > topSel.get(topK - 1) then (
+            var pos = topK - 1
+            while pos > 0 and sc > topSel.get(pos - 1) do (
+                topSel.set(pos, topSel.get(pos - 1))
+                topIdx.set(pos, topIdx.get(pos - 1))
+                pos = pos - 1
+            )
+            topSel.set(pos, sc)
+            topIdx.set(pos, e)
+        )
+    )
+    def weights = array of float (topK)
+    var wSum = 0.0f
+    for k in 0..<topK do (
+        def w = probs.get(topIdx.get(k))
+        weights.set(k, w)
+        wSum = wSum + w
+    )
+    if normWeights then (
+        def denom = if wSum < NORM_WEIGHT_EPS then (NORM_WEIGHT_EPS) else (wSum)
+        def inv = weightScale / denom
+        for k in 0..<topK do (
+            weights.set(k, weights.get(k) * inv)
+        )
+    ) else if weightScale != 1.0f then (
+        for k in 0..<topK do (
+            weights.set(k, weights.get(k) * weightScale)
+        )
+    )
+    tuple(freeze(move(topIdx)), freeze(move(weights)))
+)
+
+def runMoeStep = fn (
+    x: shared tensor of (float, dyn),
+    routed: shared tensor of (float, dyn),
+    lw: NemoChonkLayer,
+    cfg: NemoChonkConfig
+): shared tensor of (float, dyn) -> (
+    def nExp = cfg.numExperts
+    def topK = cfg.numExpertsUsed
+    def latentDim = cfg.moeLatentSize
+
+    def logits = lw.ffnGateInp!.matmul(routed)
+    def probs = logits.sigmoid()
+    def selTensor = if cfg.routerBiasOnLogits then (logits + lw.ffnExpProbsB!) else (probs + lw.ffnExpProbsB!)
+    def selArr = array of float (nExp)
+    def probArr = array of float (nExp)
+    for e in 0..<nExp do (
+        selArr.set(e, selTensor.get(e))
+        probArr.set(e, probs.get(e))
+    )
+    def routedRes = routeToken(selArr, probArr, nExp, topK, cfg.expertWeightsNorm, cfg.expertWeightsScale)
+    def topIdx = routedRes.get(0)
+    def topW = routedRes.get(1)
+
+    def latent = lw.ffnLatentDown!.matmul(routed)
+    def upExps = lw.ffnUpExps!
+    def downExps = lw.ffnDownExps!
+    var routedAcc: shared tensor of (float, dyn) = (tensor of (float, dyn)).fromUnique(array of float (latentDim))
+    for k in 0..<topK do (
+        def eid = topIdx.get(k)
+        def w = topW.get(k)
+        def eUp = upExps.index(0, eid).matmul(latent)
+        def eAct = clampedReluSqr1D(eUp, cfg.reluClamp)
+        def eDown = downExps.index(0, eid).matmul(eAct)
+        if k == 0 then (
+            routedAcc = eDown * w
+        ) else (
+            routedAcc = routedAcc + eDown * w
+        )
+    )
+    def routedNormed = applyRmsNorm1D(routedAcc, lw.ffnRoutedNorm!, cfg.rmsEps)
+    def routedOut = lw.ffnLatentUp!.matmul(routedNormed)
+
+    # Shared expert receives post-attention x
+    def shUp = lw.ffnUpShexp!.matmul(x)
+    def shAct = clampedReluSqr1D(shUp, cfg.reluClamp)
+    def shOut = lw.ffnDownShexp!.matmul(shAct)
+    shOut + routedOut
+)
+
+def runMoeBatch = fn (
+    xMat: shared tensor of (float, dyn, dyn),
+    routedMat: shared tensor of (float, dyn, dyn),
+    lw: NemoChonkLayer,
+    cfg: NemoChonkConfig
+): shared tensor of (float, dyn, dyn) -> (
+    def batch = xMat.dim(1)
+    def nExp = cfg.numExperts
+    def topK = cfg.numExpertsUsed
+    def latentDim = cfg.moeLatentSize
+
+    def logitsMat = lw.ffnGateInp!.matmul(routedMat)
+    def probsMat = logitsMat.sigmoid()
+    def selMat = if cfg.routerBiasOnLogits then (
+        logitsMat + lw.ffnExpProbsB!.unsqueeze(1)
+    ) else (
+        probsMat + lw.ffnExpProbsB!.unsqueeze(1)
+    )
+    def latentMat = lw.ffnLatentDown!.matmul(routedMat)
+
+    # Group routed tokens by expert so each active expert matrix is read ONCE per batch
+    def expToks = list of (mut list of int) ()
+    def expWts = list of (mut list of float) ()
+    for _ in 0..<nExp do (
+        expToks.add(list of int ())
+        expWts.add(list of float ())
+    )
+    def selArr = array of float (nExp)
+    def probArr = array of float (nExp)
+    for m in 0..<batch do (
+        for e in 0..<nExp do (
+            selArr.set(e, selMat.get(e, m))
+            probArr.set(e, probsMat.get(e, m))
+        )
+        def rRes = routeToken(selArr, probArr, nExp, topK, cfg.expertWeightsNorm, cfg.expertWeightsScale)
+        def tIdx = rRes.get(0)
+        def tW = rRes.get(1)
+        for k in 0..<topK do (
+            def eid = tIdx.get(k)
+            expToks.get(eid).add(m)
+            expWts.get(eid).add(tW.get(k))
+        )
+    )
+
+    def accBuf = array of float (latentDim * batch)
+    def upExps = lw.ffnUpExps!
+    def downExps = lw.ffnDownExps!
+    for eid in 0..<nExp do (
+        def toks = expToks.get(eid)
+        def cnt = toks.size()
+        if cnt > 0 then (
+            def wts = expWts.get(eid)
+            if cnt == 1 then (
+                def m = toks.get(0)
+                def w = wts.get(0)
+                def lVec = array of float (latentDim)
+                for r in 0..<latentDim do (lVec.set(r, latentMat.get(r, m)))
+                def lt = (tensor of (float, dyn)).fromUnique(move(lVec))
+                def eDown = downExps.index(0, eid).matmul(clampedReluSqr1D(upExps.index(0, eid).matmul(lt), cfg.reluClamp))
+                for r in 0..<latentDim do (
+                    def idx = r * batch + m
+                    accBuf.set(idx, accBuf.get(idx) + eDown.get(r) * w)
+                )
+            ) else (
+                def lBuf = array of float (latentDim * cnt)
+                for c in 0..<cnt do (
+                    def m = toks.get(c)
+                    for r in 0..<latentDim do (
+                        lBuf.set(r * cnt + c, latentMat.get(r, m))
+                    )
+                )
+                def lSub = (tensor of (float, dyn)).fromUnique(move(lBuf)).unfold(0, cnt, cnt)
+                def eDown = downExps.index(0, eid).matmul(clampedReluSqrBatch(upExps.index(0, eid).matmul(lSub), cfg.reluClamp))
+                for c in 0..<cnt do (
+                    def m = toks.get(c)
+                    def w = wts.get(c)
+                    for r in 0..<latentDim do (
+                        def idx = r * batch + m
+                        accBuf.set(idx, accBuf.get(idx) + eDown.get(r, c) * w)
+                    )
+                )
+            )
+        )
+    )
+
+    def routedAccMat = (tensor of (float, dyn)).fromUnique(move(accBuf)).unfold(0, batch, batch)
+    def routedNormed = applyRmsNormBatch(routedAccMat, lw.ffnRoutedNorm!, cfg.rmsEps)
+    def routedOut = lw.ffnLatentUp!.matmul(routedNormed)
+
+    def shUp = lw.ffnUpShexp!.matmul(xMat)
+    def shAct = clampedReluSqrBatch(shUp, cfg.reluClamp)
+    def shOut = lw.ffnDownShexp!.matmul(shAct)
+    shOut + routedOut
+)
+
+# ---- Top-level Forward Entry Points ----
+
+export def runForwardStep = fn (
+    model: NemoChonkModel,
+    tokenId: int,
+    pos: int,
+    state: mut NemoChonkState,
+    computeLogits: bool = true
+): shared tensor of (float, dyn) -> (
+    def cfg = model.config
+    def x0 = model.tokenEmbd.index(0, tokenId).contiguous()
+    def streams = list of (shared tensor of (float, dyn)) ()
+    for _ in 0..<cfg.numStreams do (
+        streams.add(x0)
+    )
+
+    for l in 0..<cfg.numLayers do (
+        def lw = model.layers.get(l)
+        def cur = hcRead1D(streams, lw.hcAttnRead, lw.attnNorm, cfg.rmsEps)
+        def shortcut = if lw.hasMoe then (
+            hcRead1D(streams, lw.hcMoeRead!, lw.ffnPreExpNorm!, cfg.rmsEps)
+        ) else (null)
+
+        def mixerOut = if lw.isRecr then (
+            runGdpStep(cur, lw, state.gdpLayers.get(l)!, cfg)
+        ) else (
+            runMqaStep(cur, lw, state.mqaLayers.get(l)!, pos, cfg)
+        )
+        hcWrite1D(streams, lw.hcAttnMix, lw.hcAttnWrite, mixerOut)
+
+        if lw.hasDenseFfn then (
+            def ffnIn = hcRead1D(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
+            def ffnOut = lw.ffnDown!.matmul(clampedReluSqr1D(lw.ffnUp!.matmul(ffnIn), cfg.reluClamp))
+            hcWrite1D(streams, lw.hcFfnMix!, lw.hcFfnWrite!, ffnOut)
+        ) else if lw.hasMoe then (
+            def ffnIn = hcRead1D(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
+            def moeOut = runMoeStep(ffnIn, shortcut!, lw, cfg)
+            hcWrite1D(streams, lw.hcFfnMix!, lw.hcFfnWrite!, moeOut)
+        )
+    )
+
+    if not computeLogits then (
+        return (tensor of (float, 1)).zeros()
+    )
+    def finalX = hcRead1D(streams, model.hcHeadRead, model.outputNorm, cfg.rmsEps)
+    model.outputWeight.matmul(finalX)
+)
+
+export def runPrefillBatch = fn (
+    model: NemoChonkModel,
+    tokenIds: list of int,
+    startPos: int,
+    state: mut NemoChonkState,
+    computeLastLogits: bool
+): shared tensor of (float, dyn) -> (
+    def batch = tokenIds.size()
+    if batch == 1 then (
+        return runForwardStep(model, tokenIds.get(0), startPos, state, computeLastLogits)
+    )
+    def cfg = model.config
+    def dModel = cfg.hiddenDim
+
+    def xBuf = array of float (dModel * batch)
+    for m in 0..<batch do (
+        def row = model.tokenEmbd.index(0, tokenIds.get(m)).contiguous()
+        for r in 0..<dModel do (
+            xBuf.set(r * batch + m, row.get(r))
+        )
+    )
+    def xMat0 = (tensor of (float, dyn)).fromUnique(move(xBuf)).unfold(0, batch, batch)
+    def streams = list of (shared tensor of (float, dyn, dyn)) ()
+    for _ in 0..<cfg.numStreams do (
+        streams.add(xMat0)
+    )
+
+    for l in 0..<cfg.numLayers do (
+        def lw = model.layers.get(l)
+        def cur = hcReadBatch(streams, lw.hcAttnRead, lw.attnNorm, cfg.rmsEps)
+        def shortcut = if lw.hasMoe then (
+            hcReadBatch(streams, lw.hcMoeRead!, lw.ffnPreExpNorm!, cfg.rmsEps)
+        ) else (null)
+
+        def mixerOut = if lw.isRecr then (
+            runGdpBatch(cur, lw, state.gdpLayers.get(l)!, cfg)
+        ) else (
+            runMqaBatch(cur, lw, state.mqaLayers.get(l)!, startPos, cfg)
+        )
+        hcWriteBatch(streams, lw.hcAttnMix, lw.hcAttnWrite, mixerOut)
+
+        if lw.hasDenseFfn then (
+            def ffnIn = hcReadBatch(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
+            def ffnOut = lw.ffnDown!.matmul(clampedReluSqrBatch(lw.ffnUp!.matmul(ffnIn), cfg.reluClamp))
+            hcWriteBatch(streams, lw.hcFfnMix!, lw.hcFfnWrite!, ffnOut)
+        ) else if lw.hasMoe then (
+            def ffnIn = hcReadBatch(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
+            def moeOut = runMoeBatch(ffnIn, shortcut!, lw, cfg)
+            hcWriteBatch(streams, lw.hcFfnMix!, lw.hcFfnWrite!, moeOut)
+        )
+    )
+
+    if not computeLastLogits then (
+        return (tensor of (float, 1)).zeros()
+    )
+    def lastCol = batch - 1
+    def lastStreams = list of (shared tensor of (float, dyn)) ()
+    for s in 0..<cfg.numStreams do (
+        def sm = streams.get(s)
+        def colBuf = array of float (dModel)
+        for r in 0..<dModel do (colBuf.set(r, sm.get(r, lastCol)))
+        lastStreams.add((tensor of (float, dyn)).fromUnique(move(colBuf)))
+    )
+    def finalX = hcRead1D(lastStreams, model.hcHeadRead, model.outputNorm, cfg.rmsEps)
+    model.outputWeight.matmul(finalX)
+)

@@ -85,6 +85,15 @@ static inline float fp16_to_fp32_scalar(uint16_t h) {
     return f;
 }
 
+static inline float e8m0_to_fp32_half_scalar(uint8_t e) {
+    uint32_t bits = (e < 2u) ? (0x00200000u << e) : ((uint32_t)(e - 1u) << 23);
+    float f;
+    memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+static const int8_t KVALUES_MXFP4[16] = { 0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12 };
+
 static inline void unpack_k4_scales_mins(const uint8_t *sc_ptr, int sc[8], int mn[8]) {
     uint32_t sc03 = read_u32_le(sc_ptr);
     uint32_t sc47 = read_u32_le(sc_ptr + 4);
@@ -391,6 +400,31 @@ static void matmul_q80_scalar(const uint8_t *w_base, int64_t row_bytes, int r0, 
                 int dot = 0;
                 for (int j = 0; j < 32; j++)
                     dot += (int) wq[j] * (int) xb->qs[j];
+                sum += (d * xb->d) * (float) dot;
+            }
+            out[(size_t) row * (size_t) n + (size_t) col] = sum;
+        }
+    }
+}
+
+static void matmul_mxfp4_scalar(const uint8_t *w_base, int64_t row_bytes, int r0, int r1, int k,
+        int n, const babble_q8_0_act *x_q, float *out) {
+    const int nb = k / 32;
+    for (int row = r0; row < r1; row++) {
+        const uint8_t *w_row = w_base + (int64_t) row * row_bytes;
+        for (int col = 0; col < n; col++) {
+            const babble_q8_0_act *xc = x_q + (size_t) col * (size_t) nb;
+            float sum = 0.0f;
+            for (int b = 0; b < nb; b++) {
+                const uint8_t *blk = w_row + (size_t) b * 17u;
+                float d = e8m0_to_fp32_half_scalar(blk[0]);
+                const babble_q8_0_act *xb = &xc[b];
+                int dot = 0;
+                for (int j = 0; j < 16; j++) {
+                    uint8_t v = blk[1 + j];
+                    dot += (int) KVALUES_MXFP4[v & 0x0Fu] * (int) xb->qs[j];
+                    dot += (int) KVALUES_MXFP4[v >> 4] * (int) xb->qs[j + 16];
+                }
                 sum += (d * xb->d) * (float) dot;
             }
             out[(size_t) row * (size_t) n + (size_t) col] = sum;
@@ -1561,6 +1595,37 @@ static void matmul_q80_avx512vnni(
     }
 }
 
+BABBLE_TARGET("avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,fma,f16c")
+static void matmul_mxfp4_avx512vnni(
+    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
+    const babble_q8_0_act* x_q, float* out) {
+    const int nb = k / 32;
+    const __m128i mask0f = _mm_set1_epi8(0x0F);
+    /* KVALUES_MXFP4 + 12 -> unsigned [0..24] for exact vpdpbusd minus 12 * sum(x). */
+    const __m128i lut12 = _mm_setr_epi8(
+        12, 13, 14, 15, 16, 18, 20, 24, 12, 11, 10, 9, 8, 6, 4, 0);
+    for (int col = 0; col < n; col++) {
+        const babble_q8_0_act* xc = x_q + (size_t)col * (size_t)nb;
+        for (int row = r0; row < r1; row++) {
+            const uint8_t* w_row = w_base + (int64_t)row * row_bytes;
+            float sum = 0.0f;
+            for (int b = 0; b < nb; b++) {
+                const uint8_t* blk = w_row + (size_t)b * 17u;
+                const float d = e8m0_to_fp32_half_scalar(blk[0]);
+                const babble_q8_0_act* xb = &xc[b];
+                __m128i qb = _mm_loadu_si128((const __m128i*)(blk + 1));
+                __m128i lo = _mm_shuffle_epi8(lut12, _mm_and_si128(qb, mask0f));
+                __m128i hi = _mm_shuffle_epi8(lut12, _mm_and_si128(_mm_srli_epi16(qb, 4), mask0f));
+                __m256i q256 = _mm256_inserti128_si256(_mm256_castsi128_si256(lo), hi, 1);
+                __m256i x256 = _mm256_loadu_si256((const __m256i*)xb->qs);
+                __m256i dp = _mm256_dpbusd_epi32(_mm256_setzero_si256(), q256, x256);
+                sum = fmaf(d * xb->d, (float)(hsum256_i32(dp) - 12 * (int)xb->sum), sum);
+            }
+            out[(size_t)row * (size_t)n + (size_t)col] = sum;
+        }
+    }
+}
+
 /* AVX2 + FMA fallback for x86-64 CPUs without AVX-512 VNNI (Haswell .. Zen 3, Alder Lake).
  * Uses _mm256_maddubs_epi16 + _mm256_madd_epi16(ones) which is exact without saturation for
  * Q4_K (max 15*127*2 = 3810 < 32767) and Q6_K (max 63*127*2 = 16002 < 32767). */
@@ -1572,6 +1637,64 @@ static inline int32_t hsum256_i32_avx2(__m256i v) {
     s = _mm_add_epi32(s, _mm_unpackhi_epi64(s, s));
     s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
     return _mm_cvtsi128_si32(s);
+}
+
+BABBLE_TARGET("avx2,fma,f16c")
+static void matmul_mxfp4_avx2(
+    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
+    const babble_q8_0_act* x_q, float* out) {
+    const int nb = k / 32;
+    const __m128i mask0f = _mm_set1_epi8(0x0F);
+    const __m128i lut12 = _mm_setr_epi8(
+        12, 13, 14, 15, 16, 18, 20, 24, 12, 11, 10, 9, 8, 6, 4, 0);
+    const __m256i ones16 = _mm256_set1_epi16(1);
+    for (int col = 0; col < n; col++) {
+        const babble_q8_0_act* xc = x_q + (size_t)col * (size_t)nb;
+        for (int row = r0; row < r1; row++) {
+            const uint8_t* w_row = w_base + (int64_t)row * row_bytes;
+            float sum = 0.0f;
+            for (int b = 0; b < nb; b++) {
+                const uint8_t* blk = w_row + (size_t)b * 17u;
+                const float d = e8m0_to_fp32_half_scalar(blk[0]);
+                const babble_q8_0_act* xb = &xc[b];
+                __m128i qb = _mm_loadu_si128((const __m128i*)(blk + 1));
+                __m128i lo = _mm_shuffle_epi8(lut12, _mm_and_si128(qb, mask0f));
+                __m128i hi = _mm_shuffle_epi8(lut12, _mm_and_si128(_mm_srli_epi16(qb, 4), mask0f));
+                __m256i q256 = _mm256_inserti128_si256(_mm256_castsi128_si256(lo), hi, 1);
+                __m256i x256 = _mm256_loadu_si256((const __m256i*)xb->qs);
+                __m256i dp = _mm256_madd_epi16(_mm256_maddubs_epi16(q256, x256), ones16);
+                sum = fmaf(d * xb->d, (float)(hsum256_i32_avx2(dp) - 12 * (int)xb->sum), sum);
+            }
+            out[(size_t)row * (size_t)n + (size_t)col] = sum;
+        }
+    }
+}
+
+BABBLE_TARGET("avx2,fma,f16c")
+static void matmul_q80_avx2(
+    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
+    const babble_q8_0_act* x_q, float* out) {
+    const int nb = k / 32;
+    const __m256i ones16 = _mm256_set1_epi16(1);
+    for (int col = 0; col < n; col++) {
+        const babble_q8_0_act* xc = x_q + (size_t)col * (size_t)nb;
+        for (int row = r0; row < r1; row++) {
+            const uint8_t* w_row = w_base + (int64_t)row * row_bytes;
+            float sum = 0.0f;
+            for (int b = 0; b < nb; b++) {
+                const uint8_t* blk = w_row + (size_t)b * 34u;
+                const float d = _cvtsh_ss(read_u16_le(blk));
+                const babble_q8_0_act* xb = &xc[b];
+                __m256i w256 = _mm256_loadu_si256((const __m256i*)(blk + 2));
+                __m256i x256 = _mm256_loadu_si256((const __m256i*)xb->qs);
+                __m256i aw = _mm256_sign_epi8(w256, w256);
+                __m256i sx = _mm256_sign_epi8(x256, w256);
+                __m256i dp = _mm256_madd_epi16(_mm256_maddubs_epi16(aw, sx), ones16);
+                sum = fmaf(d * xb->d, (float)hsum256_i32_avx2(dp), sum);
+            }
+            out[(size_t)row * (size_t)n + (size_t)col] = sum;
+        }
+    }
 }
 
 BABBLE_TARGET("avx2,fma,f16c")
@@ -1764,6 +1887,34 @@ static void matmul_q6k_arm_dotprod(
     }
 }
 
+BABBLE_ARM_TARGET("arch=armv8.2-a+dotprod")
+static void matmul_mxfp4_arm_dotprod(
+    const uint8_t* w_base, int64_t row_bytes, int r0, int r1, int k, int n,
+    const babble_q8_0_act* x_q, float* out) {
+    const int nb = k / 32;
+    const uint8x16_t mask0f = vdupq_n_u8(0x0F);
+    const int8x16_t lut = vld1q_s8(KVALUES_MXFP4);
+    for (int col = 0; col < n; col++) {
+        const babble_q8_0_act* xc = x_q + (size_t)col * (size_t)nb;
+        for (int row = r0; row < r1; row++) {
+            const uint8_t* w_row = w_base + (int64_t)row * row_bytes;
+            float sum = 0.0f;
+            for (int b = 0; b < nb; b++) {
+                const uint8_t* blk = w_row + (size_t)b * 17u;
+                const float d = e8m0_to_fp32_half_scalar(blk[0]);
+                const babble_q8_0_act* xb = &xc[b];
+                uint8x16_t qb = vld1q_u8(blk + 1);
+                int8x16_t lo = vqtbl1q_s8(lut, vandq_u8(qb, mask0f));
+                int8x16_t hi = vqtbl1q_s8(lut, vshrq_n_u8(qb, 4));
+                int32x4_t acc = vdotq_s32(vdupq_n_s32(0), lo, vld1q_s8(xb->qs));
+                acc = vdotq_s32(acc, hi, vld1q_s8(xb->qs + 16));
+                sum = fmaf(d * xb->d, (float)vaddvq_s32(acc), sum);
+            }
+            out[(size_t)row * (size_t)n + (size_t)col] = sum;
+        }
+    }
+}
+
 #endif /* BABBLE_AARCH64 */
 
 /* ============================================================================
@@ -1918,8 +2069,35 @@ BABBLE_EXPORT void babble_matmul_q80_q80(const uint8_t *w_base, int64_t row_byte
         matmul_q80_avx512vnni(w_base, row_bytes, r0, r1, k, n, x_q, out);
         return;
     }
+    if (isa >= BABBLE_ISA_AVX2_FMA) {
+        matmul_q80_avx2(w_base, row_bytes, r0, r1, k, n, x_q, out);
+        return;
+    }
 #else
     (void) isa;
 #endif
     matmul_q80_scalar(w_base, row_bytes, r0, r1, k, n, x_q, out);
+}
+
+BABBLE_EXPORT void babble_matmul_mxfp4_q80(const uint8_t *w_base, int64_t row_bytes, int r0, int r1,
+        int k, int n, const babble_q8_0_act *x_q, float *out) {
+    int isa = detect_isa_once();
+#ifdef BABBLE_X86_64
+    if (isa == BABBLE_ISA_AVX512_VNNI) {
+        matmul_mxfp4_avx512vnni(w_base, row_bytes, r0, r1, k, n, x_q, out);
+        return;
+    }
+    if (isa >= BABBLE_ISA_AVX2_FMA) {
+        matmul_mxfp4_avx2(w_base, row_bytes, r0, r1, k, n, x_q, out);
+        return;
+    }
+#elif defined(BABBLE_AARCH64)
+    if (isa >= BABBLE_ISA_ARM_DOTPROD) {
+        matmul_mxfp4_arm_dotprod(w_base, row_bytes, r0, r1, k, n, x_q, out);
+        return;
+    }
+#else
+    (void) isa;
+#endif
+    matmul_mxfp4_scalar(w_base, row_bytes, r0, r1, k, n, x_q, out);
 }
