@@ -88,7 +88,7 @@ final class ClassSroaHelper {
     }
 
     private static ClassLayout buildLayout(HirClass cls) {
-        if (cls.isObject() || cls.isEnum() || cls.fastRecord() || !cls.capturedVars().isEmpty()) {
+        if (cls.isEnum() || cls.fastRecord() || !cls.capturedVars().isEmpty()) {
             return null;
         }
         HirConstructor ctor = null;
