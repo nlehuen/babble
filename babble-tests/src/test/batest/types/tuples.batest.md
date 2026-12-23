@@ -702,3 +702,12 @@ assert(t.get(-idx) == 10)
 def big = -3000000000L
 assert(big < 0)
 ```
+
+## Constant tuple.get folds across boxing, unboxing, and widening conversions
+
+```babble
+def box0 = fn (x: int): any -> (tuple(x, "a").get(0))
+def widen0 = fn (x: int): double -> (tuple(x, "a").get(0))
+def outOfBounds = fn (x: int): int -> (tuple(x, 2).get(0) + tuple(x, 2).size())
+assert(box0(7) == 7 and widen0(3) == 3.0 and outOfBounds(4) == 6)
+```
