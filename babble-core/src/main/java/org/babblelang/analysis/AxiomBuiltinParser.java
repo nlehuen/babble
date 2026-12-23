@@ -407,7 +407,7 @@ final class AxiomBuiltinParser {
                                             org.babblelang.runtime.jvm.BabbleException.class);
                             case "any" -> Type.ANY;
                             case "void" -> Type.NULL;
-                            case "array" -> {
+                            case "array", "slice" -> {
                                 BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
                                 Type elem =
                                         ta == null
@@ -427,7 +427,9 @@ final class AxiomBuiltinParser {
                                                                                 ta.typeArg(0)),
                                                                         errors)
                                                                 : Type.NULLABLE_ANY;
-                                yield new Type.Array(elem);
+                                yield "slice".equals(name)
+                                        ? new Type.Slice(elem)
+                                        : new Type.Array(elem);
                             }
                             default -> null;
                         };

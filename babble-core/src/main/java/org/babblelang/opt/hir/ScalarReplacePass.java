@@ -72,6 +72,12 @@ public final class ScalarReplacePass implements HirPass {
         // Sub-pass 3: Non-escaping local record scalarization inside frame-scoped functions.
         cur = scalarizeLocalRecords(cur, layoutsByTypeId, initBindings, nextVarId, rewrites);
 
+        // Sub-pass 4: Non-escaping local class scalarization (BIP077-D3).
+        cur = ClassSroaHelper.scalarizeLocalClasses(cur, initBindings, nextVarId, rewrites);
+
+        // Sub-pass 5: Non-escaping local slice scalarization (BIP078-D2).
+        cur = SliceSroaHelper.scalarizeLocalSlices(cur, nextVarId, rewrites);
+
         if (rewrites[0] == 0) {
             return Result.unchanged(module);
         }

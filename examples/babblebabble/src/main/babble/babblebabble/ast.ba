@@ -578,6 +578,31 @@ export def AssignExpr = record (
     baseOpCode: int = -1
 ) implements Expr
 
+export def DefDestrPat = interface ()
+
+export def DefDestrBind = record (
+    name: string,
+    typeAnn: shared TypeAst?,
+    span: Span
+) implements DefDestrPat
+
+export def DefDestrTuple = record (
+    elems: shared list of DefDestrPat,
+    span: Span
+) implements DefDestrPat
+
+export def DefDestrRecord = record (
+    fieldNames: shared list of string?,
+    elems: shared list of DefDestrPat,
+    span: Span
+) implements DefDestrPat
+
+export def DefDestrExpr = record (
+    pat: DefDestrPat,
+    value: Expr,
+    span: Span
+) implements Expr
+
 export def NullLit = record (span: Span) implements Expr
 
 export def BoolLit = record (value: bool, span: Span) implements Expr

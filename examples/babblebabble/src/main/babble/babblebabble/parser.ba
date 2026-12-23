@@ -494,6 +494,94 @@ def parseElseClause = fn volatile (c: mut Cursor): ast.ElseClauseAst -> (
     ast.ElseClauseAst(bindingName, body, pt.spanFrom(startSpan, body.span))
 )
 
+def parseDefDestrPat = fn volatile (c: mut Cursor): shared ast.DefDestrPat -> (
+    def startSpan = c.cur().span()
+    if c.curKind() == tok.TokenKind.TK_LPAREN then (
+        c.advance()
+        c.skipNls()
+        def elems = list of ast.DefDestrPat ()
+        while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF do (
+            def elem = if c.curKind() == tok.TokenKind.TK_LPAREN or (tok.isIdent(c.curKind()) and (c.peek(1).kind == tok.TokenKind.TK_LPAREN or c.peek(1).kind == tok.TokenKind.TK_DOT)) then (
+                parseDefDestrPat(c)
+            ) else (
+                def nm = c.expectIdent()
+                var ta: shared ast.TypeAst? = null
+                var eSpan = nm.span()
+                if c.curKind() == tok.TokenKind.TK_COLON then (
+                    c.advance()
+                    def ann = pt.parseType(c)
+                    ta = ann
+                    eSpan = ann.span
+                )
+                ast.DefDestrBind(nm.text, ta, pt.spanFrom(nm.span(), eSpan))
+            )
+            elems.add(elem)
+            c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_COMMA then (
+                c.advance()
+                c.skipNls()
+            ) else (
+                break
+            )
+        )
+        def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
+        return ast.DefDestrTuple(freeze(elems), pt.spanFrom(startSpan, closeTok.span()))
+    )
+    # Record destructure: ident ('.' memberName)* '(' args... ')'
+    c.expectIdent()
+    while c.curKind() == tok.TokenKind.TK_DOT do (
+        c.advance()
+        if tok.isMemberName(c.curKind()) then (c.advance()) else (c.failAt(c.cur()))
+    )
+    c.expect(tok.TokenKind.TK_LPAREN)
+    c.skipNls()
+    def fnames = list of string? ()
+    def elems = list of ast.DefDestrPat ()
+    while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF do (
+        if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
+            c.advance()
+            c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_COMMA then (
+                c.advance()
+                c.skipNls()
+            )
+            break
+        )
+        var fname: string? = null
+        if tok.isMemberName(c.curKind()) and c.peek(1).kind == tok.TokenKind.TK_COLON then (
+            fname = c.advance().text
+            c.advance()
+            c.skipNls()
+        )
+        def elem = if c.curKind() == tok.TokenKind.TK_LPAREN or (tok.isIdent(c.curKind()) and (c.peek(1).kind == tok.TokenKind.TK_LPAREN or c.peek(1).kind == tok.TokenKind.TK_DOT)) then (
+            parseDefDestrPat(c)
+        ) else (
+            def nm = c.expectIdent()
+            ast.DefDestrBind(nm.text, null, nm.span())
+        )
+        fnames.add(fname)
+        elems.add(elem)
+        c.skipNls()
+        if c.curKind() == tok.TokenKind.TK_COMMA then (
+            c.advance()
+            c.skipNls()
+        ) else (
+            break
+        )
+    )
+    def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
+    ast.DefDestrRecord(freeze(fnames), freeze(elems), pt.spanFrom(startSpan, closeTok.span()))
+)
+
+def parseDefDestrExpr = fn volatile (c: mut Cursor, startSpan: Span): ast.DefDestrExpr -> (
+    c.expect(tok.TokenKind.TK_DEF)
+    def pat = parseDefDestrPat(c)
+    c.expect(tok.TokenKind.TK_ASSIGN)
+    c.skipNls()
+    def v = parseExpr(c)
+    ast.DefDestrExpr(pat, v, pt.spanFrom(startSpan, v.span))
+)
+
 def parseDefExpr = fn volatile (c: mut Cursor, vis: ast.Visibility, startSpan: Span): ast.DefExpr -> (
     def kw = c.cur()
     var isVar = false
@@ -880,7 +968,15 @@ def parsePrefix = fn volatile (c: mut Cursor, allowExprLevel: bool): shared ast.
                 )
                 return parseDefExpr(c, ast.Visibility.PRIVATE, t.span())
             )
-            case tok.TokenKind.TK_DEF or tok.TokenKind.TK_VAR then (return parseDefExpr(c, ast.Visibility.LOCAL, t.span()))
+            case tok.TokenKind.TK_DEF then (
+                def n1 = c.peek(1).kind
+                def n2 = c.peek(2).kind
+                if n1 == tok.TokenKind.TK_LPAREN or (tok.isIdent(n1) and (n2 == tok.TokenKind.TK_LPAREN or n2 == tok.TokenKind.TK_DOT)) then (
+                    return parseDefDestrExpr(c, t.span())
+                )
+                return parseDefExpr(c, ast.Visibility.LOCAL, t.span())
+            )
+            case tok.TokenKind.TK_VAR then (return parseDefExpr(c, ast.Visibility.LOCAL, t.span()))
             case tok.TokenKind.TK_INIT then (return parseInitExpr(c, false, t.span()))
             case tok.TokenKind.TK_AXIOM then (return pt.parseAxiomExpr(c, false, t.span()))
             case tok.TokenKind.TK_TYPE then (
@@ -1152,7 +1248,7 @@ def buildLexParseError = fn (lexErr: strs.LexError): ParseError -> (
         else ("unexpected character")
     def helps = list of string ()
     if lexErr.help != null then (
-        helps.add(lexErr.help!)
+        helps.add(lexErr.help)
     ) else if code == "E0002" then (
         helps.add("close the literal with a matching delimiter")
     ) else if code == "E0003" then (

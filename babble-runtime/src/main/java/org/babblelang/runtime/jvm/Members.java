@@ -28,17 +28,90 @@ public final class Members {
             return scope.get(name).get();
         }
         Object unwrapped = Values.unwrap(target);
+        if (unwrapped instanceof Slice slice) {
+            return SliceMembers.member(slice, name);
+        }
         if (unwrapped != null && unwrapped.getClass().isArray()) {
             return ArraySupport.member(unwrapped, name);
         }
         if (isJavaObject(target)) {
+            // BIP077-D6: synthetic xs.copy() on core collections (list, set, map) when the concrete
+            // Java class does not declare its own copy() method.
+            if ("copy".equals(name) && !JavaClass.of(target.getClass()).isDeclared("copy")) {
+                if (target instanceof java.util.List<?> list) {
+                    return collectionCopyMethod(list, 0);
+                }
+                if (target instanceof java.util.SortedSet<?> set) {
+                    return collectionCopyMethod(set, 1);
+                }
+                if (target instanceof java.util.Set<?> set) {
+                    return collectionCopyMethod(set, 2);
+                }
+                if (target instanceof java.util.SortedMap<?, ?> map) {
+                    return collectionCopyMethod(map, 3);
+                }
+                if (target instanceof java.util.Map<?, ?> map) {
+                    return collectionCopyMethod(map, 4);
+                }
+            }
+            // BIP077-D4: synthetic xs.at(i) on core list when concrete Java class does not declare
+            // its own at() method.
+            if ("at".equals(name)
+                    && target instanceof java.util.List<?>
+                    && !JavaClass.of(target.getClass()).isDeclared("at")) {
+                return JavaObject.member(target, "get");
+            }
             // As Java calls return them: not wrapped, but their methods are as callable.
             return JavaObject.member(target, name);
+        }
+        if ("toUnsignedInt".equals(name)) {
+            if (target instanceof Byte b) {
+                int unsigned = Byte.toUnsignedInt(b);
+                return (Callable)
+                        (rt, args, names, site) -> {
+                            if (args.length != 0) {
+                                throw new BabbleException(
+                                        "toUnsignedInt() takes 0 arguments, "
+                                                + args.length
+                                                + " given");
+                            }
+                            return unsigned;
+                        };
+            }
+            if (target instanceof Short s) {
+                int unsigned = Short.toUnsignedInt(s);
+                return (Callable)
+                        (rt, args, names, site) -> {
+                            if (args.length != 0) {
+                                throw new BabbleException(
+                                        "toUnsignedInt() takes 0 arguments, "
+                                                + args.length
+                                                + " given");
+                            }
+                            return unsigned;
+                        };
+            }
         }
         if (isBoxedPrimitive(target) && JavaClass.of(target.getClass()).isDeclared(name)) {
             return JavaObject.member(target, name);
         }
         throw new BabbleException("Not a scope: " + targetText);
+    }
+
+    private static Callable collectionCopyMethod(Object target, int kind) {
+        return (rt, args, names, site) -> {
+            if (args.length != 0) {
+                throw new BabbleException("copy() takes 0 arguments, " + args.length + " given");
+            }
+            return switch (kind) {
+                case 0 -> CoreCollections.listFrom((java.util.List<?>) target);
+                case 1 -> CoreCollections.sortedSetFrom((java.util.SortedSet<?>) target, null, rt);
+                case 2 -> CoreCollections.setFrom((java.util.Set<?>) target);
+                case 3 ->
+                        CoreCollections.sortedMapFrom((java.util.SortedMap<?, ?>) target, null, rt);
+                default -> CoreCollections.mapFrom((java.util.Map<?, ?>) target);
+            };
+        };
     }
 
     private static boolean isBoxedPrimitive(Object target) {

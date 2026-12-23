@@ -205,6 +205,16 @@ final class EffectCallGraph {
                     addResolvedOperatorTargets(fw.compoundMethod(), callableSet, out);
                 }
             }
+            case TypedExpr.IndexWrite iw -> {
+                String baseOp = iw.compoundOp();
+                if (baseOp != null) {
+                    if ("+".equals(baseOp)) {
+                        addToStringTargets(ctx, iw.elemType(), callableSet, out);
+                        addToStringTargets(ctx, iw.rhs().type(), callableSet, out);
+                    }
+                    addResolvedOperatorTargets(iw.compoundMethod(), callableSet, out);
+                }
+            }
             default -> {}
         }
         TypedTreeWalk.forEachChild(

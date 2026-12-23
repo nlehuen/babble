@@ -805,6 +805,10 @@ final class JvmBytecodeEstimator {
                                             : 6 + 4 * c.args().size())
                                     + sumExprs(c.args(), env);
                     case HirExpr.ArrayOp op -> estimateArrayOpBytes(op, env);
+                    case HirExpr.SliceOp op ->
+                            (op.kind() == LoweringTargets.SliceOpKind.SIZE ? 3 : 6)
+                                    + estimateExpr(op.receiver(), false, env)
+                                    + sumExprs(op.args(), env);
                     case HirExpr.TensorOp to ->
                             12
                                     + (to.target() != null
@@ -1018,12 +1022,34 @@ final class JvmBytecodeEstimator {
                     case GET, SET -> op.elemKind().isPrimitive() ? 1 : 4;
                     case COPY,
                             FILL,
+                            FILL_ALL,
+                            FILL_RANGE,
+                            COPY_OF,
+                            COPY_OF_STRICT,
+                            COPY_TO,
+                            GET_U8,
+                            GET_I16_LE,
+                            GET_I16_BE,
                             GET_U16_LE,
+                            GET_U16_BE,
                             GET_I32_LE,
+                            GET_I32_BE,
                             GET_I64_LE,
+                            GET_I64_BE,
+                            GET_F32_LE,
+                            GET_F32_BE,
+                            GET_F64_LE,
+                            GET_F64_BE,
                             SET_I16_LE,
+                            SET_I16_BE,
                             SET_I32_LE,
+                            SET_I32_BE,
                             SET_I64_LE,
+                            SET_I64_BE,
+                            SET_F32_LE,
+                            SET_F32_BE,
+                            SET_F64_LE,
+                            SET_F64_BE,
                             EQUALS,
                             HASH_CODE,
                             TO_STRING ->

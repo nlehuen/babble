@@ -22,7 +22,8 @@ public record HirVar(
         boolean mayBeUndefined,
         boolean definitelyDefined,
         boolean mutable,
-        boolean capturedByValue) {
+        boolean capturedByValue,
+        String refInternalName) {
     /**
      * Name prefix of the temporaries {@code HirAeGraphPass} hoists for common subexpressions.
      * Babble identifiers cannot contain {@code $}, so no user variable carries it.
@@ -31,6 +32,33 @@ public record HirVar(
 
     public HirVar {
         primitiveKind = primitiveKind != null ? primitiveKind : PrimitiveKind.NONE;
+    }
+
+    public HirVar(
+            int id,
+            String name,
+            VariableKind kind,
+            int ownerMethodId,
+            PrimitiveKind primitiveKind,
+            boolean cell,
+            boolean used,
+            boolean mayBeUndefined,
+            boolean definitelyDefined,
+            boolean mutable,
+            boolean capturedByValue) {
+        this(
+                id,
+                name,
+                kind,
+                ownerMethodId,
+                primitiveKind,
+                cell,
+                used,
+                mayBeUndefined,
+                definitelyDefined,
+                mutable,
+                capturedByValue,
+                null);
     }
 
     public HirVar(
@@ -112,7 +140,8 @@ public record HirVar(
                 mayBeUndefined,
                 definitelyDefined,
                 mutable,
-                capturedByValue);
+                capturedByValue,
+                refInternalName);
     }
 
     @Override

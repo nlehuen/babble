@@ -259,6 +259,17 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
         )
         return (if v.cls.isObject then ("object") else (v.cls.name)) + "@" + string(v.cls.id)
     )
+    if v is vals.SliceVal then (
+        def items = vals.arrayItems(v.backing)
+        def sb = text.StringBuilder()
+        sb.append("[")
+        for i in 0..<v.length do (
+            if i > 0 then (sb.append(", "))
+            sb.append(formatVal(items.get(v.offset + i), hook))
+        )
+        sb.append("]")
+        return sb.toString()
+    )
     if v is vals.ArrayVal then (
         def key = "A:" + string(v.heapId)
         if fmtSeen.contains(key) then (return "[...]")
@@ -415,6 +426,14 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
         )
         return h
     )
+    if v is vals.SliceVal then (
+        def items = vals.arrayItems(v.backing)
+        var h = 1
+        for i in 0..<v.length do (
+            h = 31 * h + valHash(items.get(v.offset + i), hook)
+        )
+        return h
+    )
     if v is vals.ArrayVal then (
         var h = 1
         for item in vals.arrayItems(v) do (
@@ -527,6 +546,23 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
     if a is vals.BoolVal and b is vals.BoolVal then (return a.v == b.v)
     if a is vals.CharVal and b is vals.CharVal then (return a.v == b.v)
     if a is vals.StringVal and b is vals.StringVal then (return a.v == b.v)
+    if a is vals.SliceVal and b is vals.SliceVal then (
+        if a.length != b.length then (return false)
+        def ai = vals.arrayItems(a.backing)
+        def bi = vals.arrayItems(b.backing)
+        for i in 0..<a.length do (
+            def xa = ai.get(a.offset + i)
+            def xb = bi.get(b.offset + i)
+            if xa is vals.DoubleVal and xb is vals.DoubleVal then (
+                if math.doubleToBits(xa.v) != math.doubleToBits(xb.v) then (return false)
+            ) else if xa is vals.FloatVal and xb is vals.FloatVal then (
+                if math.floatToBits(xa.v) != math.floatToBits(xb.v) then (return false)
+            ) else if not valEqual(xa, xb, hook) then (
+                return false
+            )
+        )
+        return true
+    )
     if a is vals.ArrayVal and b is vals.ArrayVal then (
         def ai = vals.arrayItems(a)
         def bi = vals.arrayItems(b)

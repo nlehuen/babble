@@ -841,6 +841,7 @@ public final class LoweringTargets {
 
     public enum ForKind {
         ARRAY,
+        SLICE,
         COUNTED_RANGE,
         JAVA_ITERABLE,
         JAVA_ITERATOR,
@@ -1041,7 +1042,9 @@ public final class LoweringTargets {
     public enum ArrayCreationKind {
         SIZE,
         OF,
-        FROM
+        FROM,
+        SIZE_INIT,
+        SIZE_FN
     }
 
     public record ArrayCreationTarget(
@@ -1059,20 +1062,77 @@ public final class LoweringTargets {
         SET,
         COPY,
         FILL,
+        FILL_ALL,
+        FILL_RANGE,
+        COPY_OF,
+        COPY_OF_STRICT,
+        COPY_TO,
+        GET_U8,
+        GET_I16_LE,
+        GET_I16_BE,
         GET_U16_LE,
+        GET_U16_BE,
         GET_I32_LE,
+        GET_I32_BE,
         GET_I64_LE,
+        GET_I64_BE,
+        GET_F32_LE,
+        GET_F32_BE,
+        GET_F64_LE,
+        GET_F64_BE,
         SET_I16_LE,
+        SET_I16_BE,
         SET_I32_LE,
+        SET_I32_BE,
         SET_I64_LE,
+        SET_I64_BE,
+        SET_F32_LE,
+        SET_F32_BE,
+        SET_F64_LE,
+        SET_F64_BE,
         EQUALS,
         HASH_CODE,
         TO_STRING;
 
         public boolean isVoidWrite() {
             return switch (this) {
-                case SET, COPY, FILL, SET_I16_LE, SET_I32_LE, SET_I64_LE -> true;
-                case SIZE, GET, GET_U16_LE, GET_I32_LE, GET_I64_LE, EQUALS, HASH_CODE, TO_STRING ->
+                case SET,
+                        COPY,
+                        FILL,
+                        FILL_ALL,
+                        FILL_RANGE,
+                        COPY_TO,
+                        SET_I16_LE,
+                        SET_I16_BE,
+                        SET_I32_LE,
+                        SET_I32_BE,
+                        SET_I64_LE,
+                        SET_I64_BE,
+                        SET_F32_LE,
+                        SET_F32_BE,
+                        SET_F64_LE,
+                        SET_F64_BE ->
+                        true;
+                case SIZE,
+                        GET,
+                        COPY_OF,
+                        COPY_OF_STRICT,
+                        GET_U8,
+                        GET_I16_LE,
+                        GET_I16_BE,
+                        GET_U16_LE,
+                        GET_U16_BE,
+                        GET_I32_LE,
+                        GET_I32_BE,
+                        GET_I64_LE,
+                        GET_I64_BE,
+                        GET_F32_LE,
+                        GET_F32_BE,
+                        GET_F64_LE,
+                        GET_F64_BE,
+                        EQUALS,
+                        HASH_CODE,
+                        TO_STRING ->
                         false;
             };
         }
@@ -1080,6 +1140,107 @@ public final class LoweringTargets {
 
     public record ArrayOpTarget(
             ArrayOpKind kind,
+            PrimitiveKind elemKind,
+            Class<?> arrayClass,
+            Class<?> componentClass) {}
+
+    /** Lowering operation kind for {@code slice of T} and array slice creation ({@code BIP078}). */
+    public enum SliceOpKind {
+        OF_ARRAY,
+        OF_RANGE,
+        OF_LEN,
+        SUB_RANGE,
+        SUB_LEN,
+        SPLIT_ARRAY_AT,
+        SPLIT_SLICE_AT,
+        CHUNKS_ARRAY,
+        CHUNKS_SLICE,
+        SIZE,
+        GET,
+        SET,
+        FILL_ALL,
+        FILL_RANGE,
+        COPY_TO,
+        COPY_FROM_ARRAY,
+        TO_ARRAY,
+        EQUALS,
+        HASH_CODE,
+        TO_STRING,
+        GET_U8,
+        GET_I16_LE,
+        GET_I16_BE,
+        GET_U16_LE,
+        GET_U16_BE,
+        GET_I32_LE,
+        GET_I32_BE,
+        GET_I64_LE,
+        GET_I64_BE,
+        GET_F32_LE,
+        GET_F32_BE,
+        GET_F64_LE,
+        GET_F64_BE,
+        SET_I16_LE,
+        SET_I16_BE,
+        SET_I32_LE,
+        SET_I32_BE,
+        SET_I64_LE,
+        SET_I64_BE,
+        SET_F32_LE,
+        SET_F32_BE,
+        SET_F64_LE,
+        SET_F64_BE,
+        DOT,
+        SCALE,
+        AXPY,
+        DOT_RAW,
+        SCALE_RAW,
+        AXPY_RAW;
+
+        public boolean isVoidWrite() {
+            return switch (this) {
+                case SET,
+                        FILL_ALL,
+                        FILL_RANGE,
+                        COPY_TO,
+                        COPY_FROM_ARRAY,
+                        SET_I16_LE,
+                        SET_I16_BE,
+                        SET_I32_LE,
+                        SET_I32_BE,
+                        SET_I64_LE,
+                        SET_I64_BE,
+                        SET_F32_LE,
+                        SET_F32_BE,
+                        SET_F64_LE,
+                        SET_F64_BE,
+                        SCALE,
+                        AXPY,
+                        SCALE_RAW,
+                        AXPY_RAW ->
+                        true;
+                default -> false;
+            };
+        }
+
+        public boolean isArrayReceiver() {
+            return switch (this) {
+                case OF_ARRAY,
+                        OF_RANGE,
+                        OF_LEN,
+                        SPLIT_ARRAY_AT,
+                        CHUNKS_ARRAY,
+                        COPY_FROM_ARRAY,
+                        DOT_RAW,
+                        SCALE_RAW,
+                        AXPY_RAW ->
+                        true;
+                default -> false;
+            };
+        }
+    }
+
+    public record SliceOpTarget(
+            SliceOpKind kind,
             PrimitiveKind elemKind,
             Class<?> arrayClass,
             Class<?> componentClass) {}

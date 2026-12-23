@@ -1058,7 +1058,10 @@ final class JavaCallLowering {
             if (elemCap != null) {
                 Capability cursorBackingCap = w.flow.constBackedCursorCap(recvRef);
                 Capability effectiveRecvCap = cursorBackingCap != null ? cursorBackingCap : recvCap;
-                Capability retCap = Capability.adapt(effectiveRecvCap, elemCap);
+                Capability retCap =
+                        elemCap.isBorrowed()
+                                ? (effectiveRecvCap.isConst() ? Capability.CONST_BORROWED : elemCap)
+                                : Capability.adapt(effectiveRecvCap, elemCap);
                 if (genericParamTypes != null && argExprs != null) {
                     int n = Math.min(argExprs.length, genericParamTypes.length);
                     for (int i = 0; i < n; i++) {

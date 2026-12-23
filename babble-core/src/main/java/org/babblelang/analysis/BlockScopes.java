@@ -1482,6 +1482,12 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     }
 
     @Override
+    public Void visitDefDestructureExpression(BabbleParser.DefDestructureExpressionContext ctx) {
+        PatternScopes.visitDefDestructureExpression(this, ctx);
+        return null;
+    }
+
+    @Override
     public Void visitWhileExpression(BabbleParser.WhileExpressionContext ctx) {
         ScopeNode scope = current();
         scope.whileTests++;
@@ -1953,6 +1959,13 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         if (!ScopeAnalysis.isValidAssignTarget(ctx)) {
             recordError("Cannot assign to expression", ctx.lhs);
             visit(ctx.lhs);
+            visit(ctx.value);
+            return null;
+        }
+        ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(ctx);
+        if (idxTarget != null) {
+            visit(idxTarget.receiver());
+            visit(idxTarget.index());
             visit(ctx.value);
             return null;
         }

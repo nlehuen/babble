@@ -1525,11 +1525,11 @@ public final class HirSccpPass implements HirPass {
                 return new Eval(
                         annotated, Lat.ofBounds(IntBounds.NON_NEGATIVE_INT, PrimitiveKind.INT));
             }
-            if (cur.kind() == LoweringTargets.ArrayOpKind.GET_U16_LE) {
-                IntBounds u16 = IntBounds.of(0, 65535);
+            IntBounds binBounds = HirSccpBounds.byteBinaryReturnBounds(cur.kind());
+            if (binBounds != null) {
                 return new Eval(
-                        HirSccpBounds.attachBounds(cur, u16, PrimitiveKind.INT, rewriting),
-                        Lat.ofBounds(u16, PrimitiveKind.INT));
+                        HirSccpBounds.attachBounds(cur, binBounds, PrimitiveKind.INT, rewriting),
+                        Lat.ofBounds(binBounds, PrimitiveKind.INT));
             }
             PrimitiveKind rk = cur.meta().kind();
             if (IntBounds.isDiscreteIntegral(rk)) {

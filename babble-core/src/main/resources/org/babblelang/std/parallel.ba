@@ -2,6 +2,8 @@
 # Pure portable sequential implementation (WASM_JS, WASM_BARE, babblebabble, forcePortable).
 # JVM and Interpreter load std/parallel.jvm.ba for multi-threaded execution via PlatformRuntime.
 
+def prim = import("internal/parallel_prim.ba")
+
 # --- map ---
 
 def mapRange of (U: Send) = fn threadsafe calling f (
@@ -112,7 +114,19 @@ def mapDoubleArray of (U: Send) = fn threadsafe calling f (
 
 export def mapLong = mapLongRange
 
-export def map = overload (mapRange, mapList, mapArray, mapIntArray, mapLongArray, mapDoubleArray)
+export def map = overload (
+    mapRange,
+    mapList,
+    mapArray,
+    mapIntArray,
+    mapLongArray,
+    mapDoubleArray,
+    prim.mapFloatArray,
+    prim.mapByteArray,
+    prim.mapShortArray,
+    prim.mapCharArray,
+    prim.mapBoolArray
+)
 
 # --- filter ---
 
@@ -232,7 +246,12 @@ export def filter = overload (
     filterArray,
     filterIntArray,
     filterLongArray,
-    filterDoubleArray
+    filterDoubleArray,
+    prim.filterFloatArray,
+    prim.filterByteArray,
+    prim.filterShortArray,
+    prim.filterCharArray,
+    prim.filterBoolArray
 )
 
 # --- reduce ---
@@ -448,12 +467,22 @@ export def reduce = overload (
     reduceIntArrayDirect,
     reduceLongArrayDirect,
     reduceDoubleArrayDirect,
+    prim.reduceFloatArrayDirect,
+    prim.reduceByteArrayDirect,
+    prim.reduceShortArrayDirect,
+    prim.reduceCharArrayDirect,
+    prim.reduceBoolArrayDirect,
     reduceRange,
     reduceList,
     reduceArray,
     reduceIntArray,
     reduceLongArray,
-    reduceDoubleArray
+    reduceDoubleArray,
+    prim.reduceFloatArray,
+    prim.reduceByteArray,
+    prim.reduceShortArray,
+    prim.reduceCharArray,
+    prim.reduceBoolArray
 )
 
 # --- forEach ---
@@ -551,7 +580,12 @@ export def forEach = overload (
     forEachArray,
     forEachIntArray,
     forEachLongArray,
-    forEachDoubleArray
+    forEachDoubleArray,
+    prim.forEachFloatArray,
+    prim.forEachByteArray,
+    prim.forEachShortArray,
+    prim.forEachCharArray,
+    prim.forEachBoolArray
 )
 
 # --- fill ---
@@ -631,7 +665,18 @@ def fillDoubleArray = fn threadsafe calling f (
     null
 )
 
-export def fill = overload (fillList, fillArray, fillIntArray, fillLongArray, fillDoubleArray)
+export def fill = overload (
+    fillList,
+    fillArray,
+    fillIntArray,
+    fillLongArray,
+    fillDoubleArray,
+    prim.fillFloatArray,
+    prim.fillByteArray,
+    prim.fillShortArray,
+    prim.fillCharArray,
+    prim.fillBoolArray
+)
 
 # --- mapInPlace ---
 
@@ -715,7 +760,12 @@ export def mapInPlace = overload (
     mapInPlaceArray,
     mapInPlaceIntArray,
     mapInPlaceLongArray,
-    mapInPlaceDoubleArray
+    mapInPlaceDoubleArray,
+    prim.mapInPlaceFloatArray,
+    prim.mapInPlaceByteArray,
+    prim.mapInPlaceShortArray,
+    prim.mapInPlaceCharArray,
+    prim.mapInPlaceBoolArray
 )
 
 # --- forEachMut ---
@@ -751,3 +801,113 @@ def forEachMutArray of (T: Send) = fn threadsafe calling f (
 )
 
 export def forEachMut = overload (forEachMutList, forEachMutArray)
+
+# --- forEachChunkMut (BIP078-D3) ---
+
+def forEachChunkMutIntArray = fn threadsafe calling f (
+    dst: mut array of int,
+    chunkSize: int,
+    f: fn threadsafe (int, mut slice of int): any?,
+    threads: int = 0
+): void -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+)
+
+def forEachChunkMutLongArray = fn threadsafe calling f (
+    dst: mut array of long,
+    chunkSize: int,
+    f: fn threadsafe (int, mut slice of long): any?,
+    threads: int = 0
+): void -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+)
+
+def forEachChunkMutDoubleArray = fn threadsafe calling f (
+    dst: mut array of double,
+    chunkSize: int,
+    f: fn threadsafe (int, mut slice of double): any?,
+    threads: int = 0
+): void -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+)
+
+def forEachChunkMutSharedArray of (T: Send & Sync) = fn threadsafe calling f (
+    dst: mut array of shared T,
+    chunkSize: int,
+    f: fn threadsafe (int, mut slice of shared T): any?,
+    threads: int = 0
+): void -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+)
+
+export def forEachChunkMutUnique of (T: Send) = fn threadsafe calling f (
+    dst: mut unique array of mut T,
+    chunkSize: int,
+    f: fn threadsafe (int, mut slice of mut T): any?,
+    threads: int = 0
+): mut shared array of mut T -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+    dst
+)
+
+export def forEachChunkMut = overload (
+    forEachChunkMutIntArray,
+    forEachChunkMutLongArray,
+    forEachChunkMutDoubleArray,
+    forEachChunkMutSharedArray,
+    prim.forEachChunkMutFloatArray,
+    prim.forEachChunkMutByteArray,
+    prim.forEachChunkMutShortArray,
+    prim.forEachChunkMutCharArray,
+    prim.forEachChunkMutBoolArray
+)

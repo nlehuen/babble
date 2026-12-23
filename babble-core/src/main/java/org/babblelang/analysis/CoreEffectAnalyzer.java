@@ -497,6 +497,28 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     }
 
     @Override
+    public boolean isScopedConstBorrowedOuter(Object binding) {
+        if (ownerCallableId <= 0
+                || !ec.scopedParallelCallbacks.contains(ownerCallableId)
+                || !(binding instanceof BindingId decl)) {
+            return false;
+        }
+        BindingInfo info = tree.bindingInfo(decl);
+        if (info == null) {
+            return false;
+        }
+        Capability boundCap = flow.bindingCap(decl);
+        if (boundCap == null) {
+            boundCap = ec.bindingCapabilities.get(decl);
+        }
+        if (boundCap != null && boundCap.guaranteesDeepImmutability() && !info.isReassigned()) {
+            return true;
+        }
+        return ParallelEffectAnalyzer.canScopedConstBorrowOuter(
+                this, decl, info, info.type(), boundCap);
+    }
+
+    @Override
     public boolean isDeeplyImmutable(Type type) {
         return ec.javaResolver.isDeeplyImmutable(type);
     }
@@ -820,6 +842,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 || stmt instanceof TypedExpr.NoOp
                 || stmt instanceof TypedExpr.Assign
                 || stmt instanceof TypedExpr.FieldWrite
+                || stmt instanceof TypedExpr.IndexWrite
                 || stmt instanceof TypedExpr.JavaFieldWrite
                 || stmt instanceof TypedExpr.Return
                 || stmt instanceof TypedExpr.While
@@ -930,8 +953,12 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 if (!flow.constructingSelf && ec.javaResolver.isDeeplyImmutable(thisType)) {
                     yield EvalResult.of(ValueRef.EMPTY, thisCap);
                 }
+                Capability effThisCap =
+                        ParallelEffectAnalyzer.canScopedConstBorrowThis(this, thisType)
+                                ? Capability.CONST_BORROWED
+                                : thisCap;
                 flow.heap = flow.heap.seedThis();
-                yield EvalResult.of(ValueRef.THIS, thisCap);
+                yield EvalResult.of(ValueRef.THIS, effThisCap);
             }
             case TypedExpr.SuperRef s -> {
                 flow.heap = flow.heap.seedThis();
@@ -950,6 +977,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.FieldWrite fw ->
                     AssignEffectAnalyzer.evalMemberAssign(
                             this, fw, fw.receiver(), fw.fieldName(), fw.compoundOp(), fw.rhs());
+            case TypedExpr.IndexWrite iw -> AssignEffectAnalyzer.evalIndexWrite(this, iw);
             case TypedExpr.JavaFieldWrite jfw ->
                     AssignEffectAnalyzer.evalMemberAssign(
                             this,
@@ -1402,19 +1430,29 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     && frameChain.contains(declFn)
                     && !ec.escapedCapturedLocals.contains(decl)) {
                 accum.frameReadOwners.add(declFn);
-                ParallelEffectAnalyzer.onOuterRead(this, decl, info, declType, refCap, ref);
+                Capability effCap =
+                        ParallelEffectAnalyzer.canScopedConstBorrowOuter(
+                                        this, decl, info, declType, refCap)
+                                ? Capability.CONST_BORROWED
+                                : refCap;
+                ParallelEffectAnalyzer.onOuterRead(this, decl, info, declType, effCap, ref);
                 if (imm) {
-                    return EvalResult.of(ValueRef.EMPTY, refCap);
+                    return EvalResult.of(ValueRef.EMPTY, effCap);
                 }
                 flow.heap = flow.heap.ensureOuterBinding(decl);
-                return EvalResult.of(ValueRef.of(new NodeId.OuterBinding(decl)), refCap);
+                return EvalResult.of(ValueRef.of(new NodeId.OuterBinding(decl)), effCap);
             }
-            ParallelEffectAnalyzer.onOuterRead(this, decl, info, declType, refCap, ref);
+            boolean scopedOuter =
+                    ParallelEffectAnalyzer.canScopedConstBorrowOuter(
+                            this, decl, info, declType, refCap);
+            Capability effOuterCap = scopedOuter ? Capability.CONST_BORROWED : refCap;
+            ParallelEffectAnalyzer.onOuterRead(this, decl, info, declType, effOuterCap, ref);
             if (isCapturedClassDef(decl)) {
                 accum.readsThis = true;
             } else if ((info != null && info.isReassigned())
                     || (!isImmutableOuterBinding(info, declType)
-                            && !refCap.guaranteesDeepImmutability())) {
+                            && !effOuterCap.guaranteesDeepImmutability()
+                            && !scopedOuter)) {
                 accum.deterministic = false;
             }
             // A read before its definition may throw; a definition from an earlier session input
@@ -1432,10 +1470,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 flow.recordActiveTryUnwinds();
             }
             if (imm) {
-                return EvalResult.of(ValueRef.EMPTY, refCap);
+                return EvalResult.of(ValueRef.EMPTY, effOuterCap);
             }
             flow.heap = flow.heap.ensureOuterBinding(decl);
-            return EvalResult.of(ValueRef.of(new NodeId.OuterBinding(decl)), refCap);
+            return EvalResult.of(ValueRef.of(new NodeId.OuterBinding(decl)), effOuterCap);
         }
         Type selType = ref.type();
         Capability refCap;

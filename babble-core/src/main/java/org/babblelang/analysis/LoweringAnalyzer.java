@@ -647,7 +647,8 @@ final class LoweringAnalyzer {
                         || info.kind() == LoweringTargets.ForKind.JAVA_ITERATOR
                         || info.kind() == LoweringTargets.ForKind.BABBLE_TO_JAVA_ITERABLE
                         || info.kind() == LoweringTargets.ForKind.DYNAMIC_UNION
-                        || (info.kind() == LoweringTargets.ForKind.ARRAY
+                        || ((info.kind() == LoweringTargets.ForKind.ARRAY
+                                        || info.kind() == LoweringTargets.ForKind.SLICE)
                                 && info.arrayClass() != null
                                 && !info.arrayClass().getComponentType().isPrimitive()))) {
             Type rawElem = info.elemType();
@@ -960,6 +961,15 @@ final class LoweringAnalyzer {
                         + babbleArr.inst().descriptor().id;
             }
             return "java|" + array + "|" + JavaTypeBridge.checkedArrayClass(array).getName();
+        }
+        if (type instanceof Type.Slice sl) {
+            String arrDesc = descriptor(new Type.Array(sl.element()));
+            return "slice|"
+                    + sl
+                    + "|"
+                    + (arrDesc == null
+                            ? ""
+                            : org.babblelang.runtime.jvm.Types.encodeComponent(arrDesc));
         }
         if (type instanceof Type.Tensor tensor) {
             String dt = TensorTypes.dtypeNameOf(tensor.element());

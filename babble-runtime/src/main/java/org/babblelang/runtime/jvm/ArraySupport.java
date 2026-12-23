@@ -4,6 +4,7 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import org.babblelang.common.CallSite;
@@ -19,6 +20,11 @@ public final class ArraySupport {
     private static final String[] GET_PARAMS = {"index"};
     private static final String[] SET_PARAMS = {"index", "value"};
     private static final String[] EQUALS_PARAMS = {"other"};
+    private static final String[] FILL_PARAMS = {"value", "start", "end"};
+    private static final String[] COPY_OF_PARAMS = {"newLength"};
+    private static final String[] COPY_TO_PARAMS = {"dst", "dstOff", "srcOff", "len"};
+    private static final String[] OFF_PARAMS = {"off"};
+    private static final String[] OFF_VAL_PARAMS = {"off", "value"};
 
     private record BabbleElementTag(
             String typeId, String displayName, Set<String> conformIds, int nestedDims) {}
@@ -496,6 +502,32 @@ public final class ArraySupport {
 
     // ---------------------------------------------------------------- dynamic member dispatch
 
+    private static final Map<String, Integer> BYTE_ARRAY_OPS =
+            Map.ofEntries(
+                    Map.entry("getU8", 10),
+                    Map.entry("getI16LE", 11),
+                    Map.entry("getI16BE", 12),
+                    Map.entry("getU16LE", 13),
+                    Map.entry("getU16BE", 14),
+                    Map.entry("getI32LE", 15),
+                    Map.entry("getI32BE", 16),
+                    Map.entry("getI64LE", 17),
+                    Map.entry("getI64BE", 18),
+                    Map.entry("getF32LE", 19),
+                    Map.entry("getF32BE", 20),
+                    Map.entry("getF64LE", 21),
+                    Map.entry("getF64BE", 22),
+                    Map.entry("setI16LE", 23),
+                    Map.entry("setI16BE", 24),
+                    Map.entry("setI32LE", 25),
+                    Map.entry("setI32BE", 26),
+                    Map.entry("setI64LE", 27),
+                    Map.entry("setI64BE", 28),
+                    Map.entry("setF32LE", 29),
+                    Map.entry("setF32BE", 30),
+                    Map.entry("setF64LE", 31),
+                    Map.entry("setF64BE", 32));
+
     /**
      * Selects a Babble array method ({@code size}, {@code get}, {@code set}, {@code equals}, {@code
      * hashCode}, {@code toString}) or falls back to {@link JavaObject#member}.
@@ -507,12 +539,24 @@ public final class ArraySupport {
         }
         return switch (name) {
             case "size" -> new ArrayMethod(array, "size", 0);
-            case "get" -> new ArrayMethod(array, "get", 1);
+            case "get", "at" -> new ArrayMethod(array, "get", 1);
             case "set" -> new ArrayMethod(array, "set", 2);
             case "equals" -> new ArrayMethod(array, "equals", 3);
             case "hashCode" -> new ArrayMethod(array, "hashCode", 4);
             case "toString" -> new ArrayMethod(array, "toString", 5);
-            default -> JavaObject.member(array, name);
+            case "fill" -> new ArrayMethod(array, "fill", 6);
+            case "copyOf" -> new ArrayMethod(array, "copyOf", 7);
+            case "copyTo" -> new ArrayMethod(array, "copyTo", 8);
+            default -> {
+                if (array instanceof byte[]) {
+                    Integer byteKind = BYTE_ARRAY_OPS.get(name);
+                    if (byteKind != null) {
+                        yield new ArrayMethod(array, name, byteKind);
+                    }
+                }
+                Callable sliceMem = SliceMembers.arrayMember(array, name);
+                yield sliceMem != null ? sliceMem : JavaObject.member(array, name);
+            }
         };
     }
 
@@ -565,6 +609,95 @@ public final class ArraySupport {
                     checkArity(args, names, 0);
                     yield deepToString(receiver);
                 }
+                case 6 -> {
+                    Arguments.Binder b = Arguments.binder(FILL_PARAMS, args, names);
+                    Object val = b.take(0);
+                    if (val == Arguments.MISSING) throw b.missing(0);
+                    Object startObj = b.take(1);
+                    Object endObj = b.take(2);
+                    b.rejectLeftovers();
+                    int len = Array.getLength(receiver);
+                    int start = startObj == Arguments.MISSING ? 0 : ((Number) startObj).intValue();
+                    int end = endObj == Arguments.MISSING ? len : ((Number) endObj).intValue();
+                    fillRangeAny(receiver, start, end, val, rt);
+                    yield null;
+                }
+                case 7 -> {
+                    Arguments.Binder b = Arguments.binder(COPY_OF_PARAMS, args, names);
+                    Object lenObj = b.take(0);
+                    b.rejectLeftovers();
+                    int newLen =
+                            lenObj == Arguments.MISSING
+                                    ? Array.getLength(receiver)
+                                    : ((Number) lenObj).intValue();
+                    yield copyOfAny(receiver, newLen, true);
+                }
+                case 8 -> {
+                    Arguments.Binder b = Arguments.binder(COPY_TO_PARAMS, args, names);
+                    Object dst = b.take(0);
+                    if (dst == Arguments.MISSING) throw b.missing(0);
+                    Object dstOffObj = b.take(1);
+                    Object srcOffObj = b.take(2);
+                    Object lenObj = b.take(3);
+                    b.rejectLeftovers();
+                    int dstOff =
+                            dstOffObj == Arguments.MISSING ? 0 : ((Number) dstOffObj).intValue();
+                    int srcOff =
+                            srcOffObj == Arguments.MISSING ? 0 : ((Number) srcOffObj).intValue();
+                    int len =
+                            lenObj == Arguments.MISSING
+                                    ? Array.getLength(receiver) - srcOff
+                                    : ((Number) lenObj).intValue();
+                    copyToAny(receiver, srcOff, dst, dstOff, len, rt);
+                    yield null;
+                }
+                case 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 -> {
+                    Arguments.Binder b = Arguments.binder(OFF_PARAMS, args, names);
+                    Object offObj = b.take(0);
+                    if (offObj == Arguments.MISSING) throw b.missing(0);
+                    b.rejectLeftovers();
+                    int off = ((Number) offObj).intValue();
+                    byte[] bytes = (byte[]) receiver;
+                    yield switch (op) {
+                        case 10 -> ByteArrayLittleEndian.getU8(bytes, off);
+                        case 11 -> ByteArrayLittleEndian.getI16LE(bytes, off);
+                        case 12 -> ByteArrayLittleEndian.getI16BE(bytes, off);
+                        case 13 -> ByteArrayLittleEndian.getU16LE(bytes, off);
+                        case 14 -> ByteArrayLittleEndian.getU16BE(bytes, off);
+                        case 15 -> ByteArrayLittleEndian.getI32LE(bytes, off);
+                        case 16 -> ByteArrayLittleEndian.getI32BE(bytes, off);
+                        case 17 -> ByteArrayLittleEndian.getI64LE(bytes, off);
+                        case 18 -> ByteArrayLittleEndian.getI64BE(bytes, off);
+                        case 19 -> ByteArrayLittleEndian.getF32LE(bytes, off);
+                        case 20 -> ByteArrayLittleEndian.getF32BE(bytes, off);
+                        case 21 -> ByteArrayLittleEndian.getF64LE(bytes, off);
+                        default -> ByteArrayLittleEndian.getF64BE(bytes, off);
+                    };
+                }
+                case 23, 24, 25, 26, 27, 28, 29, 30, 31, 32 -> {
+                    Arguments.Binder b = Arguments.binder(OFF_VAL_PARAMS, args, names);
+                    Object offObj = b.take(0);
+                    if (offObj == Arguments.MISSING) throw b.missing(0);
+                    Object valObj = b.take(1);
+                    if (valObj == Arguments.MISSING) throw b.missing(1);
+                    b.rejectLeftovers();
+                    int off = ((Number) offObj).intValue();
+                    byte[] bytes = (byte[]) receiver;
+                    Number num = (Number) valObj;
+                    switch (op) {
+                        case 23 -> ByteArrayLittleEndian.setI16LE(bytes, off, num.intValue());
+                        case 24 -> ByteArrayLittleEndian.setI16BE(bytes, off, num.intValue());
+                        case 25 -> ByteArrayLittleEndian.setI32LE(bytes, off, num.intValue());
+                        case 26 -> ByteArrayLittleEndian.setI32BE(bytes, off, num.intValue());
+                        case 27 -> ByteArrayLittleEndian.setI64LE(bytes, off, num.longValue());
+                        case 28 -> ByteArrayLittleEndian.setI64BE(bytes, off, num.longValue());
+                        case 29 -> ByteArrayLittleEndian.setF32LE(bytes, off, num.floatValue());
+                        case 30 -> ByteArrayLittleEndian.setF32BE(bytes, off, num.floatValue());
+                        case 31 -> ByteArrayLittleEndian.setF64LE(bytes, off, num.doubleValue());
+                        default -> ByteArrayLittleEndian.setF64BE(bytes, off, num.doubleValue());
+                    }
+                    yield null;
+                }
                 default -> throw new IllegalStateException("Unknown array method: " + name);
             };
         }
@@ -601,37 +734,43 @@ public final class ArraySupport {
     }
 
     private static boolean validFillRange(int arrLen, int off, int len) {
-        return len > 0 && off >= 0 && len <= arrLen - off;
+        return off >= 0 && len <= arrLen - off;
     }
 
     public static void fill(boolean[] arr, int off, int len, boolean val) {
+        if (len <= 0) return;
         if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
-        else fillAny(arr, off, len, val);
+        else for (int i = 0; i < len; i++) arr[off + i] = val;
     }
 
     public static void fill(short[] arr, int off, int len, short val) {
+        if (len <= 0) return;
         if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
-        else fillAny(arr, off, len, val);
+        else for (int i = 0; i < len; i++) arr[off + i] = val;
     }
 
     public static void fill(char[] arr, int off, int len, char val) {
+        if (len <= 0) return;
         if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
-        else fillAny(arr, off, len, val);
+        else for (int i = 0; i < len; i++) arr[off + i] = val;
     }
 
     public static void fill(long[] arr, int off, int len, long val) {
+        if (len <= 0) return;
         if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
-        else fillAny(arr, off, len, val);
+        else for (int i = 0; i < len; i++) arr[off + i] = val;
     }
 
     public static void fill(float[] arr, int off, int len, float val) {
+        if (len <= 0) return;
         if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
-        else fillAny(arr, off, len, val);
+        else for (int i = 0; i < len; i++) arr[off + i] = val;
     }
 
     public static void fill(double[] arr, int off, int len, double val) {
+        if (len <= 0) return;
         if (validFillRange(arr.length, off, len)) Arrays.fill(arr, off, off + len, val);
-        else fillAny(arr, off, len, val);
+        else for (int i = 0; i < len; i++) arr[off + i] = val;
     }
 
     public static void fillAny(Object arr, int off, int len, Object val) {
@@ -648,13 +787,312 @@ public final class ArraySupport {
         }
     }
 
+    // ---------------------------------------------------------------- BIP077-D6 explicit
+    // fill/copyOf/copyTo
+
+    private static void checkRangeBounds(int arrLen, int start, int end) {
+        if (start < 0 || end < start || end > arrLen) {
+            throw new ArrayIndexOutOfBoundsException(
+                    "Range [" + start + ", " + end + ") out of bounds for length " + arrLen);
+        }
+    }
+
+    public static void fillRange(byte[] arr, int start, int end, byte val) {
+        checkRangeBounds(arr.length, start, end);
+        Arrays.fill(arr, start, end, val);
+    }
+
+    public static void fillRange(short[] arr, int start, int end, short val) {
+        checkRangeBounds(arr.length, start, end);
+        Arrays.fill(arr, start, end, val);
+    }
+
+    public static void fillRange(int[] arr, int start, int end, int val) {
+        checkRangeBounds(arr.length, start, end);
+        Arrays.fill(arr, start, end, val);
+    }
+
+    public static void fillRange(long[] arr, int start, int end, long val) {
+        checkRangeBounds(arr.length, start, end);
+        Arrays.fill(arr, start, end, val);
+    }
+
+    public static void fillRange(float[] arr, int start, int end, float val) {
+        checkRangeBounds(arr.length, start, end);
+        Arrays.fill(arr, start, end, val);
+    }
+
+    public static void fillRange(double[] arr, int start, int end, double val) {
+        checkRangeBounds(arr.length, start, end);
+        Arrays.fill(arr, start, end, val);
+    }
+
+    public static void fillRange(boolean[] arr, int start, int end, boolean val) {
+        checkRangeBounds(arr.length, start, end);
+        Arrays.fill(arr, start, end, val);
+    }
+
+    public static void fillRange(char[] arr, int start, int end, char val) {
+        checkRangeBounds(arr.length, start, end);
+        Arrays.fill(arr, start, end, val);
+    }
+
+    public static void fillRangeAny(Object arr, int start, int end, Object val) {
+        fillRangeAny(arr, start, end, val, null);
+    }
+
+    public static void fillRangeAny(Object arr, int start, int end, Object val, ScriptRuntime rt) {
+        Object raw = Values.unwrap(arr);
+        int len = Array.getLength(raw);
+        checkRangeBounds(len, start, end);
+        if (start == end) {
+            return;
+        }
+        if (raw instanceof byte[] a) {
+            Arrays.fill(a, start, end, ((Number) val).byteValue());
+        } else if (raw instanceof short[] a) {
+            Arrays.fill(a, start, end, ((Number) val).shortValue());
+        } else if (raw instanceof int[] a) {
+            Arrays.fill(a, start, end, ((Number) val).intValue());
+        } else if (raw instanceof long[] a) {
+            Arrays.fill(a, start, end, ((Number) val).longValue());
+        } else if (raw instanceof float[] a) {
+            Arrays.fill(a, start, end, ((Number) val).floatValue());
+        } else if (raw instanceof double[] a) {
+            Arrays.fill(a, start, end, ((Number) val).doubleValue());
+        } else if (raw instanceof boolean[] a) {
+            Arrays.fill(a, start, end, (Boolean) val);
+        } else if (raw instanceof char[] a) {
+            Arrays.fill(a, start, end, (Character) val);
+        } else {
+            for (int i = start; i < end; i++) {
+                set(raw, i, val, rt);
+            }
+        }
+    }
+
+    private static int requireNonNegLen(int newLen) {
+        if (newLen < 0) throw new NegativeArraySizeException(String.valueOf(newLen));
+        return newLen;
+    }
+
+    public static byte[] copyOf(byte[] src, int newLen) {
+        return Arrays.copyOf(src, requireNonNegLen(newLen));
+    }
+
+    public static short[] copyOf(short[] src, int newLen) {
+        return Arrays.copyOf(src, requireNonNegLen(newLen));
+    }
+
+    public static int[] copyOf(int[] src, int newLen) {
+        return Arrays.copyOf(src, requireNonNegLen(newLen));
+    }
+
+    public static long[] copyOf(long[] src, int newLen) {
+        return Arrays.copyOf(src, requireNonNegLen(newLen));
+    }
+
+    public static float[] copyOf(float[] src, int newLen) {
+        return Arrays.copyOf(src, requireNonNegLen(newLen));
+    }
+
+    public static double[] copyOf(double[] src, int newLen) {
+        return Arrays.copyOf(src, requireNonNegLen(newLen));
+    }
+
+    public static boolean[] copyOf(boolean[] src, int newLen) {
+        return Arrays.copyOf(src, requireNonNegLen(newLen));
+    }
+
+    public static char[] copyOf(char[] src, int newLen) {
+        return Arrays.copyOf(src, requireNonNegLen(newLen));
+    }
+
+    public static Object copyOfAny(Object src, int newLen, boolean hasDefault) {
+        Object raw = Values.unwrap(src);
+        int srcLen = Array.getLength(raw);
+        if (newLen < 0) {
+            throw new NegativeArraySizeException(String.valueOf(newLen));
+        }
+        if (!hasDefault && newLen > srcLen) {
+            throw new BabbleException(
+                    "java.lang.IllegalArgumentException: Cannot grow non-defaultable array from "
+                            + srcLen
+                            + " to "
+                            + newLen);
+        }
+        if (raw instanceof byte[] a) return Arrays.copyOf(a, newLen);
+        if (raw instanceof short[] a) return Arrays.copyOf(a, newLen);
+        if (raw instanceof int[] a) return Arrays.copyOf(a, newLen);
+        if (raw instanceof long[] a) return Arrays.copyOf(a, newLen);
+        if (raw instanceof float[] a) return Arrays.copyOf(a, newLen);
+        if (raw instanceof double[] a) return Arrays.copyOf(a, newLen);
+        if (raw instanceof boolean[] a) return Arrays.copyOf(a, newLen);
+        if (raw instanceof char[] a) return Arrays.copyOf(a, newLen);
+        Object[] oa = (Object[]) raw;
+        Object dst = Array.newInstance(oa.getClass().getComponentType(), newLen);
+        int copyLen = Math.min(srcLen, newLen);
+        System.arraycopy(oa, 0, dst, 0, copyLen);
+        if (newLen > srcLen) {
+            Class<?> comp = oa.getClass().getComponentType();
+            if (comp == Float16.class) {
+                Arrays.fill((Float16[]) dst, srcLen, newLen, Float16.ZERO);
+            } else if (comp == BFloat16.class) {
+                Arrays.fill((BFloat16[]) dst, srcLen, newLen, BFloat16.ZERO);
+            }
+        }
+        BabbleElementTag tag;
+        synchronized (ELEMENT_TAGS) {
+            tag = ELEMENT_TAGS.get(raw);
+            if (tag != null) {
+                ELEMENT_TAGS.put(dst, tag);
+            }
+        }
+        return dst;
+    }
+
+    private static void checkCopyToBounds(int srcLen, int srcOff, int dstLen, int dstOff, int len) {
+        if (len < 0 || srcOff < 0 || dstOff < 0 || srcOff > srcLen - len || dstOff > dstLen - len) {
+            throw new ArrayIndexOutOfBoundsException(
+                    "copyTo out of bounds: srcOff="
+                            + srcOff
+                            + ", dstOff="
+                            + dstOff
+                            + ", len="
+                            + len
+                            + ", srcLen="
+                            + srcLen
+                            + ", dstLen="
+                            + dstLen);
+        }
+    }
+
+    private static void copyChecked(
+            Object src, int srcLen, int srcOff, Object dst, int dstLen, int dstOff, int len) {
+        checkCopyToBounds(srcLen, srcOff, dstLen, dstOff, len);
+        if (len > 0) System.arraycopy(src, srcOff, dst, dstOff, len);
+    }
+
+    public static void copyTo(byte[] src, int srcOff, byte[] dst, int dstOff, int len) {
+        copyChecked(src, src.length, srcOff, dst, dst.length, dstOff, len);
+    }
+
+    public static void copyTo(short[] src, int srcOff, short[] dst, int dstOff, int len) {
+        copyChecked(src, src.length, srcOff, dst, dst.length, dstOff, len);
+    }
+
+    public static void copyTo(int[] src, int srcOff, int[] dst, int dstOff, int len) {
+        copyChecked(src, src.length, srcOff, dst, dst.length, dstOff, len);
+    }
+
+    public static void copyTo(long[] src, int srcOff, long[] dst, int dstOff, int len) {
+        copyChecked(src, src.length, srcOff, dst, dst.length, dstOff, len);
+    }
+
+    public static void copyTo(float[] src, int srcOff, float[] dst, int dstOff, int len) {
+        copyChecked(src, src.length, srcOff, dst, dst.length, dstOff, len);
+    }
+
+    public static void copyTo(double[] src, int srcOff, double[] dst, int dstOff, int len) {
+        copyChecked(src, src.length, srcOff, dst, dst.length, dstOff, len);
+    }
+
+    public static void copyTo(boolean[] src, int srcOff, boolean[] dst, int dstOff, int len) {
+        copyChecked(src, src.length, srcOff, dst, dst.length, dstOff, len);
+    }
+
+    public static void copyTo(char[] src, int srcOff, char[] dst, int dstOff, int len) {
+        copyChecked(src, src.length, srcOff, dst, dst.length, dstOff, len);
+    }
+
+    public static void copyToAny(Object src, int srcOff, Object dst, int dstOff, int len) {
+        copyToAny(src, srcOff, dst, dstOff, len, null);
+    }
+
+    static void copyElementTag(Object src, Object dst) {
+        synchronized (ELEMENT_TAGS) {
+            BabbleElementTag tag = ELEMENT_TAGS.get(src);
+            if (tag != null) {
+                ELEMENT_TAGS.put(dst, tag);
+            }
+        }
+    }
+
+    static void copyRange(
+            Object srcBacking,
+            int srcBase,
+            int srcLen,
+            int srcOff,
+            Object dstBacking,
+            int dstBase,
+            int dstLen,
+            int dstOff,
+            int len,
+            ScriptRuntime rt) {
+        checkCopyToBounds(srcLen, srcOff, dstLen, dstOff, len);
+        if (len == 0) {
+            return;
+        }
+        int sStart = srcBase + srcOff;
+        int dStart = dstBase + dstOff;
+        if (dstBacking.getClass().isAssignableFrom(srcBacking.getClass())) {
+            System.arraycopy(srcBacking, sStart, dstBacking, dStart, len);
+            return;
+        }
+        if (srcBacking == dstBacking && dStart > sStart && dStart - sStart < len) {
+            for (int i = len - 1; i >= 0; i--) {
+                set(dstBacking, dStart + i, get(srcBacking, sStart + i), rt);
+            }
+        } else {
+            for (int i = 0; i < len; i++) {
+                set(dstBacking, dStart + i, get(srcBacking, sStart + i), rt);
+            }
+        }
+    }
+
+    public static void copyToAny(
+            Object src, int srcOff, Object dst, int dstOff, int len, ScriptRuntime rt) {
+        Object rawSrc = Values.unwrap(src);
+        Object rawDst = Values.unwrap(dst);
+        if (rawDst instanceof Slice ds) {
+            copyRange(
+                    rawSrc,
+                    0,
+                    Array.getLength(rawSrc),
+                    srcOff,
+                    ds.backing,
+                    ds.offset,
+                    ds.length,
+                    dstOff,
+                    len,
+                    rt);
+            return;
+        }
+        copyRange(
+                rawSrc,
+                0,
+                Array.getLength(rawSrc),
+                srcOff,
+                rawDst,
+                0,
+                Array.getLength(rawDst),
+                dstOff,
+                len,
+                rt);
+    }
+
+    private static boolean canArrayCopyForward(
+            Object src, int srcLen, int srcOff, Object dst, int dstLen, int dstOff, int len) {
+        return srcOff >= 0
+                && len <= srcLen - srcOff
+                && dstOff >= 0
+                && len <= dstLen - dstOff
+                && (src != dst || dstOff <= srcOff || dstOff - srcOff >= len);
+    }
+
     public static void copyForward(byte[] dst, int dstOff, byte[] src, int srcOff, int len) {
         if (len <= 0) return;
-        if (srcOff >= 0
-                && len <= src.length - srcOff
-                && dstOff >= 0
-                && len <= dst.length - dstOff
-                && (src != dst || dstOff <= srcOff || dstOff - srcOff >= len)) {
+        if (canArrayCopyForward(src, src.length, srcOff, dst, dst.length, dstOff, len)) {
             System.arraycopy(src, srcOff, dst, dstOff, len);
             return;
         }
@@ -665,11 +1103,7 @@ public final class ArraySupport {
 
     public static void copyForward(int[] dst, int dstOff, int[] src, int srcOff, int len) {
         if (len <= 0) return;
-        if (srcOff >= 0
-                && len <= src.length - srcOff
-                && dstOff >= 0
-                && len <= dst.length - dstOff
-                && (src != dst || dstOff <= srcOff || dstOff - srcOff >= len)) {
+        if (canArrayCopyForward(src, src.length, srcOff, dst, dst.length, dstOff, len)) {
             System.arraycopy(src, srcOff, dst, dstOff, len);
             return;
         }
@@ -679,39 +1113,77 @@ public final class ArraySupport {
     }
 
     public static void copyForward(boolean[] dst, int dstOff, boolean[] src, int srcOff, int len) {
-        copyForwardAny(dst, dstOff, src, srcOff, len);
+        if (len <= 0) return;
+        if (canArrayCopyForward(src, src.length, srcOff, dst, dst.length, dstOff, len)) {
+            System.arraycopy(src, srcOff, dst, dstOff, len);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            dst[dstOff + i] = src[srcOff + i];
+        }
     }
 
     public static void copyForward(short[] dst, int dstOff, short[] src, int srcOff, int len) {
-        copyForwardAny(dst, dstOff, src, srcOff, len);
+        if (len <= 0) return;
+        if (canArrayCopyForward(src, src.length, srcOff, dst, dst.length, dstOff, len)) {
+            System.arraycopy(src, srcOff, dst, dstOff, len);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            dst[dstOff + i] = src[srcOff + i];
+        }
     }
 
     public static void copyForward(char[] dst, int dstOff, char[] src, int srcOff, int len) {
-        copyForwardAny(dst, dstOff, src, srcOff, len);
+        if (len <= 0) return;
+        if (canArrayCopyForward(src, src.length, srcOff, dst, dst.length, dstOff, len)) {
+            System.arraycopy(src, srcOff, dst, dstOff, len);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            dst[dstOff + i] = src[srcOff + i];
+        }
     }
 
     public static void copyForward(long[] dst, int dstOff, long[] src, int srcOff, int len) {
-        copyForwardAny(dst, dstOff, src, srcOff, len);
+        if (len <= 0) return;
+        if (canArrayCopyForward(src, src.length, srcOff, dst, dst.length, dstOff, len)) {
+            System.arraycopy(src, srcOff, dst, dstOff, len);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            dst[dstOff + i] = src[srcOff + i];
+        }
     }
 
     public static void copyForward(float[] dst, int dstOff, float[] src, int srcOff, int len) {
-        copyForwardAny(dst, dstOff, src, srcOff, len);
+        if (len <= 0) return;
+        if (canArrayCopyForward(src, src.length, srcOff, dst, dst.length, dstOff, len)) {
+            System.arraycopy(src, srcOff, dst, dstOff, len);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            dst[dstOff + i] = src[srcOff + i];
+        }
     }
 
     public static void copyForward(double[] dst, int dstOff, double[] src, int srcOff, int len) {
-        copyForwardAny(dst, dstOff, src, srcOff, len);
+        if (len <= 0) return;
+        if (canArrayCopyForward(src, src.length, srcOff, dst, dst.length, dstOff, len)) {
+            System.arraycopy(src, srcOff, dst, dstOff, len);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            dst[dstOff + i] = src[srcOff + i];
+        }
     }
 
     public static void copyForwardAny(Object dst, int dstOff, Object src, int srcOff, int len) {
         if (len <= 0) return;
         int srcLen = Array.getLength(src);
         int dstLen = Array.getLength(dst);
-        if (srcOff >= 0
-                && len <= srcLen - srcOff
-                && dstOff >= 0
-                && len <= dstLen - dstOff
-                && dst.getClass().isAssignableFrom(src.getClass())
-                && (src != dst || dstOff <= srcOff || dstOff - srcOff >= len)) {
+        if (dst.getClass().isAssignableFrom(src.getClass())
+                && canArrayCopyForward(src, srcLen, srcOff, dst, dstLen, dstOff, len)) {
             System.arraycopy(src, srcOff, dst, dstOff, len);
             return;
         }

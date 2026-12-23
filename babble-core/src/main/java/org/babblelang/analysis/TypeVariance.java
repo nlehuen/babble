@@ -264,6 +264,11 @@ final class TypeVariance {
                     && polarity != 0
                     && isBabbleTypeCovariantIn(arr.element(), tv, polarity, true, active, hitCycle);
         }
+        if (t instanceof Type.Slice sl) {
+            return readOnly
+                    && polarity != 0
+                    && isBabbleTypeCovariantIn(sl.element(), tv, polarity, true, active, hitCycle);
+        }
         if (t instanceof Type.Tuple tup) {
             for (Type.TupleElem elem : tup.elements()) {
                 if (!mentionsTypeVar(elem.type(), tv)) {

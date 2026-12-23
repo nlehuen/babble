@@ -1608,6 +1608,9 @@ final class JavaTypeBridge {
         if (type instanceof Type.Array array) {
             return checkedArrayClass(array);
         }
+        if (type instanceof Type.Slice) {
+            return org.babblelang.runtime.jvm.Slice.class;
+        }
         if (type instanceof Type.Tuple) {
             return org.babblelang.runtime.jvm.Tuple.class;
         }

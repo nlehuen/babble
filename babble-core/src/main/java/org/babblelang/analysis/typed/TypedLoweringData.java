@@ -116,6 +116,7 @@ public final class TypedLoweringData {
     private final Map<Integer, LoweringTargets.ArrayCreationTarget> arrayCreationTargets =
             new HashMap<>();
     private final Map<Integer, LoweringTargets.ArrayOpTarget> arrayOpTargets = new HashMap<>();
+    private final Map<Integer, LoweringTargets.SliceOpTarget> sliceOpTargets = new HashMap<>();
     private final Map<Integer, LoweringTargets.MembershipTarget> exprMembershipTargets =
             new HashMap<>();
     private final Map<Integer, org.babblelang.analysis.model.TensorCallPlan> tensorPlans =
@@ -493,6 +494,14 @@ public final class TypedLoweringData {
 
     public LoweringTargets.ArrayOpTarget arrayOpTarget(int nodeId) {
         return arrayOpTargets.get(nodeId);
+    }
+
+    public void setSliceOpTarget(int nodeId, LoweringTargets.SliceOpTarget target) {
+        putNonNull(sliceOpTargets, nodeId, target);
+    }
+
+    public LoweringTargets.SliceOpTarget sliceOpTarget(int nodeId) {
+        return sliceOpTargets.get(nodeId);
     }
 
     public void setExprMembershipTarget(int nodeId, LoweringTargets.MembershipTarget target) {

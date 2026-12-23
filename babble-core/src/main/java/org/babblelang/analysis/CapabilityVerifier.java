@@ -211,8 +211,20 @@ final class CapabilityVerifier {
         }
         switch (type) {
             case Type.Array a -> {
+                if (Type.withoutNull(a.element()) instanceof Type.Slice) {
+                    fail(
+                            "slice of T is always borrowed and cannot be stored in "
+                                    + context
+                                    + ": "
+                                    + type,
+                            span);
+                }
                 checkStoredArgCap(a.elementCapability(), type, "element", context, span);
                 verifyNoBorrowedOrUniqueStoredArgs(a.element(), context, span);
+            }
+            case Type.Slice s -> {
+                checkStoredArgCap(s.elementCapability(), type, "element", context, span);
+                verifyNoBorrowedOrUniqueStoredArgs(s.element(), context, span);
             }
             case Type.Instance inst ->
                     verifyStoredTypeArgs(
@@ -246,6 +258,14 @@ final class CapabilityVerifier {
             checkStoredArgCap(c, ownerType, "type-argument", context, span);
         }
         for (Type arg : args) {
+            if (Type.withoutNull(arg) instanceof Type.Slice) {
+                fail(
+                        "slice of T is always borrowed and cannot be stored in "
+                                + context
+                                + ": "
+                                + ownerType,
+                        span);
+            }
             verifyNoBorrowedOrUniqueStoredArgs(arg, context, span);
         }
     }
@@ -438,6 +458,17 @@ final class CapabilityVerifier {
             case TypedExpr.JavaFieldWrite jfw -> {
                 verifyExpr(jfw.receiver(), owner, inCtor, !jfw.isStatic() && requireCap);
                 verifyExpr(jfw.rhs(), owner, inCtor, requireCap);
+            }
+            case TypedExpr.IndexWrite iw -> {
+                verifyExpr(iw.receiver(), owner, inCtor, requireCap);
+                verifyExpr(iw.index(), owner, inCtor, requireCap);
+                verifyExpr(iw.rhs(), owner, inCtor, requireCap);
+                Capability recvCap = nodeCaps.get(iw.receiver().nodeId());
+                if (recvCap != null && !recvCap.isMut()) {
+                    fail(
+                            "IndexWrite .at() through non-mut receiver (" + recvCap.display() + ")",
+                            iw.span());
+                }
             }
             case TypedExpr.FieldRead fr -> {
                 boolean staticRecv = fr.isStatic() || isStaticNamespaceReceiver(fr.receiver());
@@ -786,6 +817,7 @@ final class CapabilityVerifier {
         Capability elemCap =
                 switch (Type.withoutNull(info.type())) {
                     case Type.Array arr -> arr.elementCapability();
+                    case Type.Slice sl -> sl.elementCapability();
                     case Type.CoreCollection cc ->
                             cc.typeArgCapabilities().isEmpty()
                                     ? null

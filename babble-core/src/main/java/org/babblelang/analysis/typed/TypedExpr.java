@@ -363,6 +363,23 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {}
 
+    /** Indexed assignment {@code recv.at(index) = rhs} or {@code op= rhs} ({@code BIP077-D4}). */
+    record IndexWrite(
+            int nodeId,
+            TypedExpr receiver,
+            TypedExpr index,
+            Type elemType,
+            String compoundOp,
+            ResolvedOperator compoundMethod,
+            TypedExpr rhs,
+            SourceSpan receiverSpan,
+            SourceSpan indexSpan,
+            SourceSpan valueSpan,
+            Type type,
+            SourceSpan span,
+            Object astOrigin)
+            implements TypedExpr {}
+
     record JavaFieldWrite(
             int nodeId,
             TypedExpr receiver,

@@ -827,6 +827,13 @@ public final class UnusedDeclarationAnalyzer {
                 recordPrivateFieldWrite(fw, !discarded || fw.compoundMethod() != null);
                 return;
             }
+            case TypedExpr.IndexWrite iw -> {
+                recordOperatorTargets(iw.compoundMethod());
+                walkExpr(iw.receiver(), false, null);
+                walkExpr(iw.index(), false, null);
+                walkExpr(iw.rhs(), false, null);
+                return;
+            }
             case TypedExpr.FieldRead fr -> {
                 walkExpr(fr.receiver(), false, null);
                 recordPrivateFieldRead(fr.ownerType(), fr.fieldName(), fr.isStatic());

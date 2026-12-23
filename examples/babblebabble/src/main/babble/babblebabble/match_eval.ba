@@ -49,10 +49,10 @@ def matchDestructure = fn io (
             acc = mergeMaps(acc, sub)
             i += 1
         )
-        if restPat != null and restPat.bindingName != null and restPat.bindingName! != "_" then (
+        if restPat != null and restPat.bindingName != null and restPat.bindingName != "_" then (
             def tail = cols.listSlice(target, k)
             def extra = map of (string, Val) ()
-            extra.put(restPat.bindingName!, tail)
+            extra.put(restPat.bindingName, tail)
             acc = mergeMaps(acc, extra)
         )
         return acc
@@ -76,10 +76,10 @@ def matchDestructure = fn io (
             acc = mergeMaps(acc, sub)
             i += 1
         )
-        if restPat != null and restPat.bindingName != null and restPat.bindingName! != "_" then (
+        if restPat != null and restPat.bindingName != null and restPat.bindingName != "_" then (
             def tail = cols.tupleSlice(target, k)
             def extra = map of (string, Val) ()
-            extra.put(restPat.bindingName!, tail)
+            extra.put(restPat.bindingName, tail)
             acc = mergeMaps(acc, extra)
         )
         return acc
@@ -103,10 +103,10 @@ def matchDestructure = fn io (
             acc = mergeMaps(acc, sub)
             i += 1
         )
-        if restPat != null and restPat.bindingName != null and restPat.bindingName! != "_" then (
+        if restPat != null and restPat.bindingName != null and restPat.bindingName != "_" then (
             def tail = cols.arraySlice(target, k)
             def extra = map of (string, Val) ()
-            extra.put(restPat.bindingName!, tail)
+            extra.put(restPat.bindingName, tail)
             acc = mergeMaps(acc, extra)
         )
         return acc
@@ -123,7 +123,7 @@ def matchDestructure = fn io (
         while i < argPats.size() do (
             def pa = argPats.get(i)
             def fieldVal: shared Val = if pa.label != null then (
-                def fname = pa.label!
+                def fname = pa.label
                 if not cls.fieldIndex.containsKey(fname) then (return null)
                 def fi = cls.fieldIndex.get(fname)!
                 if not vals.instIsFieldSet(target, fi) then (return null)
@@ -194,13 +194,13 @@ export def matchPattern = fn io (
     )
     if pat is ast.BindingPattern then (
         if pat.bindingType != null then (
-            if not objs.checkType(scrutinee, pat.bindingType!, env) then (
+            if not objs.checkType(scrutinee, pat.bindingType, env) then (
                 return null
             )
         )
         var acc: shared map of (string, Val) = map()
         if pat.args != null then (
-            def sub = matchDestructure(scrutinee, pat.args!, env, hook)
+            def sub = matchDestructure(scrutinee, pat.args, env, hook)
             if sub == null then (return null)
             acc = sub
         )
@@ -216,7 +216,7 @@ export def matchPattern = fn io (
             return null
         )
         if pat.args != null then (
-            return matchDestructure(scrutinee, pat.args!, env, hook)
+            return matchDestructure(scrutinee, pat.args, env, hook)
         )
         return map()
     )
@@ -237,7 +237,7 @@ export def evalMatchExpr = fn io (
             def caseEnv = envMod.childWithBindings(env, matched)
             var guardOk = true
             if c.guard != null then (
-                def gv = hook.evalExprIn(c.guard!, caseEnv)
+                def gv = hook.evalExprIn(c.guard, caseEnv)
                 guardOk = ops.isTruthy(gv)
             )
             if guardOk then (
@@ -246,10 +246,10 @@ export def evalMatchExpr = fn io (
         )
     )
     if m.elseClause != null then (
-        def ec = m.elseClause!
+        def ec = m.elseClause
         def elseMap = map of (string, Val) ()
-        if ec.bindingName != null and ec.bindingName! != "_" then (
-            elseMap.put(ec.bindingName!, scrutinee)
+        if ec.bindingName != null and ec.bindingName != "_" then (
+            elseMap.put(ec.bindingName, scrutinee)
         )
         def elseEnv = envMod.childWithBindings(env, freeze(elseMap))
         return hook.evalBlockIn(ec.body, elseEnv)

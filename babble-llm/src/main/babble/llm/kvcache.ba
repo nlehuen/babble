@@ -1,0 +1,61 @@
+# Lazy paged head-major KV cache per Transformer layer (BIP076, BIP077, BIP078).
+# Allocates 64-token pages on demand, keeps each KV head contiguous in L1/L2, and supports
+# zero-copy parallel reads via BIP078-D1 scoped const borrowed captures (no snapshotHeads()).
+
+export def KV_PAGE_SIZE: int = 64
+
+def makePageLists = fn (nKv: int): mut shared list of (mut list of (shared array of float)) -> (
+    def out = list of (mut list of (shared array of float)) ()
+    for _ in 0..<nKv do (
+        out.add(list of (shared array of float) ())
+    )
+    out
+)
+
+def makeTailArrays = fn (nKv: int, hDim: int): mut shared list of (mut array of float) -> (
+    def pageElems = KV_PAGE_SIZE * hDim
+    def out = list of (mut array of float) ()
+    for _ in 0..<nKv do (
+        out.add(array of float (pageElems))
+    )
+    out
+)
+
+export def LayerKvCache = class (nKv: int, hDim: int) (
+    def numKvHeads: int = nKv
+    def headDim: int = hDim
+    def kPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
+    def vPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
+    def kTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
+    def vTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
+    var count: int = 0
+
+    def reset = fn mut () -> (
+        for kh in 0..<this.numKvHeads do (
+            this.kPages.at(kh).clear()
+            this.vPages.at(kh).clear()
+        )
+        this.count = 0
+    )
+
+    def commitFullPage = fn mut () -> (
+        for kh in 0..<this.numKvHeads do (
+            def kf = this.kTails.at(kh).copyOf()
+            def vf = this.vTails.at(kh).copyOf()
+            this.kPages.at(kh).add(freeze(kf))
+            this.vPages.at(kh).add(freeze(vf))
+        )
+    )
+)
+
+export def allocateKvCaches = fn (
+    numLayers: int,
+    numKvHeads: int,
+    headDim: int
+): mut list of (mut LayerKvCache) -> (
+    def caches = list of (mut LayerKvCache) ()
+    for _ in 0..<numLayers do (
+        caches.add(LayerKvCache(numKvHeads, headDim))
+    )
+    caches
+)

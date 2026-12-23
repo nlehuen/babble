@@ -124,7 +124,7 @@ def Cursor = class () (
         s otherwise ""
     )
 
-    def skipScalar = fn mut io (r: io.MappedRegion, vt: int): void -> (
+    def skipScalar = fn mut io (r: io.MappedRegion, vt: int) -> (
         match vt
             case VT_UINT8 or VT_INT8 or VT_BOOL then (this.pos = this.pos + 1L)
             case VT_UINT16 or VT_INT16 then (this.pos = this.pos + 2L)
@@ -132,7 +132,6 @@ def Cursor = class () (
             case VT_UINT64 or VT_INT64 or VT_FLOAT64 then (this.pos = this.pos + 8L)
             case VT_STRING then (this.readString(r))
             else (throw exception("Unknown GGUF metadata type: " + string(vt)))
-        null
     )
 )
 
@@ -226,9 +225,7 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
         rawTensors.add(TensorInfo(name, freeze(dims), ggmlType, relOff))
     )
 
-    def alignment = if ints.containsKey("general.alignment") then (
-        ints.get("general.alignment")!
-    ) else (32L)
+    def alignment = ints.get("general.alignment") otherwise 32L
     def rem = c.pos % alignment
     def dataOffset = if rem == 0L then (c.pos) else (c.pos + (alignment - rem))
 
@@ -257,12 +254,14 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
 )
 
 export def metaInt = fn (m: GgufMeta, key: string, fallback: int): int -> (
-    if m.ints.containsKey(key) then (int(m.ints.get(key)!)) else (fallback)
+    def v = m.ints.get(key)
+    if v != null then (int(v)) else (fallback)
 )
 
 export def metaIntArray = fn (m: GgufMeta, key: string, count: int, fallback: int): shared list of int -> (
-    if m.intArrays.containsKey(key) then (
-        return m.intArrays.get(key)!.items
+    def arr = m.intArrays.get(key)
+    if arr != null then (
+        return arr.items
     )
     def v = metaInt(m, key, fallback)
     def out = list of int ()
@@ -271,11 +270,11 @@ export def metaIntArray = fn (m: GgufMeta, key: string, count: int, fallback: in
 )
 
 export def metaFloat = fn (m: GgufMeta, key: string, fallback: double): double -> (
-    if m.floats.containsKey(key) then (m.floats.get(key)!) else (fallback)
+    m.floats.get(key) otherwise fallback
 )
 
 export def metaString = fn (m: GgufMeta, key: string, fallback: string): string -> (
-    if m.strings.containsKey(key) then (m.strings.get(key)!) else (fallback)
+    m.strings.get(key) otherwise fallback
 )
 
 export def load1D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn) -> (

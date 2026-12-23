@@ -296,6 +296,13 @@ final class FrameVarEmitter {
         }
         if (definition) {
             ctx.line(lineNumber);
+            String declaredRef = variable.refInternalName();
+            if (declaredRef != null
+                    && !declaredRef.equals(ctx.stackRefInternalName)
+                    && !MethodEmitContext.NULL_REF.equals(ctx.stackRefInternalName)) {
+                mv.checkcast(declaredRef);
+                ctx.stackRefInternalName = declaredRef;
+            }
             recordImmutableVarRefType(ctx, variable, vk);
         }
         String incomingRef = valueNeeded ? ctx.stackRefInternalName : null;

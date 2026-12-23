@@ -1248,11 +1248,27 @@ final class HirSccpBounds {
                 }
                 return IntBounds.NON_NEGATIVE_INT;
             }
-            if (op.kind() == LoweringTargets.ArrayOpKind.GET_U16_LE) {
-                return IntBounds.of(0, 65535);
+            IntBounds binBounds = byteBinaryReturnBounds(op.kind());
+            if (binBounds != null) {
+                return binBounds;
+            }
+        }
+        if (u instanceof HirExpr.SliceOp op) {
+            IntBounds sb = HirArrayIdiomPass.sliceOpBounds(op);
+            if (sb != null) {
+                return sb;
             }
         }
         return IntBounds.full(k);
+    }
+
+    static IntBounds byteBinaryReturnBounds(LoweringTargets.ArrayOpKind kind) {
+        return switch (kind) {
+            case GET_U8 -> IntBounds.of(0, 255);
+            case GET_I16_LE, GET_I16_BE -> IntBounds.of(-32768, 32767);
+            case GET_U16_LE, GET_U16_BE -> IntBounds.of(0, 65535);
+            default -> null;
+        };
     }
 
     static boolean isProvenArrayIndexInBounds(

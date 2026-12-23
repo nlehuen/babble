@@ -964,6 +964,37 @@ final class FieldInitAnalysis {
                             inClosure,
                             thisUsedBeforeAll,
                             defFinalSafe);
+            case TypedExpr.IndexWrite iw -> {
+                InitState afterRecv =
+                        walkExpr(
+                                decl,
+                                fm,
+                                iw.receiver(),
+                                state,
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                InitState afterIdx =
+                        walkExpr(
+                                decl,
+                                fm,
+                                iw.index(),
+                                afterRecv,
+                                loopDepth,
+                                inClosure,
+                                thisUsedBeforeAll,
+                                defFinalSafe);
+                yield walkExpr(
+                        decl,
+                        fm,
+                        iw.rhs(),
+                        afterIdx,
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+            }
             case TypedExpr.FieldRead fr -> {
                 if (fr.receiver() instanceof TypedExpr.ThisRef) {
                     Integer bit = fm.fieldBit.get(fr.fieldName());

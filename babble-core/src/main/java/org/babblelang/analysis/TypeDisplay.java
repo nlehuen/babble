@@ -26,6 +26,8 @@ final class TypeDisplay {
                             .collect(Collectors.joining(" & "));
             case Type.Array array ->
                     "array" + of(List.of(array.element()), List.of(array.elementCapability()));
+            case Type.Slice slice ->
+                    "slice" + of(List.of(slice.element()), List.of(slice.elementCapability()));
             case Type.Tuple tuple -> tuple(tuple);
             case Type.ArrayOfFactory af ->
                     af.element() == null
@@ -68,6 +70,8 @@ final class TypeDisplay {
             return switch (base) {
                 case Type.Array array ->
                         "array?" + of(List.of(array.element()), List.of(array.elementCapability()));
+                case Type.Slice slice ->
+                        "slice?" + of(List.of(slice.element()), List.of(slice.elementCapability()));
                 case Type.Tuple tuple -> "tuple?" + tuple(tuple).substring("tuple".length());
                 case Type.Instance instance when !instance.typeArguments().isEmpty() ->
                         instance.descriptor().name

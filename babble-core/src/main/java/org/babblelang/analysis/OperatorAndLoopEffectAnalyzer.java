@@ -213,6 +213,8 @@ final class OperatorAndLoopEffectAnalyzer {
             Capability c = null;
             if (m instanceof Type.Array arr) {
                 c = Capability.adapt(iterCap, arr.elementCapability());
+            } else if (m instanceof Type.Slice sl) {
+                c = Capability.adapt(iterCap, sl.elementCapability());
             } else if (m instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {
                 c = Capability.adapt(iterCap, cc.typeArgCapabilities().get(0));
             } else if (m instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
@@ -329,7 +331,7 @@ final class OperatorAndLoopEffectAnalyzer {
         if ("+".equals(op) && resType == Type.STRING) {
             Type rhsType = w.effectiveType(rhsExpr);
             w.applyEffects(w.ec.javaResolver.toStringProfile(rhsType));
-            if (rhsType instanceof Type.Array) {
+            if (rhsType instanceof Type.Array || rhsType instanceof Type.Slice) {
                 w.recordTargetRead(rhsEval.ref(), rhsType);
             }
         } else if (("//".equals(op) || "%".equals(op))
@@ -420,7 +422,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         if (!prof.isNothrow()) {
                             w.accum.throwsJavaError = true;
                         }
-                        if (lt instanceof Type.Array) {
+                        if (lt instanceof Type.Array || lt instanceof Type.Slice) {
                             w.recordTargetRead(leftRef, lt);
                         }
                     }
@@ -430,7 +432,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         if (!prof.isNothrow()) {
                             w.accum.throwsJavaError = true;
                         }
-                        if (rt instanceof Type.Array) {
+                        if (rt instanceof Type.Array || rt instanceof Type.Slice) {
                             w.recordTargetRead(rightRef, rt);
                         }
                     }
@@ -443,10 +445,10 @@ final class OperatorAndLoopEffectAnalyzer {
                 if (!prof.isNothrow()) {
                     w.accum.throwsJavaError = true;
                 }
-                if (lt instanceof Type.Array) {
+                if (lt instanceof Type.Array || lt instanceof Type.Slice) {
                     w.recordTargetRead(leftRef, lt);
                 }
-                if (rt instanceof Type.Array) {
+                if (rt instanceof Type.Array || rt instanceof Type.Slice) {
                     w.recordTargetRead(rightRef, rt);
                 }
                 w.flow.recordActiveTryUnwinds();
@@ -969,7 +971,7 @@ final class OperatorAndLoopEffectAnalyzer {
             boolean[] flags) {
         EffectChecker ec = w.ec;
         switch (kind) {
-            case ARRAY, COUNTED_RANGE -> flags[0] = true;
+            case ARRAY, SLICE, COUNTED_RANGE -> flags[0] = true;
             case JAVA_ITERABLE -> {
                 boolean curatedFinite = false;
                 boolean curatedNothrow = false;

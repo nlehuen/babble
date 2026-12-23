@@ -29,12 +29,19 @@ final class TensorHirBuilder {
         for (TypedExpr.CallArg arg : op.args()) {
             args.add(b.lowerExpr(arg.expr()));
         }
-        List<HirExpr> dims =
-                plan.kind() == OpKind.FACTORY_FROM_MMAP && args.size() > 3
-                        ? List.copyOf(args.subList(3, args.size()))
-                        : buildDimExprs(b, plan, op.span());
+        boolean explicitFromArrayDims =
+                (plan.kind() == OpKind.FACTORY_FROM_ARRAY
+                                || plan.kind() == OpKind.FACTORY_FROM_UNIQUE)
+                        && args.size() > 1;
+        List<HirExpr> dims;
         if (plan.kind() == OpKind.FACTORY_FROM_MMAP && args.size() > 3) {
+            dims = List.copyOf(args.subList(3, args.size()));
             args = new ArrayList<>(args.subList(0, 3));
+        } else if (explicitFromArrayDims) {
+            dims = List.copyOf(args.subList(1, args.size()));
+            args = new ArrayList<>(args.subList(0, 1));
+        } else {
+            dims = buildDimExprs(b, plan, op.span());
         }
         ExprMeta meta = b.metaOf(op);
         return new HirExpr.TensorOp(plan, target, dims, args, false, meta);

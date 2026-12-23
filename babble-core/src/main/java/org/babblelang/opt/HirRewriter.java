@@ -211,6 +211,22 @@ public final class HirRewriter {
                                 op.inBounds(),
                                 op.meta());
             }
+            case HirExpr.SliceOp op -> {
+                HirExpr nr = transform.apply(op.receiver());
+                List<HirExpr> na = rewriteList(op.args(), transform);
+                yield (nr == op.receiver() && na == op.args())
+                        ? op
+                        : new HirExpr.SliceOp(
+                                op.kind(),
+                                nr,
+                                op.receiverText(),
+                                op.elemKind(),
+                                op.elementType(),
+                                op.arrayClass(),
+                                op.componentClass(),
+                                na,
+                                op.meta());
+            }
             case HirExpr.ModuleExportGet g -> {
                 HirExpr nr = transform.apply(g.receiver());
                 yield nr == g.receiver()

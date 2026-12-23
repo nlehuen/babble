@@ -1,0 +1,266 @@
+# Internal portable primitive array overloads for std/parallel (BIP077-D6):
+# float, byte, short, char, and bool arrays.
+
+# --- map ---
+
+export def mapFloatArray of (U: Send) = fn threadsafe calling f (arr: array of float, f: fn threadsafe (float): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    def out = list of U ()
+    for i in 0..<arr.size() do (out.add(f(arr.get(i))))
+    out
+)
+
+export def mapByteArray of (U: Send) = fn threadsafe calling f (arr: array of byte, f: fn threadsafe (byte): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    def out = list of U ()
+    for i in 0..<arr.size() do (out.add(f(arr.get(i))))
+    out
+)
+
+export def mapShortArray of (U: Send) = fn threadsafe calling f (arr: array of short, f: fn threadsafe (short): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    def out = list of U ()
+    for i in 0..<arr.size() do (out.add(f(arr.get(i))))
+    out
+)
+
+export def mapCharArray of (U: Send) = fn threadsafe calling f (arr: array of char, f: fn threadsafe (char): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    def out = list of U ()
+    for i in 0..<arr.size() do (out.add(f(arr.get(i))))
+    out
+)
+
+export def mapBoolArray of (U: Send) = fn threadsafe calling f (arr: array of bool, f: fn threadsafe (bool): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    def out = list of U ()
+    for i in 0..<arr.size() do (out.add(f(arr.get(i))))
+    out
+)
+
+# --- filter ---
+
+export def filterFloatArray = fn threadsafe calling pred (arr: array of float, pred: fn threadsafe (float): bool, threads: int = 0, chunkSize: int = 0): mut unique list of float -> (
+    def out = list of float ()
+    for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
+    out
+)
+
+export def filterByteArray = fn threadsafe calling pred (arr: array of byte, pred: fn threadsafe (byte): bool, threads: int = 0, chunkSize: int = 0): mut unique list of byte -> (
+    def out = list of byte ()
+    for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
+    out
+)
+
+export def filterShortArray = fn threadsafe calling pred (arr: array of short, pred: fn threadsafe (short): bool, threads: int = 0, chunkSize: int = 0): mut unique list of short -> (
+    def out = list of short ()
+    for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
+    out
+)
+
+export def filterCharArray = fn threadsafe calling pred (arr: array of char, pred: fn threadsafe (char): bool, threads: int = 0, chunkSize: int = 0): mut unique list of char -> (
+    def out = list of char ()
+    for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
+    out
+)
+
+export def filterBoolArray = fn threadsafe calling pred (arr: array of bool, pred: fn threadsafe (bool): bool, threads: int = 0, chunkSize: int = 0): mut unique list of bool -> (
+    def out = list of bool ()
+    for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
+    out
+)
+
+# --- reduce ---
+
+export def reduceFloatArrayDirect = fn threadsafe calling combine (arr: array of float, seed: float, combine: fn threadsafe associative (float, float): float, threads: int = 0, chunkSize: int = 0): float -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
+    acc
+)
+
+export def reduceByteArrayDirect = fn threadsafe calling combine (arr: array of byte, seed: byte, combine: fn threadsafe associative (byte, byte): byte, threads: int = 0, chunkSize: int = 0): byte -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
+    acc
+)
+
+export def reduceShortArrayDirect = fn threadsafe calling combine (arr: array of short, seed: short, combine: fn threadsafe associative (short, short): short, threads: int = 0, chunkSize: int = 0): short -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
+    acc
+)
+
+export def reduceCharArrayDirect = fn threadsafe calling combine (arr: array of char, seed: char, combine: fn threadsafe associative (char, char): char, threads: int = 0, chunkSize: int = 0): char -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
+    acc
+)
+
+export def reduceBoolArrayDirect = fn threadsafe calling combine (arr: array of bool, seed: bool, combine: fn threadsafe associative (bool, bool): bool, threads: int = 0, chunkSize: int = 0): bool -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
+    acc
+)
+
+export def reduceFloatArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of float, seed: R, mapper: fn threadsafe (float): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
+    acc
+)
+
+export def reduceByteArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of byte, seed: R, mapper: fn threadsafe (byte): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
+    acc
+)
+
+export def reduceShortArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of short, seed: R, mapper: fn threadsafe (short): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
+    acc
+)
+
+export def reduceCharArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of char, seed: R, mapper: fn threadsafe (char): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
+    acc
+)
+
+export def reduceBoolArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of bool, seed: R, mapper: fn threadsafe (bool): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    var acc = seed
+    for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
+    acc
+)
+
+# --- forEach ---
+
+export def forEachFloatArray = fn io threadsafe calling f (arr: array of float, f: fn io threadsafe (float): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<arr.size() do (f(arr.get(i)))
+)
+
+export def forEachByteArray = fn io threadsafe calling f (arr: array of byte, f: fn io threadsafe (byte): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<arr.size() do (f(arr.get(i)))
+)
+
+export def forEachShortArray = fn io threadsafe calling f (arr: array of short, f: fn io threadsafe (short): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<arr.size() do (f(arr.get(i)))
+)
+
+export def forEachCharArray = fn io threadsafe calling f (arr: array of char, f: fn io threadsafe (char): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<arr.size() do (f(arr.get(i)))
+)
+
+export def forEachBoolArray = fn io threadsafe calling f (arr: array of bool, f: fn io threadsafe (bool): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<arr.size() do (f(arr.get(i)))
+)
+
+# --- fill ---
+
+export def fillFloatArray = fn threadsafe calling f (dst: mut array of float, f: fn threadsafe (int): float, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<dst.size() do (dst.set(i, f(i)))
+)
+
+export def fillByteArray = fn threadsafe calling f (dst: mut array of byte, f: fn threadsafe (int): byte, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<dst.size() do (dst.set(i, f(i)))
+)
+
+export def fillShortArray = fn threadsafe calling f (dst: mut array of short, f: fn threadsafe (int): short, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<dst.size() do (dst.set(i, f(i)))
+)
+
+export def fillCharArray = fn threadsafe calling f (dst: mut array of char, f: fn threadsafe (int): char, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<dst.size() do (dst.set(i, f(i)))
+)
+
+export def fillBoolArray = fn threadsafe calling f (dst: mut array of bool, f: fn threadsafe (int): bool, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<dst.size() do (dst.set(i, f(i)))
+)
+
+# --- mapInPlace ---
+
+export def mapInPlaceFloatArray = fn threadsafe calling f (xs: mut array of float, f: fn threadsafe (float): float, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
+)
+
+export def mapInPlaceByteArray = fn threadsafe calling f (xs: mut array of byte, f: fn threadsafe (byte): byte, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
+)
+
+export def mapInPlaceShortArray = fn threadsafe calling f (xs: mut array of short, f: fn threadsafe (short): short, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
+)
+
+export def mapInPlaceCharArray = fn threadsafe calling f (xs: mut array of char, f: fn threadsafe (char): char, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
+)
+
+export def mapInPlaceBoolArray = fn threadsafe calling f (xs: mut array of bool, f: fn threadsafe (bool): bool, threads: int = 0, chunkSize: int = 0): void -> (
+    for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
+)
+
+# --- forEachChunkMut (BIP078-D3) ---
+
+export def forEachChunkMutFloatArray = fn threadsafe calling f (dst: mut array of float, chunkSize: int, f: fn threadsafe (int, mut slice of float): any?, threads: int = 0): void -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+)
+
+export def forEachChunkMutByteArray = fn threadsafe calling f (dst: mut array of byte, chunkSize: int, f: fn threadsafe (int, mut slice of byte): any?, threads: int = 0): void -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+)
+
+export def forEachChunkMutShortArray = fn threadsafe calling f (dst: mut array of short, chunkSize: int, f: fn threadsafe (int, mut slice of short): any?, threads: int = 0): void -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+)
+
+export def forEachChunkMutCharArray = fn threadsafe calling f (dst: mut array of char, chunkSize: int, f: fn threadsafe (int, mut slice of char): any?, threads: int = 0): void -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+)
+
+export def forEachChunkMutBoolArray = fn threadsafe calling f (dst: mut array of bool, chunkSize: int, f: fn threadsafe (int, mut slice of bool): any?, threads: int = 0): void -> (
+    if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
+    def n = dst.size()
+    var c = 0
+    var start = 0
+    while start < n do (
+        def rem = n - start
+        def end = if chunkSize < rem then (start + chunkSize) else (n)
+        f(c, dst.sliceMut(start, end))
+        start = end
+        c += 1
+    )
+)

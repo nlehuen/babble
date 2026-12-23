@@ -309,6 +309,7 @@ final class CallTransfer {
             boolean exclusive,
             boolean shallow,
             boolean shallowAsOther,
+            boolean parallelCapture,
             Object siteKey,
             String label,
             int sourceSlot,
@@ -318,11 +319,32 @@ final class CallTransfer {
                 ValueRef ref,
                 boolean exclusive,
                 boolean shallow,
+                boolean shallowAsOther,
                 Object siteKey,
                 String label,
                 int sourceSlot,
                 int orderKey) {
-            this(ref, exclusive, shallow, false, siteKey, label, sourceSlot, orderKey);
+            this(
+                    ref,
+                    exclusive,
+                    shallow,
+                    shallowAsOther,
+                    false,
+                    siteKey,
+                    label,
+                    sourceSlot,
+                    orderKey);
+        }
+
+        ExclusivityParticipant(
+                ValueRef ref,
+                boolean exclusive,
+                boolean shallow,
+                Object siteKey,
+                String label,
+                int sourceSlot,
+                int orderKey) {
+            this(ref, exclusive, shallow, false, false, siteKey, label, sourceSlot, orderKey);
         }
     }
 
@@ -515,7 +537,14 @@ final class CallTransfer {
                         escapeRecvToExternal,
                         port);
             }
-            ValueRef exclRecv = input.receiverType() == Type.STRING ? ValueRef.EMPTY : recvRef;
+            ValueRef exclRecv =
+                    (input.receiverType() == Type.STRING
+                                    || ("copyTo".equals(input.methodName())
+                                            && !rm.read()
+                                            && !rm.mut()
+                                            && !rm.unique()))
+                            ? ValueRef.EMPTY
+                            : recvRef;
             participants.add(
                     new ExclusivityParticipant(
                             exclRecv,
@@ -739,7 +768,12 @@ final class CallTransfer {
 
         // Step 5: Unified callback transfer (calling f, SymbolicEffectSummary, Java SAMs).
         ValueRef callbackReturnedRef = ValueRef.EMPTY;
+        Set<Integer> handledCallbackFormals = Set.of();
         if (!contract.callbacks().isEmpty()) {
+            handledCallbackFormals = new LinkedHashSet<>();
+            for (CallContract.CallbackClause cb : contract.callbacks()) {
+                handledCallbackFormals.add(cb.paramIndex());
+            }
             callbackReturnedRef =
                     CallbackTransfer.applyCallbacks(
                             contract,
@@ -751,6 +785,46 @@ final class CallTransfer {
                             participants,
                             nextOrder);
         }
+        // BIP078-D1: Any non-escaping `borrowed` function argument whose captures were not already
+        // registered by CallbackTransfer (e.g., an external/opaque HOF taking `borrowed fn
+        // threadsafe` without `calling`) must still contribute its captured slots to Step 6
+        // exclusivity so aliased mutable arguments are rejected statically.
+        if (contract.effects().isThreadsafe()) {
+            for (int i = 0; i < input.args().size(); i++) {
+                CallArg arg = input.args().get(i);
+                int fi = arg.formalIndex();
+                if (handledCallbackFormals.contains(fi)) {
+                    continue;
+                }
+                CallContract.SlotMode pm = contract.paramModeFor(fi);
+                if (pm != null
+                        && pm.borrow()
+                        && Type.withoutNull(arg.type()) instanceof Type.Function) {
+                    CaptureInfo cap = state.flow.heap.captureOf(arg.effectiveRef());
+                    if (cap != null) {
+                        state.accum.applyFrameOwners(
+                                state.config, cap.frameReadOwners(), cap.frameWriteOwners(), port);
+                        for (CaptureInfo.CapturedSlot slot : cap.slots()) {
+                            ValueRef slotRef =
+                                    ValueRef.of(
+                                            AliasHeap.resolveCapturedSlotNodes(
+                                                    slot, state.flow.env));
+                            participants.add(
+                                    new ExclusivityParticipant(
+                                            slotRef,
+                                            slot.mut(),
+                                            slot.shallow(),
+                                            false,
+                                            true,
+                                            arg.siteKey(),
+                                            slot.label() != null ? slot.label() : arg.label(),
+                                            i,
+                                            nextOrder++));
+                        }
+                    }
+                }
+            }
+        }
 
         // Step 6: Unified exclusivity check across receiver, captures, callbacks, and arguments
         // against preCallHeap (before Step 4 writes and havoc add this call's synthetic edges).
@@ -759,16 +833,20 @@ final class CallTransfer {
         // §5.3 rule 10: Havoc mut receiver and mut argument graphs after exclusivity check.
         boolean isHermetic = contract.effects().isHermetic();
         if (effectiveMutRecv && !recvRef.isEmpty() && contract.receiverMode() != null) {
+            boolean recvImmutableElemContainer =
+                    (input.receiverType() instanceof Type.Array arr
+                                    && port.isDeeplyImmutable(arr.element()))
+                            || (input.receiverType() instanceof Type.Slice sl
+                                    && port.isDeeplyImmutable(sl.element()));
             boolean recvMayWriteRef =
                     contract.receiverMode().mayWriteRef()
-                            && !(input.receiverType() instanceof Type.Array arr
-                                    && port.isDeeplyImmutable(arr.element()))
+                            && !recvImmutableElemContainer
                             && !port.hasOnlyImmutableInterfaceSurface(input.receiverType());
             state.flow.heap =
                     state.flow.heap.havocMutGraph(
                             preCallHeap,
                             recvRef,
-                            nonBorrowArgNodes,
+                            recvImmutableElemContainer ? Set.of() : nonBorrowArgNodes,
                             contract.receiverMode().shallow(),
                             recvMayWriteRef,
                             isHermetic);
@@ -782,12 +860,15 @@ final class CallTransfer {
                     && arg.type() != Type.STRING
                     && (arg.expectedCap() == null || arg.expectedCap().isMut())
                     && !arg.effectiveRef().isEmpty()) {
-                boolean argMayWriteRef =
-                        pm.mayWriteRef()
-                                && !(arg.type() instanceof Type.Array arr
-                                        && port.isDeeplyImmutable(arr.element()));
-                Set<NodeId> storedIntoArg = nonBorrowArgNodes;
-                if (!argMayWriteRef && !nonBorrowArgNodes.isEmpty()) {
+                boolean argImmutableElemContainer =
+                        (arg.type() instanceof Type.Array arr
+                                        && port.isDeeplyImmutable(arr.element()))
+                                || (arg.type() instanceof Type.Slice sl
+                                        && port.isDeeplyImmutable(sl.element()));
+                boolean argMayWriteRef = pm.mayWriteRef() && !argImmutableElemContainer;
+                Set<NodeId> storedIntoArg =
+                        argImmutableElemContainer ? Set.of() : nonBorrowArgNodes;
+                if (!argImmutableElemContainer && !argMayWriteRef && !nonBorrowArgNodes.isEmpty()) {
                     // Exclude self nodes when the callee does not introduce internal aliasing.
                     Set<NodeId> others = new LinkedHashSet<>(nonBorrowArgNodes);
                     others.removeAll(arg.effectiveRef().nodes());
@@ -1186,7 +1267,12 @@ final class CallTransfer {
                 if (a.sourceSlot() == b.sourceSlot()) {
                     continue;
                 }
-                if (heap.staticallyAliases(a.ref(), a.shallow(), b.ref(), b.shallowAsOther())) {
+                boolean aliases =
+                        (a.parallelCapture() || b.parallelCapture())
+                                ? heap.mayAlias(a.ref(), b.ref())
+                                : heap.staticallyAliases(
+                                        a.ref(), a.shallow(), b.ref(), b.shallowAsOther());
+                if (aliases) {
                     Object site = a.orderKey() >= b.orderKey() ? a.siteKey() : b.siteKey();
                     port.report(
                             "Exclusivity error: mut target "
@@ -1225,6 +1311,10 @@ final class CallTransfer {
                             evaluateFresh(contract, input, siteId, recvRef, f, state, port);
                     case CallContract.ReturnRecipe.CursorView ignored ->
                             evaluateCursorView(siteId, recvRef, input.receiverCap(), state);
+                    case CallContract.ReturnRecipe.BorrowView ignored ->
+                            resultDiscarded || recvRef.isEmpty()
+                                    ? ValueRef.EMPTY
+                                    : recvRef.withoutSourceBinding();
                     case CallContract.ReturnRecipe.Projection p ->
                             evaluateProjection(
                                     input, siteId, recvRef, p, resultDiscarded, state, port);
@@ -1408,14 +1498,18 @@ final class CallTransfer {
             return false;
         }
         Type u = Type.withoutNull(type);
-        return u instanceof Type.Array a
-                && (Type.isPrimitiveScalar(a.element()) || port.isDeeplyImmutable(a.element()));
+        if (u instanceof Type.Array a) {
+            return Type.isPrimitiveScalar(a.element()) || port.isDeeplyImmutable(a.element());
+        }
+        return u instanceof Type.Slice s
+                && (Type.isPrimitiveScalar(s.element()) || port.isDeeplyImmutable(s.element()));
     }
 
     private static boolean holdsOnlyImmutable(Type type, EffectDiagnosticPort port) {
         List<Type> elements =
                 switch (Type.withoutNull(type)) {
                     case Type.Array a -> List.of(a.element());
+                    case Type.Slice s -> List.of(s.element());
                     case Type.JavaInstance ji -> ji.typeArguments();
                     case Type.CoreCollection cc -> cc.typeArguments();
                     default -> null;

@@ -46,6 +46,8 @@ final class ExpressionTyper {
         record JavaField(JavaTypeBridge.AssignedField field, Type declaredType, Type currentType)
                 implements LValue {}
 
+        record Indexed(Type elemType) implements LValue {}
+
         record Implicit(Type currentType) implements LValue {}
     }
 
@@ -58,6 +60,8 @@ final class ExpressionTyper {
             case BabbleParser.MatchExpressionContext c ->
                     checker.matchTyper.typeMatch(c, expected, role);
             case BabbleParser.DefExpressionContext c -> visitDefExpression(c);
+            case BabbleParser.DefDestructureExpressionContext c ->
+                    DefDestructureTyper.typeDefDestructure(checker, c);
             case BabbleParser.InitExpressionContext c -> visitInitExpression(c);
             case BabbleParser.WhileExpressionContext c -> visitWhileExpression(c, expected, role);
             case BabbleParser.TypeAliasExpressionContext c -> visitTypeAlias(c);
@@ -715,12 +719,28 @@ final class ExpressionTyper {
                     ctx,
                     receiver);
         }
-        return checker.members.member(
-                checker.synth(receiver, TypeChecker.Role.SELECTOR_RECEIVER),
-                name,
-                receiver instanceof BabbleParser.ThisExpressionContext,
-                ctx,
-                receiver);
+        if (receiver instanceof BabbleParser.CoreScalarRefContext sr && ctx.safe == null) {
+            Type scalarStatic =
+                    ArrayMemberTypes.scalarStaticMember(sr.coreScalarKeyword().getText(), name);
+            if (scalarStatic != null) {
+                checker.synth(receiver, TypeChecker.Role.SELECTOR_RECEIVER);
+                return scalarStatic;
+            }
+        }
+        Type memberType =
+                checker.members.member(
+                        checker.synth(receiver, TypeChecker.Role.SELECTOR_RECEIVER),
+                        name,
+                        receiver instanceof BabbleParser.ThisExpressionContext,
+                        ctx,
+                        receiver);
+        if (memberType != Type.ERROR && !TypeChecker.isUnresolved(memberType)) {
+            Type narrowed = checker.narrowing.narrowedFieldChain(ctx);
+            if (narrowed != null) {
+                return narrowed;
+            }
+        }
+        return memberType;
     }
 
     private Type visitCall(BabbleParser.CallContext ctx, Type expected) {
@@ -1030,9 +1050,9 @@ final class ExpressionTyper {
             checker.analysisWarn("Left-hand side of 'otherwise' is always null", ctx.left);
         }
 
-        ParserRuleContext lhsDecl = checker.narrowing.narrowableDeclaration(ctx.left);
-        if (lhsDecl != null && leftType != Type.NULL) {
-            checker.walk.env = baseEnv.apply(java.util.Map.of(lhsDecl, Type.NULL));
+        TypeEnv.PathKey lhsPath = checker.narrowing.narrowablePath(ctx.left);
+        if (lhsPath != null && leftType != Type.NULL) {
+            checker.walk.env = baseEnv.apply(java.util.Map.of(lhsPath, Type.NULL));
         }
         Type rightType = checker.type(ctx.right, rightExpected, role);
         TypeEnv rightEnv = checker.walk.env;
@@ -1042,8 +1062,8 @@ final class ExpressionTyper {
             checker.walk.env = rightEnv;
         } else if (rightType == Type.NOTHING) {
             checker.walk.env = baseEnv;
-            if (lhsDecl != null && nonNullLeft != Type.NOTHING) {
-                checker.walk.env = baseEnv.apply(java.util.Map.of(lhsDecl, nonNullLeft));
+            if (lhsPath != null && nonNullLeft != Type.NOTHING) {
+                checker.walk.env = baseEnv.apply(java.util.Map.of(lhsPath, nonNullLeft));
             }
         } else {
             checker.walk.env = TypeEnv.joinBranches(baseEnv, baseEnv, rightEnv, checker.algebra);
@@ -1315,7 +1335,7 @@ final class ExpressionTyper {
         Type leftType = checker.synth(left);
         TypeEnv saved = checker.walk.env;
         TypeEnv.Refinement leftRef = checker.narrowing.extractRefinement(left);
-        Map<ParserRuleContext, Type> rightGuard =
+        Map<TypeEnv.PathKey, Type> rightGuard =
                 op.getType() == BabbleLexer.AND ? leftRef.whenTrue() : leftRef.whenFalse();
         if (!StaticScalarBounds.isBoundsOnlyRefinement(checker, rightGuard, saved)
                 && checker.inFile(ctx)) {
@@ -1351,7 +1371,11 @@ final class ExpressionTyper {
             if (ctx.functionBlock != null
                     && !checker.walk.types.containsKey(ctx.functionBlock)
                     && (ctx.type() == null || checker.results.isEmpty())) {
-                checker.check(ctx.functionBlock, checker.callableTyper.expectedReturnType(ctx));
+                if (CallableTyper.isExplicitVoidReturn(ctx)) {
+                    checker.synth(ctx.functionBlock, TypeChecker.Role.STATEMENT);
+                } else {
+                    checker.check(ctx.functionBlock, checker.callableTyper.expectedReturnType(ctx));
+                }
             }
         } finally {
             if (!dimCons.isEmpty()) {
@@ -1444,7 +1468,12 @@ final class ExpressionTyper {
                     checker.dimConstraintStack.push(dimCons);
                 }
                 try {
-                    checker.check(lit.functionBlock, checker.callableTyper.expectedReturnType(lit));
+                    if (CallableTyper.isExplicitVoidReturn(lit)) {
+                        checker.synth(lit.functionBlock, TypeChecker.Role.STATEMENT);
+                    } else {
+                        checker.check(
+                                lit.functionBlock, checker.callableTyper.expectedReturnType(lit));
+                    }
                 } finally {
                     if (!dimCons.isEmpty()) {
                         checker.dimConstraintStack.pop();
@@ -1465,6 +1494,31 @@ final class ExpressionTyper {
     }
 
     private LValue resolveLValue(BabbleParser.AssignExpressionContext ctx, boolean readCurrent) {
+        ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(ctx);
+        if (idxTarget != null) {
+            Type receiver = checker.synth(idxTarget.receiver(), TypeChecker.Role.SELECTOR_RECEIVER);
+            Type idxType = checker.check(idxTarget.index(), Type.INT);
+            checker.subsumes(idxTarget.index(), idxType, Type.INT);
+            if (TypeChecker.isUnresolved(receiver)) {
+                return new LValue.Implicit(Type.ERROR);
+            }
+            if (receiver instanceof Type.Array arr) {
+                return new LValue.Indexed(arr.element());
+            }
+            if (receiver instanceof Type.Slice sl) {
+                return new LValue.Indexed(sl.element());
+            }
+            if (receiver instanceof Type.JavaInstance ji
+                    && java.util.List.class.isAssignableFrom(ji.type())) {
+                Type elem =
+                        ji.typeArguments().isEmpty()
+                                ? Type.NULLABLE_ANY
+                                : ji.typeArguments().get(0);
+                return new LValue.Indexed(elem);
+            }
+            checker.warn("Cannot assign to .at() on " + receiver, ctx.lhs);
+            return new LValue.Implicit(Type.ERROR);
+        }
         String name = ScopeAnalysis.assignName(ctx);
         ParserRuleContext receiverExpr = ScopeAnalysis.assignReceiver(ctx);
         if (receiverExpr == null) {
@@ -1585,6 +1639,8 @@ final class ExpressionTyper {
                             member.declaration(), true, value, errorSite, ctx);
                 }
             }
+            case LValue.Indexed indexed ->
+                    checker.subsumes(errorSite, ctx, value, indexed.elemType());
             case LValue.Implicit ignored -> {}
         }
     }
@@ -1600,6 +1656,7 @@ final class ExpressionTyper {
                     case LValue.JavaField jf -> jf.declaredType();
                     case LValue.Local local -> local.declaredType();
                     case LValue.Member member -> member.declaredType();
+                    case LValue.Indexed indexed -> indexed.elemType();
                     case LValue.Implicit ignored -> null;
                 };
         Type value = checker.check(ctx.value, declared);
@@ -1620,6 +1677,7 @@ final class ExpressionTyper {
                     case LValue.JavaField jf -> jf.currentType();
                     case LValue.Local local -> local.currentType();
                     case LValue.Member member -> member.currentType();
+                    case LValue.Indexed indexed -> indexed.elemType();
                     case LValue.Implicit imp -> imp.currentType();
                 };
         Type value = checker.synth(ctx.value);

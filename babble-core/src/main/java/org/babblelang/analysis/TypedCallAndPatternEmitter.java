@@ -362,7 +362,10 @@ final class TypedCallAndPatternEmitter {
     private boolean isDirectJavaMethodSelector(
             BabbleParser.SelectorContext sel, Method javaMethod) {
         String selName = ScopeAnalysis.selectorName(sel);
-        if (!selName.equals(javaMethod.getName())) {
+        if (!selName.equals(javaMethod.getName())
+                && !("at".equals(selName)
+                        && "get".equals(javaMethod.getName())
+                        && java.util.List.class.isAssignableFrom(javaMethod.getDeclaringClass()))) {
             return false;
         }
         Type recvType = Type.withoutNull(b.typeOf(sel.nonOrExpr()));

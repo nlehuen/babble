@@ -167,6 +167,24 @@ final class AstScopeLoweringSink implements LoweringSink {
     }
 
     @Override
+    public void onArrayOpTarget(Object astOrigin, LoweringTargets.ArrayOpTarget target) {
+        ifPresent(
+                astOrigin,
+                BabbleParser.CallContext.class,
+                target,
+                analysis.lowering()::setArrayOpTarget);
+    }
+
+    @Override
+    public void onSliceOpTarget(Object astOrigin, LoweringTargets.SliceOpTarget target) {
+        ifPresent(
+                astOrigin,
+                BabbleParser.CallContext.class,
+                target,
+                analysis.lowering()::setSliceOpTarget);
+    }
+
+    @Override
     public void onJavaCallTarget(Object astOrigin, LoweringTargets.JavaCallTarget target) {
         ifPresent(
                 astOrigin, ParserRuleContext.class, target, analysis.lowering()::setJavaCallTarget);

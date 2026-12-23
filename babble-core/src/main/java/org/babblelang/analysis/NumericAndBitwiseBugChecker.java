@@ -581,7 +581,10 @@ final class NumericAndBitwiseBugChecker {
             return false;
         }
         Type recv = checker.walk.types.get(sel.nonOrExpr());
-        if (recv == Type.STRING || recv instanceof Type.Array || recv instanceof Type.Tuple) {
+        if (recv == Type.STRING
+                || recv instanceof Type.Array
+                || recv instanceof Type.Slice
+                || recv instanceof Type.Tuple) {
             return true;
         }
         if (recv instanceof Type.JavaInstance ji) {

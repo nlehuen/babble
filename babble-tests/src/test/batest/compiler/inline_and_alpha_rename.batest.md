@@ -126,11 +126,10 @@ fn run (n:int) -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=run
 fn run (n:int) -> int {nothrow unique}
-  (def b (direct-new MutBox 1:int))
   (def a
     (block
-      (set-this-field var(b).x var(n))
-      (get-field var(b).x)))
+      (set $cs_b_x var(n))
+      var($cs_b_x)))
   (+:int var(a) (block
       (block
         (def $sr_$this_0 2:int)
@@ -142,12 +141,7 @@ fn run (n:int) -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=run
 fn run (n:int) -> int {nothrow unique}
-  (def b (direct-new MutBox 1:int))
-  (def a
-    (block
-      (set-this-field var(b).x var(n))
-      var(n)))
-  (+:int var(a) 7:int)
+  (+:int var(n) 7:int)
 ```
 
 ## InlinePass.inlineExpr: per-owner inline budget exhaustion (>32 calls)

@@ -310,6 +310,22 @@ public final class HirTreeRewrite {
                                 na,
                                 op.meta());
             }
+            case HirExpr.SliceOp op -> {
+                HirExpr nr = fn.apply(op.receiver());
+                List<HirExpr> na = rewriteList(op.args(), fn);
+                yield (nr == op.receiver() && na == op.args())
+                        ? op
+                        : new HirExpr.SliceOp(
+                                op.kind(),
+                                nr,
+                                op.receiverText(),
+                                op.elemKind(),
+                                op.elementType(),
+                                op.arrayClass(),
+                                op.componentClass(),
+                                na,
+                                op.meta());
+            }
             case HirExpr.ModuleExportGet g -> {
                 HirExpr nr = fn.apply(g.receiver());
                 yield nr == g.receiver()
@@ -917,6 +933,17 @@ public final class HirTreeRewrite {
                             fk.dtypeName(), fk.steps(), fk.inputs(), fk.reuseFirstUnique(), meta);
             case HirExpr.ArrayOp op ->
                     new HirExpr.ArrayOp(
+                            op.kind(),
+                            op.receiver(),
+                            op.receiverText(),
+                            op.elemKind(),
+                            op.elementType(),
+                            op.arrayClass(),
+                            op.componentClass(),
+                            op.args(),
+                            meta);
+            case HirExpr.SliceOp op ->
+                    new HirExpr.SliceOp(
                             op.kind(),
                             op.receiver(),
                             op.receiverText(),

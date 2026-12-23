@@ -480,9 +480,6 @@ fn run () -> int {nothrow unique}
 ;; hir -O2 fn=run
 fn run () -> int {nothrow unique}
   (class-ref LR)
-  (block
-    (def $cse0 (record-new R 3:int))
-    (def u2 (get-field var($cse0).x)))
   1:int
 ```
 

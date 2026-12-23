@@ -734,9 +734,11 @@ final class InitEffectAnalyzer {
             return EvalResult.EMPTY_CONST_SHARED;
         }
         boolean frameLocal =
-                w.ownerCallableId > 0
-                        && Integer.valueOf(w.ownerCallableId)
-                                .equals(ec.frameLocalOwner.get(innerCid));
+                (w.ownerCallableId > 0
+                                && Integer.valueOf(w.ownerCallableId)
+                                        .equals(ec.frameLocalOwner.get(innerCid)))
+                        || ec.scopedParallelCallbacks.contains(innerCid);
+        boolean scopedParallel = ec.scopedParallelCallbacks.contains(innerCid);
         CallableSummary innerSum = ec.summaries.get(innerCid);
         List<CaptureInfo.CapturedSlot> capturedSlots = new ArrayList<>();
         Set<NodeId> capturedElements = new HashSet<>();
@@ -744,9 +746,17 @@ final class InitEffectAnalyzer {
         if (w.callableContainsThis(inner)) {
             boolean mutThis = innerSum != null && innerSum.effects().mutThis();
             boolean shallowThis = mutThis && !innerSum.deepMutThis();
+            Capability thisSlotCap =
+                    (scopedParallel && !mutThis && w.thisCap != null && w.thisCap.isMut())
+                            ? Capability.CONST_BORROWED
+                            : w.thisCap;
             capturedSlots.add(
                     new CaptureInfo.CapturedSlot(
-                            Set.of(NodeId.This.INSTANCE), mutThis, shallowThis, w.thisCap, "this"));
+                            Set.of(NodeId.This.INSTANCE),
+                            mutThis,
+                            shallowThis,
+                            thisSlotCap,
+                            "this"));
             if (!frameLocal) {
                 capturedElements.add(NodeId.This.INSTANCE);
             }
@@ -830,6 +840,50 @@ final class InitEffectAnalyzer {
                                     ? Capability.CONST_SHARED
                                     : Capability.CONST_BORROWED;
                 }
+                if (scopedParallel
+                        && !isVar
+                        && !capMut
+                        && (declCap.isMut() || declCap == Capability.CONST_BORROWED)
+                        && !ec.host.isQualSync(declType, declCap)) {
+                    // BIP078-D1 soundness guard: reject scoped const borrow of any local that
+                    // aliases an external/global mutable object (`NodeId.External` or file/static
+                    // scope `OuterBinding`), because external aliases are invisible to call-site
+                    // exclusivity.
+                    AliasHeap.RootSummary own = w.flow.heap.owners(ref.nodes(), true);
+                    boolean aliasesGlobal = own.hasExternal();
+                    if (!aliasesGlobal && w.ownerCallableId > 0) {
+                        for (Object ob : own.outerBindings()) {
+                            if (ob instanceof BindingId obi) {
+                                BindingInfo obiInfo = w.tree.bindingInfo(obi);
+                                if (obiInfo == null
+                                        || obiInfo.isFileScope()
+                                        || obiInfo.isStaticBodyScope()
+                                        || obiInfo.enclosingFunctionCallableId() == 0) {
+                                    aliasesGlobal = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (aliasesGlobal) {
+                        w.reportOnce(
+                                "Scoped threadsafe callback cannot borrow external/global variable '"
+                                        + decl.name()
+                                        + "'",
+                                lam);
+                    }
+                    declCap = Capability.CONST_BORROWED;
+                }
+                if (w.state.activeParallelBranch != null) {
+                    ParallelEffectAnalyzer.onBranchOuterCapture(
+                            w,
+                            w.state.activeParallelBranch,
+                            decl,
+                            info,
+                            declType,
+                            declCap,
+                            decl.name());
+                }
                 capturedSlots.add(
                         new CaptureInfo.CapturedSlot(
                                 ref.nodes(),
@@ -838,6 +892,12 @@ final class InitEffectAnalyzer {
                                 capShallow,
                                 declCap,
                                 decl.name()));
+                CaptureInfo nestedCap = w.flow.heap.captureOf(ref);
+                if (nestedCap != null) {
+                    for (CaptureInfo.CapturedSlot ns : nestedCap.slots()) {
+                        capturedSlots.add(ns);
+                    }
+                }
             }
             if (w.config.paramIndex().containsKey(decl)
                     || w.config.pseudoForwarded().containsKey(decl)) {

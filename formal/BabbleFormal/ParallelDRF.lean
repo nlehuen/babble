@@ -1871,16 +1871,587 @@ theorem disjoint_inplace_drf
   disjoint_inplace_operational_drf harr hf1 hf2 hadisj hnonoverlap
     henv1 henv2 hsyn1 hsyn2 hev1 hev2
 
+-- ============================================================================
+-- 5b. BIP078-D1: Scoped `const borrowed` Parallel Callback Captures —
+--     Non-Circular Operational DRF, Lifecycle Restoration, & 3 Necessity Counterexamples
+-- ============================================================================
+
+-- ----------------------------------------------------------------------------
+-- Theorem 1: Pure Capability & Static-Checker Soundness (`constBorrowed` is
+--            deeply read-only across arbitrarily deep `mutShared` fields and
+--            cannot escape into any stored field, exception payload, or `shared` return)
+-- ----------------------------------------------------------------------------
+
+/-- `Capability.adaptPath` starting from `.constBorrowed` along ANY field path (even when every
+    traversed field is `.mutShared`) always produces a non-mutable capability (`.constBorrowed` or
+    `.constShared`). -/
+theorem constBorrowed_adaptPath_never_mut (S : FieldSchema) :
+    ∀ (path : List FieldIdx) (c : Capability),
+      Capability.adaptPath .constBorrowed (path.map S.capOf) = some c →
+      c.isMut = false ∧ (c = .constBorrowed ∨ c = .constShared) := by
+  intro path
+  have hgen :
+      ∀ (base : Capability),
+        (base = .constBorrowed ∨ base = .constShared) →
+        ∀ (p : List FieldIdx) (c : Capability),
+          Capability.adaptPath base (p.map S.capOf) = some c →
+          c.isMut = false ∧ (c = .constBorrowed ∨ c = .constShared) := by
+    intro base hbase p
+    induction p generalizing base with
+    | nil =>
+      intro c hc
+      simp only [List.map_nil, Capability.adaptPath, Option.some.injEq] at hc
+      subst hc
+      rcases hbase with rfl | rfl <;> exact ⟨rfl, by simp⟩
+    | cons f rest ih =>
+      intro c hc
+      simp only [List.map_cons, Capability.adaptPath] at hc
+      have hst := S.all_stored f
+      cases hstep : Capability.adapt base (S.capOf f) with
+      | none => simp [hstep] at hc
+      | some cNext =>
+        simp only [hstep] at hc
+        have hnext : cNext = .constBorrowed ∨ cNext = .constShared := by
+          rcases hbase with rfl | rfl <;>
+            (revert hst hstep; cases (S.capOf f) <;> cases cNext <;> decide)
+        exact ih cNext hnext c hc
+  exact hgen .constBorrowed (Or.inl rfl) path
+
+/-- Along any path rooted at a `.constBorrowed` binding, if every traversed field is `.mutShared`
+    (e.g., `cache.pages.at(0)`), the adapted capability remains strictly `.constBorrowed`. -/
+theorem constBorrowed_adaptPath_mutFields_stays_borrowed (S : FieldSchema) :
+    ∀ (path : List FieldIdx),
+      (∀ f ∈ path, S.capOf f = .mutShared) →
+      Capability.adaptPath .constBorrowed (path.map S.capOf) = some .constBorrowed := by
+  intro path
+  induction path with
+  | nil => intro _; rfl
+  | cons f rest ih =>
+    intro hall
+    have hf : S.capOf f = .mutShared := hall f (List.mem_cons_self ..)
+    have hrest : ∀ g ∈ rest, S.capOf g = .mutShared :=
+      fun g hg => hall g (List.mem_cons_of_mem f hg)
+    simp only [List.map_cons, Capability.adaptPath, hf, Capability.adapt]
+    exact ih hrest
+
+/-- Deep Read-Only Static Rejection Theorem:
+    No `writeField` expression rooted at a `.constBorrowed` variable `x` — even after traversing
+    arbitrarily many `.mutShared` fields `path` — can ever pass `synthCap`. -/
+theorem constBorrowed_writeField_rejected (S : FieldSchema) (γ : CapEnv) (x : VarId)
+    (hx : γ x = some .constBorrowed) (path : List FieldIdx) (tf : FieldIdx) (rhs : ParExpr) :
+    synthCap S γ (.writeField (.readPath (.readVar x) path) tf rhs) = none := by
+  simp only [synthCap, hx]
+  cases hadapt : Capability.adaptPath .constBorrowed (path.map S.capOf) with
+  | none => rfl
+  | some cBase =>
+    have hnotmut := (constBorrowed_adaptPath_never_mut S path cBase hadapt).1
+    cases synthCap S γ rhs with
+    | none => rfl
+    | some _ => simp [hnotmut]
+
+/-- No-Escape Theorem for `.constBorrowed`:
+    1. `.constBorrowed` cannot implicitly transfer to ANY stored (`constShared`/`mutShared`),
+       `unique`, or `mutBorrowed` target;
+    2. `throwEx` of a `.constBorrowed` value (or any `.mutShared`-field projection of it) is
+       statically rejected by `synthCap`;
+    3. Storing a `.constBorrowed` value into ANY field of a `mutUnique` object via `writeField`
+       is statically rejected by `synthCap`. -/
+theorem constBorrowed_no_escape (S : FieldSchema) (γ : CapEnv) (x : VarId)
+    (hx : γ x = some .constBorrowed) (path : List FieldIdx)
+    (hmutPath : ∀ f ∈ path, S.capOf f = .mutShared) :
+    (∀ target : Capability, target ≠ .constBorrowed →
+      Capability.implicitTransfer .constBorrowed target = none)
+    ∧ synthCap S γ (.throwEx (.readPath (.readVar x) path)) = none
+    ∧ ∀ (dst : ParExpr) (tf : FieldIdx),
+        synthCap S γ (.writeField dst tf (.readPath (.readVar x) path)) = none := by
+  have hpath := constBorrowed_adaptPath_mutFields_stays_borrowed S path hmutPath
+  refine ⟨?_, ?_, ?_⟩
+  · intro target hne
+    cases target <;> first | exact False.elim (hne rfl) | rfl
+  · simp only [synthCap, hx, hpath]; rfl
+  · intro dst tf
+    simp only [synthCap, hx, hpath]
+    cases synthCap S γ dst with
+    | none => rfl
+    | some _ =>
+      have hst := S.all_stored tf
+      have hno : (Capability.implicitTransfer .constBorrowed (S.capOf tf)).isSome = false := by
+        revert hst; cases (S.capOf tf) <;> decide
+      simp [hno]
+
+-- ----------------------------------------------------------------------------
+-- Theorem 2: Non-Circular End-to-End Caller → Parallel → Caller Lifecycle DRF
+--
+-- Unlike a circular assumption that places borrowed objects into `immRegion`,
+-- here `caller` holds REAL mutable bindings (`mutUnique`, `mutBorrowed`, or
+-- `mutShared`) whose multi-hop `Reachable` subgraphs (`callerBorrowPool`) live
+-- STRICTLY OUTSIDE `immRegion` (so `mutShared` fields inside `callerBorrowPool`
+-- are NOT falsely assumed immutable, and `.constBorrowed` values cannot be
+-- promoted to `.constShared` or escaped!).
+-- ----------------------------------------------------------------------------
+
+/-- Effective worker-callback capability under `BIP078-D1` scoped `const borrowed` demotion
+    (`ParallelEffectAnalyzer.canScopedConstBorrowOuter` + `CoreEffectAnalyzer.evalVarRef`):
+    - Already-`Sync` bindings stay `.constShared`;
+    - Non-`Sync` `Send` caller bindings (`mut*` or `constBorrowed`) are demoted to `.constBorrowed`;
+    - Non-`Send` bindings are rejected (`none`). -/
+def demoteForScopedCallback (sendEnv syncEnv : CrossEnv)
+    (caller : VarId → Option OuterBinding) (captured : VarId → Bool) : CapEnv :=
+  fun x =>
+    if captured x then
+      match caller x with
+      | none => none
+      | some b =>
+          if qualIsSync sendEnv syncEnv b.cap b.ty then
+            some .constShared
+          else if evalSend sendEnv b.ty then
+            some .constBorrowed
+          else
+            none
+    else
+      none
+
+/-- All unsynchronized heap locations reachable (at arbitrary multi-hop depth, including through
+    `mutShared` fields and cyclic graphs) from any captured caller binding in `h0`.
+    Note: `borrow_closed` is NOT assumed — it is PROVED automatically via `Reachable.step_right`! -/
+def callerBorrowPool (h0 : Heap) (caller : VarId → Option OuterBinding)
+    (captured : VarId → Bool) (l : Loc) : Prop :=
+  ∃ x b lx,
+    captured x = true ∧
+    caller x = some b ∧
+    b.val = .ref lx ∧
+    Reachable h0 lx l ∧
+    (∃ o, h0 l = some o ∧ o.kind = .unsync)
+
+/-- Combined worker read pool: worker's own disjoint target slice + fresh arena + genuinely
+    immutable `immRegion` + `callerBorrowPool` (kept STRICTLY SEPARATE from `immRegion`!). -/
+def scopedWorkerReadPool (h0 : Heap) (caller : VarId → Option OuterBinding)
+    (captured : VarId → Bool) (arena immRegion : Loc → Prop)
+    (slotLoc : Nat → Loc) (lo hi : Nat) (l : Loc) : Prop :=
+  sliceMutPool arena slotLoc lo hi l
+  ∨ immRegion l
+  ∨ callerBorrowPool h0 caller captured l
+
+/-- Well-typed caller heap prior to a `threadsafe` structured parallel HOF call (`BIP078-D1`):
+    - `harr` models the mutable target array slots `slotLoc` (e.g. `dst` in `par.forEachChunkMut` /
+      `par.fill`, or empty if `lo = hi = 0` for `par.map`) and genuinely immutable `immRegion`;
+    - `caller` holds caller-frame mutable bindings (`mutUnique` / `mutBorrowed` / `mutShared`)
+      with live references in `h0`;
+    - `disjoint_from_target` is the exact transitive reachability disjointness certified statically
+      by `CallTransfer` Step 6 (`AliasHeap.mayAlias`) between captured slots and mutable target args. -/
+structure ValidScopedParallelCall (S : FieldSchema) (sendEnv syncEnv : CrossEnv)
+    (caller : VarId → Option OuterBinding) (captured : VarId → Bool)
+    (immRegion : Loc → Prop) (h0 : Heap) (slotLoc : Nat → Loc) : Prop where
+  harr : WellTypedSliceArray S immRegion h0 slotLoc
+  caller_live : ∀ x b lx,
+      captured x = true → caller x = some b → b.val = .ref lx → ∃ o, h0 lx = some o
+  caller_deep_immut : ∀ x b lx o,
+      captured x = true → caller x = some b → b.cap.guaranteesDeepImmutability = true →
+      b.val = .ref lx → h0 lx = some o → o.kind = .unsync →
+      immRegion lx
+  caller_evalSync_imm : ∀ x b lx o,
+      captured x = true → caller x = some b → evalSync sendEnv syncEnv b.ty = true →
+      b.val = .ref lx → h0 lx = some o → o.kind = .unsync →
+      immRegion lx
+  disjoint_from_target : ∀ x b lx k,
+      captured x = true → caller x = some b → b.val = .ref lx →
+      ¬ Reachable h0 lx (slotLoc k)
+
+private theorem scopedCall_satisfies_branchHeapState
+    {S : FieldSchema} {sendEnv syncEnv : CrossEnv}
+    {caller : VarId → Option OuterBinding} {captured : VarId → Bool}
+    {immRegion arena : Loc → Prop} {h0 : Heap} {slotLoc : Nat → Loc}
+    (hcall : ValidScopedParallelCall S sendEnv syncEnv caller captured immRegion h0 slotLoc)
+    (hfresh : ∀ l, arena l → h0 l = none) (lo hi : Nat) :
+    BranchHeapState S arena
+      (scopedWorkerReadPool h0 caller captured arena immRegion slotLoc lo hi)
+      (sliceMutPool arena slotLoc lo hi) immRegion h0 h0 where
+  arena_sub_mut := fun _ ha => Or.inl ha
+  mut_sub_read  := fun _ hm => Or.inl hm
+  imm_sub_read  := fun _ hi_l => Or.inr (Or.inl hi_l)
+  imm_mut_disjoint := fun l ⟨himm, hmut⟩ => by
+    cases hmut with
+    | inl ha =>
+      rcases hcall.harr.imm_unsync l himm with ⟨o, hlo, _⟩
+      rw [hfresh l ha] at hlo; nomatch hlo
+    | inr hsl =>
+      rcases hsl with ⟨k, _, _, rfl⟩
+      exact hcall.harr.slot_not_imm k himm
+  no_dangling := hcall.harr.no_dangling
+  sync_kind_same := fun l o hl hk => by simp [heapKind, hl, hk]
+  outside_unmodified := fun _ _ _ => rfl
+  read_closed := fun l1 l2 o1 o2 f hr1 hl1 hk1 hfv hl2 hk2 => by
+    rcases hr1 with hmut | himm | hbor
+    · cases hmut with
+      | inl ha => rw [hfresh l1 ha] at hl1; nomatch hl1
+      | inr hsl =>
+        rcases hsl with ⟨k, _, _, rfl⟩
+        have hfc := hcall.harr.slot_fields_const k o1 f l2 o2 hl1 hfv hl2 hk2
+        exact Or.inr (Or.inl (hcall.harr.const_field_imm (slotLoc k) l2 o1 o2 f hl1 hk1 hfc hfv hl2 hk2))
+    · exact Or.inr (Or.inl (hcall.harr.imm_closed l1 l2 o1 o2 f himm hl1 hk1 hfv hl2 hk2))
+    · rcases hbor with ⟨x, b, lx, hcap, hcal, href, hreach, _⟩
+      exact Or.inr (Or.inr ⟨x, b, lx, hcap, hcal, href,
+        hreach.step_right f hl1 hk1 hfv, ⟨o2, hl2, hk2⟩⟩)
+  mut_closed := fun l1 l2 o1 o2 f hm1 hl1 _ hfm hfv hl2 hk2 => by
+    cases hm1 with
+    | inl ha => rw [hfresh l1 ha] at hl1; nomatch hl1
+    | inr hsl =>
+      rcases hsl with ⟨k, _, _, rfl⟩
+      have hfc := hcall.harr.slot_fields_const k o1 f l2 o2 hl1 hfv hl2 hk2
+      rw [hfc] at hfm; exact Bool.noConfusion hfm
+  const_field_imm := fun l1 l2 o1 o2 f _ hl1 hk1 hfc hfv hl2 hk2 =>
+    hcall.harr.const_field_imm l1 l2 o1 o2 f hl1 hk1 hfc hfv hl2 hk2
+  imm_closed := hcall.harr.imm_closed
+  sync_field_const_imm := fun l1 o1 f hl1 hk1 l2 o2 hfv hl2 hk2 =>
+    hcall.harr.sync_payload_imm l1 o1 f l2 o2 hl1 hk1 hfv hl2 hk2
+
+private theorem scopedCall_envValid
+    {S : FieldSchema} {sendEnv syncEnv : CrossEnv}
+    {caller : VarId → Option OuterBinding} {captured : VarId → Bool}
+    {immRegion arena : Loc → Prop} {h0 : Heap} {slotLoc : Nat → Loc}
+    (hcall : ValidScopedParallelCall S sendEnv syncEnv caller captured immRegion h0 slotLoc)
+    (lo hi : Nat) :
+    EnvValid
+      (scopedWorkerReadPool h0 caller captured arena immRegion slotLoc lo hi)
+      (sliceMutPool arena slotLoc lo hi) immRegion h0
+      (demoteForScopedCallback sendEnv syncEnv caller captured) (outerValEnv caller) := by
+  intro x c hγ
+  unfold demoteForScopedCallback at hγ
+  cases hcap : captured x with
+  | false => simp [hcap] at hγ
+  | true =>
+    simp only [hcap, ↓reduceIte] at hγ
+    cases hcal : caller x with
+    | none => simp [hcal] at hγ
+    | some b =>
+      simp only [hcal] at hγ
+      refine ⟨b.val, by simp [outerValEnv, hcal], ?_⟩
+      cases hval : b.val with
+      | scalar _ | nullVal => trivial
+      | ref lx =>
+        rcases hcall.caller_live x b lx hcap hcal hval with ⟨o, hlo⟩
+        refine ⟨o, hlo, fun huns => ?_⟩
+        cases hqs : qualIsSync sendEnv syncEnv b.cap b.ty with
+        | true =>
+          simp only [hqs, ↓reduceIte, Option.some.injEq] at hγ
+          subst hγ
+          have himm_lx : immRegion lx := by
+            unfold qualIsSync at hqs
+            cases hdi : b.cap.guaranteesDeepImmutability with
+            | true => exact hcall.caller_deep_immut x b lx o hcap hcal hdi hval hlo huns
+            | false =>
+              simp only [hdi, Bool.false_eq_true, ↓reduceIte] at hqs
+              exact hcall.caller_evalSync_imm x b lx o hcap hcal hqs hval hlo huns
+          exact ⟨Or.inr (Or.inl himm_lx),
+                 fun hm => Bool.noConfusion hm,
+                 fun _ => himm_lx⟩
+        | false =>
+          simp only [hqs, Bool.false_eq_true, ↓reduceIte] at hγ
+          cases hsend : evalSend sendEnv b.ty with
+          | false => simp [hsend] at hγ
+          | true =>
+            simp only [hsend, ↓reduceIte, Option.some.injEq] at hγ
+            subst hγ
+            have hbor_lx : callerBorrowPool h0 caller captured lx :=
+              ⟨x, b, lx, hcap, hcal, hval, Reachable.refl lx, ⟨o, hlo, huns⟩⟩
+            exact ⟨Or.inr (Or.inr hbor_lx),
+                   fun hm => Bool.noConfusion hm,
+                   fun hd => Bool.noConfusion hd⟩
+
+/-- Disjoint post-join heap merge combining two concurrent workers' mutations on their disjoint
+    mutable pools `m1`, `m2`, while leaving every location outside `m1 ∪ m2` identical to `h0`. -/
+noncomputable def joinWorkerHeaps (m1 m2 : Loc → Prop) (h0 h1' h2' : Heap) : Heap :=
+  open Classical in
+  fun l => if m1 l then h1' l else if m2 l then h2' l else h0 l
+
+/-- `BIP078-D1` Non-Circular End-to-End Scoped `const borrowed` Parallel Lifecycle Theorem:
+    Starting from a REAL mutable caller heap `h0` (where caller bindings may be `mutShared`,
+    `mutBorrowed`, or `mutUnique` and hold arbitrarily nested `mutShared` subgraphs OUTSIDE
+    `immRegion`), when two concurrent workers execute arbitrary `synthCap`-checked expressions
+    `e1, e2` under `demoteForScopedCallback` over disjoint target slices `[lo1, hi1)` and
+    `[lo2, hi2)` and disjoint arenas `arena1, arena2`:
+    1. **Operational DRF**: `¬ HasDataRace (heapKind h0) fp1 fp2`;
+    2. **Deep Unwritten & Unmodified Borrowed Graph**: for EVERY captured caller binding `x` and
+       EVERY unsynchronized location `l` reachable from `x` at ANY depth through `mutShared`
+       fields, NEITHER worker writes `l`, and `h1' l = h0 l ∧ h2' l = h0 l`;
+    3. **Target Slice Framing**: each worker preserves every target slot outside its own slice;
+    4. **Post-Join Caller Restoration**: on the merged post-join heap `hJoin`, EVERY location
+       reachable from every captured caller binding `x` is bit-for-bit identical to `h0`, so the
+       caller can immediately restore `x` to its original `mut` capability and safely mutate `x`. -/
+theorem scoped_const_borrow_full_lifecycle_drf
+    {S : FieldSchema} {sendEnv syncEnv : CrossEnv}
+    {caller : VarId → Option OuterBinding} {captured : VarId → Bool}
+    {immRegion arena1 arena2 : Loc → Prop} {h0 : Heap} {slotLoc : Nat → Loc}
+    (hcall : ValidScopedParallelCall S sendEnv syncEnv caller captured immRegion h0 slotLoc)
+    (hf1 : ∀ l, arena1 l → h0 l = none)
+    (hf2 : ∀ l, arena2 l → h0 l = none)
+    (hadisj : RegionDisjoint arena1 arena2)
+    {lo1 hi1 lo2 hi2 : Nat} (hnonoverlap : hi1 ≤ lo2 ∨ hi2 ≤ lo1)
+    {e1 e2 : ParExpr} {c1 c2 : Capability}
+    (hsyn1 : synthCap S (demoteForScopedCallback sendEnv syncEnv caller captured) e1 = some c1)
+    (hsyn2 : synthCap S (demoteForScopedCallback sendEnv syncEnv caller captured) e2 = some c2)
+    {h1' h2' : Heap} {out1 out2 : Outcome} {fp1 fp2 : Footprint}
+    (hev1 : EvalParExpr arena1 h0 (outerValEnv caller) e1 h1' out1 fp1)
+    (hev2 : EvalParExpr arena2 h0 (outerValEnv caller) e2 h2' out2 fp2) :
+    ¬ HasDataRace (heapKind h0) fp1 fp2
+    ∧ (∀ x b lx l,
+        captured x = true → caller x = some b → b.val = .ref lx →
+        Reachable h0 lx l → heapKind h0 l = .unsync →
+        ¬ fp1.writes l ∧ ¬ fp2.writes l ∧ h1' l = h0 l ∧ h2' l = h0 l
+        ∧ joinWorkerHeaps (sliceMutPool arena1 slotLoc lo1 hi1)
+            (sliceMutPool arena2 slotLoc lo2 hi2) h0 h1' h2' l = h0 l)
+    ∧ (∀ k, (k < lo1 ∨ hi1 ≤ k) → h1' (slotLoc k) = h0 (slotLoc k)) := by
+  have hbhs1 := scopedCall_satisfies_branchHeapState hcall hf1 lo1 hi1
+  have hbhs2 := scopedCall_satisfies_branchHeapState hcall hf2 lo2 hi2
+  have henv1 := scopedCall_envValid (arena := arena1) hcall lo1 hi1
+  have henv2 := scopedCall_envValid (arena := arena2) hcall lo2 hi2
+  rcases evalParExpr_frame_sound hev1 hbhs1 henv1 hsyn1 with ⟨hbhs1', _, _, hfr1⟩
+  rcases evalParExpr_frame_sound hev2 hbhs2 henv2 hsyn2 with ⟨hbhs2', _, _, hfr2⟩
+  have hdisj12 : RegionDisjoint (sliceMutPool arena1 slotLoc lo1 hi1)
+      (scopedWorkerReadPool h0 caller captured arena2 immRegion slotLoc lo2 hi2) := by
+    rintro l ⟨hm1, hr2⟩
+    cases hm1 with
+    | inl ha1 =>
+      rcases hr2 with (ha2 | ⟨k2, _, _, rfl⟩) | himm | ⟨_, _, _, _, _, _, _, ⟨o, hlo, _⟩⟩
+      · exact hadisj l ⟨ha1, ha2⟩
+      · rcases hcall.harr.slot_unsync k2 with ⟨o, hlo, _⟩
+        rw [hf1 _ ha1] at hlo; nomatch hlo
+      · rcases hcall.harr.imm_unsync l himm with ⟨o, hlo, _⟩
+        rw [hf1 _ ha1] at hlo; nomatch hlo
+      · rw [hf1 _ ha1] at hlo; nomatch hlo
+    | inr hsl1 =>
+      rcases hsl1 with ⟨k1, hlo1, hhi1, rfl⟩
+      rcases hr2 with (ha2 | ⟨k2, hlo2, hhi2, heq⟩) | himm | ⟨x, b, lx, hcap, hcal, href, hreach, _⟩
+      · rcases hcall.harr.slot_unsync k1 with ⟨o, hlo, _⟩
+        rw [hf2 _ ha2] at hlo; nomatch hlo
+      · have hkeq := hcall.harr.slot_inj k1 k2 heq
+        subst hkeq; omega
+      · exact hcall.harr.slot_not_imm k1 himm
+      · exact hcall.disjoint_from_target x b lx k1 hcap hcal href hreach
+  have hdisj21 : RegionDisjoint (sliceMutPool arena2 slotLoc lo2 hi2)
+      (scopedWorkerReadPool h0 caller captured arena1 immRegion slotLoc lo1 hi1) := by
+    rintro l ⟨hm2, hr1⟩
+    cases hm2 with
+    | inl ha2 =>
+      rcases hr1 with (ha1 | ⟨k1, _, _, rfl⟩) | himm | ⟨_, _, _, _, _, _, _, ⟨o, hlo, _⟩⟩
+      · exact hadisj l ⟨ha1, ha2⟩
+      · rcases hcall.harr.slot_unsync k1 with ⟨o, hlo, _⟩
+        rw [hf2 _ ha2] at hlo; nomatch hlo
+      · rcases hcall.harr.imm_unsync l himm with ⟨o, hlo, _⟩
+        rw [hf2 _ ha2] at hlo; nomatch hlo
+      · rw [hf2 _ ha2] at hlo; nomatch hlo
+    | inr hsl2 =>
+      rcases hsl2 with ⟨k2, hlo2, hhi2, rfl⟩
+      rcases hr1 with (ha1 | ⟨k1, hlo1, hhi1, heq⟩) | himm | ⟨x, b, lx, hcap, hcal, href, hreach, _⟩
+      · rcases hcall.harr.slot_unsync k2 with ⟨o, hlo, _⟩
+        rw [hf1 _ ha1] at hlo; nomatch hlo
+      · have hkeq := hcall.harr.slot_inj k2 k1 heq
+        subst hkeq; omega
+      · exact hcall.harr.slot_not_imm k2 himm
+      · exact hcall.disjoint_from_target x b lx k2 hcap hcal href hreach
+  refine ⟨framedFootprints_drf (fun _ h => Or.inl h) (fun _ h => Or.inl h)
+            hdisj12 hdisj21 hfr1 hfr2, ?_, ?_⟩
+  · intro x b lx l hcap hcal href hreach huns
+    have hlive : ∀ {a b' : Loc}, Reachable h0 a b' →
+        (∃ oa, h0 a = some oa) → ∃ ob, h0 b' = some ob := by
+      intro a b' hr
+      induction hr with
+      | refl _ => exact id
+      | step f' ha' _ hfv' _ ih =>
+        intro _; exact ih (hcall.harr.no_dangling _ _ f' _ ha' hfv')
+    rcases hlive hreach (hcall.caller_live x b lx hcap hcal href) with ⟨ol, hlo⟩
+    have hnot_m1 : ¬ sliceMutPool arena1 slotLoc lo1 hi1 l := by
+      intro hm
+      cases hm with
+      | inl ha1 => rw [hf1 l ha1] at hlo; nomatch hlo
+      | inr hsl =>
+        rcases hsl with ⟨k, _, _, rfl⟩
+        exact hcall.disjoint_from_target x b lx k hcap hcal href hreach
+    have hnot_m2 : ¬ sliceMutPool arena2 slotLoc lo2 hi2 l := by
+      intro hm
+      cases hm with
+      | inl ha2 => rw [hf2 l ha2] at hlo; nomatch hlo
+      | inr hsl =>
+        rcases hsl with ⟨k, _, _, rfl⟩
+        exact hcall.disjoint_from_target x b lx k hcap hcal href hreach
+    have hjoin_eq :
+        joinWorkerHeaps (sliceMutPool arena1 slotLoc lo1 hi1)
+          (sliceMutPool arena2 slotLoc lo2 hi2) h0 h1' h2' l = h0 l := by
+      unfold joinWorkerHeaps
+      simp [hnot_m1, hnot_m2]
+    exact ⟨fun hw => hnot_m1 (hfr1.writes_ok l hw huns),
+           fun hw => hnot_m2 (hfr2.writes_ok l hw huns),
+           hbhs1'.outside_unmodified l hnot_m1 huns,
+           hbhs2'.outside_unmodified l hnot_m2 huns,
+           hjoin_eq⟩
+  · intro k hout_range
+    rcases hcall.harr.slot_unsync k with ⟨ok, hlok, huns_k⟩
+    have hk0 : heapKind h0 (slotLoc k) = .unsync := by simp [heapKind, hlok, huns_k]
+    have hnot_mut1 : ¬ sliceMutPool arena1 slotLoc lo1 hi1 (slotLoc k) := by
+      intro hm
+      cases hm with
+      | inl ha1 => rw [hf1 _ ha1] at hlok; nomatch hlok
+      | inr hsl =>
+        rcases hsl with ⟨k', hlo', hhi', heq⟩
+        have hkeq := hcall.harr.slot_inj k k' heq
+        subst hkeq; omega
+    exact hbhs1'.outside_unmodified (slotLoc k) hnot_mut1 hk0
+
+-- ----------------------------------------------------------------------------
+-- Counterexamples 1–3: Mathematical Necessity of EVERY BIP078-D1 Soundness Guard
+-- ----------------------------------------------------------------------------
+
+/-- Field schema where every field is `mutShared` (shared by all counterexample theorems). -/
+def raceSchema : FieldSchema where
+  capOf      := fun _ => .mutShared
+  all_stored := fun _ => rfl
+
+/-- Counterexample 1 (Necessity of Transitive Alias Exclusivity — `CallTransfer` Step 6):
+    Caller has `q` (`var 0`, a container at `loc 0` whose `mutShared` field `0` points to shared
+    array `loc 2`) and passes `dst` (`var 1`, pointing directly to `loc 2`) as a `mut` argument.
+    If transitive reachability disjointness (`disjoint_from_target`) is omitted, worker 1 reading
+    `q.f0.f0` through `.constBorrowed` and worker 2 writing `dst.f0` through `.mutBorrowed` BOTH
+    pass `synthCap` and exhibit a real operational `HasDataRace` at `loc 2`! -/
+def aliasRaceHeap : Heap
+  | 0 => some { kind := .unsync, fields := fun _ => .ref 2 }    -- container q -> interior array (2)
+  | 2 => some { kind := .unsync, fields := fun _ => .scalar 7 } -- shared interior array (2)
+  | _ => none
+
+def aliasRaceEnv : ValEnv
+  | 0 => some (.ref 0)    -- q (demoted to constBorrowed)
+  | 1 => some (.ref 2)    -- dst (mutBorrowed, aliases q.f0!)
+  | 2 => some (.scalar 99) -- fresh mutable payload value
+  | _ => none
+
+def aliasReaderExpr : ParExpr := .readPath (.readVar 0) [0, 0]
+def aliasWriterExpr : ParExpr := .writeField (.readVar 1) 0 (.readVar 2)
+
+theorem scoped_borrow_without_disjointness_races :
+    -- 1. Reader (`constBorrowed`) and writer (`mutBorrowed`) both pass `synthCap`,
+    synthCap raceSchema (fun x => if x = 0 then some .constBorrowed else none) aliasReaderExpr
+      = some .constBorrowed
+    ∧ synthCap raceSchema
+        (fun x => if x = 1 then some .mutBorrowed else if x = 2 then some .mutShared else none)
+        aliasWriterExpr = some .constShared
+    -- 2. Reachability disjointness is the EXACT violated condition (`q` reaches `dst = loc 2`),
+    ∧ Reachable aliasRaceHeap 0 2
+    -- 3. Operational execution exhibits a read-write `HasDataRace` at `loc 2`!
+    ∧ ∃ h1' h2' fp1 fp2,
+        EvalParExpr (fun _ => False) aliasRaceHeap aliasRaceEnv
+          aliasReaderExpr h1' (.ok (.scalar 7)) fp1 ∧
+        EvalParExpr (fun _ => False) aliasRaceHeap aliasRaceEnv
+          aliasWriterExpr h2' (.ok (.scalar 0)) fp2 ∧
+        HasDataRace (heapKind aliasRaceHeap) fp1 fp2 := by
+  refine ⟨by decide, by decide,
+    Reachable.step 0 rfl rfl rfl (Reachable.refl 2), ?_⟩
+  have hev1 : EvalParExpr (fun _ => False) aliasRaceHeap aliasRaceEnv aliasReaderExpr
+      aliasRaceHeap (.ok (.scalar 7))
+      (Footprint.union Footprint.empty
+        (Footprint.union (Footprint.readLoc 0)
+          (Footprint.union (Footprint.readLoc 2) Footprint.empty))) :=
+    EvalParExpr.readPathOk
+      (EvalParExpr.readVar (v := .ref 0) rfl)
+      (EvalPath.cons (o := { kind := .unsync, fields := fun _ => .ref 2 }) rfl
+        (EvalPath.cons (o := { kind := .unsync, fields := fun _ => .scalar 7 }) rfl
+          (EvalPath.nil (.scalar 7))))
+  have hev2 : EvalParExpr (fun _ => False) aliasRaceHeap aliasRaceEnv aliasWriterExpr
+      (heapWriteField aliasRaceHeap 2 0 (.scalar 99)) (.ok (.scalar 0))
+      (Footprint.union (Footprint.union Footprint.empty Footprint.empty) (Footprint.writeLoc 2)) :=
+    EvalParExpr.writeFieldOk
+      (EvalParExpr.readVar (v := .ref 2) rfl)
+      (EvalParExpr.readVar (v := .scalar 99) rfl)
+      (o := { kind := .unsync, fields := fun _ => .scalar 7 }) rfl rfl
+  refine ⟨_, _, _, _, hev1, hev2, 2, rfl,
+    Or.inr ⟨Or.inr rfl, Or.inl (Or.inr (Or.inr (Or.inl rfl)))⟩⟩
+
+/-- Counterexample 2 (Necessity of Non-Escaping `borrowed` Confinement):
+    If a `constBorrowed` callback were allowed to escape past the join barrier (e.g., into a
+    detached background thread), then once the caller restores `mut` ownership of `q` (`loc 2`)
+    after the HOF returns, the caller's post-join write `q.f0 = v` races with the escaped
+    `.constBorrowed` reader `q.f0`! -/
+theorem scoped_borrow_if_escaped_races_post_join :
+    let escapedReader := ParExpr.readPath (.readVar 1) [0]
+    let postJoinCallerWrite := ParExpr.writeField (.readVar 1) 0 (.readVar 2)
+    synthCap raceSchema (fun x => if x = 1 then some .constBorrowed else none) escapedReader
+      = some .constBorrowed
+    ∧ synthCap raceSchema
+        (fun x => if x = 1 then some .mutUnique else if x = 2 then some .mutShared else none)
+        postJoinCallerWrite = some .constShared
+    ∧ ∃ h1' h2' fp1 fp2,
+        EvalParExpr (fun _ => False) aliasRaceHeap aliasRaceEnv
+          escapedReader h1' (.ok (.scalar 7)) fp1 ∧
+        EvalParExpr (fun _ => False) aliasRaceHeap aliasRaceEnv
+          postJoinCallerWrite h2' (.ok (.scalar 0)) fp2 ∧
+        HasDataRace (heapKind aliasRaceHeap) fp1 fp2 := by
+  refine ⟨by decide, by decide, ?_⟩
+  have hev1 : EvalParExpr (fun _ => False) aliasRaceHeap aliasRaceEnv (.readPath (.readVar 1) [0])
+      aliasRaceHeap (.ok (.scalar 7))
+      (Footprint.union Footprint.empty (Footprint.union (Footprint.readLoc 2) Footprint.empty)) :=
+    EvalParExpr.readPathOk
+      (EvalParExpr.readVar (v := .ref 2) rfl)
+      (EvalPath.cons (o := { kind := .unsync, fields := fun _ => .scalar 7 }) rfl
+        (EvalPath.nil (.scalar 7)))
+  have hev2 : EvalParExpr (fun _ => False) aliasRaceHeap aliasRaceEnv
+      (.writeField (.readVar 1) 0 (.readVar 2))
+      (heapWriteField aliasRaceHeap 2 0 (.scalar 99)) (.ok (.scalar 0))
+      (Footprint.union (Footprint.union Footprint.empty Footprint.empty) (Footprint.writeLoc 2)) :=
+    EvalParExpr.writeFieldOk
+      (EvalParExpr.readVar (v := .ref 2) rfl)
+      (EvalParExpr.readVar (v := .scalar 99) rfl)
+      (o := { kind := .unsync, fields := fun _ => .scalar 7 }) rfl rfl
+  refine ⟨_, _, _, _, hev1, hev2, 2, rfl,
+    Or.inr ⟨Or.inr rfl, Or.inl (Or.inr (Or.inl rfl))⟩⟩
+
+/-- Counterexample 3 (Necessity of Non-External / `threadsafe`-HOF Confinement):
+    If a local binding `def q = g` (`var 0`) aliases a mutable module global `g` (`var 1`,
+    both pointing to `loc 2`) and a non-`threadsafe` HOF mutates `g` directly (not passed as a
+    call argument, so invisible to call-site exclusivity) while a worker reads `q` via
+    `.constBorrowed`, operational execution exhibits a read-write `HasDataRace` at `loc 2`! -/
+def globalAliasEnv : ValEnv
+  | 0 => some (.ref 2)     -- local q := g (demoted to constBorrowed)
+  | 1 => some (.ref 2)     -- module global g (mutated directly by non-threadsafe HOF)
+  | 2 => some (.scalar 42) -- mutable payload written by HOF
+  | _ => none
+
+theorem scoped_borrow_with_unconfined_global_races :
+    let workerRead := ParExpr.readPath (.readVar 0) [0]
+    let hofGlobalWrite := ParExpr.writeField (.readVar 1) 0 (.readVar 2)
+    synthCap raceSchema (fun x => if x = 0 then some .constBorrowed else none) workerRead
+      = some .constBorrowed
+    ∧ synthCap raceSchema
+        (fun x => if x = 1 then some .mutShared else if x = 2 then some .mutShared else none)
+        hofGlobalWrite = some .constShared
+    ∧ ∃ h1' h2' fp1 fp2,
+        EvalParExpr (fun _ => False) aliasRaceHeap globalAliasEnv
+          workerRead h1' (.ok (.scalar 7)) fp1 ∧
+        EvalParExpr (fun _ => False) aliasRaceHeap globalAliasEnv
+          hofGlobalWrite h2' (.ok (.scalar 0)) fp2 ∧
+        HasDataRace (heapKind aliasRaceHeap) fp1 fp2 := by
+  refine ⟨by decide, by decide, ?_⟩
+  have hev1 : EvalParExpr (fun _ => False) aliasRaceHeap globalAliasEnv (.readPath (.readVar 0) [0])
+      aliasRaceHeap (.ok (.scalar 7))
+      (Footprint.union Footprint.empty (Footprint.union (Footprint.readLoc 2) Footprint.empty)) :=
+    EvalParExpr.readPathOk
+      (EvalParExpr.readVar (v := .ref 2) rfl)
+      (EvalPath.cons (o := { kind := .unsync, fields := fun _ => .scalar 7 }) rfl
+        (EvalPath.nil (.scalar 7)))
+  have hev2 : EvalParExpr (fun _ => False) aliasRaceHeap globalAliasEnv
+      (.writeField (.readVar 1) 0 (.readVar 2))
+      (heapWriteField aliasRaceHeap 2 0 (.scalar 42)) (.ok (.scalar 0))
+      (Footprint.union (Footprint.union Footprint.empty Footprint.empty) (Footprint.writeLoc 2)) :=
+    EvalParExpr.writeFieldOk
+      (EvalParExpr.readVar (v := .ref 2) rfl)
+      (EvalParExpr.readVar (v := .scalar 42) rfl)
+      (o := { kind := .unsync, fields := fun _ => .scalar 7 }) rfl rfl
+  refine ⟨_, _, _, _, hev1, hev2, 2, rfl,
+    Or.inr ⟨Or.inr rfl, Or.inl (Or.inr (Or.inl rfl))⟩⟩
+
 /-- Deep-Uniqueness Necessity / Counterexample Theorem (`CallTargetResolver.java:737`):
     Demonstrates that `synthCap` and `EvalParExpr` are genuinely non-circular: if a hypothetical
     checker checked only syntactic variable disjointness (`var 0 ≠ var 1`), shallow root pointer
     distinctness (`loc 0 ≠ loc 1`), and `synthCap` (`mutUnique` wrappers with a `mutShared`
     interior cell `loc 2`), omitting `DeeplyUniqueBinding`, then two parallel branches DO pass
     `synthCap` and DO produce a real operational `HasDataRace` at shared interior cell `2`. -/
-def raceSchema : FieldSchema where
-  capOf      := fun _ => .mutShared
-  all_stored := fun _ => rfl
-
 def raceHeap0 : Heap
   | 0 => some { kind := .unsync, fields := fun _ => .ref 2 }    -- box0 -> sharedCell (2)
   | 1 => some { kind := .unsync, fields := fun _ => .ref 2 }    -- box1 -> sharedCell (2)

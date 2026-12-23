@@ -57,9 +57,9 @@ if args.size() >= 1 then (
         )
         if not res.ok then (
             if errFmt == "json" and res.diagnostic != null then (
-                println(api.renderJson(res.diagnostic!, res.frames))
+                println(api.renderJson(res.diagnostic, res.frames))
             ) else if errFmt == "plain" and res.diagnostic != null then (
-                println(api.renderPlain(res.diagnostic!, res.frames))
+                println(api.renderPlain(res.diagnostic, res.frames))
             ) else if res.renderedError.length() > 0 then (
                 println(res.renderedError)
             ) else (

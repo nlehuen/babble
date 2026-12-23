@@ -49,6 +49,13 @@ import BabbleFormal
 #print axioms BabbleFormal.scoped_borrow_drf_and_unwritten
 #print axioms BabbleFormal.disjoint_inplace_operational_drf
 #print axioms BabbleFormal.disjoint_inplace_drf
+#print axioms BabbleFormal.constBorrowed_adaptPath_never_mut
+#print axioms BabbleFormal.constBorrowed_writeField_rejected
+#print axioms BabbleFormal.constBorrowed_no_escape
+#print axioms BabbleFormal.scoped_const_borrow_full_lifecycle_drf
+#print axioms BabbleFormal.scoped_borrow_without_disjointness_races
+#print axioms BabbleFormal.scoped_borrow_if_escaped_races_post_join
+#print axioms BabbleFormal.scoped_borrow_with_unconfined_global_races
 #print axioms BabbleFormal.shallow_unique_without_deep_unique_races
 #print axioms BabbleFormal.arbitrary_tree_reduce_eq_foldl
 #print axioms BabbleFormal.two_tree_topologies_agree

@@ -637,6 +637,13 @@ public final class PortabilityChecker {
                 checkExpr(op.receiver(), ctx);
                 checkList(op.args(), ctx);
             }
+            case HirExpr.SliceOp op -> {
+                if (containsNonPortableJava(op.elementType())) {
+                    ctx.add(line, "slice of " + op.componentClass().getName());
+                }
+                checkExpr(op.receiver(), ctx);
+                checkList(op.args(), ctx);
+            }
             case HirExpr.TensorOp to -> {
                 if (to.target() != null) {
                     checkExpr(to.target(), ctx);

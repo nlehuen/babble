@@ -15,6 +15,73 @@ final class PatternScopes {
 
     private record PatternBinding(Token name, ParserRuleContext decl) {}
 
+    static void visitDefDestructureExpression(
+            BlockScopes pass, BabbleParser.DefDestructureExpressionContext ctx) {
+        ScopeNode scope = pass.current();
+        if (scope.whileTests > 0) {
+            pass.recordError("Definition in a while test", ctx.defDestructurePattern());
+        }
+        if (scope.kind == ScopeNode.Kind.CLASS_BODY
+                || scope.kind == ScopeNode.Kind.STATIC_BODY
+                || scope.kind == ScopeNode.Kind.INTERFACE_BODY) {
+            pass.recordError("Destructuring def is not allowed as a type member", ctx);
+            pass.visit(ctx.value);
+            return;
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        registerDefDestructurePattern(pass, ctx.defDestructurePattern(), seen);
+        pass.visit(ctx.value);
+    }
+
+    private static void registerDefDestructurePattern(
+            BlockScopes pass,
+            BabbleParser.DefDestructurePatternContext pat,
+            java.util.Set<String> seen) {
+        if (pat instanceof BabbleParser.DefTuplePatternContext tp) {
+            for (BabbleParser.DefTupleElemContext elem : tp.defTupleElem()) {
+                if (elem instanceof BabbleParser.DefTupleNestedContext nested) {
+                    registerDefDestructurePattern(pass, nested.defDestructurePattern(), seen);
+                } else if (elem instanceof BabbleParser.DefTupleBindContext bind) {
+                    if (bind.type() != null) {
+                        pass.visit(bind.type());
+                    }
+                    String name = bind.name.getText();
+                    if (!"_".equals(name)) {
+                        if (!seen.add(name)) {
+                            pass.recordError(
+                                    "Duplicate binding in destructuring: " + name, bind.name);
+                        } else {
+                            pass.declare(bind.name, bind, true);
+                        }
+                    }
+                }
+            }
+        } else if (pat instanceof BabbleParser.DefRecordPatternContext rp) {
+            pass.occurrences.add(
+                    new BlockScopes.Occurrence(rp, rp.target.getText(), pass.current()));
+            for (BabbleParser.DefRecordArgContext arg : rp.defRecordArg()) {
+                BabbleParser.DefRecordElemContext elem =
+                        arg instanceof BabbleParser.DefNamedRecordArgContext na
+                                ? na.defRecordElem()
+                                : ((BabbleParser.DefPositionalRecordArgContext) arg)
+                                        .defRecordElem();
+                if (elem instanceof BabbleParser.DefRecordNestedContext nested) {
+                    registerDefDestructurePattern(pass, nested.defDestructurePattern(), seen);
+                } else if (elem instanceof BabbleParser.DefRecordBindContext bind) {
+                    String name = bind.name.getText();
+                    if (!"_".equals(name)) {
+                        if (!seen.add(name)) {
+                            pass.recordError(
+                                    "Duplicate binding in destructuring: " + name, bind.name);
+                        } else {
+                            pass.declare(bind.name, bind, true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     static void visitMatchExpression(BlockScopes pass, BabbleParser.MatchExpressionContext ctx) {
         pass.visit(ctx.scrutinee);
         for (BabbleParser.CaseClauseContext clause : ctx.caseClause()) {

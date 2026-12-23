@@ -13,23 +13,19 @@ export def PpmSink = class (out: mut shared io.Writer = io.stdout) implements Pi
         this.writer.writeLine("P3")
         this.writer.writeLine("" + width + " " + height)
         this.writer.writeLine("255")
-        null
     )
 
     def setPixel = fn mut io (x: int, y: int, r: int, g: int, b: int): void -> (
         this.rowBuf.append("" + r + " " + g + " " + b)
         this.rowBuf.appendChar('\n')
-        null
     )
 
     def endRow = fn mut io (y: int): void -> (
         this.writer.writeString(this.rowBuf.toString())
         this.rowBuf.clear()
-        null
     )
 
     def finish = fn mut io (): void -> (
         this.writer.flush()
-        null
     )
 )

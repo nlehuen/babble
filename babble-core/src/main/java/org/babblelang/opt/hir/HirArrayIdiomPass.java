@@ -468,9 +468,18 @@ public final class HirArrayIdiomPass implements HirPass {
         }
 
         // Case B: FILL — arr.set(off + i, val) with loop-invariant non-array-reading val
+        // BIP077-D1: skip tiny constant float/double tile fills (len <= 8) where inline C2 stores
+        // avoid an out-of-line ArraySupport.fill call.
         if (rhs.meta().kind() == elemKind
                 && rhs.meta().checkedType() == null
                 && isLoopInvariantPure(rhs, idxVar.id())) {
+            Long constLen = extractConstLong(lenExpr);
+            if (constLen != null
+                    && constLen > 0L
+                    && constLen <= 8L
+                    && (elemKind == PrimitiveKind.FLOAT || elemKind == PrimitiveKind.DOUBLE)) {
+                return null;
+            }
             return new HirExpr.ArrayOp(
                     ArrayOpKind.FILL,
                     dstExpr,
@@ -714,6 +723,17 @@ public final class HirArrayIdiomPass implements HirPass {
     static boolean isIntegralConst(HirExpr expr, long expected) {
         Long v = extractConstLong(expr);
         return v != null && v == expected;
+    }
+
+    static org.babblelang.analysis.model.IntBounds sliceOpBounds(HirExpr.SliceOp op) {
+        return switch (op.kind()) {
+            case SIZE -> org.babblelang.analysis.model.IntBounds.NON_NEGATIVE_INT;
+            case GET_U8 -> org.babblelang.analysis.model.IntBounds.of(0, 255);
+            case GET_I16_LE, GET_I16_BE ->
+                    org.babblelang.analysis.model.IntBounds.of(-32768, 32767);
+            case GET_U16_LE, GET_U16_BE -> org.babblelang.analysis.model.IntBounds.of(0, 65535);
+            default -> null;
+        };
     }
 
     static Long extractConstLong(HirExpr expr) {

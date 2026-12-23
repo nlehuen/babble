@@ -440,6 +440,9 @@ final class JavaEffectResolver {
         if (type instanceof Type.Array arr) {
             return toStringProfile(arr.element(), visiting);
         }
+        if (type instanceof Type.Slice sl) {
+            return toStringProfile(sl.element(), visiting);
+        }
         if (type instanceof Type.Tuple tup) {
             return toStringProfile(tup.elementUnion(), visiting);
         }
@@ -596,6 +599,9 @@ final class JavaEffectResolver {
         if (type instanceof Type.Array arr) {
             return hashCodeProfile(arr.element(), visiting);
         }
+        if (type instanceof Type.Slice sl) {
+            return hashCodeProfile(sl.element(), visiting);
+        }
         if (type instanceof Type.Tuple tup) {
             return hashCodeProfile(tup.elementUnion(), visiting);
         }
@@ -659,6 +665,9 @@ final class JavaEffectResolver {
         }
         if (type instanceof Type.Array arr) {
             return singleEqualityProfile(arr.element(), visiting);
+        }
+        if (type instanceof Type.Slice sl) {
+            return singleEqualityProfile(sl.element(), visiting);
         }
         if (type instanceof Type.Tuple tup) {
             return singleEqualityProfile(tup.elementUnion(), visiting);

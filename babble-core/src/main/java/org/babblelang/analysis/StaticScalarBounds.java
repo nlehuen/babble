@@ -225,7 +225,7 @@ final class StaticScalarBounds {
                 && "size".equals(ScopeAnalysis.selectorName(sel))
                 && call.callParameters().callParameter().isEmpty()) {
             Type recv = lookupType(checker, sel.nonOrExpr());
-            if (recv instanceof Type.Array) {
+            if (recv instanceof Type.Array || recv instanceof Type.Slice) {
                 return IntBounds.NON_NEGATIVE_INT;
             }
         }
@@ -405,18 +405,18 @@ final class StaticScalarBounds {
         if (!IntBounds.isDiscreteIntegral(cmpKind)) {
             return TypeEnv.Refinement.EMPTY;
         }
-        Map<ParserRuleContext, Type> whenTrue = new IdentityHashMap<>(2);
-        Map<ParserRuleContext, Type> whenFalse = new IdentityHashMap<>(2);
+        Map<TypeEnv.PathKey, Type> whenTrue = new java.util.HashMap<>(2);
+        Map<TypeEnv.PathKey, Type> whenFalse = new java.util.HashMap<>(2);
 
-        ParserRuleContext declL = checker.narrowing.narrowableDeclaration(opCtx.left);
-        if (declL != null && IntBounds.isDiscreteIntegral(PrimitiveKind.of(lt))) {
+        TypeEnv.PathKey pathL = checker.narrowing.narrowablePath(opCtx.left);
+        if (pathL != null && IntBounds.isDiscreteIntegral(PrimitiveKind.of(lt))) {
             IntBounds rhsB = evalBounds(checker, opCtx.right, cmpKind);
-            refineDeclSide(lt, cmpOp, informative(rhsB, rt), declL, whenTrue, whenFalse);
+            refineDeclSide(lt, cmpOp, informative(rhsB, rt), pathL, whenTrue, whenFalse);
         }
-        ParserRuleContext declR = checker.narrowing.narrowableDeclaration(opCtx.right);
-        if (declR != null && IntBounds.isDiscreteIntegral(PrimitiveKind.of(rt))) {
+        TypeEnv.PathKey pathR = checker.narrowing.narrowablePath(opCtx.right);
+        if (pathR != null && IntBounds.isDiscreteIntegral(PrimitiveKind.of(rt))) {
             IntBounds lhsB = evalBounds(checker, opCtx.left, cmpKind);
-            refineDeclSide(rt, cmpOp.swap(), informative(lhsB, lt), declR, whenTrue, whenFalse);
+            refineDeclSide(rt, cmpOp.swap(), informative(lhsB, lt), pathR, whenTrue, whenFalse);
         }
         if (whenTrue.isEmpty() && whenFalse.isEmpty()) {
             return TypeEnv.Refinement.EMPTY;
@@ -443,9 +443,9 @@ final class StaticScalarBounds {
             Type curType,
             IntBounds.CmpOp op,
             IntBounds otherBounds,
-            ParserRuleContext decl,
-            Map<ParserRuleContext, Type> whenTrue,
-            Map<ParserRuleContext, Type> whenFalse) {
+            TypeEnv.PathKey key,
+            Map<TypeEnv.PathKey, Type> whenTrue,
+            Map<TypeEnv.PathKey, Type> whenFalse) {
         if (otherBounds == null) {
             return;
         }
@@ -462,14 +462,14 @@ final class StaticScalarBounds {
         if (tB != null && !tB.equals(curB)) {
             Type narrowed = Type.bounded(simpleBase, tB);
             if (narrowed != Type.NOTHING && !narrowed.equals(curType)) {
-                whenTrue.put(decl, narrowed);
+                whenTrue.put(key, narrowed);
             }
         }
         IntBounds fB = IntBounds.refineLeft(op, curB, otherBounds, false, declKind);
         if (fB != null && !fB.equals(curB)) {
             Type narrowed = Type.bounded(simpleBase, fB);
             if (narrowed != Type.NOTHING && !narrowed.equals(curType)) {
-                whenFalse.put(decl, narrowed);
+                whenFalse.put(key, narrowed);
             }
         }
     }
@@ -477,8 +477,8 @@ final class StaticScalarBounds {
     /** Extracts flow-sensitive refinements for {@code x in r} and {@code r.contains(x)}. */
     static TypeEnv.Refinement extractRangeMembershipRefinement(
             TypeChecker checker, ParserRuleContext valueExpr, ParserRuleContext rangeExpr) {
-        ParserRuleContext decl = checker.narrowing.narrowableDeclaration(valueExpr);
-        if (decl == null) {
+        TypeEnv.PathKey path = checker.narrowing.narrowablePath(valueExpr);
+        if (path == null) {
             return TypeEnv.Refinement.EMPTY;
         }
         Type valType = lookupType(checker, valueExpr);
@@ -500,22 +500,22 @@ final class StaticScalarBounds {
         if (!IntBounds.isDiscreteIntegral(kind) || curB == null || elemB == null) {
             return TypeEnv.Refinement.EMPTY;
         }
-        Map<ParserRuleContext, Type> whenTrue = Map.of();
+        Map<TypeEnv.PathKey, Type> whenTrue = Map.of();
         IntBounds met = IntBounds.meet(curB, elemB);
         if (met != null && !met.equals(curB)) {
             Type t = Type.bounded(simpleBase, met);
             if (t != Type.NOTHING) {
-                whenTrue = Map.of(decl, t);
+                whenTrue = Map.of(path, t);
             }
         }
-        Map<ParserRuleContext, Type> whenFalse = Map.of();
+        Map<TypeEnv.PathKey, Type> whenFalse = Map.of();
         long[] exact = exactUnsteppedRange(checker, rangeExpr, kind);
         if (exact != null) {
             IntBounds exc = curB.excludingRange(exact[0], exact[1]);
             if (exc != null && !exc.equals(curB)) {
                 Type f = Type.bounded(simpleBase, exc);
                 if (f != Type.NOTHING) {
-                    whenFalse = Map.of(decl, f);
+                    whenFalse = Map.of(path, f);
                 }
             }
         }
@@ -526,20 +526,20 @@ final class StaticScalarBounds {
     }
 
     /** Extracts only discrete-scalar refinements from {@code map} (for early-exit narrowing). */
-    static Map<ParserRuleContext, Type> filterScalarRefinements(
-            Map<ParserRuleContext, Type> map, Set<ParserRuleContext> assigned) {
+    static Map<TypeEnv.PathKey, Type> filterScalarRefinements(
+            Map<TypeEnv.PathKey, Type> map, Set<ParserRuleContext> assigned) {
         if (map == null || map.isEmpty()) {
             return Map.of();
         }
-        Map<ParserRuleContext, Type> out = null;
-        for (Map.Entry<ParserRuleContext, Type> e : map.entrySet()) {
-            if (assigned != null && assigned.contains(e.getKey())) {
+        Map<TypeEnv.PathKey, Type> out = null;
+        for (Map.Entry<TypeEnv.PathKey, Type> e : map.entrySet()) {
+            if (assigned != null && assigned.contains(e.getKey().root())) {
                 continue;
             }
             Type t = e.getValue();
             if (t instanceof Type.BoundedScalar) {
                 if (out == null) {
-                    out = new IdentityHashMap<>();
+                    out = new java.util.HashMap<>();
                 }
                 out.put(e.getKey(), t);
             }
@@ -553,12 +553,12 @@ final class StaticScalarBounds {
      * needs no guard anchor for them (empty refinements count as bounds-only).
      */
     static boolean isBoundsOnlyRefinement(
-            TypeChecker checker, Map<ParserRuleContext, Type> refinement, TypeEnv env) {
-        for (Map.Entry<ParserRuleContext, Type> e : refinement.entrySet()) {
+            TypeChecker checker, Map<TypeEnv.PathKey, Type> refinement, TypeEnv env) {
+        for (Map.Entry<TypeEnv.PathKey, Type> e : refinement.entrySet()) {
             Type narrowed = e.getValue();
             Type current = env.lookup(e.getKey());
             if (current == null) {
-                current = checker.typeOfDeclaration(e.getKey());
+                current = checker.narrowing.declaredPathType(e.getKey());
             }
             if (!(narrowed instanceof Type.BoundedScalar bs)
                     || current == null

@@ -658,7 +658,7 @@ def invoke : Nat → Value → FnDef → Env → Array (Option String × Value) 
       fenv := (p.name, a) :: fenv
       idx := idx + 1
     match ← observe (eval n fenv f.body) with
-    | .ok v => pure (v.widen f.ret)
+    | .ok v => pure (if f.voidRet then .null else v.widen f.ret)
     | .error (.ret v) => pure (v.widen f.ret)
     | .error .cont | .error (.brk _) => stuck "break or continue outside of a loop"
     | .error s => throw s

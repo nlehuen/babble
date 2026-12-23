@@ -83,8 +83,61 @@ final class ParallelEffectAnalyzer {
     }
 
     /**
+     * Whether {@code decl} captured by the current callable qualifies for {@code BIP078-D1}
+     * implicit scoped {@code const borrowed} demotion: the current callable is a non-escaping
+     * {@code fn threadsafe} callback, {@code decl} is a non-reassigned, non-escaped, {@code Send}
+     * {@code mut} binding local to an enclosing caller frame (or non-exported script top-level when
+     * the callback is itself at script top-level).
+     */
+    static boolean canScopedConstBorrowOuter(
+            CoreEffectAnalyzer w,
+            BindingId decl,
+            BindingInfo info,
+            Type declType,
+            Capability refCap) {
+        if (w.ownerCallableId <= 0
+                || !w.ec.scopedParallelCallbacks.contains(w.ownerCallableId)
+                || refCap == null
+                || (!refCap.isMut() && refCap != Capability.CONST_BORROWED)
+                || info == null
+                || info.isReassigned()
+                || w.ec.escapedCapturedLocals.contains(decl)
+                || declType == null
+                || declType == Type.ERROR
+                || w.ec.host.isQualSync(declType, refCap)
+                || !w.ec.host.isSend(declType)) {
+            return false;
+        }
+        int declFn = info.enclosingFunctionCallableId();
+        if (declFn > 0) {
+            return w.frameChain.contains(declFn);
+        }
+        org.babblelang.analysis.typed.TypedCallable cur = w.tree.callable(w.ownerCallableId);
+        return cur != null
+                && cur.enclosingCallableId() == 0
+                && !info.isExported()
+                && !info.isStaticBodyScope()
+                && !info.isClassOrInterfaceBodyScope();
+    }
+
+    /**
+     * Whether {@code this} inside the current non-escaping {@code fn threadsafe} callback can be
+     * temporarily demoted from {@code mut} to {@code const borrowed} ({@code BIP078-D1}).
+     */
+    static boolean canScopedConstBorrowThis(CoreEffectAnalyzer w, Type thisType) {
+        return w.ownerCallableId > 0
+                && w.ec.scopedParallelCallbacks.contains(w.ownerCallableId)
+                && w.thisCap != null
+                && (w.thisCap.isMut() || w.thisCap == Capability.CONST_BORROWED)
+                && thisType != null
+                && thisType != Type.ERROR
+                && !w.ec.host.isQualSync(thisType, w.thisCap)
+                && w.ec.host.isSend(thisType);
+    }
+
+    /**
      * Checks an outer variable capture inside a callable body (or {@code parallel} branch) for
-     * thread-safety ({@code BIP043-I3}, {@code BIP043-I4}).
+     * thread-safety ({@code BIP043-I3}, {@code BIP043-I4}, {@code BIP078-D1}).
      */
     static void onOuterRead(
             CoreEffectAnalyzer w,
@@ -119,7 +172,20 @@ final class ParallelEffectAnalyzer {
             }
             return;
         }
-        if (declType != null && declType != Type.ERROR && !w.ec.host.isQualSync(declType, refCap)) {
+        if (declType != null && declType != Type.ERROR) {
+            if (w.ec.host.isQualSync(declType, refCap)) {
+                return;
+            }
+            // BIP078-D1: non-escaping `fn threadsafe` callbacks may read-only borrow enclosing
+            // `mut` `Send` bindings as scoped `const borrowed` (`Sync` for the call duration);
+            // `CallTransfer` Step 6 verifies alias disjointness against all mutable call args.
+            if (refCap == Capability.CONST_BORROWED
+                    && w.ownerCallableId > 0
+                    && w.ec.scopedParallelCallbacks.contains(w.ownerCallableId)
+                    && !w.ec.escapedCapturedLocals.contains(decl)
+                    && w.ec.host.isSend(declType)) {
+                return;
+            }
             w.accum.markNonThreadsafe("captures non-Sync variable '" + ref.name() + "'");
         }
     }
@@ -226,6 +292,117 @@ final class ParallelEffectAnalyzer {
         }
     }
 
+    /**
+     * Records an outer binding captured by a nested closure created inside an active {@code
+     * parallel} branch ({@code BIP078-D1} soundness guard: prevents a sibling branch from moving or
+     * mutating an outer binding captured by a nested parallel callback).
+     */
+    static void onBranchOuterCapture(
+            CoreEffectAnalyzer w,
+            BranchContext br,
+            BindingId decl,
+            BindingInfo info,
+            Type declType,
+            Capability refCap,
+            String name) {
+        if (br == null || decl == null || !br.isOuter(decl)) {
+            return;
+        }
+        if (info != null && info.isReassigned()) {
+            w.accum.markNonThreadsafe("captures mutable variable '" + name + "'");
+            return;
+        }
+        Capability cap = br.outerCap(decl, refCap);
+        for (BranchContext cur = br; cur != null; cur = cur.parent) {
+            if (cur.outerBindings.contains(decl)) {
+                cur.readOuterNames.putIfAbsent(decl, name);
+                if (declType != null) {
+                    cur.readOuterTypes.putIfAbsent(decl, declType);
+                }
+                if (cap != null) {
+                    cur.readOuterCaps.putIfAbsent(decl, cap);
+                }
+            }
+        }
+        if (declType == null || declType == Type.ERROR) {
+            return;
+        }
+        if (w.ec.host.isQualSync(declType, cap)) {
+            return;
+        }
+        if (cap != null && cap.isUnique() && w.ec.host.isSend(declType)) {
+            return;
+        }
+        w.accum.markNonThreadsafe("captures non-Sync variable '" + name + "'");
+    }
+
+    /**
+     * Checks whether a function value referenced inside an active {@code parallel} branch carries
+     * captured outer bindings (e.g., a named local {@code def f = fn threadsafe ... -> q.at(i)}),
+     * registering every aliased outer binding in {@link BranchContext#readOuterNames} so sibling
+     * branches cannot move or mutate them concurrently ({@code BIP078-D1}).
+     */
+    private static void checkCapturedSlotsInBranch(
+            CoreEffectAnalyzer w, BranchContext br, BindingId fnDecl) {
+        ValueRef fnRef = w.flow.env.getOrDefault(fnDecl, br.outerEnv.get(fnDecl));
+        if (fnRef == null || fnRef.isEmpty()) {
+            return;
+        }
+        CaptureInfo capInfo = w.flow.heap.captureOf(fnRef);
+        if (capInfo == null) {
+            return;
+        }
+        for (CaptureInfo.CapturedSlot slot : capInfo.slots()) {
+            ValueRef slotRef = ValueRef.of(AliasHeap.resolveCapturedSlotNodes(slot, w.flow.env));
+            if (slot.mut()) {
+                w.accum.markNonThreadsafe(
+                        "captures closure mutating outer variable '"
+                                + (slot.label() != null ? slot.label() : fnDecl.name())
+                                + "'");
+                continue;
+            }
+            for (BranchContext cur = br; cur != null; cur = cur.parent) {
+                for (Map.Entry<Object, ValueRef> entry : cur.outerEnv.entrySet()) {
+                    Object outerKey = entry.getKey();
+                    if (outerKey.equals(fnDecl)) {
+                        continue;
+                    }
+                    ValueRef outerRef = entry.getValue();
+                    if (outerRef == null || outerRef.isEmpty() || outerRef.moved()) {
+                        continue;
+                    }
+                    if (w.flow.heap.mayAlias(outerRef, slotRef)) {
+                        String lbl =
+                                outerKey instanceof BindingId b
+                                        ? b.name()
+                                        : bindingName(cur, outerKey);
+                        cur.readOuterNames.putIfAbsent(outerKey, lbl);
+                        if (outerKey instanceof BindingId ob) {
+                            BindingInfo obi = w.tree.bindingInfo(ob);
+                            Type ot = obi != null ? obi.type() : null;
+                            Capability oc = cur.outerCap(ob, w.ec.bindingCapabilities.get(ob));
+                            if (ot != null) {
+                                cur.readOuterTypes.putIfAbsent(ob, ot);
+                            }
+                            if (oc != null) {
+                                cur.readOuterCaps.putIfAbsent(ob, oc);
+                            }
+                            if (ot != null
+                                    && ot != Type.ERROR
+                                    && !w.ec.host.isQualSync(ot, oc)
+                                    && !(oc != null && oc.isUnique() && w.ec.host.isSend(ot))) {
+                                w.accum.markNonThreadsafe(
+                                        "captures closure referencing non-Sync variable '"
+                                                + lbl
+                                                + "'");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private static void onBranchOuterRead(
             CoreEffectAnalyzer w,
             BranchContext br,
@@ -244,12 +421,14 @@ final class ParallelEffectAnalyzer {
             if (cs != null && !cs.effects().isThreadsafe()) {
                 w.accum.markNonThreadsafe("captures non-threadsafe callable '" + ref.name() + "'");
             }
+            checkCapturedSlotsInBranch(w, br, decl);
             return;
         }
         if (declType instanceof Type.Function || declType instanceof Type.Overloaded) {
             if (!isCallableTypeThreadsafe(w, declType)) {
                 w.accum.markNonThreadsafe("captures non-threadsafe callable '" + ref.name() + "'");
             }
+            checkCapturedSlotsInBranch(w, br, decl);
             return;
         }
         Capability cap = br.outerCap(decl, refCap);

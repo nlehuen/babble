@@ -930,6 +930,9 @@ public final class WasmRuntimeGen {
                 -1,
                 -1,
                 -1,
+                -1,
+                -1,
+                -1,
                 true,
                 true,
                 true,
@@ -956,6 +959,9 @@ public final class WasmRuntimeGen {
             int fnTupleHash,
             int fnTupleCmp,
             int fnTupleFmt,
+            int fnSliceEq,
+            int fnSliceHash,
+            int fnSliceFmt,
             int fnTensorEq,
             int fnTensorHash,
             int fnTensorFmt,
@@ -964,10 +970,17 @@ public final class WasmRuntimeGen {
             boolean hasFloat,
             boolean hasDouble,
             boolean hasChar) {
-        valueGen.emitEquals(dEqualsDef, fnArrEq, fnColEq, fnRangeEq, fnTupleEq, fnTensorEq);
+        valueGen.emitEquals(
+                dEqualsDef, fnArrEq, fnColEq, fnRangeEq, fnTupleEq, fnSliceEq, fnTensorEq);
         valueGen.emitSame(dSameDef, fnRangeEq, fnTupleSame);
         valueGen.emitHashCode(
-                dHashCodeDef, fnArrHash, fnColHash, fnRangeHash, fnTupleHash, fnTensorHash);
+                dHashCodeDef,
+                fnArrHash,
+                fnColHash,
+                fnRangeHash,
+                fnTupleHash,
+                fnSliceHash,
+                fnTensorHash);
         valueGen.emitCompare(dCompareDef, fnTupleCmp);
         valueGen.emitFormat(
                 dFormatDef,
@@ -975,6 +988,7 @@ public final class WasmRuntimeGen {
                 fnColFmt,
                 fnRangeFmt,
                 fnTupleFmt,
+                fnSliceFmt,
                 fnTensorFmt,
                 hasInt,
                 hasLong,

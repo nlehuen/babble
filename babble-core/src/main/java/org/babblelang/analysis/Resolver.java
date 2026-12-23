@@ -55,33 +55,49 @@ final class Resolver {
                 String name =
                         decl instanceof BabbleParser.DefExpressionContext def
                                 ? def.name.getText()
-                                : decl instanceof BabbleParser.ForExpressionContext forExpr
-                                        ? forExpr.name.getText()
-                                        : decl instanceof BabbleParser.CatchClauseContext cc
-                                                ? cc.name.getText()
+                                : decl instanceof BabbleParser.DefTupleBindContext tb
+                                        ? tb.name.getText()
+                                        : decl instanceof BabbleParser.DefRecordBindContext rb
+                                                ? rb.name.getText()
                                                 : decl
                                                                 instanceof
-                                                                BabbleParser.BindingPatternContext
-                                                                        bp
-                                                        ? bp.name.getText()
+                                                                BabbleParser.ForExpressionContext
+                                                                        forExpr
+                                                        ? forExpr.name.getText()
                                                         : decl
                                                                         instanceof
                                                                         BabbleParser
-                                                                                        .RestPatternContext
-                                                                                rp
-                                                                ? rp.name.getText()
+                                                                                        .CatchClauseContext
+                                                                                cc
+                                                                ? cc.name.getText()
                                                                 : decl
                                                                                 instanceof
                                                                                 BabbleParser
-                                                                                                .ElseClauseContext
-                                                                                        ec
-                                                                        ? ec.name.getText()
-                                                                        : ScopeAnalysis.paramId(
-                                                                                        decl)
-                                                                                .getText();
+                                                                                                .BindingPatternContext
+                                                                                        bp
+                                                                        ? bp.name.getText()
+                                                                        : decl
+                                                                                        instanceof
+                                                                                        BabbleParser
+                                                                                                        .RestPatternContext
+                                                                                                rp
+                                                                                ? rp.name.getText()
+                                                                                : decl
+                                                                                                instanceof
+                                                                                                BabbleParser
+                                                                                                                .ElseClauseContext
+                                                                                                        ec
+                                                                                        ? ec.name
+                                                                                                .getText()
+                                                                                        : ScopeAnalysis
+                                                                                                .paramId(
+                                                                                                        decl)
+                                                                                                .getText();
                 if ("_".equals(name)) {
                     VariableKind kind =
-                            decl instanceof BabbleParser.DefExpressionContext
+                            (decl instanceof BabbleParser.DefExpressionContext
+                                            || decl instanceof BabbleParser.DefTupleBindContext
+                                            || decl instanceof BabbleParser.DefRecordBindContext)
                                     ? VariableKind.DEFINITION
                                     : VariableKind.PARAMETER;
                     Resolution.Variable unnamed =
@@ -147,13 +163,15 @@ final class Resolver {
         ParserRuleContext method = method(scope).owner;
         Map<String, Resolution.Variable> declaredHere = new LinkedHashMap<>();
         for (Map.Entry<String, ParserRuleContext> name : scope.names.entrySet()) {
+            ParserRuleContext declNode = name.getValue();
             VariableKind kind =
-                    name.getValue() instanceof BabbleParser.DefExpressionContext
+                    (declNode instanceof BabbleParser.DefExpressionContext
+                                    || declNode instanceof BabbleParser.DefTupleBindContext
+                                    || declNode instanceof BabbleParser.DefRecordBindContext)
                             ? VariableKind.DEFINITION
                             : VariableKind.PARAMETER;
             declaredHere.put(
-                    name.getKey(),
-                    new Resolution.Variable(name.getKey(), kind, method, name.getValue()));
+                    name.getKey(), new Resolution.Variable(name.getKey(), kind, method, declNode));
         }
         boolean hasThis =
                 scope.kind == ScopeNode.Kind.CLASS_BODY
@@ -292,8 +310,19 @@ final class Resolver {
             }
             return false;
         }
-        if (kind == VariableKind.DEFINITION && decl instanceof BabbleParser.DefExpressionContext) {
-            return strictlyPrecedesInScope(decl, captureSite, declScope);
+        if (kind == VariableKind.DEFINITION) {
+            if (decl instanceof BabbleParser.DefExpressionContext) {
+                return strictlyPrecedesInScope(decl, captureSite, declScope);
+            }
+            if (decl instanceof BabbleParser.DefTupleBindContext
+                    || decl instanceof BabbleParser.DefRecordBindContext) {
+                ParserRuleContext stmt = decl;
+                while (stmt != null
+                        && !(stmt instanceof BabbleParser.DefDestructureExpressionContext)) {
+                    stmt = stmt.getParent();
+                }
+                return stmt != null && strictlyPrecedesInScope(stmt, captureSite, declScope);
+            }
         }
         return false;
     }

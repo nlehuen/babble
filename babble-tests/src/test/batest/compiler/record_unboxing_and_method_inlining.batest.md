@@ -384,16 +384,17 @@ fn r () -> int {pure unique}
 ;; hir -O1 fn=r
 fn r () -> int {pure unique}
   (+:int (block
-      (def $this (direct-new Safe 4:int))
-      (get-field var($this).y)) (call-method (call name(Leak) 5:int).get))
+      (block
+        (set $cs_$this_x 4:int)
+        (set $cs_$this_y (+:int var($cs_$this_x) 1:int))
+        null)
+      var($cs_$this_y)) (call-method (call name(Leak) 5:int).get))
 ```
 
 ```hir
 ;; hir -O2 fn=r
 fn r () -> int {pure unique}
-  (+:int (block
-      (def $this (direct-new Safe 4:int))
-      (get-field var($this).y)) (call-method (call name(Leak) 5:int).get))
+  (+:int 5:int (call-method (call name(Leak) 5:int).get))
 ```
 
 ## Inlining with parameter reassignment, widening read, for loop, and move inside callee

@@ -115,20 +115,13 @@ export def BspRenderer = class (
     private var fullBrightMode: bool = false
     private var skyTexId: int = -1
 
-    private def ensureClipPool = fn mut (need: int): void -> (
+    private def ensureClipPool = fn mut (need: int) -> (
         if need <= this.clipPool.size() then (return)
         var cap = this.clipPool.size()
         while cap < need do (
             cap = cap * 2
         )
-        def next = array of short (cap)
-        var i = 0
-        while i < this.clipPoolPos do (
-            next.set(i, this.clipPool.get(i))
-            i += 1
-        )
-        this.clipPool = next
-        null
+        this.clipPool = this.clipPool.copyOf(cap)
     )
 
     private def allocDrawSeg = fn mut (): mut DrawSeg? -> (
@@ -434,7 +427,7 @@ export def BspRenderer = class (
             def wy = this.camY + dist * ry
             def tx = int(math.floor(wx)) & 63
             def ty = int(math.floor(-wy)) & 63
-            def rawColor = int(flatPixels.get((ty << 6) | tx)) & 255
+            def rawColor = flatPixels.getU8((ty << 6) | tx)
             def cmIdx = fb.lightColormap(
                 sectorLight,
                 dist,
@@ -803,13 +796,16 @@ export def BspRenderer = class (
         if texOpt == null then (return)
         def tex = texOpt
         def startOff = xFrom - ds.x1
+        def spanW = ds.x2 - ds.x1 + 1
+        def topClipSlice = this.clipPool.sliceLen(ds.clipTopOff, spanW)
+        def botClipSlice = this.clipPool.sliceLen(ds.clipBotOff, spanW)
         var curInvZ = ds.maskedInvZ1 + startOff * ds.maskedDinvZ
         var curU = ds.maskedU1 + startOff * ds.maskedDu
         var x = xFrom
         while x <= xTo do (
             def idx = x - ds.x1
-            def topC = int(this.clipPool.get(ds.clipTopOff + idx))
-            def botC = int(this.clipPool.get(ds.clipBotOff + idx))
+            def topC = int(topClipSlice.at(idx))
+            def botC = int(botClipSlice.at(idx))
             if botC > topC and curInvZ > 0.000001 then (
                 def tz = 1.0 / curInvZ
                 def projScale = this.focalY * curInvZ
@@ -1094,7 +1090,7 @@ export def BspRenderer = class (
                             def off = FUZZ_OFFSETS.get(this.fuzzPos)
                             this.fuzzPos = (this.fuzzPos + 1) % 50
                             def sampleY = tables.clampInt(y + off, 0, this.viewH - 1)
-                            def existing = int(fbPixels.get(sampleY * stride + x)) & 255
+                            def existing = fbPixels.getU8(sampleY * stride + x)
                             fbPixels.set(y * stride + x, fuzzCm.get(existing))
                         ) else (
                             fbPixels.set(y * stride + x, cm.get(c & 255))

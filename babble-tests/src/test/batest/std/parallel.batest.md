@@ -414,3 +414,370 @@ def mi = (array of int).of(1, 2, 3)
 par.mapInPlace(mi, fn (x: int): int -> (x * 10), threads: 2, chunkSize: 2)
 assert(la.get(1) == 1L and da.get(1) == 1.0 and mi.get(2) == 30)
 ```
+
+## Parallel map across float, byte, and short arrays
+
+```babble
+assert(par.map((array of float).of(1.0f, 2.0f), fn (x: float): float -> (x * 2.0f), threads: 2, chunkSize: 1) == list(2.0f, 4.0f))
+assert(par.map((array of byte).of(byte(1), byte(2)), fn (x: byte): int -> (int(x))) == list(1, 2))
+assert(par.map((array of short).of(short(3), short(4)), fn (x: short): int -> (int(x))) == list(3, 4))
+```
+
+## Parallel map across char and bool arrays
+
+```babble
+assert(par.map((array of char).of('a', 'b'), fn (x: char): int -> (int(x)), threads: 2, chunkSize: 1) == list(97, 98))
+assert(par.map((array of bool).of(true, false), fn (x: bool): bool -> (not x), threads: 2, chunkSize: 1) == list(false, true))
+```
+
+## Parallel filter across float, byte, and short arrays
+
+```babble
+assert(par.filter((array of float).of(1.0f, 3.0f), fn (x: float): bool -> (x > 2.0f), threads: 2, chunkSize: 1) == list(3.0f))
+assert(par.filter((array of byte).of(byte(1), byte(5)), fn (x: byte): bool -> (int(x) > 2)) == list(byte(5)))
+assert(par.filter((array of short).of(short(1), short(5)), fn (x: short): bool -> (int(x) > 2)) == list(short(5)))
+```
+
+## Parallel filter across char and bool arrays
+
+```babble
+assert(par.filter((array of char).of('a', 'z'), fn (x: char): bool -> (x > 'm'), threads: 2, chunkSize: 1) == list('z'))
+assert(par.filter((array of bool).of(true, false, true), fn (x: bool): bool -> (x), threads: 2, chunkSize: 1) == list(true, true))
+```
+
+## Parallel direct reduce across float and byte arrays
+
+```babble
+def maxF = fn axiom pure threadsafe associative (a: float, b: float): float -> (if a > b then (a) else (b))
+def maxB = fn associative (a: byte, b: byte): byte -> (if a > b then (a) else (b))
+assert(par.reduce((array of float).of(1.0f, 2.0f), 0.0f, maxF, threads: 2, chunkSize: 1) == 2.0f)
+assert(par.reduce((array of byte).of(byte(1), byte(3)), byte(0), maxB, threads: 2, chunkSize: 1) == byte(3))
+```
+
+## Parallel direct reduce across short and char arrays
+
+```babble
+def maxS = fn associative (a: short, b: short): short -> (if a > b then (a) else (b))
+def maxC = fn associative (a: char, b: char): char -> (if a > b then (a) else (b))
+assert(par.reduce((array of short).of(short(1), short(4)), short(0), maxS) == short(4))
+assert(par.reduce((array of char).of('a', 'c'), 'a', maxC) == 'c')
+```
+
+## Parallel direct reduce across bool arrays
+
+```babble
+def orB = fn associative (a: bool, b: bool): bool -> (a or b)
+assert(par.reduce((array of bool).of(false, true), false, orB, threads: 2, chunkSize: 1))
+```
+
+## Parallel map-reduce across float, byte, and short arrays
+
+```babble
+assert(par.reduce((array of float).of(1.0f, 2.0f), 0, fn (x: float): int -> (int(x)), addInt, threads: 2, chunkSize: 1) == 3)
+assert(par.reduce((array of byte).of(byte(2), byte(3)), 0, fn (x: byte): int -> (int(x)), addInt) == 5)
+assert(par.reduce((array of short).of(short(4), short(5)), 0, fn (x: short): int -> (int(x)), addInt) == 9)
+```
+
+## Parallel map-reduce across char and bool arrays
+
+```babble
+assert(par.reduce((array of char).of('a', 'b'), 0, fn (x: char): int -> (int(x)), addInt, threads: 2, chunkSize: 1) == 195)
+assert(par.reduce((array of bool).of(true, false, true), 0, fn (x: bool): int -> (if x then (1) else (0)), addInt) == 2)
+```
+
+## Parallel forEach across float, byte, short, char, and bool arrays
+
+```babble
+par.forEach((array of float).of(1.0f, 2.0f), fn (x: float): float -> (x), threads: 2)
+par.forEach((array of byte).of(byte(1)), fn (x: byte): byte -> (x))
+par.forEach((array of short).of(short(1)), fn (x: short): short -> (x))
+par.forEach((array of char).of('a'), fn (x: char): char -> (x))
+par.forEach((array of bool).of(true), fn (x: bool): bool -> (x))
+```
+
+## Parallel fill across float, byte, and short arrays
+
+```babble
+def fa = array of float (2)
+par.fill(fa, fn (i: int): float -> (float(i + 1)), threads: 2, chunkSize: 1)
+def ba = array of byte (2)
+par.fill(ba, fn (i: int): byte -> (byte(i + 1)))
+def sa = array of short (2)
+par.fill(sa, fn (i: int): short -> (short(i + 1)))
+assert(fa.at(1) == 2.0f and ba.at(1) == byte(2) and sa.at(1) == short(2))
+```
+
+## Parallel fill across char and bool arrays
+
+```babble
+def ca = array of char (2)
+par.fill(ca, fn (i: int): char -> (if i == 0 then ('x') else ('y')), threads: 2, chunkSize: 1)
+def za = array of bool (2)
+par.fill(za, fn (i: int): bool -> (i == 1), threads: 2, chunkSize: 1)
+assert(ca.at(1) == 'y' and za.at(1))
+```
+
+## Parallel mapInPlace across float and byte arrays
+
+```babble
+def fa = (array of float).of(1.0f, 2.0f)
+par.mapInPlace(fa, fn (x: float): float -> (x * 3.0f), threads: 2, chunkSize: 1)
+def ba = (array of byte).of(byte(1), byte(2))
+par.mapInPlace(ba, fn (x: byte): byte -> (byte.wrap(int(x) + 1)), threads: 2)
+assert(fa.at(1) == 6.0f and ba.at(1) == byte(3))
+```
+
+## Parallel mapInPlace across short, char, and bool arrays
+
+```babble
+def sa = (array of short).of(short(1), short(2))
+par.mapInPlace(sa, fn (x: short): short -> (short.wrap(int(x) + 1)))
+def ca = (array of char).of('a', 'b')
+par.mapInPlace(ca, fn (x: char): char -> (if x == 'a' then ('A') else ('B')))
+def za = (array of bool).of(true, false)
+par.mapInPlace(za, fn (x: bool): bool -> (not x))
+assert(sa.at(1) == short(3) and ca.at(0) == 'A' and not za.at(0))
+```
+
+## Parallel forEachChunkMut across int and long arrays
+
+```babble
+def ia = array of int (5)
+par.forEachChunkMut(ia, 2, fn (ci: int, c: mut slice of int): void -> (c.fill(ci + 1)), threads: 2)
+def la = array of long (3)
+par.forEachChunkMut(la, 2, fn (ci: int, c: mut slice of long): void -> (c.fill(long(ci + 1))))
+assert(ia.at(4) == 3 and la.at(2) == 2L)
+```
+
+## Parallel forEachChunkMut across double and ref arrays
+
+```babble
+def da = array of double (3)
+par.forEachChunkMut(da, 2, fn (ci: int, c: mut slice of double): void -> (c.fill(double(ci + 1))), threads: 2)
+def ra = (array of string).of("a", "b", "c")
+par.forEachChunkMut(ra, 2, fn (ci: int, c: mut slice of string): void -> (c.at(0) = "" + ci))
+assert(da.at(2) == 2.0 and ra.at(2) == "1")
+```
+
+## Parallel forEachChunkMut across float and byte arrays
+
+```babble
+def fa = array of float (3)
+par.forEachChunkMut(fa, 2, fn (ci: int, c: mut slice of float): void -> (c.fill(float(ci + 1))), threads: 2)
+def ba = array of byte (3)
+par.forEachChunkMut(ba, 2, fn (ci: int, c: mut slice of byte): void -> (c.fill(byte.wrap(ci + 1))))
+assert(fa.at(2) == 2.0f and ba.at(2) == byte(2))
+```
+
+## Parallel forEachChunkMut across short and char arrays
+
+```babble
+def sa = array of short (3)
+par.forEachChunkMut(sa, 2, fn (ci: int, c: mut slice of short): void -> (c.fill(short.wrap(ci + 1))))
+def ca = array of char (3)
+par.forEachChunkMut(ca, 2, fn (_ci: int, c: mut slice of char): void -> (c.fill('k')))
+assert(sa.at(2) == short(2) and ca.at(2) == 'k')
+```
+
+## Parallel forEachChunkMut across bool and empty arrays
+
+```babble
+def za = array of bool (3)
+par.forEachChunkMut(za, 2, fn (_ci: int, c: mut slice of bool): void -> (c.fill(true)))
+par.forEachChunkMut(array of int (0), 2, fn (_ci: int, _c: mut slice of int): void -> ())
+par.forEachChunkMut(array of float (0), 2, fn (_ci: int, _c: mut slice of float): void -> ())
+assert(za.at(2))
+```
+
+## Parallel forEachChunkMut rejects non-positive chunkSize
+
+```babble
+assert(try (par.forEachChunkMut(array of int (2), 0, fn (_ci: int, _c: mut slice of int): void -> ()); false) catch _ (true))
+assert(try (par.forEachChunkMut(array of float (2), -1, fn (_ci: int, _c: mut slice of float): void -> ()); false) catch _ (true))
+```
+
+## Default vs explicit threads on map and filter for float, byte, short arrays
+
+```babble
+assert(par.map((array of float).of(1.0f), fn (x: float): float -> (x)) == list(1.0f))
+assert(par.map((array of byte).of(byte(1)), fn (x: byte): int -> (int(x)), threads: 2, chunkSize: 1) == list(1))
+assert(par.map((array of short).of(short(2)), fn (x: short): int -> (int(x)), threads: 2, chunkSize: 1) == list(2))
+```
+
+## Default vs explicit threads on filter for float, byte, short arrays
+
+```babble
+assert(par.filter((array of float).of(2.0f), fn (x: float): bool -> (x > 1.0f)) == list(2.0f))
+assert(par.filter((array of byte).of(byte(3)), fn (x: byte): bool -> (int(x) > 1), threads: 2, chunkSize: 1) == list(byte(3)))
+assert(par.filter((array of short).of(short(3)), fn (x: short): bool -> (int(x) > 1), threads: 2, chunkSize: 1) == list(short(3)))
+```
+
+## Default vs explicit threads on map-reduce for float, byte, short, bool arrays
+
+```babble
+assert(par.reduce((array of float).of(1.0f), 0, fn (x: float): int -> (int(x)), addInt) == 1)
+assert(par.reduce((array of byte).of(byte(2)), 0, fn (x: byte): int -> (int(x)), addInt, threads: 2, chunkSize: 1) == 2)
+assert(par.reduce((array of short).of(short(2)), 0, fn (x: short): int -> (int(x)), addInt, threads: 2, chunkSize: 1) == 2)
+```
+
+## Default vs explicit threads on map-reduce bool and forEach float, byte
+
+```babble
+assert(par.reduce((array of bool).of(true), 0, fn (x: bool): int -> (if x then (1) else (0)), addInt, threads: 2, chunkSize: 1) == 1)
+par.forEach((array of float).of(1.0f), fn (x: float): float -> (x))
+par.forEach((array of byte).of(byte(1)), fn (x: byte): byte -> (x), threads: 2, chunkSize: 1)
+```
+
+## Explicit threads and chunkSize on forEach short, char, bool and fill float
+
+```babble
+par.forEach((array of short).of(short(1)), fn (x: short): short -> (x), threads: 2, chunkSize: 1)
+par.forEach((array of char).of('a'), fn (x: char): char -> (x), threads: 2, chunkSize: 1)
+par.forEach((array of bool).of(true), fn (x: bool): bool -> (x), threads: 2, chunkSize: 1)
+def fa = array of float (1); par.fill(fa, fn (i: int): float -> (float(i)))
+```
+
+## Default vs explicit threads on fill and mapInPlace for float, byte, short
+
+```babble
+def fa = (array of float).of(1.0f); par.mapInPlace(fa, fn (x: float): float -> (x + 1.0f))
+def ba = array of byte (1); par.fill(ba, fn (i: int): byte -> (byte(i + 1)), threads: 2, chunkSize: 1)
+def sa = array of short (1); par.fill(sa, fn (i: int): short -> (short(i + 1)), threads: 2, chunkSize: 1)
+assert(fa.at(0) == 2.0f and ba.at(0) == byte(1) and sa.at(0) == short(1))
+```
+
+## Explicit threads and chunkSize on mapInPlace for short, char, bool arrays
+
+```babble
+def sa = (array of short).of(short(1)); par.mapInPlace(sa, fn (x: short): short -> (x), threads: 2, chunkSize: 1)
+def ca = (array of char).of('a'); par.mapInPlace(ca, fn (x: char): char -> (x), threads: 2, chunkSize: 1)
+def za = (array of bool).of(true); par.mapInPlace(za, fn (x: bool): bool -> (x), threads: 2, chunkSize: 1)
+assert(sa.at(0) == short(1) and ca.at(0) == 'a' and za.at(0))
+```
+
+## Default vs explicit threads on direct reduce for float, short, char arrays
+
+```babble
+def maxF = fn axiom pure threadsafe associative (a: float, b: float): float -> (if a > b then (a) else (b))
+def maxS = fn associative (a: short, b: short): short -> (if a > b then (a) else (b))
+assert(par.reduce((array of float).of(1.0f), 0.0f, maxF) == 1.0f)
+assert(par.reduce((array of short).of(short(2)), short(0), maxS, threads: 2, chunkSize: 1) == short(2))
+```
+
+## Explicit threads on direct reduce char and forEachChunkMut long
+
+```babble
+def maxC = fn associative (a: char, b: char): char -> (if a > b then (a) else (b))
+assert(par.reduce((array of char).of('b'), 'a', maxC, threads: 2, chunkSize: 1) == 'b')
+def la = array of long (2); par.forEachChunkMut(la, 1, fn (_i: int, c: mut slice of long): void -> (c.fill(1L)), threads: 2)
+```
+
+## Explicit threads on forEachChunkMut across byte, short, char, and bool arrays
+
+```babble
+def ba = array of byte (2); par.forEachChunkMut(ba, 1, fn (_i: int, c: mut slice of byte): void -> (c.fill(byte(1))), threads: 2)
+def sa = array of short (2); par.forEachChunkMut(sa, 1, fn (_i: int, c: mut slice of short): void -> (c.fill(short(1))), threads: 2)
+def ca = array of char (2); par.forEachChunkMut(ca, 1, fn (_i: int, c: mut slice of char): void -> (c.fill('a')), threads: 2)
+```
+
+## Explicit threads on forEachChunkMut for bool array
+
+```babble
+def za = array of bool (2); par.forEachChunkMut(za, 1, fn (_i: int, c: mut slice of bool): void -> (c.fill(true)), threads: 2)
+assert(za.at(1))
+```
+
+## Explicit threads and chunkSize on char and bool map
+
+```babble
+def ca = (array of char).of('a', 'b'); def za = (array of bool).of(true, false)
+assert(par.map(ca, fn (c: char): int -> (int(c)), threads: 2, chunkSize: 1).size() == 2)
+assert(par.map(za, fn (z: bool): int -> (if z then (1) else (0)), threads: 2, chunkSize: 1).size() == 2)
+```
+
+## Explicit threads and chunkSize on char and bool filter
+
+```babble
+def ca = (array of char).of('a', 'b'); def za = (array of bool).of(true, false)
+assert(par.filter(ca, fn (c: char): bool -> (c == 'a'), threads: 2, chunkSize: 1).size() == 1)
+assert(par.filter(za, fn (z: bool): bool -> (z), threads: 2, chunkSize: 1).size() == 1)
+```
+
+## Explicit threads and chunkSize on byte and bool direct reduce
+
+```babble
+def maxB = fn associative (a: byte, b: byte): byte -> (if a > b then (a) else (b))
+def orZ = fn associative (a: bool, b: bool): bool -> (a or b)
+assert(par.reduce((array of byte).of(byte(1)), byte(0), maxB, threads: 2, chunkSize: 1) == byte(1))
+assert(par.reduce((array of bool).of(true), false, orZ, threads: 2, chunkSize: 1))
+```
+
+## Explicit threads and chunkSize on char mapped reduce
+
+```babble
+def add = fn associative (a: int, b: int): int -> (a + b)
+assert(par.reduce((array of char).of('a'), 0, fn (_c: char): int -> (1), add, threads: 2, chunkSize: 1) == 1)
+```
+
+## Explicit threads on char/bool fill and byte mapInPlace
+
+```babble
+def ca = array of char (2); par.fill(ca, fn (_i: int): char -> ('z'), threads: 2, chunkSize: 1)
+def za = array of bool (2); par.fill(za, fn (_i: int): bool -> (true), threads: 2, chunkSize: 1)
+def ba = (array of byte).of(byte(1)); par.mapInPlace(ba, fn (x: byte): byte -> (x), threads: 2, chunkSize: 1)
+assert(ca.at(0) == 'z' and za.at(0) and ba.at(0) == byte(1))
+```
+
+## `forEachChunkMutUnique` on unique array of mutable objects
+
+```babble
+def Box = class (var v: int) ()
+def ua = array of mut Box (2, fn (_i: int): mut Box -> (Box(1)))
+def res = par.forEachChunkMutUnique(ua, 1, fn (_i: int, c: mut slice of mut Box): void -> (c.at(0).v = 5), threads: 2)
+assert(res.at(0).v == 5 and res.at(1).v == 5)
+```
+
+## `forEachChunkMut` rejects non-positive chunkSize on byte and short arrays
+
+```babble
+var n = 0
+try (par.forEachChunkMut(array of byte (1), 0, fn (_i: int, _c: mut slice of byte) -> ())) catch _e (n += 1)
+try (par.forEachChunkMut(array of short (1), 0, fn (_i: int, _c: mut slice of short) -> ())) catch _e (n += 1)
+assert(n == 2)
+```
+
+## `forEachChunkMut` rejects non-positive chunkSize on char and bool arrays
+
+```babble
+var n = 0
+try (par.forEachChunkMut(array of char (1), 0, fn (_i: int, _c: mut slice of char) -> ())) catch _e (n += 1)
+try (par.forEachChunkMut(array of bool (1), 0, fn (_i: int, _c: mut slice of bool) -> ())) catch _e (n += 1)
+assert(n == 2)
+```
+
+## Default threads and chunkSize on char and bool map, filter, fill, and reduce
+
+```babble
+def ca = (array of char).of('a', 'b'); def za = (array of bool).of(true, false)
+assert(par.map(ca, fn (c: char): int -> (int(c))).size() == 2)
+assert(par.map(za, fn (z: bool): int -> (if z then (1) else (0))).size() == 2)
+assert(par.filter(ca, fn (c: char): bool -> (c == 'a')).size() == 1)
+assert(par.filter(za, fn (z: bool): bool -> (z)).size() == 1)
+```
+
+## Default threads and chunkSize on byte and bool direct reduce
+
+```babble
+def maxB = fn associative (a: byte, b: byte): byte -> (if a > b then (a) else (b))
+def orZ = fn associative (a: bool, b: bool): bool -> (a or b)
+assert(par.reduce((array of byte).of(byte(1)), byte(0), maxB) == byte(1))
+assert(par.reduce((array of bool).of(true), false, orZ))
+```
+
+## Default threads and chunkSize on char and bool fill
+
+```babble
+def ca = array of char (1); par.fill(ca, fn (_i: int): char -> ('k'))
+def za = array of bool (1); par.fill(za, fn (_i: int): bool -> (true))
+assert(ca.at(0) == 'k' and za.at(0))
+```

@@ -414,6 +414,12 @@ final class TypeAnnotations {
                     outerPrefix);
         }
         TensorTypeAnnotations.checkTensorCapability(this, outerPrefix, resolvedData);
+        Capability sliceCap =
+                SliceTypeAnnotations.resolveSliceCapability(
+                        this, outerPrefix, resolvedData, pos, type);
+        if (sliceCap != null) {
+            return sliceCap;
+        }
         Capability outerCap =
                 outerPrefix != null
                         ? resolveCapOrReport(outerPrefix, pos, type)
@@ -564,6 +570,7 @@ final class TypeAnnotations {
         if (cap.isBorrowed()) {
             checker.warn("Stored position cannot be borrowed: " + sourceText(at), at);
         }
+        SliceTypeAnnotations.checkStoredTypeArg(this, arg, at);
         rejectBorrowedStoredTypeArgs(at, arg);
     }
 
@@ -1271,7 +1278,10 @@ final class TypeAnnotations {
                         : TypeChecker.resolveName(null, path.get(0), scope);
         if (path.size() == 1 && resolved == null) {
             if ("array".equals(path.get(0))) {
-                return instantiateArrayType(type, scope);
+                return instantiateArrayOrSliceType(type, scope, false);
+            }
+            if ("slice".equals(path.get(0))) {
+                return instantiateArrayOrSliceType(type, scope, true);
             }
             if ("tuple".equals(path.get(0))) {
                 return TupleTypeAnnotations.instantiateTupleType(this, type, scope, allowRaw);
@@ -1430,7 +1440,8 @@ final class TypeAnnotations {
                                 ctx.getStart().getStartIndex(), ctx.getStop().getStopIndex()));
     }
 
-    private Type instantiateArrayType(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
+    private Type instantiateArrayOrSliceType(
+            BabbleParser.SimpleTypeContext simple, ScopeNode scope, boolean isSlice) {
         if (simple.OF() == null) {
             checker.warn("Missing type arguments: " + sourceText(simple), simple);
             return Type.ERROR;
@@ -1444,7 +1455,12 @@ final class TypeAnnotations {
             return Type.ERROR;
         }
         List<Capability> caps = resolveStoredTypeArgCaps(simple, args, scope);
-        return new Type.Array(args.get(0), caps.get(0));
+        if (!isSlice) {
+            SliceTypeAnnotations.checkStoredTypeArg(this, args.get(0), simple);
+        }
+        return isSlice
+                ? new Type.Slice(args.get(0), caps.get(0))
+                : new Type.Array(args.get(0), caps.get(0));
     }
 
     private Type.TypeAlias resolveTypeAlias(

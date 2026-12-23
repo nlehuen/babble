@@ -61,5 +61,9 @@ interface EffectDiagnosticPort {
         return false;
     }
 
+    default boolean isScopedConstBorrowedOuter(Object binding) {
+        return false;
+    }
+
     boolean isDeeplyImmutable(Type type);
 }

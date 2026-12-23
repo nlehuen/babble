@@ -249,6 +249,27 @@ public final class HirTryNormalize {
                 }
                 yield op;
             }
+            case HirExpr.SliceOp op -> {
+                int lastTry = lastTryIndex(op.args());
+                if (lastTry >= 0) {
+                    Spill s = new Spill(ownerId, nextVarId);
+                    HirExpr nr = s.hoist(op.receiver());
+                    List<HirExpr> na = s.hoistPrefix(op.args(), lastTry);
+                    yield s.wrap(
+                            new HirExpr.SliceOp(
+                                    op.kind(),
+                                    nr,
+                                    op.receiverText(),
+                                    op.elemKind(),
+                                    op.elementType(),
+                                    op.arrayClass(),
+                                    op.componentClass(),
+                                    na,
+                                    op.meta()),
+                            op.meta());
+                }
+                yield op;
+            }
             case HirExpr.CoreCollectionCall c -> {
                 int lastTry = lastTryCallArgIndex(c.args());
                 if (lastTry >= 0) {
@@ -771,6 +792,8 @@ public final class HirTryNormalize {
             case HirExpr.Throw th -> containsTryOrLoop(th.value());
             case HirExpr.ArrayCreate c -> anyContainsTryOrLoop(c.args());
             case HirExpr.ArrayOp op ->
+                    containsTryOrLoop(op.receiver()) || anyContainsTryOrLoop(op.args());
+            case HirExpr.SliceOp op ->
                     containsTryOrLoop(op.receiver()) || anyContainsTryOrLoop(op.args());
             case HirExpr.TensorOp to ->
                     (to.target() != null && containsTryOrLoop(to.target()))

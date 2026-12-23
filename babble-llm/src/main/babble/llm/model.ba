@@ -1,19 +1,20 @@
-# Unified dimensionally-safe Llama 3.1 / DeepSeek-R1, Qwen2, and Gemma Transformer model (BIP033-I6, BIP075).
-# Supports standard & Gemma RMSNorm, SwiGLU & GeGLU FFN, GGML NORM interleaved & NEOX split-half RoPE,
-# Llama 3.1 rope_freqs.weight scaling, optional QKV biases, alternating sliding-window / global GQA,
-# paged head-major KV cache with BIP043-verified parallel GQA attention, batched prefill GEMM,
-# and parallel MemorySegment-hoisted / SIMD quantized GEMV.
+# Unified dimensionally-safe Llama 3.1 / DeepSeek-R1, Qwen2, and Gemma Transformer model
+# (BIP033-I6, BIP075, BIP076, BIP077, BIP078).
+# Splits paged KV cache (`kvcache.ba`) and FlashAttention GQA kernels (`attention.ba`) cleanly
+# while re-exporting public types/entry points for backwards compatibility.
 
 def io = import("std/io")
 def math = import("std/math")
 def par = import("std/parallel")
 def gguf = import("./gguf.ba")
+def kv = import("./kvcache.ba")
+def attn = import("./attention.ba")
 
-def KV_PAGE_SIZE: int = 64
-def GQA_DECODE_TILE_K: int = 32
-def GQA_PREFILL_TILE_K: int = 16
-def GQA_MIN_SCORE: float = -1.0e30f
 export def PREFILL_BATCH_SIZE: int = 256
+export def LayerKvCache = kv.LayerKvCache
+export def allocateKvCaches = kv.allocateKvCaches
+export def computeLayerAttention = attn.computeLayerAttention
+export def computePrefillAttention = attn.computePrefillAttention
 
 export def ModelConfig = record (
     arch: string,
@@ -66,116 +67,6 @@ export def TransformerModel = record (
     layers: shared list of LayerWeights
 )
 
-# Frozen head-major snapshot of one KV head for BIP043-verified parallel GQA reads.
-export def KvHeadSnapshot = record (
-    kPages: shared list of (shared array of float),
-    vPages: shared list of (shared array of float),
-    kTail: shared array of float,
-    vTail: shared array of float,
-    tailStart: int
-)
-
-def makePageLists = fn (nKv: int): mut shared list of (mut list of (shared array of float)) -> (
-    def out = list of (mut list of (shared array of float)) ()
-    for _ in 0..<nKv do (
-        out.add(list of (shared array of float) ())
-    )
-    out
-)
-
-def makeTailArrays = fn (nKv: int, hDim: int): mut shared list of (mut array of float) -> (
-    def pageElems = KV_PAGE_SIZE * hDim
-    def out = list of (mut array of float) ()
-    for _ in 0..<nKv do (
-        out.add(array of float (pageElems))
-    )
-    out
-)
-
-# Lazy paged head-major KV cache per layer: allocates 64-token (32 KiB) pages on demand
-# instead of upfront 512 MiB buffers, keeps each KV head contiguous in L1/L2, and freezes
-# completed pages for lock-free BIP043 parallel multi-head attention.
-export def LayerKvCache = class (nKv: int, hDim: int) (
-    def numKvHeads: int = nKv
-    def headDim: int = hDim
-    def kPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
-    def vPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
-    def kTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
-    def vTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
-    var count: int = 0
-
-    def reset = fn mut (): void -> (
-        for kh in 0..<this.numKvHeads do (
-            this.kPages.get(kh).clear()
-            this.vPages.get(kh).clear()
-        )
-        this.count = 0
-        null
-    )
-
-    def commitFullPage = fn mut (): void -> (
-        def pageElems = KV_PAGE_SIZE * this.headDim
-        for kh in 0..<this.numKvHeads do (
-            def kt = this.kTails.get(kh)
-            def vt = this.vTails.get(kh)
-            def kf = array of float (pageElems)
-            def vf = array of float (pageElems)
-            for i in 0..<pageElems do (
-                kf.set(i, kt.get(i))
-                vf.set(i, vt.get(i))
-            )
-            this.kPages.get(kh).add(freeze(kf))
-            this.vPages.get(kh).add(freeze(vf))
-        )
-        null
-    )
-
-    def snapshotHeads = fn (): shared list of KvHeadSnapshot -> (
-        def tailLen = this.count % KV_PAGE_SIZE
-        def tailStart = this.count - tailLen
-        def tailElems = tailLen * this.headDim
-        def out = list of KvHeadSnapshot ()
-        for kh in 0..<this.numKvHeads do (
-            def kpSrc = this.kPages.get(kh)
-            def vpSrc = this.vPages.get(kh)
-            def kpCopy = list of (shared array of float) ()
-            def vpCopy = list of (shared array of float) ()
-            for p in kpSrc do (kpCopy.add(p))
-            for p in vpSrc do (vpCopy.add(p))
-            def kt = this.kTails.get(kh)
-            def vt = this.vTails.get(kh)
-            def ktSnap = array of float (tailElems)
-            def vtSnap = array of float (tailElems)
-            for i in 0..<tailElems do (
-                ktSnap.set(i, kt.get(i))
-                vtSnap.set(i, vt.get(i))
-            )
-            out.add(
-                KvHeadSnapshot(
-                    freeze(kpCopy),
-                    freeze(vpCopy),
-                    freeze(ktSnap),
-                    freeze(vtSnap),
-                    tailStart
-                )
-            )
-        )
-        freeze(out)
-    )
-)
-
-export def allocateKvCaches = fn (
-    numLayers: int,
-    numKvHeads: int,
-    headDim: int
-): mut list of (mut LayerKvCache) -> (
-    def caches = list of (mut LayerKvCache) ()
-    for _ in 0..<numLayers do (
-        caches.add(LayerKvCache(numKvHeads, headDim))
-    )
-    caches
-)
-
 export def readConfig = fn (meta: gguf.GgufMeta): ModelConfig -> (
     def arch = gguf.metaString(meta, "general.architecture", "gemma4")
     def isGemma = arch == "gemma4" or arch == "gemma3" or arch == "gemma2" or arch == "gemma"
@@ -224,15 +115,19 @@ export def readConfig = fn (meta: gguf.GgufMeta): ModelConfig -> (
 def buildInvFreq = fn (
     headDim: int,
     theta: double,
-    ropeFreqFactors: tensor? of (float, dyn)
+    ropeFreqFactors: shared tensor? of (float, dyn)
 ): shared array of double -> (
     def half = headDim // 2
     def out = array of double (half)
-    def hasFactors = ropeFreqFactors != null and ropeFreqFactors.dim(0) >= half
-    for i in 0..<half do (
-        def basePow = math.pow(theta, double(2 * i) / double(headDim))
-        def factor = if hasFactors then (double(ropeFreqFactors!.get(i))) else (1.0)
-        out.set(i, 1.0 / (basePow * factor))
+    if ropeFreqFactors != null and ropeFreqFactors.dim(0) >= half then (
+        for i in 0..<half do (
+            def basePow = math.pow(theta, double(2 * i) / double(headDim))
+            out.at(i) = 1.0 / (basePow * double(ropeFreqFactors.get(i)))
+        )
+    ) else (
+        for i in 0..<half do (
+            out.at(i) = 1.0 / math.pow(theta, double(2 * i) / double(headDim))
+        )
     )
     freeze(out)
 )
@@ -257,8 +152,10 @@ export def loadWeights = fn io (
         gguf.load2D(region, meta, "output.weight")
     ) else (tokenEmbd)
     def ropeFreqs = load1DDenseOpt(region, meta, "rope_freqs.weight")
-    def localInvFreq = buildInvFreq(cfg.headDim, cfg.localRopeTheta, ropeFreqs)
     def globalInvFreq = buildInvFreq(cfg.headDim, cfg.globalRopeTheta, ropeFreqs)
+    def localInvFreq = if cfg.localRopeTheta == cfg.globalRopeTheta then (
+        globalInvFreq
+    ) else (buildInvFreq(cfg.headDim, cfg.localRopeTheta, ropeFreqs))
 
     def layers = list of LayerWeights ()
     for l in 0..<cfg.numLayers do (
@@ -297,11 +194,7 @@ def applyNorm = fn (
 ): tensor of (float, dyn) -> (
     def sq = (x * x).mean().item()
     def inv = float(1.0 / math.sqrt(double(sq) + double(eps)))
-    if addsOne then (
-        x * inv * (w + 1.0f)
-    ) else (
-        x * inv * w
-    )
+    if addsOne then (x * inv * (w + 1.0f)) else (x * inv * w)
 )
 
 # Column-wise RMSNorm over a [D, B] dense activation matrix for batched prefill.
@@ -325,916 +218,110 @@ def addBiasBatch = fn (
     mat + bias.unsqueeze(1)
 )
 
-# Branchless Cody-Waite degree-6 minimax float32 exp(x) matching CpuFloatKernels.fastExpFloat.
-# Uses plain float32 * and + and IEEE-754 bit extraction (0x4b400000 = 1262485504 for 1.5*2^23)
-# so there are zero range-check throws and HotSpot C2 SuperWord vectorizes tile softmax cleanly.
-def fastExpF = fn threadsafe (x: float): float -> (
-    def xc = math.max(-104.0f, math.min(88.72284f, x))
-    def y = xc * 1.442695f + 12582912.0f
-    def nf = y - 12582912.0f
-    def nInt = math.floatToRawBits(y) - 1262485504
-    var r = xc + nf * -0.69314575f
-    r = r + nf * -0.0000014286068f
-    def p = (((((0.0013888889f * r + 0.008333334f) * r + 0.041666668f) * r + 0.16666667f) * r +
-            0.5f) * r + 1.0f) * r + 1.0f
-    def k1 = nInt >> 1
-    def k2 = nInt - k1
-    def s1 = math.bitsToFloat((k1 + 127) << 23)
-    def s2 = math.bitsToFloat((k2 + 127) << 23)
-    (p * s1) * s2
-)
-
-# Typed page-level decode helper: streams contiguous `kp`/`vp` with zero checkcast "[F" and
-# 4-way unrolled d+=4 dot accumulators (eliminating loop-carried fadd dependency for C2 FMA).
-def computeDecodePageTiled = fn threadsafe (
-    qRot: array of float,
-    qGroupBase: int,
-    kp: array of float,
-    vp: array of float,
-    s0: int,
-    sEnd: int,
-    groupSize: int,
-    hDim: int,
-    scale: float,
-    scores: mut array of float,
-    mRun: mut array of float,
-    lRun: mut array of float,
-    acc: mut array of float
+# Per-head in-place RMSNorm for models with attn_q_norm / attn_k_norm weights (e.g. Gemma 3/4, Qwen3).
+def applyHeadRmsNorm = fn threadsafe (
+    head: mut slice of float,
+    w: shared tensor of (float, dyn),
+    eps: float,
+    addsOne: bool
 ): void -> (
-    var slot = s0
-    while slot < sEnd do (
-        def slotEnd = if slot + GQA_DECODE_TILE_K <= sEnd then (slot + GQA_DECODE_TILE_K) else (sEnd)
-        def tk = slotEnd - slot
-        if groupSize == 4 then (
-            def q0Base = qGroupBase
-            def q1Base = qGroupBase + hDim
-            def q2Base = qGroupBase + 2 * hDim
-            def q3Base = qGroupBase + 3 * hDim
-            for j in 0..<tk do (
-                def kOff = (slot + j) * hDim
-                var a0 = 0.0f
-                var a1 = 0.0f
-                var b0 = 0.0f
-                var b1 = 0.0f
-                var c0 = 0.0f
-                var c1 = 0.0f
-                var e0 = 0.0f
-                var e1 = 0.0f
-                var d = 0
-                while d + 1 < hDim do (
-                    def kv0 = kp.get(kOff + d)
-                    def kv1 = kp.get(kOff + d + 1)
-                    a0 = a0 + qRot.get(q0Base + d) * kv0
-                    a1 = a1 + qRot.get(q0Base + d + 1) * kv1
-                    b0 = b0 + qRot.get(q1Base + d) * kv0
-                    b1 = b1 + qRot.get(q1Base + d + 1) * kv1
-                    c0 = c0 + qRot.get(q2Base + d) * kv0
-                    c1 = c1 + qRot.get(q2Base + d + 1) * kv1
-                    e0 = e0 + qRot.get(q3Base + d) * kv0
-                    e1 = e1 + qRot.get(q3Base + d + 1) * kv1
-                    d = d + 2
-                )
-                while d < hDim do (
-                    def kv = kp.get(kOff + d)
-                    a0 = a0 + qRot.get(q0Base + d) * kv
-                    b0 = b0 + qRot.get(q1Base + d) * kv
-                    c0 = c0 + qRot.get(q2Base + d) * kv
-                    e0 = e0 + qRot.get(q3Base + d) * kv
-                    d = d + 1
-                )
-                scores.set(j, (a0 + a1) * scale)
-                scores.set(tk + j, (b0 + b1) * scale)
-                scores.set(2 * tk + j, (c0 + c1) * scale)
-                scores.set(3 * tk + j, (e0 + e1) * scale)
-            )
-        ) else (
-            for j in 0..<tk do (
-                def kOff = (slot + j) * hDim
-                for g in 0..<groupSize do (
-                    def qBase = qGroupBase + g * hDim
-                    var s0v = 0.0f
-                    var s1v = 0.0f
-                    var s2v = 0.0f
-                    var s3v = 0.0f
-                    var d = 0
-                    while d + 3 < hDim do (
-                        s0v = s0v + qRot.get(qBase + d) * kp.get(kOff + d)
-                        s1v = s1v + qRot.get(qBase + d + 1) * kp.get(kOff + d + 1)
-                        s2v = s2v + qRot.get(qBase + d + 2) * kp.get(kOff + d + 2)
-                        s3v = s3v + qRot.get(qBase + d + 3) * kp.get(kOff + d + 3)
-                        d = d + 4
-                    )
-                    while d < hDim do (
-                        s0v = s0v + qRot.get(qBase + d) * kp.get(kOff + d)
-                        d = d + 1
-                    )
-                    scores.set(g * tk + j, ((s0v + s1v) + (s2v + s3v)) * scale)
-                )
-            )
-        )
-        for g in 0..<groupSize do (
-            def sOff = g * tk
-            var tileMax = GQA_MIN_SCORE
-            for j in 0..<tk do (
-                def sc = scores.get(sOff + j)
-                if sc > tileMax then (tileMax = sc)
-            )
-            def mOld = mRun.get(g)
-            def mNew = if tileMax > mOld then (tileMax) else (mOld)
-            def alpha = fastExpF(mOld - mNew)
-            var lTile = 0.0f
-            for j in 0..<tk do (
-                def pVal = fastExpF(scores.get(sOff + j) - mNew)
-                scores.set(sOff + j, pVal)
-                lTile = lTile + pVal
-            )
-            lRun.set(g, lRun.get(g) * alpha + lTile)
-            mRun.set(g, mNew)
-            def aOff = g * hDim
-            if alpha != 1.0f then (
-                var d = 0
-                while d < hDim do (
-                    acc.set(aOff + d, acc.get(aOff + d) * alpha)
-                    d = d + 1
-                )
-            )
-            var j = 0
-            while j + 3 < tk do (
-                def p0 = scores.get(sOff + j)
-                def p1 = scores.get(sOff + j + 1)
-                def p2 = scores.get(sOff + j + 2)
-                def p3 = scores.get(sOff + j + 3)
-                def v0 = (slot + j) * hDim
-                def v1 = (slot + j + 1) * hDim
-                def v2 = (slot + j + 2) * hDim
-                def v3 = (slot + j + 3) * hDim
-                var d = 0
-                while d < hDim do (
-                    acc.set(
-                        aOff + d,
-                        acc.get(aOff + d) + p0 * vp.get(v0 + d) + p1 * vp.get(v1 + d) +
-                            p2 * vp.get(v2 + d) + p3 * vp.get(v3 + d)
-                    )
-                    d = d + 1
-                )
-                j = j + 4
-            )
-            while j < tk do (
-                def w = scores.get(sOff + j)
-                def vOff = (slot + j) * hDim
-                var d = 0
-                while d < hDim do (
-                    acc.set(aOff + d, acc.get(aOff + d) + w * vp.get(vOff + d))
-                    d = d + 1
-                )
-                j = j + 1
-            )
-        )
-        slot = slotEnd
-    )
-    null
-)
-
-# KV-head-grouped FlashAttention-style tiled GQA for decode (batch == 1, BIP076-D7):
-# Processes all `groupSize` query heads sharing KV head `kh` together so each K/V page
-# is loaded once into L1/L2 without allocating kTile or scores[seqLen].
-def computeDecodeGroupTiled = fn threadsafe (
-    qRot: array of float,
-    kh: int,
-    kPages: list of (shared array of float),
-    vPages: list of (shared array of float),
-    kTail: array of float,
-    vTail: array of float,
-    tailStart: int,
-    startPos: int,
-    endPos: int,
-    groupSize: int,
-    hDim: int,
-    scale: float,
-    outArr: mut array of float,
-    outBase: int
-): void -> (
-    def h0 = kh * groupSize
-    def qGroupBase = h0 * hDim
-    def scores = array of float (groupSize * GQA_DECODE_TILE_K)
-    def mRun = array of float (groupSize)
-    def lRun = array of float (groupSize)
-    for g in 0..<groupSize do (
-        mRun.set(g, GQA_MIN_SCORE)
-    )
-    def acc = array of float (groupSize * hDim)
-    def firstPage = startPos // KV_PAGE_SIZE
-    def lastFullPage = (tailStart // KV_PAGE_SIZE) - 1
-    def lastPage = endPos // KV_PAGE_SIZE
-    var p = firstPage
-    while p <= lastPage do (
-        def kp: array of float = if p <= lastFullPage then (kPages.get(p)) else (kTail)
-        def vp: array of float = if p <= lastFullPage then (vPages.get(p)) else (vTail)
-        def pStart = p * KV_PAGE_SIZE
-        def s0 = if p == firstPage then (startPos - pStart) else (0)
-        def sEnd = if p == lastPage then (endPos - pStart + 1) else (KV_PAGE_SIZE)
-        computeDecodePageTiled(
-            qRot,
-            qGroupBase,
-            kp,
-            vp,
-            s0,
-            sEnd,
-            groupSize,
-            hDim,
-            scale,
-            scores,
-            mRun,
-            lRun,
-            acc
-        )
-        p = p + 1
-    )
-    for g in 0..<groupSize do (
-        def invL = 1.0f / lRun.get(g)
-        def aOff = g * hDim
-        def oOff = outBase + aOff
+    def hDim = head.size()
+    def meanSq = head.dot(head) / float(hDim)
+    def inv = float(1.0 / math.sqrt(double(meanSq) + double(eps)))
+    if addsOne then (
         for d in 0..<hDim do (
-            outArr.set(oOff + d, acc.get(aOff + d) * invL)
-        )
-    )
-    null
-)
-
-# Partial unnormalized decode state [m(0..G), l(G..2G), acc(2G..2G+G*hDim)] for split-K parallel decode.
-def computeDecodeGroupPartial = fn threadsafe (
-    qRot: array of float,
-    kh: int,
-    kPages: list of (shared array of float),
-    vPages: list of (shared array of float),
-    kTail: array of float,
-    vTail: array of float,
-    tailStart: int,
-    startPos: int,
-    endPos: int,
-    groupSize: int,
-    hDim: int,
-    scale: float
-): shared array of float -> (
-    def h0 = kh * groupSize
-    def qGroupBase = h0 * hDim
-    def scores = array of float (groupSize * GQA_DECODE_TILE_K)
-    def mRun = array of float (groupSize)
-    def lRun = array of float (groupSize)
-    for g in 0..<groupSize do (
-        mRun.set(g, GQA_MIN_SCORE)
-    )
-    def acc = array of float (groupSize * hDim)
-    def firstPage = startPos // KV_PAGE_SIZE
-    def lastFullPage = (tailStart // KV_PAGE_SIZE) - 1
-    def lastPage = endPos // KV_PAGE_SIZE
-    var p = firstPage
-    while p <= lastPage do (
-        def kp: array of float = if p <= lastFullPage then (kPages.get(p)) else (kTail)
-        def vp: array of float = if p <= lastFullPage then (vPages.get(p)) else (vTail)
-        def pStart = p * KV_PAGE_SIZE
-        def s0 = if p == firstPage then (startPos - pStart) else (0)
-        def sEnd = if p == lastPage then (endPos - pStart + 1) else (KV_PAGE_SIZE)
-        computeDecodePageTiled(
-            qRot,
-            qGroupBase,
-            kp,
-            vp,
-            s0,
-            sEnd,
-            groupSize,
-            hDim,
-            scale,
-            scores,
-            mRun,
-            lRun,
-            acc
-        )
-        p = p + 1
-    )
-    def out = array of float (2 * groupSize + groupSize * hDim)
-    for g in 0..<groupSize do (
-        out.set(g, mRun.get(g))
-        out.set(groupSize + g, lRun.get(g))
-    )
-    def aBase = 2 * groupSize
-    for i in 0..<(groupSize * hDim) do (
-        out.set(aBase + i, acc.get(i))
-    )
-    freeze(out)
-)
-
-export def computeLayerAttention = fn (
-    qRot: array of float,
-    cache: LayerKvCache,
-    startPos: int,
-    endPos: int,
-    nHeads: int,
-    groupSize: int,
-    hDim: int,
-    scale: float
-): mut unique array of float -> (
-    def nKv = nHeads // groupSize
-    def seqLen = endPos - startPos + 1
-    def attnOutArr = array of float (nHeads * hDim)
-    if seqLen < KV_PAGE_SIZE then (
-        def tailLen = cache.count % KV_PAGE_SIZE
-        def tailStart = cache.count - tailLen
-        for kh in 0..<nKv do (
-            computeDecodeGroupTiled(
-                qRot,
-                kh,
-                cache.kPages.get(kh),
-                cache.vPages.get(kh),
-                cache.kTails.get(kh),
-                cache.vTails.get(kh),
-                tailStart,
-                startPos,
-                endPos,
-                groupSize,
-                hDim,
-                scale,
-                attnOutArr,
-                kh * groupSize * hDim
-            )
-        )
-        return attnOutArr
-    )
-    def snaps = cache.snapshotHeads()
-    def qCopy = array of float (nHeads * hDim)
-    for i in 0..<(nHeads * hDim) do (qCopy.set(i, qRot.get(i)))
-    def qShared = freeze(qCopy)
-    def groupElems = groupSize * hDim
-    def nChunks = if seqLen >= 256 and nKv <= 4 then (4) else if seqLen >= 256 and nKv <= 8 then (2) else (1)
-    if nChunks == 1 then (
-        def groupOuts = par.map(0..<nKv, fn threadsafe (kh: int): shared array of float -> (
-            def snap = snaps.get(kh)
-            def gOut = array of float (groupElems)
-            computeDecodeGroupTiled(
-                qShared,
-                kh,
-                snap.kPages,
-                snap.vPages,
-                snap.kTail,
-                snap.vTail,
-                snap.tailStart,
-                startPos,
-                endPos,
-                groupSize,
-                hDim,
-                scale,
-                gOut,
-                0
-            )
-            freeze(gOut)
-        ))
-        for kh in 0..<nKv do (
-            def go = groupOuts.get(kh)
-            def dstBase = kh * groupElems
-            for i in 0..<groupElems do (
-                attnOutArr.set(dstBase + i, go.get(i))
-            )
-        )
-        return attnOutArr
-    )
-    def totalTasks = nKv * nChunks
-    def chunkOuts = par.map(0..<totalTasks, fn threadsafe (task: int): shared array of float -> (
-        def kh = task // nChunks
-        def c = task - kh * nChunks
-        def cStart = startPos + (c * seqLen) // nChunks
-        def cEnd = startPos + ((c + 1) * seqLen) // nChunks - 1
-        def snap = snaps.get(kh)
-        computeDecodeGroupPartial(
-            qShared,
-            kh,
-            snap.kPages,
-            snap.vPages,
-            snap.kTail,
-            snap.vTail,
-            snap.tailStart,
-            cStart,
-            cEnd,
-            groupSize,
-            hDim,
-            scale
-        )
-    ))
-    for kh in 0..<nKv do (
-        def khOutBase = kh * groupElems
-        for g in 0..<groupSize do (
-            var mMerged = GQA_MIN_SCORE
-            for c in 0..<nChunks do (
-                def mc = chunkOuts.get(kh * nChunks + c).get(g)
-                if mc > mMerged then (mMerged = mc)
-            )
-            var lMerged = 0.0f
-            def outBase = khOutBase + g * hDim
-            def aOff = 2 * groupSize + g * hDim
-            for c in 0..<nChunks do (
-                def co = chunkOuts.get(kh * nChunks + c)
-                def w = fastExpF(co.get(g) - mMerged)
-                lMerged = lMerged + co.get(groupSize + g) * w
-                var d = 0
-                if c == 0 then (
-                    while d < hDim do (
-                        attnOutArr.set(outBase + d, co.get(aOff + d) * w)
-                        d = d + 1
-                    )
-                ) else (
-                    while d < hDim do (
-                        attnOutArr.set(outBase + d, attnOutArr.get(outBase + d) + co.get(aOff + d) * w)
-                        d = d + 1
-                    )
-                )
-            )
-            def invL = 1.0f / lMerged
-            var d = 0
-            while d < hDim do (
-                attnOutArr.set(outBase + d, attnOutArr.get(outBase + d) * invL)
-                d = d + 1
-            )
-        )
-    )
-    attnOutArr
-)
-
-# Typed prefill Q*K^T helper (4-way d unrolled, while-loop inner vectorization, zero checkcast "[F").
-def prefillQkTile = fn threadsafe (
-    qTile: array of float,
-    kp: array of float,
-    slot: int,
-    tk: int,
-    wTotal: int,
-    hDim: int,
-    scores: mut array of float
-): void -> (
-    var d = 0
-    if hDim >= 4 then (
-        def q1 = wTotal
-        def q2 = 2 * wTotal
-        def q3 = 3 * wTotal
-        for j in 0..<tk do (
-            def kOff = (slot + j) * hDim
-            def k0 = kp.get(kOff)
-            def k1 = kp.get(kOff + 1)
-            def k2 = kp.get(kOff + 2)
-            def k3 = kp.get(kOff + 3)
-            def sOff = j * wTotal
-            var w = 0
-            while w < wTotal do (
-                scores.set(
-                    sOff + w,
-                    k0 * qTile.get(w) + k1 * qTile.get(q1 + w) + k2 * qTile.get(q2 + w) +
-                        k3 * qTile.get(q3 + w)
-                )
-                w = w + 1
-            )
-        )
-        d = 4
-        while d + 3 < hDim do (
-            def qd0 = d * wTotal
-            def qd1 = (d + 1) * wTotal
-            def qd2 = (d + 2) * wTotal
-            def qd3 = (d + 3) * wTotal
-            for j in 0..<tk do (
-                def kOff = (slot + j) * hDim + d
-                def k0 = kp.get(kOff)
-                def k1 = kp.get(kOff + 1)
-                def k2 = kp.get(kOff + 2)
-                def k3 = kp.get(kOff + 3)
-                def sOff = j * wTotal
-                var w = 0
-                while w < wTotal do (
-                    scores.set(
-                        sOff + w,
-                        scores.get(sOff + w) + k0 * qTile.get(qd0 + w) +
-                            k1 * qTile.get(qd1 + w) + k2 * qTile.get(qd2 + w) +
-                            k3 * qTile.get(qd3 + w)
-                    )
-                    w = w + 1
-                )
-            )
-            d = d + 4
+            head.at(d) = head.at(d) * inv * (w.get(d) + 1.0f)
         )
     ) else (
-        for j in 0..<tk do (
-            def kd = kp.get((slot + j) * hDim)
-            def sOff = j * wTotal
-            var w = 0
-            while w < wTotal do (
-                scores.set(sOff + w, kd * qTile.get(w))
-                w = w + 1
-            )
+        for d in 0..<hDim do (
+            head.at(d) = head.at(d) * inv * w.get(d)
         )
-        d = 1
     )
-    while d < hDim do (
-        def qOff = d * wTotal
-        for j in 0..<tk do (
-            def kd = kp.get((slot + j) * hDim + d)
-            def sOff = j * wTotal
-            var w = 0
-            while w < wTotal do (
-                scores.set(sOff + w, scores.get(sOff + w) + kd * qTile.get(qOff + w))
-                w = w + 1
-            )
-        )
-        d = d + 1
-    )
-    null
 )
 
-# Typed prefill online-softmax tile helper (branchless math.max + fastExpF).
-def prefillSoftmaxTile = fn threadsafe (
-    tk: int,
-    wTotal: int,
-    scores: mut array of float,
-    mRun: mut array of float,
-    lRun: mut array of float,
-    mNew: mut array of float,
-    alpha: mut array of float,
-    lTile: mut array of float
+# Single unified RoPE helper for both GGML interleaved and NEOX split-half layouts.
+# Specialized automatically at -O2 by HirConstClonePass (BIP078-D4) when called with constant bool.
+def rotateHead = fn threadsafe (
+    dst: mut slice of float,
+    cos: slice of float,
+    sin: slice of float,
+    interleaved: bool
 ): void -> (
-    var w = 0
-    while w < wTotal do (
-        mNew.set(w, mRun.get(w))
-        w = w + 1
-    )
-    for j in 0..<tk do (
-        def sOff = j * wTotal
-        w = 0
-        while w < wTotal do (
-            mNew.set(w, math.max(mNew.get(w), scores.get(sOff + w)))
-            w = w + 1
+    def half = cos.size()
+    if interleaved then (
+        for i in 0..<half do (
+            def cs = cos.at(i)
+            def sn = sin.at(i)
+            def x0 = dst.at(2 * i)
+            def x1 = dst.at(2 * i + 1)
+            dst.at(2 * i) = x0 * cs - x1 * sn
+            dst.at(2 * i + 1) = x0 * sn + x1 * cs
+        )
+    ) else (
+        for i in 0..<half do (
+            def cs = cos.at(i)
+            def sn = sin.at(i)
+            def x0 = dst.at(i)
+            def x1 = dst.at(i + half)
+            dst.at(i) = x0 * cs - x1 * sn
+            dst.at(i + half) = x0 * sn + x1 * cs
         )
     )
-    w = 0
-    while w < wTotal do (
-        alpha.set(w, fastExpF(mRun.get(w) - mNew.get(w)))
-        lTile.set(w, 0.0f)
-        w = w + 1
-    )
-    for j in 0..<tk do (
-        def sOff = j * wTotal
-        w = 0
-        while w < wTotal do (
-            def pv = fastExpF(scores.get(sOff + w) - mNew.get(w))
-            scores.set(sOff + w, pv)
-            lTile.set(w, lTile.get(w) + pv)
-            w = w + 1
-        )
-    )
-    w = 0
-    while w < wTotal do (
-        lRun.set(w, lRun.get(w) * alpha.get(w) + lTile.get(w))
-        mRun.set(w, mNew.get(w))
-        w = w + 1
-    )
-    null
 )
 
-# Typed prefill P*V accumulation helper (4-key unrolled, while-loop inner vectorization).
-def prefillPvTile = fn threadsafe (
-    vp: array of float,
-    slot: int,
-    tk: int,
-    wTotal: int,
-    hDim: int,
-    scores: array of float,
-    alpha: array of float,
-    acc: mut array of float
+def rotateHeadDispatch = fn threadsafe (
+    dst: mut slice of float,
+    cos: slice of float,
+    sin: slice of float,
+    interleaved: bool
 ): void -> (
-    for w in 0..<wTotal do (
-        def al = alpha.get(w)
-        if al != 1.0f then (
-            def aOff = w * hDim
-            var d = 0
-            while d < hDim do (
-                acc.set(aOff + d, acc.get(aOff + d) * al)
-                d = d + 1
-            )
-        )
+    if interleaved then (
+        rotateHead(dst, cos, sin, true)
+    ) else (
+        rotateHead(dst, cos, sin, false)
     )
-    var j = 0
-    while j + 3 < tk do (
-        def v0 = (slot + j) * hDim
-        def v1 = (slot + j + 1) * hDim
-        def v2 = (slot + j + 2) * hDim
-        def v3 = (slot + j + 3) * hDim
-        def s0 = j * wTotal
-        def s1 = (j + 1) * wTotal
-        def s2 = (j + 2) * wTotal
-        def s3 = (j + 3) * wTotal
-        for w in 0..<wTotal do (
-            def p0 = scores.get(s0 + w)
-            def p1 = scores.get(s1 + w)
-            def p2 = scores.get(s2 + w)
-            def p3 = scores.get(s3 + w)
-            def aOff = w * hDim
-            var d = 0
-            while d < hDim do (
-                acc.set(
-                    aOff + d,
-                    acc.get(aOff + d) + p0 * vp.get(v0 + d) + p1 * vp.get(v1 + d) +
-                        p2 * vp.get(v2 + d) + p3 * vp.get(v3 + d)
-                )
-                d = d + 1
-            )
-        )
-        j = j + 4
-    )
-    while j < tk do (
-        def vOff = (slot + j) * hDim
-        def sOff = j * wTotal
-        for w in 0..<wTotal do (
-            def pw = scores.get(sOff + w)
-            def aOff = w * hDim
-            var d = 0
-            while d < hDim do (
-                acc.set(aOff + d, acc.get(aOff + d) + pw * vp.get(vOff + d))
-                d = d + 1
-            )
-        )
-        j = j + 1
-    )
-    null
 )
 
-# Small typed helper for fully-unmasked prefill key tiles (zero checkcast "[F", zero ArraySupport.fill).
-def computePrefillFullTile = fn threadsafe (
-    qTile: array of float,
-    kp: array of float,
-    vp: array of float,
-    slot: int,
-    tk: int,
-    wTotal: int,
-    hDim: int,
-    scores: mut array of float,
-    mRun: mut array of float,
-    lRun: mut array of float,
-    mNew: mut array of float,
-    alpha: mut array of float,
-    lTile: mut array of float,
-    acc: mut array of float
-): void -> (
-    prefillQkTile(qTile, kp, slot, tk, wTotal, hDim, scores)
-    prefillSoftmaxTile(tk, wTotal, scores, mRun, lRun, mNew, alpha, lTile)
-    prefillPvTile(vp, slot, tk, wTotal, hDim, scores, alpha, acc)
-    null
+def buildTrigTables = fn (
+    pos: int,
+    invFreq: array of double
+): tuple of (shared array of float, shared array of float) -> (
+    def half = invFreq.size()
+    def cosArr = array of float (half)
+    def sinArr = array of float (half)
+    for i in 0..<half do (
+        def angle = double(pos) * invFreq.at(i)
+        cosArr.at(i) = float(math.cos(angle))
+        sinArr.at(i) = float(math.sin(angle))
+    )
+    tuple(freeze(cosArr), freeze(sinArr))
 )
 
-# Small typed helper for causal/sliding-window boundary prefill tiles (zero checkcast "[F", zero fill).
-def computePrefillMaskedTile = fn threadsafe (
-    qTile: array of float,
-    kp: array of float,
-    vp: array of float,
-    slot: int,
-    tk: int,
-    wTotal: int,
-    hDim: int,
-    startPos: int,
-    mStart: int,
-    mCount: int,
-    groupSize: int,
-    win: int,
-    tilePosStart: int,
-    tilePosEnd: int,
-    scores: mut array of float,
-    mRun: mut array of float,
-    lRun: mut array of float,
-    acc: mut array of float
-): void -> (
-    prefillQkTile(qTile, kp, slot, tk, wTotal, hDim, scores)
-    for mLocal in 0..<mCount do (
-        def pos = startPos + mStart + mLocal
-        def mWin = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
-        def jStart = if mWin > tilePosStart then (mWin - tilePosStart) else (0)
-        def jEnd = if pos < tilePosEnd then (pos - tilePosStart + 1) else (tk)
-        if jStart < jEnd then (
-            for g in 0..<groupSize do (
-                def w = mLocal * groupSize + g
-                var tMax = GQA_MIN_SCORE
-                for j in jStart..<jEnd do (
-                    def sc = scores.get(j * wTotal + w)
-                    if sc > tMax then (tMax = sc)
-                )
-                def mOld = mRun.get(w)
-                def mN = if tMax > mOld then (tMax) else (mOld)
-                def al = fastExpF(mOld - mN)
-                var lT = 0.0f
-                for j in jStart..<jEnd do (
-                    def idx = j * wTotal + w
-                    def pv = fastExpF(scores.get(idx) - mN)
-                    scores.set(idx, pv)
-                    lT = lT + pv
-                )
-                lRun.set(w, lRun.get(w) * al + lT)
-                mRun.set(w, mN)
-                def aOff = w * hDim
-                if al != 1.0f then (
-                    for d in 0..<hDim do (
-                        acc.set(aOff + d, acc.get(aOff + d) * al)
-                    )
-                )
-                for j in jStart..<jEnd do (
-                    def pw = scores.get(j * wTotal + w)
-                    def vOff = (slot + j) * hDim
-                    for d in 0..<hDim do (
-                        acc.set(aOff + d, acc.get(aOff + d) + pw * vp.get(vOff + d))
-                    )
-                )
-            )
-        )
-    )
-    null
-)
-
-# KV-head-grouped FlashAttention-style tiled causal GQA for a block of `mCount` query tokens
-# sharing KV head `kh` (BIP076-D7): packs Q_tile[d, w] once and delegates to small typed helpers.
-def computePrefillGroupBlockTiled = fn threadsafe (
-    qAll: shared array of float,
-    kh: int,
-    mStart: int,
-    mCount: int,
-    nHeads: int,
-    groupSize: int,
-    snap: KvHeadSnapshot,
-    startPos: int,
-    win: int,
-    hDim: int,
-    scale: float
-): shared array of float -> (
-    def wTotal = mCount * groupSize
-    def h0 = kh * groupSize
-    def qTile = array of float (hDim * wTotal)
-    for mLocal in 0..<mCount do (
-        def qmBase = ((mStart + mLocal) * nHeads + h0) * hDim
-        def wBase = mLocal * groupSize
-        for g in 0..<groupSize do (
-            def qhBase = qmBase + g * hDim
-            def w = wBase + g
-            for d in 0..<hDim do (
-                qTile.set(d * wTotal + w, qAll.get(qhBase + d) * scale)
-            )
-        )
-    )
-
-    def scores = array of float (GQA_PREFILL_TILE_K * wTotal)
-    def mRun = array of float (wTotal)
-    def lRun = array of float (wTotal)
-    def mNew = array of float (wTotal)
-    def alpha = array of float (wTotal)
-    def lTile = array of float (wTotal)
-    for w in 0..<wTotal do (
-        mRun.set(w, GQA_MIN_SCORE)
-    )
-    def acc = array of float (wTotal * hDim)
-
-    def minPos = startPos + mStart
-    def maxPos = startPos + mStart + mCount - 1
-    def minWinStart = if win > 0 and minPos - win + 1 > 0 then (minPos - win + 1) else (0)
-    def maxWinStart = if win > 0 and maxPos - win + 1 > 0 then (maxPos - win + 1) else (0)
-    def firstPage = minWinStart // KV_PAGE_SIZE
-    def lastPage = maxPos // KV_PAGE_SIZE
-    def lastFullPage = (snap.tailStart // KV_PAGE_SIZE) - 1
-
-    var p = firstPage
-    while p <= lastPage do (
-        def kp: array of float = if p <= lastFullPage then (snap.kPages.get(p)) else (snap.kTail)
-        def vp: array of float = if p <= lastFullPage then (snap.vPages.get(p)) else (snap.vTail)
-        def pStart = p * KV_PAGE_SIZE
-        def s0 = if p == firstPage then (minWinStart - pStart) else (0)
-        def sEnd = if p == lastPage then (maxPos - pStart + 1) else (KV_PAGE_SIZE)
-        var slot = s0
-        while slot < sEnd do (
-            def slotEnd = if slot + GQA_PREFILL_TILE_K <= sEnd then (slot + GQA_PREFILL_TILE_K) else (sEnd)
-            def tk = slotEnd - slot
-            def tilePosStart = pStart + slot
-            def tilePosEnd = pStart + slotEnd - 1
-            def allValid = tilePosEnd <= minPos and (win <= 0 or tilePosStart >= maxWinStart)
-            if allValid then (
-                computePrefillFullTile(
-                    qTile,
-                    kp,
-                    vp,
-                    slot,
-                    tk,
-                    wTotal,
-                    hDim,
-                    scores,
-                    mRun,
-                    lRun,
-                    mNew,
-                    alpha,
-                    lTile,
-                    acc
-                )
-            ) else (
-                computePrefillMaskedTile(
-                    qTile,
-                    kp,
-                    vp,
-                    slot,
-                    tk,
-                    wTotal,
-                    hDim,
-                    startPos,
-                    mStart,
-                    mCount,
-                    groupSize,
-                    win,
-                    tilePosStart,
-                    tilePosEnd,
-                    scores,
-                    mRun,
-                    lRun,
-                    acc
-                )
-            )
-            slot = slotEnd
-        )
-        p = p + 1
-    )
-
-    def blockOut = array of float (groupSize * hDim * mCount)
-    for mLocal in 0..<mCount do (
-        for g in 0..<groupSize do (
-            def w = mLocal * groupSize + g
-            def invL = 1.0f / lRun.get(w)
-            def aOff = w * hDim
-            def gOff = g * hDim * mCount + mLocal
-            for d in 0..<hDim do (
-                blockOut.set(gOff + d * mCount, acc.get(aOff + d) * invL)
-            )
-        )
-    )
-    freeze(blockOut)
-)
-
-export def computePrefillAttention = fn (
-    qShared: shared array of float,
-    cache: LayerKvCache,
+def buildBatchTrigTables = fn (
     startPos: int,
     batch: int,
-    nHeads: int,
-    nKv: int,
-    hDim: int,
-    win: int,
-    scale: float
-): mut unique array of float -> (
-    def groupSize = nHeads // nKv
-    def bq = if groupSize >= 16 then (2) else if groupSize >= 8 then (4) else (8)
-    def nMBlocks = (batch + bq - 1) // bq
-    def totalTasks = nKv * nMBlocks
-    def snaps = cache.snapshotHeads()
-    def blockOuts = par.map(0..<totalTasks, fn threadsafe (task: int): shared array of float -> (
-        def kh = task // nMBlocks
-        def mBlock = task - kh * nMBlocks
-        def mStart = mBlock * bq
-        def mEnd = if mStart + bq <= batch then (mStart + bq) else (batch)
-        computePrefillGroupBlockTiled(
-            qShared,
-            kh,
-            mStart,
-            mEnd - mStart,
-            nHeads,
-            groupSize,
-            snaps.get(kh),
-            startPos,
-            win,
-            hDim,
-            scale
-        )
-    ))
-    def attnMatBuf = array of float (nHeads * hDim * batch)
-    for kh in 0..<nKv do (
-        def h0 = kh * groupSize
-        for mBlock in 0..<nMBlocks do (
-            def bOut = blockOuts.get(kh * nMBlocks + mBlock)
-            def mStart = mBlock * bq
-            def mEnd = if mStart + bq <= batch then (mStart + bq) else (batch)
-            def mCount = mEnd - mStart
-            for g in 0..<groupSize do (
-                def hBase = (h0 + g) * hDim
-                def gBase = g * hDim * mCount
-                for d in 0..<hDim do (
-                    def dstBase = (hBase + d) * batch + mStart
-                    def srcBase = gBase + d * mCount
-                    for mLocal in 0..<mCount do (
-                        attnMatBuf.set(dstBase + mLocal, bOut.get(srcBase + mLocal))
-                    )
-                )
-            )
+    invFreq: array of double
+): tuple of (shared array of float, shared array of float) -> (
+    def half = invFreq.size()
+    def cosArr = array of float (batch * half)
+    def sinArr = array of float (batch * half)
+    for m in 0..<batch do (
+        def pos = startPos + m
+        def off = m * half
+        for i in 0..<half do (
+            def angle = double(pos) * invFreq.at(i)
+            cosArr.at(off + i) = float(math.cos(angle))
+            sinArr.at(off + i) = float(math.sin(angle))
         )
     )
-    attnMatBuf
+    tuple(freeze(cosArr), freeze(sinArr))
 )
 
 export def runForwardStep = fn (
     model: TransformerModel,
     tokenId: int,
     pos: int,
-    kvCaches: mut list of (mut LayerKvCache),
+    kvCaches: mut list of (mut kv.LayerKvCache),
     computeLogits: bool = true
 ): shared tensor of (float, dyn) -> (
     def cfg = model.config
@@ -1242,7 +329,6 @@ export def runForwardStep = fn (
     def nHeads = cfg.numHeads
     def nKv = cfg.numKvHeads
     def hDim = cfg.headDim
-    def half = hDim // 2
     def groupSize = nHeads // nKv
 
     # 1. Materialize dense token embedding row (+ Gemma sqrt(D) scaling when enabled)
@@ -1251,111 +337,70 @@ export def runForwardStep = fn (
         x = x * float(math.sqrt(double(dModel)))
     )
 
-    # Precompute cos/sin tables for this position (reused across all layers & heads)
-    def localCos = array of float (half)
-    def localSin = array of float (half)
-    def globalCos = array of float (half)
-    def globalSin = array of float (half)
-    for i in 0..<half do (
-        def aLoc = double(pos) * model.localInvFreq.get(i)
-        localCos.set(i, float(math.cos(aLoc)))
-        localSin.set(i, float(math.sin(aLoc)))
-        def aGlob = double(pos) * model.globalInvFreq.get(i)
-        globalCos.set(i, float(math.cos(aGlob)))
-        globalSin.set(i, float(math.sin(aGlob)))
-    )
+    # Precompute cos/sin tables once (reusing global table when localRopeTheta == globalRopeTheta)
+    def (globalCos, globalSin) = buildTrigTables(pos, model.globalInvFreq)
+    def (localCos, localSin) = if cfg.localRopeTheta == cfg.globalRopeTheta then (
+        tuple(globalCos, globalSin)
+    ) else (buildTrigTables(pos, model.localInvFreq))
 
     # 2. Transformer layers (quantized GEMV + RoPE + paged parallel GQA + SwiGLU/GeGLU)
     def qRot = array of float (nHeads * hDim)
     def scale = float(1.0 / math.sqrt(double(hDim)))
-    def slot = pos % KV_PAGE_SIZE
+    def slot = pos % kv.KV_PAGE_SIZE
     def dstBase = slot * hDim
 
     for l in 0..<cfg.numLayers do (
-        def lw = model.layers.get(l)
+        def lw = model.layers.at(l)
         def xNorm = applyNorm(x, lw.attnNorm, cfg.rmsEps, cfg.rmsAddsOne)
         var qFlat = lw.wq.matmul(xNorm)
         var kFlat = lw.wk.matmul(xNorm)
         var vFlat = lw.wv.matmul(xNorm)
-        if lw.bq != null then (qFlat = qFlat + lw.bq!)
-        if lw.bk != null then (kFlat = kFlat + lw.bk!)
-        if lw.bv != null then (vFlat = vFlat + lw.bv!)
+        if lw.bq != null then (qFlat = qFlat + lw.bq)
+        if lw.bk != null then (kFlat = kFlat + lw.bk)
+        if lw.bv != null then (vFlat = vFlat + lw.bv)
 
-        def cosArr = if lw.isGlobal then (globalCos) else (localCos)
-        def sinArr = if lw.isGlobal then (globalSin) else (localSin)
-        def cache = kvCaches.get(l)
+        def cosSlice = (if lw.isGlobal then (globalCos) else (localCos)).asSlice()
+        def sinSlice = (if lw.isGlobal then (globalSin) else (localSin)).asSlice()
+        def cache = kvCaches.at(l)
 
-        # Rotate K and store K, V into head-major paged KV cache
-        if cfg.interleavedRope then (
-            for kh in 0..<nKv do (
-                def srcBase = kh * hDim
-                def kt = cache.kTails.get(kh)
-                def vt = cache.vTails.get(kh)
-                for i in 0..<half do (
-                    def cs = cosArr.get(i)
-                    def sn = sinArr.get(i)
-                    def k0 = kFlat.get(srcBase + 2 * i)
-                    def k1 = kFlat.get(srcBase + 2 * i + 1)
-                    kt.set(dstBase + 2 * i, k0 * cs - k1 * sn)
-                    kt.set(dstBase + 2 * i + 1, k0 * sn + k1 * cs)
-                )
-                for d in 0..<hDim do (
-                    vt.set(dstBase + d, vFlat.get(srcBase + d))
-                )
+        # Copy + optional QK-norm + RoPE directly into head-major paged KV cache and qRot
+        for kh in 0..<nKv do (
+            def srcBase = kh * hDim
+            def ktSlice = cache.kTails.at(kh).sliceLenMut(dstBase, hDim)
+            def vtSlice = cache.vTails.at(kh).sliceLenMut(dstBase, hDim)
+            for d in 0..<hDim do (
+                ktSlice.at(d) = kFlat.get(srcBase + d)
+                vtSlice.at(d) = vFlat.get(srcBase + d)
             )
-            for h in 0..<nHeads do (
-                def hBase = h * hDim
-                for i in 0..<half do (
-                    def cs = cosArr.get(i)
-                    def sn = sinArr.get(i)
-                    def q0 = qFlat.get(hBase + 2 * i)
-                    def q1 = qFlat.get(hBase + 2 * i + 1)
-                    qRot.set(hBase + 2 * i, q0 * cs - q1 * sn)
-                    qRot.set(hBase + 2 * i + 1, q0 * sn + q1 * cs)
-                )
+            if lw.kNorm != null then (
+                applyHeadRmsNorm(ktSlice, lw.kNorm, cfg.rmsEps, cfg.rmsAddsOne)
             )
-        ) else (
-            for kh in 0..<nKv do (
-                def srcBase = kh * hDim
-                def kt = cache.kTails.get(kh)
-                def vt = cache.vTails.get(kh)
-                for i in 0..<half do (
-                    def cs = cosArr.get(i)
-                    def sn = sinArr.get(i)
-                    def k0 = kFlat.get(srcBase + i)
-                    def k1 = kFlat.get(srcBase + i + half)
-                    kt.set(dstBase + i, k0 * cs - k1 * sn)
-                    kt.set(dstBase + i + half, k0 * sn + k1 * cs)
-                )
-                for d in 0..<hDim do (
-                    vt.set(dstBase + d, vFlat.get(srcBase + d))
-                )
+            rotateHeadDispatch(ktSlice, cosSlice, sinSlice, cfg.interleavedRope)
+        )
+        for h in 0..<nHeads do (
+            def hBase = h * hDim
+            def qSlice = qRot.sliceLenMut(hBase, hDim)
+            for d in 0..<hDim do (
+                qSlice.at(d) = qFlat.get(hBase + d)
             )
-            for h in 0..<nHeads do (
-                def hBase = h * hDim
-                for i in 0..<half do (
-                    def cs = cosArr.get(i)
-                    def sn = sinArr.get(i)
-                    def q0 = qFlat.get(hBase + i)
-                    def q1 = qFlat.get(hBase + i + half)
-                    qRot.set(hBase + i, q0 * cs - q1 * sn)
-                    qRot.set(hBase + i + half, q0 * sn + q1 * cs)
-                )
+            if lw.qNorm != null then (
+                applyHeadRmsNorm(qSlice, lw.qNorm, cfg.rmsEps, cfg.rmsAddsOne)
             )
+            rotateHeadDispatch(qSlice, cosSlice, sinSlice, cfg.interleavedRope)
         )
         cache.count = pos + 1
-        if cache.count % KV_PAGE_SIZE == 0 then (
+        if cache.count % kv.KV_PAGE_SIZE == 0 then (
             cache.commitFullPage()
         )
 
-        # Pure-Babble tiled FlashAttention GQA over [startPos..pos] (BIP076-D7)
+        # Pure-Babble zero-copy parallel FlashAttention GQA over [startPos..pos]
         def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
         def startPos = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
-        def attnOutArr = computeLayerAttention(qRot, cache, startPos, pos, nHeads, groupSize, hDim, scale)
+        def attnOutArr = attn.computeLayerAttention(qRot, cache, startPos, pos, nHeads, groupSize, hDim, scale)
         def attnVec = (tensor of (float, dyn)).fromUnique(move(attnOutArr))
         var attnProj = lw.wo.matmul(attnVec)
         if lw.postAttnNorm != null then (
-            attnProj = applyNorm(attnProj, lw.postAttnNorm!, cfg.rmsEps, cfg.rmsAddsOne)
+            attnProj = applyNorm(attnProj, lw.postAttnNorm, cfg.rmsEps, cfg.rmsAddsOne)
         )
         x = x + attnProj
 
@@ -1363,14 +408,10 @@ export def runForwardStep = fn (
         def ffnIn = applyNorm(x, lw.ffnNorm, cfg.rmsEps, cfg.rmsAddsOne)
         def gateRaw = lw.wGate.matmul(ffnIn)
         def upRaw = lw.wUp.matmul(ffnIn)
-        def gated = if cfg.useSilu then (
-            gateRaw.silu() * upRaw
-        ) else (
-            gateRaw.gelu() * upRaw
-        )
+        def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
         var ffnOut = lw.wDown.matmul(gated)
         if lw.postFfnNorm != null then (
-            ffnOut = applyNorm(ffnOut, lw.postFfnNorm!, cfg.rmsEps, cfg.rmsAddsOne)
+            ffnOut = applyNorm(ffnOut, lw.postFfnNorm, cfg.rmsEps, cfg.rmsAddsOne)
         )
         x = x + ffnOut
     )
@@ -1385,18 +426,18 @@ export def runForwardStep = fn (
 )
 
 # Batched prompt prefill: processes B prompt tokens simultaneously through [M, K] @ [K, B]
-# quantized GEMM kernels, reading each 4.6 GB weight tensor ONCE per batch instead of B times,
-# and only computing LM-head logits for the final prompt token when computeLastLogits is true.
+# quantized GEMM kernels, writes rotated Q/K/V directly via par.forEachChunkMut (zero per-head
+# ropeSlices allocations), and computes LM-head logits only for the final prompt token.
 export def runPrefillBatch = fn (
     model: TransformerModel,
     tokenIds: list of int,
     startPos: int,
-    kvCaches: mut list of (mut LayerKvCache),
+    kvCaches: mut list of (mut kv.LayerKvCache),
     computeLastLogits: bool
 ): shared tensor of (float, dyn) -> (
     def batch = tokenIds.size()
     if batch == 1 then (
-        return runForwardStep(model, tokenIds.get(0), startPos, kvCaches, computeLastLogits)
+        return runForwardStep(model, tokenIds.at(0), startPos, kvCaches, computeLastLogits)
     )
     def cfg = model.config
     def dModel = cfg.hiddenDim
@@ -1407,190 +448,132 @@ export def runPrefillBatch = fn (
     def scale = float(1.0 / math.sqrt(double(hDim)))
     def embScale = float(math.sqrt(double(dModel)))
 
-    # 1. Build [dModel, batch] activation matrix
+    # 1. Build [dModel, batch] activation matrix using shaped fromUnique (BIP077-D7)
     def xBuf = array of float (dModel * batch)
     for m in 0..<batch do (
-        def row = model.tokenEmbd.index(0, tokenIds.get(m)).contiguous()
+        def row = model.tokenEmbd.index(0, tokenIds.at(m)).contiguous()
         if cfg.scaleEmbeddings then (
             for r in 0..<dModel do (
-                xBuf.set(r * batch + m, row.get(r) * embScale)
+                xBuf.at(r * batch + m) = row.get(r) * embScale
             )
         ) else (
             for r in 0..<dModel do (
-                xBuf.set(r * batch + m, row.get(r))
+                xBuf.at(r * batch + m) = row.get(r)
             )
         )
     )
-    var xMat = (tensor of (float, dyn)).fromUnique(move(xBuf)).unfold(0, batch, batch)
+    var xMat = (tensor of (float, dyn, dyn)).fromUnique(move(xBuf), dModel, batch)
 
-    # Precompute RoPE cos/sin for every position in [startPos .. startPos + batch - 1]
-    def localCosBuf = array of float (batch * half)
-    def localSinBuf = array of float (batch * half)
-    def globalCosBuf = array of float (batch * half)
-    def globalSinBuf = array of float (batch * half)
-    for m in 0..<batch do (
-        def pos = startPos + m
-        def off = m * half
-        for i in 0..<half do (
-            def aLoc = double(pos) * model.localInvFreq.get(i)
-            localCosBuf.set(off + i, float(math.cos(aLoc)))
-            localSinBuf.set(off + i, float(math.sin(aLoc)))
-            def aGlob = double(pos) * model.globalInvFreq.get(i)
-            globalCosBuf.set(off + i, float(math.cos(aGlob)))
-            globalSinBuf.set(off + i, float(math.sin(aGlob)))
-        )
-    )
-    def localCos = freeze(localCosBuf)
-    def localSin = freeze(localSinBuf)
-    def globalCos = freeze(globalCosBuf)
-    def globalSin = freeze(globalSinBuf)
+    # Precompute RoPE cos/sin once (reusing global table when localRopeTheta == globalRopeTheta)
+    def (globalCos, globalSin) = buildBatchTrigTables(startPos, batch, model.globalInvFreq)
+    def (localCos, localSin) = if cfg.localRopeTheta == cfg.globalRopeTheta then (
+        tuple(globalCos, globalSin)
+    ) else (buildBatchTrigTables(startPos, batch, model.localInvFreq))
+
+    def qAll = array of float (batch * nHeads * hDim)
+    def kBatch = array of float (nKv * batch * hDim)
+    def vBatch = array of float (nKv * batch * hDim)
+    def kvBatchElems = batch * hDim
+    def qTokElems = nHeads * hDim
 
     for l in 0..<cfg.numLayers do (
-        def lw = model.layers.get(l)
+        def lw = model.layers.at(l)
         def xNorm = applyNormBatch(xMat, lw.attnNorm, cfg.rmsEps, cfg.rmsAddsOne)
         var qMat: shared tensor of (float, dyn, dyn) = lw.wq.matmul(xNorm)
         var kMat: shared tensor of (float, dyn, dyn) = lw.wk.matmul(xNorm)
         var vMat: shared tensor of (float, dyn, dyn) = lw.wv.matmul(xNorm)
-        if lw.bq != null then (qMat = addBiasBatch(qMat, lw.bq!))
-        if lw.bk != null then (kMat = addBiasBatch(kMat, lw.bk!))
-        if lw.bv != null then (vMat = addBiasBatch(vMat, lw.bv!))
+        if lw.bq != null then (qMat = addBiasBatch(qMat, lw.bq))
+        if lw.bk != null then (kMat = addBiasBatch(kMat, lw.bk))
+        if lw.bv != null then (vMat = addBiasBatch(vMat, lw.bv))
 
         def cosArr = if lw.isGlobal then (globalCos) else (localCos)
         def sinArr = if lw.isGlobal then (globalSin) else (localSin)
         def qRef = qMat
         def kRef = kMat
         def vRef = vMat
+        def qNormOpt = lw.qNorm
+        def kNormOpt = lw.kNorm
         def interleaved = cfg.interleavedRope
-        def kvBatchElems = batch * hDim
-        def ropeSlices = par.map(0..<(nKv + nHeads), fn threadsafe (idx: int): shared array of float -> (
-            if idx < nKv then (
-                def kh = idx
-                def srcBase = kh * hDim
-                def kvOut = array of float (2 * kvBatchElems)
-                if interleaved then (
-                    for m in 0..<batch do (
-                        def cOff = m * half
-                        def kDst = m * hDim
-                        def vDst = kvBatchElems + kDst
-                        for i in 0..<half do (
-                            def cs = cosArr.get(cOff + i)
-                            def sn = sinArr.get(cOff + i)
-                            def k0 = kRef.get(srcBase + 2 * i, m)
-                            def k1 = kRef.get(srcBase + 2 * i + 1, m)
-                            kvOut.set(kDst + 2 * i, k0 * cs - k1 * sn)
-                            kvOut.set(kDst + 2 * i + 1, k0 * sn + k1 * cs)
-                        )
-                        for d in 0..<hDim do (
-                            kvOut.set(vDst + d, vRef.get(srcBase + d, m))
-                        )
-                    )
-                ) else (
-                    for m in 0..<batch do (
-                        def cOff = m * half
-                        def kDst = m * hDim
-                        def vDst = kvBatchElems + kDst
-                        for i in 0..<half do (
-                            def cs = cosArr.get(cOff + i)
-                            def sn = sinArr.get(cOff + i)
-                            def k0 = kRef.get(srcBase + i, m)
-                            def k1 = kRef.get(srcBase + i + half, m)
-                            kvOut.set(kDst + i, k0 * cs - k1 * sn)
-                            kvOut.set(kDst + i + half, k0 * sn + k1 * cs)
-                        )
-                        for d in 0..<hDim do (
-                            kvOut.set(vDst + d, vRef.get(srcBase + d, m))
-                        )
-                    )
-                )
-                freeze(kvOut)
-            ) else (
-                def h = idx - nKv
+        def eps = cfg.rmsEps
+        def addsOne = cfg.rmsAddsOne
+
+        # Parallel RoPE directly into disjoint slices of qAll, kBatch, and vBatch
+        par.forEachChunkMut(qAll, qTokElems, fn threadsafe (m: int, qmSlice: mut slice of float): void -> (
+            def cosS = cosArr.sliceLen(m * half, half)
+            def sinS = sinArr.sliceLen(m * half, half)
+            for h in 0..<nHeads do (
                 def hBase = h * hDim
-                def qOut = array of float (kvBatchElems)
-                if interleaved then (
-                    for m in 0..<batch do (
-                        def cOff = m * half
-                        def qDst = m * hDim
-                        for i in 0..<half do (
-                            def cs = cosArr.get(cOff + i)
-                            def sn = sinArr.get(cOff + i)
-                            def q0 = qRef.get(hBase + 2 * i, m)
-                            def q1 = qRef.get(hBase + 2 * i + 1, m)
-                            qOut.set(qDst + 2 * i, q0 * cs - q1 * sn)
-                            qOut.set(qDst + 2 * i + 1, q0 * sn + q1 * cs)
-                        )
-                    )
-                ) else (
-                    for m in 0..<batch do (
-                        def cOff = m * half
-                        def qDst = m * hDim
-                        for i in 0..<half do (
-                            def cs = cosArr.get(cOff + i)
-                            def sn = sinArr.get(cOff + i)
-                            def q0 = qRef.get(hBase + i, m)
-                            def q1 = qRef.get(hBase + i + half, m)
-                            qOut.set(qDst + i, q0 * cs - q1 * sn)
-                            qOut.set(qDst + i + half, q0 * sn + q1 * cs)
-                        )
-                    )
+                def qHead = qmSlice.sliceLenMut(hBase, hDim)
+                for d in 0..<hDim do (
+                    qHead.at(d) = qRef.get(hBase + d, m)
                 )
-                freeze(qOut)
+                if qNormOpt != null then (
+                    applyHeadRmsNorm(qHead, qNormOpt, eps, addsOne)
+                )
+                rotateHeadDispatch(qHead, cosS, sinS, interleaved)
+            )
+        ))
+        par.forEachChunkMut(kBatch, kvBatchElems, fn threadsafe (kh: int, kHeadBuf: mut slice of float): void -> (
+            def srcBase = kh * hDim
+            for m in 0..<batch do (
+                def kHead = kHeadBuf.sliceLenMut(m * hDim, hDim)
+                for d in 0..<hDim do (
+                    kHead.at(d) = kRef.get(srcBase + d, m)
+                )
+                if kNormOpt != null then (
+                    applyHeadRmsNorm(kHead, kNormOpt, eps, addsOne)
+                )
+                rotateHeadDispatch(kHead, cosArr.sliceLen(m * half, half), sinArr.sliceLen(m * half, half), interleaved)
+            )
+        ))
+        par.forEachChunkMut(vBatch, kvBatchElems, fn threadsafe (kh: int, vHeadBuf: mut slice of float): void -> (
+            def srcBase = kh * hDim
+            for m in 0..<batch do (
+                def vHead = vHeadBuf.sliceLenMut(m * hDim, hDim)
+                for d in 0..<hDim do (
+                    vHead.at(d) = vRef.get(srcBase + d, m)
+                )
             )
         ))
 
-        def cache = kvCaches.get(l)
-        def qAll = array of float (batch * nHeads * hDim)
-        # Scatter rotated K, V sequentially into head-major paged KV cache and assemble qAll
-        for m in 0..<batch do (
+        # Bulk-copy rotated K, V into head-major paged KV cache in page-sized chunks
+        def cache = kvCaches.at(l)
+        var m = 0
+        while m < batch do (
             def pos = startPos + m
-            def slot = pos % KV_PAGE_SIZE
-            def dstBase = slot * hDim
-            def srcBase = m * hDim
-            def vSrcBase = kvBatchElems + srcBase
-            def qmOff = m * nHeads * hDim
+            def slot = pos % kv.KV_PAGE_SIZE
+            def copyTokens = math.min(batch - m, kv.KV_PAGE_SIZE - slot)
+            def copyElems = copyTokens * hDim
+            def dstOff = slot * hDim
             for kh in 0..<nKv do (
-                def kvSlice = ropeSlices.get(kh)
-                def kt = cache.kTails.get(kh)
-                def vt = cache.vTails.get(kh)
-                for d in 0..<hDim do (
-                    kt.set(dstBase + d, kvSlice.get(srcBase + d))
-                    vt.set(dstBase + d, kvSlice.get(vSrcBase + d))
-                )
+                def srcOff = (kh * batch + m) * hDim
+                kBatch.sliceLen(srcOff, copyElems).copyTo(cache.kTails.at(kh), dstOff)
+                vBatch.sliceLen(srcOff, copyElems).copyTo(cache.vTails.at(kh), dstOff)
             )
-            for h in 0..<nHeads do (
-                def qSlice = ropeSlices.get(nKv + h)
-                def qDst = qmOff + h * hDim
-                for d in 0..<hDim do (
-                    qAll.set(qDst + d, qSlice.get(srcBase + d))
-                )
-            )
-            cache.count = pos + 1
-            if cache.count % KV_PAGE_SIZE == 0 then (
+            cache.count = pos + copyTokens
+            if cache.count % kv.KV_PAGE_SIZE == 0 then (
                 cache.commitFullPage()
             )
+            m = m + copyTokens
         )
 
-        # Pure-Babble KV-grouped tiled FlashAttention batched causal GQA (BIP076-D7)
+        # Pure-Babble KV-grouped tiled FlashAttention batched causal GQA (zero snapshotHeads / freeze)
         def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
-        def attnMatBuf = computePrefillAttention(freeze(qAll), cache, startPos, batch, nHeads, nKv, hDim, win, scale)
-        def attnMat = (tensor of (float, dyn)).fromUnique(move(attnMatBuf)).unfold(0, batch, batch)
+        def attnMatBuf = attn.computePrefillAttention(qAll, cache, startPos, batch, nHeads, nKv, hDim, win, scale)
+        def attnMat = (tensor of (float, dyn, dyn)).fromUnique(move(attnMatBuf), nHeads * hDim, batch)
         var attnProj = lw.wo.matmul(attnMat)
         if lw.postAttnNorm != null then (
-            attnProj = applyNormBatch(attnProj, lw.postAttnNorm!, cfg.rmsEps, cfg.rmsAddsOne)
+            attnProj = applyNormBatch(attnProj, lw.postAttnNorm, cfg.rmsEps, cfg.rmsAddsOne)
         )
         xMat = xMat + attnProj
 
         def ffnIn = applyNormBatch(xMat, lw.ffnNorm, cfg.rmsEps, cfg.rmsAddsOne)
         def gateRaw = lw.wGate.matmul(ffnIn)
         def upRaw = lw.wUp.matmul(ffnIn)
-        def gated = if cfg.useSilu then (
-            gateRaw.silu() * upRaw
-        ) else (
-            gateRaw.gelu() * upRaw
-        )
+        def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
         var ffnOut = lw.wDown.matmul(gated)
         if lw.postFfnNorm != null then (
-            ffnOut = applyNormBatch(ffnOut, lw.postFfnNorm!, cfg.rmsEps, cfg.rmsAddsOne)
+            ffnOut = applyNormBatch(ffnOut, lw.postFfnNorm, cfg.rmsEps, cfg.rmsAddsOne)
         )
         xMat = xMat + ffnOut
     )
@@ -1600,11 +583,9 @@ export def runPrefillBatch = fn (
     )
 
     # Extract final token column -> final RMSNorm -> LM head projection ONCE
-    def lastBuf = array of float (dModel)
     def lastCol = batch - 1
-    for r in 0..<dModel do (
-        lastBuf.set(r, xMat.get(r, lastCol))
-    )
+    def xFinal = xMat
+    def lastBuf = array of float (dModel, fn (r: int): float -> (xFinal.get(r, lastCol)))
     def xLast = (tensor of (float, dyn)).fromUnique(move(lastBuf))
     def finalNorm = applyNorm(xLast, model.outputNorm, cfg.rmsEps, cfg.rmsAddsOne)
     model.outputWeight.matmul(finalNorm)

@@ -95,8 +95,15 @@ final class LoopEmitter {
             emitCountedRangeFor(f, result, head, end, ln);
             return;
         }
-        if (kind == LoweringTargets.ForKind.ARRAY && target.arrayClass() != null) {
-            emitArrayFor(f, target.arrayClass(), result, head, end);
+        if ((kind == LoweringTargets.ForKind.ARRAY || kind == LoweringTargets.ForKind.SLICE)
+                && target.arrayClass() != null) {
+            emitArrayFor(
+                    f,
+                    target.arrayClass(),
+                    kind == LoweringTargets.ForKind.SLICE,
+                    result,
+                    head,
+                    end);
             return;
         }
         if (kind == LoweringTargets.ForKind.JAVA_ITERABLE
@@ -147,6 +154,44 @@ final class LoopEmitter {
                 mv.invokestatic(rangeOwner, "validateStep", isLong ? "(J)J" : "(I)I", true);
             }
             storeKindOn(mv, loopKind, stepLocal);
+        }
+
+        // Canonical pre-test counted loop for `for i in lo..<hi` (int/char, step 1, ascending,
+        // exclusive; BIP077-D1): emits `iload i; iload end; if_icmpge endLabel; <body>; iinc i 1;
+        // goto head` so HotSpot C2 SuperWord and range-check elimination match `while i < hi`.
+        if (!isLong && constStep == 1L && !cr.descending() && !cr.inclusive()) {
+            JvmLabel stepLabel = new JvmLabel();
+            boolean markNonNeg =
+                    f.loopVar() != null
+                            && !f.loopVar().isCaptured()
+                            && (rk == PrimitiveKind.CHAR || isStaticallyNonNegative(cr.start()))
+                            && !isVarAssignedIn(f.body(), f.loopVar().id());
+            if (markNonNeg) {
+                c.nonNegativeVars.add(f.loopVar().id());
+            }
+            mv.labelBinding(head);
+            mv.iload(startLocal);
+            mv.iload(endLocal);
+            mv.if_icmpge(end);
+            mv.iload(startLocal);
+            try {
+                emitForIterationBody(f, result, end, stepLabel, rk);
+            } finally {
+                if (markNonNeg) {
+                    c.nonNegativeVars.remove(f.loopVar().id());
+                }
+            }
+            mv.labelBinding(stepLabel);
+            mv.iinc(startLocal, 1);
+            mv.goto_(head);
+
+            mv.labelBinding(end);
+            c.line(ln);
+            if (result >= 0) {
+                mv.aload(result);
+            }
+            c.stackKind = PrimitiveKind.NONE;
+            return;
         }
 
         // Exit immediately if range is empty.
@@ -318,6 +363,11 @@ final class LoopEmitter {
             case HirExpr.ArrayOp op ->
                     op.kind() == LoweringTargets.ArrayOpKind.SIZE
                             || op.kind() == LoweringTargets.ArrayOpKind.GET_U16_LE;
+            case HirExpr.SliceOp op ->
+                    op.kind() == LoweringTargets.SliceOpKind.SIZE
+                            || op.kind() == LoweringTargets.SliceOpKind.GET_U8
+                            || op.kind() == LoweringTargets.SliceOpKind.GET_U16_LE
+                            || op.kind() == LoweringTargets.SliceOpKind.GET_U16_BE;
             case HirExpr.CoreMethodCall c ->
                     "size".equals(c.memberName()) || "length".equals(c.memberName());
             case HirExpr.Binary b ->
@@ -361,7 +411,12 @@ final class LoopEmitter {
     }
 
     private void emitArrayFor(
-            HirExpr.For f, Class<?> arrClass, int result, JvmLabel head, JvmLabel end) {
+            HirExpr.For f,
+            Class<?> arrClass,
+            boolean isSlice,
+            int result,
+            JvmLabel head,
+            JvmLabel end) {
         MethodEmitContext c = ctx();
         JvmCodeWriter mv = c.mv;
         Class<?> comp = arrClass.getComponentType();
@@ -371,15 +426,34 @@ final class LoopEmitter {
         int idxLocal = c.newLocal(PrimitiveKind.INT);
         JvmLabel step = new JvmLabel();
 
-        emitter.emitBoxed(f.iterable());
-        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
-        mv.checkcast(arrDesc);
-        mv.dup();
-        mv.astore(arrLocal);
-        mv.arraylength();
-        mv.istore(lenLocal);
-        mv.iconst_0();
-        mv.istore(idxLocal);
+        if (isSlice) {
+            int slLocal = c.newLocal();
+            emitter.emitBoxed(f.iterable());
+            mv.checkcast(RUNTIME + "Slice");
+            mv.astore(slLocal);
+            mv.aload(slLocal);
+            mv.getfield(RUNTIME + "Slice", "backing", "Ljava/lang/Object;");
+            mv.checkcast(arrDesc);
+            mv.astore(arrLocal);
+            mv.aload(slLocal);
+            mv.getfield(RUNTIME + "Slice", "offset", "I");
+            mv.dup();
+            mv.istore(idxLocal);
+            mv.aload(slLocal);
+            mv.getfield(RUNTIME + "Slice", "length", "I");
+            mv.insn(Opcode.IADD);
+            mv.istore(lenLocal);
+        } else {
+            emitter.emitBoxed(f.iterable());
+            mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+            mv.checkcast(arrDesc);
+            mv.dup();
+            mv.astore(arrLocal);
+            mv.arraylength();
+            mv.istore(lenLocal);
+            mv.iconst_0();
+            mv.istore(idxLocal);
+        }
 
         mv.labelBinding(head);
         c.line(f.meta().line());

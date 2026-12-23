@@ -169,6 +169,8 @@ public final class WasmLoopEmitter {
 
         if (kind == LoweringTargets.ForKind.ARRAY) {
             emitForOverArray(f, srcLocal, breakDepth, resKind, resLocal, line);
+        } else if (kind == LoweringTargets.ForKind.SLICE) {
+            emitForOverSlice(f, srcLocal, breakDepth, resKind, resLocal, line);
         } else if (kind == LoweringTargets.ForKind.JAVA_ITERATOR
                 || kind == LoweringTargets.ForKind.BABBLE_ITERATOR) {
             emitForOverIterator(f, srcLocal, breakDepth, resKind, resLocal, line);
@@ -519,9 +521,87 @@ public final class WasmLoopEmitter {
                 });
     }
 
+    private void emitForOverSlice(
+            HirExpr.For f,
+            int slAnyLocal,
+            int breakDepth,
+            PrimitiveKind resKind,
+            int resLocal,
+            int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int slLocal = ctx.newLocal("$forSl", WasmValType.ref(ts.sliceType));
+        int idxLocal = ctx.newLocal("$forIdx", WasmValType.I32);
+        int endLocal = ctx.newLocal("$forEnd", WasmValType.I32);
+        c.localGet(slAnyLocal).refCast(ts.sliceType).localTee(slLocal);
+        c.structGet(ts.sliceType, org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_OFFSET_FIELD)
+                .localTee(idxLocal);
+        c.localGet(slLocal)
+                .structGet(
+                        ts.sliceType,
+                        org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_LENGTH_FIELD)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(endLocal);
+        PrimitiveKind staticElemKind = staticArrayElemKind(f);
+        if (staticElemKind != null) {
+            int wt = arrays.wrapperTypeFor(staticElemKind);
+            int bt = arrays.backingArrTypeFor(staticElemKind);
+            int rawArr = ctx.newLocal("$forSlArr", WasmValType.ref(bt));
+            c.localGet(slLocal)
+                    .structGet(
+                            ts.sliceType,
+                            org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_BACKING_FIELD)
+                    .refCast(wt)
+                    .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
+                    .localSet(rawArr);
+            emitIndexedForLoop(
+                    f,
+                    breakDepth,
+                    resKind,
+                    resLocal,
+                    idxLocal,
+                    endLocal,
+                    line,
+                    () -> {
+                        c.localGet(rawArr).localGet(idxLocal);
+                        emitRawArrayGet(c, staticElemKind, bt);
+                        ctx.stackKind = staticElemKind;
+                    });
+            return;
+        }
+        int backing = ctx.newLocal("$forSlBase", WasmValType.ref(ts.arrayBaseType));
+        c.localGet(slLocal)
+                .structGet(
+                        ts.sliceType,
+                        org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_BACKING_FIELD)
+                .localSet(backing);
+        PrimitiveKind hintKind = f.loopVar().primitiveKind();
+        emitIndexedForLoop(
+                f,
+                breakDepth,
+                resKind,
+                resLocal,
+                idxLocal,
+                endLocal,
+                line,
+                () -> {
+                    c.localGet(backing)
+                            .localGet(idxLocal)
+                            .i32Const(line)
+                            .call(arrays.fnArrayGetBoxed);
+                    if (hintKind.isPrimitive()) {
+                        c.i32Const(line).call(rt.unboxFuncFor(hintKind));
+                    }
+                    ctx.stackKind = hintKind;
+                });
+    }
+
     private static PrimitiveKind staticArrayElemKind(HirExpr.For f) {
         LoweringTargets.ForLoopTarget t = f.target();
-        if (t == null || t.kind() != LoweringTargets.ForKind.ARRAY || t.arrayClass() == null) {
+        if (t == null
+                || (t.kind() != LoweringTargets.ForKind.ARRAY
+                        && t.kind() != LoweringTargets.ForKind.SLICE)
+                || t.arrayClass() == null) {
             return null;
         }
         Class<?> comp = t.arrayClass().getComponentType();

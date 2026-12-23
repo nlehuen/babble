@@ -344,12 +344,52 @@ final class TensorCallTyping {
                 yield res;
             }
             case "fromArray", "fromUnique" -> {
-                if (!requireArgCount(checker, name, args, 1, 1, ctx)) {
+                int maxArgs = shape.isFixedRank() ? 1 + shape.fixedRank() : 16;
+                if (!requireArgCount(checker, name, args, 1, maxArgs, ctx)) {
                     yield Type.ERROR;
                 }
                 Type expectedArr = new Type.Array(elem);
                 Type at = checker.check(args.get(0).expression(), expectedArr);
                 checker.subsumes(args.get(0).expression(), at, expectedArr);
+                if (args.size() == 1) {
+                    boolean hasDyn = false;
+                    if (shape.isFixedRank() && shape.fixedRank() > 1) {
+                        for (ShapeItem item : shape.items()) {
+                            if (item instanceof ShapeItem.Axis ax
+                                    && ax.dim() instanceof DimExpr.Dyn) {
+                                hasDyn = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hasDyn) {
+                        checker.warn(
+                                name
+                                        + " requires "
+                                        + shape.fixedRank()
+                                        + " dimension argument(s) for dynamic shape "
+                                        + shape,
+                                ctx);
+                        yield Type.ERROR;
+                    }
+                } else {
+                    if (shape.isFixedRank() && args.size() != 1 + shape.fixedRank()) {
+                        checker.warn(
+                                name
+                                        + " expects "
+                                        + shape.fixedRank()
+                                        + " dimension argument(s) for shape "
+                                        + shape
+                                        + ", got "
+                                        + (args.size() - 1),
+                                ctx);
+                        yield Type.ERROR;
+                    }
+                    for (int i = 1; i < args.size(); i++) {
+                        Type dtArg = checker.check(args.get(i).expression(), Type.INT);
+                        checker.subsumes(args.get(i).expression(), dtArg, Type.INT);
+                    }
+                }
                 OpKind k =
                         "fromUnique".equals(name)
                                 ? OpKind.FACTORY_FROM_UNIQUE

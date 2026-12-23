@@ -1,0 +1,93 @@
+# Direct LE/BE binary byte-array reads & writes for babblebabble (BIP077-D6).
+# Pure portable Babble (WASM_BARE-clean).
+
+def vals = import("values.ba")
+def ops = import("operators.ba")
+def math = import("std/math")
+
+def Val = vals.Val
+
+def byteAt = fn io (items: list of Val, idx: int): int -> (
+    if idx < 0 or idx >= items.size() then (
+        vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Index " + string(idx) + " out of bounds for length " + string(items.size()))
+    )
+    ops.asInt(items.get(idx)) & 255
+)
+
+def setByteAt = fn io (items: mut list of Val, idx: int, b: int): void -> (
+    if idx < 0 or idx >= items.size() then (
+        vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Index " + string(idx) + " out of bounds for length " + string(items.size()))
+    )
+    items.set(idx, vals.ByteVal(byte.wrap(b)))
+)
+
+def getU16LE = fn io (items: list of Val, off: int): int -> (byteAt(items, off) | (byteAt(items, off + 1) << 8))
+def getU16BE = fn io (items: list of Val, off: int): int -> ((byteAt(items, off) << 8) | byteAt(items, off + 1))
+def getI32LE = fn io (items: list of Val, off: int): int -> (getU16LE(items, off) | (getU16LE(items, off + 2) << 16))
+def getI32BE = fn io (items: list of Val, off: int): int -> ((getU16BE(items, off) << 16) | getU16BE(items, off + 2))
+
+def getI64LE = fn io (items: list of Val, off: int): long -> (
+    (long(getI32LE(items, off)) & 0xFFFF_FFFFL) | ((long(getI32LE(items, off + 4)) & 0xFFFF_FFFFL) << 32)
+)
+
+def getI64BE = fn io (items: list of Val, off: int): long -> (
+    ((long(getI32BE(items, off)) & 0xFFFF_FFFFL) << 32) | (long(getI32BE(items, off + 4)) & 0xFFFF_FFFFL)
+)
+
+def setI16LE = fn io (items: mut list of Val, off: int, v: int): void -> (
+    setByteAt(items, off, v)
+    setByteAt(items, off + 1, v >>> 8)
+)
+
+def setI16BE = fn io (items: mut list of Val, off: int, v: int): void -> (
+    setByteAt(items, off, v >>> 8)
+    setByteAt(items, off + 1, v)
+)
+
+def setI32LE = fn io (items: mut list of Val, off: int, v: int): void -> (
+    setI16LE(items, off, v)
+    setI16LE(items, off + 2, v >>> 16)
+)
+
+def setI32BE = fn io (items: mut list of Val, off: int, v: int): void -> (
+    setI16BE(items, off, v >>> 16)
+    setI16BE(items, off + 2, v)
+)
+
+def setI64LE = fn io (items: mut list of Val, off: int, v: long): void -> (
+    setI32LE(items, off, int.wrap(v))
+    setI32LE(items, off + 4, int.wrap(v >>> 32))
+)
+
+def setI64BE = fn io (items: mut list of Val, off: int, v: long): void -> (
+    setI32BE(items, off, int.wrap(v >>> 32))
+    setI32BE(items, off + 4, int.wrap(v))
+)
+
+export def tryEvalByteBinary = fn io (items: mut list of Val, name: string, args: shared list of Val): shared Val? -> (
+    match name
+        case "getU8" then (vals.IntVal(byteAt(items, ops.asInt(args.get(0)))))
+        case "getI16LE" then (vals.IntVal(int(short.wrap(getU16LE(items, ops.asInt(args.get(0)))))))
+        case "getI16BE" then (vals.IntVal(int(short.wrap(getU16BE(items, ops.asInt(args.get(0)))))))
+        case "getU16LE" then (vals.IntVal(getU16LE(items, ops.asInt(args.get(0)))))
+        case "getU16BE" then (vals.IntVal(getU16BE(items, ops.asInt(args.get(0)))))
+        case "getI32LE" then (vals.IntVal(getI32LE(items, ops.asInt(args.get(0)))))
+        case "getI32BE" then (vals.IntVal(getI32BE(items, ops.asInt(args.get(0)))))
+        case "getI64LE" then (vals.LongVal(getI64LE(items, ops.asInt(args.get(0)))))
+        case "getI64BE" then (vals.LongVal(getI64BE(items, ops.asInt(args.get(0)))))
+        case "getF32LE" then (vals.FloatVal(math.bitsToFloat(getI32LE(items, ops.asInt(args.get(0))))))
+        case "getF32BE" then (vals.FloatVal(math.bitsToFloat(getI32BE(items, ops.asInt(args.get(0))))))
+        case "getF64LE" then (vals.DoubleVal(math.bitsToDouble(getI64LE(items, ops.asInt(args.get(0))))))
+        case "getF64BE" then (vals.DoubleVal(math.bitsToDouble(getI64BE(items, ops.asInt(args.get(0))))))
+        case "setI16LE" then (setI16LE(items, ops.asInt(args.get(0)), ops.asInt(args.get(1))); vals.NULL_VAL)
+        case "setI16BE" then (setI16BE(items, ops.asInt(args.get(0)), ops.asInt(args.get(1))); vals.NULL_VAL)
+        case "setI32LE" then (setI32LE(items, ops.asInt(args.get(0)), ops.asInt(args.get(1))); vals.NULL_VAL)
+        case "setI32BE" then (setI32BE(items, ops.asInt(args.get(0)), ops.asInt(args.get(1))); vals.NULL_VAL)
+        case "setI64LE" then (setI64LE(items, ops.asInt(args.get(0)), ops.asLong(args.get(1))); vals.NULL_VAL)
+        case "setI64BE" then (setI64BE(items, ops.asInt(args.get(0)), ops.asLong(args.get(1))); vals.NULL_VAL)
+        case "setF32LE" then (setI32LE(items, ops.asInt(args.get(0)), math.floatToRawBits(float(ops.asDouble(args.get(1))))); vals.NULL_VAL)
+        case "setF32BE" then (setI32BE(items, ops.asInt(args.get(0)), math.floatToRawBits(float(ops.asDouble(args.get(1))))); vals.NULL_VAL)
+        case "setF64LE" then (setI64LE(items, ops.asInt(args.get(0)), math.doubleToRawBits(ops.asDouble(args.get(1)))); vals.NULL_VAL)
+        case "setF64BE" then (setI64BE(items, ops.asInt(args.get(0)), math.doubleToRawBits(ops.asDouble(args.get(1)))); vals.NULL_VAL)
+        else (null)
+)

@@ -51,15 +51,16 @@ fn run () -> double {nothrow unique}
 ```hir
 ;; hir -O1 fn=run
 fn run () -> double {nothrow unique}
-  (def s (direct-new Sphere 3.0:double))
-  (get-field var(s).r)
+  (block
+    (set $cs_s_r 3.0:double)
+    null)
+  var($cs_s_r)
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run () -> double {nothrow unique}
-  (def s (direct-new Sphere 3.0:double))
-  (get-field var(s).r)
+  3.0:double
 ```
 
 ## Overloaded and delegating init constructors lower to distinct typed constructor slots
@@ -99,17 +100,28 @@ fn run (a:int) -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=run
 fn run (a:int) -> int {nothrow unique}
-  (def p1 (direct-new Point var(a) (+:int var(a) 1:int)))
+  (block
+    (def $ca0 var(a))
+    (def $ca1 (+:int var(a) 1:int))
+    (def x var($ca0))
+    (def y var($ca1))
+    (set $cs_p1_x var(x))
+    (set $cs_p1_y var(y))
+    null)
   (def p2 (direct-new Point#1 var(a)))
-  (+:int (+:int (+:int (get-field var(p1).x) (get-field var(p1).y)) (get-field var(p2).x)) (get-field var(p2).y))
+  (+:int (+:int (+:int var($cs_p1_x) var($cs_p1_y)) (get-field var(p2).x)) (get-field var(p2).y))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (a:int) -> int {nothrow unique}
-  (def p1 (direct-new Point var(a) (+:int var(a) 1:int)))
+  (block
+    (def $ca0 (+:int var(a) 1:int))
+    (set $cs_p1_x var(a))
+    (set $cs_p1_y var($ca0))
+    null)
   (def p2 (direct-new Point#1 var(a)))
-  (+:int (+:int (+:int (get-field var(p1).x) (get-field var(p1).y)) (get-field var(p2).x)) (get-field var(p2).y))
+  (+:int (+:int (+:int var($cs_p1_x) var($cs_p1_y)) (get-field var(p2).x)) (get-field var(p2).y))
 ```
 
 ## DirectNew plain class with defaults, post-delegation body, and identity preservation

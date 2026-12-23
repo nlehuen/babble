@@ -260,7 +260,7 @@ export def plainLine = fn (diag: Diagnostic): string -> (
     sb.append(diag.message)
     if sp.file != null and sp.hasLocation() then (
         sb.append(" in ")
-        sb.append(sp.file!)
+        sb.append(sp.file)
         sb.append(" at line number ")
         sb.append(string(sp.line))
         if sp.hasColumn() then (
@@ -269,7 +269,7 @@ export def plainLine = fn (diag: Diagnostic): string -> (
         )
     ) else if sp.file != null then (
         sb.append(" in ")
-        sb.append(sp.file!)
+        sb.append(sp.file)
     )
     sb.toString()
 )
@@ -611,7 +611,7 @@ def addSpanToFileGroup = fn (
 ): void -> (
     def sp = ls.span
     if not sp.hasLocation() or sp.file == null then (return)
-    def f = sp.file!
+    def f = sp.file
     if not fileSpans.containsKey(f) then (
         fileOrder.add(f)
         fileSpans.put(f, list of LabeledSpan ())

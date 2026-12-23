@@ -1,6 +1,8 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +11,7 @@ import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.EffectFlowState.FlowSnapshot;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Type;
@@ -19,6 +22,7 @@ import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedOverloadResolution;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.effects.Effect;
 
 /**
  * AST-free resolver that lowers Babble call targets (functions, methods, overloads, split
@@ -346,16 +350,87 @@ final class CallTargetResolver {
         Type arrayRecvType = null;
         Type.Array arrayRecv = null;
         String arrayMethodName = null;
+        Type sliceRecvType = null;
+        Type sliceElemType = null;
+        Capability sliceElemCap = null;
+        String sliceMethodName = null;
         Type tupleRecvType = null;
         Type.Tuple tupleRecv = null;
         String tupleMethodName = null;
         if (receiverExpr != null) {
             Type recvType = w.effectiveType(receiverExpr);
+            if ("copy".equals(memberName)
+                    && args.isEmpty()
+                    && ArrayMemberTypes.collectionCopyKind(recvType) != null) {
+                recvRef = w.eval(receiverExpr).ref();
+                boolean imm = true;
+                if (recvType instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
+                    for (Type ta : ji.typeArguments()) {
+                        if (!ec.javaResolver.isDeeplyImmutable(ta)) {
+                            imm = false;
+                        }
+                    }
+                } else {
+                    imm = false;
+                }
+                CallContract copyContract =
+                        new CallContract(
+                                EffectSet.ofInferred(
+                                        EnumSet.of(
+                                                Effect.HERMETIC,
+                                                Effect.DETERMINISTIC,
+                                                Effect.THREADSAFE),
+                                        false,
+                                        true,
+                                        true,
+                                        true),
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.CONST_BORROW,
+                                new CallContract.SlotMode[0],
+                                false,
+                                List.of(),
+                                new CallContract.ReturnRecipe.Fresh(new BitSet(0), !imm, false),
+                                false);
+                ValueRef copyOut =
+                        CallTransfer.apply(
+                                copyContract,
+                                CallTransfer.CallSiteInput.methodCall(
+                                        call,
+                                        "copy",
+                                        "copy",
+                                        resType,
+                                        receiverExpr,
+                                        w.tree.exprLabel(receiverExpr),
+                                        recvType,
+                                        w.capOf(receiverExpr),
+                                        recvRef,
+                                        List.of()),
+                                w.state,
+                                w);
+                return EvalResult.of(copyOut, Capability.MUT_UNIQUE);
+            }
             if (recvType instanceof Type.Array arr
+                    && SliceMemberTypes.isSliceCreationMethod(memberName)) {
+                sliceRecvType = recvType;
+                sliceElemType = arr.element();
+                sliceElemCap = arr.elementCapability();
+                sliceMethodName = memberName;
+            } else if (recvType instanceof Type.Array arr
                     && CollectionEffectAnalyzer.isArrayProtocolMethod(memberName)) {
                 arrayRecvType = recvType;
                 arrayRecv = arr;
                 arrayMethodName = memberName;
+            } else if (recvType instanceof Type.Slice sl
+                    && SliceEffectAnalyzer.isSliceProtocolMethod(memberName)) {
+                sliceRecvType = recvType;
+                sliceElemType = sl.element();
+                sliceElemCap = sl.elementCapability();
+                sliceMethodName = memberName;
             } else if (recvType instanceof Type.Tuple tup
                     && TupleEffectAnalyzer.isTupleProtocolMethod(memberName)) {
                 tupleRecvType = recvType;
@@ -364,7 +439,9 @@ final class CallTargetResolver {
             }
             if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
                 boolean preserveSizeDet =
-                        ("size".equals(arrayMethodName) || "size".equals(tupleMethodName))
+                        ("size".equals(arrayMethodName)
+                                        || "size".equals(sliceMethodName)
+                                        || "size".equals(tupleMethodName))
                                 && CollectionEffectAnalyzer.isNonReassignedBareBinding(
                                         w, receiverExpr);
                 boolean detBefore = w.accum.deterministic;
@@ -379,6 +456,22 @@ final class CallTargetResolver {
 
         w.flow.pushOperand(!recvRef.isEmpty() ? recvRef : calleeRef);
         try (EvalArgs ev = evalArgs(args)) {
+            if (sliceMethodName != null) {
+                return SliceEffectAnalyzer.evalSliceMethodCall(
+                        ec,
+                        w,
+                        call,
+                        receiverExpr,
+                        recvRef,
+                        sliceRecvType,
+                        sliceElemType,
+                        sliceElemCap,
+                        sliceMethodName,
+                        args,
+                        ev.exprs,
+                        ev.refs,
+                        resType);
+            }
             if (arrayMethodName != null) {
                 return CollectionEffectAnalyzer.evalArrayMethodCall(
                         ec,

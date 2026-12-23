@@ -414,6 +414,24 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     @Override
+    public Object visitDefDestructureExpression(BabbleParser.DefDestructureExpressionContext ctx) {
+        setLast(ctx);
+        return InterpreterDestructure.execute(this, ctx);
+    }
+
+    Object widenBind(ParserRuleContext ctx, Object value) {
+        return widen(ctx, value);
+    }
+
+    void defineLocal(String name, Object value) {
+        namespace().initialize(name, value);
+    }
+
+    LoweringTargets.RecordDestructureTarget recordDestructureTarget(ParserRuleContext ctx) {
+        return scopes.lowering().recordDestructureTarget(ctx);
+    }
+
+    @Override
     public Object visitDefExpression(BabbleParser.DefExpressionContext ctx) {
         setLast(ctx);
         String id = ctx.name.getText();
@@ -1256,11 +1274,16 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         String[] blockDeclared = scopes.declared(ctx.forBlock);
 
         Object result = null;
-        if (rawIter.getClass().isArray()) {
-            int len = java.lang.reflect.Array.getLength(rawIter);
+        if (rawIter.getClass().isArray() || rawIter instanceof org.babblelang.runtime.jvm.Slice) {
+            org.babblelang.runtime.jvm.Slice sl =
+                    rawIter instanceof org.babblelang.runtime.jvm.Slice s ? s : null;
+            int len = sl != null ? sl.length : java.lang.reflect.Array.getLength(rawIter);
             for (int i = 0; i < len; i++) {
                 checkInterrupted();
-                Object elem = Values.fromJava(java.lang.reflect.Array.get(rawIter, i));
+                Object elem =
+                        sl != null
+                                ? InterpreterSliceOps.getSliceElem(sl, i)
+                                : Values.fromJava(java.lang.reflect.Array.get(rawIter, i));
                 try {
                     result = runForIteration(ctx, target, loopVar, blockDeclared, elem);
                 } catch (ContinueException ignored) {
@@ -1380,10 +1403,28 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     @Override
     public Object visitAssignExpression(BabbleParser.AssignExpressionContext ctx) {
         setLast(ctx);
+        String operator = Operators.compound(ctx.op.getText());
+        ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(ctx);
+        if (idxTarget != null) {
+            Object target = visit(idxTarget.receiver());
+            int idx = ((Number) visit(idxTarget.index())).intValue();
+            Object current =
+                    operator == null ? null : InterpreterArrayOps.atGet(target, idx, runtime);
+            Object value = visit(ctx.value);
+            if (operator != null) {
+                org.babblelang.analysis.model.TensorCallPlan tp = scopes.lowering().tensorPlan(ctx);
+                value =
+                        tp != null
+                                ? InterpreterTensorOps.executeBinary(tp, current, value)
+                                : compound(ctx, operator, current, value);
+            }
+            setLast(ctx);
+            value = widen(ctx, value);
+            return InterpreterArrayOps.atSet(target, idx, value, runtime);
+        }
         String name = ScopeAnalysis.assignName(ctx);
         ParserRuleContext receiver = ScopeAnalysis.assignReceiver(ctx);
         // For x op= v, the target's value is read before v is evaluated, as in x = x op v.
-        String operator = Operators.compound(ctx.op.getText());
         if (receiver == null) {
             Object current = operator == null ? null : namespace().lookup(name);
             Object value = visit(ctx.value);
@@ -1576,51 +1617,36 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         if (arrCreate != null) {
             Object[] args = arguments(ctx);
             setLast(ctx);
-            Object created =
-                    switch (arrCreate.kind()) {
-                        case SIZE -> {
-                            int len = ((Number) args[0]).intValue();
-                            if (arrCreate.babbleTypeId() != null) {
-                                yield ArraySupport.newBabbleArray(
-                                        arrCreate.babbleTypeId(),
-                                        arrCreate.babbleDisplayName(),
-                                        arrCreate.babbleConformIds(),
-                                        arrCreate.nestedDims(),
-                                        len);
-                            }
-                            if (arrCreate.elemKind()
-                                    == org.babblelang.analysis.model.PrimitiveKind.FLOAT16) {
-                                yield ArraySupport.newFloat16Array(len);
-                            }
-                            if (arrCreate.elemKind()
-                                    == org.babblelang.analysis.model.PrimitiveKind.BFLOAT16) {
-                                yield ArraySupport.newBFloat16Array(len);
-                            }
-                            yield ArraySupport.newArray(arrCreate.componentClass(), len);
-                        }
-                        case OF ->
-                                arrCreate.babbleTypeId() != null
-                                        ? ArraySupport.ofBabble(
-                                                arrCreate.babbleTypeId(),
-                                                arrCreate.babbleDisplayName(),
-                                                arrCreate.babbleConformIds(),
-                                                arrCreate.nestedDims(),
-                                                args)
-                                        : ArraySupport.of(
-                                                arrCreate.componentClass(), args, runtime);
-                        case FROM ->
-                                arrCreate.babbleTypeId() != null
-                                        ? ArraySupport.fromBabble(
-                                                arrCreate.babbleTypeId(),
-                                                arrCreate.babbleDisplayName(),
-                                                arrCreate.babbleConformIds(),
-                                                arrCreate.nestedDims(),
-                                                args[0],
-                                                runtime)
-                                        : ArraySupport.from(
-                                                arrCreate.componentClass(), args[0], runtime);
-                    };
+            CallSite site =
+                    arrCreate.kind() == LoweringTargets.ArrayCreationKind.SIZE_FN
+                            ? callSite(ctx)
+                            : null;
+            Object created = InterpreterArrayOps.executeCreate(arrCreate, args, site, runtime);
             return Types.check(created, scopes.lowering().checkedType(ctx));
+        }
+        LoweringTargets.SliceOpTarget sliceOpTarget = scopes.lowering().sliceOpTarget(ctx);
+        LoweringTargets.ArrayOpTarget arrOpTarget = scopes.lowering().arrayOpTarget(ctx);
+        if ((sliceOpTarget != null
+                        || (arrOpTarget != null
+                                && arrOpTarget.kind()
+                                        == LoweringTargets.ArrayOpKind.COPY_OF_STRICT))
+                && ctx.nonOrExpr() instanceof BabbleParser.SelectorContext selector
+                && selector.safe == null) {
+            Object receiver = visit(selector.nonOrExpr());
+            setLast(selector);
+            Object[] args = arguments(ctx);
+            setLast(ctx);
+            Object res =
+                    sliceOpTarget != null
+                            ? InterpreterSliceOps.execute(
+                                    sliceOpTarget, receiver, args, callNamesFor(ctx), runtime)
+                            : ArraySupport.copyOfAny(
+                                    receiver,
+                                    args.length == 0
+                                            ? ArraySupport.size(receiver)
+                                            : ((Number) args[0]).intValue(),
+                                    false);
+            return Types.check(res, scopes.lowering().checkedType(ctx));
         }
         if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext selector
                 && selector.nonOrExpr()

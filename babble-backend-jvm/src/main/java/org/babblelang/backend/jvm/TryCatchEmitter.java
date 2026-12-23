@@ -446,23 +446,26 @@ final class TryCatchEmitter {
             } else {
                 JvmLabel finStart = new JvmLabel();
                 JvmLabel finEnd = new JvmLabel();
-                JvmLabel suppressHandler = new JvmLabel();
-                JvmLabel rethrowLabel = new JvmLabel();
+                int finStartInsn = c.insnCount;
                 mv.labelBinding(finStart);
                 emitTryFinallyBlock(t);
                 mv.labelBinding(finEnd);
-                mv.goto_(rethrowLabel);
+                if (c.insnCount > finStartInsn) {
+                    JvmLabel suppressHandler = new JvmLabel();
+                    JvmLabel rethrowLabel = new JvmLabel();
+                    mv.goto_(rethrowLabel);
 
-                mv.labelBinding(suppressHandler);
-                // Stack: [Throwable secondary]
-                mv.aload(primaryLocal);
-                mv.swap();
-                mv.invokestatic(
-                        RUNTIME + "Throwables",
-                        "addSuppressed",
-                        "(Ljava/lang/Throwable;Ljava/lang/Throwable;)V");
-                mv.labelBinding(rethrowLabel);
-                mv.exceptionCatch(finStart, finEnd, suppressHandler, "java/lang/Throwable");
+                    mv.labelBinding(suppressHandler);
+                    // Stack: [Throwable secondary]
+                    mv.aload(primaryLocal);
+                    mv.swap();
+                    mv.invokestatic(
+                            RUNTIME + "Throwables",
+                            "addSuppressed",
+                            "(Ljava/lang/Throwable;Ljava/lang/Throwable;)V");
+                    mv.labelBinding(rethrowLabel);
+                    mv.exceptionCatch(finStart, finEnd, suppressHandler, "java/lang/Throwable");
+                }
             }
             c.line(t.meta().line());
             mv.aload(primaryLocal);

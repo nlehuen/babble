@@ -27,6 +27,7 @@ export def ValKind = enum (
     def VK_INTERFACE
     def VK_INSTANCE
     def VK_ARRAY
+    def VK_SLICE
     def VK_RANGE
     def VK_LIST
     def VK_SET
@@ -710,6 +711,14 @@ export def newArrayVal = fn io (elemTag: string, elemTypeVal: shared Val?, neste
 
 export def arrayItems = fn io (arr: ArrayVal): mut shared list of Val -> (
     getValList(arr.heapId)
+)
+
+export def SliceVal = class (
+    def backing: ArrayVal,
+    def offset: int,
+    def length: int
+) implements Val (
+    def kind = fn (): ValKind -> (ValKind.VK_SLICE)
 )
 
 export def ListVal = class (

@@ -109,6 +109,9 @@ final class ValueEqualityOverlap {
         if (am instanceof Type.Array aa && bm instanceof Type.Array ba) {
             return overlapsJavaEquality(algebra, aa.element(), ba.element());
         }
+        if (am instanceof Type.Slice sa && bm instanceof Type.Slice sb) {
+            return overlapsJavaEquality(algebra, sa.element(), sb.element());
+        }
         if (am instanceof Type.JavaInstance ja && bm instanceof Type.JavaInstance jb) {
             return parameterizedContainersOverlap(algebra, ja, jb);
         }

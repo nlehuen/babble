@@ -29,7 +29,7 @@ final class HirCallLowerer {
         this.builder = builder;
     }
 
-    private record SelectorView(
+    record SelectorView(
             TypedExpr receiver,
             String receiverText,
             String methodName,
@@ -129,8 +129,19 @@ final class HirCallLowerer {
                     meta);
         }
 
-        // 1b. Built-in Babble enum static & instance methods (BIP056-D5)
+        // 1b. Built-in Babble enum static & instance methods (BIP056-D5) and BIP077-D6 scalar /
+        // collection helpers.
         if (sel != null && !sel.safeNull() && !hasSpread(args)) {
+            HirExpr scalarExt =
+                    HirBulkCallLowerer.tryLowerScalarWrapOrUnsigned(
+                            this, builder, sel, args, spreadAdapts, meta);
+            if (scalarExt != null) {
+                return scalarExt;
+            }
+            HirExpr colCopy = HirBulkCallLowerer.tryLowerCollectionCopy(builder, sel, args, meta);
+            if (colCopy != null) {
+                return colCopy;
+            }
             HirExpr enumCall = tryLowerBuiltinEnumCall(sel, args, meta);
             if (enumCall != null) {
                 return enumCall;
@@ -177,6 +188,18 @@ final class HirCallLowerer {
                             babbleIsIface,
                             arrCreate.nestedDims(),
                             arrCreate.componentClass());
+            if (arrCreate.kind() == LoweringTargets.ArrayCreationKind.SIZE_FN) {
+                return HirBulkCallLowerer.lowerArraySizeFn(
+                        this,
+                        builder,
+                        arrCreate,
+                        elemType,
+                        compInternalName,
+                        compIsJavaIface,
+                        args,
+                        callSite(line, calleeText, args),
+                        meta);
+            }
             return new HirExpr.ArrayCreate(
                     arrCreate.kind(),
                     arrCreate.elemKind(),
@@ -189,15 +212,23 @@ final class HirCallLowerer {
         }
         LoweringTargets.ArrayOpTarget arrOp = builder.lowering.arrayOpTarget(nodeId);
         if (arrOp != null && sel != null) {
-            return new HirExpr.ArrayOp(
-                    arrOp.kind(),
-                    builder.lowerExpr(sel.receiver()),
-                    sel.receiverText(),
-                    arrOp.elemKind(),
-                    HirArrayElementType.from(
-                            arrOp.elemKind(), null, false, 0, arrOp.componentClass()),
-                    arrOp.arrayClass(),
-                    arrOp.componentClass(),
+            return HirBulkCallLowerer.lowerArrayOp(
+                    builder,
+                    arrOp,
+                    sel,
+                    args,
+                    spreadAdapts,
+                    lowerPositionalArgs(args, spreadAdapts),
+                    meta);
+        }
+        LoweringTargets.SliceOpTarget sliceOp = builder.lowering.sliceOpTarget(nodeId);
+        if (sliceOp != null && sel != null) {
+            return HirBulkCallLowerer.lowerSliceOp(
+                    builder,
+                    sliceOp,
+                    sel,
+                    args,
+                    spreadAdapts,
                     lowerPositionalArgs(args, spreadAdapts),
                     meta);
         }

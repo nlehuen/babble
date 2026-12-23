@@ -402,6 +402,8 @@ final class TypedTreeEmitter {
             case BabbleParser.IfExpressionContext c -> buildIf(c.ifExpr(), c);
             case BabbleParser.MatchExpressionContext c -> buildMatch(c);
             case BabbleParser.DefExpressionContext c -> buildDef(c);
+            case BabbleParser.DefDestructureExpressionContext c ->
+                    DefDestructureTyper.emitDefDestructure(this, c);
             case BabbleParser.InitExpressionContext c ->
                     new TypedExpr.NoOp(
                             nextNodeId++,
@@ -651,6 +653,7 @@ final class TypedTreeEmitter {
             if (!(inner instanceof TypedExpr.LocalDecl
                     || inner instanceof TypedExpr.Assign
                     || inner instanceof TypedExpr.FieldWrite
+                    || inner instanceof TypedExpr.IndexWrite
                     || inner instanceof TypedExpr.JavaFieldWrite
                     || inner instanceof TypedExpr.For
                     || inner instanceof TypedExpr.Return)) {
@@ -931,6 +934,45 @@ final class TypedTreeEmitter {
 
     private TypedExpr buildAssign(BabbleParser.AssignExpressionContext ctx) {
         String compoundOp = Operators.compound(ctx.op.getText());
+        ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(ctx);
+        if (idxTarget != null) {
+            TypedExpr recv = buildExpr(idxTarget.receiver());
+            TypedExpr idx = buildExpr(idxTarget.index());
+            TypedExpr rhs = buildExpr(ctx.value);
+            if (compoundOp == null) {
+                int assignWiden = results.widened.getOrDefault(ctx, 0);
+                if (assignWiden > 0) {
+                    rhs = maybeWrapWiden(rhs, assignWiden, ctx);
+                }
+            }
+            Type elemType =
+                    recv.type() instanceof Type.Array arr
+                            ? arr.element()
+                            : (recv.type() instanceof Type.Slice sl
+                                    ? sl.element()
+                                    : (recv.type() instanceof Type.JavaInstance ji
+                                                    && !ji.typeArguments().isEmpty()
+                                            ? ji.typeArguments().get(0)
+                                            : typeOf(ctx)));
+            String compoundMethodName = compoundOp != null ? Operators.method(compoundOp) : null;
+            TypedExpr.ResolvedOperator resolvedOp =
+                    bindings.resolveOperatorDispatch(
+                            ctx, compoundMethodName, elemType, typeOf(ctx));
+            return new TypedExpr.IndexWrite(
+                    nextNodeId++,
+                    recv,
+                    idx,
+                    elemType,
+                    compoundOp,
+                    resolvedOp,
+                    rhs,
+                    span(idxTarget.receiver()),
+                    span(idxTarget.index()),
+                    span(ctx.value),
+                    typeOf(ctx),
+                    span(ctx),
+                    origin(ctx));
+        }
         String name = ScopeAnalysis.assignName(ctx);
         ParserRuleContext recvCtx = ScopeAnalysis.assignReceiver(ctx);
         SourceSpan valueSpan = span(ctx.value);
@@ -1491,7 +1533,7 @@ final class TypedTreeEmitter {
         }
         return switch (info.kind()) {
             case COUNTED_RANGE -> TypedExpr.ForProtocol.RANGE;
-            case ARRAY -> TypedExpr.ForProtocol.ARRAY;
+            case ARRAY, SLICE -> TypedExpr.ForProtocol.ARRAY;
             case JAVA_ITERABLE, BABBLE_TO_JAVA_ITERABLE, BABBLE_ITERABLE ->
                     TypedExpr.ForProtocol.ITERABLE;
             case JAVA_ITERATOR, BABBLE_ITERATOR -> TypedExpr.ForProtocol.ITERATOR;

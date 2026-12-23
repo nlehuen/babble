@@ -4,6 +4,7 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -583,6 +584,37 @@ public final class ParallelSupport {
                     ir.startInt(), exclusiveEnd(ir), seed, mapper, combine, threads, chunkSize);
         }
         return reduceList(materializeIntRange(r), seed, mapper::apply, combine, threads, chunkSize);
+    }
+
+    /**
+     * Disjoint parallel chunk mutation over any JVM array ({@code BIP078-D3}): partitions {@code
+     * dst} into non-overlapping {@link Slice}s of size {@code chunkSize} (last chunk possibly
+     * shorter) and invokes {@code fn.accept(chunkIdx, chunkSlice)} concurrently.
+     */
+    @SuppressWarnings("unchecked")
+    public static <S> void forEachChunkMutArray(
+            Object dst, int chunkSize, BiConsumer<Integer, S> fn, int threads) {
+        if (chunkSize <= 0) {
+            throw new IllegalArgumentException("chunkSize must be positive: " + chunkSize);
+        }
+        Object raw = Values.unwrap(dst);
+        int len = Array.getLength(raw);
+        if (len == 0) {
+            return;
+        }
+        int numChunks = (int) (((long) len + chunkSize - 1L) / chunkSize);
+        PlatformRuntime.current()
+                .parallelFor(
+                        numChunks,
+                        threads,
+                        1,
+                        (lo, hi) -> {
+                            for (int c = lo; c < hi; c++) {
+                                int start = c * chunkSize;
+                                int end = Math.min(start + chunkSize, len);
+                                fn.accept(c, (S) Slice.ofRange(raw, start, end));
+                            }
+                        });
     }
 
     /** Parallel forEach over any {@link Range} of {@code int}. */

@@ -147,7 +147,7 @@ final class MatchTyper {
 
     Type typeMatch(BabbleParser.MatchExpressionContext ctx, Type expected, TypeChecker.Role role) {
         Type scrutineeType = checker.synth(ctx.scrutinee);
-        ParserRuleContext scrutineeDecl = checker.narrowing.narrowableDeclaration(ctx.scrutinee);
+        TypeEnv.PathKey scrutineePath = checker.narrowing.narrowablePath(ctx.scrutinee);
         TypeEnv baseEnv = checker.walk.env;
         TypeEnv fallthroughEnv = baseEnv;
         Type remaining = scrutineeType;
@@ -171,11 +171,11 @@ final class MatchTyper {
             }
 
             TypeEnv armEnv = fallthroughEnv;
-            if (scrutineeDecl != null
+            if (scrutineePath != null
                     && pt.matchedType() != Type.ERROR
                     && pt.matchedType() != Type.NOTHING
                     && !pt.matchedType().equals(remaining)) {
-                armEnv = armEnv.apply(Map.of(scrutineeDecl, pt.matchedType()));
+                armEnv = armEnv.apply(Map.of(scrutineePath, pt.matchedType()));
             }
             checker.setEnv(armEnv);
             if (clause.guard != null) {
@@ -197,11 +197,11 @@ final class MatchTyper {
                             recordCoveredEnumOrdinalsAndSubtract(
                                     armPat, nextRemaining, coveredEnumOrdinals);
                 }
-                if (scrutineeDecl != null
+                if (scrutineePath != null
                         && nextRemaining != Type.NOTHING
                         && nextRemaining != Type.ERROR
                         && !nextRemaining.equals(remaining)) {
-                    fallthroughEnv = fallthroughEnv.apply(Map.of(scrutineeDecl, nextRemaining));
+                    fallthroughEnv = fallthroughEnv.apply(Map.of(scrutineePath, nextRemaining));
                 }
                 remaining = nextRemaining;
             }

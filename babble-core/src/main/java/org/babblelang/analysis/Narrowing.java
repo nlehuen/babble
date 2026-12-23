@@ -71,6 +71,24 @@ final class Narrowing {
         return checker.walk.env.lookup(declaration);
     }
 
+    /**
+     * Looks up a narrowed type for an immutable {@code def} field chain {@code a.f1.f2...} ({@code
+     * BIP077-D2}). Fast-returns {@code null} when the narrowing environment is empty.
+     */
+    Type narrowedFieldChain(BabbleParser.SelectorContext selector) {
+        if (checker.walk.env.isEmpty() || selector.nonOrExpr() == null || selector.safe != null) {
+            return null;
+        }
+        TypeEnv.PathKey key = narrowablePath(selector);
+        if (key == null) {
+            return null;
+        }
+        if (checker.isCapturedReassigned(key.root())) {
+            return null;
+        }
+        return checker.walk.env.lookup(key);
+    }
+
     Type preferMoreSpecific(Type a, Type b) {
         if (Type.unrefined(a) == Type.unrefined(b)
                 && Type.unrefined(a) instanceof Type.Simple simpleBase) {
@@ -126,15 +144,15 @@ final class Narrowing {
                 other = opCtx.right;
             }
             if (other != null) {
-                ParserRuleContext decl = narrowableDeclaration(other);
-                if (decl != null) {
+                TypeEnv.PathKey path = narrowablePath(other);
+                if (path != null) {
                     Type current = checker.synth(other);
                     if (!TypeChecker.isUnresolved(current) && Type.containsNull(current)) {
                         Type nonNull = Type.withoutNull(current);
-                        Map<ParserRuleContext, Type> whenNotNull =
-                                nonNull != Type.NOTHING ? Map.of(decl, nonNull) : Map.of();
+                        Map<TypeEnv.PathKey, Type> whenNotNull =
+                                nonNull != Type.NOTHING ? Map.of(path, nonNull) : Map.of();
                         TypeEnv.Refinement eqNull =
-                                new TypeEnv.Refinement(Map.of(decl, Type.NULL), whenNotNull);
+                                new TypeEnv.Refinement(Map.of(path, Type.NULL), whenNotNull);
                         return opCtx.op.getType() == BabbleLexer.EQ ? eqNull : eqNull.invert();
                     }
                 }
@@ -163,8 +181,8 @@ final class Narrowing {
                     sel.nonOrExpr());
         }
         if (expr instanceof BabbleParser.IsExpressionContext isCtx) {
-            ParserRuleContext decl = narrowableDeclaration(isCtx.left);
-            if (decl == null) {
+            TypeEnv.PathKey path = narrowablePath(isCtx.left);
+            if (path == null) {
                 return TypeEnv.Refinement.EMPTY;
             }
             Type target = checker.diag.resolveIsTarget(isCtx);
@@ -183,19 +201,19 @@ final class Narrowing {
                     !TypeChecker.isUnresolved(current)
                             ? checker.algebra.subtractType(current, target)
                             : Type.NOTHING;
-            Map<ParserRuleContext, Type> whenFalse =
+            Map<TypeEnv.PathKey, Type> whenFalse =
                     (subtracted != Type.NOTHING && !subtracted.equals(current))
-                            ? Map.of(decl, subtracted)
+                            ? Map.of(path, subtracted)
                             : Map.of();
-            return new TypeEnv.Refinement(Map.of(decl, narrowedTrue), whenFalse);
+            return new TypeEnv.Refinement(Map.of(path, narrowedTrue), whenFalse);
         }
-        ParserRuleContext decl = narrowableDeclaration(expr);
-        if (decl != null) {
+        TypeEnv.PathKey path = narrowablePath(expr);
+        if (path != null) {
             Type current = checker.synth(expr);
             if (!TypeChecker.isUnresolved(current) && Type.containsNull(current)) {
                 Type nonNull = Type.withoutNull(current);
                 if (nonNull != Type.NOTHING) {
-                    return new TypeEnv.Refinement(Map.of(decl, nonNull), Map.of());
+                    return new TypeEnv.Refinement(Map.of(path, nonNull), Map.of());
                 }
             }
         }
@@ -211,12 +229,113 @@ final class Narrowing {
         return expr instanceof BabbleParser.NullContext;
     }
 
-    ParserRuleContext narrowableDeclaration(ParserRuleContext expr) {
+    /**
+     * Resolves {@code expr} to a narrowable {@link TypeEnv.PathKey} ({@code BIP077-D2}): either a
+     * bare narrowable local declaration or an immutable {@code def} field chain {@code a.f1.f2...}
+     * (or {@code this.f1.f2...}) where every step resolves to a non-mutable, non-method {@code def}
+     * field on a concrete Babble {@code record}, {@code class}, {@code object}, or {@code enum}
+     * (never a {@code var} field, interface getter, or Java field).
+     */
+    TypeEnv.PathKey narrowablePath(ParserRuleContext expr) {
+        expr = unwrapExpr(expr);
+        if (expr instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
+            ParserRuleContext decl = narrowableDeclaration(sel);
+            return decl != null ? TypeEnv.PathKey.ofDecl(decl) : null;
+        }
+        if (!(expr instanceof BabbleParser.SelectorContext sel)
+                || sel.nonOrExpr() == null
+                || sel.safe != null) {
+            return null;
+        }
+        List<String> reversedFields = new ArrayList<>(4);
+        ParserRuleContext cur = sel;
+        while (cur instanceof BabbleParser.SelectorContext step
+                && step.nonOrExpr() != null
+                && step.safe == null) {
+            ParserRuleContext recvExpr = step.nonOrExpr();
+            Type recvType = checker.walk.types.get(recvExpr);
+            if (!(recvType instanceof Type.Instance inst)) {
+                return null;
+            }
+            TypeDescriptor desc = inst.descriptor();
+            if (desc.isInterface()) {
+                return null;
+            }
+            String fieldName = ScopeAnalysis.selectorName(step);
+            TypeDescriptor.Member member = desc.members.get(fieldName);
+            if (member == null || member.isMutable() || member.isMethod() || member.hasFunction) {
+                return null;
+            }
+            reversedFields.add(fieldName);
+            cur = unwrapExpr(recvExpr);
+        }
+        if (reversedFields.isEmpty()) {
+            return null;
+        }
+        ParserRuleContext rootDecl;
+        if (cur instanceof BabbleParser.ThisExpressionContext thisExpr) {
+            ScopeNode scope = checker.occurrenceScope(thisExpr);
+            TypeNode owner = null;
+            for (ScopeNode s = scope; s != null; s = s.parent) {
+                if (s.type != null) {
+                    owner = s.type;
+                    break;
+                }
+            }
+            if (owner == null || owner.isInterface()) {
+                return null;
+            }
+            rootDecl = owner.ctx;
+        } else {
+            rootDecl = narrowableDeclaration(cur);
+            if (rootDecl == null) {
+                return null;
+            }
+        }
+        Collections.reverse(reversedFields);
+        return TypeEnv.PathKey.ofFields(rootDecl, reversedFields);
+    }
+
+    /**
+     * Resolves the declared (unnarrowed) type of a {@link TypeEnv.PathKey}, walking immutable
+     * {@code def} fields when {@code !key.isBareDecl()} ({@code BIP077-D2}).
+     */
+    Type declaredPathType(TypeEnv.PathKey key) {
+        if (key.isBareDecl()) {
+            return checker.typeOfDeclaration(key.root());
+        }
+        Type cur = checker.typeOfDeclaration(key.root());
+        if (cur == null) {
+            ScopeNode scope = checker.scopeOf(key.root());
+            if (scope != null && scope.type != null) {
+                cur = new Type.Instance(scope.type.descriptor);
+            }
+        }
+        for (String field : key.fields()) {
+            if (!(cur instanceof Type.Instance inst)) {
+                return null;
+            }
+            MemberTypes.ResolvedMember resolved = checker.members.findMember(inst, field);
+            if (resolved == null) {
+                return null;
+            }
+            Type rawMember = checker.memberType(resolved.owner(), resolved.member());
+            cur = checker.algebra.substitute(rawMember, resolved.env());
+        }
+        return cur;
+    }
+
+    private static ParserRuleContext unwrapExpr(ParserRuleContext expr) {
         expr = ScopeAnalysis.unwrap(expr);
         while (expr instanceof BabbleParser.BlockExpressionContext block
                 && block.block().expression().size() == 1) {
             expr = ScopeAnalysis.unwrap(block.block().expression(0));
         }
+        return expr;
+    }
+
+    ParserRuleContext narrowableDeclaration(ParserRuleContext expr) {
+        expr = unwrapExpr(expr);
         if (expr instanceof BabbleParser.SelectorContext selector && selector.nonOrExpr() == null) {
             Object resolved =
                     TypeChecker.resolveName(
@@ -226,6 +345,8 @@ final class Narrowing {
             // A for loop's variable, catch clause variable, or match pattern variable is a fresh
             // read-only binding: narrowable too.
             if (resolved instanceof BabbleParser.DefExpressionContext
+                    || resolved instanceof BabbleParser.DefTupleBindContext
+                    || resolved instanceof BabbleParser.DefRecordBindContext
                     || resolved instanceof BabbleParser.ForExpressionContext
                     || resolved instanceof BabbleParser.CatchClauseContext
                     || resolved instanceof BabbleParser.BindingPatternContext

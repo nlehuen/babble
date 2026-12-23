@@ -40,6 +40,10 @@ public final class LoweringMetadata {
             new ParseTreeProperty<>();
     private final Map<ParserRuleContext, LoweringTargets.ArrayCreationTarget> arrayCreationTargets =
             new IdentityHashMap<>();
+    private final Map<ParserRuleContext, LoweringTargets.ArrayOpTarget> arrayOpTargets =
+            new IdentityHashMap<>();
+    private final Map<ParserRuleContext, LoweringTargets.SliceOpTarget> sliceOpTargets =
+            new IdentityHashMap<>();
     private final Map<BabbleParser.NonNullAssertionContext, String> nonNullAssertionTargets =
             new HashMap<>();
     private final Map<BabbleParser.CatchClauseContext, LoweringTargets.CatchTarget> catchTargets =
@@ -254,6 +258,22 @@ public final class LoweringMetadata {
 
     public LoweringTargets.ArrayCreationTarget arrayCreationTarget(ParserRuleContext ctx) {
         return arrayCreationTargets.get(ctx);
+    }
+
+    public void setArrayOpTarget(ParserRuleContext ctx, LoweringTargets.ArrayOpTarget target) {
+        arrayOpTargets.put(ctx, target);
+    }
+
+    public LoweringTargets.ArrayOpTarget arrayOpTarget(ParserRuleContext ctx) {
+        return arrayOpTargets.get(ctx);
+    }
+
+    public void setSliceOpTarget(ParserRuleContext ctx, LoweringTargets.SliceOpTarget target) {
+        sliceOpTargets.put(ctx, target);
+    }
+
+    public LoweringTargets.SliceOpTarget sliceOpTarget(ParserRuleContext ctx) {
+        return sliceOpTargets.get(ctx);
     }
 
     void setNonNullAssertionTarget(BabbleParser.NonNullAssertionContext ctx, String expectedType) {

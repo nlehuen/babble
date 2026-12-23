@@ -73,6 +73,8 @@ public interface LoweringSink {
 
     default void onArrayOpTarget(Object astOrigin, LoweringTargets.ArrayOpTarget target) {}
 
+    default void onSliceOpTarget(Object astOrigin, LoweringTargets.SliceOpTarget target) {}
+
     default void onJavaCallTarget(Object astOrigin, LoweringTargets.JavaCallTarget target) {}
 
     default void onJavaConstructorTarget(

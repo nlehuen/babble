@@ -684,13 +684,30 @@ fn f (a:double) -> double {nothrow unique}
 ```
 
 ```hir
-;; hir -O1,-O2 fn=f
+;; hir -O1 fn=f
 fn f (a:double) -> double {nothrow unique}
   (+:double (block
-      (def $this#1 (record-new D var(a)))
-      (get-field var($this#1).prod)) (block
-      (def $this#2 (record-new D var(a) 4.0:double))
-      (+:double (get-field var($this#2).prod) 1.0:double)))
+      (def $this (record-new D var(a)))
+      (get-field var($this).prod)) (block
+      (block
+        (def $ca0 var(a))
+        (set $cs_$this_x var($ca0))
+        (set $cs_$this_y 4.0:double)
+        (set $cs_$this_prod (/:double var($cs_$this_x) var($cs_$this_y)))
+        null)
+      (+:double var($cs_$this_prod) 1.0:double)))
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (a:double) -> double {nothrow unique}
+  (+:double (block
+      (def $this (record-new D var(a)))
+      (get-field var($this).prod)) (block
+      (block
+        (set $cs_$this_prod (/:double var(a) 4.0:double))
+        null)
+      (+:double var($cs_$this_prod) 1.0:double)))
 ```
 
 ## Fast-record delegating init and multi-hop delegation lower to indexed RecordNew
@@ -784,13 +801,19 @@ fn f (n:int) -> int {injective unique}
 ```hir
 ;; hir -O1 fn=f
 fn f (n:int) -> int {injective unique}
-  (record-new Inv var(n))
+  (block
+    (def $ca0 var(n))
+    (set $cs_r_x var($ca0))
+    (//:int 100:int var($cs_r_x))
+    null)
   (+:int var(n) 1:int)
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f (n:int) -> int {injective unique}
-  (record-new Inv var(n))
+  (block
+    (//:int 100:int var(n))
+    null)
   (+:int var(n) 1:int)
 ```

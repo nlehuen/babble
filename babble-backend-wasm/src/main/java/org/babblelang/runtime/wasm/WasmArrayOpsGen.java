@@ -21,7 +21,7 @@ import org.babblelang.ir.hir.HirExpr;
  */
 public final class WasmArrayOpsGen {
     private final WasmTypeSystem ts;
-    private final WasmRuntimeGen rt;
+    final WasmRuntimeGen rt;
     private final WasmRuntimeOpsGen ops;
 
     public final int fnArraySize;
@@ -661,6 +661,8 @@ public final class WasmArrayOpsGen {
             PrimitiveKind.NONE,
             PrimitiveKind.LONG,
             PrimitiveKind.FLOAT,
+            PrimitiveKind.FLOAT16,
+            PrimitiveKind.BFLOAT16,
             PrimitiveKind.BOOL,
             PrimitiveKind.BYTE,
             PrimitiveKind.SHORT,
@@ -689,6 +691,8 @@ public final class WasmArrayOpsGen {
             PrimitiveKind.DOUBLE,
             PrimitiveKind.LONG,
             PrimitiveKind.FLOAT,
+            PrimitiveKind.FLOAT16,
+            PrimitiveKind.BFLOAT16,
             PrimitiveKind.BOOL,
             PrimitiveKind.BYTE,
             PrimitiveKind.SHORT,
@@ -754,6 +758,8 @@ public final class WasmArrayOpsGen {
             PrimitiveKind.DOUBLE,
             PrimitiveKind.LONG,
             PrimitiveKind.FLOAT,
+            PrimitiveKind.FLOAT16,
+            PrimitiveKind.BFLOAT16,
             PrimitiveKind.BOOL,
             PrimitiveKind.BYTE,
             PrimitiveKind.SHORT,
@@ -810,6 +816,27 @@ public final class WasmArrayOpsGen {
                 c.arrayNewDefault(backingType).structNew(wrapType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
+            case SIZE_INIT -> {
+                int lenLocal = ctx.newLocal("$initLen", WasmValType.I32);
+                int valLocal = ctx.newLocal("$initVal", ts.valTypeFor(ek));
+                HirExpr sizeExpr = ac.args().get(0);
+                fe.emitAs(sizeExpr, PrimitiveKind.INT);
+                c.localSet(lenLocal);
+                fe.emitAs(ac.args().get(1), ek);
+                c.localSet(valLocal);
+                emitTypeDesc(fe, c, ek, ac.elementType());
+                c.i32Const(0);
+                c.localGet(valLocal);
+                c.localGet(lenLocal);
+                if (!WasmFuncEmitter.isProvenNonNegativeScalar(sizeExpr)) {
+                    c.i32Const(line).call(fnCheckNegSize);
+                }
+                c.arrayNew(backingType).structNew(wrapType);
+                ctx.stackKind = PrimitiveKind.NONE;
+            }
+            case SIZE_FN ->
+                    throw new IllegalStateException(
+                            "SIZE_FN must be lowered in HirBulkCallLowerer");
             case OF -> {
                 int n = ac.args().size();
                 int[] elemLocals = new int[n];
@@ -1475,12 +1502,34 @@ public final class WasmArrayOpsGen {
             }
             case COPY,
                     FILL,
+                    FILL_ALL,
+                    FILL_RANGE,
+                    COPY_OF,
+                    COPY_OF_STRICT,
+                    COPY_TO,
+                    GET_U8,
+                    GET_I16_LE,
+                    GET_I16_BE,
                     GET_U16_LE,
+                    GET_U16_BE,
                     GET_I32_LE,
+                    GET_I32_BE,
                     GET_I64_LE,
+                    GET_I64_BE,
+                    GET_F32_LE,
+                    GET_F32_BE,
+                    GET_F64_LE,
+                    GET_F64_BE,
                     SET_I16_LE,
+                    SET_I16_BE,
                     SET_I32_LE,
-                    SET_I64_LE ->
+                    SET_I32_BE,
+                    SET_I64_LE,
+                    SET_I64_BE,
+                    SET_F32_LE,
+                    SET_F32_BE,
+                    SET_F64_LE,
+                    SET_F64_BE ->
                     bulkOps.emitBulkOrLeOp(fe, op);
         }
     }

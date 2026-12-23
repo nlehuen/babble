@@ -376,6 +376,8 @@ record CallContract(
 
         record CursorView() implements ReturnRecipe {}
 
+        record BorrowView() implements ReturnRecipe {}
+
         record Projection(
                 boolean fromRecv,
                 BitSet fromArgs,
@@ -414,6 +416,7 @@ record CallContract(
 
         ReturnRecipe IMMUTABLE = new Immutable();
         ReturnRecipe CURSOR_VIEW = new CursorView();
+        ReturnRecipe BORROW_VIEW = new BorrowView();
         ReturnRecipe OPAQUE_EXTERNAL = new External(true, new BitSet(0));
 
         static ReturnRecipe join(ReturnRecipe a, ReturnRecipe b) {
@@ -482,6 +485,7 @@ record CallContract(
                     yield f.absorbRecv();
                 }
                 case CursorView ignored -> true;
+                case BorrowView ignored -> true;
                 case Projection p -> {
                     args.or(p.fromArgs());
                     yield p.fromRecv();

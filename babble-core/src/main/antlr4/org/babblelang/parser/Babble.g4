@@ -76,6 +76,7 @@ expression:
           (EXPORT | PRIVATE)? ( DEF name=memberName (OF typeParameters)?
                               | VAR name=memberName ) (':' type)?
                      ('=' NL* value=expression)?                                # defExpression
+          | DEF defDestructurePattern '=' NL* value=expression                  # defDestructureExpression
           | PRIVATE? INIT effectPrefix? (fnParameters '->')? NL* initBlock=block   # initExpression
           | EXPORT? AXIOM target=axiomTarget (OF typeParameters)? ':' axiomType   # axiomExpression
           | TYPE NL* aliased=type                                               # typeAliasExpression
@@ -197,6 +198,28 @@ patternArgs
 patternArg: (memberName ':')? pattern;
 
 restPattern: ELLIPSIS (DEF name=ident)?;
+
+// Irrefutable def-level tuple & record destructuring patterns (BIP077-D3, pure SLL).
+defDestructurePattern
+    : '(' NL* defTupleElem (NL* ',' NL* defTupleElem)* (NL* ',')? NL* ')'       # defTuplePattern
+    | target=ident ('.' memberName)* '(' NL* defRecordArg (NL* ',' NL* defRecordArg)*
+          (NL* ',' NL* rest=ELLIPSIS)? (NL* ',')? NL* ')'                       # defRecordPattern
+    ;
+
+defTupleElem
+    : defDestructurePattern                                                     # defTupleNested
+    | name=ident (':' type)?                                                    # defTupleBind
+    ;
+
+defRecordArg
+    : field=memberName ':' NL* defRecordElem                                    # defNamedRecordArg
+    | defRecordElem                                                             # defPositionalRecordArg
+    ;
+
+defRecordElem
+    : defDestructurePattern                                                     # defRecordNested
+    | name=ident                                                                # defRecordBind
+    ;
 
 ifExpr: IF test=expression THEN NL* thenBlock=block
         (NL* ELSE NL* (elseIf=ifExpr | elseBlock=block))?;

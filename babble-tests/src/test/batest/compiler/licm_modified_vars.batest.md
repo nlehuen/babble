@@ -28,7 +28,7 @@ assert(run() == 27)
 ```
 
 ```hir
-;; hir -O0,-O1 fn=run
+;; hir -O0 fn=run
 fn run () -> int {io}
   (def a 0:int)
   (def s (direct-new Sub 4:int))
@@ -49,22 +49,40 @@ fn run () -> int {io}
 ```
 
 ```hir
-;; hir -O2 fn=run
+;; hir -O1 fn=run
 fn run () -> int {io}
   (def a 0:int)
-  (def s (direct-new Sub 4:int))
   (def pt (jnew Point 2:int 3:int))
   (def i 0:int)
   (while (<:bool var(i) 2:int)
     (block
       (def a1 (array-new SIZE 2:int))
       (array-op SET var(a1) 0:int (+:int var(i) 1:int))
-      (set-this-field var(s).f 5:int)
+      (set $cs_s_f 5:int)
       (set-jfield x var(pt) 7:int)
       (for v in var(a1)
         (block
           (set a += var(v))))
-      (set a += (+:int (get-jfield Point.x var(pt)) (get-field var(s).f)))
+      (set a += (+:int (get-jfield Point.x var(pt)) var($cs_s_f)))
+      (set i += 1:int)))
+  var(a)
+```
+
+```hir
+;; hir -O2 fn=run
+fn run () -> int {io}
+  (def a 0:int)
+  (def pt (jnew Point 2:int 3:int))
+  (def i 0:int)
+  (while (<:bool var(i) 2:int)
+    (block
+      (def a1 (array-new SIZE 2:int))
+      (array-op SET var(a1) 0:int (+:int var(i) 1:int))
+      (set-jfield x var(pt) 7:int)
+      (for v in var(a1)
+        (block
+          (set a += var(v))))
+      (set a += (+:int (get-jfield Point.x var(pt)) 5:int))
       (set i += 1:int)))
   var(a)
 ```
