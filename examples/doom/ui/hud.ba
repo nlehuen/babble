@@ -37,7 +37,7 @@ def drawBigNum = fn (
     if percent then (
         def pctOpt = res.getPatch("STTPRCNT")
         if pctOpt != null then (
-            frame.drawPatch320(pctOpt, x, y, false, null)
+            frame.drawPatch320(pctOpt, x, y, true, null)
         ) else (
             frame.drawText320(res, "%", x, y + 4, 176)
         )
@@ -53,7 +53,7 @@ def drawBigNum = fn (
         if pOpt != null then (
             def p = pOpt
             x -= p.width
-            frame.drawPatch320(p, x, y, false, null)
+            frame.drawPatch320(p, x, y, true, null)
         ) else (
             x -= 9
             frame.drawText320(res, "" + d, x, y + 4, 176)
@@ -64,7 +64,7 @@ def drawBigNum = fn (
         def mOpt = res.getPatch("STTMINUS")
         if mOpt != null then (
             x -= mOpt.width
-            frame.drawPatch320(mOpt, x, y, false, null)
+            frame.drawPatch320(mOpt, x, y, true, null)
         )
     )
     null
@@ -88,7 +88,7 @@ def drawSmallNum = fn (
         if pOpt != null then (
             def p = pOpt
             x -= p.width
-            frame.drawPatch320(p, x, y, false, null)
+            frame.drawPatch320(p, x, y, true, null)
         ) else (
             x -= 5
             frame.drawText320(res, "" + d, x, y, 168)
@@ -267,14 +267,14 @@ export def renderStatusBar = fn (
     # 1. Background bar
     def stbar = res.getPatch("STBAR")
     if stbar != null then (
-        frame.drawPatch320(stbar, 0, 168, false, null)
+        frame.drawPatch320(stbar, 0, 168, true, null)
     ) else (
         frame.fillRect320(0, 168, 320, 32, 100)
         frame.fillRect320(0, 168, 320, 1, 90)
     )
     def starms = res.getPatch("STARMS")
     if starms != null then (
-        frame.drawPatch320(starms, 104, 168, false, null)
+        frame.drawPatch320(starms, 104, 168, true, null)
     )
 
     # 2. Current weapon ammo
@@ -299,32 +299,32 @@ export def renderStatusBar = fn (
         def pName = (if owned then ("STYSNUM") else ("STGNUM")) + wSlot
         def pOpt = res.getPatch(pName)
         if pOpt != null then (
-            frame.drawPatch320(pOpt, ax, ay, false, null)
+            frame.drawPatch320(pOpt, ax, ay, true, null)
         ) else (
             frame.drawText320(res, "" + wSlot, ax, ay, if owned then (168) else (104))
         )
         wSlot += 1
     )
 
-    # 5. Doomguy face
+    # 5. Doomguy face (uses patch leftOffset/topOffset per classic Doom V_DrawPatch(143, 168))
     var face = res.getPatch(selectFacePatchName(player))
     if face == null then (face = res.getPatch("STFST01"))
     if face != null then (
-        frame.drawPatch320(face, 143, 168, false, null)
+        frame.drawPatch320(face, 143, 168, true, null)
     )
 
     # 6. Keys (blue, yellow, red)
     if (player.keys & (t.KEY_BLUE_CARD | t.KEY_BLUE_SKULL)) != 0 then (
         def k = res.getPatch(if (player.keys & t.KEY_BLUE_SKULL) != 0 then ("STKEYS3") else ("STKEYS0"))
-        if k != null then (frame.drawPatch320(k, 239, 171, false, null)) else (frame.fillRect320(239, 171, 7, 5, 148))
+        if k != null then (frame.drawPatch320(k, 239, 171, true, null)) else (frame.fillRect320(239, 171, 7, 5, 148))
     )
     if (player.keys & (t.KEY_YELLOW_CARD | t.KEY_YELLOW_SKULL)) != 0 then (
         def k = res.getPatch(if (player.keys & t.KEY_YELLOW_SKULL) != 0 then ("STKEYS4") else ("STKEYS1"))
-        if k != null then (frame.drawPatch320(k, 239, 181, false, null)) else (frame.fillRect320(239, 181, 7, 5, 184))
+        if k != null then (frame.drawPatch320(k, 239, 181, true, null)) else (frame.fillRect320(239, 181, 7, 5, 184))
     )
     if (player.keys & (t.KEY_RED_CARD | t.KEY_RED_SKULL)) != 0 then (
         def k = res.getPatch(if (player.keys & t.KEY_RED_SKULL) != 0 then ("STKEYS5") else ("STKEYS2"))
-        if k != null then (frame.drawPatch320(k, 239, 191, false, null)) else (frame.fillRect320(239, 191, 7, 5, 52))
+        if k != null then (frame.drawPatch320(k, 239, 191, true, null)) else (frame.fillRect320(239, 191, 7, 5, 52))
     )
 
     # 7. Ammo & Max Ammo tallies on right side

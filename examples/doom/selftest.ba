@@ -61,10 +61,16 @@ def runSyntheticSuite = fn io (): void -> (
     g.start()
     g.renderAndPresent()
 
-    # 1. Verify 320x200 render output
+    # 1. Verify 320x200 render output & centered Doomguy face patch offsets (x=148, y=170)
     check(g.frame.width == 320 and g.frame.height == 200, "Expected 320x200 framebuffer")
     def colors320 = countDistinctColors(g.frame.pixels)
     check(colors320 >= 6, "Expected rich 320x200 rendered scene, got " + colors320 + " colors")
+    def faceBorderPx = int(g.frame.pixels.get(170 * 320 + 148)) & 255
+    def faceLeftMarginPx = int(g.frame.pixels.get(170 * 320 + 144)) & 255
+    check(
+        faceBorderPx == 100 and faceLeftMarginPx != 100,
+        "Expected Doomguy face centered via patch offsets at (148, 170), got border=" + faceBorderPx + " margin=" + faceLeftMarginPx
+    )
 
     # 2. Verify 640x400 hi-res render output
     g.applyResolution(640, 400)
