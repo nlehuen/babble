@@ -12,6 +12,7 @@ import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.EGraphDagExtractor;
+import org.babblelang.ir.egraph.TensorCostModel;
 import org.babblelang.ir.egraph.TensorRules;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
@@ -98,23 +99,21 @@ final class TensorO2Optimizer {
 
     private static List<HirExpr> optimizeSegment(
             HirTensorLifter.LiftedSegment seg, int ownerId, int[] nextVarId) {
-        EGraph.CostModel costModel = TensorRules.costModel();
+        EGraph.RichCostModel costModel = TensorRules.richCostModel();
         List<EGraph.ExtractedDag> origDags = new ArrayList<>(seg.liveRootClassIds.size());
         for (int rid : seg.liveRootClassIds) {
             origDags.add(EGraphDagExtractor.extractDag(seg.graph, rid, costModel));
         }
-        int origCost = HirTensorLowerer.evaluateDagCost(origDags, costModel);
+        int origCost = TensorCostModel.evaluateDagCost(origDags);
 
-        seg.graph.saturate(
-                TensorRules.allRules(),
-                TensorOptPass.TENSOR_MAX_ITERS,
-                TensorOptPass.TENSOR_MAX_NODES);
+        int maxNodes = TensorRules.configuredMaxNodes();
+        seg.graph.saturateStaged(TensorRules.stages(maxNodes), maxNodes);
 
         List<EGraph.ExtractedDag> bestDags = new ArrayList<>(seg.liveRootClassIds.size());
         for (int rid : seg.liveRootClassIds) {
             bestDags.add(EGraphDagExtractor.extractDag(seg.graph, rid, costModel));
         }
-        int bestCost = HirTensorLowerer.evaluateDagCost(bestDags, costModel);
+        int bestCost = TensorCostModel.evaluateDagCost(bestDags);
         if (bestCost >= origCost) {
             return null;
         }
@@ -125,22 +124,582 @@ final class TensorO2Optimizer {
 
     private static HirExpr optimizeStandalone(
             HirTensorLifter.LiftedExpr le, HirExpr origExpr, int ownerId, int[] nextVarId) {
-        EGraph.CostModel costModel = TensorRules.costModel();
+        EGraph.RichCostModel costModel = TensorRules.richCostModel();
         EGraph.ExtractedDag origDag = EGraphDagExtractor.extractDag(le.graph, le.rootId, costModel);
-        int origCost = HirTensorLowerer.evaluateDagCost(List.of(origDag), costModel);
+        int origCost = TensorCostModel.evaluateDagCost(List.of(origDag));
 
-        le.graph.saturate(
-                TensorRules.allRules(),
-                TensorOptPass.TENSOR_MAX_ITERS,
-                TensorOptPass.TENSOR_MAX_NODES);
+        int maxNodes = TensorRules.configuredMaxNodes();
+        le.graph.saturateStaged(TensorRules.stages(maxNodes), maxNodes);
 
         EGraph.ExtractedDag bestDag = EGraphDagExtractor.extractDag(le.graph, le.rootId, costModel);
-        int bestCost = HirTensorLowerer.evaluateDagCost(List.of(bestDag), costModel);
+        int bestCost = TensorCostModel.evaluateDagCost(List.of(bestDag));
         if (bestCost >= origCost) {
             return null;
         }
         HirTensorLowerer lowerer = new HirTensorLowerer(le.leaves, le.origOps, ownerId, nextVarId);
         return lowerer.lowerStandalone(bestDag, origExpr);
+    }
+
+    // ---------------------------------------------------------------- -O2 Dual-Output Residual +
+    // Norm Coalescing (BIP085-D5)
+
+    private record AddStmt(
+            int idx,
+            HirExpr originalStmt,
+            HirVar targetVar,
+            boolean isDef,
+            HirExpr.Def defNode,
+            HirExpr.VarAssign assignNode,
+            HirExpr.TensorOp addOp) {}
+
+    private record NormMatch(
+            int idx,
+            HirExpr originalStmt,
+            HirVar targetVar,
+            boolean isDef,
+            HirExpr.Def defNode,
+            HirExpr.VarAssign assignNode,
+            List<HirExpr> prefixStmts,
+            List<HirVar> prefixDeclaredVars,
+            HirExpr.TensorOp normOp) {}
+
+    /**
+     * Coalesces straight-line dual-output residual add + norm sequences (both {@code def h = x + r}
+     * and loop-carried {@code var x = x + r} followed by direct or inlined-{@link HirExpr.Block}
+     * {@code OP_RMS_NORM}/{@code OP_RMS_NORM_DIV}/{@code OP_LAYER_NORM}) into a single {@code
+     * OP_ADD_*_NORM_PAIR} + {@code OP_TENSOR_PAIR_GET} dispatch ({@code BIP085-D5}).
+     */
+    static List<HirExpr> fuseResidualNorms(
+            List<HirExpr> stmts, HirModule module, int ownerId, int[] nextVarId, int[] rewrites) {
+        if (stmts.size() < 2) {
+            return stmts;
+        }
+        List<HirExpr> out = null;
+        int i = 0;
+        while (i < stmts.size()) {
+            AddStmt add = matchResidualAdd(stmts.get(i), i);
+            if (add != null) {
+                int hVarId = add.targetVar.id();
+                Set<Integer> interveningVars = new HashSet<>();
+                NormMatch match = null;
+                for (int j = i + 1; j < stmts.size(); j++) {
+                    HirExpr sj = stmts.get(j);
+                    NormMatch cand = matchNormConsumer(sj, j, hVarId, module, ownerId, nextVarId);
+                    if (cand != null) {
+                        boolean conflict = false;
+                        for (HirExpr a : cand.normOp.args()) {
+                            if (readsVarOrAny(a, hVarId, interveningVars)) {
+                                conflict = true;
+                                break;
+                            }
+                        }
+                        for (HirExpr ps : cand.prefixStmts) {
+                            if (readsVarOrAny(ps, hVarId, interveningVars)) {
+                                conflict = true;
+                                break;
+                            }
+                        }
+                        if (!conflict) {
+                            match = cand;
+                        }
+                        break;
+                    }
+                    if (sj instanceof HirExpr.Def idDef
+                            && idDef.var() != null
+                            && !idDef.var().cell()
+                            && idDef.var().id() != hVarId
+                            && idDef.value() != null
+                            && isPureNothrowForHoist(idDef.value(), module)
+                            && !readsVar(idDef.value(), hVarId)) {
+                        interveningVars.add(idDef.var().id());
+                        continue;
+                    }
+                    break;
+                }
+                if (match != null) {
+                    if (out == null) {
+                        out = new ArrayList<>(stmts.size());
+                        for (int k = 0; k < i; k++) {
+                            out.add(stmts.get(k));
+                        }
+                    }
+                    out.add(buildResidualNormPairBlock(stmts, add, match, ownerId, nextVarId));
+                    rewrites[0]++;
+                    i = match.idx + 1;
+                    continue;
+                }
+            }
+            if (out != null) {
+                out.add(stmts.get(i));
+            }
+            i++;
+        }
+        return out != null ? out : stmts;
+    }
+
+    private static AddStmt matchResidualAdd(HirExpr stmt, int idx) {
+        HirVar targetVar;
+        HirExpr rhs;
+        boolean isDef;
+        HirExpr.Def defNode = null;
+        HirExpr.VarAssign assignNode = null;
+        if (stmt instanceof HirExpr.Def d && d.var() != null && !d.var().cell()) {
+            targetVar = d.var();
+            rhs = d.value();
+            isDef = true;
+            defNode = d;
+        } else if (stmt instanceof HirExpr.VarAssign va
+                && va.operator() == null
+                && va.var() != null
+                && !va.var().cell()) {
+            targetVar = va.var();
+            rhs = va.value();
+            isDef = false;
+            assignNode = va;
+        } else {
+            return null;
+        }
+        if (!(rhs instanceof HirExpr.TensorOp to)
+                || to.meta().checkedType() != null
+                || to.plan() == null
+                || to.plan().kind() != OpKind.OP_BINARY
+                || !"ADD".equals(to.plan().opDetail())
+                || to.plan().scalarOnLeft()
+                || to.plan().scalarOnRight()
+                || to.plan().leftBroadcastMap() != null
+                || to.plan().rightBroadcastMap() != null
+                || to.target() == null
+                || to.args().size() != 1) {
+            return null;
+        }
+        return new AddStmt(idx, stmt, targetVar, isDef, defNode, assignNode, to);
+    }
+
+    private static NormMatch matchNormConsumer(
+            HirExpr stmt, int idx, int hVarId, HirModule module, int ownerId, int[] nextVarId) {
+        HirVar targetVar;
+        HirExpr rhs;
+        boolean isDef;
+        HirExpr.Def defNode = null;
+        HirExpr.VarAssign assignNode = null;
+        if (stmt instanceof HirExpr.Def d && d.var() != null && !d.var().cell()) {
+            targetVar = d.var();
+            rhs = d.value();
+            isDef = true;
+            defNode = d;
+        } else if (stmt instanceof HirExpr.VarAssign va
+                && va.operator() == null
+                && va.var() != null
+                && !va.var().cell()) {
+            targetVar = va.var();
+            rhs = va.value();
+            isDef = false;
+            assignNode = va;
+        } else {
+            return null;
+        }
+        if (targetVar.id() == hVarId || rhs == null) {
+            return null;
+        }
+        List<HirExpr> prefixStmts = new ArrayList<>();
+        List<HirVar> prefixVars = new ArrayList<>();
+        Set<Integer> hAliases = new HashSet<>();
+        hAliases.add(hVarId);
+        HirExpr tail = rhs;
+        while (tail instanceof HirExpr.Block blk
+                && !blk.opensNamespaceScope()
+                && !blk.statements().isEmpty()
+                && blk.meta().checkedType() == null) {
+            List<HirExpr> bs = blk.statements();
+            for (int k = 0; k < bs.size() - 1; k++) {
+                HirExpr s = bs.get(k);
+                if (s instanceof HirExpr.Def pd
+                        && pd.var() != null
+                        && !pd.var().cell()
+                        && pd.value() != null) {
+                    if (pd.value() instanceof HirExpr.VarRead vr
+                            && hAliases.contains(vr.var().id())) {
+                        hAliases.add(pd.var().id());
+                        continue;
+                    }
+                    if (isPureNothrowForHoist(pd.value(), module)) {
+                        prefixStmts.add(pd);
+                        prefixVars.add(pd.var());
+                        continue;
+                    }
+                }
+                return null;
+            }
+            tail = bs.get(bs.size() - 1);
+        }
+        if (tail instanceof HirExpr.DirectBabbleCall dbc
+                && dbc.targetFunctionId() >= 0
+                && dbc.externalTarget() == null
+                && dbc.meta().checkedType() == null) {
+            return matchDirectCallNorm(
+                    idx,
+                    stmt,
+                    targetVar,
+                    isDef,
+                    defNode,
+                    assignNode,
+                    dbc,
+                    hAliases,
+                    prefixStmts,
+                    prefixVars,
+                    module,
+                    ownerId,
+                    nextVarId);
+        }
+        if (!(tail instanceof HirExpr.TensorOp normOp)
+                || normOp.meta().checkedType() != null
+                || normOp.plan() == null) {
+            return null;
+        }
+        OpKind k = normOp.plan().kind();
+        if (k != OpKind.OP_RMS_NORM && k != OpKind.OP_RMS_NORM_DIV && k != OpKind.OP_LAYER_NORM) {
+            return null;
+        }
+        if (!(normOp.target() instanceof HirExpr.VarRead vr) || !hAliases.contains(vr.var().id())) {
+            return null;
+        }
+        // Ensure no other norm arg or prefix stmt reads any hAlias (which would be dropped)
+        for (HirExpr a : normOp.args()) {
+            if (readsAnyVar(a, hAliases)) {
+                return null;
+            }
+        }
+        for (HirExpr ps : prefixStmts) {
+            if (readsAnyVar(ps, hAliases)) {
+                return null;
+            }
+        }
+        return new NormMatch(
+                idx, stmt, targetVar, isDef, defNode, assignNode, prefixStmts, prefixVars, normOp);
+    }
+
+    private static NormMatch matchDirectCallNorm(
+            int idx,
+            HirExpr stmt,
+            HirVar targetVar,
+            boolean isDef,
+            HirExpr.Def defNode,
+            HirExpr.VarAssign assignNode,
+            HirExpr.DirectBabbleCall dbc,
+            Set<Integer> hAliases,
+            List<HirExpr> outerPrefixStmts,
+            List<HirVar> outerPrefixVars,
+            HirModule module,
+            int ownerId,
+            int[] nextVarId) {
+        HirFunction fn = module.function(dbc.targetFunctionId());
+        if (fn == null
+                || fn.namespaceScope()
+                || fn.params().isEmpty()
+                || fn.params().size() != dbc.args().size()
+                || fn.body().isEmpty()
+                || fn.body().size() > 6) {
+            return null;
+        }
+        if (!(dbc.args().get(0) instanceof HirExpr.VarRead arg0)
+                || !hAliases.contains(arg0.var().id())) {
+            return null;
+        }
+        for (int p = 1; p < dbc.args().size(); p++) {
+            HirExpr arg = dbc.args().get(p);
+            if (arg == null || readsAnyVar(arg, hAliases) || !isPureNothrowForHoist(arg, module)) {
+                return null;
+            }
+        }
+        List<HirExpr> body = fn.body();
+        HirExpr last = body.get(body.size() - 1);
+        if (last instanceof HirExpr.Return ret) {
+            last = ret.value();
+        }
+        if (!(last instanceof HirExpr.TensorOp bodyNorm)
+                || bodyNorm.meta().checkedType() != null
+                || bodyNorm.plan() == null) {
+            return null;
+        }
+        OpKind k = bodyNorm.plan().kind();
+        if (k != OpKind.OP_RMS_NORM && k != OpKind.OP_RMS_NORM_DIV && k != OpKind.OP_LAYER_NORM) {
+            return null;
+        }
+        int p0Id = fn.params().get(0).var().id();
+        if (!(bodyNorm.target() instanceof HirExpr.VarRead tvr) || tvr.var().id() != p0Id) {
+            return null;
+        }
+        for (HirExpr na : bodyNorm.args()) {
+            if (readsVar(na, p0Id)) {
+                return null;
+            }
+        }
+        for (int b = 0; b < body.size() - 1; b++) {
+            HirExpr bs = body.get(b);
+            if (!(bs instanceof HirExpr.Def bd)
+                    || bd.var() == null
+                    || bd.var().cell()
+                    || bd.value() == null
+                    || readsVar(bd.value(), p0Id)
+                    || !isPureNothrowForHoist(bd.value(), module)) {
+                return null;
+            }
+        }
+        // Build fresh parameter & body-local substitutions (preserving single evaluation of args)
+        int line = dbc.meta().line();
+        List<HirExpr> prefixStmts = new ArrayList<>(outerPrefixStmts);
+        List<HirVar> prefixVars = new ArrayList<>(outerPrefixVars);
+        java.util.Map<Integer, HirExpr> subst = new java.util.HashMap<>();
+        subst.put(p0Id, dbc.args().get(0));
+        for (int p = 1; p < fn.params().size(); p++) {
+            HirVar pv = fn.params().get(p).var();
+            HirExpr arg = dbc.args().get(p);
+            if (arg instanceof HirExpr.VarRead || arg instanceof HirExpr.Const) {
+                subst.put(pv.id(), arg);
+            } else {
+                HirVar tmp =
+                        new HirVar(
+                                nextVarId[0]++,
+                                "$rnArg#" + nextVarId[0],
+                                VariableKind.DEFINITION,
+                                ownerId,
+                                pv.primitiveKind(),
+                                false,
+                                true,
+                                false,
+                                true,
+                                false,
+                                false);
+                prefixVars.add(tmp);
+                prefixStmts.add(
+                        new HirExpr.Def(
+                                tmp.name(),
+                                new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                                tmp,
+                                arg,
+                                ExprMeta.of(line, PrimitiveKind.NONE)));
+                subst.put(
+                        pv.id(),
+                        new HirExpr.VarRead(
+                                tmp, ExprMeta.of(line, tmp.primitiveKind(), false, false)));
+            }
+        }
+        for (int b = 0; b < body.size() - 1; b++) {
+            HirExpr.Def bd = (HirExpr.Def) body.get(b);
+            HirVar fresh =
+                    new HirVar(
+                            nextVarId[0]++,
+                            "$rnLoc#" + nextVarId[0],
+                            VariableKind.DEFINITION,
+                            ownerId,
+                            bd.var().primitiveKind(),
+                            false,
+                            true,
+                            false,
+                            true,
+                            false,
+                            false);
+            HirExpr val = substituteVars(bd.value(), subst);
+            prefixVars.add(fresh);
+            prefixStmts.add(
+                    new HirExpr.Def(
+                            fresh.name(),
+                            new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                            fresh,
+                            val,
+                            ExprMeta.of(line, PrimitiveKind.NONE)));
+            subst.put(
+                    bd.var().id(),
+                    new HirExpr.VarRead(
+                            fresh, ExprMeta.of(line, fresh.primitiveKind(), false, false)));
+        }
+        HirExpr.TensorOp substNorm = (HirExpr.TensorOp) substituteVars(bodyNorm, subst);
+        return new NormMatch(
+                idx,
+                stmt,
+                targetVar,
+                isDef,
+                defNode,
+                assignNode,
+                prefixStmts,
+                prefixVars,
+                substNorm);
+    }
+
+    private static HirExpr substituteVars(HirExpr expr, java.util.Map<Integer, HirExpr> subst) {
+        if (expr == null) {
+            return null;
+        }
+        if (expr instanceof HirExpr.VarRead vr) {
+            HirExpr repl = subst.get(vr.var().id());
+            return repl != null ? repl : vr;
+        }
+        return HirRewriter.rewriteChildren(expr, c -> substituteVars(c, subst));
+    }
+
+    private static HirExpr buildResidualNormPairBlock(
+            List<HirExpr> stmts, AddStmt add, NormMatch norm, int ownerId, int[] nextVarId) {
+        int line = add.originalStmt.meta().line();
+        HirVar pairVar =
+                new HirVar(
+                        nextVarId[0]++,
+                        "$rnPair#" + nextVarId[0],
+                        VariableKind.DEFINITION,
+                        ownerId,
+                        PrimitiveKind.NONE,
+                        false,
+                        true,
+                        false,
+                        true,
+                        false,
+                        false);
+
+        TensorCallPlan nPlan = norm.normOp.plan();
+        OpKind pairKind =
+                switch (nPlan.kind()) {
+                    case OP_RMS_NORM_DIV -> OpKind.OP_ADD_RMS_NORM_DIV_PAIR;
+                    case OP_LAYER_NORM -> OpKind.OP_ADD_LAYER_NORM_PAIR;
+                    default -> OpKind.OP_ADD_RMS_NORM_PAIR;
+                };
+        TensorCallPlan pairPlan =
+                new TensorCallPlan(
+                        pairKind,
+                        nPlan.opDetail(),
+                        nPlan.dtypeName(),
+                        nPlan.accumDtypeName(),
+                        nPlan.targetShape(),
+                        nPlan.resolvedAxes(),
+                        null,
+                        null,
+                        nPlan.keepDims(),
+                        false,
+                        false,
+                        false,
+                        false,
+                        false);
+        List<HirExpr> pairArgs = new ArrayList<>(1 + norm.normOp.args().size());
+        pairArgs.add(add.addOp.args().get(0));
+        pairArgs.addAll(norm.normOp.args());
+        HirExpr pairOp =
+                new HirExpr.TensorOp(
+                        pairPlan,
+                        add.addOp.target(),
+                        List.of(),
+                        pairArgs,
+                        add.addOp.reuseFirstUnique(),
+                        ExprMeta.of(line, PrimitiveKind.NONE));
+        HirExpr pairDef =
+                new HirExpr.Def(
+                        pairVar.name(),
+                        new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                        pairVar,
+                        pairOp,
+                        ExprMeta.of(line, PrimitiveKind.NONE));
+
+        HirExpr get0 =
+                new HirExpr.TensorOp(
+                        new TensorCallPlan(
+                                OpKind.OP_TENSOR_PAIR_GET,
+                                null,
+                                add.addOp.plan().dtypeName(),
+                                null,
+                                add.addOp.plan().targetShape(),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false),
+                        new HirExpr.VarRead(pairVar, ExprMeta.of(line, PrimitiveKind.NONE)),
+                        List.of(),
+                        List.of(
+                                new HirExpr.Const(
+                                        0, ExprMeta.of(line, PrimitiveKind.INT, true, false))),
+                        false,
+                        add.addOp.meta());
+        int nLine = norm.normOp.meta().line();
+        HirExpr get1 =
+                new HirExpr.TensorOp(
+                        new TensorCallPlan(
+                                OpKind.OP_TENSOR_PAIR_GET,
+                                null,
+                                nPlan.dtypeName(),
+                                null,
+                                nPlan.targetShape(),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false),
+                        new HirExpr.VarRead(pairVar, ExprMeta.of(nLine, PrimitiveKind.NONE)),
+                        List.of(),
+                        List.of(
+                                new HirExpr.Const(
+                                        1, ExprMeta.of(nLine, PrimitiveKind.INT, true, false))),
+                        false,
+                        norm.normOp.meta());
+
+        HirExpr hAssign =
+                add.isDef
+                        ? new HirExpr.Def(
+                                add.defNode.name(),
+                                add.defNode.target(),
+                                add.defNode.var(),
+                                get0,
+                                add.defNode.meta())
+                        : new HirExpr.VarAssign(
+                                add.assignNode.var(),
+                                add.assignNode.operator(),
+                                get0,
+                                add.assignNode.targetText(),
+                                add.assignNode.valueText(),
+                                add.assignNode.meta());
+        HirExpr yAssign =
+                norm.isDef
+                        ? new HirExpr.Def(
+                                norm.defNode.name(),
+                                norm.defNode.target(),
+                                norm.defNode.var(),
+                                get1,
+                                norm.defNode.meta())
+                        : new HirExpr.VarAssign(
+                                norm.assignNode.var(),
+                                norm.assignNode.operator(),
+                                get1,
+                                norm.assignNode.targetText(),
+                                norm.assignNode.valueText(),
+                                norm.assignNode.meta());
+
+        List<HirExpr> blockStmts = new ArrayList<>();
+        blockStmts.addAll(norm.prefixStmts);
+        blockStmts.add(pairDef);
+        blockStmts.add(hAssign);
+        for (int k = add.idx + 1; k < norm.idx; k++) {
+            blockStmts.add(stmts.get(k));
+        }
+        blockStmts.add(yAssign);
+
+        List<HirVar> declared = new ArrayList<>(1 + norm.prefixDeclaredVars.size());
+        declared.addAll(norm.prefixDeclaredVars);
+        declared.add(pairVar);
+        return new HirExpr.Block(
+                blockStmts,
+                false,
+                new String[0],
+                List.copyOf(declared),
+                -1,
+                ExprMeta.of(line, PrimitiveKind.NONE));
+    }
+
+    private static boolean isPureNothrowForHoist(HirExpr expr, HirModule module) {
+        return HirTensorInfoInference.isPureNothrowTensorExpr(expr, module);
     }
 
     // ---------------------------------------------------------------- -O2 Sibling MATMUL_MULTI
@@ -350,32 +909,24 @@ final class TensorO2Optimizer {
     }
 
     private static boolean readsVar(HirExpr expr, int varId) {
-        if (expr == null) return false;
-        if (expr instanceof HirExpr.VarRead vr) {
-            return vr.var().id() == varId;
-        }
-        boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    if (!found[0] && readsVar(c, varId)) {
-                        found[0] = true;
-                    }
-                    return c;
-                });
-        return found[0];
+        return readsVarOrAny(expr, varId, Set.of());
     }
 
     private static boolean readsAnyVar(HirExpr expr, Set<Integer> varIds) {
-        if (expr == null || varIds.isEmpty()) return false;
+        return !varIds.isEmpty() && readsVarOrAny(expr, Integer.MIN_VALUE, varIds);
+    }
+
+    private static boolean readsVarOrAny(HirExpr expr, int singleId, Set<Integer> varIds) {
+        if (expr == null) return false;
         if (expr instanceof HirExpr.VarRead vr) {
-            return varIds.contains(vr.var().id());
+            int vid = vr.var().id();
+            return vid == singleId || varIds.contains(vid);
         }
         boolean[] found = {false};
         HirRewriter.rewriteChildren(
                 expr,
                 c -> {
-                    if (!found[0] && readsAnyVar(c, varIds)) {
+                    if (!found[0] && readsVarOrAny(c, singleId, varIds)) {
                         found[0] = true;
                     }
                     return c;

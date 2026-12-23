@@ -401,7 +401,15 @@ public final class FbipReusePass implements HirPass {
             var plan = op.plan();
             boolean eligible =
                     switch (plan.kind()) {
-                        case OP_UNARY, OP_SLICE_UPDATE -> true;
+                        case OP_UNARY,
+                                OP_SLICE_UPDATE,
+                                OP_ADD_RMS_NORM,
+                                OP_ADD_RMS_NORM_DIV,
+                                OP_ADD_RMS_NORM_PAIR,
+                                OP_ADD_RMS_NORM_DIV_PAIR,
+                                OP_ADD_LAYER_NORM,
+                                OP_ADD_LAYER_NORM_PAIR ->
+                                true;
                         case OP_BINARY ->
                                 !plan.scalarOnLeft()
                                         && plan.leftBroadcastMap() == null

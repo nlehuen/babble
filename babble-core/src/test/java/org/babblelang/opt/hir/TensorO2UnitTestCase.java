@@ -12,7 +12,7 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.EGraphDagExtractor;
 import org.babblelang.ir.egraph.ENode;
-import org.babblelang.ir.egraph.TensorRules.TensorInfo;
+import org.babblelang.ir.egraph.TensorInfo;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirModule;
@@ -478,7 +478,7 @@ class TensorO2UnitTestCase {
             if ("UNKNOWN".equals(b)) assertNull(lifted);
             else assertNotNull(lifted);
         }
-        String[] reduces = {"SUM", "MEAN", "MAX", "MIN"};
+        String[] reduces = {"SUM", "MEAN", "MAX", "MIN", "PROD", "ARGMAX"};
         for (String r : reduces) {
             TensorCallPlan p =
                     new TensorCallPlan(
@@ -498,7 +498,7 @@ class TensorO2UnitTestCase {
                             false);
             HirExpr op = new HirExpr.TensorOp(p, xRead, List.of(), List.of(), false, OBJ_META);
             var lifted = lifter.tryLiftExpr(op);
-            if ("MIN".equals(r)) assertNull(lifted);
+            if ("ARGMAX".equals(r)) assertNull(lifted);
             else assertNotNull(lifted);
         }
         org.babblelang.analysis.model.TensorShape sh22 =
@@ -1242,5 +1242,207 @@ class TensorO2UnitTestCase {
         TensorO2Optimizer.fuseSiblingMatmuls(
                 List.of(selfTargetMm, mm2), mod, 1, new int[] {140}, r2);
         assertEquals(0, r2[0]);
+    }
+
+    @Test
+    void hirTensorInfoInferenceAndLowererBip085Edges() {
+        // parseTensorDescriptor edges (null, invalid, wildcard dtype, dyn rank, empty dims)
+        assertNull(HirTensorInfoInference.parseTensorDescriptor(null));
+        assertNull(HirTensorInfoInference.parseTensorDescriptor("int"));
+        assertNull(HirTensorInfoInference.parseTensorDescriptor("tensor|bad"));
+        TensorInfo dynRank =
+                HirTensorInfoInference.parseTensorDescriptor("tensor|*: -1".replace(" ", ""));
+        assertNotNull(dynRank);
+        assertNull(dynRank.dtype());
+        assertNull(dynRank.dims());
+        TensorInfo rank2NoDims = HirTensorInfoInference.parseTensorDescriptor("tensor|float:2");
+        assertNotNull(rank2NoDims);
+        assertEquals(List.of(-1, -1), rank2NoDims.dims());
+        TensorInfo staticDims = HirTensorInfoInference.parseTensorDescriptor("tensor|int:2:3,4");
+        assertEquals(List.of(3, 4), staticDims.dims());
+
+        // isBroadcastCompatible edges
+        assertFalse(HirTensorInfoInference.isBroadcastCompatible(null, List.of(2, 3)));
+        assertFalse(HirTensorInfoInference.isBroadcastCompatible(List.of(2, 3, 4), List.of(2, 3)));
+        assertFalse(HirTensorInfoInference.isBroadcastCompatible(List.of(2, 5), List.of(2, 3)));
+        assertTrue(HirTensorInfoInference.isBroadcastCompatible(List.of(1, 3), List.of(2, 3)));
+
+        // extractConstFill edges across ZEROS/ONES/FULL & dtypes
+        assertNull(HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ZEROS, null, List.of()));
+        assertEquals(
+                0, HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ZEROS, "int", List.of()));
+        assertEquals(
+                0L,
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ZEROS, "long", List.of()));
+        assertEquals(
+                0.0f,
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ZEROS, "float", List.of()));
+        assertEquals(
+                0.0d,
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ZEROS, "double", List.of()));
+        assertNull(
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ZEROS, "bool", List.of()));
+        assertEquals(
+                1, HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ONES, "int", List.of()));
+        assertEquals(
+                1L,
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ONES, "long", List.of()));
+        assertEquals(
+                1.0f,
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ONES, "float", List.of()));
+        assertEquals(
+                1.0d,
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ONES, "double", List.of()));
+        assertNull(HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ONES, "bool", List.of()));
+        HirExpr c5 = new HirExpr.Const(5, INT_META);
+        assertEquals(
+                5L,
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_FULL, "long", List.of(c5)));
+        assertEquals(
+                5.0f,
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_FULL, "float", List.of(c5)));
+        assertEquals(
+                5.0d,
+                HirTensorInfoInference.extractConstFill(
+                        OpKind.FACTORY_FULL, "double", List.of(c5)));
+        assertNull(
+                HirTensorInfoInference.extractConstFill(OpKind.FACTORY_FULL, "bool", List.of(c5)));
+        assertNull(HirTensorInfoInference.extractConstFill(OpKind.FACTORY_EYE, "int", List.of()));
+
+        // mapUnaryOp / mapBinaryOp / mapReduceOp null & unknown details
+        assertNull(HirTensorInfoInference.mapUnaryOp(null));
+        assertNull(HirTensorInfoInference.mapUnaryOp("UNKNOWN"));
+        assertNull(HirTensorInfoInference.mapBinaryOp(null));
+        assertNull(HirTensorInfoInference.mapBinaryOp("UNKNOWN"));
+        assertNull(HirTensorInfoInference.mapReduceOp(null));
+        assertNull(HirTensorInfoInference.mapReduceOp("UNKNOWN"));
+        assertEquals(List.of(), HirTensorInfoInference.toAxisList(null));
+        assertEquals(List.of(), HirTensorInfoInference.toAxisList(new int[0]));
+
+        // collectFunctionVarInfos with null fn & inferTensorInfo on null/If/Block
+        assertTrue(HirTensorInfoInference.collectFunctionVarInfos(null).isEmpty());
+        assertNull(HirTensorInfoInference.inferTensorInfo(null, Map.of()));
+        assertNull(
+                HirTensorInfoInference.inferTensorInfo(
+                        new HirExpr.If(c5, c5, c5, OBJ_META), Map.of()));
+        assertNull(
+                HirTensorInfoInference.inferTensorInfo(
+                        new HirExpr.Block(List.of(), false, new String[0], List.of(), 0, OBJ_META),
+                        Map.of()));
+
+        // Exercise HirTensorLowerer on BIP085 fused ops directly (ADD_RMS_NORM_DIV, ADD_LAYER_NORM,
+        // MATMUL_NT/TN/BIAS/SCALE, LOG_SOFTMAX, FLATTEN, EYE, FULL with 0/1/other)
+        HirVar vX = varOf(60, "x", false);
+        HirVar vR = varOf(61, "r", false);
+        HirVar vW = varOf(62, "w", false);
+        HirExpr xRead = new HirExpr.VarRead(vX, OBJ_META);
+        HirExpr rRead = new HirExpr.VarRead(vR, OBJ_META);
+        HirExpr wRead = new HirExpr.VarRead(vW, OBJ_META);
+        Map<String, HirExpr> leaves = Map.of("x", xRead, "r", rRead, "w", wRead);
+        EGraph.ExtractedDag xDag =
+                new EGraph.ExtractedDag(
+                        1,
+                        ENode.opaqueWithLiteral(
+                                "x", PrimitiveKind.NONE, TensorInfo.leaf("float", List.of(2, 3))),
+                        List.of());
+        EGraph.ExtractedDag rDag =
+                new EGraph.ExtractedDag(
+                        2,
+                        ENode.opaqueWithLiteral(
+                                "r", PrimitiveKind.NONE, TensorInfo.leaf("float", List.of(2, 3))),
+                        List.of());
+        EGraph.ExtractedDag wDag =
+                new EGraph.ExtractedDag(
+                        3,
+                        ENode.opaqueWithLiteral(
+                                "w", PrimitiveKind.NONE, TensorInfo.leaf("float", List.of(3))),
+                        List.of());
+        EGraph.ExtractedDag nullDag =
+                new EGraph.ExtractedDag(4, ENode.constVal(null, PrimitiveKind.NONE), List.of());
+        EGraph.ExtractedDag epsDag =
+                new EGraph.ExtractedDag(5, ENode.constVal(1.0e-5f, PrimitiveKind.FLOAT), List.of());
+
+        HirTensorLowerer low = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {200});
+        assertNotNull(
+                low.lowerStandalone(
+                        new EGraph.ExtractedDag(
+                                10,
+                                ENode.tensor(
+                                        ENode.Op.TENSOR_ADD_RMS_NORM_DIV,
+                                        TensorInfo.norm(
+                                                "float", List.of(2, 3), List.of(1), true, true),
+                                        1,
+                                        2,
+                                        3,
+                                        5),
+                                List.of(xDag, rDag, wDag, epsDag)),
+                        xRead));
+        assertNotNull(
+                low.lowerStandalone(
+                        new EGraph.ExtractedDag(
+                                11,
+                                ENode.tensor(
+                                        ENode.Op.TENSOR_ADD_LAYER_NORM,
+                                        TensorInfo.norm(
+                                                        "float",
+                                                        List.of(2, 3),
+                                                        List.of(1),
+                                                        true,
+                                                        false)
+                                                .withExtra(Boolean.TRUE),
+                                        1,
+                                        2,
+                                        4,
+                                        4,
+                                        5),
+                                List.of(xDag, rDag, nullDag, nullDag, epsDag)),
+                        xRead));
+        assertNotNull(
+                low.lowerStandalone(
+                        new EGraph.ExtractedDag(
+                                12,
+                                ENode.tensor(
+                                        ENode.Op.TENSOR_EYE,
+                                        TensorInfo.factory("int", List.of(2, 2), true, null)),
+                                List.of()),
+                        xRead));
+        assertNotNull(
+                low.lowerStandalone(
+                        new EGraph.ExtractedDag(
+                                13,
+                                ENode.tensor(
+                                        ENode.Op.TENSOR_FULL,
+                                        TensorInfo.factory("double", List.of(2, 2), true, 1.0d)),
+                                List.of()),
+                        xRead));
+        assertNotNull(
+                low.lowerStandalone(
+                        new EGraph.ExtractedDag(
+                                14,
+                                ENode.tensor(
+                                        ENode.Op.TENSOR_FULL,
+                                        TensorInfo.factory("long", List.of(2), true, 0L)),
+                                List.of()),
+                        xRead));
+        assertNotNull(
+                low.lowerStandalone(
+                        new EGraph.ExtractedDag(
+                                15,
+                                ENode.tensor(
+                                        ENode.Op.TENSOR_FLATTEN,
+                                        TensorInfo.view("float", List.of(6), List.of(0, 1)),
+                                        1),
+                                List.of(xDag)),
+                        xRead));
+        assertNotNull(
+                low.lowerStandalone(
+                        new EGraph.ExtractedDag(
+                                16,
+                                ENode.tensor(
+                                        ENode.Op.TENSOR_CONTIGUOUS,
+                                        TensorInfo.leaf("float", List.of(2, 3), true, true),
+                                        1),
+                                List.of(xDag)),
+                        xRead));
     }
 }

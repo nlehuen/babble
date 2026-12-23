@@ -430,6 +430,105 @@ final class WasmTensorEmitter {
                 c.i32Const(plan.keepDims() ? 1 : 0);
                 c.call(ops.norm.fnSoftmax);
             }
+            case OP_ADD_RMS_NORM, OP_ADD_RMS_NORM_DIV -> {
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                emitNullableTensor(op.args().get(1));
+                fn.emitAs(op.args().get(2), PrimitiveKind.DOUBLE);
+                emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
+                c.i32Const(plan.keepDims() ? 1 : 0);
+                c.i32Const("addsOne".equals(plan.opDetail()) ? 1 : 0);
+                c.i32Const(plan.kind() == OpKind.OP_ADD_RMS_NORM_DIV ? 1 : 0);
+                c.i32Const(op.reuseFirstUnique() ? 1 : 0);
+                c.call(ops.fused.fnAddRmsNorm);
+            }
+            case OP_ADD_RMS_NORM_PAIR, OP_ADD_RMS_NORM_DIV_PAIR -> {
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                emitNullableTensor(op.args().get(1));
+                fn.emitAs(op.args().get(2), PrimitiveKind.DOUBLE);
+                emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
+                c.i32Const(plan.keepDims() ? 1 : 0);
+                c.i32Const("addsOne".equals(plan.opDetail()) ? 1 : 0);
+                c.i32Const(plan.kind() == OpKind.OP_ADD_RMS_NORM_DIV_PAIR ? 1 : 0);
+                c.i32Const(op.reuseFirstUnique() ? 1 : 0);
+                c.call(ops.fused.fnAddRmsNormPair).structNew(ts.tupleType);
+            }
+            case OP_ADD_LAYER_NORM -> {
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                emitNullableTensor(op.args().get(1));
+                emitNullableTensor(op.args().get(2));
+                fn.emitAs(op.args().get(3), PrimitiveKind.DOUBLE);
+                emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
+                c.i32Const(plan.keepDims() ? 1 : 0);
+                c.i32Const("div".equals(plan.opDetail()) ? 1 : 0);
+                c.i32Const(op.reuseFirstUnique() ? 1 : 0);
+                c.call(ops.fused.fnAddLayerNorm);
+            }
+            case OP_ADD_LAYER_NORM_PAIR -> {
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                emitNullableTensor(op.args().get(1));
+                emitNullableTensor(op.args().get(2));
+                fn.emitAs(op.args().get(3), PrimitiveKind.DOUBLE);
+                emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
+                c.i32Const(plan.keepDims() ? 1 : 0);
+                c.i32Const("div".equals(plan.opDetail()) ? 1 : 0);
+                c.i32Const(op.reuseFirstUnique() ? 1 : 0);
+                c.call(ops.fused.fnAddLayerNormPair).structNew(ts.tupleType);
+            }
+            case OP_TENSOR_PAIR_GET -> {
+                fn.emitBoxed(op.target());
+                c.refCast(ts.tupleType).structGet(ts.tupleType, 0);
+                fn.emitAs(op.args().get(0), PrimitiveKind.INT);
+                c.arrayGet(ts.anyArrType).refCast(ts.tensorType);
+            }
+            case OP_MATMUL_NT -> {
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                c.i32Const(
+                        plan.accumDtypeName() != null
+                                ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
+                                : -1);
+                c.call(ops.fused.fnMatmulNT);
+            }
+            case OP_MATMUL_TN -> {
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                c.i32Const(
+                        plan.accumDtypeName() != null
+                                ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
+                                : -1);
+                c.call(ops.fused.fnMatmulTN);
+            }
+            case OP_MATMUL_BIAS -> {
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                emitTensor(op.args().get(1));
+                c.i32Const(
+                        plan.accumDtypeName() != null
+                                ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
+                                : -1);
+                c.call(ops.fused.fnMatmulBias);
+            }
+            case OP_MATMUL_SCALE -> {
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                fn.emitBoxed(op.args().get(1));
+                c.i32Const(
+                        plan.accumDtypeName() != null
+                                ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
+                                : -1);
+                c.call(ops.fused.fnMatmulScale);
+            }
+            case OP_LOG_SOFTMAX -> {
+                emitTensor(op.target());
+                emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
+                c.i32Const(plan.keepDims() ? 1 : 0);
+                c.i32Const("logOfSoftmax".equals(plan.opDetail()) ? 1 : 0);
+                c.call(ops.fused.fnLogSoftmax);
+            }
             case OP_HOIST_CONTIG_FLOAT -> {
                 int rank =
                         plan.resolvedAxes() != null && plan.resolvedAxes().length > 0

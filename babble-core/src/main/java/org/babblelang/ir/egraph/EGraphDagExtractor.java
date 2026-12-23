@@ -21,6 +21,12 @@ public final class EGraphDagExtractor {
         return buildDag(graph, graph.find(rootId), best, new HashMap<>(), new HashSet<>());
     }
 
+    public static EGraph.ExtractedDag extractDag(
+            EGraph graph, int rootId, EGraph.RichCostModel costModel) {
+        Map<Integer, EGraph.BestNode> best = graph.computeBestNodes(costModel);
+        return buildDag(graph, graph.find(rootId), best, new HashMap<>(), new HashSet<>());
+    }
+
     private static EGraph.ExtractedDag buildDag(
             EGraph graph,
             int classId,

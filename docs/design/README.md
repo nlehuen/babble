@@ -168,6 +168,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP081** | [Null-coalescing `otherwise` operator](04-implemented/bip081_null-coalescing-otherwise-operator.md)                                                                           | 2026-12-23 | Implemented (`BIP081-D1`–`D6`; `BIP081-I1`–`I4`)                                                      | Adds the right-associative binary null-coalescing operator `lhs otherwise rhs` at mid precedence (below arithmetic/bitwise, above ranges/comparisons/booleans, supporting `NL* otherwise NL*` multiline chains and `otherwise (return ...)`/`(throw ...)` block guards) with `E0212` `Not nullable` checks, `W0004` always-null warnings, flow-sensitive narrowing, `TypedExpr.NullCoalesce`, HIR `If` lowering, full 11-engine parity (`Babble.g4`, `babblebabble`, Lean `BabbleFormal`), and safe migration of monorepo `if x != null` fallbacks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **BIP083** | [Standard library ergonomics, new Layer-1 modules & dogfood lifting](04-implemented/bip083_stdlib-ergonomics-and-dogfood-lifting.md)                                          | 2026-12-23 | Implemented (`BIP083-I1`–`I4`)                                                                        | 100% pure-`.ba` standard library lifting and ergonomics surfaced across all five dogfood codebases (`45,894` LOC, ~1,800–2,300 LOC reduction, zero overlap with `BIP077`/`BIP078`/`BIP082`): three new Layer-1 pure portable modules (`std/binary` with `ByteBuf`/`BinaryReader`/FourCC/`ForwardBitReader`/`ForwardBitWriter`/`ByteRingBuffer`, `std/cli` declarative `ArgParser`, and `std/hash` `Xxh64`, extending `BIP051-D1` from 11 to 14 modules), targeted expansions across `std/text`, `std/math`, `std/collections` (`DaTrie.*At`, `IntBuf`/`ShortBuf`, `HandleTable`, `BitSet.of`, `retainIf`, `getOrPut`), `std/func`, `std/io` (binary-safe `io.rawStdout`/`rawStderr`, `MappedCursor`), `std/net` (`Url.resolve`, cross-host/auth-safe redirects), `std/time` (`Stopwatch`), and `std/sys` (`Random` interface, `Lcg32` parity, `homeDir`/`cacheDir`), plus immediate dogfood adoption of already-existing `std/` & `BIP056`/`BIP081` APIs.                                                                                                                                                                                                                                                                                                                                                                                      |
 | **BIP084** | [Formatter directives (`#@ keep-sorted` and `#@ formatter`)](04-implemented/bip084_formatter-directives.md)                                                                   | 2026-12-23 | Implemented (`BIP084-D1`–`D7`; `BIP084-I1`–`I4`)                                                      | Adds strict `#@` comment directives enforced by `Formatter` (`babble -format` / `babble:format-check`) with zero grammar or runtime changes: `#@ keep-sorted:on` / `#@ keep-sorted:off` (lexicographical token-stream sorting across all 20 homogeneous syntactic lists, bottom-up nesting, EOF auto-close at top level, lossless trivia/comma handling, permutation-aware `Formatter.check()`) and `#@ formatter:off` / `#@ formatter:on` (strictly verbatim line opt-out with live paren-stack tracking and orthogonal composition with `keep-sorted`), adopted in compatible curated axiom files.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **BIP085** | [Bit-exact e-graph tensor equivalence rules, two-stage saturation & fused kernels](04-implemented/bip085_egraph-tensor-equivalence-rules-and-fusion.md)                       | 2026-12-23 | Implemented (`BIP085-D1`–`D7`, `BIP085-I1`–`I6`)                                                      | Expands `-O2` `TensorOptPass` into a modular, Z3-verified (`formal/smt/verify_tensor_rules.py`), strictly bit-exact tensor e-graph optimizer with 2-stage saturation + backoff, a contiguity- and element-count-aware `TensorCostModel`, `nothrow`/`nonEmpty`/`contiguous` facts on `TensorInfo`, 4 compiler-only rule clusters (unified view/layout algebra & view–op/reduction commutation, exact elementwise/cast/`(A @ B)^T` identities, `einsum` & structural/factory canonicalization, and integral ring/matmul/reduction laws), and 4 targeted bit-exact fused runtime kernels across JVM and Wasm 3.0 (`addRmsNorm`/`addLayerNorm` single- and dual-output, `matmulNT`/`matmulTN`, `matmulBias`/`matmulScale`, and `logSoftmax`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ### Reference / Informational (`05-reference/`)
 
@@ -291,6 +292,7 @@ flowchart BT
     BIP082["BIP082\nType-safe unboxed flagsets"]
     BIP083["BIP083\nStdlib ergonomics & dogfood lifting"]
     BIP084["BIP084\nFormatter directives"]
+    BIP085["BIP085\nE-graph tensor rules & fusion"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -425,6 +427,9 @@ flowchart BT
     BIP082 -.->|amends| BIP056
     BIP082 -.->|amends| BIP069
     BIP083 -.->|amends| BIP051
+    BIP085 -.->|amends| BIP033
+    BIP085 -.->|amends| BIP046
+    BIP085 -.->|amends| BIP076
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -575,6 +580,8 @@ flowchart BT
     BIP084 --> BIP019
     BIP084 --> BIP055
     BIP084 --> BIP069
+    BIP085 --> BIP067
+    BIP085 --> BIP076
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -583,7 +590,7 @@ flowchart BT
     classDef draft fill:#fdecef,stroke:#c62828,stroke-width:1.5px,stroke-dasharray:5 3,color:#6b111a
     classDef archived fill:#e2e3e5,stroke:#6c757d,stroke-width:1.5px,color:#383d41
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
-    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP080,BIP081,BIP083,BIP084 implemented
+    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP080,BIP081,BIP083,BIP084,BIP085 implemented
     class BIP018,BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
     class BIP079,BIP082 decided
     class BIP015,BIP050,BIP072 draft
@@ -675,6 +682,7 @@ flowchart BT
     click BIP082 "02-decided/bip082_type-safe-unboxed-flagsets.md"
     click BIP083 "04-implemented/bip083_stdlib-ergonomics-and-dogfood-lifting.md"
     click BIP084 "04-implemented/bip084_formatter-directives.md"
+    click BIP085 "04-implemented/bip085_egraph-tensor-equivalence-rules-and-fusion.md"
 ```
 
 ## Milestones done
