@@ -459,16 +459,29 @@ export def applySave = fn (
     )
     if r.failed then (return false)
 
-    # Validate section counts & exact remaining byte budgets before mutating live world
+    # Validate section counts, byte budgets, and F64 finiteness before mutating live world
     def secCnt = r.getI32()
     if r.failed or secCnt != level.sectors.size() or not r.hasBytes(secCnt * 40) then (return false)
     def secStart = r.pos
-    r.pos += secCnt * 40
+    i = 0
+    while i < secCnt do (
+        def _fh = r.getF64()
+        def _ch = r.getF64()
+        if r.failed then (return false)
+        r.pos += 24
+        i += 1
+    )
 
     def sdCnt = r.getI32()
     if r.failed or sdCnt != level.sidedefs.size() or not r.hasBytes(sdCnt * 20) then (return false)
     def sdStart = r.pos
-    r.pos += sdCnt * 20
+    i = 0
+    while i < sdCnt do (
+        r.pos += 12
+        def _tx = r.getF64()
+        if r.failed then (return false)
+        i += 1
+    )
 
     def lineCnt = r.getI32()
     if r.failed or lineCnt != level.linedefs.size() or not r.hasBytes(lineCnt * 20) then (return false)
@@ -481,7 +494,18 @@ export def applySave = fn (
         return false
     )
     def mobjStart = r.pos
-    r.pos += mobjCnt * mobjEntryBytes
+    i = 0
+    while i < mobjCnt do (
+        r.pos += 12
+        var fi = 0
+        while fi < 9 do (
+            def _mf = r.getF64()
+            if r.failed then (return false)
+            fi += 1
+        )
+        r.pos += 56
+        i += 1
+    )
 
     def thCnt = r.getI32()
     def thEntryBytes = 56  # 8*4 + 3*8
@@ -490,6 +514,16 @@ export def applySave = fn (
     )
     def thStart = r.pos
     if r.remaining() != thCnt * thEntryBytes then (return false)
+    i = 0
+    while i < thCnt do (
+        r.pos += 12
+        def _ts = r.getF64()
+        def _tt = r.getF64()
+        def _tr = r.getF64()
+        if r.failed then (return false)
+        r.pos += 20
+        i += 1
+    )
 
     # Apply player & world metadata (resetting all transient HUD/weapon/flash state)
     level.levelTics = lvlTics
@@ -571,6 +605,7 @@ export def applySave = fn (
         def sf = r.getI32()
         s.secretFound = (sf & 1) != 0
         s.activeThinker = (sf & 2) != 0
+        if r.failed then (return false)
         i += 1
     )
 
@@ -583,6 +618,7 @@ export def applySave = fn (
         sd.lowerTex = r.getI32()
         sd.midTex = r.getI32()
         sd.texOffsetX = r.getF64()
+        if r.failed then (return false)
         i += 1
     )
 
@@ -677,6 +713,15 @@ export def applySave = fn (
         targetObj.spritePrefix = spr
         targetObj.sectorId = level.sectorIdAt(mx, my)
         i += 1
+    )
+    if mobjCnt < level.mobjs.size() then (
+        def kept = list of mut t.Mobj ()
+        var ki = 0
+        while ki < mobjCnt do (
+            kept.add(level.mobjs.get(ki))
+            ki += 1
+        )
+        level.mobjs = kept
     )
 
     # Restore active sector thinkers

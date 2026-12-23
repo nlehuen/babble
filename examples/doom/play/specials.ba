@@ -871,6 +871,7 @@ export def SpecialsEngine = class () (
                     sec.baseLight = nl
                     triggered = true
                 ) else if sp == 17 then (
+                    sec.minNeighborLight = level.dynamicMinNeighborLight(i)
                     sec.special = 3
                     triggered = true
                 )

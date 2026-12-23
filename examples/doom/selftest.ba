@@ -238,11 +238,42 @@ def runSyntheticSuite = fn io (): void -> (
     truncSave.set(8, byte(1))
     truncSave.set(12, byte(3))
     def savedHp = g.player.health
+    def savedPosX = g.player.x
     check(
         not save.applySave(freeze(move(truncSave)), g.level!, g.player, g.specials, g.rng),
         "Expected truncated BDM2 save payload to be rejected"
     )
     check(g.player.health == savedHp, "Expected failed applySave to leave player HP untouched")
+    # Also verify quickload with valid 16-byte header + truncated body leaves live level/player untouched
+    def validHdrTrunc = array of byte (24)
+    def liveSave = save.encodeSave(g.level!, g.player, g.specials, g.rng, g.skill)
+    bi = 0
+    while bi < 24 do (
+        validHdrTrunc.set(bi, liveSave.get(bi))
+        bi += 1
+    )
+    def _ = host.saveSlot(1, "corrupt", freeze(move(validHdrTrunc)))
+    check(not g.quickload(1), "Expected quickload on truncated body to return false")
+    check(
+        g.player.health == savedHp and g.player.x == savedPosX,
+        "Expected failed quickload to leave live player/level untouched"
+    )
+    # Also verify NaN double inside sector section fails atomically before mutating live player/level
+    def nanSave = array of byte (liveSave.size())
+    bi = 0
+    while bi < liveSave.size() do (
+        nanSave.set(bi, liveSave.get(bi))
+        bi += 1
+    )
+    # Overwrite first sector floorH f64 (at offset 192) with IEEE 754 NaN (0x7FF8000000000000)
+    nanSave.set(198, byte(-8))
+    nanSave.set(199, byte(0x7F))
+    def _ = host.saveSlot(2, "nan", freeze(move(nanSave)))
+    check(not g.quickload(2), "Expected quickload with NaN sector floorH to return false")
+    check(
+        g.player.health == savedHp and g.player.x == savedPosX,
+        "Expected NaN save failure to leave live player/level untouched"
+    )
 
     # 7. Automap (including zoomed long off-screen line clipping) & Menu rendering
     g.frame.clear(0)

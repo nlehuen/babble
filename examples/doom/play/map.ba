@@ -22,7 +22,7 @@ export def DoomMap = class (
     def segs: list of t.Seg,
     def subsectors: list of t.SubSector,
     def nodes: list of t.BspNode,
-    def mobjs: mut list of mut t.Mobj,
+    var mobjs: mut list of mut t.Mobj,
     def sectorLines: mut list of mut list of int,
     def blockOriginX: double,
     def blockOriginY: double,

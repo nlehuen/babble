@@ -294,6 +294,7 @@ async function startDoomSession({ id, doomMjsUrl, doomWasmBytes, wadBytes, wadNa
           });
         }
       } catch (err) {
+        if (state.doomRunId !== id) return;
         stopDoom();
         self.postMessage({
           id,
@@ -303,6 +304,7 @@ async function startDoomSession({ id, doomMjsUrl, doomWasmBytes, wadBytes, wadNa
       }
     }, 16);
   } catch (err) {
+    if (state.doomRunId !== id) return;
     stopDoom();
     self.postMessage({
       id,
