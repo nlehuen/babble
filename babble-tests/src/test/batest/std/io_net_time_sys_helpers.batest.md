@@ -10,7 +10,6 @@ def throws = fn io (g: fn io (): any?): bool -> (
 ```
 
 ```skip
-babblebabble: imports std/io, std/net, std/time
 interpreter-lean: stuck: No such name: import; unsupported: 'array'; unsupported: 'byte'; unsupported: float literal
 ```
 
@@ -18,6 +17,7 @@ interpreter-lean: stuck: No such name: import; unsupported: 'array'; unsupported
 
 ```babble
 # babble large="tests BIP083-D6 std/io DiscardWriter, copyWithProgress, writeText, and BufferedWriter scalar writers"
+# skip babblebabble: imports std/io
 def io = import("std/io")
 def text = import("std/text")
 def dw = io.DiscardWriter()
@@ -42,6 +42,7 @@ assert(out.toUtf8String() == "A\u20AC-42:ff")
 
 ```babble
 # babble large="tests MappedCursor across all LE/BE scalar readers, UTF-8, seek/align/skip, and bounds"
+# skip babblebabble: imports std/io
 def io = import("std/io")
 def text = import("std/text")
 def bin = import("std/binary")
@@ -69,6 +70,7 @@ assert(throws(fn io (): any? -> (cur.seek(-1L))) and throws(fn io (): any? -> (c
 
 ```babble
 # babble large="tests RFC 3986 Url.resolve and resolveUrl across absolute, scheme-relative, root, dot-segment, query, fragment, and IPv6 cases"
+# skip babblebabble: imports std/net
 def net = import("std/net")
 def base = "https://example.com:8443/a/b/c?x=1#frag"
 assert(net.resolveUrl(base, "https://other.org/z") == "https://other.org/z")
@@ -87,6 +89,7 @@ assert(v6 != null and v6.resolve("/next") == "http://[::1]:8080/next")
 
 ```babble
 # babble large="tests Duration double conversions, Stopwatch elapsed/lap/reset, and time.measure"
+# skip babblebabble: imports std/time
 def time = import("std/time")
 def d = time.Duration.fromNanos(1_500_000_000L)
 assert(d.inMillisDouble() == 1500.0 and d.inSecondsDouble() == 1.5)
@@ -121,6 +124,7 @@ assert(throws(fn io (): any? -> (lcg.nextIntBound(0))))
 
 ```babble
 # babble large="exercises non-inlined core methods and edge guards across io_core, net_core, time_core, and sys_core"
+# skip babblebabble: imports std/io, std/net, std/time
 def io = import("std/io")
 def net = import("std/net")
 def time = import("std/time")
