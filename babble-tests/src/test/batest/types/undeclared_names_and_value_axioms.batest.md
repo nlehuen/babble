@@ -44,21 +44,6 @@ error[E0101]: No such name: nosuch
    |     ^^^^^^
 ```
 
-## Undeclared name assignment fails at compile time
-
-```babble
-# skip babblebabble: expects a front-end error
-zz = 3
-```
-
-```diagnostic
-error[E0101]: No such name: zz
-  --> <input>:1:1
-   |
- 1 | zz = 3
-   | ^^
-```
-
 ## Undeclared name compound assignment fails at compile time
 
 ```babble

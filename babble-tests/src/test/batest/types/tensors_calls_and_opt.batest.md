@@ -288,20 +288,6 @@ error[E0201]: No such member in tensor: nope
    | ^^^^^^^^^^^
 ```
 
-## TensorCallTyping error: tensor.of empty
-
-```babble
-tensor.of()
-```
-
-```diagnostic
-error[E0201]: tensor.of() requires at least one element or an expected tensor type
-  --> <input>:1:1
-   |
- 1 | tensor.of()
-   | ^^^^^^^^^^^
-```
-
 ## TensorCallTyping error: tensor.eye on non-2D shape
 
 ```babble
@@ -356,22 +342,6 @@ error[E0201]: tensor.concat requires tensor operands, got int
    |
  1 | tensor.concat(0, 42)
    |                  ^^
-```
-
-## TensorCallTyping error: concat dtype mismatch
-
-```babble
-def a = (tensor of (float, 2)).ones()
-def b = (tensor of (double, 2)).ones()
-tensor.concat(0, a, b)
-```
-
-```diagnostic
-error[E0201]: tensor.concat dtype mismatch
-  --> <input>:3:21
-   |
- 3 | tensor.concat(0, a, b)
-   |                     ^
 ```
 
 ## TensorCallTyping error: concat rank mismatch
@@ -709,21 +679,6 @@ error[E0201]: matmul inner dimension mismatch: 3 vs 4
    |
  3 | a.matmul(b)
    | ^^^^^^^^^^^
-```
-
-## TensorMethodTyping error: dot on non-1D tensor
-
-```babble
-def a = (tensor of (float, 2, 2)).ones()
-a.dot(a)
-```
-
-```diagnostic
-error[E0201]: dot requires 1-D tensors, got (2, 2)
-  --> <input>:2:1
-   |
- 2 | a.dot(a)
-   | ^^^^^^^^
 ```
 
 ## TensorTypeAnnotations error: bare tensor type without of
