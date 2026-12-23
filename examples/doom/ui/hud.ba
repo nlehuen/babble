@@ -276,9 +276,8 @@ export def renderStatusBar = fn (
 
     # 2. Current weapon ammo
     def ak = t.weaponAmmoKind(player.curWeapon)
-    def aIdx = t.ammoIndex(ak)
-    if aIdx >= 0 then (
-        drawBigNum(frame, res, player.ammo.get(aIdx), 44, 171, false)
+    if ak != t.AmmoKind.NONE then (
+        drawBigNum(frame, res, player.ammo.get(ak.value), 44, 171, false)
     )
 
     # 3. Health & Armor

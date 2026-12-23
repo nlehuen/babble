@@ -1,0 +1,281 @@
+# Layer 1: Pure Portable Declarative CLI Argument Parser (BIP083-D2).
+# Operates on explicit argv: list of string; zero host imports (wasm-bare clean).
+
+def text = import("std/text")
+def col = import("std/collections")
+
+export def CliErrorKind = enum (
+    def UNKNOWN_OPTION
+    def MISSING_VALUE
+    def INVALID_VALUE
+    def HELP_REQUESTED
+)
+
+export def CliError = record (
+    kind: CliErrorKind,
+    flag: string,
+    message: string
+)
+
+def OptionSpec = record (
+    longName: string,
+    shortName: string,
+    isFlag: bool,
+    defaultVal: string,
+    help: string,
+    choices: list of string
+)
+
+export def ParsedArgs = class (
+    private def flagValues: map of (string, bool),
+    private def optValues: map of (string, string),
+    private def posArgs: list of string,
+    private def helpFlag: bool
+) (
+    def helpRequested = fn nothrow (): bool -> (this.helpFlag)
+
+    def has = fn (name: string): bool -> (
+        if (this.flagValues.get(name) otherwise false) then (return true)
+        this.optValues.containsKey(name)
+    )
+
+    def getString = fn (name: string, fallback: string = ""): string -> (
+        this.optValues.get(name) otherwise fallback
+    )
+
+    def getInt = fn (name: string, fallback: int = 0): int -> (
+        def raw = this.optValues.get(name)
+        if raw == null then (return fallback)
+        text.parseInt(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, name, "Invalid integer for --" + name + ": " + raw))
+    )
+
+    def getLong = fn (name: string, fallback: long = 0L): long -> (
+        def raw = this.optValues.get(name)
+        if raw == null then (return fallback)
+        text.parseLong(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, name, "Invalid long for --" + name + ": " + raw))
+    )
+
+    def getFloat = fn (name: string, fallback: float = 0.0f): float -> (
+        def raw = this.optValues.get(name)
+        if raw == null then (return fallback)
+        text.parseFloat(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, name, "Invalid float for --" + name + ": " + raw))
+    )
+
+    def getDouble = fn (name: string, fallback: double = 0.0): double -> (
+        def raw = this.optValues.get(name)
+        if raw == null then (return fallback)
+        text.parseDouble(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, name, "Invalid number for --" + name + ": " + raw))
+    )
+
+    def positionals = fn (): mut unique list of string -> (
+        col.copyOf(this.posArgs)
+    )
+
+    def positionalCount = fn (): int -> (this.posArgs.size())
+
+    def argStr = fn (index: int, fallback: string = ""): string -> (
+        if index < 0 or index >= this.posArgs.size() then (fallback) else (this.posArgs.get(index))
+    )
+
+    def argInt = fn (index: int, fallback: int = 0): int -> (
+        if index < 0 or index >= this.posArgs.size() then (return fallback)
+        def raw = this.posArgs.get(index)
+        text.parseInt(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, "#" + index, "Invalid integer argument: " + raw))
+    )
+
+    def argDouble = fn (index: int, fallback: double = 0.0): double -> (
+        if index < 0 or index >= this.posArgs.size() then (return fallback)
+        def raw = this.posArgs.get(index)
+        text.parseDouble(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, "#" + index, "Invalid numeric argument: " + raw))
+    )
+)
+
+export def ArgParser = class (
+    private def description: string = ""
+) (
+    private def specs: mut list of OptionSpec = list of OptionSpec ()
+    private def byLong: mut map of (string, int) = map of (string, int) ()
+    private def byShort: mut map of (string, int) = map of (string, int) ()
+
+    def flag = fn mut (longName: string, shortName: string = "", help: string = ""): mut borrowed ArgParser -> (
+        def idx = this.specs.size()
+        this.specs.add(OptionSpec(longName, shortName, true, "", help, freeze(list of string ())))
+        if longName.length() > 0 then (this.byLong.put(longName, idx))
+        if shortName.length() > 0 then (this.byShort.put(shortName, idx))
+        this
+    )
+
+    def option = fn mut (
+        longName: string,
+        shortName: string = "",
+        defaultVal: string = "",
+        help: string = "",
+        choices: list of string = list of string ()
+    ): mut borrowed ArgParser -> (
+        def idx = this.specs.size()
+        def choicesCopy = freeze(col.copyOf(choices))
+        this.specs.add(OptionSpec(longName, shortName, false, defaultVal, help, choicesCopy))
+        if longName.length() > 0 then (this.byLong.put(longName, idx))
+        if shortName.length() > 0 then (this.byShort.put(shortName, idx))
+        this
+    )
+
+    private def validateChoice = fn (spec: OptionSpec, val: string): void -> (
+        if spec.choices.isEmpty() then (return)
+        for c in spec.choices do (
+            if c == val then (return)
+        )
+        throw CliError(
+            CliErrorKind.INVALID_VALUE,
+            spec.longName,
+            "Invalid value for --" + spec.longName + ": " + val + " (expected one of: " + text.join(spec.choices, ", ") + ")"
+        )
+    )
+
+    def parse = fn (argv: list of string): mut unique ParsedArgs -> (
+        def flags = map of (string, bool) ()
+        def opts = map of (string, string) ()
+        def pos = list of string ()
+        var helpReq = false
+
+        for spec in this.specs do (
+            if spec.isFlag then (
+                flags.put(spec.longName, false)
+            ) else if spec.defaultVal.length() > 0 then (
+                opts.put(spec.longName, spec.defaultVal)
+            )
+        )
+
+        var i = 0
+        def n = argv.size()
+        var stopFlags = false
+        while i < n do (
+            def arg = argv.get(i)
+            if stopFlags then (
+                pos.add(arg)
+                i += 1
+            ) else if arg == "--" then (
+                stopFlags = true
+                i += 1
+            ) else if arg == "-h" or arg == "--help" then (
+                helpReq = true
+                i += 1
+            ) else if arg.startsWith("--") then (
+                def body = arg.substring(2)
+                def eqIdx = body.indexOf("=")
+                def key = if eqIdx >= 0 then (body.substring(0, eqIdx)) else (body)
+                def specIdx = this.byLong.get(key)
+                if specIdx == null then (
+                    throw CliError(CliErrorKind.UNKNOWN_OPTION, arg, "Unknown option: " + arg)
+                )
+                def spec = this.specs.get(specIdx)
+                if spec.isFlag then (
+                    if eqIdx >= 0 then (
+                        def rhs = body.substring(eqIdx + 1)
+                        def parsed = text.parseBool(rhs)
+                        if parsed == null then (
+                            throw CliError(CliErrorKind.INVALID_VALUE, key, "Invalid boolean for --" + key + ": " + rhs)
+                        )
+                        flags.put(spec.longName, parsed)
+                    ) else (
+                        flags.put(spec.longName, true)
+                    )
+                    i += 1
+                ) else if eqIdx >= 0 then (
+                    def val = body.substring(eqIdx + 1)
+                    this.validateChoice(spec, val)
+                    opts.put(spec.longName, val)
+                    i += 1
+                ) else (
+                    if i + 1 >= n then (
+                        throw CliError(CliErrorKind.MISSING_VALUE, key, "Missing value for --" + key)
+                    )
+                    def val = argv.get(i + 1)
+                    this.validateChoice(spec, val)
+                    opts.put(spec.longName, val)
+                    i += 2
+                )
+            ) else if arg.startsWith("-") and arg.length() > 1 then (
+                def shortKey = arg.substring(1)
+                def specIdx = this.byShort.get(shortKey)
+                if specIdx != null then (
+                    def spec = this.specs.get(specIdx)
+                    if spec.isFlag then (
+                        flags.put(spec.longName, true)
+                        i += 1
+                    ) else (
+                        if i + 1 >= n then (
+                            throw CliError(CliErrorKind.MISSING_VALUE, shortKey, "Missing value for -" + shortKey)
+                        )
+                        def val = argv.get(i + 1)
+                        this.validateChoice(spec, val)
+                        opts.put(spec.longName, val)
+                        i += 2
+                    )
+                ) else (
+                    # Support short option cluster for single-char boolean flags (e.g. -df)
+                    var allFlags = true
+                    for ci in 0..<shortKey.length() do (
+                        def ch = string(shortKey.charAt(ci))
+                        def cIdx = this.byShort.get(ch)
+                        if cIdx == null or not this.specs.get(cIdx).isFlag then (
+                            allFlags = false
+                            break
+                        )
+                    )
+                    if not allFlags then (
+                        throw CliError(CliErrorKind.UNKNOWN_OPTION, arg, "Unknown option: " + arg)
+                    )
+                    for ci in 0..<shortKey.length() do (
+                        def ch = string(shortKey.charAt(ci))
+                        def spec = this.specs.get(this.byShort.get(ch)!)
+                        flags.put(spec.longName, true)
+                    )
+                    i += 1
+                )
+            ) else (
+                pos.add(arg)
+                i += 1
+            )
+        )
+        ParsedArgs(freeze(flags), freeze(opts), freeze(pos), helpReq)
+    )
+
+    def usage = fn (progName: string): string -> (
+        def sb = text.StringBuilder()
+        sb.append("Usage: ")
+        sb.append(progName)
+        sb.append(" [options]")
+        if this.description.length() > 0 then (
+            sb.append("\n")
+            sb.append(this.description)
+        )
+        sb.append("\n\nOptions:\n")
+        for spec in this.specs do (
+            def label = text.StringBuilder()
+            label.append("  ")
+            if spec.shortName.length() > 0 then (
+                label.append("-")
+                label.append(spec.shortName)
+                if spec.longName.length() > 0 then (label.append(", "))
+            )
+            if spec.longName.length() > 0 then (
+                label.append("--")
+                label.append(spec.longName)
+            )
+            if not spec.isFlag then (label.append(" <val>"))
+            sb.append(text.padRight(label.toString(), 24))
+            sb.append(" ")
+            sb.append(spec.help)
+            if not spec.isFlag and spec.defaultVal.length() > 0 then (
+                sb.append(" (default: ")
+                sb.append(spec.defaultVal)
+                sb.append(")")
+            )
+            sb.append("\n")
+        )
+        sb.append(text.padRight("  -h, --help", 24))
+        sb.append(" Show this help message\n")
+        sb.toString()
+    )
+)

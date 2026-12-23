@@ -257,7 +257,7 @@ export def SpecialsEngine = class () (
         def lowH = level.lowestNeighborFloor(secId)
         def highH = if perpetual then (
             def hi = level.highestNeighborFloor(secId)
-            if hi > sec.floorH then (hi) else (sec.floorH)
+            math.max(hi, sec.floorH)
         ) else (
             sec.floorH
         )
@@ -477,7 +477,7 @@ export def SpecialsEngine = class () (
                                 def reach = t.PLAYER_RADIUS + other.radius
                                 def dx = destX - other.x
                                 def dy = destY - other.y
-                                if (if dx < 0.0 then (-dx) else (dx)) < reach and (if dy < 0.0 then (-dy) else (dy)) < reach then (
+                                if math.abs(dx) < reach and math.abs(dy) < reach then (
                                     dmg.hitMobj(level, player, mi, 10000, 0, destX, destY, rng, sfx)
                                 )
                             )
@@ -504,7 +504,7 @@ export def SpecialsEngine = class () (
                         def pReach = a.radius + t.PLAYER_RADIUS
                         def pdx = destX - player.x
                         def pdy = destY - player.y
-                        if (if pdx < 0.0 then (-pdx) else (pdx)) < pReach and (if pdy < 0.0 then (-pdy) else (pdy)) < pReach then (
+                        if math.abs(pdx) < pReach and math.abs(pdy) < pReach then (
                             return false
                         )
                     )
@@ -515,7 +515,7 @@ export def SpecialsEngine = class () (
                             def reach = a.radius + other.radius
                             def dx = destX - other.x
                             def dy = destY - other.y
-                            if (if dx < 0.0 then (-dx) else (dx)) < reach and (if dy < 0.0 then (-dy) else (dy)) < reach then (
+                            if math.abs(dx) < reach and math.abs(dy) < reach then (
                                 return false
                             )
                         )

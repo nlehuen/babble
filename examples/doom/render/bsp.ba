@@ -243,8 +243,8 @@ export def BspRenderer = class (
                 anyInFront = true
                 def sx1 = int(math.floor(this.halfW + (tx1 / tz1) * this.focalX))
                 def sx2 = int(math.floor(this.halfW + (tx2 / tz2) * this.focalX))
-                def lo = if sx1 < sx2 then (sx1) else (sx2)
-                def hi = if sx1 > sx2 then (sx1) else (sx2)
+                def lo = math.min(sx1, sx2)
+                def hi = math.max(sx1, sx2)
                 if lo < minSx then (minSx = lo)
                 if hi + 1 > maxSx then (maxSx = hi + 1)
             )
@@ -325,7 +325,7 @@ export def BspRenderer = class (
         if yStart >= yEnd then (return)
         def tw = tex.width
         def th = tex.height
-        def u = tables.posMod(texU, tw)
+        def u = math.floorMod(texU, tw)
         def colBase = u * th
         def texPixels = tex.pixels
         def fbPixels = frame.pixels
@@ -343,7 +343,7 @@ export def BspRenderer = class (
                     )
                 )
             ) else (
-                def vInt = tables.posMod(int(math.floor(v)), th)
+                def vInt = math.floorMod(int(math.floor(v)), th)
                 def c = int(texPixels.get(colBase + vInt))
                 if c >= 0 then (
                     fbPixels.set(y * stride + x, colormap.get(c & 255))
@@ -382,13 +382,13 @@ export def BspRenderer = class (
         def sh = sky.height
         def colAng = this.camAngle - math.atan2(x + 0.5 - this.halfW, this.focalX)
         # 1024 sky texels per full 360-degree turn (4 repeats of a 256-wide sky)
-        def u = tables.posMod(int(math.floor((-colAng / math.TAU) * 1024.0)), sw)
+        def u = math.floorMod(int(math.floor((-colAng / math.TAU) * 1024.0)), sw)
         def colBase = u * sh
         def skyPixels = sky.pixels
         def invScale = 200.0 / (frame.height * 1.0)
         var y = yStart
         while y < yEnd do (
-            def v = tables.posMod(int(math.floor(100.0 + (y - this.halfH) * invScale)), sh)
+            def v = math.floorMod(int(math.floor(100.0 + (y - this.halfH) * invScale)), sh)
             def c = int(skyPixels.get(colBase + v))
             fbPixels.set(y * stride + x, byte.wrap(if c >= 0 then (c) else (0)))
             y += 1
@@ -552,8 +552,8 @@ export def BspRenderer = class (
             def ds = dsOpt
             ds.x1 = x1
             ds.x2 = x2
-            ds.minDepth = if depthAtX1 < depthAtX2 then (depthAtX1) else (depthAtX2)
-            ds.maxDepth = if depthAtX1 > depthAtX2 then (depthAtX1) else (depthAtX2)
+            ds.minDepth = math.min(depthAtX1, depthAtX2)
+            ds.maxDepth = math.max(depthAtX1, depthAtX2)
             ds.v1x = v1.x
             ds.v1y = v1.y
             ds.dx = v2.x - v1.x
@@ -595,8 +595,8 @@ export def BspRenderer = class (
                 ds.clipTopOff = topPoolOff
                 ds.clipBotOff = botPoolOff
                 if midTexId >= 0 then (
-                    def openTop = if effCeilH < b.ceilH then (effCeilH) else (b.ceilH)
-                    def openBot = if fSec.floorH > b.floorH then (fSec.floorH) else (b.floorH)
+                    def openTop = math.min(effCeilH, b.ceilH)
+                    def openBot = math.max(fSec.floorH, b.floorH)
                     def mTexOpt = res.getWallTexture(midTexId)
                     if mTexOpt != null then (
                         def mTex = mTexOpt
@@ -604,8 +604,8 @@ export def BspRenderer = class (
                         def mTop = if pegBottom then (openBot + mTex.height + sd.texOffsetY) else (openTop + sd.texOffsetY)
                         def mBot = mTop - mTex.height
                         ds.maskedTexId = midTexId
-                        ds.maskedTopWorld = if mTop < openTop then (mTop) else (openTop)
-                        ds.maskedBotWorld = if mBot > openBot then (mBot) else (openBot)
+                        ds.maskedTopWorld = math.min(mTop, openTop)
+                        ds.maskedBotWorld = math.max(mBot, openBot)
                         ds.maskedTexYBase = mTop - ds.maskedTopWorld
                         ds.maskedTexOffsetX = sd.texOffsetX
                         ds.maskedLight = wallLight
@@ -668,7 +668,7 @@ export def BspRenderer = class (
                     if skyCeil then (
                         this.drawSkyColumn(frame, res, x, yTop, ceilEnd)
                     ) else if effCeilH > this.camZ then (
-                        def flatEnd = if ceilEnd < horizonY then (ceilEnd) else (horizonY)
+                        def flatEnd = math.min(ceilEnd, horizonY)
                         if flatEnd > yTop then (
                             this.drawFlatStrip(frame, res, x, yTop, flatEnd, effCeilH, fSec.ceilFlat, fSec.light)
                         )
@@ -677,7 +677,7 @@ export def BspRenderer = class (
 
                 # 2. Floor flat (only drawn below the eye horizon)
                 if yBot > floorStart and fSec.floorH < this.camZ then (
-                    def flatStart = if floorStart > horizonY then (floorStart) else (horizonY)
+                    def flatStart = math.max(floorStart, horizonY)
                     if yBot > flatStart then (
                         this.drawFlatStrip(frame, res, x, flatStart, yBot, fSec.floorH, fSec.floorFlat, fSec.light)
                     )
@@ -986,7 +986,7 @@ export def BspRenderer = class (
     # Doom 8-direction sprite rotation index (0=front facing viewer, 1..7 counter-clockwise)
     private def computeSpriteRot = fn (obj: t.Mobj): int -> (
         def angToViewer = math.atan2(this.camY - obj.y, this.camX - obj.x)
-        def rel = tables.wrapAnglePos(angToViewer - obj.angle + math.PI / 8.0)
+        def rel = math.wrapAnglePositive(angToViewer - obj.angle + math.PI / 8.0)
         math.clamp(int(math.floor((rel / math.TAU) * 8.0)), 0, 7)
     )
 
@@ -1013,8 +1013,8 @@ export def BspRenderer = class (
         while di >= 0 do (
             def ds = this.drawSegs.get(di)
             if ds.x1 <= xEnd and ds.x2 >= xStart and this.isDrawSegInFrontOfSprite(ds, vs) then (
-                def ox1 = if ds.x1 > xStart then (ds.x1) else (xStart)
-                def ox2 = if ds.x2 < xEnd then (ds.x2) else (xEnd)
+                def ox1 = math.max(ds.x1, xStart)
+                def ox2 = math.min(ds.x2, xEnd)
                 def clipTop = ds.silTop and vsTopZ > ds.tSilHeight
                 def clipBot = ds.silBot and vs.worldZ < ds.bSilHeight
                 var cx = ox1

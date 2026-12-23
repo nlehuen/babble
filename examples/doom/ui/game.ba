@@ -69,27 +69,14 @@ export def NullPlatform = class () implements HostPlatform (
     )
 
     def saveSlot = fn mut shared io (slot: int, label: string, payload: array of byte): int -> (
-        def copy = array of byte (payload.size())
-        var i = 0
-        while i < payload.size() do (
-            copy.set(i, payload.get(i))
-            i += 1
-        )
-        this.slots.put(slot, freeze(copy))
+        this.slots.put(slot, freeze(payload.copyOf()))
         1
     )
 
     def loadSlot = fn mut shared io (slot: int): mut unique (array of byte)? -> (
         def found = this.slots.get(slot)
         if found == null then (return null)
-        def src = found
-        def copy = array of byte (src.size())
-        var i = 0
-        while i < src.size() do (
-            copy.set(i, src.get(i))
-            i += 1
-        )
-        copy
+        found.copyOf()
     )
 )
 
@@ -167,16 +154,6 @@ def AudioQueue = class () implements t.SoundSink (
         )
         this.pending.clear()
     )
-)
-
-def skillFromInt = fn (v: int): t.Skill -> (
-    match v
-        case 1 then (t.Skill.IM_TOO_YOUNG_TO_DIE)
-        case 2 then (t.Skill.HEY_NOT_TOO_ROUGH)
-        case 3 then (t.Skill.HURT_ME_PLENTY)
-        case 4 then (t.Skill.ULTRA_VIOLENCE)
-        case 5 then (t.Skill.NIGHTMARE)
-        else (t.Skill.HURT_ME_PLENTY)
 )
 
 export def LaunchConfig = class () (
@@ -368,7 +345,7 @@ export def DoomGame = class (
             this.player.setMessage("SAVE MAP NOT IN THIS WAD")
             return false
         )
-        def sk = skillFromInt(hdr.skillNum)
+        def sk = t.Skill.fromValue(hdr.skillNum) otherwise t.Skill.HURT_ME_PLENTY
         def loaded = m.loadMap(
             this.archive,
             this.res,
@@ -577,11 +554,11 @@ export def DoomGame = class (
     private def tickMenu = fn mut shared io (): void -> (
         def count = if this.menuPage == 0 then (7) else (5)
         if this.input.menuUp then (
-            this.menuCursor = tables.posMod(this.menuCursor - 1, count)
+            this.menuCursor = math.floorMod(this.menuCursor - 1, count)
             this.audio.playSound("DSPSTOP", 0.0, 0.0, true)
         )
         if this.input.menuDown then (
-            this.menuCursor = tables.posMod(this.menuCursor + 1, count)
+            this.menuCursor = math.floorMod(this.menuCursor + 1, count)
             this.audio.playSound("DSPSTOP", 0.0, 0.0, true)
         )
         if this.input.menuBack and this.menuPage > 0 then (
@@ -623,7 +600,7 @@ export def DoomGame = class (
                         this.menuOpen = false
                     )
             ) else (
-                def chosen = skillFromInt(this.menuCursor + 1)
+                def chosen = t.Skill.fromValue(this.menuCursor + 1) otherwise t.Skill.HURT_ME_PLENTY
                 this.startNewGame(this.currentEpisode, 1, chosen, true)
             )
         )

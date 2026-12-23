@@ -42,6 +42,69 @@ export def copyOf of T = fn (xs: list of shared T): mut unique list of T -> (
     out
 )
 
+export def getOrPut of (K, V) = fn calling factory (
+    m: mut map of (K, shared V),
+    key: shared K,
+    factory: fn (): shared V
+): shared V -> (
+    def existing = m.get(key)
+    if existing != null then (return existing)
+    def created = factory()
+    m.put(key, created)
+    created
+)
+
+export def copyMap of (K, V) = fn (m: map of (shared K, shared V)): mut unique map of (K, V) -> (
+    def out = map of (K, V) ()
+    for k in m.keySet() do (
+        out.put(k, m.get(k)!)
+    )
+    out
+)
+
+export def mergeMaps of (K, V) = fn (
+    a: map of (shared K, shared V),
+    b: map of (shared K, shared V)
+): mut unique map of (K, V) -> (
+    def out = copyMap(a)
+    for k in b.keySet() do (
+        out.put(k, b.get(k)!)
+    )
+    out
+)
+
+# Capability-safe in-place filter supporting mut list of mut T (BIP083-D5).
+export def retainIf of T = fn calling pred (xs: mut list of T, pred: fn (borrowed T): bool): void -> (
+    var writeIdx = 0
+    def n = xs.size()
+    for readIdx in 0..<n do (
+        if pred(xs.get(readIdx)) then (
+            if writeIdx != readIdx then (
+                xs.set(writeIdx, xs.get(readIdx))
+            )
+            writeIdx += 1
+        )
+    )
+    while xs.size() > writeIdx do (
+        xs.remove(xs.size() - 1)
+    )
+)
+
+export def truncate of T = fn (xs: mut list of T, newSize: int): void -> (
+    if newSize < 0 then (throw exception("Negative truncate size: " + newSize))
+    while xs.size() > newSize do (
+        xs.remove(xs.size() - 1)
+    )
+)
+
+export def pop of T = fn (xs: mut list of T): T? -> (
+    if xs.isEmpty() then (null) else (xs.remove(xs.size() - 1))
+)
+
+export def last of T = fn (xs: list of T): T? -> (
+    if xs.isEmpty() then (null) else (xs.get(xs.size() - 1))
+)
+
 # Stable bottom-up merge sort over list of T using an arbitrary comparison function
 export def sortBy of T = fn calling cmp (xs: mut list of T, cmp: fn (T, T): int): void -> (
     def n = xs.size()
@@ -111,10 +174,17 @@ export def binarySearch of (T: Comparable of T) = fn (xs: list of T, key: T): in
     -(lo + 1)
 )
 
-# Stable bottom-up merge sort for primitive & reference arrays
+# Stable bottom-up merge sort for primitive & reference arrays (full and range variants)
 
-def sortIntArray = fn (arr: mut array of int): void -> (
-    def n = arr.size()
+def checkSortRange = fn (size: int, from: int, to: int): void -> (
+    if from < 0 or to < from or to > size then (
+        throw exception("Invalid sort range: " + from + ".." + to + " for length " + size)
+    )
+)
+
+def sortIntRange = fn (arr: mut array of int, from: int, to: int): void -> (
+    checkSortRange(arr.size(), from, to)
+    def n = to - from
     if n <= 1 then (return)
     def aux = array of int (n)
     var width = 1
@@ -127,24 +197,23 @@ def sortIntArray = fn (arr: mut array of int): void -> (
             var j = mid
             var k = left
             while i < mid and j < right do (
-                def a = arr.get(i)
-                def b = arr.get(j)
+                def a = arr.get(from + i)
+                def b = arr.get(from + j)
                 if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
                 k += 1
             )
-            while i < mid do (aux.set(k, arr.get(i)); i += 1; k += 1)
-            while j < right do (aux.set(k, arr.get(j)); j += 1; k += 1)
-            var p = left
-            while p < right do (arr.set(p, aux.get(p)); p += 1)
+            while i < mid do (aux.set(k, arr.get(from + i)); i += 1; k += 1)
+            while j < right do (aux.set(k, arr.get(from + j)); j += 1; k += 1)
+            aux.copyTo(arr, from + left, left, right - left)
             left += 2 * width
         )
         width *= 2
     )
-    null
 )
 
-def sortLongArray = fn (arr: mut array of long): void -> (
-    def n = arr.size()
+def sortLongRange = fn (arr: mut array of long, from: int, to: int): void -> (
+    checkSortRange(arr.size(), from, to)
+    def n = to - from
     if n <= 1 then (return)
     def aux = array of long (n)
     var width = 1
@@ -157,24 +226,52 @@ def sortLongArray = fn (arr: mut array of long): void -> (
             var j = mid
             var k = left
             while i < mid and j < right do (
-                def a = arr.get(i)
-                def b = arr.get(j)
+                def a = arr.get(from + i)
+                def b = arr.get(from + j)
                 if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
                 k += 1
             )
-            while i < mid do (aux.set(k, arr.get(i)); i += 1; k += 1)
-            while j < right do (aux.set(k, arr.get(j)); j += 1; k += 1)
-            var p = left
-            while p < right do (arr.set(p, aux.get(p)); p += 1)
+            while i < mid do (aux.set(k, arr.get(from + i)); i += 1; k += 1)
+            while j < right do (aux.set(k, arr.get(from + j)); j += 1; k += 1)
+            aux.copyTo(arr, from + left, left, right - left)
             left += 2 * width
         )
         width *= 2
     )
-    null
 )
 
-def sortDoubleArray = fn (arr: mut array of double): void -> (
-    def n = arr.size()
+def sortFloatRange = fn (arr: mut array of float, from: int, to: int): void -> (
+    checkSortRange(arr.size(), from, to)
+    def n = to - from
+    if n <= 1 then (return)
+    def aux = array of float (n)
+    var width = 1
+    while width < n do (
+        var left = 0
+        while left < n do (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right do (
+                def a = arr.get(from + i)
+                def b = arr.get(from + j)
+                if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
+                k += 1
+            )
+            while i < mid do (aux.set(k, arr.get(from + i)); i += 1; k += 1)
+            while j < right do (aux.set(k, arr.get(from + j)); j += 1; k += 1)
+            aux.copyTo(arr, from + left, left, right - left)
+            left += 2 * width
+        )
+        width *= 2
+    )
+)
+
+def sortDoubleRange = fn (arr: mut array of double, from: int, to: int): void -> (
+    checkSortRange(arr.size(), from, to)
+    def n = to - from
     if n <= 1 then (return)
     def aux = array of double (n)
     var width = 1
@@ -187,24 +284,110 @@ def sortDoubleArray = fn (arr: mut array of double): void -> (
             var j = mid
             var k = left
             while i < mid and j < right do (
-                def a = arr.get(i)
-                def b = arr.get(j)
+                def a = arr.get(from + i)
+                def b = arr.get(from + j)
                 if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
                 k += 1
             )
-            while i < mid do (aux.set(k, arr.get(i)); i += 1; k += 1)
-            while j < right do (aux.set(k, arr.get(j)); j += 1; k += 1)
-            var p = left
-            while p < right do (arr.set(p, aux.get(p)); p += 1)
+            while i < mid do (aux.set(k, arr.get(from + i)); i += 1; k += 1)
+            while j < right do (aux.set(k, arr.get(from + j)); j += 1; k += 1)
+            aux.copyTo(arr, from + left, left, right - left)
             left += 2 * width
         )
         width *= 2
     )
-    null
 )
 
-def sortStringArray = fn (arr: mut array of string): void -> (
-    def n = arr.size()
+def sortByteRange = fn (arr: mut array of byte, from: int, to: int): void -> (
+    checkSortRange(arr.size(), from, to)
+    def n = to - from
+    if n <= 1 then (return)
+    def aux = array of byte (n)
+    var width = 1
+    while width < n do (
+        var left = 0
+        while left < n do (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right do (
+                def a = arr.get(from + i)
+                def b = arr.get(from + j)
+                if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
+                k += 1
+            )
+            while i < mid do (aux.set(k, arr.get(from + i)); i += 1; k += 1)
+            while j < right do (aux.set(k, arr.get(from + j)); j += 1; k += 1)
+            aux.copyTo(arr, from + left, left, right - left)
+            left += 2 * width
+        )
+        width *= 2
+    )
+)
+
+def sortShortRange = fn (arr: mut array of short, from: int, to: int): void -> (
+    checkSortRange(arr.size(), from, to)
+    def n = to - from
+    if n <= 1 then (return)
+    def aux = array of short (n)
+    var width = 1
+    while width < n do (
+        var left = 0
+        while left < n do (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right do (
+                def a = arr.get(from + i)
+                def b = arr.get(from + j)
+                if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
+                k += 1
+            )
+            while i < mid do (aux.set(k, arr.get(from + i)); i += 1; k += 1)
+            while j < right do (aux.set(k, arr.get(from + j)); j += 1; k += 1)
+            aux.copyTo(arr, from + left, left, right - left)
+            left += 2 * width
+        )
+        width *= 2
+    )
+)
+
+def sortCharRange = fn (arr: mut array of char, from: int, to: int): void -> (
+    checkSortRange(arr.size(), from, to)
+    def n = to - from
+    if n <= 1 then (return)
+    def aux = array of char (n)
+    var width = 1
+    while width < n do (
+        var left = 0
+        while left < n do (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right do (
+                def a = arr.get(from + i)
+                def b = arr.get(from + j)
+                if a <= b then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
+                k += 1
+            )
+            while i < mid do (aux.set(k, arr.get(from + i)); i += 1; k += 1)
+            while j < right do (aux.set(k, arr.get(from + j)); j += 1; k += 1)
+            aux.copyTo(arr, from + left, left, right - left)
+            left += 2 * width
+        )
+        width *= 2
+    )
+)
+
+def sortStringRange = fn (arr: mut array of string, from: int, to: int): void -> (
+    checkSortRange(arr.size(), from, to)
+    def n = to - from
     if n <= 1 then (return)
     def aux = (array of string?)(n)
     var width = 1
@@ -217,20 +400,73 @@ def sortStringArray = fn (arr: mut array of string): void -> (
             var j = mid
             var k = left
             while i < mid and j < right do (
-                def a = arr.get(i)
-                def b = arr.get(j)
+                def a = arr.get(from + i)
+                def b = arr.get(from + j)
                 if a.compareTo(b) <= 0 then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
                 k += 1
             )
-            while i < mid do (aux.set(k, arr.get(i)); i += 1; k += 1)
-            while j < right do (aux.set(k, arr.get(j)); j += 1; k += 1)
+            while i < mid do (aux.set(k, arr.get(from + i)); i += 1; k += 1)
+            while j < right do (aux.set(k, arr.get(from + j)); j += 1; k += 1)
             var p = left
-            while p < right do (arr.set(p, aux.get(p)!); p += 1)
+            while p < right do (arr.set(from + p, aux.get(p)!); p += 1)
             left += 2 * width
         )
         width *= 2
     )
-    null
 )
 
-export def sortArray = overload (sortIntArray, sortLongArray, sortDoubleArray, sortStringArray)
+export def sortArrayRange = overload (
+    sortIntRange,
+    sortLongRange,
+    sortFloatRange,
+    sortDoubleRange,
+    sortByteRange,
+    sortShortRange,
+    sortCharRange,
+    sortStringRange
+)
+
+export def sortArray = overload (
+    fn (arr: mut array of int): void -> (sortIntRange(arr, 0, arr.size())),
+    fn (arr: mut array of long): void -> (sortLongRange(arr, 0, arr.size())),
+    fn (arr: mut array of float): void -> (sortFloatRange(arr, 0, arr.size())),
+    fn (arr: mut array of double): void -> (sortDoubleRange(arr, 0, arr.size())),
+    fn (arr: mut array of byte): void -> (sortByteRange(arr, 0, arr.size())),
+    fn (arr: mut array of short): void -> (sortShortRange(arr, 0, arr.size())),
+    fn (arr: mut array of char): void -> (sortCharRange(arr, 0, arr.size())),
+    fn (arr: mut array of string): void -> (sortStringRange(arr, 0, arr.size()))
+)
+
+def sortIntArrayByRange = fn calling cmp (arr: mut array of int, from: int, to: int, cmp: fn (int, int): int): void -> (
+    checkSortRange(arr.size(), from, to)
+    def n = to - from
+    if n <= 1 then (return)
+    def aux = array of int (n)
+    var width = 1
+    while width < n do (
+        var left = 0
+        while left < n do (
+            def mid = if left + width < n then (left + width) else (n)
+            def right = if left + 2 * width < n then (left + 2 * width) else (n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right do (
+                def a = arr.get(from + i)
+                def b = arr.get(from + j)
+                if cmp(a, b) <= 0 then (aux.set(k, a); i += 1) else (aux.set(k, b); j += 1)
+                k += 1
+            )
+            while i < mid do (aux.set(k, arr.get(from + i)); i += 1; k += 1)
+            while j < right do (aux.set(k, arr.get(from + j)); j += 1; k += 1)
+            aux.copyTo(arr, from + left, left, right - left)
+            left += 2 * width
+        )
+        width *= 2
+    )
+)
+
+export def sortArrayBy = overload (
+    sortIntArrayByRange,
+    fn calling cmp (arr: mut array of int, cmp: fn (int, int): int): void -> (sortIntArrayByRange(arr, 0, arr.size(), cmp))
+)

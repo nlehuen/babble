@@ -5,7 +5,9 @@
 #        [--max-seq 2048] [--temp 0.6] [--top-k 40] [--top-p 0.95] [--seed 42]
 #        [--reasoning-effort low|high|max] [--raw]
 
+def cli = import("std/cli")
 def io = import("std/io")
+def math = import("std/math")
 def sys = import("std/sys")
 def text = import("std/text")
 def time = import("std/time")
@@ -74,24 +76,10 @@ def formatFollowUpPrompt = fn (
     userPrompt
 )
 
-def writeStdout = fn io (s: string): void -> (
-    if s.length() > 0 then (
-        io.stdout.write(text.encodeUtf8(s))
-        io.stdout.flush()
-    )
-)
-
-def writeStderr = fn io (s: string): void -> (
-    if s.length() > 0 then (
-        io.stderr.write(text.encodeUtf8(s))
-        io.stderr.flush()
-    )
-)
-
-def formatTenths = fn (num: long, denom: long): string -> (
-    if denom <= 0L then (return "0.0")
-    def t = (num * 10L) // denom
-    string(t // 10L) + "." + string(t % 10L)
+def formatTokPerSec = fn (tokens: int, elapsed: time.Duration): string -> (
+    def secs = elapsed.inSecondsDouble()
+    if secs <= 0.0 then (return "0.0")
+    text.formatFixed(double(tokens) / secs, 1)
 )
 
 def prefillPrompt = fn (
@@ -102,13 +90,12 @@ def prefillPrompt = fn (
     kvCaches: mut list of (mut mdl.LayerKvCache)
 ): tuple of (tensor of (float, dyn), int) -> (
     def avail = kvLen - startPos
-    def total = if promptIds.size() < avail then (promptIds.size()) else (avail)
+    def total = math.min(promptIds.size(), avail)
     var pos = startPos
     var logits: shared tensor of (float, dyn) = (tensor of (float, 1)).zeros()
     var idx = 0
     while idx < total do (
-        def rem = total - idx
-        def chunkLen = if rem > mdl.PREFILL_BATCH_SIZE then (mdl.PREFILL_BATCH_SIZE) else (rem)
+        def chunkLen = math.min(total - idx, mdl.PREFILL_BATCH_SIZE)
         def chunk = list of int ()
         for j in 0..<chunkLen do (
             chunk.add(promptIds.get(idx + j))
@@ -129,13 +116,12 @@ def prefillPromptNemoChonk = fn (
     state: mut nc.NemoChonkState
 ): tuple of (tensor of (float, dyn), int) -> (
     def avail = kvLen - startPos
-    def total = if promptIds.size() < avail then (promptIds.size()) else (avail)
+    def total = math.min(promptIds.size(), avail)
     var pos = startPos
     var logits: shared tensor of (float, dyn) = (tensor of (float, 1)).zeros()
     var idx = 0
     while idx < total do (
-        def rem = total - idx
-        def chunkLen = if rem > mdl.PREFILL_BATCH_SIZE then (mdl.PREFILL_BATCH_SIZE) else (rem)
+        def chunkLen = math.min(total - idx, mdl.PREFILL_BATCH_SIZE)
         def chunk = list of int ()
         for j in 0..<chunkLen do (
             chunk.add(promptIds.get(idx + j))
@@ -231,15 +217,15 @@ def runStreamingTurnNemoChonk = fn io (
     includeBos: bool
 ): int -> (
     def promptIds = tokenizer.encode(promptText, includeBos)
-    def prefillStartMs = time.clock.epochMillis()
+    def sw = time.stopwatch()
     def pf = prefillPromptNemoChonk(model, promptIds, startPos, kvLen, state)
     var logits: tensor of (float, dyn) = pf.get(0)
     var pos = pf.get(1)
     def prefilled = pos - startPos
-    def prefillMs = time.clock.epochMillis() - prefillStartMs
+    def prefillElapsed = sw.elapsed()
 
     def decoder = tokenizer.newStreamDecoder()
-    def decodeStartMs = time.clock.epochMillis()
+    sw.reset()
     var genCount = 0
     for _ in 0..<maxTokens do (
         if pos >= kvLen then (break)
@@ -247,20 +233,19 @@ def runStreamingTurnNemoChonk = fn io (
             smp.sampleToken(lv, temperature, topK, topP, rng)
         ))
         if nextId == tokenizer.eosId then (break)
-        writeStdout(decoder.push(nextId))
+        io.print(decoder.push(nextId))
         genCount = genCount + 1
         if genCount < maxTokens and pos < kvLen then (
             logits = nc.runForwardStep(model, nextId, pos, state, true)
             pos = pos + 1
         )
     )
-    writeStdout(decoder.flush())
-    writeStdout("\n")
-    def decodeMs = time.clock.epochMillis() - decodeStartMs
-    writeStderr(
+    io.print(decoder.flush() + "\n")
+    def decodeElapsed = sw.elapsed()
+    io.eprintln(
         "[stats] prefill " + string(prefilled) + " tok (" +
-            formatTenths(long(prefilled) * 1000L, prefillMs) + " tok/s), decode " +
-            string(genCount) + " tok (" + formatTenths(long(genCount) * 1000L, decodeMs) + " tok/s)\n"
+            formatTokPerSec(prefilled, prefillElapsed) + " tok/s), decode " +
+            string(genCount) + " tok (" + formatTokPerSec(genCount, decodeElapsed) + " tok/s)"
     )
     pos
 )
@@ -280,15 +265,15 @@ def runStreamingTurn = fn io (
     includeBos: bool
 ): int -> (
     def promptIds = tokenizer.encode(promptText, includeBos)
-    def prefillStartMs = time.clock.epochMillis()
+    def sw = time.stopwatch()
     def pf = prefillPrompt(model, promptIds, startPos, kvLen, kvCaches)
     var logits: tensor of (float, dyn) = pf.get(0)
     var pos = pf.get(1)
     def prefilled = pos - startPos
-    def prefillMs = time.clock.epochMillis() - prefillStartMs
+    def prefillElapsed = sw.elapsed()
 
     def decoder = tokenizer.newStreamDecoder()
-    def decodeStartMs = time.clock.epochMillis()
+    sw.reset()
     var genCount = 0
     for _ in 0..<maxTokens do (
         if pos >= kvLen then (break)
@@ -296,40 +281,21 @@ def runStreamingTurn = fn io (
             smp.sampleToken(lv, temperature, topK, topP, rng)
         ))
         if nextId == tokenizer.eosId then (break)
-        writeStdout(decoder.push(nextId))
+        io.print(decoder.push(nextId))
         genCount = genCount + 1
         if genCount < maxTokens and pos < kvLen then (
             logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true)
             pos = pos + 1
         )
     )
-    writeStdout(decoder.flush())
-    writeStdout("\n")
-    def decodeMs = time.clock.epochMillis() - decodeStartMs
-    writeStderr(
+    io.print(decoder.flush() + "\n")
+    def decodeElapsed = sw.elapsed()
+    io.eprintln(
         "[stats] prefill " + string(prefilled) + " tok (" +
-            formatTenths(long(prefilled) * 1000L, prefillMs) + " tok/s), decode " +
-            string(genCount) + " tok (" + formatTenths(long(genCount) * 1000L, decodeMs) + " tok/s)\n"
+            formatTokPerSec(prefilled, prefillElapsed) + " tok/s), decode " +
+            string(genCount) + " tok (" + formatTokPerSec(genCount, decodeElapsed) + " tok/s)"
     )
     pos
-)
-
-def readStdinLine = fn io (): string? -> (
-    def bytes = list of byte ()
-    def one = array of byte (1)
-    while true do (
-        def n = io.stdin.read(one, 0, 1)
-        if n <= 0 then (
-            if bytes.isEmpty() then (return null)
-            break
-        )
-        def b = one.get(0)
-        if b == byte(10) then (break)
-        if b != byte(13) then (bytes.add(b))
-    )
-    def arr = array of byte (bytes.size())
-    for i in 0..<bytes.size() do (arr.set(i, bytes.get(i)))
-    text.decodeUtf8Lossy(freeze(arr))
 )
 
 # Expose static-shape GQA + const unique SGD verification helpers for JUnit tests
@@ -348,80 +314,49 @@ export def verifyStaticGqaAndSgd = fn (): float -> (
     out.sum().item() + w.sum().item()
 )
 
-def main = fn io (): void -> (
-    def args = sys.args
-    var modelPath = ""
-    var presetName = dl.DEFAULT_PRESET
-    var downloadUrl = ""
-    var doDownload = false
-    var forceDownload = false
-    var prompt = ""
-    var interactive = false
-    var useChat = true
-    var maxTokens = 256
-    var maxSeq = 2048
-    var temperature = 0.6f
-    var topK = 40
-    var topP = 0.95f
-    var seed = 42
-    var reasoningEffort = "high"
+def buildCliParser = fn (): mut unique cli.ArgParser -> (
+    def p = cli.ArgParser("Babble LLM inference engine")
+    p.flag("download", "", "Download model preset or URL")
+    p.flag("force", "", "Force re-download")
+    p.flag("interactive", "i", "Run interactive chat REPL")
+    p.flag("raw", "", "Disable chat prompt template")
+    p.flag("chat", "", "Enable chat prompt template")
+    p.option("preset", "", dl.DEFAULT_PRESET, "Model preset name")
+    p.option("url", "", "", "Custom GGUF download URL")
+    p.option("model", "", "", "Path to local GGUF model")
+    p.option("prompt", "", "", "Single-turn prompt text")
+    p.option("max-tokens", "", "256", "Maximum tokens to generate")
+    p.option("max-seq", "", "2048", "Maximum KV cache sequence length")
+    p.option("temp", "", "0.6", "Sampling temperature")
+    p.option("top-k", "", "40", "Top-K sampling cutoff")
+    p.option("top-p", "", "0.95", "Top-P nucleus sampling cutoff")
+    p.option("seed", "", "42", "PRNG seed")
+    p.option("reasoning-effort", "", "high", "Reasoning effort (low|high|max)")
+    p
+)
 
-    var i = 0
-    while i < args.size() do (
-        def a = args.get(i)
-        if a == "--download" then (
-            doDownload = true
-            i = i + 1
-        ) else if a == "--force" then (
-            forceDownload = true
-            i = i + 1
-        ) else if a == "--interactive" or a == "-i" then (
-            interactive = true
-            i = i + 1
-        ) else if a == "--raw" then (
-            useChat = false
-            i = i + 1
-        ) else if a == "--chat" then (
-            useChat = true
-            i = i + 1
-        ) else if a == "--preset" and i + 1 < args.size() then (
-            presetName = args.get(i + 1)
-            i = i + 2
-        ) else if a == "--url" and i + 1 < args.size() then (
-            downloadUrl = args.get(i + 1)
-            doDownload = true
-            i = i + 2
-        ) else if a == "--model" and i + 1 < args.size() then (
-            modelPath = args.get(i + 1)
-            i = i + 2
-        ) else if a == "--prompt" and i + 1 < args.size() then (
-            prompt = args.get(i + 1)
-            i = i + 2
-        ) else if a == "--max-tokens" and i + 1 < args.size() then (
-            maxTokens = int(args.get(i + 1))
-            i = i + 2
-        ) else if a == "--max-seq" and i + 1 < args.size() then (
-            maxSeq = int(args.get(i + 1))
-            i = i + 2
-        ) else if a == "--temp" and i + 1 < args.size() then (
-            temperature = float(args.get(i + 1))
-            i = i + 2
-        ) else if a == "--top-k" and i + 1 < args.size() then (
-            topK = int(args.get(i + 1))
-            i = i + 2
-        ) else if a == "--top-p" and i + 1 < args.size() then (
-            topP = float(args.get(i + 1))
-            i = i + 2
-        ) else if a == "--seed" and i + 1 < args.size() then (
-            seed = int(args.get(i + 1))
-            i = i + 2
-        ) else if a == "--reasoning-effort" and i + 1 < args.size() then (
-            reasoningEffort = args.get(i + 1)
-            i = i + 2
-        ) else (
-            i = i + 1
-        )
+def main = fn io (): void -> (
+    def parser = buildCliParser()
+    def parsed = parser.parse(sys.args)
+    if parsed.helpRequested() then (
+        io.print(parser.usage("babble-llm"))
+        return
     )
+    var modelPath = parsed.getString("model")
+    def presetName = parsed.getString("preset")
+    def downloadUrl = parsed.getString("url")
+    def doDownload = parsed.has("download") or downloadUrl.length() > 0
+    def forceDownload = parsed.has("force")
+    def prompt = parsed.getString("prompt")
+    def interactive = parsed.has("interactive")
+    def useChat = not parsed.has("raw") or parsed.has("chat")
+    def maxTokens = parsed.getInt("max-tokens", 256)
+    def maxSeq = parsed.getInt("max-seq", 2048)
+    def temperature = float(parsed.getDouble("temp", 0.6))
+    def topK = parsed.getInt("top-k", 40)
+    def topP = float(parsed.getDouble("top-p", 0.95))
+    def seed = parsed.getInt("seed", 42)
+    def reasoningEffort = parsed.getString("reasoning-effort")
 
     if doDownload then (
         def preset = dl.resolvePreset(presetName)
@@ -434,7 +369,7 @@ def main = fn io (): void -> (
     if not interactive and prompt.length() == 0 then (return)
 
     io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): void -> (
-        def loadStartMs = time.clock.epochMillis()
+        def loadSw = time.stopwatch()
         def meta = gguf.parseHeader(mf)
         def arch = gguf.metaString(meta, "general.architecture", "gemma4")
         def tokenizer = tok.fromGguf(meta)
@@ -444,25 +379,25 @@ def main = fn io (): void -> (
             def cfg = nc.readConfig(meta)
             def model = nc.loadWeights(mf, meta, cfg)
             def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
-            def loadMs = time.clock.epochMillis() - loadStartMs
-            writeStderr(
+            def loadMs = loadSw.elapsed().inMillis()
+            io.eprintln(
                 "[llm] loaded " + cfg.arch + " (" + string(cfg.numLayers) + "L, d=" + string(cfg.hiddenDim) +
                     ", vocab=" + string(cfg.vocabSize) + ", experts=" + string(cfg.numExperts) +
                     " top-" + string(cfg.numExpertsUsed) + ", kv=" + string(kvLen) + ") in " +
-                    string(loadMs) + " ms\n"
+                    string(loadMs) + " ms"
             )
             def state = nc.allocateState(cfg)
             if interactive then (
-                writeStderr("[llm] Interactive REPL (type /exit to quit, /reset to clear context)\n")
+                io.eprintln("[llm] Interactive REPL (type /exit to quit, /reset to clear context)")
                 var pos = 0
                 while true do (
-                    writeStderr("\n> ")
-                    def line = readStdinLine()
+                    io.eprint("\n> ")
+                    def line = io.readLine()
                     if line == null or line == "/exit" or line == "/quit" then (break)
                     if line == "/reset" then (
                         state.reset()
                         pos = 0
-                        writeStderr("[llm] Context reset.\n")
+                        io.eprintln("[llm] Context reset.")
                     ) else if line.length() > 0 then (
                         def formatted = if pos == 0 then (
                             formatChatPrompt(tokenizer, line, useChat, reasoningEffort)
@@ -488,26 +423,26 @@ def main = fn io (): void -> (
         def cfg = mdl.readConfig(meta)
         def model = mdl.loadWeights(mf, meta, cfg)
         def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
-        def loadMs = time.clock.epochMillis() - loadStartMs
-        writeStderr(
+        def loadMs = loadSw.elapsed().inMillis()
+        io.eprintln(
             "[llm] loaded " + cfg.arch + " (" + string(cfg.numLayers) + "L, d=" + string(cfg.hiddenDim) +
                 ", vocab=" + string(cfg.vocabSize) + ", kv=" + string(kvLen) + ") in " +
-                string(loadMs) + " ms\n"
+                string(loadMs) + " ms"
         )
 
         def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
 
         if interactive then (
-            writeStderr("[llm] Interactive REPL (type /exit to quit, /reset to clear context)\n")
+            io.eprintln("[llm] Interactive REPL (type /exit to quit, /reset to clear context)")
             var pos = 0
             while true do (
-                writeStderr("\n> ")
-                def line = readStdinLine()
+                io.eprint("\n> ")
+                def line = io.readLine()
                 if line == null or line == "/exit" or line == "/quit" then (break)
                 if line == "/reset" then (
                     for c in kvCaches do (c.reset())
                     pos = 0
-                    writeStderr("[llm] Context reset.\n")
+                    io.eprintln("[llm] Context reset.")
                 ) else if line.length() > 0 then (
                     def formatted = if pos == 0 then (
                         formatChatPrompt(tokenizer, line, useChat, reasoningEffort)

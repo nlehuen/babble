@@ -2,61 +2,8 @@
 # Allows each unit/integration suite to synthesize minimal, 100% valid binary Doom WADs and maps
 # covering arbitrary sector heights, textures, skies, masked grates, diagonals, specials, and things.
 
+def bin = import("std/binary")
 def math = import("std/math")
-
-export def ByteBuf = class () (
-    private var buf: mut array of byte = array of byte (1024)
-    private var len: int = 0
-
-    def size = fn (): int -> (this.len)
-
-    private def grow = fn mut (need: int): void -> (
-        if need <= this.buf.size() then (return)
-        var cap = this.buf.size()
-        while cap < need do (
-            cap = cap * 2
-        )
-        this.buf = this.buf.copyOf(cap)
-    )
-
-    def pushU8 = fn mut (v: int): void -> (
-        this.grow(this.len + 1)
-        this.buf.at(this.len) = byte.wrap(v)
-        this.len += 1
-    )
-
-    def pushI16 = fn mut (v: int): void -> (
-        this.grow(this.len + 2)
-        this.buf.setI16LE(this.len, v)
-        this.len += 2
-    )
-
-    def pushI32 = fn mut (v: int): void -> (
-        this.grow(this.len + 4)
-        this.buf.setI32LE(this.len, v)
-        this.len += 4
-    )
-
-    def pushName8 = fn mut (name: string): void -> (
-        for i in 0..<8 do (
-            if i < name.length() then (
-                this.pushU8(int(name.charAt(i)))
-            ) else (
-                this.pushU8(0)
-            )
-        )
-    )
-
-    def pushBytes = fn mut (src: array of byte): void -> (
-        this.grow(this.len + src.size())
-        src.copyTo(this.buf, dstOff: this.len)
-        this.len += src.size()
-    )
-
-    def toBytes = fn (): mut unique array of byte -> (
-        this.buf.copyOf(this.len)
-    )
-)
 
 export def LumpEntry = record (
     name: string,
@@ -83,30 +30,30 @@ export def makeSolidPatch = fn (
     topOff: int,
     color: int
 ): shared array of byte -> (
-    def b = ByteBuf()
-    b.pushI16(w)
-    b.pushI16(h)
-    b.pushI16(leftOff)
-    b.pushI16(topOff)
+    def b = bin.ByteBuf(1024)
+    b.writeI16LE(w)
+    b.writeI16LE(h)
+    b.writeI16LE(leftOff)
+    b.writeI16LE(topOff)
     def headerBytes = 8 + w * 4
     def colStride = h + 5
     var x = 0
     while x < w do (
-        b.pushI32(headerBytes + x * colStride)
+        b.writeI32LE(headerBytes + x * colStride)
         x += 1
     )
     x = 0
     while x < w do (
-        b.pushU8(0)
-        b.pushU8(h)
-        b.pushU8(0)
+        b.writeByte(0)
+        b.writeByte(h)
+        b.writeByte(0)
         var y = 0
         while y < h do (
-            b.pushU8(color)
+            b.writeByte(color)
             y += 1
         )
-        b.pushU8(0)
-        b.pushU8(255)
+        b.writeByte(0)
+        b.writeByte(255)
         x += 1
     )
     freeze(b.toBytes())
@@ -114,78 +61,78 @@ export def makeSolidPatch = fn (
 
 # Masked vertical grate patch: opaque vertical bars every 4 columns, transparent between
 export def makeGratePatch = fn (w: int, h: int, barColor: int): shared array of byte -> (
-    def b = ByteBuf()
-    b.pushI16(w)
-    b.pushI16(h)
-    b.pushI16(0)
-    b.pushI16(0)
+    def b = bin.ByteBuf(1024)
+    b.writeI16LE(w)
+    b.writeI16LE(h)
+    b.writeI16LE(0)
+    b.writeI16LE(0)
     def headerBytes = 8 + w * 4
     def colStride = h + 5
     def emptyColOff = headerBytes + w * colStride
     var x = 0
     while x < w do (
         if (x % 4) == 0 then (
-            b.pushI32(headerBytes + x * colStride)
+            b.writeI32LE(headerBytes + x * colStride)
         ) else (
-            b.pushI32(emptyColOff)
+            b.writeI32LE(emptyColOff)
         )
         x += 1
     )
     x = 0
     while x < w do (
-        b.pushU8(0)
-        b.pushU8(h)
-        b.pushU8(0)
+        b.writeByte(0)
+        b.writeByte(h)
+        b.writeByte(0)
         var y = 0
         while y < h do (
-            b.pushU8(barColor)
+            b.writeByte(barColor)
             y += 1
         )
-        b.pushU8(0)
-        b.pushU8(255)
+        b.writeByte(0)
+        b.writeByte(255)
         x += 1
     )
-    b.pushU8(255)
+    b.writeByte(255)
     freeze(b.toBytes())
 )
 
 # DeePsea tall patch (>254px) using relative topDelta <= prevTop accumulation:
 # Post 1 at y=150 (len 100, topColor) -> y=150..249; Post 2 delta=100 <= 150 -> y=250..h-1 (botColor)
 export def makeTallPatch = fn (w: int, h: int, topColor: int, botColor: int): shared array of byte -> (
-    def b = ByteBuf()
-    b.pushI16(w)
-    b.pushI16(h)
-    b.pushI16(0)
-    b.pushI16(0)
+    def b = bin.ByteBuf(1024)
+    b.writeI16LE(w)
+    b.writeI16LE(h)
+    b.writeI16LE(0)
+    b.writeI16LE(0)
     def headerBytes = 8 + w * 4
     def botLen = h - 250
     def colStride = (100 + 4) + (botLen + 4) + 1
     var x = 0
     while x < w do (
-        b.pushI32(headerBytes + x * colStride)
+        b.writeI32LE(headerBytes + x * colStride)
         x += 1
     )
     x = 0
     while x < w do (
-        b.pushU8(150)
-        b.pushU8(100)
-        b.pushU8(0)
+        b.writeByte(150)
+        b.writeByte(100)
+        b.writeByte(0)
         var y = 0
         while y < 100 do (
-            b.pushU8(topColor)
+            b.writeByte(topColor)
             y += 1
         )
-        b.pushU8(0)
-        b.pushU8(100)
-        b.pushU8(botLen)
-        b.pushU8(0)
+        b.writeByte(0)
+        b.writeByte(100)
+        b.writeByte(botLen)
+        b.writeByte(0)
         y = 0
         while y < botLen do (
-            b.pushU8(botColor)
+            b.writeByte(botColor)
             y += 1
         )
-        b.pushU8(0)
-        b.pushU8(255)
+        b.writeByte(0)
+        b.writeByte(255)
         x += 1
     )
     freeze(b.toBytes())
@@ -207,28 +154,28 @@ export def makeFlat = fn (c1: int, c2: int): shared array of byte -> (
 )
 
 export def makeSfx = fn (sampleRate: int, samples: int): shared array of byte -> (
-    def b = ByteBuf()
-    b.pushI16(3)
-    b.pushI16(sampleRate)
-    b.pushI32(samples)
+    def b = bin.ByteBuf(1024)
+    b.writeI16LE(3)
+    b.writeI16LE(sampleRate)
+    b.writeI32LE(samples)
     var i = 0
     while i < samples do (
-        b.pushU8(if (i % 16) < 8 then (180) else (76))
+        b.writeByte(if (i % 16) < 8 then (180) else (76))
         i += 1
     )
     freeze(b.toBytes())
 )
 
 export def makePlaypal = fn (): shared array of byte -> (
-    def b = ByteBuf()
+    def b = bin.ByteBuf(1024)
     var pal = 0
     while pal < 14 do (
         var i = 0
         while i < 256 do (
             def shade = (i & 31) * 8 + 7
-            b.pushU8(shade)
-            b.pushU8((shade * 3) >> 2)
-            b.pushU8(shade >> 1)
+            b.writeByte(shade)
+            b.writeByte((shade * 3) >> 2)
+            b.writeByte(shade >> 1)
             i += 1
         )
         pal += 1
@@ -237,18 +184,18 @@ export def makePlaypal = fn (): shared array of byte -> (
 )
 
 export def makeColormap = fn (): shared array of byte -> (
-    def b = ByteBuf()
+    def b = bin.ByteBuf(1024)
     var cm = 0
     while cm < 34 do (
         var i = 0
         while i < 256 do (
             if cm == 32 then (
-                b.pushU8(31 - (i & 31))
+                b.writeByte(31 - (i & 31))
             ) else (
                 def grp = i & 224
                 def shade = i & 31
                 def dark = (shade * (32 - math.clamp(cm, 0, 31))) >> 5
-                b.pushU8(grp | dark)
+                b.writeByte(grp | dark)
             )
             i += 1
         )
@@ -258,11 +205,11 @@ export def makeColormap = fn (): shared array of byte -> (
 )
 
 export def makePnames = fn (names: list of string): shared array of byte -> (
-    def b = ByteBuf()
-    b.pushI32(names.size())
+    def b = bin.ByteBuf(1024)
+    b.writeI32LE(names.size())
     var i = 0
     while i < names.size() do (
-        b.pushName8(names.get(i))
+        b.writeFixedAscii(names.get(i), 8)
         i += 1
     )
     freeze(b.toBytes())
@@ -274,62 +221,62 @@ export def makeTextureLump = fn (
     heights: list of int,
     patchIndices: list of int
 ): shared array of byte -> (
-    def b = ByteBuf()
+    def b = bin.ByteBuf(1024)
     def n = names.size()
-    b.pushI32(n)
+    b.writeI32LE(n)
     def baseOff = 4 + n * 4
     var i = 0
     while i < n do (
-        b.pushI32(baseOff + i * 32)
+        b.writeI32LE(baseOff + i * 32)
         i += 1
     )
     i = 0
     while i < n do (
-        b.pushName8(names.get(i))
-        b.pushI32(0)
-        b.pushI16(widths.get(i))
-        b.pushI16(heights.get(i))
-        b.pushI32(0)
-        b.pushI16(1)
-        b.pushI16(0)
-        b.pushI16(0)
-        b.pushI16(patchIndices.get(i))
-        b.pushI16(1)
-        b.pushI16(0)
+        b.writeFixedAscii(names.get(i), 8)
+        b.writeI32LE(0)
+        b.writeI16LE(widths.get(i))
+        b.writeI16LE(heights.get(i))
+        b.writeI32LE(0)
+        b.writeI16LE(1)
+        b.writeI16LE(0)
+        b.writeI16LE(0)
+        b.writeI16LE(patchIndices.get(i))
+        b.writeI16LE(1)
+        b.writeI16LE(0)
         i += 1
     )
     freeze(b.toBytes())
 )
 
 export def assembleWad = fn (isIwad: bool, lumps: list of LumpEntry): mut unique array of byte -> (
-    def out = ByteBuf()
-    out.pushU8(if isIwad then (73) else (80))
-    out.pushU8(87)
-    out.pushU8(65)
-    out.pushU8(68)
-    out.pushI32(lumps.size())
+    def out = bin.ByteBuf(1024)
+    out.writeByte(if isIwad then (73) else (80))
+    out.writeByte(87)
+    out.writeByte(65)
+    out.writeByte(68)
+    out.writeI32LE(lumps.size())
     var dataSize = 12
     var i = 0
     while i < lumps.size() do (
         dataSize += lumps.get(i).data.size()
         i += 1
     )
-    out.pushI32(dataSize)
+    out.writeI32LE(dataSize)
     def offsets = array of int (lumps.size())
     var cursor = 12
     i = 0
     while i < lumps.size() do (
         offsets.set(i, cursor)
-        out.pushBytes(lumps.get(i).data)
+        out.writeBytes(lumps.get(i).data)
         cursor += lumps.get(i).data.size()
         i += 1
     )
     i = 0
     while i < lumps.size() do (
         def e = lumps.get(i)
-        out.pushI32(offsets.get(i))
-        out.pushI32(e.data.size())
-        out.pushName8(e.name)
+        out.writeI32LE(offsets.get(i))
+        out.writeI32LE(e.data.size())
+        out.writeFixedAscii(e.name, 8)
         i += 1
     )
     out.toBytes()
@@ -477,30 +424,30 @@ export def addBaseAssets = fn (lumps: mut list of LumpEntry): void -> (
     lumps.add(LumpEntry("DSTELEPT", makeSfx(11025, 500)))
 )
 
-def pushThingSpec = fn (buf: mut ByteBuf, th: ThingSpec): void -> (
-    buf.pushI16(th.x)
-    buf.pushI16(th.y)
-    buf.pushI16(th.angleDeg)
-    buf.pushI16(th.doomedNum)
-    buf.pushI16(th.flags)
+def pushThingSpec = fn (buf: mut bin.ByteBuf, th: ThingSpec): void -> (
+    buf.writeI16LE(th.x)
+    buf.writeI16LE(th.y)
+    buf.writeI16LE(th.angleDeg)
+    buf.writeI16LE(th.doomedNum)
+    buf.writeI16LE(th.flags)
 )
 
-def pushV = fn (buf: mut ByteBuf, x: int, y: int): void -> (
-    buf.pushI16(x)
-    buf.pushI16(y)
+def pushV = fn (buf: mut bin.ByteBuf, x: int, y: int): void -> (
+    buf.writeI16LE(x)
+    buf.writeI16LE(y)
 )
 
-def pushSide = fn (buf: mut ByteBuf, upper: string, lower: string, mid: string, sec: int): void -> (
-    buf.pushI16(0)
-    buf.pushI16(0)
-    buf.pushName8(upper)
-    buf.pushName8(lower)
-    buf.pushName8(mid)
-    buf.pushI16(sec)
+def pushSide = fn (buf: mut bin.ByteBuf, upper: string, lower: string, mid: string, sec: int): void -> (
+    buf.writeI16LE(0)
+    buf.writeI16LE(0)
+    buf.writeFixedAscii(upper, 8)
+    buf.writeFixedAscii(lower, 8)
+    buf.writeFixedAscii(mid, 8)
+    buf.writeI16LE(sec)
 )
 
 def pushLine = fn (
-    buf: mut ByteBuf,
+    buf: mut bin.ByteBuf,
     v1: int,
     v2: int,
     flags: int,
@@ -509,26 +456,26 @@ def pushLine = fn (
     rSide: int,
     lSide: int
 ): void -> (
-    buf.pushI16(v1)
-    buf.pushI16(v2)
-    buf.pushI16(flags)
-    buf.pushI16(sp)
-    buf.pushI16(tag)
-    buf.pushI16(rSide)
-    buf.pushI16(lSide)
+    buf.writeI16LE(v1)
+    buf.writeI16LE(v2)
+    buf.writeI16LE(flags)
+    buf.writeI16LE(sp)
+    buf.writeI16LE(tag)
+    buf.writeI16LE(rSide)
+    buf.writeI16LE(lSide)
 )
 
-def pushSeg = fn (buf: mut ByteBuf, v1: int, v2: int, ang: int, lineIdx: int, side: int): void -> (
-    buf.pushI16(v1)
-    buf.pushI16(v2)
-    buf.pushI16(ang)
-    buf.pushI16(lineIdx)
-    buf.pushI16(side)
-    buf.pushI16(0)
+def pushSeg = fn (buf: mut bin.ByteBuf, v1: int, v2: int, ang: int, lineIdx: int, side: int): void -> (
+    buf.writeI16LE(v1)
+    buf.writeI16LE(v2)
+    buf.writeI16LE(ang)
+    buf.writeI16LE(lineIdx)
+    buf.writeI16LE(side)
+    buf.writeI16LE(0)
 )
 
 def pushNode = fn (
-    buf: mut ByteBuf,
+    buf: mut bin.ByteBuf,
     x: int,
     y: int,
     dx: int,
@@ -544,24 +491,24 @@ def pushNode = fn (
     rChild: int,
     lChild: int
 ): void -> (
-    buf.pushI16(x)
-    buf.pushI16(y)
-    buf.pushI16(dx)
-    buf.pushI16(dy)
-    buf.pushI16(rTop)
-    buf.pushI16(rBot)
-    buf.pushI16(rLeft)
-    buf.pushI16(rRight)
-    buf.pushI16(lTop)
-    buf.pushI16(lBot)
-    buf.pushI16(lLeft)
-    buf.pushI16(lRight)
-    buf.pushI16(rChild)
-    buf.pushI16(lChild)
+    buf.writeI16LE(x)
+    buf.writeI16LE(y)
+    buf.writeI16LE(dx)
+    buf.writeI16LE(dy)
+    buf.writeI16LE(rTop)
+    buf.writeI16LE(rBot)
+    buf.writeI16LE(rLeft)
+    buf.writeI16LE(rRight)
+    buf.writeI16LE(lTop)
+    buf.writeI16LE(lBot)
+    buf.writeI16LE(lLeft)
+    buf.writeI16LE(lRight)
+    buf.writeI16LE(rChild)
+    buf.writeI16LE(lChild)
 )
 
 def pushSector = fn (
-    buf: mut ByteBuf,
+    buf: mut bin.ByteBuf,
     flH: int,
     clH: int,
     flTex: string,
@@ -570,26 +517,26 @@ def pushSector = fn (
     sp: int,
     tag: int
 ): void -> (
-    buf.pushI16(flH)
-    buf.pushI16(clH)
-    buf.pushName8(flTex)
-    buf.pushName8(clTex)
-    buf.pushI16(light)
-    buf.pushI16(sp)
-    buf.pushI16(tag)
+    buf.writeI16LE(flH)
+    buf.writeI16LE(clH)
+    buf.writeFixedAscii(flTex, 8)
+    buf.writeFixedAscii(clTex, 8)
+    buf.writeI16LE(light)
+    buf.writeI16LE(sp)
+    buf.writeI16LE(tag)
 )
 
 def appendMapLumps = fn (
     lumps: mut list of LumpEntry,
     mapName: string,
-    things: ByteBuf,
-    lines: ByteBuf,
-    sides: ByteBuf,
-    verts: ByteBuf,
-    segs: ByteBuf,
-    ssectors: ByteBuf,
-    nodes: ByteBuf,
-    sectors: ByteBuf
+    things: bin.ByteBuf,
+    lines: bin.ByteBuf,
+    sides: bin.ByteBuf,
+    verts: bin.ByteBuf,
+    segs: bin.ByteBuf,
+    ssectors: bin.ByteBuf,
+    nodes: bin.ByteBuf,
+    sectors: bin.ByteBuf
 ): void -> (
     lumps.add(LumpEntry(mapName, emptyBytes()))
     lumps.add(LumpEntry("THINGS", freeze(things.toBytes())))
@@ -602,11 +549,11 @@ def appendMapLumps = fn (
     lumps.add(LumpEntry("SECTORS", freeze(sectors.toBytes())))
     def rej = array of byte (16)
     lumps.add(LumpEntry("REJECT", freeze(rej)))
-    def bmap = ByteBuf()
-    bmap.pushI16(0)
-    bmap.pushI16(0)
-    bmap.pushI16(0)
-    bmap.pushI16(0)
+    def bmap = bin.ByteBuf(1024)
+    bmap.writeI16LE(0)
+    bmap.writeI16LE(0)
+    bmap.writeI16LE(0)
+    bmap.writeI16LE(0)
     lumps.add(LumpEntry("BLOCKMAP", freeze(bmap.toBytes())))
 )
 
@@ -624,38 +571,38 @@ export def addBoxMap = fn (
     secTag: int,
     extraThings: list of ThingSpec
 ): void -> (
-    def things = ByteBuf()
+    def things = bin.ByteBuf(1024)
     pushThingSpec(things, ThingSpec(64, size // 2, 0, 1, 7))
     var i = 0
     while i < extraThings.size() do (
         pushThingSpec(things, extraThings.get(i))
         i += 1
     )
-    def verts = ByteBuf()
+    def verts = bin.ByteBuf(1024)
     pushV(verts, 0, 0)
     pushV(verts, size, 0)
     pushV(verts, size, size)
     pushV(verts, 0, size)
-    def sides = ByteBuf()
+    def sides = bin.ByteBuf(1024)
     pushSide(sides, "-", "-", "WALL1", 0)
     pushSide(sides, "-", "-", "WALL1", 0)
     pushSide(sides, "-", "-", "WALL1", 0)
     pushSide(sides, "-", "-", "WALL1", 0)
-    def lines = ByteBuf()
+    def lines = bin.ByteBuf(1024)
     pushLine(lines, 3, 2, 1, 0, 0, 0, -1)
     pushLine(lines, 2, 1, 1, 0, 0, 1, -1)
     pushLine(lines, 1, 0, 1, 0, 0, 2, -1)
     pushLine(lines, 0, 3, 1, 0, 0, 3, -1)
-    def segs = ByteBuf()
+    def segs = bin.ByteBuf(1024)
     pushSeg(segs, 3, 2, 0, 0, 0)
     pushSeg(segs, 2, 1, -16384, 1, 0)
     pushSeg(segs, 1, 0, -32768, 2, 0)
     pushSeg(segs, 0, 3, 16384, 3, 0)
-    def ssectors = ByteBuf()
-    ssectors.pushI16(4)
-    ssectors.pushI16(0)
-    def nodes = ByteBuf()
-    def sectors = ByteBuf()
+    def ssectors = bin.ByteBuf(1024)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(0)
+    def nodes = bin.ByteBuf(1024)
+    def sectors = bin.ByteBuf(1024)
     pushSector(sectors, floorH, ceilH, floorFlat, ceilFlat, light, secSpecial, secTag)
     appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
 )
@@ -697,7 +644,7 @@ export def addTwoRoomMap = fn (
     cfg: TwoRoomCfg,
     extraThings: list of ThingSpec
 ): void -> (
-    def things = ByteBuf()
+    def things = bin.ByteBuf(1024)
     pushThingSpec(things, ThingSpec(cfg.playerX, cfg.playerY, cfg.playerAngle, 1, 7))
     var i = 0
     while i < extraThings.size() do (
@@ -705,7 +652,7 @@ export def addTwoRoomMap = fn (
         i += 1
     )
     def sx = cfg.splitX
-    def verts = ByteBuf()
+    def verts = bin.ByteBuf(1024)
     pushV(verts, 0, 0)      # 0
     pushV(verts, sx, 0)     # 1
     pushV(verts, sx, 256)   # 2
@@ -713,7 +660,7 @@ export def addTwoRoomMap = fn (
     pushV(verts, 512, 0)    # 4
     pushV(verts, 512, 256)  # 5
 
-    def sides = ByteBuf()
+    def sides = bin.ByteBuf(1024)
     pushSide(sides, "-", "-", "WALL1", 0)                                         # 0
     pushSide(sides, cfg.portalUpperTex, cfg.portalLowerTex, cfg.portalMidTex, 0)  # 1 (front of portal)
     pushSide(sides, cfg.portalUpperTex, cfg.portalLowerTex, cfg.portalMidTex, 1)  # 2 (back of portal)
@@ -723,7 +670,7 @@ export def addTwoRoomMap = fn (
     pushSide(sides, "-", "-", cfg.backWallTex, 1)                                 # 6
     pushSide(sides, "-", "-", "WALL1", 1)                                         # 7
 
-    def lines = ByteBuf()
+    def lines = bin.ByteBuf(1024)
     pushLine(lines, 3, 2, 1, 0, 0, 0, -1)                                           # 0: top left
     pushLine(lines, 2, 1, cfg.portalFlags, cfg.portalSpecial, cfg.portalTag, 1, 2)  # 1: portal
     pushLine(lines, 1, 0, 1, 0, 0, 3, -1)                                           # 2: bottom left
@@ -732,7 +679,7 @@ export def addTwoRoomMap = fn (
     pushLine(lines, 5, 4, 1, 0, 0, 6, -1)                                           # 5: far right wall
     pushLine(lines, 4, 1, 1, 0, 0, 7, -1)                                           # 6: bottom right
 
-    def segs = ByteBuf()
+    def segs = bin.ByteBuf(1024)
     # Subsector 0 (Sector 0)
     pushSeg(segs, 3, 2, 0, 0, 0)
     pushSeg(segs, 2, 1, -16384, 1, 0)
@@ -744,17 +691,17 @@ export def addTwoRoomMap = fn (
     pushSeg(segs, 4, 1, -32768, 6, 0)
     pushSeg(segs, 1, 2, 16384, 1, 1)
 
-    def ssectors = ByteBuf()
-    ssectors.pushI16(4)
-    ssectors.pushI16(0)
-    ssectors.pushI16(4)
-    ssectors.pushI16(4)
+    def ssectors = bin.ByteBuf(1024)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(0)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(4)
 
     # Partition x = sx pointing down (dx=0, dy=-256): right = x < sx (SS 0), left = x > sx (SS 1)
-    def nodes = ByteBuf()
+    def nodes = bin.ByteBuf(1024)
     pushNode(nodes, sx, 256, 0, -256, 256, 0, 0, sx, 256, 0, sx, 512, 0x8000, 0x8001)
 
-    def sectors = ByteBuf()
+    def sectors = bin.ByteBuf(1024)
     pushSector(sectors, cfg.fFloor, cfg.fCeil, cfg.fFloorFlat, cfg.fCeilFlat, cfg.fLight, cfg.fSpec, 0)
     pushSector(sectors, cfg.bFloor, cfg.bCeil, cfg.bFloorFlat, cfg.bCeilFlat, cfg.bLight, cfg.bSpec, cfg.bTag)
 
@@ -768,42 +715,42 @@ export def addDiagonalRoomMap = fn (
     mapName: string,
     extraThings: list of ThingSpec
 ): void -> (
-    def things = ByteBuf()
+    def things = bin.ByteBuf(1024)
     pushThingSpec(things, ThingSpec(96, 128, 45, 1, 7))
     var i = 0
     while i < extraThings.size() do (
         pushThingSpec(things, extraThings.get(i))
         i += 1
     )
-    def verts = ByteBuf()
+    def verts = bin.ByteBuf(1024)
     pushV(verts, 0, 0)      # 0
     pushV(verts, 256, 0)    # 1
     pushV(verts, 256, 128)  # 2
     pushV(verts, 128, 256)  # 3
     pushV(verts, 0, 256)    # 4
-    def sides = ByteBuf()
+    def sides = bin.ByteBuf(1024)
     i = 0
     while i < 5 do (
         pushSide(sides, "-", "-", "WALL1", 0)
         i += 1
     )
-    def lines = ByteBuf()
+    def lines = bin.ByteBuf(1024)
     pushLine(lines, 4, 3, 1, 0, 0, 0, -1)
     pushLine(lines, 3, 2, 1, 0, 0, 1, -1)  # 45-degree diagonal wall
     pushLine(lines, 2, 1, 1, 0, 0, 2, -1)
     pushLine(lines, 1, 0, 1, 0, 0, 3, -1)
     pushLine(lines, 0, 4, 1, 0, 0, 4, -1)
-    def segs = ByteBuf()
+    def segs = bin.ByteBuf(1024)
     pushSeg(segs, 4, 3, 0, 0, 0)
     pushSeg(segs, 3, 2, -8192, 1, 0)
     pushSeg(segs, 2, 1, -16384, 2, 0)
     pushSeg(segs, 1, 0, -32768, 3, 0)
     pushSeg(segs, 0, 4, 16384, 4, 0)
-    def ssectors = ByteBuf()
-    ssectors.pushI16(5)
-    ssectors.pushI16(0)
-    def nodes = ByteBuf()
-    def sectors = ByteBuf()
+    def ssectors = bin.ByteBuf(1024)
+    ssectors.writeI16LE(5)
+    ssectors.writeI16LE(0)
+    def nodes = bin.ByteBuf(1024)
+    def sectors = bin.ByteBuf(1024)
     pushSector(sectors, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0)
     appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
 )
@@ -850,14 +797,14 @@ export def addThreeSectorMap = fn (
     cfg: ThreeSectorCfg,
     extraThings: list of ThingSpec
 ): void -> (
-    def things = ByteBuf()
+    def things = bin.ByteBuf(1024)
     pushThingSpec(things, ThingSpec(cfg.playerX, cfg.playerY, 0, 1, 7))
     var i = 0
     while i < extraThings.size() do (
         pushThingSpec(things, extraThings.get(i))
         i += 1
     )
-    def verts = ByteBuf()
+    def verts = bin.ByteBuf(1024)
     pushV(verts, 0, 0)      # 0
     pushV(verts, 192, 0)    # 1
     pushV(verts, 192, 256)  # 2
@@ -867,7 +814,7 @@ export def addThreeSectorMap = fn (
     pushV(verts, 512, 0)    # 6
     pushV(verts, 512, 256)  # 7
 
-    def sides = ByteBuf()
+    def sides = bin.ByteBuf(1024)
     pushSide(sides, "-", "-", "SW1COMP", 0)                          # 0 (north wall of S0 = optional switch)
     pushSide(sides, "DOOR1", cfg.lineALowerTex, cfg.lineAMidTex, 0)  # 1 (portal A front)
     pushSide(sides, "DOOR1", cfg.lineALowerTex, cfg.lineAMidTex, 1)  # 2 (portal A back)
@@ -881,7 +828,7 @@ export def addThreeSectorMap = fn (
     pushSide(sides, "-", "-", "WALL2", 2)                            # 10
     pushSide(sides, "-", "-", "WALL1", 2)                            # 11
 
-    def lines = ByteBuf()
+    def lines = bin.ByteBuf(1024)
     pushLine(lines, 3, 2, 1, cfg.switchSpecial, cfg.switchTag, 0, -1)            # 0: north wall of S0
     pushLine(lines, 2, 1, cfg.lineAFlags, cfg.lineASpecial, cfg.lineATag, 1, 2)  # 1: portal A (S0<->S1)
     pushLine(lines, 1, 0, 1, 0, 0, 3, -1)                                        # 2
@@ -893,7 +840,7 @@ export def addThreeSectorMap = fn (
     pushLine(lines, 7, 6, 1, 0, 0, 10, -1)                                       # 8
     pushLine(lines, 6, 4, 1, 0, 0, 11, -1)                                       # 9
 
-    def segs = ByteBuf()
+    def segs = bin.ByteBuf(1024)
     # SS 0 (S0)
     pushSeg(segs, 3, 2, 0, 0, 0)
     pushSeg(segs, 2, 1, -16384, 1, 0)
@@ -910,19 +857,19 @@ export def addThreeSectorMap = fn (
     pushSeg(segs, 6, 4, -32768, 9, 0)
     pushSeg(segs, 4, 5, 16384, 5, 1)
 
-    def ssectors = ByteBuf()
-    ssectors.pushI16(4)
-    ssectors.pushI16(0)
-    ssectors.pushI16(4)
-    ssectors.pushI16(4)
-    ssectors.pushI16(4)
-    ssectors.pushI16(8)
+    def ssectors = bin.ByteBuf(1024)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(0)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(8)
 
-    def nodes = ByteBuf()
+    def nodes = bin.ByteBuf(1024)
     pushNode(nodes, 320, 256, 0, -256, 256, 0, 192, 320, 256, 0, 320, 512, 0x8001, 0x8002)
     pushNode(nodes, 192, 256, 0, -256, 256, 0, 0, 192, 256, 0, 192, 512, 0x8000, 0)
 
-    def sectors = ByteBuf()
+    def sectors = bin.ByteBuf(1024)
     pushSector(sectors, cfg.s0Floor, cfg.s0Ceil, "FLOOR1", "CEIL1", cfg.s0Light, 0, cfg.s0Tag)
     pushSector(sectors, cfg.s1Floor, cfg.s1Ceil, "FLOOR1", "CEIL1", cfg.s1Light, cfg.s1Spec, cfg.s1Tag)
     pushSector(sectors, cfg.s2Floor, cfg.s2Ceil, "FLOOR2", "CEIL1", cfg.s2Light, cfg.s2Spec, cfg.s2Tag)
@@ -948,9 +895,9 @@ export def addFourSectorChainMap = fn (
     line1Spec: int,
     line1Tag: int
 ): void -> (
-    def things = ByteBuf()
+    def things = bin.ByteBuf(1024)
     pushThingSpec(things, ThingSpec(64, 128, 0, 1, 7))
-    def verts = ByteBuf()
+    def verts = bin.ByteBuf(1024)
     pushV(verts, 0, 0)      # 0
     pushV(verts, 128, 0)    # 1
     pushV(verts, 128, 256)  # 2
@@ -962,7 +909,7 @@ export def addFourSectorChainMap = fn (
     pushV(verts, 512, 0)    # 8
     pushV(verts, 512, 256)  # 9
 
-    def sides = ByteBuf()
+    def sides = bin.ByteBuf(1024)
     pushSide(sides, "-", "-", "WALL1", 0)      # 0
     pushSide(sides, "WALL1", "STEP1", "-", 0)  # 1 (0->1)
     pushSide(sides, "WALL1", "STEP1", "-", 1)  # 2 (1->0)
@@ -980,7 +927,7 @@ export def addFourSectorChainMap = fn (
     pushSide(sides, "-", "-", "WALL1", 3)      # 14
     pushSide(sides, "-", "-", "WALL1", 3)      # 15
 
-    def lines = ByteBuf()
+    def lines = bin.ByteBuf(1024)
     pushLine(lines, 3, 2, 1, line0Spec, line0Tag, 0, -1)
     pushLine(lines, 2, 1, 4, line1Spec, line1Tag, 1, 2)  # 1: S0 <-> S1
     pushLine(lines, 1, 0, 1, 0, 0, 3, -1)
@@ -995,7 +942,7 @@ export def addFourSectorChainMap = fn (
     pushLine(lines, 9, 8, 1, 0, 0, 14, -1)
     pushLine(lines, 8, 6, 1, 0, 0, 15, -1)
 
-    def segs = ByteBuf()
+    def segs = bin.ByteBuf(1024)
     pushSeg(segs, 3, 2, 0, 0, 0)
     pushSeg(segs, 2, 1, -16384, 1, 0)
     pushSeg(segs, 1, 0, -32768, 2, 0)
@@ -1013,22 +960,22 @@ export def addFourSectorChainMap = fn (
     pushSeg(segs, 8, 6, -32768, 12, 0)
     pushSeg(segs, 6, 7, 16384, 8, 1)
 
-    def ssectors = ByteBuf()
-    ssectors.pushI16(4)
-    ssectors.pushI16(0)
-    ssectors.pushI16(4)
-    ssectors.pushI16(4)
-    ssectors.pushI16(4)
-    ssectors.pushI16(8)
-    ssectors.pushI16(4)
-    ssectors.pushI16(12)
+    def ssectors = bin.ByteBuf(1024)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(0)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(8)
+    ssectors.writeI16LE(4)
+    ssectors.writeI16LE(12)
 
-    def nodes = ByteBuf()
+    def nodes = bin.ByteBuf(1024)
     pushNode(nodes, 384, 256, 0, -256, 256, 0, 256, 384, 256, 0, 384, 512, 0x8002, 0x8003)
     pushNode(nodes, 256, 256, 0, -256, 256, 0, 128, 256, 256, 0, 256, 512, 0x8001, 0)
     pushNode(nodes, 128, 256, 0, -256, 256, 0, 0, 128, 256, 0, 128, 512, 0x8000, 1)
 
-    def sectors = ByteBuf()
+    def sectors = bin.ByteBuf(1024)
     pushSector(sectors, s0Floor, 256, "FLOOR1", "CEIL1", 192, 0, 0)
     pushSector(sectors, s1Floor, 256, s1Flat, "CEIL1", 192, 0, s1Tag)
     pushSector(sectors, s2Floor, 256, s2Flat, "CEIL1", 192, s2Spec, 0)

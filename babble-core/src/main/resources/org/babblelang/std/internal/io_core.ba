@@ -2,6 +2,7 @@
 # Zero host dependencies; safe on JVM, wasm-js, and wasm-bare.
 
 def text = import("std/text")
+def bin = import("std/binary")
 
 export def IoErrorKind = enum (
     def NOT_FOUND
@@ -59,11 +60,7 @@ export def BytesReader = class (
         if this.pos >= this.data.size() or actualLen == 0 then (return 0)
         def avail = this.data.size() - this.pos
         def n = if actualLen < avail then (actualLen) else (avail)
-        var i = 0
-        while i < n do (
-            buf.set(offset + i, this.data.get(this.pos + i))
-            i += 1
-        )
+        this.data.copyTo(buf, offset, this.pos, n)
         this.pos += n
         n
     )
@@ -77,26 +74,11 @@ export def BytesReader = class (
         long(this.pos)
     )
 
-    def close = fn mut (): void -> (null)
+    def close = fn mut (): void -> ()
 )
 
 export def BytesWriter = class (initialCapacity: int = 64) implements Writer, Closer (
-    private var buf: mut array of byte = array of byte (if initialCapacity < 16 then (16) else (initialCapacity))
-    private var len: int = 0
-
-    private def ensure = fn mut (minCap: int): void -> (
-        if minCap <= this.buf.size() then (return)
-        var newCap = this.buf.size() * 2
-        if newCap < minCap then (newCap = minCap)
-        def next = array of byte (newCap)
-        var i = 0
-        while i < this.len do (
-            next.set(i, this.buf.get(i))
-            i += 1
-        )
-        this.buf = next
-        null
-    )
+    private def buf: mut bin.ByteBuf = bin.ByteBuf(initialCapacity)
 
     def write = fn mut (src: array of byte, offset: int = 0, count: int = -1): int -> (
         def actualLen = if count < 0 then (src.size() - offset) else (count)
@@ -104,31 +86,40 @@ export def BytesWriter = class (initialCapacity: int = 64) implements Writer, Cl
             throw IoError(IoErrorKind.INVALID_DATA, "Invalid buffer range")
         )
         if actualLen == 0 then (return 0)
-        this.ensure(this.len + actualLen)
-        var i = 0
-        while i < actualLen do (
-            this.buf.set(this.len + i, src.get(offset + i))
-            i += 1
-        )
-        this.len += actualLen
+        this.buf.writeBytes(src, offset, actualLen)
         actualLen
     )
 
-    def flush = fn mut (): void -> (null)
-    def close = fn mut (): void -> (null)
-    def size = fn (): int -> (this.len)
+    def flush = fn mut (): void -> ()
+    def close = fn mut (): void -> ()
+    def size = fn (): int -> (this.buf.size())
+    def toBytes = fn (): mut unique array of byte -> (this.buf.toBytes())
+    def toUtf8String = fn (): string -> (text.decodeUtf8Lossy(this.buf.toBytes()))
+)
 
-    def toBytes = fn (): mut unique array of byte -> (
-        def out = array of byte (this.len)
-        var i = 0
-        while i < this.len do (
-            out.set(i, this.buf.get(i))
-            i += 1
+export def DiscardWriter = class () implements Writer, Closer (
+    def write = fn mut (src: array of byte, offset: int = 0, count: int = -1): int -> (
+        def actualLen = if count < 0 then (src.size() - offset) else (count)
+        if offset < 0 or actualLen < 0 or offset + actualLen > src.size() then (
+            throw IoError(IoErrorKind.INVALID_DATA, "Invalid buffer range")
         )
-        out
+        actualLen
     )
+    def flush = fn mut (): void -> ()
+    def close = fn mut (): void -> ()
+)
 
-    def toUtf8String = fn (): string -> (text.decodeUtf8Lossy(this.toBytes()))
+export def discard: mut Writer = DiscardWriter()
+
+export def writeTextTo = fn io (w: mut Writer, s: string, flush: bool = false): void -> (
+    def bytes = text.encodeUtf8(s)
+    var written = 0
+    while written < bytes.size() do (
+        def n = w.write(bytes, written, bytes.size() - written)
+        if n <= 0 then (throw IoError(IoErrorKind.BROKEN_PIPE, "Short write"))
+        written += n
+    )
+    if flush then (w.flush())
 )
 
 export def copy = fn io (src: mut Reader, dst: mut Writer, bufSize: int = 8192): long -> (
@@ -145,6 +136,30 @@ export def copy = fn io (src: mut Reader, dst: mut Writer, bufSize: int = 8192):
             written += w
         )
         total += long(n)
+    )
+    total
+)
+
+export def copyWithProgress = fn io calling onProgress (
+    src: mut Reader,
+    dst: mut Writer,
+    onProgress: fn io (long): void,
+    bufSize: int = 8192
+): long -> (
+    def sz = if bufSize <= 0 then (8192) else (bufSize)
+    def buf = array of byte (sz)
+    var total = 0L
+    while true do (
+        def n = src.read(buf, 0, sz)
+        if n <= 0 then (break)
+        var written = 0
+        while written < n do (
+            def w = dst.write(buf, written, n - written)
+            if w <= 0 then (throw IoError(IoErrorKind.BROKEN_PIPE, "Short write"))
+            written += w
+        )
+        total += long(n)
+        onProgress(total)
     )
     total
 )
@@ -191,8 +206,7 @@ export def BufferedReader = class (
     )
 
     def readLine = fn mut io (): string? -> (
-        def lineBytes = BytesWriter(64)
-        def one = array of byte (1)
+        def lineBytes = bin.ByteBuf(64)
         var sawAny = false
         while true do (
             if this.pos >= this.limit then (
@@ -202,21 +216,12 @@ export def BufferedReader = class (
             this.pos += 1
             sawAny = true
             if b == byte(10) then (break)
-            one.set(0, b)
-            lineBytes.write(one, 0, 1)
+            lineBytes.writeRawByte(b)
         )
         if not sawAny then (return null)
         def raw = lineBytes.toBytes()
-        if raw.size() > 0 and raw.get(raw.size() - 1) == byte(13) then (
-            def trimmed = array of byte (raw.size() - 1)
-            var i = 0
-            while i < trimmed.size() do (
-                trimmed.set(i, raw.get(i))
-                i += 1
-            )
-            return text.decodeUtf8Lossy(trimmed)
-        )
-        text.decodeUtf8Lossy(raw)
+        def outLen = if raw.size() > 0 and raw.get(raw.size() - 1) == byte(13) then (raw.size() - 1) else (raw.size())
+        text.decodeUtf8Lossy(raw, 0, outLen)
     )
 
     def readAllText = fn mut io (): string -> (readAllText(this))
@@ -227,6 +232,7 @@ export def BufferedWriter = class (
     bufSize: int = 4096
 ) implements Writer (
     private def buf: mut array of byte = array of byte (if bufSize <= 0 then (4096) else (bufSize))
+    private def intScratch: mut array of byte = array of byte (33)
     private var len: int = 0
 
     def flush = fn mut io (): void -> (
@@ -250,24 +256,35 @@ export def BufferedWriter = class (
             return this.inner.write(src, offset, actualLen)
         )
         if this.len + actualLen > this.buf.size() then (this.flush())
-        var i = 0
-        while i < actualLen do (
-            this.buf.set(this.len + i, src.get(offset + i))
-            i += 1
-        )
+        src.copyTo(this.buf, this.len, offset, actualLen)
         this.len += actualLen
         actualLen
+    )
+
+    def writeChar = fn mut io (c: char): void -> (
+        def code = int(c)
+        if code < 0x80 then (
+            if this.len >= this.buf.size() then (this.flush())
+            this.buf.set(this.len, byte.wrap(code))
+            this.len += 1
+        ) else (
+            this.writeString(string(c))
+        )
+    )
+
+    def writeInt = fn mut io (n: int, radix: int = 10): void -> (
+        def count = text.formatIntInto(n, this.intScratch, 0, radix)
+        this.write(this.intScratch, 0, count)
     )
 
     def writeString = fn mut io (s: string): void -> (
         def bytes = text.encodeUtf8(s)
         this.write(bytes, 0, bytes.size())
-        null
     )
 
     def writeLine = fn mut io (s: string): void -> (
         this.writeString(s)
-        this.writeString("\n")
+        this.writeChar('\n')
     )
 )
 
@@ -449,33 +466,23 @@ export def BytesMappedRegion = class (
     )
 
     def getShortLE = fn (offset: long): short -> (
-        def i = this.checkRange(offset, 2)
-        def b0 = int(this.data.get(i)) & 255
-        def b1 = int(this.data.get(i + 1)) & 255
-        short(b0 | (b1 << 8))
+        short.wrap(this.data.getI16LE(this.checkRange(offset, 2)))
     )
 
     def getIntLE = fn (offset: long): int -> (
-        def i = this.checkRange(offset, 4)
-        def b0 = int(this.data.get(i)) & 255
-        def b1 = int(this.data.get(i + 1)) & 255
-        def b2 = int(this.data.get(i + 2)) & 255
-        def b3 = int(this.data.get(i + 3)) & 255
-        b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+        this.data.getI32LE(this.checkRange(offset, 4))
     )
 
     def getLongLE = fn (offset: long): long -> (
-        def lo = long(this.getIntLE(offset)) & 4294967295L
-        def hi = long(this.getIntLE(offset + 4L))
-        lo | (hi << 32)
+        this.data.getI64LE(this.checkRange(offset, 8))
     )
 
     def getFloatLE = fn (offset: long): float -> (
-        java.lang.Float.intBitsToFloat(this.getIntLE(offset))
+        this.data.getF32LE(this.checkRange(offset, 4))
     )
 
     def getDoubleLE = fn (offset: long): double -> (
-        java.lang.Double.longBitsToDouble(this.getLongLE(offset))
+        this.data.getF64LE(this.checkRange(offset, 8))
     )
 
     def slice = fn (offset: long, length: long): MappedRegion -> (
@@ -483,6 +490,141 @@ export def BytesMappedRegion = class (
             throw IoError(IoErrorKind.INVALID_DATA, "Mapped slice out of bounds")
         )
         BytesMappedRegion(this.data, long(this.base) + offset, length)
+    )
+)
+
+# Stateful 64-bit cursor for reading any MappedRegion (borrowed or shared, LE & BE, BIP083-D6).
+# Intentionally does not store the MappedRegion so it works seamlessly with borrowed
+# MappedFile handles inside io.using(io.fs.mmapRead(...), ...).
+export def MappedCursor = class (
+    startPos: long = 0L
+) (
+    private var cur: long = startPos
+
+    def pos = fn nothrow (): long -> (this.cur)
+    def remaining = fn (region: MappedRegion): long -> (region.size() - this.cur)
+
+    def seek = fn mut (newPos: long): void -> (
+        if newPos < 0L then (
+            throw IoError(IoErrorKind.INVALID_DATA, "MappedCursor seek out of bounds: " + newPos)
+        )
+        this.cur = newPos
+    )
+
+    def skip = fn mut (n: long): void -> (
+        this.seek(this.cur + n)
+    )
+
+    def alignTo = fn mut (align: long): void -> (
+        if align <= 1L then (return)
+        def rem = this.cur % align
+        if rem != 0L then (this.seek(this.cur + (align - rem)))
+    )
+
+    def readU8 = fn mut io (region: MappedRegion): int -> (
+        def v = region.getByte(this.cur).toUnsignedInt()
+        this.cur += 1L
+        v
+    )
+
+    def readI8 = fn mut io (region: MappedRegion): int -> (
+        def v = int(region.getByte(this.cur))
+        this.cur += 1L
+        v
+    )
+
+    def readU16LE = fn mut io (region: MappedRegion): int -> (
+        def v = region.getShortLE(this.cur).toUnsignedInt()
+        this.cur += 2L
+        v
+    )
+
+    def readI16LE = fn mut io (region: MappedRegion): int -> (
+        def v = int(region.getShortLE(this.cur))
+        this.cur += 2L
+        v
+    )
+
+    def readI32LE = fn mut io (region: MappedRegion): int -> (
+        def v = region.getIntLE(this.cur)
+        this.cur += 4L
+        v
+    )
+
+    def readU32LE = fn mut io (region: MappedRegion): long -> (
+        def v = region.getIntLE(this.cur).toUnsignedLong()
+        this.cur += 4L
+        v
+    )
+
+    def readI64LE = fn mut io (region: MappedRegion): long -> (
+        def v = region.getLongLE(this.cur)
+        this.cur += 8L
+        v
+    )
+
+    def readF32LE = fn mut io (region: MappedRegion): float -> (
+        def v = region.getFloatLE(this.cur)
+        this.cur += 4L
+        v
+    )
+
+    def readF64LE = fn mut io (region: MappedRegion): double -> (
+        def v = region.getDoubleLE(this.cur)
+        this.cur += 8L
+        v
+    )
+
+    def readU16BE = fn mut io (region: MappedRegion): int -> (
+        def b0 = region.getByte(this.cur).toUnsignedInt()
+        def b1 = region.getByte(this.cur + 1L).toUnsignedInt()
+        this.cur += 2L
+        (b0 << 8) | b1
+    )
+
+    def readI16BE = fn mut io (region: MappedRegion): int -> (
+        int(short.wrap(this.readU16BE(region)))
+    )
+
+    def readI32BE = fn mut io (region: MappedRegion): int -> (
+        def hi = this.readU16BE(region)
+        def lo = this.readU16BE(region)
+        (hi << 16) | lo
+    )
+
+    def readU32BE = fn mut io (region: MappedRegion): long -> (
+        this.readI32BE(region).toUnsignedLong()
+    )
+
+    def readI64BE = fn mut io (region: MappedRegion): long -> (
+        def hi = this.readI32BE(region).toUnsignedLong()
+        def lo = this.readI32BE(region).toUnsignedLong()
+        (hi << 32) | lo
+    )
+
+    def readF32BE = fn mut io (region: MappedRegion): float -> (
+        java.lang.Float.intBitsToFloat(this.readI32BE(region))
+    )
+
+    def readF64BE = fn mut io (region: MappedRegion): double -> (
+        java.lang.Double.longBitsToDouble(this.readI64BE(region))
+    )
+
+    def readBytes = fn mut io (region: MappedRegion, n: int): mut unique array of byte -> (
+        if n < 0 or this.cur + long(n) > region.size() then (
+            throw IoError(IoErrorKind.UNEXPECTED_EOF, "MappedCursor readBytes out of bounds")
+        )
+        def out = array of byte (n)
+        if n > 0 then (
+            def got = region.readBytes(this.cur, out, 0, n)
+            if got < n then (throw IoError(IoErrorKind.UNEXPECTED_EOF, "Unexpected EOF in mapped region"))
+            this.cur += long(n)
+        )
+        out.copyOf(n)
+    )
+
+    def readUtf8 = fn mut io (region: MappedRegion, len: int): string -> (
+        text.decodeUtf8Lossy(this.readBytes(region, len))
     )
 )
 

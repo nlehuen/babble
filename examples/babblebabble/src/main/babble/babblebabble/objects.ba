@@ -2,6 +2,7 @@
 # and class/record/interface/object member dispatch for babblebabble (BIP035-I3).
 # Pure portable Babble (WASM_BARE-clean).
 
+def text = import("std/text")
 def ast = import("ast.ba")
 def vals = import("values.ba")
 def envMod = import("env.ba")
@@ -36,7 +37,7 @@ export def resolveNamedType = fn io (name: string, env: Env): shared Val? -> (
     if dot < 0 then (
         return env.lookupIfSet(name)
     )
-    def parts = vals.splitLiteral(name, ".")
+    def parts = text.split(name, ".")
     var cur: shared Val? = env.lookupIfSet(parts.get(0))
     var i = 1
     while i < parts.size() and cur != null do (

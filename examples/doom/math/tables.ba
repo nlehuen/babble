@@ -1,70 +1,9 @@
-# Clean-room Doom math, angles, 2D geometry, and deterministic PRNG (BIP080-I1).
+# Clean-room Doom 2D geometry and deterministic PRNG (BIP080-I1).
 # Uses native IEEE-754 double arithmetic on WasmGC (zero 16.16 fixed-point overflow bugs
-# on large limit-removing maps) with precomputed fast trig lookup tables.
+# on large limit-removing maps) and std/sys.Lcg32 for combat rolls, monster AI, and fuzz.
 
 def math = import("std/math")
-
-export def DEG_TO_RAD: double = math.PI / 180.0
-export def RAD_TO_DEG: double = 180.0 / math.PI
-
-# 4096-entry fine trig tables (0.088 deg resolution) for inner-loop rendering & AI
-def FINE_ANGLES: int = 4096
-def FINE_MASK: int = 4095
-def RAD_TO_FINE: double = FINE_ANGLES / math.TAU
-
-def buildSinTable = fn (): mut unique array of double -> (
-    array of double (FINE_ANGLES, fn (i: int): double -> (math.sin((i * math.TAU) / FINE_ANGLES)))
-)
-
-def buildCosTable = fn (): mut unique array of double -> (
-    array of double (FINE_ANGLES, fn (i: int): double -> (math.cos((i * math.TAU) / FINE_ANGLES)))
-)
-
-def SIN_TABLE = freeze(buildSinTable())
-def COS_TABLE = freeze(buildCosTable())
-
-export def fineIndex = fn (rad: double): int -> (
-    int(math.floor(rad * RAD_TO_FINE)) & FINE_MASK
-)
-
-export def fastSin = fn (rad: double): double -> (
-    SIN_TABLE.get(fineIndex(rad))
-)
-
-export def fastCos = fn (rad: double): double -> (
-    COS_TABLE.get(fineIndex(rad))
-)
-
-# Normalize angle into [-PI, PI)
-export def wrapAngle = fn nothrow (a: double): double -> (
-    var r = a - math.floor((a + math.PI) / math.TAU) * math.TAU
-    if r >= math.PI then (r = r - math.TAU)
-    if r < -math.PI then (r = r + math.TAU)
-    r
-)
-
-# Normalize angle into [0, TAU)
-export def wrapAnglePos = fn nothrow (a: double): double -> (
-    var r = a - math.floor(a / math.TAU) * math.TAU
-    if r < 0.0 then (r = r + math.TAU)
-    if r >= math.TAU then (r = r - math.TAU)
-    r
-)
-
-# Signed shortest angular difference from a to b in [-PI, PI)
-export def angleDiff = fn nothrow (a: double, b: double): double -> (
-    wrapAngle(b - a)
-)
-
-# Doom map angle (degrees, 0=East, 90=North) -> radians in [0, TAU)
-export def degToRad = fn nothrow (deg: int): double -> (
-    wrapAnglePos(deg * DEG_TO_RAD)
-)
-
-# Floor-modulo returning [0, m) for positive m
-export def posMod = fn nothrow (a: int, m: int): int -> (
-    if m <= 0 then (0) else (a % m)
-)
+def sys = import("std/sys")
 
 # 2D cross product (b - a) x (p - a):
 # > 0 => p is to the left of directed segment a -> b
@@ -155,23 +94,18 @@ export def boxIntersectsCircle = fn nothrow (
     cx + r > minX and cx - r < maxX and cy + r > minY and cy - r < maxY
 )
 
-export def dist2d = fn nothrow (ax: double, ay: double, bx: double, by: double): double -> (
-    def dx = bx - ax
-    def dy = by - ay
-    math.sqrt(dx * dx + dy * dy)
-)
+# Deterministic 32-bit LCG PRNG backed by std/sys.Lcg32 for combat rolls, monster AI, and visual fuzz
+export def DoomRng = class (seed: int = 0x1234_5678) (
+    private def lcg: mut sys.Lcg32 = sys.Lcg32(seed)
 
-# Deterministic 32-bit LCG PRNG for combat rolls, monster AI, and visual fuzz
-export def DoomRng = class (private var state: int = 0x1234_5678) (
-    def reset = fn mut (seed: int): void -> (
-        this.state = seed
+    def reset = fn mut (newSeed: int): void -> (
+        this.lcg.reset(newSeed)
     )
 
-    def getState = fn (): int -> (this.state)
+    def getState = fn (): int -> (this.lcg.getState())
 
     def nextByte = fn mut (): int -> (
-        this.state = this.state * 1664525 + 1013904223
-        (this.state >>> 16) & 255
+        (this.lcg.nextInt() >>> 16) & 255
     )
 
     # Signed spread in [-255, 255], equivalent to (P_Random() - P_Random())
@@ -181,8 +115,6 @@ export def DoomRng = class (private var state: int = 0x1234_5678) (
 
     def nextRange = fn mut (bound: int): int -> (
         if bound <= 1 then (return 0)
-        this.state = this.state * 1664525 + 1013904223
-        def u = (this.state >>> 1) & 0x7FFF_FFFF
-        u % bound
+        this.lcg.nextIntBound(bound)
     )
 )

@@ -130,3 +130,44 @@ try (
     assert(throws(fn io (): any? -> (fs.stat(m))) and throws(fn io (): any? -> (fs.rename(m, d))))
 ) finally (fs.remove(d))
 ```
+
+## `std/sys`, `std/io`, and `std/time` `BIP083` JVM overlay paths (`homeDir`, `cacheDir`, `rawStdout`/`rawStderr`, `print`/`eprint`/`eprintln`, `MappedFile`, `stopwatch`)
+
+```babble
+# babble large="exercises BIP083 JVM overlay methods for sys, io, and time without -O1 inlining"
+def sys = import("std/sys")
+def io = import("std/io")
+def time = import("std/time")
+def text = import("std/text")
+def d = tmpDir("bb-bip083-")
+def f = d + "/data.bin"
+try (
+    literally (
+        def hd = sys.homeDir()
+        assert(hd == null or hd.length() > 0)
+        def cd = sys.cacheDir("babble-test-app")
+        assert(cd == null or cd.endsWith("babble-test-app"))
+        assert(throws(fn io (): any? -> (sys.process.exec(list("__babble_no_such_binary_xyz__")))))
+
+        def empty = array of byte (0)
+        assert(io.rawStdout.write(empty, 0, 0) == 0 and io.rawStderr.write(empty, 0, 0) == 0)
+        io.rawStdout.flush(); io.rawStderr.flush()
+        io.print(""); io.eprint(""); io.eprintln("")
+
+        io.fs.writeBytes(f, text.encodeUtf8("ABCDEFGH"))
+        io.using(io.fs.mmapRead(f), fn io (mf: mut io.MappedFile): void -> (
+            def cur = io.MappedCursor()
+            assert(cur.readUtf8(mf, 4) == "ABCD")
+            def buf = array of byte (4)
+            assert(mf.readBytes(2L, buf) == 4 and text.decodeUtf8(buf) == "CDEF")
+            assert(throws(fn io (): any? -> (mf.readBytes(-1L, buf))))
+            assert(throws(fn io (): any? -> (mf.readBytes(0L, buf, -1, 1))))
+        ))
+
+        def sw = time.stopwatch()
+        assert(sw.elapsed().inNanos() >= 0L)
+        def (rv, rdur) = time.measure(fn io (): int -> (7))
+        assert(rv == 7 and rdur.inNanos() >= 0L)
+    )
+) finally (io.fs.remove(f); io.fs.remove(d))
+```

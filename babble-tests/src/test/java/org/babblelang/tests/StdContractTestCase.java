@@ -49,6 +49,9 @@ public class StdContractTestCase {
                     Map.entry("std/text", Set.of("std/atoms")),
                     Map.entry("std/collections", Set.of("std/atoms")),
                     Map.entry("std/func", Set.of("std/atoms", "std/collections")),
+                    Map.entry("std/binary", Set.of("std/atoms", "std/text")),
+                    Map.entry("std/hash", Set.of("std/atoms")),
+                    Map.entry("std/cli", Set.of("std/atoms", "std/text", "std/collections")),
                     Map.entry("std/ffi", Set.of("std/atoms", "std/text")),
                     Map.entry("std/ffi/c", Set.of("std/atoms", "std/text", "std/ffi")),
                     Map.entry("std/ffi/jvm", Set.of("std/atoms", "std/text", "std/ffi")),
@@ -60,7 +63,12 @@ public class StdContractTestCase {
                     Map.entry("std/time", Set.of("std/atoms", "std/sys")),
                     Map.entry(
                             "std/io",
-                            Set.of("std/atoms", "std/collections", "std/text", "std/sys")),
+                            Set.of(
+                                    "std/atoms",
+                                    "std/binary",
+                                    "std/collections",
+                                    "std/text",
+                                    "std/sys")),
                     Map.entry(
                             "std/net",
                             Set.of(
@@ -75,7 +83,15 @@ public class StdContractTestCase {
                             Set.of("std/atoms", "std/collections", "std/func", "std/sys")));
 
     private static final Set<String> LAYER0_AND_1 =
-            Set.of("std/atoms", "std/math", "std/text", "std/collections", "std/func");
+            Set.of(
+                    "std/atoms",
+                    "std/math",
+                    "std/text",
+                    "std/collections",
+                    "std/func",
+                    "std/binary",
+                    "std/hash",
+                    "std/cli");
 
     private static final Pattern STD_IMPORT_PATTERN =
             Pattern.compile("import\\s*\\(\\s*\"(std/[a-zA-Z0-9_/-]+)\"\\s*\\)");

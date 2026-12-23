@@ -23,13 +23,13 @@ assert(run(100) == 833)
 ```hir
 ;; hir -O0 fn=run
 fn run (hi:int) -> int {pure unique}
-  (call (select (call-method (call (select (call-method (call (export name(func).seq) (range .. 0:int var(hi))).filter (fn-ref <anon#0>)).map) (fn-ref <anon#1>)).filter (fn-ref <anon#2>)).reduce) 0:int (fn-ref <anon#3>))
+  (call (select (call-method (call (select (call-method (call (overload-select #0 (export name(func).seq)) (range .. 0:int var(hi))).filter (fn-ref <anon#0>)).map) (fn-ref <anon#1>)).filter (fn-ref <anon#2>)).reduce) 0:int (fn-ref <anon#3>))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run (hi:int) -> int {pure unique}
-  (call (select (call-method (call (select (call-method (call (export name(func).seq) (range .. 0:int var(hi))).filter (fn-ref <anon#0>)).map) (fn-ref <anon#1>)).filter (fn-ref <anon#2>)).reduce) 0:int (fn-ref <anon#3>))
+  (call (select (call-method (call (select (call-method (call (overload-select #0 (export name(func).seq)) (range .. 0:int var(hi))).filter (fn-ref <anon#0>)).map) (fn-ref <anon#1>)).filter (fn-ref <anon#2>)).reduce) 0:int (fn-ref <anon#3>))
 ```
 
 ```hir
@@ -62,18 +62,18 @@ assert(run() == 12)
 ```hir
 ;; hir -O0 fn=run
 fn run () -> int {pure unique}
-  (def a (call-method (call-method (call-method (call-method (call (export name(func).seq) (core-new list 1:int 2:int 1:int 3:int 2:int 4:int)).distinct).drop 1:int).take 2:int).toList))
-  (def b (call-method (call-method (call (export name(func).seq) (range ..< 0:int 10:int)).filter (fn-ref <anon#0>)).toSet))
-  (def c (call-method (call-method (call-method (call (export name(func).seq) (range .. 1:int 20:int)).dropWhile (fn-ref <anon#1>)).takeWhile (fn-ref <anon#2>)).count))
+  (def a (call-method (call-method (call-method (call-method (call (overload-select #0 (export name(func).seq)) (core-new list 1:int 2:int 1:int 3:int 2:int 4:int)).distinct).drop 1:int).take 2:int).toList))
+  (def b (call-method (call-method (call (overload-select #0 (export name(func).seq)) (range ..< 0:int 10:int)).filter (fn-ref <anon#0>)).toSet))
+  (def c (call-method (call-method (call-method (call (overload-select #0 (export name(func).seq)) (range .. 1:int 20:int)).dropWhile (fn-ref <anon#1>)).takeWhile (fn-ref <anon#2>)).count))
   (+:int (+:int (jcall List.size var(a)) (jcall Set.size var(b))) var(c))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run () -> int {pure unique}
-  (def a (call-method (call-method (call-method (call-method (call (export name(func).seq) (core-new list 1:int 2:int 1:int 3:int 2:int 4:int)).distinct).drop 1:int).take 2:int).toList))
-  (def b (call-method (call-method (call (export name(func).seq) (range ..< 0:int 10:int)).filter (fn-ref <anon#0>)).toSet))
-  (def c (call-method (call-method (call-method (call (export name(func).seq) (range .. 1:int 20:int)).dropWhile (fn-ref <anon#1>)).takeWhile (fn-ref <anon#2>)).count))
+  (def a (call-method (call-method (call-method (call-method (call (overload-select #0 (export name(func).seq)) (core-new list 1:int 2:int 1:int 3:int 2:int 4:int)).distinct).drop 1:int).take 2:int).toList))
+  (def b (call-method (call-method (call (overload-select #0 (export name(func).seq)) (range ..< 0:int 10:int)).filter (fn-ref <anon#0>)).toSet))
+  (def c (call-method (call-method (call-method (call (overload-select #0 (export name(func).seq)) (range .. 1:int 20:int)).dropWhile (fn-ref <anon#1>)).takeWhile (fn-ref <anon#2>)).count))
   (+:int (+:int (jcall List.size var(a)) (jcall Set.size var(b))) var(c))
 ```
 
@@ -134,17 +134,17 @@ assert(run())
 ```hir
 ;; hir -O0 fn=run
 fn run () -> bool {pure unique}
-  (def a (call-method (call-method (call (export name(f).seq) (range .. 1:int 99:int)).filter (fn-ref <anon#0>)).first))
-  (def b (call-method (call (export name(f).seq) (range .. 1:int 99:int)).find (fn-ref <anon#1>)))
-  (and (and (and (and (==:bool var(a) 51:int) (==:bool var(b) 7:int)) (call-method (call (export name(f).seq) (range .. 1:int 9:int)).any (fn-ref <anon#2>))) (call-method (call (export name(f).seq) (range .. 1:int 9:int)).all (fn-ref <anon#3>))) (call-method (call (export name(f).seq) (range .. 1:int 9:int)).none (fn-ref <anon#4>)))
+  (def a (call-method (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 99:int)).filter (fn-ref <anon#0>)).first))
+  (def b (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 99:int)).find (fn-ref <anon#1>)))
+  (and (and (and (and (==:bool var(a) 51:int) (==:bool var(b) 7:int)) (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 9:int)).any (fn-ref <anon#2>))) (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 9:int)).all (fn-ref <anon#3>))) (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 9:int)).none (fn-ref <anon#4>)))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run () -> bool {pure unique}
-  (def a (call-method (call-method (call (export name(f).seq) (range .. 1:int 99:int)).filter (fn-ref <anon#0>)).first))
-  (def b (call-method (call (export name(f).seq) (range .. 1:int 99:int)).find (fn-ref <anon#1>)))
-  (and (and (and (and (==:bool var(a) 51:int) (==:bool var(b) 7:int)) (call-method (call (export name(f).seq) (range .. 1:int 9:int)).any (fn-ref <anon#2>))) (call-method (call (export name(f).seq) (range .. 1:int 9:int)).all (fn-ref <anon#3>))) (call-method (call (export name(f).seq) (range .. 1:int 9:int)).none (fn-ref <anon#4>)))
+  (def a (call-method (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 99:int)).filter (fn-ref <anon#0>)).first))
+  (def b (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 99:int)).find (fn-ref <anon#1>)))
+  (and (and (and (and (==:bool var(a) 51:int) (==:bool var(b) 7:int)) (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 9:int)).any (fn-ref <anon#2>))) (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 9:int)).all (fn-ref <anon#3>))) (call-method (call (overload-select #0 (export name(f).seq)) (range .. 1:int 9:int)).none (fn-ref <anon#4>)))
 ```
 
 ```hir

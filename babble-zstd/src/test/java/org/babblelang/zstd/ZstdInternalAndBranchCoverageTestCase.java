@@ -415,23 +415,11 @@ public class ZstdInternalAndBranchCoverageTestCase {
         Launcher launcher =
                 Launcher.open(BabbleZstd.class.getClassLoader(), new StringWriter(), List.of());
         Module commonMod = launcher.loadModule("zstd/common.ba");
+        Module binMod = launcher.loadModule("std/binary");
         Module fseMod = launcher.loadModule("zstd/fse.ba");
         Module huffMod = launcher.loadModule("zstd/huff.ba");
 
         // --- common.ba ---
-        Callable highestBit32 = fn(commonMod, "highestBit32");
-        assertEquals(-1, ((Number) call(highestBit32, 0)).intValue());
-        assertEquals(-1, ((Number) call(highestBit32, -5)).intValue());
-        assertEquals(0, ((Number) call(highestBit32, 1)).intValue());
-        assertEquals(30, ((Number) call(highestBit32, 1 << 30)).intValue());
-
-        Callable u64Lt = fn(commonMod, "u64Lt");
-        Callable u64Gt = fn(commonMod, "u64Gt");
-        assertTrue((Boolean) call(u64Lt, 1L, -1L)); // 1 < 0xFFFF... unsigned
-        assertFalse((Boolean) call(u64Lt, -1L, 1L));
-        assertTrue((Boolean) call(u64Gt, -1L, 1L));
-        assertFalse((Boolean) call(u64Gt, 1L, -1L));
-
         // compressBound upper limit + writeSkippableFrame invalid variants
         assertThrows(ZstdException.class, () -> BabbleZstd.compressBound(2_140_000_000));
         assertThrows(ZstdException.class, () -> BabbleZstd.writeSkippableFrame(new byte[1], -1));
@@ -443,11 +431,6 @@ public class ZstdInternalAndBranchCoverageTestCase {
         assertThrows(ThrownException.class, () -> call(validateSlice, 10, 12, -1, "x"));
         assertThrows(ThrownException.class, () -> call(validateSlice, 10, 11, 0, "x"));
         assertThrows(ThrownException.class, () -> call(validateSlice, 10, 8, 5, "x"));
-
-        // ByteBuf tiny initialCapacity (< 16) and writeBytes(count <= 0)
-        Object tinyBuf = call(fn(commonMod, "ByteBuf"), 4);
-        call(method(tinyBuf, "writeBytes"), new byte[] {1, 2}, 0, 0);
-        assertEquals(0, ((Number) call(method(tinyBuf, "size"))).intValue());
 
         // BackBitReader error branches (empty length, zero sentinel, readBits(0), skipBits(0),
         // read/skip past start, verifyConsumed when non-empty)
@@ -543,7 +526,7 @@ public class ZstdInternalAndBranchCoverageTestCase {
 
         // decodeHuffWeightsFse empty stream after table (fse.ba:525)
         Callable decHuffFse = fn(fseMod, "decodeHuffWeightsFse");
-        Object fseOutBuf = call(fn(commonMod, "ByteBuf"), 32);
+        Object fseOutBuf = call(fn(binMod, "ByteBuf"), 32);
         call(fn(fseMod, "writeFseHeader"), new int[] {16, 16}, 2, 5, fseOutBuf);
         byte[] fseHdrOnly = (byte[]) call(method(fseOutBuf, "toBytes"));
         assertThrows(

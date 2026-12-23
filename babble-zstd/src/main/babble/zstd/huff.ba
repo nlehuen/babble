@@ -2,6 +2,7 @@
 # Supports direct 4-bit and FSE-compressed weight headers, 1-stream and 4-stream
 # decoding & encoding, and guaranteed <= 11-bit length-limited tree construction.
 
+def math = import("std/math")
 def common = import("common.ba")
 def fse = import("fse.ba")
 
@@ -46,7 +47,7 @@ def buildTablesFromWeights = fn (weights: array of int, numReadWeights: int, err
     if weightSum <= 0 then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Huffman weight sum is zero", errOff)
     )
-    def maxBits = common.highestBit32(weightSum) + 1
+    def maxBits = math.highestBit(weightSum) + 1
     if maxBits > common.MAX_HUFF_BITS then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Huffman maxBits exceeds 11: " + maxBits, errOff)
     )
@@ -55,7 +56,7 @@ def buildTablesFromWeights = fn (weights: array of int, numReadWeights: int, err
     if leftover <= 0 or (leftover & (leftover - 1)) != 0 then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Huffman leftover weight not power of 2: " + leftover, errOff)
     )
-    def lastWeight = common.highestBit32(leftover) + 1
+    def lastWeight = math.highestBit(leftover) + 1
     if lastWeight > common.MAX_HUFF_BITS then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Huffman implicit weight exceeds 11", errOff)
     )

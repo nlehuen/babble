@@ -47,16 +47,6 @@ def WasmPlatform = class () implements game.HostPlatform (
 def launchCfg: mut shared game.LaunchConfig = game.LaunchConfig()
 var activeGame: mut shared game.DoomGame? = null
 
-def skillFromInt = fn (v: int): t.Skill -> (
-    match v
-        case 1 then (t.Skill.IM_TOO_YOUNG_TO_DIE)
-        case 2 then (t.Skill.HEY_NOT_TOO_ROUGH)
-        case 3 then (t.Skill.HURT_ME_PLENTY)
-        case 4 then (t.Skill.ULTRA_VIOLENCE)
-        case 5 then (t.Skill.NIGHTMARE)
-        else (t.Skill.HURT_ME_PLENTY)
-)
-
 # Configure launch parameters before calling `initFromHostWad()`.
 # `flags` bitmask: 1=startImmediately, 2=godMode, 4=allWeapons, 8=noMonsters.
 export def configure = fn io (
@@ -70,7 +60,7 @@ export def configure = fn io (
 ): int -> (
     launchCfg.episode = if episode >= 1 and episode <= 4 then (episode) else (1)
     launchCfg.mapNum = if mapNum >= 1 and mapNum <= 9 then (mapNum) else (1)
-    launchCfg.skill = skillFromInt(skill)
+    launchCfg.skill = t.Skill.fromValue(skill) otherwise t.Skill.HURT_ME_PLENTY
     launchCfg.width = if width >= 640 then (640) else (320)
     launchCfg.height = if launchCfg.width == 640 then (400) else (200)
     launchCfg.startImmediately = (flags & 1) != 0

@@ -4,7 +4,6 @@
 
 def math = import("std/math")
 def wad = import("wad.ba")
-def tables = import("../math/tables.ba")
 
 export def Patch = record (
     width: int,
@@ -235,7 +234,7 @@ export def Assets = class (
             var j = 0
             while j < seq.size() do (
                 if seq.get(j) == texId then (
-                    return seq.get(tables.posMod(j + frame, seq.size()))
+                    return seq.get(math.floorMod(j + frame, seq.size()))
                 )
                 j += 1
             )
@@ -253,7 +252,7 @@ export def Assets = class (
             var j = 0
             while j < seq.size() do (
                 if seq.get(j) == flatId then (
-                    return seq.get(tables.posMod(j + frame, seq.size()))
+                    return seq.get(math.floorMod(j + frame, seq.size()))
                 )
                 j += 1
             )

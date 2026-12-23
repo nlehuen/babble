@@ -10,6 +10,7 @@ export def Duration = core.Duration
 export def Instant = core.Instant
 export def Clock = core.Clock
 export def FakeClock = core.FakeClock
+export def Stopwatch = core.Stopwatch
 
 def JsClock = class () implements core.Clock (
     def now = fn io (): core.Instant -> (core.Instant(wasm.babble_time.now_nanos()))
@@ -19,8 +20,17 @@ def JsClock = class () implements core.Clock (
         if d.nanos <= 0L then (return)
         def ms = (d.nanos + 999999L) // 1000000L
         wasm.babble_time.sleep_millis(ms)
-        null
     )
 )
 
-export def clock: mut core.Clock = JsClock()
+export def clock: mut shared core.Clock = JsClock()
+
+export def stopwatch = fn io (clk: mut shared core.Clock = clock): mut shared core.Stopwatch -> (
+    core.Stopwatch(clk)
+)
+
+export def measure of T = fn io calling f (f: fn io (): shared T, clk: core.Clock = clock): tuple of (shared T, core.Duration) -> (
+    def t0 = clk.now()
+    def res = f()
+    tuple(res, clk.now().since(t0))
+)

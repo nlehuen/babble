@@ -1,5 +1,6 @@
 # Clean-room Doom player/mobj physics, sliding collision, Use activation, pickups, and hazards (BIP080-I3).
 
+def collections = import("std/collections")
 def math = import("std/math")
 def tables = import("../math/tables.ba")
 def assets = import("../wad/assets.ba")
@@ -61,9 +62,9 @@ export def checkPosition = fn (
                         )
                         def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
                         def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
-                        def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
-                        def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
-                        def lowFloor = if fs.floorH < bs.floorH then (fs.floorH) else (bs.floorH)
+                        def openTop = math.min(fs.ceilH, bs.ceilH)
+                        def openBot = math.max(fs.floorH, bs.floorH)
+                        def lowFloor = math.min(fs.floorH, bs.floorH)
                         if openTop < ceilZ then (ceilZ = openTop)
                         if openBot > floorZ then (floorZ = openBot)
                         if lowFloor < dropOffZ then (dropOffZ = lowFloor)
@@ -115,7 +116,7 @@ export def damagePlayer = fn (
     var dmg = if skill == t.Skill.IM_TOO_YOUNG_TO_DIE then ((rawDamage + 1) >> 1) else (rawDamage)
     if player.armor > 0 and player.armorType > 0 then (
         def saved = if player.armorType == 2 then (dmg >> 1) else (dmg // 3)
-        def absorb = if saved > player.armor then (player.armor) else (saved)
+        def absorb = math.min(saved, player.armor)
         player.armor -= absorb
         dmg -= absorb
         if player.armor <= 0 then (
@@ -139,8 +140,8 @@ export def damagePlayer = fn (
 
 # Give ammo to player (returns true if any ammo was added)
 def giveAmmo = fn (player: mut t.Player, kind: t.AmmoKind, amount: int, skill: t.Skill): bool -> (
-    def idx = t.ammoIndex(kind)
-    if idx < 0 then (return false)
+    if kind == t.AmmoKind.NONE then (return false)
+    def idx = kind.value
     def cur = player.ammo.get(idx)
     def maxA = player.maxAmmo.get(idx)
     if cur >= maxA then (return false)
@@ -151,7 +152,7 @@ def giveAmmo = fn (player: mut t.Player, kind: t.AmmoKind, amount: int, skill: t
 )
 
 def giveWeapon = fn (player: mut t.Player, w: t.WeaponKind, ammoAmt: int, skill: t.Skill, msg: string): bool -> (
-    def wIdx = t.weaponIndex(w)
+    def wIdx = w.value
     def had = player.weapons.get(wIdx)
     def addedAmmo = giveAmmo(player, t.weaponAmmoKind(w), ammoAmt, skill)
     if had and not addedAmmo then (return false)
@@ -378,14 +379,14 @@ export def triggerUse = fn (
     def rdy = math.sin(player.angle) * reach
     def x2 = player.x + rdx
     def y2 = player.y + rdy
-    def minX = if player.x < x2 then (player.x) else (x2)
-    def maxX = if player.x > x2 then (player.x) else (x2)
-    def minY = if player.y < y2 then (player.y) else (y2)
-    def maxY = if player.y > y2 then (player.y) else (y2)
+    def minX = math.min(player.x, x2)
+    def maxX = math.max(player.x, x2)
+    def minY = math.min(player.y, y2)
+    def maxY = math.max(player.y, y2)
 
     # Collect all intersected linedefs along the Use ray (deduplicated) and sort by distance
-    def hitIds = list of int ()
-    def hitTs = list of double ()
+    def UseHit = record (lineId: int, t: double)
+    def hits = list of UseHit ()
     def seen = set of int ()
     def c0 = level.blockCol(minX)
     def c1 = level.blockCol(maxX)
@@ -404,8 +405,7 @@ export def triggerUse = fn (
                     def ld = level.linedefs.get(lid)
                     def hitT = tables.intersectSegments(player.x, player.y, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
                     if hitT >= 0.0 and hitT <= 1.0 then (
-                        hitIds.add(lid)
-                        hitTs.add(hitT)
+                        hits.add(UseHit(lid, hitT))
                     )
                 )
                 i += 1
@@ -415,25 +415,13 @@ export def triggerUse = fn (
         row += 1
     )
 
-    # Insertion-sort hits nearest-first
-    var s = 1
-    while s < hitIds.size() do (
-        def curId = hitIds.get(s)
-        def curT = hitTs.get(s)
-        var j = s - 1
-        while j >= 0 and hitTs.get(j) > curT do (
-            hitIds.set(j + 1, hitIds.get(j))
-            hitTs.set(j + 1, hitTs.get(j))
-            j -= 1
-        )
-        hitIds.set(j + 1, curId)
-        hitTs.set(j + 1, curT)
-        s += 1
-    )
+    # Sort hits nearest-first
+    collections.sortBy(hits, fn (a: UseHit, b: UseHit): int -> (
+        if a.t < b.t then (-1) else if a.t > b.t then (1) else (0)
+    ))
 
-    var hi = 0
-    while hi < hitIds.size() do (
-        def lid = hitIds.get(hi)
+    for hit in hits do (
+        def lid = hit.lineId
         def ld = level.linedefs.get(lid)
         if ld.special != 0 then (
             def fromFront = tables.cross2d(ld.x1, ld.y1, ld.x2, ld.y2, player.x, player.y) <= 0.0
@@ -448,13 +436,12 @@ export def triggerUse = fn (
         )
         def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
         def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
-        def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
-        def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
+        def openTop = math.min(fs.ceilH, bs.ceilH)
+        def openBot = math.max(fs.floorH, bs.floorH)
         if openTop <= openBot then (
             sfx.playSound("DSNOWAY", player.x, player.y, true)
             return
         )
-        hi += 1
     )
 )
 
@@ -475,10 +462,10 @@ def checkWalkLines = fn (
     def rdx = x1 - x0
     def rdy = y1 - y0
     if math.abs(rdx) < 0.001 and math.abs(rdy) < 0.001 then (return)
-    def minX = if x0 < x1 then (x0) else (x1)
-    def maxX = if x0 > x1 then (x0) else (x1)
-    def minY = if y0 < y1 then (y0) else (y1)
-    def maxY = if y0 > y1 then (y0) else (y1)
+    def minX = math.min(x0, x1)
+    def maxX = math.max(x0, x1)
+    def minY = math.min(y0, y1)
+    def maxY = math.max(y0, y1)
     def visited = set of int ()
     def c0 = level.blockCol(minX)
     def c1 = level.blockCol(maxX)
@@ -560,10 +547,10 @@ export def tickPlayer = fn (
 
     # Turning (keyboard + Pointer Lock mouse)
     def turnSpeed = if input.run then (0.095) else (0.065)
-    if input.turnLeft then (player.angle = tables.wrapAnglePos(player.angle + turnSpeed))
-    if input.turnRight then (player.angle = tables.wrapAnglePos(player.angle - turnSpeed))
+    if input.turnLeft then (player.angle = math.wrapAnglePositive(player.angle + turnSpeed))
+    if input.turnRight then (player.angle = math.wrapAnglePositive(player.angle - turnSpeed))
     if input.mouseTurnAccum != 0.0 then (
-        player.angle = tables.wrapAnglePos(player.angle - input.mouseTurnAccum * 0.0032 * mouseSens)
+        player.angle = math.wrapAnglePositive(player.angle - input.mouseTurnAccum * 0.0032 * mouseSens)
     )
 
     # Movement acceleration
@@ -581,7 +568,7 @@ export def tickPlayer = fn (
     def secNow = level.sectors.get(player.sectorId)
     # Use radius-supported floorZ rather than center-point secNow.floorH so ledge-straddling never paralyzes player
     def curPosChk = checkPosition(level, player.x, player.y, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
-    def curFloorZ = if curPosChk.ok then (curPosChk.floorZ) else (if player.floorZ > secNow.floorH then (player.floorZ) else (secNow.floorH))
+    def curFloorZ = if curPosChk.ok then (curPosChk.floorZ) else (math.max(player.floorZ, secNow.floorH))
     def onGround = player.z <= curFloorZ + 0.5
     if onGround then (
         player.vx += cosA * fwd + sinA * side
@@ -732,8 +719,8 @@ export def tickPlayer = fn (
             player.godMode = false
             def savedInvuln = player.invulnTics
             player.invulnTics = 0
-            def maxSafeDmg = if player.health > 1 then (player.health - 1) else (0)
-            def dmgAmt = if maxSafeDmg < 20 then (maxSafeDmg) else (20)
+            def maxSafeDmg = math.max(player.health - 1, 0)
+            def dmgAmt = math.min(maxSafeDmg, 20)
             if dmgAmt > 0 then (
                 damagePlayer(player, dmgAmt, skill, sfx)
             )

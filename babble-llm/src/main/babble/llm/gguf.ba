@@ -2,7 +2,9 @@
 # Parses GGUF v3 headers, typed KV metadata, and tensor table, returning zero-copy
 # mmap-backed tensors (F32, F16, BF16, Q4_0, Q8_0, Q2_K, Q4_K, Q5_K, Q6_K, MXFP4).
 
+def collections = import("std/collections")
 def io = import("std/io")
+def math = import("std/math")
 def text = import("std/text")
 
 export def GGUF_MAGIC: int = 0x46554747
@@ -63,90 +65,35 @@ export def ggmlTypeToFormat = fn (ggmlType: int): string -> (
         else (throw exception("Unsupported GGML tensor type: " + string(ggmlType)))
 )
 
-def Cursor = class () (
-    var pos: long = 0L
+def readGgufString = fn io (c: mut io.MappedCursor, region: io.MappedRegion): string -> (
+    def len = int(c.readI64LE(region))
+    if len == 0 then (return "")
+    def buf = c.readBytes(region, len)
+    text.decodeUtf8(buf) otherwise ""
+)
 
-    def readU8 = fn mut io (r: io.MappedRegion): int -> (
-        def b = r.getByte(this.pos).toUnsignedInt()
-        this.pos = this.pos + 1L
-        b
-    )
-
-    def readI8 = fn mut io (r: io.MappedRegion): int -> (
-        def b = int(r.getByte(this.pos))
-        this.pos = this.pos + 1L
-        b
-    )
-
-    def readU16 = fn mut io (r: io.MappedRegion): int -> (
-        def v = r.getShortLE(this.pos).toUnsignedInt()
-        this.pos = this.pos + 2L
-        v
-    )
-
-    def readI16 = fn mut io (r: io.MappedRegion): int -> (
-        def v = int(r.getShortLE(this.pos))
-        this.pos = this.pos + 2L
-        v
-    )
-
-    def readI32 = fn mut io (r: io.MappedRegion): int -> (
-        def v = r.getIntLE(this.pos)
-        this.pos = this.pos + 4L
-        v
-    )
-
-    def readI64 = fn mut io (r: io.MappedRegion): long -> (
-        def v = r.getLongLE(this.pos)
-        this.pos = this.pos + 8L
-        v
-    )
-
-    def readF32 = fn mut io (r: io.MappedRegion): double -> (
-        def v = double(r.getFloatLE(this.pos))
-        this.pos = this.pos + 4L
-        v
-    )
-
-    def readF64 = fn mut io (r: io.MappedRegion): double -> (
-        def v = r.getDoubleLE(this.pos)
-        this.pos = this.pos + 8L
-        v
-    )
-
-    def readString = fn mut io (r: io.MappedRegion): string -> (
-        def len = int(this.readI64(r))
-        if len == 0 then (return "")
-        def buf = (array of byte)(len)
-        r.readBytes(this.pos, buf, 0, len)
-        this.pos = this.pos + long(len)
-        def s = text.decodeUtf8(buf)
-        s otherwise ""
-    )
-
-    def skipScalar = fn mut io (r: io.MappedRegion, vt: int) -> (
-        match vt
-            case VT_UINT8 or VT_INT8 or VT_BOOL then (this.pos = this.pos + 1L)
-            case VT_UINT16 or VT_INT16 then (this.pos = this.pos + 2L)
-            case VT_UINT32 or VT_INT32 or VT_FLOAT32 then (this.pos = this.pos + 4L)
-            case VT_UINT64 or VT_INT64 or VT_FLOAT64 then (this.pos = this.pos + 8L)
-            case VT_STRING then (this.readString(r))
-            else (throw exception("Unknown GGUF metadata type: " + string(vt)))
-    )
+def skipGgufScalar = fn io (c: mut io.MappedCursor, region: io.MappedRegion, vt: int): void -> (
+    match vt
+        case VT_UINT8 or VT_INT8 or VT_BOOL then (c.skip(1L))
+        case VT_UINT16 or VT_INT16 then (c.skip(2L))
+        case VT_UINT32 or VT_INT32 or VT_FLOAT32 then (c.skip(4L))
+        case VT_UINT64 or VT_INT64 or VT_FLOAT64 then (c.skip(8L))
+        case VT_STRING then (readGgufString(c, region))
+        else (throw exception("Unknown GGUF metadata type: " + string(vt)))
 )
 
 export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
-    def c = Cursor()
-    def magic = c.readI32(region)
+    def c = io.MappedCursor()
+    def magic = c.readI32LE(region)
     if magic != GGUF_MAGIC then (
         throw exception("Invalid GGUF magic: " + string(magic))
     )
-    def version = c.readI32(region)
+    def version = c.readI32LE(region)
     if version < 2 or version > 3 then (
         throw exception("Unsupported GGUF version: " + string(version))
     )
-    def tensorCount = int(c.readI64(region))
-    def kvCount = int(c.readI64(region))
+    def tensorCount = int(c.readI64LE(region))
+    def kvCount = int(c.readI64LE(region))
 
     def strings = map of (string, string) ()
     def ints = map of (string, long) ()
@@ -158,49 +105,49 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
     var vocabTokenTypes: shared list of int = freeze(list of int ())
 
     for _ in 0..<kvCount do (
-        def key = c.readString(region)
-        def vt = c.readI32(region)
+        def key = readGgufString(c, region)
+        def vt = c.readI32LE(region)
         match vt
             case VT_UINT8 then (ints.put(key, long(c.readU8(region))))
             case VT_INT8 then (ints.put(key, long(c.readI8(region))))
-            case VT_UINT16 then (ints.put(key, long(c.readU16(region))))
-            case VT_INT16 then (ints.put(key, long(c.readI16(region))))
-            case VT_UINT32 then (ints.put(key, c.readI32(region).toUnsignedLong()))
-            case VT_INT32 then (ints.put(key, long(c.readI32(region))))
-            case VT_UINT64 or VT_INT64 then (ints.put(key, c.readI64(region)))
-            case VT_FLOAT32 then (floats.put(key, c.readF32(region)))
-            case VT_FLOAT64 then (floats.put(key, c.readF64(region)))
+            case VT_UINT16 then (ints.put(key, long(c.readU16LE(region))))
+            case VT_INT16 then (ints.put(key, long(c.readI16LE(region))))
+            case VT_UINT32 then (ints.put(key, c.readI32LE(region).toUnsignedLong()))
+            case VT_INT32 then (ints.put(key, long(c.readI32LE(region))))
+            case VT_UINT64 or VT_INT64 then (ints.put(key, c.readI64LE(region)))
+            case VT_FLOAT32 then (floats.put(key, double(c.readF32LE(region))))
+            case VT_FLOAT64 then (floats.put(key, c.readF64LE(region)))
             case VT_BOOL then (ints.put(key, long(c.readU8(region))))
-            case VT_STRING then (strings.put(key, c.readString(region)))
+            case VT_STRING then (strings.put(key, readGgufString(c, region)))
             case VT_ARRAY then (
-                def elemType = c.readI32(region)
-                def count = int(c.readI64(region))
+                def elemType = c.readI32LE(region)
+                def count = int(c.readI64LE(region))
                 if elemType == VT_STRING and key == "tokenizer.ggml.tokens" then (
                     def arr = list of string ()
-                    for _ in 0..<count do (arr.add(c.readString(region)))
+                    for _ in 0..<count do (arr.add(readGgufString(c, region)))
                     vocabTokens = freeze(arr)
                 ) else if elemType == VT_STRING and key == "tokenizer.ggml.merges" then (
                     def arr = list of string ()
-                    for _ in 0..<count do (arr.add(c.readString(region)))
+                    for _ in 0..<count do (arr.add(readGgufString(c, region)))
                     vocabMerges = freeze(arr)
                 ) else if elemType == VT_INT32 and key == "tokenizer.ggml.token_type" then (
                     def arr = list of int ()
-                    for _ in 0..<count do (arr.add(c.readI32(region)))
+                    for _ in 0..<count do (arr.add(c.readI32LE(region)))
                     vocabTokenTypes = freeze(arr)
                 ) else if elemType == VT_FLOAT32 and key == "tokenizer.ggml.scores" then (
                     def arr = list of double ()
-                    for _ in 0..<count do (arr.add(c.readF32(region)))
+                    for _ in 0..<count do (arr.add(double(c.readF32LE(region))))
                     vocabScores = freeze(arr)
                 ) else if elemType == VT_FLOAT64 and key == "tokenizer.ggml.scores" then (
                     def arr = list of double ()
-                    for _ in 0..<count do (arr.add(c.readF64(region)))
+                    for _ in 0..<count do (arr.add(c.readF64LE(region)))
                     vocabScores = freeze(arr)
                 ) else if (elemType == VT_INT32 or elemType == VT_UINT32) and count <= 4096 then (
                     def arr = list of int ()
-                    for _ in 0..<count do (arr.add(c.readI32(region)))
+                    for _ in 0..<count do (arr.add(c.readI32LE(region)))
                     intArrays.put(key, IntArray(freeze(arr)))
                 ) else (
-                    for _ in 0..<count do (c.skipScalar(region, elemType))
+                    for _ in 0..<count do (skipGgufScalar(c, region, elemType))
                 )
             )
             else (throw exception("Unknown GGUF value type: " + string(vt)))
@@ -208,26 +155,20 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
 
     def rawTensors = list of TensorInfo ()
     for _ in 0..<tensorCount do (
-        def name = c.readString(region)
-        def nDims = c.readI32(region)
+        def name = readGgufString(c, region)
+        def nDims = c.readI32LE(region)
         def ggufDims = list of int ()
-        for _ in 0..<nDims do (ggufDims.add(int(c.readI64(region))))
+        for _ in 0..<nDims do (ggufDims.add(int(c.readI64LE(region))))
         # GGUF stores dimensions in inner-most-first order (ne[0], ne[1], ...);
         # reverse to row-major (outer, ..., inner) for Babble tensors.
-        def dims = list of int ()
-        var d = nDims - 1
-        while d >= 0 do (
-            dims.add(ggufDims.get(d))
-            d = d - 1
-        )
-        def ggmlType = c.readI32(region)
-        def relOff = c.readI64(region)
-        rawTensors.add(TensorInfo(name, freeze(dims), ggmlType, relOff))
+        collections.reverse(ggufDims)
+        def ggmlType = c.readI32LE(region)
+        def relOff = c.readI64LE(region)
+        rawTensors.add(TensorInfo(name, freeze(ggufDims), ggmlType, relOff))
     )
 
     def alignment = ints.get("general.alignment") otherwise 32L
-    def rem = c.pos % alignment
-    def dataOffset = if rem == 0L then (c.pos) else (c.pos + (alignment - rem))
+    def dataOffset = math.alignUp(c.pos(), alignment)
 
     def tensors = map of (string, TensorInfo) ()
     for info in rawTensors do (

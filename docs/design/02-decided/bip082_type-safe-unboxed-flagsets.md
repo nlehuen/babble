@@ -20,7 +20,7 @@ Babble `enum`s (`BIP056`) provide sound nominal single-choice values, but real s
 - [`examples/doom/doom_wasm.ba`](../../../examples/doom/doom_wasm.ba): launch configuration bitmask (`1=startImmediately`, `2=godMode`, `4=allWeapons`, `8=noMonsters`).
 - [`examples/doom/play/save.ba`](../../../examples/doom/play/save.ba): serialized actor state flags (`1=alive`, `2=removed`, `4=solid`, `8=shootable`).
 
-Using raw `int` constants loses all static type safety—`(ld.flags & t.KEY_RED_CARD) != 0` compiles silently—while `set of LineFlag` allocates a hash set on the heap, which is unacceptable in 35 Hz inner loops and binary codecs (`examples/doom`, `babble-zstd`, `std/io`). Conversely, arbitrary integer membership tables with `> 64` non-enum values (such as the 141 linedef special numbers tested in `examples/doom/play/specials.ba`) belong in `std/collections.BitSet` (paired with `BitSet.of(...)` in [BIP083](bip083_stdlib-ergonomics-and-dogfood-lifting.md)) rather than `flagset of E`.
+Using raw `int` constants loses all static type safety—`(ld.flags & t.KEY_RED_CARD) != 0` compiles silently—while `set of LineFlag` allocates a hash set on the heap, which is unacceptable in 35 Hz inner loops and binary codecs (`examples/doom`, `babble-zstd`, `std/io`). Conversely, arbitrary integer membership tables with `> 64` non-enum values (such as the 141 linedef special numbers tested in `examples/doom/play/specials.ba`) belong in `std/collections.BitSet` (paired with `BitSet.of(...)` in [BIP083](../04-implemented/bip083_stdlib-ergonomics-and-dogfood-lifting.md)) rather than `flagset of E`.
 
 ---
 

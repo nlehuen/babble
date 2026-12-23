@@ -738,7 +738,7 @@ export def loadMap = fn (
         def backSide = if side == 0 then (ld.leftSide) else (ld.rightSide)
         def fSec = if frontSide >= 0 then (sidedefs.get(frontSide).sectorId) else (0)
         def bSec = if backSide >= 0 then (sidedefs.get(backSide).sectorId) else (-1)
-        def angRad = tables.wrapAnglePos((rawAng / 32768.0) * math.PI)
+        def angRad = math.wrapAnglePositive((rawAng / 32768.0) * math.PI)
         segs.add(t.Seg(v1, v2, angRad, lineId, side, segOff, fSec, bSec))
         off += 12
     )
@@ -864,7 +864,7 @@ export def loadMap = fn (
         if dn == 1 then (
             pStartX = tx
             pStartY = ty
-            pStartAng = tables.degToRad(tang)
+            pStartAng = math.wrapAnglePositive(math.toRadians(double(tang)))
         ) else if dn != 2 and dn != 3 and dn != 4 and dn != 11 then (
             # Skip multiplayer-only things (bit 4 = 16)
             if (tflags & 16) == 0 and ((tflags & skillBit) != 0 or dn == 14) then (
@@ -873,7 +873,7 @@ export def loadMap = fn (
                 def kind = kindForDoomedNum(dn)
                 def id = nextId
                 nextId += 1
-                def obj = t.Mobj(id, kind, dn, tx, ty, flH, tables.degToRad(tang), 16.0, 16.0, 100, "", 'A')
+                def obj = t.Mobj(id, kind, dn, tx, ty, flH, math.wrapAnglePositive(math.toRadians(double(tang))), 16.0, 16.0, 100, "", 'A')
                 obj.sectorId = secId
                 if configureThing(obj, dn, skill, (tflags & 8) != 0, noMonsters) then (
                     obj.maxHealth = obj.health

@@ -17,9 +17,12 @@ export def SEEK_CUR = core.SEEK_CUR
 export def SEEK_END = core.SEEK_END
 export def BytesReader = core.BytesReader
 export def BytesWriter = core.BytesWriter
+export def DiscardWriter = core.DiscardWriter
+export def discard = core.discard
 export def BufferedReader = core.BufferedReader
 export def BufferedWriter = core.BufferedWriter
 export def copy = core.copy
+export def copyWithProgress = core.copyWithProgress
 export def readAllBytes = core.readAllBytes
 export def readAllText = core.readAllText
 export def using = core.using
@@ -29,6 +32,7 @@ export def FileWriter = core.FileWriter
 export def MappedRegion = core.MappedRegion
 export def MappedFile = core.MappedFile
 export def BytesMappedRegion = core.BytesMappedRegion
+export def MappedCursor = core.MappedCursor
 export def Fs = core.Fs
 
 def _nextHandle = java.util.concurrent.atomic.AtomicInteger(0)
@@ -453,12 +457,58 @@ def JvmPrintWriterAdapter = class (
     )
 )
 
+def JvmRawStreamWriter = class (
+    private def isErr: bool
+) implements core.Writer (
+    def write = fn mut io (buf: array of byte, offset: int = 0, len: int = -1): int -> (
+        def actualLen = if len < 0 then (buf.size() - offset) else (len)
+        if offset < 0 or actualLen < 0 or offset + actualLen > buf.size() then (
+            throw core.IoError(core.IoErrorKind.INVALID_DATA, "Invalid buffer range")
+        )
+        if actualLen == 0 then (return 0)
+        def slice = copyArray(buf, offset, actualLen)
+        if this.isErr then (
+            java.lang.System.err.write(slice, 0, actualLen)
+        ) else (
+            java.lang.System.out.write(slice, 0, actualLen)
+        )
+        actualLen
+    )
+
+    def flush = fn mut io (): void -> (
+        if this.isErr then (java.lang.System.err.flush()) else (java.lang.System.out.flush())
+    )
+)
+
 export def fs: core.Fs = JvmFs()
 export def stdin: mut core.Reader = JvmStdinReader()
 export def stdout: mut core.Writer = JvmPrintWriterAdapter(false)
 export def stderr: mut core.Writer = JvmPrintWriterAdapter(true)
+export def rawStdout: mut core.Writer = JvmRawStreamWriter(false)
+export def rawStderr: mut core.Writer = JvmRawStreamWriter(true)
 
 export def readText = fn io (p: core.Path | string, fsObj: core.Fs = fs): string -> (fsObj.readText(p))
-export def writeText = fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): void -> (
-    fsObj.writeText(p, content)
+export def writeText = overload (
+    fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): void -> (fsObj.writeText(p, content)),
+    fn io (w: mut core.Writer, s: string, flush: bool = false): void -> (core.writeTextTo(w, s, flush))
+)
+
+export def print = fn io (s: string): void -> (
+    STDOUT.write(s)
+    STDOUT.flush()
+)
+
+export def eprint = fn io (s: string): void -> (
+    STDERR.write(s)
+    STDERR.flush()
+)
+
+export def eprintln = fn io (s: string = ""): void -> (
+    STDERR.write(s + "\n")
+    STDERR.flush()
+)
+
+export def readLine = fn io (): string? -> (
+    def br = core.BufferedReader(stdin, 1)
+    br.readLine()
 )

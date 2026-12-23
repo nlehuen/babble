@@ -357,11 +357,15 @@ export def newCommonPrefixIterator of V = fn (
     tailVals: array of (colList.Box? of V),
     text: string,
     modCnt: colList.ModCounter,
-    expectedMod: int
+    expectedMod: int,
+    startOffset: int = 0
 ): mut borrowed Iterator of (colList.MapEntry of (string, V)) -> (
+    if startOffset < 0 or startOffset > text.length() then (
+        throw exception("Offset out of bounds: " + startOffset)
+    )
     def Iter = class () implements Iterator of (colList.MapEntry of (string, V)) (
         private var state: int = ROOT
-        private var charIdx: int = 0
+        private var charIdx: int = startOffset
         private var checkedRoot: bool = false
         private var done: bool = false
         private var ready: bool = false
@@ -406,7 +410,7 @@ export def newCommonPrefixIterator of V = fn (
                     )
                     if endChar >= 0 then (
                         this.curEntry = colList.MapEntry(
-                            text.substring(0, endChar),
+                            text.substring(startOffset, endChar),
                             tailVals.get(tid)!.value
                         )
                         this.ready = true
@@ -418,7 +422,7 @@ export def newCommonPrefixIterator of V = fn (
                 if t0 < cap and check.get(t0) == this.state then (
                     def tid = -base.get(t0) - 1
                     this.curEntry = colList.MapEntry(
-                        text.substring(0, this.charIdx),
+                        text.substring(startOffset, this.charIdx),
                         tailVals.get(tid)!.value
                     )
                     this.ready = true
@@ -426,7 +430,6 @@ export def newCommonPrefixIterator of V = fn (
                 )
             )
             this.done = true
-            null
         )
 
         init (
@@ -511,8 +514,12 @@ export def newCommonPrefixIterable of V = fn (
     tailVals: array of (colList.Box? of V),
     text: string,
     modCnt: colList.ModCounter,
-    expectedMod: int
+    expectedMod: int,
+    startOffset: int = 0
 ): borrowed Iterable of (colList.MapEntry of (string, V)) -> (
+    if startOffset < 0 or startOffset > text.length() then (
+        throw exception("Offset out of bounds: " + startOffset)
+    )
     def View = class () implements Iterable of (colList.MapEntry of (string, V)) (
         def iterator = fn (): mut borrowed Iterator of (colList.MapEntry of (string, V)) -> (
             newCommonPrefixIterator(
@@ -524,7 +531,8 @@ export def newCommonPrefixIterable of V = fn (
                 tailVals,
                 text,
                 modCnt,
-                expectedMod
+                expectedMod,
+                startOffset
             )
         )
     )

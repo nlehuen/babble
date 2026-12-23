@@ -59,6 +59,20 @@ final class CompositeClassLoader extends ClassLoader {
     }
 
     @Override
+    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        for (ClassLoader delegate : delegates) {
+            if (delegate instanceof ScriptClassLoader scl && scl.ownsClass(name)) {
+                Class<?> c = scl.loadClass(name);
+                if (resolve) {
+                    resolveClass(c);
+                }
+                return c;
+            }
+        }
+        return super.loadClass(name, resolve);
+    }
+
+    @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         for (ClassLoader delegate : delegates) {
             try {

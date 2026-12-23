@@ -10,6 +10,13 @@ export def SQRT2: double = 1.4142135623730951
 export def INFINITY: double = 1.0 / 0.0
 export def NEG_INFINITY: double = -1.0 / 0.0
 export def NAN: double = 0.0 / 0.0
+export def INT_MAX: int = 2147483647
+export def INT_MIN: int = -2147483648
+export def LONG_MAX: long = 9223372036854775807L
+export def LONG_MIN: long = -9223372036854775807L - 1L
+export def U32_MAX: long = 0xFFFF_FFFFL
+export def FLOAT_MAX: float = 3.4028235e38f
+export def DOUBLE_MAX: double = 1.7976931348623157e308
 
 # Elementary functions (StrictMath for bit-exact fdlibm determinism)
 export def sqrt = overload (
@@ -142,7 +149,15 @@ export def trunc = fn axiom pure nothrow threadsafe idempotent (x: double): doub
     if x < 0.0 then (java.lang.Math.ceil(x)) else (java.lang.Math.floor(x))
 )
 
+export def rint = fn nothrow (x: double): double -> (java.lang.StrictMath.rint(x))
+
 export def signum = overload (
+    fn axiom pure nothrow threadsafe idempotent (x: int): int -> (
+        if x > 0 then (1) else if x < 0 then (-1) else (0)
+    ),
+    fn axiom pure nothrow threadsafe idempotent (x: long): long -> (
+        if x > 0L then (1L) else if x < 0L then (-1L) else (0L)
+    ),
     fn nothrow idempotent (x: float): float -> (java.lang.Math.signum(x)),
     fn nothrow idempotent (x: double): double -> (java.lang.Math.signum(x))
 )
@@ -157,13 +172,103 @@ export def lerp = overload (
     fn nothrow (a: double, b: double, t: double): double -> (a * (1.0 - t) + b * t)
 )
 
+export def bilerp = overload (
+    fn nothrow (v00: float, v10: float, v01: float, v11: float, tx: float, ty: float): float -> (
+        lerp(lerp(v00, v10, tx), lerp(v01, v11, tx), ty)
+    ),
+    fn nothrow (v00: double, v10: double, v01: double, v11: double, tx: double, ty: double): double -> (
+        lerp(lerp(v00, v10, tx), lerp(v01, v11, tx), ty)
+    )
+)
+
+export def saturate = overload (
+    fn nothrow (x: float): float -> (clamp(x, 0.0f, 1.0f)),
+    fn nothrow (x: double): double -> (clamp(x, 0.0, 1.0))
+)
+
+export def fract = overload (
+    fn nothrow (x: float): float -> (x - float(floor(double(x)))),
+    fn nothrow (x: double): double -> (x - floor(x))
+)
+
 export def smoothstep = fn nothrow (edge0: double, edge1: double, x: double): double -> (
     def t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
     t * t * (3.0 - 2.0 * t)
 )
 
+export def smootherstep = overload (
+    fn nothrow (edge0: float, edge1: float, x: float): float -> (
+        def t = saturate((x - edge0) / (edge1 - edge0))
+        t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f)
+    ),
+    fn nothrow (edge0: double, edge1: double, x: double): double -> (
+        def t = saturate((x - edge0) / (edge1 - edge0))
+        t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    )
+)
+
+export def approxEqual = overload (
+    fn nothrow (a: float, b: float, eps: float = 1.0e-6f): bool -> (abs(a - b) <= eps),
+    fn nothrow (a: double, b: double, eps: double = 1.0e-9): bool -> (abs(a - b) <= eps)
+)
+
+export def wrapAngle = fn nothrow (a: double): double -> (
+    var r = a - floor((a + PI) / TAU) * TAU
+    if r >= PI then (r = r - TAU)
+    if r < -PI then (r = r + TAU)
+    r
+)
+
+export def wrapAnglePositive = fn nothrow (a: double): double -> (
+    var r = a - floor(a / TAU) * TAU
+    if r < 0.0 then (r = r + TAU)
+    if r >= TAU then (r = r - TAU)
+    r
+)
+
+export def angleDiff = fn nothrow (a: double, b: double): double -> (
+    wrapAngle(b - a)
+)
+
 export def toRadians = fn nothrow (deg: double): double -> (deg * (PI / 180.0))
 export def toDegrees = fn nothrow (rad: double): double -> (rad * (180.0 / PI))
+
+# Integer division, alignment, and bit helpers
+export def floorDiv = overload (
+    fn (a: int, b: int): int -> (a // b),
+    fn (a: long, b: long): long -> (a // b)
+)
+
+export def floorMod = overload (
+    fn (a: int, b: int): int -> (a % b),
+    fn (a: long, b: long): long -> (a % b)
+)
+
+export def ceilDiv = overload (
+    fn (a: int, b: int): int -> (
+        def q = a // b
+        def r = a % b
+        if r != 0 then (q + 1) else (q)
+    ),
+    fn (a: long, b: long): long -> (
+        def q = a // b
+        def r = a % b
+        if r != 0L then (q + 1L) else (q)
+    )
+)
+
+export def alignUp = overload (
+    fn (value: int, align: int): int -> (
+        if align <= 1 then (return value)
+        def rem = value % align
+        if rem == 0 then (value) else (value + (align - rem))
+    ),
+    fn (value: long, align: long): long -> (
+        if align <= 1L then (return value)
+        def rem = value % align
+        if rem == 0L then (value) else (value + (align - rem))
+    )
+)
 
 # Classification and bit intrinsics
 export def isNaN = overload (
@@ -194,6 +299,43 @@ export def trailingZeros = overload (
 export def bitCount = overload (
     fn nothrow (x: int): int -> (java.lang.Integer.bitCount(x)),
     fn nothrow (x: long): int -> (java.lang.Long.bitCount(x))
+)
+
+export def highestBit = overload (
+    fn nothrow (x: int): int -> (if x <= 0 then (-1) else (31 - leadingZeros(x))),
+    fn nothrow (x: long): int -> (if x <= 0L then (-1) else (63 - leadingZeros(x)))
+)
+
+export def bitLength = overload (
+    fn nothrow (x: int): int -> (if x == 0 then (0) else (32 - leadingZeros(x))),
+    fn nothrow (x: long): int -> (if x == 0L then (0) else (64 - leadingZeros(x)))
+)
+
+export def isPowerOfTwo = overload (
+    fn nothrow (x: int): bool -> (x > 0 and (x & (x - 1)) == 0),
+    fn nothrow (x: long): bool -> (x > 0L and (x & (x - 1L)) == 0L)
+)
+
+export def nextPowerOfTwo = overload (
+    fn (x: int): int -> (
+        if x <= 1 then (1) else if x > (1 << 30) then (throw exception("nextPowerOfTwo overflow: " + x)) else (1 << (32 - leadingZeros(x - 1)))
+    ),
+    fn (x: long): long -> (
+        if x <= 1L then (1L) else if x > (1L << 62) then (throw exception("nextPowerOfTwo overflow: " + x)) else (1L << (64 - leadingZeros(x - 1L)))
+    )
+)
+
+export def compareUnsigned = overload (
+    fn nothrow (a: int, b: int): int -> (
+        def ua = a ^ INT_MIN
+        def ub = b ^ INT_MIN
+        if ua < ub then (-1) else if ua > ub then (1) else (0)
+    ),
+    fn nothrow (a: long, b: long): int -> (
+        def ua = a ^ LONG_MIN
+        def ub = b ^ LONG_MIN
+        if ua < ub then (-1) else if ua > ub then (1) else (0)
+    )
 )
 
 export def rotateLeft = overload (

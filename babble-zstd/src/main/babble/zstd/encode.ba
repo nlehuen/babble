@@ -2,7 +2,9 @@
 # One-Shot Compression (RFC 8878 §3.1, BIP060-I5).
 
 def common = import("common.ba")
-def xxhash = import("xxhash.ba")
+def bin = import("std/binary")
+def hash = import("std/hash")
+def math = import("std/math")
 def huff = import("huff.ba")
 def dict = import("dict.ba")
 def lz77 = import("lz77.ba")
@@ -13,7 +15,7 @@ def writeFrameHeader = fn (
     contentSize: long,
     checksum: bool,
     d: dict.Dictionary?,
-    out: mut common.ByteBuf
+    out: mut bin.ByteBuf
 ): void -> (
     out.writeI32LE(common.ZSTD_MAGIC)
     def windowSize = 1L << windowLog
@@ -59,7 +61,7 @@ def writeFrameHeader = fn (
     if dictIdFlag == 1 then (
         out.writeByte(dictId & 255)
     ) else if dictIdFlag == 2 then (
-        out.writeU16LE(dictId)
+        out.writeI16LE(dictId)
     ) else if dictIdFlag == 3 then (
         out.writeI32LE(dictId)
     )
@@ -67,7 +69,7 @@ def writeFrameHeader = fn (
     if fcsBytes == 1 then (
         out.writeByte(int(contentSize & 255L))
     ) else if fcsBytes == 2 then (
-        out.writeU16LE(int((contentSize - 256L) & 65535L))
+        out.writeI16LE(int((contentSize - 256L) & 65535L))
     ) else if fcsBytes == 4 then (
         out.writeI32LE(int.wrap(contentSize))
     ) else if fcsBytes == 8 then (
@@ -76,18 +78,18 @@ def writeFrameHeader = fn (
 )
 
 # Write a 3-byte RFC 8878 block header into out.
-def writeBlockHeader = fn (lastBlock: bool, blockType: common.BlockType, blockSize: int, out: mut common.ByteBuf): void -> (
+def writeBlockHeader = fn (lastBlock: bool, blockType: common.BlockType, blockSize: int, out: mut bin.ByteBuf): void -> (
     def h = (if lastBlock then (1) else (0)) | (blockType.value << 1) | (blockSize << 3)
     out.writeU24LE(h)
 )
 
 # Write raw or RLE literals header (1, 2, or 3 bytes).
-def writeRawOrRleLitHeader = fn (litType: common.LiteralsBlockType, regenSize: int, out: mut common.ByteBuf): void -> (
+def writeRawOrRleLitHeader = fn (litType: common.LiteralsBlockType, regenSize: int, out: mut bin.ByteBuf): void -> (
     if regenSize < 32 then (
         out.writeByte(litType.value | (regenSize << 3))
     ) else if regenSize < 4096 then (
         def v = litType.value | 4 | (regenSize << 4)
-        out.writeU16LE(v)
+        out.writeI16LE(v)
     ) else (
         def v = litType.value | 12 | (regenSize << 4)
         out.writeU24LE(v)
@@ -100,7 +102,7 @@ def writeCompLitHeader = fn (
     fourStreams: bool,
     regenSize: int,
     compSize: int,
-    out: mut common.ByteBuf
+    out: mut bin.ByteBuf
 ): void -> (
     if not fourStreams and regenSize < 1024 and compSize < 1024 then (
         def v = litType.value | (regenSize << 4) | (compSize << 14)
@@ -127,7 +129,7 @@ def encodeLiteralsSection = fn (
     litBuf: array of byte,
     litLen: int,
     prevHuff: huff.HuffEncodeTable?,
-    out: mut common.ByteBuf
+    out: mut bin.ByteBuf
 ): LitEncodeResult -> (
     if litLen == 0 then (
         writeRawOrRleLitHeader(common.LiteralsBlockType.RAW, 0, out)
@@ -242,20 +244,20 @@ export def Encoder = class (
     private var inBuf: mut array of byte = array of byte (1024)
     private var inLen: int = 0
 
-    private def pendingOut: mut common.ByteBuf = common.ByteBuf(256)
+    private def pendingOut: mut bin.ByteBuf = bin.ByteBuf(256)
     private var pendingPos: int = 0
-    private def blockTmp: mut common.ByteBuf = common.ByteBuf(256)
+    private def blockTmp: mut bin.ByteBuf = bin.ByteBuf(256)
 
     private def matchFinder: mut lz77.MatchFinder = lz77.MatchFinder()
     private var huffEncode: huff.HuffEncodeTable? = null
-    private def xxh: mut xxhash.Xxh64State = xxhash.Xxh64State(0L)
+    private def xxh: mut hash.Xxh64 = hash.Xxh64(0L)
 
     init (
         if this.declaredContentSize < -1L then (
             throw common.ZstdError(common.ZstdErrorKind.INVALID_ARGUMENT, "contentSize must be >= -1: " + this.declaredContentSize)
         )
         def wSize = 1 << this.params.windowLog
-        this.blockMaxSize = if wSize < common.MAX_BLOCK_SIZE then (wSize) else (common.MAX_BLOCK_SIZE)
+        this.blockMaxSize = math.min(wSize, common.MAX_BLOCK_SIZE)
     )
 
     private def ensureFrameInitialized = fn mut (): void -> (
@@ -264,7 +266,7 @@ export def Encoder = class (
         def dSize = if d != null then (d.content.size()) else (0)
         this.params = lz77.paramsForLevel(this.level, this.declaredContentSize, dSize)
         def wSize = 1 << this.params.windowLog
-        this.blockMaxSize = if wSize < common.MAX_BLOCK_SIZE then (wSize) else (common.MAX_BLOCK_SIZE)
+        this.blockMaxSize = math.min(wSize, common.MAX_BLOCK_SIZE)
         this.matchFinder.initFrame(this.params, d)
         this.huffEncode = if d != null and d.formatted then (d.huffEncode) else (null)
         this.xxh.reset()
@@ -290,7 +292,7 @@ export def Encoder = class (
         this.finished = false
         this.totalRead = 0L
         this.inLen = 0
-        this.pendingOut.reset()
+        this.pendingOut.clear()
         this.pendingPos = 0
         this.ensureFrameInitialized()
     )
@@ -306,11 +308,11 @@ export def Encoder = class (
     private def drainPending = fn mut (dst: mut array of byte, dstOff: int, dstLen: int): int -> (
         def pendRem = this.pendingOut.size() - this.pendingPos
         if pendRem <= 0 or dstLen <= 0 then (return 0)
-        def n = if dstLen < pendRem then (dstLen) else (pendRem)
+        def n = math.min(dstLen, pendRem)
         this.pendingOut.sliceView(this.pendingPos, n).copyTo(dst, dstOff)
         this.pendingPos += n
         if this.pendingPos == this.pendingOut.size() then (
-            this.pendingOut.reset()
+            this.pendingOut.clear()
             this.pendingPos = 0
         )
         n
@@ -360,7 +362,7 @@ export def Encoder = class (
         def lits = this.matchFinder.literalBytes()
         def seqBytes = this.matchFinder.encodeSequences()
 
-        this.blockTmp.reset()
+        this.blockTmp.clear()
         def litRes = encodeLiteralsSection(lits, lits.size(), this.huffEncode, this.blockTmp)
         this.blockTmp.writeBytes(seqBytes, 0, seqBytes.size())
 
@@ -409,7 +411,7 @@ export def Encoder = class (
             if srcRem == 0 then (break)
 
             def space = this.blockMaxSize - this.inLen
-            def take = if srcRem < space then (srcRem) else (space)
+            def take = math.min(srcRem, space)
             if this.declaredContentSize >= 0L and this.totalRead + long(take) > this.declaredContentSize then (
                 throw common.ZstdError(common.ZstdErrorKind.CONTENT_SIZE_MISMATCH, "Input bytes exceed declared contentSize " + this.declaredContentSize)
             )
@@ -462,7 +464,7 @@ export def Encoder = class (
     # Ergonomic allocating streaming wrappers layered on step()/flushStep()/finishStep()
     def write = fn mut (src: array of byte, offset: int = 0, len: int = -1): mut unique array of byte -> (
         def actualLen = common.validateSlice(src.size(), offset, len, "src")
-        def out = common.ByteBuf(if actualLen < 256 then (256) else (actualLen))
+        def out = bin.ByteBuf(math.max(actualLen, 256))
         def scratch = array of byte (16384)
         var pos = 0
         while pos < actualLen or this.hasPendingOutput() do (
@@ -477,7 +479,7 @@ export def Encoder = class (
     )
 
     def flush = fn mut (): mut unique array of byte -> (
-        def out = common.ByteBuf(256)
+        def out = bin.ByteBuf(256)
         def scratch = array of byte (16384)
         while true do (
             def res = this.flushStep(scratch, 0, scratch.size())
@@ -490,7 +492,7 @@ export def Encoder = class (
     )
 
     def finish = fn mut (): mut unique array of byte -> (
-        def out = common.ByteBuf(256)
+        def out = bin.ByteBuf(256)
         def scratch = array of byte (16384)
         while true do (
             def res = this.finishStep(scratch, 0, scratch.size())
@@ -522,7 +524,7 @@ export def compressSlice = fn (
 ): mut unique array of byte -> (
     def actualLen = common.validateSlice(data.size(), offset, len, "data")
     def enc = Encoder(level, checksum, d, long(actualLen))
-    def out = common.ByteBuf(if actualLen < 128 then (128) else (actualLen))
+    def out = bin.ByteBuf(math.max(actualLen, 128))
     def scratch = array of byte (32768)
     var pos = 0
     while pos < actualLen or enc.hasPendingOutput() do (

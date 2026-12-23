@@ -24,10 +24,8 @@ def isSimpleEscape = fn (c: char): bool -> (
         else (false)
 )
 
-def isBinDigit = fn (c: char): bool -> (c == '0' or c == '1')
-def isOctDigit = fn (c: char): bool -> (c >= '0' and c <= '7')
 def isRadixDigit = fn (c: char, radix: int): bool -> (
-    if radix == 16 then (text.isAsciiHexDigit(c)) else if radix == 2 then (isBinDigit(c)) else if radix == 8 then (isOctDigit(c)) else (text.isAsciiDigit(c))
+    text.digitValue(c, radix) >= 0
 )
 
 def Lexer = class (private def source: string) (

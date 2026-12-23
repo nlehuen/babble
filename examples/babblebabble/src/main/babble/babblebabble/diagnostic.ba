@@ -134,19 +134,7 @@ export def formatFrames = fn (frames: list of BabbleFrame, showInlinedTag: bool 
 )
 
 export def expandTabs = fn (rawLine: string): string -> (
-    if rawLine.indexOf("\t") < 0 then (return rawLine)
-    def sb = text.StringBuilder(rawLine.length() + 16)
-    var i = 0
-    while i < rawLine.length() do (
-        def c = rawLine.charAt(i)
-        if c == '\t' then (
-            sb.append("    ")
-        ) else (
-            sb.appendChar(c)
-        )
-        i += 1
-    )
-    sb.toString()
+    text.expandTabs(rawLine, 4)
 )
 
 export def displayCol = fn (rawLine: string, oneBasedCol: int): int -> (
@@ -163,22 +151,6 @@ export def displayCol = fn (rawLine: string, oneBasedCol: int): int -> (
         col += zeroCol - rawLen
     )
     col
-)
-
-def repeatChar = fn (ch: char, count: int): string -> (
-    if count <= 0 then (return "")
-    def sb = text.StringBuilder(count)
-    var i = 0
-    while i < count do (
-        sb.appendChar(ch)
-        i += 1
-    )
-    sb.toString()
-)
-
-def padIntLeft = fn (n: int, width: int): string -> (
-    def s = string(n)
-    if s.length() >= width then (s) else (repeatChar(' ', width - s.length()) + s)
 )
 
 def hexDigit = fn (n: int): char -> (
@@ -392,7 +364,7 @@ def appendSourceLine = fn (
 ): void -> (
     sb.appendChar('\n')
     if ansi then (sb.append(ANSI_BOLD_BLUE))
-    sb.append(padIntLeft(lineNum, gutter))
+    sb.append(text.padLeft(string(lineNum), gutter, ' '))
     sb.append(" | ")
     if ansi then (sb.append(ANSI_RESET))
     sb.append(expandTabs(rawLine))
@@ -408,7 +380,7 @@ def appendMultiLineSourceRow = fn (
 ): void -> (
     sb.appendChar('\n')
     if ansi then (sb.append(ANSI_BOLD_BLUE))
-    sb.append(padIntLeft(lineNum, gutter))
+    sb.append(text.padLeft(string(lineNum), gutter, ' '))
     sb.append(" | ")
     if ansi then (sb.append(accent))
     sb.append("| ")
@@ -452,11 +424,11 @@ def appendSingleLineUnderline = fn (
     sb.append(pad)
     appendGutterBar(sb, ansi)
     sb.appendChar(' ')
-    sb.append(repeatChar(' ', startDisp))
+    sb.append(text.repeat(' ', startDisp))
     def accent = if ls.style == LabelStyle.PRIMARY then (sevColor) else (ANSI_BOLD_BLUE)
     def ch = if ls.style == LabelStyle.PRIMARY then ('^') else ('-')
     if ansi then (sb.append(accent))
-    sb.append(repeatChar(ch, len))
+    sb.append(text.repeat(ch, len))
     if ls.label.length() > 0 then (
         sb.appendChar(' ')
         sb.append(ls.label)
@@ -657,7 +629,7 @@ export def renderRich = fn (
 
     def digits = string(maxLine).length()
     def gutter = if digits > 2 then (digits) else (2)
-    def pad = repeatChar(' ', gutter)
+    def pad = text.repeat(' ', gutter)
     var renderedSourceBlock = false
     def hasFooter = not diag.helps.isEmpty() or not diag.notes.isEmpty() or opts.showExplainHint
 

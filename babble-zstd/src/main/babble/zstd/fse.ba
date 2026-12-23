@@ -2,6 +2,8 @@
 # Includes decode/encode tables, predefined LL/ML/OF tables, table header codec,
 # probability normalizer, and 2-state interleaved codec for Huffman weights.
 
+def bin = import("std/binary")
+def math = import("std/math")
 def common = import("common.ba")
 
 export def FseDecodeTable = record (
@@ -112,7 +114,7 @@ export def buildDecodeTable = fn (probs: array of int, numSymbols: int, accuracy
         def sym = symbols.get(i)
         def nextState = symbolNext.get(sym)
         symbolNext.set(sym, nextState + 1)
-        def nb = accuracyLog - common.highestBit32(nextState)
+        def nb = accuracyLog - math.highestBit(nextState)
         numBits.set(i, nb)
         baselines.set(i, (nextState << nb) - tableSize)
         i += 1
@@ -184,7 +186,7 @@ export def buildEncodeTable = fn (probs: array of int, numSymbols: int, accuracy
         def p = probs.get(s)
         if p != 0 then (
             def c = if p == -1 then (1) else (p)
-            def maxBitsOut = if c == 1 then (accuracyLog) else (accuracyLog - common.highestBit32(c - 1))
+            def maxBitsOut = if c == 1 then (accuracyLog) else (accuracyLog - math.highestBit(c - 1))
             def minStatePlus = c << maxBitsOut
             deltaNbBits.set(s, (maxBitsOut << 16) - minStatePlus)
             deltaFindState.set(s, cumul.get(s) - c)
@@ -194,42 +196,6 @@ export def buildEncodeTable = fn (probs: array of int, numSymbols: int, accuracy
     )
 
     FseEncodeTable(accuracyLog, numSymbols - 1, freeze(stateTable), freeze(deltaNbBits), freeze(deltaFindState), freeze(initStates), false)
-)
-
-# Forward LSB-first bitstream reader for FSE table headers (borrows src per call).
-def ForwardBitReader = class (
-    private def start: int
-) (
-    private var bytePos: int = 0
-    private var bits: long = 0L
-    private var bitsCount: int = 0
-    private var totalConsumed: int = 0
-
-    def refill = fn mut (src: slice of byte): void -> (
-        while this.bitsCount <= 56 and this.bytePos < src.size() do (
-            def b = src.getU8(this.bytePos)
-            this.bits = this.bits | (long(b) << this.bitsCount)
-            this.bitsCount += 8
-            this.bytePos += 1
-        )
-    )
-
-    def readBits = fn mut (src: slice of byte, n: int): int -> (
-        if n == 0 then (return 0)
-        if this.bitsCount < n then (this.refill(src))
-        if this.bitsCount < n then (
-            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE table header", this.start)
-        )
-        def val = int(this.bits & ((1L << n) - 1L))
-        this.bits = this.bits >>> n
-        this.bitsCount -= n
-        this.totalConsumed += n
-        val
-    )
-
-    def bytesRead = fn (): int -> (
-        (this.totalConsumed + 7) >>> 3
-    )
 )
 
 # Read an FSE distribution header and construct the decode table (RFC 8878 §4.1.1).
@@ -244,8 +210,12 @@ export def readFseTable = fn (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE header", off)
     )
     def view = src.slice(off, maxEnd)
-    def reader = ForwardBitReader(off)
-    def accuracyLog = reader.readBits(view, 4) + 5
+    def reader = bin.ForwardBitReader()
+    def accBits = reader.readBits(view, 4)
+    if accBits == null then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE table header", off)
+    )
+    def accuracyLog = accBits + 5
     if accuracyLog > maxAccLog then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE accuracyLog " + accuracyLog + " exceeds max " + maxAccLog, off)
     )
@@ -260,7 +230,9 @@ export def readFseTable = fn (
     while remaining > 1 and sym <= maxSymbol do (
         if prevIsZero then (
             while true do (
-                def rep = reader.readBits(view, 2)
+                def repOpt = reader.readBits(view, 2)
+                if repOpt == null then (throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE table header", off))
+                def rep = repOpt
                 sym += rep
                 if rep < 3 then (break)
             )
@@ -269,10 +241,14 @@ export def readFseTable = fn (
             )
         )
         def maxVal = (2 * threshold - 1) - remaining
-        def small = reader.readBits(view, nbBits - 1)
+        def smallOpt = reader.readBits(view, nbBits - 1)
+        if smallOpt == null then (throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE table header", off))
+        def small = smallOpt
         var count = small
         if small >= maxVal then (
-            def hiBit = reader.readBits(view, 1)
+            def hiBitOpt = reader.readBits(view, 1)
+            if hiBitOpt == null then (throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE table header", off))
+            def hiBit = hiBitOpt
             def full = small | (hiBit << (nbBits - 1))
             count = if full >= threshold then (full - maxVal) else (full)
         )
@@ -305,39 +281,14 @@ export def readFseTable = fn (
     FseReadResult(table, bytesRead)
 )
 
-# Forward LSB-first bitstream writer for FSE table headers (borrows out per call).
-def ForwardBitWriter = class () (
-    private var bits: long = 0L
-    private var bitsCount: int = 0
-
-    def writeBits = fn mut (out: mut common.ByteBuf, value: int, n: int): void -> (
-        if n == 0 then (return)
-        this.bits = this.bits | ((long(value) & ((1L << n) - 1L)) << this.bitsCount)
-        this.bitsCount += n
-        while this.bitsCount >= 8 do (
-            out.writeByte(int(this.bits & 255L))
-            this.bits = this.bits >>> 8
-            this.bitsCount -= 8
-        )
-    )
-
-    def flush = fn mut (out: mut common.ByteBuf): void -> (
-        if this.bitsCount > 0 then (
-            out.writeByte(int(this.bits & 255L))
-            this.bits = 0L
-            this.bitsCount = 0
-        )
-    )
-)
-
 # Write an FSE distribution header (exact inverse of readFseTable).
 export def writeFseHeader = fn (
     probs: array of int,
     numSymbols: int,
     accuracyLog: int,
-    out: mut common.ByteBuf
+    out: mut bin.ByteBuf
 ): void -> (
-    def writer = ForwardBitWriter()
+    def writer = bin.ForwardBitWriter()
     writer.writeBits(out, accuracyLog - 5, 4)
     var remaining = (1 << accuracyLog) + 1
     var threshold = 1 << accuracyLog
@@ -402,7 +353,7 @@ export def normalizeCounts = fn (
     )
     def numSymbols = lastSym + 1
     var accLog = maxAccLog
-    def totalLog = if total <= 1 then (5) else (common.highestBit32(total - 1) + 1)
+    def totalLog = if total <= 1 then (5) else (math.highestBit(total - 1) + 1)
     if totalLog < accLog then (accLog = totalLog)
     if accLog < 5 then (accLog = 5)
     while (1 << accLog) < nonZero and accLog < maxAccLog do (
@@ -448,7 +399,7 @@ export def normalizeCounts = fn (
         def curMax = probs.get(maxIdx)
         if curMax > 1 then (
             def canTake = curMax - 1
-            def take = if canTake < toRemove then (canTake) else (toRemove)
+            def take = math.min(canTake, toRemove)
             probs.set(maxIdx, curMax - take)
             toRemove -= take
         )
@@ -580,7 +531,7 @@ export def encodeHuffWeightsFse = fn (weights: array of int, count: int): (mut u
     def norm = normalizeCounts(freqs, count, 12, common.HUF_WEIGHT_MAX_ACC_LOG)
     def enc = buildEncodeTable(norm.probs, norm.numSymbols, norm.accuracyLog)
     def tableSize = 1 << enc.accuracyLog
-    def out = common.ByteBuf(64)
+    def out = bin.ByteBuf(64)
     writeFseHeader(norm.probs, norm.numSymbols, enc.accuracyLog, out)
 
     def bw = common.BackBitWriter(64)

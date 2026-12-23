@@ -1,6 +1,7 @@
 # Token cursor, parse errors, and type/effect/axiom parsing for babblebabble (BIP035-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
+def text = import("std/text")
 def tok = import("token.ba")
 def ast = import("ast.ba")
 def strs = import("strings.ba")
@@ -570,7 +571,7 @@ def scalarLit = fn (c: mut Cursor): long -> (
     while i < raw.length() do (
         def ch = raw.charAt(i)
         if ch != '_' then (
-            acc = acc * long(rdx) + long(strs.hexValue(ch))
+            acc = acc * long(rdx) + long(text.digitValue(ch, 16))
         )
         i += 1
     )

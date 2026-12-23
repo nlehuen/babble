@@ -580,11 +580,66 @@ def firstOf of T = fn (xs: Iterable of T): T? -> (
     null
 )
 
-def findOf of T = fn calling pred (xs: Iterable of T, pred: fn (T): bool): T? -> (
+def findOf of T = fn calling pred (xs: Iterable of T, pred: fn (borrowed T): bool): T? -> (
     for x in xs do (
         if pred(x) then (return x)
     )
     null
+)
+
+export def find = findOf
+
+export def findIndex of T = fn calling pred (xs: Iterable of T, pred: fn (borrowed T): bool): int -> (
+    var idx = 0
+    for x in xs do (
+        if pred(x) then (return idx)
+        idx += 1
+    )
+    -1
+)
+
+export def chunked of T = fn (xs: Iterable of shared T, size: int): mut unique list of (list of T) -> (
+    if size <= 0 then (throw exception("chunked size must be positive"))
+    def out = list of (list of T) ()
+    var cur = list of T ()
+    for x in xs do (
+        cur.add(x)
+        if cur.size() == size then (
+            out.add(freeze(cur))
+            cur = list of T ()
+        )
+    )
+    if not cur.isEmpty() then (out.add(freeze(cur)))
+    out
+)
+
+export def reduceNonEmpty of T = fn calling op (xs: Iterable of T, op: fn (T, T): T): T? -> (
+    def it = xs.iterator()
+    if not it.hasNext() then (return null)
+    var acc = it.next()
+    while it.hasNext() do (
+        acc = op(acc, it.next())
+    )
+    acc
+)
+
+# Balanced O(log N)-depth pairwise reduction (ideal for CSG/tree combining, BIP083-D5).
+export def reduceBalanced of T = fn calling op (xs: Iterable of shared T, op: fn (shared T, shared T): shared T): shared T? -> (
+    var layer = list of T ()
+    for x in xs do (layer.add(x))
+    if layer.isEmpty() then (return null)
+    while layer.size() > 1 do (
+        def next = list of T ()
+        var i = 0
+        def n = layer.size()
+        while i + 1 < n do (
+            next.add(op(layer.get(i), layer.get(i + 1)))
+            i += 2
+        )
+        if i < n then (next.add(layer.get(i)))
+        layer = next
+    )
+    layer.get(0)
 )
 
 def minByOf of (T, K: Comparable of K) = fn calling key (xs: Iterable of T, key: fn (T): K): T? -> (
@@ -900,6 +955,17 @@ export def Seq of T = class (
     def count = fn (): int -> (countOf(this))
     def first = fn (): T? -> (firstOf(this))
     def find = fn calling pred (pred: fn (borrowed T): bool): T? -> (findOf(this, pred))
+    def findIndex = fn calling pred (pred: fn (borrowed T): bool): int -> (findIndex(this, pred))
+    def joinToString = fn io (sep: string = ", ", prefix: string = "", suffix: string = ""): string -> (
+        var out = prefix
+        var first = true
+        for x in this do (
+            if not first then (out = out + sep)
+            out = out + x
+            first = false
+        )
+        out + suffix
+    )
     def minBy of (K: Comparable of K) = fn calling key (key: fn (borrowed T): K): T? -> (minByOf(this, key))
     def maxBy of (K: Comparable of K) = fn calling key (key: fn (borrowed T): K): T? -> (maxByOf(this, key))
     def groupBy of K = fn calling keyFn (keyFn: fn (borrowed T): shared K): mut unique map of (K, list of T) -> (groupBy(this, keyFn))
@@ -907,8 +973,16 @@ export def Seq of T = class (
 
 # Seq constructors
 
-export def seq of T = fn (xs: shared Iterable of T): shared Seq of T -> (
-    Seq(IterableSource(xs))
+export def seq = overload (
+    fn of T (xs: shared Iterable of T): shared Seq of T -> (Seq(IterableSource(xs))),
+    fn (xs: shared array of int): shared Seq of int -> (Seq(IntArraySource(xs))),
+    fn (xs: shared array of long): shared Seq of long -> (Seq(LongArraySource(xs))),
+    fn (xs: shared array of double): shared Seq of double -> (Seq(DoubleArraySource(xs))),
+    fn (xs: shared array of float): shared Seq of float -> (Seq(FloatArraySource(xs))),
+    fn (xs: shared array of byte): shared Seq of byte -> (Seq(ByteArraySource(xs))),
+    fn (xs: shared array of char): shared Seq of char -> (Seq(CharArraySource(xs))),
+    fn (xs: shared array of bool): shared Seq of bool -> (Seq(BoolArraySource(xs))),
+    fn of T (xs: shared array of T): shared Seq of T -> (Seq(ArraySource(xs)))
 )
 
 export def seqArray = overload (

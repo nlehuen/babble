@@ -87,6 +87,38 @@ export def SocketAddr = record (
     def toString = fn (): string -> (this.host + ":" + this.port)
 )
 
+def normalizeUrlPath = fn (rawPath: string): string -> (
+    def parts = list of string ()
+    def n = rawPath.length()
+    def trailingSlash = n > 0 and rawPath.charAt(n - 1) == '/'
+    var start = 0
+    var i = 0
+    while i <= n do (
+        if i == n or rawPath.charAt(i) == '/' then (
+            if i > start then (
+                def seg = rawPath.substring(start, i)
+                if seg == "." then (
+                    ()
+                ) else if seg == ".." then (
+                    if not parts.isEmpty() then (parts.remove(parts.size() - 1))
+                ) else (
+                    parts.add(seg)
+                )
+            )
+            start = i + 1
+        )
+        i += 1
+    )
+    def joined = text.join(parts, "/")
+    if joined.length() == 0 then (
+        "/"
+    ) else if trailingSlash then (
+        "/" + joined + "/"
+    ) else (
+        "/" + joined
+    )
+)
+
 export def Url = record (
     scheme: string,
     host: string,
@@ -95,6 +127,65 @@ export def Url = record (
     query: string?,
     fragment: string?
 ) (
+    def origin = fn (): string -> (
+        def sb = text.StringBuilder()
+        sb.append(this.scheme)
+        sb.append("://")
+        if this.host.indexOf(":") >= 0 then (
+            sb.append("[")
+            sb.append(this.host)
+            sb.append("]")
+        ) else (
+            sb.append(this.host)
+        )
+        def p = this.port
+        if p != null then (
+            sb.append(":")
+            sb.appendInt(p)
+        )
+        sb.toString()
+    )
+
+    def resolve = fn (location: string): string -> (
+        if location.length() == 0 then (return this.toString())
+        def schemeEnd = location.indexOf("://")
+        if schemeEnd > 0 then (
+            var validScheme = true
+            for i in 0..<schemeEnd do (
+                def c = location.charAt(i)
+                if not text.isAsciiAlnum(c) and c != '+' and c != '-' and c != '.' then (
+                    validScheme = false
+                    break
+                )
+            )
+            if validScheme then (return location)
+        )
+        if location.startsWith("//") then (return this.scheme + ":" + location)
+        if location.startsWith("#") then (
+            def base = this.toString()
+            def h = base.indexOf("#")
+            def noFrag = if h >= 0 then (base.substring(0, h)) else (base)
+            return noFrag + location
+        )
+        if location.startsWith("?") then (return this.origin() + this.path + location)
+        # Split query/fragment from path component of location
+        var relPath = location
+        var suffix = ""
+        def qIdx = location.indexOf("?")
+        def hIdx = location.indexOf("#")
+        def splitAt = if qIdx >= 0 and hIdx >= 0 then (if qIdx < hIdx then (qIdx) else (hIdx)) else if qIdx >= 0 then (qIdx) else (hIdx)
+        if splitAt >= 0 then (
+            relPath = location.substring(0, splitAt)
+            suffix = location.substring(splitAt)
+        )
+        if relPath.startsWith("/") then (
+            return this.origin() + normalizeUrlPath(relPath) + suffix
+        )
+        def lastSlash = this.path.lastIndexOf("/")
+        def baseDir = if lastSlash < 0 then ("/") else (this.path.substring(0, lastSlash + 1))
+        this.origin() + normalizeUrlPath(baseDir + relPath) + suffix
+    )
+
     def toString = fn (): string -> (
         def sb = text.StringBuilder()
         sb.append(this.scheme)
@@ -103,7 +194,7 @@ export def Url = record (
         def p = this.port
         if p != null then (
             sb.append(":")
-            sb.append("" + p)
+            sb.appendInt(p)
         )
         sb.append(this.path)
         def q = this.query
@@ -172,6 +263,11 @@ export def parseUrl = fn (raw: string): Url? -> (
     )
     if host.length() == 0 then (return null)
     Url(scheme, host, port, path, query, fragment)
+)
+
+export def resolveUrl = fn (base: string, location: string): string -> (
+    def parsed = parseUrl(base)
+    if parsed == null then (location) else (parsed.resolve(location))
 )
 
 export def HttpRequest = record (

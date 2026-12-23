@@ -2,6 +2,7 @@
 # backward bitstreams, and RFC 8878 sequence code tables (BIP060-I1).
 # Imports only std/math; zero host dependencies (wasm-bare clean).
 
+def bin = import("std/binary")
 def math = import("std/math")
 
 # Public constants
@@ -110,19 +111,6 @@ export def StepResult = record (
     done: bool
 )
 
-# Bit helpers
-export def highestBit32 = fn nothrow (x: int): int -> (
-    if x <= 0 then (-1) else (31 - math.leadingZeros(x))
-)
-
-export def u64Lt = fn nothrow (a: long, b: long): bool -> (
-    (a ^ (1L << 63)) < (b ^ (1L << 63))
-)
-
-export def u64Gt = fn nothrow (a: long, b: long): bool -> (
-    (a ^ (1L << 63)) > (b ^ (1L << 63))
-)
-
 # Strategy and utility functions
 export def strategyForLevel = fn (level: int): CompressionStrategy -> (
     if level < MIN_LEVEL or level > MAX_LEVEL then (
@@ -180,83 +168,6 @@ export def writeSkippableFrame = fn (payload: array of byte, variant: int = 0): 
     out.setI32LE(4, len)
     payload.copyTo(out, 8, 0, len)
     out
-)
-
-# Growable byte buffer (pure portable)
-export def ByteBuf = class (initialCapacity: int = 256) (
-    private var buf: mut array of byte = array of byte (if initialCapacity < 16 then (16) else (initialCapacity))
-    private var len: int = 0
-
-    def ensure = fn mut (extra: int): void -> (
-        def needed = this.len + extra
-        if needed <= this.buf.size() then (return)
-        var newCap = this.buf.size() * 2
-        if newCap < needed then (newCap = needed)
-        this.buf = this.buf.copyOf(newCap)
-    )
-
-    def writeByte = fn mut (b: int): void -> (
-        this.ensure(1)
-        this.buf.at(this.len) = byte.wrap(b)
-        this.len += 1
-    )
-
-    def writeRawByte = fn mut (b: byte): void -> (
-        this.ensure(1)
-        this.buf.at(this.len) = b
-        this.len += 1
-    )
-
-    def sliceView = fn (off: int, n: int): slice of byte -> (
-        this.buf.sliceLen(off, n)
-    )
-
-    def writeBytes = fn mut (src: array of byte, off: int, count: int): void -> (
-        if count <= 0 then (return)
-        this.ensure(count)
-        src.copyTo(this.buf, this.len, off, count)
-        this.len += count
-    )
-
-    def writeU16LE = fn mut (v: int): void -> (
-        this.ensure(2)
-        this.buf.setI16LE(this.len, v)
-        this.len += 2
-    )
-
-    def writeU24LE = fn mut (v: int): void -> (
-        this.ensure(3)
-        writeU24LE(this.buf, this.len, v)
-        this.len += 3
-    )
-
-    def writeI32LE = fn mut (v: int): void -> (
-        this.ensure(4)
-        this.buf.setI32LE(this.len, v)
-        this.len += 4
-    )
-
-    def writeI64LE = fn mut (v: long): void -> (
-        this.ensure(8)
-        this.buf.setI64LE(this.len, v)
-        this.len += 8
-    )
-
-    def size = fn (): int -> (this.len)
-
-    def get = fn (idx: int): byte -> (this.buf.get(idx))
-
-    def set = fn mut (idx: int, v: byte): void -> (
-        this.buf.set(idx, v)
-    )
-
-    def reset = fn mut (): void -> (
-        this.len = 0
-    )
-
-    def toBytes = fn (): mut unique array of byte -> (
-        this.buf.copyOf(this.len)
-    )
 )
 
 # RFC 8878 Backward Bitstream Reader (reads MSB-to-LSB starting below sentinel 1-bit in last byte).
@@ -343,7 +254,7 @@ export def BackBitReader = class (
 
 # RFC 8878 Backward Bitstream Writer (packs LSB-first and appends sentinel 1-bit)
 export def BackBitWriter = class (initialCapacity: int = 256) (
-    private def out: mut ByteBuf = ByteBuf(initialCapacity)
+    private def out: mut bin.ByteBuf = bin.ByteBuf(initialCapacity)
     private var container: long = 0L
     private var bitPos: int = 0
 
@@ -379,7 +290,7 @@ export def BackBitWriter = class (initialCapacity: int = 256) (
     )
 
     def reset = fn mut (): void -> (
-        this.out.reset()
+        this.out.clear()
         this.container = 0L
         this.bitPos = 0
     )
@@ -488,7 +399,7 @@ export def llCode = fn nothrow (ll: int): int -> (
     if ll < 32 then (return 20 + ((ll - 24) >>> 2))
     if ll < 48 then (return 22 + ((ll - 32) >>> 3))
     if ll < 64 then (return 24)
-    19 + highestBit32(ll)
+    19 + math.highestBit(ll)
 )
 
 export def mlCode = fn nothrow (ml: int): int -> (
@@ -499,9 +410,9 @@ export def mlCode = fn nothrow (ml: int): int -> (
     if v < 64 then (return 38 + ((v - 48) >>> 3))
     if v < 96 then (return 40 + ((v - 64) >>> 4))
     if v < 128 then (return 42)
-    36 + highestBit32(v)
+    36 + math.highestBit(v)
 )
 
 export def ofCode = fn nothrow (offsetValue: int): int -> (
-    highestBit32(offsetValue)
+    math.highestBit(offsetValue)
 )

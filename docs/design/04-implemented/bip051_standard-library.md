@@ -86,9 +86,9 @@ Modern languages solve standard-library layering, portability, memory management
 
 ---
 
-## 3. Layered Architecture & Dependency Graph (`BIP051-D1`)
+## 3. Layered Architecture & Dependency Graph (`BIP051-D1`, amended by `BIP083-D1`)
 
-Babble's standard library consists of **11 top-level modules** (plus 4 target-specific `std/ffi/*` submodules) organized into **4 strictly acyclic layers**. Every dependency arrow flows strictly downward (`Layer k → Layer j` with `j <= k`, and strictly acyclic within each layer):
+Babble's standard library consists of **14 top-level modules** (11 original `BIP051` modules plus 3 Layer-1 pure portable modules `std/binary`, `std/hash`, and `std/cli` added by [BIP083](bip083_stdlib-ergonomics-and-dogfood-lifting.md), along with 4 target-specific `std/ffi/*` submodules) organized into **4 strictly acyclic layers**. Every dependency arrow flows strictly downward (`Layer k → Layer j` with `j <= k`, and strictly acyclic within each layer):
 
 ```mermaid
 flowchart TD
@@ -99,6 +99,9 @@ flowchart TD
     subgraph L1["Layer 1: Pure Portable Standard Modules (100% Portable, wasm-bare Safe)"]
         math["std/math"]
         text["std/text"]
+        binary["std/binary (BIP083)"]
+        hash["std/hash (BIP083)"]
+        cli["std/cli (BIP083)"]
         collections["std/collections"]
         func["std/func"]
     end
@@ -117,6 +120,11 @@ flowchart TD
 
     math --> atoms
     text --> atoms
+    binary --> atoms
+    binary --> text
+    hash --> atoms
+    cli --> atoms
+    cli --> text
     collections --> atoms
     func --> atoms
     func --> collections
@@ -133,6 +141,7 @@ flowchart TD
     time --> sys
 
     io --> atoms
+    io --> binary
     io --> collections
     io --> text
     io --> sys

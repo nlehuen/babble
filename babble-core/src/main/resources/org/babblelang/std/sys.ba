@@ -13,6 +13,7 @@ export def Process = core.Process
 export def HeapMemoryBuffer = core.HeapMemoryBuffer
 export def SystemAllocator = core.SystemAllocator
 export def BumpArena = core.BumpArena
+export def Random = core.Random
 export def Rng = core.Rng
 export def Lcg32 = core.Lcg32
 

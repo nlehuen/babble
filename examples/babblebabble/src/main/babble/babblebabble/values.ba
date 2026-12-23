@@ -1,6 +1,7 @@
 # Guest runtime value model, arena-backed mutable cells, flow control, and host interfaces
 # for babblebabble (BIP035-I2/I3). Pure portable Babble (WASM_BARE-clean, zero java.* references).
 
+def text = import("std/text")
 def tok = import("token.ba")
 def ast = import("ast.ba")
 def diag = import("diagnostic.ba")
@@ -276,31 +277,8 @@ export def resolveRelative = fn (spec: string, fromPath: string?): string -> (
     )
 )
 
-export def splitLiteral = fn (s: string, sep: string): list of string -> (
-    def out = list of string ()
-    if sep.isEmpty() then (
-        var i = 0
-        while i < s.length() do (
-            out.add(s.substring(i, i + 1))
-            i += 1
-        )
-    ) else (
-        var pos = 0
-        while true do (
-            def idx = s.indexOf(sep, pos)
-            if idx < 0 then (
-                out.add(s.substring(pos))
-                break
-            )
-            out.add(s.substring(pos, idx))
-            pos = idx + sep.length()
-        )
-    )
-    out
-)
-
 export def normalizePath = fn (path: string): string -> (
-    def parts = splitLiteral(path, "/")
+    def parts = text.split(path, "/")
     def stack = list of string ()
     var i = 0
     while i < parts.size() do (
@@ -318,16 +296,7 @@ export def normalizePath = fn (path: string): string -> (
         )
         i += 1
     )
-    var out = ""
-    var j = 0
-    while j < stack.size() do (
-        if j > 0 then (
-            out = out + "/"
-        )
-        out = out + stack.get(j)
-        j += 1
-    )
-    out
+    text.join(stack, "/")
 )
 
 # --- Guest Exception & Throw Carrier ---

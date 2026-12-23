@@ -40,7 +40,7 @@ In [`babble-llm/src/main/babble/llm/model.ba`](../../../babble-llm/src/main/babb
   - **Unboxed for all 11 core scalars:** Compiles without primitive boxing (`float[]`/`byte[]`/`int[]` + `offset` + `len`), scalarized by `BIP061` SROA into register-resident JVM locals / WasmGC locals in hot loops.
   - **Core API:**
     - Creation from `array` or `slice`: `arr.slice(start, end)`, `arr.sliceLen(start, len)`, `arr.asSlice()`, `arr.sliceMut(start, end)`, `arr.sliceLenMut(start, len)`, `arr.splitAt(mid)`, `arr.splitAtMut(mid)`.
-    - Access: `.size()`, `.at(i)` (read, assign, compound assign per `BIP077-D4`), `.fill(val)`, overlap-safe `.copyTo(dst)`, `.equals(other)`, `.mismatch(other)`, `.toArray()`, plus `BIP077-D6`'s power-of-two direct LE/BE binary read/write methods (`getU8`, `getI16LE`/`getU16LE`, `getI32LE`, `getI64LE`, `getF32LE`, `getF64LE`, `set*LE`/`BE`) on `slice of byte`. *(Non-power-of-two 24-bit `U24` helpers live on `std/binary`'s `ByteBuf`/`BinaryReader` in [BIP083](../02-decided/bip083_stdlib-ergonomics-and-dogfood-lifting.md).)*
+    - Access: `.size()`, `.at(i)` (read, assign, compound assign per `BIP077-D4`), `.fill(val)`, overlap-safe `.copyTo(dst)`, `.equals(other)`, `.mismatch(other)`, `.toArray()`, plus `BIP077-D6`'s power-of-two direct LE/BE binary read/write methods (`getU8`, `getI16LE`/`getU16LE`, `getI32LE`, `getI64LE`, `getF32LE`, `getF64LE`, `set*LE`/`BE`) on `slice of byte`. *(Non-power-of-two 24-bit `U24` helpers live on `std/binary`'s `ByteBuf`/`BinaryReader` in [BIP083](bip083_stdlib-ergonomics-and-dogfood-lifting.md).)*
     - Bounds are validated once on slice construction (`0 <= start <= end <= len`).
 
 ### 2.3 `BIP078-D3`: Disjoint Parallel Slice Writes (`par.forEachChunkMut`)

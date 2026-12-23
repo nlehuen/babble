@@ -2,6 +2,7 @@
 # Supports configurable 320x200 (scale=1) and 640x400 (scale=2) resolutions with zero per-pixel allocations.
 
 def math = import("std/math")
+def text = import("std/text")
 def assets = import("../wad/assets.ba")
 
 # Compact 5x5 uppercase ASCII bitmap font used when WAD STCFN patches are absent
@@ -152,9 +153,9 @@ export def Framebuffer = class (
         var y0 = math.clamp(int(fy0 + t0 * dfy), 0, clipH - 1)
         def x1 = math.clamp(int(fx0 + t1 * dfx), 0, this.width - 1)
         def y1 = math.clamp(int(fy0 + t1 * dfy), 0, clipH - 1)
-        def dx = if x1 >= x0 then (x1 - x0) else (x0 - x1)
+        def dx = math.abs(x1 - x0)
         def sx = if x0 < x1 then (1) else (-1)
-        def dy = -(if y1 >= y0 then (y1 - y0) else (y0 - y1))
+        def dy = -math.abs(y1 - y0)
         def sy = if y0 < y1 then (1) else (-1)
         var err = dx + dy
         def b = byte.wrap(colorIdx)
@@ -285,15 +286,14 @@ export def Framebuffer = class (
         var cx = x320
         var i = 0
         while i < msg.length() do (
-            def raw = int(msg.charAt(i))
-            def ch = if raw >= 97 and raw <= 122 then (char(raw - 32)) else (char(raw))
+            def ch = text.toAsciiUpper(msg.charAt(i))
             def code = int(ch)
             if ch == ' ' then (
                 cx += 4
             ) else (
                 var drewPatch = false
                 if code >= 33 and code <= 95 then (
-                    def pad = if code < 100 then ("0" + code) else ("" + code)
+                    def pad = text.padLeft("" + code, 3, '0')
                     def pOpt = res.getPatch("STCFN" + pad)
                     if pOpt != null then (
                         def p = pOpt
@@ -376,7 +376,7 @@ export def Framebuffer = class (
         while x < this.width do (
             def wy = this.wipeY.get(x)
             if wy < this.height then (
-                def shift = if wy < 0 then (0) else (wy)
+                def shift = math.max(wy, 0)
                 var py = this.height - 1
                 while py >= shift do (
                     this.pixels.set(py * this.width + x, this.wipeOld.get((py - shift) * this.width + x))

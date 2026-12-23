@@ -421,6 +421,14 @@ public final class WasmJsGlueGen {
                   const os = _getNodeMod("node:os");
                   return os ? String(os.platform()) : "browser";
                 },
+                home_dir: () => {
+                  const os = _getNodeMod("node:os");
+                  if (os && typeof os.homedir === "function") {
+                    const h = os.homedir();
+                    return h && h.length > 0 ? String(h) : null;
+                  }
+                  return null;
+                },
                 arch_name: () => {
                   const os = _getNodeMod("node:os");
                   return os ? String(os.arch()) : "wasm32";
@@ -636,6 +644,18 @@ public final class WasmJsGlueGen {
                 },
                 write_stdout: (s) => onStdout(String(s)),
                 write_stderr: (s) => onStderr(String(s)),
+                write_raw_stdout: (arr, off, len) => {
+                  const buf = _wasmBytesToU8(arr, debugState);
+                  const slice = buf.subarray(off | 0, (off | 0) + (len | 0));
+                  if (typeof process !== "undefined" && process.stdout) process.stdout.write(slice);
+                  else onStdout(new TextDecoder().decode(slice));
+                },
+                write_raw_stderr: (arr, off, len) => {
+                  const buf = _wasmBytesToU8(arr, debugState);
+                  const slice = buf.subarray(off | 0, (off | 0) + (len | 0));
+                  if (typeof process !== "undefined" && process.stderr) process.stderr.write(slice);
+                  else onStderr(new TextDecoder().decode(slice));
+                },
               };
               const babbleNet = {
                 http_request: (method, url, headersBlob, body) => _syncHttpRequest(method, url, headersBlob, body, debugState),

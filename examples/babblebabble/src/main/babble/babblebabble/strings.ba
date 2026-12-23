@@ -16,27 +16,17 @@ export def LexError = record (
     )
 )
 
-export def hexValue = fn (c: char): int -> (
-    if c >= '0' and c <= '9' then (
-        int(c) - int('0')
-    ) else if c >= 'a' and c <= 'f' then (
-        int(c) - int('a') + 10
-    ) else (
-        int(c) - int('A') + 10
-    )
-)
-
 export def parseHex2 = fn (s: string, start: int): char -> (
-    def d0 = hexValue(s.charAt(start))
-    def d1 = hexValue(s.charAt(start + 1))
+    def d0 = text.digitValue(s.charAt(start), 16)
+    def d1 = text.digitValue(s.charAt(start + 1), 16)
     char((d0 << 4) | d1)
 )
 
 export def parseHex4 = fn (s: string, start: int): char -> (
-    def d0 = hexValue(s.charAt(start))
-    def d1 = hexValue(s.charAt(start + 1))
-    def d2 = hexValue(s.charAt(start + 2))
-    def d3 = hexValue(s.charAt(start + 3))
+    def d0 = text.digitValue(s.charAt(start), 16)
+    def d1 = text.digitValue(s.charAt(start + 1), 16)
+    def d2 = text.digitValue(s.charAt(start + 2), 16)
+    def d3 = text.digitValue(s.charAt(start + 3), 16)
     char((d0 << 12) | (d1 << 8) | (d2 << 4) | d3)
 )
 
@@ -50,62 +40,6 @@ export def isHorizontalWhitespaceOnly = fn (s: string, start: int, end: int): bo
         i += 1
     )
     true
-)
-
-export def stripTrailingHorizontal = fn (line: string): string -> (
-    var end = line.length()
-    while end > 0 do (
-        def c = line.charAt(end - 1)
-        if c == ' ' or c == '\t' then (
-            end -= 1
-        ) else (
-            break
-        )
-    )
-    if end == line.length() then (line) else (line.substring(0, end))
-)
-
-export def normalizeNewlines = fn (s: string): string -> (
-    if s.indexOf("\r") < 0 then (
-        return s
-    )
-    def len = s.length()
-    def out = text.StringBuilder(len)
-    var runStart = 0
-    var i = 0
-    while i < len do (
-        if s.charAt(i) == '\r' then (
-            if i > runStart then (
-                out.append(s.substring(runStart, i))
-            )
-            out.appendChar('\n')
-            if i + 1 < len and s.charAt(i + 1) == '\n' then (
-                i += 1
-            )
-            runStart = i + 1
-        )
-        i += 1
-    )
-    if runStart < len then (
-        out.append(s.substring(runStart, len))
-    )
-    out.toString()
-)
-
-def splitLines = fn (body: string): list of string -> (
-    def result = list of string ()
-    def len = body.length()
-    var start = 0
-    var i = 0
-    while i < len do (
-        if body.charAt(i) == '\n' then (
-            result.add(body.substring(start, i))
-            start = i + 1
-        )
-        i += 1
-    )
-    result.add(body.substring(start, len))
-    result
 )
 
 def endsWithOddBackslashes = fn (s: string): bool -> (
@@ -185,7 +119,7 @@ def dedent = fn (lines: list of string, blank: array of bool, minIndent: int): s
         )
         if not blank.get(i) then (
             def line = lines.get(i)
-            out.append(stripTrailingHorizontal(line.substring(minIndent, line.length())))
+            out.append(text.trimEndHorizontal(line.substring(minIndent, line.length())))
         )
         i += 1
     )
@@ -263,7 +197,7 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
                     var cp = 0
                     var h = 0
                     while h < hex.length() do (
-                        cp = (cp << 4) | hexValue(hex.charAt(h))
+                        cp = (cp << 4) | text.digitValue(hex.charAt(h), 16)
                         h += 1
                     )
                     if cp > 1114111 or (cp >= 55296 and cp <= 57343) then (
@@ -362,7 +296,7 @@ export def translateEscapes = fn (body: string, multiline: bool): string -> (
                     var cp = 0
                     var h = 0
                     while h < hex.length() do (
-                        cp = (cp << 4) | hexValue(hex.charAt(h))
+                        cp = (cp << 4) | text.digitValue(hex.charAt(h), 16)
                         h += 1
                     )
                     if cp > 1114111 or (cp >= 55296 and cp <= 57343) then (
@@ -397,14 +331,14 @@ export def translateEscapes = fn (body: string, multiline: bool): string -> (
 )
 
 export def validateMultiline = fn (tokenText: string, line: int, col: int, raw: bool): LexError? -> (
-    def normalized = normalizeNewlines(tokenText)
+    def normalized = text.normalizeNewlines(tokenText)
     def openLen = if raw then (4) else (3)
     def firstNl = normalized.indexOf("\n", openLen)
     if firstNl < 0 or not isHorizontalWhitespaceOnly(normalized, openLen, firstNl) then (
         return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false)
     )
     def body = normalized.substring(firstNl + 1, normalized.length() - 3)
-    def lines = splitLines(body)
+    def lines = text.splitLines(body)
     def blank = (array of bool)(lines.size())
     def minIndent = computeMinIndent(lines, blank)
     if minIndent < 0 then (
@@ -432,7 +366,7 @@ export def validateSingleLine = fn (tokenText: string, line: int, col: int, isCh
 )
 
 export def validateUnterminated = fn (tokenText: string, line: int, col: int, raw: bool): LexError -> (
-    def normalized = normalizeNewlines(tokenText)
+    def normalized = text.normalizeNewlines(tokenText)
     def openLen = if raw then (4) else (3)
     def firstNl = normalized.indexOf("\n", openLen)
     if firstNl < 0 then (
@@ -445,7 +379,7 @@ export def validateUnterminated = fn (tokenText: string, line: int, col: int, ra
         return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false)
     )
     def body = normalized.substring(firstNl + 1, normalized.length())
-    def lines = splitLines(body)
+    def lines = text.splitLines(body)
     var hasSpace = false
     var hasTab = false
     for ln in lines do (
@@ -479,9 +413,9 @@ export def validateUnterminated = fn (tokenText: string, line: int, col: int, ra
             )
             def ln = lines.get(i)
             if i < n - 1 then (
-                normalizedCompleted.append(stripTrailingHorizontal(ln))
+                normalizedCompleted.append(text.trimEndHorizontal(ln))
             ) else (
-                def strippedLast = stripTrailingHorizontal(ln)
+                def strippedLast = text.trimEndHorizontal(ln)
                 if endsWithOddBackslashes(strippedLast) then (
                     normalizedCompleted.append(strippedLast)
                 ) else (
@@ -507,11 +441,11 @@ export def decodeRaw = fn (tokenText: string): string -> (
 )
 
 export def decodeMultiline = fn (tokenText: string, raw: bool): string -> (
-    def normalized = normalizeNewlines(tokenText)
+    def normalized = text.normalizeNewlines(tokenText)
     def openLen = if raw then (4) else (3)
     def firstNl = normalized.indexOf("\n", openLen)
     def body = normalized.substring(firstNl + 1, normalized.length() - 3)
-    def lines = splitLines(body)
+    def lines = text.splitLines(body)
     def blank = (array of bool)(lines.size())
     def minIndent = computeMinIndent(lines, blank)
     def dedented = dedent(lines, blank, minIndent)

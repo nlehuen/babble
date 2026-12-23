@@ -17,6 +17,7 @@ export def parseIp = core.parseIp
 export def SocketAddr = core.SocketAddr
 export def Url = core.Url
 export def parseUrl = core.parseUrl
+export def resolveUrl = core.resolveUrl
 export def HttpRequest = core.HttpRequest
 export def HttpResponse = core.HttpResponse
 export def HttpStream = core.HttpStream
@@ -307,29 +308,95 @@ def JvmHttpStream = class (
     )
 )
 
-def openHttpConnection = fn io (req: core.HttpRequest): mut shared java.net.HttpURLConnection -> (
-    if core.parseUrl(req.url) == null then (
-        throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid URL", req.url)
+def sameOrigin = fn (a: core.Url, b: core.Url): bool -> (
+    def sA = text.toAsciiLower(a.scheme)
+    def sB = text.toAsciiLower(b.scheme)
+    def defPortA = a.port otherwise (if sA == "https" then (443) else (80))
+    def defPortB = b.port otherwise (if sB == "https" then (443) else (80))
+    sA == sB and text.toAsciiLower(a.host) == text.toAsciiLower(b.host) and defPortA == defPortB
+)
+
+def openSingleHttpConnection = fn io (
+    method: string,
+    urlStr: string,
+    headers: map of (string, string),
+    body: string?,
+    readTimeoutMs: int
+): mut shared java.net.HttpURLConnection -> (
+    if core.parseUrl(urlStr) == null then (
+        throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid URL", urlStr)
     )
-    def jurl = java.net.URI.create(req.url).toURL()
+    def jurl = java.net.URI.create(urlStr).toURL()
     def conn = jurl.openConnection() as java.net.HttpURLConnection
-    conn.setRequestMethod(req.method)
-    conn.setInstanceFollowRedirects(req.followRedirects)
+    conn.setRequestMethod(method)
+    conn.setInstanceFollowRedirects(false)
     conn.setConnectTimeout(15000)
-    conn.setReadTimeout(req.readTimeoutMs)
-    for k in req.headers.keySet() do (
-        def v = req.headers.get(k)
+    conn.setReadTimeout(readTimeoutMs)
+    for k in headers.keySet() do (
+        def v = headers.get(k)
         if v != null then (conn.setRequestProperty(k, v))
     )
-    def reqBody = req.body
-    if reqBody != null then (
+    if body != null then (
         conn.setDoOutput(true)
         def os = conn.getOutputStream()
-        os.write(text.encodeUtf8(reqBody))
+        os.write(text.encodeUtf8(body))
         os.flush()
         os.close()
     )
     conn
+)
+
+def isRedirectStatus = fn nothrow (status: int): bool -> (
+    status == 301 or status == 302 or status == 303 or status == 307 or status == 308
+)
+
+def openHttpConnection = fn io (req: core.HttpRequest): mut shared java.net.HttpURLConnection -> (
+    var curUrl = req.url
+    var curMethod = req.method
+    var curBody = req.body
+    var curHeaders: map of (string, string) = req.headers
+    var hops = 0
+    while true do (
+        def parsedCur = core.parseUrl(curUrl)
+        if parsedCur == null then (
+            throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid URL", curUrl)
+        )
+        def conn = openSingleHttpConnection(curMethod, curUrl, curHeaders, curBody, req.readTimeoutMs)
+        def status = conn.getResponseCode()
+        if not req.followRedirects or not isRedirectStatus(status) then (
+            return conn
+        )
+        def loc = conn.getHeaderField("Location")
+        if loc == null or loc.length() == 0 then (
+            return conn
+        )
+        conn.disconnect()
+        hops += 1
+        if hops > 10 then (
+            throw core.NetError(core.NetErrorKind.HTTP_ERROR, "Too many redirects", curUrl)
+        )
+        def nextUrl = parsedCur.resolve(loc)
+        def parsedNext = core.parseUrl(nextUrl)
+        if parsedNext == null then (
+            throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid redirect Location: " + loc, nextUrl)
+        )
+        if not sameOrigin(parsedCur, parsedNext) then (
+            def filtered = map of (string, string) ()
+            for k in curHeaders.keySet() do (
+                if text.toAsciiLower(k) != "authorization" then (
+                    def v = curHeaders.get(k)
+                    if v != null then (filtered.put(k, v))
+                )
+            )
+            curHeaders = freeze(filtered)
+        )
+        if status == 303 or ((status == 301 or status == 302) and curMethod == "POST") then (
+            curMethod = "GET"
+            curBody = null
+        )
+        curUrl = nextUrl
+    )
+    throw core.NetError(core.NetErrorKind.HTTP_ERROR, "Too many redirects", req.url)
 )
 
 def readResponseHeaders = fn io (conn: mut shared java.net.HttpURLConnection): shared map of (string, string) -> (
