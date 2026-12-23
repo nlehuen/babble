@@ -4,57 +4,59 @@
 def tables = import("../math/tables.ba")
 def assets = import("../wad/assets.ba")
 
-# Compact 5x7 uppercase ASCII bitmap font (chars 32..95) used when WAD font patches are absent
-# or for crisp debug/HUD overlays. Each glyph is 5 rows of 5 bits packed into an int (25 bits).
+# Compact 5x5 uppercase ASCII bitmap font used when WAD STCFN patches are absent
+# or for crisp debug/HUD overlays. Each glyph is 5 rows of 5 bits packed into bits 24..0.
 def glyphBits = fn nothrow (ch: char): int -> (
     match ch
-        case '0' then (0x0E9C_A9CE)
-        case '1' then (0x0462_108E)
-        case '2' then (0x0E88_621F)
-        case '3' then (0x0E88_E0CE)
-        case '4' then (0x0265_2F84)
-        case '5' then (0x1F83_C0CE)
-        case '6' then (0x0641_E9CE)
-        case '7' then (0x1F08_4210)
-        case '8' then (0x0E9C_E9CE)
-        case '9' then (0x0E9C_F09C)
-        case 'A' then (0x0454_7C62)
-        case 'B' then (0x1E9C_E9DE)
-        case 'C' then (0x0E8C_08CE)
-        case 'D' then (0x1C94_A51C)
-        case 'E' then (0x1F83_C83F)
-        case 'F' then (0x1F83_C820)
-        case 'G' then (0x0E8C_B9CE)
-        case 'H' then (0x118F_E8C6)
-        case 'I' then (0x0E21_084E)
-        case 'J' then (0x0710_894C)
-        case 'K' then (0x1195_C946)
-        case 'L' then (0x1084_211F)
-        case 'M' then (0x11DA_A8C6)
-        case 'N' then (0x11CE_A986)
-        case 'O' then (0x0E8C_638E)
-        case 'P' then (0x1E8C_E820)
-        case 'Q' then (0x0E8C_6B4D)
-        case 'R' then (0x1E8C_E946)
-        case 'S' then (0x0F83_80DE)
-        case 'T' then (0x1F21_0842)
-        case 'U' then (0x118C_638E)
-        case 'V' then (0x118C_5444)
-        case 'W' then (0x118C_6B54)
-        case 'X' then (0x1151_1511)
-        case 'Y' then (0x118A_4210)
-        case 'Z' then (0x1F08_843F)
-        case ':' then (0x0020_0800)
-        case '-' then (0x0003_C000)
-        case '+' then (0x0023_E840)
-        case '%' then (0x1990_84CC)
-        case '/' then (0x0110_8840)
-        case '.' then (0x0000_0040)
-        case '!' then (0x0421_0040)
-        case '?' then (0x0E88_4040)
-        case '(' then (0x0221_0822)
-        case ')' then (0x0821_0888)
-        case ',' then (0x0000_0048)
+        case '0' then (0x00E9_D72E)
+        case '1' then (0x0046_108E)
+        case '2' then (0x00E8_991F)
+        case '3' then (0x01E0_B83E)
+        case '4' then (0x0118_FC21)
+        case '5' then (0x01F8_783E)
+        case '6' then (0x00E8_7A2E)
+        case '7' then (0x01F0_8884)
+        case '8' then (0x00E8_BA2E)
+        case '9' then (0x00E8_BC2E)
+        case 'A' then (0x00E8_FE31)
+        case 'B' then (0x01E8_FA3E)
+        case 'C' then (0x00F8_420F)
+        case 'D' then (0x01E8_C63E)
+        case 'E' then (0x01F8_7A1F)
+        case 'F' then (0x01F8_7A10)
+        case 'G' then (0x00F8_4E2F)
+        case 'H' then (0x0118_FE31)
+        case 'I' then (0x00E2_108E)
+        case 'J' then (0x0071_0A4C)
+        case 'K' then (0x0119_7251)
+        case 'L' then (0x0108_421F)
+        case 'M' then (0x011D_D631)
+        case 'N' then (0x011C_D671)
+        case 'O' then (0x00E8_C62E)
+        case 'P' then (0x01E8_FA10)
+        case 'Q' then (0x00E8_D64D)
+        case 'R' then (0x01E8_FA51)
+        case 'S' then (0x00F8_383E)
+        case 'T' then (0x01F2_1084)
+        case 'U' then (0x0118_C62E)
+        case 'V' then (0x0118_C544)
+        case 'W' then (0x0118_D771)
+        case 'X' then (0x0115_1151)
+        case 'Y' then (0x0115_1084)
+        case 'Z' then (0x01F1_111F)
+        case ':' then (0x0002_0080)
+        case '-' then (0x0000_3800)
+        case '+' then (0x0002_3880)
+        case '%' then (0x019D_1173)
+        case '/' then (0x0011_1110)
+        case '.' then (0x0000_0004)
+        case '!' then (0x0042_1004)
+        case '?' then (0x00E8_9804)
+        case '(' then (0x0022_1082)
+        case ')' then (0x0082_1088)
+        case ',' then (0x0000_0088)
+        case '>' then (0x0082_0888)
+        case '\'' then (0x0042_0000)
         else (0)
 )
 
@@ -130,12 +132,40 @@ export def Framebuffer = class (
         this.fillRect(x * this.scale, y * this.scale, w * this.scale, h * this.scale, colorIdx)
     )
 
-    # Bresenham 2D line for automap rendering (clipped to [0..width) x [0..clipH))
-    def drawLine = fn mut (x0In: int, y0In: int, x1In: int, y1In: int, clipH: int, colorIdx: int): void -> (
-        var x0 = x0In
-        var y0 = y0In
-        def x1 = x1In
-        def y1 = y1In
+    # Liang-Barsky clipped Bresenham 2D line for automap rendering ([0..width) x [0..clipH))
+    def drawLine = fn mut (x0In: int, y0In: int, x1In: int, y1In: int, clipHIn: int, colorIdx: int): void -> (
+        def clipH = tables.clampInt(clipHIn, 0, this.height)
+        if clipH <= 0 or this.width <= 0 then (return)
+        def maxX = 1.0 * (this.width - 1)
+        def maxY = 1.0 * (clipH - 1)
+        def fx0 = 1.0 * x0In
+        def fy0 = 1.0 * y0In
+        def dfx = 1.0 * (x1In - x0In)
+        def dfy = 1.0 * (y1In - y0In)
+        var t0 = 0.0
+        var t1 = 1.0
+        var edge = 0
+        while edge < 4 do (
+            def p = if edge == 0 then (-dfx) else if edge == 1 then (dfx) else if edge == 2 then (-dfy) else (dfy)
+            def q = if edge == 0 then (fx0) else if edge == 1 then (maxX - fx0) else if edge == 2 then (fy0) else (maxY - fy0)
+            if p == 0.0 then (
+                if q < 0.0 then (return)
+            ) else (
+                def r = q / p
+                if p < 0.0 then (
+                    if r > t1 then (return)
+                    if r > t0 then (t0 = r)
+                ) else (
+                    if r < t0 then (return)
+                    if r < t1 then (t1 = r)
+                )
+            )
+            edge += 1
+        )
+        var x0 = tables.clampInt(int(fx0 + t0 * dfx), 0, this.width - 1)
+        var y0 = tables.clampInt(int(fy0 + t0 * dfy), 0, clipH - 1)
+        def x1 = tables.clampInt(int(fx0 + t1 * dfx), 0, this.width - 1)
+        def y1 = tables.clampInt(int(fy0 + t1 * dfy), 0, clipH - 1)
         def dx = if x1 >= x0 then (x1 - x0) else (x0 - x1)
         def sx = if x0 < x1 then (1) else (-1)
         def dy = -(if y1 >= y0 then (y1 - y0) else (y0 - y1))
@@ -143,11 +173,9 @@ export def Framebuffer = class (
         var err = dx + dy
         def b = tables.toByte(colorIdx)
         var steps = 0
-        def maxSteps = this.width + this.height + 16
+        def maxSteps = this.width + clipH + 16
         while steps < maxSteps do (
-            if x0 >= 0 and x0 < this.width and y0 >= 0 and y0 < clipH then (
-                this.pixels.set(y0 * this.width + x0, b)
-            )
+            this.pixels.set(y0 * this.width + x0, b)
             if x0 == x1 and y0 == y1 then (break)
             def e2 = err * 2
             if e2 >= dy then (

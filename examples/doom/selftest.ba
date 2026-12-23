@@ -221,7 +221,44 @@ def runSyntheticSuite = fn io (): void -> (
     check(g.quickload(0), "Expected quickload slot 0 to succeed")
     check(g.player.x == savedX and g.player.kills == savedKills, "Expected quickload to restore position & kills")
 
-    # 7. Automap & Menu rendering
+    # 7. Automap (including zoomed long off-screen line clipping) & Menu rendering
+    g.frame.clear(0)
+    g.frame.drawLine(-2000, 80, 2000, 80, 168, 176)
+    check(
+        (int(g.frame.pixels.get(80 * 320 + 160)) & 255) == 176,
+        "Expected Liang-Barsky clipped drawLine to render across viewport center"
+    )
+    # Verify fallback bitmap font renders '>' and '\'' (non-blank) and malformed WADs are rejected
+    g.frame.clear(0)
+    g.frame.drawText320(res, ">'", 10, 10, 176)
+    var glyphLit = 0
+    var gy = 10
+    while gy < 17 do (
+        var gx = 10
+        while gx < 24 do (
+            if (int(g.frame.pixels.get(gy * 320 + gx)) & 255) == 176 then (glyphLit += 1)
+            gx += 1
+        )
+        gy += 1
+    )
+    check(glyphLit >= 7, "Expected fallback font '>' and '\\'' to light >= 7 pixels, got " + glyphLit)
+    def badPatch = assets.decodePatch(array of byte (4), 0, 4)
+    check(int(badPatch.pixels.get(0)) == -1, "Expected malformed decodePatch fallback to be transparent (-1)")
+    def badWad = array of byte (12)
+    badWad.set(0, byte(73))
+    badWad.set(1, byte(87))
+    badWad.set(2, byte(65))
+    badWad.set(3, byte(68))
+    badWad.set(7, byte(16))  # numLumps = 0x1000_0000 (overflows numLumps * 16 in 32-bit int)
+    badWad.set(8, byte(12))
+    var rejectedOverflow = false
+    try (
+        def _ = wad.WadArchive.parse(freeze(move(badWad)))
+    ) catch _: exception (
+        rejectedOverflow = true
+    )
+    check(rejectedOverflow, "Expected WadArchive.parse to reject 32-bit int-overflow numLumps")
+
     g.handleKey(game.KEY_TAB, true)
     g.tickOne()
     g.handleKey(game.KEY_TAB, false)
