@@ -36,6 +36,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
+env:
+  # GitHub runners are isolated VMs; override .mvn/maven.config so actions/setup-java
+  # (cache: maven) caches newly downloaded dependencies in ~/.m2/repository and reactor
+  # staging continues to read/write ~/.m2/repository/org/babblelang.
+  MAVEN_ARGS: '-Dmaven.repo.local=${user.home}/.m2/repository -Dmaven.repo.local.tail='
+
 jobs:
   changes:
     name: Detect Changes

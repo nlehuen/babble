@@ -15,7 +15,7 @@ Follow [`docs/design/03-in-progress/bip032_the-great-escape.md`](../../../docs/d
 ## Pre-flight
 
 1. Sync fresh `origin/master` and create `bip032-round-<N>` (never work on `master`).
-2. Build once (`mvn -q install -DskipTests -Dspotless.check.skip=true`) and start `-crib` (`java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar --host 127.0.0.1 --port 7331 --workers 2`). If another concurrent worktree already holds port `7331`, pick a dedicated `--port` (e.g., `7339`) and confirm `GET /health`'s `"root"` matches `pwd`; if concurrent `mvn install` runs clobber `~/.m2`, isolate Maven with `BABBLE_CI_M2` / `-Dmaven.repo.local`.
+2. Build once (`mvn -q install -DskipTests -Dspotless.check.skip=true`) and start `-crib` (`java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar --host 127.0.0.1 --port 7331 --workers 2`). Maven writes are isolated per worktree by `.mvn/maven.config` (`.m2/repository` head + `~/.m2/repository` read-only tail). If another concurrent worktree already holds port `7331`, pick a dedicated `--port` (e.g., `7339`) and confirm `GET /health`'s `"root"` matches `pwd`.
 3. Review existing `babble-tests/src/test/batest/jailbreaks/` and recent `babble-tests/src/test/batest/soundness/` suites so Stage 1 skips known or tracked design trade-offs.
 
 ## Stage 1: Adversarial Discovery (Offense)

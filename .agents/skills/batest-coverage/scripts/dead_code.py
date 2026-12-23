@@ -34,7 +34,19 @@ from pathlib import Path
 
 PROGUARD = "com.guardsquare:proguard-base:7.6.1"
 OUT = Path("target/dead-code")
-M2 = Path(os.environ.get("M2_REPO", Path.home() / ".m2/repository"))
+M2_REPOS = (
+    [Path(os.environ["M2_REPO"])]
+    if "M2_REPO" in os.environ
+    else [Path(".m2/repository"), Path.home() / ".m2/repository"]
+)
+
+
+def find_m2_file(rel):
+    for repo in M2_REPOS:
+        candidate = repo / rel
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def die(message):
@@ -44,12 +56,19 @@ def die(message):
 
 def proguard_classpath():
     """ProGuard and its dependencies, fetched into the local Maven repository if needed."""
-    pom = M2 / "com/guardsquare/proguard-base/7.6.1/proguard-base-7.6.1.pom"
-    if not pom.is_file():
+    pom_rel = "com/guardsquare/proguard-base/7.6.1/proguard-base-7.6.1.pom"
+    pom = find_m2_file(pom_rel)
+    if pom is None:
         subprocess.run(
             ["mvn", "-B", "-q", "dependency:get", f"-Dartifact={PROGUARD}"], check=True
         )
-    jars = [M2 / "com/guardsquare/proguard-base/7.6.1/proguard-base-7.6.1.jar"]
+        pom = find_m2_file(pom_rel)
+        if pom is None:
+            die(f"ProGuard POM not found after dependency:get: {pom_rel}")
+    main_jar = find_m2_file("com/guardsquare/proguard-base/7.6.1/proguard-base-7.6.1.jar")
+    if main_jar is None:
+        die("ProGuard JAR not found in local Maven repository")
+    jars = [main_jar]
     deps = re.findall(
         r"<groupId>([^<]+)</groupId>\s*<artifactId>([^<]+)</artifactId>\s*<version>([^<]+)</version>",
         pom.read_text(),
@@ -57,8 +76,8 @@ def proguard_classpath():
     for group, artifact, version in deps:
         if artifact == "proguard-base":
             continue
-        jar = M2 / group.replace(".", "/") / artifact / version / f"{artifact}-{version}.jar"
-        if jar.is_file():
+        jar = find_m2_file(f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.jar")
+        if jar is not None:
             jars.append(jar)
     return os.pathsep.join(str(j) for j in jars)
 

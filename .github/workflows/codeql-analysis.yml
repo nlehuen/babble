@@ -27,6 +27,11 @@ on:
     - cron: '27 23 * * 1'
   workflow_dispatch:
 
+env:
+  # GitHub runners are isolated VMs; override .mvn/maven.config so actions/setup-java
+  # (cache: maven) caches dependencies in ~/.m2/repository.
+  MAVEN_ARGS: '-Dmaven.repo.local=${user.home}/.m2/repository -Dmaven.repo.local.tail='
+
 jobs:
   analyze:
     name: Analyze

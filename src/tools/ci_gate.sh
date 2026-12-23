@@ -688,10 +688,10 @@ if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
             "${REPO_ROOT}/src/tools"
     fi
 
-    mkdir -p "${HOME}/.m2"
+    mkdir -p "${HOME}/.m2/repository"
     VOL_FLAGS=(
         -v "${REPO_ROOT}:/work:z"
-        -v "${HOME}/.m2:/m2:z"
+        -v "${HOME}/.m2:/m2:ro,z"
     )
     # Support git worktrees whose .git file points to an external common git dir.
     GIT_COMMON_DIR="$(git -C "${REPO_ROOT}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
@@ -706,7 +706,7 @@ if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
         -w /work
         -e HOME=/tmp
         -e BABBLE_CI_IN_CONTAINER=1
-        -e BABBLE_CI_M2=/m2/repository
+        -e BABBLE_CI_M2_TAIL=/m2/repository
     )
     if [[ "${RUNTIME}" == "podman" ]]; then
         RUNTIME_FLAGS+=(--userns=keep-id)
@@ -733,7 +733,12 @@ if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
     exit "${CONTAINER_RC}"
 fi
 
-# Maven common args (support custom repo mount inside container).
+# Maven common args. Worktree isolation (.m2/repository head + ~/.m2/repository read-only tail)
+# comes from .mvn/maven.config; inside the container HOME=/tmp so BABBLE_CI_M2_TAIL points
+# Maven (including nested plugin-IT and dogfood builds) at the read-only host cache mount.
+if [[ -n "${BABBLE_CI_M2_TAIL:-}" ]]; then
+    export MAVEN_ARGS="${MAVEN_ARGS:+${MAVEN_ARGS} }-Dmaven.repo.local.tail=${BABBLE_CI_M2_TAIL}"
+fi
 MVN_BASE=(mvn -B --file pom.xml)
 if [[ -n "${BABBLE_CI_M2:-}" ]]; then
     MVN_BASE+=(-Dmaven.repo.local="${BABBLE_CI_M2}")

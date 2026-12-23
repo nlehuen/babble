@@ -68,7 +68,7 @@ When writing a bytecode/reflection or Java-API test, **keep it strictly focused 
 - **Determinism**: never depend on default `ClassName@<identityHash>`, wall-clock timestamps, unordered `HashMap`/`HashSet` iteration order, host paths, or unsynchronized parallel races.
 - **Cross-JDK parity**: CI runs JDK 25 LTS (`release 25`) plus a JDK 27 GA canary. Avoid depending on JDK-version-specific reflective messages outside normalized patterns.
 - **No concurrent Maven runs on one workspace**: never run two `mvn` commands simultaneously against the same `target/` directory.
-- **Concurrent worktree isolation**: parallel git worktrees share `~/.m2/repository` (`org.babblelang:*:1.0-SNAPSHOT`) and default `-crib` port `7331`. When running alongside other active worktrees, isolate Maven with `BABBLE_CI_M2` / `-Dmaven.repo.local` and pass a dedicated `--port` / `CRIB_URL` to `-crib` (verifying `GET /health`'s `root` matches `pwd`).
+- **Concurrent worktree isolation**: `.mvn/maven.config` automatically isolates Maven writes into each worktree's `.m2/repository` while reading external dependencies from `~/.m2/repository` as a read-only tail (`maven.repo.local.tail`). Default `-crib` port `7331` is still host-global: when running alongside other active worktrees, pass a dedicated `--port` / `CRIB_URL` to `-crib` (verifying `GET /health`'s `root` matches `pwd`).
 
 ## Fast inner loop vs full verification
 
