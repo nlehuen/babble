@@ -285,6 +285,7 @@ export def DoomGame = class (
         this.player.sectorId = loaded.sectorIdAt(loaded.startX, loaded.startY)
         def sec = loaded.sectors.get(this.player.sectorId)
         this.player.z = sec.floorH
+        this.player.floorZ = sec.floorH
         this.player.viewHeight = t.PLAYER_VIEW_HEIGHT
         this.player.viewZ = this.player.z + t.PLAYER_VIEW_HEIGHT
         this.player.vx = 0.0
@@ -340,7 +341,7 @@ export def DoomGame = class (
     def quicksave = fn mut shared io (slot: int): bool -> (
         def lv = this.level
         if lv == null then (return false)
-        def payload = save.encodeSave(lv, this.player, this.skill)
+        def payload = save.encodeSave(lv, this.player, this.specials, this.rng, this.skill)
         def ok = this.host.saveSlot(slot, lv.name + " HP:" + this.player.health, payload)
         if ok != 0 then (
             this.player.setMessage("GAME SAVED (SLOT " + slot + ")")
@@ -365,14 +366,22 @@ export def DoomGame = class (
             this.player.setMessage("CORRUPT SAVE DATA")
             return false
         )
+        if this.archive.findIndex("E" + hdr.episode + "M" + hdr.mapNum) < 0 then (
+            this.player.setMessage("SAVE MAP NOT IN THIS WAD")
+            return false
+        )
         this.currentEpisode = hdr.episode
         this.currentMap = hdr.mapNum
         this.skill = skillFromInt(hdr.skillNum)
         this.loadCurrentMap()
-        def ok = save.applySave(data, this.level!, this.player)
+        def ok = save.applySave(data, this.level!, this.player, this.specials, this.rng)
         if ok then (
             this.screen = t.GameScreen.PLAYING
             this.menuOpen = false
+            this.automapOpen = false
+            this.frame.wiping = false
+            this.accumMs = 0.0
+            this.input.clearAll()
             this.player.setMessage("GAME LOADED (SLOT " + slot + ")")
             this.audio.playSound("DSSWTCHN", this.player.x, this.player.y, true)
             this.audio.flush(this.res, this.host, this.player.x, this.player.y, this.player.angle)
@@ -470,7 +479,8 @@ export def DoomGame = class (
                         this.startNewGame(this.currentEpisode, this.currentMap, this.skill, true)
                     ) else (
                         lv.levelTics += 1
-                        this.specials.tick(lv, this.player, this.rng, this.audio)
+                        def dmgHandler = combat.CombatDamageHandler(this.skill)
+                        this.specials.tick(lv, this.player, this.rng, dmgHandler, this.audio)
                         phys.tickPlayer(
                             lv,
                             this.res,
@@ -479,6 +489,8 @@ export def DoomGame = class (
                             this.specials,
                             this.skill,
                             this.config.mouseSensitivity,
+                            dmgHandler,
+                            this.rng,
                             this.audio
                         )
                         combat.tickWeapons(lv, this.res, this.player, this.input, this.specials, this.skill, this.rng, this.audio)

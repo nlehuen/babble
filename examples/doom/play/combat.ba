@@ -8,52 +8,57 @@ def m = import("map.ba")
 def spec = import("specials.ba")
 def phys = import("physics.ba")
 
-# Propagate gunshot alert noise across connected open sectors (respects ML_SOUNDBLOCK)
+# Propagate gunshot alert noise across connected open sectors (0-1 BFS respecting 2-line ML_SOUNDBLOCK)
 def alertMonsters = fn (level: mut m.DoomMap, player: t.Player): void -> (
     def startSec = level.sectors.get(player.sectorId)
     startSec.soundAlertTick = level.levelTics
     startSec.soundAlertX = player.x
     startSec.soundAlertY = player.y
 
-    # 2-hop BFS across open 2-sided linedefs (respects 2-line ML_SOUNDBLOCK attenuation)
     def qSec = list of int ()
     def qBlocks = list of int ()
-    def visited = set of int ()
+    def bestBlocks = map of (int, int) ()
     qSec.add(player.sectorId)
     qBlocks.add(0)
-    visited.add(player.sectorId)
+    bestBlocks.put(player.sectorId, 0)
     var head = 0
-    while head < qSec.size() and head < 256 do (
+    while head < qSec.size() and head < 512 do (
         def sid = qSec.get(head)
         def blocks = qBlocks.get(head)
         head += 1
-        def lines = level.sectorLines.get(sid)
-        var i = 0
-        while i < lines.size() do (
-            def ld = level.linedefs.get(lines.get(i))
-            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
-                def rs = level.sidedefs.get(ld.rightSide).sectorId
-                def ls = level.sidedefs.get(ld.leftSide).sectorId
-                def other = if rs == sid then (ls) else (rs)
-                if other != sid and other not in visited then (
-                    def s1 = level.sectors.get(sid)
-                    def s2 = level.sectors.get(other)
-                    def openTop = if s1.ceilH < s2.ceilH then (s1.ceilH) else (s2.ceilH)
-                    def openBot = if s1.floorH > s2.floorH then (s1.floorH) else (s2.floorH)
-                    if openTop > openBot then (
-                        def nb = blocks + (if (ld.flags & t.ML_SOUNDBLOCK) != 0 then (1) else (0))
-                        if nb < 2 then (
-                            visited.add(other)
-                            s2.soundAlertTick = level.levelTics
-                            s2.soundAlertX = player.x
-                            s2.soundAlertY = player.y
-                            qSec.add(other)
-                            qBlocks.add(nb)
+        def bestCur = bestBlocks.get(sid)
+        if bestCur == null or blocks <= bestCur then (
+            def lines = level.sectorLines.get(sid)
+            var i = 0
+            while i < lines.size() do (
+                def ld = level.linedefs.get(lines.get(i))
+                if ld.rightSide >= 0 and ld.leftSide >= 0 then (
+                    def rs = level.sidedefs.get(ld.rightSide).sectorId
+                    def ls = level.sidedefs.get(ld.leftSide).sectorId
+                    def other = if rs == sid then (ls) else (rs)
+                    if other != sid then (
+                        def s1 = level.sectors.get(sid)
+                        def s2 = level.sectors.get(other)
+                        def openTop = if s1.ceilH < s2.ceilH then (s1.ceilH) else (s2.ceilH)
+                        def openBot = if s1.floorH > s2.floorH then (s1.floorH) else (s2.floorH)
+                        if openTop > openBot then (
+                            def nb = blocks + (if (ld.flags & t.ML_SOUNDBLOCK) != 0 then (1) else (0))
+                            if nb < 2 then (
+                                def prevBest = bestBlocks.get(other)
+                                if prevBest == null or nb < prevBest then (
+                                    bestBlocks.put(other, nb)
+                                    s2.soundAlertTick = level.levelTics
+                                    s2.soundAlertX = player.x
+                                    s2.soundAlertY = player.y
+                                    qSec.add(other)
+                                    qBlocks.add(nb)
+                                )
+                            )
                         )
                     )
                 )
+                i += 1
             )
-            i += 1
         )
     )
     null
@@ -149,27 +154,31 @@ def applySplashDamage = fn (
     player: mut t.Player,
     cx: double,
     cy: double,
+    cz: double,
     radius: double,
     attackerId: int,
+    damageOwner: bool,
     skill: t.Skill,
     rng: mut tables.DoomRng,
     sfx: mut t.SoundSink
 ): void -> (
-    # Damage player if within radius
-    def pDist = tables.dist2d(cx, cy, player.x, player.y)
-    if pDist < radius and level.checkSight(cx, cy, player.z + 24.0, player.x, player.y, player.z + 28.0) then (
-        def dmg = int(radius - pDist)
-        if dmg > 0 then (
-            phys.damagePlayer(player, dmg, skill, sfx)
+    # Damage player if within radius (skip self-damage for BFG when attackerId == 0 and not damageOwner)
+    if attackerId != 0 or damageOwner then (
+        def pDist = tables.dist2d(cx, cy, player.x, player.y)
+        if pDist < radius and level.checkSight(cx, cy, cz, player.x, player.y, player.z + 28.0) then (
+            def dmg = int(radius - pDist)
+            if dmg > 0 then (
+                phys.damagePlayer(player, dmg, skill, sfx)
+            )
         )
     )
-    # Damage nearby shootable mobjs
+    # Damage nearby shootable mobjs with 3D line-of-sight check
     var i = 0
     while i < level.mobjs.size() do (
         def obj = level.mobjs.get(i)
         if not obj.removed and obj.shootable and obj.alive then (
             def d = tables.dist2d(cx, cy, obj.x, obj.y)
-            if d < radius then (
+            if d < radius and level.checkSight(cx, cy, cz, obj.x, obj.y, obj.z + obj.height * 0.5) then (
                 def dmg = int(radius - d)
                 if dmg > 0 then (
                     damageMobj(level, player, i, dmg, attackerId, cx, cy, skill, rng, sfx)
@@ -224,7 +233,7 @@ export def damageMobj = fn (
             target.fullBright = true
             target.ttl = 25
             target.ttlTotal = 25
-            applySplashDamage(level, player, target.x, target.y, 128.0, attackerId, skill, rng, sfx)
+            applySplashDamage(level, player, target.x, target.y, target.z + 24.0, 128.0, attackerId, true, skill, rng, sfx)
             return
         )
         target.frameChar = deathStartFrameFor(target.kind)
@@ -261,7 +270,32 @@ export def damageMobj = fn (
     null
 )
 
-# Cast a hitscan bullet / melee ray; damages first shootable target or triggers gunshot switch
+# Bridge allowing specials (crushers, player telefrag) to route through full combat/player damage
+export def CombatDamageHandler = class (
+    def skill: t.Skill
+) implements spec.DamageHandler (
+    def hitPlayer = fn (player: mut t.Player, rawDmg: int, sfx: mut t.SoundSink): void -> (
+        phys.damagePlayer(player, rawDmg, this.skill, sfx)
+        null
+    )
+
+    def hitMobj = fn (
+        level: mut m.DoomMap,
+        player: mut t.Player,
+        targetIdx: int,
+        dmg: int,
+        attackerId: int,
+        srcX: double,
+        srcY: double,
+        rng: mut tables.DoomRng,
+        sfx: mut t.SoundSink
+    ): void -> (
+        damageMobj(level, player, targetIdx, dmg, attackerId, srcX, srcY, this.skill, rng, sfx)
+        null
+    )
+)
+
+# Cast a hitscan bullet / melee ray with vertical auto-aim slope; damages first shootable target or triggers gunshot switch
 def fireHitscan = fn (
     level: mut m.DoomMap,
     res: assets.Assets,
@@ -278,8 +312,51 @@ def fireHitscan = fn (
     rng: mut tables.DoomRng,
     sfx: mut t.SoundSink
 ): void -> (
-    def rdx = math.cos(angle) * maxRange
-    def rdy = math.sin(angle) * maxRange
+    def dirX = math.cos(angle)
+    def dirY = math.sin(angle)
+    def rdx = dirX * maxRange
+    def rdy = dirY * maxRange
+
+    # 1. Pre-aim vertical slope toward nearest visible shootable target along the horizontal ray
+    var aimSlope = 0.0
+    var bestAimDist = maxRange
+    if attackerId > 0 and not player.dead then (
+        def px = player.x - ox
+        def py = player.y - oy
+        def proj = px * dirX + py * dirY
+        if proj > 1.0 and proj < bestAimDist then (
+            def perp = math.abs(px * (-dirY) + py * dirX)
+            if perp <= t.PLAYER_RADIUS + 4.0 then (
+                def tz = player.z + 28.0
+                if level.checkSight(ox, oy, oz, player.x, player.y, tz) then (
+                    bestAimDist = proj
+                    aimSlope = (tz - oz) / proj
+                )
+            )
+        )
+    )
+    var ai = 0
+    while ai < level.mobjs.size() do (
+        def obj = level.mobjs.get(ai)
+        if not obj.removed and obj.shootable and obj.alive and obj.id != attackerId then (
+            def px = obj.x - ox
+            def py = obj.y - oy
+            def proj = px * dirX + py * dirY
+            if proj > 1.0 and proj < bestAimDist then (
+                def perp = math.abs(px * (-dirY) + py * dirX)
+                if perp <= obj.radius + 4.0 then (
+                    def tz = obj.z + obj.height * 0.5
+                    def dz = tz - oz
+                    if math.abs(dz) < proj * 0.65 + 48.0 and level.checkSight(ox, oy, oz, obj.x, obj.y, tz) then (
+                        bestAimDist = proj
+                        aimSlope = dz / proj
+                    )
+                )
+            )
+        )
+        ai += 1
+    )
+
     def x2 = ox + rdx
     def y2 = oy + rdy
     def minX = if ox < x2 then (ox) else (x2)
@@ -287,9 +364,12 @@ def fireHitscan = fn (
     def minY = if oy < y2 then (oy) else (y2)
     def maxY = if oy > y2 then (oy) else (y2)
 
-    # 1. Nearest blocking linedef hit
+    # 2. Nearest blocking linedef hit along the sloped ray z(t) = oz + aimSlope * maxRange * t
+    # Also track nearest G1/GR gunshot switch even if on an open 2-sided linedef
     var wallT = 1.0
     var hitLineIdx = -1
+    var gunSwitchT = 1.0
+    var gunSwitchLine = -1
     def c0 = level.blockCol(minX)
     def c1 = level.blockCol(maxX)
     def r0 = level.blockRow(minY)
@@ -305,7 +385,11 @@ def fireHitscan = fn (
                 def ld = level.linedefs.get(lid)
                 def hitT = tables.intersectSegments(ox, oy, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
                 if hitT > 0.0001 and hitT < wallT then (
-                    if ld.leftSide < 0 then (
+                    if attackerId == 0 and (ld.special == 24 or ld.special == 46 or ld.special == 47) and hitT < gunSwitchT then (
+                        gunSwitchT = hitT
+                        gunSwitchLine = lid
+                    )
+                    if ld.rightSide < 0 or ld.leftSide < 0 then (
                         wallT = hitT
                         hitLineIdx = lid
                     ) else (
@@ -313,7 +397,8 @@ def fireHitscan = fn (
                         def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
                         def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
                         def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
-                        if openTop <= openBot or oz > openTop or oz < openBot then (
+                        def zAtHit = oz + aimSlope * maxRange * hitT
+                        if openTop <= openBot or zAtHit > openTop or zAtHit < openBot then (
                             wallT = hitT
                             hitLineIdx = lid
                         )
@@ -326,12 +411,10 @@ def fireHitscan = fn (
         row += 1
     )
 
-    # 2. Nearest shootable actor along [0, wallT)
+    # 3. Nearest shootable actor along [0, wallT)
     var bestActorT = wallT
     var hitPlayer = false
     var hitMobjIdx = -1
-    def dirX = math.cos(angle)
-    def dirY = math.sin(angle)
 
     if attackerId > 0 and not player.dead then (
         def px = player.x - ox
@@ -340,8 +423,11 @@ def fireHitscan = fn (
         if proj > 0.0 and proj < maxRange * bestActorT then (
             def perp = math.abs(px * (-dirY) + py * dirX)
             if perp <= t.PLAYER_RADIUS + 4.0 then (
-                bestActorT = proj / maxRange
-                hitPlayer = true
+                def zAtP = oz + aimSlope * proj
+                if zAtP >= player.z - 8.0 and zAtP <= player.z + t.PLAYER_HEIGHT + 8.0 then (
+                    bestActorT = proj / maxRange
+                    hitPlayer = true
+                )
             )
         )
     )
@@ -356,9 +442,8 @@ def fireHitscan = fn (
             if proj > 0.0 and proj < maxRange * bestActorT then (
                 def perp = math.abs(px * (-dirY) + py * dirX)
                 if perp <= obj.radius + 4.0 then (
-                    # Vertical auto-aim tolerance
-                    def dz = (obj.z + obj.height * 0.5) - oz
-                    if math.abs(dz) < proj * 0.65 + 48.0 then (
+                    def zAtO = oz + aimSlope * proj
+                    if zAtO >= obj.z - 8.0 and zAtO <= obj.z + obj.height + 8.0 then (
                         bestActorT = proj / maxRange
                         hitMobjIdx = mi
                         hitPlayer = false
@@ -367,6 +452,10 @@ def fireHitscan = fn (
             )
         )
         mi += 1
+    )
+
+    if attackerId == 0 and gunSwitchLine >= 0 and gunSwitchT <= bestActorT then (
+        specials.shootLine(level, res, gunSwitchLine, sfx)
     )
 
     if hitPlayer then (
@@ -379,20 +468,25 @@ def fireHitscan = fn (
         damageMobj(level, player, hitMobjIdx, damage, attackerId, ox, oy, skill, rng, sfx)
         spawnPuff(level, ox + rdx * bestActorT, oy + rdy * bestActorT, targetZ, isBlood)
     ) else if hitLineIdx >= 0 then (
-        if attackerId == 0 and level.linedefs.get(hitLineIdx).special != 0 then (
-            specials.shootLine(level, res, hitLineIdx, sfx)
-        )
-        def hx = ox + rdx * (wallT - 0.01)
-        def hy = oy + rdy * (wallT - 0.01)
-        spawnPuff(level, hx, hy, oz, false)
+        def pullBack = math.max(0.0, wallT - 2.0 / maxRange)
+        def hx = ox + rdx * pullBack
+        def hy = oy + rdy * pullBack
+        def hz = oz + aimSlope * maxRange * pullBack
+        spawnPuff(level, hx, hy, hz, false)
     )
     null
+)
+
+def AimResult = record (
+    targetZ: double,
+    targetDist: double
 )
 
 def spawnProjectile = fn (
     level: mut m.DoomMap,
     kind: t.MobjKind,
     ownerId: int,
+    ownerKind: t.MobjKind,
     ox: double,
     oy: double,
     oz: double,
@@ -403,7 +497,8 @@ def spawnProjectile = fn (
     damage: int,
     spritePrefix: string
 ): void -> (
-    def proj = level.spawnMobj(kind, 0, ox + math.cos(angle) * 18.0, oy + math.sin(angle) * 18.0, oz, angle, 11.0, 8.0, 1, spritePrefix, 'A')
+    # Spawn at shooter origin (sub-stepped missile loop safely advances from origin without wall skipping)
+    def proj = level.spawnMobj(kind, 0, ox, oy, oz, angle, 11.0, 8.0, 1, spritePrefix, 'A')
     proj.vx = math.cos(angle) * speed
     proj.vy = math.sin(angle) * speed
     proj.vz = if targetDist > 1.0 then (((targetZ - oz) / targetDist) * speed) else (0.0)
@@ -411,6 +506,7 @@ def spawnProjectile = fn (
     proj.flying = true
     proj.fullBright = true
     proj.ownerId = ownerId
+    proj.ownerKind = ownerKind
     proj.damage = damage
     proj.ttl = 210
     null
@@ -445,10 +541,12 @@ def consumeAmmo = fn (player: mut t.Player, w: t.WeaponKind): bool -> (
     true
 )
 
-# Find best auto-aim target height along player's aim cone for projectiles
-def autoAimTargetZ = fn (level: m.DoomMap, player: t.Player): double -> (
+# Find best visible auto-aim target height & distance along player's aim cone for projectiles
+def autoAimTarget = fn (level: m.DoomMap, player: t.Player): AimResult -> (
+    def oz = player.z + 32.0
     var bestDist = 2048.0
-    var bestZ = player.z + 32.0
+    var bestZ = oz
+    var found = false
     var i = 0
     while i < level.mobjs.size() do (
         def obj = level.mobjs.get(i)
@@ -457,14 +555,18 @@ def autoAimTargetZ = fn (level: m.DoomMap, player: t.Player): double -> (
             if d > 8.0 and d < bestDist then (
                 def ang = math.atan2(obj.y - player.y, obj.x - player.x)
                 if math.abs(tables.angleDiff(player.angle, ang)) < 0.14 then (
-                    bestDist = d
-                    bestZ = obj.z + obj.height * 0.5
+                    def tz = obj.z + obj.height * 0.5
+                    if level.checkSight(player.x, player.y, oz, obj.x, obj.y, tz) then (
+                        bestDist = d
+                        bestZ = tz
+                        found = true
+                    )
                 )
             )
         )
         i += 1
     )
-    bestZ
+    AimResult(bestZ, if found then (bestDist) else (512.0))
 )
 
 # Fire the player's currently equipped weapon
@@ -542,8 +644,8 @@ def firePlayerWeapon = fn (
             player.muzzleFlashTics = 12
             alertMonsters(level, player)
             sfx.playSound("DSRLAUNC", player.x, player.y, true)
-            def tz = autoAimTargetZ(level, player)
-            spawnProjectile(level, t.MobjKind.ROCKET_PROJ, 0, player.x, player.y, oz, player.angle, tz, 512.0, 20.0, 20, "MISL")
+            def aim = autoAimTarget(level, player)
+            spawnProjectile(level, t.MobjKind.ROCKET_PROJ, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 20.0, 20, "MISL")
         )
         case t.WeaponKind.PLASMA then (
             player.weaponTics = 4
@@ -551,17 +653,17 @@ def firePlayerWeapon = fn (
             player.muzzleFlashTics = 3
             alertMonsters(level, player)
             sfx.playSound("DSPLASMA", player.x, player.y, true)
-            def tz = autoAimTargetZ(level, player)
-            spawnProjectile(level, t.MobjKind.PLASMA_BALL, 0, player.x, player.y, oz, player.angle, tz, 512.0, 25.0, 20, "PLSS")
+            def aim = autoAimTarget(level, player)
+            spawnProjectile(level, t.MobjKind.PLASMA_BALL, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 25.0, 20, "PLSS")
         )
         case t.WeaponKind.BFG then (
             player.weaponTics = 36
             player.weaponTotalTics = 36
-            player.muzzleFlashTics = 10
+            player.muzzleFlashTics = 0
             alertMonsters(level, player)
             sfx.playSound("DSBFG", player.x, player.y, true)
-            def tz = autoAimTargetZ(level, player)
-            spawnProjectile(level, t.MobjKind.BFG_BALL, 0, player.x, player.y, oz, player.angle, tz, 512.0, 25.0, 100, "BFS1")
+            def aim = autoAimTarget(level, player)
+            spawnProjectile(level, t.MobjKind.BFG_BALL, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 25.0, 100, "BFS1")
         )
     player.refire += 1
     null
@@ -579,7 +681,10 @@ export def tickWeapons = fn (
     sfx: mut shared t.SoundSink
 ): void -> (
     if player.dead then (
-        if player.weaponY < 100.0 then (player.weaponY += 6.0)
+        player.weaponState = 0
+        player.weaponTics = 0
+        player.muzzleFlashTics = 0
+        if player.weaponY < 168.0 then (player.weaponY += 6.0)
         return
     )
 
@@ -610,7 +715,7 @@ export def tickWeapons = fn (
         ) else if req == 7 and player.weapons.get(6) then (
             desired = t.WeaponKind.BFG
         )
-        if desired != null and desired != player.curWeapon then (
+        if desired != null and desired != player.curWeapon and hasAmmoFor(player, desired) then (
             player.pendingWeapon = desired
         )
     )
@@ -643,6 +748,9 @@ export def tickWeapons = fn (
 
     if player.weaponState == 3 then (
         player.weaponTics -= 1
+        if player.curWeapon == t.WeaponKind.BFG and player.weaponTotalTics - player.weaponTics == 16 then (
+            player.muzzleFlashTics = 10
+        )
         if player.weaponTics <= 0 then (
             player.weaponState = 0
         ) else (
@@ -731,8 +839,8 @@ export def tickMobjs = fn (
             # Temporary effects (puffs, blood, exploding barrel, projectile explosions)
             if obj.ttl > 0 then (
                 obj.ttl -= 1
-                obj.z += obj.vz
                 if not obj.missile then (
+                    obj.z += obj.vz
                     tickTimedEffectFrame(obj)
                 )
                 if obj.ttl <= 0 then (
@@ -740,87 +848,106 @@ export def tickMobjs = fn (
                 )
             )
 
-            # Projectiles
+            # Projectiles (sub-stepped so speed-25 missiles never tunnel through walls/barrels)
             if obj.missile and not obj.removed then (
                 # Animate in-flight energy projectiles (A <-> B every 4 tics)
                 if obj.kind != t.MobjKind.ROCKET_PROJ then (
                     obj.frameChar = if ((level.levelTics >> 2) & 1) == 0 then ('A') else ('B')
                 )
-                def nx = obj.x + obj.vx
-                def ny = obj.y + obj.vy
-                def nz = obj.z + obj.vz
+                def spd = math.sqrt(obj.vx * obj.vx + obj.vy * obj.vy)
+                def subSteps = if spd > 10.0 then (int(math.ceil(spd / 10.0))) else (1)
+                def stepVx = obj.vx / subSteps
+                def stepVy = obj.vy / subSteps
+                def stepVz = obj.vz / subSteps
                 var hit = false
+                var st = 0
+                while st < subSteps and not hit do (
+                    def nx = obj.x + stepVx
+                    def ny = obj.y + stepVy
+                    def nz = obj.z + stepVz
 
-                # Check wall/floor/ceiling collision
-                def sec = level.sectorAt(nx, ny)
-                if nz <= sec.floorH or nz + obj.height >= sec.ceilH then (
-                    hit = true
-                ) else (
-                    def c0 = level.blockCol(nx - obj.radius)
-                    def c1 = level.blockCol(nx + obj.radius)
-                    def r0 = level.blockRow(ny - obj.radius)
-                    def r1 = level.blockRow(ny + obj.radius)
-                    var row = r0
-                    while row <= r1 and not hit do (
-                        var col = c0
-                        while col <= c1 and not hit do (
-                            def cell = level.getBlockLines(col, row)
-                            var li = 0
-                            while li < cell.size() do (
-                                def ld = level.linedefs.get(cell.get(li))
-                                if tables.pointToSegDistSq(nx, ny, ld.x1, ld.y1, ld.x2, ld.y2) < obj.radius * obj.radius then (
-                                    if ld.leftSide < 0 then (
-                                        hit = true
-                                        break
-                                    )
-                                    def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
-                                    def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
-                                    def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
-                                    def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
-                                    if nz < openBot or nz + obj.height > openTop then (
-                                        hit = true
-                                        break
-                                    )
-                                )
-                                li += 1
-                            )
-                            col += 1
-                        )
-                        row += 1
-                    )
-                )
-
-                # Check player impact
-                if not hit and obj.ownerId != 0 and not player.dead then (
-                    def reach = obj.radius + t.PLAYER_RADIUS
-                    if math.abs(nx - player.x) < reach and math.abs(ny - player.y) < reach and
-                        nz < player.z + t.PLAYER_HEIGHT and nz + obj.height > player.z then (
-                        def roll = ((rng.nextByte() % 8) + 1) * obj.damage
-                        phys.damagePlayer(player, roll, skill, sfx)
+                    # Check wall/floor/ceiling collision
+                    def sec = level.sectorAt(nx, ny)
+                    if nz <= sec.floorH or nz + obj.height >= sec.ceilH then (
                         hit = true
-                    )
-                )
-
-                # Check monster / barrel impact
-                if not hit then (
-                    var j = 0
-                    while j < level.mobjs.size() do (
-                        def other = level.mobjs.get(j)
-                        if not other.removed and other.shootable and other.alive and other.id != obj.ownerId then (
-                            def reach = obj.radius + other.radius
-                            if math.abs(nx - other.x) < reach and math.abs(ny - other.y) < reach and
-                                nz < other.z + other.height and nz + obj.height > other.z then (
-                                def roll = ((rng.nextByte() % 8) + 1) * obj.damage
-                                def ox = obj.x
-                                def oy = obj.y
-                                def owner = obj.ownerId
-                                damageMobj(level, player, j, roll, owner, ox, oy, skill, rng, sfx)
-                                hit = true
-                                break
+                    ) else (
+                        def c0 = level.blockCol(nx - obj.radius)
+                        def c1 = level.blockCol(nx + obj.radius)
+                        def r0 = level.blockRow(ny - obj.radius)
+                        def r1 = level.blockRow(ny + obj.radius)
+                        var row = r0
+                        while row <= r1 and not hit do (
+                            var col = c0
+                            while col <= c1 and not hit do (
+                                def cell = level.getBlockLines(col, row)
+                                var li = 0
+                                while li < cell.size() do (
+                                    def ld = level.linedefs.get(cell.get(li))
+                                    if tables.pointToSegDistSq(nx, ny, ld.x1, ld.y1, ld.x2, ld.y2) < obj.radius * obj.radius then (
+                                        if ld.rightSide < 0 or ld.leftSide < 0 then (
+                                            hit = true
+                                            break
+                                        )
+                                        def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
+                                        def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
+                                        def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
+                                        def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
+                                        if nz < openBot or nz + obj.height > openTop then (
+                                            hit = true
+                                            break
+                                        )
+                                    )
+                                    li += 1
+                                )
+                                col += 1
                             )
+                            row += 1
                         )
-                        j += 1
                     )
+
+                    # Check player impact
+                    if not hit and obj.ownerId != 0 and not player.dead then (
+                        def reach = obj.radius + t.PLAYER_RADIUS
+                        if math.abs(nx - player.x) < reach and math.abs(ny - player.y) < reach and
+                            nz < player.z + t.PLAYER_HEIGHT and nz + obj.height > player.z then (
+                            def roll = ((rng.nextByte() % 8) + 1) * obj.damage
+                            phys.damagePlayer(player, roll, skill, sfx)
+                            hit = true
+                        )
+                    )
+
+                    # Check monster / barrel impact (same-species monster projectiles deal 0 damage)
+                    if not hit then (
+                        var j = 0
+                        while j < level.mobjs.size() do (
+                            def other = level.mobjs.get(j)
+                            if not other.removed and other.shootable and other.alive and other.id != obj.ownerId then (
+                                def reach = obj.radius + other.radius
+                                if math.abs(nx - other.x) < reach and math.abs(ny - other.y) < reach and
+                                    nz < other.z + other.height and nz + obj.height > other.z then (
+                                    def sameSpecies = obj.ownerId > 0 and other.kind == obj.ownerKind
+                                    if not sameSpecies then (
+                                        def roll = ((rng.nextByte() % 8) + 1) * obj.damage
+                                        def ox = obj.x
+                                        def oy = obj.y
+                                        def owner = obj.ownerId
+                                        damageMobj(level, player, j, roll, owner, ox, oy, skill, rng, sfx)
+                                    )
+                                    hit = true
+                                    break
+                                )
+                            )
+                            j += 1
+                        )
+                    )
+
+                    if not hit then (
+                        obj.x = nx
+                        obj.y = ny
+                        obj.z = nz
+                        obj.sectorId = level.sectorIdAt(nx, ny)
+                    )
+                    st += 1
                 )
 
                 if hit then (
@@ -831,14 +958,14 @@ export def tickMobjs = fn (
                     obj.fullBright = true
                     if obj.kind == t.MobjKind.ROCKET_PROJ then (
                         sfx.playSound("DSRXPLOD", obj.x, obj.y, false)
-                        applySplashDamage(level, player, obj.x, obj.y, 128.0, obj.ownerId, skill, rng, sfx)
+                        applySplashDamage(level, player, obj.x, obj.y, obj.z + 4.0, 128.0, obj.ownerId, true, skill, rng, sfx)
                         obj.spritePrefix = "MISL"
                         obj.frameChar = 'B'
                         obj.ttl = 18
                         obj.ttlTotal = 18
                     ) else if obj.kind == t.MobjKind.BFG_BALL then (
                         sfx.playSound("DSRXPLOD", obj.x, obj.y, false)
-                        applySplashDamage(level, player, obj.x, obj.y, 192.0, obj.ownerId, skill, rng, sfx)
+                        applySplashDamage(level, player, obj.x, obj.y, obj.z + 4.0, 192.0, obj.ownerId, false, skill, rng, sfx)
                         obj.spritePrefix = "BFE1"
                         obj.frameChar = 'A'
                         obj.ttl = 24
@@ -855,11 +982,6 @@ export def tickMobjs = fn (
                         obj.ttl = 15
                         obj.ttlTotal = 15
                     )
-                ) else (
-                    obj.x = nx
-                    obj.y = ny
-                    obj.z = nz
-                    obj.sectorId = level.sectorIdAt(nx, ny)
                 )
             ) else if obj.monster and obj.alive and not obj.removed then (
                 tickMonster(level, res, player, i, specials, skill, rng, sfx)
@@ -891,6 +1013,15 @@ export def tickMobjs = fn (
                 )
             ) else if obj.alive and not obj.removed and not obj.monster and not obj.missile and obj.ttl < 0 then (
                 tickAmbientSprite(obj, level.levelTics)
+                # Keep ground pickups & dropped items following moving floors
+                if obj.kind == t.MobjKind.PICKUP or (obj.kind == t.MobjKind.BARREL and not obj.spawnCeiling) then (
+                    def sec = level.sectors.get(obj.sectorId)
+                    if obj.z > sec.floorH then (
+                        obj.z = math.max(sec.floorH, obj.z - 2.0)
+                    ) else (
+                        obj.z = sec.floorH
+                    )
+                )
             )
         )
         i += 1
@@ -909,19 +1040,56 @@ def tickMonster = fn (
     sfx: mut t.SoundSink
 ): void -> (
     def obj = level.mobjs.get(mobjIdx)
-    # Apply knockback velocity & friction
+    # Apply knockback / Lost Soul charge velocity & friction (respects player collision!)
     if math.abs(obj.vx) > 0.05 or math.abs(obj.vy) > 0.05 then (
         def nx = obj.x + obj.vx
         def ny = obj.y + obj.vy
-        def chk = phys.checkPosition(level, nx, ny, obj.z, obj.radius, obj.height, true, obj.id, false)
-        if chk.ok then (
-            obj.x = nx
-            obj.y = ny
-            if not obj.flying then (obj.z = chk.floorZ)
-            obj.sectorId = level.sectorIdAt(nx, ny)
+        def hitPlayer = not player.dead and
+            math.abs(nx - player.x) < (obj.radius + t.PLAYER_RADIUS) and
+            math.abs(ny - player.y) < (obj.radius + t.PLAYER_RADIUS) and
+            obj.z < player.z + t.PLAYER_HEIGHT and obj.z + obj.height > player.z
+        if hitPlayer then (
+            if obj.skullFly then (
+                phys.damagePlayer(player, ((rng.nextByte() % 8) + 1) * 3, skill, sfx)
+                obj.skullFly = false
+            )
+            obj.vx = 0.0
+            obj.vy = 0.0
+        ) else (
+            def chk = phys.checkPosition(level, nx, ny, obj.z, obj.radius, obj.height, true, obj.id, false)
+            if chk.ok then (
+                obj.x = nx
+                obj.y = ny
+                if not obj.flying then (obj.z = chk.floorZ)
+                obj.sectorId = level.sectorIdAt(nx, ny)
+                if not obj.skullFly then (
+                    obj.vx *= 0.75
+                    obj.vy *= 0.75
+                )
+            ) else (
+                if obj.skullFly then (
+                    # Check if Lost Soul slammed into another shootable mobj
+                    var ji = 0
+                    while ji < level.mobjs.size() do (
+                        def other = level.mobjs.get(ji)
+                        if not other.removed and other.shootable and other.alive and other.id != obj.id then (
+                            def reach = obj.radius + other.radius
+                            if math.abs(nx - other.x) < reach and math.abs(ny - other.y) < reach and
+                                obj.z < other.z + other.height and obj.z + obj.height > other.z then (
+                                damageMobj(level, player, ji, ((rng.nextByte() % 8) + 1) * 3, obj.id, obj.x, obj.y, skill, rng, sfx)
+                                break
+                            )
+                        )
+                        ji += 1
+                    )
+                    obj.skullFly = false
+                )
+                obj.vx = 0.0
+                obj.vy = 0.0
+            )
         )
-        obj.vx *= 0.75
-        obj.vy *= 0.75
+    ) else if obj.skullFly then (
+        obj.skullFly = false
     )
 
     if not obj.flying then (
@@ -970,11 +1138,24 @@ def tickMonster = fn (
             if player.dead then (return)
             def sec = level.sectors.get(obj.sectorId)
             def heard = (level.levelTics - sec.soundAlertTick) < 35
+            if heard then (
+                if not obj.ambush then (
+                    # Non-ambush monsters wake immediately on gunshots without needing LOS
+                    obj.targetId = 0
+                    obj.state = t.MonsterState.CHASE
+                    obj.stateTics = 4
+                    sfx.playSound(sightSoundFor(obj.kind), obj.x, obj.y, false)
+                    return
+                ) else (
+                    # Ambush monsters permanently latch 360-degree sight alertness
+                    obj.heardSound = true
+                )
+            )
             def dist = tables.dist2d(obj.x, obj.y, player.x, player.y)
             if dist < 1536.0 then (
                 def angToP = math.atan2(player.y - obj.y, player.x - obj.x)
-                def inFov = math.abs(tables.angleDiff(obj.angle, angToP)) < tables.HALF_PI or dist < 96.0 or (heard and not obj.ambush)
-                if (inFov or heard) and level.checkSight(obj.x, obj.y, obj.z + 32.0, player.x, player.y, player.z + 32.0) then (
+                def inFov = math.abs(tables.angleDiff(obj.angle, angToP)) < tables.HALF_PI or dist < 96.0 or obj.heardSound
+                if inFov and level.checkSight(obj.x, obj.y, obj.z + 32.0, player.x, player.y, player.z + 32.0) then (
                     obj.targetId = 0
                     obj.state = t.MonsterState.CHASE
                     obj.stateTics = 4
@@ -1073,30 +1254,55 @@ def tickMonster = fn (
                 obj.x = nx
                 obj.y = ny
                 if obj.flying then (
-                    if obj.z < tgtZ - 16.0 then (obj.z += 4.0) else if obj.z > tgtZ then (obj.z -= 4.0)
+                    var nz = obj.z
+                    if obj.z < tgtZ - 16.0 then (nz += 4.0) else if obj.z > tgtZ then (nz -= 4.0)
+                    def maxZ = math.max(chk.floorZ, chk.ceilZ - obj.height)
+                    obj.z = math.max(chk.floorZ, math.min(maxZ, nz))
                 ) else (
                     obj.z = chk.floorZ
                 )
                 obj.sectorId = level.sectorIdAt(nx, ny)
-                # Check monster walk-over lines (teleporters / doors)
-                def cell = level.getBlockLines(level.blockCol(nx), level.blockRow(ny))
-                var li = 0
-                while li < cell.size() do (
-                    def lid = cell.get(li)
-                    def ld = level.linedefs.get(lid)
-                    if ld.special != 0 and tables.intersectSegments(ox, oy, nx - ox, ny - oy, ld.x1, ld.y1, ld.dx, ld.dy) >= 0.0 then (
-                        specials.monsterCrossLine(level, mobjIdx, lid, sfx)
+                # Check monster walk-over lines across full (ox,oy)-(nx,ny) bbox with deduplication
+                def mMinX = if ox < nx then (ox) else (nx)
+                def mMaxX = if ox > nx then (ox) else (nx)
+                def mMinY = if oy < ny then (oy) else (ny)
+                def mMaxY = if oy > ny then (oy) else (ny)
+                def seenLines = set of int ()
+                var mr = level.blockRow(mMinY)
+                def mrEnd = level.blockRow(mMaxY)
+                while mr <= mrEnd do (
+                    var mc = level.blockCol(mMinX)
+                    def mcEnd = level.blockCol(mMaxX)
+                    while mc <= mcEnd do (
+                        def cell = level.getBlockLines(mc, mr)
+                        var li = 0
+                        while li < cell.size() do (
+                            def lid = cell.get(li)
+                            if lid not in seenLines then (
+                                seenLines.add(lid)
+                                def ld = level.linedefs.get(lid)
+                                if ld.special != 0 then (
+                                    def oldBack = tables.pointOnBackSide(ox, oy, ld.x1, ld.y1, ld.dx, ld.dy)
+                                    def newBack = tables.pointOnBackSide(nx, ny, ld.x1, ld.y1, ld.dx, ld.dy)
+                                    if oldBack != newBack and tables.intersectSegments(ox, oy, nx - ox, ny - oy, ld.x1, ld.y1, ld.dx, ld.dy) >= 0.0 then (
+                                        specials.monsterCrossLine(level, player, mobjIdx, lid, not oldBack, sfx)
+                                    )
+                                )
+                            )
+                            li += 1
+                        )
+                        mc += 1
                     )
-                    li += 1
+                    mr += 1
                 )
             ) else (
-                # Try opening an adjacent manual door or pick a fresh detour angle
+                # Try opening an adjacent manual door (allowReverse=false so monsters don't slam doors shut)
                 def cell = level.getBlockLines(level.blockCol(nx), level.blockRow(ny))
                 var li = 0
                 while li < cell.size() do (
                     def ld = level.linedefs.get(cell.get(li))
                     if ld.special == 1 and ld.leftSide >= 0 and tables.pointToSegDistSq(nx, ny, ld.x1, ld.y1, ld.x2, ld.y2) < (obj.radius + 8.0) * (obj.radius + 8.0) then (
-                        specials.spawnDoor(level, level.sidedefs.get(ld.leftSide).sectorId, 0, sfx)
+                        specials.spawnDoor(level, level.sidedefs.get(ld.leftSide).sectorId, 0, false, sfx)
                         break
                     )
                     li += 1
@@ -1159,7 +1365,8 @@ def executeMonsterAttack = fn (
             )
         )
         case t.MobjKind.IMP then (
-            if dist <= obj.radius + t.PLAYER_RADIUS + 32.0 then (
+            def canMelee = dist <= obj.radius + t.PLAYER_RADIUS + 32.0 and math.abs(oz - tgtZ) <= 56.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ)
+            if canMelee then (
                 sfx.playSound("DSCLAW", obj.x, obj.y, false)
                 def dmg = ((rng.nextByte() % 8) + 1) * 3
                 if obj.targetId == 0 then (
@@ -1170,11 +1377,11 @@ def executeMonsterAttack = fn (
                 )
             ) else (
                 sfx.playSound("DSFIRSHT", obj.x, obj.y, false)
-                spawnProjectile(level, t.MobjKind.IMP_BALL, obj.id, obj.x, obj.y, oz, aim, tgtZ, dist, 10.0, 3, "BAL1")
+                spawnProjectile(level, t.MobjKind.IMP_BALL, obj.id, obj.kind, obj.x, obj.y, oz, aim, tgtZ, dist, 10.0, 3, "BAL1")
             )
         )
         case t.MobjKind.DEMON then (
-            if dist <= obj.radius + t.PLAYER_RADIUS + 34.0 then (
+            if dist <= obj.radius + t.PLAYER_RADIUS + 34.0 and math.abs(oz - tgtZ) <= 56.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ) then (
                 sfx.playSound("DSSGTATK", obj.x, obj.y, false)
                 def dmg = ((rng.nextByte() % 10) + 1) * 4
                 if obj.targetId == 0 then (
@@ -1186,7 +1393,7 @@ def executeMonsterAttack = fn (
             )
         )
         case t.MobjKind.SPECTRE then (
-            if dist <= obj.radius + t.PLAYER_RADIUS + 34.0 then (
+            if dist <= obj.radius + t.PLAYER_RADIUS + 34.0 and math.abs(oz - tgtZ) <= 56.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ) then (
                 sfx.playSound("DSSGTATK", obj.x, obj.y, false)
                 def dmg = ((rng.nextByte() % 10) + 1) * 4
                 if obj.targetId == 0 then (
@@ -1198,7 +1405,8 @@ def executeMonsterAttack = fn (
             )
         )
         case t.MobjKind.BARON then (
-            if dist <= obj.radius + t.PLAYER_RADIUS + 36.0 then (
+            def canMelee = dist <= obj.radius + t.PLAYER_RADIUS + 36.0 and math.abs(oz - tgtZ) <= 64.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ)
+            if canMelee then (
                 sfx.playSound("DSCLAW", obj.x, obj.y, false)
                 def dmg = ((rng.nextByte() % 8) + 1) * 10
                 if obj.targetId == 0 then (
@@ -1209,20 +1417,30 @@ def executeMonsterAttack = fn (
                 )
             ) else (
                 sfx.playSound("DSFIRSHT", obj.x, obj.y, false)
-                spawnProjectile(level, t.MobjKind.BARON_BALL, obj.id, obj.x, obj.y, oz + 8.0, aim, tgtZ, dist, 15.0, 8, "BAL7")
+                spawnProjectile(level, t.MobjKind.BARON_BALL, obj.id, obj.kind, obj.x, obj.y, oz + 8.0, aim, tgtZ, dist, 15.0, 8, "BAL7")
             )
         )
         case t.MobjKind.LOST_SOUL then (
             sfx.playSound("DSSKLATK", obj.x, obj.y, false)
             obj.vx = math.cos(aim) * 16.0
             obj.vy = math.sin(aim) * 16.0
-            if dist <= obj.radius + t.PLAYER_RADIUS + 40.0 and obj.targetId == 0 then (
-                phys.damagePlayer(player, ((rng.nextByte() % 8) + 1) * 3, skill, sfx)
-            )
+            obj.skullFly = true
         )
         case t.MobjKind.CACODEMON then (
-            sfx.playSound("DSFIRSHT", obj.x, obj.y, false)
-            spawnProjectile(level, t.MobjKind.CACO_BALL, obj.id, obj.x, obj.y, oz, aim, tgtZ, dist, 10.0, 5, "BAL2")
+            def canMelee = dist <= obj.radius + t.PLAYER_RADIUS + 32.0 and math.abs(oz - tgtZ) <= 64.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ)
+            if canMelee then (
+                sfx.playSound("DSCLAW", obj.x, obj.y, false)
+                def dmg = ((rng.nextByte() % 6) + 1) * 10
+                if obj.targetId == 0 then (
+                    phys.damagePlayer(player, dmg, skill, sfx)
+                ) else (
+                    def tIdx = findMobjIdxById(level, obj.targetId)
+                    if tIdx >= 0 then (damageMobj(level, player, tIdx, dmg, obj.id, obj.x, obj.y, skill, rng, sfx))
+                )
+            ) else (
+                sfx.playSound("DSFIRSHT", obj.x, obj.y, false)
+                spawnProjectile(level, t.MobjKind.CACO_BALL, obj.id, obj.kind, obj.x, obj.y, oz, aim, tgtZ, dist, 10.0, 5, "BAL2")
+            )
         )
         else (null)
     null
