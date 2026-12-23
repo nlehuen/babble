@@ -3,8 +3,13 @@ package org.babblelang.format;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import javax.script.ScriptException;
 import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStreams;
@@ -55,7 +60,9 @@ public final class Formatter {
     /** Before a block's parenthesis, {@code else} or {@code static}: not kept. */
     private static final byte JOINS = 3;
 
+    private final String source;
     private final List<Token> tokens;
+    private final List<FormatDirectives.DisabledSpan> disabledSpans;
     private final byte[] newlines;
 
     /** The semicolons to keep: those between two expressions of one line. */
@@ -95,25 +102,44 @@ public final class Formatter {
     private static final class Line {
         final List<Token> items = new ArrayList<>();
         final boolean continuation;
+        final String rawText;
         int indent;
 
         Line(boolean continuation) {
+            this(continuation, null);
+        }
+
+        Line(boolean continuation, String rawText) {
             this.continuation = continuation;
+            this.rawText = rawText;
+        }
+
+        boolean verbatim() {
+            return rawText != null;
         }
 
         boolean blank() {
-            return items.isEmpty();
+            return rawText == null && items.isEmpty();
         }
 
         /** The comment ending the line, after some code. */
         Token trailingComment() {
+            if (verbatim() || items.size() <= 1) {
+                return null;
+            }
             Token last = items.get(items.size() - 1);
-            return items.size() > 1 && last.getType() == BabbleLexer.COMMENT ? last : null;
+            return last.getType() == BabbleLexer.COMMENT ? last : null;
         }
     }
 
-    private Formatter(List<Token> tokens, BabbleParser.FileContext file) {
+    private Formatter(
+            String source,
+            List<Token> tokens,
+            BabbleParser.FileContext file,
+            List<FormatDirectives.DisabledSpan> disabledSpans) {
+        this.source = source;
         this.tokens = tokens;
+        this.disabledSpans = disabledSpans;
         newlines = new byte[tokens.size()];
         keptSemicolons = new boolean[tokens.size()];
         callParentheses = new boolean[tokens.size()];
@@ -138,7 +164,8 @@ public final class Formatter {
 
     /**
      * @param sourceName the name of the text in error messages
-     * @throws ScriptException on a lexical or syntax error: only a text that parses is formatted
+     * @throws ScriptException on a lexical, syntax, or {@code #@} formatter-directive error: only a
+     *     valid text is formatted
      * @throws IllegalStateException if the result does not parse as the source does, which is a bug
      *     of the formatter: the source is then best left as it is
      */
@@ -154,15 +181,41 @@ public final class Formatter {
             // Comments and nothing else: not a program, but something to format.
             file = null;
         }
-        String result = new Formatter(lexed.tokens, file).run();
-        check(source, file, result, sourceName);
+        if (!FormatDirectives.hasAnyDirectiveComment(lexed.tokens)) {
+            String result = new Formatter(source, lexed.tokens, file, List.of()).run();
+            check(lexed, file, FormatDirectives.Plan.EMPTY, result, sourceName);
+            return result;
+        }
+
+        // Validate all #@ directives on the original parse tree so errors carry exact source lines.
+        FormatDirectives.Plan sourcePlan = FormatDirectives.plan(lexed.tokens, file, sourceName);
+        String pass1 = new Formatter(source, lexed.tokens, file, sourcePlan.disabledSpans()).run();
+        String result;
+        if (file != null && sourcePlan.hasKeepSorted()) {
+            String sorted = KeepSorted.sort(pass1, sourceName);
+            Lexed sortedLexed = lex(sorted);
+            BabbleParser.FileContext sortedFile =
+                    BabbleScriptEngine.parseSource(sorted, sourceName);
+            FormatDirectives.Plan sortedPlan =
+                    FormatDirectives.plan(sortedLexed.tokens, sortedFile, sourceName);
+            result =
+                    new Formatter(
+                                    sorted,
+                                    sortedLexed.tokens,
+                                    sortedFile,
+                                    sortedPlan.disabledSpans())
+                            .run();
+        } else {
+            result = pass1;
+        }
+        check(lexed, file, sourcePlan, result, sourceName);
         return result;
     }
 
-    private record Lexed(List<Token> tokens, boolean valid, boolean code, int comments) {}
+    record Lexed(List<Token> tokens, boolean valid, boolean code, int comments) {}
 
     /** All the tokens of a text, comments included. */
-    private static Lexed lex(String source) {
+    static Lexed lex(String source) {
         BabbleLexer lexer = new BabbleLexer(CharStreams.fromString(source));
         boolean[] failed = {false};
         lexer.removeErrorListeners();
@@ -196,7 +249,7 @@ public final class Formatter {
         return new Lexed(stream.getTokens(), !failed[0], code, comments);
     }
 
-    private static boolean isComment(Token token) {
+    static boolean isComment(Token token) {
         return token.getType() == BabbleLexer.COMMENT
                 || token.getType() == BabbleLexer.MULTILINECOMMENT;
     }
@@ -385,9 +438,31 @@ public final class Formatter {
     // ---- Lines
 
     private String run() {
+        Map<Integer, FormatDirectives.DisabledSpan> spanByOpen = new HashMap<>();
+        for (FormatDirectives.DisabledSpan span : disabledSpans) {
+            spanByOpen.put(span.openTokenIdx(), span);
+        }
+
         Line current = new Line(false);
-        for (Token token : tokens) {
+        for (int i = 0; i < tokens.size(); i++) {
+            Token token = tokens.get(i);
             int index = token.getTokenIndex();
+            FormatDirectives.DisabledSpan startingSpan = spanByOpen.get(index);
+            if (startingSpan != null) {
+                // Emit the #@ formatter:off marker line itself using normal formatting.
+                current.items.add(token);
+                lineOf[index] = current;
+                int afterOpen = i + 1;
+                if (afterOpen < tokens.size()
+                        && tokens.get(afterOpen).getType() == BabbleLexer.NL) {
+                    finish(current);
+                    current = new Line(false);
+                    int bodyStartChar = tokens.get(afterOpen).getStopIndex() + 1;
+                    int nextTokenIdx = emitDisabledSpan(startingSpan, afterOpen + 1, bodyStartChar);
+                    i = nextTokenIdx - 1;
+                }
+                continue;
+            }
             switch (token.getType()) {
                 case Token.EOF -> {}
                 case BabbleLexer.NL -> {
@@ -419,8 +494,80 @@ public final class Formatter {
         return render();
     }
 
+    /**
+     * Emits all lines strictly inside {@code span} verbatim (normalizing only {@code \r\n} to
+     * {@code \n}), while still updating {@link #lineOf} and the {@link #open} parenthesis stack so
+     * code after {@code #@ formatter:on} indents accurately ({@code BIP084-D5}).
+     *
+     * @return the next token index to resume normal formatting at ({@code closeTokenIdx} or EOF)
+     */
+    private int emitDisabledSpan(
+            FormatDirectives.DisabledSpan span, int startTokIdx, int bodyStartChar) {
+        int endTokIdx = span.closeTokenIdx();
+        int bodyEndChar;
+        if (span.closedByEof()) {
+            bodyEndChar = source.length();
+        } else {
+            int closeStart = tokens.get(endTokIdx).getStartIndex();
+            bodyEndChar = closeStart;
+            while (bodyEndChar > bodyStartChar
+                    && source.charAt(bodyEndChar - 1) != '\n'
+                    && source.charAt(bodyEndChar - 1) != '\r') {
+                bodyEndChar--;
+            }
+        }
+
+        int chunkStartChar = bodyStartChar;
+        int tok = startTokIdx;
+        List<Token> lineTokens = new ArrayList<>();
+        while (tok < endTokIdx && tok < tokens.size()) {
+            Token t = tokens.get(tok);
+            int type = t.getType();
+            if (type == Token.EOF) {
+                break;
+            }
+            if (type == BabbleLexer.NL) {
+                int nlStartChar = t.getStartIndex();
+                String raw = normalizeLineEndings(source.substring(chunkStartChar, nlStartChar));
+                Line disabledLine = new Line(false, raw);
+                for (Token lt : lineTokens) {
+                    disabledLine.items.add(lt);
+                    lineOf[lt.getTokenIndex()] = disabledLine;
+                }
+                finish(disabledLine);
+                lineTokens.clear();
+                chunkStartChar = t.getStopIndex() + 1;
+            } else if (!omittedTokens[t.getTokenIndex()]) {
+                lineTokens.add(t);
+            }
+            tok++;
+        }
+
+        // Handle any trailing line inside an EOF-terminated formatter:off without a final newline.
+        if (chunkStartChar < bodyEndChar) {
+            String raw = normalizeLineEndings(source.substring(chunkStartChar, bodyEndChar));
+            Line disabledLine = new Line(false, raw);
+            for (Token lt : lineTokens) {
+                disabledLine.items.add(lt);
+                lineOf[lt.getTokenIndex()] = disabledLine;
+            }
+            finish(disabledLine);
+        }
+        return endTokIdx;
+    }
+
+    private static String normalizeLineEndings(String text) {
+        if (text.indexOf('\r') < 0) {
+            return text;
+        }
+        return text.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
     private void stripSingleLineTrailingCommas() {
         for (Line line : lines) {
+            if (line.verbatim()) {
+                continue;
+            }
             line.items.removeIf(tok -> {
                 int idx = tok.getTokenIndex();
                 if (idx < 0 || idx >= trailingCommaOpen.length) {
@@ -436,8 +583,7 @@ public final class Formatter {
         }
     }
 
-    private static TerminalNode trailingCommaClosingParen(
-            ParserRuleContext parent, TerminalNode comma) {
+    static TerminalNode trailingCommaClosingParen(ParserRuleContext parent, TerminalNode comma) {
         int pos = parent.children.indexOf(comma);
         if (pos < 0) {
             return null;
@@ -469,13 +615,13 @@ public final class Formatter {
     /** Indents a line, from the parentheses open where it starts. */
     private void finish(Line line) {
         lines.add(line);
-        if (line.blank()) {
+        if (line.items.isEmpty()) {
             return;
         }
         int next = 0;
         // A line starting with ")" goes back to the line of what the parenthesis belongs to.
         while (next < line.items.size() && line.items.get(next).getType() == CLOSE) {
-            line.indent = open.pop();
+            line.indent = open.isEmpty() ? 0 : open.pop();
             next++;
         }
         if (next == 0) {
@@ -484,9 +630,12 @@ public final class Formatter {
         for (; next < line.items.size(); next++) {
             Token token = line.items.get(next);
             if (token.getType() == OPEN) {
-                open.push(lineOf[anchors[token.getTokenIndex()]].indent);
+                Line anchorLine = lineOf[anchors[token.getTokenIndex()]];
+                open.push(anchorLine != null ? anchorLine.indent : line.indent);
             } else if (token.getType() == CLOSE) {
-                open.pop();
+                if (!open.isEmpty()) {
+                    open.pop();
+                }
             }
         }
     }
@@ -495,18 +644,25 @@ public final class Formatter {
         List<Line> kept = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             Line line = lines.get(i);
-            if (line.blank() && !keepsBlank(kept, i)) {
+            if (!line.verbatim() && line.blank() && !keepsBlank(kept, i)) {
                 continue;
             }
             kept.add(line);
         }
         StringBuilder result = new StringBuilder();
         for (int i = 0; i < kept.size(); ) {
+            Line first = kept.get(i);
+            if (first.verbatim()) {
+                result.append(first.rawText).append('\n');
+                i++;
+                continue;
+            }
             // Comments ending consecutive lines are aligned.
             int end = i;
             int width = 0;
             List<String> codes = new ArrayList<>();
             while (end < kept.size()
+                    && !kept.get(end).verbatim()
                     && !kept.get(end).blank()
                     && kept.get(end).trailingComment() != null) {
                 String code = code(kept.get(end));
@@ -547,13 +703,15 @@ public final class Formatter {
             return false;
         }
         Line previous = kept.get(kept.size() - 1);
-        if (previous.blank() || previous.items.get(previous.items.size() - 1).getType() == OPEN) {
+        if (previous.blank()
+                || (!previous.items.isEmpty()
+                        && previous.items.get(previous.items.size() - 1).getType() == OPEN)) {
             return false;
         }
         for (int i = index + 1; i < lines.size(); i++) {
             Line next = lines.get(i);
             if (!next.blank()) {
-                return next.items.get(0).getType() != CLOSE;
+                return next.items.isEmpty() || next.items.get(0).getType() != CLOSE;
             }
         }
         return false;
@@ -683,16 +841,31 @@ public final class Formatter {
     // ---- The result means what the source does
 
     private static void check(
-            String source, BabbleParser.FileContext file, String result, String sourceName) {
+            Lexed sourceLexed,
+            BabbleParser.FileContext file,
+            FormatDirectives.Plan sourcePlan,
+            String result,
+            String sourceName) {
         Lexed lexed = lex(result);
-        boolean same = lexed.valid && lexed.comments == lex(source).comments;
+        boolean same = lexed.valid && lexed.comments == sourceLexed.comments;
         if (same && file == null) {
             same = !lexed.code;
         } else if (same) {
             try {
-                same =
-                        shape(BabbleScriptEngine.parseSource(result, sourceName))
-                                .equals(shape(file));
+                BabbleParser.FileContext resultFile =
+                        BabbleScriptEngine.parseSource(result, sourceName);
+                if (sourcePlan.hasKeepSorted()) {
+                    FormatDirectives.Plan resultPlan =
+                            FormatDirectives.plan(lexed.tokens, resultFile, sourceName);
+                    same =
+                            KeepSorted.isSorted(lexed.tokens, resultFile, resultPlan)
+                                    && shape(resultFile, resultPlan)
+                                            .equals(shape(file, sourcePlan));
+                } else {
+                    same =
+                            shape(resultFile, FormatDirectives.Plan.EMPTY)
+                                    .equals(shape(file, FormatDirectives.Plan.EMPTY));
+                }
             } catch (ScriptException e) {
                 same = false;
             }
@@ -705,14 +878,34 @@ public final class Formatter {
         }
     }
 
-    /** A parse tree without what the formatter may change: newlines and semicolons. */
-    private static String shape(ParseTree tree) {
+    /**
+     * A parse tree without what the formatter may change: newlines, semicolons, trailing commas,
+     * empty class {@code ()} bodies, and permutations inside {@code #@ keep-sorted:on} slices
+     * ({@code BIP084-D7}).
+     */
+    private static String shape(ParseTree tree, FormatDirectives.Plan plan) {
+        Map<ParserRuleContext, FormatDirectives.KeepSortedSlice> sliceStarts = new HashMap<>();
+        Set<ParserRuleContext> sliceFollowers = new HashSet<>();
+        for (FormatDirectives.KeepSortedSlice slice : plan.slices()) {
+            if (slice.toItem() - slice.fromItem() < 2) {
+                continue;
+            }
+            List<ParserRuleContext> items = slice.list().items();
+            sliceStarts.put(items.get(slice.fromItem()), slice);
+            for (int i = slice.fromItem() + 1; i < slice.toItem(); i++) {
+                sliceFollowers.add(items.get(i));
+            }
+        }
         StringBuilder shape = new StringBuilder();
-        shape(tree, shape);
+        shape(tree, sliceStarts, sliceFollowers, shape);
         return shape.toString();
     }
 
-    private static void shape(ParseTree node, StringBuilder shape) {
+    private static void shape(
+            ParseTree node,
+            Map<ParserRuleContext, FormatDirectives.KeepSortedSlice> sliceStarts,
+            Set<ParserRuleContext> sliceFollowers,
+            StringBuilder shape) {
         if (node instanceof TerminalNode terminal) {
             int type = terminal.getSymbol().getType();
             if (type == BabbleLexer.COMMA
@@ -740,7 +933,31 @@ public final class Formatter {
         } else if (!(node instanceof BabbleParser.SepContext)) {
             shape.append('<').append(node.getClass().getSimpleName()).append('\u0000');
             for (int i = 0; i < node.getChildCount(); i++) {
-                shape(node.getChild(i), shape);
+                ParseTree child = node.getChild(i);
+                if (child instanceof ParserRuleContext prc) {
+                    FormatDirectives.KeepSortedSlice slice = sliceStarts.get(prc);
+                    if (slice != null) {
+                        List<ParserRuleContext> items = slice.list().items();
+                        List<String> itemShapes =
+                                new ArrayList<>(slice.toItem() - slice.fromItem());
+                        for (int k = slice.fromItem(); k < slice.toItem(); k++) {
+                            StringBuilder itemBuf = new StringBuilder();
+                            shape(items.get(k), sliceStarts, sliceFollowers, itemBuf);
+                            itemShapes.add(itemBuf.toString());
+                        }
+                        Collections.sort(itemShapes);
+                        shape.append("[sorted\u0000");
+                        for (String s : itemShapes) {
+                            shape.append(s).append('\u0001');
+                        }
+                        shape.append(']');
+                        continue;
+                    }
+                    if (sliceFollowers.contains(prc)) {
+                        continue;
+                    }
+                }
+                shape(child, sliceStarts, sliceFollowers, shape);
             }
             shape.append('>');
         }

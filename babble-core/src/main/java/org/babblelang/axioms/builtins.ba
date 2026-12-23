@@ -1,5 +1,6 @@
 # Babble built-in prelude (BIP019-I7, BIP064-I2)
 
+#@ keep-sorted:on
 axiom affiche: fn io (values: any?..., to: java.lang.Appendable = ...): void
 axiom afficherc: fn io (values: any?..., to: java.lang.Appendable = ...): void
 axiom assert: fn (c: bool, message: any? = ...): bool

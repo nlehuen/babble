@@ -1,5 +1,6 @@
 # Curated axioms for java.lang.reflect (BIP019-I6, BIP030-I2)
 
+#@ keep-sorted:on
 axiom java.lang.reflect.Array: class static (
     # Writes into arr, whose elements the JVM checks only by erased class: arr must be an array of
     # runtime-checked elements (BIP032 round 28)

@@ -1,5 +1,6 @@
 # Curated axioms for java.nio.file (BIP019, BIP030, BIP051-I5)
 
+#@ keep-sorted:on
 axiom java.nio.file.AccessMode: class notnull immutable (
 )
 

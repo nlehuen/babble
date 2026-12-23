@@ -1,5 +1,6 @@
 # Curated axioms for java.util.concurrent.atomic (BIP043-I2)
 
+#@ keep-sorted:on
 axiom java.util.concurrent.atomic.AtomicBoolean: class notnull send sync (
     def compareAndSet: fn mut nothrow threadsafe (expectedValue: bool, newValue: bool): bool
     def get: fn volatile nothrow threadsafe (): bool

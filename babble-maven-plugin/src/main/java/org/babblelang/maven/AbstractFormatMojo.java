@@ -79,7 +79,7 @@ abstract class AbstractFormatMojo extends AbstractMojo {
                 }
             } catch (ScriptException e) {
                 throw new MojoFailureException(
-                        "Failed to parse Babble file " + display + ": " + e.getMessage(), e);
+                        "Failed to format Babble file " + display + ": " + e.getMessage(), e);
             } catch (IOException e) {
                 throw new MojoExecutionException("I/O error formatting " + display, e);
             }

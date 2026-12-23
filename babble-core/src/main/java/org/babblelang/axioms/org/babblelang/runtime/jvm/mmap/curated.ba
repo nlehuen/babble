@@ -1,5 +1,6 @@
 # Curated axioms for org.babblelang.runtime.jvm.mmap (BIP033-D11)
 
+#@ keep-sorted:on
 axiom org.babblelang.runtime.jvm.mmap.FfmMappedRegion: class notnull (
     def close: fn io (): void
     def getByte: fn (offset: long): byte

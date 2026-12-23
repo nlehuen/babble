@@ -1,5 +1,6 @@
 # Curated axioms for java.net (BIP019, BIP030, BIP051-I5)
 
+#@ keep-sorted:on
 axiom java.net.DatagramPacket: class (
     def getAddress: fn pure (): java.net.InetAddress!
     def getLength: fn pure (): int
