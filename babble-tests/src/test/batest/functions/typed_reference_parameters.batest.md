@@ -9,7 +9,7 @@ A parameter of a class, enum, interface, `string` or `array of T` type is typed 
 ```babble
 def Shape = interface ( def area: fn (): int )
 def Sq = record (s: int) implements Shape ( def area = fn (): int -> (this.s * this.s) )
-def Ob = object implements Shape ( def area = fn (): int -> (7) )
+def Ob = (class () implements Shape ( def area = fn (): int -> (7) ))()
 def m = fn (x: Shape): int -> (x.area())
 assert(m(Sq(3)) + m(Ob) == 16)
 ```

@@ -99,9 +99,9 @@ record W (g:int)
 ## Case 3
 
 ```babble
-def mulObj = object implements java.util.function.DoubleBinaryOperator (
+def mulObj = (class () implements java.util.function.DoubleBinaryOperator (
     def applyAsDouble = fn (a: double, b: double): double -> (a * b + 0.5)
-)
+))()
 assert(mulObj.applyAsDouble(2.0, 3.0) == 6.5)
 ```
 
@@ -113,7 +113,7 @@ top-level:
   (def C null)
   (def Buf (class-ref Buf))
   (def mkC (fn-ref mkC))
-  (def mulObj (class-ref object))
+  (def mulObj (direct-new class))
   (call name(assert) (==:bool (call-method name(mulObj).applyAsDouble 2.0:double 3.0:double) 6.5:double))
 ```
 
@@ -125,7 +125,7 @@ top-level:
   (def C null)
   (def Buf (class-ref Buf))
   (def mkC (fn-ref mkC))
-  (def mulObj (class-ref object))
+  (def mulObj (direct-new class))
   (call name(assert) true:bool)
 ```
 
@@ -137,7 +137,7 @@ top-level:
   (def C null)
   (def Buf (class-ref Buf))
   (def mkC (fn-ref mkC))
-  (def mulObj (class-ref object))
+  (def mulObj (direct-new class))
   (call name(assert) true:bool)
 ```
 

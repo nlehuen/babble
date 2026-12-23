@@ -283,7 +283,7 @@ assert(sum == 203)
 ```babble
 # skip verifier-lean: outside the fragment: ranges as values
 def Color = enum (def RED; def GREEN)
-def Singleton = object (def v: int = 7)
+def Singleton = (record () (def v: int = 7))()
 def okSend of (T: Send) = fn (v: T): int -> (1)
 def okSync of (T: Sync) = fn (v: T): int -> (1)
 assert(okSend(Color.RED) + okSync(Color.GREEN) == 2)

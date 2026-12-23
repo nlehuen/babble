@@ -635,9 +635,9 @@ public class ReplTestCase {
                         "def Shape = interface ( def area: fn (): double )",
                         "def Named = interface ( def name: fn (): string )",
                         "def f = fn (x: Shape): Shape -> ( x )",
-                        ":type def a: Named & Shape & Shape = f(object implements Shape, Named ( def area = fn (): double -> ( 1.0 ); def name = fn (): string -> ( \"o\" ) )) as Named & Shape; a",
+                        ":type def a: Named & Shape & Shape = f((class () implements Shape, Named ( def area = fn (): double -> ( 1.0 ); def name = fn (): string -> ( \"o\" ) ))()) as Named & Shape; a",
                         ":type def b: (Shape & Named)? = null; b",
-                        ":type def s: Shape = f(object implements Shape, Named ( def area = fn (): double -> ( 1.0 ); def name = fn (): string -> ( \"o\" ) )); if s is Named then ( s ) else ( s as Shape & Named )"));
+                        ":type def s: Shape = f((class () implements Shape, Named ( def area = fn (): double -> ( 1.0 ); def name = fn (): string -> ( \"o\" ) ))()); if s is Named then ( s ) else ( s as Shape & Named )"));
     }
 
     /**

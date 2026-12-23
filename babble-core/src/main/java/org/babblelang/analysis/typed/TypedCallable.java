@@ -50,8 +50,7 @@ public record TypedCallable(
     public enum CallableKind {
         FUNCTION,
         PRIMARY_CTOR,
-        SECONDARY_CTOR,
-        OBJECT_INIT
+        SECONDARY_CTOR
     }
 
     public TypedCallable {

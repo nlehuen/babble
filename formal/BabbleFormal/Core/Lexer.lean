@@ -27,7 +27,7 @@ structure Token where
 def keywords : List String :=
   ["if", "match", "case", "then", "else", "otherwise", "def", "var", "return", "forever", "literally",
    "parallel", "break", "continue", "try", "catch", "finally", "throw", "while", "for", "in",
-   "do", "and", "or", "null", "not", "true", "false", "recurse", "object", "class", "record",
+   "do", "and", "or", "null", "not", "true", "false", "recurse", "class", "record",
    "enum", "init", "type", "interface", "implements", "extends", "is", "as", "this", "super",
    "private", "static", "export", "fn", "overload", "of", "calling", "axiom", "pure", "volatile",
    "io", "const", "mut", "borrowed", "shared", "unique", "nothrow", "threadsafe", "idempotent",

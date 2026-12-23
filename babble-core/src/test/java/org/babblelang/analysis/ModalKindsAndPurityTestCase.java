@@ -138,8 +138,6 @@ public class ModalKindsAndPurityTestCase {
 
         TypeDescriptor mutCls =
                 new TypeDescriptor("Mut", ClassShape.Kind.CLASS, "Mut", List.of(), true);
-        TypeDescriptor objNode =
-                new TypeDescriptor("Obj", ClassShape.Kind.OBJECT, "Obj", List.of(), true);
         TypeDescriptor errRec =
                 new TypeDescriptor(
                         "ErrRec", ClassShape.Kind.VALUE_CLASS, "ErrRec", List.of(), true);
@@ -227,7 +225,6 @@ public class ModalKindsAndPurityTestCase {
                         new Type.Instance(localRec),
                         new Type.Instance(capRec),
                         new Type.Instance(mutCls),
-                        new Type.Instance(objNode),
                         new Type.Instance(errRec),
                         genSb,
                         genOpen)) {

@@ -25,11 +25,11 @@ def Mut = class (var n: int) implements Tagged (
     def tag = "mut"
     var w: double = 1.5
 )
-def one = object implements Tagged (
+def one = (class () implements Tagged (
     def tag = "one"
     def n = 1
     def w = 2.0
-)
+))()
 def show = fn (t: Tagged): string -> (t.tag + t.n + ":" + t.w)
 ```
 
@@ -70,8 +70,8 @@ assert(show(one) == "one1:2.0")
       return
     end
     local.get 0
-    ref.cast (ref $C3_object)
-    struct.get $C3_object 2
+    ref.cast (ref $C3_class)
+    struct.get $C3_class 2
     return
   end
   local.get 0
@@ -152,12 +152,12 @@ assert(show(one) == "one1:2.0")
     (type $C0_Rec (sub final $Object (struct (field $vtable (ref $VTable)) (field $f_tag (ref null $String)) (field $f_n i32) (field $f_w f64))))
     (type $C1_Cls (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_tag (ref null $String)) (field $f_n i32) (field $f_w f64))))
     (type $C2_Mut (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_n (mut i32)) (field $f_tag (ref null $String)) (field $f_w (mut f64)) (field $$defMask (mut i32)))))
-    (type $C3_object (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_tag (ref null $String)) (field $f_n i32) (field $f_w f64))))
+    (type $C3_class (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_tag (ref null $String)) (field $f_n i32) (field $f_w f64))))
   )
   (type $t2 (func (param (ref null $Any)) (param i32) (param f64) (result (ref $C0_Rec))))
   (type $t3 (func (param (ref null $Any)) (result (ref $C1_Cls))))
   (type $t4 (func (param i32) (result (ref $C2_Mut))))
-  (type $t5 (func (result (ref $C3_object))))
+  (type $t5 (func (result (ref $C3_class))))
   (type $t6 (func (param (ref null $Object)) (result (ref null $Any))))
   (type $t7 (func (param (ref $Object)) (result (ref null $String))))
   (type $t8 (func (param (ref $Object)) (result i32)))
@@ -179,8 +179,8 @@ assert(show(one) == "one1:2.0")
   (global $G_CLS_C1_Cls (mut (ref null $ClassVal)) (ref.null $ClassVal))
   (global $G_VT_C2_Mut (mut (ref null $VTable)) (ref.null $VTable))
   (global $G_CLS_C2_Mut (mut (ref null $ClassVal)) (ref.null $ClassVal))
-  (global $G_VT_C3_object (mut (ref null $VTable)) (ref.null $VTable))
-  (global $G_CLS_C3_object (mut (ref null $ClassVal)) (ref.null $ClassVal))
+  (global $G_VT_C3_class (mut (ref null $VTable)) (ref.null $VTable))
+  (global $G_CLS_C3_class (mut (ref null $ClassVal)) (ref.null $ClassVal))
   (global $G_M0_fn6_show (mut (ref null $FnBase)) (ref.null $FnBase))
   (global $S_1 (mut (ref null $String)) (ref.null $String))
   (global $S_2 (mut (ref null $String)) (ref.null $String))
@@ -230,7 +230,6 @@ assert(show(one) == "one1:2.0")
   (global $S_46 (mut (ref null $String)) (ref.null $String))
   (global $S_47 (mut (ref null $String)) (ref.null $String))
   (global $S_48 (mut (ref null $String)) (ref.null $String))
-  (global $S_49 (mut (ref null $String)) (ref.null $String))
   (export "_start" (func $_start))
   (export "_babble_run" (func $_babble_run))
   (export "_babble_error_site" (func $_babble_error_site))
@@ -266,14 +265,14 @@ assert(show(one) == "one1:2.0")
   (func $C2_Mut$getMember (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
   (func $C2_Mut$setMember (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
   (func $C2_Mut$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
-  (func $C3_object$new (result (ref $C3_object)))
-  (func $C3_object$ctor_generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
-  (func $C3_object$equals (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
-  (func $C3_object$hashCode (param $self (ref $Object)) (result i32))
-  (func $C3_object$toString (param $self (ref $Object)) (result (ref $String)))
-  (func $C3_object$getMember (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
-  (func $C3_object$setMember (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
-  (func $C3_object$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
+  (func $C3_class$new (result (ref $C3_class)))
+  (func $C3_class$ctor_generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
+  (func $C3_class$equals (param $self (ref $Object)) (param $other (ref null $Any)) (result i32))
+  (func $C3_class$hashCode (param $self (ref $Object)) (result i32))
+  (func $C3_class$toString (param $self (ref $Object)) (result (ref $String)))
+  (func $C3_class$getMember (param $self (ref $Object)) (param $name (ref $String)) (result (ref null $Any)))
+  (func $C3_class$setMember (param $self (ref $Object)) (param $name (ref $String)) (param $val (ref null $Any)) (result (ref null $Any)))
+  (func $C3_class$op (param $self (ref $Object)) (param $op (ref $String)) (param $rhs (ref null $Any)) (result (ref null $Any)))
   (func $M0_fn6_show (param $t (ref null $Object)) (result (ref null $Any)))
   (func $M0_fn6_show$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
   (func $get_I0_Tagged_tag (param $$recv (ref $Object)) (result (ref null $String)))

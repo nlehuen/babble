@@ -146,7 +146,7 @@ public final class HirCanonicalPrinter {
         switch (target.kind()) {
             case CLASS -> {
                 HirClass cls = IrCanonicalSupport.findClassByName(module, target.name(), "HIR");
-                if (cls == null || (cls.shape().isValue() && !cls.isObject())) {
+                if (cls == null || cls.shape().isValue()) {
                     throw new IllegalArgumentException(
                             "No HIR class named '"
                                     + target.name()
@@ -158,7 +158,7 @@ public final class HirCanonicalPrinter {
             }
             case RECORD -> {
                 HirClass cls = IrCanonicalSupport.findClassByName(module, target.name(), "HIR");
-                if (cls == null || !cls.shape().isValue() || cls.isObject()) {
+                if (cls == null || !cls.shape().isValue()) {
                     throw new IllegalArgumentException(
                             "No HIR record named '"
                                     + target.name()

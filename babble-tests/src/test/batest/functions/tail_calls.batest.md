@@ -41,9 +41,9 @@ assert(f(3, fn (): int -> (99)) == 1)
 ## Case 4
 
 ```babble
-def o = object (
+def o = (class () (
     def down = fn (n: int): int -> (if n == 0 then (42) else (this.down(n - 1)))
-)
+))()
 assert(o.down(deep) == 42)
 ```
 
@@ -267,7 +267,7 @@ assert(not same(a, null) and not same(b, null))
 def f = fn (n: int): int -> (
     def h = fn (): int -> ( return 1 )
     def C = class () ( def m = fn (): int -> ( return 1 ) )
-    def o = object ( def m = fn (): int -> ( return 1 ) )
+    def o = (class () ( def m = fn (): int -> ( return 1 ) ))()
     def I = interface ( def m = fn (): int -> ( return 1 ) )
     recurse(n + 1)
 )

@@ -652,9 +652,9 @@ warning[W0004]: Redundant cast: int
 # skip babblebabble, interpreter-lean: expects a front-end error
 var outer = 0
 def badObj = fn () -> (
-    def o = object (
+    def o = (class () (
         init io ( outer = 1 )
-    )
+    ))()
     ()
 )
 ```
@@ -664,9 +664,9 @@ error[E0301]: Function badObj violates pure guarantee (performs I/O or external 
   --> <input>:7:14
    |
  7 | | def badObj = fn () -> (
- 8 | |     def o = object (
+ 8 | |     def o = (class () (
  9 | |         init io ( outer = 1 )
-10 | |     )
+10 | |     ))()
 11 | |     ()
 12 | | )
    | |^

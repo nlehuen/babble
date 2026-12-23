@@ -249,11 +249,11 @@ error[E0210]: No such member: title
 
 ```babble
 # skip babblebabble: uses Java classes
-def Base = interface ( def id: fn (): int )
-def Tagged = interface extends Base ( def tag: fn (): string )
-def o = object implements Tagged, Named (
-    def id = fn () -> ( 7 ); def tag = fn () -> ( "t" ); def name = fn () -> ( "o" )
-)
+def Base = interface (def id: fn (): int)
+def Tagged = interface extends Base (def tag: fn (): string)
+def o = (class () implements Tagged, Named (
+    def id = fn () -> (7); def tag = fn () -> ("t"); def name = fn () -> ("o")
+))()
 def a: Tagged & Base & any = o
 def b: Named & Tagged = o
 def c: Tagged & Named & java.lang.Object = b

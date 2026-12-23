@@ -76,7 +76,6 @@ final class ExpressionTyper {
                     visitParallelExpression(c, expected, role);
             case BabbleParser.ClassExpressionContext c -> visitClassExpression(c);
             case BabbleParser.InterfaceExpressionContext c -> visitInterfaceExpression(c);
-            case BabbleParser.ObjectExpressionContext c -> visitObjectExpression(c);
             case BabbleParser.EnumExpressionContext c -> visitEnumExpression(c);
             case BabbleParser.ThisExpressionContext c -> visitThisExpression(c, role);
             case BabbleParser.SuperExpressionContext c -> visitSuperExpression();
@@ -517,10 +516,6 @@ final class ExpressionTyper {
 
     private Type visitInterfaceExpression(BabbleParser.InterfaceExpressionContext ctx) {
         return new Type.ClassValue(checker.pass.typeNodes.get(ctx).descriptor);
-    }
-
-    private Type visitObjectExpression(BabbleParser.ObjectExpressionContext ctx) {
-        return new Type.Instance(checker.pass.typeNodes.get(ctx).descriptor);
     }
 
     private Type visitParallelExpression(

@@ -963,9 +963,6 @@ final class TypeChecks {
             return null;
         }
         expression = ScopeAnalysis.unwrap(expression);
-        if (expression instanceof BabbleParser.ObjectExpressionContext) {
-            return pass.typeNodes.get(expression);
-        }
         if (expression instanceof BabbleParser.CallContext call) {
             ParserRuleContext callee = call.nonOrExpr();
             if (callee instanceof BabbleParser.ClassExpressionContext) {

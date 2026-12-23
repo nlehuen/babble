@@ -64,7 +64,7 @@ def inst = C()
 assert(inst.run(4) == 5)
 inst.cb = fn (x: int): int -> ( x * 10 )
 assert(inst.run(4) == 40)
-def o = object ( var f = fn (x: int): int -> ( x + 2 ) )
+def o = (class () ( var f = fn (x: int): int -> ( x + 2 ) ))()
 assert(o.f(3) == 5)
 o.f = fn (x: int): int -> ( x * 3 )
 assert(o.f(3) == 9)
@@ -231,7 +231,7 @@ error[E0201]: Cannot assign to def member: s
 ```babble
 # skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
-def o = object ( def v = 1 )
+def o = (class () ( def v = 1 ))()
 o.v = 2
 ```
 

@@ -14,11 +14,12 @@ public class BabbleScopesTestCase extends BabbleTestBase {
     public void testPrecedence() throws Exception {
         Assertions.assertEquals(2, interpret("var value = 1; value = value + 1; value"));
         Assertions.assertEquals(
-                2, interpret("def o = object (def value = 1); def value = o.value + 1; value"));
+                2,
+                interpret("def o = (class () (def value = 1))(); def value = o.value + 1; value"));
         Assertions.assertEquals(
                 1,
                 interpret(
-                        "def o = object (def value = 1); var value: any? = null; value = o.value; value"));
+                        "def o = (class () (def value = 1))(); var value: any? = null; value = o.value; value"));
     }
 
     @Test
@@ -136,7 +137,7 @@ public class BabbleScopesTestCase extends BabbleTestBase {
 
     @Test
     public void testSelectingFromAScopeStillWorks() throws Exception {
-        Assertions.assertEquals(1, interpret("def o = object ( def value = 1 ); o.value"));
+        Assertions.assertEquals(1, interpret("def o = (class () ( def value = 1 ))(); o.value"));
     }
 
     private void assertFails(String script, String message) {

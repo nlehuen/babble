@@ -772,9 +772,7 @@ final class LoweringAnalyzer {
             if (!decl.inFile()) {
                 continue;
             }
-            if ((decl.kind() == ClassShape.Kind.CLASS
-                            || decl.kind() == ClassShape.Kind.VALUE_CLASS
-                            || decl.kind() == ClassShape.Kind.OBJECT)
+            if ((decl.kind() == ClassShape.Kind.CLASS || decl.kind() == ClassShape.Kind.VALUE_CLASS)
                     && decl.span().hasOffsets()) {
                 for (BindingId cap : decl.capturedBindings()) {
                     SourceSpan defSpan = defSpans.get(cap);

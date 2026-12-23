@@ -704,9 +704,9 @@ public class OwnershipTestCase {
         String stateless =
                 """
                 def Hit = interface ( def score: fn (): int )
-                def EmptyHit = object implements Hit (
+                def EmptyHit = (record () implements Hit (
                     def score = fn (): int -> ( 0 )
-                )
+                ))()
                 def pick = fn (flag: bool): Hit -> (
                     if flag then ( EmptyHit ) else ( EmptyHit )
                 )
@@ -718,9 +718,9 @@ public class OwnershipTestCase {
         // Stateful object singleton (has a mutable field) still requires `volatile`!
         assertHasError(
                 """
-                def Stateful = object (
+                def Stateful = (class () (
                     var count: int = 1
-                )
+                ))()
                 def bad = fn (): int -> ( Stateful.count )
                 """,
                 "volatile");

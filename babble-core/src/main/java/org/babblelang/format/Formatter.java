@@ -207,7 +207,10 @@ public final class Formatter {
         if (node instanceof BabbleParser.BlockContext blk
                 && blk.getParent() instanceof BabbleParser.ClassExpressionContext cls
                 && cls.classBlock == blk
-                && blk.expression().isEmpty()) {
+                && blk.expression().isEmpty()
+                && !(cls.staticBlock == null
+                        && cls.getParent() instanceof BabbleParser.CallContext call
+                        && call.nonOrExpr() == cls)) {
             int openIdx = blk.getStart().getTokenIndex();
             int closeIdx = blk.getStop().getTokenIndex();
             if (!hasCommentInTokenRange(openIdx, closeIdx)) {
@@ -340,7 +343,6 @@ public final class Formatter {
                 || parent instanceof BabbleParser.ElseClauseContext
                 || parent instanceof BabbleParser.ClassExpressionContext
                 || parent instanceof BabbleParser.InterfaceExpressionContext
-                || parent instanceof BabbleParser.ObjectExpressionContext
                 || parent instanceof BabbleParser.EnumExpressionContext
                 || parent instanceof BabbleParser.FunctionLiteralContext
                 || parent instanceof BabbleParser.InitExpressionContext
@@ -726,7 +728,10 @@ public final class Formatter {
         } else if (node instanceof BabbleParser.BlockContext blk
                 && blk.getParent() instanceof BabbleParser.ClassExpressionContext cls
                 && cls.classBlock == blk
-                && blk.expression().isEmpty()) {
+                && blk.expression().isEmpty()
+                && !(cls.staticBlock == null
+                        && cls.getParent() instanceof BabbleParser.CallContext call
+                        && call.nonOrExpr() == cls)) {
             // Optional empty `()` body on `record` / `class` (BIP069-D2).
             return;
         } else if (!(node instanceof BabbleParser.SepContext)) {

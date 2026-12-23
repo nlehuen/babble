@@ -251,7 +251,7 @@ def Counter = class () (
     var v: int = 1
     def inc = fn mut (d: int): int -> ( this.v += d; this.v )
 )
-def obj = object ( var n = 2 )
+def obj = (class () ( var n = 2 ))()
 obj.n += 3
 var x = 1
 x += 2.5

@@ -10,7 +10,7 @@ def S2 = class (x: int) implements Sh ( def v = fn (): int -> (x + 2) )
 def S3 = class (x: int) implements Sh ( def v = fn (): int -> (x + 3) )
 def S4 = class (x: int) implements Sh ( def v = fn (): int -> (x + 4) )
 def S5 = class (x: int) implements Sh ( def v = fn (): int -> (x + 5) )
-def S6 = object implements Sh ( def x = 10; def v = fn (): int -> (this.x + 6) )
+def S6 = (class () implements Sh ( def x = 10; def v = fn (): int -> (this.x + 6) ))()
 def F = type fn (int): int
 
 # Test rig: invokes 4 polymorphic callables across `n` passes at a single call site

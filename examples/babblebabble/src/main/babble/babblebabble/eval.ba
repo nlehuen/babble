@@ -873,18 +873,6 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
     if e is ast.InterfaceExpr then (
         return classEval.evalInterfaceExpr(e, env, nameHint, rt.hook, rt.currentPath)
     )
-    if e is ast.ObjectExpr then (
-        def objMod = rt.currentPath otherwise "<input>"
-        def objSym = (nameHint otherwise "object") + ".init"
-        pushCallFrame(rt, objMod, objSym, e.span.line)
-        try (
-            return classEval.evalObjectExpr(e, env, nameHint, rt.hook, rt.currentPath)
-        ) catch gt: vals.GuestThrow (
-            throw stampThrow(rt, gt)
-        ) finally (
-            popCallFrame(rt)
-        )
-    )
     if e is ast.EnumExpr then (
         return classEval.evalEnumExpr(rt.hook.id, e, env, nameHint, rt.hook, rt.currentPath)
     )
@@ -1663,9 +1651,6 @@ def invokeVal = fn io (rt: mut shared EvalRuntime, callee: shared Val, args: sha
         return cols.createArray(callee, args, names, rt.hook)
     )
     if callee is vals.ClassVal then (
-        if callee.isObject then (
-            vals.runtimeError("Cannot instantiate singleton object: " + callee.name)
-        )
         if callee.isEnum then (
             vals.runtimeError("Cannot instantiate enum: " + callee.name + ". Use enum constants or " + callee.name + ".fromValue(...)")
         )

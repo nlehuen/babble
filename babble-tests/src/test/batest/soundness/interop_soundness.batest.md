@@ -584,9 +584,9 @@ error[E0312]: Type error: expected (p0: list(int)): bool, got (xs: mut unique li
 
 ```babble
 # skip babblebabble: expects a front-end error
-def o = object implements java.util.function.BiConsumer of (int, list of int) (
+def o = (class () implements java.util.function.BiConsumer of (int, list of int) (
     def accept = fn (k: int, xs: mut unique list of int) -> (def r = list(from: move(xs)); r.add(k); discard(r))
-)
+))()
 ```
 
 ```diagnostic

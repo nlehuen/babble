@@ -116,7 +116,6 @@ class HirVerifierTestCase {
         HirClass cls =
                 new HirClass(
                         1,
-                        false,
                         shape,
                         "Box",
                         List.of(),
@@ -218,7 +217,6 @@ class HirVerifierTestCase {
         HirClass cls =
                 new HirClass(
                         1,
-                        false,
                         shape,
                         "Foo",
                         List.of(),

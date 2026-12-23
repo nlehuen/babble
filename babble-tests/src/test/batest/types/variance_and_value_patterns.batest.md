@@ -283,24 +283,22 @@ error[E0412]: Not a value pattern: interface. Parenthesize it or bind it with de
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
-## object in value pattern
+## enum in value pattern
 
 ```babble
 # skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 match 1
-    case object () then (0)
+    case enum (def A) then (0)
     else (1)
 ```
 
-<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
-
 ```diagnostic
-error[E0412]: Not a value pattern: object. Parenthesize it or bind it with def first
+error[E0412]: Not a value pattern: enum. Parenthesize it or bind it with def first
   --> <input>:2
    |
- 2 |     case object () then (0)
-   |     ^^^^^^^^^^^^^^^^^^^^^^^
+ 2 |     case enum (def A) then (0)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## type alias in value pattern

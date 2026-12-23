@@ -91,14 +91,14 @@ error[E0305]: Use of moved variable xs
 # skip babblebabble: expects a front-end error
 def bad = fn volatile (): int -> (
     def xs = list of int (1, 2)
-    def o = object (def n = fn volatile (): int -> (xs.size()))
+    def o = (class () (def n = fn volatile (): int -> (xs.size())))()
     def ys = consume(move(xs))
     o.n() + ys.size()
 )
 ```
 
 ```diagnostic
-error[E0312]: Cannot move xs: variable is not unique (reaches a shared mutable value)
+error[E0312]: Cannot move xs: variable is not unique (reaches a non-unique value)
   --> <input>:19:27
    |
 19 |     def ys = consume(move(xs))

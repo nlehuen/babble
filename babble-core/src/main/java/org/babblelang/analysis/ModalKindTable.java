@@ -313,11 +313,6 @@ final class ModalKindTable {
             if (kind == ClassShape.Kind.ENUM) {
                 return ModalKind.ALWAYS;
             }
-            if (kind == ClassShape.Kind.OBJECT) {
-                return (hasFields(inst.descriptor()) || types.capturesEnclosing(inst.descriptor()))
-                        ? ModalKind.NEVER
-                        : ModalKind.ALWAYS;
-            }
             if (kind == ClassShape.Kind.VALUE_CLASS || kind == ClassShape.Kind.CLASS) {
                 return instantiateWithCaps(
                         nodeKind(inst.descriptor()), types.instanceEnv(inst), inst);
@@ -497,15 +492,6 @@ final class ModalKindTable {
             return out != null ? out : Set.of();
         }
         return Set.of();
-    }
-
-    private static boolean hasFields(TypeDescriptor node) {
-        for (TypeDescriptor.Member member : node.members.values()) {
-            if (!member.isMethod() && !member.hasFunction) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private ModalKind valueKindOf(Type type) {
@@ -836,9 +822,6 @@ final class ModalKindTable {
                         ? ModalKind.ALWAYS
                         : ModalKind.NEVER;
             }
-            if (kind == ClassShape.Kind.OBJECT) {
-                return sendNodeKind(inst.descriptor());
-            }
             if (kind == ClassShape.Kind.VALUE_CLASS || kind == ClassShape.Kind.CLASS) {
                 return instantiateSend(sendNodeKind(inst.descriptor()), types.instanceEnv(inst));
             }
@@ -1013,9 +996,6 @@ final class ModalKindTable {
                 return inst.descriptor().requiresSyncTransitive()
                         ? ModalKind.ALWAYS
                         : ModalKind.NEVER;
-            }
-            if (kind == ClassShape.Kind.OBJECT) {
-                return syncNodeKind(inst.descriptor());
             }
             if (kind == ClassShape.Kind.VALUE_CLASS || kind == ClassShape.Kind.CLASS) {
                 return instantiateSync(

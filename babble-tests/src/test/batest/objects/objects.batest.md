@@ -1,19 +1,27 @@
-# Singleton object expressions: member access, mutation, privacy, and scope errors
+# Anonymous class instantiation, privacy, and `object` as an ordinary identifier
 
-References: BIP002 (singleton objects)
+References: BIP002 (object model; `object` keyword retired)
 
-## Case 1
+## Inline anonymous class instantiation
 
 ```babble
 # skip verifier-lean: outside the fragment: default arguments
-def counter = object (
+def counter = (class () (
     private var n = 0
     def inc = fn mut (k: int = 1): int -> ( this.n += k; this.n )
     def read = fn (): int -> ( this.n )
-)
+))()
 assert(counter.inc() == 1)
 assert(counter.inc(4) == 5)
 assert(counter.read() == 5)
+```
+
+## Direct unparenthesized anonymous class instantiation
+
+```babble
+def a = class (def foo: int) () (42)
+def b = class () (def bar = 7) ()
+assert(a.foo == 42 and b.bar == 7)
 ```
 
 ## Error: hidden is private
@@ -21,9 +29,9 @@ assert(counter.read() == 5)
 ```babble
 # skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
-def o = object (
+def o = (class () (
     private def hidden = 1
-)
+))()
 print(o.hidden)
 ```
 
@@ -51,13 +59,16 @@ error[E0212]: Not a scope: dyn(1)
    | ^^^^^^^^^^^^
 ```
 
-## 'package' is a regular identifier, not a reserved keyword
+## 'package' and 'object' are regular identifiers, not reserved keywords
 
 ```babble
 def package = 42
-def box = object (
+def object = 99
+def box = (class (def object: int) (
     def package = "ok"
-)
+))(object)
 assert(package == 42)
+assert(object == 99)
 assert(box.package == "ok")
+assert(box.object == 99)
 ```

@@ -59,9 +59,9 @@ Each implementation of `Shape` extends `$Object`, the type the `shape` field hol
 def Rect = class (def w: int, def h: int) implements Shape (
     def area = fn (): int -> (this.w * this.h)
 )
-def unit = object implements Shape (
+def unit = (record () implements Shape (
     def area = fn (): int -> (1)
-)
+))()
 assert(Holder(Sq(3)).twice() == 18)
 assert(Holder(Rect(2, 5)).twice() == 20)
 assert(Holder(unit).twice() == 2)
@@ -173,23 +173,23 @@ assert(s.name.label() == "s1")
 (type $C3_Seg (sub final $Object (struct (field $vtable (ref $VTable)) (field $f_a (ref null $C4_Point)) (field $f_b (ref null $C4_Point)) (field $f_name (ref null $Object)))))
 ```
 
-## An object's def fields are typed like a class's (BIP071-D2)
+## An anonymous class's def fields are typed like a named class's (BIP071-D2)
 
-A singleton `object` whose fields are all assigned before `this` can be seen stores them as
-immutable, typed fields, like a class body: `name` holds `$String` and `shape` holds `$Object`,
-with no definite-assignment mask.
+An anonymous `class` whose fields are all assigned before `this` can be seen stores them as
+immutable, typed fields: `name` holds `$String` and `shape` holds `$Object`, with no
+definite-assignment mask.
 
 ```babble
-def config = object (
+def config = (class () (
     def name = "unit"
     def shape: Shape = Sq(2)
     def size = 3
-)
+))()
 assert(config.name == "unit")
 assert(config.shape.area() + config.size == 7)
 ```
 
 ```wat
-;; wat -O1,-O2 class=object
-(type $C3_object (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_name (ref null $String)) (field $f_shape (ref null $Object)) (field $f_size i32))))
+;; wat -O1,-O2 class=class
+(type $C3_class (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_name (ref null $String)) (field $f_shape (ref null $Object)) (field $f_size i32))))
 ```

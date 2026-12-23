@@ -135,10 +135,10 @@ Member used before definition: m
 ## A field initializer reading a method value defined below it fails in every mode
 
 ```babble
-def o = object (
+def o = (class () (
     def f: fn (): int = this.m
     def m = fn (): int -> ( 5 )
-)
+))()
 println(o.f())
 ```
 
@@ -209,7 +209,7 @@ println(mk(1) + mk(2))
 # skip interpreter-lean: stuck: No such name: classof
 def mkC = fn (): any -> ( def L = class (); L )
 def mkR = fn (k: int): any -> ( def R = record (v: int); R(k) )
-def mkO = fn (): any -> ( object ( def x = 1 ) )
+def mkO = fn (): any -> ( (class () ( def x = 1 ))() )
 def mkI = fn (): any -> ( def I = interface ( def m: fn (): int ); I )
 println("" + (mkC() == mkC()) + (mkR(1) == mkR(1)) + (classof(mkO()) == classof(mkO())) + (mkI() == mkI()))
 ```

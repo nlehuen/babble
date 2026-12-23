@@ -243,9 +243,6 @@ public final class IrCanonicalSupport {
         if (cls.isEnum()) {
             return "enum";
         }
-        if (cls.isObject()) {
-            return "object";
-        }
         return cls.shape().isValue() ? "record" : "class";
     }
 

@@ -173,16 +173,16 @@ public class BabbleCompilerTestCase {
         CompiledBabbleScript script =
                 compile(
                         "def Point = record (x: int, y: int) ( def norm = fn () -> ( this.x + this.y ) ) static ( def o = this(0, 0) )\n"
-                                + "def S = interface ( def d = fn () -> ( 1 ) ); def o = object implements S (); Point(1, 2).norm() + o.d()");
+                                + "def S = interface ( def d = fn () -> ( 1 ) ); def O = class () implements S; def o = O(); Point(1, 2).norm() + o.d()");
         Assertions.assertEquals(4, script.eval(new SimpleBindings()));
         assertVerifies(script);
 
-        // The script class holds the named object factory (cls$*$o); capture-free interface
-        // default methods emit directly inside their JVM interface (BIP065-I4).
+        // Capture-free fast classes and interface default methods emit directly without synthetic
+        // script-class wrappers (BIP065-I3/I4).
         List<String> names = methodNames(script);
         Assertions.assertTrue(
-                names.stream().anyMatch(name -> name.matches("cls\\$\\d+\\$o")),
-                "cls$*$o in " + names);
+                names.stream().noneMatch(name -> name.matches("cls\\$\\d+\\$O")),
+                "cls$*$O retired in " + names);
         Assertions.assertTrue(
                 names.stream().noneMatch(name -> name.matches("fn\\$\\d+\\$d")),
                 "fn$*$d retired from script class in " + names);

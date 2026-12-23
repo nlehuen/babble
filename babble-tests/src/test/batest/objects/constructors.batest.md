@@ -119,7 +119,7 @@ assert((match r1 case is Range2(def a, def b) then (a * 10 + b)) == 25)
 ## Object literal with parameterless init block
 
 ```babble
-def Config = object (
+def Config = (class () (
     def port: int
     var host: string
     init (
@@ -127,7 +127,7 @@ def Config = object (
         this.port = base + 80
         this.host = "localhost"
     )
-)
+))()
 assert(Config.port == 8080 and Config.host == "localhost")
 Config.host = "127.0.0.1"
 assert(Config.host == "127.0.0.1")

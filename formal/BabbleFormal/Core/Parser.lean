@@ -617,7 +617,7 @@ def parsePrimary : Nat → P Expr
       | "this" => discard advance; pure (.var "this")
       | "super" => parseSuper f
       | "class" | "record" => parseClass f
-      | "object" | "interface" => parseObjectOrInterface f
+      | "interface" => parseInterface f
       | "enum" => parseEnum f
       | w => unsupported s!"'{w}'"
     | .nl => fail "unexpected newline"
@@ -867,20 +867,18 @@ def parseClass : Nat → P Expr
     let statics ← parseStatics f
     pure (.classE { kind, name := "", params, parents, members, init, statics })
 
-/-- `object (implements types)? ( body )` and `interface (extends types)? ( body ) (static ...)?`. -/
-def parseObjectOrInterface : Nat → P Expr
+/-- `interface (extends types)? ( body ) (static ...)?`. -/
+def parseInterface : Nat → P Expr
   | 0 => fail "expression nested too deeply"
   | f + 1 => do
-    let t ← advance
-    let isObject := isKw t "object"
-    let parents ← if (← atKw "implements") || (← atKw "extends") then do
+    discard advance
+    let parents ← if ← atKw "extends" then do
         discard advance; skipNL; parseTypeList f []
       else pure []
     skipNL
-    let (members, init) ← parseBody f isObject isObject
-    let statics ← if isObject then pure [] else parseStatics f
-    let kind := if isObject then ClassKind.object else .iface
-    pure (.classE { kind, name := "", params := [], parents, members, init, statics })
+    let (members, init) ← parseBody f false false
+    let statics ← parseStatics f
+    pure (.classE { kind := .iface, name := "", params := [], parents, members, init, statics })
 
 /-- `enum (of T)? (implements types)? ( constants and methods ) (static ( statics ))?`
 (`BIP056-D1`). -/

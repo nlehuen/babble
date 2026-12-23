@@ -310,12 +310,12 @@ assert(run(4) == 29)
 ## Parallel inside object body and branch with match binding
 
 ```babble
-def Obj = object (
+def Obj = (class () (
     def total = parallel (
         def a = match 7 case def v if v > 5 then (v * 2) else (0)
         def b = (def s = "hi"; s.length())
     ) then (a + b)
-)
+))()
 assert(Obj.total == 16)
 ```
 

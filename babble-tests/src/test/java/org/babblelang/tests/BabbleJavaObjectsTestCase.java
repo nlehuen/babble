@@ -60,7 +60,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                 "[3, 2, 1]",
                 interpret(
                         list
-                                + "def o = object ( def cmp = fn (a: any, b: any): int -> ( (b as int) - (a as int) ) ); l.sort(o.cmp); l.toString()"));
+                                + "def o = (class () ( def cmp = fn (a: any, b: any): int -> ( (b as int) - (a as int) ) ))(); l.sort(o.cmp); l.toString()"));
     }
 
     @Test

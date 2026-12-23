@@ -274,7 +274,7 @@ fn pickColl (c:bool) -> obj {io}
 ```babble
 # skip interpreter-lean: stuck: No such name: classof
 def pickCls = fn (flag: bool): any -> ( if flag then ( A() ) else ( B() ) )
-def mixed = fn (flag: bool): any -> ( if flag then ( object ( def k = 1 ) ) else ( "s" ) )
+def mixed = fn (flag: bool): any -> ( if flag then ( (class () ( def k = 1 ))() ) else ( "s" ) )
 assert(classof(pickCls(true)) == A)
 assert(mixed(false) == "s")
 ```

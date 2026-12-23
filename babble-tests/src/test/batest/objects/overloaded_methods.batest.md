@@ -88,13 +88,13 @@ error[E0103]: Cannot assign method: m
 
 ```babble
 # skip wasm: not portable: java.lang.StringBuilder.append
-def fmt = object (
+def fmt = (class () (
     def pre = "["
     def wrap = overload (
         fn (x: int): string -> ( this.pre + "i:" + x + "]" ),
         fn (s: string): string -> ( this.pre + "s:" + s + "]" )
     )
-)
+))()
 def boundSet = fmt.wrap
 def boundInt: fn (x: int): string = fmt.wrap
 assert(fmt.wrap(7) == "[i:7]" and boundSet("ok") == "[s:ok]" and boundInt(9) == "[i:9]")

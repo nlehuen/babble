@@ -195,14 +195,14 @@ error[E0233]: Type error: expected java.lang.StringBuilder, got java.lang.Runnab
 ```babble
 # skip wasm: not portable: java.lang.Number
 def mkR = fn (): java.lang.Runnable -> (
-    object implements java.lang.Runnable ( def run = fn () -> ( () ) )
+    (class () implements java.lang.Runnable ( def run = fn () -> ( () ) ))()
 )
 def r: java.lang.Runnable = mkR()
 var n = r as java.lang.Number
 ```
 
 ```error
-Type error: expected java.lang.Number, got object
+Type error: expected java.lang.Number, got class
 ```
 
 ## Error: Type error: expected string, got java.lang.Runnable
@@ -667,7 +667,7 @@ error[E0230]: Type error: expected int, got double (x is double because of the a
 ## Error: Type error: expected int, got double (x is double because of the ass... (4)
 
 ```babble
-def C = object ( var x = 1 )
+def C = (class () ( var x = 1 ))()
 var y: int = 0
 y = C.x
 C.x = 1.5

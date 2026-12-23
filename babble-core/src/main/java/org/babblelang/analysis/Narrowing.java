@@ -43,7 +43,6 @@ final class Narrowing {
     private void collectAssignedLocals(ParseTree tree, Set<ParserRuleContext> assigned) {
         if (tree instanceof BabbleParser.FunctionLiteralContext
                 || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.ObjectExpressionContext
                 || tree instanceof BabbleParser.InterfaceExpressionContext
                 || tree instanceof BabbleParser.EnumExpressionContext) {
             return;

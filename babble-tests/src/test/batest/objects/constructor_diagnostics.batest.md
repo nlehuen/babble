@@ -67,18 +67,16 @@ error[E0403]: Executable statements in a record body must be inside an init bloc
    |     ^^^^^^^^^^^^^
 ```
 
-## Bare executable statement in an object body
+## Bare executable statement in an anonymous class body
 
 ```babble
-def O = object (
+def O = (class () (
     assert(true)
-)
+))()
 ```
 
-<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
-
 ```diagnostic
-error[E0403]: Executable statements in an object body must be inside an init block
+error[E0403]: Executable statements in a class body must be inside an init block
   --> <input>:2
    |
  2 |     assert(true)
@@ -161,40 +159,37 @@ error[E0403]: Cannot mix parameterless init block with explicit init constructor
    |     ^^^^^^^^^^^^^^^^^
 ```
 
-## Parameterized init in object literal
+## Duplicate parameterless init in anonymous class
 
 ```babble
-def O = object (
-    init (x: int) -> (assert(x > 0))
-)
+def O = (class () (
+    init (assert(true))
+    init (assert(true))
+))()
 ```
-
-<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
 
 ```diagnostic
-error[E0403]: object literals cannot have parameterized init constructors
-  --> <input>:2
+error[E0102]: Duplicate init initializer
+  --> <input>:3
    |
- 2 |     init (x: int) -> (assert(x > 0))
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 3 |     init (assert(true))
+   |     ^^^^^^^^^^^^^^^^^^^
 ```
 
-## Private init in object literal
+## Uninitialized field in anonymous class with no init
 
 ```babble
-def O = object (
-    private init (assert(true))
-)
+def O = (class () (
+    def x: int
+))()
 ```
 
-<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
-
 ```diagnostic
-error[E0230]: private is not allowed on object init
+error[E0403]: Field requires an initializer or an init constructor: x
   --> <input>:2
    |
- 2 |     private init (assert(true))
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 2 |     def x: int
+   |     ^^^^^^^^^^
 ```
 
 ## Init in interface

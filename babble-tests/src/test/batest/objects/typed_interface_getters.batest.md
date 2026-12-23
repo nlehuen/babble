@@ -22,11 +22,11 @@ The object stores `shape` as a `Sq`, narrower than the `Shape` the interface dec
 
 ```babble
 def H = record (shape: Shape, sq: Sq, day: Day) implements Holder
-def O = object implements Holder (
+def O = (class () implements Holder (
     def shape = Sq(2)
     def sq = Sq(3)
     def day = Day.TUE
-)
+))()
 def total = fn (h: Holder): int -> (h.shape.area() + h.sq.s + h.day.ordinal)
 assert(total(H(Sq(1), Sq(5), Day.MON)) == 6 and total(O) == 8)
 ```
@@ -50,8 +50,8 @@ assert(total(H(Sq(1), Sq(5), Day.MON)) == 6 and total(O) == 8)
       return
     end
     local.get 0
-    ref.cast (ref $C3_object)
-    struct.get $C3_object 3
+    ref.cast (ref $C3_class)
+    struct.get $C3_class 3
     return
   end
   local.get 0

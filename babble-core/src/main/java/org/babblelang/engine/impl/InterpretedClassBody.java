@@ -34,9 +34,7 @@ final class InterpretedClassBody implements ClassBody {
         BabbleParser.InitExpressionContext pInit = null;
         List<BabbleParser.InitExpressionContext> eInits = new ArrayList<>();
         BabbleParser.BlockContext bodyBlock =
-                ctx instanceof BabbleParser.ClassExpressionContext c
-                        ? c.classBlock
-                        : ((BabbleParser.ObjectExpressionContext) ctx).createBlock;
+                ((BabbleParser.ClassExpressionContext) ctx).classBlock;
         if (bodyBlock != null) {
             for (BabbleParser.ExpressionContext stmt : bodyBlock.expression()) {
                 if (stmt instanceof BabbleParser.InitExpressionContext initCtx) {
@@ -87,26 +85,9 @@ final class InterpretedClassBody implements ClassBody {
         st.activeCtorClass = babbleClass;
         st.activeCtorBody = this;
         st.activeCtorInstance = inst;
-        String ownerSym =
-                ctx instanceof BabbleParser.ObjectExpressionContext
-                        ? java.util.Objects.requireNonNullElse(
-                                org.babblelang.analysis.ScopeAnalysis.definedName(ctx),
-                                babbleClass.shape().name())
-                        : babbleClass.shape().name();
+        String ownerSym = babbleClass.shape().name();
         InterpreterFrames.push(interpreter, ownerSym + ".init");
         try {
-            if (ctx instanceof BabbleParser.ObjectExpressionContext obj) {
-                Namespace scope = Classes.constructorScope(babbleClass, inst);
-                runClassFieldAndMethodDefs(scope, obj.createBlock);
-                if (primaryInit != null) {
-                    Namespace initScope =
-                            scope.child(
-                                    interpreter.scopes.declared(primaryInit),
-                                    interpreter.scopes.declaredFinals(primaryInit));
-                    interpreter.runIn(initScope, primaryInit.initBlock.expression());
-                }
-                return inst;
-            }
             BabbleParser.ClassExpressionContext cls = (BabbleParser.ClassExpressionContext) ctx;
             ClassShape shape = babbleClass.shape();
             ClassShape.ConstructorShape cs = shape.constructor(ctorIndex);

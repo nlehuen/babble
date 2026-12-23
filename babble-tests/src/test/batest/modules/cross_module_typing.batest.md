@@ -210,9 +210,9 @@ error[E0111]: No such export: missingExport in ce_mod_a.ba
 def m = import("ce_mod_a.ba")
 def ec = m.ExportCls(5)
 var out = 0
-def r = object implements java.lang.Runnable (
+def r = (class () implements java.lang.Runnable (
     def run = fn io () -> ( out = ec.pub(3) )
-)
+))()
 r.run()
 assert(out == 8)
 ```

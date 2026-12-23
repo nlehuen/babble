@@ -86,6 +86,14 @@ final class StaticRefs {
             }
             if (parent instanceof BabbleParser.DefExpressionContext def && def.value == cur) {
                 cur = def;
+            } else if (parent instanceof BabbleParser.CallContext call && call.nonOrExpr() == cur) {
+                cur = call;
+            } else if (parent instanceof BabbleParser.BlockContext block
+                    && block.getParent() instanceof BabbleParser.BlockExpressionContext blockExpr
+                    && blockExpr.block() == block
+                    && block.expression().size() == 1
+                    && !(block.expression(0) instanceof BabbleParser.DefExpressionContext)) {
+                cur = blockExpr;
             } else {
                 return false;
             }

@@ -276,9 +276,7 @@ final class CapabilityVerifier {
 
     private void verifyCallables() {
         for (TypedCallable c : tree.callables()) {
-            if (!c.inFile()
-                    || c.kind() == TypedCallable.CallableKind.OBJECT_INIT
-                    || (c.isInterfaceMember() && c.body() == null)) {
+            if (!c.inFile() || (c.isInterfaceMember() && c.body() == null)) {
                 continue;
             }
             boolean inCtor = c.isConstructor();
@@ -313,7 +311,7 @@ final class CapabilityVerifier {
             }
             if (td.kind() != ClassShape.Kind.INTERFACE) {
                 for (TypedExpr stmt : td.bodyStatements()) {
-                    verifyClassBodyStatement(td, stmt);
+                    verifyClassBodyStatement(stmt);
                 }
             }
             if (td.hasStaticBlock()) {
@@ -324,21 +322,10 @@ final class CapabilityVerifier {
         }
     }
 
-    private void verifyClassBodyStatement(TypedTypeDecl td, TypedExpr stmt) {
-        if (stmt instanceof TypedExpr.NoOp noOp && noOp.initCallableId() > 0) {
-            TypedCallable objInit = tree.callable(noOp.initCallableId());
-            if (objInit != null) {
-                verifyExpr(objInit.body(), objInit, true, true);
-            }
-            return;
-        }
+    private void verifyClassBodyStatement(TypedExpr stmt) {
         if (stmt instanceof TypedExpr.LocalDecl def
                 && (def.init() instanceof TypedExpr.Lambda
                         || def.init() instanceof TypedExpr.OverloadLiteral)) {
-            return;
-        }
-        if (td.isObject() && stmt instanceof TypedExpr.LocalDecl def) {
-            verifyLocalDecl(def, null, true, true, "object field " + def.name());
             return;
         }
         verifyExpr(stmt, null, true, true);

@@ -130,7 +130,7 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                         """
                         def Plain = class (def x: int)
                         def Rec = record (x: int)
-                        def Obj = object (def x = 42)
+                        def Obj = (class () (def x = 42))()
                         def Iface = interface (def value: fn (): int)
                         def WithIface = class (def x: int) implements Iface (
                             def value = fn (): int -> ( this.x )

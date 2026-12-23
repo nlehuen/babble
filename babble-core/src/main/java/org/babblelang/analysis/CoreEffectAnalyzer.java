@@ -48,7 +48,6 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         FUNCTION,
         PRIMARY_CTOR,
         SECONDARY_CTOR,
-        OBJECT_INIT,
         TOP_LEVEL,
         STATIC_BLOCK,
         PROBE
@@ -248,9 +247,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         this.symbolic = state.symbolic;
 
         this.thisCap =
-                (ownerKind == OwnerKind.PRIMARY_CTOR
-                                || ownerKind == OwnerKind.SECONDARY_CTOR
-                                || ownerKind == OwnerKind.OBJECT_INIT)
+                (ownerKind == OwnerKind.PRIMARY_CTOR || ownerKind == OwnerKind.SECONDARY_CTOR)
                         ? Capability.MUT_BORROWED
                         : this.declaredPrefix.receiverCapability();
 
@@ -300,7 +297,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return switch (ownerKind) {
             case FUNCTION -> Liveness.analyze(tree, ownerCallable);
             case TOP_LEVEL -> Liveness.analyzeTopLevel(tree);
-            case PRIMARY_CTOR, OBJECT_INIT ->
+            case PRIMARY_CTOR ->
                     ownerTypeDecl != null
                             ? Liveness.analyzeStatements(tree, ownerTypeDecl.bodyStatements())
                             : Liveness.Result.EMPTY;
@@ -1074,7 +1071,6 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             return EvalResult.EMPTY_CONST_SHARED;
         }
         return switch (td.kind()) {
-            case OBJECT -> InitEffectAnalyzer.evalObjectExpression(ec, this, tdExpr, td);
             case INTERFACE -> InitEffectAnalyzer.evalInterfaceExpression(ec, this, tdExpr, td);
             case CLASS, VALUE_CLASS -> InitEffectAnalyzer.evalClassExpression(ec, this, tdExpr, td);
             case ENUM -> InitEffectAnalyzer.evalEnumExpression(ec, this, tdExpr, td);

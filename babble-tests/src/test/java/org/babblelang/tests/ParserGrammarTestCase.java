@@ -729,12 +729,12 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                                 this(v, v)
                             )
                         )
-                        def O = object (
+                        def O = (class () (
                             def k: int
                             init io (
                                 this.k = 1
                             )
-                        )
+                        ))()
                         def mem = a.init + f(init: 1)
                         """);
 

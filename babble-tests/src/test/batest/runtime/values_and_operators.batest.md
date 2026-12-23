@@ -410,7 +410,7 @@ assert(dyn(LImpl()) is ju.function.Function)
 # skip wasm: not portable: Java package import: java.util
 def IRun = interface extends java.lang.Runnable ()
 def Runner = class () implements IRun ( def run = fn () -> ( () ) )
-def obj = object ( def x = 42 )
+def obj = (class () ( def x = 42 ))()
 assert(dyn(Runner()) is java.lang.Runnable and dyn(Runner()) is IRun)
 assert(not (dyn(Runner()) is java.io.Serializable) and obj.x == 42)
 ```

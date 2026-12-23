@@ -198,9 +198,6 @@ final class InterpreterFrames {
             if (owner instanceof BabbleParser.InterfaceExpressionContext iface) {
                 return Objects.requireNonNullElse(ScopeAnalysis.definedName(iface), "interface");
             }
-            if (owner instanceof BabbleParser.ObjectExpressionContext obj) {
-                return Objects.requireNonNullElse(ScopeAnalysis.definedName(obj), "object");
-            }
             if (owner instanceof BabbleParser.ClassExpressionContext cls
                     && blk == cls.staticBlock) {
                 return Objects.requireNonNullElse(

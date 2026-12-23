@@ -122,7 +122,7 @@ final class HirDeclLowerer {
                             usedLowerSimpleNames,
                             collisionSeq);
             assignedClassNames.put(tid, jvmName);
-            if (!decl.isObject() && shape != null && (decl.isStaticTopLevel() || decl.isEnum())) {
+            if (shape != null && (decl.isStaticTopLevel() || decl.isEnum())) {
                 builder.ownClassJvmNames.put(shape.id(), jvmName);
                 builder.allClassJvmNames.put(shape.id(), jvmName);
             }
@@ -395,7 +395,6 @@ final class HirDeclLowerer {
         }
         String fallback =
                 switch (decl.kind()) {
-                    case OBJECT -> "object";
                     case INTERFACE -> "interface";
                     case VALUE_CLASS -> "record";
                     case ENUM -> "enum";
@@ -859,20 +858,17 @@ final class HirDeclLowerer {
         builder.currentCallableId = -1;
         try {
             int id = builder.classIds.get(tid);
-            boolean isObject = decl.isObject();
             ClassShape shape = builder.lowering.shape(tid);
             String jvmName = builder.compiledClassJvmNames.get(tid);
             List<String> implementedJvm = builder.classImplementedJvm.get(tid);
             List<Class<?>> javaIfaces = builder.classJavaInterfaces.get(tid);
 
             TypedCallable primaryCtor = null;
-            TypedCallable objectInit = null;
             List<TypedCallable> explicitInits = new ArrayList<>();
             for (TypedCallable init : decl.inits()) {
                 switch (init.kind()) {
                     case PRIMARY_CTOR -> primaryCtor = init;
                     case SECONDARY_CTOR -> explicitInits.add(init);
-                    case OBJECT_INIT -> objectInit = init;
                     default -> {}
                 }
             }
@@ -884,7 +880,7 @@ final class HirDeclLowerer {
             int[] primDefBits = new int[count];
             Arrays.fill(memberKinds, PrimitiveKind.NONE);
             Arrays.fill(primDefBits, -1);
-            if (!isObject && !rawPrimaryParams.isEmpty()) {
+            if (!rawPrimaryParams.isEmpty()) {
                 for (int p = 0; p < shape.parameters().length && p < rawPrimaryParams.size(); p++) {
                     int idx = shape.parameterMember(p);
                     if (idx >= 0 && !shape.isMethod(idx)) {
@@ -998,15 +994,7 @@ final class HirDeclLowerer {
             boolean allDefFinalSafe = builder.lowering.isAllDefFieldsFinalSafe(tid);
             List<HirConstructor> constructors =
                     lowerConstructors(
-                            decl,
-                            id,
-                            isObject,
-                            shape,
-                            params,
-                            primaryCtor,
-                            objectInit,
-                            explicitInits,
-                            allDefFinalSafe);
+                            decl, id, shape, params, primaryCtor, explicitInits, allDefFinalSafe);
 
             List<HirVar> declared = builder.hirVars(decl.declaredFrameBindings());
             List<HirVar> captured = builder.hirVars(decl.capturedBindings());
@@ -1080,7 +1068,6 @@ final class HirDeclLowerer {
 
             return new HirClass(
                     id,
-                    isObject,
                     shape,
                     jvmName,
                     implementedJvm,
@@ -1114,38 +1101,11 @@ final class HirDeclLowerer {
     private List<HirConstructor> lowerConstructors(
             TypedTypeDecl decl,
             int classId,
-            boolean isObject,
             ClassShape shape,
             List<HirParam> primaryParams,
             TypedCallable primaryCtor,
-            TypedCallable objectInit,
             List<TypedCallable> explicitInits,
             boolean allDefFinalSafe) {
-        if (isObject) {
-            List<HirVar> initVars = initDeclaredVars(objectInit);
-            List<HirExpr> initBody =
-                    objectInit != null && objectInit.body() instanceof TypedExpr.Block blk
-                            ? lowerExprList(blk.statements())
-                            : List.of();
-            return List.of(
-                    new HirConstructor(
-                            0,
-                            classId,
-                            true,
-                            false,
-                            initVars,
-                            List.of(),
-                            0,
-                            0,
-                            -1,
-                            -1,
-                            List.of(),
-                            List.of(),
-                            null,
-                            initBody,
-                            false,
-                            objectInit != null ? objectInit.initLine() : decl.span().line()));
-        }
         int ctorCount = shape.constructorCount();
         List<HirConstructor> result = new ArrayList<>(ctorCount);
         int explicitCursor = 0;

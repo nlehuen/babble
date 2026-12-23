@@ -1,7 +1,5 @@
 package org.babblelang.analysis.model;
 
-import org.babblelang.common.ClassShape;
-
 /**
  * Target-neutral nominal JVM reference descriptor tokens ({@code BIP061-I3}, {@code BIP061-D7}).
  *
@@ -38,7 +36,7 @@ public final class NominalRefTypes {
         }
         if (base instanceof Type.Instance inst) {
             TypeDescriptor desc = inst.descriptor();
-            if (desc != null && desc.kind != ClassShape.Kind.OBJECT) {
+            if (desc != null) {
                 if (desc.isInterface() && desc.isStaticTopLevel()) {
                     return INTERFACE_PREFIX + desc.id + ";";
                 }

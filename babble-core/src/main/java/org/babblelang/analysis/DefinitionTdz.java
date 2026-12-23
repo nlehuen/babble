@@ -88,7 +88,7 @@ final class DefinitionTdz {
     /** The frame {@link #mayBeUndefinedAt} expects for an effect analyzer's owner. */
     static int frame(CoreEffectAnalyzer.OwnerKind kind, int callableId) {
         return switch (kind) {
-            case FUNCTION, PRIMARY_CTOR, SECONDARY_CTOR, OBJECT_INIT -> callableId;
+            case FUNCTION, PRIMARY_CTOR, SECONDARY_CTOR -> callableId;
             case TOP_LEVEL -> 0;
             case STATIC_BLOCK, PROBE -> -1;
         };

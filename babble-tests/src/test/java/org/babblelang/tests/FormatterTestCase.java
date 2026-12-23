@@ -136,9 +136,9 @@ public class FormatterTestCase {
                 def Shape = interface extends A, B (
                     def area
                 )
-                def one = object implements Shape (
+                def one = (class () implements Shape (
                     def area = 1
-                )
+                ))()
                 """,
                 """
                 def Point = record (def x:double,private def y=0.0)implements Shape,java.lang.Runnable(
@@ -152,9 +152,24 @@ public class FormatterTestCase {
                 (
                 def area
                 )
-                def one = object implements Shape(
+                def one = (class () implements Shape(
                 def area = 1
-                )
+                ))()
+                """);
+    }
+
+    @Test
+    public void testDirectlyCalledBodylessClassPreservesEmptyBody() throws Exception {
+        assertFormats(
+                """
+                def a = class (def foo: int) ()(42)
+                def b = class (def foo: int = 1) ()()
+                def c = (class (def foo: int))(42)
+                """,
+                """
+                def a = class (def foo: int) () (42)
+                def b = class (def foo: int = 1) () ()
+                def c = (class (def foo: int) ())(42)
                 """);
     }
 
@@ -162,7 +177,7 @@ public class FormatterTestCase {
     public void testIndentationFollowsParentheses() throws Exception {
         assertFormats(
                 """
-                object (
+                (class () (
                     def f = fn (n) -> (
                         if n < 2 then (
                             1
@@ -177,10 +192,10 @@ public class FormatterTestCase {
                             )
                         )
                     )
-                )
+                ))()
                 """,
                 """
-                object (
+                (class () (
                 def f = fn (n) -> (
                       if n < 2 then (
                   1
@@ -195,7 +210,7 @@ public class FormatterTestCase {
                 )
                 )
                   )
-                    )
+                    ))()
                 """);
     }
 
@@ -203,32 +218,37 @@ public class FormatterTestCase {
     public void testBlockParenthesesJoinTheirLine() throws Exception {
         assertFormats(
                 """
-                object (
-                    if a then (
-                        1
-                    ) else (
-                        2
-                    )
+                def I = interface (
                     def f = fn () -> (
-                        3
+                        if a then (
+                            1
+                        ) else (
+                            2
+                        )
+                        def g = fn () -> (
+                            3
+                        )
                     )
                 )
                 """,
                 """
-                object
+                def I = interface
                 (
-                    if a then
-                    (
-                        1
-                    )
-                    else
-                    (
-                        2
-                    )
                     def f = fn () ->
-
                     (
-                        3
+                        if a then
+                        (
+                            1
+                        )
+                        else
+                        (
+                            2
+                        )
+                        def g = fn () ->
+
+                        (
+                            3
+                        )
                     )
                 )
                 """);

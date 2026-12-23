@@ -30,8 +30,8 @@ public class DifferentialTestCase {
                 "def b = fn (v: any): any -> ( v ); var x: any = b(true); x += 1",
                 "nosuchname += 1",
                 "x += 1; var x = 0",
-                "def o = object ( var v = 1 ); o.v += 2; o.v",
-                "def o = object ( def v = 1 ); def x = o; x.w += 2",
+                "def o = (class () ( var v = 1 ))(); o.v += 2; o.v",
+                "def o = (class () ( def v = 1 ))(); def x = o; x.w += 2",
                 "def C = class () ( private var n = 1; def up = fn () -> ( this.n *= 3 ) ); def c = C(); c.up(); c.up()",
                 "def P = record (x: int) ( def plus = fn (o: int): P -> ( P(this.x + o) ) ); var p = P(1); p += 2; p",
                 "def P = record (x: int); def p = P(1); p.x += 1",
@@ -61,9 +61,9 @@ public class DifferentialTestCase {
                 "def s = \"hi\"\ns.nope",
                 "def s = \"hi\"\ns.length = 1",
                 "println = 1",
-                "def o = object ( var v = 1; def get = fn () -> ( this.v ) ); o.v = 2; o.get()",
-                "def mk = fn () -> ( def hidden = 5; object ( def v = 1 ) ); mk().hidden",
-                "def o = object ( var v = 1; def up = fn () -> ( this.v = this.v + 1 ) ); o.up(); o.up()",
+                "def o = (class () ( var v = 1; def get = fn () -> ( this.v ) ))(); o.v = 2; o.get()",
+                "def mk = fn () -> ( def hidden = 5; (class () ( def v = 1 ))() ); mk().hidden",
+                "def o = (class () ( var v = 1; def up = fn () -> ( this.v = this.v + 1 ) ))(); o.up(); o.up()",
                 "def P = record (x: int, y: int) ( def plus = fn (o: P): P -> ( P(this.x + o.x, this.y + o.y) ) ); P(1, 2).plus(P(3, 4))",
                 "def P = record (x: double, y: double); P(1, 2) == P(1.0, 2.0) and same(P(1, 2), P(1, 2))",
                 "def C = class (private var n = 0) ( def next = fn () -> ( this.n = this.n + 1 ) ); def c = C(); c.next(); def d = c; d.n",
@@ -93,7 +93,7 @@ public class DifferentialTestCase {
                 "def c = 7; def f = fn (a: int, b = c, c = 1) -> ( b ); f(1)",
                 "def mk = fn (k: int) -> ( class (x: int) ( def get = fn () -> ( x + k ) ) ); mk(10)(1).get()",
                 "def mk = fn (k: int) -> ( class () static ( def make = fn () -> ( k ) ) ); mk(3).make()",
-                "def mk = fn () -> ( var n = 0; object ( def inc = fn () -> ( n = n + 1 ) ) ); def o = mk(); o.inc(); o.inc()",
+                "def mk = fn () -> ( var n = 0; (class () ( def inc = fn () -> ( n = n + 1 ) ))() ); def o = mk(); o.inc(); o.inc()",
                 "def f = fn (n: int): int -> ( if n == 0 then ( 0 ) else ( (fn () -> ( recurse(n - 1) ))() ) ); f(3)",
                 "def f = fn () -> ( def g = fn () -> ( a = 1 ); g(); var a = 2 ); f()",
                 "def f = fn () -> ( def g = fn () -> ( a ); def a = g() ); f()",
@@ -107,7 +107,7 @@ public class DifferentialTestCase {
                 // Phase 3: sites that see several kinds of callee or receiver, past the depth of
                 // their cache.
                 "def Box = class (def fn: fn (x: int): int) (); def fs = java.util.ArrayList(); fs.add(Box(fn (a: int, b: int = 10) -> ( a + b ))); fs.add(Box(fn (a: int) -> ( a * 2 ))); fs.add(Box(java.lang.Math.abs))\n"
-                        + "fs.add(Box(fn (x: int, y: int = 1, z: int = 2) -> ( x + y + z ))); fs.add(Box(object ( def m = fn (v: int) -> ( v - 1 ) ).m)); fs.add(Box(fn (v: int) -> ( v )))\n"
+                        + "fs.add(Box(fn (x: int, y: int = 1, z: int = 2) -> ( x + y + z ))); fs.add(Box((class () ( def m = fn (v: int) -> ( v - 1 ) ))().m)); fs.add(Box(fn (v: int) -> ( v )))\n"
                         + "var i = 0; var s = \"\"; while i < 12 do ( s = s + (fs.get(if i < 6 then ( i ) else ( i - 6 )) as Box).fn(i - 3) + \",\"; i = i + 1 ); s",
                 "def call = fn (h: fn (a: int, b: int): int) -> ( h(1, 2) ); call(fn (a, b) -> ( b )) + call(fn (a, b, c = 5) -> ( c )); call(fn (a) -> ( a ))",
                 "def f = fn (a: int, b: int) -> ( a ); var i = 0; while i < 3 do ( f(i, i); i = i + 1 ); f(1)",
@@ -119,11 +119,11 @@ public class DifferentialTestCase {
                 "def S = interface ( def k: int; def d = fn (x = 1) -> ( x + this.k ) ); def A = class (def k: int) implements S; def B = class () implements S ( def k = 10 )\n"
                         + "def xs = java.util.ArrayList(); xs.add(A(1)); xs.add(B()); xs.add(A(2)); var i = 0; var s = 0; while i < 6 do ( s = s + (xs.get(if i < 3 then ( i ) else ( i - 3 )) as S).d(); i = i + 1 ); s",
                 "def A = class () ( def v = 1 ); def B = class () ( def v = fn () -> ( 2 ) ); def D = class () static ( def v = 5 )\n"
-                        + "def vs = java.util.ArrayList(); vs.add(A()); vs.add(B()); vs.add(object ( def v = 4 )); vs.add(D); vs.add(A())\n"
+                        + "def vs = java.util.ArrayList(); vs.add(A()); vs.add(B()); vs.add((class () ( def v = 4 ))()); vs.add(D); vs.add(A())\n"
                         + "def get = fn (o) -> ( o.v ); var i = 0; var s = 0; while i < 5 do ( def v = get(vs.get(i)); s = s + (if v is java.lang.Integer then ( v ) else ( v() )); i = i + 1 ); s",
                 "def peek = fn (o) -> ( o.b ); def C = class (early: bool) ( def a = if early then ( peek(this) ) else ( 0 ); def b = 1 ); peek(C(false)) + peek(C(false)); C(true)",
                 "def A = class () ( def x = 1 ); def B = class () ( private def x = 2 ); def get = fn (o: any) -> ( o.x ); get(A()) + get(A()); get(B())",
-                "def get = fn (o: any) -> ( o.x ); get(object ( def x = 1 )); get(1)",
+                "def get = fn (o: any) -> ( o.x ); get((class () ( def x = 1 ))()); get(1)",
                 "def sb = java.lang.StringBuilder(); def xs = java.util.ArrayList(); xs.add(1); xs.add(\"a\"); xs.add(2.5); xs.add(true); xs.add(java.lang.StringBuilder(\"x\"))\n"
                         + "var i = 0; while i < 10 do ( sb.append(xs.get(if i < 5 then ( i ) else ( i - 5 ))); i = i + 1 ); sb.toString()",
                 "def sb = java.lang.StringBuilder(); var i = 0; while i < 3 do ( sb.append(i); i = i + 1 ); sb.append(null)",
@@ -142,7 +142,7 @@ public class DifferentialTestCase {
                 "def f = fn (n: int): int -> ( if n == 1 then ( def x = 1; x ) else if n == 2 then ( def x = 2; x ) else ( def x = 3; x ) ); f(1) * 100 + f(2) * 10 + f(3)",
                 "if true then (1) else x",
                 "def s = java.lang.StringBuilder()\n  .append(\"a\")\n\n  .append(-1)\n  .toString()\ns",
-                "def o = object ( var v = 1 )\no\n  .v = 2\no.v",
+                "def o = (class () ( var v = 1 ))()\no\n  .v = 2\no.v",
                 // Operator methods: a + b is a.plus(b) on a Babble instance.
                 "def V = record (x: double, y: double) ( def plus = fn (o: V): V -> ( V(this.x + o.x, this.y + o.y) ); def minus = fn (o: V): V -> ( V(this.x - o.x, this.y - o.y) )\n"
                         + "  def times = fn (k: double): V -> ( V(this.x * k, this.y * k) ); def div = fn (k: double): V -> ( this * (1.0 / k) ); def neg = fn (): V -> ( V(-this.x, -this.y) ) )\ndef a = V(1, 2); def b = V(3, 5); \"\" + (a + b) + (a - b * 2) + -a + (a + b) / 2 + -(-a) + (\"<\" + a + \">\")",
@@ -151,7 +151,7 @@ public class DifferentialTestCase {
                 "def V = record (x: double, y: double) ( def plus = fn (o: V): V -> ( V(this.x + o.x, this.y + o.y) ); def minus = fn (o: V): V -> ( V(this.x - o.x, this.y - o.y) )\n"
                         + "  def times = fn (k: double): V -> ( V(this.x * k, this.y * k) ); def div = fn (k: double): V -> ( this * (1.0 / k) ); def neg = fn (): V -> ( V(-this.x, -this.y) ) )\ndef add = fn (p, q) -> ( p + q ); var i = 0; var s = \"\"; while i < 4 do ( s = s + add(V(i, i), V(1, 1)) + add(i, 1) + add(\"x\", i); i = i + 1 ); s",
                 "def C = class (def n: int) ( def plus = fn (o: int): C -> ( C(this.n + o) ); def get = fn () -> ( this.n ); def twice = fn (): int -> ( (this + this.n).get() ) ); (C(2) + 3).get() + C(5).twice()",
-                "def o = object ( def plus = fn (x: int) -> ( x * 10 ); def neg = fn () -> ( \"negated\" ) ); \"\" + (o + 4) + -o",
+                "def o = (class () ( def plus = fn (x: int) -> ( x * 10 ); def neg = fn () -> ( \"negated\" ) ))(); \"\" + (o + 4) + -o",
                 "def S = interface ( def n: int; def plus = fn (o: S): int -> ( this.n + o.n ) ); def A = class (def n: int) implements S; A(1) + A(2)",
                 "def P = class (); P() + 1",
                 "def f = fn (p: any) -> ( -p ); def P = class (); f(P())",
@@ -170,7 +170,7 @@ public class DifferentialTestCase {
                 "def root = fn (v: any) -> ( java.lang.Math.sqrt(v as double) ); def big = fn (v: any) -> ( java.lang.Math.max(v as int, 2) ); var i = 0; var s = \"\"\n"
                         + "while i < 4 do ( s = s + root(4.0) + root(9.0) + big(1) + big(3) + \";\"; i = i + 1 ); s",
                 "def sb = java.lang.StringBuilder(); def add = fn (v: any) -> ( sb.append(v) ); var i = 0\n"
-                        + "while i < 3 do ( add(i); add(\"-\"); add(sb.length()); add(sb.charAt(0)); add(java.lang.StringBuilder(\"x\")); add(object ( def toString = fn () -> ( \"o\" ) )); i = i + 1 ); sb.toString()",
+                        + "while i < 3 do ( add(i); add(\"-\"); add(sb.length()); add(sb.charAt(0)); add(java.lang.StringBuilder(\"x\")); add((class () ( def toString = fn () -> ( \"o\" ) ))()); i = i + 1 ); sb.toString()",
                 "def Demo = import(\"org\").babblelang.tests.JavaClassDemo\ndef put = fn (d: Demo, v: string) -> ( d.nullable(v) ); def d = Demo(); var i = 0; var s = \"\"; while i < 4 do ( s = s + put(d, null) + put(d, \"x\"); i = i + 1 ); s",
                 "def l = java.util.ArrayList(); def put = fn (v: any) -> ( l.add(v) ); def clear = fn () -> ( l.clear() ); var i = 0; while i < 3 do ( put(i); clear(); put(i); i = i + 1 ); l.toString() + clear()",
                 "def at = fn (l: java.util.List, i: int) -> ( l.get(i) ); def l = java.util.ArrayList(); l.add(\"a\"); var i = 0; while i < 5 do ( at(l, 0); i = i + 1 ); at(l, 3)",
@@ -287,7 +287,7 @@ public class DifferentialTestCase {
                         + "def S = interface ( def area: fn (): double )\ndef Sq = class (def s: int) implements S ( def area = fn (): double -> ( 1.0 * this.s * this.s ) )\n"
                         + "def T = class ()\ndef f = fn (s: S): double -> ( s.area() )\nf(Sq(2)) + f(id(Sq(3)) as S)\nf(id(T()) as S)",
                 id
-                        + "def S = interface ( def k: int ); def o = object implements S ( def k = 1 ); def f = fn (s: S) -> ( s.k ); f(id(o) as S)\nf(id(object ()) as S)",
+                        + "def S = interface ( def k: int ); def o = (class () implements S ( def k = 1 ))(); def f = fn (s: S) -> ( s.k ); f(id(o) as S)\nf(id((class ())()) as S)",
                 id
                         + "def f = fn (l: java.util.List) -> ( l.size() ); f(id(java.util.ArrayList()) as java.util.List)\nf(id(1) as java.util.List)",
                 id
@@ -297,7 +297,7 @@ public class DifferentialTestCase {
                         + "def C = class () static ( private var s: int = 1; def setS = fn io (v: int) -> ( this.s = v ); def getS = fn volatile () -> ( this.s ) ); C.setS(id(2) as int); C.getS()\nC.setS(id(\"q\") as int)",
                 // Nominal by expression: the classes two calls create are one type.
                 id
-                        + "def mk = fn () -> ( def C = class (def n: int); object ( def make = fn () -> ( C(1) ); def take = fn (c: any) -> ( (c as C).n ) ) )\n"
+                        + "def mk = fn () -> ( def C = class (def n: int); (class () ( def make = fn () -> ( C(1) ); def take = fn (c: any) -> ( (c as C).n ) ))() )\n"
                         + "def a = mk(); def b = mk(); a.take(id(b.make()))\na.take(id(a))",
                 "def fac = fn (n: int): int -> ( if n < 2 then ( 1 ) else ( n * recurse(n - 1) ) ); fac(10)",
                 id + "def x: int = \"s\"\n1",
@@ -452,7 +452,7 @@ public class DifferentialTestCase {
                 // BIP022-I2: union callable -> SAM+markers flows & as casts, class/object/static
                 // SAM fields, operator overload union split on frozen interfaces.
                 "def Demo = import(\"org.babblelang.tests\").JavaClassDemo; def dyn = fn (x: any): any -> ( x ); def x: (fn ()) | int = fn () -> (); def take = fn (y: (java.lang.Runnable & java.io.Serializable) | int): bool -> ( y is java.lang.Runnable & java.io.Serializable and Demo.isSerializableRunnable(y) ); def y: (java.lang.Runnable & java.io.Serializable) | int = x; def a = dyn(fn () -> ()) as ((java.lang.Runnable & java.io.Serializable) | int); def b = dyn(fn () -> ()) as (java.lang.Runnable | int); \"\" + take(x) + \":\" + take(42) + \":\" + Demo.isSerializableRunnable(y) + \":\" + Demo.isSerializableRunnable(a) + \":\" + (b is java.lang.Runnable)",
-                "def Demo = import(\"org.babblelang.tests\").JavaClassDemo; def C = class (def k: int = 9) ( def mr: java.lang.Runnable & java.io.Serializable = fn () -> (); def sup: mut (java.util.function.IntSupplier & java.io.Serializable) = fn (): int -> ( this.k ) ) static ( def sr: java.lang.Runnable & java.io.Serializable = fn () -> () ); def o = object ( def orr: java.lang.Runnable & java.io.Serializable = fn () -> () ); \"\" + Demo.isSerializableRunnable(C().mr) + \":\" + C().sup.getAsInt() + \":\" + Demo.isSerializableRunnable(C.sr) + \":\" + Demo.isSerializableRunnable(o.orr)",
+                "def Demo = import(\"org.babblelang.tests\").JavaClassDemo; def C = class (def k: int = 9) ( def mr: java.lang.Runnable & java.io.Serializable = fn () -> (); def sup: mut (java.util.function.IntSupplier & java.io.Serializable) = fn (): int -> ( this.k ) ) static ( def sr: java.lang.Runnable & java.io.Serializable = fn () -> () ); def o = (class () ( def orr: java.lang.Runnable & java.io.Serializable = fn () -> () ))(); \"\" + Demo.isSerializableRunnable(C().mr) + \":\" + C().sup.getAsInt() + \":\" + Demo.isSerializableRunnable(C.sr) + \":\" + Demo.isSerializableRunnable(o.orr)",
                 "def Shape = interface ( def area: fn (): double ); def Named = interface ( def name: fn (): string ); def RD = record () implements Shape ( def area = fn (): double -> ( 3.0 ) ); def RN = record () implements Named ( def name = fn (): string -> ( \"rnote\" ) ); def RT = record () implements Shape, Named ( def area = fn (): double -> ( 1.5 ); def name = fn (): string -> ( \"rtile\" ) ); def Box = class () ( def plus = overload ( fn (s: shared Shape): string -> ( \"FS:\" + s.area() ), fn (n: shared Named): string -> ( \"FN:\" + n.name() ), fn (x: shared (Shape & Named)): string -> ( \"FSN:\" + x.name() ) ) ); def pick = fn (k: int): shared Shape | shared Named -> ( if k == 0 then ( RD() ) else if k == 1 then ( RN() ) else ( RT() ) ); \"\" + (Box() + pick(0)) + \"|\" + (Box() + pick(1)) + \"|\" + (Box() + pick(2))",
                 // BIP022-I2 Iteration 3 regressions: For elemSamTarget across -O1
                 // ConstFold/DCE/Inline, FOR_01 returning fn, interface static SAM, 3-way & mixed

@@ -461,10 +461,10 @@ public class WasmCompilerTestCase {
                     def getTotal = fn volatile (): int -> (this.total)
                     def bumpTotal = fn io (n: int): int -> (this.total += n; this.total)
                 )
-                def Singleton = object (
+                def Singleton = (record () (
                     def tag = "only-one"
                     def greet = fn (who: string): string -> (this.tag + ":" + who)
-                )
+                ))()
                 def c1 = Counter(10)
                 def c2 = Counter()
                 assert(Counter.getTotal() == 2)

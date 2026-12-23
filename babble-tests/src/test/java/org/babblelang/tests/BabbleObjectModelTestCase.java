@@ -107,19 +107,23 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                 64);
         // obj.x sees the object's members, and nothing of the scope that created it.
         assertStaticFails(
-                "def hidden = 1; def o = object ( def v = 1 ); o.hidden",
+                "def hidden = 1; def o = (class () ( def v = 1 ))(); o.hidden",
                 "No such member: hidden",
                 1,
-                47);
+                53);
         assertStaticFails(
-                "def o = object ( def v = 1 ); o.println", "No such member: println", 1, 31);
+                "def o = (class () ( def v = 1 ))(); o.println", "No such member: println", 1, 37);
     }
 
     @Test
     public void testFixedMemberSetAndReadOnlyMethods() {
-        assertStaticFails("def o = object ( def v = 1 ); o.w = 2", "No such member: w", 1, 31);
-        assertFails(
-                "def o = object ( def m = fn () -> ( 1 ) ); o.m = 2", "Cannot assign method: m", 1);
+        assertStaticFails(
+                "def o = (class () ( def v = 1 ))(); o.w = 2", "No such member: w", 1, 37);
+        assertStaticFails(
+                "def o = (class () ( def m = fn () -> ( 1 ) ))(); o.m = 2",
+                "Cannot assign method: m",
+                1,
+                50);
     }
 
     @Test
@@ -508,7 +512,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                 "o of area 1.0",
                 interpret(
                         SHAPE
-                                + "def o = object implements Shape ( def name = \"o\"; def area = fn (): double -> ( 1 ) ); o.describe()"));
+                                + "def o = (class () implements Shape ( def name = \"o\"; def area = fn (): double -> ( 1 ) ))(); o.describe()"));
         assertFails(
                 SHAPE + "def Square = class () implements Shape ( def name = \"s\" )",
                 "Square does not implement Shape.area",
@@ -516,7 +520,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         // Conformance is declared: having the members is not enough.
         assertFails(
                 SHAPE
-                        + "def o = object ( def name = \"o\"; def area = fn () -> ( 1 ) ); suppose(o is Shape)",
+                        + "def o = (class () ( def name = \"o\"; def area = fn () -> ( 1 ) ))(); suppose(o is Shape)",
                 "Assertion failed at line 6: oisShape",
                 6);
     }
@@ -638,6 +642,6 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                 interpret(
                         "def a: mut java.util.Map of (int, int) = java.util.HashMap(); def b: mut java.util.Map of (int, int) = java.util.HashMap(); a.put(1, 2); b.put(1, 2); a == b"));
         Assertions.assertEquals(
-                true, interpret("def o = object ( def m = fn () -> ( 1 ) ); o.m == o.m"));
+                true, interpret("def o = (class () ( def m = fn () -> ( 1 ) ))(); o.m == o.m"));
     }
 }

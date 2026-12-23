@@ -103,11 +103,11 @@ assert(x.v == 5 and v == null and ds == null and (b is BoxT))
 
 ```babble
 # skip wasm: not portable: Java package import: org.babblelang.tests
-def m = object implements IA, IB, IC (
+def m = (class () implements IA, IB, IC (
     def x = fn (): int -> ( 1 )
     def y = fn (): int -> ( 2 )
     def z = fn (): int -> ( 3 )
-)
+))()
 def i1: IA & java.lang.Object = m
 def i2: IAB & IC = m
 assert(i1.x() == 1 and i2.z() == 3)
@@ -685,10 +685,10 @@ list of int
 
 ```babble
 # skip wasm: not portable: Java package import: org.babblelang.tests
-def m = object implements IA, IC (
+def m = (class () implements IA, IC (
     def x = fn (): int -> ( 1 )
     def z = fn (): int -> ( 2 )
-)
+))()
 def v: (IA | IB) & IC = m
 assert(v.z() == 2)
 v
@@ -698,10 +698,10 @@ v
 
 ```babble
 # skip wasm: not portable: Java package import: org.babblelang.tests
-def m = object implements IA, IB (
+def m = (class () implements IA, IB (
     def x = fn (): int -> ( 1 )
     def y = fn (): int -> ( 2 )
-)
+))()
 def v: shared (IA & IB) = m
 assert(v.x() == 1)
 v

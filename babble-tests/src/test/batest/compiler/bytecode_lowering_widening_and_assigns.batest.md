@@ -43,7 +43,7 @@ def wf2 = fn (flag: bool): double -> ( if flag then ( 1 ) else ( 2.5 ) )
 var k = 0
 def wd: double? = while k < 2 do ( k += 1; 42 )
 def bd: double = ( def t = 3; t )
-def obj = object ( def k: int = 7 )
+def obj = (class () ( def k: int = 7 ))()
 assert(wf1() == 1.0 and wf2(true) == 1.0 and (1 as double) == 1.0 and ((1 + 2) as double) == 3.0)
 assert(wd == 42.0 and bd == 3.0 and obj.k == 7)
 ```

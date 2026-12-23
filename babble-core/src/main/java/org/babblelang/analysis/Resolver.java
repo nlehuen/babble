@@ -336,9 +336,6 @@ final class Resolver {
         if (owner instanceof BabbleParser.ClassExpressionContext cls && cls.classBlock != null) {
             return cls.classBlock.expression();
         }
-        if (owner instanceof BabbleParser.ObjectExpressionContext obj && obj.createBlock != null) {
-            return obj.createBlock.expression();
-        }
         if (owner instanceof BabbleParser.EnumExpressionContext en && en.enumBlock != null) {
             return en.enumBlock.expression();
         }

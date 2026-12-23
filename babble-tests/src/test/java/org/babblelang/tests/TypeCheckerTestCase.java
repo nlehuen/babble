@@ -112,10 +112,10 @@ public class TypeCheckerTestCase {
         // The result type flows on.
         assertDiagnostics(f + "def s: string = f(1)", "2:17 Type error: expected string, got int");
         assertDiagnostics(
-                "1()\n\"a\"(2)\ndef o = object (); o()",
+                "1()\n\"a\"(2)\ndef o = (class ())(); o()",
                 "1:1 1 is not callable",
                 "2:1 \"a\" is not callable",
-                "3:20 o is not callable");
+                "3:23 o is not callable");
     }
 
     @Test
@@ -224,7 +224,7 @@ public class TypeCheckerTestCase {
                 "2:1 No such name in java.lang.String: nope",
                 "4:1 Not a scope: f");
         assertDiagnostics(
-                "def o = object ( def v: int = 1; private def w = 2; def get = fn () -> ( this.w ) )\ndef s: string = o.v",
+                "def o = (class () ( def v: int = 1; private def w = 2; def get = fn () -> ( this.w ) ))()\ndef s: string = o.v",
                 "2:17 Type error: expected string, got int");
     }
 
@@ -318,9 +318,9 @@ public class TypeCheckerTestCase {
                         + "def Sq = class (def s: double) implements Shape ( def area = fn () -> ( 1.0 * this.s * this.s ) )\n";
         assertDiagnostics(
                 shape
-                        + "def f = fn (x: Shape): string -> ( x.describe() )\nf(Sq(2))\nf(1)\nf(object ())\nf(null)",
+                        + "def f = fn (x: Shape): string -> ( x.describe() )\nf(Sq(2))\nf(1)\nf((class ())())\nf(null)",
                 "5:3 Type error: expected Shape, got int",
-                "6:3 Type error: expected Shape, got object",
+                "6:3 Type error: expected Shape, got class",
                 "7:3 Type error: expected Shape, got null");
         assertDiagnostics(
                 shape
@@ -1391,7 +1391,7 @@ public class TypeCheckerTestCase {
                         + "def BadParamImpl = class () implements BadParam ( def apply = fn (x: string): int -> ( 1 ) )\n"
                         + "def BadVal = record (area: fn (): double, count: string) implements I\n"
                         + "def BadHeader = class (def area: fn (): double, def count: bool) implements I\n"
-                        + "def badObj = object implements I ( def area = fn () -> ( 1 ); def count = \"no\" )\n"
+                        + "def badObj = (class () implements I ( def area = fn () -> ( 1 ); def count = \"no\" ))()\n"
                         + "def Sub = interface extends I ( def area: fn (): int )",
                 "6:36 Type error: expected (): double, got (): int",
                 "6:68 Type error: expected int, got string",
@@ -1404,8 +1404,8 @@ public class TypeCheckerTestCase {
                 "11:51 Type error: expected (x: int): int, got (x: string): int",
                 "12:43 Type error: expected int, got string",
                 "13:49 Type error: expected int, got bool",
-                "14:36 Type error: expected (): double, got (): int",
-                "14:63 Type error: expected int, got string",
+                "14:39 Type error: expected (): double, got (): int",
+                "14:66 Type error: expected int, got string",
                 "15:33 Type error: expected (): double, got (): int");
 
         // Inherited defaults conflicting with another interface's requirement.
@@ -1485,7 +1485,7 @@ public class TypeCheckerTestCase {
                         + "def il = java.util.List.of(1, 2)\n"
                         + "def badElem: int = il.get(0)\n"
                         + "def badElemCast = il.get(0) as string\n"
-                        + "def ptList = java.util.List.of(object ())\n"
+                        + "def ptList = java.util.List.of((class ())())\n"
                         + "java.util.Collections.sort(ptList)",
                 "1:55 Unknown type: T",
                 "3:15 Missing type arguments: java.util.List",
@@ -1500,7 +1500,7 @@ public class TypeCheckerTestCase {
                 "15:40 Type error: expected any, got T",
                 "17:1 No applicable overload of java.util.List.add for (int)",
                 "20:19 Type error: expected string, got int",
-                "22:1 Type error: type argument object does not satisfy bound T of java.util.Collections.sort");
+                "22:1 Type error: type argument class does not satisfy bound T of java.util.Collections.sort");
 
         assertDiagnostics("def f of (T, T) = fn (x: T) -> ( x )", "1:14 Name already defined: T");
         assertDiagnostics(
@@ -1615,7 +1615,7 @@ public class TypeCheckerTestCase {
                         + "def pOpt: Point? = p3\n"
                         + "def p4: Point? = pOpt?.scale(3)\n"
                         + "def okIs: bool = p1 is Point\n"
-                        + "def obj = object ( def greet = fn (who) -> ( \"hi \" + who ) )\n"
+                        + "def obj = (class () ( def greet = fn (who) -> ( \"hi \" + who ) ))()\n"
                         + "def g: string = obj.greet(\"world\")\n"
                         + "def fact = fn (n) -> ( if n < 2 then ( 1 ) else ( n * recurse(n - 1) ) )\n"
                         + "def f5: int = fact(5)\n"

@@ -376,7 +376,7 @@ fn C.run () -> int {pure unique}
 ## Object literal this.method dispatch
 
 ```babble
-def obj = object ( def m = fn (): int -> ( 7 ); def go = fn (): int -> ( this.m() ) )
+def obj = (class () ( def m = fn (): int -> ( 7 ); def go = fn (): int -> ( this.m() ) ))()
 assert(obj.go() == 7)
 ```
 
@@ -384,7 +384,7 @@ assert(obj.go() == 7)
 ;; hir -O0 top-level
 top-level:
   (def Vec (class-ref Vec))
-  (def obj (class-ref object))
+  (def obj (direct-new class))
   (call name(assert) (==:bool (call-method name(obj).go) 7:int))
 ```
 
@@ -392,7 +392,7 @@ top-level:
 ;; hir -O1 top-level
 top-level:
   (def Vec (class-ref Vec))
-  (def obj (class-ref object))
+  (def obj (direct-new class))
   (call name(assert) true:bool)
 ```
 
@@ -400,7 +400,7 @@ top-level:
 ;; hir -O2 top-level
 top-level:
   (def Vec (class-ref Vec))
-  (def obj (class-ref object))
+  (def obj (direct-new class))
   (call name(assert) true:bool)
 ```
 

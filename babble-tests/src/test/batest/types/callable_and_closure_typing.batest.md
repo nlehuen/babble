@@ -494,7 +494,7 @@ assert(pickDiff(true)(3) == 3 and pickDiff(false)(3) == 4)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def holder = object ( var c: any? = null )
+def holder = (class () ( var c: any? = null ))()
 def Esc = class (x) (
     init ( holder.c = this )
     def r: int = x + 1
@@ -549,7 +549,7 @@ assert(nullDef() == null and nullDef(9) == 9)
 
 ```babble
 def apply = fn (f: fn (x: int): int, v: int): int -> ( f(v) )
-def o = object ( def func = fn (x: int) -> ( x + 1 ) )
+def o = (class () ( def func = fn (x: int) -> ( x + 1 ) ))()
 assert(apply(fn (x) -> ( x * 2 ), 4) == 8 and o.func(5) == 6)
 ```
 

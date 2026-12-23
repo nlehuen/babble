@@ -197,7 +197,19 @@ public final class WasmConstructorEmitter {
             while (v instanceof HirExpr.TypeApply ta) {
                 v = ta.inner();
             }
-            if (v instanceof HirExpr.ClassExpr ce) {
+            if (v instanceof HirExpr.DirectNew dn
+                    && dn.classId() >= 0
+                    && (dn.classRef() == null || dn.classRef() instanceof HirExpr.ClassExpr)) {
+                once.add(dn.classId());
+            } else if (v instanceof HirExpr.DynamicCall dc) {
+                HirExpr callee = dc.callee();
+                while (callee instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
+                    callee = b.statements().get(0);
+                }
+                if (callee instanceof HirExpr.ClassExpr ce) {
+                    once.add(ce.classId());
+                }
+            } else if (v instanceof HirExpr.ClassExpr ce) {
                 once.add(ce.classId());
             } else if (v instanceof HirExpr.InterfaceExpr ie) {
                 once.add(ie.interfaceId());
@@ -834,7 +846,7 @@ public final class WasmConstructorEmitter {
 
     private static boolean canDirectCtorDispatch(
             WasmObjectSystem.ClassInfo ci, CtorInfo ctor, HirExpr.DynamicCall call) {
-        if (ci.hir.isObject() || ci.hir.isEnum() || ci.hasCaptures || ci.perEvalVTable()) {
+        if (ci.hir.isEnum() || ci.hasCaptures || ci.perEvalVTable()) {
             return false;
         }
         List<HirParam> params = ctor.params;
@@ -887,11 +899,6 @@ public final class WasmConstructorEmitter {
     public void emitGenericCtorTrampoline(WasmObjectSystem.ClassInfo ci) {
         WasmModule.FuncDef fn = ci.genericCtorDef;
         WasmCodeBuilder c = fn.code();
-        if (ci.hir.isObject()) {
-            rt.emitStringLit(c, "Cannot instantiate object: " + ci.shape.name());
-            c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable();
-            return;
-        }
         if (ci.hir.isEnum()) {
             rt.emitStringLit(
                     c,

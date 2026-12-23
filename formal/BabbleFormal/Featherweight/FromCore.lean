@@ -1181,7 +1181,6 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
           if c.name != name then pure sc else do
           let k := (← get).classes.size
           if (← get).staticObj then
-            if c.kind == .object then pure ((name, Kind.inst k) :: sc) else
             if c.kind == .iface then pure ((name, Kind.iface k) :: sc) else
             if c.kind == .enum then pure ((name, Kind.klass k []) :: sc) else
             let ps := c.params.map fun p => kindOfTy sc p.ty
@@ -1391,7 +1390,7 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       orElse (trClass n sc c) fun why => do
         -- Defining a class with no static member, no instance and no default member value
         -- other than a function has no effect: it is opaque until it is used.
-        let inert := c.statics.isEmpty && c.kind != .enum && c.kind != .object &&
+        let inert := c.statics.isEmpty && c.kind != .enum &&
           (c.kind != .iface || c.members.all fun m => match m.value with
             | none | some (.fn _) => true
             | _ => false)
@@ -2131,7 +2130,6 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     | .iface => dyn "an interface"
     | .enum => return ← trEnumS n sc c
     | _ => pure ()
-    if c.kind == .object && !c.statics.isEmpty then dyn "static members of an object"
     for p in c.params do
       if p.default.isSome then throw "default arguments"
     -- A class body is not inside the loops and functions around it.
@@ -2210,15 +2208,14 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     let done : FE := .set (.var o) sInit (.bool false)
     let newE : FE := .new .mutShared (2 * k + 1)
       ((([.var id, .bool true] : List FE) ++ slotsE).foldr .cons .nil)
-    -- Inside its definition, a class's name is bound to it: to the instance of an object, to
-    -- the class object of a class with static members, and to the constructor otherwise.
+    -- Inside its definition, a class's name is bound to it: to the class object of a class
+    -- with static members, and to the constructor otherwise.
     let self := match outer.lookup c.name with
       | some (.ctor k' _) | some (.klass k' _) | some (.inst k') => k' == k
       | _ => false
     let selfLet (v : FE) (b : FE) : FE := if self then .letE c.name (.ref v) b else b
-    let objSelf (b : FE) : FE := if c.kind == .object then selfLet (.var o) b else b
-    let ctorBody : FE := withId id (.letE o newE (objSelf (.letE "this" (.ref (.var o))
-      (seqE (.tryE body x (seqE done (.throw (.var x)))) (seqE done (.var o))))))
+    let ctorBody : FE := withId id (.letE o newE (.letE "this" (.ref (.var o))
+      (seqE (.tryE body x (seqE done (.throw (.var x)))) (seqE done (.var o)))))
     let ctorFn : FE := match binders with
       | [] => lamU ctorBody
       | _ => (binders.zip ps).foldr (fun (a, pk) acc => .lam a pk.annot acc) ctorBody
@@ -2228,8 +2225,6 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       let fs : List Field := [⟨.int, false⟩, ⟨.bool, true⟩] ++
         (tys.map fun t => [(⟨t, true⟩ : Field), ⟨.bool, true⟩]).flatten
       modify fun s => { s with table := s.table.push (2 * k + 1, fs) }
-    -- A singleton object is its class's one instance.
-    if c.kind == .object then return (.app ctorFn nullE, .inst k)
     -- A class whose slots do not all have types has no effect until it is used: it is dead.
     if tys.length != kinds.length && c.statics.isEmpty && (← get).deadUntyped then
       return (nullE, .dead)
@@ -2449,7 +2444,7 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       else pure []
     let newC : FE := .new .mutShared (2 * k + 2) (newFields
       (← getDispatch (staticSlots ++ constSlots) fromValue []) (← setDispatch staticSlots false)
-      (← eqDispatch false []) false (if c.kind == .object then nullE else ctor) (.var cid)
+      (← eqDispatch false []) false ctor (.var cid)
       (.var cid) (undefSlots nStatic) makers)
     let sscope : Scope := ("this", .cls k) :: constScope ++ inClass
     let mut statics : Array FE := #[]
@@ -2460,8 +2455,8 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
         statics := statics.push
           (seqE (.set (.var cv) (slotVal i) v) (.set (.var cv) (slotDef i) (.bool true)))
       | none => pure ()
-    let result : FE := if c.kind == .object then .app ctor nullE else .var cv
-    let kind : Kind := if c.kind == .object then .unknown else .cls k
+    let result : FE := .var cv
+    let kind : Kind := .cls k
     let body := created.foldr (fun mk acc => mk acc) (statics.foldr seqE result)
     let defn := withId cid (.letE cv newC (.letE "this" (.ref (.var cv)) body))
     pure (parents.foldr (fun (pv, p, _) acc => .letE pv (.deref (.var p)) acc) defn, kind)

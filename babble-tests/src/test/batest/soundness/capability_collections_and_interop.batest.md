@@ -545,11 +545,11 @@ error[E0312]: Cannot call mut method on const shared value
 def FIter of T = class (def fb: shared Box, def d: T) (
     def iterator = fn () -> (
         def s = this.fb
-        object (
-            var done = false
-            def hasNext = fn (): bool -> (not this.done)
-            def next = fn mut (): shared Box -> (this.done = true; s)
-        )
+        (class () (
+            var d = false
+            def hasNext = fn (): bool -> (not this.d)
+            def next = fn mut (): shared Box -> (this.d = true; s)
+        ))()
     )
 )
 def f: shared Box = freeze(Box(1))

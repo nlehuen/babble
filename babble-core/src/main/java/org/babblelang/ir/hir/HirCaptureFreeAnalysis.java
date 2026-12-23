@@ -709,7 +709,6 @@ public final class HirCaptureFreeAnalysis {
                     && HirRewriter.unwrapTransparent(d.value()) instanceof HirExpr.ClassExpr ce) {
                 HirClass cls = classes.get(ce.classId());
                 if (cls != null
-                        && !cls.isObject()
                         && !cls.isEnum()
                         && cls.hasCompiledClass()
                         && cls.capturedVars().isEmpty()) {

@@ -808,7 +808,7 @@ def defineClass : Nat → Env → ClassDef → EvalM Value
         let v ← eval n senv e
         writeCell a { val := some (v.widen m.ty), ty := m.ty }
       | _, _ => pure ()
-    if c.kind == .object then instantiate n id #[] else pure (.cls id)
+    pure (.cls id)
 
 /-- A constructor call `C(args)` (`BabbleClass.call`). -/
 def construct : Nat → Nat → Array (Option String × Value) → EvalM Value
@@ -818,7 +818,6 @@ def construct : Nat → Nat → Array (Option String × Value) → EvalM Value
     match ci.cdef.kind with
     | .iface => stuck s!"{ci.cdef.name} is not callable"
     | .enum => stuck s!"Cannot instantiate enum: {ci.cdef.name}"
-    | .object => throwBabble "object literals cannot be constructed again"
     | _ => instantiate n id vals
 
 /-- Run the primary constructor (`InterpretedClassBody.constructAt`) in a scope where `this` is
