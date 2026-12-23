@@ -116,7 +116,7 @@ export def Sector = class (
     var special: int,
     def tag: int
 ) (
-    def baseLight: int = this.light
+    var baseLight: int = this.light
     var minNeighborLight: int = this.light
     var maxNeighborLight: int = this.light
     var lightTimer: int = 0
@@ -159,7 +159,7 @@ export def LineDef = class (
     def maxX: double = if this.x1 > this.x2 then (this.x1) else (this.x2)
     def minY: double = if this.y1 < this.y2 then (this.y1) else (this.y2)
     def maxY: double = if this.y1 > this.y2 then (this.y1) else (this.y2)
-    var mapped: bool = false
+    var mapped: bool = (this.flags & ML_MAPPED) != 0
     var switchTimer: int = 0
     var switchOrigTex: int = -1
     var switchSide: int = -1
@@ -214,7 +214,7 @@ export def Mobj = class (
     var spritePrefix: string,
     var frameChar: char
 ) (
-    def maxHealth: int = this.health
+    var maxHealth: int = this.health
     var vx: double = 0.0
     var vy: double = 0.0
     var vz: double = 0.0
@@ -230,6 +230,9 @@ export def Mobj = class (
     var alive: bool = true
     var removed: bool = false
     var ambush: bool = false
+    var heardSound: bool = false
+    var skullFly: bool = false
+    var spawnCeiling: bool = false
     var countsKill: bool = false
     var countsItem: bool = false
     var dropped: bool = false
@@ -243,6 +246,7 @@ export def Mobj = class (
     var painChance: int = 128
     var targetId: int = -1  # -1 none, 0 player, >0 another mobj
     var ownerId: int = -1
+    var ownerKind: MobjKind = MobjKind.DECORATION
     var damage: int = 0
     var sectorId: int = 0
     var ttl: int = -1
@@ -275,6 +279,7 @@ export def Player = class () (
     var x: double = 0.0
     var y: double = 0.0
     var z: double = 0.0
+    var floorZ: double = 0.0
     var viewZ: double = PLAYER_VIEW_HEIGHT
     var viewHeight: double = PLAYER_VIEW_HEIGHT
     var deltaViewHeight: double = 0.0
@@ -372,12 +377,25 @@ export def Player = class () (
         this.deathTics = 0
         this.godMode = god
         this.noClip = false
+        this.attackDown = false
+        this.useDown = false
+        this.viewHeight = PLAYER_VIEW_HEIGHT
+        this.deltaViewHeight = 0.0
+        this.bob = 0.0
         this.hudMessage = ""
         this.hudMessageTics = 0
+        this.facePainTics = 0
+        this.faceEvilTics = 0
+        this.faceLookDir = 1
+        this.faceLookTics = 35
         null
     )
 
     def resetForNextLevel = fn mut (): void -> (
+        if this.health <= 0 then (
+            this.resetForNewGame(this.godMode, false)
+            return
+        )
         this.keys = 0
         this.radSuitTics = 0
         this.invulnTics = 0
@@ -398,6 +416,19 @@ export def Player = class () (
         this.deathTics = 0
         this.viewHeight = PLAYER_VIEW_HEIGHT
         this.deltaViewHeight = 0.0
+        this.pendingWeapon = null
+        this.weaponState = 0
+        this.weaponTics = 0
+        this.weaponTotalTics = 0
+        this.weaponY = 0.0
+        this.refire = 0
+        this.muzzleFlashTics = 0
+        this.attackDown = false
+        this.useDown = false
+        this.facePainTics = 0
+        this.faceEvilTics = 0
+        this.faceLookDir = 1
+        this.faceLookTics = 35
         null
     )
 

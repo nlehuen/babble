@@ -11,7 +11,8 @@ export def MoveCheck = record (
     ok: bool,
     floorZ: double,
     ceilZ: double,
-    dropOffZ: double
+    dropOffZ: double,
+    blockLineId: int
 )
 
 # Test whether an actor of given radius/height can occupy (nx, ny, curZ)
@@ -28,7 +29,7 @@ export def checkPosition = fn (
 ): MoveCheck -> (
     def sec = level.sectorAt(nx, ny)
     if noClip then (
-        return MoveCheck(true, sec.floorH, sec.ceilH, sec.floorH)
+        return MoveCheck(true, sec.floorH, sec.ceilH, sec.floorH, -1)
     )
     var floorZ = sec.floorH
     var ceilZ = sec.ceilH
@@ -46,16 +47,17 @@ export def checkPosition = fn (
             def cell = level.getBlockLines(col, row)
             var i = 0
             while i < cell.size() do (
-                def ld = level.linedefs.get(cell.get(i))
+                def lid = cell.get(i)
+                def ld = level.linedefs.get(lid)
                 if tables.boxIntersectsCircle(nx, ny, radius, ld.minX, ld.minY, ld.maxX, ld.maxY) then (
                     def dSq = tables.pointToSegDistSq(nx, ny, ld.x1, ld.y1, ld.x2, ld.y2)
                     if dSq < radius * radius then (
                         # Solid 1-sided or impassable line
-                        if ld.leftSide < 0 or (ld.flags & t.ML_BLOCKING) != 0 then (
-                            return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                        if ld.rightSide < 0 or ld.leftSide < 0 or (ld.flags & t.ML_BLOCKING) != 0 then (
+                            return MoveCheck(false, floorZ, ceilZ, dropOffZ, lid)
                         )
                         if isMonster and (ld.flags & t.ML_BLOCKMONSTERS) != 0 then (
-                            return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                            return MoveCheck(false, floorZ, ceilZ, dropOffZ, lid)
                         )
                         def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
                         def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
@@ -65,11 +67,11 @@ export def checkPosition = fn (
                         if openTop < ceilZ then (ceilZ = openTop)
                         if openBot > floorZ then (floorZ = openBot)
                         if lowFloor < dropOffZ then (dropOffZ = lowFloor)
-                        if ceilZ - floorZ < height then (
-                            return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                        if ceilZ - floorZ < height or curZ + height > ceilZ then (
+                            return MoveCheck(false, floorZ, ceilZ, dropOffZ, lid)
                         )
                         if floorZ - curZ > t.MAX_STEP_HEIGHT then (
-                            return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                            return MoveCheck(false, floorZ, ceilZ, dropOffZ, lid)
                         )
                     )
                 )
@@ -80,8 +82,8 @@ export def checkPosition = fn (
         row += 1
     )
 
-    if ceilZ - floorZ < height or floorZ - curZ > t.MAX_STEP_HEIGHT then (
-        return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+    if ceilZ - floorZ < height or curZ + height > ceilZ or floorZ - curZ > t.MAX_STEP_HEIGHT then (
+        return MoveCheck(false, floorZ, ceilZ, dropOffZ, -1)
     )
 
     # 2. Check solid mobjs (monsters, barrels, pillars)
@@ -92,14 +94,14 @@ export def checkPosition = fn (
             def blockDist = radius + obj.radius
             if math.abs(nx - obj.x) < blockDist and math.abs(ny - obj.y) < blockDist then (
                 if curZ < obj.z + obj.height and curZ + height > obj.z then (
-                    return MoveCheck(false, floorZ, ceilZ, dropOffZ)
+                    return MoveCheck(false, floorZ, ceilZ, dropOffZ, -1)
                 )
             )
         )
         mi += 1
     )
 
-    MoveCheck(true, floorZ, ceilZ, dropOffZ)
+    MoveCheck(true, floorZ, ceilZ, dropOffZ, -1)
 )
 
 # Apply damage to player with green/blue armor mitigation and Skill 1 halving
@@ -175,7 +177,8 @@ def checkPickups = fn (
         def obj = level.mobjs.get(i)
         if not obj.removed and obj.kind == t.MobjKind.PICKUP then (
             def reach = t.PLAYER_RADIUS + obj.radius
-            if math.abs(player.x - obj.x) < reach and math.abs(player.y - obj.y) < reach then (
+            def zOverlap = player.z < obj.z + obj.height + 8.0 and player.z + t.PLAYER_HEIGHT > obj.z
+            if zOverlap and math.abs(player.x - obj.x) < reach and math.abs(player.y - obj.y) < reach then (
                 def dn = obj.doomedNum
                 var picked = false
                 var soundName = "DSITEMUP"
@@ -339,13 +342,8 @@ def checkPickups = fn (
                     player.setMessage("RADIATION SHIELDING SUIT")
                     soundName = "DSGETPOW"
                     picked = true
-                ) else if dn == 2026 then (
+                ) else if dn == 2026 and not player.computerMap then (
                     player.computerMap = true
-                    var li = 0
-                    while li < level.linedefs.size() do (
-                        level.linedefs.get(li).mapped = true
-                        li += 1
-                    )
                     player.setMessage("COMPUTER AREA MAP")
                     soundName = "DSGETPOW"
                     picked = true
@@ -387,9 +385,10 @@ export def triggerUse = fn (
     def minY = if player.y < y2 then (player.y) else (y2)
     def maxY = if player.y > y2 then (player.y) else (y2)
 
-    var bestT = 2.0
-    var bestLine = -1
-    var hitSolidWall = false
+    # Collect all intersected linedefs along the Use ray (deduplicated) and sort by distance
+    def hitIds = list of int ()
+    def hitTs = list of double ()
+    def seen = set of int ()
     def c0 = level.blockCol(minX)
     def c1 = level.blockCol(maxX)
     def r0 = level.blockRow(minY)
@@ -402,16 +401,13 @@ export def triggerUse = fn (
             var i = 0
             while i < cell.size() do (
                 def lid = cell.get(i)
-                def ld = level.linedefs.get(lid)
-                def hitT = tables.intersectSegments(player.x, player.y, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
-                if hitT >= 0.0 and hitT < bestT then (
-                    if ld.special != 0 then (
-                        bestT = hitT
-                        bestLine = lid
-                    ) else if ld.leftSide < 0 then (
-                        bestT = hitT
-                        bestLine = -1
-                        hitSolidWall = true
+                if lid not in seen then (
+                    seen.add(lid)
+                    def ld = level.linedefs.get(lid)
+                    def hitT = tables.intersectSegments(player.x, player.y, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
+                    if hitT >= 0.0 and hitT <= 1.0 then (
+                        hitIds.add(lid)
+                        hitTs.add(hitT)
                     )
                 )
                 i += 1
@@ -420,10 +416,47 @@ export def triggerUse = fn (
         )
         row += 1
     )
-    if bestLine >= 0 then (
-        specials.useLine(level, res, player, bestLine, sfx)
-    ) else if hitSolidWall then (
-        sfx.playSound("DSNOWAY", player.x, player.y, true)
+
+    # Insertion-sort hits nearest-first
+    var s = 1
+    while s < hitIds.size() do (
+        def curId = hitIds.get(s)
+        def curT = hitTs.get(s)
+        var j = s - 1
+        while j >= 0 and hitTs.get(j) > curT do (
+            hitIds.set(j + 1, hitIds.get(j))
+            hitTs.set(j + 1, hitTs.get(j))
+            j -= 1
+        )
+        hitIds.set(j + 1, curId)
+        hitTs.set(j + 1, curT)
+        s += 1
+    )
+
+    var hi = 0
+    while hi < hitIds.size() do (
+        def lid = hitIds.get(hi)
+        def ld = level.linedefs.get(lid)
+        if ld.special != 0 then (
+            def fromFront = tables.cross2d(ld.x1, ld.y1, ld.x2, ld.y2, player.x, player.y) <= 0.0
+            if specials.useLine(level, res, player, lid, fromFront, sfx) then (
+                return
+            )
+        )
+        # Stop Use trace at 1-sided walls or closed 2-sided barriers (closed doors, lowered walls)
+        if ld.rightSide < 0 or ld.leftSide < 0 then (
+            sfx.playSound("DSNOWAY", player.x, player.y, true)
+            return
+        )
+        def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
+        def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
+        def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
+        def openBot = if fs.floorH > bs.floorH then (fs.floorH) else (bs.floorH)
+        if openTop <= openBot then (
+            sfx.playSound("DSNOWAY", player.x, player.y, true)
+            return
+        )
+        hi += 1
     )
     null
 )
@@ -431,12 +464,15 @@ export def triggerUse = fn (
 # Check walk-over linedef crossings between (x0, y0) and (x1, y1)
 def checkWalkLines = fn (
     level: mut m.DoomMap,
+    res: assets.Assets,
     player: mut t.Player,
     specials: mut spec.SpecialsEngine,
     x0: double,
     y0: double,
     x1: double,
     y1: double,
+    dmg: spec.DamageHandler,
+    rng: mut tables.DoomRng,
     sfx: mut t.SoundSink
 ): void -> (
     def rdx = x1 - x0
@@ -446,6 +482,7 @@ def checkWalkLines = fn (
     def maxX = if x0 > x1 then (x0) else (x1)
     def minY = if y0 < y1 then (y0) else (y1)
     def maxY = if y0 > y1 then (y0) else (y1)
+    def visited = set of int ()
     def c0 = level.blockCol(minX)
     def c1 = level.blockCol(maxX)
     def r0 = level.blockRow(minY)
@@ -458,11 +495,19 @@ def checkWalkLines = fn (
             var i = 0
             while i < cell.size() do (
                 def lid = cell.get(i)
-                def ld = level.linedefs.get(lid)
-                if ld.special != 0 then (
-                    def tHit = tables.intersectSegments(x0, y0, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
-                    if tHit >= 0.0 and tHit <= 1.0 then (
-                        specials.crossLine(level, player, lid, sfx)
+                if lid not in visited then (
+                    visited.add(lid)
+                    def ld = level.linedefs.get(lid)
+                    if ld.special != 0 then (
+                        def oldBack = tables.pointOnBackSide(x0, y0, ld.x1, ld.y1, ld.dx, ld.dy)
+                        def newBack = tables.pointOnBackSide(x1, y1, ld.x1, ld.y1, ld.dx, ld.dy)
+                        if oldBack != newBack then (
+                            def tHit = tables.intersectSegments(x0, y0, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
+                            if tHit >= 0.0 and tHit <= 1.0 then (
+                                def teleported = specials.crossLine(level, res, player, lid, not oldBack, dmg, rng, sfx)
+                                if teleported then (return)
+                            )
+                        )
                     )
                 )
                 i += 1
@@ -483,6 +528,8 @@ export def tickPlayer = fn (
     specials: mut shared spec.SpecialsEngine,
     skill: t.Skill,
     mouseSens: double,
+    dmg: spec.DamageHandler,
+    rng: mut shared tables.DoomRng,
     sfx: mut shared t.SoundSink
 ): void -> (
     # Decrement timers & palette flashes
@@ -504,6 +551,10 @@ export def tickPlayer = fn (
 
     if player.dead then (
         player.deathTics += 1
+        player.vx *= 0.85
+        player.vy *= 0.85
+        if math.abs(player.vx) < 0.01 then (player.vx = 0.0)
+        if math.abs(player.vy) < 0.01 then (player.vy = 0.0)
         if player.viewHeight > 6.0 then (
             player.viewHeight = math.max(6.0, player.viewHeight - 1.5)
         )
@@ -532,38 +583,63 @@ export def tickPlayer = fn (
     def cosA = math.cos(player.angle)
     def sinA = math.sin(player.angle)
     def secNow = level.sectors.get(player.sectorId)
-    def onGround = player.z <= secNow.floorH + 0.5
+    # Use radius-supported floorZ rather than center-point secNow.floorH so ledge-straddling never paralyzes player
+    def curPosChk = checkPosition(level, player.x, player.y, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
+    def curFloorZ = if curPosChk.ok then (curPosChk.floorZ) else (if player.floorZ > secNow.floorH then (player.floorZ) else (secNow.floorH))
+    def onGround = player.z <= curFloorZ + 0.5
     if onGround then (
         player.vx += cosA * fwd + sinA * side
         player.vy += sinA * fwd - cosA * side
     )
 
-    # Sliding wall collision (split X/Y fallback when diagonal is blocked)
+    # Sliding wall collision (tangent slide along angled walls, then split X/Y fallback)
     def oldX = player.x
     def oldY = player.y
     def tryX = oldX + player.vx
     def tryY = oldY + player.vy
     def fullChk = checkPosition(level, tryX, tryY, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
-    var targetFloor = secNow.floorH
+    var targetFloor = curFloorZ
     if fullChk.ok then (
         player.x = tryX
         player.y = tryY
         targetFloor = fullChk.floorZ
     ) else (
-        def xChk = checkPosition(level, tryX, oldY, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
-        if xChk.ok then (
-            player.x = tryX
-            player.vy = 0.0
-            targetFloor = xChk.floorZ
-        ) else (
-            def yChk = checkPosition(level, oldX, tryY, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
-            if yChk.ok then (
-                player.y = tryY
-                player.vx = 0.0
-                targetFloor = yChk.floorZ
-            ) else (
-                player.vx = 0.0
+        var slid = false
+        if fullChk.blockLineId >= 0 then (
+            def bld = level.linedefs.get(fullChk.blockLineId)
+            if bld.length > 0.01 then (
+                def tx = bld.dx / bld.length
+                def ty = bld.dy / bld.length
+                def proj = player.vx * tx + player.vy * ty
+                def svx = tx * proj
+                def svy = ty * proj
+                def slideChk = checkPosition(level, oldX + svx, oldY + svy, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
+                if slideChk.ok then (
+                    player.x = oldX + svx
+                    player.y = oldY + svy
+                    player.vx = svx
+                    player.vy = svy
+                    targetFloor = slideChk.floorZ
+                    slid = true
+                )
+            )
+        )
+        if not slid then (
+            def xChk = checkPosition(level, tryX, oldY, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
+            if xChk.ok then (
+                player.x = tryX
                 player.vy = 0.0
+                targetFloor = xChk.floorZ
+            ) else (
+                def yChk = checkPosition(level, oldX, tryY, player.z, t.PLAYER_RADIUS, t.PLAYER_HEIGHT, false, 0, player.noClip)
+                if yChk.ok then (
+                    player.y = tryY
+                    player.vx = 0.0
+                    targetFloor = yChk.floorZ
+                ) else (
+                    player.vx = 0.0
+                    player.vy = 0.0
+                )
             )
         )
     )
@@ -587,6 +663,7 @@ export def tickPlayer = fn (
     if newSec.floorH > targetFloor and newSec.floorH - player.z <= t.MAX_STEP_HEIGHT then (
         targetFloor = newSec.floorH
     )
+    player.floorZ = targetFloor
 
     # Vertical movement (step-up + gravity + landing view dip)
     if player.z < targetFloor then (
@@ -608,8 +685,12 @@ export def tickPlayer = fn (
         )
     )
 
-    # Smooth view height recovery & walking head bob
+    # Smooth view height recovery & walking head bob (clamped so landing dip never goes underground)
     player.viewHeight += player.deltaViewHeight
+    if player.viewHeight < t.PLAYER_VIEW_HEIGHT * 0.5 then (
+        player.viewHeight = t.PLAYER_VIEW_HEIGHT * 0.5
+        if player.deltaViewHeight <= 0.0 then (player.deltaViewHeight = 0.25)
+    )
     if player.viewHeight > t.PLAYER_VIEW_HEIGHT then (
         player.viewHeight = t.PLAYER_VIEW_HEIGHT
         player.deltaViewHeight = 0.0
@@ -624,7 +705,7 @@ export def tickPlayer = fn (
     )
 
     # Walk-over linedefs
-    checkWalkLines(level, player, specials, oldX, oldY, player.x, player.y, sfx)
+    checkWalkLines(level, res, player, specials, oldX, oldY, player.x, player.y, dmg, rng, sfx)
 
     # Use button edge
     if input.use and not player.useDown then (
@@ -636,13 +717,14 @@ export def tickPlayer = fn (
     checkPickups(level, player, skill, sfx)
 
     # Sector secret discovery & damaging floors
-    if newSec.special == 9 and not newSec.secretFound then (
-        newSec.secretFound = true
+    def curSec = level.sectors.get(player.sectorId)
+    if curSec.special == 9 and not curSec.secretFound then (
+        curSec.secretFound = true
         player.secrets += 1
         player.setMessage("A SECRET IS REVEALED!")
     )
-    if player.z <= newSec.floorH + 1.0 and (level.levelTics & 31) == 0 then (
-        def sp = newSec.special
+    if player.z <= curSec.floorH + 1.0 and (level.levelTics & 31) == 0 then (
+        def sp = curSec.special
         if sp == 7 then (
             if player.radSuitTics <= 0 then (damagePlayer(player, 5, skill, sfx))
         ) else if sp == 5 then (
@@ -650,9 +732,16 @@ export def tickPlayer = fn (
         ) else if sp == 4 or sp == 16 then (
             if player.radSuitTics <= 0 then (damagePlayer(player, 20, skill, sfx))
         ) else if sp == 11 then (
-            # E1M8 exit-on-low-health sector
+            # E1M8 exit-on-low-health sector: bypasses god/invuln, never kills below 1 HP
             player.godMode = false
-            damagePlayer(player, 20, skill, sfx)
+            def savedInvuln = player.invulnTics
+            player.invulnTics = 0
+            def maxSafeDmg = if player.health > 1 then (player.health - 1) else (0)
+            def dmgAmt = if maxSafeDmg < 20 then (maxSafeDmg) else (20)
+            if dmgAmt > 0 then (
+                damagePlayer(player, dmgAmt, skill, sfx)
+            )
+            player.invulnTics = savedInvuln
             if player.health <= 10 then (
                 level.exitRequested = 1
             )

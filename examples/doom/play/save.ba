@@ -5,11 +5,127 @@ def tables = import("../math/tables.ba")
 def wad = import("../wad/wad.ba")
 def t = import("types.ba")
 def m = import("map.ba")
+def spec = import("specials.ba")
 
-def SAVE_MAGIC: int = 0x4244_4D31  # "BDM1"
+def SAVE_MAGIC: int = 0x4244_4D32  # "BDM2"
+def MAX_SAVE_MOBJS: int = 8192
+def MAX_SAVE_THINKERS: int = 4096
+
+def isFiniteDouble = fn nothrow (v: double): bool -> (
+    not math.isNaN(v) and v > -1.0e30 and v < 1.0e30
+)
+
+def mobjKindToInt = fn nothrow (k: t.MobjKind): int -> (
+    match k
+        case t.MobjKind.PLAYER then (0)
+        case t.MobjKind.ZOMBIEMAN then (1)
+        case t.MobjKind.SHOTGUN_GUY then (2)
+        case t.MobjKind.IMP then (3)
+        case t.MobjKind.DEMON then (4)
+        case t.MobjKind.SPECTRE then (5)
+        case t.MobjKind.BARON then (6)
+        case t.MobjKind.LOST_SOUL then (7)
+        case t.MobjKind.CACODEMON then (8)
+        case t.MobjKind.BARREL then (9)
+        case t.MobjKind.IMP_BALL then (10)
+        case t.MobjKind.BARON_BALL then (11)
+        case t.MobjKind.CACO_BALL then (12)
+        case t.MobjKind.ROCKET_PROJ then (13)
+        case t.MobjKind.PLASMA_BALL then (14)
+        case t.MobjKind.BFG_BALL then (15)
+        case t.MobjKind.PUFF then (16)
+        case t.MobjKind.BLOOD then (17)
+        case t.MobjKind.PICKUP then (18)
+        case t.MobjKind.DECORATION then (19)
+        case t.MobjKind.TELEPORT_DEST then (20)
+)
+
+def mobjKindFromInt = fn nothrow (v: int): t.MobjKind -> (
+    match v
+        case 0 then (t.MobjKind.PLAYER)
+        case 1 then (t.MobjKind.ZOMBIEMAN)
+        case 2 then (t.MobjKind.SHOTGUN_GUY)
+        case 3 then (t.MobjKind.IMP)
+        case 4 then (t.MobjKind.DEMON)
+        case 5 then (t.MobjKind.SPECTRE)
+        case 6 then (t.MobjKind.BARON)
+        case 7 then (t.MobjKind.LOST_SOUL)
+        case 8 then (t.MobjKind.CACODEMON)
+        case 9 then (t.MobjKind.BARREL)
+        case 10 then (t.MobjKind.IMP_BALL)
+        case 11 then (t.MobjKind.BARON_BALL)
+        case 12 then (t.MobjKind.CACO_BALL)
+        case 13 then (t.MobjKind.ROCKET_PROJ)
+        case 14 then (t.MobjKind.PLASMA_BALL)
+        case 15 then (t.MobjKind.BFG_BALL)
+        case 16 then (t.MobjKind.PUFF)
+        case 17 then (t.MobjKind.BLOOD)
+        case 18 then (t.MobjKind.PICKUP)
+        case 20 then (t.MobjKind.TELEPORT_DEST)
+        else (t.MobjKind.DECORATION)
+)
+
+def monsterStateToInt = fn nothrow (s: t.MonsterState): int -> (
+    match s
+        case t.MonsterState.IDLE then (0)
+        case t.MonsterState.CHASE then (1)
+        case t.MonsterState.WINDUP then (2)
+        case t.MonsterState.ATTACK then (3)
+        case t.MonsterState.PAIN then (4)
+        case t.MonsterState.DEAD then (5)
+)
+
+def monsterStateFromInt = fn nothrow (v: int): t.MonsterState -> (
+    match v
+        case 1 then (t.MonsterState.CHASE)
+        case 2 then (t.MonsterState.WINDUP)
+        case 3 then (t.MonsterState.ATTACK)
+        case 4 then (t.MonsterState.PAIN)
+        case 5 then (t.MonsterState.DEAD)
+        else (t.MonsterState.IDLE)
+)
+
+def thinkerKindToInt = fn nothrow (k: spec.ThinkerKind): int -> (
+    match k
+        case spec.ThinkerKind.DOOR then (0)
+        case spec.ThinkerKind.FLOOR then (1)
+        case spec.ThinkerKind.CEILING then (2)
+        case spec.ThinkerKind.PLAT then (3)
+)
+
+def thinkerKindFromInt = fn nothrow (v: int): spec.ThinkerKind -> (
+    match v
+        case 1 then (spec.ThinkerKind.FLOOR)
+        case 2 then (spec.ThinkerKind.CEILING)
+        case 3 then (spec.ThinkerKind.PLAT)
+        else (spec.ThinkerKind.DOOR)
+)
+
+def packSprite4 = fn (s: string): int -> (
+    var out = 0
+    var i = 0
+    while i < 4 and i < s.length() do (
+        out = out | ((int(s.charAt(i)) & 255) << (i * 8))
+        i += 1
+    )
+    out
+)
+
+def unpackSprite4 = fn (packed: int): string -> (
+    var out = ""
+    var i = 0
+    while i < 4 do (
+        def c = (packed >>> (i * 8)) & 255
+        if c >= 32 and c < 127 then (
+            out = out + char(c)
+        )
+        i += 1
+    )
+    out
+)
 
 def SaveWriter = class () (
-    private var buf: mut array of byte = array of byte (1024)
+    private var buf: mut array of byte = array of byte (2048)
     private var pos: int = 0
 
     private def grow = fn mut (need: int): void -> (
@@ -56,11 +172,19 @@ def SaveWriter = class () (
 
 def SaveReader = class (def data: array of byte) (
     var pos: int = 0
+    var failed: bool = false
 
-    def hasBytes = fn (n: int): bool -> (this.pos + n <= this.data.size())
+    def remaining = fn (): int -> (this.data.size() - this.pos)
+
+    def hasBytes = fn (n: int): bool -> (
+        n >= 0 and n <= this.data.size() - this.pos
+    )
 
     def getI32 = fn mut (): int -> (
-        if not this.hasBytes(4) then (return 0)
+        if this.failed or not this.hasBytes(4) then (
+            this.failed = true
+            return 0
+        )
         def v = wad.readI32(this.data, this.pos)
         this.pos += 4
         v
@@ -69,7 +193,13 @@ def SaveReader = class (def data: array of byte) (
     def getF64 = fn mut (): double -> (
         def lo = long(this.getI32()) & 0xFFFF_FFFFL
         def hi = long(this.getI32()) & 0xFFFF_FFFFL
-        math.bitsToDouble(lo | (hi << 32))
+        if this.failed then (return 0.0)
+        def v = math.bitsToDouble(lo | (hi << 32))
+        if not isFiniteDouble(v) then (
+            this.failed = true
+            return 0.0
+        )
+        v
     )
 )
 
@@ -88,12 +218,17 @@ export def peekSaveHeader = fn (data: shared array of byte): SaveHeader -> (
     def ep = r.getI32()
     def mp = r.getI32()
     def sk = r.getI32()
+    if r.failed or ep < 1 or ep > 4 or mp < 1 or mp > 9 or sk < 1 or sk > 5 then (
+        return SaveHeader(false, 1, 1, 3)
+    )
     SaveHeader(true, ep, mp, sk)
 )
 
 export def encodeSave = fn (
     level: m.DoomMap,
     player: t.Player,
+    specials: spec.SpecialsEngine,
+    rng: tables.DoomRng,
     skill: t.Skill
 ): mut unique array of byte -> (
     def w = SaveWriter()
@@ -108,19 +243,27 @@ export def encodeSave = fn (
         case t.Skill.NIGHTMARE then (5)
     w.putI32(skNum)
     w.putI32(level.levelTics)
+    w.putI32(level.nextMobjId)
+    w.putI32(if level.bossSpecialTriggered then (1) else (0))
+    w.putI32(rng.getState())
 
     # Player position, stats, weapons, ammo, keys, powerups
     w.putF64(player.x)
     w.putF64(player.y)
     w.putF64(player.z)
+    w.putF64(player.floorZ)
     w.putF64(player.angle)
     w.putI32(player.health)
     w.putI32(player.armor)
     w.putI32(player.armorType)
     w.putI32(t.weaponIndex(player.curWeapon))
     w.putI32(player.keys)
-    w.putI32(if player.backpack then (1) else (0))
-    w.putI32(if player.godMode then (1) else (0))
+    def pFlags = (if player.backpack then (1) else (0)) |
+        (if player.godMode then (2) else (0)) |
+        (if player.berserk then (4) else (0)) |
+        (if player.computerMap then (8) else (0)) |
+        (if player.noClip then (16) else (0))
+    w.putI32(pFlags)
     w.putI32(player.kills)
     w.putI32(player.items)
     w.putI32(player.secrets)
@@ -128,7 +271,6 @@ export def encodeSave = fn (
     w.putI32(player.invulnTics)
     w.putI32(player.invisTics)
     w.putI32(player.lightAmpTics)
-    w.putI32(if player.berserk then (1) else (0))
     var i = 0
     while i < 8 do (
         w.putI32(if player.weapons.get(i) then (1) else (0))
@@ -141,45 +283,124 @@ export def encodeSave = fn (
         i += 1
     )
 
-    # Sector heights, lights, specials
+    # Sectors (heights, flats, lights, specials, secret/thinker flags)
     w.putI32(level.sectors.size())
     i = 0
     while i < level.sectors.size() do (
         def s = level.sectors.get(i)
         w.putF64(s.floorH)
         w.putF64(s.ceilH)
+        w.putI32(s.floorFlat)
+        w.putI32(s.ceilFlat)
         w.putI32(s.light)
+        w.putI32(s.baseLight)
         w.putI32(s.special)
-        w.putI32(if s.secretFound then (1) else (0))
+        def sFlags = (if s.secretFound then (1) else (0)) | (if s.activeThinker then (2) else (0))
+        w.putI32(sFlags)
         i += 1
     )
 
-    # Linedef specials & mapped state
+    # Sidedefs (switch texture swaps & scroll offsets)
+    w.putI32(level.sidedefs.size())
+    i = 0
+    while i < level.sidedefs.size() do (
+        def sd = level.sidedefs.get(i)
+        w.putI32(sd.upperTex)
+        w.putI32(sd.lowerTex)
+        w.putI32(sd.midTex)
+        w.putF64(sd.texOffsetX)
+        i += 1
+    )
+
+    # Linedefs (specials, mapped, active repeatable switch timers)
     w.putI32(level.linedefs.size())
     i = 0
     while i < level.linedefs.size() do (
         def ld = level.linedefs.get(i)
         w.putI32(ld.special)
         w.putI32(if ld.mapped then (1) else (0))
+        w.putI32(ld.switchTimer)
+        w.putI32(ld.switchOrigTex)
+        w.putI32(ld.switchSide)
         i += 1
     )
 
-    # Map-spawned mobjs (position, health, alive/removed flags)
+    # All mobjs (map-spawned + dynamically spawned drops/projectiles)
     w.putI32(level.mobjs.size())
     i = 0
     while i < level.mobjs.size() do (
         def obj = level.mobjs.get(i)
         w.putI32(obj.id)
+        w.putI32(mobjKindToInt(obj.kind))
+        w.putI32(obj.doomedNum)
         w.putF64(obj.x)
         w.putF64(obj.y)
         w.putF64(obj.z)
         w.putF64(obj.angle)
+        w.putF64(obj.vx)
+        w.putF64(obj.vy)
+        w.putF64(obj.vz)
+        w.putF64(obj.radius)
+        w.putF64(obj.height)
         w.putI32(obj.health)
+        w.putI32(obj.maxHealth)
         def flags = (if obj.alive then (1) else (0)) |
             (if obj.removed then (2) else (0)) |
             (if obj.solid then (4) else (0)) |
-            (if obj.shootable then (8) else (0))
+            (if obj.shootable then (8) else (0)) |
+            (if obj.monster then (16) else (0)) |
+            (if obj.flying then (32) else (0)) |
+            (if obj.missile then (64) else (0)) |
+            (if obj.ambush then (128) else (0)) |
+            (if obj.heardSound then (256) else (0)) |
+            (if obj.countsKill then (512) else (0)) |
+            (if obj.countsItem then (1024) else (0)) |
+            (if obj.dropped then (2048) else (0)) |
+            (if obj.fullBright then (4096) else (0)) |
+            (if obj.fuzzy then (8192) else (0)) |
+            (if obj.skullFly then (16384) else (0))
         w.putI32(flags)
+        w.putI32(monsterStateToInt(obj.state))
+        w.putI32(obj.stateTics)
+        w.putI32(obj.attackCooldown)
+        w.putI32(obj.targetId)
+        w.putI32(obj.ownerId)
+        w.putI32(mobjKindToInt(obj.ownerKind))
+        w.putI32(obj.damage)
+        w.putI32(obj.ttl)
+        w.putI32(obj.ttlTotal)
+        w.putI32(int(obj.frameChar))
+        w.putI32(packSprite4(obj.spritePrefix))
+        i += 1
+    )
+
+    # Active sector thinkers (doors, lifts, floors, stairs, crushers)
+    var activeCount = 0
+    i = 0
+    while i < specials.thinkerCount() do (
+        if not specials.thinkerAt(i).done then (activeCount += 1)
+        i += 1
+    )
+    w.putI32(activeCount)
+    i = 0
+    while i < specials.thinkerCount() do (
+        def th = specials.thinkerAt(i)
+        if not th.done then (
+            w.putI32(thinkerKindToInt(th.kind))
+            w.putI32(th.sectorId)
+            w.putI32(th.state)
+            w.putF64(th.speed)
+            w.putF64(th.targetH)
+            w.putF64(th.returnH)
+            w.putI32(th.waitTics)
+            w.putI32(th.waitTotal)
+            def thFlags = (if th.stayOpen then (1) else (0)) |
+                (if th.crush then (2) else (0)) |
+                (if th.perpetual then (4) else (0))
+            w.putI32(thFlags)
+            w.putI32(th.changeFlat)
+            w.putI32(th.changeSpecial)
+        )
         i += 1
     )
     w.toBytes()
@@ -188,107 +409,313 @@ export def encodeSave = fn (
 export def applySave = fn (
     data: shared array of byte,
     level: mut shared m.DoomMap,
-    player: mut shared t.Player
+    player: mut shared t.Player,
+    specials: mut shared spec.SpecialsEngine,
+    rng: mut shared tables.DoomRng
 ): bool -> (
     def r = SaveReader(data)
     if r.getI32() != SAVE_MAGIC then (return false)
     def ep = r.getI32()
     def mp = r.getI32()
-    def _sk = r.getI32()
-    if ep != level.episode or mp != level.mapNum then (return false)
-    level.levelTics = r.getI32()
+    def sk = r.getI32()
+    if r.failed or ep != level.episode or mp != level.mapNum or sk < 1 or sk > 5 then (return false)
 
-    player.x = r.getF64()
-    player.y = r.getF64()
-    player.z = r.getF64()
-    player.angle = r.getF64()
+    def lvlTics = r.getI32()
+    def nextId = r.getI32()
+    def bossTrig = r.getI32() != 0
+    def rngState = r.getI32()
+
+    def px = r.getF64()
+    def py = r.getF64()
+    def pz = r.getF64()
+    def pFloorZ = r.getF64()
+    def pAng = r.getF64()
+    def pHealth = r.getI32()
+    def pArmor = r.getI32()
+    def pArmorType = r.getI32()
+    def pCurWep = r.getI32()
+    def pKeys = r.getI32()
+    def pFlags = r.getI32()
+    def pKills = r.getI32()
+    def pItems = r.getI32()
+    def pSecrets = r.getI32()
+    def pRad = r.getI32()
+    def pInvuln = r.getI32()
+    def pInvis = r.getI32()
+    def pLightAmp = r.getI32()
+    def weps = array of bool (8)
+    var i = 0
+    while i < 8 do (
+        weps.set(i, r.getI32() != 0)
+        i += 1
+    )
+    def ammos = array of int (4)
+    def maxAmmos = array of int (4)
+    i = 0
+    while i < 4 do (
+        ammos.set(i, r.getI32())
+        maxAmmos.set(i, r.getI32())
+        i += 1
+    )
+    if r.failed then (return false)
+
+    # Validate section counts & exact remaining byte budgets before mutating live world
+    def secCnt = r.getI32()
+    if r.failed or secCnt != level.sectors.size() or not r.hasBytes(secCnt * 40) then (return false)
+    def secStart = r.pos
+    r.pos += secCnt * 40
+
+    def sdCnt = r.getI32()
+    if r.failed or sdCnt != level.sidedefs.size() or not r.hasBytes(sdCnt * 20) then (return false)
+    def sdStart = r.pos
+    r.pos += sdCnt * 20
+
+    def lineCnt = r.getI32()
+    if r.failed or lineCnt != level.linedefs.size() or not r.hasBytes(lineCnt * 20) then (return false)
+    def lineStart = r.pos
+    r.pos += lineCnt * 20
+
+    def mobjCnt = r.getI32()
+    def mobjEntryBytes = 140  # 17*4 + 9*8
+    if r.failed or mobjCnt < 0 or mobjCnt > MAX_SAVE_MOBJS or not r.hasBytes(mobjCnt * mobjEntryBytes) then (
+        return false
+    )
+    def mobjStart = r.pos
+    r.pos += mobjCnt * mobjEntryBytes
+
+    def thCnt = r.getI32()
+    def thEntryBytes = 56  # 8*4 + 3*8
+    if r.failed or thCnt < 0 or thCnt > MAX_SAVE_THINKERS or not r.hasBytes(thCnt * thEntryBytes) then (
+        return false
+    )
+    def thStart = r.pos
+    if r.remaining() != thCnt * thEntryBytes then (return false)
+
+    # Apply player & world metadata (resetting all transient HUD/weapon/flash state)
+    level.levelTics = lvlTics
+    level.nextMobjId = if nextId > level.nextMobjId then (nextId) else (level.nextMobjId)
+    level.bossSpecialTriggered = bossTrig
+    rng.reset(rngState)
+
+    player.x = px
+    player.y = py
+    player.z = pz
+    player.floorZ = pFloorZ
+    player.angle = pAng
     player.viewHeight = t.PLAYER_VIEW_HEIGHT
-    player.viewZ = player.z + t.PLAYER_VIEW_HEIGHT
+    player.deltaViewHeight = 0.0
+    player.viewZ = pz + t.PLAYER_VIEW_HEIGHT
     player.vx = 0.0
     player.vy = 0.0
     player.vz = 0.0
-    player.sectorId = level.sectorIdAt(player.x, player.y)
-    player.health = r.getI32()
-    player.armor = r.getI32()
-    player.armorType = r.getI32()
-    player.curWeapon = t.weaponByIndex(r.getI32())
+    player.bob = 0.0
+    player.sectorId = level.sectorIdAt(px, py)
+    player.health = pHealth
+    player.armor = pArmor
+    player.armorType = pArmorType
+    player.curWeapon = t.weaponByIndex(pCurWep)
     player.pendingWeapon = null
     player.weaponState = 0
+    player.weaponTics = 0
+    player.weaponTotalTics = 0
     player.weaponY = 0.0
-    player.keys = r.getI32()
-    player.backpack = r.getI32() != 0
-    player.godMode = r.getI32() != 0
-    player.kills = r.getI32()
-    player.items = r.getI32()
-    player.secrets = r.getI32()
-    player.radSuitTics = r.getI32()
-    player.invulnTics = r.getI32()
-    player.invisTics = r.getI32()
-    player.lightAmpTics = r.getI32()
-    player.berserk = r.getI32() != 0
-    player.dead = player.health <= 0
-    var i = 0
+    player.refire = 0
+    player.muzzleFlashTics = 0
+    player.attackDown = false
+    player.useDown = false
+    player.damageFlash = 0
+    player.bonusFlash = 0
+    player.facePainTics = 0
+    player.faceEvilTics = 0
+    player.faceLookDir = 1
+    player.faceLookTics = 35
+    player.keys = pKeys
+    player.backpack = (pFlags & 1) != 0
+    player.godMode = (pFlags & 2) != 0
+    player.berserk = (pFlags & 4) != 0
+    player.computerMap = (pFlags & 8) != 0
+    player.noClip = (pFlags & 16) != 0
+    player.kills = pKills
+    player.items = pItems
+    player.secrets = pSecrets
+    player.radSuitTics = pRad
+    player.invulnTics = pInvuln
+    player.invisTics = pInvis
+    player.lightAmpTics = pLightAmp
+    player.dead = pHealth <= 0
+    player.deathTics = 0
+    i = 0
     while i < 8 do (
-        player.weapons.set(i, r.getI32() != 0)
+        player.weapons.set(i, weps.get(i))
         i += 1
     )
     i = 0
     while i < 4 do (
-        player.ammo.set(i, r.getI32())
-        player.maxAmmo.set(i, r.getI32())
+        player.ammo.set(i, ammos.get(i))
+        player.maxAmmo.set(i, maxAmmos.get(i))
         i += 1
     )
 
-    def secCnt = r.getI32()
+    # Restore sectors
+    r.pos = secStart
     i = 0
-    while i < secCnt and i < level.sectors.size() do (
+    while i < secCnt do (
         def s = level.sectors.get(i)
         s.floorH = r.getF64()
         s.ceilH = r.getF64()
+        s.floorFlat = r.getI32()
+        s.ceilFlat = r.getI32()
         s.light = r.getI32()
+        s.baseLight = r.getI32()
         s.special = r.getI32()
-        s.secretFound = r.getI32() != 0
+        def sf = r.getI32()
+        s.secretFound = (sf & 1) != 0
+        s.activeThinker = (sf & 2) != 0
         i += 1
     )
 
-    def lineCnt = r.getI32()
+    # Restore sidedefs
+    r.pos = sdStart
     i = 0
-    while i < lineCnt and i < level.linedefs.size() do (
+    while i < sdCnt do (
+        def sd = level.sidedefs.get(i)
+        sd.upperTex = r.getI32()
+        sd.lowerTex = r.getI32()
+        sd.midTex = r.getI32()
+        sd.texOffsetX = r.getF64()
+        i += 1
+    )
+
+    # Restore linedefs
+    r.pos = lineStart
+    i = 0
+    while i < lineCnt do (
         def ld = level.linedefs.get(i)
         ld.special = r.getI32()
         ld.mapped = r.getI32() != 0
+        ld.switchTimer = r.getI32()
+        ld.switchOrigTex = r.getI32()
+        ld.switchSide = r.getI32()
         i += 1
     )
 
-    def mobjCnt = r.getI32()
+    # Restore all mobjs (in-place for map-spawned, recreated for dynamic drops/projectiles)
+    r.pos = mobjStart
     i = 0
     while i < mobjCnt do (
         def id = r.getI32()
+        def kind = mobjKindFromInt(r.getI32())
+        def dn = r.getI32()
         def mx = r.getF64()
         def my = r.getF64()
         def mz = r.getF64()
         def ma = r.getF64()
+        def mvx = r.getF64()
+        def mvy = r.getF64()
+        def mvz = r.getF64()
+        def mrad = r.getF64()
+        def mht = r.getF64()
         def mh = r.getI32()
+        def mmaxH = r.getI32()
         def fl = r.getI32()
-        if i < level.mobjs.size() then (
-            def obj = level.mobjs.get(i)
-            if obj.id == id then (
-                obj.x = mx
-                obj.y = my
-                obj.z = mz
-                obj.angle = ma
-                obj.health = mh
-                obj.alive = (fl & 1) != 0
-                obj.removed = (fl & 2) != 0
-                obj.solid = (fl & 4) != 0
-                obj.shootable = (fl & 8) != 0
-                obj.sectorId = level.sectorIdAt(mx, my)
-                if not obj.alive and obj.monster then (
-                    obj.state = t.MonsterState.DEAD
-                )
+        def st = monsterStateFromInt(r.getI32())
+        def stTics = r.getI32()
+        def atkCd = r.getI32()
+        def tgtId = r.getI32()
+        def ownId = r.getI32()
+        def ownKind = mobjKindFromInt(r.getI32())
+        def mDmg = r.getI32()
+        def mTtl = r.getI32()
+        def mTtlTot = r.getI32()
+        def frCode = tables.clampInt(r.getI32(), 32, 126)
+        def spr = unpackSprite4(r.getI32())
+        if r.failed then (return false)
+
+        def targetObj: mut t.Mobj = if i < level.mobjs.size() then (
+            level.mobjs.get(i)
+        ) else (
+            def created = t.Mobj(id, kind, dn, mx, my, mz, ma, mrad, mht, mh, spr, char(frCode))
+            level.mobjs.add(created)
+            created
+        )
+        targetObj.x = mx
+        targetObj.y = my
+        targetObj.z = mz
+        targetObj.angle = ma
+        targetObj.vx = mvx
+        targetObj.vy = mvy
+        targetObj.vz = mvz
+        targetObj.radius = mrad
+        targetObj.height = mht
+        targetObj.health = mh
+        targetObj.maxHealth = mmaxH
+        targetObj.alive = (fl & 1) != 0
+        targetObj.removed = (fl & 2) != 0
+        targetObj.solid = (fl & 4) != 0
+        targetObj.shootable = (fl & 8) != 0
+        targetObj.monster = (fl & 16) != 0
+        targetObj.flying = (fl & 32) != 0
+        targetObj.missile = (fl & 64) != 0
+        targetObj.ambush = (fl & 128) != 0
+        targetObj.heardSound = (fl & 256) != 0
+        targetObj.countsKill = (fl & 512) != 0
+        targetObj.countsItem = (fl & 1024) != 0
+        targetObj.dropped = (fl & 2048) != 0
+        targetObj.fullBright = (fl & 4096) != 0
+        targetObj.fuzzy = (fl & 8192) != 0
+        targetObj.skullFly = (fl & 16384) != 0
+        targetObj.state = st
+        targetObj.stateTics = stTics
+        targetObj.attackCooldown = atkCd
+        targetObj.targetId = tgtId
+        targetObj.ownerId = ownId
+        targetObj.ownerKind = ownKind
+        targetObj.damage = mDmg
+        targetObj.ttl = mTtl
+        targetObj.ttlTotal = mTtlTot
+        targetObj.frameChar = char(frCode)
+        targetObj.spritePrefix = spr
+        targetObj.sectorId = level.sectorIdAt(mx, my)
+        i += 1
+    )
+
+    # Restore active sector thinkers
+    specials.clear()
+    r.pos = thStart
+    i = 0
+    while i < thCnt do (
+        def kind = thinkerKindFromInt(r.getI32())
+        def sid = r.getI32()
+        def st = r.getI32()
+        def spd = r.getF64()
+        def tgtH = r.getF64()
+        def retH = r.getF64()
+        def wTics = r.getI32()
+        def wTot = r.getI32()
+        def tf = r.getI32()
+        def chFlat = r.getI32()
+        def chSpec = r.getI32()
+        if r.failed then (return false)
+        if sid >= 0 and sid < level.sectors.size() then (
+            specials.addRestoredThinker(
+                kind,
+                sid,
+                st,
+                spd,
+                tgtH,
+                retH,
+                wTics,
+                wTot,
+                (tf & 1) != 0,
+                (tf & 2) != 0,
+                (tf & 4) != 0,
+                chFlat,
+                chSpec
             )
+            level.sectors.get(sid).activeThinker = true
         )
         i += 1
     )
-    true
+
+    not r.failed
 )

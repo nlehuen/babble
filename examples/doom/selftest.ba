@@ -14,6 +14,7 @@ def wad = import("wad/wad.ba")
 def assets = import("wad/assets.ba")
 def testWad = import("wad/test_wad.ba")
 def t = import("play/types.ba")
+def save = import("play/save.ba")
 def game = import("ui/game.ba")
 
 def countDistinctColors = fn (pixels: array of byte): int -> (
@@ -212,14 +213,36 @@ def runSyntheticSuite = fn io (): void -> (
     check(g.player.x > 280.0, "Expected player to pass through opened door: x=" + g.player.x)
     check(g.player.secrets >= 1, "Expected secret sector 2 to be discovered")
 
-    # 6. Quicksave -> move -> quickload round-trip
+    # 6. Quicksave -> move -> quickload round-trip (verifies corpse frame 'L', dynamic drops, active thinkers, & corrupt-save rejection)
+    check(
+        g.level!.checkSight(64.0, 128.0, 0.0, 200.0, 128.0, 220.0),
+        "Expected checkSight to succeed across elevation delta > 100"
+    )
     def savedX = g.player.x
     def savedKills = g.player.kills
+    def savedMobjs = g.level!.mobjs.size()
     check(g.quicksave(0), "Expected quicksave slot 0 to succeed")
     g.player.x = 40.0
     g.player.kills = 0
     check(g.quickload(0), "Expected quickload slot 0 to succeed")
     check(g.player.x == savedX and g.player.kills == savedKills, "Expected quickload to restore position & kills")
+    check(g.level!.mobjs.size() == savedMobjs, "Expected quickload to preserve dynamic dropped mobjs")
+    check(g.level!.mobjs.get(zIdx).frameChar == 'L', "Expected dead Zombieman corpse to stay on frame 'L' after quickload")
+    # Truncated save payload must be cleanly rejected by applySave without corrupting player HP
+    def truncSave = array of byte (24)
+    truncSave.set(0, byte(50))
+    truncSave.set(1, byte(77))
+    truncSave.set(2, byte(68))
+    truncSave.set(3, byte(66))
+    truncSave.set(4, byte(1))
+    truncSave.set(8, byte(1))
+    truncSave.set(12, byte(3))
+    def savedHp = g.player.health
+    check(
+        not save.applySave(freeze(move(truncSave)), g.level!, g.player, g.specials, g.rng),
+        "Expected truncated BDM2 save payload to be rejected"
+    )
+    check(g.player.health == savedHp, "Expected failed applySave to leave player HP untouched")
 
     # 7. Automap (including zoomed long off-screen line clipping) & Menu rendering
     g.frame.clear(0)

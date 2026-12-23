@@ -126,7 +126,7 @@ export def DoomMap = class (
         var i = 0
         while i < lines.size() do (
             def ld = this.linedefs.get(lines.get(i))
-            if ld.leftSide >= 0 then (
+            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
                 def rs = this.sidedefs.get(ld.rightSide).sectorId
                 def ls = this.sidedefs.get(ld.leftSide).sectorId
                 def other = if rs == secId then (ls) else (rs)
@@ -150,7 +150,7 @@ export def DoomMap = class (
         var i = 0
         while i < lines.size() do (
             def ld = this.linedefs.get(lines.get(i))
-            if ld.leftSide >= 0 then (
+            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
                 def rs = this.sidedefs.get(ld.rightSide).sectorId
                 def ls = this.sidedefs.get(ld.leftSide).sectorId
                 def other = if rs == secId then (ls) else (rs)
@@ -173,7 +173,7 @@ export def DoomMap = class (
         var i = 0
         while i < lines.size() do (
             def ld = this.linedefs.get(lines.get(i))
-            if ld.leftSide >= 0 then (
+            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
                 def rs = this.sidedefs.get(ld.rightSide).sectorId
                 def ls = this.sidedefs.get(ld.leftSide).sectorId
                 def other = if rs == secId then (ls) else (rs)
@@ -194,7 +194,7 @@ export def DoomMap = class (
         var i = 0
         while i < lines.size() do (
             def ld = this.linedefs.get(lines.get(i))
-            if ld.leftSide >= 0 then (
+            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
                 def rs = this.sidedefs.get(ld.rightSide).sectorId
                 def ls = this.sidedefs.get(ld.leftSide).sectorId
                 def other = if rs == secId then (ls) else (rs)
@@ -218,7 +218,7 @@ export def DoomMap = class (
         var i = 0
         while i < lines.size() do (
             def ld = this.linedefs.get(lines.get(i))
-            if ld.leftSide >= 0 then (
+            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
                 def rs = this.sidedefs.get(ld.rightSide).sectorId
                 def ls = this.sidedefs.get(ld.leftSide).sectorId
                 def other = if rs == secId then (ls) else (rs)
@@ -242,7 +242,7 @@ export def DoomMap = class (
         var i = 0
         while i < lines.size() do (
             def ld = this.linedefs.get(lines.get(i))
-            if ld.leftSide >= 0 then (
+            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
                 def rs = this.sidedefs.get(ld.rightSide).sectorId
                 def ls = this.sidedefs.get(ld.leftSide).sectorId
                 def other = if rs == secId then (ls) else (rs)
@@ -259,6 +259,46 @@ export def DoomMap = class (
         bestFlat
     )
 
+    def dynamicMinNeighborLight = fn (secId: int): int -> (
+        var best = this.sectors.get(secId).light
+        def lines = this.sectorLines.get(secId)
+        var i = 0
+        while i < lines.size() do (
+            def ld = this.linedefs.get(lines.get(i))
+            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
+                def rs = this.sidedefs.get(ld.rightSide).sectorId
+                def ls = this.sidedefs.get(ld.leftSide).sectorId
+                def other = if rs == secId then (ls) else (rs)
+                if other != secId and other >= 0 and other < this.sectors.size() then (
+                    def ol = this.sectors.get(other).light
+                    if ol < best then (best = ol)
+                )
+            )
+            i += 1
+        )
+        best
+    )
+
+    def dynamicMaxNeighborLight = fn (secId: int): int -> (
+        var best = this.sectors.get(secId).light
+        def lines = this.sectorLines.get(secId)
+        var i = 0
+        while i < lines.size() do (
+            def ld = this.linedefs.get(lines.get(i))
+            if ld.rightSide >= 0 and ld.leftSide >= 0 then (
+                def rs = this.sidedefs.get(ld.rightSide).sectorId
+                def ls = this.sidedefs.get(ld.leftSide).sectorId
+                def other = if rs == secId then (ls) else (rs)
+                if other != secId and other >= 0 and other < this.sectors.size() then (
+                    def ol = this.sectors.get(other).light
+                    if ol > best then (best = ol)
+                )
+            )
+            i += 1
+        )
+        best
+    )
+
     # 3D line-of-sight check between two world points across linedefs in the bounding box
     def checkSight = fn (x1: double, y1: double, z1: double, x2: double, y2: double, z2: double): bool -> (
         def rdx = x2 - x1
@@ -272,8 +312,8 @@ export def DoomMap = class (
         def c1 = this.blockCol(maxX)
         def r0 = this.blockRow(minY)
         def r1 = this.blockRow(maxY)
-        var topSlope = 100.0
-        var botSlope = -100.0
+        var topSlope = 1_000_000_000.0
+        var botSlope = -1_000_000_000.0
         var row = r0
         while row <= r1 do (
             var col = c0
@@ -285,7 +325,7 @@ export def DoomMap = class (
                     if ld.maxX >= minX and ld.minX <= maxX and ld.maxY >= minY and ld.minY <= maxY then (
                         def hitT = tables.intersectSegments(x1, y1, rdx, rdy, ld.x1, ld.y1, ld.dx, ld.dy)
                         if hitT > 0.0001 and hitT < 0.9999 then (
-                            if ld.leftSide < 0 then (return false)
+                            if ld.rightSide < 0 or ld.leftSide < 0 then (return false)
                             def fs = this.sectors.get(this.sidedefs.get(ld.rightSide).sectorId)
                             def bs = this.sectors.get(this.sidedefs.get(ld.leftSide).sectorId)
                             def openTop = if fs.ceilH < bs.ceilH then (fs.ceilH) else (bs.ceilH)
@@ -514,11 +554,11 @@ def configureThing = fn (
     if doomedNum == 21 then (m.spritePrefix = "SARG"; m.frameChar = 'N'; return true)
     if doomedNum == 22 then (m.spritePrefix = "HEAD"; m.frameChar = 'L'; return true)
     if doomedNum == 24 then (m.spritePrefix = "POL5"; m.frameChar = 'A'; return true)
-    if doomedNum == 53 then (m.spritePrefix = "GOR5"; m.frameChar = 'A'; m.radius = 16.0; m.height = 52.0; m.solid = true; return true)
-    if doomedNum == 59 then (m.spritePrefix = "GOR2"; m.frameChar = 'A'; return true)
-    if doomedNum == 60 then (m.spritePrefix = "GOR4"; m.frameChar = 'A'; return true)
-    if doomedNum == 62 then (m.spritePrefix = "GOR5"; m.frameChar = 'A'; return true)
-    if doomedNum == 63 then (m.spritePrefix = "GOR1"; m.frameChar = 'A'; return true)
+    if doomedNum == 53 then (m.spritePrefix = "GOR5"; m.frameChar = 'A'; m.radius = 16.0; m.height = 52.0; m.solid = true; m.spawnCeiling = true; return true)
+    if doomedNum == 59 then (m.spritePrefix = "GOR2"; m.frameChar = 'A'; m.height = 84.0; m.spawnCeiling = true; return true)
+    if doomedNum == 60 then (m.spritePrefix = "GOR4"; m.frameChar = 'A'; m.height = 68.0; m.spawnCeiling = true; return true)
+    if doomedNum == 62 then (m.spritePrefix = "GOR5"; m.frameChar = 'A'; m.height = 52.0; m.spawnCeiling = true; return true)
+    if doomedNum == 63 then (m.spritePrefix = "GOR1"; m.frameChar = 'A'; m.height = 68.0; m.spawnCeiling = true; return true)
     false
 )
 
@@ -592,7 +632,7 @@ export def loadMap = fn (
         def clFlat = res.findFlatId(wad.readName8(data, p + 12))
         def light = wad.readI16(data, p + 20)
         def sp = wad.readI16(data, p + 22)
-        def tag = wad.readI16(data, p + 24)
+        def tag = wad.readU16(data, p + 24)
         if sp == 9 then (totalSecrets += 1)
         sectors.add(t.Sector(sectors.size(), flH, clH, flFlat, clFlat, light, sp, tag))
         off += 26
@@ -609,7 +649,7 @@ export def loadMap = fn (
         def up = res.findTextureId(wad.readName8(data, p + 4))
         def lo = res.findTextureId(wad.readName8(data, p + 12))
         def mi = res.findTextureId(wad.readName8(data, p + 20))
-        def secId = tables.clampInt(wad.readI16(data, p + 28), 0, sectors.size() - 1)
+        def secId = tables.clampInt(wad.readU16(data, p + 28), 0, sectors.size() - 1)
         sidedefs.add(t.SideDef(sidedefs.size(), ox, oy, up, lo, mi, secId))
         off += 30
     )
@@ -836,8 +876,12 @@ export def loadMap = fn (
                 def obj = t.Mobj(id, kind, dn, tx, ty, flH, tables.degToRad(tang), 16.0, 16.0, 100, "", 'A')
                 obj.sectorId = secId
                 if configureThing(obj, dn, skill, (tflags & 8) != 0, noMonsters) then (
-                    if obj.flying then (
-                        obj.z = flH + 24.0
+                    obj.maxHealth = obj.health
+                    def clH = sectors.get(secId).ceilH
+                    if obj.spawnCeiling then (
+                        obj.z = math.max(flH, clH - obj.height)
+                    ) else if obj.flying then (
+                        obj.z = math.min(flH + 24.0, math.max(flH, clH - obj.height))
                     )
                     if obj.countsKill then (totalKills += 1)
                     if obj.countsItem then (totalItems += 1)
