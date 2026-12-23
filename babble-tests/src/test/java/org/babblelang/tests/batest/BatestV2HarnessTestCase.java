@@ -963,4 +963,72 @@ public class BatestV2HarnessTestCase {
             Assertions.assertTrue(ex.getMessage().contains(r[0]), ex.getMessage());
         }
     }
+
+    @Test
+    public void testBatestCorpusDirectoryAndFileNamingHygiene() throws java.io.IOException {
+        java.util.Set<String> allowedDirs =
+                java.util.Set.of(
+                        "syntax",
+                        "primitives",
+                        "control",
+                        "functions",
+                        "objects",
+                        "types",
+                        "tensors",
+                        "effects",
+                        "modules",
+                        "sessions",
+                        "java",
+                        "std",
+                        "std/jvm",
+                        "diagnostics",
+                        "debug",
+                        "runtime",
+                        "compiler",
+                        "zoo",
+                        "soundness");
+        java.util.regex.Pattern forbiddenStem =
+                java.util.regex.Pattern.compile(
+                        "(?:^|_)(?:bip\\d+|rm\\d+|p\\d+|edges?|edge_cases|extra|misc|more|coverage|\\d+)(?:$|_)",
+                        java.util.regex.Pattern.CASE_INSENSITIVE);
+        java.util.List<String> violations = new java.util.ArrayList<>();
+        try (java.util.stream.Stream<Path> walk =
+                java.nio.file.Files.walk(BatestTestCase.BATEST_ROOT)) {
+            for (Path p : walk.filter(java.nio.file.Files::isRegularFile).sorted().toList()) {
+                if (!BatestTestCase.isBatestFile(p)) {
+                    continue;
+                }
+                String rel = BatestTestCase.BATEST_ROOT.relativize(p).toString().replace('\\', '/');
+                int slash = rel.lastIndexOf('/');
+                String dir = slash >= 0 ? rel.substring(0, slash) : "";
+                String name = slash >= 0 ? rel.substring(slash + 1) : rel;
+                String stem = name.substring(0, name.length() - ".batest.md".length());
+                if (!allowedDirs.contains(dir)) {
+                    violations.add(rel + ": unlisted topic directory '" + dir + "'");
+                }
+                if (forbiddenStem.matcher(stem).find()) {
+                    violations.add(
+                            rel
+                                    + ": filename must name the feature, not a BIP/RM/phase id,"
+                                    + " grab-bag bucket, or chunk number");
+                }
+                if ((dir.equals("std") || dir.equals("std/jvm")) && stem.startsWith("std_")) {
+                    violations.add(rel + ": drop redundant 'std_' prefix inside std/");
+                }
+                if (dir.equals("java") && stem.startsWith("java_")) {
+                    violations.add(rel + ": drop redundant 'java_' prefix inside java/");
+                }
+                if (dir.equals("runtime") && stem.startsWith("runtime_")) {
+                    violations.add(rel + ": drop redundant 'runtime_' prefix inside runtime/");
+                }
+                if (dir.equals("tensors")
+                        && (stem.startsWith("tensor_") || stem.startsWith("tensors_"))) {
+                    violations.add(rel + ": drop redundant 'tensor(s)_' prefix inside tensors/");
+                }
+            }
+        }
+        Assertions.assertTrue(
+                violations.isEmpty(),
+                "Batest directory/filename hygiene violations:\n" + String.join("\n", violations));
+    }
 }

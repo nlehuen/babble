@@ -49,7 +49,7 @@ When writing a bytecode/reflection or Java-API test, **keep it strictly focused 
 
 ## Test suite layout
 
-- `babble-tests/src/test/batest/`: primary specification corpus (`syntax/`, `primitives/`, `control/`, `functions/`, `objects/`, `types/`, `effects/`, `modules/`, `sessions/`, `java/`, `compiler/`, `std/`, `zoo/`, `caches/`, `runtime/`, `soundness/`, `jailbreaks/`). See [`batest/AGENTS.md`](batest/AGENTS.md).
+- `babble-tests/src/test/batest/`: primary specification corpus (`syntax/`, `primitives/`, `control/`, `functions/`, `objects/`, `types/`, `tensors/`, `effects/`, `modules/`, `sessions/`, `java/`, `std/`, `diagnostics/`, `debug/`, `runtime/`, `compiler/`, `zoo/`, `soundness/`, `jailbreaks/`). See [`batest/AGENTS.md`](batest/AGENTS.md).
 - `babble-*/src/test/java/`: module-local package-private unit tests (e.g., `babble-core/src/test/java/org/babblelang/analysis/...`, `babble-crib/src/test/java/...`).
 - `babble-tests/src/test/java/org/babblelang/backend/jvm/` & `compiler/`: JVM bytecode/reflection & compiler internals (`CompilerClassLoaderAndLcaTestCase`, `JvmClassAndInterfaceBytecodeTestCase`).
 - `babble-tests/src/test/java/org/babblelang/analysis/`: direct unit tests of isolated front-end analysis cores (`TypeAlgebra`, `EffectCore`, `ModalKinds`, `JavaTypeBridge`, `AxiomData`, `AlgebraicAndTermination`).
@@ -76,7 +76,7 @@ When writing a bytecode/reflection or Java-API test, **keep it strictly focused 
 
 ```bash
 # Tight single-mode host inner loop (~1–4s per cycle)
-./src/tools/ci_gate.sh --mode interpret --batest-filter std_collections_core --modules babble-core,babble-tests --skip-spotless
+./src/tools/ci_gate.sh --mode interpret --batest-filter std/collections_core.batest.md --modules babble-core,babble-tests --skip-spotless
 ./src/tools/ci_gate.sh --skip-build --mode O1 --test TypeCheckerTestCase
 ./src/tools/ci_gate.sh --report-only --inspect HirEmitter,ClassGen
 

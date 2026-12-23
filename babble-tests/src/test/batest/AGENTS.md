@@ -47,25 +47,27 @@ A non-empty `<reason>` is required — bare `large` or `large=""` is rejected by
 
 Each `.batest.md` file should test **one coherent aspect of the language** and live in the matching topic directory under `babble-tests/src/test/batest/`:
 
-- `syntax/`: Lexing, parsing, significant newlines, continuations, syntax errors
-- `primitives/`: Scalars (`byte`..`double`, `bool`, `char`, `string`), arithmetic, conversions
-- `control/`: Blocks, scoping, `if`/`else`, `while`, `for`, `break`/`continue`, `return`, `try`/`catch`/`finally`
-- `functions/`: Calls, arity, named/default parameters, closures, cells, recursion
-- `objects/`: Classes, records, objects, interfaces, `super`, operator methods, compound assignment
-- `types/`: Inference, widening, unions, nullables, narrowing, `?.`, generics, arrays, intersections, aliases, casts
-- `effects/`: Purity, `io`/`volatile`/`mut`/`borrow`/`unique`/`frozen`, `calling` HOF forwarding, axioms
+- `syntax/`: Lexing, parsing, contextual keywords, numeric literals, significant newlines, continuations
+- `primitives/`: Scalars (`byte`..`double`, `float16`/`bfloat16`, `bool`, `char`, `string`), arithmetic, bitwise operators, conversions
+- `control/`: Blocks, scoping, `if`/`else`, `while`, `for`, `match`, `ranges`, `parallel`, `break`/`continue`, `return`, `try`/`catch`/`finally`
+- `functions/`: Calls, arity, named/default parameters, overloads, varargs, closures, cells, recursion, tail calls
+- `objects/`: Classes, records, objects, interfaces, `super`, constructors, operator methods, compound assignment
+- `types/`: Inference, widening, unions, nullables, narrowing, `?.`, `otherwise`, generics, arrays, tuples, enums, intersections, aliases, casts
+- `tensors/`: Immutable dimensionally-safe `tensor of (DType, ...)` types, views, ownership, algebra, broadcasting, contractions, einsum, and diagnostics
+- `effects/`: Purity, 2×3 capabilities (`io`/`volatile`/`mut`/`borrow`/`unique`/`frozen`), `Send`/`Sync`/`threadsafe`, `calling` HOF forwarding, axioms
 - `modules/`: `export`/`import`, virtual modules, cycles, cross-module types and effects
 - `sessions/`: Multi-input `BabbleSession` (`# babble session`), shadowing, cross-input caches
-- `java/`: Java packages, classes, overloads, fields, arrays, functional interfaces, exceptions, nullability
-- `compiler/`: JVM interface lowering, Java bridges, HIR optimizer passes & IR goldens, bytecode edge cases
-- `std/`: Standard library (`std/*`) behavioral contracts, portable overlays, and parity specs
+- `java/`: Java packages, classes, overloads, bridges, SAM adapters, linker, nullability, concurrent axioms (omit redundant `java_` filename prefix)
+- `std/`: Standard library (`std/*`) behavioral contracts, portable overlays, and parity specs (`std/jvm/` for JVM-only overlays; omit redundant `std_` filename prefix)
+- `diagnostics/`: Rich diagnostic rendering, syntax hints, scalar bound errors, and `BIP066` static bug/hygiene warnings
+- `debug/`: Runtime error code goldens (`E0601`–`E0610`), local variable tables, and logical/inlined stack-trace parity
+- `runtime/`: Shared runtime helpers, inline caches, dynamic argument binding, proxies, host `MappedFile`, and backend divergences (omit redundant `runtime_` filename prefix)
+- `compiler/`: JVM interface lowering, Java bridges, HIR optimizer passes & IR goldens, `wat`/`jvm` goldens, bytecode lowering
 - `zoo/`: The exhibits of the `BIP045` Optimization Zoo, one file per enclosure: Before as the case, After as its `babble equivalent` block (`BIP045-I1`); each case is anchored `<a id="<id>"></a>` and links back to its exhibit, which `docs/design/05-reference/bip045_the-optimization-zoo.md` describes and links to instead of copying the code; each file opens and closes with a link to the previous enclosure, BIP045 and the next one (`OptimizationZooTestCase` checks the links)
-- `caches/`: Polymorphic and megamorphic `invokedynamic` inline caches
-- `runtime/`: Shared runtime helpers and boundary edge cases
 - `soundness/`: Permanent CI regressions promoted from `BIP032` adversarial soundness campaigns
 - `jailbreaks/`: **Quarantined** unfixed `BIP032` jailbreaks — explicitly excluded from normal CI (`BatestTestCase`, `WasmBatestTestCase`, `FormatterTestCase`, `ParserGrammarTestCase`); reproduce & verify only inside isolated `-crib` (`BIP041`)
 
-Name new files after the language feature (`types/type_aliases.batest.md`, `control/for_loops.batest.md`), not after implementation phases (`*_p1.batest.md`), grab-bag buckets (`*_edges.batest.md`), or numbered chunks (`*_1.batest.md`, `*_2.batest.md`).
+Name new files after the language feature (`types/type_aliases.batest.md`, `control/for_loops.batest.md`), not after implementation phases or BIP/RM IDs (`bip069_*.batest.md`, `*_p1.batest.md`), grab-bag buckets (`*_edges.batest.md`, `*_edge_cases.batest.md`, `*_extra.batest.md`, `*_coverage.batest.md`), numbered chunks (`*_1.batest.md`, `*_2.batest.md`), or redundant directory prefixes (`std/std_*.batest.md`, `java/java_*.batest.md`, `tensors/tensors_*.batest.md`). `BatestV2HarnessTestCase.testBatestCorpusDirectoryAndFileNamingHygiene` enforces this automatically.
 
 ## Anatomy of a proper `.batest.md` file
 
