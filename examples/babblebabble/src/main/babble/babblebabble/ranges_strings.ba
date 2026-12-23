@@ -160,6 +160,14 @@ export def rangeContains = fn io (r: shared vals.RangeVal, v: shared Val, hook: 
             ((x - s) % st) == 0
         )
         case vals.RangeKind.DOUBLE then (
+            if widenMatch and v.numRank() >= 0 then (
+                def s = ops.asDouble(r.startVal)
+                def e = ops.asDouble(r.endVal)
+                def x = ops.asDouble(v)
+                if math.isNaN(x) then (return false)
+                if x < s then (return false)
+                return if r.inclusive then (x <= e) else (x < e)
+            )
             if r.startVal is vals.FloatVal then (
                 if not (v is vals.FloatVal) then (return false)
             ) else (
