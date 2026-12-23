@@ -628,7 +628,7 @@ export def DoomGame = class (
             this.frame.clear(0)
             def logo = this.res.getPatch("M_DOOM")
             if logo != null then (
-                this.frame.drawPatch320(logo, 94, 24, false, null)
+                this.frame.drawPatch320(logo, (320 - logo.width) // 2, 24, false, null)
             )
         )
         this.frame.fillRect320(36, 174, 248, 16, 0)
@@ -671,7 +671,7 @@ export def DoomGame = class (
         this.frame.fillRect320(48, 163, 224, 1, 176)
         def logo = this.res.getPatch("M_DOOM")
         if logo != null then (
-            this.frame.drawPatch320(logo, 110, 20, false, null)
+            this.frame.drawPatch320(logo, (320 - logo.width) // 2, 20, false, null)
         ) else (
             this.frame.drawText320(this.res, "BABBLE DOOM", 118, 26, 176)
         )

@@ -635,7 +635,7 @@ export def buildSyntheticIwad = fn (): mut unique array of byte -> (
     # UI patches
     lumps.add(LumpEntry("TITLEPIC", makePatch(320, 200, 0, 0, 44, 38, 180, false)))
     lumps.add(LumpEntry("STBAR", makePatch(320, 32, 0, 0, 14, 12, 8, false)))
-    lumps.add(LumpEntry("STFST01", makePatch(24, 28, 0, 0, 120, 112, 100, false)))
+    lumps.add(LumpEntry("STFST01", makePatch(24, 28, -5, -2, 120, 112, 100, false)))
     lumps.add(LumpEntry("M_DOOM", makePatch(120, 48, 0, 0, 184, 54, 40, false)))
 
     # DMX PCM SFX
