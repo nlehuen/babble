@@ -104,21 +104,21 @@ export def toJavaValue = fn io (v: shared vals.Val): shared any? -> (
         for item in vals.listItems(v) do (
             out.add(toJavaValue(item))
         )
-        return freeze(move(out))
+        return freeze(out)
     )
     if v is vals.SetVal then (
         def out = set of any? ()
         for item in vals.setItems(v) do (
             out.add(toJavaValue(item))
         )
-        return freeze(move(out))
+        return freeze(out)
     )
     if v is vals.MapVal then (
         def out = map of (any?, any?) ()
         for p in vals.mapEntries(v) do (
             out.put(toJavaValue(p.key), toJavaValue(p.value))
         )
-        return freeze(move(out))
+        return freeze(out)
     )
     if v is vals.ArrayVal then (
         def items = vals.arrayItems(v)
@@ -128,7 +128,7 @@ export def toJavaValue = fn io (v: shared vals.Val): shared any? -> (
             out.set(i, toJavaValue(items.get(i)))
             i += 1
         )
-        return freeze(move(out))
+        return freeze(out)
     )
     ops.formatVal(v, null)
 )

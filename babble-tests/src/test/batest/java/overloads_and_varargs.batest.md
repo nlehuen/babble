@@ -107,11 +107,11 @@ assert(days.contains(Day.SATURDAY))
 ```babble
 # skip wasm: not portable: Java package import: org.babblelang.tests
 def ints = array.of(1, 2, 3)
-def wrapped: java.util.List of array of int = java.util.Arrays.asList(freeze(move(ints)))
+def wrapped: java.util.List of array of int = java.util.Arrays.asList(freeze(ints))
 assert(wrapped.size() == 1)
 assert(wrapped.get(0).size() == 3)
 def strs = array.of("p", "q")
-def direct: java.util.List of string = java.util.Arrays.asList(freeze(move(strs)))
+def direct: java.util.List of string = java.util.Arrays.asList(freeze(strs))
 assert(direct.size() == 2)
 assert(direct.get(1) == "q")
 ```

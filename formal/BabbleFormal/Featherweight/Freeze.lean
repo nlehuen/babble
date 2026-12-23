@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.Freeze
-  Babble's `freeze(move(x))` on an existing `mut shared` graph (`BIP046-P3`, `BIP053` §4.5,
+  Babble's `freeze(x)` on an existing `mut shared` graph (`BIP046-P3`, `BIP053` §4.5,
   `BIP044` Bridge 5). `Run` freezes the mutable part of the graph in place when it passes
   `AliasHeap.isDeeplyUnique`'s criterion (`DeeplyUnique`: nothing else in the program mentions it
   and only it points into it), and throws otherwise. This file proves that the criterion is
@@ -506,7 +506,7 @@ theorem run_preservation {W S μ e μ' e' t} (hs : Run μ e μ' e') (hμ : HeapO
     exact ⟨S, .refl S, hμ, k S _ (Nat.le_refl _) (fun _ _ => rfl) (.throw .exn)⟩
 
 /-- **Progress for `Run`**: a well-typed closed term over a well-typed heap is a value, an
-uncaught `throw v`, or runs: every `freeze(move(x))` either freezes or throws. -/
+uncaught `throw v`, or runs: every `freeze(x)` either freezes or throws. -/
 theorem run_progress {W S e t μ} (hμ : HeapOk CT S μ) (h : HasType CT W S .empty e t) :
     Value e ∨ (∃ v, Value v ∧ e = .throw v) ∨ ∃ μ' e', Run μ e μ' e' := by
   rcases progress hμ h with hv | hv | ⟨_, _, hs⟩ | ⟨E, l, hE, rfl⟩
@@ -531,7 +531,7 @@ theorem preservation_runs {W S μ e μ' e' t} (hs : Runs μ e μ' e') (hμ : Hea
 
 /-- **Type safety**: a well-typed program, run from the empty heap, never gets stuck. Whatever
 it has evaluated to is a value, an uncaught exception, or runs on; in particular every
-`freeze(move(x))` it reaches either freezes a deeply unique graph or throws. -/
+`freeze(x)` it reaches either freezes a deeply unique graph or throws. -/
 theorem type_safety {e t μ e'} (h : HasType CT none [] .empty e t) (hs : Runs [] e μ e') :
     Value e' ∨ (∃ v, Value v ∧ e' = .throw v) ∨ ∃ μ'' e'', Run μ e' μ'' e'' := by
   obtain ⟨_, _, hμ, h'⟩ := preservation_runs hs HeapOk.empty (by intro _ h; cases h) h
@@ -619,7 +619,7 @@ theorem deep_immutability {S μ e μ' e' t} {l l' : Loc} (hμ : HeapOk CT S μ)
   hs.frozen_unchanged hμ (by intro _ h; cases h) h (Frozen.reaches hμ hl hr)
     (by intro _ h; cases h) (by simp [hfz])
 
-/-- **Freeze soundness** (`BIP053` §4.5, `BIP044` Bridge 5): when `freeze(move(x))` passes the
+/-- **Freeze soundness** (`BIP053` §4.5, `BIP044` Bridge 5): when `freeze(x)` passes the
 uniqueness check, the whole graph of `x` it returns is `const shared`, and, however long the
 program then runs, no object of that graph ever changes again. -/
 theorem freeze_sound {S μ μ₁ μ' e' t} {E : ECtx} {l l' : Loc} (hμ : HeapOk CT S μ)

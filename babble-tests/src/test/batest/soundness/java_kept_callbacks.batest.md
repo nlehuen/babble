@@ -441,7 +441,7 @@ def Box = class (var v: int)
 def test = fn io (): int -> (
     def u = Box(1)
     def xs = java.util.List.of(u, u, u)
-    def f = freeze(move(u))
+    def f = freeze(u)
     xs.get(0).v = 99
     f.v
 )
@@ -449,29 +449,29 @@ println(test())
 ```
 
 ```diagnostic
-error[E0201]: Cannot implicitly freeze named binding u; use freeze(move(u))
+error[E0201]: Cannot implicitly freeze named binding u; use freeze(u)
   --> <input>:4:32
    |
  4 |     def xs = java.util.List.of(u, u, u)
    |                                ^
 
-error[E0201]: Cannot implicitly freeze named binding u; use freeze(move(u))
+error[E0201]: Cannot implicitly freeze named binding u; use freeze(u)
   --> <input>:4:35
    |
  4 |     def xs = java.util.List.of(u, u, u)
    |                                   ^
 
-error[E0201]: Cannot implicitly freeze named binding u; use freeze(move(u))
+error[E0201]: Cannot implicitly freeze named binding u; use freeze(u)
   --> <input>:4:38
    |
  4 |     def xs = java.util.List.of(u, u, u)
    |                                      ^
 
-error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable value)
-  --> <input>:5:25
+error[E0312]: Cannot freeze u: reaches a shared mutable value
+  --> <input>:5:20
    |
- 5 |     def f = freeze(move(u))
-   |                         ^
+ 5 |     def f = freeze(u)
+   |                    ^
 
 error[E0313]: Cannot assign to field .v through const shared reference
   --> <input>:6:5
@@ -487,7 +487,7 @@ def Box = class (var v: int)
 def test = fn io (): int -> (
     def u = Box(1)
     def alias = java.util.Objects.requireNonNull(u)!
-    def f = freeze(move(u))
+    def f = freeze(u)
     alias.v = 99
     f.v
 )
@@ -498,14 +498,8 @@ println(test())
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:5:20
    |
- 5 |     def f = freeze(move(u))
-   |                    ^^^^^^^
-
-error[E0312]: Cannot move u: variable is not unique (mut shared)
-  --> <input>:5:25
-   |
- 5 |     def f = freeze(move(u))
-   |                         ^
+ 5 |     def f = freeze(u)
+   |                    ^
 ```
 
 ## Optional.orElse must not unfreeze frozen argument via false borrowParam inference (BIP032 round 22)

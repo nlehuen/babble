@@ -126,7 +126,7 @@ The accepted shape, which `BIP070-D1`–`BIP070-D3` scale up:
 def Sealed = record (cells: list of string)        # a frozen shard: deeply immutable, so Sync
 def View = record (shard: Sealed, parent: View?)    # what a branch can read
 
-def seal = fn (cells: mut unique list of string): Sealed -> (Sealed(freeze(move(cells))))
+def seal = fn (cells: mut unique list of string): Sealed -> (Sealed(freeze(cells)))
 
 def evalBranch = fn io threadsafe (view: View, depth: int, tag: string): list of Sealed -> (
     def own = list of string ()                     # the branch's mutable shard
@@ -137,7 +137,7 @@ def evalBranch = fn io threadsafe (view: View, depth: int, tag: string): list of
     if depth > 0 then (
         for s in fork(View(sealed, view), depth - 1, tag) do (out.add(s))
     )
-    freeze(move(out))
+    freeze(out)
 )
 
 def fork = fn io threadsafe (view: View, depth: int, tag: string): list of Sealed -> (
@@ -148,7 +148,7 @@ def fork = fn io threadsafe (view: View, depth: int, tag: string): list of Seale
         def all = list of Sealed ()
         for s in left do (all.add(s))
         for s in right do (all.add(s))
-        freeze(move(all))
+        freeze(all)
     )
 )
 ```
@@ -210,7 +210,7 @@ flowchart BT
 ```
 
 - **One mutable shard per running branch.** A branch allocates only in its mutable shard, and only it can write there: the shard is a field of its `BranchCtx`.
-- **Sealing at a fork.** Before forking, the parent freezes its mutable shard (`freeze(move(...))`). The parent's `View` grows by that sealed shard, and each branch starts with that view and an empty mutable shard. A program that never forks never seals, so it pays nothing.
+- **Sealing at a fork.** Before forking, the parent freezes its mutable shard (`freeze(...)`). The parent's `View` grows by that sealed shard, and each branch starts with that view and an empty mutable shard. A program that never forks never seals, so it pays nothing.
 - **Joining.** Each branch seals its own shard and returns it in its `BranchResult` (`BIP070-D5`). The parent's view becomes the sealed shards of all its branches, and it continues with a fresh mutable shard. The values the branches returned keep pointing into their sealed shards, which stay alive.
 - **Lookups.** A lookup goes to the mutable shard or to the sealed shard its id names. The view stores sealed shards by id, so a lookup is two list indexings instead of today's `map of (int, ...)` hash lookup. How the view indexes many sealed shards is `BIP070-Q3`.
 - **Registries.** Type ids, enum constants and interface registrations made inside a branch go to its mutable shard, and ids carry their shard, so they stay unique without a global counter.
@@ -361,7 +361,7 @@ What `BIP043` cannot check is the guest program, because `babblebabble` erases g
 
 ## 8. Open Questions
 
-- **`BIP070-Q1`: Cost of sealing.** Does `freeze(move(shard))` walk the shard at run time, and what does sealing cost per fork in a divide-and-conquer guest (`fib` forks at every level)? Should an empty or tiny mutable shard skip sealing?
+- **`BIP070-Q1`: Cost of sealing.** Does `freeze(shard)` walk the shard at run time, and what does sealing cost per fork in a divide-and-conquer guest (`fib` forks at every level)? Should an empty or tiny mutable shard skip sealing?
 - **`BIP070-Q2`: Cost of forwarding.** Every lookup of a sealed id checks the forwardings first. Should each mutable shard keep the forwardings of its whole view in one map, rebuilt at each seal, so that a lookup does one check instead of one per sealed shard?
 - **`BIP070-Q3`: Ids and view indexing.** Is the id a (shard, index) pair of `int`s, a packed `long`, or a split of today's `int`? Is the view a list indexed by shard id, a persistent map, or the linked chain of §4? Long-running guests (the ray tracer) allocate millions of cells; nested divide-and-conquer creates many small shards.
 - **`BIP070-Q4`: Memory.** Sealed shards and the stale versions that copy-on-write leaves behind accumulate. Today only uncaptured environment frames are recycled. Should the parent compact small branch shards into its mutable shard at the join?
@@ -416,5 +416,5 @@ Serve guests a `babblebabble`-native overlay of `std/parallel` whose combinators
 - **Amends `BIP035`**: replaces the "`BIP043` sequential `parallel`" row of `BIP035` §3.2 and the module-level arena layout of `BIP035` §12 with an explicit context and a sharded heap.
 - **Amends `BIP043`**: `babblebabble` becomes a client of `parallel (...)` and its verifier rather than a reimplementation of its runtime, and `BIP070-D8` changes how `ParallelEffectAnalyzer` binds branch results in the join scope. The semantics `babblebabble` honours (`BIP043-D4` binding, `BIP043-D6` deterministic on success) are `BIP043`'s.
 - **Amends `BIP052`**: `BIP070-D7` changes how the effect checker seeds return provenance inside a recursive component.
-- **Builds on `BIP053`**: sealing uses `freeze(move(...))`, and the read-only parent views rest on `BIP053`'s capabilities.
+- **Builds on `BIP053`**: sealing uses `freeze(...)`, and the read-only parent views rest on `BIP053`'s capabilities.
 - **Relates to `BIP035-P6`**: a self-hosted type checker would let `babblebabble` reject racy guests statically, turning `BIP070-D4`'s race detection into defense in depth.

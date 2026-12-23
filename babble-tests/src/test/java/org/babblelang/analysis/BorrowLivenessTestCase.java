@@ -124,7 +124,7 @@ public class BorrowLivenessTestCase {
 
     @Test
     public void inFlightOperandBlocksFreezeEvenWithNoNamedBorrowBinding() {
-        // Models: sneaky(borrowChild(h), freeze(move(h)))
+        // Models: sneaky(borrowChild(h), freeze(h))
         AliasHeap h = AliasHeap.EMPTY;
         AllocResult child = h.allocate(20, false, Ownership.UNIQUE, null);
         h = child.heap();

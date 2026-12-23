@@ -93,8 +93,8 @@ public enum Capability {
         COPY,
         /**
          * One-way freeze ({@code mut unique ⇒ const unique} or {@code const shared}), gated by
-         * {@code AliasHeap.isDeeplyUnique}; implicit on temporaries, {@code freeze(move(x))} on
-         * named bindings.
+         * {@code AliasHeap.isDeeplyUnique}; implicit on temporaries, {@code freeze(x)} on named
+         * bindings.
          */
         FREEZE
     }

@@ -56,7 +56,7 @@ assert(en.get(0).index == 0 and en.get(1).value == 20)
 ```babble
 def func = import("std/func")
 def arr = array of int(from: list(4, 5, 6))
-assert(func.seqArray(freeze(move(arr))).toList() == list(4, 5, 6))
+assert(func.seqArray(freeze(arr)).toList() == list(4, 5, 6))
 assert((func.empty of int)().toList().size() == 0)
 assert(func.iterate(1, fn (x: int): int -> (x * 2)).take(5).toList() == list(1, 2, 4, 8, 16))
 assert(func.generate(fn (): int -> (7)).take(3).toList() == list(7, 7, 7))

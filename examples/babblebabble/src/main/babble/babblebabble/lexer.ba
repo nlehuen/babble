@@ -576,7 +576,7 @@ def Lexer = class (private def source: string) (
             return LexResult(list(), LexError("token recognition error at: '" + string(c) + "'", startLine, startCol, false))
         )
         tokens.add(Token(tok.TokenKind.TK_EOF, "", this.line, this.col, this.pos, this.pos, this.line, this.col + 1))
-        LexResult(freeze(move(tokens)), null)
+        LexResult(freeze(tokens), null)
     )
 )
 

@@ -61,7 +61,7 @@ def JvmProcess = class () implements core.Process (
         def argv = list of string ()
         for arg in cmd do (argv.add(arg))
         try (
-            def pb = java.lang.ProcessBuilder(freeze(move(argv)))
+            def pb = java.lang.ProcessBuilder(freeze(argv))
             def proc = pb.start()
             def out = readJavaStream(proc.getInputStream())
             def err = readJavaStream(proc.getErrorStream())

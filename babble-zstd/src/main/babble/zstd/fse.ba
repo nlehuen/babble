@@ -45,7 +45,7 @@ export def buildRleEncodeTable = fn (symbol: int): FseEncodeTable -> (
     def dfs = array of int (n)
     def initSt = array of int (n)
     initSt.set(symbol, 1)
-    FseEncodeTable(0, symbol, (array of int).of(1), freeze(move(dnb)), freeze(move(dfs)), freeze(move(initSt)), true)
+    FseEncodeTable(0, symbol, (array of int).of(1), freeze(dnb), freeze(dfs), freeze(initSt), true)
 )
 
 # Build an FSE decode table from normalized probabilities (RFC 8878 §4.1.1).
@@ -118,7 +118,7 @@ export def buildDecodeTable = fn (probs: array of int, numSymbols: int, accuracy
         i += 1
     )
 
-    FseDecodeTable(accuracyLog, freeze(move(symbols)), freeze(move(numBits)), freeze(move(baselines)), false)
+    FseDecodeTable(accuracyLog, freeze(symbols), freeze(numBits), freeze(baselines), false)
 )
 
 # Build an FSE encode table from normalized probabilities (exact inverse of buildDecodeTable).
@@ -193,7 +193,7 @@ export def buildEncodeTable = fn (probs: array of int, numSymbols: int, accuracy
         s += 1
     )
 
-    FseEncodeTable(accuracyLog, numSymbols - 1, freeze(move(stateTable)), freeze(move(deltaNbBits)), freeze(move(deltaFindState)), freeze(move(initStates)), false)
+    FseEncodeTable(accuracyLog, numSymbols - 1, freeze(stateTable), freeze(deltaNbBits), freeze(deltaFindState), freeze(initStates), false)
 )
 
 # Forward LSB-first bitstream reader for FSE table headers (borrows src per call).
@@ -474,7 +474,7 @@ export def normalizeCounts = fn (
         )
     )
 
-    FseNormalized(freeze(move(probs)), numSymbols, accLog)
+    FseNormalized(freeze(probs), numSymbols, accLog)
 )
 
 # Predefined default FSE tables (RFC 8878 §3.1.1.3.2.2) constructed deterministically on demand.

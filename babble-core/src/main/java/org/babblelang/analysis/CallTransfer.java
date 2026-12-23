@@ -408,9 +408,9 @@ final class CallTransfer {
                         port.report(
                                 "Cannot implicitly freeze named binding "
                                         + lbl
-                                        + "; use freeze(move("
+                                        + "; use freeze("
                                         + lbl
-                                        + "))",
+                                        + ")",
                                 input.callKey());
                     } else if (!rm.borrow() && srcCap.isBorrowed()) {
                         String msg =
@@ -609,9 +609,9 @@ final class CallTransfer {
                         port.report(
                                 "Cannot implicitly freeze named binding "
                                         + arg.label()
-                                        + "; use freeze(move("
+                                        + "; use freeze("
                                         + arg.label()
-                                        + "))",
+                                        + ")",
                                 arg.siteKey());
                     } else if (!dstCap.isBorrowed() && srcCap.isBorrowed()) {
                         String msg =

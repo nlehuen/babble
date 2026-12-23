@@ -56,7 +56,7 @@ def test = fn volatile (): int -> (
     def b = Box(5)
     def reader = fn volatile (): int -> (b.x)
     def v = reader()
-    def fb = freeze(move(b))
+    def fb = freeze(b)
     v + fb.x
 )
 assert(test() == 10)
@@ -69,18 +69,18 @@ assert(test() == 10)
 def test = fn volatile (): int -> (
     def b = Box(5)
     def reader = fn volatile (): int -> (b.x)
-    def fb = freeze(move(b))
+    def fb = freeze(b)
     reader() + fb.x
 )
 test()
 ```
 
 ```diagnostic
-error[E0312]: Cannot move b: variable is not unique (captured by a live closure)
-  --> <input>:11:26
+error[E0201]: Cannot freeze b: captured by a live closure
+  --> <input>:11:21
    |
-11 |     def fb = freeze(move(b))
-   |                          ^
+11 |     def fb = freeze(b)
+   |                     ^
 ```
 
 ## Live closure pins base and prevents strong update from dropping alias
@@ -113,17 +113,17 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument b
 def apply2 = fn volatile calling f (f: fn volatile (): int, x: shared Box): int -> (f() + x.x)
 def test = fn volatile (): int -> (
     def b = Box(1)
-    apply2(fn volatile (): int -> (b.x), (b.x = 2; freeze(move(b))))
+    apply2(fn volatile (): int -> (b.x), (b.x = 2; freeze(b)))
 )
 test()
 ```
 
 ```diagnostic
-error[E0306]: Cannot move b: value is borrowed by an in-flight expression operand
-  --> <input>:11:64
+error[E0306]: Cannot freeze b: value is borrowed by an in-flight expression operand
+  --> <input>:11:59
    |
-11 |     apply2(fn volatile (): int -> (b.x), (b.x = 2; freeze(move(b))))
-   |                                                                ^
+11 |     apply2(fn volatile (): int -> (b.x), (b.x = 2; freeze(b)))
+   |                                                           ^
 ```
 
 ## Locally aliased allocation demotes to SHARED and falls back to weak update
@@ -254,17 +254,17 @@ def injectGlobal = fn io (p: mut Pair) -> (p.a = globalBox)
 def test = fn io (): shared Pair -> (
     def p = Pair(Box(1), Box(2))
     injectGlobal(p)
-    freeze(move(p))
+    freeze(p)
 )
 test()
 ```
 
 ```diagnostic
-error[E0312]: Cannot move p: variable is not unique (reaches a non-unique value)
-  --> <input>:13:17
+error[E0312]: Cannot freeze p: reaches a non-unique value
+  --> <input>:13:12
    |
-13 |     freeze(move(p))
-   |                 ^
+13 |     freeze(p)
+   |            ^
 ```
 
 ## Pure internal-aliasing mut callee blocks freeze and detects field alias
@@ -275,7 +275,7 @@ def aliasInside = fn (p: mut shared Pair) -> (p.b = p.a)
 def test = fn (): shared Pair -> (
     def p = Pair(Box(1), Box(2))
     aliasInside(p)
-    freeze(move(p))
+    freeze(p)
 )
 test()
 ```
@@ -284,14 +284,8 @@ test()
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:12:12
    |
-12 |     freeze(move(p))
-   |            ^^^^^^^
-
-error[E0312]: Cannot move p: variable is not unique (mut shared)
-  --> <input>:12:17
-   |
-12 |     freeze(move(p))
-   |                 ^
+12 |     freeze(p)
+   |            ^
 ```
 
 ## Pure internal-aliasing mut callee causes swap(p.a, p.b) exclusivity error
@@ -323,7 +317,7 @@ def bump = fn (b: mut Box) -> (b.x += 1)
 def test = fn (): int -> (
     def b = Box(41)
     bump(b)
-    def fb = freeze(move(b))
+    def fb = freeze(b)
     fb.x
 )
 assert(test() == 42)
@@ -629,16 +623,16 @@ error[E0306]: Exclusivity error: mut target this.a aliases argument b
 def test = fn volatile (): int -> (
     def p = Pair(Box(1), Box(2))
     def reader = fn volatile (): int -> (p.a.x)
-    def fp = freeze(move(p))
+    def fp = freeze(p)
     reader() + fp.a.x
 )
 test()
 ```
 
 ```diagnostic
-error[E0312]: Cannot move p: variable is not unique (captured by a live closure)
-  --> <input>:11:26
+error[E0201]: Cannot freeze p: captured by a live closure
+  --> <input>:11:21
    |
-11 |     def fp = freeze(move(p))
-   |                          ^
+11 |     def fp = freeze(p)
+   |                     ^
 ```

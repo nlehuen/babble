@@ -41,7 +41,7 @@ export def Counter = class (var n: int) (
 export def makeFrozen = fn (v: int): unique Counter -> (
     def c: mut unique Counter = Counter(v)
     c.add(5)
-    freeze(move(c))
+    freeze(c)
 )
 println(makeFrozen(37).n)
 ```
@@ -55,7 +55,7 @@ println(makeFrozen(37).n)
 fn makeFrozen (v:int) -> obj {nothrow unique}
   (def c (direct-new Counter var(v)))
   (call-method var(c).add 5:int)
-  (freeze (move var(c)))
+  (freeze var(c))
 ```
 
 ```hir
@@ -63,7 +63,7 @@ fn makeFrozen (v:int) -> obj {nothrow unique}
 fn makeFrozen (v:int) -> obj {nothrow unique}
   (def c (direct-new Counter var(v)))
   (set-this-field var(c).n += 5:int)
-  (freeze (move var(c)))
+  (freeze var(c))
 ```
 
 ## Fresh vs borrowed returns under capability annotations (BIP053)

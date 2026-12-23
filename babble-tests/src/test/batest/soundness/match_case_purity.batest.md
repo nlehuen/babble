@@ -495,17 +495,17 @@ error[E0201]: Case expression must be pure: cannot move variable xs
 def f = fn (): int -> (
     def xs = list(1, 2)
     match 1
-    case 1 if freeze(move(xs)).size() > 5 then (0)
+    case 1 if freeze(xs).size() > 5 then (0)
     else (xs.size())
 )
 ```
 
 ```diagnostic
-error[E0201]: Case expression must be pure: cannot move variable xs
-  --> <input>:11:27
+error[E0201]: Case expression must be pure: cannot freeze variable xs
+  --> <input>:11:22
    |
-11 |     case 1 if freeze(move(xs)).size() > 5 then (0)
-   |                           ^^
+11 |     case 1 if freeze(xs).size() > 5 then (0)
+   |                      ^^
 ```
 
 ## Implicitly consuming enclosing unique local via unique param in guard is rejected

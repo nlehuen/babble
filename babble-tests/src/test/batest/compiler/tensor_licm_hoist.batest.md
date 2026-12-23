@@ -647,7 +647,7 @@ def sumMmap = fn (t: tensor of (float, dyn)): float -> (
     acc
 )
 def raw = (array of byte).of(byte(0), byte(0), byte(-128), byte(63), byte(0), byte(0), byte(32), byte(64))
-def reg = io.BytesMappedRegion(freeze(move(raw)))
+def reg = io.BytesMappedRegion(freeze(raw))
 assert(sumMmap((tensor of (float, 2)).fromMmap(reg, 0L, "f32")) == 3.5f)
 ```
 
@@ -703,7 +703,7 @@ def sumQ8 = fn (t: tensor of (float, dyn)): float -> (
 def raw = array of byte (34)
 raw.set(1, byte(0x3c))
 for i in 0..<32 do (raw.set(2 + i, byte(1)))
-def reg = io.BytesMappedRegion(freeze(move(raw)))
+def reg = io.BytesMappedRegion(freeze(raw))
 assert(sumQ8((tensor of (float, 32)).fromMmap(reg, 0L, "q8_0")) == 32.0f)
 ```
 

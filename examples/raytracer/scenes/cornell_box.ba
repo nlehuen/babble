@@ -67,7 +67,7 @@ export def build = fn (
         defocusAngle: 0.0,
         focusDist: 800.0,
         background: rt.SolidBackground(Vec3.zero),
-        lights: freeze(move(lights))
+        lights: freeze(lights)
     )
     rt.Scene("cornell-box", rt.BVHNode.fromList(worldList), camera, seed)
 )

@@ -1375,7 +1375,7 @@ public class WasmCompilerTestCase {
                 assert(not (nia is (array of int)))
                 assert(nia.get(0) == 7 and nia.get(1) == null)
 
-                def nested = (array of (array of int)).of(freeze(move(ia)))
+                def nested = (array of (array of int)).of(freeze(ia))
                 assert(nested is (array of (array of int)))
                 assert(nested.get(0).get(1) == 99)
 

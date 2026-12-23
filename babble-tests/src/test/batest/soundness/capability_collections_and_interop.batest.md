@@ -313,7 +313,7 @@ error[E0312]: Cannot transfer mut shared to const shared (local fb)
 
 ```babble
 def g = java.awt.GridBagConstraints()
-def fg: shared java.awt.GridBagConstraints = freeze(move(g))
+def fg: shared java.awt.GridBagConstraints = freeze(g)
 def ins: mut shared java.awt.Insets = fg.insets!
 ins.top = 99
 println("ESCAPE:" + fg.insets!.top)

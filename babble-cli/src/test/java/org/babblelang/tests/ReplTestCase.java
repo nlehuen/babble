@@ -105,8 +105,8 @@ public class ReplTestCase {
     }
 
     /**
-     * Any later input can still name a REPL def, so moving one would leave a live alias to the
-     * moved value: {@code freeze(move(b))} then {@code b.n = 999} changed a frozen object (BIP032
+     * Any later input can still name a REPL def, so moving or freezing one would leave a live alias
+     * to the moved value: {@code freeze(b)} then {@code b.n = 999} changed a frozen object (BIP032
      * round 30). A fresh value can still be frozen.
      */
     @Test
@@ -115,12 +115,18 @@ public class ReplTestCase {
         session.eval("def Box = class (var n: int)");
         assertFails(
                 session,
-                "def b = Box(1); def f = freeze(move(b))",
+                "def b = Box(1); def f = freeze(b)",
+                "Cannot freeze b: variable is not unique (a REPL definition stays visible to later"
+                        + " inputs)");
+        assertFails(
+                session,
+                "def b = Box(1); def c = move(b)",
                 "Cannot move b: variable is not unique (a REPL definition stays visible to later"
                         + " inputs)");
         // An earlier input's def is committed as shared, so it was never movable:
         session.eval("def b = Box(1)");
-        assertFails(session, "def f = freeze(move(b))", "value must be mut unique");
+        assertFails(
+                session, "def f = freeze(b)", "a REPL definition stays visible to later inputs");
         session.eval("def g = freeze(Box(2))");
         Assertions.assertEquals(2, session.eval("g.n"));
         Assertions.assertEquals(999, session.eval("b.n = 999; b.n"));

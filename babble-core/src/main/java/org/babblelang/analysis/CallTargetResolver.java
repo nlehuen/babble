@@ -688,8 +688,7 @@ final class CallTargetResolver {
         MatchEffectAnalyzer.checkCaseConsume(w, decl, "move", argLabels[0], argExprs[0].span());
         // The session does not carry moves across inputs, and any later input can still name a
         // REPL def: moving one would leave a live alias to the moved value (BIP032 round 30).
-        BindingInfo declInfo = w.tree.bindingInfo(decl);
-        if (w.tree.isSessionInput() && declInfo != null && declInfo.isFileScope()) {
+        if (isReplFileScopeBinding(decl)) {
             w.reportOnce(
                     "Cannot move "
                             + argLabels[0]
@@ -783,20 +782,37 @@ final class CallTargetResolver {
             return EvalResult.of(ValueRef.EMPTY, Capability.CONST_UNIQUE);
         }
         Capability argCap = w.capOf(argExprs[0]);
-        if (ref.sourceBinding() instanceof BindingId decl) {
+        BindingId decl =
+                ref.sourceBinding() instanceof BindingId b
+                        ? b
+                        : w.resolveOwnedLocalDecl(argExprs[0]);
+        if (decl != null) {
+            MatchEffectAnalyzer.checkCaseConsume(
+                    w, decl, "freeze", argLabels[0], argExprs[0].span());
+            if (isReplFileScopeBinding(decl)) {
+                w.reportOnce(
+                        "Cannot freeze "
+                                + argLabels[0]
+                                + ": variable is not unique (a REPL definition stays visible to"
+                                + " later inputs)",
+                        argExprs[0]);
+                return EvalResult.of(ValueRef.EMPTY, Capability.CONST_UNIQUE);
+            }
+            if (w.ownerKind == CoreEffectAnalyzer.OwnerKind.TOP_LEVEL
+                    && w.tree.exports().contains(decl.name())) {
+                w.reportOnce(
+                        "Cannot freeze "
+                                + argLabels[0]
+                                + ": variable is not unique (exported definition stays visible to"
+                                + " importers)",
+                        argExprs[0]);
+                return EvalResult.of(ValueRef.EMPTY, Capability.CONST_UNIQUE);
+            }
             if (w.config.paramIndex().containsKey(decl)
                     && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
                 w.reportOnce("Cannot freeze borrowed parameter " + argLabels[0], argExprs[0]);
-            } else {
-                w.reportOnce(
-                        "Cannot freeze named binding "
-                                + argLabels[0]
-                                + "; use freeze(move("
-                                + argLabels[0]
-                                + "))",
-                        argExprs[0]);
+                return EvalResult.of(ValueRef.EMPTY, Capability.CONST_UNIQUE);
             }
-            return EvalResult.of(ValueRef.EMPTY, Capability.CONST_UNIQUE);
         }
         if (!argCap.isUnique()) {
             w.reportOnce(
@@ -809,7 +825,7 @@ final class CallTargetResolver {
                     BorrowLiveness.checkNotBorrowed(
                             w.flow.heap,
                             ref,
-                            null,
+                            decl,
                             w.liveBindingsAt(call),
                             w.flow.env,
                             w.flow.bindingCaps,
@@ -819,7 +835,11 @@ final class CallTargetResolver {
                         conflict.inFlightOperand()
                                 ? "an in-flight expression operand"
                                 : w.bindingDisplayName(conflict.conflictingBinding());
-                w.reportOnce("Cannot freeze: value is borrowed by " + who, argExprs[0]);
+                w.reportOnce(
+                        (decl != null ? "Cannot freeze " + argLabels[0] : "Cannot freeze")
+                                + ": value is borrowed by "
+                                + who,
+                        argExprs[0]);
                 return EvalResult.of(ValueRef.EMPTY, Capability.CONST_UNIQUE);
             }
             Set<AliasHeap.NodeId> pinned =
@@ -830,19 +850,54 @@ final class CallTargetResolver {
             if (!w.flow.heap.isDeeplyUnique(ref, pinned)) {
                 String reason = w.flow.heap.deepUniquenessFailureReason(ref, pinned);
                 w.reportOnce(
-                        "Cannot freeze expression: "
+                        (decl != null
+                                        ? "Cannot freeze " + argLabels[0]
+                                        : "Cannot freeze expression")
+                                + ": "
                                 + (reason != null ? reason : "value is not deeply unique"),
                         argExprs[0]);
                 return EvalResult.of(ValueRef.EMPTY, Capability.CONST_UNIQUE);
             }
         }
+        String redundantMoveArg = directMoveArgLabel(argExprs[0]);
+        if (redundantMoveArg != null) {
+            w.warnOnce(
+                    "Redundant move(...) inside freeze(...): use freeze("
+                            + redundantMoveArg
+                            + ") directly",
+                    argExprs[0]);
+        }
+        if (argCap == Capability.CONST_UNIQUE) {
+            w.warnOnce("Redundant freeze(...): value is already const unique", call);
+        }
+        if (decl != null) {
+            w.flow.env.put(decl, ValueRef.MOVED);
+        }
         return EvalResult.of(ref.withoutSourceBinding(), Capability.CONST_UNIQUE);
+    }
+
+    private boolean isReplFileScopeBinding(BindingId decl) {
+        if (!w.tree.isSessionInput()) {
+            return false;
+        }
+        BindingInfo declInfo = w.tree.bindingInfo(decl);
+        return declInfo != null && declInfo.isFileScope();
+    }
+
+    private String directMoveArgLabel(TypedExpr expr) {
+        TypedExpr unwrapped = CoreEffectAnalyzer.unwrapParens(expr);
+        if (unwrapped instanceof TypedExpr.InvokeValue iv
+                && iv.calleeExpr().type() == OperatorTypes.MOVE_FUNCTION
+                && iv.args().size() == 1) {
+            return w.tree.exprLabel(iv.args().get(0).expr());
+        }
+        return null;
     }
 
     /**
      * Returns all in-flight operands excluding the single top entry pushed by {@link #evalArgs} for
      * {@code move(x)} / {@code freeze(x)}'s own argument, while preserving every outer expression's
-     * already-evaluated operands (e.g. {@code sneaky(borrowChild(h), freeze(move(h)))}).
+     * already-evaluated operands (e.g. {@code sneaky(borrowChild(h), freeze(h))}).
      */
     private static List<ValueRef> inFlightWithoutTop(java.util.Deque<ValueRef> stack) {
         if (stack == null || stack.size() <= 1) {

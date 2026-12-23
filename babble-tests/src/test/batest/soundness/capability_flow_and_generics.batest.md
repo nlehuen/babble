@@ -86,7 +86,7 @@ def Item = class (var v: int) (
 )
 def g: mut shared Item = Item(1)
 def b0 = Item(0)
-var x: shared Item = freeze(move(b0))
+var x: shared Item = freeze(b0)
 x += 1
 g.v = 99
 println("ESCAPE:" + x.v)
@@ -249,7 +249,7 @@ println("ESCAPE:" + fb.v)
 ```
 
 ```diagnostic
-error[E0312]: Cannot freeze named binding without freeze(move(...)): expected const shared, got mut unique
+error[E0312]: Cannot freeze named binding without freeze(...): expected const shared, got mut unique
   --> <input>:6:1
    |
  6 | def fw: shared Wrap of mut Box = w
@@ -315,7 +315,7 @@ println("ESCAPE:" + fb.v)
 ```
 
 ```diagnostic
-error[E0201]: Cannot implicitly freeze named binding w; use freeze(move(w))
+error[E0201]: Cannot implicitly freeze named binding w; use freeze(w)
   --> <input>:7:15
    |
  7 | def o = Outer(w)
@@ -412,7 +412,7 @@ error[E0312]: Cannot transfer mut shared to const shared (local fb)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def xs = list of mut Box (Box(1), Box(2))
-def fxs: shared list of mut Box = freeze(move(xs))
+def fxs: shared list of mut Box = freeze(xs)
 def leaked: mut shared Box = match fxs
     case is list(def h, ...def rest) then (rest.get(0))
     else (Box(0))
@@ -560,7 +560,7 @@ def Item = class (var v: int) (
     def plus = fn io (other: shared Item): int -> (g = other; 0)
 )
 def b0 = Item(0)
-var g: shared Item = freeze(move(b0))
+var g: shared Item = freeze(b0)
 def b = Item(1)
 def s: mut shared Item = b
 def _ = Item(0) + s
@@ -585,7 +585,7 @@ def Item = class (var v: int) (
     def plus = fn shared io (n: int): int -> (g = this; 0)
 )
 def b0 = Item(0)
-var g: shared Item = freeze(move(b0))
+var g: shared Item = freeze(b0)
 def b = Item(1)
 def s: mut shared Item = b
 def _ = s + 1
@@ -607,7 +607,7 @@ error[E0124]: Cannot transfer mut shared to const shared (receiver of operator m
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def b0 = Box(1)
-var g: shared Box = freeze(move(b0))
+var g: shared Box = freeze(b0)
 def smuggle = fn io (m: mut shared Box): null -> (g = m; null)
 def b = Box(1)
 def s: mut shared Box = b
@@ -633,7 +633,7 @@ def run = fn io (): int -> (
     def b = Box(1)
     def s: mut shared Box = b
     def b0 = Box(0)
-    var hold: shared Box = freeze(move(b0))
+    var hold: shared Box = freeze(b0)
     def put = fn io (): null -> (hold = s; null)
     put()
     def fb: shared Box = hold
@@ -683,7 +683,7 @@ def test = fn (fb: shared Box, m: mut shared Box): int -> (
     a * 1000 + b
 )
 def b = Box(1)
-def fb: shared Box = freeze(move(b))
+def fb: shared Box = freeze(b)
 def m: mut shared Box = try (throw fb) catch e: Box (e)
 println(test(fb, m))
 ```
@@ -704,7 +704,7 @@ def escape = fn (b: Box): mut shared Box -> (
     try (throw b) catch e: Box (e)
 )
 def b = Box(1)
-def fb: shared Box = freeze(move(b))
+def fb: shared Box = freeze(b)
 def m: mut shared Box = escape(fb)
 m.v = 99
 println("ESCAPE:" + fb.v)

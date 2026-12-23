@@ -132,7 +132,7 @@ def openFollowingRedirects = fn io (
         if hfToken != null and hfToken.length() > 0 and isHuggingFaceHost(parsed.host) then (
             hdrs.put("Authorization", "Bearer " + hfToken)
         )
-        def req = net.HttpRequest("GET", curUrl, freeze(move(hdrs)), null, false, readTimeoutMs)
+        def req = net.HttpRequest("GET", curUrl, freeze(hdrs), null, false, readTimeoutMs)
         def stream = net.http.open(req)
         def st = stream.status()
         if isRedirectStatus(st) then (

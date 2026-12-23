@@ -161,6 +161,6 @@ export def WadArchive = class (
             byName.put(name, i)
             i += 1
         )
-        this(bytes, isIwad, freeze(move(lumps)), freeze(move(byName)))
+        this(bytes, isIwad, freeze(lumps), freeze(byName))
     )
 )

@@ -26,7 +26,7 @@ export def Dictionary = record (
 
 export def rawDictionary = fn (data: array of byte): Dictionary -> (
     def copy = common.sliceBytes(data, 0, data.size())
-    Dictionary(0, false, freeze(move(copy)), null, null, null, null, null, 1, 4, 8)
+    Dictionary(0, false, freeze(copy), null, null, null, null, null, 1, 4, 8)
 )
 
 export def dictionary = fn (data: array of byte): Dictionary -> (
@@ -60,7 +60,7 @@ export def dictionary = fn (data: array of byte): Dictionary -> (
         Dictionary(
             dictId,
             true,
-            freeze(move(content)),
+            freeze(content),
             huffRes.table,
             huffRes.encodeTable,
             llRes.table,

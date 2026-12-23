@@ -203,7 +203,7 @@ def JvmMappedSlice = class (
             def sub = this.liveRegion().slice(offset, length)
             def sz = sub.size()
             def id = _nextHandle.incrementAndGet()
-            _mmapRegions.put(id, freeze(move(sub)))
+            _mmapRegions.put(id, freeze(sub))
             JvmMappedSlice(id, sz, this.pathStr)
         ) catch e (
             throw classifyIoError(e, this.pathStr)
@@ -272,7 +272,7 @@ def JvmMappedFile = class (
             def sub = this.liveFile().slice(offset, length)
             def sz = sub.size()
             def id = _nextHandle.incrementAndGet()
-            _mmapRegions.put(id, freeze(move(sub)))
+            _mmapRegions.put(id, freeze(sub))
             JvmMappedSlice(id, sz, this.pathStr)
         ) catch e (
             throw classifyIoError(e, this.pathStr)

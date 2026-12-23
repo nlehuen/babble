@@ -128,7 +128,7 @@ for i in 0..<8 do (
     d.set(i * 4, byte((b << 24) >> 24)); d.set(i * 4 + 1, byte((b << 16) >> 24))
     d.set(i * 4 + 2, byte((b << 8) >> 24)); d.set(i * 4 + 3, byte(b >> 24))
 )
-io.fs.writeBytes(p, freeze(move(d)))
+io.fs.writeBytes(p, freeze(d))
 def out = io.using(io.fs.mmapRead(p), fn io (mf: mut io.MappedFile): string -> (
     def w = (tensor of (float, 2, 4)).fromMmap(mf, 0L, "f32")
     def y = w.matmul((tensor of (float, 4)).of(1.0f, 2.0f, 3.0f, 4.0f))

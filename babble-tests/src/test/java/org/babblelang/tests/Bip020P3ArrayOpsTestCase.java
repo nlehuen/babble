@@ -416,7 +416,7 @@ public class Bip020P3ArrayOpsTestCase {
 
                 # Java identity preserved in Java sets/maps and String.valueOf
                 def jStr = java.lang.String.valueOf(a as java.lang.Object)
-                def s = set(freeze(move(a)), freeze(move(b)))
+                def s = set(freeze(a), freeze(b))
                 assert(s.size() == 2 and jStr.startsWith("[I@"))
                 "done"
                 """;

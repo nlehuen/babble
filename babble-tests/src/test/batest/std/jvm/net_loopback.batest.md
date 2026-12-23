@@ -84,7 +84,7 @@ def serve = fn io (code: string, body: string): int -> (
 )
 def hdrs = map of (string, string) ()
 hdrs.put("X-T", "1")
-def frozenHdrs = freeze(move(hdrs))
+def frozenHdrs = freeze(hdrs)
 def t1 = java.lang.Thread(fn io (): null -> (serve("200 OK", "hi"); null))
 t1.start()
 def r1 = netMod.http.send(netMod.HttpRequest("POST", urlBase + "/ok", frozenHdrs, "q"))

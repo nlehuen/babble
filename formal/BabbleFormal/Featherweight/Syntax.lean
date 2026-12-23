@@ -16,7 +16,7 @@
   `mut unique` to `const shared`) that Babble applies implicitly. `freeze e` runs `e` as a region
   in which `mut unique` objects are built, and returns its result as `const shared`;
   `freezing n e` is the region at run time, `n` being the first location it may allocate.
-  `freezeObj e` is Babble's `freeze(move(x))` on an existing `mut shared` graph: `Run` performs
+  `freezeObj e` is Babble's `freeze(x)` on an existing `mut shared` graph: `Run` performs
   it only when the graph passes `AliasHeap`'s deep-uniqueness criterion, which it checks against
   the rest of the program, and throws otherwise.
 -/
@@ -212,7 +212,7 @@ inductive Expr where
   | freeze (e : Expr)
   /-- A `freeze` in progress, whose region starts at location `n`. -/
   | freezing (n : Loc) (e : Expr)
-  /-- Freeze the existing `mut shared` graph of `e` in place (`freeze(move(x))`). -/
+  /-- Freeze the existing `mut shared` graph of `e` in place (`freeze(x)`). -/
   | freezeObj (e : Expr)
   deriving Inhabited
 
@@ -551,7 +551,7 @@ def ECtx.locs (E : ECtx) : List Loc := (E.plug (.int 0)).locs
 /-- The exception a `freeze` throws when its graph is not deeply unique. -/
 def freezeError : Nat := 1
 
-/-- The semantics with `freeze(move(x))`: a step, or a freeze in evaluation position. A freeze
+/-- The semantics with `freeze(x)`: a step, or a freeze in evaluation position. A freeze
 checks the deep-uniqueness criterion against the rest of the program and freezes the mutable part
 of the graph in place (a no-op at run time but for ghost capabilities), or throws. -/
 inductive Run : Heap → Expr → Heap → Expr → Prop where

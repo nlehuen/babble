@@ -278,7 +278,7 @@ inductive HasType (CT : ClassTable) : Option Loc → StoreTy → Ctx → Expr �
       HasType CT W S Γ (.freeze e) (.cls .constShared c)
   | freezing : HasType CT (some n) S Γ.noMu e (.cls .mutUnique c) → n ≤ S.length →
       HasType CT W S Γ (.freezing n e) (.cls .constShared c)
-  /-- `freeze(move(x))` on a `mut shared` instance of a class that may be frozen in place. -/
+  /-- `freeze(x)` on a `mut shared` instance of a class that may be frozen in place. -/
   | freezeObj : HasType CT W S Γ e (.cls .mutShared c) → Freezable CT c →
       HasType CT W S Γ (.freezeObj e) (.cls .constShared c)
 

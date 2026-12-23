@@ -72,7 +72,7 @@ def buildSquares = fn (n: int): unique array of int -> (
     )
     move(out)
 )
-def sq = freeze(buildSquares(4))
+def sq = buildSquares(4)
 assert(string(sq) == "[1, 4, 9, 16]")
 assert(sq.get(2) == 9 and sq.size() == 4)
 ```

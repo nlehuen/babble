@@ -79,7 +79,7 @@ export def SpriteFrame = class () (
 def emptyTransparentPatch = fn (): Patch -> (
     def px = array of short (1)
     px.set(0, short(-1))
-    Patch(1, 1, 0, 0, freeze(move(px)))
+    Patch(1, 1, 0, 0, freeze(px))
 )
 
 # Decode a Doom column-post picture lump into column-major `array of short` (-1 = transparent).
@@ -138,7 +138,7 @@ export def decodePatch = fn (data: array of byte, lumpOff: int, lumpSize: int): 
         )
         x += 1
     )
-    Patch(w, h, leftOff, topOff, freeze(move(pixels)))
+    Patch(w, h, leftOff, topOff, freeze(pixels))
 )
 
 def parseTextureLump = fn (
@@ -175,7 +175,7 @@ def parseTextureLump = fn (
                 p += 1
             )
             def id = outDefs.size()
-            outDefs.add(TexDef(id, name, if w > 0 then (w) else (1), if h > 0 then (h) else (1), freeze(move(patches))))
+            outDefs.add(TexDef(id, name, if w > 0 then (w) else (1), if h > 0 then (h) else (1), freeze(patches)))
             if byName.get(name) == null then (
                 byName.put(name, id)
             )
@@ -378,7 +378,7 @@ export def Assets = class (
             )
             k += 1
         )
-        def built = WallTexture(td.id, td.name, w, h, freeze(move(pixels)), hasTrans)
+        def built = WallTexture(td.id, td.name, w, h, freeze(pixels), hasTrans)
         this.texCache.put(texId, built)
         built
     )
@@ -430,7 +430,7 @@ export def Assets = class (
             pcm.set(i, data.get(startOff + i))
             i += 1
         )
-        def res = SfxData(rate, freeze(move(pcm)))
+        def res = SfxData(rate, freeze(pcm))
         this.sfxCache.put(key, res)
         res
     )
@@ -450,7 +450,7 @@ export def Assets = class (
                     pal.set(j, archive.data.get(l.offset + p * 768 + j))
                     j += 1
                 )
-                palettes.add(freeze(move(pal)))
+                palettes.add(freeze(pal))
                 p += 1
             )
         )
@@ -464,7 +464,7 @@ export def Assets = class (
                 fallback.set(j * 3 + 2, b)
                 j += 1
             )
-            palettes.add(freeze(move(fallback)))
+            palettes.add(freeze(fallback))
         )
 
         # 2. COLORMAP (34 x 256 bytes)
@@ -481,7 +481,7 @@ export def Assets = class (
                     cm.set(j, archive.data.get(l.offset + c * 256 + j))
                     j += 1
                 )
-                colormaps.add(freeze(move(cm)))
+                colormaps.add(freeze(cm))
                 c += 1
             )
         )
@@ -492,7 +492,7 @@ export def Assets = class (
                 idCm.set(j, tables.toByte(j))
                 j += 1
             )
-            colormaps.add(freeze(move(idCm)))
+            colormaps.add(freeze(idCm))
         )
 
         # 3. PNAMES
@@ -549,7 +549,7 @@ export def Assets = class (
                 )
                 def id = flatData.size()
                 flatNames.add(fl.name)
-                flatData.add(freeze(move(pixels)))
+                flatData.add(freeze(pixels))
                 flatByName.put(fl.name, id)
             )
             fi += 1
@@ -557,7 +557,7 @@ export def Assets = class (
         if flatData.size() == 0 then (
             def dummy = array of byte (4096)
             flatNames.add("DEFAULT")
-            flatData.add(freeze(move(dummy)))
+            flatData.add(freeze(dummy))
             flatByName.put("DEFAULT", 0)
         )
         def skyFlatOpt = flatByName.get("F_SKY1")
@@ -578,7 +578,7 @@ export def Assets = class (
                     ids.add(k)
                     k += 1
                 )
-                out.add(AnimSeq(freeze(move(ids))))
+                out.add(AnimSeq(freeze(ids)))
             )
             null
         )
@@ -603,7 +603,7 @@ export def Assets = class (
 
         # 7. Standard Doom animated flats & wall textures
         def flatAnims = list of AnimSeq ()
-        def flatByNameConst = freeze(move(flatByName))
+        def flatByNameConst = freeze(flatByName)
         appendAnimRange(flatByNameConst, flatAnims, "NUKAGE1", "NUKAGE3")
         appendAnimRange(flatByNameConst, flatAnims, "FWATER1", "FWATER4")
         appendAnimRange(flatByNameConst, flatAnims, "SWATER1", "SWATER4")
@@ -615,7 +615,7 @@ export def Assets = class (
         appendAnimRange(flatByNameConst, flatAnims, "SLIME09", "SLIME12")
 
         def texAnims = list of AnimSeq ()
-        def texByNameConst = freeze(move(texByName))
+        def texByNameConst = freeze(texByName)
         appendAnimRange(texByNameConst, texAnims, "BLODGR1", "BLODGR4")
         appendAnimRange(texByNameConst, texAnims, "BLODRIP1", "BLODRIP4")
         appendAnimRange(texByNameConst, texAnims, "SLADRIP1", "SLADRIP3")
@@ -669,19 +669,19 @@ export def Assets = class (
 
         this(
             archive,
-            freeze(move(palettes)),
-            freeze(move(colormaps)),
-            freeze(move(pnames)),
-            freeze(move(texDefs)),
+            freeze(palettes),
+            freeze(colormaps),
+            freeze(pnames),
+            freeze(texDefs),
             texByNameConst,
-            freeze(move(flatNames)),
-            freeze(move(flatData)),
+            freeze(flatNames),
+            freeze(flatData),
             flatByNameConst,
             skyFlatId,
-            freeze(move(switchPairs)),
-            freeze(move(patchByName)),
-            freeze(move(flatAnims)),
-            freeze(move(texAnims)),
+            freeze(switchPairs),
+            freeze(patchByName),
+            freeze(flatAnims),
+            freeze(texAnims),
             spriteMap
         )
     )

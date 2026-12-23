@@ -32,7 +32,7 @@ assert(fAlias((array of int).of(3), (array of string).of("hi")) == 5 and fGen((a
 def mkLocal = fn (): int -> (
     def L = class (def v: int)
     def xs = (array of L).of(L(4))
-    def mat = (array of (array of L)).of(freeze(move(xs)))
+    def mat = (array of (array of L)).of(freeze(xs))
     mat.get(0).get(0).v
 )
 assert(mkLocal() == 4)

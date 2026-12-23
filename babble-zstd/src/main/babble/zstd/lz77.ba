@@ -814,7 +814,7 @@ def chooseSeqMode = fn (
             bestCost = fseCost
             bestMode = common.SymbolMode.FSE_COMPRESSED
             bestTable = fse.buildEncodeTable(norm.probs, norm.numSymbols, norm.accuracyLog)
-            bestHdr = freeze(move(hdrBytes))
+            bestHdr = freeze(hdrBytes)
             bestProbs = norm.probs
         )
     )

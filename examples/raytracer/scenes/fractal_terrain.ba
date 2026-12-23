@@ -376,7 +376,7 @@ export def build = fn (
             bottom: Vec3(0.96, 0.72, 0.48),
             top: Vec3(0.14, 0.36, 0.74)
         ),
-        lights: freeze(move(lights))
+        lights: freeze(lights)
     )
     rt.Scene("fractal-terrain", rt.BVHNode.fromList(worldList), camera, seed)
 )

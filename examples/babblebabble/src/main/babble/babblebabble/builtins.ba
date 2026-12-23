@@ -57,7 +57,7 @@ def PrintImpl = class (
             ca.add(vals.StringVal(out))
             def cn = list of string? ()
             cn.add(null)
-            def res = hook.invokeMethod(target, "append", freeze(move(ca)), cn)
+            def res = hook.invokeMethod(target, "append", freeze(ca), cn)
             if res == null then (
                 vals.runtimeError("print to: target does not implement append(string)")
             )
@@ -393,12 +393,12 @@ def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env):
 
     # java.lang.*
     def langNs = map of (string, Val) ()
-    langNs.put("String", vals.NamespaceVal("java.lang.String", freeze(move(stringNs))))
-    langNs.put("Math", vals.NamespaceVal("java.lang.Math", freeze(move(mathNs))))
-    langNs.put("Float", vals.NamespaceVal("java.lang.Float", freeze(move(floatNs))))
-    langNs.put("Double", vals.NamespaceVal("java.lang.Double", freeze(move(doubleNs))))
-    langNs.put("Integer", vals.NamespaceVal("java.lang.Integer", freeze(move(intNs))))
-    langNs.put("Long", vals.NamespaceVal("java.lang.Long", freeze(move(longNs))))
+    langNs.put("String", vals.NamespaceVal("java.lang.String", freeze(stringNs)))
+    langNs.put("Math", vals.NamespaceVal("java.lang.Math", freeze(mathNs)))
+    langNs.put("Float", vals.NamespaceVal("java.lang.Float", freeze(floatNs)))
+    langNs.put("Double", vals.NamespaceVal("java.lang.Double", freeze(doubleNs)))
+    langNs.put("Integer", vals.NamespaceVal("java.lang.Integer", freeze(intNs)))
+    langNs.put("Long", vals.NamespaceVal("java.lang.Long", freeze(longNs)))
     langNs.put("Iterable", makeMarkerIface(state.allocTypeId(), "Iterable", rootEnv))
     langNs.put("Comparable", makeMarkerIface(state.allocTypeId(), "Comparable", rootEnv))
     langNs.put("Appendable", makeMarkerIface(state.allocTypeId(), "Appendable", rootEnv))
@@ -409,9 +409,9 @@ def buildJavaNamespace = fn io (state: mut shared vals.EvalState, rootEnv: Env):
     utilNs.put("Comparator", makeMarkerIface(state.allocTypeId(), "Comparator", rootEnv))
 
     def javaNs = map of (string, Val) ()
-    javaNs.put("lang", vals.NamespaceVal("java.lang", freeze(move(langNs))))
-    javaNs.put("util", vals.NamespaceVal("java.util", freeze(move(utilNs))))
-    vals.NamespaceVal("java", freeze(move(javaNs)))
+    javaNs.put("lang", vals.NamespaceVal("java.lang", freeze(langNs)))
+    javaNs.put("util", vals.NamespaceVal("java.util", freeze(utilNs)))
+    vals.NamespaceVal("java", freeze(javaNs))
 )
 
 # --- Global prelude Env builder ---

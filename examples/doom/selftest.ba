@@ -44,7 +44,7 @@ def runSyntheticSuite = fn io (): void -> (
     def wadBytes = testWad.buildSyntheticIwad()
     check(wadBytes.size() > 10000, "Synthetic IWAD too small: " + wadBytes.size())
 
-    def archive = wad.WadArchive.parse(freeze(move(wadBytes)))
+    def archive = wad.WadArchive.parse(freeze(wadBytes))
     check(archive.isIwad, "Expected IWAD signature")
     check(archive.lumpCount() >= 60, "Expected >= 60 lumps, got " + archive.lumpCount())
 
@@ -240,7 +240,7 @@ def runSyntheticSuite = fn io (): void -> (
     def savedHp = g.player.health
     def savedPosX = g.player.x
     check(
-        not save.applySave(freeze(move(truncSave)), g.level!, g.player, g.specials, g.rng),
+        not save.applySave(freeze(truncSave), g.level!, g.player, g.specials, g.rng),
         "Expected truncated BDM2 save payload to be rejected"
     )
     check(g.player.health == savedHp, "Expected failed applySave to leave player HP untouched")
@@ -252,7 +252,7 @@ def runSyntheticSuite = fn io (): void -> (
         validHdrTrunc.set(bi, liveSave.get(bi))
         bi += 1
     )
-    def _ = host.saveSlot(1, "corrupt", freeze(move(validHdrTrunc)))
+    def _ = host.saveSlot(1, "corrupt", freeze(validHdrTrunc))
     check(not g.quickload(1), "Expected quickload on truncated body to return false")
     check(
         g.player.health == savedHp and g.player.x == savedPosX,
@@ -268,7 +268,7 @@ def runSyntheticSuite = fn io (): void -> (
     # Overwrite first sector floorH f64 (at offset 192) with IEEE 754 NaN (0x7FF8000000000000)
     nanSave.set(198, byte(-8))
     nanSave.set(199, byte(0x7F))
-    def _ = host.saveSlot(2, "nan", freeze(move(nanSave)))
+    def _ = host.saveSlot(2, "nan", freeze(nanSave))
     check(not g.quickload(2), "Expected quickload with NaN sector floorH to return false")
     check(
         g.player.health == savedHp and g.player.x == savedPosX,
@@ -307,7 +307,7 @@ def runSyntheticSuite = fn io (): void -> (
     badWad.set(8, byte(12))
     var rejectedOverflow = false
     try (
-        def _ = wad.WadArchive.parse(freeze(move(badWad)))
+        def _ = wad.WadArchive.parse(freeze(badWad))
     ) catch _: exception (
         rejectedOverflow = true
     )
@@ -368,7 +368,7 @@ def runSyntheticSuite = fn io (): void -> (
 
 def runExternalWadCheck = fn io (wadPath: string): void -> (
     def bytes = io.fs.readBytes(wadPath)
-    def archive = wad.WadArchive.parse(freeze(move(bytes)))
+    def archive = wad.WadArchive.parse(freeze(bytes))
     def res = assets.Assets.load(archive)
     def host = game.NullPlatform()
     var mapNum = 1

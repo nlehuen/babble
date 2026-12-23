@@ -43,7 +43,7 @@ def run = fn (): string -> (
     def addr = net.SocketAddr("127.0.0.1", 8080)
     def hdrs = map of (string, string) ()
     hdrs.put("content-type", "text/plain")
-    def resp = net.HttpResponse(200, freeze(move(hdrs)), text.encodeUtf8("ok"))
+    def resp = net.HttpResponse(200, freeze(hdrs), text.encodeUtf8("ok"))
     addr.toString() + "|" + resp.status + "|" + resp.text()
 )
 print(run())

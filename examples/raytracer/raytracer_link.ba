@@ -834,7 +834,7 @@ def trace = fn io (samples: int): int -> (
         defocusAngle: defocusAngle,
         focusDist: effFocusDist,
         background: background,
-        lights: if lightList.isEmpty() then (null) else (freeze(move(lightList))),
+        lights: if lightList.isEmpty() then (null) else (freeze(lightList)),
         adaptiveTolerance: ADAPTIVE_TOLERANCE,
         adaptiveMinSamples: ADAPTIVE_MIN_SAMPLES
     )

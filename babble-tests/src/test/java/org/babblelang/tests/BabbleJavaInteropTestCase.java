@@ -122,7 +122,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 "1",
                 interpret(
-                        "def l: mut java.util.List of any = java.util.ArrayList(); def m: mut unique java.util.List of int = java.util.ArrayList(); m.add(42); l.add(freeze(move(m))); def sb = java.lang.StringBuilder(); l.forEach(fn io (x: any) -> ( sb.append((x as java.util.List).size()) )); sb.toString()"));
+                        "def l: mut java.util.List of any = java.util.ArrayList(); def m: mut unique java.util.List of int = java.util.ArrayList(); m.add(42); l.add(freeze(m)); def sb = java.lang.StringBuilder(); l.forEach(fn io (x: any) -> ( sb.append((x as java.util.List).size()) )); sb.toString()"));
         // A returned object is the Java object itself, unwrapped: equal, printed and compared as
         // Java does.
         Assertions.assertEquals("[1, 2]", interpret("\"\" + java.util.List.of(1, 2)"));

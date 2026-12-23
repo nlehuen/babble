@@ -9,7 +9,7 @@ Permanent `BIP032` round 30 regressions. A closure, class, object or enum reads 
 def Box = class (var n: int)
 def poke = fn io () -> ( b.n = 999 )
 def b = Box(1)
-def c = freeze(move(b))
+def c = freeze(b)
 poke()
 println(c.n)
 ```
@@ -18,14 +18,8 @@ println(c.n)
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:4:16
    |
- 4 | def c = freeze(move(b))
-   |                ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:4:21
-   |
- 4 | def c = freeze(move(b))
-   |                     ^
+ 4 | def c = freeze(b)
+   |                ^
 ```
 
 ## A function defined before a module def keeps it from being moved
@@ -64,7 +58,7 @@ def Box = class (var n: int)
 def hooks = list of shared fn io () ()
 def make = fn io (cb: shared fn io ()): mut unique Box -> ( hooks.add(cb); Box(1) )
 def b = make(fn io () -> ( b.n = 999 ))
-def c = freeze(move(b))
+def c = freeze(b)
 hooks.get(0)()
 println(c.n)
 ```
@@ -73,14 +67,8 @@ println(c.n)
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:5:16
    |
- 5 | def c = freeze(move(b))
-   |                ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:5:21
-   |
- 5 | def c = freeze(move(b))
-   |                     ^
+ 5 | def c = freeze(b)
+   |                ^
 ```
 
 ## A module def an enum method names cannot be frozen
@@ -93,17 +81,17 @@ def E = enum (
     def A
     def poke = fn io () -> ( b.n = 999 )
 )
-def c = freeze(move(b))
+def c = freeze(b)
 E.A.poke()
 println(c.n)
 ```
 
 ```diagnostic
-error[E0312]: Cannot move b: variable is not unique (reaches a non-unique value)
-  --> <input>:7:21
+error[E0312]: Cannot freeze b: reaches a non-unique value
+  --> <input>:7:16
    |
- 7 | def c = freeze(move(b))
-   |                     ^
+ 7 | def c = freeze(b)
+   |                ^
 ```
 
 ## A closure writing a module def is still a const shared closure

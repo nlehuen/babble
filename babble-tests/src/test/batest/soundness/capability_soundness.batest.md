@@ -30,7 +30,7 @@ def bad = fn (): int -> (
     while i < 2 do (
         sum += view.v
         if i == 0 then (
-            def fb = freeze(move(b))
+            def fb = freeze(b)
             sum += fb.v
         )
         i += 1
@@ -41,11 +41,11 @@ bad()
 ```
 
 ```diagnostic
-error[E0306]: Cannot move b: value is borrowed by view
-  --> <input>:17:34
+error[E0306]: Cannot freeze b: value is borrowed by view
+  --> <input>:17:29
    |
-17 |             def fb = freeze(move(b))
-   |                                  ^
+17 |             def fb = freeze(b)
+   |                             ^
 ```
 
 ## Local def-only class capturing outer var int cannot freeze into const shared (BIP053-D12)
@@ -275,7 +275,7 @@ s.put(m)
 ```
 
 ```diagnostic
-error[E0201]: Cannot implicitly freeze named binding m; use freeze(move(m))
+error[E0201]: Cannot implicitly freeze named binding m; use freeze(m)
   --> <input>:14:7
    |
 14 | s.put(m)
@@ -423,7 +423,7 @@ error[E0312]: Cannot cast mut shared to const shared
 def m = Box(1)
 def m2: mut shared Box = m
 def u = m2 as mut unique Box
-def fb = freeze(move(u))
+def fb = freeze(u)
 m.v = 99
 fb.v
 ```
@@ -438,14 +438,8 @@ error[E0312]: Cannot cast mut shared to mut unique
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:12:17
    |
-12 | def fb = freeze(move(u))
-   |                 ^^^^^^^
-
-error[E0312]: Cannot move u: variable is not unique (mut shared)
-  --> <input>:12:22
-   |
-12 | def fb = freeze(move(u))
-   |                      ^
+12 | def fb = freeze(u)
+   |                 ^
 ```
 
 ## Narrowing mut shared any to array of string? yields const borrowed and rejects pollution
@@ -723,7 +717,7 @@ def bad = fn (): int -> (
     def arr = (array of mut Box?)(1)
     arr.set(0, Box(1))
     def leaked = arr.get(0)
-    def farr = freeze(move(arr))
+    def farr = freeze(arr)
     leaked!.v = 99
     farr.get(0)!.v
 )
@@ -731,11 +725,11 @@ discard(bad)
 ```
 
 ```diagnostic
-error[E0312]: Cannot move arr: variable is not unique (field [[lit:i:0]] reaches a non-unique value)
-  --> <input>:13:28
+error[E0312]: Cannot freeze arr: field [[lit:i:0]] reaches a non-unique value
+  --> <input>:13:23
    |
-13 |     def farr = freeze(move(arr))
-   |                            ^^^
+13 |     def farr = freeze(arr)
+   |                       ^^^
 ```
 
 ## For-loop over Java Iterator checks mutability
@@ -1016,7 +1010,7 @@ def bad = fn (): int -> (
     arr.set(0, Box(1))
     def out = list of mut Box ()
     out.add(arr.get(0)!)
-    def farr = freeze(move(arr))
+    def farr = freeze(arr)
     out.get(0).v = 99
     farr.get(0)!.v
 )
@@ -1024,11 +1018,11 @@ discard(bad)
 ```
 
 ```diagnostic
-error[E0312]: Cannot move arr: variable is not unique (field [[lit:i:0]] reaches a non-unique value)
-  --> <input>:14:28
+error[E0312]: Cannot freeze arr: field [[lit:i:0]] reaches a non-unique value
+  --> <input>:14:23
    |
-14 |     def farr = freeze(move(arr))
-   |                            ^^^
+14 |     def farr = freeze(arr)
+   |                       ^^^
 ```
 
 ## Generic mut field on mut Outer of (mut Box) preserves mut capability
@@ -1156,7 +1150,7 @@ def AddBox = class (var v: int) (
 def f = fn (): shared AddBox -> (
     def a = AddBox(1)
     def b = a + 2
-    freeze(move(b))
+    freeze(b)
 )
 assert(f().v == 3)
 ```

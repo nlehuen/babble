@@ -569,7 +569,7 @@ export def DaTrie of V = class (
             this.tailLen,
             this.tailVals,
             wr.state,
-            freeze(move(pBytes)),
+            freeze(pBytes),
             wr.usedLen,
             this.modCnt,
             this.modCnt.value

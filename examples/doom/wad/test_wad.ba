@@ -160,7 +160,7 @@ def makeFlat = fn (c1: int, c2: int): shared array of byte -> (
         )
         y += 1
     )
-    freeze(move(out))
+    freeze(out)
 )
 
 def makePlaypal = fn (): shared array of byte -> (
@@ -455,7 +455,7 @@ def addSpr = fn (
 # Two BSP partition nodes cleanly separate x < 256, 256 <= x <= 288, and x > 288.
 def addSyntheticMap = fn (lumps: mut list of LumpEntry, mapName: string): void -> (
     def empty = array of byte (0)
-    lumps.add(LumpEntry(mapName, freeze(move(empty))))
+    lumps.add(LumpEntry(mapName, freeze(empty)))
 
     # THINGS: (x, y, angle, type, flags)
     def things = ByteBuf()
@@ -550,7 +550,7 @@ def addSyntheticMap = fn (lumps: mut list of LumpEntry, mapName: string): void -
 
     # REJECT (2 bytes of zeros covers 3x3 = 9 bits)
     def reject = array of byte (2)
-    lumps.add(LumpEntry("REJECT", freeze(move(reject))))
+    lumps.add(LumpEntry("REJECT", freeze(reject)))
 
     # BLOCKMAP
     def bmap = ByteBuf()
@@ -567,7 +567,7 @@ export def buildSyntheticIwad = fn (): mut unique array of byte -> (
     def lumps = list of LumpEntry ()
     def empty = fn (): shared array of byte -> (
         def a = array of byte (0)
-        freeze(move(a))
+        freeze(a)
     )
 
     lumps.add(LumpEntry("PLAYPAL", makePlaypal()))

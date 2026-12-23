@@ -757,7 +757,7 @@ final class EffectEscapeRules {
         if (kind == null) {
             if (srcCap == Capability.MUT_UNIQUE && dstCap.isConst() && !dstCap.isBorrowed()) {
                 port.report(
-                        "Cannot freeze named binding without freeze(move(...)): expected "
+                        "Cannot freeze named binding without freeze(...): expected "
                                 + dstCap.display()
                                 + ", got "
                                 + srcCap.display(),

@@ -94,5 +94,5 @@ export def doomNamespace = fn io (): vals.NamespaceVal -> (
         )
     )
     m.put("launch", host("launch", 0, fn io (a: Args): int -> (wasm.doom.launch())))
-    vals.NamespaceVal("wasm.doom", freeze(move(m)))
+    vals.NamespaceVal("wasm.doom", freeze(m))
 )

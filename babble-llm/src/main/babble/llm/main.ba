@@ -189,8 +189,8 @@ export def runInference = fn io (
             def outLogits = list of float ()
             def vSz = logits.dim(0)
             for i in 0..<vSz do (outLogits.add(logits.get(i)))
-            def genFrozen = freeze(move(generated))
-            return InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(move(outLogits)))
+            def genFrozen = freeze(generated)
+            return InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(outLogits))
         )
 
         def cfg = mdl.readConfig(meta)
@@ -219,8 +219,8 @@ export def runInference = fn io (
         for i in 0..<vSz do (
             outLogits.add(logits.get(i))
         )
-        def genFrozen = freeze(move(generated))
-        InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(move(outLogits)))
+        def genFrozen = freeze(generated)
+        InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(outLogits))
     ))
 )
 
@@ -337,7 +337,7 @@ def readStdinLine = fn io (): string? -> (
     )
     def arr = array of byte (bytes.size())
     for i in 0..<bytes.size() do (arr.set(i, bytes.get(i)))
-    text.decodeUtf8Lossy(freeze(move(arr)))
+    text.decodeUtf8Lossy(freeze(arr))
 )
 
 # Expose static-shape GQA + const unique SGD verification helpers for JUnit tests

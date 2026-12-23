@@ -438,7 +438,7 @@ class CapabilityVerifierTestCase {
                 declEx.getMessage()
                         .contains("Invalid capability transfer mut shared -> const shared"));
 
-        // Named MUT_UNIQUE -> CONST_SHARED on Assign without freeze(move(...)) must fail.
+        // Named MUT_UNIQUE -> CONST_SHARED on Assign without freeze(...) must fail.
         TypedExpr.Assign badAssign =
                 new TypedExpr.Assign(22, dstId, "dst", null, null, srcRef, SPAN, box, SPAN, null);
         TypedProgramTree assignTree =

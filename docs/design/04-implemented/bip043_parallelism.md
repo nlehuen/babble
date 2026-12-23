@@ -112,7 +112,7 @@ def buildPair = fn (
         def left = buildBvh(move(leftItems))
         def right = buildBvh(move(rightItems))
     ) then (
-        BVHNode(freeze(move(left)), freeze(move(right)))
+        BVHNode(freeze(left), freeze(right))
     )
 )
 ```
@@ -281,7 +281,7 @@ $$\text{fn io threadsafe } (\dots) \quad <:\quad \text{fn io } (\dots)$$
 
 ### 5.1 Scoped Read-Only Borrowing (`BIP043-D7`)
 
-A mutable `list of T` or `array of T` (where `T: Sync`) is `Send`, **not** `Sync`, because in general another alias could mutate it while workers read it. Requiring `Sync` on every parallel input would force callers to call irreversible `freeze(move(xs))` (or copy `xs`) even when they own `xs` as `mut unique` and want to keep mutating it afterwards.
+A mutable `list of T` or `array of T` (where `T: Sync`) is `Send`, **not** `Sync`, because in general another alias could mutate it while workers read it. Requiring `Sync` on every parallel input would force callers to call irreversible `freeze(xs)` (or copy `xs`) even when they own `xs` as `mut unique` and want to keep mutating it afterwards.
 
 Because every construct in `BIP043` is **structured** (the caller blocks until all worker threads have joined) and takes read-only inputs as **`const borrowed`**:
 

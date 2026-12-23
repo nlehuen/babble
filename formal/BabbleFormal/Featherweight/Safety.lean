@@ -325,7 +325,7 @@ theorem Frame.inv {W S Γ e t} {F : Frame} (h : HasType CT W S Γ (F.plug e) t) 
 
 /-! ### Progress -/
 
-/-- A `freeze(move(x))` of a location, in evaluation position: `Run` performs it. -/
+/-- A `freeze(x)` of a location, in evaluation position: `Run` performs it. -/
 def FreezeRedex (e : Expr) : Prop := ∃ E l, ECtx.Ok E ∧ e = E.plug (.freezeObj (.loc l))
 
 /-- A term that is not a value: an uncaught exception, a term that steps, or a freeze. -/
@@ -503,7 +503,7 @@ theorem HasTypes.progress {W S Γ es ts μ} (hΓ : ∀ x, Γ x = none) (hμ : He
 end
 
 /-- **Progress**: a well-typed closed term over a well-typed heap is a value, an uncaught
-`throw v`, takes a step, or is a `freeze(move(x))` in evaluation position. -/
+`throw v`, takes a step, or is a `freeze(x)` in evaluation position. -/
 theorem progress {W S e t μ} (hμ : HeapOk CT S μ) (h : HasType CT W S .empty e t) :
     Value e ∨ (∃ v, Value v ∧ e = .throw v) ∨ (∃ μ' e', Step μ e μ' e') ∨ FreezeRedex e :=
   h.progress (fun _ => rfl) hμ

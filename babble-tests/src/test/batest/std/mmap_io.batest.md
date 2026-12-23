@@ -27,7 +27,7 @@ def io = import("std/io")
 def raw = array of byte (16)
 raw.set(0, byte(7)); raw.set(2, byte(1)); raw.set(3, byte(2))
 raw.set(14, byte(0x08)); raw.set(15, byte(0x40))
-def reg = io.BytesMappedRegion(freeze(move(raw))); def dst = array of byte (2)
+def reg = io.BytesMappedRegion(freeze(raw)); def dst = array of byte (2)
 print("" + reg.readBytes(0L, dst) + "," + reg.getByte(0L) + "," + reg.getShortLE(2L) + "," + reg.getDoubleLE(8L))
 ```
 

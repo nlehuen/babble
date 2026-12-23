@@ -12,7 +12,7 @@ interpreter-lean: expects a front-end error; unsupported: 'array'
 # skip babblebabble: expects a front-end error
 def Box = class (var v: int)
 def boom = fn (a: mut unique Box, b: mut unique Box): int -> (
-    def f: shared Box = freeze(move(a))
+    def f: shared Box = freeze(a)
     b.v = 99
     f.v
 )
@@ -169,7 +169,7 @@ def OpBox = class (var v: int) (
 def test = fn io (): int -> (
     def b = OpBox(1)
     def _ = b + 1
-    freeze(move(b)).v
+    freeze(b).v
 )
 ```
 
@@ -177,14 +177,8 @@ def test = fn io (): int -> (
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:8:12
    |
- 8 |     freeze(move(b)).v
-   |            ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:8:17
-   |
- 8 |     freeze(move(b)).v
-   |                 ^
+ 8 |     freeze(b).v
+   |            ^
 ```
 
 ## List.replaceAll callback returning borrowed param must require shared (BIP032 round 21)
@@ -217,7 +211,7 @@ error[E0306]: Cannot store const borrowed callback return value into const share
 # skip babblebabble: expects a front-end error
 def Box = class (var v: int)
 def Wrap = class (def fb: Box)
-def freezeAndThrow = fn (b: mut unique Box): mut unique Box -> (throw Wrap(freeze(move(b))))
+def freezeAndThrow = fn (b: mut unique Box): mut unique Box -> (throw Wrap(freeze(b)))
 def exploit = fn io (): int -> (
     var x = Box(1)
     try (x = freezeAndThrow(move(x)); 0) catch e: Wrap (x.v = 99; e.fb.v)
@@ -377,7 +371,7 @@ def corrupt = fn io (): int -> (
     def b = Box(1)
     def c: java.lang.Comparable of Box = b
     def r = c .. c
-    def fr = freeze(move(r))
+    def fr = freeze(r)
     b.v = 99
     (fr.start() as Box).v
 )
@@ -387,14 +381,8 @@ def corrupt = fn io (): int -> (
 error[E0306]: Cannot freeze const borrowed value: value must be mut unique
   --> <input>:8:21
    |
- 8 |     def fr = freeze(move(r))
-   |                     ^^^^^^^
-
-error[E0306]: Cannot move r: variable is not unique (const borrowed)
-  --> <input>:8:26
-   |
- 8 |     def fr = freeze(move(r))
-   |                          ^
+ 8 |     def fr = freeze(r)
+   |                     ^
 ```
 
 ## Frame-local closure capturing local alias of borrowed parameter must not escape it (BIP032 round 22)
@@ -597,7 +585,7 @@ def exploit = fn (): int -> (
     while i < 2 do (
         i += 1
         if i == 1 then (
-            frozenRef = freeze(move(x))
+            frozenRef = freeze(x)
             continue
         ) else (
             x.v = 99
@@ -611,10 +599,10 @@ println(exploit())
 
 ```diagnostic
 error[E0305]: Use of moved variable x
-  --> <input>:9:37
+  --> <input>:9:32
    |
- 9 |             frozenRef = freeze(move(x))
-   |                                     ^
+ 9 |             frozenRef = freeze(x)
+   |                                ^
 
 error[E0305]: Use of moved variable x
   --> <input>:12:13
@@ -1221,17 +1209,17 @@ error[E0305]: Use of moved variable b
 def Box = class (var n: int)
 def b = Box(1)
 def poke = fn io () -> ( b.n = 9 )
-def c = freeze(move(b))
+def c = freeze(b)
 poke()
 println(c.n)
 ```
 
 ```diagnostic
-error[E0312]: Cannot move b: variable is not unique (reaches a shared mutable value)
-  --> <input>:4:21
+error[E0312]: Cannot freeze b: reaches a shared mutable value
+  --> <input>:4:16
    |
- 4 | def c = freeze(move(b))
-   |                     ^
+ 4 | def c = freeze(b)
+   |                ^
 ```
 
 ## A module def a class body names cannot be moved out (BIP032 round 30)

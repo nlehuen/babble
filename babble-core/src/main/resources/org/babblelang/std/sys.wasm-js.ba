@@ -99,7 +99,7 @@ def loadArgs = fn io (): shared list of string -> (
         out.add(wasm.babble_sys.arg_at(i))
         i += 1
     )
-    freeze(move(out))
+    freeze(out)
 )
 
 export def env: core.Env = JsEnv()

@@ -786,7 +786,7 @@ assert(string((array of float).of(float(1.5))) == "[1.5]")
 # skip wasm: not portable: Java package import: java.util
 def ca = (array of char).of(char("a"), char("b"))
 def tbl: mut ju.Map of (VBox, string) = ju.HashMap()
-tbl.put(VBox(freeze(move(ca))), "ok")
+tbl.put(VBox(freeze(ca)), "ok")
 assert(tbl.get(VBox((array of char).of(char("a"), char("b")))) == "ok")
 ```
 

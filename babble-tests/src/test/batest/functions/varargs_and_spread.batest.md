@@ -148,7 +148,7 @@ def keepL = fn (xs: shared list of int): list of int -> ( xs )
 def keepA = fn (xs: shared array of int): array of int -> ( xs )
 def readA = fn (xs: array of int): int -> ( xs.size() )
 def l = list(1, 2); def a = array.of(3, 4, 5)
-assert(keepL(...freeze(move(l))).size() == 2 and readA(...a) == 3 and keepA(...freeze(move(a))).size() == 3)
+assert(keepL(...freeze(l)).size() == 2 and readA(...a) == 3 and keepA(...freeze(a)).size() == 3)
 ```
 
 ## Case 16

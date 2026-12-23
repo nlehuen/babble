@@ -35,7 +35,7 @@ assert(f1(3) == 7 and f2(3) == 7 and f3(2) == 2.0 and f4(2, 1.5) == 4.0)
 def n: java.lang.Number = java.math.BigDecimal.valueOf(6)!
 assert(n + 2 == 8.0 and 2 + n == 8.0 and n / 2 == 3.0 and -n == -6.0)
 def Box = class (def v: int)
-def useBuiltins = fn () -> ( def b = Box(1); discard(freeze(move(b))) )
+def useBuiltins = fn () -> ( def b = Box(1); discard(freeze(b)) )
 useBuiltins()
 ```
 
