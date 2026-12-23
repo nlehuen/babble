@@ -626,3 +626,57 @@ error[E0201]: Type error: expected int, got int?
    |                              --- expected type declared here
    |                                    ^^^
 ```
+
+## Local class SROA with parallel branches and join body
+
+```babble
+# skip interpreter-lean: unsupported: 'parallel'
+def Box = class (def v: int) ()
+def run = fn (n: int): int -> (
+    def kept = Box(n); def parBox = Box(n + 1)
+    parallel (def _a = assert(parBox.v > 0); def _b = assert(n > 0))
+    parallel (def x = n + 3; def y = n + 4) then (kept.v + x + y)
+)
+assert(run(5) == 22)
+```
+
+## Local class SROA bail-out when constructor defines local class or interface
+
+```babble
+def WithLocal = class (def x: int) (
+    var y: int = 0
+    init (def Inner = class (def k: int) (); this.y = Inner(this.x).k)
+)
+def WithIface = class (def x: int) (
+    var y: int = 0
+    init (def I = interface (def g: fn (): int); this.y = this.x)
+)
+def run = fn (n: int): int -> (def a = WithLocal(n); def b = WithIface(n); a.y + b.y)
+assert(run(4) == 8)
+```
+
+## Local class SROA bail-out on value-used local def
+
+```babble
+def Box = class (def v: int) ()
+def make = fn (n: int): Box -> (def b = Box(n))
+def run = fn (n: int): int -> (def c = Box(n); c.v + make(n + 1).v)
+assert(run(4) == 9)
+```
+
+## Local class SROA with stepped counted loops in init and caller
+
+```babble
+# skip interpreter-lean: unsupported: member step of range
+def Counter = class (def n: int) (
+    var total: int = 0
+    init (for i in (0..<this.n).step(2) do (this.total += i))
+    def add = fn mut (d: int) -> (this.total += d)
+)
+def run = fn (n: int): int -> (
+    def c = Counter(n)
+    for j in (0..<n).step(2) do (c.add(j))
+    c.total
+)
+assert(run(6) == 12)
+```
