@@ -1,5 +1,6 @@
 # Unit & scenario tests for examples/doom/play/types.ba, map.ba, and physics.ba (BIP080).
 
+def math = import("std/math")
 def tables = import("../math/tables.ba")
 def wad = import("../wad/wad.ba")
 def assets = import("../wad/assets.ba")
@@ -85,7 +86,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             i += 1
         )
         h.assertTrue(foundHang and foundFly, "spawned both ceiling prop and flying monster")
-        null
     ))
 
     r.run("player_reset_next_level_and_death_exit", fn io (): void -> (
@@ -113,7 +113,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertFalse(p.dead, "death exit revives player")
         h.assertEqInt(100, p.health, "death exit restores 100 HP")
         h.assertFalse(p.weapons.get(2), "death exit strips extra weapons (pistol start)")
-        null
     ))
 
     r.run("ledge_edge_on_ground_no_paralysis", fn io (): void -> (
@@ -296,7 +295,7 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         # Approach from BACK side (x=216, facing -X = PI): S1 switch must NOT activate from back side!
         pSw.x = 216.0
         pSw.y = 128.0
-        pSw.angle = tables.PI
+        pSw.angle = math.PI
         phys.triggerUse(lvlSw, resSw, pSw, spSw, sfx)
         h.assertEqInt(0, spSw.thinkerCount(), "Switch line must not activate from back side")
         # Approach from FRONT side (x=168, facing +X = 0): S1 switch MUST activate!
@@ -329,7 +328,7 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         # Walk BACK-to-FRONT across x=192 (from S1 x=204 moving -X into S0): teleporter must NOT trigger from behind!
         player.x = 204.0
         player.y = 128.0
-        player.angle = tables.PI
+        player.angle = math.PI
         player.sectorId = 1
         inp.forward = true
         var k = 0
@@ -402,5 +401,4 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertTrue(p11.health >= 1 and p11.health <= 10, "Sector 11 leaves player alive at 1..10 HP, got " + p11.health)
         null
     ))
-    null
 )

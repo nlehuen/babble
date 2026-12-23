@@ -13,7 +13,6 @@ def WriterSink = record (id: int) implements api.OutputSink (
         def w = writerHeap.get(this.id)!
         w.write(text)
         w.flush()
-        null
     )
 )
 

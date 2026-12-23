@@ -4,7 +4,6 @@
 
 def io = import("std/io")
 def math = import("std/math")
-def tables = import("../math/tables.ba")
 def game = import("../ui/game.ba")
 
 export def PlayedSfxRecord = record (
@@ -31,17 +30,14 @@ export def RecordingPlatform = class () implements game.HostPlatform (
         this.presentedFrames += 1
         this.lastWidth = width
         this.lastHeight = height
-        null
     )
 
     def uploadSfx = fn mut shared io (sfxId: int, sampleRate: int, pcm: array of byte): void -> (
         this.uploaded.add(UploadedSfxRecord(sfxId, sampleRate, pcm.size()))
-        null
     )
 
     def playSfx = fn mut shared io (sfxId: int, volume: int, pan: int): void -> (
         this.played.add(PlayedSfxRecord(sfxId, volume, pan))
-        null
     )
 
     def saveSlot = fn mut shared io (slot: int, label: string, payload: array of byte): int -> (
@@ -57,12 +53,10 @@ export def RecordingPlatform = class () implements game.HostPlatform (
 
     def setRawSlot = fn mut (slot: int, payload: shared array of byte): void -> (
         this.slots.put(slot, payload)
-        null
     )
 
     def clearSfx = fn mut (): void -> (
         this.played.clear()
-        null
     )
 )
 
@@ -70,42 +64,36 @@ export def assertTrue = fn (cond: bool, msg: string): void -> (
     if not cond then (
         throw exception(msg)
     )
-    null
 )
 
 export def assertFalse = fn (cond: bool, msg: string): void -> (
     if cond then (
         throw exception(msg)
     )
-    null
 )
 
 export def assertEqInt = fn (expected: int, actual: int, msg: string): void -> (
     if expected != actual then (
         throw exception(msg + " (expected " + expected + ", got " + actual + ")")
     )
-    null
 )
 
 export def assertEqBool = fn (expected: bool, actual: bool, msg: string): void -> (
     if expected != actual then (
         throw exception(msg + " (expected " + expected + ", got " + actual + ")")
     )
-    null
 )
 
 export def assertEqStr = fn (expected: string, actual: string, msg: string): void -> (
     if expected != actual then (
         throw exception(msg + " (expected '" + expected + "', got '" + actual + "')")
     )
-    null
 )
 
 export def assertNear = fn (expected: double, actual: double, eps: double, msg: string): void -> (
     if math.isNaN(actual) or math.abs(expected - actual) > eps then (
         throw exception(msg + " (expected " + expected + " +/- " + eps + ", got " + actual + ")")
     )
-    null
 )
 
 export def assertThrows = fn (body: fn (): void, msg: string): void -> (
@@ -118,7 +106,6 @@ export def assertThrows = fn (body: fn (): void, msg: string): void -> (
     if not threw then (
         throw exception(msg + " (expected exception, none thrown)")
     )
-    null
 )
 
 export def countDistinctColors = fn (pixels: array of byte): int -> (
@@ -152,7 +139,7 @@ export def fnv1a32 = fn (data: array of byte, len: int): int -> (
     var h = -2128831035  # 0x811c9dc5
     var i = 0
     while i < len do (
-        h = (h ^ (int(data.get(i)) & 255)) * 16777619
+        h = (h ^ (data.getU8(i))) * 16777619
         i += 1
     )
     h & 0x7FFF_FFFF
@@ -171,13 +158,13 @@ export def writePpm = fn io (
     def out = array of byte (hLen + width * height * 3)
     var i = 0
     while i < hLen do (
-        out.set(i, tables.toByte(int(header.charAt(i))))
+        out.set(i, byte.wrap(int(header.charAt(i))))
         i += 1
     )
     var p = 0
     def total = width * height
     while p < total do (
-        def c = (int(pixels.get(p)) & 255) * 3
+        def c = (pixels.getU8(p)) * 3
         def dst = hLen + p * 3
         out.set(dst, palette.get(c))
         out.set(dst + 1, palette.get(c + 1))
@@ -185,7 +172,6 @@ export def writePpm = fn io (
         p += 1
     )
     io.fs.writeBytes(path, freeze(out))
-    null
 )
 
 export def maybeDumpPpm = fn io (
@@ -200,7 +186,6 @@ export def maybeDumpPpm = fn io (
         io.fs.mkdirs(dumpDir)
         writePpm(dumpDir + "/" + name + ".ppm", pixels, palette, width, height)
     )
-    null
 )
 
 export def TestRunner = class (
@@ -219,7 +204,6 @@ export def TestRunner = class (
     def beginSuite = fn mut (name: string): void -> (
         this.suiteName = name
         this.suiteCount += 1
-        null
     )
 
     def run = fn mut io (name: string, body: fn io (): void): void -> (
@@ -245,7 +229,6 @@ export def TestRunner = class (
             this.failures.add(line)
             println(line)
         )
-        null
     )
 
     def maybeDumpPpm = fn io (
@@ -259,7 +242,6 @@ export def TestRunner = class (
             io.fs.mkdirs(this.dumpPpmDir)
             writePpm(this.dumpPpmDir + "/" + name + ".ppm", pixels, palette, width, height)
         )
-        null
     )
 
     def finish = fn io (): void -> (
@@ -279,6 +261,5 @@ export def TestRunner = class (
                 (if this.skipped > 0 then (" (" + this.skipped + " filtered out)") else ("")) +
                 " across " + this.suiteCount + " suites"
         )
-        null
     )
 )

@@ -237,7 +237,6 @@ def appendJsonSpan = fn (sb: mut text.StringBuilder, ls: LabeledSpan?): void -> 
     sb.append(",\"label\":")
     sb.append(jsonStr(ls.label))
     sb.appendChar('}')
-    null
 )
 
 def plainLabel = fn (sev: Severity): string -> (
@@ -382,7 +381,6 @@ def appendGutterBar = fn (sb: mut text.StringBuilder, ansi: bool): void -> (
     if ansi then (sb.append(ANSI_BOLD_BLUE))
     sb.append(" |")
     if ansi then (sb.append(ANSI_RESET))
-    null
 )
 
 def appendSourceLine = fn (
@@ -398,7 +396,6 @@ def appendSourceLine = fn (
     sb.append(" | ")
     if ansi then (sb.append(ANSI_RESET))
     sb.append(expandTabs(rawLine))
-    null
 )
 
 def appendMultiLineSourceRow = fn (
@@ -417,7 +414,6 @@ def appendMultiLineSourceRow = fn (
     sb.append("| ")
     if ansi then (sb.append(ANSI_RESET))
     sb.append(expandTabs(rawLine))
-    null
 )
 
 def appendSingleLineUnderline = fn (
@@ -466,7 +462,6 @@ def appendSingleLineUnderline = fn (
         sb.append(ls.label)
     )
     if ansi then (sb.append(ANSI_RESET))
-    null
 )
 
 def renderMultiLineSpan = fn (
@@ -517,7 +512,6 @@ def renderMultiLineSpan = fn (
         sb.append(ls.label)
     )
     if ansi then (sb.append(ANSI_RESET))
-    null
 )
 
 def compareLabeledSpans = fn (a: LabeledSpan, b: LabeledSpan): int -> (
@@ -541,7 +535,6 @@ def sortLabeledSpans = fn (items: mut list of LabeledSpan): void -> (
         items.set(j + 1, cur)
         i += 1
     )
-    null
 )
 
 def renderFileSpans = fn (
@@ -617,7 +610,6 @@ def addSpanToFileGroup = fn (
         fileSpans.put(f, list of LabeledSpan ())
     )
     fileSpans.get(f)!.add(ls)
-    null
 )
 
 export def renderRich = fn (

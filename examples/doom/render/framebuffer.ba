@@ -1,7 +1,7 @@
 # Clean-room Doom indexed 8-bit framebuffer, scaled patch/text blitter, and melt screen wipe (BIP080-I2).
 # Supports configurable 320x200 (scale=1) and 640x400 (scale=2) resolutions with zero per-pixel allocations.
 
-def tables = import("../math/tables.ba")
+def math = import("std/math")
 def assets = import("../wad/assets.ba")
 
 # Compact 5x5 uppercase ASCII bitmap font used when WAD STCFN patches are absent
@@ -70,11 +70,11 @@ export def lightColormap = fn (
 ): int -> (
     if invuln then (return 32)
     if fullBright then (return 0)
-    def base = tables.clampInt(sectorLight + extraLight * 16, 0, 255)
+    def base = math.clamp(sectorLight + extraLight * 16, 0, 255)
     # 0..255 light -> base dark level 31..0; distance adds progressive darkening
     def lightBand = 31 - (base >> 3)
     def distFade = int(dist * 0.018)
-    tables.clampInt(lightBand + distFade - 2, 0, 31)
+    math.clamp(lightBand + distFade - 2, 0, 31)
 )
 
 export def Framebuffer = class (
@@ -102,10 +102,10 @@ export def Framebuffer = class (
     )
 
     def fillRect = fn mut (x: int, y: int, w: int, h: int, colorIdx: int) -> (
-        def x0 = tables.clampInt(x, 0, this.width)
-        def y0 = tables.clampInt(y, 0, this.height)
-        def x1 = tables.clampInt(x + w, 0, this.width)
-        def y1 = tables.clampInt(y + h, 0, this.height)
+        def x0 = math.clamp(x, 0, this.width)
+        def y0 = math.clamp(y, 0, this.height)
+        def x1 = math.clamp(x + w, 0, this.width)
+        def y1 = math.clamp(y + h, 0, this.height)
         if x0 >= x1 or y0 >= y1 then (return)
         def b = byte.wrap(colorIdx)
         for py in y0..<y1 do (
@@ -120,7 +120,7 @@ export def Framebuffer = class (
 
     # Liang-Barsky clipped Bresenham 2D line for automap rendering ([0..width) x [0..clipH))
     def drawLine = fn mut (x0In: int, y0In: int, x1In: int, y1In: int, clipHIn: int, colorIdx: int): void -> (
-        def clipH = tables.clampInt(clipHIn, 0, this.height)
+        def clipH = math.clamp(clipHIn, 0, this.height)
         if clipH <= 0 or this.width <= 0 then (return)
         def maxX = 1.0 * (this.width - 1)
         def maxY = 1.0 * (clipH - 1)
@@ -148,16 +148,16 @@ export def Framebuffer = class (
             )
             edge += 1
         )
-        var x0 = tables.clampInt(int(fx0 + t0 * dfx), 0, this.width - 1)
-        var y0 = tables.clampInt(int(fy0 + t0 * dfy), 0, clipH - 1)
-        def x1 = tables.clampInt(int(fx0 + t1 * dfx), 0, this.width - 1)
-        def y1 = tables.clampInt(int(fy0 + t1 * dfy), 0, clipH - 1)
+        var x0 = math.clamp(int(fx0 + t0 * dfx), 0, this.width - 1)
+        var y0 = math.clamp(int(fy0 + t0 * dfy), 0, clipH - 1)
+        def x1 = math.clamp(int(fx0 + t1 * dfx), 0, this.width - 1)
+        def y1 = math.clamp(int(fy0 + t1 * dfy), 0, clipH - 1)
         def dx = if x1 >= x0 then (x1 - x0) else (x0 - x1)
         def sx = if x0 < x1 then (1) else (-1)
         def dy = -(if y1 >= y0 then (y1 - y0) else (y0 - y1))
         def sy = if y0 < y1 then (1) else (-1)
         var err = dx + dy
-        def b = tables.toByte(colorIdx)
+        def b = byte.wrap(colorIdx)
         var steps = 0
         def maxSteps = this.width + clipH + 16
         while steps < maxSteps do (
@@ -174,7 +174,6 @@ export def Framebuffer = class (
             )
             steps += 1
         )
-        null
     )
 
     # Draw a Doom Patch at virtual 320x200 coordinates, scaled cleanly by `this.scale`
@@ -200,7 +199,7 @@ export def Framebuffer = class (
                 while py < ph do (
                     def c = int(src.get(colBase + py))
                     if c >= 0 then (
-                        def mapped = if colormap != null then (colormap.get(c & 255)) else (tables.toByte(c))
+                        def mapped = if colormap != null then (colormap.get(c & 255)) else (byte.wrap(c))
                         def dyBase = (oy + py) * s
                         var sy = 0
                         while sy < s do (
@@ -224,7 +223,6 @@ export def Framebuffer = class (
             )
             px += 1
         )
-        null
     )
 
     # Draw a patch clipped strictly above the status bar (for player weapon overlays)
@@ -274,7 +272,6 @@ export def Framebuffer = class (
             )
             px += 1
         )
-        null
     )
 
     # Draw uppercase HUD text using WAD STCFN### patches when available, falling back to built-in 5x7 font
@@ -324,7 +321,6 @@ export def Framebuffer = class (
             )
             i += 1
         )
-        null
     )
 
     # Capture current framebuffer as the starting image of a Doom column-melt screen wipe
@@ -338,7 +334,7 @@ export def Framebuffer = class (
         while x < this.width do (
             st = st * 1664525 + 1013904223
             def delta = (((st >>> 16) & 255) % 3) - 1
-            y = tables.clampInt(y + delta, -12, 0)
+            y = math.clamp(y + delta, -12, 0)
             var k = 0
             while k < stripW and x + k < this.width do (
                 this.wipeY.set(x + k, y * this.scale)
@@ -389,6 +385,5 @@ export def Framebuffer = class (
             )
             x += 1
         )
-        null
     )
 )

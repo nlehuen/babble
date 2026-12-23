@@ -170,5 +170,4 @@ export def addQuadraticBezierTube = fn (
         def br: double = u1 * u1 * r0 + 2.0 * u1 * t1 * r1 + t1 * t1 * r2
         target.add(RoundCone(a, b, ar, br, mat))
     )
-    null
 )

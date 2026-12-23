@@ -75,5 +75,4 @@ export def renderAutomap = fn (
         "  I:" + player.items + "/" + level.totalItems +
         "  S:" + player.secrets + "/" + level.totalSecrets
     frame.drawText320(res, stats, 4, 158, 176)
-    null
 )

@@ -124,7 +124,7 @@ export def damagePlayer = fn (
         )
     )
     player.health -= dmg
-    player.damageFlash = tables.clampInt(player.damageFlash + dmg * 2 + 12, 0, 100)
+    player.damageFlash = math.clamp(player.damageFlash + dmg * 2 + 12, 0, 100)
     player.facePainTics = 35
     if player.health <= 0 then (
         player.health = 0
@@ -135,7 +135,6 @@ export def damagePlayer = fn (
     ) else (
         sfx.playSound("DSPLPAIN", player.x, player.y, true)
     )
-    null
 )
 
 # Give ammo to player (returns true if any ammo was added)
@@ -146,7 +145,7 @@ def giveAmmo = fn (player: mut t.Player, kind: t.AmmoKind, amount: int, skill: t
     def maxA = player.maxAmmo.get(idx)
     if cur >= maxA then (return false)
     def mult = if skill == t.Skill.IM_TOO_YOUNG_TO_DIE or skill == t.Skill.NIGHTMARE then (2) else (1)
-    def next = tables.clampInt(cur + amount * mult, 0, maxA)
+    def next = math.clamp(cur + amount * mult, 0, maxA)
     player.ammo.set(idx, next)
     true
 )
@@ -283,7 +282,7 @@ def checkPickups = fn (
                     player.setMessage("PICKED UP A BACKPACK FULL OF AMMO!")
                     picked = true
                 ) else if dn == 2011 and player.health < 100 then (
-                    player.health = tables.clampInt(player.health + 10, 0, 100)
+                    player.health = math.clamp(player.health + 10, 0, 100)
                     player.setMessage("PICKED UP A STIMPACK.")
                     picked = true
                 ) else if dn == 2012 and player.health < 100 then (
@@ -292,20 +291,20 @@ def checkPickups = fn (
                     ) else (
                         "PICKED UP A MEDIKIT."
                     )
-                    player.health = tables.clampInt(player.health + 25, 0, 100)
+                    player.health = math.clamp(player.health + 25, 0, 100)
                     player.setMessage(msg)
                     picked = true
                 ) else if dn == 2013 then (
-                    player.health = tables.clampInt(player.health + 100, 0, 200)
+                    player.health = math.clamp(player.health + 100, 0, 200)
                     player.setMessage("SUPERCHARGE!")
                     soundName = "DSGETPOW"
                     picked = true
                 ) else if dn == 2014 then (
-                    player.health = tables.clampInt(player.health + 1, 0, 200)
+                    player.health = math.clamp(player.health + 1, 0, 200)
                     player.setMessage("PICKED UP A HEALTH BONUS.")
                     picked = true
                 ) else if dn == 2015 then (
-                    player.armor = tables.clampInt(player.armor + 1, 0, 200)
+                    player.armor = math.clamp(player.armor + 1, 0, 200)
                     if player.armorType == 0 then (player.armorType = 1)
                     player.setMessage("PICKED UP AN ARMOR BONUS.")
                     picked = true
@@ -357,14 +356,13 @@ def checkPickups = fn (
                 if picked then (
                     obj.removed = true
                     if obj.countsItem then (player.items += 1)
-                    player.bonusFlash = tables.clampInt(player.bonusFlash + 14, 0, 32)
+                    player.bonusFlash = math.clamp(player.bonusFlash + 14, 0, 32)
                     sfx.playSound(soundName, player.x, player.y, true)
                 )
             )
         )
         i += 1
     )
-    null
 )
 
 # Trace 64 units in front of player to activate a manual door or switch on Use press
@@ -458,7 +456,6 @@ export def triggerUse = fn (
         )
         hi += 1
     )
-    null
 )
 
 # Check walk-over linedef crossings between (x0, y0) and (x1, y1)
@@ -516,7 +513,6 @@ def checkWalkLines = fn (
         )
         row += 1
     )
-    null
 )
 
 # Advance player movement, sliding collision, gravity, pickups, Use, and sector hazards by 1 tic (35 Hz)

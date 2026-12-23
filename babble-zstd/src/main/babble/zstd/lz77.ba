@@ -135,7 +135,7 @@ export def paramsForLevel = fn (level: int, srcSizeHint: long, dictSize: int): L
 
 # Hash 4 bytes at buf[pos..pos+3] into [0 .. (1 << hashLog) - 1].
 def hash4 = fn (buf: array of byte, pos: int, hashLog: int): int -> (
-    def v = common.readI32LE(buf, pos)
+    def v = buf.getI32LE(pos)
     (v * -1640531535) >>> (32 - hashLog)
 )
 
@@ -165,7 +165,6 @@ export def SeqStore = class () (
     def reset = fn mut (): void -> (
         this.litLen = 0
         this.seqCount = 0
-        null
     )
 
     def appendLiterals = fn mut (src: array of byte, off: int, len: int): void -> (
@@ -224,7 +223,6 @@ export def EncoderSeqState = class () (
         this.prevLLProbs = freeze(array of int (0))
         this.prevMLProbs = freeze(array of int (0))
         this.prevOFProbs = freeze(array of int (0))
-        null
     )
 
     def encodeOffset = fn mut (ll: int, offset: int): int -> (
@@ -347,7 +345,7 @@ export def MatchFinder = class () (
             def seedLen = if dLen > maxSeed then (maxSeed) else (dLen)
             def seedOff = dLen - seedLen
             this.ensureHist(seedLen + common.MAX_BLOCK_SIZE)
-            common.copyBytes(d.content, seedOff, this.histBuf, 0, seedLen)
+            d.content.copyTo(this.histBuf, 0, seedOff, seedLen)
             this.histLen = seedLen
             # Index dictionary prefix positions
             def limit = seedLen - 6
@@ -358,7 +356,6 @@ export def MatchFinder = class () (
                 pos += step
             )
         )
-        null
     )
 
     private def ensureHist = fn mut (needed: int): void -> (
@@ -407,7 +404,6 @@ export def MatchFinder = class () (
             )
         )
         this.ensureHist(this.histLen + incoming)
-        null
     )
 
     private def hashAt = fn (pos: int): int -> (
@@ -430,7 +426,6 @@ export def MatchFinder = class () (
         ) else if this.chainMask > 0 then (
             this.chainTable.set(pos & this.chainMask, prev)
         )
-        null
     )
 
     private def matchLength = fn (p1: int, p2: int, endPos: int): int -> (
@@ -526,7 +521,6 @@ export def MatchFinder = class () (
                     depth -= 1
                 )
             )
-        null
     )
 
     # Append a block's raw bytes to history without running LZ77 or mutating seqState (for RLE blocks).
@@ -534,7 +528,7 @@ export def MatchFinder = class () (
         if len <= 0 then (return)
         this.compactIfNeeded(len)
         def blockStart = this.histLen
-        common.copyBytes(block, off, this.histBuf, blockStart, len)
+        block.copyTo(this.histBuf, blockStart, off, len)
         this.histLen += len
         if len >= 6 then (
             this.insertPos(blockStart)
@@ -543,7 +537,6 @@ export def MatchFinder = class () (
             )
         )
         this.frameBytesBeforeBlock += long(len)
-        null
     )
 
     def snapshotState = fn (): SeqStateSnapshot -> (
@@ -570,11 +563,10 @@ export def MatchFinder = class () (
         this.seqState.prevLLProbs = snap.prevLLProbs
         this.seqState.prevMLProbs = snap.prevMLProbs
         this.seqState.prevOFProbs = snap.prevOFProbs
-        null
     )
 
     def literalBytes = fn (): mut unique array of byte -> (
-        common.sliceBytes(this.store.litBuf, 0, this.store.litLen)
+        this.store.litBuf.copyOf(this.store.litLen)
     )
 
     def encodeSequences = fn mut (): mut unique array of byte -> (
@@ -592,7 +584,7 @@ export def MatchFinder = class () (
         this.store.reset()
         this.compactIfNeeded(len)
         def blockStart = this.histLen
-        common.copyBytes(block, off, this.histBuf, blockStart, len)
+        block.copyTo(this.histBuf, blockStart, off, len)
         this.histLen += len
         def blockEnd = blockStart + len
 
@@ -673,7 +665,6 @@ export def MatchFinder = class () (
             this.store.appendLiterals(this.histBuf, anchor, blockEnd - anchor)
         )
         this.frameBytesBeforeBlock += long(len)
-        null
     )
 )
 
@@ -740,7 +731,7 @@ def chooseSeqMode = fn (
             common.SymbolMode.RLE,
             fse.buildRleEncodeTable(onlySym),
             onlySym,
-            freeze((array of byte).of(common.u8(onlySym))),
+            freeze((array of byte).of(byte.wrap(onlySym))),
             freeze(array of int (0))
         )
     )
@@ -917,5 +908,4 @@ export def encodeSequencesSection = fn (
 
     def streamBytes = bw.finishToBytes()
     out.writeBytes(streamBytes, 0, streamBytes.size())
-    null
 )

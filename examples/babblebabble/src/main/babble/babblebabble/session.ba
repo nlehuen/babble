@@ -157,7 +157,6 @@ export def Session = record (id: int) (
     def clearOutput = fn io (): void -> (
         def st = sessionTable.get(this.id)!
         if st.bufSink != null then (st.bufSink.clear())
-        null
     )
 
     def close = fn io (): void -> (
@@ -170,7 +169,6 @@ export def Session = record (id: int) (
             )
             sessionTable.remove(this.id)
         )
-        null
     )
 )
 

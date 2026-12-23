@@ -203,7 +203,6 @@ export def BspRenderer = class (
 
         # Collect, sort, clip, and draw sprites interleaved with masked mid-textures back-to-front
         this.renderSprites(frame, res, level)
-        null
     )
 
     # Check whether a BSP child's 2D bounding box can possibly overlap an open screen column
@@ -253,8 +252,8 @@ export def BspRenderer = class (
         )
         if not anyInFront then (return false)
         if maxSx < 0 or minSx >= this.width then (return false)
-        def x0 = tables.clampInt(minSx, 0, this.width - 1)
-        def x1 = tables.clampInt(maxSx, 0, this.width - 1)
+        def x0 = math.clamp(minSx, 0, this.width - 1)
+        def x1 = math.clamp(maxSx, 0, this.width - 1)
         if x1 < x0 then (return false)
         var x = x0
         while x <= x1 do (
@@ -289,7 +288,6 @@ export def BspRenderer = class (
                 this.renderBspNode(frame, res, level, n.leftChild)
             )
         )
-        null
     )
 
     private def renderSubSector = fn mut (
@@ -308,7 +306,6 @@ export def BspRenderer = class (
             )
             i += 1
         )
-        null
     )
 
     # Draw a vertical column of a wall texture between [yStart, yEnd)
@@ -357,7 +354,6 @@ export def BspRenderer = class (
             v += invScale
             y += 1
         )
-        null
     )
 
     # Draw a sky column between [yStart, yEnd) mapped by horizontal view angle
@@ -373,7 +369,7 @@ export def BspRenderer = class (
         def fbPixels = frame.pixels
         def stride = this.width
         if skyOpt == null then (
-            def fallback = tables.toByte(144)
+            def fallback = byte.wrap(144)
             var y = yStart
             while y < yEnd do (
                 fbPixels.set(y * stride + x, fallback)
@@ -386,7 +382,7 @@ export def BspRenderer = class (
         def sh = sky.height
         def colAng = this.camAngle - math.atan2(x + 0.5 - this.halfW, this.focalX)
         # 1024 sky texels per full 360-degree turn (4 repeats of a 256-wide sky)
-        def u = tables.posMod(int(math.floor((-colAng / tables.TAU) * 1024.0)), sw)
+        def u = tables.posMod(int(math.floor((-colAng / math.TAU) * 1024.0)), sw)
         def colBase = u * sh
         def skyPixels = sky.pixels
         def invScale = 200.0 / (frame.height * 1.0)
@@ -394,10 +390,9 @@ export def BspRenderer = class (
         while y < yEnd do (
             def v = tables.posMod(int(math.floor(100.0 + (y - this.halfH) * invScale)), sh)
             def c = int(skyPixels.get(colBase + v))
-            fbPixels.set(y * stride + x, tables.toByte(if c >= 0 then (c) else (0)))
+            fbPixels.set(y * stride + x, byte.wrap(if c >= 0 then (c) else (0)))
             y += 1
         )
-        null
     )
 
     # Draw a vertical strip of a horizontal floor/ceiling flat at column `x`
@@ -439,7 +434,6 @@ export def BspRenderer = class (
             fbPixels.set(y * stride + x, cm.get(rawColor))
             y += 1
         )
-        null
     )
 
     private def renderSeg = fn mut (
@@ -485,8 +479,8 @@ export def BspRenderer = class (
         if sx1F >= sx2F then (return)
         if sx2F < 0.0 or sx1F >= this.width * 1.0 then (return)
 
-        def x1 = tables.clampInt(int(math.ceil(sx1F - 0.5)), 0, this.width - 1)
-        def x2 = tables.clampInt(int(math.floor(sx2F - 0.5)), 0, this.width - 1)
+        def x1 = math.clamp(int(math.ceil(sx1F - 0.5)), 0, this.width - 1)
+        def x2 = math.clamp(int(math.floor(sx2F - 0.5)), 0, this.width - 1)
         if x1 > x2 then (return)
 
         # Quick check: skip if every column in [x1..x2] is already solid
@@ -666,8 +660,8 @@ export def BspRenderer = class (
                 def ceilY = int(math.ceil(this.halfH - (effCeilH - this.camZ) * projScale))
                 def floorY = int(math.ceil(this.halfH - (fSec.floorH - this.camZ) * projScale))
 
-                def ceilEnd = tables.clampInt(ceilY, yTop, yBot)
-                def floorStart = tables.clampInt(floorY, yTop, yBot)
+                def ceilEnd = math.clamp(ceilY, yTop, yBot)
+                def floorStart = math.clamp(floorY, yTop, yBot)
 
                 # 1. Ceiling flat or sky (non-sky ceilings only drawn above the eye horizon)
                 if ceilEnd > yTop then (
@@ -720,7 +714,7 @@ export def BspRenderer = class (
                     var newBot = floorStart
                     if not bothSky and b.ceilH < fSec.ceilH then (
                         def bCeilY = int(math.ceil(this.halfH - (b.ceilH - this.camZ) * projScale))
-                        def upEnd = tables.clampInt(bCeilY, ceilEnd, floorStart)
+                        def upEnd = math.clamp(bCeilY, ceilEnd, floorStart)
                         if upEnd > ceilEnd and upperTex != null then (
                             this.drawWallColumn(
                                 frame,
@@ -740,7 +734,7 @@ export def BspRenderer = class (
                     )
                     if b.floorH > fSec.floorH then (
                         def bFloorY = int(math.ceil(this.halfH - (b.floorH - this.camZ) * projScale))
-                        def loStart = tables.clampInt(bFloorY, ceilEnd, floorStart)
+                        def loStart = math.clamp(bFloorY, ceilEnd, floorStart)
                         if floorStart > loStart then (
                             if lowerTex != null then (
                                 this.drawWallColumn(
@@ -780,7 +774,6 @@ export def BspRenderer = class (
             curUOverZ += dUOverZ
             x += 1
         )
-        null
     )
 
     # Render columns [xFrom..xTo] of a masked 2-sided mid-texture DrawSeg
@@ -811,8 +804,8 @@ export def BspRenderer = class (
                 def projScale = this.focalY * curInvZ
                 def yTop = int(math.ceil(this.halfH - (ds.maskedTopWorld - this.camZ) * projScale))
                 def yBot = int(math.ceil(this.halfH - (ds.maskedBotWorld - this.camZ) * projScale))
-                def ys = tables.clampInt(yTop, topC, botC)
-                def ye = tables.clampInt(yBot, topC, botC)
+                def ys = math.clamp(yTop, topC, botC)
+                def ye = math.clamp(yBot, topC, botC)
                 if ye > ys then (
                     def cmIdx = fb.lightColormap(
                         ds.maskedLight,
@@ -840,7 +833,6 @@ export def BspRenderer = class (
             curU += ds.maskedDu
             x += 1
         )
-        null
     )
 
     # Exact Doom 3-case DrawSeg-vs-VisSprite occlusion predicate:
@@ -937,8 +929,8 @@ export def BspRenderer = class (
                     var si = 0
                     while si < this.visSpriteCount do (
                         def vs = this.visSprites.get(this.visOrder.get(si))
-                        def xStart = tables.clampInt(vs.x1, 0, this.width - 1)
-                        def xEnd = tables.clampInt(vs.x2, 0, this.width - 1)
+                        def xStart = math.clamp(vs.x1, 0, this.width - 1)
+                        def xEnd = math.clamp(vs.x2, 0, this.width - 1)
                         if xStart <= xEnd and ds.x1 <= xEnd and ds.x2 >= xStart then (
                             if this.isDrawSegInFrontOfSprite(ds, vs) then (
                                 lastBehind = si
@@ -967,8 +959,8 @@ export def BspRenderer = class (
             if patchOpt != null then (
                 this.drawVisSprite(frame, res, vs, patchOpt)
                 if this.hasMaskedDrawSegs then (
-                    def xStart = tables.clampInt(vs.x1, 0, this.width - 1)
-                    def xEnd = tables.clampInt(vs.x2, 0, this.width - 1)
+                    def xStart = math.clamp(vs.x1, 0, this.width - 1)
+                    def xEnd = math.clamp(vs.x2, 0, this.width - 1)
                     var di = this.drawSegCount - 1
                     while di >= 0 do (
                         def ds = this.drawSegs.get(di)
@@ -989,14 +981,13 @@ export def BspRenderer = class (
             )
             s += 1
         )
-        null
     )
 
     # Doom 8-direction sprite rotation index (0=front facing viewer, 1..7 counter-clockwise)
     private def computeSpriteRot = fn (obj: t.Mobj): int -> (
         def angToViewer = math.atan2(this.camY - obj.y, this.camX - obj.x)
-        def rel = tables.wrapAnglePos(angToViewer - obj.angle + tables.PI / 8.0)
-        tables.clampInt(int(math.floor((rel / tables.TAU) * 8.0)), 0, 7)
+        def rel = tables.wrapAnglePos(angToViewer - obj.angle + math.PI / 8.0)
+        math.clamp(int(math.floor((rel / math.TAU) * 8.0)), 0, 7)
     )
 
     private def drawVisSprite = fn mut (
@@ -1005,8 +996,8 @@ export def BspRenderer = class (
         vs: VisSprite,
         patch: assets.Patch
     ): void -> (
-        def xStart = tables.clampInt(vs.x1, 0, this.width - 1)
-        def xEnd = tables.clampInt(vs.x2, 0, this.width - 1)
+        def xStart = math.clamp(vs.x1, 0, this.width - 1)
+        def xEnd = math.clamp(vs.x2, 0, this.width - 1)
         if xStart > xEnd then (return)
 
         var x = xStart
@@ -1073,23 +1064,23 @@ export def BspRenderer = class (
 
         x = xStart
         while x <= xEnd do (
-            def ys = tables.clampInt(yTopBase, this.sprTop.get(x), this.sprBot.get(x))
-            def ye = tables.clampInt(yBotBase, this.sprTop.get(x), this.sprBot.get(x))
+            def ys = math.clamp(yTopBase, this.sprTop.get(x), this.sprBot.get(x))
+            def ye = math.clamp(yBotBase, this.sprTop.get(x), this.sprBot.get(x))
             if ye > ys then (
                 def uFrac = (x - vs.x1) / sprWidthPx
-                var texCol = tables.clampInt(int(math.floor(uFrac * pw)), 0, pw - 1)
+                var texCol = math.clamp(int(math.floor(uFrac * pw)), 0, pw - 1)
                 if vs.flip then (texCol = pw - 1 - texCol)
                 def colBase = texCol * ph
                 var v = (ys - yTopF) * invScale
                 var y = ys
                 while y < ye do (
-                    def row = tables.clampInt(int(math.floor(v)), 0, ph - 1)
+                    def row = math.clamp(int(math.floor(v)), 0, ph - 1)
                     def c = int(src.get(colBase + row))
                     if c >= 0 then (
                         if vs.fuzzy then (
                             def off = FUZZ_OFFSETS.get(this.fuzzPos)
                             this.fuzzPos = (this.fuzzPos + 1) % 50
-                            def sampleY = tables.clampInt(y + off, 0, this.viewH - 1)
+                            def sampleY = math.clamp(y + off, 0, this.viewH - 1)
                             def existing = fbPixels.getU8(sampleY * stride + x)
                             fbPixels.set(y * stride + x, fuzzCm.get(existing))
                         ) else (
@@ -1102,6 +1093,5 @@ export def BspRenderer = class (
             )
             x += 1
         )
-        null
     )
 )

@@ -267,7 +267,7 @@ export def pretokenizeTekken = fn (s: string, num3Right: bool = true): shared li
 def encodeBytesToGpt2 = fn (raw: array of byte, b2u: array of char): shared list of string -> (
     def syms = list of string ()
     for i in 0..<raw.size() do (
-        def ub = int(raw.get(i)) & 255
+        def ub = raw.getU8(i)
         syms.add(string(b2u.get(ub)))
     )
     freeze(syms)
@@ -308,10 +308,6 @@ def bpeMerge = fn (initial: list of string, mergeRanks: map of (string, int)): s
     freeze(syms)
 )
 
-def toSignedByte = fn (ub: int): byte -> (
-    if ub >= 128 then (byte(ub - 256)) else (byte(ub))
-)
-
 def utf8ExpectedLen = fn (b0: int): int -> (
     if (b0 & 0x80) == 0 then (1) else if (b0 & 0xE0) == 0xC0 then (2) else if (b0 & 0xF0) == 0xE0 then (3) else if (b0 & 0xF8) == 0xF0 then (4) else (1)
 )
@@ -344,7 +340,7 @@ export def StreamDecoder = class (
             def ch = piece.charAt(i)
             def ub = this.tok.uniToByte.get(ch)
             if ub != null then (
-                this.pending.add(toSignedByte(ub))
+                this.pending.add(byte.wrap(ub))
             ) else (
                 def raw = text.encodeUtf8(string(ch))
                 for j in 0..<raw.size() do (this.pending.add(raw.get(j)))
@@ -359,7 +355,7 @@ export def StreamDecoder = class (
         var validEnd = 0
         var i = 0
         while i < n do (
-            def b0 = int(this.pending.get(i)) & 255
+            def b0 = this.pending.get(i).toUnsignedInt()
             def need = utf8ExpectedLen(b0)
             if i + need > n then (break)
             i = i + need
@@ -429,7 +425,7 @@ export def Tokenizer = record (
                 def ch = piece.charAt(i)
                 def ub = this.uniToByte.get(ch)
                 if ub != null then (
-                    out.add(toSignedByte(ub))
+                    out.add(byte.wrap(ub))
                 ) else (
                     def raw = text.encodeUtf8(string(ch))
                     for j in 0..<raw.size() do (out.add(raw.get(j)))
@@ -503,7 +499,6 @@ export def Tokenizer = record (
                 )
             )
         )
-        null
     )
 
     private def encodeGpt2 = fn (prompt: string, includeBos: bool): shared list of int -> (

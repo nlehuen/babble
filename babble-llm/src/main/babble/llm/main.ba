@@ -79,7 +79,6 @@ def writeStdout = fn io (s: string): void -> (
         io.stdout.write(text.encodeUtf8(s))
         io.stdout.flush()
     )
-    null
 )
 
 def writeStderr = fn io (s: string): void -> (
@@ -87,7 +86,6 @@ def writeStderr = fn io (s: string): void -> (
         io.stderr.write(text.encodeUtf8(s))
         io.stderr.flush()
     )
-    null
 )
 
 def formatTenths = fn (num: long, denom: long): string -> (
@@ -529,7 +527,6 @@ def main = fn io (): void -> (
                 kvCaches, 0, true
             )
         )
-        null
     ))
 )
 

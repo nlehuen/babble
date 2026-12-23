@@ -43,7 +43,6 @@ def stepSpecials = fn (
         specials.tick(level, player, rng, dmg, sfx)
         i += 1
     )
-    null
 )
 
 def triggerCross = fn (
@@ -57,7 +56,6 @@ def triggerCross = fn (
     def sfx = t.NullSoundSink()
     def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
     def _ = specials.crossLine(level, res, player, lineId, true, dmg, rng, sfx)
-    null
 )
 
 export def register = fn io (r: mut shared h.TestRunner): void -> (
@@ -110,7 +108,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         stepSpecials(lvlC, pC, spC, 60)
         h.assertNear(0.0, lvlC.sectors.get(1).ceilH, 0.5, "Close-only door finishes closing once clear")
         h.assertEqInt(0, spC.thinkerCount(), "Completed door thinker is pruned")
-        null
     ))
 
     r.run("close_30s_reopen_door_special_16", fn io (): void -> (
@@ -127,7 +124,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertNear(0.0, level.sectors.get(1).ceilH, 0.5, "Special 16 door closed")
         stepSpecials(level, player, specials, 1150)
         h.assertTrue(level.sectors.get(1).ceilH >= 120.0, "Special 16 door reopened after 30s, ceilH=" + level.sectors.get(1).ceilH)
-        null
     ))
 
     r.run("perpetual_lift_53_cycles_smoothly_without_teleport", fn io (): void -> (
@@ -242,7 +238,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertNear(8.0, lvlS.sectors.get(1).floorH, 0.5, "Stair step 1 at +8")
         h.assertNear(16.0, lvlS.sectors.get(2).floorH, 0.5, "Stair step 2 at +16")
         h.assertNear(24.0, lvlS.sectors.get(3).floorH, 0.5, "Stair step 3 at +24")
-        null
     ))
 
     r.run("crusher_damage_handler_and_circle_overlap", fn io (): void -> (
@@ -265,7 +260,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         stepSpecials(level, player, specials, 40)
         h.assertTrue(player.health < 100, "Crusher damages player whose circle overlaps crushing sector")
         h.assertFalse(level.mobjs.get(0).alive, "Crusher kills Zombieman inside crushing sector")
-        null
     ))
 
     r.run("teleporter_telefrag_and_monster_occupancy_check", fn io (): void -> (
@@ -284,7 +278,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         triggerCross(specials, level, res, player, 1)
         h.assertNear(400.0, player.x, 1.0, "Player teleported onto occupied destination")
         h.assertFalse(level.mobjs.get(1).alive, "Player telefragged occupying Zombieman")
-        null
     ))
 
     r.run("light_specials_dynamic_neighbor_and_switch_debounce", fn io (): void -> (
@@ -318,7 +311,5 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         triggerCross(sp17, lvl17, res17, p17, 1)
         h.assertEqInt(3, lvl17.sectors.get(1).special, "Special 17 activates strobing special 3")
         h.assertEqInt(48, lvl17.sectors.get(1).minNeighborLight, "Special 17 refreshes dynamic minNeighborLight to 48")
-        null
     ))
-    null
 )

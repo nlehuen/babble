@@ -25,16 +25,16 @@ export def Dictionary = record (
 )
 
 export def rawDictionary = fn (data: array of byte): Dictionary -> (
-    def copy = common.sliceBytes(data, 0, data.size())
+    def copy = data.copyOf(data.size())
     Dictionary(0, false, freeze(copy), null, null, null, null, null, 1, 4, 8)
 )
 
 export def dictionary = fn (data: array of byte): Dictionary -> (
     def size = data.size()
-    if size < 8 or common.readI32LE(data, 0) != common.DICT_MAGIC then (
+    if size < 8 or data.getI32LE(0) != common.DICT_MAGIC then (
         return rawDictionary(data)
     )
-    def dictId = common.readI32LE(data, 4)
+    def dictId = data.getI32LE(4)
     try (
         var pos = 8
         def huffRes = huff.readHuffTable(data, pos, size)
@@ -48,15 +48,15 @@ export def dictionary = fn (data: array of byte): Dictionary -> (
         if pos + 12 > size then (
             throw common.ZstdError(common.ZstdErrorKind.DICTIONARY_CORRUPT, "Truncated formatted dictionary repeat offsets", pos)
         )
-        def r1 = common.readI32LE(data, pos)
-        def r2 = common.readI32LE(data, pos + 4)
-        def r3 = common.readI32LE(data, pos + 8)
+        def r1 = data.getI32LE(pos)
+        def r2 = data.getI32LE(pos + 4)
+        def r3 = data.getI32LE(pos + 8)
         pos += 12
         def contentLen = size - pos
         if r1 <= 0 or r1 > contentLen or r2 <= 0 or r2 > contentLen or r3 <= 0 or r3 > contentLen then (
             throw common.ZstdError(common.ZstdErrorKind.DICTIONARY_CORRUPT, "Formatted dictionary repeat offsets out of range", pos - 12)
         )
-        def content = common.sliceBytes(data, pos, contentLen)
+        def content = data.sliceLen(pos, contentLen).toArray()
         Dictionary(
             dictId,
             true,

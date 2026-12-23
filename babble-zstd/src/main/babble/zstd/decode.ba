@@ -152,7 +152,6 @@ export def Decoder = class (
             if sz > common.MAX_BLOCK_SIZE then (sz = common.MAX_BLOCK_SIZE)
             this.blockInBuf = array of byte (sz)
         )
-        null
     )
 
     private def ensurePending = fn mut (needed: int): void -> (
@@ -163,7 +162,6 @@ export def Decoder = class (
             if sz > common.MAX_BLOCK_SIZE then (sz = common.MAX_BLOCK_SIZE)
             this.pendingBuf = array of byte (sz)
         )
-        null
     )
 
     private def ensureLitBuf = fn mut (needed: int): void -> (
@@ -174,7 +172,6 @@ export def Decoder = class (
             if sz > common.MAX_BLOCK_SIZE then (sz = common.MAX_BLOCK_SIZE)
             this.litBuf = array of byte (sz)
         )
-        null
     )
 
     def reset = fn mut (d: dict.Dictionary? = null): void -> (
@@ -199,7 +196,6 @@ export def Decoder = class (
         this.ringWindow.reset(0)
         this.blockState.reset(null)
         this.xxh.reset()
-        null
     )
 
     def hasPendingOutput = fn (): bool -> (
@@ -255,7 +251,6 @@ export def Decoder = class (
         this.hdrLen = 0
         this.hdrNeeded = 3
         this.state = common.DecoderState.BLOCK_HEADER
-        null
     )
 
     private def decodeStagedBlock = fn mut (): void -> (
@@ -265,7 +260,7 @@ export def Decoder = class (
                 decodedLen = this.blockSize
                 if decodedLen > 0 then (
                     this.ensurePending(decodedLen)
-                    common.copyBytes(this.blockInBuf, 0, this.pendingBuf, 0, decodedLen)
+                    this.blockInBuf.copyTo(this.pendingBuf, 0, 0, decodedLen)
                 )
             )
             case common.BlockType.RLE then (
@@ -338,7 +333,6 @@ export def Decoder = class (
             this.hdrNeeded = 3
             this.state = common.DecoderState.BLOCK_HEADER
         )
-        null
     )
 
     # Zero-allocation caller-buffered decompression step (BIP060-D5).
@@ -362,7 +356,7 @@ export def Decoder = class (
                 if dstRem == 0 then (break)
                 def pendRem = this.pendingEnd - this.pendingPos
                 def n = if dstRem < pendRem then (dstRem) else (pendRem)
-                common.copyBytes(this.pendingBuf, this.pendingPos, dst, dstOff + produced, n)
+                this.pendingBuf.copyTo(dst, dstOff + produced, this.pendingPos, n)
                 this.pendingPos += n
                 produced += n
                 if this.pendingPos < this.pendingEnd then (break)
@@ -381,13 +375,13 @@ export def Decoder = class (
                     if srcRem == 0 then (break)
                     def need = this.hdrNeeded - this.hdrLen
                     def take = if srcRem < need then (srcRem) else (need)
-                    common.copyBytes(src, srcOff + consumed, this.hdrBuf, this.hdrLen, take)
+                    src.copyTo(this.hdrBuf, this.hdrLen, srcOff + consumed, take)
                     consumed += take
                     this.hdrLen += take
                     if this.hdrLen < this.hdrNeeded then (break)
 
                     if this.hdrLen == 4 then (
-                        def magic = common.readI32LE(this.hdrBuf, 0)
+                        def magic = this.hdrBuf.getI32LE(0)
                         if magic & common.SKIPPABLE_MAGIC_MASK == common.SKIPPABLE_MAGIC_BASE then (
                             this.hdrNeeded = 8
                         ) else if magic == common.ZSTD_MAGIC then (
@@ -395,8 +389,8 @@ export def Decoder = class (
                         ) else (
                             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid Zstandard frame magic")
                         )
-                    ) else if this.hdrLen == 5 and common.readI32LE(this.hdrBuf, 0) == common.ZSTD_MAGIC then (
-                        def fhd = int(this.hdrBuf.get(4)) & 255
+                    ) else if this.hdrLen == 5 and this.hdrBuf.getI32LE(0) == common.ZSTD_MAGIC then (
+                        def fhd = this.hdrBuf.getU8(4)
                         if (fhd & 8) != 0 or (fhd & 16) != 0 then (
                             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved or unused frame header bit is set")
                         )
@@ -439,7 +433,7 @@ export def Decoder = class (
                     if srcRem == 0 then (break)
                     def need = 3 - this.hdrLen
                     def take = if srcRem < need then (srcRem) else (need)
-                    common.copyBytes(src, srcOff + consumed, this.hdrBuf, this.hdrLen, take)
+                    src.copyTo(this.hdrBuf, this.hdrLen, srcOff + consumed, take)
                     consumed += take
                     this.hdrLen += take
                     if this.hdrLen < 3 then (break)
@@ -485,7 +479,7 @@ export def Decoder = class (
                         if srcRem == 0 then (break)
                         def need = this.payloadNeeded - this.stageLen
                         def take = if srcRem < need then (srcRem) else (need)
-                        common.copyBytes(src, srcOff + consumed, this.blockInBuf, this.stageLen, take)
+                        src.copyTo(this.blockInBuf, this.stageLen, srcOff + consumed, take)
                         consumed += take
                         this.stageLen += take
                         if this.stageLen < this.payloadNeeded then (break)
@@ -496,12 +490,12 @@ export def Decoder = class (
                     if srcRem == 0 then (break)
                     def need = 4 - this.hdrLen
                     def take = if srcRem < need then (srcRem) else (need)
-                    common.copyBytes(src, srcOff + consumed, this.hdrBuf, this.hdrLen, take)
+                    src.copyTo(this.hdrBuf, this.hdrLen, srcOff + consumed, take)
                     consumed += take
                     this.hdrLen += take
                     if this.hdrLen < 4 then (break)
 
-                    def expected = common.readI32LE(this.hdrBuf, 0)
+                    def expected = this.hdrBuf.getI32LE(0)
                     def actual = this.xxh.digestLow32()
                     if expected != actual then (
                         throw common.ZstdError(common.ZstdErrorKind.CHECKSUM_MISMATCH, "Frame XXH64 checksum mismatch")

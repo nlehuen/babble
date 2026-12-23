@@ -88,7 +88,6 @@ export def ridgeFbm = fn (
 
 def addDelta = fn (heights: mut array of double, idx: int, delta: double): void -> (
     heights.set(idx, heights.get(idx) + delta)
-    null
 )
 
 # Deep inertial hydraulic droplet erosion state machine running in O(1) stack space (BIP024).
@@ -263,7 +262,6 @@ def addFacet = fn (
         matShore
     )
     world.add(rt.Triangle(a, b, c, mat))
-    null
 )
 
 export def buildList = fn (

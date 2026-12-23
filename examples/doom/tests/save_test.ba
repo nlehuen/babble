@@ -131,7 +131,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             k += 1
         )
         h.assertTrue(lvAfter.sectors.get(1).ceilH >= 120.0, "Restored door thinker completes opening")
-        null
     ))
 
     r.run("corrupt_and_adversarial_saves_fail_atomically", fn io (): void -> (
@@ -214,7 +213,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         badSecCnt.set(188, byte(99))
         host.setRawSlot(1, freeze(badSecCnt))
         h.assertFalse(g.quickload(1), "reject mismatched sector count")
-        null
     ))
 
     r.run("trailing_mobj_trimming_on_load", fn io (): void -> (
@@ -228,7 +226,5 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertEqInt(origCount + 2, g.level!.mobjs.size(), "2 extra mobjs spawned")
         h.assertTrue(save.applySave(baseSave, g.level!, g.player, g.specials, g.rng), "applySave succeeds")
         h.assertEqInt(origCount, g.level!.mobjs.size(), "trailing mobjs trimmed back to saved mobjCnt")
-        null
     ))
-    null
 )

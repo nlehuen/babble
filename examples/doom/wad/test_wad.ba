@@ -3,7 +3,7 @@
 # flats, weapon/monster/pickup sprites, HUD patches, DMX PCM SFX, and playable E1M1 & E1M2 maps
 # so selftest.wasm and headless Chrome CI smoke tests run completely offline with zero external WADs.
 
-def tables = import("../math/tables.ba")
+def math = import("std/math")
 
 def ByteBuf = class () (
     private var buf: mut array of byte = array of byte (1024)
@@ -17,73 +17,45 @@ def ByteBuf = class () (
         while cap < need do (
             cap = cap * 2
         )
-        def next = array of byte (cap)
-        var i = 0
-        while i < this.len do (
-            next.set(i, this.buf.get(i))
-            i += 1
-        )
-        this.buf = next
-        null
+        this.buf = this.buf.copyOf(cap)
     )
 
     def pushU8 = fn mut (v: int): void -> (
         this.grow(this.len + 1)
-        this.buf.set(this.len, tables.toByte(v))
+        this.buf.at(this.len) = byte.wrap(v)
         this.len += 1
-        null
     )
 
     def pushI16 = fn mut (v: int): void -> (
         this.grow(this.len + 2)
-        this.buf.set(this.len, tables.toByte(v))
-        this.buf.set(this.len + 1, tables.toByte(v >>> 8))
+        this.buf.setI16LE(this.len, v)
         this.len += 2
-        null
     )
 
     def pushI32 = fn mut (v: int): void -> (
         this.grow(this.len + 4)
-        this.buf.set(this.len, tables.toByte(v))
-        this.buf.set(this.len + 1, tables.toByte(v >>> 8))
-        this.buf.set(this.len + 2, tables.toByte(v >>> 16))
-        this.buf.set(this.len + 3, tables.toByte(v >>> 24))
+        this.buf.setI32LE(this.len, v)
         this.len += 4
-        null
     )
 
     def pushName8 = fn mut (name: string): void -> (
-        var i = 0
-        while i < 8 do (
+        for i in 0..<8 do (
             if i < name.length() then (
                 this.pushU8(int(name.charAt(i)))
             ) else (
                 this.pushU8(0)
             )
-            i += 1
         )
-        null
     )
 
     def pushBytes = fn mut (src: array of byte): void -> (
         this.grow(this.len + src.size())
-        var i = 0
-        while i < src.size() do (
-            this.buf.set(this.len + i, src.get(i))
-            i += 1
-        )
+        src.copyTo(this.buf, dstOff: this.len)
         this.len += src.size()
-        null
     )
 
     def toBytes = fn (): mut unique array of byte -> (
-        def out = array of byte (this.len)
-        var i = 0
-        while i < this.len do (
-            out.set(i, this.buf.get(i))
-            i += 1
-        )
-        out
+        this.buf.copyOf(this.len)
     )
 )
 
@@ -155,7 +127,7 @@ def makeFlat = fn (c1: int, c2: int): shared array of byte -> (
         var x = 0
         while x < 64 do (
             def c = if ((x >> 3) + (y >> 3)) % 2 == 0 then (c1) else (c2)
-            out.set(y * 64 + x, tables.toByte(c))
+            out.set(y * 64 + x, byte.wrap(c))
             x += 1
         )
         y += 1
@@ -209,15 +181,15 @@ def makePlaypal = fn (): shared array of byte -> (
             # Apply palette tints: 1..8 red pain, 9..12 gold pickup, 13 green radsuit
             if pal >= 1 and pal <= 8 then (
                 def f = pal * 22
-                r = tables.clampInt(r + f, 0, 255)
-                g = tables.clampInt(g - (f >> 1), 0, 255)
-                bl = tables.clampInt(bl - (f >> 1), 0, 255)
+                r = math.clamp(r + f, 0, 255)
+                g = math.clamp(g - (f >> 1), 0, 255)
+                bl = math.clamp(bl - (f >> 1), 0, 255)
             ) else if pal >= 9 and pal <= 12 then (
                 def f = (pal - 8) * 28
-                r = tables.clampInt(r + f, 0, 255)
-                g = tables.clampInt(g + ((f * 3) >> 2), 0, 255)
+                r = math.clamp(r + f, 0, 255)
+                g = math.clamp(g + ((f * 3) >> 2), 0, 255)
             ) else if pal == 13 then (
-                g = tables.clampInt(g + 56, 0, 255)
+                g = math.clamp(g + 56, 0, 255)
             )
             b.pushU8(r)
             b.pushU8(g)
@@ -242,7 +214,7 @@ def makeColormap = fn (): shared array of byte -> (
             ) else (
                 def grp = i & 224
                 def shade = i & 31
-                def dark = (shade * (32 - tables.clampInt(cm, 0, 31))) >> 5
+                def dark = (shade * (32 - math.clamp(cm, 0, 31))) >> 5
                 b.pushU8(grp | dark)
             )
             i += 1
@@ -262,7 +234,7 @@ def makeSfx = fn (freqDiv: int, samples: int): shared array of byte -> (
         def phase = (i // freqDiv) % 2
         def env = 100 - (i * 90) // samples
         def v = if phase == 0 then (128 + env) else (128 - env)
-        b.pushU8(tables.clampInt(v, 0, 255))
+        b.pushU8(math.clamp(v, 0, 255))
         i += 1
     )
     freeze(b.toBytes())
@@ -313,13 +285,11 @@ def pushThing = fn (things: mut ByteBuf, x: int, y: int, ang: int, kind: int): v
     things.pushI16(ang)
     things.pushI16(kind)
     things.pushI16(7)  # Easy + Medium + Hard
-    null
 )
 
 def pushV = fn (verts: mut ByteBuf, x: int, y: int): void -> (
     verts.pushI16(x)
     verts.pushI16(y)
-    null
 )
 
 def addSide = fn (sides: mut ByteBuf, id: int, upper: string, lower: string, mid: string, sector: int): int -> (
@@ -349,7 +319,6 @@ def addLine = fn (
     lines.pushI16(tag)
     lines.pushI16(rSide)
     lines.pushI16(lSide)
-    null
 )
 
 def pushSeg = fn (segs: mut ByteBuf, v1: int, v2: int, ang: int, lineIdx: int, side: int): void -> (
@@ -359,7 +328,6 @@ def pushSeg = fn (segs: mut ByteBuf, v1: int, v2: int, ang: int, lineIdx: int, s
     segs.pushI16(lineIdx)
     segs.pushI16(side)
     segs.pushI16(0)
-    null
 )
 
 def pushNode = fn (
@@ -393,7 +361,6 @@ def pushNode = fn (
     nodes.pushI16(lRight)
     nodes.pushI16(rightChild)
     nodes.pushI16(leftChild)
-    null
 )
 
 def pushSector = fn (
@@ -413,7 +380,6 @@ def pushSector = fn (
     sectors.pushI16(light)
     sectors.pushI16(sp)
     sectors.pushI16(tag)
-    null
 )
 
 def addTex = fn (
@@ -432,7 +398,6 @@ def addTex = fn (
     texW.add(w)
     texH.add(h)
     lumps.add(LumpEntry(name, makePatch(w, h, 0, 0, c1, c2, border, false)))
-    null
 )
 
 def addSpr = fn (
@@ -445,7 +410,6 @@ def addSpr = fn (
     border: int
 ): void -> (
     lumps.add(LumpEntry(name, makePatch(w, h, w // 2, h, c1, c2, border, true)))
-    null
 )
 
 # Build a 3-sector playable map:
@@ -559,7 +523,6 @@ def addSyntheticMap = fn (lumps: mut list of LumpEntry, mapName: string): void -
     bmap.pushI16(0)
     bmap.pushI16(0)
     lumps.add(LumpEntry("BLOCKMAP", freeze(bmap.toBytes())))
-    null
 )
 
 # Build the complete synthetic IWAD byte array

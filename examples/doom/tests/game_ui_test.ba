@@ -122,7 +122,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         g8.level!.exitRequested = 1
         g8.tickOne()
         h.assertTrue(g8.screen == t.GameScreen.VICTORY, "E1M8 normal exit enters VICTORY")
-        null
     ))
 
     r.run("menu_edge_triggered_use_godmode_persist_and_resolution_toggle", fn io (): void -> (
@@ -175,7 +174,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         g.tickOne()
         g.handleKey(game.KEY_ENTER, false)
         h.assertEqInt(640, g.frame.width, "Menu resolution item toggles 320 -> 640")
-        null
     ))
 
     r.run("queued_f6_f9_clear_input_and_advance_ms_clamping", fn io (): void -> (
@@ -207,7 +205,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def tAfter = g.tickCount
         def _ = g.advanceMs(5)
         h.assertTrue(g.tickCount - tAfter <= 1, "No post-clamp catch-up burst")
-        null
     ))
 
     r.run("audio_queue_spatial_attenuation_and_stereo_pan", fn io (): void -> (
@@ -247,5 +244,4 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertEqInt(uploadsAfterFirst, host.uploaded.size(), "Repeated SFX reuses uploaded sfxId without re-uploading")
         null
     ))
-    null
 )

@@ -1,7 +1,6 @@
 # Clean-room Doom HUD, scaled status bar, Doomguy face, keys, and weapon overlay (BIP080-I4).
 
 def math = import("std/math")
-def tables = import("../math/tables.ba")
 def assets = import("../wad/assets.ba")
 def fb = import("../render/framebuffer.ba")
 def t = import("../play/types.ba")
@@ -11,11 +10,11 @@ def m = import("../play/map.ba")
 export def selectPaletteIndex = fn (player: t.Player, palCount: int): int -> (
     if palCount <= 1 then (return 0)
     if player.damageFlash > 0 then (
-        def p = tables.clampInt((player.damageFlash + 7) >> 3, 1, 8)
+        def p = math.clamp((player.damageFlash + 7) >> 3, 1, 8)
         if p < palCount then (return p)
     )
     if player.bonusFlash > 0 then (
-        def p = 8 + tables.clampInt((player.bonusFlash + 7) >> 3, 1, 4)
+        def p = 8 + math.clamp((player.bonusFlash + 7) >> 3, 1, 4)
         if p < palCount then (return p)
     )
     if player.radSuitTics > 0 and (player.radSuitTics > 128 or (player.radSuitTics & 8) != 0) then (
@@ -67,7 +66,6 @@ def drawBigNum = fn (
             frame.drawPatch320(mOpt, x, y, true, null)
         )
     )
-    null
 )
 
 # Draw right-aligned small yellow number (STYSNUM0..9)
@@ -79,7 +77,7 @@ def drawSmallNum = fn (
     y: int
 ): void -> (
     var x = rightX
-    var n = tables.clampInt(val, 0, 999)
+    var n = math.clamp(val, 0, 999)
     var digits = 0
     while digits == 0 or n > 0 do (
         def d = n % 10
@@ -95,7 +93,6 @@ def drawSmallNum = fn (
         )
         digits += 1
     )
-    null
 )
 
 def selectFacePatchName = fn (player: t.Player): string -> (
@@ -127,7 +124,7 @@ def selectWeaponFrame = fn (player: t.Player, tick: int): char -> (
         )
     ) else (
         def total = if player.weaponTotalTics > 0 then (player.weaponTotalTics) else (1)
-        def elapsed = tables.clampInt(total - player.weaponTics, 0, total)
+        def elapsed = math.clamp(total - player.weaponTics, 0, total)
         match player.curWeapon
             case t.WeaponKind.FIST then (
                 if elapsed < 4 then ('B') else if elapsed < 8 then ('C') else if elapsed < 12 then ('D') else if elapsed < 15 then ('C') else ('B')
@@ -171,7 +168,7 @@ def selectFlashPrefix = fn (w: t.WeaponKind): string -> (
 def selectFlashFrame = fn (player: t.Player): char -> (
     if player.dead or player.weaponState != 3 then (return ' ')
     def total = if player.weaponTotalTics > 0 then (player.weaponTotalTics) else (1)
-    def elapsed = tables.clampInt(total - player.weaponTics, 0, total)
+    def elapsed = math.clamp(total - player.weaponTics, 0, total)
     match player.curWeapon
         case t.WeaponKind.PISTOL then (
             if elapsed < 4 then ('A') else (' ')
@@ -256,7 +253,6 @@ export def renderWeapon = fn (
             )
         )
     )
-    null
 )
 
 # Draw the 32-pixel classic Doom status bar (scaled to 320x200 / 640x400) + top HUD message
@@ -308,8 +304,7 @@ export def renderStatusBar = fn (
     )
 
     # 5. Doomguy face (uses patch leftOffset/topOffset per classic Doom V_DrawPatch(143, 168))
-    var face = res.getPatch(selectFacePatchName(player))
-    if face == null then (face = res.getPatch("STFST01"))
+    def face = res.getPatch(selectFacePatchName(player)) otherwise res.getPatch("STFST01")
     if face != null then (
         frame.drawPatch320(face, 143, 168, true, null)
     )

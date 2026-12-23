@@ -25,17 +25,14 @@ def game = import("ui/game.ba")
 def WasmPlatform = class () implements game.HostPlatform (
     def presentFrame = fn mut shared io (pixels: array of byte, palette: array of byte, width: int, height: int): void -> (
         wasm.doom_host.presentFrame(pixels, palette, width, height)
-        null
     )
 
     def uploadSfx = fn mut shared io (sfxId: int, sampleRate: int, pcm: array of byte): void -> (
         wasm.doom_host.uploadSfx(sfxId, sampleRate, pcm)
-        null
     )
 
     def playSfx = fn mut shared io (sfxId: int, volume: int, pan: int): void -> (
         wasm.doom_host.playSfx(sfxId, volume, pan)
-        null
     )
 
     def saveSlot = fn mut shared io (slot: int, label: string, payload: array of byte): int -> (

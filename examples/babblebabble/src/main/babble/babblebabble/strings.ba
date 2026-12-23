@@ -16,10 +16,6 @@ export def LexError = record (
     )
 )
 
-export def isHexDigit = fn (c: char): bool -> (
-    text.isAsciiHexDigit(c)
-)
-
 export def hexValue = fn (c: char): int -> (
     if c >= '0' and c <= '9' then (
         int(c) - int('0')
@@ -225,7 +221,7 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
                 def check = if available < 2 then (available) else (2)
                 var k = 1
                 while k <= check do (
-                    if not isHexDigit(body.charAt(i + k)) then (
+                    if not text.isAsciiHexDigit(body.charAt(i + k)) then (
                         return "unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2)
                     )
                     k += 1
@@ -249,7 +245,7 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
                             closeBrace = j
                             break
                         )
-                        if not isHexDigit(ch) then (
+                        if not text.isAsciiHexDigit(ch) then (
                             return "unknown escape sequence: \\u{" + hexSnippet(body, openBrace + 1, 8)
                         )
                         j += 1
@@ -282,7 +278,7 @@ export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedA
                     def check = if available < 4 then (available) else (4)
                     var k = 1
                     while k <= check do (
-                        if not isHexDigit(body.charAt(i + k)) then (
+                        if not text.isAsciiHexDigit(body.charAt(i + k)) then (
                             return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1)
                         )
                         k += 1

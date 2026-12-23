@@ -156,7 +156,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         )
         h.assertTrue(sawSyncFlash, "BFG muzzleFlashTics activates in sync with elapsed==16 release")
         h.assertEqInt(100, player.health, "Close BFG detonation must not self-damage shooter")
-        null
     ))
 
     r.run("splash_damage_blocked_by_solid_wall_and_same_species_immunity", fn io (): void -> (
@@ -242,7 +241,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertEqInt(0, player.weaponTics, "dead clears weaponTics")
         h.assertEqInt(0, player.muzzleFlashTics, "dead clears muzzleFlashTics")
         h.assertTrue(player.weaponY > 0.0, "dead lowers weaponY")
-        null
     ))
 
     r.run("soundblock_01_bfs_and_ambush_permanent_latch", fn io (): void -> (
@@ -345,5 +343,4 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertNear(0.0, lvl8.sectors.get(1).floorH, 1.0, "E1M8 tag 666 floor lowered to lowest neighbor")
         null
     ))
-    null
 )

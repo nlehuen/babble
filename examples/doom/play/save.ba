@@ -2,7 +2,6 @@
 
 def math = import("std/math")
 def tables = import("../math/tables.ba")
-def wad = import("../wad/wad.ba")
 def t = import("types.ba")
 def m = import("map.ba")
 def spec = import("specials.ba")
@@ -132,41 +131,23 @@ def SaveWriter = class () (
         if need <= this.buf.size() then (return)
         var cap = this.buf.size()
         while cap < need do (cap = cap * 2)
-        def next = array of byte (cap)
-        var i = 0
-        while i < this.pos do (
-            next.set(i, this.buf.get(i))
-            i += 1
-        )
-        this.buf = next
-        null
+        this.buf = this.buf.copyOf(cap)
     )
 
     def putI32 = fn mut (v: int): void -> (
         this.grow(this.pos + 4)
-        this.buf.set(this.pos, tables.toByte(v))
-        this.buf.set(this.pos + 1, tables.toByte(v >>> 8))
-        this.buf.set(this.pos + 2, tables.toByte(v >>> 16))
-        this.buf.set(this.pos + 3, tables.toByte(v >>> 24))
+        this.buf.setI32LE(this.pos, v)
         this.pos += 4
-        null
     )
 
     def putF64 = fn mut (v: double): void -> (
-        def bits = math.doubleToRawBits(v)
-        this.putI32(int((bits << 32) >> 32))
-        this.putI32(int(bits >> 32))
-        null
+        this.grow(this.pos + 8)
+        this.buf.setF64LE(this.pos, v)
+        this.pos += 8
     )
 
     def toBytes = fn (): mut unique array of byte -> (
-        def out = array of byte (this.pos)
-        var i = 0
-        while i < this.pos do (
-            out.set(i, this.buf.get(i))
-            i += 1
-        )
-        out
+        this.buf.copyOf(this.pos)
     )
 )
 
@@ -185,16 +166,18 @@ def SaveReader = class (def data: array of byte) (
             this.failed = true
             return 0
         )
-        def v = wad.readI32(this.data, this.pos)
+        def v = this.data.getI32LE(this.pos)
         this.pos += 4
         v
     )
 
     def getF64 = fn mut (): double -> (
-        def lo = long(this.getI32()) & 0xFFFF_FFFFL
-        def hi = long(this.getI32()) & 0xFFFF_FFFFL
-        if this.failed then (return 0.0)
-        def v = math.bitsToDouble(lo | (hi << 32))
+        if this.failed or not this.hasBytes(8) then (
+            this.failed = true
+            return 0.0
+        )
+        def v = this.data.getF64LE(this.pos)
+        this.pos += 8
         if not isFiniteDouble(v) then (
             this.failed = true
             return 0.0
@@ -663,7 +646,7 @@ export def applySave = fn (
         def mDmg = r.getI32()
         def mTtl = r.getI32()
         def mTtlTot = r.getI32()
-        def frCode = tables.clampInt(r.getI32(), 32, 126)
+        def frCode = math.clamp(r.getI32(), 32, 126)
         def spr = unpackSprite4(r.getI32())
         if r.failed then (return false)
 
