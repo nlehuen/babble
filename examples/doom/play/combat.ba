@@ -80,26 +80,30 @@ def spawnPuff = fn (level: mut m.DoomMap, x: double, y: double, z: double, isBlo
 
 def deathSoundFor = fn (kind: t.MobjKind): string -> (
     match kind
-        case t.MobjKind.ZOMBIEMAN then ("DSPODTH1")
-        case t.MobjKind.SHOTGUN_GUY then ("DSPODTH2")
-        case t.MobjKind.IMP then ("DSBGDTH1")
-        case t.MobjKind.DEMON or t.MobjKind.SPECTRE then ("DSSGTDTH")
+        #@ keep-sorted:on
         case t.MobjKind.BARON then ("DSBRSDTH")
-        case t.MobjKind.LOST_SOUL then ("DSFIRXPL")
-        case t.MobjKind.CACODEMON then ("DSCACDTH")
         case t.MobjKind.BARREL then ("DSBAREXP")
+        case t.MobjKind.CACODEMON then ("DSCACDTH")
+        case t.MobjKind.DEMON or t.MobjKind.SPECTRE then ("DSSGTDTH")
+        case t.MobjKind.IMP then ("DSBGDTH1")
+        case t.MobjKind.LOST_SOUL then ("DSFIRXPL")
+        case t.MobjKind.SHOTGUN_GUY then ("DSPODTH2")
+        case t.MobjKind.ZOMBIEMAN then ("DSPODTH1")
+        #@ keep-sorted:off
         else ("DSPODTH1")
 )
 
 def sightSoundFor = fn (kind: t.MobjKind): string -> (
     match kind
-        case t.MobjKind.ZOMBIEMAN then ("DSPOSIT1")
-        case t.MobjKind.SHOTGUN_GUY then ("DSPOSIT2")
-        case t.MobjKind.IMP then ("DSBGSIT1")
-        case t.MobjKind.DEMON or t.MobjKind.SPECTRE then ("DSSGTSIT")
+        #@ keep-sorted:on
         case t.MobjKind.BARON then ("DSBRSSIT")
-        case t.MobjKind.LOST_SOUL then ("DSSKLATK")
         case t.MobjKind.CACODEMON then ("DSCACSIT")
+        case t.MobjKind.DEMON or t.MobjKind.SPECTRE then ("DSSGTSIT")
+        case t.MobjKind.IMP then ("DSBGSIT1")
+        case t.MobjKind.LOST_SOUL then ("DSSKLATK")
+        case t.MobjKind.SHOTGUN_GUY then ("DSPOSIT2")
+        case t.MobjKind.ZOMBIEMAN then ("DSPOSIT1")
+        #@ keep-sorted:off
         else ("DSPOSIT1")
 )
 
@@ -141,12 +145,14 @@ def deathStartFrameFor = fn (kind: t.MobjKind): char -> (
 
 def deathFrameFor = fn (kind: t.MobjKind): char -> (
     match kind
-        case t.MobjKind.ZOMBIEMAN or t.MobjKind.SHOTGUN_GUY then ('L')
-        case t.MobjKind.IMP then ('M')
-        case t.MobjKind.DEMON or t.MobjKind.SPECTRE then ('N')
+        #@ keep-sorted:on
         case t.MobjKind.BARON then ('O')
         case t.MobjKind.CACODEMON then ('L')
+        case t.MobjKind.DEMON or t.MobjKind.SPECTRE then ('N')
+        case t.MobjKind.IMP then ('M')
         case t.MobjKind.LOST_SOUL then ('K')
+        case t.MobjKind.ZOMBIEMAN or t.MobjKind.SHOTGUN_GUY then ('L')
+        #@ keep-sorted:off
         else ('H')
 )
 
@@ -586,13 +592,25 @@ def firePlayerWeapon = fn (
     player.weaponState = 3
 
     match w
-        case t.WeaponKind.FIST then (
-            player.weaponTics = 18
-            player.weaponTotalTics = 18
-            def base = ((rng.nextByte() % 10) + 1) * 2
-            def dmg = if player.berserk then (base * 10) else (base)
-            sfx.playSound("DSPUNCH", player.x, player.y, true)
-            fireHitscan(level, res, player, specials, player.x, player.y, oz, player.angle, 64.0, dmg, 0, skill, rng, sfx)
+        #@ keep-sorted:on
+        case t.WeaponKind.BFG then (
+            player.weaponTics = 36
+            player.weaponTotalTics = 36
+            player.muzzleFlashTics = 0
+            alertMonsters(level, player)
+            sfx.playSound("DSBFG", player.x, player.y, true)
+            def aim = autoAimTarget(level, player)
+            spawnProjectile(level, t.MobjKind.BFG_BALL, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 25.0, 100, "BFS1")
+        )
+        case t.WeaponKind.CHAINGUN then (
+            player.weaponTics = 4
+            player.weaponTotalTics = 4
+            player.muzzleFlashTics = 3
+            alertMonsters(level, player)
+            sfx.playSound("DSPISTOL", player.x, player.y, true)
+            def spread = if player.refire > 0 then ((rng.nextSignedByte() / 256.0) * 0.09) else (0.0)
+            def dmg = ((rng.nextByte() % 3) + 1) * 5
+            fireHitscan(level, res, player, specials, player.x, player.y, oz, player.angle + spread, 2048.0, dmg, 0, skill, rng, sfx)
         )
         case t.WeaponKind.CHAINSAW then (
             player.weaponTics = 8
@@ -601,6 +619,14 @@ def firePlayerWeapon = fn (
             sfx.playSound("DSSAWHIT", player.x, player.y, true)
             def spread = (rng.nextSignedByte() / 256.0) * 0.06
             fireHitscan(level, res, player, specials, player.x, player.y, oz, player.angle + spread, 68.0, dmg, 0, skill, rng, sfx)
+        )
+        case t.WeaponKind.FIST then (
+            player.weaponTics = 18
+            player.weaponTotalTics = 18
+            def base = ((rng.nextByte() % 10) + 1) * 2
+            def dmg = if player.berserk then (base * 10) else (base)
+            sfx.playSound("DSPUNCH", player.x, player.y, true)
+            fireHitscan(level, res, player, specials, player.x, player.y, oz, player.angle, 64.0, dmg, 0, skill, rng, sfx)
         )
         case t.WeaponKind.PISTOL then (
             player.weaponTics = 14
@@ -611,6 +637,24 @@ def firePlayerWeapon = fn (
             def spread = if player.refire > 0 then ((rng.nextSignedByte() / 256.0) * 0.08) else (0.0)
             def dmg = ((rng.nextByte() % 3) + 1) * 5
             fireHitscan(level, res, player, specials, player.x, player.y, oz, player.angle + spread, 2048.0, dmg, 0, skill, rng, sfx)
+        )
+        case t.WeaponKind.PLASMA then (
+            player.weaponTics = 4
+            player.weaponTotalTics = 4
+            player.muzzleFlashTics = 3
+            alertMonsters(level, player)
+            sfx.playSound("DSPLASMA", player.x, player.y, true)
+            def aim = autoAimTarget(level, player)
+            spawnProjectile(level, t.MobjKind.PLASMA_BALL, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 25.0, 20, "PLSS")
+        )
+        case t.WeaponKind.ROCKET then (
+            player.weaponTics = 20
+            player.weaponTotalTics = 20
+            player.muzzleFlashTics = 12
+            alertMonsters(level, player)
+            sfx.playSound("DSRLAUNC", player.x, player.y, true)
+            def aim = autoAimTarget(level, player)
+            spawnProjectile(level, t.MobjKind.ROCKET_PROJ, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 20.0, 20, "MISL")
         )
         case t.WeaponKind.SHOTGUN then (
             player.weaponTics = 34
@@ -626,43 +670,7 @@ def firePlayerWeapon = fn (
                 p += 1
             )
         )
-        case t.WeaponKind.CHAINGUN then (
-            player.weaponTics = 4
-            player.weaponTotalTics = 4
-            player.muzzleFlashTics = 3
-            alertMonsters(level, player)
-            sfx.playSound("DSPISTOL", player.x, player.y, true)
-            def spread = if player.refire > 0 then ((rng.nextSignedByte() / 256.0) * 0.09) else (0.0)
-            def dmg = ((rng.nextByte() % 3) + 1) * 5
-            fireHitscan(level, res, player, specials, player.x, player.y, oz, player.angle + spread, 2048.0, dmg, 0, skill, rng, sfx)
-        )
-        case t.WeaponKind.ROCKET then (
-            player.weaponTics = 20
-            player.weaponTotalTics = 20
-            player.muzzleFlashTics = 12
-            alertMonsters(level, player)
-            sfx.playSound("DSRLAUNC", player.x, player.y, true)
-            def aim = autoAimTarget(level, player)
-            spawnProjectile(level, t.MobjKind.ROCKET_PROJ, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 20.0, 20, "MISL")
-        )
-        case t.WeaponKind.PLASMA then (
-            player.weaponTics = 4
-            player.weaponTotalTics = 4
-            player.muzzleFlashTics = 3
-            alertMonsters(level, player)
-            sfx.playSound("DSPLASMA", player.x, player.y, true)
-            def aim = autoAimTarget(level, player)
-            spawnProjectile(level, t.MobjKind.PLASMA_BALL, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 25.0, 20, "PLSS")
-        )
-        case t.WeaponKind.BFG then (
-            player.weaponTics = 36
-            player.weaponTotalTics = 36
-            player.muzzleFlashTics = 0
-            alertMonsters(level, player)
-            sfx.playSound("DSBFG", player.x, player.y, true)
-            def aim = autoAimTarget(level, player)
-            spawnProjectile(level, t.MobjKind.BFG_BALL, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 25.0, 100, "BFS1")
-        )
+    #@ keep-sorted:off
     player.refire += 1
 )
 
@@ -1341,20 +1349,49 @@ def executeMonsterAttack = fn (
     def aim = obj.angle + invisJitter
 
     match obj.kind
-        case t.MobjKind.ZOMBIEMAN then (
-            sfx.playSound("DSPISTOL", obj.x, obj.y, false)
-            def spread = (rng.nextSignedByte() / 256.0) * 0.14
-            def dmg = ((rng.nextByte() % 5) + 1) * 3
-            fireHitscan(level, res, player, specials, obj.x, obj.y, oz, aim + spread, 2048.0, dmg, obj.id, skill, rng, sfx)
+        #@ keep-sorted:on
+        case t.MobjKind.BARON then (
+            def canMelee = dist <= obj.radius + t.PLAYER_RADIUS + 36.0 and math.abs(oz - tgtZ) <= 64.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ)
+            if canMelee then (
+                sfx.playSound("DSCLAW", obj.x, obj.y, false)
+                def dmg = ((rng.nextByte() % 8) + 1) * 10
+                if obj.targetId == 0 then (
+                    phys.damagePlayer(player, dmg, skill, sfx)
+                ) else (
+                    def tIdx = findMobjIdxById(level, obj.targetId)
+                    if tIdx >= 0 then (damageMobj(level, player, tIdx, dmg, obj.id, obj.x, obj.y, skill, rng, sfx))
+                )
+            ) else (
+                sfx.playSound("DSFIRSHT", obj.x, obj.y, false)
+                spawnProjectile(level, t.MobjKind.BARON_BALL, obj.id, obj.kind, obj.x, obj.y, oz + 8.0, aim, tgtZ, dist, 15.0, 8, "BAL7")
+            )
         )
-        case t.MobjKind.SHOTGUN_GUY then (
-            sfx.playSound("DSSHOTGN", obj.x, obj.y, false)
-            var p = 0
-            while p < 3 do (
-                def spread = (rng.nextSignedByte() / 256.0) * 0.16
-                def dmg = ((rng.nextByte() % 5) + 1) * 3
-                fireHitscan(level, res, player, specials, obj.x, obj.y, oz, aim + spread, 2048.0, dmg, obj.id, skill, rng, sfx)
-                p += 1
+        case t.MobjKind.CACODEMON then (
+            def canMelee = dist <= obj.radius + t.PLAYER_RADIUS + 32.0 and math.abs(oz - tgtZ) <= 64.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ)
+            if canMelee then (
+                sfx.playSound("DSCLAW", obj.x, obj.y, false)
+                def dmg = ((rng.nextByte() % 6) + 1) * 10
+                if obj.targetId == 0 then (
+                    phys.damagePlayer(player, dmg, skill, sfx)
+                ) else (
+                    def tIdx = findMobjIdxById(level, obj.targetId)
+                    if tIdx >= 0 then (damageMobj(level, player, tIdx, dmg, obj.id, obj.x, obj.y, skill, rng, sfx))
+                )
+            ) else (
+                sfx.playSound("DSFIRSHT", obj.x, obj.y, false)
+                spawnProjectile(level, t.MobjKind.CACO_BALL, obj.id, obj.kind, obj.x, obj.y, oz, aim, tgtZ, dist, 10.0, 5, "BAL2")
+            )
+        )
+        case t.MobjKind.DEMON then (
+            if dist <= obj.radius + t.PLAYER_RADIUS + 34.0 and math.abs(oz - tgtZ) <= 56.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ) then (
+                sfx.playSound("DSSGTATK", obj.x, obj.y, false)
+                def dmg = ((rng.nextByte() % 10) + 1) * 4
+                if obj.targetId == 0 then (
+                    phys.damagePlayer(player, dmg, skill, sfx)
+                ) else (
+                    def tIdx = findMobjIdxById(level, obj.targetId)
+                    if tIdx >= 0 then (damageMobj(level, player, tIdx, dmg, obj.id, obj.x, obj.y, skill, rng, sfx))
+                )
             )
         )
         case t.MobjKind.IMP then (
@@ -1373,16 +1410,20 @@ def executeMonsterAttack = fn (
                 spawnProjectile(level, t.MobjKind.IMP_BALL, obj.id, obj.kind, obj.x, obj.y, oz, aim, tgtZ, dist, 10.0, 3, "BAL1")
             )
         )
-        case t.MobjKind.DEMON then (
-            if dist <= obj.radius + t.PLAYER_RADIUS + 34.0 and math.abs(oz - tgtZ) <= 56.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ) then (
-                sfx.playSound("DSSGTATK", obj.x, obj.y, false)
-                def dmg = ((rng.nextByte() % 10) + 1) * 4
-                if obj.targetId == 0 then (
-                    phys.damagePlayer(player, dmg, skill, sfx)
-                ) else (
-                    def tIdx = findMobjIdxById(level, obj.targetId)
-                    if tIdx >= 0 then (damageMobj(level, player, tIdx, dmg, obj.id, obj.x, obj.y, skill, rng, sfx))
-                )
+        case t.MobjKind.LOST_SOUL then (
+            sfx.playSound("DSSKLATK", obj.x, obj.y, false)
+            obj.vx = math.cos(aim) * 16.0
+            obj.vy = math.sin(aim) * 16.0
+            obj.skullFly = true
+        )
+        case t.MobjKind.SHOTGUN_GUY then (
+            sfx.playSound("DSSHOTGN", obj.x, obj.y, false)
+            var p = 0
+            while p < 3 do (
+                def spread = (rng.nextSignedByte() / 256.0) * 0.16
+                def dmg = ((rng.nextByte() % 5) + 1) * 3
+                fireHitscan(level, res, player, specials, obj.x, obj.y, oz, aim + spread, 2048.0, dmg, obj.id, skill, rng, sfx)
+                p += 1
             )
         )
         case t.MobjKind.SPECTRE then (
@@ -1397,43 +1438,12 @@ def executeMonsterAttack = fn (
                 )
             )
         )
-        case t.MobjKind.BARON then (
-            def canMelee = dist <= obj.radius + t.PLAYER_RADIUS + 36.0 and math.abs(oz - tgtZ) <= 64.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ)
-            if canMelee then (
-                sfx.playSound("DSCLAW", obj.x, obj.y, false)
-                def dmg = ((rng.nextByte() % 8) + 1) * 10
-                if obj.targetId == 0 then (
-                    phys.damagePlayer(player, dmg, skill, sfx)
-                ) else (
-                    def tIdx = findMobjIdxById(level, obj.targetId)
-                    if tIdx >= 0 then (damageMobj(level, player, tIdx, dmg, obj.id, obj.x, obj.y, skill, rng, sfx))
-                )
-            ) else (
-                sfx.playSound("DSFIRSHT", obj.x, obj.y, false)
-                spawnProjectile(level, t.MobjKind.BARON_BALL, obj.id, obj.kind, obj.x, obj.y, oz + 8.0, aim, tgtZ, dist, 15.0, 8, "BAL7")
-            )
+        case t.MobjKind.ZOMBIEMAN then (
+            sfx.playSound("DSPISTOL", obj.x, obj.y, false)
+            def spread = (rng.nextSignedByte() / 256.0) * 0.14
+            def dmg = ((rng.nextByte() % 5) + 1) * 3
+            fireHitscan(level, res, player, specials, obj.x, obj.y, oz, aim + spread, 2048.0, dmg, obj.id, skill, rng, sfx)
         )
-        case t.MobjKind.LOST_SOUL then (
-            sfx.playSound("DSSKLATK", obj.x, obj.y, false)
-            obj.vx = math.cos(aim) * 16.0
-            obj.vy = math.sin(aim) * 16.0
-            obj.skullFly = true
-        )
-        case t.MobjKind.CACODEMON then (
-            def canMelee = dist <= obj.radius + t.PLAYER_RADIUS + 32.0 and math.abs(oz - tgtZ) <= 64.0 and level.checkSight(obj.x, obj.y, oz, tgtX, tgtY, tgtZ)
-            if canMelee then (
-                sfx.playSound("DSCLAW", obj.x, obj.y, false)
-                def dmg = ((rng.nextByte() % 6) + 1) * 10
-                if obj.targetId == 0 then (
-                    phys.damagePlayer(player, dmg, skill, sfx)
-                ) else (
-                    def tIdx = findMobjIdxById(level, obj.targetId)
-                    if tIdx >= 0 then (damageMobj(level, player, tIdx, dmg, obj.id, obj.x, obj.y, skill, rng, sfx))
-                )
-            ) else (
-                sfx.playSound("DSFIRSHT", obj.x, obj.y, false)
-                spawnProjectile(level, t.MobjKind.CACO_BALL, obj.id, obj.kind, obj.x, obj.y, oz, aim, tgtZ, dist, 10.0, 5, "BAL2")
-            )
-        )
+        #@ keep-sorted:off
         else (null)
 )

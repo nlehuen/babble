@@ -10,12 +10,14 @@
     boundary via `axiom wasm.doom_host.*` using WasmGC packed byte-array transfers (`BIP073`).
 #)
 
+#@ keep-sorted:on
 axiom wasm.doom_host.getWadBytes: fn io (): mut unique (array of byte)?
-axiom wasm.doom_host.presentFrame: fn io nothrow (pixels: array of byte, palette: array of byte, width: int, height: int): void
-axiom wasm.doom_host.uploadSfx: fn io nothrow (sfxId: int, sampleRate: int, pcm: array of byte): void
-axiom wasm.doom_host.playSfx: fn io nothrow (sfxId: int, volume: int, pan: int): void
-axiom wasm.doom_host.saveSlot: fn io (slot: int, label: string, payload: array of byte): int
 axiom wasm.doom_host.loadSlot: fn io (slot: int): mut unique (array of byte)?
+axiom wasm.doom_host.playSfx: fn io nothrow (sfxId: int, volume: int, pan: int): void
+axiom wasm.doom_host.presentFrame: fn io nothrow (pixels: array of byte, palette: array of byte, width: int, height: int): void
+axiom wasm.doom_host.saveSlot: fn io (slot: int, label: string, payload: array of byte): int
+axiom wasm.doom_host.uploadSfx: fn io nothrow (sfxId: int, sampleRate: int, pcm: array of byte): void
+#@ keep-sorted:off
 
 def wad = import("wad/wad.ba")
 def assets = import("wad/assets.ba")

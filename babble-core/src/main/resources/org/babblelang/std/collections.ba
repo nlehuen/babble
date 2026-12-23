@@ -24,34 +24,38 @@ export def treeSet of T = fn (cmp: shared (fn (T, T): int)? = null): mut unique 
 export def treeMap of (K, V) = fn (cmp: shared (fn (K, K): int)? = null): mut unique colTree.TreeMap of (K, V) -> (colTree.TreeMap(cmp))
 
 # Richer portable structures
-export def Deque = colExtra.Deque
-export def PriorityQueue = colExtra.PriorityQueue
+#@ keep-sorted:on
 export def BitSet = colExtra.BitSet
-export def LruCache = colExtra.LruCache
-export def IntBuf = colExtra.IntBuf
-export def ShortBuf = colExtra.ShortBuf
-export def HandleTable = colExtra.HandleTable
-export def Trie = colTrie.Trie
-export def MutableTrie = colTrie.MutableTrie
 export def DaTrie = colTrie.DaTrie
+export def Deque = colExtra.Deque
+export def HandleTable = colExtra.HandleTable
+export def IntBuf = colExtra.IntBuf
+export def LruCache = colExtra.LruCache
+export def MutableTrie = colTrie.MutableTrie
+export def PriorityQueue = colExtra.PriorityQueue
+export def ShortBuf = colExtra.ShortBuf
+export def Trie = colTrie.Trie
 export def trie = colTrie.trie
 export def trieFrom = colTrie.trieFrom
+#@ keep-sorted:off
 
 # Collection & array algorithms
-export def sort = colAlgos.sort
-export def sortBy = colAlgos.sortBy
-export def sortArray = colAlgos.sortArray
-export def sortArrayRange = colAlgos.sortArrayRange
-export def sortArrayBy = colAlgos.sortArrayBy
+#@ keep-sorted:on
 export def binarySearch = colAlgos.binarySearch
-export def reverse = colAlgos.reverse
-export def swap = colAlgos.swap
-export def fill = colAlgos.fill
-export def copyOf = colAlgos.copyOf
-export def getOrPut = colAlgos.getOrPut
 export def copyMap = colAlgos.copyMap
-export def mergeMaps = colAlgos.mergeMaps
-export def retainIf = colAlgos.retainIf
-export def truncate = colAlgos.truncate
-export def pop = colAlgos.pop
+export def copyOf = colAlgos.copyOf
+export def fill = colAlgos.fill
+export def getOrPut = colAlgos.getOrPut
 export def last = colAlgos.last
+export def mergeMaps = colAlgos.mergeMaps
+export def pop = colAlgos.pop
+export def retainIf = colAlgos.retainIf
+export def reverse = colAlgos.reverse
+export def sort = colAlgos.sort
+export def sortArray = colAlgos.sortArray
+export def sortArrayBy = colAlgos.sortArrayBy
+export def sortArrayRange = colAlgos.sortArrayRange
+export def sortBy = colAlgos.sortBy
+export def swap = colAlgos.swap
+export def truncate = colAlgos.truncate
+#@ keep-sorted:off

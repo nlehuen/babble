@@ -76,65 +76,71 @@ export def OP_USHR: int = 18
 
 export def binOpCode = fn (op: string): int -> (
     match op
+        #@ keep-sorted:on
+        case "!=" then (OP_NE)
+        case "%" then (OP_MOD)
+        case "&" then (OP_BAND)
+        case "*" then (OP_MUL)
         case "+" then (OP_ADD)
         case "-" then (OP_SUB)
-        case "*" then (OP_MUL)
         case "/" then (OP_DIV)
         case "//" then (OP_FDIV)
-        case "%" then (OP_MOD)
-        case "==" then (OP_EQ)
-        case "!=" then (OP_NE)
         case "<" then (OP_LT)
+        case "<<" then (OP_SHL)
         case "<=" then (OP_LE)
+        case "==" then (OP_EQ)
         case ">" then (OP_GT)
         case ">=" then (OP_GE)
-        case "&" then (OP_BAND)
-        case "|" then (OP_BOR)
-        case "^" then (OP_BXOR)
-        case "<<" then (OP_SHL)
         case ">>" then (OP_SHR)
         case ">>>" then (OP_USHR)
+        case "^" then (OP_BXOR)
+        case "|" then (OP_BOR)
+        #@ keep-sorted:off
         else (OP_NONE)
 )
 
 export def assignBaseOpCode = fn (op: string): int -> (
     match op
-        case "=" then (0)
-        case "+=" then (OP_ADD)
-        case "-=" then (OP_SUB)
-        case "*=" then (OP_MUL)
-        case "/=" then (OP_DIV)
-        case "//=" then (OP_FDIV)
+        #@ keep-sorted:on
         case "%=" then (OP_MOD)
         case "&=" then (OP_BAND)
-        case "|=" then (OP_BOR)
-        case "^=" then (OP_BXOR)
+        case "*=" then (OP_MUL)
+        case "+=" then (OP_ADD)
+        case "-=" then (OP_SUB)
+        case "//=" then (OP_FDIV)
+        case "/=" then (OP_DIV)
         case "<<=" then (OP_SHL)
+        case "=" then (0)
         case ">>=" then (OP_SHR)
         case ">>>=" then (OP_USHR)
+        case "^=" then (OP_BXOR)
+        case "|=" then (OP_BOR)
+        #@ keep-sorted:off
         else (-1)
 )
 
 export def opCodeToStr = fn (code: int): string -> (
     match code
+        #@ keep-sorted:on
         case OP_ADD then ("+")
-        case OP_SUB then ("-")
-        case OP_MUL then ("*")
-        case OP_DIV then ("/")
-        case OP_FDIV then ("//")
-        case OP_MOD then ("%")
-        case OP_EQ then ("==")
-        case OP_NE then ("!=")
-        case OP_LT then ("<")
-        case OP_LE then ("<=")
-        case OP_GT then (">")
-        case OP_GE then (">=")
         case OP_BAND then ("&")
         case OP_BOR then ("|")
         case OP_BXOR then ("^")
+        case OP_DIV then ("/")
+        case OP_EQ then ("==")
+        case OP_FDIV then ("//")
+        case OP_GE then (">=")
+        case OP_GT then (">")
+        case OP_LE then ("<=")
+        case OP_LT then ("<")
+        case OP_MOD then ("%")
+        case OP_MUL then ("*")
+        case OP_NE then ("!=")
         case OP_SHL then ("<<")
         case OP_SHR then (">>")
+        case OP_SUB then ("-")
         case OP_USHR then (">>>")
+        #@ keep-sorted:off
         else ("?")
 )
 
@@ -152,17 +158,19 @@ export def BK_BFLOAT16: int = 9
 
 export def classifyBuiltinType = fn (name: string): int -> (
     match name
-        case "byte" then (BK_BYTE)
-        case "short" then (BK_SHORT)
-        case "int" then (BK_INT)
-        case "long" then (BK_LONG)
-        case "float16" then (BK_FLOAT16)
+        #@ keep-sorted:on
         case "bfloat16" then (BK_BFLOAT16)
-        case "float" then (BK_FLOAT)
-        case "double" then (BK_DOUBLE)
         case "bool" or "char" or "string" or "any" or "null" or "void" or "nothing" or "list" or
         "set" or "sortedset" or "map" or "sortedmap" or "entry" or "tuple" or "range" or
         "exception" or "array" then (BK_OTHER_BUILTIN)
+        case "byte" then (BK_BYTE)
+        case "double" then (BK_DOUBLE)
+        case "float" then (BK_FLOAT)
+        case "float16" then (BK_FLOAT16)
+        case "int" then (BK_INT)
+        case "long" then (BK_LONG)
+        case "short" then (BK_SHORT)
+        #@ keep-sorted:off
         else (BK_USER)
 )
 

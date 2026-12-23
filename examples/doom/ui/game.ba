@@ -268,32 +268,7 @@ export def DoomGame = class (
 
     def handleKey = fn mut shared io (keyCode: int, pressed: bool): void -> (
         match keyCode
-            case KEY_UP then (
-                this.input.forward = pressed
-                if pressed then (this.input.menuUp = true)
-            )
-            case KEY_DOWN then (
-                this.input.backward = pressed
-                if pressed then (this.input.menuDown = true)
-            )
-            case KEY_LEFT then (this.input.turnLeft = pressed)
-            case KEY_RIGHT then (this.input.turnRight = pressed)
-            case KEY_STRAFE_L then (this.input.strafeLeft = pressed)
-            case KEY_STRAFE_R then (this.input.strafeRight = pressed)
-            case KEY_FIRE then (this.input.fire = pressed)
-            case KEY_USE then (
-                this.input.use = pressed
-                if pressed then (this.input.usePressed = true)
-            )
-            case KEY_RUN then (this.input.run = pressed)
-            case KEY_TAB then (if pressed then (this.input.automapToggle = true))
-            case KEY_ESC then (if pressed then (this.input.menuToggle = true))
-            case KEY_ENTER then (if pressed then (this.input.menuEnter = true))
-            case KEY_BACKSPACE then (if pressed then (this.input.menuBack = true))
-            case KEY_PLUS then (if pressed then (this.input.mapZoomIn = true))
-            case KEY_MINUS then (if pressed then (this.input.mapZoomOut = true))
-            case KEY_F6 then (if pressed then (this.input.quicksaveReq = true))
-            case KEY_F9 then (if pressed then (this.input.quickloadReq = true))
+            #@ keep-sorted:on
             case KEY_1 then (if pressed then (this.input.weaponRequest = 1))
             case KEY_2 then (if pressed then (this.input.weaponRequest = 2))
             case KEY_3 then (if pressed then (this.input.weaponRequest = 3))
@@ -301,6 +276,33 @@ export def DoomGame = class (
             case KEY_5 then (if pressed then (this.input.weaponRequest = 5))
             case KEY_6 then (if pressed then (this.input.weaponRequest = 6))
             case KEY_7 then (if pressed then (this.input.weaponRequest = 7))
+            case KEY_BACKSPACE then (if pressed then (this.input.menuBack = true))
+            case KEY_DOWN then (
+                this.input.backward = pressed
+                if pressed then (this.input.menuDown = true)
+            )
+            case KEY_ENTER then (if pressed then (this.input.menuEnter = true))
+            case KEY_ESC then (if pressed then (this.input.menuToggle = true))
+            case KEY_F6 then (if pressed then (this.input.quicksaveReq = true))
+            case KEY_F9 then (if pressed then (this.input.quickloadReq = true))
+            case KEY_FIRE then (this.input.fire = pressed)
+            case KEY_LEFT then (this.input.turnLeft = pressed)
+            case KEY_MINUS then (if pressed then (this.input.mapZoomOut = true))
+            case KEY_PLUS then (if pressed then (this.input.mapZoomIn = true))
+            case KEY_RIGHT then (this.input.turnRight = pressed)
+            case KEY_RUN then (this.input.run = pressed)
+            case KEY_STRAFE_L then (this.input.strafeLeft = pressed)
+            case KEY_STRAFE_R then (this.input.strafeRight = pressed)
+            case KEY_TAB then (if pressed then (this.input.automapToggle = true))
+            case KEY_UP then (
+                this.input.forward = pressed
+                if pressed then (this.input.menuUp = true)
+            )
+            case KEY_USE then (
+                this.input.use = pressed
+                if pressed then (this.input.usePressed = true)
+            )
+            #@ keep-sorted:off
             else (null)
     )
 

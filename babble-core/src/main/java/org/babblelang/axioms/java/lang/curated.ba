@@ -7,10 +7,12 @@ axiom java.lang.Byte: class notnull (
 )
 
 axiom java.lang.CharSequence: class notnull (
+    #@ keep-sorted:on
     def charAt: fn shared (index: int): char
     def isEmpty: fn shared (): bool
     def length: fn shared (): int
     def subSequence: fn shared (start: int, end: int): java.lang.CharSequence!
+    #@ keep-sorted:off
 )
 
 axiom java.lang.Character: class notnull static (
@@ -26,10 +28,12 @@ axiom java.lang.CharacterData: class (
 # desiredAssertionStatus is what javac's $assertionsDisabled initializer calls; the class loader's
 # assertion settings can change until then, hence volatile (BIP054-I1).
 axiom java.lang.Class of T: class (
+    #@ keep-sorted:on
     def desiredAssertionStatus: fn volatile nothrow (): bool
     def getCanonicalName: fn nothrow (): string?
     def getName: fn nothrow (): string!
     def getSimpleName: fn nothrow (): string!
+    #@ keep-sorted:off
 ) static (
     def forName: fn ... (className: string!): java.lang.Class! of any?
     def forName: fn ... (name: string!, initialize: bool, loader: java.lang.ClassLoader?): java.lang.Class! of any?
@@ -90,6 +94,7 @@ axiom java.lang.Long: class notnull static (
 )
 
 axiom java.lang.Math: class static (
+    #@ keep-sorted:on
     def IEEEremainder: fn nothrow
     def abs: fn nothrow idempotent foldable
     def acos: fn nothrow foldable
@@ -126,6 +131,7 @@ axiom java.lang.Math: class static (
     def toDegrees: fn nothrow foldable
     def toRadians: fn nothrow foldable
     def ulp: fn nothrow
+    #@ keep-sorted:off
 )
 
 axiom java.lang.Object: class exact (
@@ -153,6 +159,7 @@ axiom java.lang.Short: class notnull (
 )
 
 axiom java.lang.StrictMath: class static (
+    #@ keep-sorted:on
     def IEEEremainder: fn nothrow
     def acos: fn nothrow foldable
     def asin: fn nothrow foldable
@@ -173,6 +180,7 @@ axiom java.lang.StrictMath: class static (
     def sqrt: fn nothrow foldable
     def tan: fn nothrow foldable
     def tanh: fn nothrow foldable
+    #@ keep-sorted:off
 )
 
 axiom java.lang.String: class notnull (
@@ -257,10 +265,12 @@ axiom java.lang.Thread: class (
 # A program cannot observe that, so these keep the effects inferred without it (as on JDK 21); new(cause) stays
 # inferred, since it calls cause.toString().
 axiom java.lang.Throwable: class (
+    #@ keep-sorted:on
     def fillInStackTrace: fn mut nothrow (): java.lang.Throwable!
     def getCause: fn nothrow (): java.lang.Throwable?
     def getStackTrace: fn volatile nothrow (): array! of java.lang.StackTraceElement!
     def getSuppressed: fn nothrow (): array! of java.lang.Throwable!
+    #@ keep-sorted:off
 ) static (
     def new: fn nothrow fresh ()
     def new: fn nothrow (message: shared string?)

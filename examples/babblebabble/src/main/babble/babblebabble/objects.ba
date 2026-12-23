@@ -125,39 +125,8 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             return inScalarBounds(bounds, scalarAsLong(v))
         )
         match t.name
+            #@ keep-sorted:on
             case "any" then (return true)
-            case "null" or "void" or "nothing" then (return false)
-            case "byte" then (return v is vals.ByteVal)
-            case "short" then (return v is vals.ShortVal)
-            case "int" then (return v is vals.IntVal)
-            case "long" then (return v is vals.LongVal)
-            case "float16" then (return v is vals.Float16Val)
-            case "bfloat16" then (return v is vals.BFloat16Val)
-            case "float" then (return v is vals.FloatVal)
-            case "double" then (return v is vals.DoubleVal)
-            case "bool" then (return v is vals.BoolVal)
-            case "char" then (return v is vals.CharVal)
-            case "string" then (return v is vals.StringVal)
-            case "list" then (return v is vals.ListVal)
-            case "set" then (return v is vals.SetVal)
-            case "sortedset" then (return v is vals.SetVal and v.isSorted)
-            case "map" then (return v is vals.MapVal)
-            case "sortedmap" then (return v is vals.MapVal and v.isSorted)
-            case "entry" then (return v is vals.EntryVal)
-            case "tuple" then (
-                if not (v is vals.TupleVal) then (return false)
-                if not t.hasTypeArgs then (return true)
-                def items = vals.tupleItems(v)
-                if items.size() != t.typeArgs.size() then (return false)
-                var ti = 0
-                while ti < items.size() do (
-                    if not checkType(items.get(ti), t.typeArgs.get(ti), env) then (return false)
-                    ti += 1
-                )
-                return true
-            )
-            case "range" then (return v is vals.RangeVal)
-            case "exception" then (return v is vals.ExceptionVal)
             case "array" then (
                 if not (v is vals.ArrayVal) then (return false)
                 if t.typeArgs.isEmpty() then (return true)
@@ -169,6 +138,23 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                 if v.elemTag == "any" and vals.arrayItems(v).isEmpty() then (return true)
                 return v.elemTag == expected.elemTag and v.nestedDims == expected.nestedDims
             )
+            case "bfloat16" then (return v is vals.BFloat16Val)
+            case "bool" then (return v is vals.BoolVal)
+            case "byte" then (return v is vals.ByteVal)
+            case "char" then (return v is vals.CharVal)
+            case "double" then (return v is vals.DoubleVal)
+            case "entry" then (return v is vals.EntryVal)
+            case "exception" then (return v is vals.ExceptionVal)
+            case "float" then (return v is vals.FloatVal)
+            case "float16" then (return v is vals.Float16Val)
+            case "int" then (return v is vals.IntVal)
+            case "list" then (return v is vals.ListVal)
+            case "long" then (return v is vals.LongVal)
+            case "map" then (return v is vals.MapVal)
+            case "null" or "void" or "nothing" then (return false)
+            case "range" then (return v is vals.RangeVal)
+            case "set" then (return v is vals.SetVal)
+            case "short" then (return v is vals.ShortVal)
             case "slice" then (
                 if not (v is vals.SliceVal) then (return false)
                 if t.typeArgs.isEmpty() then (return true)
@@ -181,6 +167,22 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                 if b.elemTag == "any" and vals.arrayItems(b).isEmpty() then (return true)
                 return b.elemTag == expected.elemTag and b.nestedDims == expected.nestedDims
             )
+            case "sortedmap" then (return v is vals.MapVal and v.isSorted)
+            case "sortedset" then (return v is vals.SetVal and v.isSorted)
+            case "string" then (return v is vals.StringVal)
+            case "tuple" then (
+                if not (v is vals.TupleVal) then (return false)
+                if not t.hasTypeArgs then (return true)
+                def items = vals.tupleItems(v)
+                if items.size() != t.typeArgs.size() then (return false)
+                var ti = 0
+                while ti < items.size() do (
+                    if not checkType(items.get(ti), t.typeArgs.get(ti), env) then (return false)
+                    ti += 1
+                )
+                return true
+            )
+            #@ keep-sorted:off
             else (
                 def resolved = resolveNamedType(t.name, env)
                 if resolved == null then (

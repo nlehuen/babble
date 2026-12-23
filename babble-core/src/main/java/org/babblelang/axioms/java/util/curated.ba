@@ -103,10 +103,12 @@ axiom java.util.Comparator of T: class notnull (
 )
 
 axiom java.util.Deque of E: class notnull (
+    #@ keep-sorted:on
     def peekFirst: fn (): E?
     def peekLast: fn (): E?
     def pollFirst: fn mut (): E?
     def pollLast: fn mut (): E?
+    #@ keep-sorted:off
 )
 
 # String.format / String.formatted are curated volatile (hermetic) and invoke Formattable.formatTo,
@@ -246,15 +248,18 @@ axiom java.util.Map of (K, V): class notnull send (
 # getKey and getValue are not nothrow: an IdentityHashMap or EnumMap entry throws
 # IllegalStateException once removed (BIP032 J2)
 axiom java.util.Map.Entry of (K, V): class notnull send sync (
+    #@ keep-sorted:on
     def equals: fn (o: any?): bool
     def getKey: fn (): K
     def getValue: fn (): V
     def hashCode: fn (): int
     def setValue: fn mut shallow (value: shared V): V
     def toString: fn (): string!
+    #@ keep-sorted:off
 )
 
 axiom java.util.NavigableMap of (K, V): class notnull (
+    #@ keep-sorted:on
     def ceilingEntry: fn ... (key: K): java.util.Map.Entry? of (K, V)
     def ceilingKey: fn ... (key: K): K?
     def descendingMap: fn nothrow view (): java.util.NavigableMap! of (K, V)
@@ -271,9 +276,11 @@ axiom java.util.NavigableMap of (K, V): class notnull (
     def pollLastEntry: fn ...: java.util.Map.Entry? of (K, V)
     def subMap: fn view (fromKey: K, fromInclusive: bool, toKey: K, toInclusive: bool): java.util.NavigableMap! of (K, V)
     def tailMap: fn view (fromKey: K, inclusive: bool): java.util.NavigableMap! of (K, V)
+    #@ keep-sorted:off
 )
 
 axiom java.util.NavigableSet of E: class notnull (
+    #@ keep-sorted:on
     def ceiling: fn ... (e: E): E?
     def descendingSet: fn nothrow view (): java.util.NavigableSet! of E
     def floor: fn ... (e: E): E?
@@ -284,6 +291,7 @@ axiom java.util.NavigableSet of E: class notnull (
     def pollLast: fn ...: E?
     def subSet: fn view (fromElement: E, fromInclusive: bool, toElement: E, toInclusive: bool): java.util.NavigableSet! of E
     def tailSet: fn view (fromElement: E, inclusive: bool): java.util.NavigableSet! of E
+    #@ keep-sorted:off
 )
 
 axiom java.util.Optional of T: class notnull immutable (
@@ -336,6 +344,7 @@ axiom java.util.Scanner: class (
 )
 
 axiom java.util.SequencedCollection of E: class notnull (
+    #@ keep-sorted:on
     def addFirst: fn mut shallow (e: shared E): void
     def addLast: fn mut shallow (e: shared E): void
     def getFirst: fn (): E
@@ -343,9 +352,11 @@ axiom java.util.SequencedCollection of E: class notnull (
     def removeFirst: fn mut shallow (): E
     def removeLast: fn mut shallow (): E
     def reversed: fn nothrow view (): java.util.SequencedCollection! of E
+    #@ keep-sorted:off
 )
 
 axiom java.util.SequencedMap of (K, V): class notnull (
+    #@ keep-sorted:on
     def firstEntry: fn (): java.util.Map.Entry? of (K, V)
     def lastEntry: fn (): java.util.Map.Entry? of (K, V)
     def pollFirstEntry: fn mut shallow (): java.util.Map.Entry? of (K, V)
@@ -353,6 +364,7 @@ axiom java.util.SequencedMap of (K, V): class notnull (
     def putFirst: fn mut shallow (k: shared K, v: shared V): V?
     def putLast: fn mut shallow (k: shared K, v: shared V): V?
     def reversed: fn nothrow view (): java.util.SequencedMap! of (K, V)
+    #@ keep-sorted:off
 )
 
 # ServiceLoader implements Iterable<S> but loads SPI providers from the classpath (I/O).
@@ -367,21 +379,25 @@ axiom java.util.Set of E: class notnull send (
 )
 
 axiom java.util.SortedMap of (K, V): class notnull send (
+    #@ keep-sorted:on
     def comparator: fn nothrow (): java.util.Comparator? of K
     def firstKey: fn (): K
     def headMap: fn view (toKey: K): java.util.SortedMap! of (K, V)
     def lastKey: fn (): K
     def subMap: fn view (fromKey: K, toKey: K): java.util.SortedMap! of (K, V)
     def tailMap: fn view (fromKey: K): java.util.SortedMap! of (K, V)
+    #@ keep-sorted:off
 )
 
 axiom java.util.SortedSet of E: class notnull send (
+    #@ keep-sorted:on
     def comparator: fn nothrow (): java.util.Comparator? of E
     def first: fn (): E
     def headSet: fn view (toElement: E): java.util.SortedSet! of E
     def last: fn (): E
     def subSet: fn view (fromElement: E, toElement: E): java.util.SortedSet! of E
     def tailSet: fn view (fromElement: E): java.util.SortedSet! of E
+    #@ keep-sorted:off
 )
 
 axiom java.util.StringTokenizer: class (

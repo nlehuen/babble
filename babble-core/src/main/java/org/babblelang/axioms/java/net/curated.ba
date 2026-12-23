@@ -11,21 +11,25 @@ axiom java.net.DatagramPacket: class (
 )
 
 axiom java.net.DatagramSocket: class (
+    #@ keep-sorted:on
     def close: fn io (): void
     def getLocalAddress: fn io (): java.net.InetAddress!
     def getLocalPort: fn io (): int
     def receive: fn io (p: mut java.net.DatagramPacket!): void
     def send: fn io (p: java.net.DatagramPacket!): void
+    #@ keep-sorted:off
 ) static (
     def new: fn io (bindaddr: java.net.SocketAddress?)
 )
 
 axiom java.net.HttpURLConnection: class (
+    #@ keep-sorted:on
     def disconnect: fn io (): void
     def getErrorStream: fn io (): java.io.InputStream?
     def getResponseCode: fn io (): int
     def setInstanceFollowRedirects: fn io (followRedirects: bool): void
     def setRequestMethod: fn io (method: string!): void
+    #@ keep-sorted:off
 )
 
 axiom java.net.InetAddress: class (
@@ -40,17 +44,20 @@ axiom java.net.InetSocketAddress: class static (
 )
 
 axiom java.net.ServerSocket: class (
+    #@ keep-sorted:on
     def accept: fn io (): java.net.Socket!
     def bind: fn io (endpoint: java.net.SocketAddress?): void
     def close: fn io (): void
     def getInetAddress: fn io (): java.net.InetAddress!
     def getLocalPort: fn io (): int
     def setReuseAddress: fn io (on: bool): void
+    #@ keep-sorted:off
 ) static (
     def new: fn io ()
 )
 
 axiom java.net.Socket: class (
+    #@ keep-sorted:on
     def close: fn io (): void
     def connect: fn io (endpoint: java.net.SocketAddress!, timeout: int): void
     def getInetAddress: fn io (): java.net.InetAddress!
@@ -58,6 +65,7 @@ axiom java.net.Socket: class (
     def getOutputStream: fn io (): java.io.OutputStream!
     def getPort: fn io (): int
     def setSoTimeout: fn io (timeout: int): void
+    #@ keep-sorted:off
 ) static (
     def new: fn io ()
 )
@@ -76,6 +84,7 @@ axiom java.net.URL: class (
 )
 
 axiom java.net.URLConnection: class (
+    #@ keep-sorted:on
     def getHeaderFields: fn io (): java.util.Map! of (string?, java.util.List! of string!)
     def getInputStream: fn io (): java.io.InputStream!
     def getOutputStream: fn io (): java.io.OutputStream!
@@ -83,4 +92,5 @@ axiom java.net.URLConnection: class (
     def setDoOutput: fn io (dooutput: bool): void
     def setReadTimeout: fn io (timeout: int): void
     def setRequestProperty: fn io (key: string!, value: string?): void
+    #@ keep-sorted:off
 )

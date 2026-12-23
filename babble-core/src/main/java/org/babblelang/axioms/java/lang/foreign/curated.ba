@@ -7,10 +7,12 @@ axiom java.lang.foreign.Arena: class notnull (
     def allocate: fn io (byteSize: long, byteAlignment: long): mut java.lang.foreign.MemorySegment!
     def close: fn io (): void
 ) static (
+    #@ keep-sorted:on
     def global: fn nothrow (): mut java.lang.foreign.Arena!
     def ofAuto: fn io (): mut java.lang.foreign.Arena!
     def ofConfined: fn io (): mut java.lang.foreign.Arena!
     def ofShared: fn io (): mut java.lang.foreign.Arena!
+    #@ keep-sorted:off
 )
 
 axiom java.lang.foreign.FunctionDescriptor: class notnull immutable send sync (

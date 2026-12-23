@@ -107,6 +107,7 @@ export def classifyRuntimeCode = fn (msg: string, isUncaughtThrow: bool): string
 
 export def classifyRuntimeLabel = fn (code: string): string -> (
     match code
+        #@ keep-sorted:on
         case "E0601" then ("runtime arithmetic error")
         case "E0602" then ("null dereference")
         case "E0603" then ("index out of bounds")
@@ -117,6 +118,7 @@ export def classifyRuntimeLabel = fn (code: string): string -> (
         case "E0608" then ("Java exception raised here")
         case "E0609" then ("module import failed here")
         case "E0610" then ("stack overflow")
+        #@ keep-sorted:off
         else ("runtime error")
 )
 
@@ -166,6 +168,7 @@ export def jsonStr = fn (s: string?): string -> (
     while i < s.length() do (
         def c = s.charAt(i)
         match c
+            #@ keep-sorted:on
             case '"' then (sb.append("\\\""))
             case '\\' then (sb.append("\\\\"))
             case '\b' then (sb.append("\\b"))
@@ -173,6 +176,7 @@ export def jsonStr = fn (s: string?): string -> (
             case '\n' then (sb.append("\\n"))
             case '\r' then (sb.append("\\r"))
             case '\t' then (sb.append("\\t"))
+            #@ keep-sorted:off
             else (
                 def code = int(c)
                 if code < 32 then (
