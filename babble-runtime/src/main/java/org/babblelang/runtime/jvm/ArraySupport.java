@@ -1047,14 +1047,8 @@ public final class ArraySupport {
             System.arraycopy(srcBacking, sStart, dstBacking, dStart, len);
             return;
         }
-        if (srcBacking == dstBacking && dStart > sStart && dStart - sStart < len) {
-            for (int i = len - 1; i >= 0; i--) {
-                set(dstBacking, dStart + i, get(srcBacking, sStart + i), rt);
-            }
-        } else {
-            for (int i = 0; i < len; i++) {
-                set(dstBacking, dStart + i, get(srcBacking, sStart + i), rt);
-            }
+        for (int i = 0; i < len; i++) {
+            set(dstBacking, dStart + i, get(srcBacking, sStart + i), rt);
         }
     }
 
