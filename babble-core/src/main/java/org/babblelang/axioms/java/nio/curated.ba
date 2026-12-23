@@ -1,5 +1,6 @@
 # Curated axioms for java.nio (BIP019-I6, BIP030-I2)
 
+#@ keep-sorted:on
 axiom java.nio.CharBuffer: class static (
     def wrap: fn ... (csq: java.lang.CharSequence!): java.nio.CharBuffer!
     def wrap: fn ... (csq: java.lang.CharSequence!, start: int, end: int): java.nio.CharBuffer!

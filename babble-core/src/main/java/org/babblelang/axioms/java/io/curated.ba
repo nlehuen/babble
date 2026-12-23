@@ -1,5 +1,6 @@
 # Curated axioms for java.io (BIP019-I6, BIP030-I2, BIP051-I5)
 
+#@ keep-sorted:on
 axiom java.io.FileInputStream: class static (
     def new: fn io (name: string!)
 )

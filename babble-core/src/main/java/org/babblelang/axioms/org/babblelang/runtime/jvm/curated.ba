@@ -1,5 +1,6 @@
 # Curated axioms for org.babblelang.runtime.jvm (BIP031-I1)
 
+#@ keep-sorted:on
 axiom org.babblelang.runtime.jvm.BFloat16: class notnull immutable (
     def byteValue: fn nothrow (): byte
     def compareTo: fn nothrow (other: org.babblelang.runtime.jvm.BFloat16!): int

@@ -1254,4 +1254,1012 @@ public class FormatterTestCase {
                 def m = a . init + f ( init : 1 )
                 """);
     }
+
+    @Test
+    public void testBip084KeepSortedFileAndBlocks() throws Exception {
+        // Top-level with explicit off and partial range (header/footer untouched).
+        assertFormats(
+                """
+                def header = 0
+                #@ keep-sorted:on
+                def a = 1
+                def b = 2
+                def c = 3
+                #@ keep-sorted:off
+                def footer = 99
+                """,
+                """
+                def header = 0
+                #@ keep-sorted:on
+                def c = 3
+                def a = 1
+                def b = 2
+                #@ keep-sorted:off
+                def footer = 99
+                """);
+
+        // Top-level closed implicitly by EOF.
+        assertFormats(
+                """
+                # prelude
+                #@ keep-sorted:on
+                def alpha = 1
+                def beta = 2
+                def gamma = 3
+                """,
+                """
+                # prelude
+                #@ keep-sorted:on
+                def gamma = 3
+                def alpha = 1
+                def beta = 2
+                """);
+
+        // Multiple disjoint keep-sorted regions in the same list, plus block/class/static bodies.
+        assertFormats(
+                """
+                def C = class () (
+                    #@ keep-sorted:on
+                    def a = 1
+                    def b = 2
+                    #@ keep-sorted:off
+                    def pivot = 0
+                    #@ keep-sorted:on
+                    var x = 10
+                    var y = 20
+                    #@ keep-sorted:off
+                ) static (
+                    #@ keep-sorted:on
+                    def first = "a"
+                    def second = "b"
+                    #@ keep-sorted:off
+                )
+                """,
+                """
+                def C = class () (
+                    #@ keep-sorted:on
+                    def b = 2
+                    def a = 1
+                    #@ keep-sorted:off
+                    def pivot = 0
+                    #@ keep-sorted:on
+                    var y = 20
+                    var x = 10
+                    #@ keep-sorted:off
+                ) static (
+                    #@ keep-sorted:on
+                    def second = "b"
+                    def first = "a"
+                    #@ keep-sorted:off
+                )
+                """);
+
+        // Empty (0 items), singleton (1 item), and comment-only files.
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                #@ keep-sorted:off
+                #@ keep-sorted:on
+                def only = 1
+                #@ keep-sorted:off
+                """,
+                """
+                #@ keep-sorted:on
+                #@ keep-sorted:off
+                #@ keep-sorted:on
+                def only = 1
+                #@ keep-sorted:off
+                """);
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                # nothing yet
+                #@ keep-sorted:off
+                """,
+                """
+                #@ keep-sorted:on
+                # nothing yet
+                #@ keep-sorted:off
+                """);
+        assertFormats(
+                "#@ keep-sorted:on\n# just comments\n", "#@ keep-sorted:on\n# just comments\n");
+    }
+
+    @Test
+    public void testBip084KeepSortedTokenStreamOrderAndStability() throws Exception {
+        // Token-by-token order differs from raw string order:
+        // "a" < "a1" (whereas ':' (58) > '1' (49)), "foo" < "foo2" < "fooBar" < "foo_bar",
+        // and case-sensitive 'A' < 'a', plus shorter token prefix first: f(a) < f(a, b).
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                def A = 1
+                def a: int = 1
+                def a1: int = 2
+                def foo = 1
+                def foo2 = 2
+                def fooBar = 3
+                def foo_bar = 4
+                f(a)
+                f(a, b)
+                #@ keep-sorted:off
+                """,
+                """
+                #@ keep-sorted:on
+                f(a, b)
+                f(a)
+                def foo_bar = 4
+                def fooBar = 3
+                def foo2 = 2
+                def foo = 1
+                def a1: int = 2
+                def a: int = 1
+                def A = 1
+                #@ keep-sorted:off
+                """);
+
+        // Stability on identical token streams (comments preserved in original relative order),
+        // and immunity to spacing, redundant semicolons, single-line trailing commas, empty (),
+        // and multiline string re-indentation.
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                def a = class (def x: int)
+                def b = f(1, 2)
+                def s = \"\"\"
+                    hello
+                    \"\"\"
+                # first tie
+                print("same")
+                # second tie
+                print("same")
+                #@ keep-sorted:off
+                """,
+                """
+                #@ keep-sorted:on
+                # first tie
+                print("same");
+                def s = \"\"\"
+                  hello
+                  \"\"\"
+                # second tie
+                print(  "same"  )
+                def b = f(1, 2,)
+                def a = class (def x: int) ()
+                #@ keep-sorted:off
+                """);
+    }
+
+    @Test
+    public void testBip084KeepSortedAllHomogeneousLists() throws Exception {
+        // axiomMembers (instance + static), overloadType, axiomValueHead overload
+        assertFormats(
+                """
+                axiom foo.Bar: class (
+                    #@ keep-sorted:on
+                    def alpha: fn (): int
+                    def beta: fn (): int
+                    #@ keep-sorted:off
+                ) static (
+                    #@ keep-sorted:on
+                    def one: fn (): int
+                    def two: fn (): int
+                    #@ keep-sorted:off
+                )
+                axiom foo.Over: overload (
+                    #@ keep-sorted:on
+                    fn (a: int): int,
+                    fn (b: string): string
+                    #@ keep-sorted:off
+                )
+                def T = type overload (
+                    #@ keep-sorted:on
+                    fn (a: int): int,
+                    fn (b: string): string
+                    #@ keep-sorted:off
+                )
+                """,
+                """
+                axiom foo.Bar: class (
+                    #@ keep-sorted:on
+                    def beta: fn (): int
+                    def alpha: fn (): int
+                    #@ keep-sorted:off
+                ) static (
+                    #@ keep-sorted:on
+                    def two: fn (): int
+                    def one: fn (): int
+                    #@ keep-sorted:off
+                )
+                axiom foo.Over: overload (
+                    #@ keep-sorted:on
+                    fn (b: string): string,
+                    fn (a: int): int
+                    #@ keep-sorted:off
+                )
+                def T = type overload (
+                    #@ keep-sorted:on
+                    fn (b: string): string,
+                    fn (a: int): int
+                    #@ keep-sorted:off
+                )
+                """);
+
+        // callParameters (no trailing comma, with trailing comma, partial slice),
+        // overloadExpression
+        assertFormats(
+                """
+                def a = list(
+                    #@ keep-sorted:on
+                    "alpha",
+                    "beta",
+                    "gamma"
+                    #@ keep-sorted:off
+                )
+                def b = list(
+                    #@ keep-sorted:on
+                    "alpha",
+                    "beta",
+                    #@ keep-sorted:off
+                )
+                def c = f(
+                    head: 0,
+                    #@ keep-sorted:on
+                    a: 1,
+                    b: 2,
+                    #@ keep-sorted:off
+                    tail: 9
+                )
+                def ov = overload (
+                    #@ keep-sorted:on
+                    fn (a: int): int -> (a),
+                    fn (b: string): string -> (b)
+                    #@ keep-sorted:off
+                )
+                """,
+                """
+                def a = list(
+                    #@ keep-sorted:on
+                    "gamma",
+                    "alpha",
+                    "beta"
+                    #@ keep-sorted:off
+                )
+                def b = list(
+                    #@ keep-sorted:on
+                    "beta",
+                    "alpha",
+                    #@ keep-sorted:off
+                )
+                def c = f(
+                    head: 0,
+                    #@ keep-sorted:on
+                    b: 2,
+                    a: 1,
+                    #@ keep-sorted:off
+                    tail: 9
+                )
+                def ov = overload (
+                    #@ keep-sorted:on
+                    fn (b: string): string -> (b),
+                    fn (a: int): int -> (a)
+                    #@ keep-sorted:off
+                )
+                """);
+
+        // classParameters, fnParameters, fnTypeParameters (both positional and kw-only after ...)
+        assertFormats(
+                """
+                def R = record (
+                    #@ keep-sorted:on
+                    def a: int,
+                    def b: int,
+                    #@ keep-sorted:off
+                    ...,
+                    #@ keep-sorted:on
+                    def x: int = 0,
+                    def y: int = 0
+                    #@ keep-sorted:off
+                )
+                def f: fn (
+                    #@ keep-sorted:on
+                    a: int,
+                    b: int,
+                    #@ keep-sorted:off
+                    ...,
+                    #@ keep-sorted:on
+                    x: int = ...,
+                    y: int = ...
+                    #@ keep-sorted:off
+                ): int = fn (
+                    #@ keep-sorted:on
+                    a: int,
+                    b: int,
+                    #@ keep-sorted:off
+                    ...,
+                    #@ keep-sorted:on
+                    x: int = 1,
+                    y: int = 2
+                    #@ keep-sorted:off
+                ): int -> (a + b + x + y)
+                """,
+                """
+                def R = record (
+                    #@ keep-sorted:on
+                    def b: int,
+                    def a: int,
+                    #@ keep-sorted:off
+                    ...,
+                    #@ keep-sorted:on
+                    def y: int = 0,
+                    def x: int = 0
+                    #@ keep-sorted:off
+                )
+                def f: fn (
+                    #@ keep-sorted:on
+                    b: int,
+                    a: int,
+                    #@ keep-sorted:off
+                    ...,
+                    #@ keep-sorted:on
+                    y: int = ...,
+                    x: int = ...
+                    #@ keep-sorted:off
+                ): int = fn (
+                    #@ keep-sorted:on
+                    b: int,
+                    a: int,
+                    #@ keep-sorted:off
+                    ...,
+                    #@ keep-sorted:on
+                    y: int = 2,
+                    x: int = 1
+                    #@ keep-sorted:off
+                ): int -> (a + b + x + y)
+                """);
+
+        // typeParameters, typeArguments, typeList, callingClause, scalarBounds
+        assertFormats(
+                """
+                def Box of (
+                    #@ keep-sorted:on
+                    A,
+                    B
+                    #@ keep-sorted:off
+                ) = class () implements
+                #@ keep-sorted:on
+                IfaceA,
+                    IfaceB
+                #@ keep-sorted:off
+                (
+                    def m: fn calling (
+                        #@ keep-sorted:on
+                        f,
+                        g
+                        #@ keep-sorted:off
+                    ) (f: fn (): int, g: fn (): int): int = fn (f: fn (): int, g: fn (): int): int -> (f() + g())
+                )
+                def b: Box of (
+                    #@ keep-sorted:on
+                    int,
+                    string
+                    #@ keep-sorted:off
+                )
+                def n: int(
+                    #@ keep-sorted:on
+                    != 5,
+                    >= 0
+                    #@ keep-sorted:off
+                ) = 1
+                """,
+                """
+                def Box of (
+                    #@ keep-sorted:on
+                    B,
+                    A
+                    #@ keep-sorted:off
+                ) = class () implements
+                #@ keep-sorted:on
+                IfaceB,
+                    IfaceA
+                #@ keep-sorted:off
+                (
+                    def m: fn calling (
+                        #@ keep-sorted:on
+                        g,
+                        f
+                        #@ keep-sorted:off
+                    ) (f: fn (): int, g: fn (): int): int = fn (f: fn (): int, g: fn (): int): int -> (f() + g())
+                )
+                def b: Box of (
+                    #@ keep-sorted:on
+                    string,
+                    int
+                    #@ keep-sorted:off
+                )
+                def n: int(
+                    #@ keep-sorted:on
+                    >= 0,
+                    != 5
+                    #@ keep-sorted:off
+                ) = 1
+                """);
+
+        // patternArgs, defTuplePattern, defRecordPattern, match caseClauses, try catchClauses
+        assertFormats(
+                """
+                def (
+                    #@ keep-sorted:on
+                    a,
+                    b
+                    #@ keep-sorted:off
+                ) = tuple(1, 2)
+                def Point(
+                    #@ keep-sorted:on
+                    x: px,
+                    y: py,
+                    #@ keep-sorted:off
+                    ...
+                ) = pt
+                def r = match x
+                    #@ keep-sorted:on
+                    case 1 then ("one")
+                    case 2 then ("two")
+                    case is Point(
+                        #@ keep-sorted:on
+                        x: def a,
+                        y: def b,
+                        #@ keep-sorted:off
+                        ...
+                    ) then ("pt")
+                    #@ keep-sorted:off
+                    else ("other")
+                def r2 = match x
+                    #@ keep-sorted:on
+                    case 1 then ("one")
+                    case 2 then ("two")
+                #@ keep-sorted:off
+                def t = try (
+                    work()
+                )
+                #@ keep-sorted:on
+                catch e: java.io.IOException (
+                    "io"
+                ) catch e: java.lang.RuntimeException (
+                    "rt"
+                )
+                #@ keep-sorted:off
+                finally (
+                    cleanup()
+                )
+                def t2 = try (
+                    work()
+                )
+                #@ keep-sorted:on
+                # io
+                catch e: java.io.IOException (
+                    "io"
+                )
+                # rt
+                catch e: java.lang.RuntimeException (
+                    "rt"
+                )
+                #@ keep-sorted:off
+                """,
+                """
+                def (
+                    #@ keep-sorted:on
+                    b,
+                    a
+                    #@ keep-sorted:off
+                ) = tuple(1, 2)
+                def Point(
+                    #@ keep-sorted:on
+                    y: py,
+                    x: px,
+                    #@ keep-sorted:off
+                    ...
+                ) = pt
+                def r = match x
+                    #@ keep-sorted:on
+                    case is Point(
+                        #@ keep-sorted:on
+                        y: def b,
+                        x: def a,
+                        #@ keep-sorted:off
+                        ...
+                    ) then ("pt")
+                    case 2 then ("two")
+                    case 1 then ("one")
+                    #@ keep-sorted:off
+                    else ("other")
+                def r2 = match x
+                    #@ keep-sorted:on
+                    case 2 then ("two")
+                    case 1 then ("one")
+                    #@ keep-sorted:off
+                def t = try (
+                    work()
+                )
+                #@ keep-sorted:on
+                catch e: java.lang.RuntimeException (
+                    "rt"
+                ) catch e: java.io.IOException (
+                    "io"
+                )
+                #@ keep-sorted:off
+                finally (
+                    cleanup()
+                )
+                def t2 = try (
+                    work()
+                )
+                #@ keep-sorted:on
+                # rt
+                catch e: java.lang.RuntimeException (
+                    "rt"
+                )
+                # io
+                catch e: java.io.IOException (
+                    "io"
+                )
+                #@ keep-sorted:off
+                """);
+    }
+
+    @Test
+    public void testBip084KeepSortedNestedBottomUp() throws Exception {
+        // Outer sort order depends on the ALREADY-sorted inner lists: proves bottom-up sorting
+        // achieves single-pass idempotence.
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                list(
+                    #@ keep-sorted:on
+                    "a",
+                    "z"
+                    #@ keep-sorted:off
+                )
+                list(
+                    #@ keep-sorted:on
+                    "b",
+                    "m"
+                    #@ keep-sorted:off
+                )
+                #@ keep-sorted:off
+                """,
+                """
+                #@ keep-sorted:on
+                list(
+                    #@ keep-sorted:on
+                    "z",
+                    "a"
+                    #@ keep-sorted:off
+                )
+                list(
+                    #@ keep-sorted:on
+                    "m",
+                    "b"
+                    #@ keep-sorted:off
+                )
+                #@ keep-sorted:off
+                """);
+
+        // Nested match keep-sorted inside an outer keep-sorted block (even as the last item).
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                def a = 1
+                match x
+                    #@ keep-sorted:on
+                    case 1 then ("a")
+                    case 2 then ("b")
+                #@ keep-sorted:off
+                #@ keep-sorted:off
+                """,
+                """
+                #@ keep-sorted:on
+                match x
+                    #@ keep-sorted:on
+                    case 2 then ("b")
+                    case 1 then ("a")
+                #@ keep-sorted:off
+                def a = 1
+                #@ keep-sorted:off
+                """);
+    }
+
+    @Test
+    public void testBip084KeepSortedCommentsBlankLinesAndSameLine() throws Exception {
+        // Header comment (separated by blank line), attached leading comments (single & multiline),
+        // inline trailing comments re-aligned, blank-line slot cadence, and footer comment.
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                # Section header
+
+                # about alpha
+                def alpha = 1  # one
+
+                #(
+                    about beta
+                #)
+                def beta = 2  # two
+                # Section footer
+                #@ keep-sorted:off
+                """,
+                """
+                #@ keep-sorted:on
+                # Section header
+
+                #(
+                    about beta
+                #)
+                def beta = 2 # two
+
+                # about alpha
+                def alpha = 1 # one
+                # Section footer
+                #@ keep-sorted:off
+                """);
+
+        // Trailing comments stay AFTER commas in comma-separated lists and re-align cleanly.
+        assertFormats(
+                """
+                def xs = list(
+                    #@ keep-sorted:on
+                    "a",     # alpha
+                    "zebra"  # last
+                    #@ keep-sorted:off
+                )
+                """,
+                """
+                def xs = list(
+                    #@ keep-sorted:on
+                    "zebra",  # last
+                    "a"  # alpha
+                    #@ keep-sorted:off
+                )
+                """);
+
+        // Same-line semicolon and comma lists, plus newline upgrade when a trailing line comment
+        // moves into a same-line slot.
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                def a = 1; def b = 2; def c = 3
+                #@ keep-sorted:off
+                def ys = list(
+                    #@ keep-sorted:on
+                    "a", "b", "c"
+                    #@ keep-sorted:off
+                )
+                def zs = list(
+                    #@ keep-sorted:on
+                    "a",  # alpha
+                    "b",
+                    "c"
+                    #@ keep-sorted:off
+                )
+                """,
+                """
+                #@ keep-sorted:on
+                def c = 3; def b = 2; def a = 1
+                #@ keep-sorted:off
+                def ys = list(
+                    #@ keep-sorted:on
+                    "c", "b", "a"
+                    #@ keep-sorted:off
+                )
+                def zs = list(
+                    #@ keep-sorted:on
+                    "c", "b",
+                    "a"  # alpha
+                    #@ keep-sorted:off
+                )
+                """);
+    }
+
+    @Test
+    public void testBip084FormatterOffAndOn() throws Exception {
+        // Strictly verbatim body (custom spacing, alignment, consecutive blank lines, semicolons,
+        // single-line trailing commas, empty () class body, multiline string), while marker lines
+        // themselves indent to match surrounding code and \r\n normalizes to \n.
+        assertFormats(
+                """
+                def f = fn () -> (
+                    def before = 1 + 2
+                    #@ formatter:off
+                    def m = array.of(
+                        1,   2,   3,
+                       10,  20,  30,
+                    );
+
+
+                    def E = class (def x: int) ()
+                    def s = \"\"\"
+                      raw   indent
+                      \"\"\"
+                    #@ formatter:on
+                    def after = 3 + 4
+                )
+                """,
+                "def f=fn ()->(\n"
+                        + "def before=1+2\n"
+                        + "#@ formatter:off   \r\n"
+                        + "    def m = array.of(\r\n"
+                        + "        1,   2,   3,\r\n"
+                        + "       10,  20,  30,\r\n"
+                        + "    );\r\n"
+                        + "\r\n"
+                        + "\r\n"
+                        + "    def E = class (def x: int) ()\r\n"
+                        + "    def s = \"\"\"\r\n"
+                        + "      raw   indent\r\n"
+                        + "      \"\"\"\r\n"
+                        + "  #@ formatter:on  \r\n"
+                        + "def after=3+4\n"
+                        + ")\n");
+
+        // Unbalanced parentheses across formatter:off .. formatter:on keep paren-stack indent exact
+        // after formatter:on.
+        assertFormats(
+                """
+                def f = fn () -> (
+                    #@ formatter:off
+                    def m = array.of(
+                        1,  2,
+                        #@ formatter:on
+                        10,
+                        20
+                    )
+                    def done = 1
+                )
+                """,
+                """
+                def f = fn () -> (
+                #@ formatter:off
+                    def m = array.of(
+                        1,  2,
+                #@ formatter:on
+                10,
+                20
+                )
+                def done=1
+                )
+                """);
+
+        // Rest-of-file opt-out (EOF closes formatter:off), plus trailing spaces/tabs kept verbatim.
+        assertFormats(
+                "def a = 1\n#@ formatter:off\ndef   b = 2  \n\tdef c = 3\n",
+                "def a=1\n#@ formatter:off\ndef   b = 2  \n\tdef c = 3");
+
+        // Empty formatter:off blocks and bare EOF formatter:off stay idempotent.
+        assertFormats("#@ formatter:off\n#@ formatter:on\n", "#@ formatter:off\n#@ formatter:on");
+        assertFormats("#@ formatter:off\n", "#@ formatter:off");
+
+        // Comment-only file with formatter:off .. formatter:on.
+        assertFormats(
+                "#@ formatter:off\n   # kept   as-is  \n\n\n#@ formatter:on\n",
+                "  #@ formatter:off\n   # kept   as-is  \n\n\n  #@ formatter:on\n");
+    }
+
+    @Test
+    public void testBip084OrthogonalFormatterOffAndKeepSorted() throws Exception {
+        // formatter:off enclosing keep-sorted:on sorts custom-aligned table without losing
+        // per-item column alignment or custom indentation.
+        assertFormats(
+                """
+                def f = fn () -> (
+                    #@ formatter:off
+                    #@ keep-sorted:on
+                      def alpha = 1  # a
+                      def z     = 2   # z
+                    #@ keep-sorted:off
+                    #@ formatter:on
+                )
+                """,
+                """
+                def f = fn () -> (
+                #@ formatter:off
+                    #@ keep-sorted:on
+                      def z     = 2   # z
+                      def alpha = 1  # a
+                    #@ keep-sorted:off
+                #@ formatter:on
+                )
+                """);
+
+        // formatter:off cleanly inside one item of an outer keep-sorted:on list travels verbatim
+        // with its item.
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                def a = 1
+                def b = array.of(
+                    #@ formatter:off
+                    1,  2,
+                    10, 20
+                    #@ formatter:on
+                )
+                #@ keep-sorted:off
+                """,
+                """
+                #@ keep-sorted:on
+                def b = array.of(
+                    #@ formatter:off
+                    1,  2,
+                    10, 20
+                    #@ formatter:on
+                )
+                def a = 1
+                #@ keep-sorted:off
+                """);
+
+        // Both formatter:off and top-level keep-sorted:on closed implicitly by EOF.
+        assertFormats(
+                "#@ formatter:off\n#@ keep-sorted:on\ndef a   = 1\ndef   b = 2\n",
+                "#@ formatter:off\n#@ keep-sorted:on\ndef   b = 2\ndef a   = 1");
+
+        // 3-level nesting: outer keep-sorted -> item -> formatter:off -> inner keep-sorted.
+        assertFormats(
+                """
+                #@ keep-sorted:on
+                def a = 1
+                def b = list(
+                    #@ formatter:off
+                    #@ keep-sorted:on
+                    "a",    # a
+                    "z"   # z
+                    #@ keep-sorted:off
+                    #@ formatter:on
+                )
+                #@ keep-sorted:off
+                """,
+                """
+                #@ keep-sorted:on
+                def b = list(
+                    #@ formatter:off
+                    #@ keep-sorted:on
+                    "z",   # z
+                    "a"    # a
+                    #@ keep-sorted:off
+                    #@ formatter:on
+                )
+                def a = 1
+                #@ keep-sorted:off
+                """);
+
+        // Open-tail match without else followed by top-level keep-sorted:on, keyword-only-only fn,
+        // and interface extends typeList.
+        assertFormats(
+                """
+                match x
+                    case 1 then ("a")
+                #@ keep-sorted:on
+                def a = fn (
+                    ...,
+                    #@ keep-sorted:on
+                    p: int = 1,
+                    q: int = 2
+                    #@ keep-sorted:off
+                ) -> (p + q)
+                def b = interface extends
+                #@ keep-sorted:on
+                Alpha,
+                    Beta
+                #@ keep-sorted:off
+                (
+                    def x
+                )
+                #@ keep-sorted:off
+                """,
+                """
+                match x
+                    case 1 then ("a")
+                #@ keep-sorted:on
+                def b = interface extends
+                #@ keep-sorted:on
+                Beta,
+                    Alpha
+                #@ keep-sorted:off
+                (
+                    def x
+                )
+                def a = fn (
+                    ...,
+                    #@ keep-sorted:on
+                    q: int = 2,
+                    p: int = 1
+                    #@ keep-sorted:off
+                ) -> (p + q)
+                #@ keep-sorted:off
+                """);
+    }
+
+    @Test
+    public void testBip084DirectiveErrors() {
+        // Unknown / misspelled / trailing-reason #@ directives.
+        assertDirectiveError("#@ formater:off\ndef a = 1\n", 1, 1);
+        assertDirectiveError("#@ keep_sorted:on\ndef a = 1\n", 1, 1);
+        assertDirectiveError("#@ formatter:disable\ndef a = 1\n", 1, 1);
+        assertDirectiveError("#@ formatter:off  # matrix\ndef a = 1\n", 1, 1);
+        assertDirectiveError("#@ keep-sorted(\ndef a = 1\n", 1, 1);
+        assertDirectiveError("#@\ndef a = 1\n", 1, 1);
+
+        // Inline trailing directive on a code line.
+        assertDirectiveError("def a = 1  #@ formatter:off\n", 1, 12);
+        assertDirectiveError("def a = 1  #@ keep-sorted:on\n", 1, 12);
+
+        // Redundant toggles.
+        assertDirectiveError("#@ formatter:on\ndef a = 1\n", 1, 1);
+        assertDirectiveError("#@ formatter:off\ndef a = 1\n#@ formatter:off\n", 3, 1);
+        assertDirectiveError("#@ keep-sorted:off\ndef a = 1\n", 1, 1);
+        assertDirectiveError("#@ keep-sorted:on\ndef a = 1\n#@ keep-sorted:on\ndef b = 2\n", 3, 1);
+
+        // Unclosed keep-sorted:on inside a block / list (unlike top-level EOF).
+        assertDirectiveError("(\n    #@ keep-sorted:on\n    def a = 1\n)\n", 2, 5);
+        assertDirectiveError("list(\n    #@ keep-sorted:on\n    1,\n    2\n)\n", 2, 5);
+
+        // Cross-block directive and directive inside a non-list expression.
+        assertDirectiveError(
+                "(\n    #@ keep-sorted:on\n    def a = 1\n)\n#@ keep-sorted:off\n", 5, 1);
+        assertDirectiveError(
+                "def x =\n    #@ keep-sorted:on\n    1 + 2\n    #@ keep-sorted:off\n", 2, 5);
+
+        // Straddling ..., else, or finally.
+        assertDirectiveError(
+                "def f = fn (\n    #@ keep-sorted:on\n    a: int,\n    ...,\n    b: int = 1\n    #@ keep-sorted:off\n) -> (a + b)\n",
+                6,
+                5);
+        assertDirectiveError(
+                "match x\n    #@ keep-sorted:on\n    case 1 then (1)\n    else (2)\n    #@ keep-sorted:off\n",
+                5,
+                5);
+        assertDirectiveError(
+                "try (1)\n#@ keep-sorted:on\ncatch (2)\nfinally (3)\n#@ keep-sorted:off\n", 5, 1);
+
+        // Comma between #@ keep-sorted:on and first item.
+        assertDirectiveError(
+                "list(\n    1\n    #@ keep-sorted:on\n    , 2,\n    3\n    #@ keep-sorted:off\n)\n",
+                3,
+                5);
+
+        // Partial overlap between formatter:off and keep-sorted:on across item boundaries.
+        assertDirectiveError(
+                """
+                #@ keep-sorted:on
+                #@ formatter:off
+                def b = 2
+                #@ formatter:on
+                def a = 1
+                #@ keep-sorted:off
+                """,
+                2,
+                1);
+        assertDirectiveError(
+                """
+                #@ formatter:off
+                #@ keep-sorted:on
+                def b = 2
+                #@ formatter:on
+                def a = 1
+                #@ keep-sorted:off
+                """,
+                2,
+                1);
+
+        // Regular prose comments mentioning #@ are allowed.
+        Assertions.assertDoesNotThrow(
+                () -> Formatter.format("# Use #@ keep-sorted:on to sort\ndef a = 1\n"));
+    }
+
+    private static void assertDirectiveError(String source, int expectedLine, int expectedCol) {
+        ScriptException e =
+                Assertions.assertThrows(
+                        ScriptException.class, () -> Formatter.format(source, "dir.ba"), source);
+        Assertions.assertEquals("dir.ba", e.getFileName(), e.getMessage());
+        Assertions.assertEquals(expectedLine, e.getLineNumber(), e.getMessage());
+        Assertions.assertEquals(expectedCol, e.getColumnNumber(), e.getMessage());
+    }
 }

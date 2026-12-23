@@ -120,4 +120,36 @@ public class BabblefmtTestCase {
         Assertions.assertTrue(unknown.err().startsWith("Unknown option: -x\n"));
         Assertions.assertEquals(Babblefmt.USAGE_ERROR, run(UNFORMATTED, "-w").status());
     }
+
+    @Test
+    public void testDirectivesCheckWriteAndErrors() throws Exception {
+        String unsorted = "#@ keep-sorted:on\ndef b = 2\ndef a = 1\n#@ keep-sorted:off\n";
+        String sorted = "#@ keep-sorted:on\ndef a = 1\ndef b = 2\n#@ keep-sorted:off\n";
+        Path f = file("sorted.ba", unsorted);
+
+        Assertions.assertEquals(
+                new Run(Babblefmt.FAILED, f + "\n", ""), run("", "-check", f.toString()));
+        Assertions.assertEquals(unsorted, Files.readString(f));
+
+        Assertions.assertEquals(new Run(0, "", ""), run("", "-w", f.toString()));
+        Assertions.assertEquals(sorted, Files.readString(f));
+        Assertions.assertEquals(new Run(0, "", ""), run("", "-check", f.toString()));
+
+        String disabled = "#@ formatter:off\ndef   x  =  1\n#@ formatter:on\n";
+        Path d = file("disabled.ba", disabled);
+        Assertions.assertEquals(new Run(0, "", ""), run("", "-check", d.toString()));
+
+        String bad = "#@ unknown:on\ndef a = 1\n";
+        Path b = file("bad.ba", bad);
+        Run failed = run("", "-w", b.toString());
+        Assertions.assertEquals(Babblefmt.FAILED, failed.status());
+        Assertions.assertTrue(
+                failed.err()
+                        .contains(
+                                "Unknown or invalid formatter directive: #@ unknown:on in "
+                                        + b
+                                        + " at line number 1 at column number 1"),
+                failed.err());
+        Assertions.assertEquals(bad, Files.readString(b));
+    }
 }

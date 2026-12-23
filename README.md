@@ -975,10 +975,22 @@ def fac=fn(n:int):int->(          def fac = fn (n: int): int -> (
 - one blank line at most, and none at the start or at the end of a block;
 - semicolons only where they separate two expressions of one line;
 - no trailing spaces, comments ending consecutive lines aligned, and one newline at the end of
-  the file.
+  the file;
+- formatter directives (`BIP084`) on standalone `#@` comment lines (strict namespace — unknown,
+  misspelled, inline-trailing, redundant, or invalidly placed `#@` directives fail formatting):
+  - `#@ keep-sorted:on` / `#@ keep-sorted:off` (default `off`; top-level `on` may run to EOF):
+    sorts items in any homogeneous syntactic list (files, blocks, `axiom` members, call/overload/
+    parameter/type/pattern/bound lists, `match` `case` arms, `try` `catch` clauses) lexicographically
+    by their code token stream while preserving attached leading/trailing comments and blank-line
+    cadence; nested regions sort bottom-up;
+  - `#@ formatter:off` / `#@ formatter:on` (default `on`; `off` may run to EOF): preserves lines
+    strictly verbatim (`\r\n` → `\n` only) while still indenting the marker lines themselves and
+    tracking parentheses for subsequent lines. Orthogonal to `#@ keep-sorted:on`, so custom-aligned
+    tables wrapped in `#@ formatter:off` can still be kept sorted.
 
-A file with a syntax error is reported and left as it is. The formatter parses its result, and
-refuses to produce a text whose parse tree differs from the source's.
+A file with a syntax or directive error is reported and left as it is. The formatter parses its
+result, and refuses to produce a text whose parse tree differs from the source's (modulo
+permutations inside `#@ keep-sorted:on` regions).
 
 From Java, Babble is used through the standard
 [JSR 223](http://www.jcp.org/en/jsr/detail?id=223) `javax.script` API:

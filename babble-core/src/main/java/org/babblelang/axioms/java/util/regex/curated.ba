@@ -1,4 +1,5 @@
 # Curated axioms for java.util.regex (BIP019-I6, BIP030-I2)
 
+#@ keep-sorted:on
 axiom java.util.regex.Pattern: class notnull (
 )

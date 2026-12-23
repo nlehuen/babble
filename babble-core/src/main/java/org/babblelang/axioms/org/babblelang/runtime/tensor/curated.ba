@@ -1,5 +1,6 @@
 # Curated axioms for org.babblelang.runtime.tensor (BIP033-D11)
 
+#@ keep-sorted:on
 axiom org.babblelang.runtime.tensor.DType: class notnull immutable (
     def babbleName: fn nothrow (): string!
     def byteWidth: fn nothrow positive (): int

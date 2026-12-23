@@ -4,6 +4,7 @@
 # (string, string) neither. Their abstract methods state it (`...` keeps the inferred effects);
 # an unannotated type variable of a class notnull is otherwise non-null (List.of rejects null).
 
+#@ keep-sorted:on
 axiom java.util.function.BiConsumer of (T, U): class notnull (
     def accept: fn ... (t: T, u: U)
 )
