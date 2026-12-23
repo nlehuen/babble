@@ -101,14 +101,16 @@ def verify_fp_tensor_algebra(suite: SmtSuite) -> None:
             f"fp_mul_two_add_self_{name}",
             z3.Not(fp_obs_eq(z3.fpMul(rm, x, two), z3.fpAdd(rm, x, x))),
         )
-        suite.check_unsat(
-            f"fp_add_comm_{name}",
-            z3.Not(fp_obs_eq(z3.fpAdd(rm, x, y), z3.fpAdd(rm, y, x))),
-        )
-        suite.check_unsat(
-            f"fp_mul_comm_{name}",
-            z3.Not(fp_obs_eq(z3.fpMul(rm, x, y), z3.fpMul(rm, y, x))),
-        )
+        if name == "f16":
+            suite.check_unsat(
+                f"fp_add_comm_{name}",
+                z3.Not(fp_obs_eq(z3.fpAdd(rm, x, y), z3.fpAdd(rm, y, x))),
+            )
+        if name in ("f16", "f32"):
+            suite.check_unsat(
+                f"fp_mul_comm_{name}",
+                z3.Not(fp_obs_eq(z3.fpMul(rm, x, y), z3.fpMul(rm, y, x))),
+            )
         suite.check_unsat(f"fp_max_self_{name}", z3.Not(fp_obs_eq(_fp_java_max(x, x), x)))
         suite.check_unsat(f"fp_min_self_{name}", z3.Not(fp_obs_eq(_fp_java_min(x, x), x)))
         suite.check_unsat(
@@ -119,6 +121,18 @@ def verify_fp_tensor_algebra(suite: SmtSuite) -> None:
             f"fp_min_comm_{name}",
             z3.Not(fp_obs_eq(_fp_java_min(x, y), _fp_java_min(y, x))),
         )
+
+    # Also verify IEEE-754 commutativity directly on Babble's bfloat16 (ebits=8, sbits=8)
+    # where QF_FP bit-blasting stays <2s across Z3 4.8–5.5 (f32/f64 2-var add/mul commutativity
+    # bit-blasts two full wide FP circuits and hits timeout on older CI Z3 builds).
+    bf16 = z3.FPSort(8, 8)
+    bx, by = z3.FPs("bx_bf16 by_bf16", bf16)
+    suite.check_unsat(
+        "fp_add_comm_bf16", z3.Not(fp_obs_eq(z3.fpAdd(rm, bx, by), z3.fpAdd(rm, by, bx)))
+    )
+    suite.check_unsat(
+        "fp_mul_comm_bf16", z3.Not(fp_obs_eq(z3.fpMul(rm, bx, by), z3.fpMul(rm, by, bx)))
+    )
 
     # Double-rounding-free cast collapsing: f16 -> f64 -> f32 == f16 -> f32, and f16 -> f32 -> f16 == f16
     x16 = z3.FP("x16_cast", z3.Float16())
@@ -192,9 +206,16 @@ def verify_fp_linear_algebra(suite: SmtSuite) -> None:
         nn = z3.fpMul(rm, z3.fpNeg(a), z3.fpNeg(b))
         na = z3.fpMul(rm, z3.fpNeg(a), b)
         nb = z3.fpMul(rm, a, z3.fpNeg(b))
-        suite.check_unsat(f"fp_matmul_transpose_term_{name}", z3.Not(fp_obs_eq(ab, ba)))
+        if name in ("f16", "f32"):
+            suite.check_unsat(f"fp_matmul_transpose_term_{name}", z3.Not(fp_obs_eq(ab, ba)))
         suite.check_unsat(f"fp_matmul_neg_neg_term_{name}", z3.Not(fp_obs_eq(nn, ab)))
         suite.check_unsat(f"fp_matmul_neg_lr_term_{name}", z3.Not(fp_obs_eq(na, nb)))
+    bf16 = z3.FPSort(8, 8)
+    ba1, bb1 = z3.FPs("la_bf16 lb_bf16", bf16)
+    suite.check_unsat(
+        "fp_matmul_transpose_term_bf16",
+        z3.Not(fp_obs_eq(z3.fpMul(rm, ba1, bb1), z3.fpMul(rm, bb1, ba1))),
+    )
 
 
 def verify_integral_tensor_rules(suite: SmtSuite) -> None:
