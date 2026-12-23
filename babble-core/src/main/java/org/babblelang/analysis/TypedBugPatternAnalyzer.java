@@ -181,6 +181,10 @@ public final class TypedBugPatternAnalyzer {
                 }
                 checkDuplicateIfBranches(ie);
             }
+            case TypedExpr.NullCoalesce nc -> {
+                visitExpr(nc.left(), false);
+                visitExpr(nc.right(), discarded);
+            }
             case TypedExpr.Match me -> {
                 visitExpr(me.scrutinee(), false);
                 for (TypedExpr.TypedMatchArm arm : me.arms()) {
@@ -786,6 +790,10 @@ public final class TypedBugPatternAnalyzer {
                 t = findUncaughtThrow(ie.thenBranch());
                 yield t != null ? t : findUncaughtThrow(ie.elseBranch());
             }
+            case TypedExpr.NullCoalesce nc -> {
+                TypedExpr.Throw t = findUncaughtThrow(nc.left());
+                yield t != null ? t : findUncaughtThrow(nc.right());
+            }
             case TypedExpr.Match me -> {
                 TypedExpr.Throw t = findUncaughtThrow(me.scrutinee());
                 if (t != null) {
@@ -1055,6 +1063,11 @@ public final class TypedBugPatternAnalyzer {
                 yield areEquivalentBranches(ia.condition(), ib.condition(), localBindings)
                         && areEquivalentBranches(ia.thenBranch(), ib.thenBranch(), localBindings)
                         && areEquivalentBranches(ia.elseBranch(), ib.elseBranch(), localBindings);
+            }
+            case TypedExpr.NullCoalesce nca -> {
+                TypedExpr.NullCoalesce ncb = (TypedExpr.NullCoalesce) ub;
+                yield areEquivalentBranches(nca.left(), ncb.left(), localBindings)
+                        && areEquivalentBranches(nca.right(), ncb.right(), localBindings);
             }
             case TypedExpr.Return ra ->
                     areEquivalentBranches(

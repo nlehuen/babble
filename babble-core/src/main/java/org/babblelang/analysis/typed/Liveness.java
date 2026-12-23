@@ -352,6 +352,10 @@ public final class Liveness {
                 BitSet elseIn = i.elseBranch() != null ? transfer(i.elseBranch(), out) : copy(out);
                 yield transfer(i.condition(), union(thenIn, elseIn));
             }
+            case TypedExpr.NullCoalesce nc -> {
+                BitSet rightIn = transfer(nc.right(), out);
+                yield transfer(nc.left(), union(copy(out), rightIn));
+            }
             case TypedExpr.While w -> transferWhile(w, out);
             case TypedExpr.For f -> transferFor(f, out);
             case TypedExpr.Forever fv -> transferForever(fv, out);

@@ -342,8 +342,8 @@ def castMismatch = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): strin
         if nm != null then (
             def shown = nm + (if t.nullMod == ast.NullMod.NULLABLE then ("?") else (""))
             if resolved is vals.ClassVal and v is vals.InstanceVal and v.cls.name == nm and v.cls.id != resolved.id then (
-                def ep = if resolved.sourcePath != null then (resolved.sourcePath!) else ("<input>")
-                def gp = if v.cls.sourcePath != null then (v.cls.sourcePath!) else ("<input>")
+                def ep = resolved.sourcePath otherwise "<input>"
+                def gp = v.cls.sourcePath otherwise "<input>"
                 return "Type error: expected " + shown + ", got " + got + " (expected " + ep + "#" + nm + ", got " + gp + "#" + nm + ")"
             )
             return "Type error: expected " + shown + ", got " + got

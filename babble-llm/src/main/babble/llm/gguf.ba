@@ -114,7 +114,7 @@ def Cursor = class () (
         r.readBytes(this.pos, buf, 0, len)
         this.pos = this.pos + long(len)
         def s = text.decodeUtf8(buf)
-        if s != null then (s) else ("")
+        s otherwise ""
     )
 
     def skipScalar = fn mut io (r: io.MappedRegion, vt: int): void -> (

@@ -18,9 +18,9 @@ export def Lcg32 = core.Lcg32
 
 export def runtimeInfo = fn io (): RuntimeInfo -> (
     def rawOs = java.lang.System.getProperty("os.name")
-    def os = if rawOs != null then (rawOs) else ("unknown")
+    def os = rawOs otherwise "unknown"
     def rawArch = java.lang.System.getProperty("os.arch")
-    def arch = if rawArch != null then (rawArch) else ("unknown")
+    def arch = rawArch otherwise "unknown"
     def cpus = java.lang.Runtime.getRuntime().availableProcessors()
     RuntimeInfo("jvm", os, arch, cpus)
 )

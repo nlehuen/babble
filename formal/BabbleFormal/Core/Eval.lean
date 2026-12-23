@@ -395,6 +395,11 @@ def eval : Nat → Env → Expr → EvalM Value
       | .int lo, .int hi => pure (.range lo hi incl false)
       | .int lo, .long hi | .long lo, .int hi | .long lo, .long hi => pure (.range lo hi incl true)
       | _, _ => stuck s!"unsupported in Babble Core: range of {x.typeName}"
+    | .nullCoalesce a b => do
+      let x ← eval n env a
+      match x with
+      | .null => eval n env b
+      | _ => pure x
     | .isIn x r negated => do
       let v ← eval n env x
       let rv ← eval n env r

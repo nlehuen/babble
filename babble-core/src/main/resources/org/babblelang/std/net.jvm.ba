@@ -372,7 +372,7 @@ def JvmHttpClient = class () implements core.HttpClient (
             def respHeaders = readResponseHeaders(conn)
             def clStr = respHeaders.get("content-length")
             def clParsed = if clStr != null then (text.parseLong(clStr.trim())) else (null)
-            def totalBytes = if clParsed != null then (clParsed) else (-1L)
+            def totalBytes = clParsed otherwise -1L
             def stream = if status >= 400 then (conn.getErrorStream()) else (conn.getInputStream())
             def id = _nextHandle.incrementAndGet()
             _httpConns.put(id, conn)

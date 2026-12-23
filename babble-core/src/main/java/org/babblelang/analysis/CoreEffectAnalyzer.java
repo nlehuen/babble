@@ -970,6 +970,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.CollectionNew cn -> calls.evalCall(cn);
             case TypedExpr.TensorOp to -> TensorEffectAnalyzer.evalTensorOp(ec, this, to);
             case TypedExpr.If ifExpr -> evalIf(ifExpr);
+            case TypedExpr.NullCoalesce nc -> evalNullCoalesce(nc);
             case TypedExpr.Match matchExpr -> MatchEffectAnalyzer.evalMatch(this, matchExpr);
             case TypedExpr.While whileExpr -> evalWhile(whileExpr);
             case TypedExpr.For forExpr -> OperatorAndLoopEffectAnalyzer.evalFor(this, forExpr);
@@ -1574,6 +1575,46 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         return EvalResult.of(
                 EffectEscapeRules.joinBranchValues(state, thenRef, elseRef),
+                joined != null ? joined : Capability.CONST_SHARED);
+    }
+
+    EvalResult evalNullCoalesce(TypedExpr.NullCoalesce ctx) {
+        EvalResult leftRes = eval(ctx.left());
+        Type leftType = effectiveType(ctx.left());
+        Type nonNullLeftType = Type.withoutNull(leftType);
+        boolean leftAlwaysNull = leftType == Type.NULL;
+        boolean leftDead = InitEffectAnalyzer.endsWithReturn(ctx.left());
+        ValueRef leftRef = leftRes.ref();
+        Capability leftCap =
+                EffectEscapeRules.adaptSamBranchCap(leftRes.cap(), nonNullLeftType, ctx.type());
+        EffectFlowState.FlowSnapshot afterLeft = flow.snapshot();
+
+        EvalResult rightRes = eval(ctx.right());
+        ValueRef rightRef = rightRes.ref();
+        Capability rightCap =
+                EffectEscapeRules.adaptSamBranchCap(
+                        rightRes.cap(), effectiveType(ctx.right()), ctx.type());
+        boolean rightDead = InitEffectAnalyzer.endsWithReturn(ctx.right());
+        EffectFlowState.FlowSnapshot afterRight = flow.snapshot();
+
+        if (leftDead) {
+            flow.restore(afterLeft);
+            return EvalResult.of(leftRef, leftCap);
+        }
+        if (leftAlwaysNull) {
+            flow.restore(afterRight);
+            return EvalResult.of(rightRef, rightCap);
+        }
+        if (rightDead) {
+            flow.restore(afterLeft);
+            return EvalResult.of(leftRef, leftCap);
+        }
+        flow.restore(EffectFlowState.FlowSnapshot.join(afterLeft, afterRight, false));
+        Capability joined = EffectEscapeRules.joinBranchCap(null, leftCap, nonNullLeftType, this);
+        joined =
+                EffectEscapeRules.joinBranchCap(joined, rightCap, effectiveType(ctx.right()), this);
+        return EvalResult.of(
+                EffectEscapeRules.joinBranchValues(state, leftRef, rightRef),
                 joined != null ? joined : Capability.CONST_SHARED);
     }
 

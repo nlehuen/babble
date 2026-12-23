@@ -819,7 +819,7 @@ def chooseSeqMode = fn (
         )
     )
 
-    def chosenTable = if bestTable != null then (bestTable) else (predef)
+    def chosenTable = bestTable otherwise predef
     SeqModeChoice(bestMode, chosenTable, 0, bestHdr, bestProbs)
 )
 

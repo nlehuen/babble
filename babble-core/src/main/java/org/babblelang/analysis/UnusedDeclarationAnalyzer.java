@@ -473,6 +473,11 @@ public final class UnusedDeclarationAnalyzer {
                 discoverExpr(ie.elseBranch(), discarded, false);
                 return;
             }
+            case TypedExpr.NullCoalesce nc -> {
+                discoverExpr(nc.left(), false, false);
+                discoverExpr(nc.right(), discarded, false);
+                return;
+            }
             case TypedExpr.Match me -> {
                 discoverExpr(me.scrutinee(), false, false);
                 for (TypedExpr.TypedMatchArm arm : me.arms()) {
@@ -940,6 +945,11 @@ public final class UnusedDeclarationAnalyzer {
                 walkExpr(ie.condition(), false, null);
                 walkExpr(ie.thenBranch(), discarded, null);
                 walkExpr(ie.elseBranch(), discarded, null);
+                return;
+            }
+            case TypedExpr.NullCoalesce nc -> {
+                walkExpr(nc.left(), false, null);
+                walkExpr(nc.right(), discarded, null);
                 return;
             }
             case TypedExpr.Match me -> {

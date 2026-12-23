@@ -73,4 +73,46 @@ final class InterpreterSpreadSupport {
             case TO_SAM -> Faces.toJavaSam(value, samCls, markers, runtime);
         };
     }
+
+    @SuppressWarnings("unchecked")
+    static Object buildRange(
+            Object left,
+            Object right,
+            boolean inclusive,
+            LoweringTargets.RangeTarget target,
+            ScriptRuntime runtime) {
+        if (target.isEnum()) {
+            return org.babblelang.runtime.jvm.Ranges.ofEnumValues(left, right, inclusive);
+        }
+        return switch (target.elemKind()) {
+            case BYTE ->
+                    org.babblelang.runtime.jvm.Ranges.ofByte(
+                            ((Number) left).byteValue(), ((Number) right).byteValue(), inclusive);
+            case SHORT ->
+                    org.babblelang.runtime.jvm.Ranges.ofShort(
+                            ((Number) left).shortValue(), ((Number) right).shortValue(), inclusive);
+            case INT ->
+                    org.babblelang.runtime.jvm.Ranges.ofInt(
+                            ((Number) left).intValue(), ((Number) right).intValue(), inclusive);
+            case LONG ->
+                    org.babblelang.runtime.jvm.Ranges.ofLong(
+                            ((Number) left).longValue(), ((Number) right).longValue(), inclusive);
+            case CHAR ->
+                    org.babblelang.runtime.jvm.Ranges.ofChar(
+                            (Character) left, (Character) right, inclusive);
+            case FLOAT ->
+                    org.babblelang.runtime.jvm.Ranges.ofFloat(
+                            ((Number) left).floatValue(), ((Number) right).floatValue(), inclusive);
+            case DOUBLE ->
+                    org.babblelang.runtime.jvm.Ranges.ofDouble(
+                            ((Number) left).doubleValue(),
+                            ((Number) right).doubleValue(),
+                            inclusive);
+            default ->
+                    org.babblelang.runtime.jvm.Ranges.ofComparable(
+                            (Comparable<Object>) Faces.toJava(left, Comparable.class, runtime),
+                            (Comparable<Object>) Faces.toJava(right, Comparable.class, runtime),
+                            inclusive);
+        };
+    }
 }

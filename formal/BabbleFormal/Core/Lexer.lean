@@ -25,7 +25,7 @@ structure Token where
 
 /-- The keywords of `Babble.g4`. `true`/`false` are keywords too (the `BOOLEAN` token). -/
 def keywords : List String :=
-  ["if", "match", "case", "then", "else", "def", "var", "return", "forever", "literally",
+  ["if", "match", "case", "then", "else", "otherwise", "def", "var", "return", "forever", "literally",
    "parallel", "break", "continue", "try", "catch", "finally", "throw", "while", "for", "in",
    "do", "and", "or", "null", "not", "true", "false", "recurse", "object", "class", "record",
    "enum", "init", "type", "interface", "implements", "extends", "is", "as", "this", "super",

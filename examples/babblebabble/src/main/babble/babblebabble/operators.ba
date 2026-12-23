@@ -1144,7 +1144,7 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
 
 def excMsg = fn (e: exception, fallback: string): string -> (
     def m = e.getMessage()
-    if m != null then (m) else (fallback)
+    m otherwise fallback
 )
 
 export def convertScalar = fn io (target: string, v: shared Val, hook: shared CallHook?): shared Val -> (

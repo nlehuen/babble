@@ -786,6 +786,13 @@ def resolveExpr = fn io (
             e.span
         )
     )
+    if e is ast.NullCoalesceExpr then (
+        return ast.NullCoalesceExpr(
+            resolveExpr(e.left, tracked, stack, icCounter),
+            resolveExpr(e.right, tracked, stack, icCounter),
+            e.span
+        )
+    )
     if e is ast.InExpr then (
         return ast.InExpr(
             resolveExpr(e.left, tracked, stack, icCounter),

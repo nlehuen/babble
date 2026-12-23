@@ -63,7 +63,7 @@ if args.size() >= 1 then (
             ) else if res.renderedError.length() > 0 then (
                 println(res.renderedError)
             ) else (
-                def err = if res.error != null then (res.error!) else ("unknown error")
+                def err = res.error otherwise "unknown error"
                 println("Error: ", err)
             )
         )

@@ -258,11 +258,11 @@ def JsFs = class () implements core.Fs (
         def p2 = raw.indexOf(",", p1 + 1)
         def p3 = raw.indexOf(",", p2 + 1)
         def parsedSz = text.parseLong(raw.substring(0, p1))
-        def sz = if parsedSz != null then (parsedSz) else (0L)
+        def sz = parsedSz otherwise 0L
         def isF = raw.substring(p1 + 1, p2) == "1"
         def isD = raw.substring(p2 + 1, p3) == "1"
         def parsedMtime = text.parseLong(raw.substring(p3 + 1))
-        def mtime = if parsedMtime != null then (parsedMtime) else (0L)
+        def mtime = parsedMtime otherwise 0L
         core.Metadata(sz, isF, isD, mtime)
     )
 )

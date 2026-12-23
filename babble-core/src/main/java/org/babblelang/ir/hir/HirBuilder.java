@@ -437,6 +437,7 @@ public final class HirBuilder {
                             metaOf(tc));
             case TypedExpr.Block blk -> lowerBlock(blk);
             case TypedExpr.If ifExpr -> lowerIfExpr(ifExpr);
+            case TypedExpr.NullCoalesce nc -> lowerNullCoalesce(nc);
             case TypedExpr.Match m -> matchLowerer.lowerMatch(m);
             case TypedExpr.While w ->
                     new HirExpr.While(lowerExpr(w.condition()), lowerExpr(w.body()), metaOf(w));
@@ -1029,6 +1030,62 @@ public final class HirBuilder {
         HirExpr thenBr = lowerExpr(ifExpr.thenBranch());
         HirExpr elseBr = ifExpr.elseBranch() != null ? lowerExpr(ifExpr.elseBranch()) : null;
         return new HirExpr.If(cond, thenBr, elseBr, metaOf(ifExpr));
+    }
+
+    private HirExpr lowerNullCoalesce(TypedExpr.NullCoalesce nc) {
+        if (nc.left().type() == org.babblelang.analysis.model.Type.NOTHING) {
+            return lowerExpr(nc.left());
+        }
+        int line = nc.span().line();
+        int ownerId = currentCallableId > 0 ? functionIds.getOrDefault(currentCallableId, 0) : 0;
+        HirExpr leftHir = lowerExprCore(nc.left());
+        int leftWiden = nc.leftWidenRank() > 0 ? nc.leftWidenRank() : -1;
+        if (leftHir.meta().wideningRank() >= 0) {
+            leftWiden = Math.max(leftWiden, leftHir.meta().wideningRank());
+            leftHir = HirTreeRewrite.withMeta(leftHir, leftHir.meta().withWideningRank(-1));
+        }
+        HirVar tmp =
+                new HirVar(
+                        nextVarId++,
+                        "$otherwise",
+                        org.babblelang.analysis.model.VariableKind.DEFINITION,
+                        ownerId,
+                        PrimitiveKind.NONE,
+                        false,
+                        true,
+                        false,
+                        true,
+                        false,
+                        false);
+        LoweringTargets.DefTarget lexicalTarget =
+                new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1);
+        HirExpr defStmt =
+                new HirExpr.Def(
+                        tmp.name(),
+                        lexicalTarget,
+                        tmp,
+                        leftHir,
+                        ExprMeta.of(line, PrimitiveKind.NONE));
+        HirExpr cond =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.NEQ,
+                        new HirExpr.VarRead(tmp, ExprMeta.of(line, PrimitiveKind.NONE)),
+                        new HirExpr.Const(null, ExprMeta.of(line, PrimitiveKind.NONE)),
+                        tmp.name(),
+                        "null",
+                        ExprMeta.of(line, PrimitiveKind.BOOL));
+        HirExpr thenBr =
+                wrapJavaSam(
+                        new HirExpr.VarRead(
+                                tmp,
+                                ExprMeta.of(line, PrimitiveKind.NONE).withWideningRank(leftWiden)),
+                        nc.left().nodeId());
+        HirExpr elseBr = lowerExpr(nc.right());
+        ExprMeta meta = metaOf(nc);
+        ExprMeta ifMeta = meta.withWideningRank(-1).withCheckedType(null);
+        HirExpr ifNode = new HirExpr.If(cond, thenBr, elseBr, ifMeta);
+        return new HirExpr.Block(
+                List.of(defStmt, ifNode), false, new String[0], List.of(tmp), -1, meta);
     }
 
     private HirExpr.NameRead makeNameRead(

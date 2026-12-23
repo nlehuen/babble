@@ -169,7 +169,7 @@ export def evalInterfaceExpr = fn io (
         set()
     )
     def ifaceId = allocTypeId()
-    def ifaceName = if nameHint != null then (nameHint) else ("interface")
+    def ifaceName = nameHint otherwise "interface"
     for stmt in ie.body.exprs do (
         if stmt is ast.DefExpr then (
             if stmt.value == null then (
@@ -361,7 +361,7 @@ export def evalObjectExpr = fn io (
     sourcePath: string?
 ): shared Val -> (
     def cls = buildClassMeta(
-        if nameHint != null then (nameHint) else ("object"),
+        nameHint otherwise "object",
         false,
         true,
         null,
@@ -444,7 +444,7 @@ export def evalEnumExpr = fn io (
     hook: shared CallHook,
     sourcePath: string?
 ): shared Val -> (
-    def cacheKey = string(rtId) + ":" + (if sourcePath != null then (sourcePath) else ("<repl>")) + ":" + string(ee.span.start) + ":" + string(ee.span.end)
+    def cacheKey = string(rtId) + ":" + (sourcePath otherwise "<repl>") + ":" + string(ee.span.start) + ":" + string(ee.span.end)
     if enumCache.containsKey(cacheKey) then (
         def cached = enumCache.get(cacheKey)!
         if cached.enumExpr != null and same(cached.enumExpr!, ee) then (
@@ -452,7 +452,7 @@ export def evalEnumExpr = fn io (
         )
     )
     envMod.markCaptured(env)
-    def enumName = if nameHint != null then (nameHint) else ("enum")
+    def enumName = nameHint otherwise "enum"
     def hasValue = ee.valueType != null
     def ifaces = resolveInterfaceList(ee.implementsList, env)
     def compIfaces = resolveInterfaceList(list(ast.SimpleTypeAst("Comparable", list(), ast.NullMod.NONE, ee.span)), env)

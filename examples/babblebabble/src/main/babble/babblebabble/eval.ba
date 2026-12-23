@@ -107,7 +107,7 @@ export def Evaluator = record (id: int) implements vals.CallHook, bi.ImportHook 
 
     def callLine = fn io (): int -> (
         def rt = getRt(this.id)
-        if rt.nativeCall == null then (0) else (rt.nativeCall!.span.line)
+        rt.nativeCall?.span?.line otherwise 0
     )
 )
 
@@ -117,7 +117,7 @@ def nativeArgText = fn io (rt: mut shared EvalRuntime, i: int): string? -> (
     if rt.nativeCall == null then (return null)
     def call = rt.nativeCall!
     if i >= call.args.size() then (return null)
-    def key = if rt.nativePath != null then (rt.nativePath!) else ("<input>")
+    def key = rt.nativePath otherwise "<input>"
     def srcOpt = rt.sourceTexts.get(key)
     if srcOpt == null then (return null)
     def src = srcOpt
@@ -278,8 +278,8 @@ def popCallFrame = fn io (rt: mut shared EvalRuntime): void -> (
 )
 
 def stampThrow = fn io (rt: mut shared EvalRuntime, gt: shared vals.GuestThrow): vals.GuestThrow -> (
-    def sp = if gt.span != null then (gt.span) else (rt.lastSpan)
-    def path = if gt.sourcePath != null then (gt.sourcePath) else (rt.currentPath)
+    def sp = gt.span otherwise rt.lastSpan
+    def path = gt.sourcePath otherwise rt.currentPath
     if not gt.frames.isEmpty() then (
         return vals.GuestThrow(gt.thrown, sp, path, gt.code, gt.frames)
     )
@@ -304,7 +304,7 @@ export def evalFileAst = fn io (
     envMod.markCaptured(env)
     def prevPath = rt.currentPath
     def prevSpan = rt.lastSpan
-    def modName = if sourcePath != null then (sourcePath) else ("<input>")
+    def modName = sourcePath otherwise "<input>"
     rt.sourceTexts.put(modName, fileAst.source)
     rt.currentPath = sourcePath
     pushCallFrame(rt, modName, "<module>", 1)
@@ -534,8 +534,8 @@ def makeFnVal = fn io (rt: mut shared EvalRuntime, nameHint: string?, e: shared 
     envMod.markCaptured(env)
     def tailSpans = freeze(scopes.findSelfTailCalls(e, nameHint))
     def hasTail = not tailSpans.isEmpty()
-    def fMod = if rt.currentPath != null then (rt.currentPath!) else ("<input>")
-    def fSym = if nameHint != null then (nameHint) else ("<fn>")
+    def fMod = rt.currentPath otherwise "<input>"
+    def fSym = nameHint otherwise "<fn>"
     vals.FnVal(nameHint, e, env, false, -1, -1, rt.currentPath, null, tailSpans, hasTail, fMod, fSym)
 )
 
@@ -692,7 +692,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
     if e is ast.DefExpr then (return evalDefExpr(rt, e, env))
     if e is ast.TypeAliasExpr then (
         envMod.markCaptured(env)
-        return vals.TypeVal(if nameHint != null then (nameHint) else ("<type>"), e.aliased, env)
+        return vals.TypeVal(nameHint otherwise "<type>", e.aliased, env)
     )
 
     if e is ast.IfExpr then (
@@ -874,8 +874,8 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         return classEval.evalInterfaceExpr(e, env, nameHint, rt.hook, rt.currentPath)
     )
     if e is ast.ObjectExpr then (
-        def objMod = if rt.currentPath != null then (rt.currentPath!) else ("<input>")
-        def objSym = (if nameHint != null then (nameHint) else ("object")) + ".init"
+        def objMod = rt.currentPath otherwise "<input>"
+        def objSym = (nameHint otherwise "object") + ".init"
         pushCallFrame(rt, objMod, objSym, e.span.line)
         try (
             return classEval.evalObjectExpr(e, env, nameHint, rt.hook, rt.currentPath)
@@ -1007,6 +1007,13 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         def hi = evalExpr(rt, e.hi, env, null)
         if rt.state.sig != vals.SIG_NONE then (return hi)
         return rs.makeRange(lo, hi, e.inclusive, rt.hook)
+    )
+
+    if e is ast.NullCoalesceExpr then (
+        def lv = evalExpr(rt, e.left, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return lv)
+        if not (lv is vals.NullVal) then (return lv)
+        return evalExpr(rt, e.right, env, null)
     )
 
     if e is ast.InExpr then (
@@ -1665,8 +1672,8 @@ def invokeVal = fn io (rt: mut shared EvalRuntime, callee: shared Val, args: sha
         if callee.fastRecord and names.isEmpty() and args.size() == callee.headerParams.size() then (
             return classEval.constructInstance(callee, args, names, rt.hook)
         )
-        def ctorMod = if callee.sourcePath != null then (callee.sourcePath!) else if rt.currentPath != null then (rt.currentPath!) else ("<input>")
-        def ctorLine = if callee.expr != null then (callee.expr!.span.line) else (0)
+        def ctorMod = callee.sourcePath otherwise rt.currentPath otherwise "<input>"
+        def ctorLine = callee.expr?.span?.line otherwise 0
         pushCallFrame(rt, ctorMod, callee.name + ".init", ctorLine)
         try (
             return classEval.constructInstance(callee, args, names, rt.hook)
