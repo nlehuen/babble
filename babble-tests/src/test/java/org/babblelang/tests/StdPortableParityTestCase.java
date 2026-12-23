@@ -52,9 +52,8 @@ public class StdPortableParityTestCase {
             Assertions.assertEquals(mod + ".jvm.ba", jvm.embeddedStdPathOf(jvmId));
             Assertions.assertEquals(mod + ".ba", portable.embeddedStdPathOf(portableId));
         }
-        Assertions.assertTrue(BatestTestCase.isPortableStdFile("std/std_math.batest.md"));
-        Assertions.assertFalse(
-                BatestTestCase.isPortableStdFile("std/jvm/std_jvm_overlays.batest.md"));
+        Assertions.assertTrue(BatestTestCase.isPortableStdFile("std/math.batest.md"));
+        Assertions.assertFalse(BatestTestCase.isPortableStdFile("std/jvm/overlays.batest.md"));
         Assertions.assertFalse(BatestTestCase.isPortableStdFile("primitives/ints.batest.md"));
     }
 }
