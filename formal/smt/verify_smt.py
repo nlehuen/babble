@@ -19,6 +19,7 @@ from smt_common import self_check_primitives
 import verify_algebraic_verifier
 import verify_int_bounds
 import verify_rewrites
+import verify_tensor_rules
 
 
 def main() -> int:
@@ -28,8 +29,9 @@ def main() -> int:
     s1 = verify_rewrites.run()
     s2 = verify_algebraic_verifier.run()
     s3 = verify_int_bounds.run()
-    total_proved = len(s1.proved) + len(s2.proved) + len(s3.proved)
-    total_mut = len(s1.mutations) + len(s2.mutations) + len(s3.mutations)
+    s4 = verify_tensor_rules.run()
+    total_proved = len(s1.proved) + len(s2.proved) + len(s3.proved) + len(s4.proved)
+    total_mut = len(s1.mutations) + len(s2.mutations) + len(s3.mutations) + len(s4.mutations)
     print(
         f"Z3_SMT_AUDIT_OK: {total_proved} rules verified, "
         f"{total_mut} negative mutations rejected in {time.monotonic() - t0:.2f}s"

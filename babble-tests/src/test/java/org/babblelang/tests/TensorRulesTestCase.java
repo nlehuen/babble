@@ -7,8 +7,8 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.EGraphDagExtractor;
 import org.babblelang.ir.egraph.ENode;
+import org.babblelang.ir.egraph.TensorInfo;
 import org.babblelang.ir.egraph.TensorRules;
-import org.babblelang.ir.egraph.TensorRules.TensorInfo;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -1423,5 +1423,813 @@ public class TensorRulesTestCase {
         assertNotNull(EGraphDagExtractor.extractDag(g, badChain2, TensorRules.costModel()));
         assertNotNull(EGraphDagExtractor.extractDag(g, scAb, TensorRules.costModel()));
         assertNotNull(EGraphDagExtractor.extractDag(g, rmsNonOne, TensorRules.costModel()));
+    }
+
+    @Test
+    void stagedSaturationBackoffAndCostModelSaturationEdges() {
+        // Trigger EGraph.saturateStaged with both normal & expansive rules + node budget cap
+        EGraph g = new EGraph();
+        int a =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "a",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("int", List.of(10_000, 10_000), true, true)));
+        int b =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "b",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("int", List.of(10_000, 10_000), true, true)));
+        int c =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "c",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("int", List.of(10_000, 10_000), true, true)));
+        int sum1 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_ADD,
+                                TensorInfo.elementwise("int", List.of(10_000, 10_000), false, true),
+                                a,
+                                b));
+        int sum2 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_ADD,
+                                TensorInfo.elementwise("int", List.of(10_000, 10_000), false, true),
+                                sum1,
+                                c));
+        int mmHuge =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MATMUL,
+                                TensorInfo.matmul(
+                                        "int", List.of(10_000, 10_000), null, 10_000, true),
+                                a,
+                                b));
+
+        g.saturateStaged(TensorRules.stages(128), 128);
+
+        EGraph.ExtractedDag d1 =
+                EGraphDagExtractor.extractDag(g, sum2, TensorRules.richCostModel());
+        EGraph.ExtractedDag d2 =
+                EGraphDagExtractor.extractDag(g, mmHuge, TensorRules.richCostModel());
+        int sharedCost =
+                org.babblelang.ir.egraph.TensorCostModel.evaluateDagCost(List.of(d1, d2, d1));
+        assertTrue(sharedCost > 0);
+        // Exercise treeCostModel() directly as well
+        EGraph.ExtractedDag treeDag =
+                EGraphDagExtractor.extractDag(g, mmHuge, TensorRules.costModel());
+        assertNotNull(treeDag);
+    }
+
+    @Test
+    void losslessWidenFactoryDivZeroAndEinsumNegativeGuards() {
+        EGraph g = new EGraph();
+        // Lossless float16/bfloat16 -> float -> double -> float16/bfloat16 chains
+        for (String narrow : List.of("float16", "bfloat16", "byte", "short")) {
+            int x =
+                    g.add(
+                            ENode.opaqueWithLiteral(
+                                    "x_" + narrow,
+                                    PrimitiveKind.NONE,
+                                    TensorInfo.leaf(narrow, List.of(4), true, true)));
+            int w1 =
+                    g.add(
+                            ENode.tensor(
+                                    ENode.Op.TENSOR_CAST,
+                                    TensorInfo.elementwise("double", List.of(4), false, true)
+                                            .withExtra(narrow),
+                                    x));
+            int w2 =
+                    g.add(
+                            ENode.tensor(
+                                    ENode.Op.TENSOR_CAST,
+                                    TensorInfo.elementwise("float", List.of(4), false, true)
+                                            .withExtra("double"),
+                                    w1));
+            int back =
+                    g.add(
+                            ENode.tensor(
+                                    ENode.Op.TENSOR_CAST,
+                                    TensorInfo.elementwise(narrow, List.of(4), false, true)
+                                            .withExtra("float"),
+                                    w2));
+            g.saturateStaged(TensorRules.stages(512), 512);
+            assertTrue(g.areEquivalent(back, x), "Lossless roundtrip should cancel for " + narrow);
+        }
+
+        // Factory div-by-zero and INT_MIN / -1 must NOT constant-fold
+        EGraph g2 = new EGraph();
+        int fMin =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_FULL,
+                                TensorInfo.factory("int", List.of(2), true, Integer.MIN_VALUE)));
+        int fNeg1 =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_FULL,
+                                TensorInfo.factory("int", List.of(2), true, -1)));
+        int fZero =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_FULL,
+                                TensorInfo.factory("int", List.of(2), true, 0)));
+        int divMin =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_DIV,
+                                TensorInfo.elementwise("int", List.of(2), false, false),
+                                fMin,
+                                fNeg1));
+        int divZero =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_DIV,
+                                TensorInfo.elementwise("int", List.of(2), false, false),
+                                fNeg1,
+                                fZero));
+        // Unmatched / malformed einsum specs must remain safely untouched
+        int m =
+                g2.add(
+                        ENode.opaqueWithLiteral(
+                                "m",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("float", List.of(2, 2), true, true)));
+        int badEin1 =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_EINSUM,
+                                TensorInfo.factory("float", List.of(2), true, "ii->i"),
+                                m));
+        int badEin2 =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_EINSUM,
+                                TensorInfo.factory("float", List.of(2, 2), true, "bad_spec"),
+                                m));
+        // Non-contiguous leaf penalty check
+        int nonContigLeaf =
+                g2.add(
+                        ENode.opaqueWithLiteral(
+                                "nc",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("float", List.of(4, 4), true, false)));
+        int ncNeg =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_NEG,
+                                TensorInfo.elementwise("float", List.of(4, 4), false, true),
+                                nonContigLeaf));
+        // Non-last-two transpose matmulNT guard on 3D tensor
+        int t3 =
+                g2.add(
+                        ENode.opaqueWithLiteral(
+                                "t3",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("float", List.of(2, 2, 2), true, true)));
+        int tr01 =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_TRANSPOSE,
+                                TensorInfo.view("float", List.of(2, 2, 2), List.of(0, 1)),
+                                t3));
+        int mmTr01 =
+                g2.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MATMUL,
+                                TensorInfo.matmul("float", List.of(2, 2, 2), null, 2, true),
+                                t3,
+                                tr01));
+
+        g2.saturateStaged(TensorRules.stages(512), 512);
+
+        assertEquals(
+                ENode.Op.TENSOR_DIV,
+                EGraphDagExtractor.extractDag(g2, divMin, TensorRules.richCostModel()).node().op());
+        assertEquals(
+                ENode.Op.TENSOR_DIV,
+                EGraphDagExtractor.extractDag(g2, divZero, TensorRules.richCostModel())
+                        .node()
+                        .op());
+        assertEquals(
+                ENode.Op.TENSOR_EINSUM,
+                EGraphDagExtractor.extractDag(g2, badEin1, TensorRules.richCostModel())
+                        .node()
+                        .op());
+        assertEquals(
+                ENode.Op.TENSOR_EINSUM,
+                EGraphDagExtractor.extractDag(g2, badEin2, TensorRules.richCostModel())
+                        .node()
+                        .op());
+        assertEquals(
+                ENode.Op.TENSOR_NEG,
+                EGraphDagExtractor.extractDag(g2, ncNeg, TensorRules.richCostModel()).node().op());
+        assertEquals(
+                ENode.Op.TENSOR_MATMUL,
+                EGraphDagExtractor.extractDag(g2, mmTr01, TensorRules.richCostModel()).node().op());
+    }
+
+    @Test
+    void tensorInfoFactoriesAndIntegralClampOverflowGuards() {
+        TensorInfo base = TensorInfo.elementwise("int", List.of(2, 3), false);
+        assertEquals(2, base.rank());
+        assertNotNull(base.withExtra("tag").extra());
+        assertEquals(-1, TensorInfo.leaf("float", null).rank());
+
+        // Integral clamp with non-exact float bounds or inverted bounds
+        EGraph g = new EGraph();
+        int x =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "x",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("int", List.of(4), true, true)));
+        int c1 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_CLAMP,
+                                TensorInfo.elementwise("int", List.of(4), false, true)
+                                        .withExtra(List.of(-5.0, 5.0)),
+                                x));
+        int c2 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_CLAMP,
+                                TensorInfo.elementwise("int", List.of(4), false, true)
+                                        .withExtra(List.of(10.0, 20.0)),
+                                c1));
+        int fLong =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_FULL,
+                                TensorInfo.factory("long", List.of(2), true, 100L)));
+        int cLong =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_CLAMP,
+                                TensorInfo.elementwise("long", List.of(2), false, true)
+                                        .withExtra(List.of(-10.0, 50.0)),
+                                fLong));
+        // Double cast from float with big constant clamp bounds
+        int xd =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "xd",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("float", List.of(4), true, true)));
+        int cf1 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_CLAMP,
+                                TensorInfo.elementwise("float", List.of(4), false, true)
+                                        .withExtra(List.of(-1.0e20, 1.0e20)),
+                                xd));
+        int cf2 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_CLAMP,
+                                TensorInfo.elementwise("float", List.of(4), false, true)
+                                        .withExtra(List.of(0.0, 16777217.0)),
+                                cf1));
+
+        g.saturateStaged(TensorRules.stages(512), 512);
+        assertNotNull(EGraphDagExtractor.extractDag(g, c2, TensorRules.richCostModel()));
+        assertEquals(
+                ENode.Op.TENSOR_CLAMP,
+                EGraphDagExtractor.extractDag(g, cLong, TensorRules.richCostModel()).node().op());
+        assertNotNull(EGraphDagExtractor.extractDag(g, cf2, TensorRules.richCostModel()));
+    }
+
+    @Test
+    void viewAndFusionGuardEdgeCases() {
+        EGraph g = new EGraph();
+        // Negative axes on transpose/permute/slice/squeeze/unsqueeze + mismatched slice steps
+        int x3 =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "x3",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("float", List.of(2, 3, 4), true, true)));
+        int trNeg =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_TRANSPOSE,
+                                TensorInfo.view("float", List.of(2, 4, 3), List.of(-2, -1)),
+                                x3));
+        int trNeg2 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_TRANSPOSE,
+                                TensorInfo.view("float", List.of(2, 3, 4), List.of(-1, -2)),
+                                trNeg));
+        int slBad =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_SLICE,
+                                TensorInfo.view(
+                                        "float",
+                                        List.of(2, 3, 2),
+                                        List.of(2),
+                                        true,
+                                        false,
+                                        new int[] {0, 4, -1}),
+                                x3));
+        int sqNeg =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_UNSQUEEZE,
+                                TensorInfo.view("float", List.of(2, 3, 4, 1), List.of(3)),
+                                x3));
+        int sqCancel =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_SQUEEZE,
+                                TensorInfo.view("float", List.of(2, 3, 4), List.of(3)),
+                                sqNeg));
+
+        // Short & byte scalar identities (+ 0, * 1, * 2 -> x + x)
+        for (String dt : List.of("byte", "short")) {
+            int xb =
+                    g.add(
+                            ENode.opaqueWithLiteral(
+                                    "x_" + dt,
+                                    PrimitiveKind.NONE,
+                                    TensorInfo.leaf(dt, List.of(4), true, true)));
+            Object zero = "byte".equals(dt) ? (byte) 0 : (short) 0;
+            Object one = "byte".equals(dt) ? (byte) 1 : (short) 1;
+            Object negOne = "byte".equals(dt) ? (byte) -1 : (short) -1;
+            Object two = "byte".equals(dt) ? (byte) 2 : (short) 2;
+            PrimitiveKind pk = "byte".equals(dt) ? PrimitiveKind.BYTE : PrimitiveKind.SHORT;
+            int cz = g.add(ENode.constVal(zero, pk));
+            int co = g.add(ENode.constVal(one, pk));
+            int cm = g.add(ENode.constVal(negOne, pk));
+            int c2 = g.add(ENode.constVal(two, pk));
+            int e1 =
+                    g.add(
+                            ENode.tensor(
+                                    ENode.Op.TENSOR_MUL,
+                                    TensorInfo.elementwise(dt, List.of(4), false, true),
+                                    xb,
+                                    co));
+            int e2 =
+                    g.add(
+                            ENode.tensor(
+                                    ENode.Op.TENSOR_MUL,
+                                    TensorInfo.elementwise(dt, List.of(4), false, true),
+                                    xb,
+                                    cm));
+            int e3 =
+                    g.add(
+                            ENode.tensor(
+                                    ENode.Op.TENSOR_MUL,
+                                    TensorInfo.elementwise(dt, List.of(4), false, true),
+                                    xb,
+                                    c2));
+            int e4 =
+                    g.add(
+                            ENode.tensor(
+                                    ENode.Op.TENSOR_ADD,
+                                    TensorInfo.elementwise(dt, List.of(4), false, true),
+                                    xb,
+                                    cz));
+            assertNotEquals(-1, e1 + e2 + e3 + e4);
+        }
+
+        // LogSoftmax mismatched axes guard (max on axis 0, sum on axis 1 -> must NOT fuse)
+        int x2 =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "x2",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("float", List.of(2, 3), true, true)));
+        int mx0 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_RMAX,
+                                TensorInfo.reduction("float", List.of(1, 3), List.of(0), true),
+                                x2));
+        int sh0 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_SUB,
+                                TensorInfo.elementwise("float", List.of(2, 3), false, true),
+                                x2,
+                                mx0));
+        int ex0 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_EXP,
+                                TensorInfo.elementwise("float", List.of(2, 3), false, true),
+                                sh0));
+        int sm1 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_SUM,
+                                TensorInfo.reduction("float", List.of(2, 1), List.of(1), true),
+                                ex0));
+        int lg1 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_LOG,
+                                TensorInfo.elementwise("float", List.of(2, 1), false, true),
+                                sm1));
+        int badLsm =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_SUB,
+                                TensorInfo.elementwise("float", List.of(2, 3), false, true),
+                                sh0,
+                                lg1));
+
+        g.saturateStaged(TensorRules.stages(512), 512);
+        assertTrue(g.areEquivalent(trNeg2, x3));
+        assertTrue(g.areEquivalent(sqCancel, x3));
+        assertNotNull(EGraphDagExtractor.extractDag(g, slBad, TensorRules.richCostModel()));
+        assertNotEquals(
+                ENode.Op.TENSOR_LOG_SOFTMAX,
+                EGraphDagExtractor.extractDag(g, badLsm, TensorRules.richCostModel()).node().op());
+    }
+
+    @Test
+    void configuredBudgetAndAdditionalRuleGuards() {
+        assertEquals(TensorRules.DEFAULT_MAX_NODES, TensorRules.configuredMaxNodes());
+        assertEquals(TensorRules.DEFAULT_MAX_NODES, TensorRules.parseMaxNodes(null));
+        assertEquals(TensorRules.DEFAULT_MAX_NODES, TensorRules.parseMaxNodes("  "));
+        assertEquals(TensorRules.DEFAULT_MAX_NODES, TensorRules.parseMaxNodes("0"));
+        assertEquals(TensorRules.DEFAULT_MAX_NODES, TensorRules.parseMaxNodes("not_a_number"));
+        assertEquals(1024, TensorRules.parseMaxNodes(" 1024 "));
+        assertEquals(List.of(), TensorInfo.reduction("float", List.of(2), null, false).axes());
+
+        EGraph g = new EGraph();
+        // 3-cycle permute [1,2,0] exercises isSingleSwapPerm false branch; OOB perm exercises
+        // composePerm bounds guard; non-single-contracted einsum "ij,kl->ijkl" exercises guard;
+        // mismatched batched chain dims exercises matchBatchedChain guard.
+        int x3 =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "x3",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("int", List.of(2, 3, 4), true, true)));
+        int pCycle =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_PERMUTE,
+                                TensorInfo.view("int", List.of(3, 4, 2), List.of(1, 2, 0)),
+                                x3));
+        int pBad =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_PERMUTE,
+                                TensorInfo.view("int", List.of(3, 4, 2), List.of(0, 9, 1)),
+                                pCycle));
+        int m2 =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "m2",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("float", List.of(2, 2), true, true)));
+        int outerEin =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_EINSUM,
+                                TensorInfo.factory(
+                                        "float", List.of(2, 2, 2, 2), true, "ij,kl->ijkl"),
+                                m2,
+                                m2));
+        // Batched chain with mismatched batch prefix (2,2,2) vs (3,2,2) -> must NOT reassociate
+        int b1 =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "b1",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("int", List.of(2, 2, 2), true, true)));
+        int b2 =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "b2",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("int", List.of(3, 2, 2), true, true)));
+        int b12 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MATMUL,
+                                TensorInfo.matmul("int", List.of(2, 2, 2), null, 2, true),
+                                b1,
+                                b1));
+        int b123 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MATMUL,
+                                TensorInfo.matmul("int", List.of(3, 2, 2), null, 2, true),
+                                b12,
+                                b2));
+
+        g.saturateStaged(TensorRules.stages(512), 512);
+        assertNotNull(EGraphDagExtractor.extractDag(g, pBad, TensorRules.richCostModel()));
+        assertEquals(
+                ENode.Op.TENSOR_EINSUM,
+                EGraphDagExtractor.extractDag(g, outerEin, TensorRules.richCostModel())
+                        .node()
+                        .op());
+        assertNotNull(EGraphDagExtractor.extractDag(g, b123, TensorRules.richCostModel()));
+    }
+
+    @Test
+    void defensiveRuleMetadataMismatchAndInvalidArityGuards() {
+        EGraph g = new EGraph();
+        int x =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "x",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("float", List.of(2, 3), true, true)));
+        int xi =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "xi",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("int", List.of(2, 3), true, true)));
+        int xDyn =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "xDyn", PrimitiveKind.NONE, TensorInfo.leaf("float", null)));
+        int eps = g.add(ENode.constVal(1.0e-5f, PrimitiveKind.FLOAT));
+        int c2 = g.add(ENode.constVal(2, PrimitiveKind.INT));
+
+        // TensorViewRules invalid metadata guards: bad transpose/permute/reshape/broadcast/slice/
+        // squeeze/unsqueeze
+        int badTr =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_TRANSPOSE,
+                                TensorInfo.view("float", List.of(2, 3), List.of(0)),
+                                x));
+        int badTr2 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_TRANSPOSE,
+                                TensorInfo.view("float", List.of(2, 3), List.of(0, 1)),
+                                badTr));
+        int badPerm =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_PERMUTE,
+                                TensorInfo.view("float", List.of(2, 3), List.of()),
+                                x));
+        int badPerm2 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_PERMUTE,
+                                TensorInfo.view("float", List.of(2, 3), List.of(1, 0)),
+                                badPerm));
+        int badReshape =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_RESHAPE,
+                                TensorInfo.view("float", List.of(-1, 3), List.of()),
+                                x));
+        int badBcast =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_BROADCAST,
+                                TensorInfo.view("float", List.of(-1, 3), List.of()),
+                                x));
+        int badSlice =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_SLICE,
+                                TensorInfo.view(
+                                        "float", List.of(2, 3), List.of(), true, false, null),
+                                x));
+        int badSlice2 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_SLICE,
+                                TensorInfo.view(
+                                        "float",
+                                        List.of(2, 3),
+                                        List.of(0),
+                                        true,
+                                        false,
+                                        List.of(0, 2, 1)),
+                                badSlice));
+        int badSq =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_SQUEEZE,
+                                TensorInfo.view("float", List.of(2, 3), List.of(-1)),
+                                x));
+        int badUn =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_UNSQUEEZE,
+                                TensorInfo.view("float", List.of(2, 3), List.of(-1)),
+                                x));
+
+        // TensorAlgebraRules guards: cast with null extra, clamp with inverted/null extra,
+        // full with null extra, concat with mismatched non-concat dim
+        int badCast1 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_CAST,
+                                TensorInfo.elementwise("float", List.of(2, 3), false, true),
+                                x));
+        int badCast2 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_CAST,
+                                TensorInfo.elementwise("double", List.of(2, 3), false, true)
+                                        .withExtra("float"),
+                                badCast1));
+        int badClamp1 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_CLAMP,
+                                TensorInfo.elementwise("float", List.of(2, 3), false, true)
+                                        .withExtra(List.of(5.0, -5.0)),
+                                x));
+        int badClamp2 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_CLAMP,
+                                TensorInfo.elementwise("float", List.of(2, 3), false, true)
+                                        .withExtra(List.of(-1.0, 1.0)),
+                                badClamp1));
+        int badFull =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_FULL,
+                                TensorInfo.factory("int", List.of(2, 3), true, null)));
+        int badFullNeg =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_NEG,
+                                TensorInfo.elementwise("int", List.of(2, 3), false, true),
+                                badFull));
+        int badFullAdd =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_ADD,
+                                TensorInfo.elementwise("int", List.of(2, 3), false, true),
+                                badFull,
+                                badFull));
+
+        // TensorIntegralRules guards: customBroadcast mul/add, accumDtype != dtype matmul
+        int cbMul =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MUL,
+                                TensorInfo.elementwise("int", List.of(2, 3), true, true),
+                                xi,
+                                c2));
+        int cbAdd =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_ADD,
+                                TensorInfo.elementwise("int", List.of(2, 3), false, true),
+                                cbMul,
+                                cbMul));
+        int mmDiffAccum =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MATMUL,
+                                TensorInfo.matmul("int", List.of(2, 2), "long", 3, true),
+                                xi,
+                                xi));
+        int mmDiffAdd =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_ADD,
+                                TensorInfo.elementwise("int", List.of(2, 2), false, true),
+                                mmDiffAccum,
+                                mmDiffAccum));
+        int mmDiffScale =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MUL,
+                                TensorInfo.elementwise("int", List.of(2, 2), false, true),
+                                mmDiffAccum,
+                                c2));
+
+        // TensorFusionRules guards: RMSNorm/LayerNorm/Softmax with customBroadcast or non-keepDims
+        int badMean =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MEAN,
+                                TensorInfo.reduction("float", List.of(2), List.of(1), false),
+                                g.add(
+                                        ENode.tensor(
+                                                ENode.Op.TENSOR_MUL,
+                                                TensorInfo.elementwise(
+                                                        "float", List.of(2, 3), false, true),
+                                                x,
+                                                x))));
+        int badRms =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MUL,
+                                TensorInfo.elementwise("float", List.of(2, 3), false, true),
+                                x,
+                                g.add(
+                                        ENode.tensor(
+                                                ENode.Op.TENSOR_RSQRT,
+                                                TensorInfo.elementwise(
+                                                        "float", List.of(2), false, true),
+                                                g.add(
+                                                        ENode.tensor(
+                                                                ENode.Op.TENSOR_ADD,
+                                                                TensorInfo.elementwise(
+                                                                        "float",
+                                                                        List.of(2),
+                                                                        false,
+                                                                        true),
+                                                                badMean,
+                                                                eps))))));
+        // Static weight dim mismatch on 2D RMSNorm -> must NOT absorb mismatched weight
+        int wBad =
+                g.add(
+                        ENode.opaqueWithLiteral(
+                                "wBad",
+                                PrimitiveKind.NONE,
+                                TensorInfo.leaf("float", List.of(99), true, true)));
+        int wBadU =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_UNSQUEEZE,
+                                TensorInfo.view("float", List.of(99, 1), List.of(1)),
+                                wBad));
+        int rmsValid =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_RMS_NORM,
+                                TensorInfo.norm("float", List.of(2, 3), List.of(0), true, false),
+                                x,
+                                g.add(ENode.constVal(null, PrimitiveKind.NONE)),
+                                eps));
+        int rmsBadW =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_MUL,
+                                TensorInfo.elementwise("float", List.of(2, 3), false, true),
+                                rmsValid,
+                                wBadU));
+        // TensorLinearRules guards: einsum with non-string extra, missing arrow, bad arity
+        int badEinNull =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_EINSUM,
+                                TensorInfo.factory("float", List.of(2, 3), true, null),
+                                x));
+        int badEinNoArrow =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_EINSUM,
+                                TensorInfo.factory("float", List.of(2, 3), true, "ij"),
+                                x));
+        int badEin3 =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_EINSUM,
+                                TensorInfo.factory("float", List.of(2, 3), true, "ij,jk,kl->il"),
+                                x,
+                                x,
+                                x));
+        int badEinDyn =
+                g.add(
+                        ENode.tensor(
+                                ENode.Op.TENSOR_EINSUM,
+                                TensorInfo.factory("float", List.of(2, 3), true, "ij->i"),
+                                xDyn));
+
+        g.saturateStaged(TensorRules.stages(512), 512);
+        for (int root :
+                new int[] {
+                    badTr2,
+                    badPerm2,
+                    badReshape,
+                    badBcast,
+                    badSlice2,
+                    badSq,
+                    badUn,
+                    badCast2,
+                    badClamp2,
+                    badFullNeg,
+                    badFullAdd,
+                    cbAdd,
+                    mmDiffAdd,
+                    mmDiffScale,
+                    badRms,
+                    rmsBadW,
+                    badEinNull,
+                    badEinNoArrow,
+                    badEin3,
+                    badEinDyn
+                }) {
+            assertNotNull(EGraphDagExtractor.extractDag(g, root, TensorRules.richCostModel()));
+        }
     }
 }

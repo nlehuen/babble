@@ -39,7 +39,8 @@ import org.babblelang.opt.PassContext;
  */
 public final class TensorOptPass implements HirPass {
     public static final int TENSOR_MAX_ITERS = 8;
-    public static final int TENSOR_MAX_NODES = 256;
+    public static final int TENSOR_MAX_NODES =
+            org.babblelang.ir.egraph.TensorRules.DEFAULT_MAX_NODES;
 
     @Override
     public String name() {
@@ -107,8 +108,11 @@ public final class TensorOptPass implements HirPass {
         List<HirExpr> afterDirect =
                 HirRewriter.rewriteList(current, s -> optExpr(s, module, rewrites));
 
-        // 4. -O2 Post-extraction sibling MATMUL_MULTI fusion
+        // 4. -O2 Post-extraction dual-output residual+norm & sibling MATMUL_MULTI fusion
         if (isO2) {
+            afterDirect =
+                    TensorO2Optimizer.fuseResidualNorms(
+                            afterDirect, module, ownerId, nextVarId, rewrites);
             afterDirect =
                     TensorO2Optimizer.fuseSiblingMatmuls(
                             afterDirect, module, ownerId, nextVarId, rewrites);
@@ -597,6 +601,15 @@ public final class TensorOptPass implements HirPass {
                     OP_RMS_NORM_DIV,
                     OP_LAYER_NORM,
                     OP_SOFTMAX,
+                    OP_ADD_RMS_NORM,
+                    OP_ADD_RMS_NORM_DIV,
+                    OP_ADD_LAYER_NORM,
+                    OP_TENSOR_PAIR_GET,
+                    OP_MATMUL_NT,
+                    OP_MATMUL_TN,
+                    OP_MATMUL_BIAS,
+                    OP_MATMUL_SCALE,
+                    OP_LOG_SOFTMAX,
                     BUILDER_BUILD ->
                     true;
             default -> false;

@@ -117,6 +117,7 @@ public final class WasmTensorOpsGen {
     public final int fnDotScalar;
     public final int fnEinsumCompiled;
     public final WasmTensorNormGen norm;
+    public final WasmTensorFusedGen fused;
 
     public WasmTensorOpsGen(
             WasmModule mod,
@@ -229,6 +230,7 @@ public final class WasmTensorOpsGen {
         this.fnEinsumCompiled = dEinsum.funcIndex();
 
         this.norm = new WasmTensorNormGen(mod, ts, rt, core, views, this);
+        this.fused = new WasmTensorFusedGen(mod, ts, core, views, this, this.norm);
 
         emitMathForward(dExp, rt.impF64Exp, 0);
         emitMathForward(dLog, rt.impF64Log, 1);

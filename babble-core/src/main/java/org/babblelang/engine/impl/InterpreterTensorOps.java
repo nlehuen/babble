@@ -239,6 +239,18 @@ final class InterpreterTensorOps {
                     OP_RMS_NORM_DIV,
                     OP_LAYER_NORM,
                     OP_SOFTMAX,
+                    OP_ADD_RMS_NORM,
+                    OP_ADD_RMS_NORM_DIV,
+                    OP_ADD_RMS_NORM_PAIR,
+                    OP_ADD_RMS_NORM_DIV_PAIR,
+                    OP_ADD_LAYER_NORM,
+                    OP_ADD_LAYER_NORM_PAIR,
+                    OP_TENSOR_PAIR_GET,
+                    OP_MATMUL_NT,
+                    OP_MATMUL_TN,
+                    OP_MATMUL_BIAS,
+                    OP_MATMUL_SCALE,
+                    OP_LOG_SOFTMAX,
                     OP_HOIST_CONTIG_FLOAT,
                     OP_GET_HOISTED_FLOAT ->
                     throw new IllegalStateException(

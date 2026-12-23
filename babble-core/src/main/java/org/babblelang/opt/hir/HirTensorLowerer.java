@@ -16,8 +16,8 @@ import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
+import org.babblelang.ir.egraph.TensorInfo;
 import org.babblelang.ir.egraph.TensorRules;
-import org.babblelang.ir.egraph.TensorRules.TensorInfo;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirVar;
@@ -45,27 +45,6 @@ final class HirTensorLowerer {
         this.origOps = origOps;
         this.ownerMethodId = ownerMethodId;
         this.nextVarId = nextVarId;
-    }
-
-    /** Computes DAG-shared cost across one or more roots (each canonical class counted once). */
-    static int evaluateDagCost(List<EGraph.ExtractedDag> dags, EGraph.CostModel ignored) {
-        Set<Integer> visited = new HashSet<>();
-        int total = 0;
-        for (EGraph.ExtractedDag dag : dags) {
-            total = Math.min(1_000_000, total + sumUniqueDag(dag, visited));
-        }
-        return total;
-    }
-
-    private static int sumUniqueDag(EGraph.ExtractedDag dag, Set<Integer> visited) {
-        if (!visited.add(dag.classId())) {
-            return 0;
-        }
-        int cost = TensorRules.nodeSelfCost(dag.node());
-        for (EGraph.ExtractedDag child : dag.children()) {
-            cost = Math.min(1_000_000, cost + sumUniqueDag(child, visited));
-        }
-        return cost;
     }
 
     /**
@@ -265,7 +244,7 @@ final class HirTensorLowerer {
                 HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
                 HirExpr w = lowerChild(dag, 1, refCounts, pendingCse, effLine);
                 HirExpr eps = lowerChild(dag, 2, refCounts, pendingCse, effLine);
-                if (x == null || w == null || eps == null) yield null;
+                if (anyNull(x, w, eps)) yield null;
                 OpKind kind =
                         n.op() == ENode.Op.TENSOR_RMS_NORM_DIV
                                 ? OpKind.OP_RMS_NORM_DIV
@@ -293,7 +272,7 @@ final class HirTensorLowerer {
                 HirExpr w = lowerChild(dag, 1, refCounts, pendingCse, effLine);
                 HirExpr b = lowerChild(dag, 2, refCounts, pendingCse, effLine);
                 HirExpr eps = lowerChild(dag, 3, refCounts, pendingCse, effLine);
-                if (x == null || w == null || b == null || eps == null) yield null;
+                if (anyNull(x, w, b, eps)) yield null;
                 TensorCallPlan plan =
                         new TensorCallPlan(
                                 OpKind.OP_LAYER_NORM,
@@ -333,10 +312,157 @@ final class HirTensorLowerer {
                                 false);
                 yield new HirExpr.TensorOp(plan, x, List.of(), List.of(), false, meta);
             }
+            case TENSOR_ADD_RMS_NORM, TENSOR_ADD_RMS_NORM_DIV -> {
+                HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                HirExpr r = lowerChild(dag, 1, refCounts, pendingCse, effLine);
+                HirExpr w = lowerChild(dag, 2, refCounts, pendingCse, effLine);
+                HirExpr eps = lowerChild(dag, 3, refCounts, pendingCse, effLine);
+                if (anyNull(x, r, w, eps)) yield null;
+                OpKind kind =
+                        n.op() == ENode.Op.TENSOR_ADD_RMS_NORM_DIV
+                                ? OpKind.OP_ADD_RMS_NORM_DIV
+                                : OpKind.OP_ADD_RMS_NORM;
+                TensorCallPlan plan =
+                        new TensorCallPlan(
+                                kind,
+                                info.addsOne() ? "addsOne" : null,
+                                info.dtype(),
+                                null,
+                                shapeFromInfo(info, orig),
+                                toIntArray(info.axes()),
+                                null,
+                                null,
+                                true,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false);
+                yield new HirExpr.TensorOp(plan, x, List.of(), List.of(r, w, eps), false, meta);
+            }
+            case TENSOR_ADD_LAYER_NORM -> {
+                HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                HirExpr r = lowerChild(dag, 1, refCounts, pendingCse, effLine);
+                HirExpr w = lowerChild(dag, 2, refCounts, pendingCse, effLine);
+                HirExpr b = lowerChild(dag, 3, refCounts, pendingCse, effLine);
+                HirExpr eps = lowerChild(dag, 4, refCounts, pendingCse, effLine);
+                if (anyNull(x, r, w, b, eps)) yield null;
+                TensorCallPlan plan =
+                        new TensorCallPlan(
+                                OpKind.OP_ADD_LAYER_NORM,
+                                info.accumDtype(),
+                                info.dtype(),
+                                null,
+                                shapeFromInfo(info, orig),
+                                toIntArray(info.axes()),
+                                null,
+                                null,
+                                true,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false);
+                yield new HirExpr.TensorOp(plan, x, List.of(), List.of(r, w, b, eps), false, meta);
+            }
+            case TENSOR_MATMUL_NT, TENSOR_MATMUL_TN -> {
+                HirExpr lhs = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                HirExpr rhs = lowerChild(dag, 1, refCounts, pendingCse, effLine);
+                if (anyNull(lhs, rhs)) yield null;
+                OpKind k =
+                        n.op() == ENode.Op.TENSOR_MATMUL_NT
+                                ? OpKind.OP_MATMUL_NT
+                                : OpKind.OP_MATMUL_TN;
+                TensorCallPlan plan =
+                        new TensorCallPlan(
+                                k,
+                                null,
+                                info.dtype(),
+                                info.accumDtype(),
+                                shapeFromInfo(info, orig),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false);
+                yield new HirExpr.TensorOp(plan, lhs, List.of(), List.of(rhs), false, meta);
+            }
+            case TENSOR_MATMUL_BIAS -> {
+                HirExpr lhs = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                HirExpr rhs = lowerChild(dag, 1, refCounts, pendingCse, effLine);
+                HirExpr bias = lowerChild(dag, 2, refCounts, pendingCse, effLine);
+                if (anyNull(lhs, rhs, bias)) yield null;
+                TensorCallPlan plan =
+                        new TensorCallPlan(
+                                OpKind.OP_MATMUL_BIAS,
+                                null,
+                                info.dtype(),
+                                info.accumDtype(),
+                                shapeFromInfo(info, orig),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false);
+                yield new HirExpr.TensorOp(plan, lhs, List.of(), List.of(rhs, bias), false, meta);
+            }
+            case TENSOR_MATMUL_SCALE -> {
+                HirExpr lhs = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                HirExpr rhs = lowerChild(dag, 1, refCounts, pendingCse, effLine);
+                HirExpr sc = lowerChild(dag, 2, refCounts, pendingCse, effLine);
+                if (anyNull(lhs, rhs, sc)) yield null;
+                TensorCallPlan plan =
+                        new TensorCallPlan(
+                                OpKind.OP_MATMUL_SCALE,
+                                null,
+                                info.dtype(),
+                                info.accumDtype(),
+                                shapeFromInfo(info, orig),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false);
+                yield new HirExpr.TensorOp(plan, lhs, List.of(), List.of(rhs, sc), false, meta);
+            }
+            case TENSOR_LOG_SOFTMAX -> {
+                HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                if (x == null) yield null;
+                String mode = info.extra() instanceof String s ? s : "direct";
+                TensorCallPlan plan =
+                        new TensorCallPlan(
+                                OpKind.OP_LOG_SOFTMAX,
+                                mode,
+                                info.dtype(),
+                                null,
+                                shapeFromInfo(info, orig),
+                                toIntArray(info.axes()),
+                                null,
+                                null,
+                                true,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false);
+                yield new HirExpr.TensorOp(plan, x, List.of(), List.of(), false, meta);
+            }
             case TENSOR_MATMUL -> {
                 HirExpr lhs = lowerChild(dag, 0, refCounts, pendingCse, effLine);
                 HirExpr rhs = lowerChild(dag, 1, refCounts, pendingCse, effLine);
-                if (lhs == null || rhs == null) yield null;
+                if (anyNull(lhs, rhs)) yield null;
                 OpKind k = info.accumDtype() != null ? OpKind.OP_MATMUL_ACCUM : OpKind.OP_MATMUL;
                 TensorCallPlan plan =
                         new TensorCallPlan(
@@ -362,6 +488,9 @@ final class HirTensorLowerer {
                     TENSOR_SQRT,
                     TENSOR_RSQRT,
                     TENSOR_ABS,
+                    TENSOR_SIN,
+                    TENSOR_COS,
+                    TENSOR_TANH,
                     TENSOR_SILU,
                     TENSOR_SIGMOID,
                     TENSOR_GELU -> {
@@ -388,10 +517,16 @@ final class HirTensorLowerer {
                                         false);
                 yield new HirExpr.TensorOp(plan, x, List.of(), List.of(), false, meta);
             }
-            case TENSOR_ADD, TENSOR_SUB, TENSOR_MUL, TENSOR_DIV, TENSOR_MAX, TENSOR_MIN -> {
+            case TENSOR_ADD,
+                    TENSOR_SUB,
+                    TENSOR_MUL,
+                    TENSOR_DIV,
+                    TENSOR_MAX,
+                    TENSOR_MIN,
+                    TENSOR_POW -> {
                 HirExpr l = lowerChild(dag, 0, refCounts, pendingCse, effLine);
                 HirExpr r = lowerChild(dag, 1, refCounts, pendingCse, effLine);
-                if (l == null || r == null) yield null;
+                if (anyNull(l, r)) yield null;
                 boolean lScalar = isScalarExpr(l);
                 boolean rScalar = !lScalar && isScalarExpr(r);
                 TensorCallPlan plan;
@@ -421,7 +556,7 @@ final class HirTensorLowerer {
                 }
                 yield new HirExpr.TensorOp(plan, l, List.of(), List.of(r), false, meta);
             }
-            case TENSOR_SUM, TENSOR_MEAN, TENSOR_RMAX -> {
+            case TENSOR_SUM, TENSOR_MEAN, TENSOR_RMAX, TENSOR_RMIN, TENSOR_PROD -> {
                 HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
                 if (x == null) yield null;
                 TensorCallPlan plan =
@@ -524,6 +659,291 @@ final class HirTensorLowerer {
                 }
                 yield new HirExpr.TensorOp(plan, x, dims, List.of(), false, meta);
             }
+            case TENSOR_BROADCAST -> {
+                HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                if (x == null || info.dims() == null) yield null;
+                TensorShape sh = shapeFromInfo(info, orig);
+                TensorCallPlan plan =
+                        new TensorCallPlan(
+                                OpKind.VIEW_BROADCAST,
+                                null,
+                                info.dtype(),
+                                null,
+                                sh,
+                                null,
+                                null,
+                                null,
+                                false,
+                                true,
+                                false,
+                                false,
+                                false,
+                                false);
+                List<HirExpr> dims = new ArrayList<>(info.dims().size());
+                for (int d : info.dims()) {
+                    dims.add(intConst(d, effLine));
+                }
+                yield new HirExpr.TensorOp(plan, x, dims, List.of(), false, meta);
+            }
+            case TENSOR_FLATTEN -> {
+                HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                if (x == null) yield null;
+                int[] axes = toIntArray(info.axes());
+                TensorCallPlan plan =
+                        orig != null
+                                ? orig.plan()
+                                : new TensorCallPlan(
+                                        OpKind.VIEW_FLATTEN,
+                                        null,
+                                        info.dtype(),
+                                        null,
+                                        shapeFromInfo(info, null),
+                                        axes,
+                                        null,
+                                        null,
+                                        false,
+                                        true,
+                                        false,
+                                        false,
+                                        false,
+                                        false);
+                yield new HirExpr.TensorOp(plan, x, List.of(), List.of(), false, meta);
+            }
+            case TENSOR_CONTIGUOUS -> {
+                HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                if (x == null) yield null;
+                TensorCallPlan plan =
+                        orig != null
+                                ? orig.plan()
+                                : TensorCallPlan.simple(OpKind.OP_CONTIGUOUS, info.dtype(), false);
+                yield new HirExpr.TensorOp(plan, x, List.of(), List.of(), false, meta);
+            }
+            case TENSOR_SLICE -> {
+                HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                if (x == null || !(info.extra() instanceof List<?> raw) || raw.size() != 3) {
+                    yield null;
+                }
+                int[] axes = toIntArray(info.axes());
+                if (axes.length != 1) yield null;
+                int s = (Integer) raw.get(0);
+                int e = (Integer) raw.get(1);
+                int st = (Integer) raw.get(2);
+                TensorCallPlan plan =
+                        new TensorCallPlan(
+                                OpKind.VIEW_SLICE,
+                                null,
+                                info.dtype(),
+                                null,
+                                shapeFromInfo(info, orig),
+                                axes,
+                                null,
+                                null,
+                                false,
+                                true,
+                                false,
+                                false,
+                                false,
+                                false);
+                List<HirExpr> args =
+                        List.of(
+                                intConst(axes[0], effLine),
+                                intConst(s, effLine),
+                                intConst(e, effLine),
+                                intConst(st, effLine));
+                yield new HirExpr.TensorOp(plan, x, List.of(), args, false, meta);
+            }
+            case TENSOR_CAST -> {
+                HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                if (x == null) yield null;
+                String srcDt = info.extra() instanceof String s ? s : null;
+                TensorCallPlan plan =
+                        new TensorCallPlan(
+                                OpKind.OP_CAST,
+                                srcDt,
+                                info.dtype(),
+                                null,
+                                shapeFromInfo(info, orig),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false);
+                yield new HirExpr.TensorOp(plan, x, List.of(), List.of(), false, meta);
+            }
+            case TENSOR_CLAMP -> {
+                HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                if (x == null || !(info.extra() instanceof List<?> raw) || raw.size() != 2) {
+                    yield null;
+                }
+                double lo = (Double) raw.get(0);
+                double hi = (Double) raw.get(1);
+                TensorCallPlan plan =
+                        orig != null
+                                ? orig.plan()
+                                : new TensorCallPlan(
+                                        OpKind.OP_CLAMP,
+                                        null,
+                                        info.dtype(),
+                                        null,
+                                        shapeFromInfo(info, null),
+                                        null,
+                                        null,
+                                        null,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false);
+                List<HirExpr> args =
+                        List.of(
+                                scalarConstForDtype(info.dtype(), lo, effLine),
+                                scalarConstForDtype(info.dtype(), hi, effLine));
+                yield new HirExpr.TensorOp(plan, x, List.of(), args, false, meta);
+            }
+            case TENSOR_DOT -> {
+                HirExpr l = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                HirExpr r = lowerChild(dag, 1, refCounts, pendingCse, effLine);
+                if (anyNull(l, r)) yield null;
+                TensorCallPlan plan =
+                        orig != null
+                                ? orig.plan()
+                                : new TensorCallPlan(
+                                        OpKind.OP_DOT,
+                                        null,
+                                        info.dtype(),
+                                        null,
+                                        TensorShape.SCALAR,
+                                        null,
+                                        null,
+                                        null,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false);
+                yield new HirExpr.TensorOp(plan, l, List.of(), List.of(r), false, meta);
+            }
+            case TENSOR_EINSUM -> {
+                if (!(info.extra() instanceof String spec)) yield null;
+                List<HirExpr> args = new ArrayList<>(dag.children().size());
+                for (int i = 0; i < dag.children().size(); i++) {
+                    HirExpr ch = lowerChild(dag, i, refCounts, pendingCse, effLine);
+                    if (ch == null) yield null;
+                    args.add(ch);
+                }
+                TensorCallPlan plan =
+                        orig != null
+                                ? orig.plan()
+                                : new TensorCallPlan(
+                                        OpKind.FACTORY_EINSUM,
+                                        spec,
+                                        info.dtype(),
+                                        null,
+                                        shapeFromInfo(info, null),
+                                        null,
+                                        null,
+                                        null,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false);
+                yield new HirExpr.TensorOp(plan, null, List.of(), args, false, meta);
+            }
+            case TENSOR_WHERE -> {
+                HirExpr c = lowerChild(dag, 0, refCounts, pendingCse, effLine);
+                HirExpr a = lowerChild(dag, 1, refCounts, pendingCse, effLine);
+                HirExpr b = lowerChild(dag, 2, refCounts, pendingCse, effLine);
+                if (anyNull(c, a, b)) yield null;
+                TensorCallPlan plan =
+                        orig != null
+                                ? orig.plan()
+                                : new TensorCallPlan(
+                                        OpKind.FACTORY_WHERE,
+                                        null,
+                                        info.dtype(),
+                                        null,
+                                        shapeFromInfo(info, null),
+                                        null,
+                                        null,
+                                        null,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false);
+                yield new HirExpr.TensorOp(plan, null, List.of(), List.of(c, a, b), false, meta);
+            }
+            case TENSOR_CONCAT -> {
+                int[] axes = toIntArray(info.axes());
+                if (axes.length != 1) yield null;
+                List<HirExpr> args = new ArrayList<>(dag.children().size() + 1);
+                args.add(intConst(axes[0], effLine));
+                for (int i = 0; i < dag.children().size(); i++) {
+                    HirExpr ch = lowerChild(dag, i, refCounts, pendingCse, effLine);
+                    if (ch == null) yield null;
+                    args.add(ch);
+                }
+                TensorCallPlan plan =
+                        orig != null
+                                ? orig.plan()
+                                : new TensorCallPlan(
+                                        OpKind.FACTORY_CONCAT,
+                                        null,
+                                        info.dtype(),
+                                        null,
+                                        shapeFromInfo(info, null),
+                                        axes,
+                                        null,
+                                        null,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        false);
+                yield new HirExpr.TensorOp(plan, null, List.of(), args, false, meta);
+            }
+            case TENSOR_FULL -> {
+                if (info.dims() == null || info.extra() == null) yield null;
+                List<HirExpr> dims = new ArrayList<>(info.dims().size());
+                for (int d : info.dims()) {
+                    dims.add(intConst(d, effLine));
+                }
+                TensorShape sh = shapeFromInfo(info, orig);
+                if (isExactZero(info.extra())) {
+                    TensorCallPlan plan =
+                            TensorCallPlan.factory(OpKind.FACTORY_ZEROS, info.dtype(), sh);
+                    yield new HirExpr.TensorOp(plan, null, dims, List.of(), false, meta);
+                }
+                if (isExactOne(info.extra())) {
+                    TensorCallPlan plan =
+                            TensorCallPlan.factory(OpKind.FACTORY_ONES, info.dtype(), sh);
+                    yield new HirExpr.TensorOp(plan, null, dims, List.of(), false, meta);
+                }
+                TensorCallPlan plan = TensorCallPlan.factory(OpKind.FACTORY_FULL, info.dtype(), sh);
+                HirExpr fillExpr = constExprForFill(info.extra(), effLine);
+                yield new HirExpr.TensorOp(plan, null, dims, List.of(fillExpr), false, meta);
+            }
+            case TENSOR_EYE -> {
+                if (info.dims() == null || info.dims().size() != 2) yield null;
+                List<HirExpr> dims =
+                        List.of(
+                                intConst(info.dims().get(0), effLine),
+                                intConst(info.dims().get(1), effLine));
+                TensorCallPlan plan =
+                        TensorCallPlan.factory(
+                                OpKind.FACTORY_EYE, info.dtype(), shapeFromInfo(info, orig));
+                yield new HirExpr.TensorOp(plan, null, dims, List.of(), false, meta);
+            }
             case TENSOR_UNSQUEEZE, TENSOR_SQUEEZE -> {
                 HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
                 if (x == null) yield null;
@@ -591,6 +1011,54 @@ final class HirTensorLowerer {
         return e.meta().kind().isNumeric();
     }
 
+    private static HirExpr scalarConstForDtype(String dtype, double v, int line) {
+        if ("float".equals(dtype)) {
+            return new HirExpr.Const(
+                    (float) v, ExprMeta.of(line, PrimitiveKind.FLOAT, true, false));
+        }
+        if ("int".equals(dtype)) {
+            return new HirExpr.Const((int) v, ExprMeta.of(line, PrimitiveKind.INT, true, false));
+        }
+        if ("long".equals(dtype)) {
+            return new HirExpr.Const((long) v, ExprMeta.of(line, PrimitiveKind.LONG, true, false));
+        }
+        return new HirExpr.Const(v, ExprMeta.of(line, PrimitiveKind.DOUBLE, true, false));
+    }
+
+    private static HirExpr constExprForFill(Object val, int line) {
+        if (val instanceof Integer i) {
+            return new HirExpr.Const(i, ExprMeta.of(line, PrimitiveKind.INT, true, false));
+        }
+        if (val instanceof Long l) {
+            return new HirExpr.Const(l, ExprMeta.of(line, PrimitiveKind.LONG, true, false));
+        }
+        if (val instanceof Float f) {
+            return new HirExpr.Const(f, ExprMeta.of(line, PrimitiveKind.FLOAT, true, false));
+        }
+        if (val instanceof Double d) {
+            return new HirExpr.Const(d, ExprMeta.of(line, PrimitiveKind.DOUBLE, true, false));
+        }
+        return new HirExpr.Const(val, ExprMeta.of(line, PrimitiveKind.NONE, false, false));
+    }
+
+    private static boolean isExactZero(Object v) {
+        if (v instanceof Integer i) return i == 0;
+        if (v instanceof Long l) return l == 0L;
+        if (v instanceof Float f) return Float.floatToRawIntBits(f) == 0;
+        if (v instanceof Double d) return Double.doubleToRawLongBits(d) == 0L;
+        return false;
+    }
+
+    private static boolean isExactOne(Object v) {
+        if (v instanceof Integer i) return i == 1;
+        if (v instanceof Long l) return l == 1L;
+        if (v instanceof Float f)
+            return Float.floatToRawIntBits(f) == Float.floatToRawIntBits(1.0f);
+        if (v instanceof Double d)
+            return Double.doubleToRawLongBits(d) == Double.doubleToRawLongBits(1.0d);
+        return false;
+    }
+
     private static HirExpr intConst(int val, int line) {
         return new HirExpr.Const(val, ExprMeta.of(line, PrimitiveKind.INT, true, false));
     }
@@ -608,6 +1076,15 @@ final class HirTensorLowerer {
                     new ShapeItem.Axis(null, d >= 0 ? new DimExpr.Const(d) : TensorShape.DYN_DIM));
         }
         return new TensorShape(items);
+    }
+
+    private static boolean anyNull(HirExpr... exprs) {
+        for (HirExpr e : exprs) {
+            if (e == null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int[] toIntArray(List<Integer> list) {
@@ -629,6 +1106,9 @@ final class HirTensorLowerer {
             case TENSOR_SQRT -> "SQRT";
             case TENSOR_RSQRT -> "RSQRT";
             case TENSOR_ABS -> "ABS";
+            case TENSOR_SIN -> "SIN";
+            case TENSOR_COS -> "COS";
+            case TENSOR_TANH -> "TANH";
             case TENSOR_SILU -> "SILU";
             case TENSOR_SIGMOID -> "SIGMOID";
             case TENSOR_GELU -> "GELU";
@@ -644,6 +1124,7 @@ final class HirTensorLowerer {
             case TENSOR_DIV -> "DIV";
             case TENSOR_MAX -> "MAX";
             case TENSOR_MIN -> "MIN";
+            case TENSOR_POW -> "POW";
             default -> throw new IllegalArgumentException("Unexpected binary tensor op: " + op);
         };
     }
@@ -653,6 +1134,8 @@ final class HirTensorLowerer {
             case TENSOR_SUM -> "SUM";
             case TENSOR_MEAN -> "MEAN";
             case TENSOR_RMAX -> "MAX";
+            case TENSOR_RMIN -> "MIN";
+            case TENSOR_PROD -> "PROD";
             default -> throw new IllegalArgumentException("Unexpected reduce tensor op: " + op);
         };
     }

@@ -456,6 +456,21 @@ final class JvmTensorEmitter {
             case OP_RMS_NORM, OP_RMS_NORM_DIV -> JvmTensorO2Emitter.emitRmsNorm(this, op, plan);
             case OP_LAYER_NORM -> JvmTensorO2Emitter.emitLayerNorm(this, op, plan);
             case OP_SOFTMAX -> JvmTensorO2Emitter.emitSoftmax(this, op, plan);
+            case OP_ADD_RMS_NORM, OP_ADD_RMS_NORM_DIV ->
+                    JvmTensorO2Emitter.emitAddRmsNorm(this, op, plan, false);
+            case OP_ADD_RMS_NORM_PAIR, OP_ADD_RMS_NORM_DIV_PAIR ->
+                    JvmTensorO2Emitter.emitAddRmsNorm(this, op, plan, true);
+            case OP_ADD_LAYER_NORM -> JvmTensorO2Emitter.emitAddLayerNorm(this, op, plan, false);
+            case OP_ADD_LAYER_NORM_PAIR ->
+                    JvmTensorO2Emitter.emitAddLayerNorm(this, op, plan, true);
+            case OP_TENSOR_PAIR_GET -> JvmTensorO2Emitter.emitMatmulMultiGet(this, op);
+            case OP_MATMUL_NT ->
+                    JvmTensorO2Emitter.emitMatmulTransposed(this, op, plan, "matmulNT");
+            case OP_MATMUL_TN ->
+                    JvmTensorO2Emitter.emitMatmulTransposed(this, op, plan, "matmulTN");
+            case OP_MATMUL_BIAS -> JvmTensorO2Emitter.emitMatmulBias(this, op, plan);
+            case OP_MATMUL_SCALE -> JvmTensorO2Emitter.emitMatmulScale(this, op, plan);
+            case OP_LOG_SOFTMAX -> JvmTensorO2Emitter.emitLogSoftmax(this, op, plan);
             case OP_HOIST_CONTIG_FLOAT -> JvmTensorOptEmitter.emitHoistContigFloat(this, op, plan);
             case OP_GET_HOISTED_FLOAT -> JvmTensorOptEmitter.emitGetHoistedFloat(this, op, plan);
             // Builder methods

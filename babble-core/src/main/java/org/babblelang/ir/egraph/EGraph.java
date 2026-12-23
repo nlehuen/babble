@@ -42,6 +42,30 @@ public final class EGraph implements EGraphView {
         int cost(ENode node, int[] childCosts);
     }
 
+    /**
+     * Child-node-aware monotonic cost model inspecting both chosen child {@link ENode}s and their
+     * costs ({@code BIP085-D4}), enabling contiguity/strided-view penalties during extraction.
+     */
+    @FunctionalInterface
+    public interface RichCostModel {
+        int cost(ENode node, ENode[] childNodes, int[] childCosts);
+    }
+
+    /**
+     * One stage of multi-stage equality saturation ({@code BIP085-D4}) separating non-expansive
+     * normalizing/fusion rules from expansive rules subject to per-rule exponential match backoff.
+     */
+    public record Stage(
+            List<EGraphView.RewriteRule> normalRules,
+            List<EGraphView.RewriteRule> expansiveRules,
+            int maxIterations,
+            int stageMaxNodes) {
+        public Stage {
+            normalRules = normalRules != null ? List.copyOf(normalRules) : List.of();
+            expansiveRules = expansiveRules != null ? List.copyOf(expansiveRules) : List.of();
+        }
+    }
+
     /** Extracted minimum-cost expression tree. */
     public record ExtractedTree(ENode node, List<ExtractedTree> children) {}
 
@@ -398,6 +422,130 @@ public final class EGraph implements EGraphView {
         }
     }
 
+    private static final int BACKOFF_INITIAL_MATCH_LIMIT = 32;
+
+    /**
+     * Runs multi-stage equality saturation ({@code BIP085-D4}) with egg-style per-rule exponential
+     * match backoff on {@link Stage#expansiveRules()} so associative/commutative expansion cannot
+     * starve downstream fusion stages.
+     */
+    public void saturateStaged(List<Stage> stages, int maxNodes) {
+        rebuild();
+        for (Stage stage : stages) {
+            int stageLimit = Math.min(maxNodes, stage.stageMaxNodes());
+            int nExp = stage.expansiveRules().size();
+            int[] matchLimits = new int[nExp];
+            int[] banLen = new int[nExp];
+            int[] banRem = new int[nExp];
+            for (int r = 0; r < nExp; r++) {
+                matchLimits[r] = BACKOFF_INITIAL_MATCH_LIMIT;
+                banLen[r] = 1;
+            }
+            for (int iter = 0; iter < stage.maxIterations() && totalNodes < stageLimit; iter++) {
+                List<PendingUnion> pendingUnions = new ArrayList<>();
+                List<PendingAdd> pendingAdds = new ArrayList<>();
+                int[] ruleMatches = {0};
+                EGraphView.MatchRecorder recorder =
+                        new EGraphView.MatchRecorder() {
+                            @Override
+                            public void union(int classId, int targetClassId) {
+                                if (find(classId) != find(targetClassId)) {
+                                    pendingUnions.add(new PendingUnion(classId, targetClassId));
+                                    ruleMatches[0]++;
+                                }
+                            }
+
+                            @Override
+                            public void addAndUnion(int classId, ENode replacement) {
+                                if (totalNodes + pendingAdds.size() < stageLimit) {
+                                    pendingAdds.add(new PendingAdd(classId, replacement));
+                                    ruleMatches[0]++;
+                                }
+                            }
+                        };
+
+                int classCount = parent.size();
+                // 1. Non-expansive rules always run without backoff.
+                for (EGraphView.RewriteRule rule : stage.normalRules()) {
+                    if (totalNodes + pendingAdds.size() >= stageLimit) {
+                        break;
+                    }
+                    for (int id = 0; id < classCount; id++) {
+                        if (parent.get(id) != id) {
+                            continue;
+                        }
+                        List<ENode> snapshot = new ArrayList<>(classes.get(id));
+                        for (ENode node : snapshot) {
+                            rule.apply(this, id, node, recorder);
+                            if (totalNodes + pendingAdds.size() >= stageLimit) {
+                                break;
+                            }
+                        }
+                    }
+                }
+                // 2. Expansive rules run with per-rule exponential match backoff.
+                for (int r = 0; r < nExp; r++) {
+                    if (totalNodes + pendingAdds.size() >= stageLimit) {
+                        break;
+                    }
+                    if (banRem[r] > 0) {
+                        banRem[r]--;
+                        continue;
+                    }
+                    EGraphView.RewriteRule rule = stage.expansiveRules().get(r);
+                    ruleMatches[0] = 0;
+                    int limit = matchLimits[r];
+                    outer:
+                    for (int id = 0; id < classCount; id++) {
+                        if (parent.get(id) != id) {
+                            continue;
+                        }
+                        List<ENode> snapshot = new ArrayList<>(classes.get(id));
+                        for (ENode node : snapshot) {
+                            rule.apply(this, id, node, recorder);
+                            if (ruleMatches[0] >= limit
+                                    || totalNodes + pendingAdds.size() >= stageLimit) {
+                                break outer;
+                            }
+                        }
+                    }
+                    if (ruleMatches[0] >= limit) {
+                        banRem[r] = banLen[r];
+                        banLen[r] = Math.min(8, banLen[r] * 2);
+                        matchLimits[r] = Math.min(256, matchLimits[r] * 2);
+                    }
+                }
+
+                boolean changed = false;
+                for (PendingUnion pu : pendingUnions) {
+                    if (find(pu.a()) != find(pu.b())) {
+                        union(pu.a(), pu.b());
+                        changed = true;
+                    }
+                }
+                for (PendingAdd pa : pendingAdds) {
+                    int before = totalNodes;
+                    int added = add(pa.node());
+                    if (totalNodes != before || find(pa.classId()) != find(added)) {
+                        union(pa.classId(), added);
+                        changed = true;
+                    }
+                }
+                rebuild();
+                boolean anyBanned = false;
+                for (int b : banRem) {
+                    if (b > 0) {
+                        anyBanned = true;
+                        break;
+                    }
+                }
+                if (!changed && !anyBanned) {
+                    break;
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- cost-based extraction
 
     record BestNode(int cost, ENode node) {}
@@ -407,11 +555,23 @@ public final class EGraph implements EGraphView {
      * child-weighted {@link CostModel} ({@code BIP042-D3}).
      */
     public ExtractedTree extract(int rootId, CostModel costModel) {
+        return extract(rootId, (node, childNodes, childCosts) -> costModel.cost(node, childCosts));
+    }
+
+    /**
+     * Extracts the minimum-cost expression tree rooted at {@code rootId} under a child-node-aware
+     * {@link RichCostModel} ({@code BIP085-D4}).
+     */
+    public ExtractedTree extract(int rootId, RichCostModel costModel) {
         Map<Integer, BestNode> best = computeBestNodes(costModel);
         return buildTree(find(rootId), best);
     }
 
     Map<Integer, BestNode> computeBestNodes(CostModel costModel) {
+        return computeBestNodes((node, childNodes, childCosts) -> costModel.cost(node, childCosts));
+    }
+
+    Map<Integer, BestNode> computeBestNodes(RichCostModel costModel) {
         rebuild();
         Map<Integer, BestNode> best = new HashMap<>();
         boolean changed = true;
@@ -439,17 +599,21 @@ public final class EGraph implements EGraphView {
         return best;
     }
 
-    private int computeNodeCost(ENode node, Map<Integer, BestNode> best, CostModel costModel) {
+    private static final ENode[] EMPTY_NODES = new ENode[0];
+
+    private int computeNodeCost(ENode node, Map<Integer, BestNode> best, RichCostModel costModel) {
         int arity = node.arity();
         int[] childCosts = arity == 0 ? EMPTY_COSTS : new int[arity];
+        ENode[] childNodes = arity == 0 ? EMPTY_NODES : new ENode[arity];
         for (int i = 0; i < arity; i++) {
             BestNode childBest = best.get(find(node.child(i)));
             if (childBest == null) {
                 return -1;
             }
             childCosts[i] = childBest.cost();
+            childNodes[i] = childBest.node();
         }
-        int total = costModel.cost(node, childCosts);
+        int total = costModel.cost(node, childNodes, childCosts);
         if (total < 0 || total > 1_000_000) {
             return 1_000_000;
         }
@@ -536,16 +700,26 @@ public final class EGraph implements EGraphView {
             case TENSOR_TRANSPOSE,
                     TENSOR_PERMUTE,
                     TENSOR_RESHAPE,
+                    TENSOR_FLATTEN,
                     TENSOR_UNSQUEEZE,
                     TENSOR_SQUEEZE,
+                    TENSOR_BROADCAST,
+                    TENSOR_SLICE,
+                    TENSOR_CONTIGUOUS,
                     TENSOR_NEG,
                     TENSOR_ABS,
+                    TENSOR_SIN,
+                    TENSOR_COS,
+                    TENSOR_TANH,
+                    TENSOR_CAST,
+                    TENSOR_CLAMP,
                     TENSOR_ADD,
                     TENSOR_SUB,
                     TENSOR_MUL,
                     TENSOR_DIV,
                     TENSOR_MAX,
                     TENSOR_MIN,
+                    TENSOR_POW,
                     TENSOR_EXP,
                     TENSOR_LOG,
                     TENSOR_SQRT,
@@ -556,12 +730,28 @@ public final class EGraph implements EGraphView {
                     TENSOR_RMS_NORM,
                     TENSOR_RMS_NORM_DIV,
                     TENSOR_SOFTMAX,
+                    TENSOR_ADD_RMS_NORM,
+                    TENSOR_ADD_RMS_NORM_DIV,
+                    TENSOR_ADD_LAYER_NORM,
+                    TENSOR_MATMUL_NT,
+                    TENSOR_MATMUL_TN,
+                    TENSOR_MATMUL_BIAS,
+                    TENSOR_MATMUL_SCALE,
+                    TENSOR_LOG_SOFTMAX,
                     TENSOR_FUSED_ELEM,
                     TENSOR_LAYER_NORM,
                     TENSOR_SUM,
                     TENSOR_MEAN,
                     TENSOR_RMAX,
-                    TENSOR_MATMUL ->
+                    TENSOR_RMIN,
+                    TENSOR_PROD,
+                    TENSOR_MATMUL,
+                    TENSOR_DOT,
+                    TENSOR_EINSUM,
+                    TENSOR_WHERE,
+                    TENSOR_CONCAT,
+                    TENSOR_FULL,
+                    TENSOR_EYE ->
                     10;
         };
     }

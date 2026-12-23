@@ -131,6 +131,83 @@ public final class TensorRuntimeBridge {
         return CpuFloatKernels.softmax(x, axes, keepDims);
     }
 
+    public static Tensor addRmsNorm(
+            Tensor x,
+            Tensor r,
+            Tensor weight,
+            double eps,
+            int[] axes,
+            boolean keepDims,
+            boolean addsOne,
+            boolean divMode,
+            boolean reuseX) {
+        return CpuFusedTensorKernels.addRmsNorm(
+                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX);
+    }
+
+    public static Tensor[] addRmsNormPair(
+            Tensor x,
+            Tensor r,
+            Tensor weight,
+            double eps,
+            int[] axes,
+            boolean keepDims,
+            boolean addsOne,
+            boolean divMode,
+            boolean reuseX) {
+        return CpuFusedTensorKernels.addRmsNormPair(
+                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX);
+    }
+
+    public static Tensor addLayerNorm(
+            Tensor x,
+            Tensor r,
+            Tensor weight,
+            Tensor bias,
+            double eps,
+            int[] axes,
+            boolean keepDims,
+            boolean divMode,
+            boolean reuseX) {
+        return CpuFusedTensorKernels.addLayerNorm(
+                x, r, weight, bias, eps, axes, keepDims, divMode, reuseX);
+    }
+
+    public static Tensor[] addLayerNormPair(
+            Tensor x,
+            Tensor r,
+            Tensor weight,
+            Tensor bias,
+            double eps,
+            int[] axes,
+            boolean keepDims,
+            boolean divMode,
+            boolean reuseX) {
+        return CpuFusedTensorKernels.addLayerNormPair(
+                x, r, weight, bias, eps, axes, keepDims, divMode, reuseX);
+    }
+
+    public static Tensor matmulNT(Tensor a, Tensor b, String accumDtype) {
+        return CpuFusedTensorKernels.matmulNT(a, b, accumDtype);
+    }
+
+    public static Tensor matmulTN(Tensor a, Tensor b, String accumDtype) {
+        return CpuFusedTensorKernels.matmulTN(a, b, accumDtype);
+    }
+
+    public static Tensor matmulBias(Tensor a, Tensor b, Tensor bias, String accumDtype) {
+        return CpuFusedTensorKernels.matmulBias(a, b, bias, accumDtype);
+    }
+
+    public static Tensor matmulScale(Tensor a, Tensor b, Object scalar, String accumDtype) {
+        return CpuFusedTensorKernels.matmulScale(a, b, scalar, accumDtype);
+    }
+
+    public static Tensor logSoftmax(
+            Tensor x, int[] axes, boolean keepDims, boolean logOfSoftmaxMode) {
+        return CpuFusedTensorKernels.logSoftmax(x, axes, keepDims, logOfSoftmaxMode);
+    }
+
     public static float[] hoistContigFloat(Tensor t, int expectedRank) {
         if (t != null
                 && t.isContiguous()

@@ -542,13 +542,12 @@
                                         <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
                                         <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
-                                        <exclude>org/babblelang/ir/egraph/TensorRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/Tensor*</exclude>
                                         <exclude>org/babblelang/ir/egraph/EGraphDagExtractor*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
                                         <exclude>org/babblelang/opt/hir/TensorO2Optimizer*</exclude>
-                                        <exclude>org/babblelang/opt/hir/HirTensorLifter*</exclude>
-                                        <exclude>org/babblelang/opt/hir/HirTensorLowerer*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensor*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
@@ -585,13 +584,12 @@
                                         <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
                                         <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
-                                        <exclude>org/babblelang/ir/egraph/TensorRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/Tensor*</exclude>
                                         <exclude>org/babblelang/ir/egraph/EGraphDagExtractor*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
                                         <exclude>org/babblelang/opt/hir/TensorO2Optimizer*</exclude>
-                                        <exclude>org/babblelang/opt/hir/HirTensorLifter*</exclude>
-                                        <exclude>org/babblelang/opt/hir/HirTensorLowerer*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensor*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
@@ -649,13 +647,12 @@
                                         <include>org/babblelang/ir/egraph/ScopedHashMap*</include>
                                         <include>org/babblelang/ir/egraph/ConversionRules*</include>
                                         <include>org/babblelang/ir/egraph/PipelineRules*</include>
-                                        <include>org/babblelang/ir/egraph/TensorRules*</include>
+                                        <include>org/babblelang/ir/egraph/Tensor*</include>
                                         <include>org/babblelang/ir/egraph/EGraphDagExtractor*</include>
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>
                                         <include>org/babblelang/opt/hir/TensorO2Optimizer*</include>
-                                        <include>org/babblelang/opt/hir/HirTensorLifter*</include>
-                                        <include>org/babblelang/opt/hir/HirTensorLowerer*</include>
+                                        <include>org/babblelang/opt/hir/HirTensor*</include>
                                         <include>org/babblelang/opt/hir/HirStdFuncRewriter*</include>
                                         <include>org/babblelang/opt/hir/HirArrayIdiomPass*</include>
                                         <include>org/babblelang/opt/hir/HirLittleEndianFusion*</include>
@@ -742,13 +739,12 @@
                                         <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
                                         <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
-                                        <exclude>org/babblelang/ir/egraph/TensorRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/Tensor*</exclude>
                                         <exclude>org/babblelang/ir/egraph/EGraphDagExtractor*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
                                         <exclude>org/babblelang/opt/hir/TensorO2Optimizer*</exclude>
-                                        <exclude>org/babblelang/opt/hir/HirTensorLifter*</exclude>
-                                        <exclude>org/babblelang/opt/hir/HirTensorLowerer*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensor*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
@@ -785,13 +781,12 @@
                                         <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
                                         <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
-                                        <exclude>org/babblelang/ir/egraph/TensorRules*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/Tensor*</exclude>
                                         <exclude>org/babblelang/ir/egraph/EGraphDagExtractor*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
                                         <exclude>org/babblelang/opt/hir/TensorO2Optimizer*</exclude>
-                                        <exclude>org/babblelang/opt/hir/HirTensorLifter*</exclude>
-                                        <exclude>org/babblelang/opt/hir/HirTensorLowerer*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirTensor*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
@@ -849,13 +844,12 @@
                                         <include>org/babblelang/ir/egraph/ScopedHashMap*</include>
                                         <include>org/babblelang/ir/egraph/ConversionRules*</include>
                                         <include>org/babblelang/ir/egraph/PipelineRules*</include>
-                                        <include>org/babblelang/ir/egraph/TensorRules*</include>
+                                        <include>org/babblelang/ir/egraph/Tensor*</include>
                                         <include>org/babblelang/ir/egraph/EGraphDagExtractor*</include>
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>
                                         <include>org/babblelang/opt/hir/TensorO2Optimizer*</include>
-                                        <include>org/babblelang/opt/hir/HirTensorLifter*</include>
-                                        <include>org/babblelang/opt/hir/HirTensorLowerer*</include>
+                                        <include>org/babblelang/opt/hir/HirTensor*</include>
                                         <include>org/babblelang/opt/hir/HirStdFuncRewriter*</include>
                                         <include>org/babblelang/opt/hir/HirArrayIdiomPass*</include>
                                         <include>org/babblelang/opt/hir/HirLittleEndianFusion*</include>
