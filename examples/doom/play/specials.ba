@@ -1,6 +1,7 @@
 # Clean-room Doom linedef triggers, sector thinkers (doors, lifts, floors, stairs, crushers,
 # lights, scrolling walls, teleporters, exits), and switch animations (BIP080-I3).
 
+def math = import("std/math")
 def tables = import("../math/tables.ba")
 def assets = import("../wad/assets.ba")
 def t = import("types.ba")
@@ -51,7 +52,6 @@ export def SpecialsEngine = class () (
 
     def clear = fn mut (): void -> (
         this.thinkers.clear()
-        null
     )
 
     def thinkerCount = fn (): int -> (this.thinkers.size())
@@ -76,7 +76,6 @@ export def SpecialsEngine = class () (
         this.thinkers.add(
             SectorThinker(kind, sectorId, state, speed, targetH, returnH, waitTics, waitTotal, stayOpen, crush, perpetual, changeFlat, changeSpecial)
         )
-        null
     )
 
     private def hasThinker = fn (secId: int): bool -> (
@@ -99,7 +98,6 @@ export def SpecialsEngine = class () (
             )
             i += 1
         )
-        null
     )
 
     private def sectorCenterX = fn (level: m.DoomMap, secId: int): double -> (
@@ -439,7 +437,6 @@ export def SpecialsEngine = class () (
                 ld.switchSide = slot
             )
         )
-        null
     )
 
     # Check player key requirement for keyed doors/switches
@@ -697,7 +694,6 @@ export def SpecialsEngine = class () (
                 this.spawnDoor(level, level.sidedefs.get(ld.leftSide).sectorId, 0, false, sfx)
             )
         )
-        null
     )
 
     # Trigger gunshot-activated linedef (G1/GR)
@@ -717,7 +713,6 @@ export def SpecialsEngine = class () (
                 if sp != 46 then (level.linedefs.get(lineId).special = 0)
             )
         )
-        null
     )
 
     # Core dispatcher for all tag-targeted linedef specials
@@ -905,7 +900,6 @@ export def SpecialsEngine = class () (
             )
             mi += 1
         )
-        null
     )
 
     # Advance all active sector thinkers, scrolling walls, switch timers, sector lights, and E1M8 boss trigger
@@ -984,7 +978,7 @@ export def SpecialsEngine = class () (
                 # Fire flicker
                 if (level.levelTics & 3) == 0 then (
                     def drop = (rng.nextByte() & 3) * 16
-                    sec.light = tables.clampInt(sec.baseLight - drop, minL, sec.baseLight)
+                    sec.light = math.clamp(sec.baseLight - drop, minL, sec.baseLight)
                 )
             )
             si += 1

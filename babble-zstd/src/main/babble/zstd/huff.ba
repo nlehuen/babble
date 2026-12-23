@@ -102,7 +102,7 @@ def buildTablesFromWeights = fn (weights: array of int, numReadWeights: int, err
             def len = 1 << (sw - 1)
             def start = rankStart.get(sw)
             rankStart.set(sw, start + len)
-            def sb = common.u8(i)
+            def sb = byte.wrap(i)
             var j = 0
             while j < len do (
                 decSymbols.set(start + j, sb)
@@ -179,7 +179,6 @@ export def decode1Stream = fn (
         i += 1
     )
     reader.verifyConsumed()
-    null
 )
 
 # Decode a 4-stream Huffman-compressed literals payload into dst[dstOff .. dstOff + regenSize).
@@ -212,7 +211,6 @@ export def decode4Stream = fn (
     decode1Stream(table, src, off + 6 + s1, s2, dst, dstOff + segSize, segSize)
     decode1Stream(table, src, off + 6 + s1 + s2, s3, dst, dstOff + 2 * segSize, segSize)
     decode1Stream(table, src, off + 6 + s1 + s2 + s3, s4, dst, dstOff + 3 * segSize, seg4)
-    null
 )
 
 # Build an optimal length-limited (<= maxTableLog bits) canonical Huffman encode table
@@ -388,19 +386,19 @@ export def writeHuffHeader = fn (enc: HuffEncodeTable): (mut unique array of byt
     def fseBytes = fse.encodeHuffWeightsFse(enc.weights, numWritten)
     if fseBytes != null and (1 + fseBytes.size()) < directSize then (
         def out = array of byte (1 + fseBytes.size())
-        out.set(0, common.u8(fseBytes.size()))
-        common.copyBytes(fseBytes, 0, out, 1, fseBytes.size())
+        out.set(0, byte.wrap(fseBytes.size()))
+        fseBytes.copyTo(out, 1, 0, fseBytes.size())
         return out
     )
     if numWritten > 128 then (return null)
     def numBytes = (numWritten + 1) >>> 1
     def out = array of byte (1 + numBytes)
-    out.set(0, common.u8(127 + numWritten))
+    out.set(0, byte.wrap(127 + numWritten))
     var i = 0
     while i < numWritten do (
         def hi = enc.weights.get(i)
         def lo = if i + 1 < numWritten then (enc.weights.get(i + 1)) else (0)
-        out.set(1 + (i >>> 1), common.u8((hi << 4) | lo))
+        out.set(1 + (i >>> 1), byte.wrap((hi << 4) | lo))
         i += 2
     )
     out
@@ -418,7 +416,7 @@ export def encode1Stream = fn (
     def bits = enc.numBits
     var i = len - 1
     while i >= 0 do (
-        def sym = int(src.get(off + i)) & 255
+        def sym = src.getU8(off + i)
         def nb = bits.get(sym)
         if nb == 0 then (return null)
         bw.writeBits(codes.get(sym), nb)
@@ -448,16 +446,16 @@ export def encode4Stream = fn (
 
     def total = 6 + s1.size() + s2.size() + s3.size() + s4.size()
     def out = array of byte (total)
-    common.writeU16LE(out, 0, s1.size())
-    common.writeU16LE(out, 2, s2.size())
-    common.writeU16LE(out, 4, s3.size())
+    out.setI16LE(0, s1.size())
+    out.setI16LE(2, s2.size())
+    out.setI16LE(4, s3.size())
     var pos = 6
-    common.copyBytes(s1, 0, out, pos, s1.size())
+    s1.copyTo(out, pos, 0, s1.size())
     pos += s1.size()
-    common.copyBytes(s2, 0, out, pos, s2.size())
+    s2.copyTo(out, pos, 0, s2.size())
     pos += s2.size()
-    common.copyBytes(s3, 0, out, pos, s3.size())
+    s3.copyTo(out, pos, 0, s3.size())
     pos += s3.size()
-    common.copyBytes(s4, 0, out, pos, s4.size())
+    s4.copyTo(out, pos, 0, s4.size())
     out
 )

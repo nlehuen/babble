@@ -62,7 +62,6 @@ export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport
         )
         i += 1
     )
-    null
 )
 
 # --- BIP024 self-tail-call detection ---
@@ -267,7 +266,6 @@ def markTailExpr = fn volatile (e: ast.Expr, selfName: string?, inTail: bool, ta
         )
         return
     )
-    null
 )
 
 export def findSelfTailCalls = fn volatile (fnExpr: ast.FnExpr, selfName: string?): mut unique set of int -> (
@@ -317,7 +315,6 @@ def collectPatternBindings = fn io (pat: ast.PatternAst, inOr: bool, seen: mut s
         )
         return
     )
-    null
 )
 
 def collectPatternArgBindings = fn io (pargs: ast.PatternArgsAst, inOr: bool, seen: mut set of string, sourcePath: string?): void -> (
@@ -336,7 +333,6 @@ def collectPatternArgBindings = fn io (pargs: ast.PatternArgsAst, inOr: bool, se
             seen.add(rn)
         )
     )
-    null
 )
 
 export def validateMatchCases = fn io (m: ast.MatchExpr, sourcePath: string?): void -> (
@@ -354,7 +350,6 @@ export def validateMatchCases = fn io (m: ast.MatchExpr, sourcePath: string?): v
         def seen = set of string ()
         collectPatternBindings(pat, false, seen, sourcePath)
     )
-    null
 )
 
 # --- Static intra-function lexical resolver, IC slot assigner, and literal pre-parser ---

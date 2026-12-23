@@ -34,9 +34,9 @@ def mutateBytes = fn (src: array of byte, rng: mut tables.DoomRng, mode: int): s
     var f = 0
     while f < flips do (
         def pos = rng.nextRange(n)
-        def old = int(out.get(pos)) & 255
+        def old = out.getU8(pos)
         def mask = 1 + rng.nextRange(255)
-        out.set(pos, tables.toByte(old ^ mask))
+        out.set(pos, byte.wrap(old ^ mask))
         f += 1
     )
     freeze(out)
@@ -127,7 +127,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             h.assertTrue(p.width >= 1 and p.height >= 1, "decodePatch always yields valid dimensions on seed " + i)
             i += 1
         )
-        null
     ))
 
     r.run("bdm2_save_byte_mutation_fuzzer_50_seeds_atomic", fn io (): void -> (
@@ -165,7 +164,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             )
             i += 1
         )
-        null
     ))
 
     r.run("deterministic_400_tic_gameplay_soak_and_replay_parity", fn io (): void -> (
@@ -176,7 +174,5 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertNear(resA.x, resB.x, 0.0, "400-tic soak replay produces identical final x")
         h.assertNear(resA.y, resB.y, 0.0, "400-tic soak replay produces identical final y")
         h.assertEqInt(resA.hash, resB.hash, "400-tic soak replay produces byte-identical final framebuffer")
-        null
     ))
-    null
 )

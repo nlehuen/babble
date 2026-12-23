@@ -2,6 +2,7 @@
 # Decodes PLAYPAL, COLORMAP, PNAMES, TEXTURE1/2, Doom column-post patches (including DeePsea
 # tall patches), 64x64 flats, 8-angle mirrored sprites, switch pairs, animations, and DMX PCM SFX.
 
+def math = import("std/math")
 def wad = import("wad.ba")
 def tables = import("../math/tables.ba")
 
@@ -140,25 +141,25 @@ def parseTextureLump = fn (
     def l = lump
     if l.size < 4 then (return)
     def data = archive.data
-    def count = wad.readI32(data, l.offset)
+    def count = data.getI32LE(l.offset)
     var i = 0
     while i < count do (
         if 4 + i * 4 + 4 > l.size then (break)
-        def relOff = wad.readI32(data, l.offset + 4 + i * 4)
+        def relOff = data.getI32LE(l.offset + 4 + i * 4)
         def tOff = l.offset + relOff
         if relOff >= 0 and relOff + 22 <= l.size then (
             def name = wad.readName8(data, tOff)
-            def w = wad.readU16(data, tOff + 12)
-            def h = wad.readU16(data, tOff + 14)
-            def patchCount = wad.readU16(data, tOff + 20)
+            def w = data.getU16LE(tOff + 12)
+            def h = data.getU16LE(tOff + 14)
+            def patchCount = data.getU16LE(tOff + 20)
             def patches = list of TexPatchRef ()
             var p = 0
             while p < patchCount do (
                 def pOff = tOff + 22 + p * 10
                 if pOff + 10 > l.offset + l.size then (break)
-                def ox = wad.readI16(data, pOff)
-                def oy = wad.readI16(data, pOff + 2)
-                def pidx = wad.readU16(data, pOff + 4)
+                def ox = data.getI16LE(pOff)
+                def oy = data.getI16LE(pOff + 2)
+                def pidx = data.getU16LE(pOff + 4)
                 patches.add(TexPatchRef(ox, oy, pidx))
                 p += 1
             )
@@ -170,7 +171,6 @@ def parseTextureLump = fn (
         )
         i += 1
     )
-    null
 )
 
 export def AnimSeq = record (
@@ -203,12 +203,12 @@ export def Assets = class (
     def paletteCount = fn (): int -> (this.palettes.size())
 
     def getPalette = fn (idx: int): array of byte -> (
-        def clamped = tables.clampInt(idx, 0, this.palettes.size() - 1)
+        def clamped = math.clamp(idx, 0, this.palettes.size() - 1)
         this.palettes.get(clamped)
     )
 
     def getColormap = fn (idx: int): array of byte -> (
-        def clamped = tables.clampInt(idx, 0, this.colormaps.size() - 1)
+        def clamped = math.clamp(idx, 0, this.colormaps.size() - 1)
         this.colormaps.get(clamped)
     )
 
@@ -380,7 +380,7 @@ export def Assets = class (
         def sfOpt = this.getSpriteFrame(prefix4, frameChar)
         if sfOpt == null then (return null)
         def sf = sfOpt
-        def r = tables.clampInt(rotIdx, 0, 7)
+        def r = math.clamp(rotIdx, 0, 7)
         def lIdx = sf.lumpIdx.get(r)
         if lIdx < 0 then (return null)
         this.getPatchByLumpIndex(lIdx)
@@ -389,7 +389,7 @@ export def Assets = class (
     def isSpriteFlipped = fn (prefix4: string, frameChar: char, rotIdx: int): bool -> (
         def sfOpt = this.getSpriteFrame(prefix4, frameChar)
         if sfOpt == null then (return false)
-        def r = tables.clampInt(rotIdx, 0, 7)
+        def r = math.clamp(rotIdx, 0, 7)
         sfOpt.flipped.get(r)
     )
 
@@ -403,9 +403,9 @@ export def Assets = class (
         def l = lumpOpt
         if l.size < 8 then (return null)
         def data = this.archive.data
-        def fmt = wad.readU16(data, l.offset)
-        def rate = wad.readU16(data, l.offset + 2)
-        def count = wad.readI32(data, l.offset + 4)
+        def fmt = data.getU16LE(l.offset)
+        def rate = data.getU16LE(l.offset + 2)
+        def count = data.getI32LE(l.offset + 4)
         if fmt != 3 or rate <= 0 or count <= 0 then (return null)
         def avail = l.size - 8
         def rawLen = if count < avail then (count) else (avail)
@@ -446,7 +446,7 @@ export def Assets = class (
             def fallback = array of byte (768)
             var j = 0
             while j < 256 do (
-                def b = tables.toByte(j)
+                def b = byte.wrap(j)
                 fallback.set(j * 3, b)
                 fallback.set(j * 3 + 1, b)
                 fallback.set(j * 3 + 2, b)
@@ -477,7 +477,7 @@ export def Assets = class (
             def idCm = array of byte (256)
             var j = 0
             while j < 256 do (
-                idCm.set(j, tables.toByte(j))
+                idCm.set(j, byte.wrap(j))
                 j += 1
             )
             colormaps.add(freeze(idCm))
@@ -489,7 +489,7 @@ export def Assets = class (
         if pnLump != null then (
             def l = pnLump
             if l.size >= 4 then (
-                def count = wad.readI32(archive.data, l.offset)
+                def count = archive.data.getI32LE(l.offset)
                 var i = 0
                 while i < count and 4 + (i + 1) * 8 <= l.size do (
                     pnames.add(wad.readName8(archive.data, l.offset + 4 + i * 8))
@@ -568,7 +568,6 @@ export def Assets = class (
                 )
                 out.add(AnimSeq(freeze(ids)))
             )
-            null
         )
 
         def recordSpriteRot = fn (
@@ -586,7 +585,6 @@ export def Assets = class (
                 created.setRot(rot, lumpIdx, flip)
                 spriteMap.put(key, created)
             )
-            null
         )
 
         # 7. Standard Doom animated flats & wall textures

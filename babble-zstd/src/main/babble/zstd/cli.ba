@@ -45,7 +45,6 @@ def writeStdoutBytes = fn io (buf: array of byte, off: int, len: int): void -> (
         i += 1
     )
     java.lang.System.out.write(tmp, 0, len)
-    null
 )
 
 def readStdinChunk = fn io (buf: mut array of byte): int -> (
@@ -67,7 +66,6 @@ def writeOutput = fn io (writer: mut io.FileWriter?, toStdout: bool, discard: bo
     ) else if writer != null then (
         writer.write(buf, 0, len)
     )
-    null
 )
 
 def main = fn io (): void -> (
@@ -283,7 +281,6 @@ def main = fn io (): void -> (
         STDERR.flush()
         sys.process.exit(1)
     )
-    null
 )
 
 main()

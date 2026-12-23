@@ -67,7 +67,7 @@ def Cursor = class () (
     var pos: long = 0L
 
     def readU8 = fn mut io (r: io.MappedRegion): int -> (
-        def b = int(r.getByte(this.pos)) & 0xFF
+        def b = r.getByte(this.pos).toUnsignedInt()
         this.pos = this.pos + 1L
         b
     )
@@ -79,7 +79,7 @@ def Cursor = class () (
     )
 
     def readU16 = fn mut io (r: io.MappedRegion): int -> (
-        def v = int(r.getShortLE(this.pos)) & 0xFFFF
+        def v = r.getShortLE(this.pos).toUnsignedInt()
         this.pos = this.pos + 2L
         v
     )

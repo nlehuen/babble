@@ -69,18 +69,16 @@ def writeFrameHeader = fn (
     ) else if fcsBytes == 2 then (
         out.writeU16LE(int((contentSize - 256L) & 65535L))
     ) else if fcsBytes == 4 then (
-        out.writeI32LE(common.low32(contentSize))
+        out.writeI32LE(int.wrap(contentSize))
     ) else if fcsBytes == 8 then (
         out.writeI64LE(contentSize)
     )
-    null
 )
 
 # Write a 3-byte RFC 8878 block header into out.
 def writeBlockHeader = fn (lastBlock: bool, blockType: common.BlockType, blockSize: int, out: mut common.ByteBuf): void -> (
     def h = (if lastBlock then (1) else (0)) | (blockType.value << 1) | (blockSize << 3)
     out.writeU24LE(h)
-    null
 )
 
 # Write raw or RLE literals header (1, 2, or 3 bytes).
@@ -94,7 +92,6 @@ def writeRawOrRleLitHeader = fn (litType: common.LiteralsBlockType, regenSize: i
         def v = litType.value | 12 | (regenSize << 4)
         out.writeU24LE(v)
     )
-    null
 )
 
 # Write compressed or treeless literals header (3, 4, or 5 bytes).
@@ -116,10 +113,9 @@ def writeCompLitHeader = fn (
         out.writeI32LE(v)
     ) else (
         def v = long(litType.value | 12) | (long(regenSize) << 4) | (long(compSize) << 22)
-        out.writeI32LE(common.low32(v))
+        out.writeI32LE(int.wrap(v))
         out.writeByte(int((v >>> 32) & 255L))
     )
-    null
 )
 
 def LitEncodeResult = record (
@@ -185,7 +181,7 @@ def encodeLiteralsSection = fn (
         def counts = array of int (256)
         var i = 0
         while i < litLen do (
-            def b = int(litBuf.get(i)) & 255
+            def b = litBuf.getU8(i)
             counts.set(b, counts.get(b) + 1)
             i += 1
         )
@@ -273,7 +269,6 @@ export def Encoder = class (
         this.huffEncode = if d != null and d.formatted then (d.huffEncode) else (null)
         this.xxh.reset()
         this.frameInitialized = true
-        null
     )
 
     private def ensureInBuf = fn mut (needed: int): void -> (
@@ -298,7 +293,6 @@ export def Encoder = class (
         this.pendingOut.reset()
         this.pendingPos = 0
         this.ensureFrameInitialized()
-        null
     )
 
     def hasPendingOutput = fn (): bool -> (
@@ -386,7 +380,6 @@ export def Encoder = class (
             writeBlockHeader(lastBlock, common.BlockType.RAW, len, this.pendingOut)
             this.pendingOut.writeBytes(this.inBuf, 0, len)
         )
-        null
     )
 
     # Zero-allocation caller-buffered compression step (BIP060-D5).
@@ -421,7 +414,7 @@ export def Encoder = class (
                 throw common.ZstdError(common.ZstdErrorKind.CONTENT_SIZE_MISMATCH, "Input bytes exceed declared contentSize " + this.declaredContentSize)
             )
             this.ensureInBuf(this.inLen + take)
-            common.copyBytes(src, srcOff + consumed, this.inBuf, this.inLen, take)
+            src.copyTo(this.inBuf, this.inLen, srcOff + consumed, take)
             this.inLen += take
             consumed += take
             this.totalRead += long(take)

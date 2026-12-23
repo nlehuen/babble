@@ -4,23 +4,20 @@
 
 def math = import("std/math")
 
-export def PI: double = math.PI
-export def TAU: double = math.TAU
-export def HALF_PI: double = math.HALF_PI
-export def DEG_TO_RAD: double = PI / 180.0
-export def RAD_TO_DEG: double = 180.0 / PI
+export def DEG_TO_RAD: double = math.PI / 180.0
+export def RAD_TO_DEG: double = 180.0 / math.PI
 
 # 4096-entry fine trig tables (0.088 deg resolution) for inner-loop rendering & AI
 def FINE_ANGLES: int = 4096
 def FINE_MASK: int = 4095
-def RAD_TO_FINE: double = FINE_ANGLES / TAU
+def RAD_TO_FINE: double = FINE_ANGLES / math.TAU
 
 def buildSinTable = fn (): mut unique array of double -> (
-    array of double (FINE_ANGLES, fn (i: int): double -> (math.sin((i * TAU) / FINE_ANGLES)))
+    array of double (FINE_ANGLES, fn (i: int): double -> (math.sin((i * math.TAU) / FINE_ANGLES)))
 )
 
 def buildCosTable = fn (): mut unique array of double -> (
-    array of double (FINE_ANGLES, fn (i: int): double -> (math.cos((i * TAU) / FINE_ANGLES)))
+    array of double (FINE_ANGLES, fn (i: int): double -> (math.cos((i * math.TAU) / FINE_ANGLES)))
 )
 
 def SIN_TABLE = freeze(buildSinTable())
@@ -40,17 +37,17 @@ export def fastCos = fn (rad: double): double -> (
 
 # Normalize angle into [-PI, PI)
 export def wrapAngle = fn nothrow (a: double): double -> (
-    var r = a - math.floor((a + PI) / TAU) * TAU
-    if r >= PI then (r = r - TAU)
-    if r < -PI then (r = r + TAU)
+    var r = a - math.floor((a + math.PI) / math.TAU) * math.TAU
+    if r >= math.PI then (r = r - math.TAU)
+    if r < -math.PI then (r = r + math.TAU)
     r
 )
 
 # Normalize angle into [0, TAU)
 export def wrapAnglePos = fn nothrow (a: double): double -> (
-    var r = a - math.floor(a / TAU) * TAU
-    if r < 0.0 then (r = r + TAU)
-    if r >= TAU then (r = r - TAU)
+    var r = a - math.floor(a / math.TAU) * math.TAU
+    if r < 0.0 then (r = r + math.TAU)
+    if r >= math.TAU then (r = r - math.TAU)
     r
 )
 
@@ -64,24 +61,9 @@ export def degToRad = fn nothrow (deg: int): double -> (
     wrapAnglePos(deg * DEG_TO_RAD)
 )
 
-# Signed byte helper for packed byte arrays (BIP077-D6)
-export def toByte = fn nothrow (v: int): byte -> (
-    byte.wrap(v)
-)
-
-export def clampInt = fn nothrow (v: int, lo: int, hi: int): int -> (
-    math.clamp(v, lo, hi)
-)
-
-export def clampDouble = fn nothrow (v: double, lo: double, hi: double): double -> (
-    math.clamp(v, lo, hi)
-)
-
 # Floor-modulo returning [0, m) for positive m
 export def posMod = fn nothrow (a: int, m: int): int -> (
-    if m <= 0 then (return 0)
-    def r = a % m
-    if r < 0 then (r + m) else (r)
+    if m <= 0 then (0) else (a % m)
 )
 
 # 2D cross product (b - a) x (p - a):
@@ -129,7 +111,7 @@ export def pointToSegDistSq = fn nothrow (
         def ey = py - ay
         return ex * ex + ey * ey
     )
-    def t = clampDouble(((px - ax) * dx + (py - ay) * dy) / lenSq, 0.0, 1.0)
+    def t = math.clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0.0, 1.0)
     def cx = ax + t * dx
     def cy = ay + t * dy
     def ex = px - cx
@@ -183,7 +165,6 @@ export def dist2d = fn nothrow (ax: double, ay: double, bx: double, by: double):
 export def DoomRng = class (private var state: int = 0x1234_5678) (
     def reset = fn mut (seed: int): void -> (
         this.state = seed
-        null
     )
 
     def getState = fn (): int -> (this.state)

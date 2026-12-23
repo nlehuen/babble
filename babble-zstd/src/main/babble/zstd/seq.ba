@@ -21,7 +21,6 @@ export def RingWindow = class () (
         if windowCap > 0 and this.buf.size() > windowCap and this.buf.size() > 65536 then (
             this.buf = array of byte (if windowCap < 4096 then (windowCap) else (4096))
         )
-        null
     )
 
     def append = fn mut (src: array of byte, off: int, len: int): void -> (
@@ -72,7 +71,6 @@ export def RingWindow = class () (
         )
         this.filled += len
         if this.filled > this.cap then (this.filled = this.cap)
-        null
     )
 
     def getBack = fn (dist: int): byte -> (
@@ -113,7 +111,6 @@ export def BlockState = class () (
             this.rep2 = 4
             this.rep3 = 8
         )
-        null
     )
 )
 
@@ -164,7 +161,7 @@ def decodeLiteralsSection = fn (
                 if off + headerSize + regenSize > blockEnd then (
                     throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Raw literals exceed block size", off)
                 )
-                common.copyBytes(src, off + headerSize, litBuf, 0, regenSize)
+                src.copyTo(litBuf, 0, off + headerSize, regenSize)
                 LitDecodeResult(headerSize + regenSize, regenSize)
             ) else (
                 if off + headerSize + 1 > blockEnd then (
@@ -193,7 +190,7 @@ def decodeLiteralsSection = fn (
                 if off + 4 > blockEnd then (
                     throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated compressed literals header", off)
                 )
-                def v = common.readI32LE(src, off) >>> 4
+                def v = src.getI32LE(off) >>> 4
                 regenSize = v & 16383
                 compSize = (v >>> 14) & 16383
             ) else (
@@ -267,7 +264,7 @@ def resolveSeqTable = fn (
             if pos >= blockEnd then (
                 throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated RLE sequence table symbol", pos)
             )
-            def sym = int(src.get(pos)) & 255
+            def sym = src.getU8(pos)
             if sym > maxSym then (
                 throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "RLE sequence symbol out of range: " + sym, pos)
             )
@@ -317,7 +314,7 @@ export def decodeCompressedBlock = fn (
         if pos != blockEnd then (
             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Trailing bytes after 0-sequence compressed block", pos)
         )
-        common.copyBytes(litBuf, 0, outBuf, 0, litLen)
+        litBuf.copyTo(outBuf, 0, 0, litLen)
         return litLen
     ) else if b0 < 128 then (
         numSequences = b0
@@ -331,7 +328,7 @@ export def decodeCompressedBlock = fn (
         if pos + 2 > blockEnd then (
             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated 3-byte sequence count", pos)
         )
-        numSequences = common.readU16LE(src, pos) + 32512
+        numSequences = src.getU16LE(pos) + 32512
         pos += 2
     )
 
@@ -452,7 +449,7 @@ export def decodeCompressedBlock = fn (
 
         # Copy literals
         if ll > 0 then (
-            common.copyBytes(litBuf, litPos, outBuf, outPos, ll)
+            litBuf.copyTo(outBuf, outPos, litPos, ll)
             litPos += ll
             outPos += ll
         )
@@ -503,7 +500,7 @@ export def decodeCompressedBlock = fn (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Trailing literals exceed maximum block size", pos)
     )
     if litRem > 0 then (
-        common.copyBytes(litBuf, litPos, outBuf, outPos, litRem)
+        litBuf.copyTo(outBuf, outPos, litPos, litRem)
         outPos += litRem
     )
     outPos

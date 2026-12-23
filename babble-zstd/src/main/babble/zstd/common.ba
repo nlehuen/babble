@@ -110,11 +110,7 @@ export def StepResult = record (
     done: bool
 )
 
-# Signed byte / bit helpers
-export def u8 = fn axiom pure nothrow (v: int): byte -> (byte.wrap(v))
-
-export def low32 = fn axiom pure nothrow (v: long): int -> (int.wrap(v))
-
+# Bit helpers
 export def highestBit32 = fn nothrow (x: int): int -> (
     if x <= 0 then (-1) else (31 - math.leadingZeros(x))
 )
@@ -164,51 +160,14 @@ export def validateSlice = fn (size: int, offset: int, len: int, label: string):
     actualLen
 )
 
-export def copyBytes = fn (src: array of byte, srcOff: int, dst: mut array of byte, dstOff: int, len: int): void -> (
-    src.copyTo(dst, dstOff, srcOff, len)
-)
-
-export def sliceBytes = fn (src: array of byte, offset: int, len: int): mut unique array of byte -> (
-    src.sliceLen(offset, len).toArray()
-)
-
-# Little-endian integer reads
-export def readU16LE = fn (buf: array of byte, off: int): int -> (
-    buf.getU16LE(off)
-)
-
+# 24-bit little-endian integer read/write (no 24-bit primitive builtin)
 export def readU24LE = fn (buf: array of byte, off: int): int -> (
     buf.getU8(off) | (buf.getU8(off + 1) << 8) | (buf.getU8(off + 2) << 16)
-)
-
-export def readI32LE = fn (buf: array of byte, off: int): int -> (
-    buf.getI32LE(off)
-)
-
-export def readU32LE = fn (buf: array of byte, off: int): long -> (
-    buf.getI32LE(off).toUnsignedLong()
-)
-
-export def readI64LE = fn (buf: array of byte, off: int): long -> (
-    buf.getI64LE(off)
-)
-
-# Little-endian integer writes
-export def writeU16LE = fn (dst: mut array of byte, off: int, v: int): void -> (
-    dst.setI16LE(off, v)
 )
 
 export def writeU24LE = fn (dst: mut array of byte, off: int, v: int): void -> (
     dst.setI16LE(off, v)
     dst.set(off + 2, byte.wrap(v >>> 16))
-)
-
-export def writeI32LE = fn (dst: mut array of byte, off: int, v: int): void -> (
-    dst.setI32LE(off, v)
-)
-
-export def writeI64LE = fn (dst: mut array of byte, off: int, v: long): void -> (
-    dst.setI64LE(off, v)
 )
 
 export def writeSkippableFrame = fn (payload: array of byte, variant: int = 0): mut unique array of byte -> (
@@ -217,9 +176,9 @@ export def writeSkippableFrame = fn (payload: array of byte, variant: int = 0): 
     )
     def len = payload.size()
     def out = array of byte (8 + len)
-    writeI32LE(out, 0, SKIPPABLE_MAGIC_BASE | variant)
-    writeI32LE(out, 4, len)
-    copyBytes(payload, 0, out, 8, len)
+    out.setI32LE(0, SKIPPABLE_MAGIC_BASE | variant)
+    out.setI32LE(4, len)
+    payload.copyTo(out, 8, 0, len)
     out
 )
 
@@ -342,19 +301,19 @@ export def BackBitReader = class (
             throw ZstdError(ZstdErrorKind.CORRUPTION, "Backward bitstream underflow", this.start)
         )
         this.bitsCount -= n
-        low32((this.bits >>> this.bitsCount) & ((1L << n) - 1L))
+        int.wrap((this.bits >>> this.bitsCount) & ((1L << n) - 1L))
     )
 
     def peekBitsZeroPadded = fn mut (src: array of byte, n: int): int -> (
         if n == 0 then (return 0)
         if this.bitsCount < n then (this.refill(src))
         if this.bitsCount >= n then (
-            low32((this.bits >>> (this.bitsCount - n)) & ((1L << n) - 1L))
+            int.wrap((this.bits >>> (this.bitsCount - n)) & ((1L << n) - 1L))
         ) else if this.bitsCount == 0 then (
             0
         ) else (
             def rem = this.bits & ((1L << this.bitsCount) - 1L)
-            low32((rem << (n - this.bitsCount)) & ((1L << n) - 1L))
+            int.wrap((rem << (n - this.bitsCount)) & ((1L << n) - 1L))
         )
     )
 
@@ -365,7 +324,6 @@ export def BackBitReader = class (
             throw ZstdError(ZstdErrorKind.CORRUPTION, "Backward bitstream underflow", this.start)
         )
         this.bitsCount -= n
-        null
     )
 
     def remainingBits = fn (): int -> (
@@ -380,7 +338,6 @@ export def BackBitReader = class (
         if not this.isEmpty() then (
             throw ZstdError(ZstdErrorKind.CORRUPTION, "Backward bitstream has unconsumed bits: " + this.remainingBits(), this.start)
         )
-        null
     )
 )
 
@@ -396,7 +353,6 @@ export def BackBitWriter = class (initialCapacity: int = 256) (
             this.container = this.container >>> 8
             this.bitPos -= 8
         )
-        null
     )
 
     def writeBits = fn mut (value: int, nbBits: int): void -> (
@@ -406,7 +362,6 @@ export def BackBitWriter = class (initialCapacity: int = 256) (
         this.container = this.container | ((long(value) & mask) << this.bitPos)
         this.bitPos += nbBits
         if this.bitPos >= 32 then (this.flushBytes())
-        null
     )
 
     def finishToBytes = fn mut (): mut unique array of byte -> (
@@ -427,7 +382,6 @@ export def BackBitWriter = class (initialCapacity: int = 256) (
         this.out.reset()
         this.container = 0L
         this.bitPos = 0
-        null
     )
 )
 

@@ -525,7 +525,6 @@ export def HittableList = class () implements Hittable (
 
     def add = fn mut (item: shared Hittable): void -> (
         this.items.add(item)
-        null
     )
 
     def get = fn (index: int): shared Hittable -> (this.items.get(index))
@@ -856,7 +855,6 @@ def addHittable = fn io (h: Hittable, cache: mut MatCache): void -> (
     ) else (
         checked("a shape", wasm.raytracer.add(lowerShape(h, cache)))
     )
-    null
 )
 
 # Traces a `Scene` (or a `Hittable` / `HittableList` / `list of Hittable`) in raytracer.wasm,

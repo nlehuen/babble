@@ -6,7 +6,6 @@ def api = import("api.ba")
 def StdoutSink = class () implements api.OutputSink (
     def writeText = fn shared io (text: string): void -> (
         print(text)
-        null
     )
 )
 

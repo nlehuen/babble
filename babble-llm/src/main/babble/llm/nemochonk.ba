@@ -130,7 +130,6 @@ export def GdpLayerState = class (channels: int, convHist: int, nHeads: int, vDi
         for h in 0..<this.numHeads do (
             this.ssmStates.set(h, freeze(array of float (this.vHeadDim * this.dState)))
         )
-        null
     )
 )
 
@@ -144,7 +143,6 @@ export def IndexerKCache = class (dim: int) (
         this.pages.clear()
         this.tail = array of float (KV_PAGE_SIZE * this.headDim)
         this.count = 0
-        null
     )
 
     def append = fn mut (kVec: array of float, offset: int): void -> (
@@ -160,7 +158,6 @@ export def IndexerKCache = class (dim: int) (
             for i in 0..<n do (frozen.set(i, this.tail.get(i)))
             this.pages.add(freeze(frozen))
         )
-        null
     )
 
     def readAt = fn (pos: int): array of float -> (
@@ -181,7 +178,6 @@ export def MqaLayerState = class (nKv: int, hDim: int, idxDim: int) (
     def reset = fn mut (): void -> (
         this.kv.reset()
         this.idxK.reset()
-        null
     )
 )
 
@@ -196,7 +192,6 @@ export def NemoChonkState = class (
         for m in this.mqaLayers do (
             if m != null then (m.reset())
         )
-        null
     )
 )
 
@@ -579,7 +574,6 @@ def hcWrite1D = fn (
     for s in 0..<nS do (
         streams.set(s, next.get(s))
     )
-    null
 )
 
 def hcReadBatch = fn (
@@ -617,7 +611,6 @@ def hcWriteBatch = fn (
     for s in 0..<nS do (
         streams.set(s, next.get(s))
     )
-    null
 )
 
 # ---- Gated DeltaProduct (GDP) Linear Attention ----

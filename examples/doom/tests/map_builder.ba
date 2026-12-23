@@ -2,7 +2,7 @@
 # Allows each unit/integration suite to synthesize minimal, 100% valid binary Doom WADs and maps
 # covering arbitrary sector heights, textures, skies, masked grates, diagonals, specials, and things.
 
-def tables = import("../math/tables.ba")
+def math = import("std/math")
 
 export def ByteBuf = class () (
     private var buf: mut array of byte = array of byte (1024)
@@ -16,73 +16,45 @@ export def ByteBuf = class () (
         while cap < need do (
             cap = cap * 2
         )
-        def next = array of byte (cap)
-        var i = 0
-        while i < this.len do (
-            next.set(i, this.buf.get(i))
-            i += 1
-        )
-        this.buf = next
-        null
+        this.buf = this.buf.copyOf(cap)
     )
 
     def pushU8 = fn mut (v: int): void -> (
         this.grow(this.len + 1)
-        this.buf.set(this.len, tables.toByte(v))
+        this.buf.at(this.len) = byte.wrap(v)
         this.len += 1
-        null
     )
 
     def pushI16 = fn mut (v: int): void -> (
         this.grow(this.len + 2)
-        this.buf.set(this.len, tables.toByte(v))
-        this.buf.set(this.len + 1, tables.toByte(v >>> 8))
+        this.buf.setI16LE(this.len, v)
         this.len += 2
-        null
     )
 
     def pushI32 = fn mut (v: int): void -> (
         this.grow(this.len + 4)
-        this.buf.set(this.len, tables.toByte(v))
-        this.buf.set(this.len + 1, tables.toByte(v >>> 8))
-        this.buf.set(this.len + 2, tables.toByte(v >>> 16))
-        this.buf.set(this.len + 3, tables.toByte(v >>> 24))
+        this.buf.setI32LE(this.len, v)
         this.len += 4
-        null
     )
 
     def pushName8 = fn mut (name: string): void -> (
-        var i = 0
-        while i < 8 do (
+        for i in 0..<8 do (
             if i < name.length() then (
                 this.pushU8(int(name.charAt(i)))
             ) else (
                 this.pushU8(0)
             )
-            i += 1
         )
-        null
     )
 
     def pushBytes = fn mut (src: array of byte): void -> (
         this.grow(this.len + src.size())
-        var i = 0
-        while i < src.size() do (
-            this.buf.set(this.len + i, src.get(i))
-            i += 1
-        )
+        src.copyTo(this.buf, dstOff: this.len)
         this.len += src.size()
-        null
     )
 
     def toBytes = fn (): mut unique array of byte -> (
-        def out = array of byte (this.len)
-        var i = 0
-        while i < this.len do (
-            out.set(i, this.buf.get(i))
-            i += 1
-        )
-        out
+        this.buf.copyOf(this.len)
     )
 )
 
@@ -226,7 +198,7 @@ export def makeFlat = fn (c1: int, c2: int): shared array of byte -> (
         var x = 0
         while x < 64 do (
             def c = if ((x >> 3) + (y >> 3)) % 2 == 0 then (c1) else (c2)
-            out.set(y * 64 + x, tables.toByte(c))
+            out.set(y * 64 + x, byte.wrap(c))
             x += 1
         )
         y += 1
@@ -275,7 +247,7 @@ export def makeColormap = fn (): shared array of byte -> (
             ) else (
                 def grp = i & 224
                 def shade = i & 31
-                def dark = (shade * (32 - tables.clampInt(cm, 0, 31))) >> 5
+                def dark = (shade * (32 - math.clamp(cm, 0, 31))) >> 5
                 b.pushU8(grp | dark)
             )
             i += 1
@@ -379,7 +351,6 @@ def pushAssetTex = fn (
     texW.add(w)
     texH.add(h)
     lumps.add(LumpEntry(name, patch))
-    null
 )
 
 def pushAssetSpr = fn (
@@ -392,7 +363,6 @@ def pushAssetSpr = fn (
     color: int
 ): void -> (
     lumps.add(LumpEntry(name, makeSolidPatch(w, h, lo, to, color)))
-    null
 )
 
 # Standard base asset lumps (palettes, colormap, wall textures incl. GRATE1/SHORT32/SW1COMP/SW2COMP/SKY1..4, flats, sprites, SFX)
@@ -505,7 +475,6 @@ export def addBaseAssets = fn (lumps: mut list of LumpEntry): void -> (
     lumps.add(LumpEntry("DSBAREXP", makeSfx(11025, 700)))
     lumps.add(LumpEntry("DSPSTOP", makeSfx(11025, 300)))
     lumps.add(LumpEntry("DSTELEPT", makeSfx(11025, 500)))
-    null
 )
 
 def pushThingSpec = fn (buf: mut ByteBuf, th: ThingSpec): void -> (
@@ -514,13 +483,11 @@ def pushThingSpec = fn (buf: mut ByteBuf, th: ThingSpec): void -> (
     buf.pushI16(th.angleDeg)
     buf.pushI16(th.doomedNum)
     buf.pushI16(th.flags)
-    null
 )
 
 def pushV = fn (buf: mut ByteBuf, x: int, y: int): void -> (
     buf.pushI16(x)
     buf.pushI16(y)
-    null
 )
 
 def pushSide = fn (buf: mut ByteBuf, upper: string, lower: string, mid: string, sec: int): void -> (
@@ -530,7 +497,6 @@ def pushSide = fn (buf: mut ByteBuf, upper: string, lower: string, mid: string, 
     buf.pushName8(lower)
     buf.pushName8(mid)
     buf.pushI16(sec)
-    null
 )
 
 def pushLine = fn (
@@ -550,7 +516,6 @@ def pushLine = fn (
     buf.pushI16(tag)
     buf.pushI16(rSide)
     buf.pushI16(lSide)
-    null
 )
 
 def pushSeg = fn (buf: mut ByteBuf, v1: int, v2: int, ang: int, lineIdx: int, side: int): void -> (
@@ -560,7 +525,6 @@ def pushSeg = fn (buf: mut ByteBuf, v1: int, v2: int, ang: int, lineIdx: int, si
     buf.pushI16(lineIdx)
     buf.pushI16(side)
     buf.pushI16(0)
-    null
 )
 
 def pushNode = fn (
@@ -594,7 +558,6 @@ def pushNode = fn (
     buf.pushI16(lRight)
     buf.pushI16(rChild)
     buf.pushI16(lChild)
-    null
 )
 
 def pushSector = fn (
@@ -614,7 +577,6 @@ def pushSector = fn (
     buf.pushI16(light)
     buf.pushI16(sp)
     buf.pushI16(tag)
-    null
 )
 
 def appendMapLumps = fn (
@@ -646,7 +608,6 @@ def appendMapLumps = fn (
     bmap.pushI16(0)
     bmap.pushI16(0)
     lumps.add(LumpEntry("BLOCKMAP", freeze(bmap.toBytes())))
-    null
 )
 
 # 1. Single square room [0..size] x [0..size]
@@ -697,7 +658,6 @@ export def addBoxMap = fn (
     def sectors = ByteBuf()
     pushSector(sectors, floorH, ceilH, floorFlat, ceilFlat, light, secSpecial, secTag)
     appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
-    null
 )
 
 # 2. Two rooms split at x = splitX:
@@ -799,7 +759,6 @@ export def addTwoRoomMap = fn (
     pushSector(sectors, cfg.bFloor, cfg.bCeil, cfg.bFloorFlat, cfg.bCeilFlat, cfg.bLight, cfg.bSpec, cfg.bTag)
 
     appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
-    null
 )
 
 # 3. Single convex room with a 45-degree diagonal east wall from (256, 0) to (128, 128) -> (256, 256)
@@ -847,7 +806,6 @@ export def addDiagonalRoomMap = fn (
     def sectors = ByteBuf()
     pushSector(sectors, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0)
     appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
-    null
 )
 
 # 4. Three-sector linear corridor:
@@ -970,7 +928,6 @@ export def addThreeSectorMap = fn (
     pushSector(sectors, cfg.s2Floor, cfg.s2Ceil, "FLOOR2", "CEIL1", cfg.s2Light, cfg.s2Spec, cfg.s2Tag)
 
     appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
-    null
 )
 
 # 5. Four-sector chain (S0 -> S1 -> S2 -> S3) for Stairs (7/8/100/127) and Donut (9) tests
@@ -1078,7 +1035,6 @@ export def addFourSectorChainMap = fn (
     pushSector(sectors, s3Floor, 256, s3Flat, "CEIL1", 192, 0, 0)
 
     appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
-    null
 )
 
 # Helper to wrap a single map into a full playable IWAD byte array

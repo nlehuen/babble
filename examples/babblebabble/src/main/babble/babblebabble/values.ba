@@ -188,7 +188,6 @@ export def BufferSink = record (id: int) implements OutputSink (
         if bufferHeap.containsKey(this.id) then (
             bufferHeap.get(this.id)!.add(text)
         )
-        null
     )
 
     def contents = fn io (): string -> (
@@ -204,12 +203,10 @@ export def BufferSink = record (id: int) implements OutputSink (
         if bufferHeap.containsKey(this.id) then (
             bufferHeap.get(this.id)!.clear()
         )
-        null
     )
 
     def close = fn io (): void -> (
         bufferHeap.remove(this.id)
-        null
     )
 )
 
@@ -235,7 +232,6 @@ var nextLoaderId: int = 1
 export def MapModuleLoader = record (id: int) implements ModuleLoader (
     def put = fn io (path: string, source: string): void -> (
         mapLoaderHeap.get(this.id)!.put(path, source)
-        null
     )
 
     def loadSource = fn shared io (spec: string, fromPath: string?): LoadedModule? -> (
@@ -530,7 +526,6 @@ def ifaceRegistry: mut map of (int, InterfaceVal) = map()
 
 export def registerInterface = fn io (iface: shared InterfaceVal): void -> (
     ifaceRegistry.put(iface.id, iface)
-    null
 )
 
 export def lookupInterface = fn io (id: int): shared InterfaceVal? -> (
@@ -556,7 +551,6 @@ def enumConstantsHeap: mut map of (int, list of Val) = map()
 
 export def registerEnumConstants = fn io (clsId: int, constants: shared list of Val): void -> (
     enumConstantsHeap.put(clsId, constants)
-    null
 )
 
 export def getEnumConstants = fn io (clsId: int): shared list of Val -> (
@@ -633,7 +627,6 @@ export def instSetEnv = fn io (inst: InstanceVal, env: shared EnvRef): void -> (
     if inst.mutId >= 0 then (
         instHeap.get(inst.mutId).instEnv = env
     )
-    null
 )
 
 export def instGetEnv = fn io (inst: InstanceVal): shared EnvRef? -> (
@@ -655,7 +648,6 @@ export def instSetField = fn io (inst: InstanceVal, idx: int, v: shared Val): vo
     def box = instHeap.get(inst.mutId)
     box.fieldValues.set(idx, v)
     box.fieldSet.set(idx, true)
-    null
 )
 
 # How many fields, in body order, the constructor has reached: the body's methods declared
@@ -664,7 +656,6 @@ export def instSetInitPos = fn io (inst: InstanceVal, pos: int): void -> (
     if inst.mutId >= 0 then (
         instHeap.get(inst.mutId).initPos = pos
     )
-    null
 )
 
 export def instMethodDefined = fn io (inst: InstanceVal, name: string): bool -> (
@@ -857,7 +848,6 @@ export def EvalState = class () (
     def resetSignal = fn mut (): void -> (
         this.sig = SIG_NONE
         this.sigVal = NULL_VAL
-        null
     )
 
     def allocTypeId = fn mut (): int -> (

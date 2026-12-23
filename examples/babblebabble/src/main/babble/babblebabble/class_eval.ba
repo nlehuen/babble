@@ -138,7 +138,6 @@ def evalStaticBlockInto = fn io (
         envMod.releaseIfUncaptured(staticEnv)
         envMod.releaseIfUncaptured(srcEnv)
     )
-    null
 )
 
 def collectStaticMut = fn (block: ast.BlockExpr): mut unique set of string -> (
@@ -625,7 +624,6 @@ def runFieldInitializers = fn io (
         i += 1
     )
     vals.instSetInitPos(inst, i)
-    null
 )
 
 def runPrimaryInit = fn io (
@@ -670,7 +668,6 @@ def runPrimaryInit = fn io (
         )
         envMod.releaseIfUncaptured(initEnv)
     )
-    null
 )
 
 def runInitBody = fn io (
@@ -748,7 +745,6 @@ def runInitBody = fn io (
         envMod.releaseIfUncaptured(initEnv)
         envMod.releaseIfUncaptured(paramEnv)
     )
-    null
 )
 
 def hasOnlyHeaderRecordFields = fn (cls: vals.ClassVal): bool -> (

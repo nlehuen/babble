@@ -96,7 +96,6 @@ export def Cursor = class (def tokens: list of Token, def source: string) (
             this.variadicParams.remove(this.variadicParams.size() - 1)
             k += 1
         )
-        null
     )
 
     def isVariadicParam = fn (name: string): bool -> (
@@ -250,7 +249,6 @@ export def Cursor = class (def tokens: list of Token, def source: string) (
         while this.curKind() == tok.TokenKind.TK_NL do (
             this.advance()
         )
-        null
     )
 
     def isSep = fn (k: tok.TokenKind): bool -> (
@@ -334,7 +332,6 @@ def skipCapPrefix = fn (c: mut Cursor): void -> (
     ) else if k == tok.TokenKind.TK_UNIQUE or k == tok.TokenKind.TK_BORROWED or k == tok.TokenKind.TK_SHARED then (
         c.advance()
     )
-    null
 )
 
 export def parseType = fn (c: mut Cursor): shared ast.TypeAst -> (
@@ -1114,7 +1111,6 @@ def parseAxiomMember = fn (c: mut Cursor): void -> (
     )
     c.expect(tok.TokenKind.TK_COLON)
     parseAxiomType(c)
-    null
 )
 
 def parseFnTypeParameters = fn (c: mut Cursor): FnTypeParamsResult -> (

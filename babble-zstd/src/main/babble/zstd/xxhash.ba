@@ -1,8 +1,7 @@
 # Internal XXH64 checksum implementation (RFC 8878 §3.1.1, BIP060-I1).
-# Pure portable Babble importing only std/math and zstd/common.
+# Pure portable Babble importing only std/math.
 
 def math = import("std/math")
-def common = import("common.ba")
 
 # XXH64 primes as 64-bit unsigned hex literals (BIP069-D8)
 def PRIME64_1: long = 0x9E37_79B1_85EB_CA87L
@@ -116,7 +115,7 @@ export def Xxh64State = class (
     )
 
     def digestLow32 = fn (): int -> (
-        common.low32(this.digest())
+        int.wrap(this.digest())
     )
 )
 
@@ -149,5 +148,5 @@ export def xxh64 = fn (data: array of byte, off: int = 0, len: int = -1, seed: l
 )
 
 export def xxh64Low32 = fn (data: array of byte, off: int = 0, len: int = -1): int -> (
-    common.low32(xxh64(data, off, len, 0L))
+    int.wrap(xxh64(data, off, len, 0L))
 )

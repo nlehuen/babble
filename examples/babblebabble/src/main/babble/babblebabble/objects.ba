@@ -958,7 +958,6 @@ export def rebindIndexedCallEnv = fn io (
         envMod.setIndexedCallSlot(callEnv, 1 + k, v)
         k += 1
     )
-    null
 )
 
 export def createIndexedCallEnv = fn io (
@@ -1498,7 +1497,6 @@ export def setInstanceMember = fn io (
         maybeWidenAnnotated(v, fd.typeAnn, envMod.asEnv(inst.cls.closure))
     ) else (v)
     vals.instSetField(inst, idx, wv)
-    null
 )
 
 # The `def` or `var` that declares static member `name` in `target`'s static block, if any.
@@ -1543,7 +1541,6 @@ def checkStaticWrite = fn io (target: Val, present: bool, mutable: bool, name: s
     if not present then (
         vals.runtimeError("Member used before definition: " + name)
     )
-    null
 )
 
 export def getStaticMember = fn io (target: Val, name: string): shared Val -> (
@@ -1590,5 +1587,4 @@ export def setStaticMember = fn io (target: Val, name: string, v: shared Val): v
         return
     )
     vals.runtimeError("Cannot assign to member: " + name)
-    null
 )

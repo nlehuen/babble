@@ -35,7 +35,7 @@ def countColorRange = fn (
     while y < y1 do (
         var x = x0
         while x < x1 do (
-            def c = int(pixels.get(y * w + x)) & 255
+            def c = pixels.getU8(y * w + x)
             if c >= lo and c <= hi then (hits += 1)
             x += 1
         )
@@ -69,7 +69,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertTrue(hud.selectPaletteIndex(p, 14) >= 9 and hud.selectPaletteIndex(p, 14) <= 12, "bonus overrides radsuit")
         p.damageFlash = 24
         h.assertTrue(hud.selectPaletteIndex(p, 14) >= 1 and hud.selectPaletteIndex(p, 14) <= 8, "damage overrides bonus")
-        null
     ))
 
     r.run("framebuffer_liang_barsky_clipping_and_fallback_font", fn io (): void -> (
@@ -77,10 +76,10 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         # Long zoomed line starting far off-screen on both ends must still draw across center
         frame.clear(0)
         frame.drawLine(-5000, 80, 5000, 80, 168, 176)
-        h.assertEqInt(176, int(frame.pixels.get(80 * 320 + 160)) & 255, "horizontal clipped line crosses center")
+        h.assertEqInt(176, frame.pixels.getU8(80 * 320 + 160), "horizontal clipped line crosses center")
         frame.clear(0)
         frame.drawLine(-1000, -1000, 1000, 1000, 168, 180)
-        h.assertEqInt(180, int(frame.pixels.get(100 * 320 + 100)) & 255, "diagonal clipped line crosses (100,100)")
+        h.assertEqInt(180, frame.pixels.getU8(100 * 320 + 100), "diagonal clipped line crosses (100,100)")
         # Completely outside viewport draws nothing
         frame.clear(0)
         frame.drawLine(-500, -500, -100, -100, 168, 176)
@@ -93,7 +92,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         frame.drawText320(res, ">'09AZ", 4, 4, 176)
         def lit = countNonZeroColor(frame.pixels, 4, 4, 60, 12, 320, 176)
         h.assertTrue(lit >= 30, "fallback 5x5 font lights >= 30 pixels for >'09AZ, got " + lit)
-        null
     ))
 
     r.run("open_sky_ceiling_does_not_clip_taller_outdoor_wall", fn io (): void -> (
@@ -221,7 +219,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         player.viewZ = -4.0
         renderer.renderScene(frame, res, level, player, 0)
         h.assertTrue(h.countDistinctColors(frame.pixels) >= 2, "Renders cleanly even when eye dips below floorH")
-        null
     ))
 
     r.run("masked_wall_non_wrap_and_spectre_interleaving", fn io (): void -> (
@@ -320,7 +317,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def withCm = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 96)
         h.assertTrue(withCm > 20, "Computer Area Map renders unvisited lines grey (96)")
         h.assertFalse(ld0.mapped, "Computer Map rendering must not mutate ld.mapped")
-        null
     ))
 
     def dumpDir = r.dumpPpmDir
@@ -338,8 +334,8 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         g.renderAndPresent()
 
         # Verify Doomguy face centered via WAD patch offsets
-        def faceBorderPx = int(g.frame.pixels.get(170 * 320 + 148)) & 255
-        def faceLeftMarginPx = int(g.frame.pixels.get(170 * 320 + 144)) & 255
+        def faceBorderPx = g.frame.pixels.getU8(170 * 320 + 148)
+        def faceLeftMarginPx = g.frame.pixels.getU8(170 * 320 + 144)
         h.assertTrue(faceBorderPx == 100 and faceLeftMarginPx != 100, "Doomguy face centered via offsets")
 
         def hash320A = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
@@ -413,7 +409,5 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         ) else (
             println("  [GOLDEN] AUTOMAP_320=" + hashMap)
         )
-        null
     ))
-    null
 )

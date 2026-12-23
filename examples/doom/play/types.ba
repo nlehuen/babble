@@ -388,7 +388,6 @@ export def Player = class () (
         this.faceEvilTics = 0
         this.faceLookDir = 1
         this.faceLookTics = 35
-        null
     )
 
     def resetForNextLevel = fn mut (): void -> (
@@ -429,13 +428,11 @@ export def Player = class () (
         this.faceEvilTics = 0
         this.faceLookDir = 1
         this.faceLookTics = 35
-        null
     )
 
     def setMessage = fn mut (msg: string): void -> (
         this.hudMessage = msg
         this.hudMessageTics = 140  # ~4 seconds at 35 Hz
-        null
     )
 )
 
@@ -478,7 +475,6 @@ export def InputState = class () (
         this.menuBack = false
         this.mapZoomIn = false
         this.mapZoomOut = false
-        null
     )
 
     def clearAll = fn mut (): void -> (
@@ -493,7 +489,6 @@ export def InputState = class () (
         this.use = false
         this.mouseFire = false
         this.clearEdges()
-        null
     )
 )
 

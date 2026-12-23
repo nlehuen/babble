@@ -27,11 +27,11 @@ def getI32LE = fn io (items: list of Val, off: int): int -> (getU16LE(items, off
 def getI32BE = fn io (items: list of Val, off: int): int -> ((getU16BE(items, off) << 16) | getU16BE(items, off + 2))
 
 def getI64LE = fn io (items: list of Val, off: int): long -> (
-    (long(getI32LE(items, off)) & 0xFFFF_FFFFL) | ((long(getI32LE(items, off + 4)) & 0xFFFF_FFFFL) << 32)
+    getI32LE(items, off).toUnsignedLong() | (getI32LE(items, off + 4).toUnsignedLong() << 32)
 )
 
 def getI64BE = fn io (items: list of Val, off: int): long -> (
-    ((long(getI32BE(items, off)) & 0xFFFF_FFFFL) << 32) | (long(getI32BE(items, off + 4)) & 0xFFFF_FFFFL)
+    (getI32BE(items, off).toUnsignedLong() << 32) | getI32BE(items, off + 4).toUnsignedLong()
 )
 
 def setI16LE = fn io (items: mut list of Val, off: int, v: int): void -> (

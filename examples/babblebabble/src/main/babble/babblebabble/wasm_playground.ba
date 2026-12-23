@@ -26,7 +26,6 @@ def buildWasmNamespace = fn io (): vals.NamespaceVal -> (
 def HostSink = class () implements api.OutputSink (
     def writeText = fn shared io (text: string): void -> (
         wasm.playground.writeOut(text)
-        null
     )
 )
 
@@ -57,7 +56,6 @@ export def runPlayground = fn io (): void -> (
         def err = if res.renderedError.length() > 0 then (res.renderedError) else (res.error otherwise "Runtime error")
         wasm.playground.writeError(err)
     )
-    null
 )
 
 runPlayground()

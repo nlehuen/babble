@@ -61,7 +61,6 @@ def alertMonsters = fn (level: mut m.DoomMap, player: t.Player): void -> (
             )
         )
     )
-    null
 )
 
 def spawnPuff = fn (level: mut m.DoomMap, x: double, y: double, z: double, isBlood: bool): void -> (
@@ -73,7 +72,6 @@ def spawnPuff = fn (level: mut m.DoomMap, x: double, y: double, z: double, isBlo
     p.ttl = dur
     p.ttlTotal = dur
     p.fullBright = not isBlood
-    null
 )
 
 def deathSoundFor = fn (kind: t.MobjKind): string -> (
@@ -267,7 +265,6 @@ export def damageMobj = fn (
             sfx.playSound(painSoundFor(target.kind), target.x, target.y, false)
         )
     )
-    null
 )
 
 # Bridge allowing specials (crushers, player telefrag) to route through full combat/player damage
@@ -276,7 +273,6 @@ export def CombatDamageHandler = class (
 ) implements spec.DamageHandler (
     def hitPlayer = fn (player: mut t.Player, rawDmg: int, sfx: mut t.SoundSink): void -> (
         phys.damagePlayer(player, rawDmg, this.skill, sfx)
-        null
     )
 
     def hitMobj = fn (
@@ -291,7 +287,6 @@ export def CombatDamageHandler = class (
         sfx: mut t.SoundSink
     ): void -> (
         damageMobj(level, player, targetIdx, dmg, attackerId, srcX, srcY, this.skill, rng, sfx)
-        null
     )
 )
 
@@ -474,7 +469,6 @@ def fireHitscan = fn (
         def hz = oz + aimSlope * maxRange * pullBack
         spawnPuff(level, hx, hy, hz, false)
     )
-    null
 )
 
 def AimResult = record (
@@ -666,7 +660,6 @@ def firePlayerWeapon = fn (
             spawnProjectile(level, t.MobjKind.BFG_BALL, 0, t.MobjKind.DECORATION, player.x, player.y, oz, player.angle, aim.targetZ, aim.targetDist, 25.0, 100, "BFS1")
         )
     player.refire += 1
-    null
 )
 
 # Tick player weapon state machine (switching, lowering/raising, firing)
@@ -769,7 +762,6 @@ export def tickWeapons = fn (
     ) else (
         player.refire = 0
     )
-    null
 )
 
 # Advance all projectiles, puffs, and Episode 1 monster AI by 1 tic
@@ -788,29 +780,28 @@ export def tickMobjs = fn (
         def elapsed = obj.ttlTotal - obj.ttl
         def spr = obj.spritePrefix
         if spr == "BEXP" then (
-            def step = tables.clampInt(elapsed // 5, 0, 4)
+            def step = math.clamp(elapsed // 5, 0, 4)
             obj.frameChar = char(65 + step)  # A..E
         ) else if spr == "PUFF" then (
-            def step = tables.clampInt(elapsed // 4, 0, 3)
+            def step = math.clamp(elapsed // 4, 0, 3)
             obj.frameChar = char(65 + step)  # A..D
             obj.fullBright = step < 2
         ) else if spr == "BLUD" then (
-            def step = tables.clampInt(elapsed // 4, 0, 2)
+            def step = math.clamp(elapsed // 4, 0, 2)
             obj.frameChar = char(65 + step)  # A..C
         ) else if spr == "BAL1" or spr == "BAL2" or spr == "BAL7" then (
-            def step = tables.clampInt(elapsed // 5, 0, 2)
+            def step = math.clamp(elapsed // 5, 0, 2)
             obj.frameChar = char(67 + step)  # C..E
         ) else if spr == "MISL" then (
-            def step = tables.clampInt(elapsed // 6, 0, 2)
+            def step = math.clamp(elapsed // 6, 0, 2)
             obj.frameChar = char(66 + step)  # B..D
         ) else if spr == "PLSE" then (
-            def step = tables.clampInt(elapsed // 3, 0, 4)
+            def step = math.clamp(elapsed // 3, 0, 4)
             obj.frameChar = char(65 + step)  # A..E
         ) else if spr == "BFE1" then (
-            def step = tables.clampInt(elapsed // 4, 0, 5)
+            def step = math.clamp(elapsed // 4, 0, 5)
             obj.frameChar = char(65 + step)  # A..F
         )
-        null
     )
 
     # Animate ambient decorative props, bubbling barrels, and bobbing/glowing pickups
@@ -829,7 +820,6 @@ export def tickMobjs = fn (
             def idx = if phase < 4 then (phase) else (6 - phase)
             obj.frameChar = char(65 + idx)
         )
-        null
     )
 
     var i = 0
@@ -1154,7 +1144,7 @@ def tickMonster = fn (
             def dist = tables.dist2d(obj.x, obj.y, player.x, player.y)
             if dist < 1536.0 then (
                 def angToP = math.atan2(player.y - obj.y, player.x - obj.x)
-                def inFov = math.abs(tables.angleDiff(obj.angle, angToP)) < tables.HALF_PI or dist < 96.0 or obj.heardSound
+                def inFov = math.abs(tables.angleDiff(obj.angle, angToP)) < math.HALF_PI or dist < 96.0 or obj.heardSound
                 if inFov and level.checkSight(obj.x, obj.y, obj.z + 32.0, player.x, player.y, player.z + 32.0) then (
                     obj.targetId = 0
                     obj.state = t.MonsterState.CHASE
@@ -1314,7 +1304,6 @@ def tickMonster = fn (
         case t.MonsterState.DEAD then (
             obj.stateTics = 100
         )
-    null
 )
 
 def findMobjIdxById = fn (level: m.DoomMap, id: int): int -> (
@@ -1443,5 +1432,4 @@ def executeMonsterAttack = fn (
             )
         )
         else (null)
-    null
 )

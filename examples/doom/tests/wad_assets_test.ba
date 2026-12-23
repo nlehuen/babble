@@ -16,13 +16,12 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         b.pushI32(0x1234_5678)
         b.pushName8("e1m1")
         def bytes = freeze(b.toBytes())
-        h.assertEqInt(200, wad.readU8(bytes, 0), "readU8")
-        h.assertEqInt(-1234, wad.readI16(bytes, 1), "readI16 negative")
-        h.assertEqInt(40000, wad.readU16(bytes, 3), "readU16 > 32767")
-        h.assertEqInt(0x1234_5678, wad.readI32(bytes, 5), "readI32")
+        h.assertEqInt(200, bytes.getU8(0), "readU8")
+        h.assertEqInt(-1234, bytes.getI16LE(1), "readI16 negative")
+        h.assertEqInt(40000, bytes.getU16LE(3), "readU16 > 32767")
+        h.assertEqInt(0x1234_5678, bytes.getI32LE(5), "readI32")
         h.assertEqStr("E1M1", wad.readName8(bytes, 9), "readName8 uppercase")
         h.assertEqStr("LONGNAME", wad.normalizeName("longname_extra"), "normalizeName truncates at 8")
-        null
     ))
 
     r.run("iwad_pwad_parse_and_override_convention", fn io (): void -> (
@@ -38,15 +37,13 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertEqInt(2, pwad.lumpCount(), "lump count")
         def found = pwad.find("foo")!
         h.assertEqInt(1, found.index, "last lump wins")
-        h.assertEqInt(22, wad.readU8(pwad.copyLumpBytes(found), 0), "override lump contents")
-        null
+        h.assertEqInt(22, pwad.copyLumpBytes(found).getU8(0), "override lump contents")
     ))
 
     r.run("malformed_wad_rejection_matrix", fn io (): void -> (
         # Too small
         h.assertThrows(fn (): void -> (
             def _ = wad.WadArchive.parse(freeze(array of byte (8)))
-            null
         ), "reject < 12 bytes")
 
         # Bad magic
@@ -54,7 +51,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             def a = array of byte (12)
             a.set(0, byte(88))
             def _ = wad.WadArchive.parse(freeze(a))
-            null
         ), "reject bad magic")
 
         # 32-bit overflow numLumps * 16
@@ -64,7 +60,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             b.pushI32(0x1000_0000)
             b.pushI32(12)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
-            null
         ), "reject numLumps * 16 int overflow")
 
         # Negative dirOffset
@@ -74,7 +69,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             b.pushI32(0)
             b.pushI32(-4)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
-            null
         ), "reject negative dirOffset")
 
         # Negative lump size
@@ -87,7 +81,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             b.pushI32(-1)
             b.pushName8("BAD")
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
-            null
         ), "reject negative lump size")
 
         # Lump pos + size overflow
@@ -100,7 +93,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             b.pushI32(64)
             b.pushName8("OVF")
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
-            null
         ), "reject lump pos+size overflow")
         null
     ))
@@ -158,7 +150,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertTrue(texId >= 0, "STEP99 texture found")
         def wt = res.getWallTexture(texId)!
         h.assertEqInt(42, int(wt.pixels.get(0)), "wall texture resolves from P_START..P_END, not shadowed by flat")
-        null
     ))
 
     r.run("sprites_8angle_mirrored_and_switch_pairs_and_animations", fn io (): void -> (
@@ -219,7 +210,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def rrk5 = res.findFlatId("RROCK05")
         def rrk6 = res.findFlatId("RROCK06")
         h.assertEqInt(rrk6, res.animatedFlatId(rrk5, 8), "RROCK05 tick 8")
-        null
     ))
 
     r.run("dmx_sfx_header_and_padding_stripping", fn io (): void -> (
@@ -247,7 +237,5 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertEqInt(168, sfx.pcm.size(), "DMX pad stripped")
         h.assertTrue(res.getSfx("DSBAD") == null, "non-DMX format rejected")
         h.assertTrue(res.getSfx("DSMISSING") == null, "missing SFX returns null")
-        null
     ))
-    null
 )

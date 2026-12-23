@@ -319,7 +319,6 @@ def ForwardBitWriter = class () (
             this.bits = this.bits >>> 8
             this.bitsCount -= 8
         )
-        null
     )
 
     def flush = fn mut (out: mut common.ByteBuf): void -> (
@@ -328,7 +327,6 @@ def ForwardBitWriter = class () (
             this.bits = 0L
             this.bitsCount = 0
         )
-        null
     )
 )
 
@@ -383,7 +381,6 @@ export def writeFseHeader = fn (
         )
     )
     writer.flush(out)
-    null
 )
 
 # Normalize symbol frequency counts into an FSE probability table summing to (1 << accuracyLog).

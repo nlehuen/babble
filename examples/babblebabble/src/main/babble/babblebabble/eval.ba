@@ -168,7 +168,6 @@ def ensureIcCapacity = fn io (rt: mut shared EvalRuntime): void -> (
         rt.icEpoch.add(-1)
         rt.icSlot.add(null)
     )
-    null
 )
 
 export def createEvaluator = fn io (
@@ -233,7 +232,6 @@ export def createEvaluator = fn io (
 
 export def destroyEvaluator = fn io (ev: Evaluator): void -> (
     runtimes.remove(ev.id)
-    null
 )
 
 export def getRootEnv = fn io (ev: Evaluator): Env -> (
@@ -242,7 +240,6 @@ export def getRootEnv = fn io (ev: Evaluator): Env -> (
 
 export def registerSourceText = fn io (ev: Evaluator, path: string, source: string): void -> (
     getRt(ev.id).sourceTexts.put(path, source)
-    null
 )
 
 export def getSourceTexts = fn io (ev: Evaluator): map of (string, string) -> (
@@ -267,14 +264,12 @@ def pushCallFrame = fn io (rt: mut shared EvalRuntime, moduleName: string, symbo
         rt.stackLines.add(line)
     )
     rt.stackDepth += 1
-    null
 )
 
 def popCallFrame = fn io (rt: mut shared EvalRuntime): void -> (
     if rt.stackDepth > 0 then (
         rt.stackDepth -= 1
     )
-    null
 )
 
 def stampThrow = fn io (rt: mut shared EvalRuntime, gt: shared vals.GuestThrow): vals.GuestThrow -> (
@@ -1904,7 +1899,7 @@ def invokeFn = fn io (
         fnVal
     )
 
-    def frameMod = if fnVal.sourcePath != null then (fnVal.frameMod) else if rt.currentPath != null then (rt.currentPath!) else ("<input>")
+    def frameMod = if fnVal.sourcePath != null then (fnVal.frameMod) else (rt.currentPath otherwise "<input>")
     def frameSym = if thisClass != null and fnVal.ownerTypeName == null and fnVal.ownerIfaceId < 0 and fnVal.name != null then (
         thisClass.name + "." + fnVal.name
     ) else (

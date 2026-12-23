@@ -75,11 +75,11 @@ export def DoomMap = class (
     )
 
     def blockCol = fn (x: double): int -> (
-        tables.clampInt(int(math.floor((x - this.blockOriginX) / BLOCK_SIZE)), 0, this.blockCols - 1)
+        math.clamp(int(math.floor((x - this.blockOriginX) / BLOCK_SIZE)), 0, this.blockCols - 1)
     )
 
     def blockRow = fn (y: double): int -> (
-        tables.clampInt(int(math.floor((y - this.blockOriginY) / BLOCK_SIZE)), 0, this.blockRows - 1)
+        math.clamp(int(math.floor((y - this.blockOriginY) / BLOCK_SIZE)), 0, this.blockRows - 1)
     )
 
     def getBlockLines = fn (col: int, row: int): list of int -> (
@@ -609,8 +609,8 @@ export def loadMap = fn (
     var maxY = -1_000_000.0
     var off = 0
     while off + 4 <= vLump.size do (
-        def vx = 1.0 * wad.readI16(data, vLump.offset + off)
-        def vy = 1.0 * wad.readI16(data, vLump.offset + off + 2)
+        def vx = 1.0 * data.getI16LE(vLump.offset + off)
+        def vy = 1.0 * data.getI16LE(vLump.offset + off + 2)
         if vx < minX then (minX = vx)
         if vx > maxX then (maxX = vx)
         if vy < minY then (minY = vy)
@@ -626,13 +626,13 @@ export def loadMap = fn (
     off = 0
     while off + 26 <= sLump.size do (
         def p = sLump.offset + off
-        def flH = 1.0 * wad.readI16(data, p)
-        def clH = 1.0 * wad.readI16(data, p + 2)
+        def flH = 1.0 * data.getI16LE(p)
+        def clH = 1.0 * data.getI16LE(p + 2)
         def flFlat = res.findFlatId(wad.readName8(data, p + 4))
         def clFlat = res.findFlatId(wad.readName8(data, p + 12))
-        def light = wad.readI16(data, p + 20)
-        def sp = wad.readI16(data, p + 22)
-        def tag = wad.readU16(data, p + 24)
+        def light = data.getI16LE(p + 20)
+        def sp = data.getI16LE(p + 22)
+        def tag = data.getU16LE(p + 24)
         if sp == 9 then (totalSecrets += 1)
         sectors.add(t.Sector(sectors.size(), flH, clH, flFlat, clFlat, light, sp, tag))
         off += 26
@@ -644,12 +644,12 @@ export def loadMap = fn (
     off = 0
     while off + 30 <= sdLump.size do (
         def p = sdLump.offset + off
-        def ox = 1.0 * wad.readI16(data, p)
-        def oy = 1.0 * wad.readI16(data, p + 2)
+        def ox = 1.0 * data.getI16LE(p)
+        def oy = 1.0 * data.getI16LE(p + 2)
         def up = res.findTextureId(wad.readName8(data, p + 4))
         def lo = res.findTextureId(wad.readName8(data, p + 12))
         def mi = res.findTextureId(wad.readName8(data, p + 20))
-        def secId = tables.clampInt(wad.readU16(data, p + 28), 0, sectors.size() - 1)
+        def secId = math.clamp(data.getU16LE(p + 28), 0, sectors.size() - 1)
         sidedefs.add(t.SideDef(sidedefs.size(), ox, oy, up, lo, mi, secId))
         off += 30
     )
@@ -666,17 +666,17 @@ export def loadMap = fn (
     off = 0
     while off + 14 <= ldLump.size do (
         def p = ldLump.offset + off
-        def v1 = wad.readU16(data, p)
-        def v2 = wad.readU16(data, p + 2)
-        def flags = wad.readU16(data, p + 4)
-        def special = wad.readU16(data, p + 6)
-        def tag = wad.readU16(data, p + 8)
-        def rRaw = wad.readU16(data, p + 10)
-        def lRaw = wad.readU16(data, p + 12)
+        def v1 = data.getU16LE(p)
+        def v2 = data.getU16LE(p + 2)
+        def flags = data.getU16LE(p + 4)
+        def special = data.getU16LE(p + 6)
+        def tag = data.getU16LE(p + 8)
+        def rRaw = data.getU16LE(p + 10)
+        def lRaw = data.getU16LE(p + 12)
         def rSide = if rRaw == 65535 or rRaw >= sidedefs.size() then (-1) else (rRaw)
         def lSide = if lRaw == 65535 or lRaw >= sidedefs.size() then (-1) else (lRaw)
-        def a = vertices.get(tables.clampInt(v1, 0, vertices.size() - 1))
-        def b = vertices.get(tables.clampInt(v2, 0, vertices.size() - 1))
+        def a = vertices.get(math.clamp(v1, 0, vertices.size() - 1))
+        def b = vertices.get(math.clamp(v2, 0, vertices.size() - 1))
         def dx = b.x - a.x
         def dy = b.y - a.y
         def len = math.sqrt(dx * dx + dy * dy)
@@ -727,18 +727,18 @@ export def loadMap = fn (
     off = 0
     while off + 12 <= segLump.size do (
         def p = segLump.offset + off
-        def v1 = wad.readU16(data, p)
-        def v2 = wad.readU16(data, p + 2)
-        def rawAng = wad.readI16(data, p + 4)
-        def lineId = tables.clampInt(wad.readU16(data, p + 6), 0, linedefs.size() - 1)
-        def side = wad.readI16(data, p + 8)
-        def segOff = 1.0 * wad.readI16(data, p + 10)
+        def v1 = data.getU16LE(p)
+        def v2 = data.getU16LE(p + 2)
+        def rawAng = data.getI16LE(p + 4)
+        def lineId = math.clamp(data.getU16LE(p + 6), 0, linedefs.size() - 1)
+        def side = data.getI16LE(p + 8)
+        def segOff = 1.0 * data.getI16LE(p + 10)
         def ld = linedefs.get(lineId)
         def frontSide = if side == 0 then (ld.rightSide) else (ld.leftSide)
         def backSide = if side == 0 then (ld.leftSide) else (ld.rightSide)
         def fSec = if frontSide >= 0 then (sidedefs.get(frontSide).sectorId) else (0)
         def bSec = if backSide >= 0 then (sidedefs.get(backSide).sectorId) else (-1)
-        def angRad = tables.wrapAnglePos((rawAng / 32768.0) * tables.PI)
+        def angRad = tables.wrapAnglePos((rawAng / 32768.0) * math.PI)
         segs.add(t.Seg(v1, v2, angRad, lineId, side, segOff, fSec, bSec))
         off += 12
     )
@@ -749,8 +749,8 @@ export def loadMap = fn (
     off = 0
     while off + 4 <= ssLump.size do (
         def p = ssLump.offset + off
-        def cnt = wad.readU16(data, p)
-        def first = wad.readU16(data, p + 2)
+        def cnt = data.getU16LE(p)
+        def first = data.getU16LE(p + 2)
         def secId = if first >= 0 and first < segs.size() then (segs.get(first).frontSector) else (0)
         subsectors.add(t.SubSector(subsectors.size(), cnt, first, secId))
         off += 4
@@ -762,20 +762,20 @@ export def loadMap = fn (
     off = 0
     while off + 28 <= nLump.size do (
         def p = nLump.offset + off
-        def nx = 1.0 * wad.readI16(data, p)
-        def ny = 1.0 * wad.readI16(data, p + 2)
-        def ndx = 1.0 * wad.readI16(data, p + 4)
-        def ndy = 1.0 * wad.readI16(data, p + 6)
-        def rTop = 1.0 * wad.readI16(data, p + 8)
-        def rBot = 1.0 * wad.readI16(data, p + 10)
-        def rLeft = 1.0 * wad.readI16(data, p + 12)
-        def rRight = 1.0 * wad.readI16(data, p + 14)
-        def lTop = 1.0 * wad.readI16(data, p + 16)
-        def lBot = 1.0 * wad.readI16(data, p + 18)
-        def lLeft = 1.0 * wad.readI16(data, p + 20)
-        def lRight = 1.0 * wad.readI16(data, p + 22)
-        def rChild = wad.readU16(data, p + 24)
-        def lChild = wad.readU16(data, p + 26)
+        def nx = 1.0 * data.getI16LE(p)
+        def ny = 1.0 * data.getI16LE(p + 2)
+        def ndx = 1.0 * data.getI16LE(p + 4)
+        def ndy = 1.0 * data.getI16LE(p + 6)
+        def rTop = 1.0 * data.getI16LE(p + 8)
+        def rBot = 1.0 * data.getI16LE(p + 10)
+        def rLeft = 1.0 * data.getI16LE(p + 12)
+        def rRight = 1.0 * data.getI16LE(p + 14)
+        def lTop = 1.0 * data.getI16LE(p + 16)
+        def lBot = 1.0 * data.getI16LE(p + 18)
+        def lLeft = 1.0 * data.getI16LE(p + 20)
+        def lRight = 1.0 * data.getI16LE(p + 22)
+        def rChild = data.getU16LE(p + 24)
+        def lChild = data.getU16LE(p + 26)
         nodes.add(t.BspNode(nx, ny, ndx, ndy, rTop, rBot, rLeft, rRight, lTop, lBot, lLeft, lRight, rChild, lChild))
         off += 28
     )
@@ -783,8 +783,8 @@ export def loadMap = fn (
     # 8. Build internal spatial linedef grid (128-unit cells)
     def originX = minX - 64.0
     def originY = minY - 64.0
-    def bCols = tables.clampInt(int(math.ceil((maxX - originX + 64.0) / BLOCK_SIZE)), 1, MAX_BLOCK_DIM)
-    def bRows = tables.clampInt(int(math.ceil((maxY - originY + 64.0) / BLOCK_SIZE)), 1, MAX_BLOCK_DIM)
+    def bCols = math.clamp(int(math.ceil((maxX - originX + 64.0) / BLOCK_SIZE)), 1, MAX_BLOCK_DIM)
+    def bRows = math.clamp(int(math.ceil((maxY - originY + 64.0) / BLOCK_SIZE)), 1, MAX_BLOCK_DIM)
     def gridBuild = list of mut list of int ()
     var g = 0
     while g < bCols * bRows do (
@@ -794,10 +794,10 @@ export def loadMap = fn (
     var li = 0
     while li < linedefs.size() do (
         def ld = linedefs.get(li)
-        def c0 = tables.clampInt(int(math.floor((ld.minX - originX) / BLOCK_SIZE)), 0, bCols - 1)
-        def c1 = tables.clampInt(int(math.floor((ld.maxX - originX) / BLOCK_SIZE)), 0, bCols - 1)
-        def r0 = tables.clampInt(int(math.floor((ld.minY - originY) / BLOCK_SIZE)), 0, bRows - 1)
-        def r1 = tables.clampInt(int(math.floor((ld.maxY - originY) / BLOCK_SIZE)), 0, bRows - 1)
+        def c0 = math.clamp(int(math.floor((ld.minX - originX) / BLOCK_SIZE)), 0, bCols - 1)
+        def c1 = math.clamp(int(math.floor((ld.maxX - originX) / BLOCK_SIZE)), 0, bCols - 1)
+        def r0 = math.clamp(int(math.floor((ld.minY - originY) / BLOCK_SIZE)), 0, bRows - 1)
+        def r1 = math.clamp(int(math.floor((ld.maxY - originY) / BLOCK_SIZE)), 0, bRows - 1)
         var r = r0
         while r <= r1 do (
             var c = c0
@@ -854,11 +854,11 @@ export def loadMap = fn (
     off = 0
     while off + 10 <= thLump.size do (
         def p = thLump.offset + off
-        def tx = 1.0 * wad.readI16(data, p)
-        def ty = 1.0 * wad.readI16(data, p + 2)
-        def tang = wad.readI16(data, p + 4)
-        def dn = wad.readU16(data, p + 6)
-        def tflags = wad.readU16(data, p + 8)
+        def tx = 1.0 * data.getI16LE(p)
+        def ty = 1.0 * data.getI16LE(p + 2)
+        def tang = data.getI16LE(p + 4)
+        def dn = data.getU16LE(p + 6)
+        def tflags = data.getU16LE(p + 8)
         off += 10
 
         if dn == 1 then (

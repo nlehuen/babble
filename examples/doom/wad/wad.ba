@@ -10,23 +10,6 @@ export def WadLump = record (
     size: int
 )
 
-# Little-endian binary readers over `array of byte` (BIP077-D6)
-export def readU8 = fn (data: array of byte, off: int): int -> (
-    data.getU8(off)
-)
-
-export def readI16 = fn (data: array of byte, off: int): int -> (
-    int(data.getI16LE(off))
-)
-
-export def readU16 = fn (data: array of byte, off: int): int -> (
-    data.getU16LE(off)
-)
-
-export def readI32 = fn (data: array of byte, off: int): int -> (
-    data.getI32LE(off)
-)
-
 # Decode a null-padded 8-byte ASCII lump/texture name to uppercase string
 export def readName8 = fn (data: array of byte, off: int): string -> (
     def sb = text.StringBuilder()
@@ -125,17 +108,17 @@ export def WadArchive = class (
         if bytes.size() < 12 then (
             throw exception("Invalid WAD: file too small (" + bytes.size() + " bytes)")
         )
-        def c0 = readU8(bytes, 0)
-        def c1 = readU8(bytes, 1)
-        def c2 = readU8(bytes, 2)
-        def c3 = readU8(bytes, 3)
+        def c0 = bytes.getU8(0)
+        def c1 = bytes.getU8(1)
+        def c2 = bytes.getU8(2)
+        def c3 = bytes.getU8(3)
         def isIwad = c0 == 73 and c1 == 87 and c2 == 65 and c3 == 68  # "IWAD"
         def isPwad = c0 == 80 and c1 == 87 and c2 == 65 and c3 == 68  # "PWAD"
         if not isIwad and not isPwad then (
             throw exception("Invalid WAD signature (expected IWAD or PWAD)")
         )
-        def numLumps = readI32(bytes, 4)
-        def dirOffset = readI32(bytes, 8)
+        def numLumps = bytes.getI32LE(4)
+        def dirOffset = bytes.getI32LE(8)
         if numLumps < 0 or dirOffset < 0 or dirOffset > bytes.size() or numLumps > (bytes.size() - dirOffset) // 16 then (
             throw exception("Invalid WAD directory: numLumps=" + numLumps + ", dirOffset=" + dirOffset)
         )
@@ -144,8 +127,8 @@ export def WadArchive = class (
         var i = 0
         while i < numLumps do (
             def ent = dirOffset + i * 16
-            def pos = readI32(bytes, ent)
-            def sz = readI32(bytes, ent + 4)
+            def pos = bytes.getI32LE(ent)
+            def sz = bytes.getI32LE(ent + 4)
             def name = readName8(bytes, ent + 8)
             if sz < 0 or (sz > 0 and (pos < 0 or pos > bytes.size() or sz > bytes.size() - pos)) then (
                 throw exception("WAD lump out of bounds: " + name)

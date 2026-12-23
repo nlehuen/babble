@@ -15,20 +15,18 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             h.assertNear(math.cos(rad), tables.fastCos(rad), 0.005, "fastCos(" + deg + ")")
             deg += 15
         )
-        null
     ))
 
     r.run("angle_wrapping_and_diff_across_pi_seam", fn io (): void -> (
-        h.assertNear(0.0, tables.wrapAngle(tables.TAU), 0.0001, "wrapAngle(2pi)")
-        h.assertNear(-tables.HALF_PI, tables.wrapAngle(3.0 * tables.HALF_PI), 0.0001, "wrapAngle(3pi/2)")
-        h.assertNear(tables.HALF_PI, tables.wrapAngle(-3.0 * tables.HALF_PI), 0.0001, "wrapAngle(-3pi/2)")
-        h.assertNear(3.0 * tables.HALF_PI, tables.wrapAnglePos(-tables.HALF_PI), 0.0001, "wrapAnglePos(-pi/2)")
+        h.assertNear(0.0, tables.wrapAngle(math.TAU), 0.0001, "wrapAngle(2pi)")
+        h.assertNear(-math.HALF_PI, tables.wrapAngle(3.0 * math.HALF_PI), 0.0001, "wrapAngle(3pi/2)")
+        h.assertNear(math.HALF_PI, tables.wrapAngle(-3.0 * math.HALF_PI), 0.0001, "wrapAngle(-3pi/2)")
+        h.assertNear(3.0 * math.HALF_PI, tables.wrapAnglePos(-math.HALF_PI), 0.0001, "wrapAnglePos(-pi/2)")
         # Shortest signed delta from 170 deg to -170 deg is +20 deg
         def d1 = tables.angleDiff(tables.degToRad(170), tables.degToRad(-170))
         h.assertNear(tables.degToRad(20), d1, 0.0001, "angleDiff +170 -> -170")
         def d2 = tables.angleDiff(tables.degToRad(-170), tables.degToRad(170))
         h.assertNear(-tables.degToRad(20), d2, 0.0001, "angleDiff -170 -> +170")
-        null
     ))
 
     r.run("scalar_clamp_posmod_and_tobyte", fn io (): void -> (
@@ -36,14 +34,13 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertEqInt(6, tables.posMod(-1, 7), "posMod(-1,7)")
         h.assertEqInt(3, tables.posMod(-11, 7), "posMod(-11,7)")
         h.assertEqInt(0, tables.posMod(5, 0), "posMod(5,0)")
-        h.assertEqInt(10, tables.clampInt(25, 0, 10), "clampInt hi")
-        h.assertEqInt(0, tables.clampInt(-5, 0, 10), "clampInt lo")
-        h.assertNear(1.5, tables.clampDouble(1.5, 0.0, 2.0), 0.0001, "clampDouble mid")
-        h.assertNear(2.0, tables.clampDouble(9.0, 0.0, 2.0), 0.0001, "clampDouble hi")
-        h.assertEqInt(255, int(tables.toByte(255)) & 255, "toByte(255)")
-        h.assertEqInt(128, int(tables.toByte(128)) & 255, "toByte(128)")
-        h.assertEqInt(0, int(tables.toByte(256)) & 255, "toByte(256)")
-        null
+        h.assertEqInt(10, math.clamp(25, 0, 10), "clampInt hi")
+        h.assertEqInt(0, math.clamp(-5, 0, 10), "clampInt lo")
+        h.assertNear(1.5, math.clamp(1.5, 0.0, 2.0), 0.0001, "clampDouble mid")
+        h.assertNear(2.0, math.clamp(9.0, 0.0, 2.0), 0.0001, "clampDouble hi")
+        h.assertEqInt(255, byte.wrap(255).toUnsignedInt(), "toByte(255)")
+        h.assertEqInt(128, byte.wrap(128).toUnsignedInt(), "toByte(128)")
+        h.assertEqInt(0, byte.wrap(256).toUnsignedInt(), "toByte(256)")
     ))
 
     r.run("cross2d_and_point_on_back_side", fn io (): void -> (
@@ -112,7 +109,5 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         h.assertEqInt(expectedRange, rng2.nextRange(17), "state restore nextRange")
         def sb = rng1.nextSignedByte()
         h.assertTrue(sb >= -255 and sb <= 255, "nextSignedByte bounds")
-        null
     ))
-    null
 )

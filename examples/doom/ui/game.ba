@@ -58,17 +58,14 @@ export def NullPlatform = class () implements HostPlatform (
 
     def presentFrame = fn mut shared io (pixels: array of byte, palette: array of byte, width: int, height: int): void -> (
         this.presentedFrames += 1
-        null
     )
 
     def uploadSfx = fn mut shared io (sfxId: int, sampleRate: int, pcm: array of byte): void -> (
         this.uploadedSounds += 1
-        null
     )
 
     def playSfx = fn mut shared io (sfxId: int, volume: int, pan: int): void -> (
         this.playedSounds += 1
-        null
     )
 
     def saveSlot = fn mut shared io (slot: int, label: string, payload: array of byte): int -> (
@@ -113,7 +110,6 @@ def AudioQueue = class () implements t.SoundSink (
         if this.pending.size() < 32 then (
             this.pending.add(PendingSfx(sfxName, x, y, global))
         )
-        null
     )
 
     def flush = fn mut shared io (
@@ -136,12 +132,12 @@ def AudioQueue = class () implements t.SoundSink (
                 if dist >= 1200.0 then (
                     audible = false
                 ) else (
-                    vol = tables.clampInt(int(220.0 * (1.0 - dist / 1200.0)), 12, 220)
+                    vol = math.clamp(int(220.0 * (1.0 - dist / 1200.0)), 12, 220)
                     if dist > 8.0 then (
                         def rx = math.sin(pAngle)
                         def ry = -math.cos(pAngle)
                         def dotR = (dx * rx + dy * ry) / dist
-                        pan = tables.clampInt(int(dotR * 120.0), -127, 127)
+                        pan = math.clamp(int(dotR * 120.0), -127, 127)
                     )
                 )
             )
@@ -170,7 +166,6 @@ def AudioQueue = class () implements t.SoundSink (
             i += 1
         )
         this.pending.clear()
-        null
     )
 )
 
@@ -241,7 +236,6 @@ export def DoomGame = class (
             this.screen = t.GameScreen.TITLE
             this.menuOpen = false
         )
-        null
     )
 
     def applyResolution = fn mut (w: int, h: int): void -> (
@@ -251,7 +245,6 @@ export def DoomGame = class (
             this.frame = fb.Framebuffer(targetW, targetH)
             this.renderer = bsp.BspRenderer(targetW, this.frame.viewHeight3D())
         )
-        null
     )
 
     def startNewGame = fn mut (ep: int, mapNum: int, sk: t.Skill, withWipe: bool): void -> (
@@ -259,8 +252,8 @@ export def DoomGame = class (
             this.frame.startWipe(this.rng.nextByte())
         )
         this.skill = sk
-        this.currentEpisode = tables.clampInt(ep, 1, 4)
-        this.currentMap = tables.clampInt(mapNum, 1, 9)
+        this.currentEpisode = math.clamp(ep, 1, 4)
+        this.currentMap = math.clamp(mapNum, 1, 9)
         this.player.resetForNewGame(this.config.godMode, this.config.allWeapons)
         this.loadCurrentMap()
         this.screen = t.GameScreen.PLAYING
@@ -268,7 +261,6 @@ export def DoomGame = class (
         this.automapOpen = false
         this.accumMs = 0.0
         this.input.clearAll()
-        null
     )
 
     private def loadCurrentMap = fn mut (): void -> (
@@ -295,7 +287,6 @@ export def DoomGame = class (
         this.player.vz = 0.0
         this.player.setMessage("ENTERING " + loaded.name)
         this.level = loaded
-        null
     )
 
     def handleKey = fn mut shared io (keyCode: int, pressed: bool): void -> (
@@ -334,18 +325,15 @@ export def DoomGame = class (
             case KEY_6 then (if pressed then (this.input.weaponRequest = 6))
             case KEY_7 then (if pressed then (this.input.weaponRequest = 7))
             else (null)
-        null
     )
 
     def handleMouse = fn mut (dx: int, dy: int, buttons: int): void -> (
         this.input.mouseTurnAccum += dx * 1.0
         this.input.mouseFire = (buttons & 1) != 0
-        null
     )
 
     def clearInput = fn mut (): void -> (
         this.input.clearAll()
-        null
     )
 
     def quicksave = fn mut shared io (slot: int): bool -> (
@@ -412,7 +400,7 @@ export def DoomGame = class (
 
     # Advance simulation by `dtMs` milliseconds (fixed 35 Hz Doom tic rate, max 4 catch-up tics)
     def advanceMs = fn mut shared io (dtMs: int): bool -> (
-        def clamped = tables.clampInt(dtMs, 0, 100)
+        def clamped = math.clamp(dtMs, 0, 100)
         this.accumMs += clamped * 1.0
         def ticMs = 1000.0 / 35.0
         var stepped = false
@@ -542,7 +530,6 @@ export def DoomGame = class (
 
         this.audio.flush(this.res, this.host, this.player.x, this.player.y, this.player.angle)
         this.input.clearEdges()
-        null
     )
 
     private def handleLevelExit = fn mut shared (): void -> (
@@ -585,7 +572,6 @@ export def DoomGame = class (
                 this.screen = t.GameScreen.INTERMISSION
             )
         )
-        null
     )
 
     private def tickMenu = fn mut shared io (): void -> (
@@ -641,7 +627,6 @@ export def DoomGame = class (
                 this.startNewGame(this.currentEpisode, 1, chosen, true)
             )
         )
-        null
     )
 
     def renderAndPresent = fn mut shared io (): void -> (
@@ -681,7 +666,6 @@ export def DoomGame = class (
         )
         this.frame.activePaletteIdx = palIdx
         this.host.presentFrame(this.frame.pixels, this.res.getPalette(palIdx), this.frame.width, this.frame.height)
-        null
     )
 
     private def renderTitleScreen = fn mut shared (): void -> (
@@ -697,13 +681,11 @@ export def DoomGame = class (
         )
         this.frame.fillRect320(36, 174, 248, 16, 0)
         this.frame.drawText320(this.res, "PRESS ENTER OR SPACE TO PLAY", 48, 178, 176)
-        null
     )
 
     private def renderIntermissionScreen = fn mut shared (): void -> (
-        def wimapIdx = tables.clampInt(this.currentEpisode - 1, 0, 2)
-        var bg = this.res.getPatch("WIMAP" + wimapIdx)
-        if bg == null then (bg = this.res.getPatch("WIMAP0"))
+        def wimapIdx = math.clamp(this.currentEpisode - 1, 0, 2)
+        def bg = this.res.getPatch("WIMAP" + wimapIdx) otherwise this.res.getPatch("WIMAP0")
         if bg != null then (
             this.frame.drawPatch320(bg, 0, 0, false, null)
         ) else (
@@ -717,7 +699,6 @@ export def DoomGame = class (
         this.frame.drawText320(this.res, "TIME:    " + this.lastMapTimeSec + "S", 64, 116, 168)
         this.frame.drawText320(this.res, "ENTERING E" + this.currentEpisode + "M" + this.nextMapNum, 96, 142, 4)
         this.frame.drawText320(this.res, "PRESS ENTER TO CONTINUE", 72, 158, 176)
-        null
     )
 
     private def renderVictoryScreen = fn mut shared (): void -> (
@@ -728,7 +709,6 @@ export def DoomGame = class (
         this.frame.drawText320(this.res, "COMPILED TO WEBASSEMBLY 3.0!", 44, 98, 4)
         this.frame.drawText320(this.res, "KILLS: " + this.lastMapKillsPct + "%  SECRETS: " + this.lastMapSecretsPct + "%", 56, 128, 168)
         this.frame.drawText320(this.res, "PRESS ENTER FOR NEW GAME", 68, 164, 176)
-        null
     )
 
     private def renderMenuOverlay = fn mut shared (): void -> (
@@ -783,6 +763,5 @@ export def DoomGame = class (
                 i += 1
             )
         )
-        null
     )
 )
