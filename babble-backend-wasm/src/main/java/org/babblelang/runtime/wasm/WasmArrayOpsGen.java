@@ -279,6 +279,11 @@ public final class WasmArrayOpsGen {
         return fnInitArrayTypesDef.code().isEmpty();
     }
 
+    void emitUnboxedElemNotEqualAt(
+            WasmCodeBuilder c, PrimitiveKind k, int bt, int aArr, int aIdx, int bArr, int bIdx) {
+        structOps.emitUnboxedElemNotEqualAt(c, k, bt, aArr, aIdx, bArr, bIdx);
+    }
+
     public int wrapperTypeFor(PrimitiveKind k) {
         if (k == null || !k.isPrimitive()) {
             return ts.refArrayType;
@@ -1489,6 +1494,9 @@ public final class WasmArrayOpsGen {
                         .end()
                         .end();
                 ctx.stackKind = PrimitiveKind.BOOL;
+            }
+            case MISMATCH -> {
+                structOps.emitArrayMismatch(fe, op);
             }
             case HASH_CODE -> {
                 fe.emitBoxed(op.receiver());

@@ -1051,6 +1051,7 @@ final class JvmBytecodeEstimator {
                             SET_F64_LE,
                             SET_F64_BE,
                             EQUALS,
+                            MISMATCH,
                             HASH_CODE,
                             TO_STRING ->
                             3;

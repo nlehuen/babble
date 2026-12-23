@@ -268,6 +268,33 @@ final class TensorMethodTyping {
                         ctx, TensorCallPlan.simple(OpKind.OP_CONTIGUOUS, dt, false));
                 yield t;
             }
+            case "toArray" -> {
+                TensorCallTyping.requireArgCount(checker, "toArray", args, 0, 0, ctx);
+                checker.walk.tensorPlans.put(
+                        ctx, TensorCallPlan.simple(OpKind.OP_TO_ARRAY, dt, false));
+                yield new Type.Array(t.element());
+            }
+            case "toList" -> {
+                TensorCallTyping.requireArgCount(checker, "toList", args, 0, 0, ctx);
+                checker.walk.tensorPlans.put(
+                        ctx, TensorCallPlan.simple(OpKind.OP_TO_LIST, dt, false));
+                yield new Type.JavaInstance(java.util.List.class, List.of(t.element()));
+            }
+            case "copyTo" -> {
+                if (!TensorCallTyping.requireArgCount(checker, "copyTo", args, 1, 2, ctx)) {
+                    yield Type.ERROR;
+                }
+                Type expectedArr = new Type.Array(t.element());
+                Type dstType = checker.check(args.get(0).expression(), expectedArr);
+                checker.subsumes(args.get(0).expression(), dstType, expectedArr);
+                if (args.size() == 2) {
+                    Type offType = checker.check(args.get(1).expression(), Type.INT);
+                    checker.subsumes(args.get(1).expression(), offType, Type.INT);
+                }
+                checker.walk.tensorPlans.put(
+                        ctx, TensorCallPlan.simple(OpKind.OP_COPY_TO, dt, false));
+                yield Type.NULL;
+            }
             case "repeatInterleave" -> callRepeatInterleave(checker, t, args, ctx);
             case "sliceUpdate" -> callSliceUpdate(checker, t, args, ctx);
             case "withDims" -> callWithDims(checker, t, args, ctx, expected);

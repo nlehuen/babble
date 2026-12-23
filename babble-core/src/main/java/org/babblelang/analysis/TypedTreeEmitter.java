@@ -240,6 +240,9 @@ final class TypedTreeEmitter {
                 tree.lowering().setTensorPlan(nid, e.getValue());
             }
         }
+        for (ParserRuleContext listFnCtx : results.listInitFnCalls) {
+            astLowering.markListInitFn(listFnCtx);
+        }
         results.typedTree = tree;
         results.callableIds = callableIds;
         results.declBindings = declBindings;

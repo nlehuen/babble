@@ -68,6 +68,7 @@ final class InterpreterSliceOps {
             }
             case TO_ARRAY -> ((Slice) raw).toArray();
             case EQUALS -> ((Slice) raw).equals(args[0]);
+            case MISMATCH -> ((Slice) raw).mismatch((Slice) Values.unwrap(args[0]));
             case HASH_CODE -> ((Slice) raw).hashCode();
             case TO_STRING -> ((Slice) raw).toString();
             case GET_U8 -> ((Slice) raw).getU8(((Number) args[0]).intValue());

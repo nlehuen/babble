@@ -238,6 +238,13 @@ final class JvmSliceEmitter {
                 mv.invokevirtual(SLICE, "equals", "(Ljava/lang/Object;)Z");
                 c.stackKind = PrimitiveKind.BOOL;
             }
+            case MISMATCH -> {
+                emitSliceReceiver(emitter, op.receiver(), ln);
+                emitSliceReceiver(emitter, op.args().get(0), ln);
+                c.line(ln);
+                mv.invokevirtual(SLICE, "mismatch", "(L" + SLICE + ";)I");
+                c.stackKind = PrimitiveKind.INT;
+            }
             case HASH_CODE -> {
                 emitSliceReceiver(emitter, op.receiver(), ln);
                 c.line(ln);

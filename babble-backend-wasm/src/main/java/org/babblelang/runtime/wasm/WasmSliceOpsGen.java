@@ -1178,6 +1178,82 @@ public final class WasmSliceOpsGen {
                 c.call(fnSliceEq);
                 ctx.stackKind = PrimitiveKind.BOOL;
             }
+            case MISMATCH -> {
+                int wt = arrays.wrapperTypeFor(ek);
+                int bt = arrays.backingArrTypeFor(ek);
+                int sa = ctx.newLocal("$smA", WasmValType.ref(ts.sliceType));
+                int sb = ctx.newLocal("$smB", WasmValType.ref(ts.sliceType));
+                int aArr = ctx.newLocal("$smAArr", WasmValType.ref(bt));
+                int bArr = ctx.newLocal("$smBArr", WasmValType.ref(bt));
+                int aOff = ctx.newLocal("$smAOff", WasmValType.I32);
+                int bOff = ctx.newLocal("$smBOff", WasmValType.I32);
+                int aLen = ctx.newLocal("$smALen", WasmValType.I32);
+                int bLen = ctx.newLocal("$smBLen", WasmValType.I32);
+                int minLen = ctx.newLocal("$smMin", WasmValType.I32);
+                int i = ctx.newLocal("$smI", WasmValType.I32);
+                int aIdx = ctx.newLocal("$smAIdx", WasmValType.I32);
+                int bIdx = ctx.newLocal("$smBIdx", WasmValType.I32);
+                int res = ctx.newLocal("$smRes", WasmValType.I32);
+
+                fe.emitBoxed(op.receiver());
+                c.refCast(ts.sliceType).localSet(sa);
+                fe.emitBoxed(op.args().get(0));
+                c.refCast(ts.sliceType).localSet(sb);
+
+                c.i32Const(-1).localSet(res);
+                c.localGet(sa).localGet(sb).refEq().op(SimpleOp.I32_EQZ).if_();
+                c.localGet(sa)
+                        .structGet(ts.sliceType, SLICE_BACKING_FIELD)
+                        .refCast(wt)
+                        .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .refAsNonNull()
+                        .localSet(aArr);
+                c.localGet(sb)
+                        .structGet(ts.sliceType, SLICE_BACKING_FIELD)
+                        .refCast(wt)
+                        .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
+                        .refAsNonNull()
+                        .localSet(bArr);
+                c.localGet(sa).structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(aOff);
+                c.localGet(sb).structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(bOff);
+                c.localGet(sa).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(aLen);
+                c.localGet(sb).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(bLen);
+                c.localGet(aLen)
+                        .localGet(bLen)
+                        .localGet(aLen)
+                        .localGet(bLen)
+                        .op(SimpleOp.I32_LT_S)
+                        .select()
+                        .localSet(minLen);
+                c.i32Const(0).localSet(i);
+                c.block().block().loop().localGet(i).localGet(minLen).op(SimpleOp.I32_GE_S).brIf(1);
+                c.localGet(aOff).localGet(i).op(SimpleOp.I32_ADD).localSet(aIdx);
+                c.localGet(bOff).localGet(i).op(SimpleOp.I32_ADD).localSet(bIdx);
+                arrays.emitUnboxedElemNotEqualAt(c, ek, bt, aArr, aIdx, bArr, bIdx);
+                c.if_()
+                        .localGet(i)
+                        .localSet(res)
+                        .br(3)
+                        .end()
+                        .localGet(i)
+                        .i32Const(1)
+                        .op(SimpleOp.I32_ADD)
+                        .localSet(i)
+                        .br(0)
+                        .end()
+                        .end()
+                        .localGet(aLen)
+                        .localGet(bLen)
+                        .op(SimpleOp.I32_NE)
+                        .if_()
+                        .localGet(minLen)
+                        .localSet(res)
+                        .end()
+                        .end();
+                c.end();
+                c.localGet(res);
+                ctx.stackKind = PrimitiveKind.INT;
+            }
             case HASH_CODE -> {
                 fe.emitBoxed(op.receiver());
                 c.call(fnSliceHash);

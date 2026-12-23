@@ -16,6 +16,10 @@ export def sqrt = overload (
     fn nothrow (x: float): float -> (float(java.lang.StrictMath.sqrt(double(x)))),
     fn nothrow (x: double): double -> (java.lang.StrictMath.sqrt(x))
 )
+export def rsqrt = overload (
+    fn nothrow (x: float): float -> (float(1.0 / java.lang.StrictMath.sqrt(double(x)))),
+    fn nothrow (x: double): double -> (1.0 / java.lang.StrictMath.sqrt(x))
+)
 export def cbrt = fn nothrow (x: double): double -> (java.lang.StrictMath.cbrt(x))
 export def sin = overload (
     fn nothrow (x: float): float -> (float(java.lang.StrictMath.sin(double(x)))),
@@ -32,17 +36,26 @@ export def atan = fn nothrow (x: double): double -> (java.lang.StrictMath.atan(x
 export def atan2 = fn nothrow (y: double, x: double): double -> (java.lang.StrictMath.atan2(y, x))
 export def sinh = fn nothrow (x: double): double -> (java.lang.StrictMath.sinh(x))
 export def cosh = fn nothrow (x: double): double -> (java.lang.StrictMath.cosh(x))
-export def tanh = fn nothrow (x: double): double -> (java.lang.StrictMath.tanh(x))
+export def tanh = overload (
+    fn nothrow (x: float): float -> (float(java.lang.StrictMath.tanh(double(x)))),
+    fn nothrow (x: double): double -> (java.lang.StrictMath.tanh(x))
+)
 export def exp = overload (
     fn nothrow (x: float): float -> (float(java.lang.StrictMath.exp(double(x)))),
     fn nothrow (x: double): double -> (java.lang.StrictMath.exp(x))
 )
-export def expm1 = fn nothrow (x: double): double -> (java.lang.StrictMath.expm1(x))
+export def expm1 = overload (
+    fn nothrow (x: float): float -> (float(java.lang.StrictMath.expm1(double(x)))),
+    fn nothrow (x: double): double -> (java.lang.StrictMath.expm1(x))
+)
 export def log = overload (
     fn nothrow (x: float): float -> (float(java.lang.StrictMath.log(double(x)))),
     fn nothrow (x: double): double -> (java.lang.StrictMath.log(x))
 )
-export def log1p = fn nothrow (x: double): double -> (java.lang.StrictMath.log1p(x))
+export def log1p = overload (
+    fn nothrow (x: float): float -> (float(java.lang.StrictMath.log1p(double(x)))),
+    fn nothrow (x: double): double -> (java.lang.StrictMath.log1p(x))
+)
 export def log2 = fn axiom pure nothrow threadsafe (x: double): double -> (
     if java.lang.Double.isNaN(x) then (0.0 / 0.0) else if java.lang.Math.abs(x) == 0.0 then (-1.0 / 0.0) else if x < 0.0 then (0.0 / 0.0) else if java.lang.Double.isInfinite(x) then (x) else (
         var bits: long = java.lang.Double.doubleToRawLongBits(x)
@@ -139,7 +152,10 @@ export def copySign = overload (
     fn nothrow (mag: double, sign: double): double -> (java.lang.Math.copySign(mag, sign))
 )
 
-export def lerp = fn nothrow (a: double, b: double, t: double): double -> (a * (1.0 - t) + b * t)
+export def lerp = overload (
+    fn nothrow (a: float, b: float, t: float): float -> (a * (1.0f - t) + b * t),
+    fn nothrow (a: double, b: double, t: double): double -> (a * (1.0 - t) + b * t)
+)
 
 export def smoothstep = fn nothrow (edge0: double, edge1: double, x: double): double -> (
     def t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)

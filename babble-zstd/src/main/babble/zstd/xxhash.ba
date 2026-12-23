@@ -36,7 +36,7 @@ def finalizeTail = fn (h0: long, buf: array of byte, off: int, len: int): long -
         p += 8
     )
     if p + 4 <= end then (
-        h = math.rotateLeft(h ^ ((long(buf.getI32LE(p)) & 0xFFFF_FFFFL) * PRIME64_1), 23) * PRIME64_2 + PRIME64_3
+        h = math.rotateLeft(h ^ (buf.getI32LE(p).toUnsignedLong() * PRIME64_1), 23) * PRIME64_2 + PRIME64_3
         p += 4
     )
     while p < end do (

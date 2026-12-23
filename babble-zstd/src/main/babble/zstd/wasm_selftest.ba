@@ -4,34 +4,18 @@
 def zstd = import("zstd.ba")
 
 def bytesEqual = fn (a: array of byte, b: array of byte): bool -> (
-    if a.size() != b.size() then (return false)
-    var i = 0
-    while i < a.size() do (
-        if a.get(i) != b.get(i) then (return false)
-        i += 1
-    )
-    true
+    a.equals(b) and a.mismatch(b) == -1
 )
 
 def makePattern = fn (n: int): mut unique array of byte -> (
-    def out = array of byte (n)
-    var i = 0
-    while i < n do (
+    array of byte (n, fn (i: int): byte -> (
         def v = if (i & 31) < 16 then (65 + (i & 7)) else (97 + ((i * 7 + (i >>> 3)) & 15))
-        out.set(i, byte((v << 24) >> 24))
-        i += 1
-    )
-    out
+        byte.wrap(v)
+    ))
 )
 
 def makeRle = fn (n: int, b: byte): mut unique array of byte -> (
-    def out = array of byte (n)
-    var i = 0
-    while i < n do (
-        out.set(i, b)
-        i += 1
-    )
-    out
+    array of byte (n, init: b)
 )
 
 # 1. Empty 0-byte input parity
@@ -74,21 +58,9 @@ assert(skipInfo.kind == zstd.FrameKind.SKIPPABLE)
 assert(skipInfo.skippableSize == 4L)
 
 def combined = array of byte (f1.size() + skip.size() + f2.size())
-var ci = 0
-while ci < f1.size() do (
-    combined.set(ci, f1.get(ci))
-    ci += 1
-)
-var si = 0
-while si < skip.size() do (
-    combined.set(f1.size() + si, skip.get(si))
-    si += 1
-)
-var fi = 0
-while fi < f2.size() do (
-    combined.set(f1.size() + skip.size() + fi, f2.get(fi))
-    fi += 1
-)
+f1.copyTo(combined, 0)
+skip.copyTo(combined, f1.size())
+f2.copyTo(combined, f1.size() + skip.size())
 def decCombined = zstd.decompress(combined)
 assert(decCombined.size() == p1.size() + p2.size())
 

@@ -186,7 +186,7 @@ export def readI32LE = fn (buf: array of byte, off: int): int -> (
 )
 
 export def readU32LE = fn (buf: array of byte, off: int): long -> (
-    long(buf.getI32LE(off)) & 0xFFFF_FFFFL
+    buf.getI32LE(off).toUnsignedLong()
 )
 
 export def readI64LE = fn (buf: array of byte, off: int): long -> (
@@ -246,6 +246,10 @@ export def ByteBuf = class (initialCapacity: int = 256) (
         this.ensure(1)
         this.buf.at(this.len) = b
         this.len += 1
+    )
+
+    def sliceView = fn (off: int, n: int): slice of byte -> (
+        this.buf.sliceLen(off, n)
     )
 
     def writeBytes = fn mut (src: array of byte, off: int, count: int): void -> (

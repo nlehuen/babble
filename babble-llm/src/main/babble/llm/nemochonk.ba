@@ -111,11 +111,9 @@ export def NemoChonkModel = record (
 )
 
 def makeEmptySsmStates = fn (nHeads: int, vDim: int, dDim: int): mut shared list of (shared array of float) -> (
-    def out = list of (shared array of float) ()
-    for _ in 0..<nHeads do (
-        out.add(freeze(array of float (vDim * dDim)))
-    )
-    out
+    list of (shared array of float) (nHeads, fn (_: int): shared array of float -> (
+        freeze(array of float (vDim * dDim))
+    ))
 )
 
 export def GdpLayerState = class (channels: int, convHist: int, nHeads: int, vDim: int, dDim: int) (
@@ -482,7 +480,7 @@ def applyRmsNorm1D = fn (
     eps: float
 ): shared tensor of (float, dyn) -> (
     def sq = (x * x).mean().item()
-    def inv = float(1.0 / math.sqrt(double(sq) + double(eps)))
+    def inv = float(math.rsqrt(double(sq) + double(eps)))
     x * inv * w
 )
 
@@ -505,7 +503,7 @@ def applyLayerNorm1D = fn (
     def mu = x.mean().item()
     def centered = x - mu
     def variance = (centered * centered).mean().item()
-    def inv = float(1.0 / math.sqrt(double(variance) + double(eps)))
+    def inv = float(math.rsqrt(double(variance) + double(eps)))
     (centered * inv) * w + b
 )
 
@@ -537,11 +535,11 @@ def clampedReluSqrBatch = fn (
 )
 
 def siluScalar = fn threadsafe (x: float): float -> (
-    x / (1.0f + float(math.exp(double(-x))))
+    x / (1.0f + math.exp(-x))
 )
 
 def softplusScalar = fn (x: float): float -> (
-    if x > 20.0f then (x) else (float(math.log(1.0 + math.exp(double(x)))))
+    if x > 20.0f then (x) else (math.log1p(math.exp(x)))
 )
 
 # ---- Hyper-Connection Multi-Stream Helpers ----
@@ -641,12 +639,10 @@ def runGdpHead = fn threadsafe (
     def stateLen = v * d
     def outLen = batch * v
     def res = array of float (outLen + stateLen)
-    for i in 0..<stateLen do (
-        res.set(outLen + i, prevState.get(i))
-    )
+    prevState.copyTo(res, outLen)
     def qBuf = array of float (d)
     def kBuf = array of float (d)
-    def qScale = float(1.0 / math.sqrt(double(d)))
+    def qScale = float(math.rsqrt(double(d)))
     def kBaseOff = h * d
     def vBaseOff = h * d * (1 + r)
 
@@ -660,7 +656,7 @@ def runGdpHead = fn threadsafe (
             qBuf.set(i, qv)
             qSq = qSq + qv * qv
         )
-        def qInv = float(1.0 / math.sqrt(double(qSq) + double(GDN_L2_EPS)))
+        def qInv = float(math.rsqrt(double(qSq) + double(GDN_L2_EPS)))
         for i in 0..<d do (
             qBuf.set(i, qBuf.get(i) * qInv)
         )
@@ -682,7 +678,7 @@ def runGdpHead = fn threadsafe (
                 kBuf.set(i, kv)
                 kSq = kSq + kv * kv
             )
-            def kInv = float(1.0 / math.sqrt(double(kSq) + double(GDN_L2_EPS)))
+            def kInv = float(math.rsqrt(double(kSq) + double(GDN_L2_EPS)))
             for i in 0..<d do (
                 kBuf.set(i, kBuf.get(i) * kInv)
             )
@@ -809,19 +805,11 @@ def runGdpStep = fn (
     )
     def gArr = freeze(gBuf)
 
-    def betaSig = betaRaw.sigmoid()
-    def betaBuf = array of float (h * r)
-    for i in 0..<(h * r) do (
-        betaBuf.set(i, betaSig.get(i))
-    )
-    def betaArr = freeze(betaBuf)
+    def betaArr = freeze(betaRaw.sigmoid().toArray())
 
-    def prevStates = list of (shared array of float) ()
-    for ih in 0..<h do (prevStates.add(st.ssmStates.get(ih)))
-    def prevSnap = freeze(prevStates)
-
+    # BIP078-D1: scoped const borrowed capture of st.ssmStates retires prevStates defensive clone
     def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
-        runGdpHead(ih, prevSnap.get(ih), mixed, gArr, betaArr, 1, h, d, v, r)
+        runGdpHead(ih, st.ssmStates.at(ih), mixed, gArr, betaArr, 1, h, d, v, r)
     ))
 
     def gateSilu = gGate.silu()
@@ -829,21 +817,19 @@ def runGdpStep = fn (
     def outArr = array of float (v * h)
     def stateLen = v * d
     for ih in 0..<h do (
-        def hr = headResults.get(ih)
-        def newS = array of float (stateLen)
-        for i in 0..<stateLen do (newS.set(i, hr.get(v + i)))
-        st.ssmStates.set(ih, freeze(newS))
+        def hr = headResults.at(ih)
+        st.ssmStates.at(ih) = freeze(hr.sliceLen(v, stateLen).toArray())
 
         def hOff = ih * v
         var sq = 0.0f
         for j in 0..<v do (
-            def gated = hr.get(j) * gateSilu.get(hOff + j)
-            outArr.set(hOff + j, gated)
+            def gated = hr.at(j) * gateSilu.get(hOff + j)
+            outArr.at(hOff + j) = gated
             sq = sq + gated * gated
         )
-        def invRms = float(1.0 / math.sqrt(double(sq) / double(v) + double(cfg.rmsEps)))
+        def invRms = float(math.rsqrt(double(sq) / double(v) + double(cfg.rmsEps)))
         for j in 0..<v do (
-            outArr.set(hOff + j, outArr.get(hOff + j) * invRms * ssmNorm.get(hOff + j))
+            outArr.at(hOff + j) = outArr.at(hOff + j) * invRms * ssmNorm.get(hOff + j)
         )
     )
     def outVec = (tensor of (float, dyn)).fromUnique(move(outArr))
@@ -919,22 +905,11 @@ def runGdpBatch = fn (
     )
     def gArr = freeze(gBuf)
 
-    def betaSig = betaMat.sigmoid()
-    def betaBuf = array of float (batch * h * r)
-    for t in 0..<batch do (
-        def bBase = t * h * r
-        for i in 0..<(h * r) do (
-            betaBuf.set(bBase + i, betaSig.get(i, t))
-        )
-    )
-    def betaArr = freeze(betaBuf)
+    def betaArr = freeze(betaMat.sigmoid().transpose(0, 1).toArray())
 
-    def prevStates = list of (shared array of float) ()
-    for ih in 0..<h do (prevStates.add(st.ssmStates.get(ih)))
-    def prevSnap = freeze(prevStates)
-
+    # BIP078-D1: scoped const borrowed capture of st.ssmStates retires prevStates defensive clone
     def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
-        runGdpHead(ih, prevSnap.get(ih), mixed, gArr, betaArr, batch, h, d, v, r)
+        runGdpHead(ih, st.ssmStates.at(ih), mixed, gArr, betaArr, batch, h, d, v, r)
     ))
 
     def gateSilu = gGateMat.silu()
@@ -944,28 +919,26 @@ def runGdpBatch = fn (
     def outLen = batch * v
     def stateLen = v * d
     for ih in 0..<h do (
-        def hr = headResults.get(ih)
-        def newS = array of float (stateLen)
-        for i in 0..<stateLen do (newS.set(i, hr.get(outLen + i)))
-        st.ssmStates.set(ih, freeze(newS))
+        def hr = headResults.at(ih)
+        st.ssmStates.at(ih) = freeze(hr.sliceLen(outLen, stateLen).toArray())
 
         def hOff = ih * v
         for t in 0..<batch do (
             def tOff = t * v
             var sq = 0.0f
             for j in 0..<v do (
-                def gated = hr.get(tOff + j) * gateSilu.get(hOff + j, t)
-                outBuf.set((hOff + j) * batch + t, gated)
+                def gated = hr.at(tOff + j) * gateSilu.get(hOff + j, t)
+                outBuf.at((hOff + j) * batch + t) = gated
                 sq = sq + gated * gated
             )
-            def invRms = float(1.0 / math.sqrt(double(sq) / double(v) + double(cfg.rmsEps)))
+            def invRms = float(math.rsqrt(double(sq) / double(v) + double(cfg.rmsEps)))
             for j in 0..<v do (
                 def idx = (hOff + j) * batch + t
-                outBuf.set(idx, outBuf.get(idx) * invRms * ssmNorm.get(hOff + j))
+                outBuf.at(idx) = outBuf.at(idx) * invRms * ssmNorm.get(hOff + j)
             )
         )
     )
-    def outMat = (tensor of (float, dyn)).fromUnique(move(outBuf)).unfold(0, batch, batch)
+    def outMat = (tensor of (float, dyn, dyn)).fromUnique(move(outBuf), innerDim, batch)
     lw.wo.matmul(outMat)
 )
 
@@ -1154,7 +1127,7 @@ def runMqaStep = fn (
     def hDim = cfg.headDim
     def idxDim = cfg.indexerHeadDim
     def idxHeads = cfg.indexerHeads
-    def scale = float(1.0 / math.sqrt(double(hDim)))
+    def scale = float(math.rsqrt(double(hDim)))
 
     def qFlat = lw.wq.matmul(x)
     def kFlat = lw.wk.matmul(x)
@@ -1163,12 +1136,8 @@ def runMqaStep = fn (
     # Store K and V into paged KV cache (NoPE: no RoPE)
     def slot = pos % KV_PAGE_SIZE
     def dstBase = slot * hDim
-    def kt = kvCache.kTails.get(0)
-    def vt = kvCache.vTails.get(0)
-    for d in 0..<hDim do (
-        kt.set(dstBase + d, kFlat.get(d))
-        vt.set(dstBase + d, vFlat.get(d))
-    )
+    kFlat.copyTo(kvCache.kTails.at(0), dstBase)
+    vFlat.copyTo(kvCache.vTails.at(0), dstBase)
     kvCache.count = pos + 1
     if kvCache.count % KV_PAGE_SIZE == 0 then (
         kvCache.commitFullPage()
@@ -1177,24 +1146,18 @@ def runMqaStep = fn (
     # Always compute & cache lightning indexer key k = LayerNorm(indexer_attn_k @ x)
     def idxKRaw = lw.indexerAttnK!.matmul(x)
     def idxKNorm = applyLayerNorm1D(idxKRaw, lw.indexerKNorm!, lw.indexerKNormB!, cfg.layerNormEps)
-    def idxKArr = array of float (idxDim)
-    for d in 0..<idxDim do (idxKArr.set(d, idxKNorm.get(d)))
-    idxCache.append(idxKArr, 0)
+    idxCache.append(idxKNorm.toArray(), 0)
 
-    def qArr = array of float (nHeads * hDim)
-    for i in 0..<(nHeads * hDim) do (qArr.set(i, qFlat.get(i)))
+    def qArr = qFlat.toArray()
 
     def attnOutArr = if pos + 1 <= cfg.indexerTopK then (
         mdl.computeLayerAttention(qArr, kvCache, 0, pos, nHeads, nHeads, hDim, scale)
     ) else (
         def qNormed = applyLayerNorm1D(x, lw.indexerQNorm!, lw.indexerQNormB!, cfg.layerNormEps)
-        def idxQFlat = lw.indexerAttnQB!.matmul(qNormed)
-        def idxQArr = array of float (idxHeads * idxDim)
-        for i in 0..<(idxHeads * idxDim) do (idxQArr.set(i, idxQFlat.get(i)))
+        def idxQArr = lw.indexerAttnQB!.matmul(qNormed).toArray()
         def idxProjRaw = lw.indexerProj!.matmul(x)
-        def wScale = float(1.0 / math.sqrt(double(idxDim * idxHeads)))
-        def idxWArr = array of float (idxHeads)
-        for h in 0..<idxHeads do (idxWArr.set(h, idxProjRaw.get(h) * wScale))
+        def wScale = float(math.rsqrt(double(idxDim * idxHeads)))
+        def idxWArr = array of float (idxHeads, fn (h: int): float -> (idxProjRaw.get(h) * wScale))
         def selPos = selectIndexerTopK(idxQArr, idxWArr, idxCache, pos, idxHeads, idxDim, cfg.indexerTopK)
         computeSparseMqa(qArr, kvCache, selPos, nHeads, hDim, scale)
     )
@@ -1216,7 +1179,7 @@ def runMqaBatch = fn (
     def hDim = cfg.headDim
     def idxDim = cfg.indexerHeadDim
     def idxHeads = cfg.indexerHeads
-    def scale = float(1.0 / math.sqrt(double(hDim)))
+    def scale = float(math.rsqrt(double(hDim)))
 
     def qMat = lw.wq.matmul(xMat)
     def kMat = lw.wk.matmul(xMat)
@@ -1256,7 +1219,7 @@ def runMqaBatch = fn (
         def qNormed = applyLayerNormBatch(xMat, lw.indexerQNorm!, lw.indexerQNormB!, cfg.layerNormEps)
         def idxQMat = lw.indexerAttnQB!.matmul(qNormed)
         def idxProjMat = lw.indexerProj!.matmul(xMat)
-        def wScale = float(1.0 / math.sqrt(double(idxDim * idxHeads)))
+        def wScale = float(math.rsqrt(double(idxDim * idxHeads)))
         def outBuf = array of float (nHeads * hDim * batch)
         def idxQArr = array of float (idxHeads * idxDim)
         def idxWArr = array of float (idxHeads)
@@ -1403,12 +1366,8 @@ def runMoeBatch = fn (
     def latentMat = lw.ffnLatentDown!.matmul(routedMat)
 
     # Group routed tokens by expert so each active expert matrix is read ONCE per batch
-    def expToks = list of (mut list of int) ()
-    def expWts = list of (mut list of float) ()
-    for _ in 0..<nExp do (
-        expToks.add(list of int ())
-        expWts.add(list of float ())
-    )
+    def expToks = list of (mut list of int) (nExp, fn (_: int): mut list of int -> (list of int ()))
+    def expWts = list of (mut list of float) (nExp, fn (_: int): mut list of float -> (list of float ()))
     def selArr = array of float (nExp)
     def probArr = array of float (nExp)
     for m in 0..<batch do (

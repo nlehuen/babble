@@ -92,6 +92,36 @@ public final class CoreCollections {
         return new ArrayList<>(capacity);
     }
 
+    public static List<Object> listFilled(int len, Object value) {
+        if (len < 0) {
+            throw new BabbleException(
+                    "java.lang.IllegalArgumentException: Illegal Capacity: " + len);
+        }
+        ArrayList<Object> list = new ArrayList<>(len);
+        Object elem = toJavaElement(value);
+        for (int i = 0; i < len; i++) {
+            list.add(elem);
+        }
+        return list;
+    }
+
+    public static List<Object> listTabulate(int len, Callable fn, ScriptRuntime rt, CallSite site) {
+        if (len < 0) {
+            throw new BabbleException(
+                    "java.lang.IllegalArgumentException: Illegal Capacity: " + len);
+        }
+        ArrayList<Object> list = new ArrayList<>(len);
+        for (int i = 0; i < len; i++) {
+            list.add(toJavaElement(fn.call(rt, new Object[] {i}, null, site)));
+        }
+        return list;
+    }
+
+    /** Fresh {@link ArrayList} range slice {@code [start, end)} ({@code BIP077-D6}). */
+    public static List<Object> listSliceRange(List<?> list, int start, int end) {
+        return new ArrayList<>(list.subList(start, end));
+    }
+
     public static List<Object> listFrom(Iterable<?> from) {
         if (from instanceof Collection<?> col) {
             return new ArrayList<>(col);
@@ -383,6 +413,9 @@ public final class CoreCollections {
                 case "sortedmap" -> sortedMapFrom(toMap(args[0]), null, rt);
                 default -> throw new BabbleException("Unknown parameter from for " + kind);
             };
+        }
+        if (count == 2 && n0 == null && "init".equals(n1) && "list".equals(kind)) {
+            return listFilled(((Number) args[0]).intValue(), args[1]);
         }
         if (count == 2
                 && (("from".equals(n0) && "comparator".equals(n1))

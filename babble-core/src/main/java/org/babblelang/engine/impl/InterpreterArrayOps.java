@@ -14,6 +14,44 @@ import org.babblelang.runtime.jvm.ScriptRuntime;
 final class InterpreterArrayOps {
     private InterpreterArrayOps() {}
 
+    static final Object NOT_HANDLED = new Object();
+
+    static Object tryExecuteSpecialCall(
+            Interpreter interp,
+            org.babblelang.parser.BabbleParser.CallContext ctx,
+            org.babblelang.analysis.ScopeAnalysis scopes,
+            ScriptRuntime runtime) {
+        if (scopes.lowering().isListInitFn(ctx)) {
+            Object[] args = interp.arguments(ctx);
+            interp.setLast(ctx);
+            int len = ((Number) args[0]).intValue();
+            org.babblelang.runtime.jvm.Callable fn = Calls.callable(args[1], interp.callSite(ctx));
+            return org.babblelang.runtime.jvm.CoreCollections.listTabulate(
+                    len, fn, runtime, interp.callSite(ctx));
+        }
+        LoweringTargets.ArrayCreationTarget arrCreate = scopes.lowering().arrayCreationTarget(ctx);
+        if (arrCreate != null) {
+            Object[] args;
+            if (arrCreate.kind() == LoweringTargets.ArrayCreationKind.FROM
+                    && ctx.callParameters().callParameter().isEmpty()
+                    && ctx.nonOrExpr()
+                            instanceof org.babblelang.parser.BabbleParser.SelectorContext selector
+                    && selector.safe == null) {
+                Object receiver = interp.visit(selector.nonOrExpr());
+                args = new Object[] {receiver};
+            } else {
+                args = interp.arguments(ctx);
+            }
+            interp.setLast(ctx);
+            CallSite site =
+                    arrCreate.kind() == LoweringTargets.ArrayCreationKind.SIZE_FN
+                            ? interp.callSite(ctx)
+                            : null;
+            return executeCreate(arrCreate, args, site, runtime);
+        }
+        return NOT_HANDLED;
+    }
+
     static Object executeCreate(
             LoweringTargets.ArrayCreationTarget arrCreate,
             Object[] args,

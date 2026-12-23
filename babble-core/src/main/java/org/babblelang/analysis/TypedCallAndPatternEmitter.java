@@ -233,6 +233,7 @@ final class TypedCallAndPatternEmitter {
                             cc.typeArguments(),
                             calleeSpan,
                             args,
+                            b.results.listInitFnCalls.contains(ctx),
                             callType,
                             b.span(ctx),
                             b.origin(ctx));

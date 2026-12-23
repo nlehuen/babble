@@ -281,12 +281,7 @@ export def Encoder = class (
         var sz = this.inBuf.size() * 2
         while sz < needed do (sz = sz * 2)
         if sz > this.blockMaxSize then (sz = this.blockMaxSize)
-        def next = array of byte (sz)
-        if this.inLen > 0 then (
-            common.copyBytes(this.inBuf, 0, next, 0, this.inLen)
-        )
-        this.inBuf = next
-        null
+        this.inBuf = this.inBuf.copyOf(sz)
     )
 
     def reset = fn mut (d: dict.Dictionary? = null, contentSize: long = -1L): void -> (
@@ -318,11 +313,7 @@ export def Encoder = class (
         def pendRem = this.pendingOut.size() - this.pendingPos
         if pendRem <= 0 or dstLen <= 0 then (return 0)
         def n = if dstLen < pendRem then (dstLen) else (pendRem)
-        var i = 0
-        while i < n do (
-            dst.set(dstOff + i, this.pendingOut.get(this.pendingPos + i))
-            i += 1
-        )
+        this.pendingOut.sliceView(this.pendingPos, n).copyTo(dst, dstOff)
         this.pendingPos += n
         if this.pendingPos == this.pendingOut.size() then (
             this.pendingOut.reset()

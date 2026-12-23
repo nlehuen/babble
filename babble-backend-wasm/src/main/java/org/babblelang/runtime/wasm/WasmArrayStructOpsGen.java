@@ -104,37 +104,120 @@ final class WasmArrayStructOpsGen {
         c.i32Const(0);
     }
 
-    private void emitUnboxedElemNotEqual(
+    void emitArrayMismatch(
+            org.babblelang.backend.wasm.WasmFuncEmitter fe,
+            org.babblelang.ir.hir.HirExpr.ArrayOp op) {
+        org.babblelang.backend.wasm.WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        PrimitiveKind k = op.elemKind();
+        int wt = owner.wrapperTypeFor(k);
+        int bt = owner.backingArrTypeFor(k);
+        int aWrap = ctx.newLocal("$mmAWrap", WasmValType.ref(wt));
+        int bWrap = ctx.newLocal("$mmBWrap", WasmValType.ref(wt));
+        int aArr = ctx.newLocal("$mmAArr", WasmValType.ref(bt));
+        int bArr = ctx.newLocal("$mmBArr", WasmValType.ref(bt));
+        int aLen = ctx.newLocal("$mmALen", WasmValType.I32);
+        int bLen = ctx.newLocal("$mmBLen", WasmValType.I32);
+        int minLen = ctx.newLocal("$mmMin", WasmValType.I32);
+        int i = ctx.newLocal("$mmI", WasmValType.I32);
+        int res = ctx.newLocal("$mmRes", WasmValType.I32);
+
+        fe.emitBoxed(op.receiver());
+        c.refCast(wt).localSet(aWrap);
+        fe.emitBoxed(op.args().get(0));
+        c.refCast(wt).localSet(bWrap);
+
+        c.i32Const(-1).localSet(res);
+        c.localGet(aWrap).localGet(bWrap).refEq().op(WasmInstr.SimpleOp.I32_EQZ).if_();
+        c.localGet(aWrap)
+                .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .refAsNonNull()
+                .localTee(aArr)
+                .arrayLen()
+                .localSet(aLen);
+        c.localGet(bWrap)
+                .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .refAsNonNull()
+                .localTee(bArr)
+                .arrayLen()
+                .localSet(bLen);
+        c.localGet(aLen)
+                .localGet(bLen)
+                .localGet(aLen)
+                .localGet(bLen)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .select()
+                .localSet(minLen);
+        c.i32Const(0).localSet(i);
+        c.block()
+                .block()
+                .loop()
+                .localGet(i)
+                .localGet(minLen)
+                .op(WasmInstr.SimpleOp.I32_GE_S)
+                .brIf(1);
+        emitUnboxedElemNotEqual(c, k, bt, aArr, bArr, i);
+        c.if_()
+                .localGet(i)
+                .localSet(res)
+                .br(3)
+                .end()
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localSet(i)
+                .br(0)
+                .end()
+                .end()
+                .localGet(aLen)
+                .localGet(bLen)
+                .op(WasmInstr.SimpleOp.I32_NE)
+                .if_()
+                .localGet(minLen)
+                .localSet(res)
+                .end()
+                .end();
+        c.end();
+        c.localGet(res);
+        ctx.stackKind = PrimitiveKind.INT;
+    }
+
+    void emitUnboxedElemNotEqual(
             WasmCodeBuilder c, PrimitiveKind k, int bt, int aArr, int bArr, int i) {
+        emitUnboxedElemNotEqualAt(c, k, bt, aArr, i, bArr, i);
+    }
+
+    void emitUnboxedElemNotEqualAt(
+            WasmCodeBuilder c, PrimitiveKind k, int bt, int aArr, int aIdx, int bArr, int bIdx) {
         switch (k) {
             case BYTE, SHORT -> {
-                c.localGet(aArr).localGet(i).arrayGetS(bt);
-                c.localGet(bArr).localGet(i).arrayGetS(bt);
+                c.localGet(aArr).localGet(aIdx).arrayGetS(bt);
+                c.localGet(bArr).localGet(bIdx).arrayGetS(bt);
                 c.op(WasmInstr.SimpleOp.I32_NE);
             }
             case BOOL, CHAR -> {
-                c.localGet(aArr).localGet(i).arrayGetU(bt);
-                c.localGet(bArr).localGet(i).arrayGetU(bt);
+                c.localGet(aArr).localGet(aIdx).arrayGetU(bt);
+                c.localGet(bArr).localGet(bIdx).arrayGetU(bt);
                 c.op(WasmInstr.SimpleOp.I32_NE);
             }
             case INT -> {
-                c.localGet(aArr).localGet(i).arrayGet(bt);
-                c.localGet(bArr).localGet(i).arrayGet(bt);
+                c.localGet(aArr).localGet(aIdx).arrayGet(bt);
+                c.localGet(bArr).localGet(bIdx).arrayGet(bt);
                 c.op(WasmInstr.SimpleOp.I32_NE);
             }
             case LONG -> {
-                c.localGet(aArr).localGet(i).arrayGet(bt);
-                c.localGet(bArr).localGet(i).arrayGet(bt);
+                c.localGet(aArr).localGet(aIdx).arrayGet(bt);
+                c.localGet(bArr).localGet(bIdx).arrayGet(bt);
                 c.op(WasmInstr.SimpleOp.I64_NE);
             }
             case FLOAT16 -> {
                 c.localGet(aArr)
-                        .localGet(i)
+                        .localGet(aIdx)
                         .arrayGetU(bt)
                         .call(rt.fnF16ToF32)
                         .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
                 c.localGet(bArr)
-                        .localGet(i)
+                        .localGet(bIdx)
                         .arrayGetU(bt)
                         .call(rt.fnF16ToF32)
                         .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
@@ -142,12 +225,12 @@ final class WasmArrayStructOpsGen {
             }
             case BFLOAT16 -> {
                 c.localGet(aArr)
-                        .localGet(i)
+                        .localGet(aIdx)
                         .arrayGetU(bt)
                         .call(rt.fnBf16ToF32)
                         .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
                 c.localGet(bArr)
-                        .localGet(i)
+                        .localGet(bIdx)
                         .arrayGetU(bt)
                         .call(rt.fnBf16ToF32)
                         .op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
@@ -155,18 +238,18 @@ final class WasmArrayStructOpsGen {
             }
             case FLOAT -> {
                 // Match Double.compare / Float.compare: NaN == NaN, -0.0f != +0.0f
-                c.localGet(aArr).localGet(i).arrayGet(bt).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
-                c.localGet(bArr).localGet(i).arrayGet(bt).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                c.localGet(aArr).localGet(aIdx).arrayGet(bt).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
+                c.localGet(bArr).localGet(bIdx).arrayGet(bt).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
                 c.call(rt.fnF64Compare);
             }
             case DOUBLE -> {
-                c.localGet(aArr).localGet(i).arrayGet(bt);
-                c.localGet(bArr).localGet(i).arrayGet(bt);
+                c.localGet(aArr).localGet(aIdx).arrayGet(bt);
+                c.localGet(bArr).localGet(bIdx).arrayGet(bt);
                 c.call(rt.fnF64Compare);
             }
             case NONE -> {
-                c.localGet(aArr).localGet(i).arrayGet(bt);
-                c.localGet(bArr).localGet(i).arrayGet(bt);
+                c.localGet(aArr).localGet(aIdx).arrayGet(bt);
+                c.localGet(bArr).localGet(bIdx).arrayGet(bt);
                 c.call(rt.fnEquals).op(WasmInstr.SimpleOp.I32_EQZ);
             }
         }

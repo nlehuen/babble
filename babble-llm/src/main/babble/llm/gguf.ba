@@ -165,7 +165,7 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
             case VT_INT8 then (ints.put(key, long(c.readI8(region))))
             case VT_UINT16 then (ints.put(key, long(c.readU16(region))))
             case VT_INT16 then (ints.put(key, long(c.readI16(region))))
-            case VT_UINT32 then (ints.put(key, long(c.readI32(region)) & 0xFFFFFFFFL))
+            case VT_UINT32 then (ints.put(key, c.readI32(region).toUnsignedLong()))
             case VT_INT32 then (ints.put(key, long(c.readI32(region))))
             case VT_UINT64 or VT_INT64 then (ints.put(key, c.readI64(region)))
             case VT_FLOAT32 then (floats.put(key, c.readF32(region)))

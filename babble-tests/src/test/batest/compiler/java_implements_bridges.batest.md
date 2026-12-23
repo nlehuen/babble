@@ -185,7 +185,7 @@ interface R
 
 ```babble
 def b = Buf()
-java.util.Formatter(b).format("%s-%d", java.util.List.of("ok", 7).toArray())
+java.util.Formatter(b).format("%s-%d", java.util.List.of("ok", 7).toArray((array of any?).of()))
 b.append("abcdef", 1, 4)
 def cs: java.lang.CharSequence = b
 assert(cs.length() == 7)
@@ -202,7 +202,7 @@ top-level:
   (def Buf (class-ref Buf))
   (def mkC (fn-ref mkC))
   (def b (direct-new Buf))
-  (jcall Formatter.format (jnew Formatter name(b)) "%s-%d" (jcall List.toArray (jcall List.of "ok" 7:int)))
+  (jcall Formatter.format (jnew Formatter name(b)) "%s-%d" (jcall List.toArray (jcall List.of "ok" 7:int) (array-new OF)))
   (call-method name(b).append "abcdef" 1:int 4:int)
   (def cs name(b))
   (call name(assert) (==:bool (jcall CharSequence.length name(cs)) 7:int))
@@ -219,7 +219,7 @@ top-level:
   (def Buf (class-ref Buf))
   (def mkC (fn-ref mkC))
   (def b (direct-new Buf))
-  (jcall Formatter.format (jnew Formatter name(b)) "%s-%d" (jcall List.toArray (jcall List.of "ok" 7:int)))
+  (jcall Formatter.format (jnew Formatter name(b)) "%s-%d" (jcall List.toArray (jcall List.of "ok" 7:int) (array-new OF)))
   (call-method name(b).append "abcdef" 1:int 4:int)
   (def cs name(b))
   (call name(assert) (==:bool (jcall CharSequence.length name(cs)) 7:int))

@@ -1809,7 +1809,7 @@ def invokeBuiltinMethod = fn io (rt: mut shared EvalRuntime, recv: shared Val, n
     if recv is vals.ArrayCtorVal then (return cols.evalArrayCtorMethod(recv, name, args, hook))
     if recv is vals.CoreCtorVal then (return cols.evalCoreCtorMethod(recv.collKind, name, args, hook))
     if recv is vals.RangeVal then (return rs.evalRangeMethod(recv, name, args, hook))
-    if recv is vals.ListVal then (return cols.evalListMethod(recv, name, args, hook))
+    if recv is vals.ListVal then (return cols.evalListMethod(recv, name, args, hook, names))
     if recv is vals.TupleVal then (return cols.evalTupleMethod(recv, name, args, hook))
     if recv is vals.SetVal then (return cols.evalSetMethod(recv, name, args, hook))
     if recv is vals.MapVal then (return cols.evalMapMethod(recv, name, args, hook))

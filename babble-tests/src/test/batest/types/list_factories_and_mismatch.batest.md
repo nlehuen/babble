@@ -1,0 +1,311 @@
+# BIP077-I4 & BIP078-I5: int.toUnsignedLong, std/math float ops, list factories/toArray/slice, and array/slice mismatch
+
+## int.toUnsignedLong returns bounded long(0..4294967295L) (BIP077-D6)
+
+```babble
+# skip interpreter-lean: unsupported: 'long'
+def a: long(0..4294967295L) = (0).toUnsignedLong()
+def b: long(0..4294967295L) = (-1).toUnsignedLong()
+def c: long(0..4294967295L) = (-2147483648).toUnsignedLong()
+def d: long(0..4294967295L) = (2147483647).toUnsignedLong()
+println(a, ",", b, ",", c, ",", d)
+```
+
+```stdout
+0,4294967295,2147483648,2147483647
+```
+
+## std/math float overloads: rsqrt, log1p, expm1, tanh, lerp (BIP077-D6)
+
+```babble
+# skip interpreter-lean: unsupported: 'std/math'
+def math = import("std/math")
+assert(math.abs(math.rsqrt(4.0f) - 0.5f) < 1.0e-6f)
+assert(math.abs(math.rsqrt(16.0) - 0.25) < 1.0e-12)
+assert(math.abs(math.log1p(math.expm1(0.25f)) - 0.25f) < 1.0e-5f)
+assert(math.abs(math.tanh(1.0f) - 0.7615942f) < 1.0e-5f)
+assert(math.abs(math.lerp(2.0f, 10.0f, 0.25f) - 4.0f) < 1.0e-6f)
+println("ok")
+```
+
+```stdout
+ok
+```
+
+## list of T (len, init: val) and list of T (len, fn) factories (BIP077-D6)
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def xs = list of int (4, init: 7)
+def ys = list(3, init: "a")
+def zs = list of int (5, fn (i: int): int -> (i * i))
+def f = fn (i: int): float -> (float(i) * 1.5f)
+def fs = list of float (3, f)
+def inf = list(3, fn (i: int): int -> (i + 10))
+println(xs, " ", ys, " ", zs, " ", fs, " ", inf)
+```
+
+```stdout
+[7, 7, 7, 7] [a, a, a] [0, 1, 4, 9, 16] [0.0, 1.5, 3.0] [10, 11, 12]
+```
+
+## 2-element list literals and function lists stay unaffected
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def empty = list of int (0, init: 99)
+def pairBytes = list of byte (1, 2)
+def f1 = fn (i: int): int -> (i + 1)
+def f2 = fn (i: int): int -> (i + 2)
+def fnList = list of (fn (int): int) (f1, f2)
+println(empty, " ", pairBytes, " ", fnList.at(1)(10))
+```
+
+```stdout
+[] [1, 2] 12
+```
+
+## 2-element unannotated function lists stay unaffected
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def f1 = fn (i: int): int -> (i + 1)
+def inlineFns = list(fn (x: int): int -> (x + 1), fn (x: int): int -> (x * 3))
+def mixedFns = list(f1, fn (x: int): int -> (x * 4))
+println(inlineFns.at(1)(3), " ", mixedFns.at(1)(3))
+```
+
+```stdout
+9 12
+```
+
+## list(len, init:) and list(len, fn) reject negative length
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def r1 = try (list of int (-1, init: 0); "ok") catch _ ("err")
+def r2 = try (list of int (-2, fn (i: int): int -> (i)); "ok") catch _ ("err")
+println(r1, ",", r2)
+```
+
+```stdout
+err,err
+```
+
+## list of unique Box (n, init: box) is rejected statically
+
+```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
+def Box = class (var x: int)
+def b = Box(1)
+def xs = list of mut unique Box (2, init: b)
+```
+
+```diagnostic
+error[E0312]: Stored position cannot be unique: Box
+  --> <input>:3:29
+   |
+ 3 | def xs = list of mut unique Box (2, init: b)
+   |                             ^^^
+
+error[E0201]: Cannot implicitly freeze named binding b; use freeze(b)
+  --> <input>:3:43
+   |
+ 3 | def xs = list of mut unique Box (2, init: b)
+   |                                           ^
+```
+
+## list.toArray returns typed mut unique array of T (BIP077-D6)
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def Pt = record (x: int, y: int)
+def ai: mut unique array of int = list(10, 20, 30).toArray()
+ai.at(1) = 99
+def af: mut unique array of float = list(1.5f, 2.5f).toArray()
+def pts: mut unique array of Pt = list(Pt(1, 2), Pt(3, 4)).toArray()
+def empty: mut unique array of byte = (list of byte ()).toArray()
+println(ai, " ", af, " ", pts.at(1).y, " ", empty.size())
+```
+
+```stdout
+[10, 99, 30] [1.5, 2.5] 4 0
+```
+
+## list.slice returns fresh independent list with bounds checking (BIP077-D6)
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def xs = list(10, 20, 30, 40, 50)
+def s1 = xs.slice(1, 4)
+def s2 = xs.slice(3)
+def s3 = xs.slice(start: 2, end: 2)
+def s4 = xs.slice(end: 2, start: 0)
+s1.set(0, 999)
+println(xs, " ", s1, " ", s2, " ", s3, " ", s4)
+```
+
+```stdout
+[10, 20, 30, 40, 50] [999, 30, 40] [40, 50] [] [10, 20]
+```
+
+## list.slice rejects out-of-bounds indices
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def xs = list(10, 20, 30)
+def err1 = try (xs.slice(-1); "ok") catch _ ("oob")
+def err2 = try (xs.slice(0, 4); "ok") catch _ ("oob")
+def err3 = try (xs.slice(2, 1); "ok") catch _ ("iae")
+println(err1, ",", err2, ",", err3)
+```
+
+```stdout
+oob,oob,iae
+```
+
+## array.mismatch on primitives and references (BIP077-D6)
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+def a = array.of(1, 2, 3, 4)
+def b = array.of(1, 2, 9, 4)
+def d = array.of(1, 2)
+assert(a.mismatch(a) == -1 and a.mismatch(a.copyOf()) == -1)
+assert(a.mismatch(b) == 2 and a.mismatch(d) == 2 and d.mismatch(a) == 2)
+println(array.of("a", "b").mismatch(array.of("a", "x")))
+```
+
+```stdout
+1
+```
+
+## array.mismatch IEEE-754 NaN and -0.0 parity (BIP077-D6)
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+def nanF = 0.0f / 0.0f
+def fa = array.of(1.0f, nanF, 0.0f)
+def fb = array.of(1.0f, nanF, -0.0f)
+assert(fa.mismatch(fb) == 2 and fa.mismatch(fa.copyOf()) == -1)
+println("ok")
+```
+
+```stdout
+ok
+```
+
+## array.copyTo overlap-safe forward and backward shifts (BIP077-D6)
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+def buf = array of byte (6, fn (i: int): byte -> (byte.wrap(i + 1)))
+buf.copyTo(buf, dstOff: 0, srcOff: 2, len: 4)
+def fwd = buf.copyOf()
+buf.copyTo(buf, dstOff: 2, srcOff: 0, len: 4)
+println(fwd, " ", buf)
+```
+
+```stdout
+[3, 4, 5, 6, 5, 6] [3, 4, 3, 4, 5, 6]
+```
+
+## slice.mismatch on primitives and strings (BIP078-D2)
+
+```babble
+# skip interpreter-lean: unsupported: 'slice'
+def a = array.of(0, 10, 20, 30, 40)
+def b = array.of(99, 10, 20, 35, 40)
+assert(a.slice(1, 4).mismatch(b.slice(1, 4)) == 2)
+assert(a.slice(1, 3).mismatch(b.slice(1, 3)) == -1)
+assert(a.slice(1, 4).mismatch(a.slice(1, 3)) == 2)
+println(array.of("x", "a", "b").slice(1, 3).mismatch(array.of("y", "a", "c").slice(1, 3)))
+```
+
+```stdout
+1
+```
+
+## slice.mismatch IEEE-754 NaN and -0.0 parity (BIP078-D2)
+
+```babble
+# skip interpreter-lean: unsupported: 'slice'
+def nanD = 0.0 / 0.0
+def da = array.of(9.0, nanD, 0.0)
+def db = array.of(8.0, nanD, -0.0)
+assert(da.slice(1, 3).mismatch(db.slice(1, 3)) == 1)
+assert(da.slice(1, 2).mismatch(db.slice(1, 2)) == -1)
+println("ok")
+```
+
+```stdout
+ok
+```
+
+## slice.copyTo overlap-safe forward and backward shifts (BIP078-D2)
+
+```babble
+# skip interpreter-lean: unsupported: 'slice'
+def buf = array.of(1, 2, 3, 4, 5, 6)
+def sl = buf.sliceMut(0, 6)
+sl.copyTo(sl, dstOff: 2, srcOff: 0, len: 4)
+def back = buf.copyOf()
+sl.copyTo(sl, dstOff: 0, srcOff: 2, len: 4)
+println(back, " ", buf)
+```
+
+```stdout
+[1, 2, 1, 2, 3, 4] [1, 2, 3, 4, 3, 4]
+```
+
+## array.mismatch across byte, short, long, char, bool, half-floats
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+assert(array.of(byte(1), byte(2)).mismatch(array.of(byte(1), byte(3))) == 1)
+assert(array.of(short(1), short(2)).mismatch(array.of(short(1), short(2))) == -1)
+assert(array.of(1L, 2L).mismatch(array.of(1L, 3L)) == 1)
+assert(array.of('a', 'b').mismatch(array.of('a', 'c')) == 1)
+assert(array.of(true, false).mismatch(array.of(true, true)) == 1)
+println("ok")
+```
+
+```stdout
+ok
+```
+
+## slice.mismatch across byte, short, long, char, bool, half-floats
+
+```babble
+# skip interpreter-lean: unsupported: 'slice'
+assert(array.of(byte(1), byte(2)).asSlice().mismatch(array.of(byte(1), byte(3)).asSlice()) == 1)
+assert(array.of(1L, 2L).asSlice().mismatch(array.of(1L, 3L).asSlice()) == 1)
+assert(array.of(1.5f16, 2.5f16).asSlice().mismatch(array.of(1.5f16, 3.0f16).asSlice()) == 1)
+assert(array.of(1.5bf16, 2.5bf16).asSlice().mismatch(array.of(1.5bf16, 2.5bf16).asSlice()) == -1)
+println("ok")
+```
+
+```stdout
+ok
+```
+
+## list(len, fn) forwards io effect and rejects impure callback in pure fn
+
+```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
+def bad = fn (n: int): list of int -> (
+    list of int (n, fn io (i: int): int -> (println(i); i))
+)
+```
+
+```diagnostic
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:11
+   |
+ 1 | | def bad = fn (n: int): list of int -> (
+ 2 | |     list of int (n, fn io (i: int): int -> (println(i); i))
+ 3 | | )
+   | |^
+```

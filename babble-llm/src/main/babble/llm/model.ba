@@ -193,7 +193,7 @@ def applyNorm = fn (
     addsOne: bool
 ): tensor of (float, dyn) -> (
     def sq = (x * x).mean().item()
-    def inv = float(1.0 / math.sqrt(double(sq) + double(eps)))
+    def inv = float(math.rsqrt(double(sq) + double(eps)))
     if addsOne then (x * inv * (w + 1.0f)) else (x * inv * w)
 )
 
@@ -227,7 +227,7 @@ def applyHeadRmsNorm = fn threadsafe (
 ): void -> (
     def hDim = head.size()
     def meanSq = head.dot(head) / float(hDim)
-    def inv = float(1.0 / math.sqrt(double(meanSq) + double(eps)))
+    def inv = float(math.rsqrt(double(meanSq) + double(eps)))
     if addsOne then (
         for d in 0..<hDim do (
             head.at(d) = head.at(d) * inv * (w.get(d) + 1.0f)
@@ -345,7 +345,7 @@ export def runForwardStep = fn (
 
     # 2. Transformer layers (quantized GEMV + RoPE + paged parallel GQA + SwiGLU/GeGLU)
     def qRot = array of float (nHeads * hDim)
-    def scale = float(1.0 / math.sqrt(double(hDim)))
+    def scale = float(math.rsqrt(double(hDim)))
     def slot = pos % kv.KV_PAGE_SIZE
     def dstBase = slot * hDim
 
@@ -445,7 +445,7 @@ export def runPrefillBatch = fn (
     def nKv = cfg.numKvHeads
     def hDim = cfg.headDim
     def half = hDim // 2
-    def scale = float(1.0 / math.sqrt(double(hDim)))
+    def scale = float(math.rsqrt(double(hDim)))
     def embScale = float(math.sqrt(double(dModel)))
 
     # 1. Build [dModel, batch] activation matrix using shaped fromUnique (BIP077-D7)

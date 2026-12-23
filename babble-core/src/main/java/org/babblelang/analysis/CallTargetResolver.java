@@ -45,7 +45,7 @@ final class CallTargetResolver {
         return switch (call) {
             case TypedExpr.CollectionNew cn ->
                     CollectionEffectAnalyzer.evalCoreCollectionCall(
-                            ec, w, cn.spec().kind, cn, cn.args());
+                            ec, w, cn.spec().kind, cn, cn.args(), cn.initFn());
             case TypedExpr.ArrayNew an ->
                     an.isArrayOfFactory()
                             ? CollectionEffectAnalyzer.evalArrayOfCall(ec, w, an, an.args())
@@ -102,6 +102,15 @@ final class CallTargetResolver {
                             cj.type());
                 }
             }
+            if (receiverExpr != null
+                    && cj.member() != null
+                    && "toArray".equals(cj.member().name())
+                    && cj.args().isEmpty()
+                    && cj.type() instanceof Type.Array resArr
+                    && w.effectiveType(receiverExpr) instanceof Type.JavaInstance ji
+                    && java.util.List.class.isAssignableFrom(ji.type())) {
+                return evalListToArrayCall(cj, receiverExpr, recvRef, resArr);
+            }
             EvalResult out =
                     JavaCallLowering.tryEvalJavaCall(
                             ec,
@@ -127,11 +136,69 @@ final class CallTargetResolver {
         ValueRef recvRef = cc.receiver() != null ? w.eval(cc.receiver()).ref() : ValueRef.EMPTY;
         w.flow.pushOperand(recvRef);
         try (EvalArgs ev = evalArgs(cc.args())) {
+            if (cc.receiverKind() == TypedExpr.CollectionReceiverKind.LIST
+                    && "toArray".equals(cc.methodName())
+                    && cc.args().isEmpty()
+                    && cc.receiver() != null
+                    && cc.type() instanceof Type.Array resArr) {
+                return evalListToArrayCall(cc, cc.receiver(), recvRef, resArr);
+            }
             return CollectionEffectAnalyzer.evalCollectionMethodCall(
                     ec, w, this, cc, recvRef, ev.exprs, ev.labels, ev.refs);
         } finally {
             w.flow.popOperand();
         }
+    }
+
+    private EvalResult evalListToArrayCall(
+            TypedExpr call, TypedExpr receiverExpr, ValueRef recvRef, Type.Array resArr) {
+        Type recvType = w.effectiveType(receiverExpr);
+        boolean imm = ec.javaResolver.isDeeplyImmutable(resArr.element());
+        CallContract toArrContract =
+                new CallContract(
+                        EffectSet.ofInferred(
+                                EnumSet.of(
+                                        Effect.HERMETIC,
+                                        Effect.DETERMINISTIC,
+                                        Effect.NOTHROW,
+                                        Effect.THREADSAFE),
+                                false,
+                                true,
+                                true,
+                                true),
+                        false,
+                        false,
+                        false,
+                        false,
+                        Set.of(),
+                        Set.of(),
+                        CallContract.SlotMode.CONST_BORROW,
+                        new CallContract.SlotMode[0],
+                        false,
+                        List.of(),
+                        new CallContract.ReturnRecipe.Fresh(new BitSet(0), !imm, false),
+                        false);
+        ValueRef out =
+                CallTransfer.apply(
+                        toArrContract,
+                        CallTransfer.CallSiteInput.methodCall(
+                                call,
+                                "toArray",
+                                "toArray",
+                                resArr,
+                                receiverExpr,
+                                w.tree.exprLabel(receiverExpr),
+                                recvType,
+                                w.capOf(receiverExpr),
+                                recvRef,
+                                List.of()),
+                        w.state,
+                        w);
+        Capability outCap =
+                resArr.elementCapability().isMut() && !imm && !w.capOf(receiverExpr).isMut()
+                        ? Capability.CONST_UNIQUE
+                        : Capability.MUT_UNIQUE;
+        return EvalResult.of(out, outCap);
     }
 
     private EvalResult evalCallSuper(TypedExpr.CallSuper cs) {
@@ -357,6 +424,8 @@ final class CallTargetResolver {
         Type tupleRecvType = null;
         Type.Tuple tupleRecv = null;
         String tupleMethodName = null;
+        boolean isListSlice = false;
+        Type listSliceRecvType = null;
         if (receiverExpr != null) {
             Type recvType = w.effectiveType(receiverExpr);
             if ("copy".equals(memberName)
@@ -436,6 +505,10 @@ final class CallTargetResolver {
                 tupleRecvType = recvType;
                 tupleRecv = tup;
                 tupleMethodName = memberName;
+            } else if ("slice".equals(memberName)
+                    && ArrayMemberTypes.isListSliceReceiver(recvType)) {
+                isListSlice = true;
+                listSliceRecvType = recvType;
             }
             if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
                 boolean preserveSizeDet =
@@ -486,6 +559,83 @@ final class CallTargetResolver {
                         ev.exprs,
                         ev.refs,
                         resType);
+            }
+            if (isListSlice) {
+                boolean imm = true;
+                boolean hasMutArg = false;
+                if (listSliceRecvType instanceof Type.JavaInstance ji
+                        && !ji.typeArguments().isEmpty()) {
+                    for (Type ta : ji.typeArguments()) {
+                        if (!ec.javaResolver.isDeeplyImmutable(ta)) {
+                            imm = false;
+                        }
+                    }
+                    if (!ji.typeArgCapabilities().isEmpty()
+                            && ji.typeArgCapabilities().get(0).isMut()
+                            && !imm) {
+                        hasMutArg = true;
+                    }
+                } else {
+                    imm = false;
+                }
+                CallContract.SlotMode[] pModes = new CallContract.SlotMode[ev.exprs.length];
+                List<CallTransfer.CallArg> callArgs = new ArrayList<>(ev.exprs.length);
+                for (int i = 0; i < ev.exprs.length; i++) {
+                    pModes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+                    callArgs.add(
+                            CollectionEffectAnalyzer.simplePreservingArg(
+                                    w,
+                                    i,
+                                    w.tree.textOf(args.get(i).argSpan()),
+                                    ev.exprs[i],
+                                    w.effectiveType(ev.exprs[i]),
+                                    ev.refs[i],
+                                    List.of()));
+                }
+                CallContract sliceContract =
+                        new CallContract(
+                                EffectSet.ofInferred(
+                                        EnumSet.of(
+                                                Effect.HERMETIC,
+                                                Effect.DETERMINISTIC,
+                                                Effect.THREADSAFE),
+                                        false,
+                                        true,
+                                        true,
+                                        true),
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.CONST_BORROW,
+                                pModes,
+                                false,
+                                List.of(),
+                                new CallContract.ReturnRecipe.Fresh(new BitSet(0), !imm, false),
+                                false);
+                ValueRef sliceOut =
+                        CallTransfer.apply(
+                                sliceContract,
+                                CallTransfer.CallSiteInput.methodCall(
+                                        call,
+                                        "slice",
+                                        "slice",
+                                        resType,
+                                        receiverExpr,
+                                        w.tree.exprLabel(receiverExpr),
+                                        listSliceRecvType,
+                                        w.capOf(receiverExpr),
+                                        recvRef,
+                                        callArgs),
+                                w.state,
+                                w);
+                Capability outCap =
+                        hasMutArg && !w.capOf(receiverExpr).isMut()
+                                ? Capability.CONST_UNIQUE
+                                : Capability.MUT_UNIQUE;
+                return EvalResult.of(sliceOut, outCap);
             }
             if (tupleMethodName != null) {
                 return TupleEffectAnalyzer.evalTupleMethodCall(

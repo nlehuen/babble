@@ -39,10 +39,7 @@ def sahSplit = fn (items: list of shared Hittable, cbox: AABB): SahSplit? -> (
         if extent > 0.0 then (
             def probe = SahSplit(axis, cbox.minOn(axis), SAH_BINS / extent, 0, 0.0)
             def counts = array of int (SAH_BINS)
-            def boxes = list of AABB ()
-            for _ in 0..<SAH_BINS do (
-                boxes.add(AABB.empty)
-            )
+            def boxes = list of AABB (SAH_BINS, init: AABB.empty)
             for item in items do (
                 def b: int = probe.bin(item)
                 counts.set(b, counts.get(b) + 1)

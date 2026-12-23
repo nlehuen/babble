@@ -1335,6 +1335,33 @@ final class AssignAndMemberEmitter {
                         "(Ljava/lang/Object;Ljava/lang/Object;)Z");
                 c.stackKind = PrimitiveKind.BOOL;
             }
+            case MISMATCH -> {
+                boolean fastPrim = elemKind != PrimitiveKind.NONE && !elemKind.isHalfFloat();
+                if (fastPrim) {
+                    emitter.emitCheckedJavaReceiver(
+                            op.receiver(),
+                            op.receiverText(),
+                            ln,
+                            false,
+                            castName,
+                            "notAScope",
+                            null);
+                    emitter.emitCheckedJavaReceiver(
+                            op.args().get(0), null, ln, false, castName, "notAScope", null);
+                    c.line(ln);
+                    mv.invokestatic(
+                            RUNTIME + "ArraySupport", "mismatch", "(" + castName + castName + ")I");
+                } else {
+                    emitter.emitBoxed(op.receiver());
+                    emitter.emitBoxed(op.args().get(0));
+                    c.line(ln);
+                    mv.invokestatic(
+                            RUNTIME + "ArraySupport",
+                            "mismatchAny",
+                            "(Ljava/lang/Object;Ljava/lang/Object;)I");
+                }
+                c.stackKind = PrimitiveKind.INT;
+            }
             case HASH_CODE -> {
                 emitter.emitBoxed(op.receiver());
                 c.line(ln);

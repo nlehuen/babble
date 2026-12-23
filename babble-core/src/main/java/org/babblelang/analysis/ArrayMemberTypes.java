@@ -20,8 +20,23 @@ final class ArrayMemberTypes {
             new Type.BoundedScalar(Type.INT, PrimitiveKind.INT, IntBounds.of(0L, 255L));
     static final Type UINT16_TYPE =
             new Type.BoundedScalar(Type.INT, PrimitiveKind.INT, IntBounds.of(0L, 65535L));
+    static final Type UINT32_TYPE =
+            new Type.BoundedScalar(Type.LONG, PrimitiveKind.LONG, IntBounds.of(0L, 4294967295L));
 
     private static final Type INT_OR_LONG = Type.union(List.of(Type.INT, Type.LONG));
+
+    private static final EffectSet ARRAY_READ_NOTHROW_EFFECTS =
+            EffectSet.ofInferred(
+                    EnumSet.of(
+                            Effect.PURE,
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE),
+                    false,
+                    true,
+                    false,
+                    true);
 
     private static final EffectSet ARRAY_READ_EFFECTS =
             EffectSet.ofInferred(
@@ -68,6 +83,8 @@ final class ArrayMemberTypes {
             new Type.Function(List.of(), UINT8_TYPE, OperatorTypes.PURE_DET_NOTHROW);
     private static final Type.Function SHORT_TO_UNSIGNED_INT =
             new Type.Function(List.of(), UINT16_TYPE, OperatorTypes.PURE_DET_NOTHROW);
+    private static final Type.Function INT_TO_UNSIGNED_LONG =
+            new Type.Function(List.of(), UINT32_TYPE, OperatorTypes.PURE_DET_NOTHROW);
 
     private static final Type.Parameter OFF_PARAM =
             new Type.Parameter("off", Type.INT, false, false, true, false);
@@ -130,15 +147,18 @@ final class ArrayMemberTypes {
     }
 
     static Type scalarInstanceMember(Type receiver, String memberName) {
-        if (!"toUnsignedInt".equals(memberName)) {
+        Type base = Type.unrefined(receiver);
+        if ("toUnsignedInt".equals(memberName)) {
+            if (base == Type.BYTE) {
+                return BYTE_TO_UNSIGNED_INT;
+            }
+            if (base == Type.SHORT) {
+                return SHORT_TO_UNSIGNED_INT;
+            }
             return null;
         }
-        Type base = Type.unrefined(receiver);
-        if (base == Type.BYTE) {
-            return BYTE_TO_UNSIGNED_INT;
-        }
-        if (base == Type.SHORT) {
-            return SHORT_TO_UNSIGNED_INT;
+        if ("toUnsignedLong".equals(memberName) && base == Type.INT) {
+            return INT_TO_UNSIGNED_LONG;
         }
         return null;
     }
@@ -184,6 +204,19 @@ final class ArrayMemberTypes {
                                     new Type.Parameter("len", Type.INT, true, false, true, false)),
                             Type.NULL,
                             ARRAY_COPY_TO_EFFECTS);
+            case "mismatch" ->
+                    new Type.Function(
+                            List.of(
+                                    new Type.Parameter(
+                                            "other",
+                                            array,
+                                            false,
+                                            false,
+                                            true,
+                                            false,
+                                            Capability.CONST_BORROWED)),
+                            Type.INT,
+                            ARRAY_READ_NOTHROW_EFFECTS);
             default -> {
                 Type sliceCreation =
                         SliceMemberTypes.sliceCreationMember(
@@ -278,6 +311,33 @@ final class ArrayMemberTypes {
                         : new Type.JavaInstance(
                                 iface, instance.typeArguments(), instance.typeArgCapabilities());
         return new Type.Function(List.of(), result, ARRAY_ALLOC_EFFECTS);
+    }
+
+    static Type listSliceMember(Type.JavaInstance instance, String name) {
+        if (!"slice".equals(name)
+                || !java.util.List.class.isAssignableFrom(instance.type())
+                || JavaTypeBridge.hasJavaMethod(instance.type(), "slice")) {
+            return null;
+        }
+        Type result =
+                instance.typeArgCapabilities().isEmpty()
+                        ? new Type.JavaInstance(java.util.List.class, instance.typeArguments())
+                        : new Type.JavaInstance(
+                                java.util.List.class,
+                                instance.typeArguments(),
+                                instance.typeArgCapabilities());
+        return new Type.Function(
+                List.of(
+                        new Type.Parameter("start", Type.INT, false, false, true, false),
+                        new Type.Parameter("end", Type.INT, true, false, true, false)),
+                result,
+                ARRAY_ALLOC_EFFECTS);
+    }
+
+    static boolean isListSliceReceiver(Type recvType) {
+        return recvType instanceof Type.JavaInstance ji
+                && java.util.List.class.isAssignableFrom(ji.type())
+                && !JavaTypeBridge.hasJavaMethod(ji.type(), "slice");
     }
 
     static String collectionCopyKind(Type recvType) {

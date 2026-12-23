@@ -326,7 +326,7 @@ public class Bip020P2ArrayTypesTestCase {
                 def Matrix of T = type array of (array of T)
                 def parts: any? = java.util.regex.Pattern.compile(",").split("a,b")
                 def chars: any? = "abc".toCharArray()
-                def raw: any? = java.util.List.of(Point(1), Point(2)).toArray()
+                def raw: any? = java.util.List.of(Point(1), Point(2)).stream().toArray()
                 def pts: any? = (array of Point)(from: java.util.List.of(Point(1), Point(2)))
                 def grid: any? = import("org.babblelang.tests").JavaClassDemo.jaggedIntArray()
                 def maybeNull: array? of string = null

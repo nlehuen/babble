@@ -105,7 +105,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         CURRENT.get().namespace = scope;
     }
 
-    private void setLast(ParserRuleContext ctx) {
+    void setLast(ParserRuleContext ctx) {
         CURRENT.get().last = ctx;
     }
 
@@ -1595,16 +1595,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             Object res = InterpreterTensorOps.executeCall(this, ctx, tPlan);
             return Types.check(res, scopes.lowering().checkedType(ctx));
         }
-        LoweringTargets.ArrayCreationTarget arrCreate = scopes.lowering().arrayCreationTarget(ctx);
-        if (arrCreate != null) {
-            Object[] args = arguments(ctx);
-            setLast(ctx);
-            CallSite site =
-                    arrCreate.kind() == LoweringTargets.ArrayCreationKind.SIZE_FN
-                            ? callSite(ctx)
-                            : null;
-            Object created = InterpreterArrayOps.executeCreate(arrCreate, args, site, runtime);
-            return Types.check(created, scopes.lowering().checkedType(ctx));
+        Object special = InterpreterArrayOps.tryExecuteSpecialCall(this, ctx, scopes, runtime);
+        if (special != InterpreterArrayOps.NOT_HANDLED) {
+            return Types.check(special, scopes.lowering().checkedType(ctx));
         }
         LoweringTargets.SliceOpTarget sliceOpTarget = scopes.lowering().sliceOpTarget(ctx);
         LoweringTargets.ArrayOpTarget arrOpTarget = scopes.lowering().arrayOpTarget(ctx);
@@ -1937,7 +1930,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 : value;
     }
 
-    private Object[] arguments(BabbleParser.CallContext ctx) {
+    Object[] arguments(BabbleParser.CallContext ctx) {
         List<BabbleParser.CallParameterContext> parameters = ctx.callParameters().callParameter();
         LoweringTargets.SpreadAdapt[] adapts = scopes.calls().callSpreadAdapts(ctx);
         Object[] args = parameters.isEmpty() ? Arguments.NONE : new Object[parameters.size()];
@@ -1969,7 +1962,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         return cachedCallSite(ctx).names();
     }
 
-    private CallSite callSite(BabbleParser.CallContext ctx) {
+    CallSite callSite(BabbleParser.CallContext ctx) {
         return cachedCallSite(ctx).site();
     }
 

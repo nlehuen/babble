@@ -244,6 +244,10 @@ final class MemberTypes {
             if (colCopy != null) {
                 return colCopy;
             }
+            Type listSlice = ArrayMemberTypes.listSliceMember(instance, name);
+            if (listSlice != null) {
+                return listSlice;
+            }
             if ("at".equals(name)
                     && java.util.List.class.isAssignableFrom(instance.type())
                     && !JavaTypeBridge.hasJavaMethod(instance.type(), "at")) {
@@ -579,7 +583,8 @@ final class MemberTypes {
                         || "hashCode".equals(name)
                         || "toString".equals(name);
             }
-            if (ArrayMemberTypes.collectionCopyMember(java, name) != null) {
+            if (ArrayMemberTypes.collectionCopyMember(java, name) != null
+                    || ArrayMemberTypes.listSliceMember(java, name) != null) {
                 return true;
             }
             if ("at".equals(name) && java.util.List.class.isAssignableFrom(java.type())) {

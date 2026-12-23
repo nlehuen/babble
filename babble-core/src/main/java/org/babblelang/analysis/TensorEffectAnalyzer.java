@@ -59,6 +59,14 @@ final class TensorEffectAnalyzer {
                     false,
                     true);
 
+    private static final EffectSet COPY_TO_MUT =
+            EffectSet.ofInferred(
+                    EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
+                    false,
+                    true,
+                    false,
+                    true);
+
     private static final EffectSet RAND_VOLATILE =
             EffectSet.ofInferred(
                     EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.THREADSAFE),
@@ -113,6 +121,8 @@ final class TensorEffectAnalyzer {
                 Type argType = w.effectiveType(argExprs[i]);
                 if (i == 0 && plan.requiresUniqueArg0()) {
                     paramModes[i] = CallContract.SlotMode.UNIQUE_CONSUME;
+                } else if (i == 0 && kind == OpKind.OP_COPY_TO) {
+                    paramModes[i] = new CallContract.SlotMode(true, true, true, false, true, false);
                 } else if (i == 0 && kind == OpKind.OP_WITH_DIMS) {
                     paramModes[i] = CallContract.SlotMode.CONST_BORROW;
                     callbacks =
@@ -156,7 +166,9 @@ final class TensorEffectAnalyzer {
             }
             CallContract.ReturnRecipe recipe;
             Capability outCap;
-            if (kind == OpKind.FACTORY_BUILDER) {
+            if (kind == OpKind.FACTORY_BUILDER
+                    || kind == OpKind.OP_TO_ARRAY
+                    || kind == OpKind.OP_TO_LIST) {
                 recipe = new CallContract.ReturnRecipe.Fresh(new BitSet(0), false, false);
                 outCap = Capability.MUT_UNIQUE;
             } else if (kind == OpKind.BUILDER_SET || kind == OpKind.BUILDER_FILL) {
@@ -246,6 +258,7 @@ final class TensorEffectAnalyzer {
                     PURE_NOTHROW;
             case FACTORY_RAND -> nArgs == 0 ? RAND_VOLATILE : PURE_MAY_THROW;
             case BUILDER_SET, BUILDER_FILL, BUILDER_BUILD -> BUILDER_MUT;
+            case OP_COPY_TO -> COPY_TO_MUT;
             default -> PURE_MAY_THROW;
         };
     }

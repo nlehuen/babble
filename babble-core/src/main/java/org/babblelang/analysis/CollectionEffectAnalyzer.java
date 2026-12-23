@@ -61,6 +61,16 @@ final class CollectionEffectAnalyzer {
             String kind,
             TypedExpr call,
             List<TypedExpr.CallArg> paramsList) {
+        return evalCoreCollectionCall(ec, w, kind, call, paramsList, false);
+    }
+
+    static EvalResult evalCoreCollectionCall(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            String kind,
+            TypedExpr call,
+            List<TypedExpr.CallArg> paramsList,
+            boolean listInitFn) {
         TypedExpr[] argExprs = new TypedExpr[paramsList.size()];
         ValueRef[] argRefs = new ValueRef[paramsList.size()];
         for (int i = 0; i < paramsList.size(); i++) {
@@ -81,7 +91,7 @@ final class CollectionEffectAnalyzer {
                 return evalEntryCall(ec, w, call, paramsList, argExprs, argRefs);
             }
             return evalMutableCollectionFactoryCall(
-                    ec, w, spec, call, paramsList, argExprs, argRefs);
+                    ec, w, spec, call, paramsList, argExprs, argRefs, listInitFn);
         } finally {
             w.flow.popOperands(paramsList.size());
         }
@@ -319,13 +329,18 @@ final class CollectionEffectAnalyzer {
             TypedExpr call,
             List<TypedExpr.CallArg> paramsList,
             TypedExpr[] argExprs,
-            ValueRef[] argRefs) {
+            ValueRef[] argRefs,
+            boolean listInitFn) {
         EffectSet eff = ALLOC_NOTHROW;
         boolean throwsJavaError = false;
         boolean terminating = true;
         boolean hasCapacity = false;
         boolean hasFrom = false;
         boolean hasElements = false;
+        boolean hasListInit =
+                spec == CoreCollectionSpec.LIST
+                        && paramsList.size() == 2
+                        && "init".equals(paramsList.get(1).namedParam());
         boolean hasNonNullComparator = false;
         for (int i = 0; i < paramsList.size(); i++) {
             TypedExpr.CallArg p = paramsList.get(i);
@@ -347,6 +362,32 @@ final class CollectionEffectAnalyzer {
             if ("capacity".equals(name)) {
                 hasCapacity = true;
                 modes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+            } else if (hasListInit && i == 0) {
+                hasCapacity = true;
+                modes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+            } else if (hasListInit && "init".equals(name)) {
+                boolean imm = ec.javaResolver.isDeeplyImmutable(rawType);
+                modes[i] =
+                        imm
+                                ? CallContract.SlotMode.IMMUTABLE_BORROW
+                                : new CallContract.SlotMode(false, false, false, false, false);
+                if (!imm) {
+                    absorbed.set(i);
+                }
+            } else if (listInitFn && i == 0) {
+                hasCapacity = true;
+                modes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+            } else if (listInitFn && i == 1) {
+                modes[i] = CallContract.SlotMode.CONST_BORROW;
+                candidates = w.calls.contracts.buildBabbleCallbackCandidates(rawType, argRefs[i]);
+                callbacks.add(
+                        new CallContract.CallbackClause(
+                                i,
+                                CallContract.CallbackInvocation.SYNCHRONOUS,
+                                true,
+                                null,
+                                CallContract.CallbackReturnSink.RETURNED,
+                                null));
             } else if ("from".equals(name)) {
                 hasFrom = true;
                 modes[i] = CallContract.SlotMode.CONST_BORROW;
@@ -473,7 +514,22 @@ final class CollectionEffectAnalyzer {
             if ("comparator".equals(name)) {
                 Capability c = w.capOf(argExprs[i]);
                 expectedCap = c.isMut() ? Capability.MUT_SHARED : Capability.CONST_SHARED;
+            } else if (hasListInit
+                    && "init".equals(name)
+                    && !ec.javaResolver.isDeeplyImmutable(rawType)
+                    && call.type() instanceof Type.JavaInstance ji) {
+                Capability elemCap =
+                        !ji.typeArgCapabilities().isEmpty()
+                                ? ji.typeArgCapabilities().get(0)
+                                : null;
+                expectedCap =
+                        elemCap != null && !elemCap.isUnique() ? elemCap : Capability.CONST_SHARED;
+                if (!ji.typeArguments().isEmpty()) {
+                    expectedType = ji.typeArguments().get(0);
+                }
             } else if (name == null
+                    && !listInitFn
+                    && !hasListInit
                     && !spec.isMap
                     && call.type() instanceof Type.JavaInstance ji
                     && !ji.typeArgCapabilities().isEmpty()) {
@@ -494,7 +550,12 @@ final class CollectionEffectAnalyzer {
                             expectedType,
                             candidates));
         }
-        if (hasCapacity || ((hasFrom || hasElements) && spec.throwsOnElements)) {
+        if (hasCapacity
+                && (!hasListInit
+                        || !EffectEscapeRules.isNonNegativeIntegerExpr(
+                                argExprs[0], w.effectiveType(argExprs[0])))) {
+            eff = stripNothrow(eff);
+        } else if ((hasFrom || hasElements) && spec.throwsOnElements) {
             eff = stripNothrow(eff);
         }
         if (!terminating) {
@@ -824,6 +885,7 @@ final class CollectionEffectAnalyzer {
                 || "copyOf".equals(name)
                 || "copyTo".equals(name)
                 || "equals".equals(name)
+                || "mismatch".equals(name)
                 || "hashCode".equals(name)
                 || "toString".equals(name)
                 || ArrayMemberTypes.isByteBinaryRead(name)
@@ -1022,7 +1084,7 @@ final class CollectionEffectAnalyzer {
                                 CallContract.ReturnRecipe.IMMUTABLE,
                                 true);
             }
-            case "equals" -> {
+            case "equals", "mismatch" -> {
                 CallContract.SlotMode[] pModes =
                         argExprs.length == 1
                                 ? new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW}

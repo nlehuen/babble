@@ -235,11 +235,8 @@ export def Camera = class (
         def width: int = this.imageWidth
         def rng = Rng.forRow(seed, j)
         def sumSquares = array of double (3 * width)
-        def errors = array of double (width)
+        def errors = array of double (width, init: math.INFINITY)
         def wanted = array of bool (width)
-        for i in 0..<width do (
-            errors.set(i, math.INFINITY)
-        )
         var pending: bool = true
         while pending do (
             pending = false
@@ -274,7 +271,6 @@ export def Camera = class (
         for k in 0..<(3 * width) do (
             colors.set(k, colors.get(k) / samples.get(k // 3))
         )
-        null
     )
 
     # Number of samples each pixel of scanline `j` takes: `samplesPerPixel` everywhere without
@@ -284,9 +280,7 @@ export def Camera = class (
         if this.isAdaptive() then (
             this.estimateRow(j, world, seed, array of double (3 * this.imageWidth), samples)
         ) else (
-            for i in 0..<this.imageWidth do (
-                samples.set(i, this.samplesPerPixel)
-            )
+            samples.fill(this.samplesPerPixel)
         )
         samples
     )
@@ -333,7 +327,6 @@ export def Camera = class (
             def c: Vec3 = this.renderPixel(i, j, world, rng)
             emit(i, j, color.toByte(c.x), color.toByte(c.y), color.toByte(c.z))
         )
-        null
     )
 
     # Renders one scanline deterministically into a fresh packed-RGB int array.

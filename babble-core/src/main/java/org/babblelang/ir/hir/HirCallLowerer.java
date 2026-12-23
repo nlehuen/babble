@@ -142,6 +142,10 @@ final class HirCallLowerer {
             if (colCopy != null) {
                 return colCopy;
             }
+            HirExpr listSlice = HirBulkCallLowerer.tryLowerListSlice(builder, sel, args, meta);
+            if (listSlice != null) {
+                return listSlice;
+            }
             HirExpr enumCall = tryLowerBuiltinEnumCall(sel, args, meta);
             if (enumCall != null) {
                 return enumCall;
@@ -200,6 +204,12 @@ final class HirCallLowerer {
                         callSite(line, calleeText, args),
                         meta);
             }
+            List<HirExpr> createArgs =
+                    arrCreate.kind() == LoweringTargets.ArrayCreationKind.FROM
+                                    && args.isEmpty()
+                                    && sel != null
+                            ? List.of(builder.lowerExpr(sel.receiver()))
+                            : lowerPositionalArgs(args, spreadAdapts);
             return new HirExpr.ArrayCreate(
                     arrCreate.kind(),
                     arrCreate.elemKind(),
@@ -207,7 +217,7 @@ final class HirCallLowerer {
                     compInternalName,
                     compIsJavaIface,
                     arrCreate.componentClass(),
-                    lowerPositionalArgs(args, spreadAdapts),
+                    createArgs,
                     meta);
         }
         LoweringTargets.ArrayOpTarget arrOp = builder.lowering.arrayOpTarget(nodeId);
@@ -235,6 +245,16 @@ final class HirCallLowerer {
 
         // 3. Core collection constructor
         if (call instanceof TypedExpr.CollectionNew cn) {
+            if (cn.spec() == org.babblelang.analysis.model.CoreCollectionSpec.LIST
+                    && args.size() == 2) {
+                if ("init".equals(args.get(1).namedParam())) {
+                    return HirBulkCallLowerer.lowerListFilled(builder, args, meta);
+                }
+                if (cn.initFn()) {
+                    return HirBulkCallLowerer.lowerListTabulate(
+                            builder, args, callSite(line, calleeText, args), meta);
+                }
+            }
             return new HirExpr.CoreCollectionCall(
                     cn.spec().kind(), lowerCallArgs(args, spreadAdapts), meta);
         }

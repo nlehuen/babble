@@ -11,7 +11,7 @@ export def rmsNorm of (D: dim) = fn (
     eps: float
 ): tensor of (float, D) -> (
     def sq = (x * x).mean().item()
-    def inv = float(1.0 / math.sqrt(double(sq) + double(eps)))
+    def inv = float(math.rsqrt(double(sq) + double(eps)))
     x * inv * (weight + 1.0f)
 )
 
@@ -22,7 +22,7 @@ export def rmsNormLlama of (D: dim) = fn (
     eps: float
 ): tensor of (float, D) -> (
     def sq = (x * x).mean().item()
-    def inv = float(1.0 / math.sqrt(double(sq) + double(eps)))
+    def inv = float(math.rsqrt(double(sq) + double(eps)))
     x * inv * weight
 )
 
@@ -105,7 +105,7 @@ export def gqaDecodeStep of (
     pos: int,
     slidingWindow: int
 ): tensor of (float, H, D) -> (
-    def scale = float(1.0 / math.sqrt(double(D)))
+    def scale = float(math.rsqrt(double(D)))
     def startPos = if slidingWindow > 0 and pos - slidingWindow + 1 > 0 then (
         pos - slidingWindow + 1
     ) else (0)

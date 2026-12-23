@@ -507,6 +507,13 @@ final class DispatchTargetDeriver {
             }
             kind = LoweringTargets.ArrayCreationKind.OF;
         }
+        LoweringTargets.ArrayCreationTarget target = buildArrayCreationTarget(kind, resultArr);
+        lowering.setArrayCreationTarget(an.nodeId(), target);
+        sink.onArrayCreationTarget(an.astOrigin(), target);
+    }
+
+    private LoweringTargets.ArrayCreationTarget buildArrayCreationTarget(
+            LoweringTargets.ArrayCreationKind kind, Type.Array resultArr) {
         PrimitiveKind elemKind = PrimitiveKind.of(resultArr.element());
         Class<?> componentClass = null;
         String babbleTypeId = null;
@@ -533,17 +540,14 @@ final class DispatchTargetDeriver {
             }
         }
 
-        LoweringTargets.ArrayCreationTarget target =
-                new LoweringTargets.ArrayCreationTarget(
-                        kind,
-                        elemKind,
-                        componentClass,
-                        babbleTypeId,
-                        babbleDisplayName,
-                        babbleConformIds,
-                        nestedDims);
-        lowering.setArrayCreationTarget(an.nodeId(), target);
-        sink.onArrayCreationTarget(an.astOrigin(), target);
+        return new LoweringTargets.ArrayCreationTarget(
+                kind,
+                elemKind,
+                componentClass,
+                babbleTypeId,
+                babbleDisplayName,
+                babbleConformIds,
+                nestedDims);
     }
 
     private void deriveNewBabble(TypedExpr.NewBabble nb) {
@@ -736,6 +740,17 @@ final class DispatchTargetDeriver {
     }
 
     private void deriveCallCollection(TypedExpr.CallCollection cc) {
+        if (!cc.safeNull()
+                && cc.receiverKind() == TypedExpr.CollectionReceiverKind.LIST
+                && "toArray".equals(cc.methodName())
+                && cc.args().isEmpty()
+                && cc.type() instanceof Type.Array resArr) {
+            LoweringTargets.ArrayCreationTarget target =
+                    buildArrayCreationTarget(LoweringTargets.ArrayCreationKind.FROM, resArr);
+            lowering.setArrayCreationTarget(cc.nodeId(), target);
+            sink.onArrayCreationTarget(cc.astOrigin(), target);
+            return;
+        }
         recordSpreadAdapts(cc.nodeId(), cc.astOrigin());
         if (cc.backingMethod() != null && cc.backingMethod().method() != null && !cc.safeNull()) {
             deriveJavaMethodCall(
@@ -750,6 +765,17 @@ final class DispatchTargetDeriver {
 
     private void deriveCallJava(TypedExpr.CallJava cj) {
         if (!cj.safeNull() && cj.hasReceiverSelector() && cj.receiver() != null) {
+            if ("toArray".equals(cj.member().name())
+                    && cj.args().isEmpty()
+                    && cj.type() instanceof Type.Array resArr
+                    && rawType(cj.receiver()) instanceof Type.JavaInstance ji
+                    && java.util.List.class.isAssignableFrom(ji.type())) {
+                LoweringTargets.ArrayCreationTarget target =
+                        buildArrayCreationTarget(LoweringTargets.ArrayCreationKind.FROM, resArr);
+                lowering.setArrayCreationTarget(cj.nodeId(), target);
+                sink.onArrayCreationTarget(cj.astOrigin(), target);
+                return;
+            }
             if (deriveArrayOp(
                             cj.nodeId(),
                             cj.astOrigin(),
@@ -1339,6 +1365,8 @@ final class DispatchTargetDeriver {
                             argc >= 1 && argc <= 4 ? LoweringTargets.ArrayOpKind.COPY_TO : null;
                     case "equals" ->
                             !hasNamed && argc == 1 ? LoweringTargets.ArrayOpKind.EQUALS : null;
+                    case "mismatch" ->
+                            !hasNamed && argc == 1 ? LoweringTargets.ArrayOpKind.MISMATCH : null;
                     case "hashCode" ->
                             !hasNamed && argc == 0 ? LoweringTargets.ArrayOpKind.HASH_CODE : null;
                     case "toString" ->

@@ -186,9 +186,7 @@ export def runInference = fn io (
                 logits = nc.runForwardStep(model, nextId, pos, state, true)
                 pos = pos + 1
             )
-            def outLogits = list of float ()
-            def vSz = logits.dim(0)
-            for i in 0..<vSz do (outLogits.add(logits.get(i)))
+            def outLogits = logits.toList()
             def genFrozen = freeze(generated)
             return InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(outLogits))
         )
@@ -214,11 +212,7 @@ export def runInference = fn io (
             pos = pos + 1
         )
 
-        def outLogits = list of float ()
-        def vSz = logits.dim(0)
-        for i in 0..<vSz do (
-            outLogits.add(logits.get(i))
-        )
+        def outLogits = logits.toList()
         def genFrozen = freeze(generated)
         InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(outLogits))
     ))

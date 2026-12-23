@@ -208,7 +208,7 @@ final class CollectionCallChecker {
         return null;
     }
 
-    private static boolean dependsOnTypeVar(Type t) {
+    static boolean dependsOnTypeVar(Type t) {
         return switch (t) {
             case Type.TypeVar ignored -> true;
             case Type.Array a -> dependsOnTypeVar(a.element());
@@ -673,6 +673,80 @@ final class CollectionCallChecker {
                 checker.subsumes(args.get(compIdx).expression(), compType, compPattern);
                 comparatorIsNull = compType == Type.NULL;
             }
+        } else if (spec == CoreCollectionSpec.LIST
+                && count == 2
+                && n0 == null
+                && "init".equals(n1)) {
+            Type lenType = checker.check(args.get(0).expression(), Type.INT);
+            checker.subsumes(args.get(0).expression(), lenType, Type.INT);
+            BabbleParser.ExpressionContext initExpr = args.get(1).expression();
+            Type initType = checker.check(initExpr, hint0);
+            if (explicitArgs != null) {
+                primaryType = explicitArgs.get(0);
+                checker.subsumes(initExpr, initType, primaryType);
+            } else if (hint0 != null
+                    && StaticScalarBounds.isAssignable(checker, initExpr, initType, hint0)) {
+                primaryType = hint0;
+                checker.coerce(initExpr, initType, primaryType);
+            } else {
+                if (TypeChecker.isUnresolved(initType)) {
+                    return Type.ERROR;
+                }
+                primaryType = Type.unrefined(initType);
+            }
+            Capability elemCap =
+                    resolvedCaps != null && resolvedCaps.size() == 1 ? resolvedCaps.get(0) : null;
+            if (elemCap != null && elemCap.isUnique() && !checker.isDeeplyImmutable(primaryType)) {
+                checker.warn(
+                        "Cannot initialize unique elements from a single init value: "
+                                + new Type.JavaInstance(
+                                        javaClass, List.of(primaryType), resolvedCaps),
+                        initExpr);
+                return Type.ERROR;
+            }
+        } else if (spec == CoreCollectionSpec.LIST
+                && count == 2
+                && n0 == null
+                && n1 == null
+                && isLambdaListInitCandidate(
+                        args.get(0).expression(), args.get(1).expression(), hint0)) {
+            BabbleParser.ExpressionContext arg0 = args.get(0).expression();
+            BabbleParser.ExpressionContext fnExpr = args.get(1).expression();
+            Type lenType = checker.check(arg0, explicitArgs != null ? Type.INT : null);
+            if (explicitArgs == null
+                    && !TypeChecker.isUnresolved(lenType)
+                    && !checker.algebra.assignable(lenType, Type.INT)) {
+                Type t1 = checker.check(fnExpr, hint0);
+                primaryType = finishTwoElementListLiteral(args, explicitArgs, hint0, lenType, t1);
+            } else {
+                checker.subsumes(arg0, lenType, Type.INT);
+                Type expectedFn =
+                        hint0 != null
+                                ? new Type.Function(
+                                        List.of(new Type.Parameter("i", Type.INT, false)), hint0)
+                                : new Type.Function(
+                                        List.of(new Type.Parameter("i", Type.INT, false)),
+                                        Type.NULLABLE_ANY);
+                Type fnType = checker.check(fnExpr, expectedFn);
+                if (TypeChecker.isUnresolved(fnType)) {
+                    return hint0 != null
+                            ? new Type.JavaInstance(javaClass, List.of(hint0))
+                            : Type.ERROR;
+                }
+                Type retType = extractArrayInitFnReturn(fnType, fnExpr);
+                if (retType == Type.ERROR) {
+                    return Type.ERROR;
+                }
+                if (explicitArgs != null) {
+                    primaryType = explicitArgs.get(0);
+                    checker.subsumes(fnExpr, retType, primaryType);
+                } else if (hint0 != null && checker.algebra.assignable(retType, hint0)) {
+                    primaryType = hint0;
+                } else {
+                    primaryType = Type.unrefined(retType);
+                }
+                checker.walk.listInitFnCalls.add(ctx);
+            }
         } else {
             for (int i = 0; i < count; i++) {
                 if (ScopeAnalysis.callParamName(args.get(i)) != null) {
@@ -682,16 +756,27 @@ final class CollectionCallChecker {
                     return Type.ERROR;
                 }
             }
-            Type[] resolved =
-                    isMap
-                            ? checkMapPositionalEntries(args, explicitArgs, hint0, hint1)
-                            : checkSeqPositionalElements(args, explicitArgs, hint0);
-            if (resolved == null) {
-                return Type.ERROR;
+            if (spec == CoreCollectionSpec.LIST && count == 2 && !hintAllowsFunction(hint0)) {
+                Type tabulateElem = tryCheckNonLambdaListTabulate(args, explicitArgs, hint0, ctx);
+                if (tabulateElem != null) {
+                    if (tabulateElem == Type.ERROR) {
+                        return Type.ERROR;
+                    }
+                    primaryType = tabulateElem;
+                }
             }
-            primaryType = resolved[0];
-            secondaryType = isMap ? resolved[1] : null;
-            CollectionLookupChecker.checkDuplicateFactoryConstants(checker, spec, args);
+            if (primaryType == null) {
+                Type[] resolved =
+                        isMap
+                                ? checkMapPositionalEntries(args, explicitArgs, hint0, hint1)
+                                : checkSeqPositionalElements(args, explicitArgs, hint0);
+                if (resolved == null) {
+                    return Type.ERROR;
+                }
+                primaryType = resolved[0];
+                secondaryType = isMap ? resolved[1] : null;
+                CollectionLookupChecker.checkDuplicateFactoryConstants(checker, spec, args);
+            }
         }
 
         if (isSorted
@@ -708,6 +793,172 @@ final class CollectionCallChecker {
         return resolvedCaps != null && resolvedCaps.size() == resArgs.size()
                 ? new Type.JavaInstance(javaClass, resArgs, resolvedCaps)
                 : new Type.JavaInstance(javaClass, resArgs);
+    }
+
+    private static boolean hintAllowsFunction(Type hint) {
+        if (hint == null) {
+            return false;
+        }
+        Type base = Type.withoutNull(hint);
+        if (base instanceof Type.Function || base instanceof Type.Overloaded) {
+            return true;
+        }
+        if (base instanceof Type.Union u) {
+            for (Type m : u.members()) {
+                if (hintAllowsFunction(m)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static BabbleParser.NonOrExprContext unwrapNonOr(BabbleParser.ExpressionContext expr) {
+        BabbleParser.ExpressionContext cur = expr;
+        while (cur instanceof BabbleParser.ValueExpressionContext ve) {
+            BabbleParser.NonOrExprContext inner = ve.nonOrExpr();
+            if (inner instanceof BabbleParser.BlockExpressionContext be
+                    && be.block().expression().size() == 1) {
+                cur = be.block().expression(0);
+                continue;
+            }
+            return inner;
+        }
+        return null;
+    }
+
+    private static boolean isLambdaListInitCandidate(
+            BabbleParser.ExpressionContext arg0, BabbleParser.ExpressionContext arg1, Type hint0) {
+        if (hintAllowsFunction(hint0)) {
+            return false;
+        }
+        if (unwrapNonOr(arg0) instanceof BabbleParser.FunctionLiteralContext) {
+            return false;
+        }
+        BabbleParser.NonOrExprContext inner = unwrapNonOr(arg1);
+        if (!(inner instanceof BabbleParser.FunctionLiteralContext flc)) {
+            return false;
+        }
+        List<BabbleParser.FnParamContext> params = flc.fnParameters().fnParam();
+        if (params.isEmpty()) {
+            return false;
+        }
+        int required = 0;
+        for (int i = 0; i < params.size(); i++) {
+            BabbleParser.FnParamContext p = params.get(i);
+            if (p.rest != null) {
+                return i == 0;
+            }
+            if (p.defaultValue == null) {
+                required++;
+            }
+        }
+        return required <= 1;
+    }
+
+    private Type tryExtractInitFnReturnSilent(Type fnType) {
+        if (fnType instanceof Type.Function f) {
+            if (f.typeParameters().isEmpty()
+                    && f.parameters().size() == 1
+                    && !f.parameters().get(0).rest()
+                    && checker.algebra.assignable(Type.INT, f.parameters().get(0).type())) {
+                return f.result();
+            }
+        } else if (fnType instanceof Type.Overloaded ov) {
+            for (Type.Function f : ov.alternatives()) {
+                if (f.typeParameters().isEmpty()
+                        && f.parameters().size() == 1
+                        && !f.parameters().get(0).rest()
+                        && checker.algebra.assignable(Type.INT, f.parameters().get(0).type())) {
+                    return f.result();
+                }
+            }
+        }
+        return null;
+    }
+
+    private Type tryCheckNonLambdaListTabulate(
+            List<BabbleParser.CallParameterContext> args,
+            List<Type> explicitArgs,
+            Type hint0,
+            BabbleParser.CallContext ctx) {
+        BabbleParser.ExpressionContext arg0 = args.get(0).expression();
+        BabbleParser.ExpressionContext arg1 = args.get(1).expression();
+        // Fast skip when arg1 is obviously a scalar/string/null literal.
+        BabbleParser.NonOrExprContext inner1 = unwrapNonOr(arg1);
+        if (inner1 instanceof BabbleParser.IntegerContext
+                || inner1 instanceof BabbleParser.LongLiteralContext
+                || inner1 instanceof BabbleParser.FloatLiteralContext
+                || inner1 instanceof BabbleParser.DoubleContext
+                || inner1 instanceof BabbleParser.Float16LiteralContext
+                || inner1 instanceof BabbleParser.Bfloat16LiteralContext
+                || inner1 instanceof BabbleParser.StringContext
+                || inner1 instanceof BabbleParser.CharLiteralContext
+                || inner1 instanceof BabbleParser.BooleanContext
+                || inner1 instanceof BabbleParser.NullContext) {
+            return null;
+        }
+        Type t0 = checker.check(arg0, hint0);
+        Type t1 = checker.check(arg1, hint0);
+        Type retType = tryExtractInitFnReturnSilent(t1);
+        if (retType != null) {
+            // Re-check integer literal arg0 as int if hint0 narrowed/widened it (e.g. list of byte
+            // (4, f)).
+            if (unwrapNonOr(arg0) instanceof BabbleParser.IntegerContext
+                    && Type.unrefined(t0) != Type.INT) {
+                t0 = checker.check(arg0, Type.INT);
+            }
+            if (checker.algebra.assignable(t0, Type.INT)) {
+                checker.subsumes(arg0, t0, Type.INT);
+                Type elem;
+                if (explicitArgs != null) {
+                    elem = explicitArgs.get(0);
+                    checker.subsumes(arg1, retType, elem);
+                } else if (hint0 != null && checker.algebra.assignable(retType, hint0)) {
+                    elem = hint0;
+                } else {
+                    elem = Type.unrefined(retType);
+                }
+                checker.walk.listInitFnCalls.add(ctx);
+                return elem;
+            }
+        }
+        // Not a tabulate call: finish positional 2-element list checking without re-checking args.
+        return finishTwoElementListLiteral(args, explicitArgs, hint0, t0, t1);
+    }
+
+    private Type finishTwoElementListLiteral(
+            List<BabbleParser.CallParameterContext> args,
+            List<Type> explicitArgs,
+            Type hint0,
+            Type t0,
+            Type t1) {
+        BabbleParser.ExpressionContext arg0 = args.get(0).expression();
+        BabbleParser.ExpressionContext arg1 = args.get(1).expression();
+        List<BabbleParser.ExpressionContext> exprs = List.of(arg0, arg1);
+        List<Type> actuals = List.of(t0, t1);
+        Type elemType;
+        if (explicitArgs != null) {
+            elemType = explicitArgs.get(0);
+            checker.subsumes(arg0, t0, elemType);
+            checker.subsumes(arg1, t1, elemType);
+        } else if (hint0 != null
+                && Type.containsBoundedScalar(hint0)
+                && allAssignable(exprs, actuals, hint0)) {
+            elemType = hint0;
+            checker.coerce(arg0, t0, elemType);
+            checker.coerce(arg1, t1, elemType);
+        } else {
+            elemType = checker.algebra.join(Type.unrefined(t0), Type.unrefined(t1));
+            if (elemType == null) {
+                return Type.ERROR;
+            }
+            checker.coerce(arg0, t0, elemType);
+            checker.coerce(arg1, t1, elemType);
+        }
+        CollectionLookupChecker.checkDuplicateFactoryConstants(
+                checker, CoreCollectionSpec.LIST, args);
+        return elemType;
     }
 
     private Type[] checkSeqPositionalElements(

@@ -72,6 +72,8 @@ final class TypingPass {
             new IdentityHashMap<>();
     final Map<BabbleParser.DefRecordPatternContext, DefDestructureTyper.RecordDestructureInfo>
             defRecordInfos = new IdentityHashMap<>();
+    final Set<ParserRuleContext> listInitFnCalls =
+            Collections.newSetFromMap(new IdentityHashMap<>());
     TypeEnv env = TypeEnv.EMPTY;
 
     /** Canonical AST-free {@link TypedProgramTree} emitted at the end of this pass. */
