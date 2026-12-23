@@ -2,6 +2,7 @@
 
 #@ keep-sorted:on
 axiom org.babblelang.runtime.jvm.BFloat16: class notnull immutable (
+    #@ keep-sorted:on
     def byteValue: fn nothrow (): byte
     def compareTo: fn nothrow (other: org.babblelang.runtime.jvm.BFloat16!): int
     def doubleValue: fn nothrow (): double
@@ -15,6 +16,7 @@ axiom org.babblelang.runtime.jvm.BFloat16: class notnull immutable (
     def rawBits: fn nothrow (): short
     def shortValue: fn nothrow (): short
     def toString: fn nothrow (): string!
+    #@ keep-sorted:off
 ) static (
     def fromBits: fn nothrow (bits: short): org.babblelang.runtime.jvm.BFloat16!
     def fromDouble: fn nothrow (value: double): org.babblelang.runtime.jvm.BFloat16!
@@ -44,6 +46,7 @@ axiom org.babblelang.runtime.jvm.CharRange: class notnull immutable (
 )
 
 axiom org.babblelang.runtime.jvm.ComparableRange of T: class notnull immutable (
+    #@ keep-sorted:on
     def contains: fn (value: any?): bool
     def end: fn nothrow (): T
     def equals: fn (obj: any?): bool
@@ -52,11 +55,13 @@ axiom org.babblelang.runtime.jvm.ComparableRange of T: class notnull immutable (
     def isEmpty: fn (): bool
     def start: fn nothrow (): T
     def toString: fn (): string!
+    #@ keep-sorted:off
 ) static (
     def new: fn fresh (start: shared T, end: shared T, inclusive: bool)
 )
 
 axiom org.babblelang.runtime.jvm.DoubleRange of T: class notnull immutable (
+    #@ keep-sorted:on
     def contains: fn nothrow (value: any?): bool
     def containsDouble: fn nothrow (value: double): bool
     def end: fn nothrow (): T
@@ -69,6 +74,7 @@ axiom org.babblelang.runtime.jvm.DoubleRange of T: class notnull immutable (
     def start: fn nothrow (): T
     def startDouble: fn nothrow (): double
     def toString: fn nothrow (): string!
+    #@ keep-sorted:off
 ) static (
     def ofDouble: fn nothrow fresh (start: double, end: double, inclusive: bool): org.babblelang.runtime.jvm.DoubleRange! of java.lang.Double!
     def ofFloat: fn nothrow fresh (start: float, end: float, inclusive: bool): org.babblelang.runtime.jvm.DoubleRange! of java.lang.Float!
@@ -98,6 +104,7 @@ axiom org.babblelang.runtime.jvm.EnumRange of T: class notnull immutable (
 )
 
 axiom org.babblelang.runtime.jvm.Float16: class notnull immutable (
+    #@ keep-sorted:on
     def byteValue: fn nothrow (): byte
     def compareTo: fn nothrow (other: org.babblelang.runtime.jvm.Float16!): int
     def doubleValue: fn nothrow (): double
@@ -111,6 +118,7 @@ axiom org.babblelang.runtime.jvm.Float16: class notnull immutable (
     def rawBits: fn nothrow (): short
     def shortValue: fn nothrow (): short
     def toString: fn nothrow (): string!
+    #@ keep-sorted:off
 ) static (
     def fromBits: fn nothrow (bits: short): org.babblelang.runtime.jvm.Float16!
     def fromDouble: fn nothrow (value: double): org.babblelang.runtime.jvm.Float16!
@@ -167,6 +175,7 @@ axiom org.babblelang.runtime.jvm.LongRange: class notnull immutable (
 )
 
 axiom org.babblelang.runtime.jvm.ParallelSupport: class notnull immutable static (
+    #@ keep-sorted:on
     def fillArray: fn of T threadsafe calling f (dst: mut any!, f: java.util.function.IntFunction! of T, threads: int, chunkSize: int): void
     def fillList: fn of T threadsafe calling f (dst: mut list! of T, f: java.util.function.IntFunction! of T, threads: int, chunkSize: int): void
     def filterArray: fn of T threadsafe fresh calling pred (arr: any!, pred: java.util.function.Predicate! of T, threads: int, chunkSize: int): list! of T
@@ -196,14 +205,17 @@ axiom org.babblelang.runtime.jvm.ParallelSupport: class notnull immutable static
     def reduceListDirect: fn of T threadsafe calling combine (xs: list! of T, seed: T, combine: java.util.function.BiFunction! of (T, T, T), threads: int, chunkSize: int): T
     def reduceRange: fn of R threadsafe calling (mapper, combine) (start: int, end: int, seed: R, mapper: java.util.function.IntFunction! of R, combine: java.util.function.BiFunction! of (R, R, R), threads: int, chunkSize: int): R
     def reduceRangeDirect: fn threadsafe calling combine (start: int, end: int, seed: int, combine: java.util.function.BiFunction! of (java.lang.Integer!, java.lang.Integer!, java.lang.Integer!), threads: int, chunkSize: int): java.lang.Integer!
+    #@ keep-sorted:off
 )
 
 axiom org.babblelang.runtime.jvm.Range of T: class notnull immutable (
+    #@ keep-sorted:on
     def contains: fn (value: any?): bool
     def end: fn nothrow (): T
     def inclusive: fn nothrow (): bool
     def isEmpty: fn nothrow (): bool
     def start: fn nothrow (): T
+    #@ keep-sorted:off
 ) static (
     def lastCharElement: fn nothrow (start: char, end: char, inclusive: bool, step: int): char
     def lastIntElement: fn nothrow (start: int, end: int, inclusive: bool, step: int): int

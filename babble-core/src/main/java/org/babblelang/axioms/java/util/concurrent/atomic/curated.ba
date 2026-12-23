@@ -2,16 +2,19 @@
 
 #@ keep-sorted:on
 axiom java.util.concurrent.atomic.AtomicBoolean: class notnull send sync (
+    #@ keep-sorted:on
     def compareAndSet: fn mut nothrow threadsafe (expectedValue: bool, newValue: bool): bool
     def get: fn volatile nothrow threadsafe (): bool
     def getAndSet: fn mut nothrow threadsafe (newValue: bool): bool
     def set: fn mut nothrow threadsafe (newValue: bool): void
+    #@ keep-sorted:off
 ) static (
     def new: fn nothrow fresh ()
     def new: fn nothrow fresh (initialValue: bool)
 )
 
 axiom java.util.concurrent.atomic.AtomicInteger: class notnull send sync (
+    #@ keep-sorted:on
     def addAndGet: fn mut nothrow threadsafe (delta: int): int
     def compareAndSet: fn mut nothrow threadsafe (expectedValue: int, newValue: int): bool
     def decrementAndGet: fn mut nothrow threadsafe (): int
@@ -22,12 +25,14 @@ axiom java.util.concurrent.atomic.AtomicInteger: class notnull send sync (
     def getAndSet: fn mut nothrow threadsafe (newValue: int): int
     def incrementAndGet: fn mut nothrow threadsafe (): int
     def set: fn mut nothrow threadsafe (newValue: int): void
+    #@ keep-sorted:off
 ) static (
     def new: fn nothrow fresh ()
     def new: fn nothrow fresh (initialValue: int)
 )
 
 axiom java.util.concurrent.atomic.AtomicLong: class notnull send sync (
+    #@ keep-sorted:on
     def addAndGet: fn mut nothrow threadsafe (delta: long): long
     def compareAndSet: fn mut nothrow threadsafe (expectedValue: long, newValue: long): bool
     def decrementAndGet: fn mut nothrow threadsafe (): long
@@ -38,16 +43,19 @@ axiom java.util.concurrent.atomic.AtomicLong: class notnull send sync (
     def getAndSet: fn mut nothrow threadsafe (newValue: long): long
     def incrementAndGet: fn mut nothrow threadsafe (): long
     def set: fn mut nothrow threadsafe (newValue: long): void
+    #@ keep-sorted:off
 ) static (
     def new: fn nothrow fresh ()
     def new: fn nothrow fresh (initialValue: long)
 )
 
 axiom java.util.concurrent.atomic.AtomicReference of V: class notnull send sync (
+    #@ keep-sorted:on
     def compareAndSet: fn mut nothrow threadsafe (expectedValue: shared V, newValue: shared V): bool
     def get: fn volatile nothrow threadsafe (): V?
     def getAndSet: fn mut nothrow threadsafe (newValue: shared V): V?
     def set: fn mut nothrow threadsafe (newValue: shared V): void
+    #@ keep-sorted:off
 ) static (
     def new: fn nothrow fresh ()
     def new: fn nothrow fresh (initialValue: shared V)

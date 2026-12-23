@@ -47,23 +47,25 @@ def tokenDisplay = fn (t: Token): string -> (
 
 def friendlyKind = fn (k: tok.TokenKind): string -> (
     match k
-        case tok.TokenKind.TK_EOF then ("end of input")
-        case tok.TokenKind.TK_NL then ("newline")
-        case tok.TokenKind.TK_ID then ("identifier")
-        case tok.TokenKind.TK_LPAREN then ("'('")
-        case tok.TokenKind.TK_RPAREN then ("')'")
+        #@ keep-sorted:on
+        case tok.TokenKind.TK_ARROW then ("'->'")
+        case tok.TokenKind.TK_ASSIGN then ("'='")
         case tok.TokenKind.TK_COLON then ("':'")
         case tok.TokenKind.TK_COMMA then ("','")
-        case tok.TokenKind.TK_ASSIGN then ("'='")
-        case tok.TokenKind.TK_ARROW then ("'->'")
-        case tok.TokenKind.TK_THEN then ("'then'")
-        case tok.TokenKind.TK_DO then ("'do'")
-        case tok.TokenKind.TK_ELSE then ("'else'")
-        case tok.TokenKind.TK_OTHERWISE then ("'otherwise'")
-        case tok.TokenKind.TK_IN then ("'in'")
         case tok.TokenKind.TK_DEF then ("'def'")
-        case tok.TokenKind.TK_FN then ("'fn'")
+        case tok.TokenKind.TK_DO then ("'do'")
         case tok.TokenKind.TK_ELLIPSIS then ("'...'")
+        case tok.TokenKind.TK_ELSE then ("'else'")
+        case tok.TokenKind.TK_EOF then ("end of input")
+        case tok.TokenKind.TK_FN then ("'fn'")
+        case tok.TokenKind.TK_ID then ("identifier")
+        case tok.TokenKind.TK_IN then ("'in'")
+        case tok.TokenKind.TK_LPAREN then ("'('")
+        case tok.TokenKind.TK_NL then ("newline")
+        case tok.TokenKind.TK_OTHERWISE then ("'otherwise'")
+        case tok.TokenKind.TK_RPAREN then ("')'")
+        case tok.TokenKind.TK_THEN then ("'then'")
+        #@ keep-sorted:off
         else ("token")
 )
 

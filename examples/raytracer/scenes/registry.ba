@@ -20,12 +20,14 @@ export def SceneId = enum of string (
 ) static (
     def parse = fn (name: string): SceneId? -> (
         match name
-            case "weekend" then (SceneId.COVER)
-            case "spheres" then (SceneId.THREE_SPHERES)
+            #@ keep-sorted:on
             case "cornell" then (SceneId.CORNELL_BOX)
             case "cube" then (SceneId.SDF_CUBE)
             case "sculpture" then (SceneId.SDF_SCULPTURE)
+            case "spheres" then (SceneId.THREE_SPHERES)
             case "terrain" or "fractal" then (SceneId.FRACTAL_TERRAIN)
+            case "weekend" then (SceneId.COVER)
+            #@ keep-sorted:off
             else (SceneId.fromValue(name))
     )
 )
@@ -63,6 +65,14 @@ def buildFixed = fn (
     gridRadius: int
 ): Scene -> (
     match sceneId
+        #@ keep-sorted:on
+        case SceneId.CORNELL_BOX then (
+            cornellBox.build(
+                imageWidth: orDefault(imageWidth, 400),
+                samplesPerPixel: orDefault(samplesPerPixel, 64),
+                maxDepth: orDefault(maxDepth, 10)
+            )
+        )
         case SceneId.COVER then (
             weekendCover.build(
                 imageWidth: orDefault(imageWidth, 400),
@@ -71,25 +81,11 @@ def buildFixed = fn (
                 gridRadius: gridRadius
             )
         )
-        case SceneId.THREE_SPHERES then (
-            threeSpheres.build(
+        case SceneId.FRACTAL_TERRAIN then (
+            fractalTerrain.build(
                 imageWidth: orDefault(imageWidth, 400),
-                samplesPerPixel: orDefault(samplesPerPixel, 20),
-                maxDepth: orDefault(maxDepth, 12)
-            )
-        )
-        case SceneId.TRICERATOPS then (
-            triceratops.build(
-                imageWidth: orDefault(imageWidth, 400),
-                samplesPerPixel: orDefault(samplesPerPixel, 16),
-                maxDepth: orDefault(maxDepth, 5)
-            )
-        )
-        case SceneId.CORNELL_BOX then (
-            cornellBox.build(
-                imageWidth: orDefault(imageWidth, 400),
-                samplesPerPixel: orDefault(samplesPerPixel, 64),
-                maxDepth: orDefault(maxDepth, 10)
+                samplesPerPixel: orDefault(samplesPerPixel, 48),
+                maxDepth: orDefault(maxDepth, 8)
             )
         )
         case SceneId.SDF_CUBE then (
@@ -106,11 +102,19 @@ def buildFixed = fn (
                 maxDepth: orDefault(maxDepth, 10)
             )
         )
-        case SceneId.FRACTAL_TERRAIN then (
-            fractalTerrain.build(
+        case SceneId.THREE_SPHERES then (
+            threeSpheres.build(
                 imageWidth: orDefault(imageWidth, 400),
-                samplesPerPixel: orDefault(samplesPerPixel, 48),
-                maxDepth: orDefault(maxDepth, 8)
+                samplesPerPixel: orDefault(samplesPerPixel, 20),
+                maxDepth: orDefault(maxDepth, 12)
             )
         )
+        case SceneId.TRICERATOPS then (
+            triceratops.build(
+                imageWidth: orDefault(imageWidth, 400),
+                samplesPerPixel: orDefault(samplesPerPixel, 16),
+                maxDepth: orDefault(maxDepth, 5)
+            )
+        )
+    #@ keep-sorted:off
 )

@@ -3,17 +3,19 @@
 def core = import("./internal/sys_core.ba")
 def text = import("std/text")
 
-axiom wasm.babble_sys.os_name: fn io (): string!
-axiom wasm.babble_sys.home_dir: fn io (): string?
+#@ keep-sorted:on
 axiom wasm.babble_sys.arch_name: fn io (): string!
+axiom wasm.babble_sys.arg_at: fn io (i: int): string!
+axiom wasm.babble_sys.args_count: fn io (): int
 axiom wasm.babble_sys.cpu_count: fn io (): int
 axiom wasm.babble_sys.env_get: fn io (name: string!): string?
 axiom wasm.babble_sys.env_keys: fn io (): string!
-axiom wasm.babble_sys.args_count: fn io (): int
-axiom wasm.babble_sys.arg_at: fn io (i: int): string!
-axiom wasm.babble_sys.proc_exit: fn io (code: int): void
+axiom wasm.babble_sys.home_dir: fn io (): string?
+axiom wasm.babble_sys.os_name: fn io (): string!
 axiom wasm.babble_sys.proc_exec: fn io (cmdJson: string!): string!
+axiom wasm.babble_sys.proc_exit: fn io (code: int): void
 axiom wasm.babble_sys.secure_random_bytes: fn io (n: int): mut unique array of byte
+#@ keep-sorted:off
 
 export def SysErrorKind = core.SysErrorKind
 export def SysError = core.SysError

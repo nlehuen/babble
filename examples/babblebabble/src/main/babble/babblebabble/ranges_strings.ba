@@ -362,69 +362,15 @@ export def makeRangeIterator = fn io (r: shared vals.RangeVal, hook: shared Call
 
 export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args: shared list of Val, hook: shared CallHook?): shared Val -> (
     match name
-        case "isEmpty" then (vals.boolVal(rangeIsEmpty(r, hook)))
+        #@ keep-sorted:on
         case "contains" then (
             if args.size() != 1 then (vals.runtimeError("contains() takes 1 argument"))
             vals.boolVal(rangeContains(r, args.get(0), hook))
         )
-        case "step" then (
-            if args.size() != 1 then (vals.runtimeError("step() takes 1 argument"))
-            def arg = args.get(0)
-            match r.rangeKind
-                case vals.RangeKind.INT or vals.RangeKind.CHAR or vals.RangeKind.ENUM then (
-                    def st = ops.asInt(arg)
-                    if st <= 0 then (vals.runtimeError("Range step must be positive: " + string(st)))
-                    vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.IntVal(st), r.reversed)
-                )
-                case vals.RangeKind.LONG then (
-                    def st = ops.asLong(arg)
-                    if st <= 0L then (vals.runtimeError("Range step must be positive: " + string(st)))
-                    vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.LongVal(st), r.reversed)
-                )
-                case vals.RangeKind.DOUBLE or vals.RangeKind.COMPARABLE then (
-                    vals.runtimeError("step() is not supported on this range")
-                )
-        )
-        case "reversed" then (
-            vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, r.stepVal, not r.reversed)
-        )
-        case "start" then (r.startVal)
         case "end" then (r.endVal)
-        case "inclusive" then (vals.boolVal(r.inclusive))
-        case "size" then (
-            if rangeIsEmpty(r, hook) then (return vals.IntVal(0))
-            match r.rangeKind
-                case vals.RangeKind.INT then (
-                    def s = long(ops.asInt(r.startVal))
-                    def e = long(ops.asInt(r.endVal))
-                    def last = if r.inclusive then (e) else (e - 1L)
-                    def st = long(ops.asInt(r.stepVal))
-                    vals.IntVal(int(((last - s) // st) + 1L))
-                )
-                case vals.RangeKind.CHAR then (
-                    def s = int((r.startVal as vals.CharVal).v)
-                    def e = int((r.endVal as vals.CharVal).v)
-                    def last = if r.inclusive then (e) else (e - 1)
-                    def st = ops.asInt(r.stepVal)
-                    vals.IntVal(((last - s) // st) + 1)
-                )
-                case vals.RangeKind.ENUM then (
-                    def s = ops.asInt(vals.instGetField(r.startVal as vals.InstanceVal, 1))
-                    def e = ops.asInt(vals.instGetField(r.endVal as vals.InstanceVal, 1))
-                    def last = if r.inclusive then (e) else (e - 1)
-                    def st = ops.asInt(r.stepVal)
-                    vals.IntVal(((last - s) // st) + 1)
-                )
-                case vals.RangeKind.LONG then (
-                    def s = ops.asLong(r.startVal)
-                    def e = ops.asLong(r.endVal)
-                    def last = if r.inclusive then (e) else (e - 1L)
-                    def st = ops.asLong(r.stepVal)
-                    vals.LongVal(((last - s) // st) + 1L)
-                )
-                case vals.RangeKind.DOUBLE or vals.RangeKind.COMPARABLE then (
-                    vals.runtimeError("size() is not supported on this range")
-                )
+        case "equals" then (
+            if args.size() != 1 then (vals.runtimeError("equals() takes 1 argument"))
+            vals.boolVal(ops.valEqual(r, args.get(0), hook))
         )
         case "first" then (
             if rangeIsEmpty(r, hook) then (vals.runtimeError("Range is empty"))
@@ -461,6 +407,10 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
                 )
                 case vals.RangeKind.DOUBLE or vals.RangeKind.COMPARABLE then (r.endVal)
         )
+        case "hashCode" then (vals.IntVal(ops.valHash(r, hook)))
+        case "inclusive" then (vals.boolVal(r.inclusive))
+        case "isEmpty" then (vals.boolVal(rangeIsEmpty(r, hook)))
+        case "iterator" then (vals.IteratorVal(makeRangeIterator(r, hook)))
         case "last" then (
             if rangeIsEmpty(r, hook) then (vals.runtimeError("Range is empty"))
             if r.reversed then (return r.startVal)
@@ -496,13 +446,65 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
                 )
                 case vals.RangeKind.DOUBLE or vals.RangeKind.COMPARABLE then (r.endVal)
         )
-        case "iterator" then (vals.IteratorVal(makeRangeIterator(r, hook)))
-        case "equals" then (
-            if args.size() != 1 then (vals.runtimeError("equals() takes 1 argument"))
-            vals.boolVal(ops.valEqual(r, args.get(0), hook))
+        case "reversed" then (
+            vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, r.stepVal, not r.reversed)
         )
-        case "hashCode" then (vals.IntVal(ops.valHash(r, hook)))
+        case "size" then (
+            if rangeIsEmpty(r, hook) then (return vals.IntVal(0))
+            match r.rangeKind
+                case vals.RangeKind.INT then (
+                    def s = long(ops.asInt(r.startVal))
+                    def e = long(ops.asInt(r.endVal))
+                    def last = if r.inclusive then (e) else (e - 1L)
+                    def st = long(ops.asInt(r.stepVal))
+                    vals.IntVal(int(((last - s) // st) + 1L))
+                )
+                case vals.RangeKind.CHAR then (
+                    def s = int((r.startVal as vals.CharVal).v)
+                    def e = int((r.endVal as vals.CharVal).v)
+                    def last = if r.inclusive then (e) else (e - 1)
+                    def st = ops.asInt(r.stepVal)
+                    vals.IntVal(((last - s) // st) + 1)
+                )
+                case vals.RangeKind.ENUM then (
+                    def s = ops.asInt(vals.instGetField(r.startVal as vals.InstanceVal, 1))
+                    def e = ops.asInt(vals.instGetField(r.endVal as vals.InstanceVal, 1))
+                    def last = if r.inclusive then (e) else (e - 1)
+                    def st = ops.asInt(r.stepVal)
+                    vals.IntVal(((last - s) // st) + 1)
+                )
+                case vals.RangeKind.LONG then (
+                    def s = ops.asLong(r.startVal)
+                    def e = ops.asLong(r.endVal)
+                    def last = if r.inclusive then (e) else (e - 1L)
+                    def st = ops.asLong(r.stepVal)
+                    vals.LongVal(((last - s) // st) + 1L)
+                )
+                case vals.RangeKind.DOUBLE or vals.RangeKind.COMPARABLE then (
+                    vals.runtimeError("size() is not supported on this range")
+                )
+        )
+        case "start" then (r.startVal)
+        case "step" then (
+            if args.size() != 1 then (vals.runtimeError("step() takes 1 argument"))
+            def arg = args.get(0)
+            match r.rangeKind
+                case vals.RangeKind.INT or vals.RangeKind.CHAR or vals.RangeKind.ENUM then (
+                    def st = ops.asInt(arg)
+                    if st <= 0 then (vals.runtimeError("Range step must be positive: " + string(st)))
+                    vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.IntVal(st), r.reversed)
+                )
+                case vals.RangeKind.LONG then (
+                    def st = ops.asLong(arg)
+                    if st <= 0L then (vals.runtimeError("Range step must be positive: " + string(st)))
+                    vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.LongVal(st), r.reversed)
+                )
+                case vals.RangeKind.DOUBLE or vals.RangeKind.COMPARABLE then (
+                    vals.runtimeError("step() is not supported on this range")
+                )
+        )
         case "toString" then (vals.StringVal(ops.formatVal(r, hook)))
+        #@ keep-sorted:off
         else (vals.runtimeError("No such member: " + name + " on range"))
 )
 
@@ -510,26 +512,30 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
 
 export def evalStringMethod = fn io (s: string, name: string, args: shared list of Val, hook: shared CallHook?): shared Val -> (
     match name
-        case "length" then (vals.IntVal(s.length()))
-        case "isEmpty" then (vals.boolVal(s.isEmpty()))
-        case "isBlank" then (vals.boolVal(s.isBlank()))
+        #@ keep-sorted:on
         case "charAt" then (
             def idx = ops.asInt(args.get(0))
             if idx < 0 or idx >= s.length() then (vals.runtimeError("String index out of range: " + string(idx)))
             vals.CharVal(s.charAt(idx))
         )
-        case "substring" then (
-            def start = ops.asInt(args.get(0))
-            if args.size() == 1 then (
-                if start < 0 or start > s.length() then (vals.runtimeError("String index out of range: " + string(start)))
-                return vals.StringVal(s.substring(start))
-            )
-            def stop = ops.asInt(args.get(1))
-            if start < 0 or stop > s.length() or start > stop then (
-                vals.runtimeError("String index out of range: " + string(start) + ".." + string(stop))
-            )
-            vals.StringVal(s.substring(start, stop))
+        case "compareTo" then (vals.IntVal(s.compareTo((args.get(0) as vals.StringVal).v)))
+        case "compareToIgnoreCase" then (
+            vals.IntVal(s.toLowerCase().compareTo((args.get(0) as vals.StringVal).v.toLowerCase()))
         )
+        case "concat" then (
+            vals.StringVal(s + (args.get(0) as vals.StringVal).v)
+        )
+        case "contains" then (
+            def sub = ops.formatVal(args.get(0), hook)
+            vals.boolVal(s.contains(sub))
+        )
+        case "endsWith" then (
+            def suffix = (args.get(0) as vals.StringVal).v
+            vals.boolVal(s.endsWith(suffix))
+        )
+        case "equals" then (vals.boolVal(ops.valEqual(vals.StringVal(s), args.get(0), hook)))
+        case "equalsIgnoreCase" then (vals.boolVal(s.equalsIgnoreCase((args.get(0) as vals.StringVal).v)))
+        case "hashCode" then (vals.IntVal(ops.valHash(vals.StringVal(s), hook)))
         case "indexOf" then (
             def needle = args.get(0)
             if needle is vals.CharVal then (
@@ -543,6 +549,8 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
             )
             vals.IntVal(s.indexOf(sub))
         )
+        case "isBlank" then (vals.boolVal(s.isBlank()))
+        case "isEmpty" then (vals.boolVal(s.isEmpty()))
         case "lastIndexOf" then (
             def needle = args.get(0)
             def sub = if needle is vals.CharVal then (string(needle.v)) else ((needle as vals.StringVal).v)
@@ -551,46 +559,11 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
             )
             vals.IntVal(s.lastIndexOf(sub))
         )
-        case "contains" then (
-            def sub = ops.formatVal(args.get(0), hook)
-            vals.boolVal(s.contains(sub))
-        )
-        case "startsWith" then (
-            def prefix = (args.get(0) as vals.StringVal).v
-            if args.size() >= 2 then (
-                return vals.boolVal(s.startsWith(prefix, ops.asInt(args.get(1))))
-            )
-            vals.boolVal(s.startsWith(prefix))
-        )
-        case "endsWith" then (
-            def suffix = (args.get(0) as vals.StringVal).v
-            vals.boolVal(s.endsWith(suffix))
-        )
-        case "toLowerCase" then (vals.StringVal(s.toLowerCase()))
-        case "toUpperCase" then (vals.StringVal(s.toUpperCase()))
-        case "trim" then (vals.StringVal(s.trim()))
-        case "strip" then (vals.StringVal(s.strip()))
-        case "stripLeading" then (
-            var start = 0
-            while start < s.length() and s.charAt(start) <= ' ' do (
-                start += 1
-            )
-            vals.StringVal(s.substring(start))
-        )
-        case "stripTrailing" then (
-            var stop = s.length()
-            while stop > 0 and s.charAt(stop - 1) <= ' ' do (
-                stop -= 1
-            )
-            vals.StringVal(s.substring(0, stop))
-        )
+        case "length" then (vals.IntVal(s.length()))
         case "repeat" then (
             def count = ops.asInt(args.get(0))
             if count < 0 then (vals.runtimeError("count is negative: " + string(count)))
             vals.StringVal(s.repeat(count))
-        )
-        case "concat" then (
-            vals.StringVal(s + (args.get(0) as vals.StringVal).v)
         )
         case "replace" then (
             def a0 = args.get(0)
@@ -608,6 +581,40 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
             )
             vals.newArrayVal("string", null, 0, items)
         )
+        case "startsWith" then (
+            def prefix = (args.get(0) as vals.StringVal).v
+            if args.size() >= 2 then (
+                return vals.boolVal(s.startsWith(prefix, ops.asInt(args.get(1))))
+            )
+            vals.boolVal(s.startsWith(prefix))
+        )
+        case "strip" then (vals.StringVal(s.strip()))
+        case "stripLeading" then (
+            var start = 0
+            while start < s.length() and s.charAt(start) <= ' ' do (
+                start += 1
+            )
+            vals.StringVal(s.substring(start))
+        )
+        case "stripTrailing" then (
+            var stop = s.length()
+            while stop > 0 and s.charAt(stop - 1) <= ' ' do (
+                stop -= 1
+            )
+            vals.StringVal(s.substring(0, stop))
+        )
+        case "substring" then (
+            def start = ops.asInt(args.get(0))
+            if args.size() == 1 then (
+                if start < 0 or start > s.length() then (vals.runtimeError("String index out of range: " + string(start)))
+                return vals.StringVal(s.substring(start))
+            )
+            def stop = ops.asInt(args.get(1))
+            if start < 0 or stop > s.length() or start > stop then (
+                vals.runtimeError("String index out of range: " + string(start) + ".." + string(stop))
+            )
+            vals.StringVal(s.substring(start, stop))
+        )
         case "toCharArray" then (
             def items = list of Val ()
             var i = 0
@@ -617,14 +624,11 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
             )
             vals.newArrayVal("char", null, 0, items)
         )
-        case "compareTo" then (vals.IntVal(s.compareTo((args.get(0) as vals.StringVal).v)))
-        case "compareToIgnoreCase" then (
-            vals.IntVal(s.toLowerCase().compareTo((args.get(0) as vals.StringVal).v.toLowerCase()))
-        )
-        case "equalsIgnoreCase" then (vals.boolVal(s.equalsIgnoreCase((args.get(0) as vals.StringVal).v)))
-        case "equals" then (vals.boolVal(ops.valEqual(vals.StringVal(s), args.get(0), hook)))
-        case "hashCode" then (vals.IntVal(ops.valHash(vals.StringVal(s), hook)))
+        case "toLowerCase" then (vals.StringVal(s.toLowerCase()))
         case "toString" then (vals.StringVal(s))
+        case "toUpperCase" then (vals.StringVal(s.toUpperCase()))
+        case "trim" then (vals.StringVal(s.trim()))
+        #@ keep-sorted:off
         else (vals.runtimeError("No such member: " + name + " on string"))
 )
 
@@ -632,16 +636,18 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
 
 export def evalScalarMethod = fn io (v: shared Val, name: string, args: shared list of Val, hook: shared CallHook?): shared Val -> (
     match name
+        #@ keep-sorted:on
+        case "compareTo" then (vals.IntVal(ops.valCompare(v, args.get(0), hook)))
+        case "equals" then (vals.boolVal(ops.valEqual(v, args.get(0), hook)))
+        case "hashCode" then (vals.IntVal(ops.valHash(v, hook)))
+        case "toString" then (vals.StringVal(ops.formatVal(v, hook)))
         case "toUnsignedInt" then (
             if v is vals.ByteVal then (vals.intVal(v.v.toUnsignedInt())) else if v is vals.ShortVal then (vals.intVal(v.v.toUnsignedInt())) else (vals.runtimeError("No such member: toUnsignedInt on " + ops.describeVal(v)))
         )
         case "toUnsignedLong" then (
             if v is vals.IntVal then (vals.LongVal(v.v.toUnsignedLong())) else (vals.runtimeError("No such member: toUnsignedLong on " + ops.describeVal(v)))
         )
-        case "equals" then (vals.boolVal(ops.valEqual(v, args.get(0), hook)))
-        case "hashCode" then (vals.IntVal(ops.valHash(v, hook)))
-        case "toString" then (vals.StringVal(ops.formatVal(v, hook)))
-        case "compareTo" then (vals.IntVal(ops.valCompare(v, args.get(0), hook)))
+        #@ keep-sorted:off
         else (vals.runtimeError("No such member: " + name + " on " + ops.describeVal(v)))
 )
 

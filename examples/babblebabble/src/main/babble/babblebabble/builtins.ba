@@ -209,9 +209,48 @@ def StringCopyValueOfImpl = class () implements vals.NativeFn (
 def MathIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
     def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
-            case "sqrt" then (vals.DoubleVal(math.sqrt(ops.asDouble(args.get(0)))))
-            case "floor" then (vals.DoubleVal(math.floor(ops.asDouble(args.get(0)))))
+            #@ keep-sorted:on
+            case "abs" then (
+                def a0 = args.get(0)
+                if a0 is vals.IntVal or a0 is vals.ByteVal or a0 is vals.ShortVal then (
+                    return vals.IntVal(math.abs(ops.asInt(a0)))
+                )
+                if a0 is vals.LongVal then (return vals.LongVal(math.abs(a0.v)))
+                if a0 is vals.FloatVal then (return vals.FloatVal(math.abs(a0.v)))
+                vals.DoubleVal(math.abs(ops.asDouble(a0)))
+            )
             case "ceil" then (vals.DoubleVal(math.ceil(ops.asDouble(args.get(0)))))
+            case "copySign" then (
+                def a = args.get(0)
+                def b = args.get(1)
+                if a is vals.FloatVal and b is vals.FloatVal then (
+                    return vals.FloatVal(math.copySign(a.v, b.v))
+                )
+                vals.DoubleVal(math.copySign(ops.asDouble(a), ops.asDouble(b)))
+            )
+            case "floor" then (vals.DoubleVal(math.floor(ops.asDouble(args.get(0)))))
+            case "max" then (
+                def a = args.get(0)
+                def b = args.get(1)
+                def ra = ops.numericRank(a)!
+                def rb = ops.numericRank(b)!
+                def mr = if ra > rb then (ra) else (rb)
+                if mr <= ops.NumericRank.INT then (return vals.IntVal(math.max(ops.asInt(a), ops.asInt(b))))
+                if mr == ops.NumericRank.LONG then (return vals.LongVal(math.max(ops.asLong(a), ops.asLong(b))))
+                if mr == ops.NumericRank.FLOAT then (return vals.FloatVal(math.max(ops.asFloat(a), ops.asFloat(b))))
+                vals.DoubleVal(math.max(ops.asDouble(a), ops.asDouble(b)))
+            )
+            case "min" then (
+                def a = args.get(0)
+                def b = args.get(1)
+                def ra = ops.numericRank(a)!
+                def rb = ops.numericRank(b)!
+                def mr = if ra > rb then (ra) else (rb)
+                if mr <= ops.NumericRank.INT then (return vals.IntVal(math.min(ops.asInt(a), ops.asInt(b))))
+                if mr == ops.NumericRank.LONG then (return vals.LongVal(math.min(ops.asLong(a), ops.asLong(b))))
+                if mr == ops.NumericRank.FLOAT then (return vals.FloatVal(math.min(ops.asFloat(a), ops.asFloat(b))))
+                vals.DoubleVal(math.min(ops.asDouble(a), ops.asDouble(b)))
+            )
             case "rint" then (
                 def x = ops.asDouble(args.get(0))
                 if math.isNaN(x) or math.isInfinite(x) or x == 0.0 then (return vals.DoubleVal(x))
@@ -228,45 +267,8 @@ def MathIntrinsicImpl = class (private def op: string) implements vals.NativeFn 
                 if a0 is vals.FloatVal then (return vals.IntVal(math.round(a0.v)))
                 vals.LongVal(math.round(ops.asDouble(a0)))
             )
-            case "abs" then (
-                def a0 = args.get(0)
-                if a0 is vals.IntVal or a0 is vals.ByteVal or a0 is vals.ShortVal then (
-                    return vals.IntVal(math.abs(ops.asInt(a0)))
-                )
-                if a0 is vals.LongVal then (return vals.LongVal(math.abs(a0.v)))
-                if a0 is vals.FloatVal then (return vals.FloatVal(math.abs(a0.v)))
-                vals.DoubleVal(math.abs(ops.asDouble(a0)))
-            )
-            case "min" then (
-                def a = args.get(0)
-                def b = args.get(1)
-                def ra = ops.numericRank(a)!
-                def rb = ops.numericRank(b)!
-                def mr = if ra > rb then (ra) else (rb)
-                if mr <= ops.NumericRank.INT then (return vals.IntVal(math.min(ops.asInt(a), ops.asInt(b))))
-                if mr == ops.NumericRank.LONG then (return vals.LongVal(math.min(ops.asLong(a), ops.asLong(b))))
-                if mr == ops.NumericRank.FLOAT then (return vals.FloatVal(math.min(ops.asFloat(a), ops.asFloat(b))))
-                vals.DoubleVal(math.min(ops.asDouble(a), ops.asDouble(b)))
-            )
-            case "max" then (
-                def a = args.get(0)
-                def b = args.get(1)
-                def ra = ops.numericRank(a)!
-                def rb = ops.numericRank(b)!
-                def mr = if ra > rb then (ra) else (rb)
-                if mr <= ops.NumericRank.INT then (return vals.IntVal(math.max(ops.asInt(a), ops.asInt(b))))
-                if mr == ops.NumericRank.LONG then (return vals.LongVal(math.max(ops.asLong(a), ops.asLong(b))))
-                if mr == ops.NumericRank.FLOAT then (return vals.FloatVal(math.max(ops.asFloat(a), ops.asFloat(b))))
-                vals.DoubleVal(math.max(ops.asDouble(a), ops.asDouble(b)))
-            )
-            case "copySign" then (
-                def a = args.get(0)
-                def b = args.get(1)
-                if a is vals.FloatVal and b is vals.FloatVal then (
-                    return vals.FloatVal(math.copySign(a.v, b.v))
-                )
-                vals.DoubleVal(math.copySign(ops.asDouble(a), ops.asDouble(b)))
-            )
+            case "sqrt" then (vals.DoubleVal(math.sqrt(ops.asDouble(args.get(0)))))
+            #@ keep-sorted:off
             else (vals.runtimeError("Unsupported Math intrinsic: " + this.op))
     )
 )
@@ -274,12 +276,14 @@ def MathIntrinsicImpl = class (private def op: string) implements vals.NativeFn 
 def FloatIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
     def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
+            #@ keep-sorted:on
             case "floatToIntBits" then (vals.IntVal(math.floatToBits(ops.asFloat(args.get(0)))))
             case "floatToRawIntBits" then (vals.IntVal(math.floatToRawBits(ops.asFloat(args.get(0)))))
             case "intBitsToFloat" then (vals.FloatVal(math.bitsToFloat(ops.asInt(args.get(0)))))
-            case "isNaN" then (vals.boolVal(math.isNaN(ops.asFloat(args.get(0)))))
-            case "isInfinite" then (vals.boolVal(math.isInfinite(ops.asFloat(args.get(0)))))
             case "isFinite" then (vals.boolVal(math.isFinite(ops.asFloat(args.get(0)))))
+            case "isInfinite" then (vals.boolVal(math.isInfinite(ops.asFloat(args.get(0)))))
+            case "isNaN" then (vals.boolVal(math.isNaN(ops.asFloat(args.get(0)))))
+            #@ keep-sorted:off
             else (vals.runtimeError("Unsupported Float intrinsic: " + this.op))
     )
 )
@@ -287,12 +291,14 @@ def FloatIntrinsicImpl = class (private def op: string) implements vals.NativeFn
 def DoubleIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
     def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
+            #@ keep-sorted:on
             case "doubleToLongBits" then (vals.LongVal(math.doubleToBits(ops.asDouble(args.get(0)))))
             case "doubleToRawLongBits" then (vals.LongVal(math.doubleToRawBits(ops.asDouble(args.get(0)))))
-            case "longBitsToDouble" then (vals.DoubleVal(math.bitsToDouble(ops.asLong(args.get(0)))))
-            case "isNaN" then (vals.boolVal(math.isNaN(ops.asDouble(args.get(0)))))
-            case "isInfinite" then (vals.boolVal(math.isInfinite(ops.asDouble(args.get(0)))))
             case "isFinite" then (vals.boolVal(math.isFinite(ops.asDouble(args.get(0)))))
+            case "isInfinite" then (vals.boolVal(math.isInfinite(ops.asDouble(args.get(0)))))
+            case "isNaN" then (vals.boolVal(math.isNaN(ops.asDouble(args.get(0)))))
+            case "longBitsToDouble" then (vals.DoubleVal(math.bitsToDouble(ops.asLong(args.get(0)))))
+            #@ keep-sorted:off
             else (vals.runtimeError("Unsupported Double intrinsic: " + this.op))
     )
 )
@@ -300,11 +306,13 @@ def DoubleIntrinsicImpl = class (private def op: string) implements vals.NativeF
 def IntBitIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
     def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
+            #@ keep-sorted:on
+            case "bitCount" then (vals.IntVal(math.bitCount(ops.asInt(args.get(0)))))
             case "numberOfLeadingZeros" then (vals.IntVal(math.leadingZeros(ops.asInt(args.get(0)))))
             case "numberOfTrailingZeros" then (vals.IntVal(math.trailingZeros(ops.asInt(args.get(0)))))
-            case "bitCount" then (vals.IntVal(math.bitCount(ops.asInt(args.get(0)))))
             case "rotateLeft" then (vals.IntVal(math.rotateLeft(ops.asInt(args.get(0)), ops.asInt(args.get(1)))))
             case "rotateRight" then (vals.IntVal(math.rotateRight(ops.asInt(args.get(0)), ops.asInt(args.get(1)))))
+            #@ keep-sorted:off
             else (vals.runtimeError("Unsupported Integer intrinsic: " + this.op))
     )
 )
@@ -312,11 +320,13 @@ def IntBitIntrinsicImpl = class (private def op: string) implements vals.NativeF
 def LongBitIntrinsicImpl = class (private def op: string) implements vals.NativeFn (
     def call = fn shared io (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         match this.op
+            #@ keep-sorted:on
+            case "bitCount" then (vals.IntVal(math.bitCount(ops.asLong(args.get(0)))))
             case "numberOfLeadingZeros" then (vals.IntVal(math.leadingZeros(ops.asLong(args.get(0)))))
             case "numberOfTrailingZeros" then (vals.IntVal(math.trailingZeros(ops.asLong(args.get(0)))))
-            case "bitCount" then (vals.IntVal(math.bitCount(ops.asLong(args.get(0)))))
             case "rotateLeft" then (vals.LongVal(math.rotateLeft(ops.asLong(args.get(0)), ops.asInt(args.get(1)))))
             case "rotateRight" then (vals.LongVal(math.rotateRight(ops.asLong(args.get(0)), ops.asInt(args.get(1)))))
+            #@ keep-sorted:off
             else (vals.runtimeError("Unsupported Long intrinsic: " + this.op))
     )
 )
@@ -495,13 +505,15 @@ export def createGlobalEnv = fn io (
 
 export def evalExceptionMethod = fn io (ex: shared vals.ExceptionVal, name: string, hook: shared CallHook?): shared Val -> (
     match name
-        case "getMessage" then (vals.StringVal(ex.message))
+        #@ keep-sorted:on
         case "getCause" then (ex.cause otherwise vals.NULL_VAL)
+        case "getMessage" then (vals.StringVal(ex.message))
         case "getSuppressed" then (
             def items = list of Val ()
             for s in ex.suppressed do (items.add(s))
             vals.newArrayVal("exception", null, 0, items)
         )
         case "toString" then (vals.StringVal(ex.message))
+        #@ keep-sorted:off
         else (vals.runtimeError("No such member: " + name + " on exception"))
 )

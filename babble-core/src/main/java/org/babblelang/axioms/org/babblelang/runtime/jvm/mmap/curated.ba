@@ -2,6 +2,7 @@
 
 #@ keep-sorted:on
 axiom org.babblelang.runtime.jvm.mmap.FfmMappedRegion: class notnull (
+    #@ keep-sorted:on
     def close: fn io (): void
     def getByte: fn (offset: long): byte
     def getBytes: fn (offset: long, dst: mut (array of byte)!, dstOffset: int, len: int): void
@@ -16,11 +17,13 @@ axiom org.babblelang.runtime.jvm.mmap.FfmMappedRegion: class notnull (
     def size: fn nothrow nonneg (): long
     def slice: fn fresh (offset: long, length: long): org.babblelang.runtime.jvm.mmap.MappedRegion!
     def unload: fn io (): void
+    #@ keep-sorted:off
 ) static (
     def openRead: fn io (path: java.nio.file.Path!): org.babblelang.runtime.jvm.mmap.FfmMappedRegion!
 )
 
 axiom org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion: class notnull immutable (
+    #@ keep-sorted:on
     def getByte: fn (offset: long): byte
     def getBytes: fn (offset: long, dst: mut (array of byte)!, dstOffset: int, len: int): void
     def getDoubleLE: fn (offset: long): double
@@ -30,16 +33,19 @@ axiom org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion: class notnull immuta
     def getShortLE: fn (offset: long): short
     def size: fn nothrow nonneg (): long
     def slice: fn fresh (offset: long, length: long): org.babblelang.runtime.jvm.mmap.MappedRegion!
+    #@ keep-sorted:off
 ) static (
     def new: fn fresh (data: (array of byte)!)
     def new: fn fresh (data: (array of byte)!, baseOffset: int, length: int)
 )
 
 axiom org.babblelang.runtime.jvm.mmap.MappedFile: class notnull (
+    #@ keep-sorted:on
     def close: fn io (): void
     def isClosed: fn volatile nothrow (): bool
     def load: fn io (): void
     def unload: fn io (): void
+    #@ keep-sorted:off
 )
 
 axiom org.babblelang.runtime.jvm.mmap.MappedFiles: class notnull (
@@ -50,6 +56,7 @@ axiom org.babblelang.runtime.jvm.mmap.MappedFiles: class notnull (
 )
 
 axiom org.babblelang.runtime.jvm.mmap.MappedRegion: class notnull (
+    #@ keep-sorted:on
     def getByte: fn (offset: long): byte
     def getBytes: fn (offset: long, dst: mut (array of byte)!, dstOffset: int, len: int): void
     def getDoubleLE: fn (offset: long): double
@@ -60,6 +67,7 @@ axiom org.babblelang.runtime.jvm.mmap.MappedRegion: class notnull (
     def nativeSegment: fn (): java.lang.foreign.MemorySegment?
     def size: fn nothrow (): long
     def slice: fn fresh (offset: long, length: long): org.babblelang.runtime.jvm.mmap.MappedRegion!
+    #@ keep-sorted:off
 )
 
 axiom org.babblelang.runtime.jvm.mmap.MappedRegionProvider: class notnull (

@@ -1,6 +1,7 @@
 # Curated axioms for java.util.concurrent (BIP043-I2)
 
 axiom java.util.concurrent.ConcurrentHashMap of (K, V): class notnull unordered send sync (
+    #@ keep-sorted:on
     def clear: fn mut threadsafe (): void
     def containsKey: fn volatile threadsafe (key: any!): bool
     def get: fn volatile threadsafe (key: any!): V?
@@ -9,6 +10,7 @@ axiom java.util.concurrent.ConcurrentHashMap of (K, V): class notnull unordered 
     def putIfAbsent: fn mut threadsafe (key: shared K!, value: shared V!): V?
     def remove: fn mut threadsafe (key: any!): V?
     def size: fn volatile threadsafe nonneg (): int
+    #@ keep-sorted:off
 ) static (
     def new: fn fresh ()
     def new: fn fresh (initialCapacity: int)
@@ -19,11 +21,13 @@ axiom java.util.concurrent.ConcurrentHashMap.KeySetView of (K, V): class unorder
 )
 
 axiom java.util.concurrent.CopyOnWriteArrayList of E: class notnull send sync (
+    #@ keep-sorted:on
     def add: fn mut threadsafe (e: shared E): bool
     def clear: fn mut threadsafe (): void
     def get: fn volatile threadsafe (index: int): E
     def isEmpty: fn volatile threadsafe (): bool
     def size: fn volatile threadsafe nonneg (): int
+    #@ keep-sorted:off
 ) static (
     def new: fn fresh ()
 )

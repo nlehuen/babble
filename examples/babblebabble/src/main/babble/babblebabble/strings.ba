@@ -256,33 +256,27 @@ export def translateEscapes = fn (body: string, multiline: bool): string -> (
         )
         def next = body.charAt(i)
         match next
-            case 'b' then (out.appendChar('\b'))
-            case 't' then (out.appendChar('\t'))
-            case 'n' then (out.appendChar('\n'))
-            case 'f' then (out.appendChar('\f'))
-            case 'r' then (out.appendChar('\r'))
+            #@ keep-sorted:on
             case '"' then (out.appendChar('"'))
+            case '0' then (out.appendChar('\0'))
             case '\'' then (out.appendChar('\''))
             case '\\' then (out.appendChar('\\'))
-            case '0' then (out.appendChar('\0'))
+            case '\n' then (
+                if not multiline then (
+                    throw exception("Unknown escape sequence: \\newline")
+                )
+            )
+            case 'b' then (out.appendChar('\b'))
+            case 'f' then (out.appendChar('\f'))
+            case 'n' then (out.appendChar('\n'))
+            case 'r' then (out.appendChar('\r'))
             case 's' then (
                 if not multiline then (
                     throw exception("Unknown escape sequence: \\s")
                 )
                 out.appendChar(' ')
             )
-            case '\n' then (
-                if not multiline then (
-                    throw exception("Unknown escape sequence: \\newline")
-                )
-            )
-            case 'x' then (
-                if i + 2 >= len then (
-                    throw exception("Unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2))
-                )
-                out.appendChar(parseHex2(body, i + 1))
-                i += 2
-            )
+            case 't' then (out.appendChar('\t'))
             case 'u' then (
                 if i + 1 < len and body.charAt(i + 1) == '{' then (
                     def closeBrace = body.indexOf("}", i + 2)
@@ -318,6 +312,14 @@ export def translateEscapes = fn (body: string, multiline: bool): string -> (
                     i += 4
                 )
             )
+            case 'x' then (
+                if i + 2 >= len then (
+                    throw exception("Unknown escape sequence: \\x" + hexSnippet(body, i + 1, 2))
+                )
+                out.appendChar(parseHex2(body, i + 1))
+                i += 2
+            )
+            #@ keep-sorted:off
             else (
                 throw exception("Unknown escape sequence: \\" + string(next))
             )

@@ -4,25 +4,27 @@
 def core = import("./internal/io_core.ba")
 def text = import("std/text")
 
-axiom wasm.babble_io.fs_read_bytes: fn io (path: string!): mut unique (array of byte)?
-axiom wasm.babble_io.fs_last_error: fn io (): string!
-axiom wasm.babble_io.fs_write_bytes: fn io (path: string!, data: array of byte, append: int): string!
+#@ keep-sorted:on
 axiom wasm.babble_io.fs_exists: fn io (path: string!): int
-axiom wasm.babble_io.fs_is_file: fn io (path: string!): int
 axiom wasm.babble_io.fs_is_dir: fn io (path: string!): int
+axiom wasm.babble_io.fs_is_file: fn io (path: string!): int
+axiom wasm.babble_io.fs_last_error: fn io (): string!
 axiom wasm.babble_io.fs_list_dir: fn io (path: string!): string!
 axiom wasm.babble_io.fs_mkdirs: fn io (path: string!): string!
+axiom wasm.babble_io.fs_read_bytes: fn io (path: string!): mut unique (array of byte)?
 axiom wasm.babble_io.fs_remove: fn io (path: string!): int
 axiom wasm.babble_io.fs_rename: fn io (from: string!, to: string!): string!
 axiom wasm.babble_io.fs_stat: fn io (path: string!): string!
-axiom wasm.babble_io.mmap_open: fn io (path: string!): int
-axiom wasm.babble_io.mmap_size: fn io (handle: int): long
-axiom wasm.babble_io.mmap_read_into: fn io (handle: int, offset: long, dst: mut array of byte, dstOffset: int, len: int): int
+axiom wasm.babble_io.fs_write_bytes: fn io (path: string!, data: array of byte, append: int): string!
 axiom wasm.babble_io.mmap_close: fn io (handle: int): void
-axiom wasm.babble_io.write_stdout: fn io (s: string!): void
-axiom wasm.babble_io.write_stderr: fn io (s: string!): void
-axiom wasm.babble_io.write_raw_stdout: fn io (buf: array of byte, offset: int, len: int): void
+axiom wasm.babble_io.mmap_open: fn io (path: string!): int
+axiom wasm.babble_io.mmap_read_into: fn io (handle: int, offset: long, dst: mut array of byte, dstOffset: int, len: int): int
+axiom wasm.babble_io.mmap_size: fn io (handle: int): long
 axiom wasm.babble_io.write_raw_stderr: fn io (buf: array of byte, offset: int, len: int): void
+axiom wasm.babble_io.write_raw_stdout: fn io (buf: array of byte, offset: int, len: int): void
+axiom wasm.babble_io.write_stderr: fn io (s: string!): void
+axiom wasm.babble_io.write_stdout: fn io (s: string!): void
+#@ keep-sorted:off
 
 export def IoErrorKind = core.IoErrorKind
 export def IoError = core.IoError
