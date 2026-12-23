@@ -309,3 +309,122 @@ error[E0301]: Function bad violates pure guarantee (performs I/O or external mut
  3 | | )
    | |^
 ```
+
+## array.mismatch across double, float16, and bfloat16
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+def da = array.of(1.0, 2.0)
+def db = array.of(1.0, 3.0)
+def h1 = array.of(1.0f16, 2.0f16)
+def h2 = array.of(1.0f16, 2.0f16, 3.0f16)
+def b1 = array.of(1.0bf16, 2.0bf16)
+def b2 = array.of(1.0bf16, 4.0bf16)
+assert(da.mismatch(db) == 1 and da.mismatch(da) == -1)
+assert(h1.mismatch(h2) == 2 and b1.mismatch(b2) == 1)
+println("ok")
+```
+
+```stdout
+ok
+```
+
+## slice.mismatch across float and identity
+
+```babble
+# skip interpreter-lean: unsupported: 'slice'
+def sf = array.of(1.0f, 2.0f).asSlice()
+assert(sf.mismatch(sf) == -1 and sf.mismatch(array.of(1.0f, 3.0f).asSlice()) == 1)
+println("ok")
+```
+
+```stdout
+ok
+```
+
+## slice.mismatch across short, char, and bool
+
+```babble
+# skip interpreter-lean: unsupported: 'slice'
+def ss = array.of(short(1), short(2)).asSlice()
+def sc = array.of('a', 'b').asSlice()
+def sz = array.of(true, false).asSlice()
+assert(ss.mismatch(array.of(short(1), short(9)).asSlice()) == 1)
+assert(sc.mismatch(array.of('a', 'z').asSlice()) == 1)
+assert(sz.mismatch(array.of(true, true).asSlice()) == 1)
+println("ok")
+```
+
+```stdout
+ok
+```
+
+## Inline helper functions with array.mismatch and slice.mismatch
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+def arrDiff = fn (a: array of int, b: array of int): int -> (a.mismatch(b))
+def slDiff = fn (a: slice of int, b: slice of int): int -> (a.mismatch(b))
+def a = array.of(1, 2, 3)
+def b = array.of(1, 9, 3)
+var sum = 0
+for _ in 0..<2 do (
+    sum += arrDiff(a, b) + slDiff(a.asSlice(), b.asSlice())
+)
+println(sum)
+```
+
+```stdout
+4
+```
+
+## Bound methods for mismatch, toUnsignedLong, and list.slice
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+# skip wasm: not portable: bound core method value
+def da = array.of(1.0, 2.0)
+def db = array.of(1.0, 3.0)
+def sf = array.of(1.0f, 2.0f).asSlice()
+def fm = da.mismatch
+def bm = sf.mismatch
+def ufn = (-1).toUnsignedLong
+def sfn = list(10, 20, 30, 40).slice
+println(fm(db), "|", fm(da), "|", bm(array.of(1.0f, 3.0f).asSlice()), "|", ufn(), "|", sfn(1, 3), "|", sfn(2))
+```
+
+```stdout
+1|-1|1|4294967295|[20, 30]|[30, 40]
+```
+
+## list(len, init:) and list(len, fn) with target-type hints and unannotated lambda
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def bounded: list of int(0..10) = list(3, init: 5)
+def hinted: list of int = list(4, fn (i) -> (i * 2))
+def f = fn (i: int): int -> (i + 1)
+def hintedFn: list of int = list(3, f)
+def nonFn: list of int = list(3, 7)
+println(bounded, "|", hinted, "|", hintedFn, "|", nonFn)
+```
+
+```stdout
+[5, 5, 5]|[0, 2, 4, 6]|[1, 2, 3]|[3, 7]
+```
+
+## list(len, fn) rejects callback with non-int parameter
+
+```babble
+# skip babblebabble: expects a front-end error
+# skip interpreter-lean: expects a compile-time diagnostic
+def bad = list of int (3, fn (s: string): int -> (1))
+```
+
+```diagnostic
+error[E0220]: Type error: array initializer parameter must accept int, got string
+  --> <input>:1:27
+   |
+ 1 | def bad = list of int (3, fn (s: string): int -> (1))
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
