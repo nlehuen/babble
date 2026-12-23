@@ -12,6 +12,8 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <babble.version>1.0-SNAPSHOT</babble.version>
         <babble.opt>2</babble.opt>
+        <skipTests>false</skipTests>
+        <doom.testArgs></doom.testArgs>
     </properties>
 
     <repositories>
@@ -72,6 +74,29 @@
                             <mainScript>selftest.ba</mainScript>
                             <outputFile>${project.build.directory}/doom-selftest.wasm</outputFile>
                             <wasmTarget>wasm-js</wasmTarget>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.7.0</version>
+                <executions>
+                    <execution>
+                        <id>run-doom-tests</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${skipTests}</skip>
+                            <executable>node</executable>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                            <arguments>
+                                <argument>tests/run_tests.mjs</argument>
+                                <argument>${doom.testArgs}</argument>
+                            </arguments>
                         </configuration>
                     </execution>
                 </executions>

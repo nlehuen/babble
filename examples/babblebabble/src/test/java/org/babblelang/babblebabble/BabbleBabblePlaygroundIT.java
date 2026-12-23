@@ -266,7 +266,21 @@ public class BabbleBabblePlaygroundIT {
                     'packaged real doom launcher run',
                     () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
                   );
+                  // Clicking Stop during Doom WAD fetch / launch must halt Doom cleanly without hijacking subsequent presets
                   els.stopBtn.dispatch('click');
+                  assert.equal(els.stopBtn.disabled, true);
+                  assert.equal(els.runBtn.disabled, false);
+
+                  els.preset.value = 'hello';
+                  els.preset.dispatch('change');
+                  els.runBtn.dispatch('click');
+                  await waitFor(
+                    () => !els.runBtn.disabled,
+                    'packaged hello run after stopping doom',
+                    () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
+                  );
+                  assert.equal(els.canvas.hidden, true);
+                  assert.ok(els.output.textContent.includes('=> 80'), els.output.textContent);
                 })()
                   .then(() => process.exit(0))
                   .catch((err) => {

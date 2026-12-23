@@ -1338,14 +1338,11 @@ run_job_cmd() {
                 if [[ -n "${BABBLE_CI_M2:-}" ]]; then
                     doom_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
                 fi
-                "${doom_mvn[@]}" package
                 if [[ "${SKIP_WASM}" -eq 0 ]]; then
-                    local node_args=()
-                    if node --experimental-wasm-exnref -e "" >/dev/null 2>&1; then
-                        node_args+=(--experimental-wasm-exnref)
-                    fi
-                    node "${node_args[@]}" examples/doom/target/doom-selftest.mjs
+                    "${doom_mvn[@]}" verify
                     node src/tools/smoke_browser_pages.mjs --doom examples/doom
+                else
+                    "${doom_mvn[@]}" package
                 fi
             ) >"${log}" 2>&1 || rc=$?
             ;;

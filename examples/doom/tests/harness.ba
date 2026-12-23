@@ -1,0 +1,308 @@
+# Reusable pure-Babble unit/integration test harness for examples/doom (BIP080).
+# Supports suite grouping, --filter, --list, --verbose, --dump-ppm, typed assertions,
+# deterministic FNV-1a framebuffer checksums, and a recording HostPlatform mock.
+
+def io = import("std/io")
+def math = import("std/math")
+def tables = import("../math/tables.ba")
+def game = import("../ui/game.ba")
+
+export def PlayedSfxRecord = record (
+    sfxId: int,
+    volume: int,
+    pan: int
+)
+
+export def UploadedSfxRecord = record (
+    sfxId: int,
+    sampleRate: int,
+    length: int
+)
+
+export def RecordingPlatform = class () implements game.HostPlatform (
+    var presentedFrames: int = 0
+    var lastWidth: int = 0
+    var lastHeight: int = 0
+    def uploaded: mut list of UploadedSfxRecord = list()
+    def played: mut list of PlayedSfxRecord = list()
+    private def slots: mut map of (int, array of byte) = map()
+
+    def presentFrame = fn mut shared io (pixels: array of byte, palette: array of byte, width: int, height: int): void -> (
+        this.presentedFrames += 1
+        this.lastWidth = width
+        this.lastHeight = height
+        null
+    )
+
+    def uploadSfx = fn mut shared io (sfxId: int, sampleRate: int, pcm: array of byte): void -> (
+        this.uploaded.add(UploadedSfxRecord(sfxId, sampleRate, pcm.size()))
+        null
+    )
+
+    def playSfx = fn mut shared io (sfxId: int, volume: int, pan: int): void -> (
+        this.played.add(PlayedSfxRecord(sfxId, volume, pan))
+        null
+    )
+
+    def saveSlot = fn mut shared io (slot: int, label: string, payload: array of byte): int -> (
+        def copy = array of byte (payload.size())
+        var i = 0
+        while i < payload.size() do (
+            copy.set(i, payload.get(i))
+            i += 1
+        )
+        this.slots.put(slot, freeze(copy))
+        1
+    )
+
+    def loadSlot = fn mut shared io (slot: int): mut unique (array of byte)? -> (
+        def found = this.slots.get(slot)
+        if found == null then (return null)
+        def src = found
+        def copy = array of byte (src.size())
+        var i = 0
+        while i < src.size() do (
+            copy.set(i, src.get(i))
+            i += 1
+        )
+        copy
+    )
+
+    def setRawSlot = fn mut (slot: int, payload: shared array of byte): void -> (
+        this.slots.put(slot, payload)
+        null
+    )
+
+    def clearSfx = fn mut (): void -> (
+        this.played.clear()
+        null
+    )
+)
+
+export def assertTrue = fn (cond: bool, msg: string): void -> (
+    if not cond then (
+        throw exception(msg)
+    )
+    null
+)
+
+export def assertFalse = fn (cond: bool, msg: string): void -> (
+    if cond then (
+        throw exception(msg)
+    )
+    null
+)
+
+export def assertEqInt = fn (expected: int, actual: int, msg: string): void -> (
+    if expected != actual then (
+        throw exception(msg + " (expected " + expected + ", got " + actual + ")")
+    )
+    null
+)
+
+export def assertEqBool = fn (expected: bool, actual: bool, msg: string): void -> (
+    if expected != actual then (
+        throw exception(msg + " (expected " + expected + ", got " + actual + ")")
+    )
+    null
+)
+
+export def assertEqStr = fn (expected: string, actual: string, msg: string): void -> (
+    if expected != actual then (
+        throw exception(msg + " (expected '" + expected + "', got '" + actual + "')")
+    )
+    null
+)
+
+export def assertNear = fn (expected: double, actual: double, eps: double, msg: string): void -> (
+    if math.isNaN(actual) or math.abs(expected - actual) > eps then (
+        throw exception(msg + " (expected " + expected + " +/- " + eps + ", got " + actual + ")")
+    )
+    null
+)
+
+export def assertThrows = fn (body: fn (): void, msg: string): void -> (
+    var threw = false
+    try (
+        body()
+    ) catch _: exception (
+        threw = true
+    )
+    if not threw then (
+        throw exception(msg + " (expected exception, none thrown)")
+    )
+    null
+)
+
+export def countDistinctColors = fn (pixels: array of byte): int -> (
+    def seen = array of bool (256)
+    var i = 0
+    while i < pixels.size() do (
+        seen.set(int(pixels.get(i)) & 255, true)
+        i += 1
+    )
+    var total = 0
+    var c = 0
+    while c < 256 do (
+        if seen.get(c) then (total += 1)
+        c += 1
+    )
+    total
+)
+
+export def snapshotPixels = fn (pixels: array of byte, len: int): mut unique array of byte -> (
+    def n = if len < pixels.size() then (len) else (pixels.size())
+    def out = array of byte (n)
+    var i = 0
+    while i < n do (
+        out.set(i, pixels.get(i))
+        i += 1
+    )
+    out
+)
+
+export def frameDiffPixels = fn (a: array of byte, b: array of byte, len: int): int -> (
+    var diffs = 0
+    var i = 0
+    while i < len do (
+        if a.get(i) != b.get(i) then (diffs += 1)
+        i += 1
+    )
+    diffs
+)
+
+# Deterministic 32-bit FNV-1a checksum over raw bytes (masked to 31-bit non-negative int for readable logs)
+export def fnv1a32 = fn (data: array of byte, len: int): int -> (
+    var h = -2128831035  # 0x811c9dc5
+    var i = 0
+    while i < len do (
+        h = (h ^ (int(data.get(i)) & 255)) * 16777619
+        i += 1
+    )
+    h & 0x7FFF_FFFF
+)
+
+# Write a binary P6 PPM image from indexed Doom framebuffer + 768-byte RGB palette
+export def writePpm = fn io (
+    path: string,
+    pixels: array of byte,
+    palette: array of byte,
+    width: int,
+    height: int
+): void -> (
+    def header = "P6\n" + width + " " + height + "\n255\n"
+    def hLen = header.length()
+    def out = array of byte (hLen + width * height * 3)
+    var i = 0
+    while i < hLen do (
+        out.set(i, tables.toByte(int(header.charAt(i))))
+        i += 1
+    )
+    var p = 0
+    def total = width * height
+    while p < total do (
+        def c = (int(pixels.get(p)) & 255) * 3
+        def dst = hLen + p * 3
+        out.set(dst, palette.get(c))
+        out.set(dst + 1, palette.get(c + 1))
+        out.set(dst + 2, palette.get(c + 2))
+        p += 1
+    )
+    io.fs.writeBytes(path, freeze(out))
+    null
+)
+
+export def maybeDumpPpm = fn io (
+    dumpDir: string,
+    name: string,
+    pixels: array of byte,
+    palette: array of byte,
+    width: int,
+    height: int
+): void -> (
+    if dumpDir.length() > 0 then (
+        io.fs.mkdirs(dumpDir)
+        writePpm(dumpDir + "/" + name + ".ppm", pixels, palette, width, height)
+    )
+    null
+)
+
+export def TestRunner = class (
+    def filter: string = "",
+    def listOnly: bool = false,
+    def verbose: bool = false,
+    def dumpPpmDir: string = ""
+) (
+    var suiteName: string = ""
+    var suiteCount: int = 0
+    var passed: int = 0
+    var failed: int = 0
+    var skipped: int = 0
+    def failures: mut list of string = list()
+
+    def beginSuite = fn mut (name: string): void -> (
+        this.suiteName = name
+        this.suiteCount += 1
+        null
+    )
+
+    def run = fn mut io (name: string, body: fn io (): void): void -> (
+        def fullName = this.suiteName + "::" + name
+        if this.filter.length() > 0 and fullName.indexOf(this.filter) < 0 then (
+            this.skipped += 1
+            return
+        )
+        if this.listOnly then (
+            println(fullName)
+            this.passed += 1
+            return
+        )
+        try (
+            body()
+            this.passed += 1
+            if this.verbose then (
+                println("  PASS " + fullName)
+            )
+        ) catch err: exception (
+            this.failed += 1
+            def line = "  FAIL " + fullName + ": " + err
+            this.failures.add(line)
+            println(line)
+        )
+        null
+    )
+
+    def maybeDumpPpm = fn io (
+        name: string,
+        pixels: array of byte,
+        palette: array of byte,
+        width: int,
+        height: int
+    ): void -> (
+        if this.dumpPpmDir.length() > 0 then (
+            io.fs.mkdirs(this.dumpPpmDir)
+            writePpm(this.dumpPpmDir + "/" + name + ".ppm", pixels, palette, width, height)
+        )
+        null
+    )
+
+    def finish = fn io (): void -> (
+        if this.listOnly then (
+            println("Listed " + this.passed + " tests across " + this.suiteCount + " suites")
+            return
+        )
+        if this.failed > 0 then (
+            println(
+                "FAIL doom-tests: " + this.passed + " passed, " + this.failed + " failed, " +
+                    this.skipped + " filtered out across " + this.suiteCount + " suites"
+            )
+            throw exception("DOOM TEST SUITE FAILED (" + this.failed + " failures)")
+        )
+        println(
+            "PASS doom-tests: " + this.passed + " passed, 0 failed" +
+                (if this.skipped > 0 then (" (" + this.skipped + " filtered out)") else ("")) +
+                " across " + this.suiteCount + " suites"
+        )
+        null
+    )
+)

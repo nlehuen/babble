@@ -1,0 +1,1111 @@
+# Programmable synthetic Doom 1 IWAD & scenario map builder for examples/doom/tests/ (BIP080).
+# Allows each unit/integration suite to synthesize minimal, 100% valid binary Doom WADs and maps
+# covering arbitrary sector heights, textures, skies, masked grates, diagonals, specials, and things.
+
+def tables = import("../math/tables.ba")
+
+export def ByteBuf = class () (
+    private var buf: mut array of byte = array of byte (1024)
+    private var len: int = 0
+
+    def size = fn (): int -> (this.len)
+
+    private def grow = fn mut (need: int): void -> (
+        if need <= this.buf.size() then (return)
+        var cap = this.buf.size()
+        while cap < need do (
+            cap = cap * 2
+        )
+        def next = array of byte (cap)
+        var i = 0
+        while i < this.len do (
+            next.set(i, this.buf.get(i))
+            i += 1
+        )
+        this.buf = next
+        null
+    )
+
+    def pushU8 = fn mut (v: int): void -> (
+        this.grow(this.len + 1)
+        this.buf.set(this.len, tables.toByte(v))
+        this.len += 1
+        null
+    )
+
+    def pushI16 = fn mut (v: int): void -> (
+        this.grow(this.len + 2)
+        this.buf.set(this.len, tables.toByte(v))
+        this.buf.set(this.len + 1, tables.toByte(v >>> 8))
+        this.len += 2
+        null
+    )
+
+    def pushI32 = fn mut (v: int): void -> (
+        this.grow(this.len + 4)
+        this.buf.set(this.len, tables.toByte(v))
+        this.buf.set(this.len + 1, tables.toByte(v >>> 8))
+        this.buf.set(this.len + 2, tables.toByte(v >>> 16))
+        this.buf.set(this.len + 3, tables.toByte(v >>> 24))
+        this.len += 4
+        null
+    )
+
+    def pushName8 = fn mut (name: string): void -> (
+        var i = 0
+        while i < 8 do (
+            if i < name.length() then (
+                this.pushU8(int(name.charAt(i)))
+            ) else (
+                this.pushU8(0)
+            )
+            i += 1
+        )
+        null
+    )
+
+    def pushBytes = fn mut (src: array of byte): void -> (
+        this.grow(this.len + src.size())
+        var i = 0
+        while i < src.size() do (
+            this.buf.set(this.len + i, src.get(i))
+            i += 1
+        )
+        this.len += src.size()
+        null
+    )
+
+    def toBytes = fn (): mut unique array of byte -> (
+        def out = array of byte (this.len)
+        var i = 0
+        while i < this.len do (
+            out.set(i, this.buf.get(i))
+            i += 1
+        )
+        out
+    )
+)
+
+export def LumpEntry = record (
+    name: string,
+    data: shared array of byte
+)
+
+export def ThingSpec = record (
+    x: int,
+    y: int,
+    angleDeg: int,
+    doomedNum: int,
+    flags: int
+)
+
+export def emptyBytes = fn (): shared array of byte -> (
+    def a = array of byte (0)
+    freeze(a)
+)
+
+export def makeSolidPatch = fn (
+    w: int,
+    h: int,
+    leftOff: int,
+    topOff: int,
+    color: int
+): shared array of byte -> (
+    def b = ByteBuf()
+    b.pushI16(w)
+    b.pushI16(h)
+    b.pushI16(leftOff)
+    b.pushI16(topOff)
+    def headerBytes = 8 + w * 4
+    def colStride = h + 5
+    var x = 0
+    while x < w do (
+        b.pushI32(headerBytes + x * colStride)
+        x += 1
+    )
+    x = 0
+    while x < w do (
+        b.pushU8(0)
+        b.pushU8(h)
+        b.pushU8(0)
+        var y = 0
+        while y < h do (
+            b.pushU8(color)
+            y += 1
+        )
+        b.pushU8(0)
+        b.pushU8(255)
+        x += 1
+    )
+    freeze(b.toBytes())
+)
+
+# Masked vertical grate patch: opaque vertical bars every 4 columns, transparent between
+export def makeGratePatch = fn (w: int, h: int, barColor: int): shared array of byte -> (
+    def b = ByteBuf()
+    b.pushI16(w)
+    b.pushI16(h)
+    b.pushI16(0)
+    b.pushI16(0)
+    def headerBytes = 8 + w * 4
+    def colStride = h + 5
+    def emptyColOff = headerBytes + w * colStride
+    var x = 0
+    while x < w do (
+        if (x % 4) == 0 then (
+            b.pushI32(headerBytes + x * colStride)
+        ) else (
+            b.pushI32(emptyColOff)
+        )
+        x += 1
+    )
+    x = 0
+    while x < w do (
+        b.pushU8(0)
+        b.pushU8(h)
+        b.pushU8(0)
+        var y = 0
+        while y < h do (
+            b.pushU8(barColor)
+            y += 1
+        )
+        b.pushU8(0)
+        b.pushU8(255)
+        x += 1
+    )
+    b.pushU8(255)
+    freeze(b.toBytes())
+)
+
+# DeePsea tall patch (>254px) using relative topDelta <= prevTop accumulation:
+# Post 1 at y=150 (len 100, topColor) -> y=150..249; Post 2 delta=100 <= 150 -> y=250..h-1 (botColor)
+export def makeTallPatch = fn (w: int, h: int, topColor: int, botColor: int): shared array of byte -> (
+    def b = ByteBuf()
+    b.pushI16(w)
+    b.pushI16(h)
+    b.pushI16(0)
+    b.pushI16(0)
+    def headerBytes = 8 + w * 4
+    def botLen = h - 250
+    def colStride = (100 + 4) + (botLen + 4) + 1
+    var x = 0
+    while x < w do (
+        b.pushI32(headerBytes + x * colStride)
+        x += 1
+    )
+    x = 0
+    while x < w do (
+        b.pushU8(150)
+        b.pushU8(100)
+        b.pushU8(0)
+        var y = 0
+        while y < 100 do (
+            b.pushU8(topColor)
+            y += 1
+        )
+        b.pushU8(0)
+        b.pushU8(100)
+        b.pushU8(botLen)
+        b.pushU8(0)
+        y = 0
+        while y < botLen do (
+            b.pushU8(botColor)
+            y += 1
+        )
+        b.pushU8(0)
+        b.pushU8(255)
+        x += 1
+    )
+    freeze(b.toBytes())
+)
+
+export def makeFlat = fn (c1: int, c2: int): shared array of byte -> (
+    def out = array of byte (4096)
+    var y = 0
+    while y < 64 do (
+        var x = 0
+        while x < 64 do (
+            def c = if ((x >> 3) + (y >> 3)) % 2 == 0 then (c1) else (c2)
+            out.set(y * 64 + x, tables.toByte(c))
+            x += 1
+        )
+        y += 1
+    )
+    freeze(out)
+)
+
+export def makeSfx = fn (sampleRate: int, samples: int): shared array of byte -> (
+    def b = ByteBuf()
+    b.pushI16(3)
+    b.pushI16(sampleRate)
+    b.pushI32(samples)
+    var i = 0
+    while i < samples do (
+        b.pushU8(if (i % 16) < 8 then (180) else (76))
+        i += 1
+    )
+    freeze(b.toBytes())
+)
+
+export def makePlaypal = fn (): shared array of byte -> (
+    def b = ByteBuf()
+    var pal = 0
+    while pal < 14 do (
+        var i = 0
+        while i < 256 do (
+            def shade = (i & 31) * 8 + 7
+            b.pushU8(shade)
+            b.pushU8((shade * 3) >> 2)
+            b.pushU8(shade >> 1)
+            i += 1
+        )
+        pal += 1
+    )
+    freeze(b.toBytes())
+)
+
+export def makeColormap = fn (): shared array of byte -> (
+    def b = ByteBuf()
+    var cm = 0
+    while cm < 34 do (
+        var i = 0
+        while i < 256 do (
+            if cm == 32 then (
+                b.pushU8(31 - (i & 31))
+            ) else (
+                def grp = i & 224
+                def shade = i & 31
+                def dark = (shade * (32 - tables.clampInt(cm, 0, 31))) >> 5
+                b.pushU8(grp | dark)
+            )
+            i += 1
+        )
+        cm += 1
+    )
+    freeze(b.toBytes())
+)
+
+export def makePnames = fn (names: list of string): shared array of byte -> (
+    def b = ByteBuf()
+    b.pushI32(names.size())
+    var i = 0
+    while i < names.size() do (
+        b.pushName8(names.get(i))
+        i += 1
+    )
+    freeze(b.toBytes())
+)
+
+export def makeTextureLump = fn (
+    names: list of string,
+    widths: list of int,
+    heights: list of int,
+    patchIndices: list of int
+): shared array of byte -> (
+    def b = ByteBuf()
+    def n = names.size()
+    b.pushI32(n)
+    def baseOff = 4 + n * 4
+    var i = 0
+    while i < n do (
+        b.pushI32(baseOff + i * 32)
+        i += 1
+    )
+    i = 0
+    while i < n do (
+        b.pushName8(names.get(i))
+        b.pushI32(0)
+        b.pushI16(widths.get(i))
+        b.pushI16(heights.get(i))
+        b.pushI32(0)
+        b.pushI16(1)
+        b.pushI16(0)
+        b.pushI16(0)
+        b.pushI16(patchIndices.get(i))
+        b.pushI16(1)
+        b.pushI16(0)
+        i += 1
+    )
+    freeze(b.toBytes())
+)
+
+export def assembleWad = fn (isIwad: bool, lumps: list of LumpEntry): mut unique array of byte -> (
+    def out = ByteBuf()
+    out.pushU8(if isIwad then (73) else (80))
+    out.pushU8(87)
+    out.pushU8(65)
+    out.pushU8(68)
+    out.pushI32(lumps.size())
+    var dataSize = 12
+    var i = 0
+    while i < lumps.size() do (
+        dataSize += lumps.get(i).data.size()
+        i += 1
+    )
+    out.pushI32(dataSize)
+    def offsets = array of int (lumps.size())
+    var cursor = 12
+    i = 0
+    while i < lumps.size() do (
+        offsets.set(i, cursor)
+        out.pushBytes(lumps.get(i).data)
+        cursor += lumps.get(i).data.size()
+        i += 1
+    )
+    i = 0
+    while i < lumps.size() do (
+        def e = lumps.get(i)
+        out.pushI32(offsets.get(i))
+        out.pushI32(e.data.size())
+        out.pushName8(e.name)
+        i += 1
+    )
+    out.toBytes()
+)
+
+def pushAssetTex = fn (
+    lumps: mut list of LumpEntry,
+    texNames: mut list of string,
+    texW: mut list of int,
+    texH: mut list of int,
+    texP: mut list of int,
+    name: string,
+    w: int,
+    h: int,
+    patch: shared array of byte
+): void -> (
+    texP.add(texNames.size())
+    texNames.add(name)
+    texW.add(w)
+    texH.add(h)
+    lumps.add(LumpEntry(name, patch))
+    null
+)
+
+def pushAssetSpr = fn (
+    lumps: mut list of LumpEntry,
+    name: string,
+    w: int,
+    h: int,
+    lo: int,
+    to: int,
+    color: int
+): void -> (
+    lumps.add(LumpEntry(name, makeSolidPatch(w, h, lo, to, color)))
+    null
+)
+
+# Standard base asset lumps (palettes, colormap, wall textures incl. GRATE1/SHORT32/SW1COMP/SW2COMP/SKY1..4, flats, sprites, SFX)
+export def addBaseAssets = fn (lumps: mut list of LumpEntry): void -> (
+    lumps.add(LumpEntry("PLAYPAL", makePlaypal()))
+    lumps.add(LumpEntry("COLORMAP", makeColormap()))
+
+    def texNames = list of string ()
+    def texW = list of int ()
+    def texH = list of int ()
+    def texP = list of int ()
+
+    lumps.add(LumpEntry("P_START", emptyBytes()))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "WALL1", 64, 128, makeSolidPatch(64, 128, 0, 0, 114))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "WALL2", 64, 128, makeSolidPatch(64, 128, 0, 0, 52))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "DOOR1", 64, 128, makeSolidPatch(64, 128, 0, 0, 206))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "STEP1", 64, 128, makeSolidPatch(64, 128, 0, 0, 18))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "SHORT32", 64, 32, makeSolidPatch(64, 32, 0, 0, 88))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "GRATE1", 64, 64, makeGratePatch(64, 64, 180))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "SW1COMP", 64, 128, makeSolidPatch(64, 128, 0, 0, 54))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "SW2COMP", 64, 128, makeSolidPatch(64, 128, 0, 0, 86))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "SKY1", 256, 128, makeSolidPatch(256, 128, 0, 0, 148))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "SKY2", 256, 128, makeSolidPatch(256, 128, 0, 0, 44))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "ROCKRED1", 64, 128, makeSolidPatch(64, 128, 0, 0, 40))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "ROCKRED2", 64, 128, makeSolidPatch(64, 128, 0, 0, 48))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "ROCKRED3", 64, 128, makeSolidPatch(64, 128, 0, 0, 56))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "BLODRIP1", 64, 128, makeSolidPatch(64, 128, 0, 0, 36))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "BLODRIP2", 64, 128, makeSolidPatch(64, 128, 0, 0, 40))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "BLODRIP3", 64, 128, makeSolidPatch(64, 128, 0, 0, 44))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "BLODRIP4", 64, 128, makeSolidPatch(64, 128, 0, 0, 48))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "DBRAIN1", 64, 128, makeSolidPatch(64, 128, 0, 0, 60))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "DBRAIN2", 64, 128, makeSolidPatch(64, 128, 0, 0, 62))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "DBRAIN3", 64, 128, makeSolidPatch(64, 128, 0, 0, 64))
+    pushAssetTex(lumps, texNames, texW, texH, texP, "DBRAIN4", 64, 128, makeSolidPatch(64, 128, 0, 0, 66))
+    lumps.add(LumpEntry("P_END", emptyBytes()))
+
+    lumps.add(LumpEntry("PNAMES", makePnames(texNames)))
+    lumps.add(LumpEntry("TEXTURE1", makeTextureLump(texNames, texW, texH, texP)))
+
+    lumps.add(LumpEntry("F_START", emptyBytes()))
+    lumps.add(LumpEntry("FLOOR1", makeFlat(104, 100)))
+    lumps.add(LumpEntry("FLOOR2", makeFlat(70, 68)))
+    lumps.add(LumpEntry("CEIL1", makeFlat(12, 16)))
+    lumps.add(LumpEntry("F_SKY1", makeFlat(148, 144)))
+    lumps.add(LumpEntry("NUKAGE1", makeFlat(76, 80)))
+    lumps.add(LumpEntry("NUKAGE2", makeFlat(80, 84)))
+    lumps.add(LumpEntry("NUKAGE3", makeFlat(84, 88)))
+    lumps.add(LumpEntry("SWATER1", makeFlat(130, 134)))
+    lumps.add(LumpEntry("SWATER2", makeFlat(134, 138)))
+    lumps.add(LumpEntry("SWATER3", makeFlat(138, 142)))
+    lumps.add(LumpEntry("SWATER4", makeFlat(142, 146)))
+    lumps.add(LumpEntry("RROCK05", makeFlat(34, 38)))
+    lumps.add(LumpEntry("RROCK06", makeFlat(38, 42)))
+    lumps.add(LumpEntry("RROCK07", makeFlat(42, 46)))
+    lumps.add(LumpEntry("RROCK08", makeFlat(46, 50)))
+    lumps.add(LumpEntry("F_END", emptyBytes()))
+
+    # Minimal sprites covering weapons, monsters, items, projectiles, flashes
+    lumps.add(LumpEntry("S_START", emptyBytes()))
+    pushAssetSpr(lumps, "PISGA0", 48, 60, -136, -108, 20)
+    pushAssetSpr(lumps, "PISGB0", 48, 60, -136, -108, 240)
+    pushAssetSpr(lumps, "PISFA0", 24, 24, -148, -96, 250)
+    pushAssetSpr(lumps, "SHTGA0", 56, 60, -132, -108, 108)
+    pushAssetSpr(lumps, "SHTFA0", 24, 24, 0, 0, 250)  # Intentionally 0,0 offset to test <= 0 handling
+    pushAssetSpr(lumps, "PUNGA0", 40, 44, -140, -124, 120)
+    pushAssetSpr(lumps, "SAWGA0", 52, 56, -134, -112, 204)
+    pushAssetSpr(lumps, "CHGGA0", 60, 60, -130, -108, 24)
+    pushAssetSpr(lumps, "MISGA0", 56, 60, -132, -108, 112)
+    pushAssetSpr(lumps, "PLSGA0", 56, 56, -132, -112, 148)
+    pushAssetSpr(lumps, "BFGGA0", 64, 64, -128, -104, 86)
+    pushAssetSpr(lumps, "BFGFA0", 32, 32, -144, -92, 92)
+    pushAssetSpr(lumps, "POSSA0", 32, 56, 16, 52, 82)  # 4px foot overhang below worldZ (topOff=52 < h=56)
+    pushAssetSpr(lumps, "TROOA0", 36, 56, 18, 52, 116)
+    pushAssetSpr(lumps, "SPOSA0", 32, 56, 16, 56, 48)
+    pushAssetSpr(lumps, "SARGA0", 40, 56, 20, 56, 54)
+    pushAssetSpr(lumps, "BOSSA0", 48, 64, 24, 64, 56)
+    pushAssetSpr(lumps, "SKULA0", 28, 32, 14, 32, 240)
+    pushAssetSpr(lumps, "HEADA0", 44, 48, 22, 48, 44)
+    pushAssetSpr(lumps, "BAR1A0", 24, 34, 12, 34, 86)
+    pushAssetSpr(lumps, "BEXPA0", 36, 40, 18, 40, 248)
+    pushAssetSpr(lumps, "BAL1A0", 16, 16, 8, 16, 246)
+    pushAssetSpr(lumps, "MISLA0", 18, 18, 9, 18, 242)
+    pushAssetSpr(lumps, "PUFFA0", 12, 12, 6, 12, 26)
+    pushAssetSpr(lumps, "BLUDA0", 12, 12, 6, 12, 54)
+    pushAssetSpr(lumps, "STIMA0", 20, 20, 10, 20, 28)
+    pushAssetSpr(lumps, "BKEYA0", 16, 16, 8, 16, 150)
+    lumps.add(LumpEntry("S_END", emptyBytes()))
+
+    # UI patches
+    lumps.add(LumpEntry("TITLEPIC", makeSolidPatch(320, 200, 0, 0, 44)))
+    lumps.add(LumpEntry("STBAR", makeSolidPatch(320, 32, 0, 0, 14)))
+    lumps.add(LumpEntry("STFST01", makeSolidPatch(24, 28, -5, -2, 120)))
+    lumps.add(LumpEntry("STFGOD0", makeSolidPatch(24, 28, -5, -2, 184)))
+    lumps.add(LumpEntry("STFDEAD0", makeSolidPatch(24, 28, -5, -2, 48)))
+    lumps.add(LumpEntry("STFEVL0", makeSolidPatch(24, 28, -5, -2, 160)))
+    lumps.add(LumpEntry("STFOUCH0", makeSolidPatch(24, 28, -5, -2, 56)))
+    lumps.add(LumpEntry("WIMAP0", makeSolidPatch(320, 200, 0, 0, 96)))
+    lumps.add(LumpEntry("WIMAP1", makeSolidPatch(320, 200, 0, 0, 132)))
+    lumps.add(LumpEntry("M_DOOM", makeSolidPatch(120, 48, 0, 0, 184)))
+
+    # DMX SFX
+    lumps.add(LumpEntry("DSPISTOL", makeSfx(11025, 400)))
+    lumps.add(LumpEntry("DSSHOTGN", makeSfx(11025, 600)))
+    lumps.add(LumpEntry("DSDOROPN", makeSfx(11025, 500)))
+    lumps.add(LumpEntry("DSDORCLS", makeSfx(11025, 500)))
+    lumps.add(LumpEntry("DSPLPAIN", makeSfx(11025, 400)))
+    lumps.add(LumpEntry("DSITEMUP", makeSfx(11025, 300)))
+    lumps.add(LumpEntry("DSPODTH1", makeSfx(11025, 500)))
+    lumps.add(LumpEntry("DSSWTCHN", makeSfx(11025, 300)))
+    lumps.add(LumpEntry("DSBAREXP", makeSfx(11025, 700)))
+    lumps.add(LumpEntry("DSPSTOP", makeSfx(11025, 300)))
+    lumps.add(LumpEntry("DSTELEPT", makeSfx(11025, 500)))
+    null
+)
+
+def pushThingSpec = fn (buf: mut ByteBuf, th: ThingSpec): void -> (
+    buf.pushI16(th.x)
+    buf.pushI16(th.y)
+    buf.pushI16(th.angleDeg)
+    buf.pushI16(th.doomedNum)
+    buf.pushI16(th.flags)
+    null
+)
+
+def pushV = fn (buf: mut ByteBuf, x: int, y: int): void -> (
+    buf.pushI16(x)
+    buf.pushI16(y)
+    null
+)
+
+def pushSide = fn (buf: mut ByteBuf, upper: string, lower: string, mid: string, sec: int): void -> (
+    buf.pushI16(0)
+    buf.pushI16(0)
+    buf.pushName8(upper)
+    buf.pushName8(lower)
+    buf.pushName8(mid)
+    buf.pushI16(sec)
+    null
+)
+
+def pushLine = fn (
+    buf: mut ByteBuf,
+    v1: int,
+    v2: int,
+    flags: int,
+    sp: int,
+    tag: int,
+    rSide: int,
+    lSide: int
+): void -> (
+    buf.pushI16(v1)
+    buf.pushI16(v2)
+    buf.pushI16(flags)
+    buf.pushI16(sp)
+    buf.pushI16(tag)
+    buf.pushI16(rSide)
+    buf.pushI16(lSide)
+    null
+)
+
+def pushSeg = fn (buf: mut ByteBuf, v1: int, v2: int, ang: int, lineIdx: int, side: int): void -> (
+    buf.pushI16(v1)
+    buf.pushI16(v2)
+    buf.pushI16(ang)
+    buf.pushI16(lineIdx)
+    buf.pushI16(side)
+    buf.pushI16(0)
+    null
+)
+
+def pushNode = fn (
+    buf: mut ByteBuf,
+    x: int,
+    y: int,
+    dx: int,
+    dy: int,
+    rTop: int,
+    rBot: int,
+    rLeft: int,
+    rRight: int,
+    lTop: int,
+    lBot: int,
+    lLeft: int,
+    lRight: int,
+    rChild: int,
+    lChild: int
+): void -> (
+    buf.pushI16(x)
+    buf.pushI16(y)
+    buf.pushI16(dx)
+    buf.pushI16(dy)
+    buf.pushI16(rTop)
+    buf.pushI16(rBot)
+    buf.pushI16(rLeft)
+    buf.pushI16(rRight)
+    buf.pushI16(lTop)
+    buf.pushI16(lBot)
+    buf.pushI16(lLeft)
+    buf.pushI16(lRight)
+    buf.pushI16(rChild)
+    buf.pushI16(lChild)
+    null
+)
+
+def pushSector = fn (
+    buf: mut ByteBuf,
+    flH: int,
+    clH: int,
+    flTex: string,
+    clTex: string,
+    light: int,
+    sp: int,
+    tag: int
+): void -> (
+    buf.pushI16(flH)
+    buf.pushI16(clH)
+    buf.pushName8(flTex)
+    buf.pushName8(clTex)
+    buf.pushI16(light)
+    buf.pushI16(sp)
+    buf.pushI16(tag)
+    null
+)
+
+def appendMapLumps = fn (
+    lumps: mut list of LumpEntry,
+    mapName: string,
+    things: ByteBuf,
+    lines: ByteBuf,
+    sides: ByteBuf,
+    verts: ByteBuf,
+    segs: ByteBuf,
+    ssectors: ByteBuf,
+    nodes: ByteBuf,
+    sectors: ByteBuf
+): void -> (
+    lumps.add(LumpEntry(mapName, emptyBytes()))
+    lumps.add(LumpEntry("THINGS", freeze(things.toBytes())))
+    lumps.add(LumpEntry("LINEDEFS", freeze(lines.toBytes())))
+    lumps.add(LumpEntry("SIDEDEFS", freeze(sides.toBytes())))
+    lumps.add(LumpEntry("VERTEXES", freeze(verts.toBytes())))
+    lumps.add(LumpEntry("SEGS", freeze(segs.toBytes())))
+    lumps.add(LumpEntry("SSECTORS", freeze(ssectors.toBytes())))
+    lumps.add(LumpEntry("NODES", freeze(nodes.toBytes())))
+    lumps.add(LumpEntry("SECTORS", freeze(sectors.toBytes())))
+    def rej = array of byte (16)
+    lumps.add(LumpEntry("REJECT", freeze(rej)))
+    def bmap = ByteBuf()
+    bmap.pushI16(0)
+    bmap.pushI16(0)
+    bmap.pushI16(0)
+    bmap.pushI16(0)
+    lumps.add(LumpEntry("BLOCKMAP", freeze(bmap.toBytes())))
+    null
+)
+
+# 1. Single square room [0..size] x [0..size]
+export def addBoxMap = fn (
+    lumps: mut list of LumpEntry,
+    mapName: string,
+    size: int,
+    floorH: int,
+    ceilH: int,
+    floorFlat: string,
+    ceilFlat: string,
+    light: int,
+    secSpecial: int,
+    secTag: int,
+    extraThings: list of ThingSpec
+): void -> (
+    def things = ByteBuf()
+    pushThingSpec(things, ThingSpec(64, size // 2, 0, 1, 7))
+    var i = 0
+    while i < extraThings.size() do (
+        pushThingSpec(things, extraThings.get(i))
+        i += 1
+    )
+    def verts = ByteBuf()
+    pushV(verts, 0, 0)
+    pushV(verts, size, 0)
+    pushV(verts, size, size)
+    pushV(verts, 0, size)
+    def sides = ByteBuf()
+    pushSide(sides, "-", "-", "WALL1", 0)
+    pushSide(sides, "-", "-", "WALL1", 0)
+    pushSide(sides, "-", "-", "WALL1", 0)
+    pushSide(sides, "-", "-", "WALL1", 0)
+    def lines = ByteBuf()
+    pushLine(lines, 3, 2, 1, 0, 0, 0, -1)
+    pushLine(lines, 2, 1, 1, 0, 0, 1, -1)
+    pushLine(lines, 1, 0, 1, 0, 0, 2, -1)
+    pushLine(lines, 0, 3, 1, 0, 0, 3, -1)
+    def segs = ByteBuf()
+    pushSeg(segs, 3, 2, 0, 0, 0)
+    pushSeg(segs, 2, 1, -16384, 1, 0)
+    pushSeg(segs, 1, 0, -32768, 2, 0)
+    pushSeg(segs, 0, 3, 16384, 3, 0)
+    def ssectors = ByteBuf()
+    ssectors.pushI16(4)
+    ssectors.pushI16(0)
+    def nodes = ByteBuf()
+    def sectors = ByteBuf()
+    pushSector(sectors, floorH, ceilH, floorFlat, ceilFlat, light, secSpecial, secTag)
+    appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
+    null
+)
+
+# 2. Two rooms split at x = splitX:
+#    Sector 0: [0..splitX] x [0..256]
+#    Sector 1: [splitX..512] x [0..256]
+#    Shared portal linedef is index 1 (front=Sector 0, back=Sector 1)
+export def TwoRoomCfg = class () (
+    var splitX: int = 256
+    var fFloor: int = 0
+    var fCeil: int = 128
+    var bFloor: int = 0
+    var bCeil: int = 128
+    var fFloorFlat: string = "FLOOR1"
+    var fCeilFlat: string = "CEIL1"
+    var bFloorFlat: string = "FLOOR1"
+    var bCeilFlat: string = "CEIL1"
+    var fLight: int = 192
+    var bLight: int = 192
+    var fSpec: int = 0
+    var bSpec: int = 0
+    var bTag: int = 0
+    var portalFlags: int = 4  # ML_TWOSIDED
+    var portalSpecial: int = 0
+    var portalTag: int = 0
+    var portalMidTex: string = "-"
+    var portalUpperTex: string = "WALL1"
+    var portalLowerTex: string = "STEP1"
+    var backWallTex: string = "WALL2"
+    var playerX: int = 64
+    var playerY: int = 128
+    var playerAngle: int = 0
+)
+
+export def addTwoRoomMap = fn (
+    lumps: mut list of LumpEntry,
+    mapName: string,
+    cfg: TwoRoomCfg,
+    extraThings: list of ThingSpec
+): void -> (
+    def things = ByteBuf()
+    pushThingSpec(things, ThingSpec(cfg.playerX, cfg.playerY, cfg.playerAngle, 1, 7))
+    var i = 0
+    while i < extraThings.size() do (
+        pushThingSpec(things, extraThings.get(i))
+        i += 1
+    )
+    def sx = cfg.splitX
+    def verts = ByteBuf()
+    pushV(verts, 0, 0)      # 0
+    pushV(verts, sx, 0)     # 1
+    pushV(verts, sx, 256)   # 2
+    pushV(verts, 0, 256)    # 3
+    pushV(verts, 512, 0)    # 4
+    pushV(verts, 512, 256)  # 5
+
+    def sides = ByteBuf()
+    pushSide(sides, "-", "-", "WALL1", 0)                                         # 0
+    pushSide(sides, cfg.portalUpperTex, cfg.portalLowerTex, cfg.portalMidTex, 0)  # 1 (front of portal)
+    pushSide(sides, cfg.portalUpperTex, cfg.portalLowerTex, cfg.portalMidTex, 1)  # 2 (back of portal)
+    pushSide(sides, "-", "-", "WALL1", 0)                                         # 3
+    pushSide(sides, "-", "-", "WALL1", 0)                                         # 4
+    pushSide(sides, "-", "-", "WALL1", 1)                                         # 5
+    pushSide(sides, "-", "-", cfg.backWallTex, 1)                                 # 6
+    pushSide(sides, "-", "-", "WALL1", 1)                                         # 7
+
+    def lines = ByteBuf()
+    pushLine(lines, 3, 2, 1, 0, 0, 0, -1)                                           # 0: top left
+    pushLine(lines, 2, 1, cfg.portalFlags, cfg.portalSpecial, cfg.portalTag, 1, 2)  # 1: portal
+    pushLine(lines, 1, 0, 1, 0, 0, 3, -1)                                           # 2: bottom left
+    pushLine(lines, 0, 3, 1, 0, 0, 4, -1)                                           # 3: left
+    pushLine(lines, 2, 5, 1, 0, 0, 5, -1)                                           # 4: top right
+    pushLine(lines, 5, 4, 1, 0, 0, 6, -1)                                           # 5: far right wall
+    pushLine(lines, 4, 1, 1, 0, 0, 7, -1)                                           # 6: bottom right
+
+    def segs = ByteBuf()
+    # Subsector 0 (Sector 0)
+    pushSeg(segs, 3, 2, 0, 0, 0)
+    pushSeg(segs, 2, 1, -16384, 1, 0)
+    pushSeg(segs, 1, 0, -32768, 2, 0)
+    pushSeg(segs, 0, 3, 16384, 3, 0)
+    # Subsector 1 (Sector 1)
+    pushSeg(segs, 2, 5, 0, 4, 0)
+    pushSeg(segs, 5, 4, -16384, 5, 0)
+    pushSeg(segs, 4, 1, -32768, 6, 0)
+    pushSeg(segs, 1, 2, 16384, 1, 1)
+
+    def ssectors = ByteBuf()
+    ssectors.pushI16(4)
+    ssectors.pushI16(0)
+    ssectors.pushI16(4)
+    ssectors.pushI16(4)
+
+    # Partition x = sx pointing down (dx=0, dy=-256): right = x < sx (SS 0), left = x > sx (SS 1)
+    def nodes = ByteBuf()
+    pushNode(nodes, sx, 256, 0, -256, 256, 0, 0, sx, 256, 0, sx, 512, 0x8000, 0x8001)
+
+    def sectors = ByteBuf()
+    pushSector(sectors, cfg.fFloor, cfg.fCeil, cfg.fFloorFlat, cfg.fCeilFlat, cfg.fLight, cfg.fSpec, 0)
+    pushSector(sectors, cfg.bFloor, cfg.bCeil, cfg.bFloorFlat, cfg.bCeilFlat, cfg.bLight, cfg.bSpec, cfg.bTag)
+
+    appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
+    null
+)
+
+# 3. Single convex room with a 45-degree diagonal east wall from (256, 0) to (128, 128) -> (256, 256)
+#    Wait: keep convex pentagon: (0,0), (256,0), (256,128), (128,256), (0,256) — diagonal wall is (128,256)->(256,128)!
+export def addDiagonalRoomMap = fn (
+    lumps: mut list of LumpEntry,
+    mapName: string,
+    extraThings: list of ThingSpec
+): void -> (
+    def things = ByteBuf()
+    pushThingSpec(things, ThingSpec(96, 128, 45, 1, 7))
+    var i = 0
+    while i < extraThings.size() do (
+        pushThingSpec(things, extraThings.get(i))
+        i += 1
+    )
+    def verts = ByteBuf()
+    pushV(verts, 0, 0)      # 0
+    pushV(verts, 256, 0)    # 1
+    pushV(verts, 256, 128)  # 2
+    pushV(verts, 128, 256)  # 3
+    pushV(verts, 0, 256)    # 4
+    def sides = ByteBuf()
+    i = 0
+    while i < 5 do (
+        pushSide(sides, "-", "-", "WALL1", 0)
+        i += 1
+    )
+    def lines = ByteBuf()
+    pushLine(lines, 4, 3, 1, 0, 0, 0, -1)
+    pushLine(lines, 3, 2, 1, 0, 0, 1, -1)  # 45-degree diagonal wall
+    pushLine(lines, 2, 1, 1, 0, 0, 2, -1)
+    pushLine(lines, 1, 0, 1, 0, 0, 3, -1)
+    pushLine(lines, 0, 4, 1, 0, 0, 4, -1)
+    def segs = ByteBuf()
+    pushSeg(segs, 4, 3, 0, 0, 0)
+    pushSeg(segs, 3, 2, -8192, 1, 0)
+    pushSeg(segs, 2, 1, -16384, 2, 0)
+    pushSeg(segs, 1, 0, -32768, 3, 0)
+    pushSeg(segs, 0, 4, 16384, 4, 0)
+    def ssectors = ByteBuf()
+    ssectors.pushI16(5)
+    ssectors.pushI16(0)
+    def nodes = ByteBuf()
+    def sectors = ByteBuf()
+    pushSector(sectors, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0)
+    appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
+    null
+)
+
+# 4. Three-sector linear corridor:
+#    Sector 0: [0..192] x [0..256]
+#    Sector 1: [192..320] x [0..256] (middle sector: door, lift, crusher, sill, or soundblock zone)
+#    Sector 2: [320..512] x [0..256]
+#    Portal A (0<->1) is linedef index 1; Portal B (1<->2) is linedef index 5.
+export def ThreeSectorCfg = class () (
+    var s0Floor: int = 0
+    var s0Ceil: int = 128
+    var s0Light: int = 192
+    var s0Tag: int = 0
+    var s1Floor: int = 0
+    var s1Ceil: int = 128
+    var s1Light: int = 160
+    var s1Spec: int = 0
+    var s1Tag: int = 1
+    var s2Floor: int = 0
+    var s2Ceil: int = 128
+    var s2Light: int = 128
+    var s2Spec: int = 0
+    var s2Tag: int = 2
+    var lineAFlags: int = 4
+    var lineASpecial: int = 0
+    var lineATag: int = 0
+    var lineAMidTex: string = "-"
+    var lineALowerTex: string = "STEP1"
+    var lineBFlags: int = 4
+    var lineBSpecial: int = 0
+    var lineBTag: int = 0
+    var lineBMidTex: string = "-"
+    var lineBLowerTex: string = "STEP1"
+    var switchSpecial: int = 0
+    var switchTag: int = 1
+    var playerX: int = 64
+    var playerY: int = 128
+)
+
+export def addThreeSectorMap = fn (
+    lumps: mut list of LumpEntry,
+    mapName: string,
+    cfg: ThreeSectorCfg,
+    extraThings: list of ThingSpec
+): void -> (
+    def things = ByteBuf()
+    pushThingSpec(things, ThingSpec(cfg.playerX, cfg.playerY, 0, 1, 7))
+    var i = 0
+    while i < extraThings.size() do (
+        pushThingSpec(things, extraThings.get(i))
+        i += 1
+    )
+    def verts = ByteBuf()
+    pushV(verts, 0, 0)      # 0
+    pushV(verts, 192, 0)    # 1
+    pushV(verts, 192, 256)  # 2
+    pushV(verts, 0, 256)    # 3
+    pushV(verts, 320, 0)    # 4
+    pushV(verts, 320, 256)  # 5
+    pushV(verts, 512, 0)    # 6
+    pushV(verts, 512, 256)  # 7
+
+    def sides = ByteBuf()
+    pushSide(sides, "-", "-", "SW1COMP", 0)                          # 0 (north wall of S0 = optional switch)
+    pushSide(sides, "DOOR1", cfg.lineALowerTex, cfg.lineAMidTex, 0)  # 1 (portal A front)
+    pushSide(sides, "DOOR1", cfg.lineALowerTex, cfg.lineAMidTex, 1)  # 2 (portal A back)
+    pushSide(sides, "-", "-", "WALL1", 0)                            # 3
+    pushSide(sides, "-", "-", "WALL1", 0)                            # 4
+    pushSide(sides, "-", "-", "WALL1", 1)                            # 5
+    pushSide(sides, "DOOR1", cfg.lineBLowerTex, cfg.lineBMidTex, 1)  # 6 (portal B front)
+    pushSide(sides, "DOOR1", cfg.lineBLowerTex, cfg.lineBMidTex, 2)  # 7 (portal B back)
+    pushSide(sides, "-", "-", "WALL1", 1)                            # 8
+    pushSide(sides, "-", "-", "WALL1", 2)                            # 9
+    pushSide(sides, "-", "-", "WALL2", 2)                            # 10
+    pushSide(sides, "-", "-", "WALL1", 2)                            # 11
+
+    def lines = ByteBuf()
+    pushLine(lines, 3, 2, 1, cfg.switchSpecial, cfg.switchTag, 0, -1)            # 0: north wall of S0
+    pushLine(lines, 2, 1, cfg.lineAFlags, cfg.lineASpecial, cfg.lineATag, 1, 2)  # 1: portal A (S0<->S1)
+    pushLine(lines, 1, 0, 1, 0, 0, 3, -1)                                        # 2
+    pushLine(lines, 0, 3, 1, 0, 0, 4, -1)                                        # 3
+    pushLine(lines, 2, 5, 1, 0, 0, 5, -1)                                        # 4
+    pushLine(lines, 5, 4, cfg.lineBFlags, cfg.lineBSpecial, cfg.lineBTag, 6, 7)  # 5: portal B (S1<->S2)
+    pushLine(lines, 4, 1, 1, 0, 0, 8, -1)                                        # 6
+    pushLine(lines, 5, 7, 1, 0, 0, 9, -1)                                        # 7
+    pushLine(lines, 7, 6, 1, 0, 0, 10, -1)                                       # 8
+    pushLine(lines, 6, 4, 1, 0, 0, 11, -1)                                       # 9
+
+    def segs = ByteBuf()
+    # SS 0 (S0)
+    pushSeg(segs, 3, 2, 0, 0, 0)
+    pushSeg(segs, 2, 1, -16384, 1, 0)
+    pushSeg(segs, 1, 0, -32768, 2, 0)
+    pushSeg(segs, 0, 3, 16384, 3, 0)
+    # SS 1 (S1)
+    pushSeg(segs, 2, 5, 0, 4, 0)
+    pushSeg(segs, 5, 4, -16384, 5, 0)
+    pushSeg(segs, 4, 1, -32768, 6, 0)
+    pushSeg(segs, 1, 2, 16384, 1, 1)
+    # SS 2 (S2)
+    pushSeg(segs, 5, 7, 0, 7, 0)
+    pushSeg(segs, 7, 6, -16384, 8, 0)
+    pushSeg(segs, 6, 4, -32768, 9, 0)
+    pushSeg(segs, 4, 5, 16384, 5, 1)
+
+    def ssectors = ByteBuf()
+    ssectors.pushI16(4)
+    ssectors.pushI16(0)
+    ssectors.pushI16(4)
+    ssectors.pushI16(4)
+    ssectors.pushI16(4)
+    ssectors.pushI16(8)
+
+    def nodes = ByteBuf()
+    pushNode(nodes, 320, 256, 0, -256, 256, 0, 192, 320, 256, 0, 320, 512, 0x8001, 0x8002)
+    pushNode(nodes, 192, 256, 0, -256, 256, 0, 0, 192, 256, 0, 192, 512, 0x8000, 0)
+
+    def sectors = ByteBuf()
+    pushSector(sectors, cfg.s0Floor, cfg.s0Ceil, "FLOOR1", "CEIL1", cfg.s0Light, 0, cfg.s0Tag)
+    pushSector(sectors, cfg.s1Floor, cfg.s1Ceil, "FLOOR1", "CEIL1", cfg.s1Light, cfg.s1Spec, cfg.s1Tag)
+    pushSector(sectors, cfg.s2Floor, cfg.s2Ceil, "FLOOR2", "CEIL1", cfg.s2Light, cfg.s2Spec, cfg.s2Tag)
+
+    appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
+    null
+)
+
+# 5. Four-sector chain (S0 -> S1 -> S2 -> S3) for Stairs (7/8/100/127) and Donut (9) tests
+export def addFourSectorChainMap = fn (
+    lumps: mut list of LumpEntry,
+    mapName: string,
+    s0Floor: int,
+    s1Floor: int,
+    s2Floor: int,
+    s3Floor: int,
+    s1Tag: int,
+    s1Flat: string,
+    s2Flat: string,
+    s3Flat: string,
+    s2Spec: int,
+    line0Spec: int,
+    line0Tag: int,
+    line1Spec: int,
+    line1Tag: int
+): void -> (
+    def things = ByteBuf()
+    pushThingSpec(things, ThingSpec(64, 128, 0, 1, 7))
+    def verts = ByteBuf()
+    pushV(verts, 0, 0)      # 0
+    pushV(verts, 128, 0)    # 1
+    pushV(verts, 128, 256)  # 2
+    pushV(verts, 0, 256)    # 3
+    pushV(verts, 256, 0)    # 4
+    pushV(verts, 256, 256)  # 5
+    pushV(verts, 384, 0)    # 6
+    pushV(verts, 384, 256)  # 7
+    pushV(verts, 512, 0)    # 8
+    pushV(verts, 512, 256)  # 9
+
+    def sides = ByteBuf()
+    pushSide(sides, "-", "-", "WALL1", 0)      # 0
+    pushSide(sides, "WALL1", "STEP1", "-", 0)  # 1 (0->1)
+    pushSide(sides, "WALL1", "STEP1", "-", 1)  # 2 (1->0)
+    pushSide(sides, "-", "-", "WALL1", 0)      # 3
+    pushSide(sides, "-", "-", "WALL1", 0)      # 4
+    pushSide(sides, "-", "-", "WALL1", 1)      # 5
+    pushSide(sides, "WALL1", "STEP1", "-", 1)  # 6 (1->2)
+    pushSide(sides, "WALL1", "STEP1", "-", 2)  # 7 (2->1)
+    pushSide(sides, "-", "-", "WALL1", 1)      # 8
+    pushSide(sides, "-", "-", "WALL1", 2)      # 9
+    pushSide(sides, "WALL1", "STEP1", "-", 2)  # 10 (2->3)
+    pushSide(sides, "WALL1", "STEP1", "-", 3)  # 11 (3->2)
+    pushSide(sides, "-", "-", "WALL1", 2)      # 12
+    pushSide(sides, "-", "-", "WALL1", 3)      # 13
+    pushSide(sides, "-", "-", "WALL1", 3)      # 14
+    pushSide(sides, "-", "-", "WALL1", 3)      # 15
+
+    def lines = ByteBuf()
+    pushLine(lines, 3, 2, 1, line0Spec, line0Tag, 0, -1)
+    pushLine(lines, 2, 1, 4, line1Spec, line1Tag, 1, 2)  # 1: S0 <-> S1
+    pushLine(lines, 1, 0, 1, 0, 0, 3, -1)
+    pushLine(lines, 0, 3, 1, 0, 0, 4, -1)
+    pushLine(lines, 2, 5, 1, 0, 0, 5, -1)
+    pushLine(lines, 5, 4, 4, 0, 0, 6, 7)  # 5: S1 <-> S2
+    pushLine(lines, 4, 1, 1, 0, 0, 8, -1)
+    pushLine(lines, 5, 7, 1, 0, 0, 9, -1)
+    pushLine(lines, 7, 6, 4, 0, 0, 10, 11)  # 8: S2 <-> S3
+    pushLine(lines, 6, 4, 1, 0, 0, 12, -1)
+    pushLine(lines, 7, 9, 1, 0, 0, 13, -1)
+    pushLine(lines, 9, 8, 1, 0, 0, 14, -1)
+    pushLine(lines, 8, 6, 1, 0, 0, 15, -1)
+
+    def segs = ByteBuf()
+    pushSeg(segs, 3, 2, 0, 0, 0)
+    pushSeg(segs, 2, 1, -16384, 1, 0)
+    pushSeg(segs, 1, 0, -32768, 2, 0)
+    pushSeg(segs, 0, 3, 16384, 3, 0)
+    pushSeg(segs, 2, 5, 0, 4, 0)
+    pushSeg(segs, 5, 4, -16384, 5, 0)
+    pushSeg(segs, 4, 1, -32768, 6, 0)
+    pushSeg(segs, 1, 2, 16384, 1, 1)
+    pushSeg(segs, 5, 7, 0, 7, 0)
+    pushSeg(segs, 7, 6, -16384, 8, 0)
+    pushSeg(segs, 6, 4, -32768, 9, 0)
+    pushSeg(segs, 4, 5, 16384, 5, 1)
+    pushSeg(segs, 7, 9, 0, 10, 0)
+    pushSeg(segs, 9, 8, -16384, 11, 0)
+    pushSeg(segs, 8, 6, -32768, 12, 0)
+    pushSeg(segs, 6, 7, 16384, 8, 1)
+
+    def ssectors = ByteBuf()
+    ssectors.pushI16(4)
+    ssectors.pushI16(0)
+    ssectors.pushI16(4)
+    ssectors.pushI16(4)
+    ssectors.pushI16(4)
+    ssectors.pushI16(8)
+    ssectors.pushI16(4)
+    ssectors.pushI16(12)
+
+    def nodes = ByteBuf()
+    pushNode(nodes, 384, 256, 0, -256, 256, 0, 256, 384, 256, 0, 384, 512, 0x8002, 0x8003)
+    pushNode(nodes, 256, 256, 0, -256, 256, 0, 128, 256, 256, 0, 256, 512, 0x8001, 0)
+    pushNode(nodes, 128, 256, 0, -256, 256, 0, 0, 128, 256, 0, 128, 512, 0x8000, 1)
+
+    def sectors = ByteBuf()
+    pushSector(sectors, s0Floor, 256, "FLOOR1", "CEIL1", 192, 0, 0)
+    pushSector(sectors, s1Floor, 256, s1Flat, "CEIL1", 192, 0, s1Tag)
+    pushSector(sectors, s2Floor, 256, s2Flat, "CEIL1", 192, s2Spec, 0)
+    pushSector(sectors, s3Floor, 256, s3Flat, "CEIL1", 192, 0, 0)
+
+    appendMapLumps(lumps, mapName, things, lines, sides, verts, segs, ssectors, nodes, sectors)
+    null
+)
+
+# Helper to wrap a single map into a full playable IWAD byte array
+export def buildSingleBoxIwad = fn (
+    size: int,
+    floorH: int,
+    ceilH: int,
+    light: int,
+    secSpecial: int,
+    extraThings: list of ThingSpec
+): shared array of byte -> (
+    def lumps = list of LumpEntry ()
+    addBaseAssets(lumps)
+    addBoxMap(lumps, "E1M1", size, floorH, ceilH, "FLOOR1", "CEIL1", light, secSpecial, 0, extraThings)
+    freeze(assembleWad(true, lumps))
+)
+
+export def buildTwoRoomIwad = fn (cfg: TwoRoomCfg, extraThings: list of ThingSpec): shared array of byte -> (
+    def lumps = list of LumpEntry ()
+    addBaseAssets(lumps)
+    addTwoRoomMap(lumps, "E1M1", cfg, extraThings)
+    freeze(assembleWad(true, lumps))
+)
+
+export def buildThreeSectorIwad = fn (cfg: ThreeSectorCfg, extraThings: list of ThingSpec): shared array of byte -> (
+    def lumps = list of LumpEntry ()
+    addBaseAssets(lumps)
+    addThreeSectorMap(lumps, "E1M1", cfg, extraThings)
+    freeze(assembleWad(true, lumps))
+)

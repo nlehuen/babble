@@ -1,0 +1,349 @@
+# Unit & scenario tests for examples/doom/play/combat.ba (BIP080).
+
+def tables = import("../math/tables.ba")
+def wad = import("../wad/wad.ba")
+def assets = import("../wad/assets.ba")
+def t = import("../play/types.ba")
+def m = import("../play/map.ba")
+def spec = import("../play/specials.ba")
+def combat = import("../play/combat.ba")
+def mb = import("map_builder.ba")
+def h = import("harness.ba")
+
+def CombatCtx = class (
+    def level: mut shared m.DoomMap,
+    def res: mut shared assets.Assets,
+    def player: mut shared t.Player,
+    def specials: mut shared spec.SpecialsEngine
+)
+
+def setupCombat = fn (wadBytes: shared array of byte): mut shared CombatCtx -> (
+    def archive = wad.WadArchive.parse(wadBytes)
+    def res = assets.Assets.load(archive)
+    def level = m.loadMap(archive, res, 1, 1, t.Skill.HURT_ME_PLENTY, false)
+    def player = t.Player()
+    player.resetForNewGame(false, true)
+    player.x = level.startX
+    player.y = level.startY
+    player.angle = level.startAngle
+    player.sectorId = level.sectorIdAt(player.x, player.y)
+    def sec = level.sectors.get(player.sectorId)
+    player.z = sec.floorH
+    player.floorZ = sec.floorH
+    player.viewZ = player.z + t.PLAYER_VIEW_HEIGHT
+    CombatCtx(level, res, player, spec.SpecialsEngine())
+)
+
+export def register = fn io (r: mut shared h.TestRunner): void -> (
+    r.beginSuite("combat")
+
+    r.run("sloped_hitscan_over_high_ledge_and_gun_switches", fn io (): void -> (
+        # Ledge in S1 has floorH = 64 (> player.z + 32 = 32): horizontal-only hitscan would hit the ledge face,
+        # whereas 2-pass sloped auto-aim hits the Zombieman standing at z=64!
+        def cfg = mb.TwoRoomCfg()
+        cfg.splitX = 160
+        cfg.fFloor = 0; cfg.fCeil = 256
+        cfg.bFloor = 64; cfg.bCeil = 256
+        cfg.portalSpecial = 46  # GR open door (2-sided gun switch!)
+        cfg.portalTag = 1
+        cfg.bTag = 1
+        def things = list of mb.ThingSpec ()
+        things.add(mb.ThingSpec(240, 128, 180, 3004, 7))  # Zombieman on z=64 ledge
+        def ctx = setupCombat(mb.buildTwoRoomIwad(cfg, things))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = ctx.specials
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def inp = t.InputState()
+
+        player.curWeapon = t.WeaponKind.PISTOL
+        inp.fire = true
+        var k = 0
+        while k < 80 and player.kills == 0 do (
+            combat.tickWeapons(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            combat.tickMobjs(level, res, player, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            k += 1
+        )
+        h.assertTrue(player.kills >= 1, "Sloped hitscan auto-aim kills Zombieman on 64-unit ledge")
+        h.assertTrue(specials.thinkerCount() >= 1, "2-sided GR gun switch (46) triggered by hitscan")
+        null
+    ))
+
+    r.run("projectile_single_vz_and_no_wall_tunneling", fn io (): void -> (
+        # Part A: Rocket fired from z=0 at Zombieman on z=64 ledge (splitX=240 so straight line clears lip at z=73 > 64)
+        # A buggy 2x vz rocket would climb to z=152 and overshoot the target completely!
+        def cfg = mb.TwoRoomCfg()
+        cfg.splitX = 240
+        cfg.fFloor = 0; cfg.fCeil = 256
+        cfg.bFloor = 64; cfg.bCeil = 256
+        def things = list of mb.ThingSpec ()
+        things.add(mb.ThingSpec(320, 128, 180, 3004, 7))
+        def ctx = setupCombat(mb.buildTwoRoomIwad(cfg, things))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = ctx.specials
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def inp = t.InputState()
+
+        player.curWeapon = t.WeaponKind.ROCKET
+        inp.fire = true
+        var k = 0
+        while k < 40 and player.kills == 0 do (
+            combat.tickWeapons(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            combat.tickMobjs(level, res, player, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            inp.fire = false
+            k += 1
+        )
+        h.assertTrue(player.kills >= 1, "Elevated rocket hits ledge target without 2x vz overshoot")
+
+        # Part B: Fast plasma ball (speed=25) fired at closed door 12 units away must NOT tunnel through door!
+        def cfgDoor = mb.TwoRoomCfg()
+        cfgDoor.splitX = 80
+        cfgDoor.fFloor = 0; cfgDoor.fCeil = 128
+        cfgDoor.bFloor = 0; cfgDoor.bCeil = 0  # Closed door right in front of player (x=64 -> x=80 = 16 units)
+        def thingsB = list of mb.ThingSpec ()
+        thingsB.add(mb.ThingSpec(160, 128, 180, 3004, 7))  # Target safely behind closed door
+        def ctxD = setupCombat(mb.buildTwoRoomIwad(cfgDoor, thingsB))
+        def lvlD = ctxD.level
+        def resD = ctxD.res
+        def pD = ctxD.player
+        def spD = ctxD.specials
+        pD.curWeapon = t.WeaponKind.PLASMA
+        pD.x = 64.0
+        inp.fire = true
+        k = 0
+        while k < 30 do (
+            combat.tickWeapons(lvlD, resD, pD, inp, spD, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            combat.tickMobjs(lvlD, resD, pD, spD, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            inp.fire = false
+            k += 1
+        )
+        h.assertEqInt(0, pD.kills, "Fast plasma ball must not tunnel through closed door 16 units ahead")
+        null
+    ))
+
+    r.run("bfg_no_self_splash_and_flash_sync", fn io (): void -> (
+        def things = list of mb.ThingSpec ()
+        things.add(mb.ThingSpec(120, 128, 180, 3004, 7))
+        def ctx = setupCombat(mb.buildSingleBoxIwad(256, 0, 128, 192, 0, things))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = ctx.specials
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def inp = t.InputState()
+
+        player.curWeapon = t.WeaponKind.BFG
+        player.x = 70.0
+        player.health = 100
+        inp.fire = true
+        var sawSyncFlash = false
+        var k = 0
+        while k < 45 do (
+            combat.tickWeapons(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            combat.tickMobjs(level, res, player, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            inp.fire = false
+            def elapsed = player.weaponTotalTics - player.weaponTics
+            if player.weaponState == 3 and elapsed >= 16 and elapsed < 26 and player.muzzleFlashTics > 0 then (
+                sawSyncFlash = true
+            )
+            k += 1
+        )
+        h.assertTrue(sawSyncFlash, "BFG muzzleFlashTics activates in sync with elapsed==16 release")
+        h.assertEqInt(100, player.health, "Close BFG detonation must not self-damage shooter")
+        null
+    ))
+
+    r.run("splash_damage_blocked_by_solid_wall_and_same_species_immunity", fn io (): void -> (
+        # Barrel on front side of closed door explodes: Zombieman behind closed door must take 0 splash damage!
+        def cfg = mb.TwoRoomCfg()
+        cfg.splitX = 140
+        cfg.fFloor = 0; cfg.fCeil = 128
+        cfg.bFloor = 0; cfg.bCeil = 0  # Closed door wall
+        def things = list of mb.ThingSpec ()
+        things.add(mb.ThingSpec(120, 128, 0, 2035, 7))    # Barrel near wall
+        things.add(mb.ThingSpec(164, 128, 180, 3004, 7))  # Zombieman 44 units away, behind closed door
+        def ctx = setupCombat(mb.buildTwoRoomIwad(cfg, things))
+        def level = ctx.level
+        def player = ctx.player
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        # Blow up barrel directly
+        combat.damageMobj(level, player, 0, 50, -1, player.x, player.y, t.Skill.HURT_ME_PLENTY, rng, sfx)
+        h.assertTrue(level.mobjs.get(1).alive and level.mobjs.get(1).health == 20, "Closed wall blocks barrel splash damage")
+
+        # Same-species projectile immunity: Baron fireball hitting another Baron must deal 0 damage
+        def bThings = list of mb.ThingSpec ()
+        bThings.add(mb.ThingSpec(160, 128, 0, 3003, 7))    # Baron 1
+        bThings.add(mb.ThingSpec(240, 128, 180, 3003, 7))  # Baron 2
+        def ctxB = setupCombat(mb.buildSingleBoxIwad(384, 0, 128, 192, 0, bThings))
+        def lvlB = ctxB.level
+        def resB = ctxB.res
+        def pB = ctxB.player
+        def spB = ctxB.specials
+        def b1 = lvlB.mobjs.get(0)
+        def b2 = lvlB.mobjs.get(1)
+        def hpBefore = b2.health
+        def proj = lvlB.spawnMobj(t.MobjKind.BARON_BALL, -1, 190.0, 128.0, 32.0, 0.0, 6.0, 8.0, 1, "BAL7", 'A')
+        proj.missile = true
+        proj.vx = 15.0
+        proj.vy = 0.0
+        proj.vz = 0.0
+        proj.damage = 8
+        proj.ownerId = b1.id
+        proj.ownerKind = t.MobjKind.BARON
+        proj.ttl = 100
+        var k = 0
+        while k < 10 do (
+            combat.tickMobjs(lvlB, resB, pB, spB, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            k += 1
+        )
+        h.assertEqInt(hpBefore, b2.health, "Baron projectile must not damage another Baron (same-species immunity)")
+        null
+    ))
+
+    r.run("weapon_hotkeys_empty_rejection_and_dead_cleanup", fn io (): void -> (
+        def ctx = setupCombat(mb.buildSingleBoxIwad(256, 0, 128, 192, 0, list()))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = ctx.specials
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def inp = t.InputState()
+
+        # Give player shotgun & pistol, but 0 shells: pressing hotkey 3 must NOT switch to empty shotgun
+        player.curWeapon = t.WeaponKind.PISTOL
+        player.weapons.set(2, true)
+        player.ammo.set(1, 0)
+        inp.weaponRequest = 3
+        combat.tickWeapons(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+        h.assertTrue(player.pendingWeapon == null and player.curWeapon == t.WeaponKind.PISTOL, "Hotkey rejects empty weapon")
+
+        # Give shells -> hotkey 3 queues switch to shotgun
+        player.ammo.set(1, 4)
+        inp.weaponRequest = 3
+        combat.tickWeapons(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+        h.assertTrue(player.pendingWeapon == t.WeaponKind.SHOTGUN, "Hotkey switches to loaded weapon")
+
+        # Dying mid-shot clears weaponState, weaponTics, muzzleFlashTics and lowers weaponY
+        player.weaponState = 3
+        player.weaponTics = 10
+        player.muzzleFlashTics = 4
+        player.weaponY = 0.0
+        player.dead = true
+        combat.tickWeapons(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+        h.assertEqInt(0, player.weaponState, "dead clears weaponState")
+        h.assertEqInt(0, player.weaponTics, "dead clears weaponTics")
+        h.assertEqInt(0, player.muzzleFlashTics, "dead clears muzzleFlashTics")
+        h.assertTrue(player.weaponY > 0.0, "dead lowers weaponY")
+        null
+    ))
+
+    r.run("soundblock_01_bfs_and_ambush_permanent_latch", fn io (): void -> (
+        # Three-sector corridor:
+        #   Line A (0<->1) has ML_SOUNDBLOCK, Line B (1<->2) has ML_SOUNDBLOCK.
+        #   Monster in S1 (1 soundblock line away) MUST hear gunshot; monster in S2 (2 soundblock lines away) must NOT!
+        def cfg = mb.ThreeSectorCfg()
+        cfg.lineAFlags = t.ML_TWOSIDED | t.ML_SOUNDBLOCK
+        cfg.lineBFlags = t.ML_TWOSIDED | t.ML_SOUNDBLOCK
+        def things = list of mb.ThingSpec ()
+        things.add(mb.ThingSpec(256, 128, 0, 3004, 7))       # Facing AWAY (+X) in S1 (1 soundblock)
+        things.add(mb.ThingSpec(400, 128, 0, 3004, 7))       # Facing AWAY (+X) in S2 (2 soundblocks)
+        things.add(mb.ThingSpec(128, 220, 90, 3004, 7 | 8))  # Ambush monster in S0 facing north wall (away from player)
+        def ctx = setupCombat(mb.buildThreeSectorIwad(cfg, things))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = ctx.specials
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def inp = t.InputState()
+
+        # Fire pistol once in S0 and tick 15 tics so monsters finish their 10-tic IDLE look cycle
+        player.curWeapon = t.WeaponKind.PISTOL
+        inp.fire = true
+        combat.tickWeapons(level, res, player, inp, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+        inp.fire = false
+        var wk = 0
+        while wk < 15 do (
+            level.levelTics += 1
+            combat.tickMobjs(level, res, player, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            wk += 1
+        )
+
+        def m1 = level.mobjs.get(0)
+        def m2 = level.mobjs.get(1)
+        def mAmb = level.mobjs.get(2)
+        h.assertTrue(m1.state != t.MonsterState.IDLE, "1 ML_SOUNDBLOCK lets gunshot wake S1 monster")
+        h.assertTrue(m2.state == t.MonsterState.IDLE, "2 ML_SOUNDBLOCK lines block gunshot from S2 monster")
+        h.assertTrue(mAmb.heardSound, "Ambush monster latches heardSound=true on gunshot")
+        h.assertTrue(mAmb.state != t.MonsterState.IDLE, "Latched ambush monster wakes with 360-deg sight even facing away")
+        null
+    ))
+
+    r.run("lost_soul_charge_impact_and_e1m8_baron_tag_666", fn io (): void -> (
+        # Part A: Lost Soul charging from 160 units away (> 72!) must collide and deal impact damage without overlapping player
+        # Box size 384 -> player spawns at (64, 192); spawn Lost Soul directly east at (224, 192)
+        def things = list of mb.ThingSpec ()
+        things.add(mb.ThingSpec(224, 192, 180, 3006, 7))  # Lost Soul 160 units east of player
+        def ctx = setupCombat(mb.buildSingleBoxIwad(384, 0, 128, 192, 0, things))
+        def level = ctx.level
+        def res = ctx.res
+        def player = ctx.player
+        def specials = ctx.specials
+        def rng = tables.DoomRng()
+        def sfx = t.NullSoundSink()
+        def ls = level.mobjs.get(0)
+        ls.skullFly = true
+        ls.state = t.MonsterState.ATTACK
+        ls.vx = -20.0
+        ls.vy = 0.0
+        ls.vz = 0.0
+        player.health = 100
+        player.armor = 0
+        var k = 0
+        while k < 20 do (
+            combat.tickMobjs(level, res, player, specials, t.Skill.HURT_ME_PLENTY, rng, sfx)
+            k += 1
+        )
+        h.assertTrue(player.health < 100, "Charging Lost Soul from 160 units deals impact damage (hp=" + player.health + ")")
+        h.assertFalse(ls.skullFly, "Lost Soul exits skullFly on player impact")
+        h.assertTrue(tables.dist2d(ls.x, ls.y, player.x, player.y) >= ls.radius + t.PLAYER_RADIUS - 2.0, "Lost Soul does not trap player inside hitbox")
+
+        # Part B: E1M8 Baron death lowers tag 666 sector floor
+        def lumps = list of mb.LumpEntry ()
+        mb.addBaseAssets(lumps)
+        def cfg8 = mb.TwoRoomCfg()
+        cfg8.fFloor = 0; cfg8.bFloor = 64; cfg8.bTag = 666
+        def bThings = list of mb.ThingSpec ()
+        bThings.add(mb.ThingSpec(160, 128, 180, 3003, 7))  # Sole Baron on E1M8
+        mb.addTwoRoomMap(lumps, "E1M8", cfg8, bThings)
+        def arch8 = wad.WadArchive.parse(freeze(mb.assembleWad(true, lumps)))
+        def res8 = assets.Assets.load(arch8)
+        def lvl8 = m.loadMap(arch8, res8, 1, 8, t.Skill.HURT_ME_PLENTY, false)
+        def p8 = t.Player()
+        p8.resetForNewGame(false, false)
+        def sp8 = spec.SpecialsEngine()
+        def dmg8 = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+        def rng8 = tables.DoomRng()
+        def sfx8 = t.NullSoundSink()
+        # Kill the sole Baron
+        combat.damageMobj(lvl8, p8, 0, 2000, -1, 64.0, 128.0, t.Skill.HURT_ME_PLENTY, rng8, sfx8)
+        k = 0
+        while k < 80 do (
+            combat.tickMobjs(lvl8, res8, p8, sp8, t.Skill.HURT_ME_PLENTY, rng8, sfx8)
+            sp8.tick(lvl8, p8, rng8, dmg8, sfx8)
+            k += 1
+        )
+        h.assertTrue(lvl8.bossSpecialTriggered, "E1M8 bossSpecialTriggered set after all Barons die")
+        h.assertNear(0.0, lvl8.sectors.get(1).floorH, 1.0, "E1M8 tag 666 floor lowered to lowest neighbor")
+        null
+    ))
+    null
+)

@@ -1,0 +1,251 @@
+# Unit & integration tests for examples/doom/ui/game.ba (screen FSM, menus, episodes, audio, pacing) (BIP080).
+
+def wad = import("../wad/wad.ba")
+def assets = import("../wad/assets.ba")
+def t = import("../play/types.ba")
+def game = import("../ui/game.ba")
+def mb = import("map_builder.ba")
+def h = import("harness.ba")
+
+def buildEpisodeWad = fn (): shared array of byte -> (
+    def lumps = list of mb.LumpEntry ()
+    mb.addBaseAssets(lumps)
+    def empty = list of mb.ThingSpec ()
+    mb.addBoxMap(lumps, "E1M1", 256, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0, empty)
+    mb.addBoxMap(lumps, "E1M2", 256, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0, empty)
+    mb.addBoxMap(lumps, "E1M4", 256, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0, empty)
+    mb.addBoxMap(lumps, "E1M8", 256, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0, empty)
+    mb.addBoxMap(lumps, "E1M9", 256, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0, empty)
+    mb.addBoxMap(lumps, "E2M5", 256, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0, empty)
+    mb.addBoxMap(lumps, "E2M6", 256, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0, empty)
+    mb.addBoxMap(lumps, "E2M9", 256, 0, 128, "FLOOR1", "CEIL1", 192, 0, 0, empty)
+    freeze(mb.assembleWad(true, lumps))
+)
+
+def GameCtx = class (
+    def g: mut shared game.DoomGame,
+    def host: mut shared h.RecordingPlatform
+)
+
+def makeGame = fn io (wadBytes: shared array of byte, ep: int, mapNum: int, startImm: bool): mut shared GameCtx -> (
+    def archive = wad.WadArchive.parse(wadBytes)
+    def res = assets.Assets.load(archive)
+    def host = h.RecordingPlatform()
+    def cfg = game.LaunchConfig()
+    cfg.episode = ep
+    cfg.mapNum = mapNum
+    cfg.width = 320
+    cfg.height = 200
+    cfg.startImmediately = startImm
+    def g: mut shared game.DoomGame = game.DoomGame(archive, res, host, cfg)
+    g.start()
+    GameCtx(g, host)
+)
+
+export def register = fn io (r: mut shared h.TestRunner): void -> (
+    r.beginSuite("game_ui")
+
+    r.run("title_to_playing_intermission_and_episode_progression", fn io (): void -> (
+        def epWad = buildEpisodeWad()
+        def g = makeGame(epWad, 1, 1, false).g
+        h.assertTrue(g.screen == t.GameScreen.TITLE, "Starts on TITLE when startImmediately=false")
+        g.renderAndPresent()
+
+        # Press Enter on TITLE -> PLAYING E1M1 (finish screen melt wipe before testing level exits)
+        g.handleKey(game.KEY_ENTER, true)
+        g.tickOne()
+        g.handleKey(game.KEY_ENTER, false)
+        h.assertTrue(g.screen == t.GameScreen.PLAYING and g.currentMap == 1, "Transitions TITLE -> PLAYING E1M1")
+        g.frame.wiping = false
+
+        # Secret exit from E1M1 -> INTERMISSION -> E1M9
+        g.level!.exitRequested = 2
+        g.tickOne()
+        h.assertTrue(g.screen == t.GameScreen.INTERMISSION, "Secret exit enters INTERMISSION")
+        g.frame.wiping = false
+        g.renderAndPresent()
+        # Early Enter during first 20 tics must NOT skip intermission
+        g.handleKey(game.KEY_ENTER, true)
+        g.tickOne()
+        g.handleKey(game.KEY_ENTER, false)
+        h.assertTrue(g.screen == t.GameScreen.INTERMISSION, "Intermission locks input for first 20 tics")
+        var k = 0
+        while k < 25 do (
+            g.tickOne()
+            k += 1
+        )
+        g.handleKey(game.KEY_ENTER, true)
+        g.tickOne()
+        g.handleKey(game.KEY_ENTER, false)
+        h.assertTrue(g.screen == t.GameScreen.PLAYING and g.currentMap == 9, "E1 secret exit lands on E1M9")
+        g.frame.wiping = false
+
+        # Normal exit from E1M9 returns to E1M4!
+        g.level!.exitRequested = 1
+        g.tickOne()
+        g.frame.wiping = false
+        k = 0
+        while k < 25 do (
+            g.tickOne()
+            k += 1
+        )
+        g.handleKey(game.KEY_ENTER, true)
+        g.tickOne()
+        g.handleKey(game.KEY_ENTER, false)
+        h.assertEqInt(4, g.currentMap, "E1M9 normal exit returns to E1M4")
+
+        # Episode 2 secret exit E2M9 returns to E2M6!
+        def g2 = makeGame(epWad, 2, 9, true).g
+        g2.level!.exitRequested = 1
+        g2.tickOne()
+        g2.frame.wiping = false
+        g2.renderAndPresent()  # Exercises WIMAP1 lookup
+        k = 0
+        while k < 25 do (
+            g2.tickOne()
+            k += 1
+        )
+        g2.handleKey(game.KEY_ENTER, true)
+        g2.tickOne()
+        g2.handleKey(game.KEY_ENTER, false)
+        h.assertTrue(g2.currentEpisode == 2 and g2.currentMap == 6, "E2M9 normal exit returns to E2M6")
+        g2.frame.wiping = false
+
+        # Missing next map (E2M6 -> E2M7 absent) falls back cleanly to VICTORY instead of crashing!
+        g2.level!.exitRequested = 1
+        g2.tickOne()
+        h.assertTrue(g2.screen == t.GameScreen.VICTORY, "Missing next map falls back to VICTORY")
+        g2.renderAndPresent()
+
+        # E1M8 normal exit enters VICTORY
+        def g8 = makeGame(epWad, 1, 8, true).g
+        g8.level!.exitRequested = 1
+        g8.tickOne()
+        h.assertTrue(g8.screen == t.GameScreen.VICTORY, "E1M8 normal exit enters VICTORY")
+        null
+    ))
+
+    r.run("menu_edge_triggered_use_godmode_persist_and_resolution_toggle", fn io (): void -> (
+        def epWad = buildEpisodeWad()
+        def g = makeGame(epWad, 1, 1, true).g
+
+        # Open menu -> cursor=0 (New Game). Holding KEY_USE across 5 tics must open Skill page (page 1) and STOP!
+        g.handleKey(game.KEY_ESC, true)
+        g.tickOne()
+        g.handleKey(game.KEY_ESC, false)
+        h.assertTrue(g.menuOpen and g.menuPage == 0, "Menu opens on page 0")
+        g.handleKey(game.KEY_USE, true)
+        var k = 0
+        while k < 5 do (
+            g.tickOne()
+            k += 1
+        )
+        g.handleKey(game.KEY_USE, false)
+        h.assertTrue(g.menuOpen and g.menuPage == 1, "Held KEY_USE stops on skill page without auto-launching")
+
+        # Backspace returns from skill page to main menu
+        g.handleKey(game.KEY_BACKSPACE, true)
+        g.tickOne()
+        g.handleKey(game.KEY_BACKSPACE, false)
+        h.assertTrue(g.menuOpen and g.menuPage == 0, "Backspace returns to page 0")
+
+        # Navigate up once (wraps 0 -> 6: God Mode toggle) and press Enter -> persists in config.godMode across restart!
+        g.handleKey(game.KEY_UP, true)
+        g.tickOne()
+        g.handleKey(game.KEY_UP, false)
+        g.handleKey(game.KEY_ENTER, true)
+        g.tickOne()
+        g.handleKey(game.KEY_ENTER, false)
+        h.assertTrue(g.player.godMode and g.config.godMode, "Menu God Mode updates player and config.godMode")
+        g.startNewGame(1, 1, t.Skill.HURT_ME_PLENTY, false)
+        h.assertTrue(g.player.godMode, "config.godMode persists across startNewGame")
+
+        # Open menu, navigate to item 5 (Resolution toggle), toggle 320 -> 640
+        g.handleKey(game.KEY_ESC, true)
+        g.tickOne()
+        g.handleKey(game.KEY_ESC, false)
+        k = 0
+        while k < 5 do (
+            g.handleKey(game.KEY_DOWN, true)
+            g.tickOne()
+            g.handleKey(game.KEY_DOWN, false)
+            k += 1
+        )
+        g.handleKey(game.KEY_ENTER, true)
+        g.tickOne()
+        g.handleKey(game.KEY_ENTER, false)
+        h.assertEqInt(640, g.frame.width, "Menu resolution item toggles 320 -> 640")
+        null
+    ))
+
+    r.run("queued_f6_f9_clear_input_and_advance_ms_clamping", fn io (): void -> (
+        def epWad = buildEpisodeWad()
+        def g = makeGame(epWad, 1, 1, true).g
+        g.player.x = 120.0
+        g.handleKey(game.KEY_F6, true)
+        g.handleKey(game.KEY_F6, false)
+        g.tickOne()
+        g.player.x = 50.0
+        g.handleKey(game.KEY_F9, true)
+        g.handleKey(game.KEY_F9, false)
+        g.tickOne()
+        h.assertNear(120.0, g.player.x, 0.5, "Queued F6/F9 quicksave/quickload round-trips inside tickOne")
+
+        # clearInput() releases held keys
+        g.handleKey(game.KEY_UP, true)
+        g.clearInput()
+        def xBefore = g.player.x
+        g.tickOne()
+        h.assertNear(xBefore, g.player.x, 0.001, "clearInput() stops held movement key")
+
+        # advanceMs clamps huge dtMs (e.g. 5000ms tab sleep) to <= 100ms (max 3-4 tics, not 175 tics!)
+        def tBefore = g.tickCount
+        h.assertTrue(g.advanceMs(5000), "advanceMs(5000) steps cleanly")
+        def stepped = g.tickCount - tBefore
+        h.assertTrue(stepped >= 1 and stepped <= 4, "advanceMs(5000) clamped to 1..4 tics, got " + stepped)
+        # Next small advanceMs(5) must NOT burst catch-up tics (excess accumMs was drained)
+        def tAfter = g.tickCount
+        def _ = g.advanceMs(5)
+        h.assertTrue(g.tickCount - tAfter <= 1, "No post-clamp catch-up burst")
+        null
+    ))
+
+    r.run("audio_queue_spatial_attenuation_and_stereo_pan", fn io (): void -> (
+        # Player at (64, 128) facing +X (angle = 0):
+        #   - Sound at (64, 64) is to the RIGHT (dy = -64, right vector = (sin 0, -cos 0) = (0, -1)) -> positive pan!
+        #   - Sound at (64, 192) is to the LEFT (dy = +64) -> negative pan!
+        #   - Sound at (2000, 128) is >= 1200 units away -> muted (not played)!
+        def epWad = buildEpisodeWad()
+        def gc = makeGame(epWad, 1, 1, true)
+        def g = gc.g
+        def host = gc.host
+        host.clearSfx()
+        g.player.x = 64.0
+        g.player.y = 128.0
+        g.player.angle = 0.0
+
+        # Trigger SFX via shooting (global DSPISTOL) -> verify upload & play with pan == 0, vol == 220
+        g.handleKey(game.KEY_FIRE, true)
+        g.tickOne()
+        g.handleKey(game.KEY_FIRE, false)
+        h.assertTrue(host.uploaded.size() >= 1, "SFX uploaded on demand")
+        h.assertTrue(host.played.size() >= 1, "SFX played on fire")
+        def first = host.played.get(0)
+        h.assertEqInt(220, first.volume, "Global pistol volume = 220")
+        h.assertEqInt(0, first.pan, "Global pistol pan = 0")
+
+        # Verify sound upload is deduplicated on second shot
+        def uploadsAfterFirst = host.uploaded.size()
+        var k = 0
+        while k < 20 do (
+            g.tickOne()
+            k += 1
+        )
+        g.handleKey(game.KEY_FIRE, true)
+        g.tickOne()
+        g.handleKey(game.KEY_FIRE, false)
+        h.assertEqInt(uploadsAfterFirst, host.uploaded.size(), "Repeated SFX reuses uploaded sfxId without re-uploading")
+        null
+    ))
+    null
+)

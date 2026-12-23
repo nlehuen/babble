@@ -1,403 +1,110 @@
-# Offline WebAssembly 3.0 self-test for examples/doom (BIP080-I4, BIP080-D6).
-# Generates a complete synthetic Doom 1 IWAD in pure Babble and exercises:
-#   - WAD & asset parsing (PLAYPAL, COLORMAP, TEXTURE1, flats, sprites, DMX PCM SFX)
-#   - 320x200 and 640x400 BSP software rendering (non-blank, multi-color, deterministic)
-#   - Player movement, wall collision, combat (killing Zombieman & collecting drop)
-#   - Manual door activation (Use key -> door ceiling rises), pickups, secret discovery
-#   - Automap, interactive menu, quicksave/quickload round-trip, and E1M1 -> E1M2 exit
-# Optionally accepts `--write-wad <path>` to dump the synthetic IWAD for offline browser smoke tests,
-# or `--check-wad <path>` to verify loading & rendering a real IWAD (such as freedoom1.wad).
+# Comprehensive WebAssembly 3.0 test runner for examples/doom (BIP080).
+# Invokes all 9 pure-Babble unit, subsystem, fuzz, and soak suites under examples/doom/tests/
+# and supports CLI flags:
+#   --filter <substr>    Run only tests whose `suite::name` contains <substr>
+#   --list               List all registered `suite::name` tests
+#   --verbose            Print every passing test name
+#   --dump-ppm <dir>     Write canonical renderer frames as binary P6 PPM images to <dir>
+#   --write-wad <path>   Dump the synthetic test IWAD for offline browser smoke tests
+#   --check-wad <path>   Run multi-map real-WAD soak & determinism verification (e.g. freedoom1.wad)
 
 def io = import("std/io")
+def math = import("std/math")
 def sys = import("std/sys")
 def wad = import("wad/wad.ba")
 def assets = import("wad/assets.ba")
 def testWad = import("wad/test_wad.ba")
-def t = import("play/types.ba")
-def save = import("play/save.ba")
 def game = import("ui/game.ba")
-
-def countDistinctColors = fn (pixels: array of byte): int -> (
-    def seen = array of bool (256)
-    var i = 0
-    while i < pixels.size() do (
-        seen.set(int(pixels.get(i)) & 255, true)
-        i += 1
-    )
-    var total = 0
-    var c = 0
-    while c < 256 do (
-        if seen.get(c) then (total += 1)
-        c += 1
-    )
-    total
-)
-
-def check = fn (cond: bool, msg: string): void -> (
-    if not cond then (
-        throw exception("DOOM SELFTEST FAILED: " + msg)
-    )
-    null
-)
-
-def runSyntheticSuite = fn io (): void -> (
-    def wadBytes = testWad.buildSyntheticIwad()
-    check(wadBytes.size() > 10000, "Synthetic IWAD too small: " + wadBytes.size())
-
-    def archive = wad.WadArchive.parse(freeze(wadBytes))
-    check(archive.isIwad, "Expected IWAD signature")
-    check(archive.lumpCount() >= 60, "Expected >= 60 lumps, got " + archive.lumpCount())
-
-    def res = assets.Assets.load(archive)
-    check(res.paletteCount() == 14, "Expected 14 palettes")
-    check(res.getSfx("DSPISTOL") != null, "Expected DSPISTOL SFX lump")
-
-    def host = game.NullPlatform()
-    def cfg = game.LaunchConfig()
-    cfg.width = 320
-    cfg.height = 200
-    cfg.startImmediately = true
-
-    def g: mut shared game.DoomGame = game.DoomGame(archive, res, host, cfg)
-    g.start()
-    g.renderAndPresent()
-
-    # 1. Verify 320x200 render output & centered Doomguy face patch offsets (x=148, y=170)
-    check(g.frame.width == 320 and g.frame.height == 200, "Expected 320x200 framebuffer")
-    def colors320 = countDistinctColors(g.frame.pixels)
-    check(colors320 >= 6, "Expected rich 320x200 rendered scene, got " + colors320 + " colors")
-    def faceBorderPx = int(g.frame.pixels.get(170 * 320 + 148)) & 255
-    def faceLeftMarginPx = int(g.frame.pixels.get(170 * 320 + 144)) & 255
-    check(
-        faceBorderPx == 100 and faceLeftMarginPx != 100,
-        "Expected Doomguy face centered via patch offsets at (148, 170), got border=" + faceBorderPx + " margin=" + faceLeftMarginPx
-    )
-
-    # 2. Verify 640x400 hi-res render output
-    g.applyResolution(640, 400)
-    g.renderAndPresent()
-    check(g.frame.width == 640 and g.frame.height == 400, "Expected 640x400 framebuffer")
-    def colors640 = countDistinctColors(g.frame.pixels)
-    check(colors640 >= 6, "Expected rich 640x400 rendered scene, got " + colors640 + " colors")
-    g.applyResolution(320, 200)
-
-    # 2b. Verify sprites behind solid/sloped walls & closed doors never bleed through
-    def savedPx = g.player.x
-    def savedPy = g.player.y
-    def savedPa = g.player.angle
-    var impIdx = -1
-    var ii = 0
-    while ii < g.level!.mobjs.size() do (
-        if g.level!.mobjs.get(ii).kind == t.MobjKind.IMP then (
-            impIdx = ii
-            break
-        )
-        ii += 1
-    )
-    check(impIdx >= 0, "Expected Imp mobj behind closed door in synthetic E1M1")
-    def impObj = g.level!.mobjs.get(impIdx)
-    def savedImpX = impObj.x
-    def savedImpY = impObj.y
-    # Sloped solid wall x=256 straddling Imp depth + off-screen wall clipping check
-    def viewBytes = 320 * 168
-    def snap = array of byte (viewBytes)
-    g.player.x = 200.0
-    g.player.y = 140.0
-    g.player.angle = -1.2
-    impObj.x = 295.0
-    impObj.y = 50.0
-    g.renderAndPresent()
-    var bi = 0
-    while bi < viewBytes do (
-        snap.set(bi, g.frame.pixels.get(bi))
-        bi += 1
-    )
-    impObj.removed = true
-    g.renderAndPresent()
-    var diffCount = 0
-    bi = 0
-    while bi < viewBytes do (
-        if snap.get(bi) != g.frame.pixels.get(bi) then (diffCount += 1)
-        bi += 1
-    )
-    check(diffCount == 0, "Sprite behind sloped solid wall leaked " + diffCount + " pixels")
-    # Off-screen endpoint wall clipping check (wall extends off right edge of viewport)
-    impObj.removed = false
-    g.player.angle = -0.75
-    impObj.x = 295.0
-    impObj.y = 80.0
-    g.renderAndPresent()
-    bi = 0
-    while bi < viewBytes do (
-        snap.set(bi, g.frame.pixels.get(bi))
-        bi += 1
-    )
-    impObj.removed = true
-    g.renderAndPresent()
-    diffCount = 0
-    bi = 0
-    while bi < viewBytes do (
-        if snap.get(bi) != g.frame.pixels.get(bi) then (diffCount += 1)
-        bi += 1
-    )
-    check(diffCount == 0, "Sprite behind off-screen-clipped wall leaked " + diffCount + " pixels")
-    impObj.removed = false
-    impObj.x = savedImpX
-    impObj.y = savedImpY
-    g.player.x = savedPx
-    g.player.y = savedPy
-    g.player.angle = savedPa
-
-    # 3. Fire pistol repeatedly at Zombieman directly ahead -> verify kill, death animation & SFX
-    def startBullets = g.player.ammo.get(0)
-    g.handleKey(game.KEY_FIRE, true)
-    var k = 0
-    while k < 90 and g.player.kills == 0 do (
-        g.tickOne()
-        k += 1
-    )
-    g.handleKey(game.KEY_FIRE, false)
-    check(g.player.ammo.get(0) < startBullets, "Expected ammo consumption while firing")
-    check(g.player.kills >= 1, "Expected player to kill Zombieman straight ahead")
-    check(host.uploadedSounds >= 1 and host.playedSounds >= 1, "Expected SFX upload and playback")
-    check(g.player.weaponTotalTics == 14, "Expected pistol weaponTotalTics=14, got " + g.player.weaponTotalTics)
-    # Verify dead Zombieman starts on death frame 'H' and progresses smoothly to corpse 'L'
-    var zIdx = -1
-    var mi = 0
-    while mi < g.level!.mobjs.size() do (
-        if g.level!.mobjs.get(mi).kind == t.MobjKind.ZOMBIEMAN then (
-            zIdx = mi
-            break
-        )
-        mi += 1
-    )
-    check(zIdx >= 0 and g.level!.mobjs.get(zIdx).frameChar == 'H', "Expected dead Zombieman to start death sequence at 'H'")
-    var dTic = 0
-    while dTic < 25 do (
-        g.tickOne()
-        dTic += 1
-    )
-    check(g.level!.mobjs.get(zIdx).frameChar == 'L', "Expected dead Zombieman to finish death sequence at 'L'")
-
-    # 4. Walk forward toward manual door (x=256) and press Use to open it
-    def xBefore = g.player.x
-    g.handleKey(game.KEY_UP, true)
-    k = 0
-    while k < 55 do (
-        g.tickOne()
-        k += 1
-    )
-    g.handleKey(game.KEY_UP, false)
-    check(g.player.x > xBefore + 80.0, "Expected player to move forward toward door: x=" + g.player.x)
-
-    def doorBefore = g.level!.sectors.get(1).ceilH
-    g.handleKey(game.KEY_USE, true)
-    g.tickOne()
-    g.handleKey(game.KEY_USE, false)
-    k = 0
-    while k < 50 do (
-        g.tickOne()
-        k += 1
-    )
-    def doorAfter = g.level!.sectors.get(1).ceilH
-    check(doorAfter > doorBefore + 60.0, "Expected door sector 1 to open: " + doorBefore + " -> " + doorAfter)
-
-    # 5. Walk through opened door into secret sector 2
-    g.handleKey(game.KEY_UP, true)
-    k = 0
-    while k < 45 do (
-        g.tickOne()
-        k += 1
-    )
-    g.handleKey(game.KEY_UP, false)
-    check(g.player.x > 280.0, "Expected player to pass through opened door: x=" + g.player.x)
-    check(g.player.secrets >= 1, "Expected secret sector 2 to be discovered")
-
-    # 6. Quicksave -> move -> quickload round-trip (verifies corpse frame 'L', dynamic drops, active thinkers, & corrupt-save rejection)
-    check(
-        g.level!.checkSight(64.0, 128.0, 0.0, 200.0, 128.0, 220.0),
-        "Expected checkSight to succeed across elevation delta > 100"
-    )
-    def savedX = g.player.x
-    def savedKills = g.player.kills
-    def savedMobjs = g.level!.mobjs.size()
-    check(g.quicksave(0), "Expected quicksave slot 0 to succeed")
-    g.player.x = 40.0
-    g.player.kills = 0
-    check(g.quickload(0), "Expected quickload slot 0 to succeed")
-    check(g.player.x == savedX and g.player.kills == savedKills, "Expected quickload to restore position & kills")
-    check(g.level!.mobjs.size() == savedMobjs, "Expected quickload to preserve dynamic dropped mobjs")
-    check(g.level!.mobjs.get(zIdx).frameChar == 'L', "Expected dead Zombieman corpse to stay on frame 'L' after quickload")
-    # Truncated save payload must be cleanly rejected by applySave without corrupting player HP
-    def truncSave = array of byte (24)
-    truncSave.set(0, byte(50))
-    truncSave.set(1, byte(77))
-    truncSave.set(2, byte(68))
-    truncSave.set(3, byte(66))
-    truncSave.set(4, byte(1))
-    truncSave.set(8, byte(1))
-    truncSave.set(12, byte(3))
-    def savedHp = g.player.health
-    def savedPosX = g.player.x
-    check(
-        not save.applySave(freeze(truncSave), g.level!, g.player, g.specials, g.rng),
-        "Expected truncated BDM2 save payload to be rejected"
-    )
-    check(g.player.health == savedHp, "Expected failed applySave to leave player HP untouched")
-    # Also verify quickload with valid 16-byte header + truncated body leaves live level/player untouched
-    def validHdrTrunc = array of byte (24)
-    def liveSave = save.encodeSave(g.level!, g.player, g.specials, g.rng, g.skill)
-    bi = 0
-    while bi < 24 do (
-        validHdrTrunc.set(bi, liveSave.get(bi))
-        bi += 1
-    )
-    def _ = host.saveSlot(1, "corrupt", freeze(validHdrTrunc))
-    check(not g.quickload(1), "Expected quickload on truncated body to return false")
-    check(
-        g.player.health == savedHp and g.player.x == savedPosX,
-        "Expected failed quickload to leave live player/level untouched"
-    )
-    # Also verify NaN double inside sector section fails atomically before mutating live player/level
-    def nanSave = array of byte (liveSave.size())
-    bi = 0
-    while bi < liveSave.size() do (
-        nanSave.set(bi, liveSave.get(bi))
-        bi += 1
-    )
-    # Overwrite first sector floorH f64 (at offset 192) with IEEE 754 NaN (0x7FF8000000000000)
-    nanSave.set(198, byte(-8))
-    nanSave.set(199, byte(0x7F))
-    def _ = host.saveSlot(2, "nan", freeze(nanSave))
-    check(not g.quickload(2), "Expected quickload with NaN sector floorH to return false")
-    check(
-        g.player.health == savedHp and g.player.x == savedPosX,
-        "Expected NaN save failure to leave live player/level untouched"
-    )
-
-    # 7. Automap (including zoomed long off-screen line clipping) & Menu rendering
-    g.frame.clear(0)
-    g.frame.drawLine(-2000, 80, 2000, 80, 168, 176)
-    check(
-        (int(g.frame.pixels.get(80 * 320 + 160)) & 255) == 176,
-        "Expected Liang-Barsky clipped drawLine to render across viewport center"
-    )
-    # Verify fallback bitmap font renders '>' and '\'' (non-blank) and malformed WADs are rejected
-    g.frame.clear(0)
-    g.frame.drawText320(res, ">'", 10, 10, 176)
-    var glyphLit = 0
-    var gy = 10
-    while gy < 17 do (
-        var gx = 10
-        while gx < 24 do (
-            if (int(g.frame.pixels.get(gy * 320 + gx)) & 255) == 176 then (glyphLit += 1)
-            gx += 1
-        )
-        gy += 1
-    )
-    check(glyphLit >= 7, "Expected fallback font '>' and '\\'' to light >= 7 pixels, got " + glyphLit)
-    def badPatch = assets.decodePatch(array of byte (4), 0, 4)
-    check(int(badPatch.pixels.get(0)) == -1, "Expected malformed decodePatch fallback to be transparent (-1)")
-    def badWad = array of byte (12)
-    badWad.set(0, byte(73))
-    badWad.set(1, byte(87))
-    badWad.set(2, byte(65))
-    badWad.set(3, byte(68))
-    badWad.set(7, byte(16))  # numLumps = 0x1000_0000 (overflows numLumps * 16 in 32-bit int)
-    badWad.set(8, byte(12))
-    var rejectedOverflow = false
-    try (
-        def _ = wad.WadArchive.parse(freeze(badWad))
-    ) catch _: exception (
-        rejectedOverflow = true
-    )
-    check(rejectedOverflow, "Expected WadArchive.parse to reject 32-bit int-overflow numLumps")
-
-    g.handleKey(game.KEY_TAB, true)
-    g.tickOne()
-    g.handleKey(game.KEY_TAB, false)
-    check(g.automapOpen, "Expected automap to toggle open")
-    g.renderAndPresent()
-    g.handleKey(game.KEY_TAB, true)
-    g.tickOne()
-    g.handleKey(game.KEY_TAB, false)
-
-    g.handleKey(game.KEY_ESC, true)
-    g.tickOne()
-    g.handleKey(game.KEY_ESC, false)
-    check(g.menuOpen, "Expected menu to toggle open")
-    g.renderAndPresent()
-    # Holding Use (Space) across multiple tics must NOT skip skill select in menu
-    g.handleKey(game.KEY_USE, true)
-    g.tickOne()
-    g.tickOne()
-    g.tickOne()
-    g.handleKey(game.KEY_USE, false)
-    check(g.menuOpen and g.menuPage == 1, "Expected held Space in menu to stop at skill page, not auto-launch")
-    g.handleKey(game.KEY_ESC, true)
-    g.tickOne()
-    g.handleKey(game.KEY_ESC, false)
-    g.handleKey(game.KEY_ESC, true)
-    g.tickOne()
-    g.handleKey(game.KEY_ESC, false)
-    check(not g.menuOpen, "Expected menu to close cleanly")
-
-    # 8. Exit level -> Intermission -> E1M2 transition (including melt wipe completion)
-    g.level!.exitRequested = 1
-    g.tickOne()
-    check(g.screen == t.GameScreen.INTERMISSION, "Expected intermission screen after exit")
-    g.renderAndPresent()
-    k = 0
-    while k < 80 do (
-        g.tickOne()
-        k += 1
-    )
-    check(not g.frame.wiping, "Expected screen melt wipe to finish within 80 tics")
-    g.handleKey(game.KEY_ENTER, true)
-    g.tickOne()
-    g.handleKey(game.KEY_ENTER, false)
-    check(g.screen == t.GameScreen.PLAYING and g.currentMap == 2, "Expected transition to E1M2")
-    g.renderAndPresent()
-
-    println(
-        "PASS doom-selftest: 320x200(" + colors320 + " colors), 640x400(" + colors640 +
-            " colors), combat/door/secret/save/exit/E1M2 verified (" + host.presentedFrames + " frames)"
-    )
-    null
-)
+def h = import("tests/harness.ba")
+def mathTest = import("tests/math_test.ba")
+def wadAssetsTest = import("tests/wad_assets_test.ba")
+def renderTest = import("tests/render_test.ba")
+def physicsTest = import("tests/physics_test.ba")
+def combatTest = import("tests/combat_test.ba")
+def specialsTest = import("tests/specials_test.ba")
+def saveTest = import("tests/save_test.ba")
+def gameUiTest = import("tests/game_ui_test.ba")
+def fuzzSoakTest = import("tests/fuzz_soak_test.ba")
 
 def runExternalWadCheck = fn io (wadPath: string): void -> (
     def bytes = io.fs.readBytes(wadPath)
     def archive = wad.WadArchive.parse(freeze(bytes))
     def res = assets.Assets.load(archive)
-    def host = game.NullPlatform()
-    var mapNum = 1
-    while mapNum <= 9 do (
-        def cfg = game.LaunchConfig()
-        cfg.episode = 1
-        cfg.mapNum = mapNum
-        cfg.width = 320
-        cfg.height = 200
-        cfg.startImmediately = true
-        def g: mut shared game.DoomGame = game.DoomGame(archive, res, host, cfg)
-        g.start()
-        var k = 0
-        while k < 5 do (
-            g.tickOne()
-            k += 1
+    var checkedMaps = 0
+
+    var ep = 1
+    while ep <= 4 do (
+        var mapNum = 1
+        while mapNum <= 9 do (
+            def mapName = "E" + ep + "M" + mapNum
+            if archive.findIndex(mapName) >= 0 then (
+                def host = h.RecordingPlatform()
+                def cfg = game.LaunchConfig()
+                cfg.episode = ep
+                cfg.mapNum = mapNum
+                cfg.width = 320
+                cfg.height = 200
+                cfg.startImmediately = true
+                def g: mut shared game.DoomGame = game.DoomGame(archive, res, host, cfg)
+                g.start()
+
+                # 70-tic soak with movement, turning, firing, and Use inputs
+                var k = 0
+                while k < 70 do (
+                    g.handleKey(game.KEY_UP, k < 25)
+                    g.handleKey(game.KEY_RIGHT, k >= 25 and k < 35)
+                    g.handleKey(game.KEY_FIRE, k >= 35 and k < 50)
+                    g.handleKey(game.KEY_USE, k == 55)
+                    g.tickOne()
+                    h.assertFalse(
+                        math.isNaN(g.player.x) or math.isNaN(g.player.y) or math.isNaN(g.player.z),
+                        mapName + " finite player coords at tic " + k
+                    )
+                    k += 1
+                )
+                g.clearInput()
+                g.renderAndPresent()
+                def c320 = h.countDistinctColors(g.frame.pixels)
+                h.assertTrue(c320 >= 8, "Expected rich 320x200 render on " + mapName + ", got " + c320 + " colors")
+
+                # Quicksave -> move -> quickload state restoration & deterministic re-render check
+                def savedX = g.player.x
+                def savedY = g.player.y
+                def savedAng = g.player.angle
+                def savedHp = g.player.health
+                h.assertTrue(g.quicksave(0), mapName + " quicksave succeeded")
+                g.player.x += 10.0
+                g.player.health = 1
+                h.assertTrue(g.quickload(0), mapName + " quickload succeeded")
+                h.assertNear(savedX, g.player.x, 0.001, mapName + " quickload restored x")
+                h.assertNear(savedY, g.player.y, 0.001, mapName + " quickload restored y")
+                h.assertNear(savedAng, g.player.angle, 0.001, mapName + " quickload restored angle")
+                h.assertEqInt(savedHp, g.player.health, mapName + " quickload restored health")
+                g.renderAndPresent()
+                def hashA = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+                g.renderAndPresent()
+                def hashB = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+                h.assertEqInt(hashA, hashB, mapName + " byte-identical deterministic re-render")
+
+                # Also verify 640x400 hi-res on first map of each episode
+                if mapNum == 1 then (
+                    g.applyResolution(640, 400)
+                    g.renderAndPresent()
+                    def c640 = h.countDistinctColors(g.frame.pixels)
+                    h.assertTrue(c640 >= 8, "Expected rich 640x400 render on " + mapName + ", got " + c640 + " colors")
+                )
+                checkedMaps += 1
+            )
+            mapNum += 1
         )
-        g.renderAndPresent()
-        def c320 = countDistinctColors(g.frame.pixels)
-        check(c320 >= 8, "Expected rich render on E1M" + mapNum + ", got " + c320 + " colors")
-        if mapNum == 1 then (
-            g.applyResolution(640, 400)
-            g.renderAndPresent()
-            def c640 = countDistinctColors(g.frame.pixels)
-            check(c640 >= 8, "Expected rich 640x400 render on E1M1, got " + c640 + " colors")
-        )
-        mapNum += 1
+        ep += 1
     )
-    println("PASS external WAD check (" + wadPath + "): E1M1..E1M9 loaded, ticked, and rendered cleanly (" + archive.lumpCount() + " lumps)")
+    h.assertTrue(checkedMaps >= 9, "Expected >= 9 maps checked in " + wadPath + ", got " + checkedMaps)
+    println(
+        "PASS external WAD soak (" + wadPath + "): " + checkedMaps +
+            " maps loaded, soaked 70 tics, save/loaded, and rendered deterministically (" +
+            archive.lumpCount() + " lumps)"
+    )
     null
 )
 
@@ -410,5 +117,35 @@ if cliArgs.size() >= 2 and cliArgs.get(0) == "--write-wad" then (
 ) else if cliArgs.size() >= 2 and cliArgs.get(0) == "--check-wad" then (
     runExternalWadCheck(cliArgs.get(1))
 ) else (
-    runSyntheticSuite()
+    var filter = ""
+    var listOnly = false
+    var verbose = false
+    var dumpPpmDir = ""
+    var ai = 0
+    while ai < cliArgs.size() do (
+        def arg = cliArgs.get(ai)
+        if arg == "--list" then (
+            listOnly = true
+        ) else if arg == "--verbose" then (
+            verbose = true
+        ) else if arg == "--filter" and ai + 1 < cliArgs.size() then (
+            ai += 1
+            filter = cliArgs.get(ai)
+        ) else if arg == "--dump-ppm" and ai + 1 < cliArgs.size() then (
+            ai += 1
+            dumpPpmDir = cliArgs.get(ai)
+        )
+        ai += 1
+    )
+    def runner: mut shared h.TestRunner = h.TestRunner(filter, listOnly, verbose, dumpPpmDir)
+    mathTest.register(runner)
+    wadAssetsTest.register(runner)
+    renderTest.register(runner)
+    physicsTest.register(runner)
+    combatTest.register(runner)
+    specialsTest.register(runner)
+    saveTest.register(runner)
+    gameUiTest.register(runner)
+    fuzzSoakTest.register(runner)
+    runner.finish()
 )
