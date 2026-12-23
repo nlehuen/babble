@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -477,14 +478,24 @@ final class DispatchTargetDeriver {
         List<TypedExpr.CallArg> arguments = an.args();
         LoweringTargets.ArrayCreationKind kind;
         if (!an.isArrayOfFactory()) {
-            if (arguments.size() != 1) {
-                return;
-            }
-            String name0 = arguments.get(0).namedParam();
-            if ("from".equals(name0)) {
-                kind = LoweringTargets.ArrayCreationKind.FROM;
-            } else if (name0 == null) {
-                kind = LoweringTargets.ArrayCreationKind.SIZE;
+            if (arguments.size() == 1) {
+                String name0 = arguments.get(0).namedParam();
+                if ("from".equals(name0)) {
+                    kind = LoweringTargets.ArrayCreationKind.FROM;
+                } else if (name0 == null) {
+                    kind = LoweringTargets.ArrayCreationKind.SIZE;
+                } else {
+                    return;
+                }
+            } else if (arguments.size() == 2 && arguments.get(0).namedParam() == null) {
+                String name1 = arguments.get(1).namedParam();
+                if ("init".equals(name1)) {
+                    kind = LoweringTargets.ArrayCreationKind.SIZE_INIT;
+                } else if (name1 == null) {
+                    kind = LoweringTargets.ArrayCreationKind.SIZE_FN;
+                } else {
+                    return;
+                }
             } else {
                 return;
             }
@@ -740,7 +751,19 @@ final class DispatchTargetDeriver {
     private void deriveCallJava(TypedExpr.CallJava cj) {
         if (!cj.safeNull() && cj.hasReceiverSelector() && cj.receiver() != null) {
             if (deriveArrayOp(
-                    cj.nodeId(), cj.astOrigin(), cj.receiver(), cj.member().name(), cj.args())) {
+                            cj.nodeId(),
+                            cj.astOrigin(),
+                            cj.receiver(),
+                            cj.member().name(),
+                            cj.args())
+                    || SliceDispatchDeriver.derive(
+                            cj.nodeId(),
+                            cj.astOrigin(),
+                            cj.receiver(),
+                            cj.member().name(),
+                            cj.args(),
+                            lowering,
+                            sink)) {
                 return;
             }
         }
@@ -825,7 +848,15 @@ final class DispatchTargetDeriver {
             return;
         }
         if (!safe && selRecv != null) {
-            if (deriveArrayOp(iv.nodeId(), iv.astOrigin(), selRecv, selName, iv.args())) {
+            if (deriveArrayOp(iv.nodeId(), iv.astOrigin(), selRecv, selName, iv.args())
+                    || SliceDispatchDeriver.derive(
+                            iv.nodeId(),
+                            iv.astOrigin(),
+                            selRecv,
+                            selName,
+                            iv.args(),
+                            lowering,
+                            sink)) {
                 return;
             }
         }
@@ -1191,6 +1222,78 @@ final class DispatchTargetDeriver {
         return null;
     }
 
+    private record FixedArrayOp(LoweringTargets.ArrayOpKind kind, int arity) {}
+
+    private static final Map<String, FixedArrayOp> ARRAY_BYTE_OPS =
+            Map.ofEntries(
+                    Map.entry("getU8", new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_U8, 1)),
+                    Map.entry(
+                            "getI16LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_I16_LE, 1)),
+                    Map.entry(
+                            "getI16BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_I16_BE, 1)),
+                    Map.entry(
+                            "getU16LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_U16_LE, 1)),
+                    Map.entry(
+                            "getU16BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_U16_BE, 1)),
+                    Map.entry(
+                            "getI32LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_I32_LE, 1)),
+                    Map.entry(
+                            "getI32BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_I32_BE, 1)),
+                    Map.entry(
+                            "getI64LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_I64_LE, 1)),
+                    Map.entry(
+                            "getI64BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_I64_BE, 1)),
+                    Map.entry(
+                            "getF32LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_F32_LE, 1)),
+                    Map.entry(
+                            "getF32BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_F32_BE, 1)),
+                    Map.entry(
+                            "getF64LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_F64_LE, 1)),
+                    Map.entry(
+                            "getF64BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.GET_F64_BE, 1)),
+                    Map.entry(
+                            "setI16LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_I16_LE, 2)),
+                    Map.entry(
+                            "setI16BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_I16_BE, 2)),
+                    Map.entry(
+                            "setI32LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_I32_LE, 2)),
+                    Map.entry(
+                            "setI32BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_I32_BE, 2)),
+                    Map.entry(
+                            "setI64LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_I64_LE, 2)),
+                    Map.entry(
+                            "setI64BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_I64_BE, 2)),
+                    Map.entry(
+                            "setF32LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_F32_LE, 2)),
+                    Map.entry(
+                            "setF32BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_F32_BE, 2)),
+                    Map.entry(
+                            "setF64LE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_F64_LE, 2)),
+                    Map.entry(
+                            "setF64BE",
+                            new FixedArrayOp(LoweringTargets.ArrayOpKind.SET_F64_BE, 2)));
+
     private boolean deriveArrayOp(
             int nodeId,
             Object astOrigin,
@@ -1204,23 +1307,51 @@ final class DispatchTargetDeriver {
         if (!(rawRecv instanceof Type.Array arr)) {
             return false;
         }
+        boolean hasNamed = false;
         for (TypedExpr.CallArg arg : arguments) {
-            if (arg.namedParam() != null) {
+            if (arg.isSpread()) {
                 return false;
             }
+            if (arg.namedParam() != null) {
+                hasNamed = true;
+            }
         }
+        int argc = arguments.size();
         LoweringTargets.ArrayOpKind kind =
                 switch (name) {
-                    case "size" -> arguments.isEmpty() ? LoweringTargets.ArrayOpKind.SIZE : null;
-                    case "get" -> arguments.size() == 1 ? LoweringTargets.ArrayOpKind.GET : null;
-                    case "set" -> arguments.size() == 2 ? LoweringTargets.ArrayOpKind.SET : null;
+                    case "size" -> !hasNamed && argc == 0 ? LoweringTargets.ArrayOpKind.SIZE : null;
+                    case "get", "at" ->
+                            !hasNamed && argc == 1 ? LoweringTargets.ArrayOpKind.GET : null;
+                    case "set" -> !hasNamed && argc == 2 ? LoweringTargets.ArrayOpKind.SET : null;
+                    case "fill" ->
+                            !hasNamed && argc == 1
+                                    ? LoweringTargets.ArrayOpKind.FILL_ALL
+                                    : (argc >= 1 && argc <= 3
+                                            ? LoweringTargets.ArrayOpKind.FILL_RANGE
+                                            : null);
+                    case "copyOf" ->
+                            argc <= 1
+                                    ? (CollectionCallChecker.hasDefaultElement(arr.element())
+                                            ? LoweringTargets.ArrayOpKind.COPY_OF
+                                            : LoweringTargets.ArrayOpKind.COPY_OF_STRICT)
+                                    : null;
+                    case "copyTo" ->
+                            argc >= 1 && argc <= 4 ? LoweringTargets.ArrayOpKind.COPY_TO : null;
                     case "equals" ->
-                            arguments.size() == 1 ? LoweringTargets.ArrayOpKind.EQUALS : null;
+                            !hasNamed && argc == 1 ? LoweringTargets.ArrayOpKind.EQUALS : null;
                     case "hashCode" ->
-                            arguments.isEmpty() ? LoweringTargets.ArrayOpKind.HASH_CODE : null;
+                            !hasNamed && argc == 0 ? LoweringTargets.ArrayOpKind.HASH_CODE : null;
                     case "toString" ->
-                            arguments.isEmpty() ? LoweringTargets.ArrayOpKind.TO_STRING : null;
-                    default -> null;
+                            !hasNamed && argc == 0 ? LoweringTargets.ArrayOpKind.TO_STRING : null;
+                    default -> {
+                        FixedArrayOp byteOp =
+                                Type.unrefined(arr.element()) == Type.BYTE
+                                        ? ARRAY_BYTE_OPS.get(name)
+                                        : null;
+                        yield byteOp != null && !hasNamed && argc == byteOp.arity()
+                                ? byteOp.kind()
+                                : null;
+                    }
                 };
         if (kind == null) {
             return false;

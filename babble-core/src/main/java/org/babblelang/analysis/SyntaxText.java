@@ -32,6 +32,9 @@ public final class SyntaxText {
      * operand of the operator a compound assignment applies.
      */
     public static String targetText(BabbleParser.AssignExpressionContext ctx) {
+        if (ScopeAnalysis.assignIndexTarget(ctx) != null) {
+            return ctx.lhs.getText();
+        }
         String name = ScopeAnalysis.assignName(ctx);
         ParserRuleContext receiver = ScopeAnalysis.assignReceiver(ctx);
         return receiver == null ? name : receiver.getText() + "." + name;

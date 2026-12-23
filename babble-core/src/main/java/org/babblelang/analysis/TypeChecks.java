@@ -134,7 +134,9 @@ final class TypeChecks {
                         assignment.ctx().lhs);
                 continue;
             }
-            if (definition instanceof BabbleParser.DefExpressionContext def && def.VAR() == null) {
+            if ((definition instanceof BabbleParser.DefExpressionContext def && def.VAR() == null)
+                    || definition instanceof BabbleParser.DefTupleBindContext
+                    || definition instanceof BabbleParser.DefRecordBindContext) {
                 recordError("Cannot assign to def: " + assignment.name(), assignment.ctx().lhs);
                 continue;
             }

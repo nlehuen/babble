@@ -1091,62 +1091,53 @@ def selectIndexerTopK = fn (
     freeze(heapIdx)
 )
 
-# Exact MQA attention over a selected list of KV positions (nKv == 1).
+# Exact MQA attention over a selected list of KV positions (nKv == 1) using zero-copy slices,
+# scoped const borrowed parallel reads, par.forEachChunkMut, and canonical 4-way BLAS-1 ops.
 def computeSparseMqa = fn (
-    qArr: shared array of float,
-    snap: mdl.KvHeadSnapshot,
-    selPos: shared array of int,
+    qArr: array of float,
+    kvCache: mdl.LayerKvCache,
+    selPos: array of int,
     nHeads: int,
     hDim: int,
     scale: float
 ): mut unique array of float -> (
     def kLen = selPos.size()
-    def lastFullPage = (snap.tailStart // KV_PAGE_SIZE) - 1
-    def headOuts = par.map(0..<nHeads, fn threadsafe (h: int): shared array of float -> (
-        def qBase = h * hDim
+    def tailStart = kvCache.count - (kvCache.count % KV_PAGE_SIZE)
+    def lastFullPage = (tailStart // KV_PAGE_SIZE) - 1
+    def kPages = kvCache.kPages.at(0)
+    def vPages = kvCache.vPages.at(0)
+    def kTail = kvCache.kTails.at(0)
+    def vTail = kvCache.vTails.at(0)
+    def out = array of float (nHeads * hDim)
+    par.forEachChunkMut(out, hDim, fn threadsafe (h: int, outSlice: mut slice of float): void -> (
+        def qSlice = qArr.sliceLen(h * hDim, hDim)
         def scores = array of float (kLen)
         var maxScore = MIN_SCORE
         for j in 0..<kLen do (
-            def pos = selPos.get(j)
+            def pos = selPos.at(j)
             def p = pos // KV_PAGE_SIZE
             def slot = pos % KV_PAGE_SIZE
-            def kp: array of float = if p <= lastFullPage then (snap.kPages.get(p)) else (snap.kTail)
-            def kOff = slot * hDim
-            var dot = 0.0f
-            for d in 0..<hDim do (
-                dot = dot + qArr.get(qBase + d) * kp.get(kOff + d)
-            )
-            def sc = dot * scale
-            scores.set(j, sc)
+            def kp: array of float = if p <= lastFullPage then (kPages.at(p)) else (kTail)
+            def sc = qSlice.dot(kp.sliceLen(slot * hDim, hDim)) * scale
+            scores.at(j) = sc
             if sc > maxScore then (maxScore = sc)
         )
         var sumExp = 0.0f
         for j in 0..<kLen do (
-            def ev = float(math.exp(double(scores.get(j) - maxScore)))
-            scores.set(j, ev)
+            def ev = float(math.exp(double(scores.at(j) - maxScore)))
+            scores.at(j) = ev
             sumExp = sumExp + ev
         )
         def invSum = 1.0f / sumExp
-        def acc = array of float (hDim)
         for j in 0..<kLen do (
-            def w = scores.get(j) * invSum
-            def pos = selPos.get(j)
+            def w = scores.at(j) * invSum
+            def pos = selPos.at(j)
             def p = pos // KV_PAGE_SIZE
             def slot = pos % KV_PAGE_SIZE
-            def vp: array of float = if p <= lastFullPage then (snap.vPages.get(p)) else (snap.vTail)
-            def vOff = slot * hDim
-            for d in 0..<hDim do (
-                acc.set(d, acc.get(d) + w * vp.get(vOff + d))
-            )
+            def vp: array of float = if p <= lastFullPage then (vPages.at(p)) else (vTail)
+            outSlice.axpy(w, vp.sliceLen(slot * hDim, hDim))
         )
-        freeze(acc)
     ))
-    def out = array of float (nHeads * hDim)
-    for h in 0..<nHeads do (
-        def ho = headOuts.get(h)
-        def oBase = h * hDim
-        for d in 0..<hDim do (out.set(oBase + d, ho.get(d)))
-    )
     out
 )
 
@@ -1205,8 +1196,7 @@ def runMqaStep = fn (
         def idxWArr = array of float (idxHeads)
         for h in 0..<idxHeads do (idxWArr.set(h, idxProjRaw.get(h) * wScale))
         def selPos = selectIndexerTopK(idxQArr, idxWArr, idxCache, pos, idxHeads, idxDim, cfg.indexerTopK)
-        def snap = kvCache.snapshotHeads().get(0)
-        computeSparseMqa(freeze(qArr), snap, selPos, nHeads, hDim, scale)
+        computeSparseMqa(qArr, kvCache, selPos, nHeads, hDim, scale)
     )
     def attnVec = (tensor of (float, dyn)).fromUnique(move(attnOutArr))
     lw.wo.matmul(attnVec)
@@ -1260,35 +1250,33 @@ def runMqaBatch = fn (
     )
 
     def attnMat = if startPos + batch <= cfg.indexerTopK then (
-        def denseBuf = mdl.computePrefillAttention(freeze(qAll), kvCache, startPos, batch, nHeads, 1, hDim, 0, scale)
-        (tensor of (float, dyn)).fromUnique(move(denseBuf)).unfold(0, batch, batch)
+        def denseBuf = mdl.computePrefillAttention(qAll, kvCache, startPos, batch, nHeads, 1, hDim, 0, scale)
+        (tensor of (float, dyn, dyn)).fromUnique(move(denseBuf), nHeads * hDim, batch)
     ) else (
         def qNormed = applyLayerNormBatch(xMat, lw.indexerQNorm!, lw.indexerQNormB!, cfg.layerNormEps)
         def idxQMat = lw.indexerAttnQB!.matmul(qNormed)
         def idxProjMat = lw.indexerProj!.matmul(xMat)
         def wScale = float(1.0 / math.sqrt(double(idxDim * idxHeads)))
-        def snap = kvCache.snapshotHeads().get(0)
         def outBuf = array of float (nHeads * hDim * batch)
         def idxQArr = array of float (idxHeads * idxDim)
         def idxWArr = array of float (idxHeads)
+        def qTok = array of float (nHeads * hDim)
         for m in 0..<batch do (
             def pos = startPos + m
-            def qTok = array of float (nHeads * hDim)
-            def qmOff = m * nHeads * hDim
-            for i in 0..<(nHeads * hDim) do (qTok.set(i, qAll.get(qmOff + i)))
+            qAll.sliceLen(m * nHeads * hDim, nHeads * hDim).copyTo(qTok)
             def tokOut = if pos + 1 <= cfg.indexerTopK then (
                 mdl.computeLayerAttention(qTok, kvCache, 0, pos, nHeads, nHeads, hDim, scale)
             ) else (
-                for i in 0..<(idxHeads * idxDim) do (idxQArr.set(i, idxQMat.get(i, m)))
-                for h in 0..<idxHeads do (idxWArr.set(h, idxProjMat.get(h, m) * wScale))
+                for i in 0..<(idxHeads * idxDim) do (idxQArr.at(i) = idxQMat.get(i, m))
+                for h in 0..<idxHeads do (idxWArr.at(h) = idxProjMat.get(h, m) * wScale)
                 def selPos = selectIndexerTopK(idxQArr, idxWArr, idxCache, pos, idxHeads, idxDim, cfg.indexerTopK)
-                computeSparseMqa(freeze(qTok), snap, selPos, nHeads, hDim, scale)
+                computeSparseMqa(qTok, kvCache, selPos, nHeads, hDim, scale)
             )
             for i in 0..<(nHeads * hDim) do (
-                outBuf.set(i * batch + m, tokOut.get(i))
+                outBuf.at(i * batch + m) = tokOut.at(i)
             )
         )
-        (tensor of (float, dyn)).fromUnique(move(outBuf)).unfold(0, batch, batch)
+        (tensor of (float, dyn, dyn)).fromUnique(move(outBuf), nHeads * hDim, batch)
     )
     lw.wo.matmul(attnMat)
 )

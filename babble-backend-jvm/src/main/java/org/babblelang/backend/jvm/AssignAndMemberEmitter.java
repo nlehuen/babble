@@ -1123,6 +1123,54 @@ final class AssignAndMemberEmitter {
                 mc.line(ln);
                 emitNewArray(mv, elemKind, c.componentInternalName());
             }
+            case SIZE_INIT -> {
+                int lenLocal = mc.newLocal();
+                emitter.emitAs(c.args().get(0), PrimitiveKind.INT);
+                mv.istore(lenLocal);
+                boolean fastPrim = elemKind != PrimitiveKind.NONE && !elemKind.isHalfFloat();
+                int valLocal = fastPrim ? mc.newLocal(elemKind) : mc.newLocal();
+                if (fastPrim) {
+                    emitter.emitAs(c.args().get(1), elemKind);
+                    mv.storeLocal(jvmTypeKind(elemKind), valLocal);
+                } else if (elemKind.isHalfFloat()) {
+                    emitter.emitAs(c.args().get(1), elemKind);
+                    boxOn(mv, elemKind);
+                    mv.astore(valLocal);
+                } else {
+                    emitter.emitBoxed(c.args().get(1));
+                    if (c.componentIsJavaInterface() && c.componentClass() != null) {
+                        mv.ldc(classDesc(c.componentClass()));
+                        mv.invokestatic(
+                                RUNTIME + "Faces",
+                                "toJava",
+                                "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;");
+                    } else {
+                        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+                    }
+                    mv.astore(valLocal);
+                }
+                mv.iload(lenLocal);
+                mc.line(ln);
+                if (elemKind.isHalfFloat()) {
+                    mv.anewarray(elemKind == PrimitiveKind.FLOAT16 ? FLOAT16 : BFLOAT16);
+                } else {
+                    emitNewArray(mv, elemKind, c.componentInternalName());
+                }
+                mv.dup();
+                if (fastPrim) {
+                    mv.loadLocal(jvmTypeKind(elemKind), valLocal);
+                    String pDesc =
+                            org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(elemKind);
+                    mv.invokestatic("java/util/Arrays", "fill", "([" + pDesc + pDesc + ")V");
+                } else {
+                    mv.aload(valLocal);
+                    mv.invokestatic(
+                            "java/util/Arrays", "fill", "([Ljava/lang/Object;Ljava/lang/Object;)V");
+                }
+            }
+            case SIZE_FN ->
+                    throw new IllegalStateException(
+                            "SIZE_FN must be lowered in HirBulkCallLowerer");
             case OF -> {
                 ConstantPool.pushInt(mv, c.args().size());
                 mc.line(ln);
@@ -1247,13 +1295,35 @@ final class AssignAndMemberEmitter {
                 c.stackKind = PrimitiveKind.NONE;
             }
             case FILL,
+                    FILL_ALL,
+                    FILL_RANGE,
                     COPY,
+                    COPY_OF,
+                    COPY_OF_STRICT,
+                    COPY_TO,
+                    GET_U8,
+                    GET_I16_LE,
+                    GET_I16_BE,
                     GET_U16_LE,
+                    GET_U16_BE,
                     GET_I32_LE,
+                    GET_I32_BE,
                     GET_I64_LE,
+                    GET_I64_BE,
+                    GET_F32_LE,
+                    GET_F32_BE,
+                    GET_F64_LE,
+                    GET_F64_BE,
                     SET_I16_LE,
+                    SET_I16_BE,
                     SET_I32_LE,
-                    SET_I64_LE ->
+                    SET_I32_BE,
+                    SET_I64_LE,
+                    SET_I64_BE,
+                    SET_F32_LE,
+                    SET_F32_BE,
+                    SET_F64_LE,
+                    SET_F64_BE ->
                     BulkArrayOpEmitter.emit(emitter, op, castName, valueNeeded);
             case EQUALS -> {
                 emitter.emitBoxed(op.receiver());

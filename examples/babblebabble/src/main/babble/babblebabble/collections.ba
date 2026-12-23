@@ -6,6 +6,8 @@ def ast = import("ast.ba")
 def vals = import("values.ba")
 def ops = import("operators.ba")
 def rs = import("ranges_strings.ba")
+def bbin = import("byte_binary.ba")
+def sliceOps = import("slice_ops.ba")
 
 def Val = vals.Val
 def CallHook = vals.CallHook
@@ -184,6 +186,27 @@ export def createArray = fn io (ctor: shared vals.ArrayCtorVal, args: shared lis
         def tag = if ctor.elemTag == "any" then (inferTagFromItems(items)) else (ctor.elemTag)
         return vals.newArrayVal(tag, ctor.elemTypeVal, ctor.nestedDims, items, ctor.elemNullable)
     )
+    if args.size() == 2 then (
+        def size = ops.asInt(args.get(0))
+        if size < 0 then (vals.runtimeError("java.lang.NegativeArraySizeException: " + string(size)))
+        def n1 = if names.size() >= 2 then (names.get(1)) else (null)
+        def items = list of Val ()
+        if n1 != null and n1 == "init" then (
+            def v = coerceArrayElem(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, ctor.elemNullable, args.get(1))
+            var i = 0
+            while i < size do (items.add(v); i += 1)
+            def tag = if ctor.elemTag == "any" then (inferTagFromItems(items)) else (ctor.elemTag)
+            return vals.newArrayVal(tag, ctor.elemTypeVal, ctor.nestedDims, items, ctor.elemNullable)
+        )
+        var i = 0
+        while i < size do (
+            def v = hook.invoke(args.get(1), list(vals.intVal(i)), list of string? ())
+            items.add(coerceArrayElem(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, ctor.elemNullable, v))
+            i += 1
+        )
+        def tag = if ctor.elemTag == "any" then (inferTagFromItems(items)) else (ctor.elemTag)
+        return vals.newArrayVal(tag, ctor.elemTypeVal, ctor.nestedDims, items, ctor.elemNullable)
+    )
     if args.size() != 1 then (
         vals.runtimeError("array constructor takes 1 size argument, " + string(args.size()) + " given")
     )
@@ -236,7 +259,7 @@ export def evalArrayMethod = fn io (arr: shared vals.ArrayVal, name: string, arg
         case "size" then (vals.IntVal(vals.arrayItems(arr).size()))
         case "length" then (vals.IntVal(vals.arrayItems(arr).size()))
         case "isEmpty" then (vals.boolVal(vals.arrayItems(arr).isEmpty()))
-        case "get" then (
+        case "get" or "at" then (
             def idx = ops.asInt(args.get(0))
             if idx < 0 or idx >= vals.arrayItems(arr).size() then (
                 vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Index " + string(idx) + " out of bounds for length " + string(vals.arrayItems(arr).size()))
@@ -258,14 +281,66 @@ export def evalArrayMethod = fn io (arr: shared vals.ArrayVal, name: string, arg
             vals.arrayItems(arr).set(idx, coerced)
             vals.NULL_VAL
         )
+        case "fill" then (
+            def items = vals.arrayItems(arr)
+            var valArg = args.get(0)
+            var start = 0
+            var endIdx = items.size()
+            if args.size() >= 2 then (start = ops.asInt(args.get(1)))
+            if args.size() >= 3 then (endIdx = ops.asInt(args.get(2)))
+            for ai in 0..<args.size() do (
+                if ai < names.size() and names.get(ai) != null then (
+                    def nm = names.get(ai)!
+                    if nm == "value" then (valArg = args.get(ai)) else if nm == "start" then (start = ops.asInt(args.get(ai))) else if nm == "end" then (endIdx = ops.asInt(args.get(ai)))
+                )
+            )
+            if start < 0 or endIdx < start or endIdx > items.size() then (
+                vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Range out of bounds")
+            )
+            def coerced = coerceArrayElem(arr.elemTag, arr.elemTypeVal, arr.nestedDims, arr.elemNullable, valArg)
+            for i in start..<endIdx do (items.set(i, coerced))
+            vals.NULL_VAL
+        )
+        case "copyTo" then (
+            def srcItems = vals.arrayItems(arr)
+            var dstVal = args.get(0)
+            var dstOff = if args.size() >= 2 and (1 >= names.size() or names.get(1) == null) then (ops.asInt(args.get(1))) else (0)
+            var srcOff = if args.size() >= 3 and (2 >= names.size() or names.get(2) == null) then (ops.asInt(args.get(2))) else (0)
+            var hasLen = args.size() >= 4 and (3 >= names.size() or names.get(3) == null)
+            var len = if hasLen then (ops.asInt(args.get(3))) else (0)
+            for ai in 0..<args.size() do (
+                if ai < names.size() and names.get(ai) != null then (
+                    def nm = names.get(ai)!
+                    if nm == "dst" then (dstVal = args.get(ai)) else if nm == "dstOff" then (dstOff = ops.asInt(args.get(ai))) else if nm == "srcOff" then (srcOff = ops.asInt(args.get(ai))) else if nm == "len" then (len = ops.asInt(args.get(ai)); hasLen = true)
+                )
+            )
+            if not hasLen then (len = srcItems.size() - srcOff)
+            def dstArr = if dstVal is vals.SliceVal then (dstVal.backing) else (dstVal as vals.ArrayVal)
+            def dstBase = if dstVal is vals.SliceVal then (dstVal.offset) else (0)
+            def dstLen = if dstVal is vals.SliceVal then (dstVal.length) else (vals.arrayItems(dstArr).size())
+            def dstItems = vals.arrayItems(dstArr)
+            if len < 0 or srcOff < 0 or dstOff < 0 or srcOff > srcItems.size() - len or dstOff > dstLen - len then (
+                vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: copyTo out of bounds")
+            )
+            def tmp = list of Val ()
+            for i in 0..<len do (tmp.add(srcItems.get(srcOff + i)))
+            for i in 0..<len do (
+                dstItems.set(dstBase + dstOff + i, coerceArrayElem(dstArr.elemTag, dstArr.elemTypeVal, dstArr.nestedDims, dstArr.elemNullable, tmp.get(i)))
+            )
+            vals.NULL_VAL
+        )
         case "copyOf" or "clone" then (
-            def targetLen = if args.size() >= 1 then (ops.asInt(args.get(0))) else (vals.arrayItems(arr).size())
+            def srcLen = vals.arrayItems(arr).size()
+            def targetLen = if args.size() >= 1 then (ops.asInt(args.get(0))) else (srcLen)
             if targetLen < 0 then (vals.runtimeError("java.lang.NegativeArraySizeException: " + string(targetLen)))
+            if targetLen > srcLen and not arr.elemNullable and (arr.nestedDims > 0 or not isPrimitiveTag(arr.elemTag)) then (
+                vals.runtimeError("java.lang.IllegalArgumentException: Cannot grow non-defaultable array from " + string(srcLen) + " to " + string(targetLen))
+            )
             def copy = list of Val ()
             def defElem = if arr.nestedDims > 0 or arr.elemNullable then (vals.NULL_VAL) else (defaultArrayElem(arr.elemTag))
             var i = 0
             while i < targetLen do (
-                if i < vals.arrayItems(arr).size() then (copy.add(vals.arrayItems(arr).get(i))) else (copy.add(defElem))
+                if i < srcLen then (copy.add(vals.arrayItems(arr).get(i))) else (copy.add(defElem))
                 i += 1
             )
             vals.newArrayVal(arr.elemTag, arr.elemTypeVal, arr.nestedDims, copy, arr.elemNullable)
@@ -274,7 +349,19 @@ export def evalArrayMethod = fn io (arr: shared vals.ArrayVal, name: string, arg
         case "equals" then (vals.boolVal(ops.valEqual(arr, args.get(0), hook)))
         case "hashCode" then (vals.IntVal(ops.valHash(arr, hook)))
         case "toString" then (vals.StringVal(ops.formatVal(arr, hook)))
-        else (vals.runtimeError("No such member: " + name + " on array"))
+        else (
+            def sres = sliceOps.tryEvalArraySliceCreation(arr, name, args)
+            if sres != null then (return sres)
+            if arr.elemTag == "byte" then (
+                def bres = bbin.tryEvalByteBinary(vals.arrayItems(arr), name, args)
+                if bres != null then (return bres)
+            )
+            vals.runtimeError("No such member: " + name + " on array")
+        )
+)
+
+export def evalSliceMethod = fn io (sl: shared vals.SliceVal, name: string, args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    sliceOps.evalSliceMethod(sl, name, args, names, coerceArrayElem, hook)
 )
 
 export def arraySlice = fn io (arr: shared vals.ArrayVal, start: int): vals.ArrayVal -> (
@@ -613,7 +700,7 @@ export def evalListMethod = fn io (l: shared vals.ListVal, name: string, args: s
     match name
         case "size" then (vals.IntVal(vals.listItems(l).size()))
         case "isEmpty" then (vals.boolVal(vals.listItems(l).isEmpty()))
-        case "get" then (
+        case "get" or "at" then (
             def idx = ops.asInt(args.get(0))
             if idx < 0 or idx >= vals.listItems(l).size() then (vals.runtimeError("Index out of bounds: " + string(idx)))
             vals.listItems(l).get(idx)
@@ -768,6 +855,11 @@ export def evalListMethod = fn io (l: shared vals.ListVal, name: string, args: s
             for item in vals.listItems(l) do (copy.add(item))
             vals.newArrayVal("any", null, 0, copy)
         )
+        case "copy" then (
+            def copy = list of Val ()
+            for item in vals.listItems(l) do (copy.add(item))
+            vals.newListVal(copy)
+        )
         case "iterator" then (vals.IteratorVal(rs.makeIterator(l, hook)))
         case "equals" then (vals.boolVal(ops.valEqual(l, args.get(0), hook)))
         case "hashCode" then (vals.IntVal(ops.valHash(l, hook)))
@@ -844,6 +936,11 @@ export def evalSetMethod = fn io (s: shared vals.SetVal, name: string, args: sha
         case "last" then (
             if vals.setItems(s).isEmpty() then (vals.runtimeError("Set is empty"))
             vals.setItems(s).get(vals.setItems(s).size() - 1)
+        )
+        case "copy" then (
+            def copy = list of Val ()
+            for item in vals.setItems(s) do (copy.add(item))
+            vals.newSetVal(s.isSorted, copy, s.comparator)
         )
         case "iterator" then (vals.IteratorVal(rs.makeIterator(s, hook)))
         case "equals" then (vals.boolVal(ops.valEqual(s, args.get(0), hook)))
@@ -947,6 +1044,11 @@ export def evalMapMethod = fn io (m: shared vals.MapVal, name: string, args: sha
         case "lastKey" then (
             if vals.mapEntries(m).isEmpty() then (vals.runtimeError("Map is empty"))
             vals.mapEntries(m).get(vals.mapEntries(m).size() - 1).key
+        )
+        case "copy" then (
+            def copy = list of mut vals.MapEntryPair ()
+            for p in vals.mapEntries(m) do (copy.add(mapPair(p.key, p.value, m.isSorted, hook)))
+            vals.newMapVal(m.isSorted, copy, m.comparator)
         )
         case "equals" then (vals.boolVal(ops.valEqual(m, args.get(0), hook)))
         case "hashCode" then (vals.IntVal(ops.valHash(m, hook)))

@@ -164,7 +164,9 @@ final class CollectionEffectAnalyzer {
             TypedExpr[] argExprs,
             ValueRef[] argRefs) {
         EffectSet eff =
-                paramsList.size() == 1
+                (paramsList.size() == 1
+                                        || (paramsList.size() == 2
+                                                && "init".equals(paramsList.get(1).namedParam())))
                                 && paramsList.get(0).namedParam() == null
                                 && EffectEscapeRules.isNonNegativeIntegerExpr(
                                         argExprs[0], w.effectiveType(argExprs[0]))
@@ -173,11 +175,18 @@ final class CollectionEffectAnalyzer {
         boolean terminating = true;
         CallContract.SlotMode[] modes = new CallContract.SlotMode[paramsList.size()];
         List<CallTransfer.CallArg> callArgs = new ArrayList<>(paramsList.size());
+        List<CallContract.CallbackClause> callbacks = new ArrayList<>();
         BitSet absorbed = new BitSet(paramsList.size());
+        Capability arrElemCap =
+                call.type() instanceof Type.Array resArr ? resArr.elementCapability() : null;
+        Type arrElemType = call.type() instanceof Type.Array resArr ? resArr.element() : null;
         for (int i = 0; i < paramsList.size(); i++) {
             TypedExpr.CallArg p = paramsList.get(i);
             String name = p.namedParam();
             Type rawType = w.effectiveType(argExprs[i]);
+            List<CallTransfer.CallbackCandidate> candidates = List.of();
+            Capability expectedCap = null;
+            Type expectedType = null;
             if ("from".equals(name)) {
                 modes[i] = CallContract.SlotMode.CONST_BORROW;
                 Type fromType = rawType;
@@ -217,6 +226,31 @@ final class CollectionEffectAnalyzer {
                 if (!staysUnique) {
                     absorbed.set(i);
                 }
+            } else if ("init".equals(name)) {
+                boolean imm = ec.javaResolver.isDeeplyImmutable(rawType);
+                modes[i] =
+                        imm
+                                ? CallContract.SlotMode.IMMUTABLE_BORROW
+                                : new CallContract.SlotMode(false, false, false, false, false);
+                if (!imm) {
+                    absorbed.set(i);
+                    expectedCap =
+                            arrElemCap != null && !arrElemCap.isUnique()
+                                    ? arrElemCap
+                                    : Capability.CONST_SHARED;
+                    expectedType = arrElemType;
+                }
+            } else if (i == 1 && name == null) {
+                modes[i] = CallContract.SlotMode.CONST_BORROW;
+                candidates = w.calls.contracts.buildBabbleCallbackCandidates(rawType, argRefs[i]);
+                callbacks.add(
+                        new CallContract.CallbackClause(
+                                i,
+                                CallContract.CallbackInvocation.SYNCHRONOUS,
+                                true,
+                                null,
+                                CallContract.CallbackReturnSink.RETURNED,
+                                null));
             } else {
                 modes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
             }
@@ -228,7 +262,9 @@ final class CollectionEffectAnalyzer {
                             argExprs[i],
                             rawType,
                             argRefs[i],
-                            List.of()));
+                            expectedCap,
+                            expectedType,
+                            candidates));
         }
         if (!terminating) {
             eff =
@@ -251,7 +287,7 @@ final class CollectionEffectAnalyzer {
                         null,
                         modes,
                         false,
-                        List.of(),
+                        callbacks,
                         new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
                         false);
         ValueRef out =
@@ -782,10 +818,16 @@ final class CollectionEffectAnalyzer {
     static boolean isArrayProtocolMethod(String name) {
         return "size".equals(name)
                 || "get".equals(name)
+                || "at".equals(name)
                 || "set".equals(name)
+                || "fill".equals(name)
+                || "copyOf".equals(name)
+                || "copyTo".equals(name)
                 || "equals".equals(name)
                 || "hashCode".equals(name)
-                || "toString".equals(name);
+                || "toString".equals(name)
+                || ArrayMemberTypes.isByteBinaryRead(name)
+                || ArrayMemberTypes.isByteBinaryWrite(name);
     }
 
     static boolean isNonReassignedBareBinding(CoreEffectAnalyzer w, TypedExpr expr) {
@@ -899,7 +941,7 @@ final class CollectionEffectAnalyzer {
                                     List.of(),
                                     CallContract.ReturnRecipe.IMMUTABLE,
                                     false);
-            case "get" -> {
+            case "get", "at" -> {
                 contract =
                         new CallContract(
                                 ALLOC_THROWING,
@@ -1044,8 +1086,199 @@ final class CollectionEffectAnalyzer {
                                     List.of(),
                                     CallContract.ReturnRecipe.IMMUTABLE,
                                     false);
+            case "fill" -> {
+                int valIdx = -1;
+                for (int i = 0; i < args.size(); i++) {
+                    if ("value".equals(args.get(i).namedParam())) {
+                        valIdx = i;
+                        break;
+                    }
+                }
+                if (valIdx < 0 && !args.isEmpty() && args.get(0).namedParam() == null) {
+                    valIdx = 0;
+                }
+                CallContract.SlotMode[] pModes = new CallContract.SlotMode[argExprs.length];
+                for (int i = 0; i < argExprs.length; i++) {
+                    Type t = w.effectiveType(argExprs[i]);
+                    boolean isVal = (i == valIdx) && !ec.javaResolver.isDeeplyImmutable(t);
+                    pModes[i] =
+                            isVal
+                                    ? new CallContract.SlotMode(false, false, false, false, false)
+                                    : CallContract.SlotMode.IMMUTABLE_BORROW;
+                    callArgs.add(
+                            simplePreservingArg(
+                                    w,
+                                    i,
+                                    w.tree.textOf(args.get(i).argSpan()),
+                                    argExprs[i],
+                                    t,
+                                    argRefs[i],
+                                    isVal ? arr.elementCapability() : null,
+                                    isVal ? arr.element() : null,
+                                    List.of()));
+                }
+                boolean wholeFill = argExprs.length == 1;
+                contract =
+                        new CallContract(
+                                wholeFill ? ALLOC_NOTHROW : ALLOC_THROWING,
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                new CallContract.SlotMode(
+                                        true,
+                                        true,
+                                        true,
+                                        false,
+                                        true,
+                                        !ec.javaResolver.isDeeplyImmutable(arr.element())),
+                                pModes,
+                                false,
+                                List.of(),
+                                CallContract.ReturnRecipe.IMMUTABLE,
+                                true);
+            }
+            case "copyOf" -> {
+                CallContract.SlotMode[] pModes = new CallContract.SlotMode[argExprs.length];
+                for (int i = 0; i < argExprs.length; i++) {
+                    pModes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+                    callArgs.add(
+                            simplePreservingArg(
+                                    w,
+                                    i,
+                                    w.tree.textOf(args.get(i).argSpan()),
+                                    argExprs[i],
+                                    w.effectiveType(argExprs[i]),
+                                    argRefs[i],
+                                    List.of()));
+                }
+                boolean imm = ec.javaResolver.isDeeplyImmutable(arr.element());
+                contract =
+                        new CallContract(
+                                argExprs.length == 0 ? ALLOC_NOTHROW : ALLOC_THROWING,
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.CONST_BORROW,
+                                pModes,
+                                false,
+                                List.of(),
+                                new CallContract.ReturnRecipe.Fresh(new BitSet(0), !imm, false),
+                                false);
+            }
+            case "copyTo" -> {
+                int dstIdx = -1;
+                for (int i = 0; i < args.size(); i++) {
+                    if ("dst".equals(args.get(i).namedParam())) {
+                        dstIdx = i;
+                        break;
+                    }
+                }
+                if (dstIdx < 0 && !args.isEmpty() && args.get(0).namedParam() == null) {
+                    dstIdx = 0;
+                }
+                boolean imm = ec.javaResolver.isDeeplyImmutable(arr.element());
+                CallContract.SlotMode[] pModes = new CallContract.SlotMode[argExprs.length];
+                for (int i = 0; i < argExprs.length; i++) {
+                    boolean isDst = i == dstIdx;
+                    pModes[i] =
+                            isDst
+                                    ? new CallContract.SlotMode(true, true, true, false, true, !imm)
+                                    : CallContract.SlotMode.IMMUTABLE_BORROW;
+                    callArgs.add(
+                            simplePreservingArg(
+                                    w,
+                                    i,
+                                    w.tree.textOf(args.get(i).argSpan()),
+                                    argExprs[i],
+                                    w.effectiveType(argExprs[i]),
+                                    argRefs[i],
+                                    isDst ? Capability.MUT_BORROWED : null,
+                                    List.of()));
+                }
+                contract =
+                        new CallContract(
+                                ALLOC_THROWING,
+                                false,
+                                false,
+                                false,
+                                false,
+                                Set.of(),
+                                Set.of(),
+                                CallContract.SlotMode.IMMUTABLE_BORROW,
+                                pModes,
+                                false,
+                                List.of(),
+                                CallContract.ReturnRecipe.IMMUTABLE,
+                                false);
+            }
             default -> {
-                return EvalResult.EMPTY_CONST_SHARED;
+                if (ArrayMemberTypes.isByteBinaryRead(methodName)) {
+                    CallContract.SlotMode[] pModes = new CallContract.SlotMode[argExprs.length];
+                    for (int i = 0; i < argExprs.length; i++) {
+                        pModes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+                        callArgs.add(
+                                simplePreservingArg(
+                                        w,
+                                        i,
+                                        w.tree.textOf(args.get(i).argSpan()),
+                                        argExprs[i],
+                                        w.effectiveType(argExprs[i]),
+                                        argRefs[i],
+                                        List.of()));
+                    }
+                    contract =
+                            new CallContract(
+                                    ALLOC_THROWING,
+                                    false,
+                                    false,
+                                    false,
+                                    false,
+                                    Set.of(),
+                                    Set.of(),
+                                    CallContract.SlotMode.CONST_BORROW,
+                                    pModes,
+                                    false,
+                                    List.of(),
+                                    CallContract.ReturnRecipe.IMMUTABLE,
+                                    false);
+                } else if (ArrayMemberTypes.isByteBinaryWrite(methodName)) {
+                    CallContract.SlotMode[] pModes = new CallContract.SlotMode[argExprs.length];
+                    for (int i = 0; i < argExprs.length; i++) {
+                        pModes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
+                        callArgs.add(
+                                simplePreservingArg(
+                                        w,
+                                        i,
+                                        w.tree.textOf(args.get(i).argSpan()),
+                                        argExprs[i],
+                                        w.effectiveType(argExprs[i]),
+                                        argRefs[i],
+                                        List.of()));
+                    }
+                    contract =
+                            new CallContract(
+                                    ALLOC_THROWING,
+                                    false,
+                                    false,
+                                    false,
+                                    false,
+                                    Set.of(),
+                                    Set.of(),
+                                    new CallContract.SlotMode(true, true, true, false, true, false),
+                                    pModes,
+                                    false,
+                                    List.of(),
+                                    CallContract.ReturnRecipe.IMMUTABLE,
+                                    true);
+                } else {
+                    return EvalResult.EMPTY_CONST_SHARED;
+                }
             }
         }
         Capability recvCap = w.capOf(receiverExpr);
@@ -1066,9 +1299,12 @@ final class CollectionEffectAnalyzer {
                         w.state,
                         w);
         Capability resCap =
-                ("get".equals(methodName) && !ec.javaResolver.isDeeplyImmutable(resType))
-                        ? Capability.adapt(recvCap, arr.elementCapability())
-                        : Capability.CONST_SHARED;
+                "copyOf".equals(methodName)
+                        ? Capability.MUT_UNIQUE
+                        : (("get".equals(methodName) || "at".equals(methodName))
+                                        && !ec.javaResolver.isDeeplyImmutable(resType))
+                                ? Capability.adapt(recvCap, arr.elementCapability())
+                                : Capability.CONST_SHARED;
         return EvalResult.of(out, resCap);
     }
 

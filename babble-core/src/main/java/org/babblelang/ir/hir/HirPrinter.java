@@ -237,6 +237,12 @@ public final class HirPrinter {
                 printArgs(sb, op.args(), depth + 1);
                 sb.append(')');
             }
+            case HirExpr.SliceOp op -> {
+                sb.append("(slice-op ").append(op.kind()).append(' ');
+                printExpr(sb, op.receiver(), depth + 1);
+                printArgs(sb, op.args(), depth + 1);
+                sb.append(')');
+            }
             case HirExpr.TensorOp to -> {
                 sb.append("(tensor-op ").append(to.plan().kind());
                 if (to.target() != null) {

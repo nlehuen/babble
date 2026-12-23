@@ -6,14 +6,15 @@ import org.babblelang.runtime.jvm.BabbleException;
 import org.babblelang.runtime.jvm.Callable;
 import org.babblelang.runtime.jvm.ErrorFormat;
 import org.babblelang.runtime.jvm.Float16;
+import org.babblelang.runtime.jvm.HasMembers;
 import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /**
  * Built-in scalar conversions ({@code byte(x)}, {@code short(x)}, {@code int(x)}, {@code long(x)},
  * {@code float(x)}, {@code double(x)}, {@code bool(x)}, {@code char(x)}, {@code string(x)}) —
- * BIP011-D3 §4.3.
+ * BIP011-D3 §4.3, plus truncating {@code .wrap(v)} helpers (BIP077-D6).
  */
-public final class ConvertFunction implements Callable {
+public final class ConvertFunction implements Callable, HasMembers {
     public enum Target {
         BYTE("byte"),
         SHORT("short"),
@@ -512,6 +513,70 @@ public final class ConvertFunction implements Callable {
             throw outOfRange("char", value, text);
         }
         return (char) value;
+    }
+
+    public static final Callable WRAP_BYTE =
+            (rt, args, names, site) -> {
+                if (args.length != 1) {
+                    throw new BabbleException(
+                            "byte.wrap() takes 1 argument, " + args.length + " given");
+                }
+                return wrapByte(args[0]);
+            };
+    public static final Callable WRAP_SHORT =
+            (rt, args, names, site) -> {
+                if (args.length != 1) {
+                    throw new BabbleException(
+                            "short.wrap() takes 1 argument, " + args.length + " given");
+                }
+                return wrapShort(args[0]);
+            };
+    public static final Callable WRAP_INT =
+            (rt, args, names, site) -> {
+                if (args.length != 1) {
+                    throw new BabbleException(
+                            "int.wrap() takes 1 argument, " + args.length + " given");
+                }
+                return wrapInt(args[0]);
+            };
+
+    public static byte wrapByte(Object value) {
+        if (value instanceof Number n) {
+            return (byte) n.longValue();
+        }
+        throw new BabbleException("Not a number: " + value);
+    }
+
+    public static short wrapShort(Object value) {
+        if (value instanceof Number n) {
+            return (short) n.longValue();
+        }
+        throw new BabbleException("Not a number: " + value);
+    }
+
+    public static int wrapInt(Object value) {
+        if (value instanceof Number n) {
+            return (int) n.longValue();
+        }
+        throw new BabbleException("Not a number: " + value);
+    }
+
+    @Override
+    public Object getMember(String memberName, boolean own) {
+        if ("wrap".equals(memberName)) {
+            return switch (target) {
+                case BYTE -> WRAP_BYTE;
+                case SHORT -> WRAP_SHORT;
+                case INT -> WRAP_INT;
+                default -> throw new BabbleException("Not a scope: " + name());
+            };
+        }
+        throw new BabbleException("Not a scope: " + name());
+    }
+
+    @Override
+    public void setMember(String memberName, Object value, boolean own) {
+        throw new BabbleException("Not an assignable scope: " + name());
     }
 
     @Override

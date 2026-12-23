@@ -753,6 +753,9 @@ final class ModalKindTable {
         if (type instanceof Type.Array arr) {
             return sendKindOf(arr.element());
         }
+        if (type instanceof Type.Slice sl) {
+            return sendKindOf(sl.element());
+        }
         if (type instanceof Type.Tensor) {
             return ModalKind.ALWAYS;
         }
@@ -923,7 +926,7 @@ final class ModalKindTable {
             }
             return ModalKind.dependingOn(Set.of(tv));
         }
-        if (type instanceof Type.Array) {
+        if (type instanceof Type.Array || type instanceof Type.Slice) {
             return ModalKind.NEVER;
         }
         if (type instanceof Type.Tensor) {

@@ -624,6 +624,9 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
 
 export def evalScalarMethod = fn io (v: shared Val, name: string, args: shared list of Val, hook: shared CallHook?): shared Val -> (
     match name
+        case "toUnsignedInt" then (
+            if v is vals.ByteVal then (vals.intVal(v.v.toUnsignedInt())) else if v is vals.ShortVal then (vals.intVal(v.v.toUnsignedInt())) else (vals.runtimeError("No such member: toUnsignedInt on " + ops.describeVal(v)))
+        )
         case "equals" then (vals.boolVal(ops.valEqual(v, args.get(0), hook)))
         case "hashCode" then (vals.IntVal(ops.valHash(v, hook)))
         case "toString" then (vals.StringVal(ops.formatVal(v, hook)))
@@ -674,6 +677,12 @@ export def makeIterator = fn io (v: shared Val, hook: shared CallHook): shared v
     if v is vals.ArrayVal then (
         def snap = list of Val ()
         for item in vals.arrayItems(v) do (snap.add(item))
+        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0)))
+    )
+    if v is vals.SliceVal then (
+        def snap = list of Val ()
+        def items = vals.arrayItems(v.backing)
+        for i in 0..<v.length do (snap.add(items.get(v.offset + i)))
         return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0)))
     )
     if v is vals.TupleVal then (

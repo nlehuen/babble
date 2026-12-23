@@ -369,7 +369,9 @@ final class TypedDeclEmitter {
         }
 
         TypedExpr body = b.buildBlock(fn.functionBlock, null);
-        if (!(body instanceof TypedExpr.Widen)
+        if (CallableTyper.isExplicitVoidReturn(fn)) {
+            body = discardTailForVoid(body);
+        } else if (!(body instanceof TypedExpr.Widen)
                 && declaredReturn != null
                 && declaredReturn != Type.ERROR) {
             int retWiden = b.checker.algebra.wideningRank(body.type(), declaredReturn);
@@ -855,5 +857,134 @@ final class TypedDeclEmitter {
             return TypedExpr.LiteralKind.CHAR;
         }
         return TypedExpr.LiteralKind.INT;
+    }
+
+    /**
+     * Rewrites the tail of an explicit {@code : void} function body ({@code BIP077-D5}) so that any
+     * non-null trailing expression is evaluated for its effects and discarded, yielding {@code
+     * null}, while keeping self tail calls inside {@code if}/{@code match}/{@code block} branches
+     * in tail position.
+     */
+    private TypedExpr discardTailForVoid(TypedExpr expr) {
+        if (expr == null || expr.type() == Type.NULL || expr.type() == Type.NOTHING) {
+            return expr;
+        }
+        if (expr instanceof TypedExpr.Block blk) {
+            List<TypedExpr> stmts = blk.statements();
+            if (stmts.isEmpty()) {
+                return blk;
+            }
+            TypedExpr last = stmts.get(stmts.size() - 1);
+            if (last.type() == Type.NULL || last.type() == Type.NOTHING) {
+                return new TypedExpr.Block(
+                        blk.nodeId(),
+                        stmts,
+                        blk.isExprBlock(),
+                        blk.opensScope(),
+                        blk.declaredFrameBindings(),
+                        blk.declaredNames(),
+                        blk.declaredFinals(),
+                        blk.isNamespaceScope(),
+                        Type.NULL,
+                        blk.span(),
+                        blk.astOrigin());
+            }
+            List<TypedExpr> updated = new ArrayList<>(stmts.size() + 1);
+            if (last instanceof TypedExpr.Block
+                    || last instanceof TypedExpr.If
+                    || last instanceof TypedExpr.Match) {
+                for (int i = 0; i < stmts.size() - 1; i++) {
+                    updated.add(stmts.get(i));
+                }
+                updated.add(discardTailForVoid(last));
+            } else {
+                updated.addAll(stmts);
+                updated.add(
+                        new TypedExpr.Literal(
+                                b.nextNodeId++,
+                                TypedExpr.LiteralKind.NULL,
+                                null,
+                                "null",
+                                Type.NULL,
+                                last.span(),
+                                null));
+            }
+            return new TypedExpr.Block(
+                    blk.nodeId(),
+                    updated,
+                    blk.isExprBlock(),
+                    blk.opensScope(),
+                    blk.declaredFrameBindings(),
+                    blk.declaredNames(),
+                    blk.declaredFinals(),
+                    blk.isNamespaceScope(),
+                    Type.NULL,
+                    blk.span(),
+                    blk.astOrigin());
+        }
+        if (expr instanceof TypedExpr.If iff) {
+            TypedExpr thenB = discardTailForVoid(iff.thenBranch());
+            TypedExpr elseB =
+                    iff.elseBranch() != null ? discardTailForVoid(iff.elseBranch()) : null;
+            return new TypedExpr.If(
+                    iff.nodeId(),
+                    iff.condition(),
+                    thenB,
+                    elseB,
+                    Type.NULL,
+                    iff.span(),
+                    iff.astOrigin());
+        }
+        if (expr instanceof TypedExpr.Match m) {
+            List<TypedExpr.TypedMatchArm> arms = new ArrayList<>(m.arms().size());
+            for (TypedExpr.TypedMatchArm arm : m.arms()) {
+                arms.add(
+                        new TypedExpr.TypedMatchArm(
+                                arm.pattern(),
+                                arm.boundVars(),
+                                arm.guard(),
+                                discardTailForVoid(arm.body()),
+                                arm.span(),
+                                arm.astOrigin()));
+            }
+            TypedExpr.TypedMatchElse elseArm =
+                    m.elseArm() != null
+                            ? new TypedExpr.TypedMatchElse(
+                                    m.elseArm().binding(),
+                                    discardTailForVoid(m.elseArm().body()),
+                                    m.elseArm().span(),
+                                    m.elseArm().astOrigin())
+                            : null;
+            return new TypedExpr.Match(
+                    m.nodeId(),
+                    m.scrutinee(),
+                    arms,
+                    elseArm,
+                    m.exhaustive(),
+                    Type.NULL,
+                    m.span(),
+                    m.astOrigin());
+        }
+        TypedExpr nullLit =
+                new TypedExpr.Literal(
+                        b.nextNodeId++,
+                        TypedExpr.LiteralKind.NULL,
+                        null,
+                        "null",
+                        Type.NULL,
+                        expr.span(),
+                        null);
+        return new TypedExpr.Block(
+                b.nextNodeId++,
+                List.of(expr, nullLit),
+                false,
+                false,
+                List.of(),
+                List.of(),
+                new boolean[0],
+                false,
+                Type.NULL,
+                expr.span(),
+                null);
     }
 }

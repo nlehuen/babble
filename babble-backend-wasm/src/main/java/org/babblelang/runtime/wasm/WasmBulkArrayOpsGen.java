@@ -26,6 +26,7 @@ final class WasmBulkArrayOpsGen {
     private final WasmArrayOpsGen owner;
     private final WasmModule mod;
     private final WasmTypeSystem ts;
+    private final WasmArrayBulkExtGen ext;
 
     private final Map<PrimitiveKind, Integer> fillHelpers = new EnumMap<>(PrimitiveKind.class);
     private final Map<PrimitiveKind, Integer> copyHelpers = new EnumMap<>(PrimitiveKind.class);
@@ -40,6 +41,7 @@ final class WasmBulkArrayOpsGen {
         this.owner = owner;
         this.mod = mod;
         this.ts = ts;
+        this.ext = new WasmArrayBulkExtGen(owner, this, mod, ts);
     }
 
     void emitBulkOrLeOp(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
@@ -186,7 +188,7 @@ final class WasmBulkArrayOpsGen {
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
-            default -> throw new IllegalStateException("Unexpected bulk/LE op: " + op.kind());
+            default -> ext.emitExtOp(fe, op);
         }
     }
 
@@ -646,7 +648,7 @@ final class WasmBulkArrayOpsGen {
 
     // ---------------------------------------------------------------- Little-endian byte[] helpers
 
-    private int ensureGetU16LE() {
+    int ensureGetU16LE() {
         if (fnGetU16LE >= 0) {
             return fnGetU16LE;
         }
@@ -684,7 +686,7 @@ final class WasmBulkArrayOpsGen {
         return fnGetU16LE;
     }
 
-    private int ensureGetI32LE() {
+    int ensureGetI32LE() {
         if (fnGetI32LE >= 0) {
             return fnGetI32LE;
         }
@@ -730,7 +732,7 @@ final class WasmBulkArrayOpsGen {
         return fnGetI32LE;
     }
 
-    private int ensureGetI64LE() {
+    int ensureGetI64LE() {
         if (fnGetI64LE >= 0) {
             return fnGetI64LE;
         }
@@ -778,7 +780,7 @@ final class WasmBulkArrayOpsGen {
         return fnGetI64LE;
     }
 
-    private int ensureSetI16LE() {
+    int ensureSetI16LE() {
         if (fnSetI16LE >= 0) {
             return fnSetI16LE;
         }
@@ -830,7 +832,7 @@ final class WasmBulkArrayOpsGen {
         return fnSetI16LE;
     }
 
-    private int ensureSetI32LE() {
+    int ensureSetI32LE() {
         if (fnSetI32LE >= 0) {
             return fnSetI32LE;
         }
@@ -877,7 +879,7 @@ final class WasmBulkArrayOpsGen {
         return fnSetI32LE;
     }
 
-    private int ensureSetI64LE() {
+    int ensureSetI64LE() {
         if (fnSetI64LE >= 0) {
             return fnSetI64LE;
         }

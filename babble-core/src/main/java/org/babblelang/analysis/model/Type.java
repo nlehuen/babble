@@ -619,7 +619,7 @@ public sealed interface Type {
             return "array of " + prefix + formatElement(element);
         }
 
-        private static String formatElement(Type t) {
+        static String formatElement(Type t) {
             return isSimpleElement(t) ? t.toString() : "(" + t + ")";
         }
 
@@ -637,6 +637,34 @@ public sealed interface Type {
                                 && isSimpleElement(u.members().get(0));
                 default -> false;
             };
+        }
+    }
+
+    /**
+     * Zero-copy borrowed 1-D sub-view {@code slice of T} ({@code BIP078-D2}) with stored/view
+     * element capability. Always {@code borrowed} (non-escaping).
+     */
+    record Slice(Type element, Capability elementCapability) implements Type {
+        public Slice {
+            elementCapability =
+                    elementCapability != null ? elementCapability : Capability.CONST_SHARED;
+        }
+
+        public Slice(Type element) {
+            this(element, Capability.CONST_SHARED);
+        }
+
+        public Slice withCapability(Capability cap) {
+            return cap == elementCapability ? this : new Slice(element, cap);
+        }
+
+        @Override
+        public String toString() {
+            String prefix =
+                    elementCapability == Capability.CONST_SHARED
+                            ? ""
+                            : elementCapability.surfacePrefixStored();
+            return "slice of " + prefix + Array.formatElement(element);
         }
     }
 

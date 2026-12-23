@@ -470,6 +470,15 @@ final class WasmTensorCoreBodyGen {
                 .structGet(g.ts.tensorType, 5)
                 .localSet(data);
         c.localGet(dims).call(g.fnTotalSize).localSet(sz);
+        // Validate source array length matches product(dims) (BIP077-D4)
+        c.localGet(1)
+                .refCast(g.ts.arrayBaseType)
+                .call(g.arrOps.fnArraySize)
+                .localGet(sz)
+                .op(SimpleOp.I32_NE)
+                .if_();
+        g.rt.emitStringLit(c, "fromUnique length mismatch");
+        c.i32Const(0).call(g.rt.fnThrowMsg).unreachable().end();
         // Copy from typed Babble array wrapper into tensor storage
         emitArrayCopyBranch(
                 c, g.ts.floatArrayType, g.ts.f32ArrType, WasmTensorCoreGen.DT_FLOAT, data, sz, i);

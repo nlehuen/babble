@@ -335,6 +335,48 @@ final class CallableTyper {
         }
     }
 
+    /**
+     * Whether {@code fn} declares an explicit bare {@code : void} return type ({@code BIP077-D5}).
+     * Distinguished from explicit {@code : null} so {@code fn (): void -> (...)} implicitly
+     * discards its trailing body value while {@code fn (): null -> (1)} remains a type error.
+     */
+    public static boolean isExplicitVoidReturn(BabbleParser.FunctionLiteralContext fn) {
+        if (fn == null || fn.type() == null) {
+            return false;
+        }
+        return isBareVoidType(fn.type());
+    }
+
+    private static boolean isBareVoidType(BabbleParser.TypeContext type) {
+        if (type == null || type.capPrefix() != null) {
+            return false;
+        }
+        BabbleParser.UnionTypeContext union = type.unionType();
+        if (union == null || union.intersectionType().size() != 1) {
+            return false;
+        }
+        BabbleParser.IntersectionTypeContext inter = union.intersectionType(0);
+        if (inter.nullableType().size() != 1) {
+            return false;
+        }
+        BabbleParser.NullableTypeContext nullable = inter.nullableType(0);
+        while (nullable instanceof BabbleParser.ParenTypeContext pt) {
+            if (pt.nullMod != null) {
+                return false;
+            }
+            return isBareVoidType(pt.type());
+        }
+        if (nullable instanceof BabbleParser.NonParenTypeContext npt
+                && npt.nonParenNullableType() instanceof BabbleParser.NonParenSimpleContext nps) {
+            BabbleParser.SimpleTypeContext st = nps.simpleType();
+            return st.nullMod == null
+                    && st.OF() == null
+                    && st.typeName() != null
+                    && st.typeName().VOID() != null;
+        }
+        return false;
+    }
+
     Type expectedReturnType(BabbleParser.FunctionLiteralContext function) {
         if (function.type() != null) {
             return checker.annotator
@@ -521,9 +563,14 @@ final class CallableTyper {
                 checker.walk.declarationTypes.remove(cc);
             }
             if (ctx instanceof BabbleParser.BindingPatternContext
+                    || ctx instanceof BabbleParser.DefTupleBindContext
+                    || ctx instanceof BabbleParser.DefRecordBindContext
                     || ctx instanceof BabbleParser.RestPatternContext
                     || ctx instanceof BabbleParser.ElseClauseContext) {
                 checker.walk.declarationTypes.remove(ctx);
+            }
+            if (ctx instanceof BabbleParser.DefRecordPatternContext rp) {
+                checker.walk.defRecordInfos.remove(rp);
             }
             checker.matchTyper.clearSubtree(ctx);
             if (ctx instanceof BabbleParser.DefExpressionContext
@@ -594,7 +641,14 @@ final class CallableTyper {
             boolean borrow =
                     qt.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED;
             List<BabbleParser.ExpressionContext> statements = function.functionBlock.expression();
-            if (statements.isEmpty()) {
+            if (isExplicitVoidReturn(function)) {
+                // BIP077-D5: explicit `: void` functions implicitly discard their trailing
+                // expression value (while still type-checking it in statement position).
+                if (!statements.isEmpty()) {
+                    BabbleParser.ExpressionContext last = statements.get(statements.size() - 1);
+                    checker.synth(last, TypeChecker.Role.STATEMENT);
+                }
+            } else if (statements.isEmpty()) {
                 if (borrow) {
                     subsumesBorrow(function.functionBlock, null, Type.NULL, expected);
                 } else {

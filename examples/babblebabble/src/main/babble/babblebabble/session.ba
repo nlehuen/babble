@@ -21,7 +21,7 @@ export def classify = fn volatile (source: string): InputStatus -> (
         return InputStatus.EMPTY
     )
     def pr = parser.parseFile(source)
-    if pr.error != null and pr.error!.atEnd then (
+    if pr.error != null and pr.error.atEnd then (
         return InputStatus.INCOMPLETE
     )
     InputStatus.COMPLETE
@@ -49,7 +49,7 @@ def buildParseDiagnostic = fn (err: pt.ParseError, sourcePath: string?): diag.Di
     def primary = diag.LabeledSpan(primarySpan, err.primaryLabel, diag.LabelStyle.PRIMARY)
     def secs = list of diag.LabeledSpan ()
     if err.secondarySpan != null then (
-        def sp = err.secondarySpan!
+        def sp = err.secondarySpan
         def sel = if sp.endLine > 0 then (sp.endLine) else (sp.line)
         def sec = if sp.endCol > 0 then (sp.endCol) else (sp.col + 1)
         secs.add(diag.LabeledSpan(diag.SourceSpan(file, sp.line, sp.col + 1, sel, sec), err.secondaryLabel, diag.LabelStyle.SECONDARY))
@@ -67,8 +67,8 @@ def buildGuestDiagnostic = fn io (
     def msg = if th is vals.ExceptionVal then (th.message) else (ops.formatVal(th, hook))
     def code = if gt.code.length() > 0 then (gt.code) else (diag.classifyRuntimeCode(msg, not isException))
     def file = gt.sourcePath otherwise fallbackPath otherwise "<input>"
-    def sp = if gt.span != null and gt.span!.line > 0 then (
-        def raw = gt.span!
+    def sp = if gt.span != null and gt.span.line > 0 then (
+        def raw = gt.span
         def el = if raw.endLine > 0 then (raw.endLine) else (raw.line)
         def ec = if raw.endCol > 0 then (raw.endCol) else (raw.col + 1)
         diag.SourceSpan(file, raw.line, raw.col + 1, el, ec)
@@ -87,9 +87,9 @@ def formatGuestError = fn io (gt: shared vals.GuestThrow, hook: shared vals.Call
         ops.formatVal(th, hook)
     )
     if gt.span != null then (
-        def sp = gt.span!
+        def sp = gt.span
         def loc = if gt.sourcePath != null then (
-            " in " + gt.sourcePath! + " at line number " + string(sp.line)
+            " in " + gt.sourcePath + " at line number " + string(sp.line)
         ) else if sp.line > 0 then (
             " at line number " + string(sp.line)
         ) else (
@@ -118,17 +118,17 @@ export def Session = record (id: int) (
         evalMod.registerSourceText(st.ev, modName, source)
         def pr = parser.parseFile(source)
         if pr.error != null then (
-            def err = pr.error!
+            def err = pr.error
             def d = buildParseDiagnostic(err, sourcePath)
             def srcs = evalMod.getSourceTexts(st.ev)
             def rendered = diag.renderRich(d, srcs, list(), diag.RenderOptions(false, false, true))
-            def out = if st.bufSink != null then (st.bufSink!.contents()) else ("")
+            def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
             return EvalResult(false, vals.NULL_VAL, "null", out, err.message, err.line, err.col, true, d, list(), rendered)
         )
         try (
             def v = evalMod.evalFileAst(st.ev, pr.file!, st.env, true, sourcePath)
             def formatted = ops.formatVal(v, st.ev)
-            def out = if st.bufSink != null then (st.bufSink!.contents()) else ("")
+            def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
             EvalResult(true, v, formatted, out, null, 0, 0, false)
         ) catch gt: vals.GuestThrow (
             def msg = formatGuestError(gt, st.ev)
@@ -136,8 +136,8 @@ export def Session = record (id: int) (
             def srcs = evalMod.getSourceTexts(st.ev)
             def rendered = diag.renderRich(d, srcs, gt.frames, diag.RenderOptions(false, false, true))
             def line = gt.span?.line otherwise 0
-            def col = if gt.span != null then (gt.span!.col + 1) else (0)
-            def out = if st.bufSink != null then (st.bufSink!.contents()) else ("")
+            def col = if gt.span != null then (gt.span.col + 1) else (0)
+            def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
             EvalResult(false, gt.thrown, "null", out, msg, line, col, false, d, gt.frames, rendered)
         )
     )
@@ -151,12 +151,12 @@ export def Session = record (id: int) (
 
     def output = fn io (): string -> (
         def st = sessionTable.get(this.id)!
-        if st.bufSink != null then (st.bufSink!.contents()) else ("")
+        if st.bufSink != null then (st.bufSink.contents()) else ("")
     )
 
     def clearOutput = fn io (): void -> (
         def st = sessionTable.get(this.id)!
-        if st.bufSink != null then (st.bufSink!.clear())
+        if st.bufSink != null then (st.bufSink.clear())
         null
     )
 
@@ -166,7 +166,7 @@ export def Session = record (id: int) (
             if not st.closed then (
                 st.closed = true
                 evalMod.destroyEvaluator(st.ev)
-                if st.bufSink != null then (st.bufSink!.close())
+                if st.bufSink != null then (st.bufSink.close())
             )
             sessionTable.remove(this.id)
         )

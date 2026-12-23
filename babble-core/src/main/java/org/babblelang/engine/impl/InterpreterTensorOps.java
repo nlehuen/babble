@@ -106,12 +106,19 @@ final class InterpreterTensorOps {
                             dt,
                             resolveShape(ns, plan.targetShape()),
                             args.length == 1 ? args[0] : null);
-            case FACTORY_FROM_ARRAY ->
-                    TensorRuntimeBridge.fromArray(
-                            dt, args[0], resolveShape(ns, plan.targetShape()), false);
-            case FACTORY_FROM_UNIQUE ->
-                    TensorRuntimeBridge.fromArray(
-                            dt, args[0], resolveShape(ns, plan.targetShape()), true);
+            case FACTORY_FROM_ARRAY, FACTORY_FROM_UNIQUE -> {
+                int[] d;
+                if (args.length > 1) {
+                    d = new int[args.length - 1];
+                    for (int i = 1; i < args.length; i++) {
+                        d[i - 1] = ((Number) args[i]).intValue();
+                    }
+                } else {
+                    d = resolveShape(ns, plan.targetShape());
+                }
+                yield TensorRuntimeBridge.fromArray(
+                        dt, args[0], d, plan.kind() == TensorCallPlan.OpKind.FACTORY_FROM_UNIQUE);
+            }
             case FACTORY_FROM_MMAP -> {
                 int[] d;
                 if (args.length > 3) {

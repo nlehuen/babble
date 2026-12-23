@@ -11,6 +11,7 @@ import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedOverloadResolution;
 import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
@@ -27,17 +28,18 @@ final class ClosureEscapeClassifier {
 
     private record ExprUse(
             boolean isDirectCallee,
-            Type.Function enclosingCallFn,
+            List<Type.Function> enclosingCallFns,
             List<TypedExpr.CallArg> enclosingCallArgs,
             int argIndex) {
-        static final ExprUse ESCAPING = new ExprUse(false, null, null, -1);
-        static final ExprUse DIRECT_CALLEE = new ExprUse(true, null, null, -1);
+        static final ExprUse ESCAPING = new ExprUse(false, List.of(), null, -1);
+        static final ExprUse DIRECT_CALLEE = new ExprUse(true, List.of(), null, -1);
     }
 
     static void classify(
             TypedProgramTree tree,
             Map<Integer, Integer> frameLocalOwner,
             Map<Integer, Integer> callingFrameLocalOwner,
+            Set<Integer> scopedParallelCallbacks,
             Set<BindingId> escapedCapturedLocals,
             Map<BindingId, Integer> privateLocalClassVars) {
         Map<BindingId, Integer> localFnDefs = new HashMap<>();
@@ -78,10 +80,7 @@ final class ClosureEscapeClassifier {
 
         // Anonymous inline closures passed directly as callees or borrow-slot args:
         for (TypedCallable c : tree.callables()) {
-            if (!c.inFile()
-                    || !c.isFunction()
-                    || c.ownerTypeDeclId() > 0
-                    || c.enclosingCallableId() <= 0) {
+            if (!c.inFile() || !c.isFunction() || c.ownerTypeDeclId() > 0) {
                 continue;
             }
             if (localFnDefs.containsValue(c.id())) {
@@ -89,9 +88,18 @@ final class ClosureEscapeClassifier {
             }
             ExprUse use = lambdaUses.get(c.id());
             if (use != null && isBorrowUse(tree, use, bindingUses, new HashSet<>())) {
-                frameLocalOwner.put(c.id(), c.enclosingCallableId());
-                if (isCallingUse(use)) {
-                    callingFrameLocalOwner.put(c.id(), c.enclosingCallableId());
+                if (c.enclosingCallableId() > 0) {
+                    frameLocalOwner.put(c.id(), c.enclosingCallableId());
+                    if (isCallingUse(use)) {
+                        callingFrameLocalOwner.put(c.id(), c.enclosingCallableId());
+                    }
+                }
+                if (c.declaredEffects() != null
+                        && c.declaredEffects()
+                                .effects()
+                                .contains(org.babblelang.effects.Effect.THREADSAFE)
+                        && isThreadsafeBorrowUse(tree, use, bindingUses, new HashSet<>())) {
+                    scopedParallelCallbacks.add(c.id());
                 }
             }
         }
@@ -101,25 +109,43 @@ final class ClosureEscapeClassifier {
             BindingId defBinding = entry.getKey();
             int fnCid = entry.getValue();
             TypedCallable fn = tree.callable(fnCid);
-            if (fn == null || fn.ownerTypeDeclId() > 0 || fn.enclosingCallableId() <= 0) {
+            if (fn == null || fn.ownerTypeDeclId() > 0) {
+                continue;
+            }
+            BindingInfo bi = tree.bindingInfo(defBinding);
+            if (bi != null && bi.isExported()) {
                 continue;
             }
             boolean allBorrow = true;
             boolean allCalling = true;
+            boolean allThreadsafeBorrow = true;
             for (ExprUse use : bindingUses.getOrDefault(defBinding, List.of())) {
                 if (!isBorrowUse(tree, use, bindingUses, new HashSet<>())) {
                     allBorrow = false;
                     allCalling = false;
+                    allThreadsafeBorrow = false;
                     break;
                 }
                 if (!isCallingUse(use)) {
                     allCalling = false;
                 }
+                if (!isThreadsafeBorrowUse(tree, use, bindingUses, new HashSet<>())) {
+                    allThreadsafeBorrow = false;
+                }
             }
             if (allBorrow) {
-                frameLocalOwner.put(fnCid, fn.enclosingCallableId());
-                if (allCalling) {
-                    callingFrameLocalOwner.put(fnCid, fn.enclosingCallableId());
+                if (fn.enclosingCallableId() > 0) {
+                    frameLocalOwner.put(fnCid, fn.enclosingCallableId());
+                    if (allCalling) {
+                        callingFrameLocalOwner.put(fnCid, fn.enclosingCallableId());
+                    }
+                }
+                if (allThreadsafeBorrow
+                        && fn.declaredEffects() != null
+                        && fn.declaredEffects()
+                                .effects()
+                                .contains(org.babblelang.effects.Effect.THREADSAFE)) {
+                    scopedParallelCallbacks.add(fnCid);
                 }
             }
         }
@@ -456,6 +482,7 @@ final class ClosureEscapeClassifier {
         if (expr instanceof TypedExpr.CallBabble cb) {
             scanCallParts(
                     tree,
+                    cb.nodeId(),
                     cb.calleeExpr(),
                     cb.calleeExpr() != null ? cb.calleeExpr().type() : null,
                     cb.args(),
@@ -467,6 +494,7 @@ final class ClosureEscapeClassifier {
         if (expr instanceof TypedExpr.InvokeValue iv) {
             scanCallParts(
                     tree,
+                    iv.nodeId(),
                     iv.calleeExpr(),
                     iv.calleeExpr() != null ? iv.calleeExpr().type() : null,
                     iv.args(),
@@ -485,11 +513,25 @@ final class ClosureEscapeClassifier {
                         lambdaUses,
                         bindingUses);
             }
-            scanCallArgs(tree, cm.calleeType(), cm.args(), localFnDefs, lambdaUses, bindingUses);
+            scanCallArgs(
+                    tree,
+                    cm.nodeId(),
+                    cm.calleeType(),
+                    cm.args(),
+                    localFnDefs,
+                    lambdaUses,
+                    bindingUses);
             return;
         }
         if (expr instanceof TypedExpr.CallSuper cs) {
-            scanCallArgs(tree, cs.calleeType(), cs.args(), localFnDefs, lambdaUses, bindingUses);
+            scanCallArgs(
+                    tree,
+                    cs.nodeId(),
+                    cs.calleeType(),
+                    cs.args(),
+                    localFnDefs,
+                    lambdaUses,
+                    bindingUses);
             return;
         }
         if (expr instanceof TypedExpr.TypeDeclExpr) {
@@ -509,6 +551,7 @@ final class ClosureEscapeClassifier {
 
     private static void scanCallParts(
             TypedProgramTree tree,
+            int callNodeId,
             TypedExpr calleeExpr,
             Type calleeType,
             List<TypedExpr.CallArg> args,
@@ -519,19 +562,46 @@ final class ClosureEscapeClassifier {
             scanClosureUses(
                     tree, calleeExpr, ExprUse.DIRECT_CALLEE, localFnDefs, lambdaUses, bindingUses);
         }
-        scanCallArgs(tree, calleeType, args, localFnDefs, lambdaUses, bindingUses);
+        scanCallArgs(tree, callNodeId, calleeType, args, localFnDefs, lambdaUses, bindingUses);
+    }
+
+    private static List<Type.Function> resolveCalleeFns(
+            TypedProgramTree tree, int callNodeId, Type calleeType) {
+        if (calleeType instanceof Type.Function f) {
+            return List.of(f);
+        }
+        if (calleeType instanceof Type.Overloaded ov) {
+            TypedOverloadResolution resolved = tree.typingFacts().resolvedOverloadCall(callNodeId);
+            if (resolved != null) {
+                if (!resolved.isSplit() && resolved.altType() != null) {
+                    return List.of(resolved.altType());
+                }
+                if (resolved.isSplit()) {
+                    List<Type.Function> fns = new ArrayList<>(resolved.splitBranches().size());
+                    for (TypedOverloadResolution.SplitBranch sb : resolved.splitBranches()) {
+                        if (sb.altType() != null) {
+                            fns.add(sb.altType());
+                        }
+                    }
+                    return fns;
+                }
+            }
+            return ov.alternatives();
+        }
+        return List.of();
     }
 
     private static void scanCallArgs(
             TypedProgramTree tree,
+            int callNodeId,
             Type calleeType,
             List<TypedExpr.CallArg> args,
             Map<BindingId, Integer> localFnDefs,
             Map<Integer, ExprUse> lambdaUses,
             Map<BindingId, List<ExprUse>> bindingUses) {
-        Type.Function fn = calleeType instanceof Type.Function f ? f : null;
+        List<Type.Function> fns = resolveCalleeFns(tree, callNodeId, calleeType);
         for (int i = 0; i < args.size(); i++) {
-            ExprUse argUse = fn != null ? new ExprUse(false, fn, args, i) : ExprUse.ESCAPING;
+            ExprUse argUse = !fns.isEmpty() ? new ExprUse(false, fns, args, i) : ExprUse.ESCAPING;
             scanClosureUses(tree, args.get(i).expr(), argUse, localFnDefs, lambdaUses, bindingUses);
         }
     }
@@ -540,15 +610,71 @@ final class ClosureEscapeClassifier {
         if (use.isDirectCallee()) {
             return true;
         }
-        if (use.enclosingCallFn() != null) {
+        if (use.enclosingCallFns().isEmpty()) {
+            return false;
+        }
+        for (Type.Function fn : use.enclosingCallFns()) {
             int pIdx =
                     ArgumentBinder.parameterIndexForArg(
-                            use.enclosingCallFn().parameters(),
-                            use.enclosingCallArgs(),
-                            use.argIndex());
-            return pIdx >= 0 && use.enclosingCallFn().forwardedEffectParams().contains(pIdx);
+                            fn.parameters(), use.enclosingCallArgs(), use.argIndex());
+            if (pIdx < 0 || !fn.forwardedEffectParams().contains(pIdx)) {
+                return false;
+            }
         }
-        return false;
+        return true;
+    }
+
+    private static boolean isThreadsafeBorrowUse(
+            TypedProgramTree tree,
+            ExprUse use,
+            Map<BindingId, List<ExprUse>> bindingUses,
+            Set<BindingId> visited) {
+        if (use.isDirectCallee()) {
+            return true;
+        }
+        if (use.enclosingCallFns().isEmpty()) {
+            return false;
+        }
+        for (Type.Function fn : use.enclosingCallFns()) {
+            if (!isThreadsafeBorrowUseForFn(tree, fn, use, bindingUses, visited)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isThreadsafeBorrowUseForFn(
+            TypedProgramTree tree,
+            Type.Function fn,
+            ExprUse use,
+            Map<BindingId, List<ExprUse>> bindingUses,
+            Set<BindingId> visited) {
+        int pIdx =
+                ArgumentBinder.parameterIndexForArg(
+                        fn.parameters(), use.enclosingCallArgs(), use.argIndex());
+        if (pIdx < 0 || pIdx >= fn.parameters().size()) {
+            return false;
+        }
+        int targetCid = tree.typingFacts().functionLiteralId(fn);
+        TypedCallable target = targetCid > 0 ? tree.callable(targetCid) : null;
+        boolean calleeThreadsafe =
+                fn.effects().isThreadsafe()
+                        || (target != null
+                                && target.declaredEffects() != null
+                                && target.declaredEffects()
+                                        .effects()
+                                        .contains(org.babblelang.effects.Effect.THREADSAFE));
+        if (!calleeThreadsafe) {
+            return false;
+        }
+        if (fn.forwardedEffectParams().contains(pIdx)) {
+            return true;
+        }
+        if (target != null && target.inFile()) {
+            return parameterNeverEscapesSyntactically(tree, target, pIdx, bindingUses, visited);
+        }
+        Type.Parameter param = fn.parameters().get(pIdx);
+        return param.borrow() && Type.withoutNull(param.type()) instanceof Type.Function;
     }
 
     private static boolean isBorrowUse(
@@ -559,10 +685,23 @@ final class ClosureEscapeClassifier {
         if (use.isDirectCallee()) {
             return true;
         }
-        Type.Function fn = use.enclosingCallFn();
-        if (fn == null) {
+        if (use.enclosingCallFns().isEmpty()) {
             return false;
         }
+        for (Type.Function fn : use.enclosingCallFns()) {
+            if (!isBorrowUseForFn(tree, fn, use, bindingUses, visited)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isBorrowUseForFn(
+            TypedProgramTree tree,
+            Type.Function fn,
+            ExprUse use,
+            Map<BindingId, List<ExprUse>> bindingUses,
+            Set<BindingId> visited) {
         int pIdx =
                 ArgumentBinder.parameterIndexForArg(
                         fn.parameters(), use.enclosingCallArgs(), use.argIndex());
@@ -577,8 +716,16 @@ final class ClosureEscapeClassifier {
         if (target != null && target.inFile()) {
             return parameterNeverEscapesSyntactically(tree, target, pIdx, bindingUses, visited);
         }
-        if (fn.parameters().get(pIdx).borrow()) {
+        Type.Parameter param = fn.parameters().get(pIdx);
+        if (param.borrow()) {
             Type res = Type.withoutNull(fn.result());
+            if (fn.effects().isThreadsafe()
+                    && Type.withoutNull(param.type()) instanceof Type.Function pf
+                    && pf.effects().isThreadsafe()
+                    && !(res instanceof Type.Function)
+                    && res != Type.ANY) {
+                return true;
+            }
             return Type.isCoreScalar(res) || res == Type.NULL || res == Type.NOTHING;
         }
         return false;

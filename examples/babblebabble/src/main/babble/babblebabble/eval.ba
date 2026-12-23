@@ -350,7 +350,7 @@ export def evalSource = fn io (
 ): shared Val -> (
     def pr = parser.parseFile(source)
     if pr.error != null then (
-        def err = pr.error!
+        def err = pr.error
         vals.runtimeErrorAt(err.message, tok.Span(err.line, err.col, 0, 0), sourcePath)
     )
     evalFileAst(ev, pr.file!, env, allowExport, sourcePath)
@@ -374,7 +374,7 @@ def loadModuleImpl = fn io (rt: mut shared EvalRuntime, spec: string): shared Va
     )
     def pr = parser.parseFile(loaded.source)
     if pr.error != null then (
-        vals.runtimeErrorAt(pr.error!.message, null, resolved)
+        vals.runtimeErrorAt(pr.error.message, null, resolved)
     )
     def modVal = vals.newModuleVal(resolved)
     def modExports = vals.moduleExports(modVal)
@@ -477,14 +477,14 @@ def evalBlock = fn io (rt: mut shared EvalRuntime, block: shared ast.BlockExpr, 
 def evalDefExpr = fn io (rt: mut shared EvalRuntime, d: shared ast.DefExpr, env: Env): shared Val -> (
     var v: shared Val = vals.NULL_VAL
     if d.value != null then (
-        def valExpr = d.value!
+        def valExpr = d.value
         # Handle typed bare `array(size)` / `array(from: ...)` where typeAnn resolves to `array of T`
         var handledTypedArray = false
         if d.typeAnn != null and valExpr is ast.CallExpr then (
             def ce = valExpr
             def ceCallee = ce.callee
             if (ceCallee is ast.CoreCollectionRef and ceCallee.kind == ast.CoreCollectionKind.ARRAY) or (ceCallee is ast.IdentExpr and ceCallee.name == "array") then (
-                def ctor = objs.resolveArrayCtorForType(d.typeAnn!, env)
+                def ctor = objs.resolveArrayCtorForType(d.typeAnn, env)
                 if ctor != null then (
                     def aVals = list of Val ()
                     def aNames = list of string? ()
@@ -503,8 +503,8 @@ def evalDefExpr = fn io (rt: mut shared EvalRuntime, d: shared ast.DefExpr, env:
             v = evalExpr(rt, valExpr, env, d.name)
             if rt.state.sig != vals.SIG_NONE then (return v)
             if d.typeAnn != null then (
-                v = objs.maybeWidenAnnotated(v, d.typeAnn!, env)
-                v = objs.maybeWrapAdaptedFn(v, d.typeAnn!, env)
+                v = objs.maybeWidenAnnotated(v, d.typeAnn, env)
+                v = objs.maybeWrapAdaptedFn(v, d.typeAnn, env)
             )
         )
     )
@@ -528,6 +528,15 @@ def widenSlotVal = fn io (slot: mut shared Slot, v: shared Val): shared Val -> (
     def t = slot.declType
     if t == null then (return v)
     objs.maybeWidenAnnotated(v, t, envMod.Env(slot.declEnvId))
+)
+
+def isVoidReturnType = fn (rt: shared ast.TypeAst?): bool -> (
+    if rt == null then (return false)
+    if rt is ast.SimpleTypeAst then (
+        rt.name == "void" and rt.nullMod == ast.NullMod.NONE and not rt.hasTypeArgs
+    ) else (
+        false
+    )
 )
 
 def makeFnVal = fn io (rt: mut shared EvalRuntime, nameHint: string?, e: shared ast.FnExpr, env: Env): shared vals.FnVal -> (
@@ -674,7 +683,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         )
         var qualIface: vals.InterfaceVal? = null
         if e.qualifier != null then (
-            def q = e.qualifier!
+            def q = e.qualifier
             if q is ast.SimpleTypeAst then (
                 def resolved = objs.resolveNamedType(q.name, env)
                 if resolved != null and resolved is vals.InterfaceVal then (
@@ -702,7 +711,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
             return evalBlock(rt, e.thenBlock, env)
         )
         if e.elseBranch != null then (
-            return evalExpr(rt, e.elseBranch!, env, null)
+            return evalExpr(rt, e.elseBranch, env, null)
         )
         return vals.NULL_VAL
     )
@@ -810,7 +819,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
     if e is ast.ReturnExpr then (
         var v: shared Val = vals.NULL_VAL
         if e.value != null then (
-            v = evalExpr(rt, e.value!, env, null)
+            v = evalExpr(rt, e.value, env, null)
             if rt.state.sig != vals.SIG_NONE then (return v)
         )
         rt.state.sig = vals.SIG_RETURN
@@ -821,7 +830,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
     if e is ast.BreakExpr then (
         var v: shared Val = vals.NULL_VAL
         if e.value != null then (
-            v = evalExpr(rt, e.value!, env, null)
+            v = evalExpr(rt, e.value, env, null)
             if rt.state.sig != vals.SIG_NONE then (return v)
         )
         rt.state.sig = vals.SIG_BREAK
@@ -1041,7 +1050,61 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         return evalAssignExpr(rt, e, env)
     )
 
+    if e is ast.DefDestrExpr then (
+        def val = evalExpr(rt, e.value, env, null)
+        if rt.state.sig != vals.SIG_NONE then (return val)
+        bindDefDestrPat(rt, e.pat, val, env)
+        return vals.NULL_VAL
+    )
+
     vals.runtimeErrorAt("Unsupported expression node", e.span, rt.currentPath)
+)
+
+def bindDefDestrPat = fn io (rt: mut shared EvalRuntime, pat: shared ast.DefDestrPat, value: shared Val, env: Env): void -> (
+    if pat is ast.DefDestrBind then (
+        if pat.name != "_" then (
+            def v = if pat.typeAnn != null then (
+                objs.maybeWidenAnnotated(value, pat.typeAnn, env)
+            ) else (
+                value
+            )
+            def slot = env.findSlot(pat.name)
+            if slot != null then (
+                slot.value = v
+                slot.isSet = true
+            ) else (
+                env.defineLocal(pat.name, v, true, false)
+            )
+        )
+    ) else if pat is ast.DefDestrTuple then (
+        if value is vals.TupleVal then (
+            def items = vals.tupleItems(value)
+            var i = 0
+            while i < pat.elems.size() do (
+                bindDefDestrPat(rt, pat.elems.get(i), items.get(i), env)
+                i += 1
+            )
+        ) else (
+            vals.runtimeErrorAt("Cannot destructure non-tuple value", pat.span, rt.currentPath)
+        )
+    ) else if pat is ast.DefDestrRecord then (
+        def callerClass = env.resolveThisClass()
+        var i = 0
+        while i < pat.elems.size() do (
+            def fnOpt = pat.fieldNames.get(i)
+            def fname = if fnOpt != null then (
+                fnOpt
+            ) else if value is vals.InstanceVal then (
+                value.cls.headerParams.get(i).name
+            ) else (
+                vals.runtimeErrorAt("Cannot destructure non-record value", pat.span, rt.currentPath)
+                ""
+            )
+            def fv = selectMember(value, fname, callerClass)
+            bindDefDestrPat(rt, pat.elems.get(i), fv, env)
+            i += 1
+        )
+    )
 )
 
 # --- Parallel fork-join (deterministic sequential lowering in babblebabble) ---
@@ -1054,7 +1117,7 @@ def evalParallelExpr = fn io (rt: mut shared EvalRuntime, p: shared ast.Parallel
         try (
             if stmt is ast.DefExpr then (
                 def v: shared Val = if stmt.value != null then (
-                    evalExpr(rt, stmt.value!, brEnv, stmt.name)
+                    evalExpr(rt, stmt.value, brEnv, stmt.name)
                 ) else (
                     vals.NULL_VAL
                 )
@@ -1082,7 +1145,7 @@ def evalParallelExpr = fn io (rt: mut shared EvalRuntime, p: shared ast.Parallel
         i += 1
     )
     try (
-        evalBlock(rt, p.joinBlock!, joinEnv)
+        evalBlock(rt, p.joinBlock, joinEnv)
     ) finally (
         envMod.releaseIfUncaptured(joinEnv)
     )
@@ -1101,13 +1164,13 @@ def evalTryExpr = fn io (rt: mut shared EvalRuntime, t: shared ast.TryExpr, env:
             def matches = if cc.catchType == null then (
                 true
             ) else (
-                objs.checkType(gt.thrown, cc.catchType!, env)
+                objs.checkType(gt.thrown, cc.catchType, env)
             )
             if matches then (
                 caught = true
                 def catchEnv = env.child()
                 if cc.name != null then (
-                    catchEnv.defineLocal(cc.name!, gt.thrown, true, false)
+                    catchEnv.defineLocal(cc.name, gt.thrown, true, false)
                 )
                 try (
                     result = evalBlock(rt, cc.body, catchEnv)
@@ -1128,7 +1191,7 @@ def evalTryExpr = fn io (rt: mut shared EvalRuntime, t: shared ast.TryExpr, env:
         def savedSigVal = rt.state.sigVal
         rt.state.resetSignal()
         try (
-            evalBlock(rt, t.finallyBlock!, env)
+            evalBlock(rt, t.finallyBlock, env)
         ) catch fgt: vals.GuestThrow (
             if pendingThrow != null then (
                 def th = pendingThrow.thrown
@@ -1228,6 +1291,47 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
             objs.setStaticMember(recv, mname, res)
         )
         return res
+    )
+
+    if lhs is ast.CallExpr then (
+        def cee = lhs.callee
+        if cee is ast.MemberExpr and not cee.safe and cee.member == "at" and lhs.args.size() == 1 then (
+            def recv = evalExpr(rt, cee.target, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return recv)
+            def idxVal = evalExpr(rt, lhs.args.get(0).value, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return idxVal)
+            def cur = if a.baseOpCode == ast.OP_NONE then (
+                vals.NULL_VAL
+            ) else if recv is vals.ArrayVal then (
+                cols.evalArrayMethod(recv, "get", list of Val (idxVal), list of string? (), rt.hook)
+            ) else if recv is vals.SliceVal then (
+                cols.evalSliceMethod(recv, "get", list of Val (idxVal), list of string? (), rt.hook)
+            ) else if recv is vals.ListVal then (
+                cols.evalListMethod(recv, "get", list of Val (idxVal), rt.hook)
+            ) else (
+                vals.runtimeErrorAt("Cannot index .at()", a.span, rt.currentPath)
+            )
+            def rv = evalExpr(rt, a.value, env, null)
+            if rt.state.sig != vals.SIG_NONE then (return rv)
+            def res = if a.baseOpCode == ast.OP_NONE then (
+                rv
+            ) else (
+                ops.evalBinaryCode(a.baseOpCode, ast.opCodeToStr(a.baseOpCode), cur, rv, rt.hook)
+            )
+            if recv is vals.ArrayVal then (
+                cols.evalArrayMethod(recv, "set", list of Val (idxVal, res), list of string? (), rt.hook)
+                return res
+            )
+            if recv is vals.SliceVal then (
+                cols.evalSliceMethod(recv, "set", list of Val (idxVal, res), list of string? (), rt.hook)
+                return res
+            )
+            if recv is vals.ListVal then (
+                cols.evalListMethod(recv, "set", list of Val (idxVal, res), rt.hook)
+                return res
+            )
+            vals.runtimeErrorAt("Cannot assign to .at()", a.span, rt.currentPath)
+        )
     )
 
     vals.runtimeErrorAt("Invalid assignment target", a.span, rt.currentPath)
@@ -1514,7 +1618,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
         def targetFn: vals.FnVal? = if callee is vals.FnVal then (
             callee
         ) else if callee is vals.BoundMethodVal and callee.method is vals.FnVal then (
-            callee.method as vals.FnVal
+            callee.method
         ) else (
             null
         )
@@ -1707,7 +1811,16 @@ def invokeBound = fn io (
 
 def invokeBuiltinMethod = fn io (rt: mut shared EvalRuntime, recv: shared Val, name: string, args: shared list of Val, names: list of string?): shared Val -> (
     def hook = rt.hook
+    if recv is vals.NativeVal and name == "wrap" then (
+        if args.size() != 1 then (vals.runtimeError(recv.name + ".wrap() takes 1 argument"))
+        def lv = ops.asLong(args.get(0))
+        if recv.name == "byte" then (return vals.ByteVal(byte.wrap(lv)))
+        if recv.name == "short" then (return vals.ShortVal(short.wrap(lv)))
+        if recv.name == "int" then (return vals.IntVal(int.wrap(lv)))
+        vals.runtimeError("Not a scope: " + recv.name)
+    )
     if recv is vals.ArrayVal then (return cols.evalArrayMethod(recv, name, args, names, hook))
+    if recv is vals.SliceVal then (return cols.evalSliceMethod(recv, name, args, names, hook))
     if recv is vals.ArrayCtorVal then (return cols.evalArrayCtorMethod(recv, name, args, hook))
     if recv is vals.CoreCtorVal then (return cols.evalCoreCtorMethod(recv.collKind, name, args, hook))
     if recv is vals.RangeVal then (return rs.evalRangeMethod(recv, name, args, hook))
@@ -1808,7 +1921,7 @@ def invokeFn = fn io (
 
     def frameMod = if fnVal.sourcePath != null then (fnVal.frameMod) else if rt.currentPath != null then (rt.currentPath!) else ("<input>")
     def frameSym = if thisClass != null and fnVal.ownerTypeName == null and fnVal.ownerIfaceId < 0 and fnVal.name != null then (
-        thisClass.name + "." + fnVal.name!
+        thisClass.name + "." + fnVal.name
     ) else (
         fnVal.frameSym
     )
@@ -1853,7 +1966,7 @@ def invokeFn = fn io (
                 def bodyVal = evalBlock(rt, fnVal.expr.body, callEnv!)
                 match rt.state.sig
                     case vals.SIG_NONE then (
-                        result = bodyVal
+                        result = if isVoidReturnType(fnVal.expr.returnType) then (vals.NULL_VAL) else (bodyVal)
                         break
                     )
                     case vals.SIG_TAIL then (
@@ -1903,8 +2016,8 @@ def invokeFn = fn io (
         rt.currentPath = prevPath
     )
     if fnVal.expr.returnType != null then (
-        result = objs.maybeWidenAnnotated(result, fnVal.expr.returnType!, closureEnv)
-        result = objs.maybeWrapAdaptedFn(result, fnVal.expr.returnType!, closureEnv)
+        result = objs.maybeWidenAnnotated(result, fnVal.expr.returnType, closureEnv)
+        result = objs.maybeWrapAdaptedFn(result, fnVal.expr.returnType, closureEnv)
     )
     result
 )

@@ -25,6 +25,7 @@ final class TypeWalk {
             case Type.Union u -> anyMatchList(u.members(), predicate);
             case Type.Intersection i -> anyMatchList(i.members(), predicate);
             case Type.Array a -> anyMatch(a.element(), predicate);
+            case Type.Slice s -> anyMatch(s.element(), predicate);
             case Type.Tensor t ->
                     anyMatch(t.element(), predicate) || anyMatchShape(t.shape(), predicate);
             case Type.CoreTensor t ->
@@ -135,6 +136,10 @@ final class TypeWalk {
             case Type.Array a -> {
                 Type elem = mapTypes(a.element(), mapper);
                 yield elem != a.element() ? new Type.Array(elem, a.elementCapability()) : a;
+            }
+            case Type.Slice s -> {
+                Type elem = mapTypes(s.element(), mapper);
+                yield elem != s.element() ? new Type.Slice(elem, s.elementCapability()) : s;
             }
             case Type.Tensor t -> {
                 Type elem = mapTypes(t.element(), mapper);

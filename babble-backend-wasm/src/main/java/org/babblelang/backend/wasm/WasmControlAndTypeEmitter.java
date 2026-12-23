@@ -88,6 +88,22 @@ final class WasmControlAndTypeEmitter {
             case "any" -> c.localGet(valLocal).refIsNull().op(WasmInstr.SimpleOp.I32_EQZ);
             case "nullable_any" -> c.i32Const(1);
             case "tuple" -> emitTupleDescCheck(c, valLocal, desc);
+            case "slice" -> {
+                c.localGet(valLocal).refTest(ts.sliceType).if_(WasmValType.I32);
+                if (desc.members().isEmpty()) {
+                    c.i32Const(1);
+                } else {
+                    int bLocal = ctx.newLocal("$slBack", ts.anyRef());
+                    c.localGet(valLocal)
+                            .refCast(ts.sliceType)
+                            .structGet(
+                                    ts.sliceType,
+                                    org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_BACKING_FIELD)
+                            .localSet(bLocal);
+                    emitDescCheck(c, bLocal, desc.members().get(0), forAsCast);
+                }
+                c.else_().i32Const(0).end();
+            }
             case "tensor" -> emitTensorDescCheck(c, valLocal, desc);
             case "bounded" -> emitBoundedDescCheck(c, valLocal, desc, forAsCast);
             case "fn" -> c.localGet(valLocal).refTest(ts.fnBaseType);
@@ -154,6 +170,8 @@ final class WasmControlAndTypeEmitter {
                             c.localGet(valLocal).refIsNull().op(WasmInstr.SimpleOp.I32_EQZ);
                     case "org.babblelang.runtime.jvm.Tuple" ->
                             c.localGet(valLocal).refTest(ts.tupleType);
+                    case "org.babblelang.runtime.jvm.Slice" ->
+                            c.localGet(valLocal).refTest(ts.sliceType);
                     case "java.util.List" -> c.localGet(valLocal).refTest(ts.listType);
                     case "java.util.Set" -> c.localGet(valLocal).refTest(ts.setType);
                     case "java.util.Collection" ->

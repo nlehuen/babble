@@ -258,6 +258,10 @@ public final class HirVerifier {
                 verifyExpr(module, op.receiver(), enclosingFunctionId, loopDepth, vars);
                 verifyStatements(module, op.args(), enclosingFunctionId, loopDepth, vars);
             }
+            case HirExpr.SliceOp op -> {
+                verifyExpr(module, op.receiver(), enclosingFunctionId, loopDepth, vars);
+                verifyStatements(module, op.args(), enclosingFunctionId, loopDepth, vars);
+            }
             case HirExpr.TensorOp to -> {
                 if (to.target() != null) {
                     verifyExpr(module, to.target(), enclosingFunctionId, loopDepth, vars);

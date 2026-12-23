@@ -11,6 +11,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
@@ -244,6 +245,7 @@ public final class HirBuilder {
                 bid -> {
                     PrimitiveKind pk = lowering.bindingKind(bid);
                     boolean defDef = lowering.isDefinitelyDefinedBinding(bid);
+                    String refInternal = jvmRefInternalName(bi.type(), pk);
                     return new HirVar(
                             nextVarId++,
                             bid.name(),
@@ -255,8 +257,42 @@ public final class HirBuilder {
                             bi.mayBeUndefined(),
                             defDef,
                             bi.isVar(),
-                            bi.isCapturedByValue());
+                            bi.isCapturedByValue(),
+                            refInternal);
                 });
+    }
+
+    /**
+     * Exact JVM internal name for concrete reference/array local variables ({@code BIP077-D1}), so
+     * {@code FrameVarEmitter} emits a single {@code checkcast} on {@code def} initialization rather
+     * than per-access casts inside hot loops.
+     */
+    static String jvmRefInternalName(Type type, PrimitiveKind pk) {
+        if (pk != PrimitiveKind.NONE || type == null) {
+            return null;
+        }
+        Type t = Type.unrefined(Type.withoutNull(type));
+        if (t instanceof Type.Array arr) {
+            PrimitiveKind ek = PrimitiveKind.of(arr.element());
+            return switch (ek) {
+                case BYTE -> "[B";
+                case SHORT -> "[S";
+                case INT -> "[I";
+                case LONG -> "[J";
+                case FLOAT -> "[F";
+                case DOUBLE -> "[D";
+                case BOOL -> "[Z";
+                case CHAR -> "[C";
+                default -> null;
+            };
+        }
+        if (t == Type.STRING) {
+            return "java/lang/String";
+        }
+        if (t instanceof Type.Tensor) {
+            return "org/babblelang/runtime/tensor/Tensor";
+        }
+        return null;
     }
 
     List<HirVar> hirVars(List<BindingId> list) {
@@ -353,6 +389,7 @@ public final class HirBuilder {
         if (expr instanceof TypedExpr.LocalDecl
                 || expr instanceof TypedExpr.Assign
                 || expr instanceof TypedExpr.FieldWrite
+                || expr instanceof TypedExpr.IndexWrite
                 || expr instanceof TypedExpr.JavaFieldWrite
                 || expr instanceof TypedExpr.Return) {
             return lowered;
@@ -484,6 +521,7 @@ public final class HirBuilder {
             case TypedExpr.BoundMethod bm -> lowerBoundMethod(bm);
             case TypedExpr.Assign a -> lowerVarAssign(a);
             case TypedExpr.FieldWrite fw -> lowerFieldWrite(fw);
+            case TypedExpr.IndexWrite iw -> HirBulkCallLowerer.lowerIndexWrite(this, iw);
             case TypedExpr.JavaFieldWrite jfw -> lowerJavaFieldWrite(jfw);
             case TypedExpr.UnaryOp u -> lowerUnary(u);
             case TypedExpr.BinaryOp b -> lowerBinary(b);

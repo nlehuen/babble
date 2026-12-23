@@ -263,6 +263,7 @@ public final class Liveness {
             case TypedExpr.FieldWrite fw ->
                     fw.compoundOp() != null
                             || (fw.receiver() != null && Type.containsNull(fw.receiver().type()));
+            case TypedExpr.IndexWrite ignored -> true;
             case TypedExpr.JavaFieldWrite jfw ->
                     jfw.compoundOp() != null
                             || (!jfw.isStatic()
@@ -333,6 +334,11 @@ public final class Liveness {
             case TypedExpr.FieldWrite fw -> {
                 BitSet beforeRhs = transfer(fw.rhs(), out);
                 yield transfer(fw.receiver(), beforeRhs);
+            }
+            case TypedExpr.IndexWrite iw -> {
+                BitSet beforeRhs = transfer(iw.rhs(), out);
+                BitSet beforeIdx = transfer(iw.index(), beforeRhs);
+                yield transfer(iw.receiver(), beforeIdx);
             }
             case TypedExpr.JavaFieldWrite jfw -> {
                 BitSet beforeRhs = transfer(jfw.rhs(), out);

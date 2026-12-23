@@ -555,6 +555,12 @@ public final class HirCanonicalPrinter {
                 printArgs(sb, op.args(), norm, indent + 1);
                 sb.append(')');
             }
+            case HirExpr.SliceOp op -> {
+                sb.append("(slice-op ").append(op.kind()).append(' ');
+                printExpr(sb, op.receiver(), norm, indent + 1);
+                printArgs(sb, op.args(), norm, indent + 1);
+                sb.append(')');
+            }
             case HirExpr.TensorOp to -> {
                 sb.append("(tensor-op ").append(to.plan().kind());
                 if (to.plan().opDetail() != null) sb.append(':').append(to.plan().opDetail());
@@ -1493,6 +1499,10 @@ public final class HirCanonicalPrinter {
                 }
                 case HirExpr.ArrayCreate c -> scanList(c.args());
                 case HirExpr.ArrayOp op -> {
+                    scanExpr(op.receiver());
+                    scanList(op.args());
+                }
+                case HirExpr.SliceOp op -> {
                     scanExpr(op.receiver());
                     scanList(op.args());
                 }

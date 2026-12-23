@@ -219,8 +219,12 @@ fn runNonNull (arr:obj) -> obj {pure unique}
   (def first (array-op GET var(arr) 0:int))
   (def checked (nonnull var(first)))
   (block
-    (def $this (direct-new Tag var(checked)))
-    (jcall String.trim (get-field var($this).name)))
+    (block
+      name(Tag)
+      (def $ca0 var(checked))
+      (set $cs_$this_name var($ca0))
+      null)
+    (jcall String.trim var($cs_$this_name)))
 ```
 
 ```hir
@@ -228,8 +232,11 @@ fn runNonNull (arr:obj) -> obj {pure unique}
 fn runNonNull (arr:obj) -> obj {pure unique}
   (def first (array-op GET var(arr) 0:int))
   (block
-    (def $this (direct-new Tag var(first)))
-    (jcall String.trim (get-field var($this).name)))
+    (block
+      name(Tag)
+      (set $cs_$this_name var(first))
+      null)
+    (jcall String.trim var($cs_$this_name)))
 ```
 
 ## Unannotated Java return Demo.first(list(null)) still fails null check at runtime

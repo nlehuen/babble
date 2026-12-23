@@ -113,15 +113,15 @@ error[E0220]: Missing parameter: size
 
 ```babble
 # skip babblebabble: expects a front-end error
-(array of int)(1, 2)
+(array of int)(1, 2, 3)
 ```
 
 ```diagnostic
-error[E0220]: Too many parameters: 1 declared, 2 given
+error[E0220]: Too many parameters: 2 declared, 3 given
   --> <input>:2:1
    |
- 2 | (array of int)(1, 2)
-   | ^^^^^^^^^^^^^^^^^^^^
+ 2 | (array of int)(1, 2, 3)
+   | ^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## array(from: non-iterable) reports type error

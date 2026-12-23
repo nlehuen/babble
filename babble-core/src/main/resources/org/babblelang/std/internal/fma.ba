@@ -1,0 +1,109 @@
+# Pure portable IEEE-754 fused multiply-add (BIP077-D6).
+# Matches java.lang.Math.fma(float, float, float) and java.lang.Math.fma(double, double, double).
+
+export def fmaFloat = fn nothrow threadsafe (a: float, b: float, c: float): float -> (
+    if not java.lang.Float.isFinite(a) or not java.lang.Float.isFinite(b) or not java.lang.Float.isFinite(c) then (
+        a * b + c
+    ) else (
+        def prod = double(a) * double(b)
+        def cd = double(c)
+        def s = prod + cd
+        if s == 0.0 then (
+            float(s)
+        ) else (
+            def v = s - prod
+            def err = (prod - (s - v)) + (cd - v)
+            if err == 0.0 then (
+                float(s)
+            ) else (
+                def bits = java.lang.Double.doubleToRawLongBits(s)
+                def exp = int.wrap((bits >>> 52) & 2047L) - 1023
+                def shift = if exp < -126 then (28 + (-126 - exp)) else (28)
+                if shift >= 0 and shift < 52 then (
+                    def mask = (1L << (shift + 1)) - 1L
+                    def half = 1L << shift
+                    if (bits & mask) == half then (
+                        def sameSign = (err > 0.0) == (s > 0.0)
+                        def adj = if sameSign then (bits + 1L) else (bits - 1L)
+                        float(java.lang.Double.longBitsToDouble(adj))
+                    ) else (
+                        float(s)
+                    )
+                ) else (
+                    float(s)
+                )
+            )
+        )
+    )
+)
+
+def splitHi = fn nothrow threadsafe (x: double): double -> (
+    def p = x * 134217729.0
+    p - (p - x)
+)
+
+def scalePow2 = fn nothrow threadsafe (x: double, expDelta: int): double -> (
+    if expDelta > 512 or expDelta < -512 then (
+        def half = expDelta >> 1
+        def s1 = java.lang.Double.longBitsToDouble(long(half + 1023) << 52)
+        def s2 = java.lang.Double.longBitsToDouble(long((expDelta - half) + 1023) << 52)
+        (x * s1) * s2
+    ) else (
+        def scale = java.lang.Double.longBitsToDouble(long(expDelta + 1023) << 52)
+        x * scale
+    )
+)
+
+export def fmaDouble = fn nothrow threadsafe (a: double, b: double, c: double): double -> (
+    if not java.lang.Double.isFinite(a) or not java.lang.Double.isFinite(b) or not java.lang.Double.isFinite(c) then (
+        a * b + c
+    ) else if a == 0.0 or b == 0.0 then (
+        a * b + c
+    ) else if c == 0.0 then (
+        a * b
+    ) else (
+        def ea = int.wrap((java.lang.Double.doubleToRawLongBits(java.lang.Math.abs(a)) >>> 52) & 2047L) - 1023
+        def eb = int.wrap((java.lang.Double.doubleToRawLongBits(java.lang.Math.abs(b)) >>> 52) & 2047L) - 1023
+        def ec = int.wrap((java.lang.Double.doubleToRawLongBits(java.lang.Math.abs(c)) >>> 52) & 2047L) - 1023
+        var sa = a
+        var sb = b
+        var sc = c
+        var shiftA = 0
+        var shiftB = 0
+        if ea > 400 then (shiftA = -512; sa = scalePow2(sa, -512)) else if ea < -400 then (shiftA = 512; sa = scalePow2(sa, 512))
+        if eb > 400 then (shiftB = -512; sb = scalePow2(sb, -512)) else if eb < -400 then (shiftB = 512; sb = scalePow2(sb, 512))
+        def shiftP = shiftA + shiftB
+        if shiftP != 0 then (
+            if ec + shiftP > 900 or ec + shiftP < -900 then (
+                return a * b + c
+            )
+            sc = scalePow2(sc, shiftP)
+        )
+        # Exact TwoProd(sa, sb) via Veltkamp-Dekker split
+        def hi = sa * sb
+        def aHi = splitHi(sa)
+        def aLo = sa - aHi
+        def bHi = splitHi(sb)
+        def bLo = sb - bHi
+        def lo = ((aHi * bHi - hi) + aHi * bLo + aLo * bHi) + aLo * bLo
+        # Exact TwoSum(hi, sc)
+        def s1 = hi + sc
+        def v1 = s1 - hi
+        def e1 = (hi - (s1 - v1)) + (sc - v1)
+        # Exact TwoSum(lo, e1)
+        def s2 = lo + e1
+        def v2 = s2 - lo
+        def e2 = (lo - (s2 - v2)) + (e1 - v2)
+        # Combine (s1, s2, e2)
+        def r1 = s1 + s2
+        def vr = r1 - s1
+        def er = (s1 - (r1 - vr)) + (s2 - vr)
+        def rem = er + e2
+        def res = r1 + rem
+        if shiftP == 0 then (
+            res
+        ) else (
+            scalePow2(res, -shiftP)
+        )
+    )
+)

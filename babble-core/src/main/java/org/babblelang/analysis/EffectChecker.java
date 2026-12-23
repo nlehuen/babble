@@ -92,6 +92,12 @@ final class EffectChecker {
 
     final Map<Integer, Integer> callingFrameLocalOwner = new HashMap<>();
 
+    /**
+     * Non-escaping {@code fn threadsafe} callbacks passed only to borrowed/calling slots or direct
+     * calls, eligible for scoped {@code const borrowed} capture demotion ({@code BIP078-D1}).
+     */
+    final Set<Integer> scopedParallelCallbacks = new HashSet<>();
+
     /** Frame locals of enclosing functions that each closure callableId may return. */
     final Map<Integer, Set<BindingId>> returnedFrameLocals = new HashMap<>();
 
@@ -229,6 +235,7 @@ final class EffectChecker {
     private void resetInference() {
         frameLocalOwner.clear();
         callingFrameLocalOwner.clear();
+        scopedParallelCallbacks.clear();
         returnedFrameLocals.clear();
         returnedConstBackedCursors.clear();
         closureMutatedDecls.clear();
@@ -597,6 +604,7 @@ final class EffectChecker {
                 tree,
                 frameLocalOwner,
                 callingFrameLocalOwner,
+                scopedParallelCallbacks,
                 escapedCapturedLocals,
                 privateLocalClassVars);
     }

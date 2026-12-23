@@ -70,6 +70,7 @@ final class CallbackTransfer {
                 for (CallTransfer.CallbackCandidate cand : candidates) {
                     ValueRef candRet =
                             applySynchronousCandidate(
+                                    contract,
                                     cb,
                                     matched,
                                     argIndex,
@@ -149,6 +150,7 @@ final class CallbackTransfer {
     }
 
     private static ValueRef applySynchronousCandidate(
+            CallContract contract,
             CallContract.CallbackClause cb,
             CallTransfer.CallArg arg,
             int argIndex,
@@ -167,7 +169,15 @@ final class CallbackTransfer {
             state.accum.stmtHasSideEffect = true;
             if (argCapture != null) {
                 applyArgCaptureSlots(
-                        argCapture, arg, argIndex, input, state, port, participants, orderKey);
+                        contract.effects().isThreadsafe(),
+                        argCapture,
+                        arg,
+                        argIndex,
+                        input,
+                        state,
+                        port,
+                        participants,
+                        orderKey);
             }
             return ValueRef.EMPTY;
         }
@@ -217,7 +227,15 @@ final class CallbackTransfer {
             }
         } else if (argCapture != null) {
             applyArgCaptureSlots(
-                    argCapture, arg, argIndex, input, state, port, participants, orderKey);
+                    contract.effects().isThreadsafe(),
+                    argCapture,
+                    arg,
+                    argIndex,
+                    input,
+                    state,
+                    port,
+                    participants,
+                    orderKey);
         } else if (cand.effects().mutThis()) {
             if (cand.lexicallyEnclosed()) {
                 boolean shallow = cand.receiverMode() == null || cand.receiverMode().shallow();
@@ -271,6 +289,7 @@ final class CallbackTransfer {
     }
 
     private static void applyArgCaptureSlots(
+            boolean isThreadsafeCall,
             CaptureInfo cap,
             CallTransfer.CallArg arg,
             int argIndex,
@@ -316,11 +335,17 @@ final class CallbackTransfer {
                                 orderKey));
             } else {
                 EffectEscapeRules.recordTargetRead(state, slotRef, Type.ANY, port);
+                boolean parallelCap =
+                        isThreadsafeCall
+                                && Type.withoutNull(arg.type()) instanceof Type.Function tf
+                                && tf.effects().isThreadsafe();
                 participants.add(
                         new CallTransfer.ExclusivityParticipant(
                                 slotRef,
                                 false,
                                 false,
+                                false,
+                                parallelCap,
                                 arg.siteKey(),
                                 slot.label() != null ? slot.label() : arg.label(),
                                 argIndex,

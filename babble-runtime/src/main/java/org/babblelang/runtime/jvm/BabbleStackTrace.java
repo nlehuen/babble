@@ -329,7 +329,8 @@ public final class BabbleStackTrace {
                 s = s.substring(0, s.length() - "$unboxed".length());
             } else {
                 int lastDollar = s.lastIndexOf('$');
-                if (lastDollar > 0 && isAllDigits(s, lastDollar + 1)) {
+                if (lastDollar > 0
+                        && (isAllDigits(s, lastDollar + 1) || s.startsWith("$cc", lastDollar))) {
                     s = s.substring(0, lastDollar);
                 } else {
                     break;

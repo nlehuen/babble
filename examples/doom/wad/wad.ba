@@ -10,37 +10,31 @@ export def WadLump = record (
     size: int
 )
 
-# Little-endian binary readers over `array of byte`
+# Little-endian binary readers over `array of byte` (BIP077-D6)
 export def readU8 = fn (data: array of byte, off: int): int -> (
-    int(data.get(off)) & 255
+    data.getU8(off)
 )
 
 export def readI16 = fn (data: array of byte, off: int): int -> (
-    def u = (int(data.get(off)) & 255) | ((int(data.get(off + 1)) & 255) << 8)
-    if (u & 32768) != 0 then (u | -65536) else (u)
+    int(data.getI16LE(off))
 )
 
 export def readU16 = fn (data: array of byte, off: int): int -> (
-    (int(data.get(off)) & 255) | ((int(data.get(off + 1)) & 255) << 8)
+    data.getU16LE(off)
 )
 
 export def readI32 = fn (data: array of byte, off: int): int -> (
-    (int(data.get(off)) & 255) |
-        ((int(data.get(off + 1)) & 255) << 8) |
-        ((int(data.get(off + 2)) & 255) << 16) |
-        ((int(data.get(off + 3)) & 255) << 24)
+    data.getI32LE(off)
 )
 
 # Decode a null-padded 8-byte ASCII lump/texture name to uppercase string
 export def readName8 = fn (data: array of byte, off: int): string -> (
     def sb = text.StringBuilder()
-    var i = 0
-    while i < 8 do (
-        def b = int(data.get(off + i)) & 255
+    for i in 0..<8 do (
+        def b = data.getU8(off + i)
         if b == 0 then (break)
         def up = if b >= 97 and b <= 122 then (b - 32) else (b)
         sb.appendChar(char(up))
-        i += 1
     )
     sb.toString()
 )
@@ -98,15 +92,14 @@ export def WadArchive = class (
         null
     )
 
+    # Zero-copy borrowed slice view over a lump's raw bytes (BIP078-D2)
+    def lumpSlice = fn (lump: WadLump): slice of byte -> (
+        this.data.sliceLen(lump.offset, lump.size)
+    )
+
     # Extract a fresh byte copy of a lump (for small assets like SFX)
     def copyLumpBytes = fn (lump: WadLump): mut unique array of byte -> (
-        def out = array of byte (lump.size)
-        var i = 0
-        while i < lump.size do (
-            out.set(i, this.data.get(lump.offset + i))
-            i += 1
-        )
-        out
+        this.data.sliceLen(lump.offset, lump.size).toArray()
     )
 
     # Collect all non-empty lumps between a start/end marker pair (e.g. F_START..F_END)

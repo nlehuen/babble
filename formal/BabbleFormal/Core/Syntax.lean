@@ -159,6 +159,8 @@ structure FnDef where
   body : Expr
   /-- Whether the function has type parameters (`fn of T`), whose names may shadow types. -/
   generic : Bool := false
+  /-- Whether the function declares an explicit bare `: void` return type (`BIP077-D5`). -/
+  voidRet : Bool := false
   deriving Repr, Inhabited
 
 structure Param where

@@ -1,0 +1,632 @@
+# Pure-Babble tiled FlashAttention GQA kernels for decode and batched prefill (BIP076, BIP077, BIP078).
+# Uses BIP078-D1 scoped const borrowed parallel captures (zero snapshotHeads / zero qCopy),
+# BIP078-D2/D3 zero-copy slice of float + par.forEachChunkMut (zero per-worker output copies/scatter),
+# BIP078-D5 canonical 4-way BLAS-1 dot/scale/axpy, BIP077-D1 C2 for-loops, BIP077-D3 class SROA,
+# and BIP077-D6 std/math.fastExp.
+
+def math = import("std/math")
+def par = import("std/parallel")
+def kv = import("./kvcache.ba")
+
+def GQA_DECODE_TILE_K: int = 32
+def GQA_PREFILL_TILE_K: int = 16
+def GQA_MIN_SCORE: float = -1.0e30f
+
+# Local scratch bundle for prefill attention blocks (scalarized at -O1/-O2 via BIP077-D3 SROA).
+def PrefillScratch = class (wTotal: int, hDim: int) (
+    def scores: mut array of float = array of float (GQA_PREFILL_TILE_K * wTotal)
+    def mRun: mut array of float = array of float (wTotal)
+    def lRun: mut array of float = array of float (wTotal)
+    def mNew: mut array of float = array of float (wTotal)
+    def alpha: mut array of float = array of float (wTotal)
+    def lTile: mut array of float = array of float (wTotal)
+    def acc: mut array of float = array of float (wTotal * hDim)
+)
+
+# Page-level decode FlashAttention helper using zero-copy slices and canonical 4-way BLAS-1 ops.
+def computeDecodePageTiled = fn threadsafe (
+    qGroup: slice of float,
+    kp: array of float,
+    vp: array of float,
+    s0: int,
+    sEnd: int,
+    groupSize: int,
+    hDim: int,
+    scale: float,
+    scores: mut array of float,
+    mRun: mut array of float,
+    lRun: mut array of float,
+    acc: mut array of float
+) -> (
+    var slot = s0
+    while slot < sEnd do (
+        def slotEnd = math.min(slot + GQA_DECODE_TILE_K, sEnd)
+        def tk = slotEnd - slot
+        for j in 0..<tk do (
+            def kVec = kp.sliceLen((slot + j) * hDim, hDim)
+            for g in 0..<groupSize do (
+                scores.at(g * tk + j) = qGroup.sliceLen(g * hDim, hDim).dot(kVec) * scale
+            )
+        )
+        for g in 0..<groupSize do (
+            def sOff = g * tk
+            var tileMax = GQA_MIN_SCORE
+            for j in 0..<tk do (
+                def sc = scores.at(sOff + j)
+                if sc > tileMax then (tileMax = sc)
+            )
+            def mOld = mRun.at(g)
+            def mNew = math.max(tileMax, mOld)
+            def alpha = math.fastExp(mOld - mNew)
+            var lTile = 0.0f
+            for j in 0..<tk do (
+                def pVal = math.fastExp(scores.at(sOff + j) - mNew)
+                scores.at(sOff + j) = pVal
+                lTile = lTile + pVal
+            )
+            lRun.at(g) = lRun.at(g) * alpha + lTile
+            mRun.at(g) = mNew
+            def accSlice = acc.sliceLenMut(g * hDim, hDim)
+            if alpha != 1.0f then (
+                accSlice.scale(alpha)
+            )
+            for j in 0..<tk do (
+                accSlice.axpy(scores.at(sOff + j), vp.sliceLen((slot + j) * hDim, hDim))
+            )
+        )
+        slot = slotEnd
+    )
+)
+
+# KV-head-grouped FlashAttention-style tiled GQA for decode writing directly into `outSlice`.
+def computeDecodeGroupTiled = fn threadsafe (
+    qGroup: slice of float,
+    kPages: list of (shared array of float),
+    vPages: list of (shared array of float),
+    kTail: array of float,
+    vTail: array of float,
+    tailStart: int,
+    startPos: int,
+    endPos: int,
+    groupSize: int,
+    hDim: int,
+    scale: float,
+    outSlice: mut slice of float
+) -> (
+    def scores = array of float (groupSize * GQA_DECODE_TILE_K)
+    def mRun = array of float (groupSize)
+    def lRun = array of float (groupSize)
+    mRun.fill(GQA_MIN_SCORE)
+    def acc = array of float (groupSize * hDim)
+    def firstPage = startPos // kv.KV_PAGE_SIZE
+    def lastFullPage = (tailStart // kv.KV_PAGE_SIZE) - 1
+    def lastPage = endPos // kv.KV_PAGE_SIZE
+    for p in firstPage..lastPage do (
+        def kp: array of float = if p <= lastFullPage then (kPages.at(p)) else (kTail)
+        def vp: array of float = if p <= lastFullPage then (vPages.at(p)) else (vTail)
+        def pStart = p * kv.KV_PAGE_SIZE
+        def s0 = if p == firstPage then (startPos - pStart) else (0)
+        def sEnd = if p == lastPage then (endPos - pStart + 1) else (kv.KV_PAGE_SIZE)
+        computeDecodePageTiled(qGroup, kp, vp, s0, sEnd, groupSize, hDim, scale, scores, mRun, lRun, acc)
+    )
+    for g in 0..<groupSize do (
+        def invL = 1.0f / lRun.at(g)
+        def aOff = g * hDim
+        for d in 0..<hDim do (
+            outSlice.at(aOff + d) = acc.at(aOff + d) * invL
+        )
+    )
+)
+
+# Partial unnormalized decode state for split-K parallel decode over long KV caches.
+def PartialDecodeState = record (
+    mRun: shared array of float,
+    lRun: shared array of float,
+    acc: shared array of float
+)
+
+def computeDecodeGroupPartial = fn threadsafe (
+    qGroup: slice of float,
+    kPages: list of (shared array of float),
+    vPages: list of (shared array of float),
+    kTail: array of float,
+    vTail: array of float,
+    tailStart: int,
+    startPos: int,
+    endPos: int,
+    groupSize: int,
+    hDim: int,
+    scale: float
+): PartialDecodeState -> (
+    def scores = array of float (groupSize * GQA_DECODE_TILE_K)
+    def mRun = array of float (groupSize)
+    def lRun = array of float (groupSize)
+    mRun.fill(GQA_MIN_SCORE)
+    def acc = array of float (groupSize * hDim)
+    def firstPage = startPos // kv.KV_PAGE_SIZE
+    def lastFullPage = (tailStart // kv.KV_PAGE_SIZE) - 1
+    def lastPage = endPos // kv.KV_PAGE_SIZE
+    for p in firstPage..lastPage do (
+        def kp: array of float = if p <= lastFullPage then (kPages.at(p)) else (kTail)
+        def vp: array of float = if p <= lastFullPage then (vPages.at(p)) else (vTail)
+        def pStart = p * kv.KV_PAGE_SIZE
+        def s0 = if p == firstPage then (startPos - pStart) else (0)
+        def sEnd = if p == lastPage then (endPos - pStart + 1) else (kv.KV_PAGE_SIZE)
+        computeDecodePageTiled(qGroup, kp, vp, s0, sEnd, groupSize, hDim, scale, scores, mRun, lRun, acc)
+    )
+    PartialDecodeState(freeze(mRun), freeze(lRun), freeze(acc))
+)
+
+export def computeLayerAttention = fn (
+    qRot: array of float,
+    cache: kv.LayerKvCache,
+    startPos: int,
+    endPos: int,
+    nHeads: int,
+    groupSize: int,
+    hDim: int,
+    scale: float
+): mut unique array of float -> (
+    def nKv = nHeads // groupSize
+    def seqLen = endPos - startPos + 1
+    def groupElems = groupSize * hDim
+    def tailStart = cache.count - (cache.count % kv.KV_PAGE_SIZE)
+    def attnOutArr = array of float (nHeads * hDim)
+    if seqLen < kv.KV_PAGE_SIZE then (
+        for kh in 0..<nKv do (
+            computeDecodeGroupTiled(
+                qRot.sliceLen(kh * groupElems, groupElems),
+                cache.kPages.at(kh),
+                cache.vPages.at(kh),
+                cache.kTails.at(kh),
+                cache.vTails.at(kh),
+                tailStart,
+                startPos,
+                endPos,
+                groupSize,
+                hDim,
+                scale,
+                attnOutArr.sliceLenMut(kh * groupElems, groupElems)
+            )
+        )
+        return attnOutArr
+    )
+    def nChunks = if seqLen >= 256 and nKv <= 4 then (4) else if seqLen >= 256 and nKv <= 8 then (2) else (1)
+    if nChunks == 1 then (
+        # Zero-copy parallel decode: directly writes disjoint slices of attnOutArr while borrowing
+        # qRot and cache as scoped const borrowed (zero snapshotHeads, zero qCopy, zero scatter).
+        par.forEachChunkMut(attnOutArr, groupElems, fn threadsafe (kh: int, outSlice: mut slice of float) -> (
+            computeDecodeGroupTiled(
+                qRot.sliceLen(kh * groupElems, groupElems),
+                cache.kPages.at(kh),
+                cache.vPages.at(kh),
+                cache.kTails.at(kh),
+                cache.vTails.at(kh),
+                tailStart,
+                startPos,
+                endPos,
+                groupSize,
+                hDim,
+                scale,
+                outSlice
+            )
+        ))
+        return attnOutArr
+    )
+    def totalTasks = nKv * nChunks
+    def chunkOuts = par.map(0..<totalTasks, fn threadsafe (task: int): PartialDecodeState -> (
+        def kh = task // nChunks
+        def c = task - kh * nChunks
+        def cStart = startPos + (c * seqLen) // nChunks
+        def cEnd = startPos + ((c + 1) * seqLen) // nChunks - 1
+        computeDecodeGroupPartial(
+            qRot.sliceLen(kh * groupElems, groupElems),
+            cache.kPages.at(kh),
+            cache.vPages.at(kh),
+            cache.kTails.at(kh),
+            cache.vTails.at(kh),
+            tailStart,
+            cStart,
+            cEnd,
+            groupSize,
+            hDim,
+            scale
+        )
+    ))
+    for kh in 0..<nKv do (
+        def khOutBase = kh * groupElems
+        for g in 0..<groupSize do (
+            var mMerged = GQA_MIN_SCORE
+            for c in 0..<nChunks do (
+                def mc = chunkOuts.at(kh * nChunks + c).mRun.at(g)
+                if mc > mMerged then (mMerged = mc)
+            )
+            var lMerged = 0.0f
+            def outSlice = attnOutArr.sliceLenMut(khOutBase + g * hDim, hDim)
+            for c in 0..<nChunks do (
+                def co = chunkOuts.at(kh * nChunks + c)
+                def w = math.fastExp(co.mRun.at(g) - mMerged)
+                lMerged = lMerged + co.lRun.at(g) * w
+                def accSlice = co.acc.sliceLen(g * hDim, hDim)
+                if c == 0 then (
+                    for d in 0..<hDim do (
+                        outSlice.at(d) = accSlice.at(d) * w
+                    )
+                ) else (
+                    outSlice.axpy(w, accSlice)
+                )
+            )
+            outSlice.scale(1.0f / lMerged)
+        )
+    )
+    attnOutArr
+)
+
+# Prefill Q*K^T helper using C2-friendly for-loops (BIP077-D1) and 4-way d unrolling.
+def prefillQkTile = fn threadsafe (
+    qTile: array of float,
+    kp: array of float,
+    slot: int,
+    tk: int,
+    wTotal: int,
+    hDim: int,
+    scores: mut array of float
+) -> (
+    var d = 0
+    if hDim >= 4 then (
+        def q1 = wTotal
+        def q2 = 2 * wTotal
+        def q3 = 3 * wTotal
+        for j in 0..<tk do (
+            def kOff = (slot + j) * hDim
+            def k0 = kp.at(kOff)
+            def k1 = kp.at(kOff + 1)
+            def k2 = kp.at(kOff + 2)
+            def k3 = kp.at(kOff + 3)
+            def sOff = j * wTotal
+            for w in 0..<wTotal do (
+                scores.at(sOff + w) =
+                    k0 * qTile.at(w) + k1 * qTile.at(q1 + w) + k2 * qTile.at(q2 + w) +
+                    k3 * qTile.at(q3 + w)
+            )
+        )
+        d = 4
+        while d + 3 < hDim do (
+            def qd0 = d * wTotal
+            def qd1 = (d + 1) * wTotal
+            def qd2 = (d + 2) * wTotal
+            def qd3 = (d + 3) * wTotal
+            for j in 0..<tk do (
+                def kOff = (slot + j) * hDim + d
+                def k0 = kp.at(kOff)
+                def k1 = kp.at(kOff + 1)
+                def k2 = kp.at(kOff + 2)
+                def k3 = kp.at(kOff + 3)
+                def sOff = j * wTotal
+                for w in 0..<wTotal do (
+                    scores.at(sOff + w) =
+                        scores.at(sOff + w) + k0 * qTile.at(qd0 + w) + k1 * qTile.at(qd1 + w) +
+                        k2 * qTile.at(qd2 + w) + k3 * qTile.at(qd3 + w)
+                )
+            )
+            d = d + 4
+        )
+    ) else (
+        for j in 0..<tk do (
+            def kd = kp.at((slot + j) * hDim)
+            def sOff = j * wTotal
+            for w in 0..<wTotal do (
+                scores.at(sOff + w) = kd * qTile.at(w)
+            )
+        )
+        d = 1
+    )
+    while d < hDim do (
+        def qOff = d * wTotal
+        for j in 0..<tk do (
+            def kd = kp.at((slot + j) * hDim + d)
+            def sOff = j * wTotal
+            for w in 0..<wTotal do (
+                scores.at(sOff + w) = scores.at(sOff + w) + kd * qTile.at(qOff + w)
+            )
+        )
+        d = d + 1
+    )
+)
+
+# Prefill online-softmax tile helper using branchless math.max + math.fastExp.
+def prefillSoftmaxTile = fn threadsafe (
+    tk: int,
+    wTotal: int,
+    st: mut PrefillScratch
+) -> (
+    def scores = st.scores
+    def mRun = st.mRun
+    def lRun = st.lRun
+    def mNew = st.mNew
+    def alpha = st.alpha
+    def lTile = st.lTile
+    mRun.copyTo(mNew)
+    for j in 0..<tk do (
+        def sOff = j * wTotal
+        for w in 0..<wTotal do (
+            mNew.at(w) = math.max(mNew.at(w), scores.at(sOff + w))
+        )
+    )
+    for w in 0..<wTotal do (
+        alpha.at(w) = math.fastExp(mRun.at(w) - mNew.at(w))
+        lTile.at(w) = 0.0f
+    )
+    for j in 0..<tk do (
+        def sOff = j * wTotal
+        for w in 0..<wTotal do (
+            def pv = math.fastExp(scores.at(sOff + w) - mNew.at(w))
+            scores.at(sOff + w) = pv
+            lTile.at(w) = lTile.at(w) + pv
+        )
+    )
+    for w in 0..<wTotal do (
+        lRun.at(w) = lRun.at(w) * alpha.at(w) + lTile.at(w)
+        mRun.at(w) = mNew.at(w)
+    )
+)
+
+# Prefill P*V accumulation helper using zero-copy slices + canonical BLAS-1 scale/axpy.
+def prefillPvTile = fn threadsafe (
+    vp: array of float,
+    slot: int,
+    tk: int,
+    wTotal: int,
+    hDim: int,
+    scores: array of float,
+    alpha: array of float,
+    acc: mut array of float
+) -> (
+    for w in 0..<wTotal do (
+        def al = alpha.at(w)
+        if al != 1.0f then (
+            acc.sliceLenMut(w * hDim, hDim).scale(al)
+        )
+    )
+    for j in 0..<tk do (
+        def vSlice = vp.sliceLen((slot + j) * hDim, hDim)
+        def sOff = j * wTotal
+        for w in 0..<wTotal do (
+            acc.sliceLenMut(w * hDim, hDim).axpy(scores.at(sOff + w), vSlice)
+        )
+    )
+)
+
+def computePrefillFullTile = fn threadsafe (
+    qTile: array of float,
+    kp: array of float,
+    vp: array of float,
+    slot: int,
+    tk: int,
+    wTotal: int,
+    hDim: int,
+    st: mut PrefillScratch
+) -> (
+    prefillQkTile(qTile, kp, slot, tk, wTotal, hDim, st.scores)
+    prefillSoftmaxTile(tk, wTotal, st)
+    prefillPvTile(vp, slot, tk, wTotal, hDim, st.scores, st.alpha, st.acc)
+)
+
+def computePrefillMaskedTile = fn threadsafe (
+    qTile: array of float,
+    kp: array of float,
+    vp: array of float,
+    slot: int,
+    tk: int,
+    wTotal: int,
+    hDim: int,
+    startPos: int,
+    mStart: int,
+    mCount: int,
+    groupSize: int,
+    win: int,
+    tilePosStart: int,
+    tilePosEnd: int,
+    st: mut PrefillScratch
+) -> (
+    def scores = st.scores
+    def mRun = st.mRun
+    def lRun = st.lRun
+    def acc = st.acc
+    prefillQkTile(qTile, kp, slot, tk, wTotal, hDim, scores)
+    for mLocal in 0..<mCount do (
+        def pos = startPos + mStart + mLocal
+        def mWin = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
+        def jStart = if mWin > tilePosStart then (mWin - tilePosStart) else (0)
+        def jEnd = if pos < tilePosEnd then (pos - tilePosStart + 1) else (tk)
+        if jStart < jEnd then (
+            for g in 0..<groupSize do (
+                def w = mLocal * groupSize + g
+                var tMax = GQA_MIN_SCORE
+                for j in jStart..<jEnd do (
+                    def sc = scores.at(j * wTotal + w)
+                    if sc > tMax then (tMax = sc)
+                )
+                def mOld = mRun.at(w)
+                def mN = math.max(tMax, mOld)
+                def al = math.fastExp(mOld - mN)
+                var lT = 0.0f
+                for j in jStart..<jEnd do (
+                    def idx = j * wTotal + w
+                    def pv = math.fastExp(scores.at(idx) - mN)
+                    scores.at(idx) = pv
+                    lT = lT + pv
+                )
+                lRun.at(w) = lRun.at(w) * al + lT
+                mRun.at(w) = mN
+                def accSlice = acc.sliceLenMut(w * hDim, hDim)
+                if al != 1.0f then (
+                    accSlice.scale(al)
+                )
+                for j in jStart..<jEnd do (
+                    accSlice.axpy(scores.at(j * wTotal + w), vp.sliceLen((slot + j) * hDim, hDim))
+                )
+            )
+        )
+    )
+)
+
+# KV-head-grouped FlashAttention-style tiled causal GQA for a block of `mCount` query tokens
+# sharing KV head `kh`.
+def computePrefillGroupBlockTiled = fn threadsafe (
+    qAll: array of float,
+    kh: int,
+    mStart: int,
+    mCount: int,
+    nHeads: int,
+    groupSize: int,
+    kPages: list of (shared array of float),
+    vPages: list of (shared array of float),
+    kTail: array of float,
+    vTail: array of float,
+    tailStart: int,
+    startPos: int,
+    win: int,
+    hDim: int,
+    scale: float
+): shared array of float -> (
+    def wTotal = mCount * groupSize
+    def h0 = kh * groupSize
+    def qTile = array of float (hDim * wTotal)
+    for mLocal in 0..<mCount do (
+        def qmBase = ((mStart + mLocal) * nHeads + h0) * hDim
+        def wBase = mLocal * groupSize
+        for g in 0..<groupSize do (
+            def qhBase = qmBase + g * hDim
+            def w = wBase + g
+            for d in 0..<hDim do (
+                qTile.at(d * wTotal + w) = qAll.at(qhBase + d) * scale
+            )
+        )
+    )
+
+    def st = PrefillScratch(wTotal, hDim)
+    st.mRun.fill(GQA_MIN_SCORE)
+
+    def minPos = startPos + mStart
+    def maxPos = startPos + mStart + mCount - 1
+    def minWinStart = if win > 0 and minPos - win + 1 > 0 then (minPos - win + 1) else (0)
+    def maxWinStart = if win > 0 and maxPos - win + 1 > 0 then (maxPos - win + 1) else (0)
+    def firstPage = minWinStart // kv.KV_PAGE_SIZE
+    def lastPage = maxPos // kv.KV_PAGE_SIZE
+    def lastFullPage = (tailStart // kv.KV_PAGE_SIZE) - 1
+
+    for p in firstPage..lastPage do (
+        def kp: array of float = if p <= lastFullPage then (kPages.at(p)) else (kTail)
+        def vp: array of float = if p <= lastFullPage then (vPages.at(p)) else (vTail)
+        def pStart = p * kv.KV_PAGE_SIZE
+        def s0 = if p == firstPage then (minWinStart - pStart) else (0)
+        def sEnd = if p == lastPage then (maxPos - pStart + 1) else (kv.KV_PAGE_SIZE)
+        var slot = s0
+        while slot < sEnd do (
+            def slotEnd = math.min(slot + GQA_PREFILL_TILE_K, sEnd)
+            def tk = slotEnd - slot
+            def tilePosStart = pStart + slot
+            def tilePosEnd = pStart + slotEnd - 1
+            def allValid = tilePosEnd <= minPos and (win <= 0 or tilePosStart >= maxWinStart)
+            if allValid then (
+                computePrefillFullTile(qTile, kp, vp, slot, tk, wTotal, hDim, st)
+            ) else (
+                computePrefillMaskedTile(
+                    qTile,
+                    kp,
+                    vp,
+                    slot,
+                    tk,
+                    wTotal,
+                    hDim,
+                    startPos,
+                    mStart,
+                    mCount,
+                    groupSize,
+                    win,
+                    tilePosStart,
+                    tilePosEnd,
+                    st
+                )
+            )
+            slot = slotEnd
+        )
+    )
+
+    def blockOut = array of float (groupSize * hDim * mCount)
+    for mLocal in 0..<mCount do (
+        for g in 0..<groupSize do (
+            def w = mLocal * groupSize + g
+            def invL = 1.0f / st.lRun.at(w)
+            def aOff = w * hDim
+            def gOff = g * hDim * mCount + mLocal
+            for d in 0..<hDim do (
+                blockOut.at(gOff + d * mCount) = st.acc.at(aOff + d) * invL
+            )
+        )
+    )
+    freeze(blockOut)
+)
+
+export def computePrefillAttention = fn (
+    qAll: array of float,
+    cache: kv.LayerKvCache,
+    startPos: int,
+    batch: int,
+    nHeads: int,
+    nKv: int,
+    hDim: int,
+    win: int,
+    scale: float
+): mut unique array of float -> (
+    def groupSize = nHeads // nKv
+    def bq = if groupSize >= 16 then (2) else if groupSize >= 8 then (4) else (8)
+    def nMBlocks = (batch + bq - 1) // bq
+    def totalTasks = nKv * nMBlocks
+    def tailStart = cache.count - (cache.count % kv.KV_PAGE_SIZE)
+    # Direct scoped const borrowed reads of qAll and cache (zero snapshotHeads / zero freeze).
+    def blockOuts = par.map(0..<totalTasks, fn threadsafe (task: int): shared array of float -> (
+        def kh = task // nMBlocks
+        def mBlock = task - kh * nMBlocks
+        def mStart = mBlock * bq
+        def mEnd = math.min(mStart + bq, batch)
+        computePrefillGroupBlockTiled(
+            qAll,
+            kh,
+            mStart,
+            mEnd - mStart,
+            nHeads,
+            groupSize,
+            cache.kPages.at(kh),
+            cache.vPages.at(kh),
+            cache.kTails.at(kh),
+            cache.vTails.at(kh),
+            tailStart,
+            startPos,
+            win,
+            hDim,
+            scale
+        )
+    ))
+    def attnMatBuf = array of float (nHeads * hDim * batch)
+    for kh in 0..<nKv do (
+        def h0 = kh * groupSize
+        for mBlock in 0..<nMBlocks do (
+            def bOut = blockOuts.at(kh * nMBlocks + mBlock)
+            def mStart = mBlock * bq
+            def mEnd = math.min(mStart + bq, batch)
+            def mCount = mEnd - mStart
+            for g in 0..<groupSize do (
+                def hBase = (h0 + g) * hDim
+                def gBase = g * hDim * mCount
+                for d in 0..<hDim do (
+                    bOut.sliceLen(gBase + d * mCount, mCount).copyTo(
+                        attnMatBuf, (hBase + d) * batch + mStart
+                    )
+                )
+            )
+        )
+    )
+    attnMatBuf
+)

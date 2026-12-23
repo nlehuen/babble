@@ -676,6 +676,7 @@ public final class WasmFuncEmitter {
             case HirExpr.DynamicFieldAssign a -> members.emitDynamicFieldAssign(a);
             case HirExpr.ArrayCreate ac -> arrOps.emitArrayCreate(this, ac);
             case HirExpr.ArrayOp ao -> arrOps.emitArrayOp(this, ao);
+            case HirExpr.SliceOp so -> linker.slices().emitSliceOp(this, so);
             case HirExpr.TensorOp to -> tensors.emitTensorOp(to);
             case HirExpr.TensorFusedKernel fk -> tensors.emitTensorFusedKernel(fk);
             case HirExpr.ModuleExportGet g -> members.emitModuleExportGet(g);

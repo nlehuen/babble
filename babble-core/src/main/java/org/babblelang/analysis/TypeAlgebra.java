@@ -509,6 +509,18 @@ final class TypeAlgebra {
             return switch (sup) {
                 case Type.JavaInstance java -> toJava(sub, java, mode, borrow);
                 case Type.Array target -> id(toArray(sub, target, mode, borrow, waive));
+                case Type.Slice target ->
+                        id(
+                                sub instanceof Type.Slice sl
+                                        && toArray(
+                                                new Type.Array(
+                                                        sl.element(), sl.elementCapability()),
+                                                new Type.Array(
+                                                        target.element(),
+                                                        target.elementCapability()),
+                                                mode,
+                                                borrow,
+                                                waive));
                 case Type.Tensor target ->
                         id(
                                 TensorCallSolver.relateTensor(
@@ -1244,6 +1256,11 @@ final class TypeAlgebra {
         Boolean scalarOverlap = BoundedScalarAlgebra.overlapsErasedScalar(a, b);
         if (scalarOverlap != null) {
             return scalarOverlap;
+        }
+        if (a instanceof Type.Slice sa && b instanceof Type.Slice sb) {
+            return overlapsErased(
+                    new Type.Array(sa.element(), sa.elementCapability()),
+                    new Type.Array(sb.element(), sb.elementCapability()));
         }
         if (a instanceof Type.Array aa && b instanceof Type.Array ba) {
             Type ae = aa.element();

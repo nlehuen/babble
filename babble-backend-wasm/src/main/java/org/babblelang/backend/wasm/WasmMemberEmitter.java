@@ -1699,6 +1699,7 @@ public final class WasmMemberEmitter {
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
+        extraEnds += linker.slices().emitSafeCallArms(fe, recv, sc, line);
 
         // A `?.` call on a portable core collection dispatches like its non-safe `jcall` (BIP032
         // round 23): the dynamic fallback below only knows Babble objects.

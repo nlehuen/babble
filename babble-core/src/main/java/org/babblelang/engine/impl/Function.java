@@ -122,6 +122,9 @@ public class Function implements BabbleFunction {
         if (result instanceof TailCall) {
             return result;
         }
+        if (org.babblelang.analysis.ScopeAnalysis.isExplicitVoidReturn(definition)) {
+            return null;
+        }
         int blockRank =
                 interpreter.scopes().lowering().numericWideningRank(definition.functionBlock);
         if (blockRank >= 0) {

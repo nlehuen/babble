@@ -37,6 +37,7 @@ public final class Types {
                     JavaClassType,
                     NominalType,
                     BabbleArrayType,
+                    SliceType,
                     TensorType,
                     NullType,
                     AnyType,
@@ -239,6 +240,21 @@ public final class Types {
         @Override
         boolean accepts(Object value) {
             return ArraySupport.matchesBabbleArray(value, typeId, dims);
+        }
+    }
+
+    static final class SliceType extends Type {
+        private final Type backingArrayType;
+
+        SliceType(String display, Type backingArrayType) {
+            super(display);
+            this.backingArrayType = backingArrayType;
+        }
+
+        @Override
+        boolean accepts(Object value) {
+            return value instanceof Slice sl
+                    && (backingArrayType == null || backingArrayType.accepts(sl.backing));
         }
     }
 
@@ -531,6 +547,9 @@ public final class Types {
                 int dims = Integer.parseInt(payload.substring(0, sep));
                 yield new BabbleArrayType(display, payload.substring(sep + 1), dims);
             }
+            case "slice" ->
+                    new SliceType(
+                            display, payload.isEmpty() ? null : parse(decodeComponent(payload)));
             case "tensor" -> parseTensor(display, payload, descriptor);
             case "union" -> {
                 String[] encoded = payload.split(",", -1);
@@ -713,6 +732,9 @@ public final class Types {
             sb.append(')');
             return sb.toString();
         }
+        if (value instanceof Slice sl) {
+            return "slice of " + describeArrayComponent(sl.backing.getClass().getComponentType());
+        }
         if (value.getClass().isArray()) {
             return describeArray(value.getClass());
         }
@@ -810,6 +832,8 @@ public final class Types {
                     !javaParam.isPrimitive() && !javaParam.isArray() && boxed.isInterface();
             case BabbleArrayType ignored ->
                     boxed.isAssignableFrom(Object[].class) || boxed.isArray();
+            case SliceType ignored ->
+                    Slice.class.isAssignableFrom(boxed) || boxed.isAssignableFrom(Slice.class);
             case TensorType ignored ->
                     Tensor.class.isAssignableFrom(boxed) || boxed.isAssignableFrom(Tensor.class);
             case JavaClassType j ->

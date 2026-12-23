@@ -49,7 +49,9 @@ public final class TensorRuntimeBridge {
     public static Tensor fromArray(String dtypeName, Object arr, int[] dims, boolean unique) {
         DType dt = DType.fromBabbleName(dtypeName);
         int[] actualDims =
-                (dims.length == 0 || hasNeg(dims)) ? new int[] {Array.getLength(arr)} : dims;
+                (dims.length == 0 || (dims.length == 1 && dims[0] < 0))
+                        ? new int[] {Array.getLength(arr)}
+                        : dims;
         return unique
                 ? Tensor.fromUnique(dt, arr, actualDims)
                 : Tensor.fromArray(dt, arr, actualDims);

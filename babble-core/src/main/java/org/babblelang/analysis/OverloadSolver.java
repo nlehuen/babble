@@ -706,6 +706,18 @@ final class OverloadSolver {
         if (a instanceof Type.Array || b instanceof Type.Array) {
             return algebra.assignable(a, b) || algebra.assignable(b, a);
         }
+        // Slices: mirror array element overlap rules.
+        if (a instanceof Type.Slice sa && b instanceof Type.Slice sb) {
+            Type ae = sa.element();
+            Type be = sb.element();
+            if (Type.isPrimitiveScalar(ae) || Type.isPrimitiveScalar(be)) {
+                return ae.equals(be);
+            }
+            return staticOverlaps(algebra, ae, be, active);
+        }
+        if (a instanceof Type.Slice || b instanceof Type.Slice) {
+            return algebra.assignable(a, b) || algebra.assignable(b, a);
+        }
         // Babble classes, records, and interfaces.
         if (a instanceof Type.Instance ia && b instanceof Type.Instance ib) {
             if (ia.descriptor() == ib.descriptor()) {

@@ -315,6 +315,80 @@ final class AssignEffectAnalyzer {
         return EvalResult.of(rhs, rhsCap);
     }
 
+    /** Effect and {@code BIP053} capability analysis for {@code recv.at(idx) =/op= rhs}. */
+    static EvalResult evalIndexWrite(CoreEffectAnalyzer w, TypedExpr.IndexWrite iw) {
+        w.accum.stmtHasSideEffect = true;
+        w.accum.nothrow = false;
+        EvalResult recvEval = w.eval(iw.receiver());
+        ValueRef recvRef = recvEval.ref();
+        Capability recvCap = recvEval.cap();
+        Type recvType = w.effectiveType(iw.receiver());
+        w.flow.pushOperand(recvRef);
+        EvalResult idxEval = w.eval(iw.index());
+        ValueRef idxRef = idxEval.ref();
+        w.flow.pushOperand(idxRef);
+        EvalResult rhsEval;
+        EvalResult assignedEval;
+        try {
+            rhsEval = w.eval(iw.rhs());
+            assignedEval = rhsEval;
+            if (iw.compoundOp() != null) {
+                Capability elemCap = elementCapabilityOf(recvType, recvCap);
+                assignedEval =
+                        OperatorAndLoopEffectAnalyzer.checkCompoundAssignEffects(
+                                w,
+                                iw.compoundOp(),
+                                iw.elemType(),
+                                recvRef,
+                                elemCap,
+                                rhsEval,
+                                iw,
+                                iw.receiver(),
+                                iw.rhs());
+            }
+        } finally {
+            w.flow.popOperand();
+            w.flow.popOperand();
+        }
+        ValueRef rhs = assignedEval.ref();
+        Capability rhsCap = assignedEval.cap();
+        Type rhsType = iw.compoundOp() != null ? iw.type() : w.effectiveType(iw.rhs());
+        if (!recvCap.isMut()
+                && iw.type() != Type.ERROR
+                && !w.ec.host.hasTypeDiagnosticIn(iw.span())
+                && !EffectEscapeRules.canInferMutMemberAssign(w.state, recvRef)) {
+            w.reportOnce("Cannot assign to .at() through " + recvCap.display() + " reference", iw);
+        } else {
+            Capability elemCap = declaredElementCapabilityOf(recvType);
+            w.checkTransfer(rhs, rhsCap, elemCap, rhsType, iw.elemType(), ".at() element", iw);
+        }
+        boolean writesRef = !w.ec.javaResolver.isDeeplyImmutable(rhsType);
+        w.recordTargetMutation(
+                recvRef, iw.receiver(), "indexed assignment .at()", iw, true, writesRef);
+        if (writesRef) {
+            w.markStoredRef(rhs, ".at() element", iw);
+        }
+        return EvalResult.of(rhs, rhsCap);
+    }
+
+    private static Capability declaredElementCapabilityOf(Type recvType) {
+        Type base = Type.withoutNull(recvType);
+        if (base instanceof Type.Array arr) {
+            return arr.elementCapability();
+        }
+        if (base instanceof Type.Slice sl) {
+            return sl.elementCapability();
+        }
+        if (base instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
+            return ji.typeArgCapabilities().get(0);
+        }
+        return Capability.CONST_SHARED;
+    }
+
+    private static Capability elementCapabilityOf(Type recvType, Capability recvCap) {
+        return Capability.adapt(recvCap, declaredElementCapabilityOf(recvType));
+    }
+
     private static Type memberTypeForCompoundAssign(
             CoreEffectAnalyzer w, Type recvType, String fieldName, TypedExpr assign) {
         List<Type> memberTypes = new ArrayList<>();

@@ -100,6 +100,7 @@ public final class WasmTypeSystem {
     public final int entryType;
     public final int mapType;
     public final int tupleType;
+    public final int sliceType;
     public final int tensorType;
     public final int tensorBuilderType;
     public final int collectionIterType;
@@ -283,6 +284,7 @@ public final class WasmTypeSystem {
         this.enumRangeType = module.reserveTypeIndex();
         this.rangeIterType = module.reserveTypeIndex();
         this.tupleType = module.reserveTypeIndex();
+        this.sliceType = module.reserveTypeIndex();
         this.tensorType = module.reserveTypeIndex();
         this.tensorBuilderType = module.reserveTypeIndex();
 
@@ -784,6 +786,17 @@ public final class WasmTypeSystem {
                         true,
                         anyType,
                         new WasmTypeDef.StructType(List.of(field("elements", refAnyArr, false)))));
+        rec.add(
+                new WasmTypeDef.SubType(
+                        sliceType,
+                        "Slice",
+                        true,
+                        anyType,
+                        new WasmTypeDef.StructType(
+                                List.of(
+                                        field("backing", WasmValType.ref(arrayBaseType), false),
+                                        field("offset", WasmValType.I32, false),
+                                        field("length", WasmValType.I32, false)))));
         WasmValType refAnyNonNull = new WasmValType.Ref(WasmValType.HeapType.Abstract.ANY, false);
         rec.add(
                 new WasmTypeDef.SubType(

@@ -85,3 +85,45 @@ assert(m.bitsToFloat(m.floatToBits(1.5f)) == 1.5f)
 assert(m.bitsToDouble(m.doubleToBits(-3.25)) == -3.25)
 assert(m.doubleToRawBits(m.bitsToDouble(4607182418800017408L)) == 4607182418800017408L)
 ```
+
+## `fastExp` and `clamp` across scalar types
+
+```babble
+def m = import("std/math")
+assert(m.abs(m.fastExp(0.0f) - 1.0f) < 1.0e-3f)
+assert(m.abs(m.fastExp(1.0f) - 2.71828f) < 5.0e-3f)
+assert(m.fastExp(-110.0f) == 0.0f and m.fastExp(100.0f) > 1.0e30f)
+assert(m.clamp(5L, 0L, 3L) == 3L and m.clamp(-2L, 0L, 3L) == 0L and m.clamp(2L, 0L, 3L) == 2L)
+assert(m.clamp(2.5f, 0.0f, 1.0f) == 1.0f and m.clamp(-1.0f, 0.0f, 1.0f) == 0.0f)
+```
+
+## Fused multiply-add (`fma`) normal, exact cancellation, and special values
+
+```babble
+def m = import("std/math")
+assert(m.fma(2.0, 3.0, 4.0) == 10.0 and m.fma(2.0f, 3.0f, 4.0f) == 10.0f)
+assert(m.fma(1.0 + 1.0e-16, 1.0 - 1.0e-16, -1.0) != 0.0 and m.fma(0.0, 1.0, -0.0) == 0.0)
+assert(m.isNaN(m.fma(m.NAN, 1.0, 1.0)) and m.isNaN(m.fma(m.INFINITY, 0.0, 1.0)))
+assert(m.isInfinite(m.fma(m.INFINITY, 2.0, 1.0)) and m.isNaN(m.fma(float(m.NAN), 1.0f, 1.0f)))
+```
+
+## Fused multiply-add (`fma`) extreme exponents and subnormal scaling
+
+```babble
+def m = import("std/math")
+assert(m.fma(2.0, 3.0, 0.0) == 6.0 and m.fma(2.0f, 3.0f, 0.0f) == 6.0f)
+assert(m.fma(1.0e150, 1.0e150, -1.0e299) > 0.0 and m.fma(1.0e150, 1.0e150, 1.0) > 1.0e299)
+assert(m.fma(1.0e-150, 1.0e-150, 1.0e-299) > 0.0 and m.fma(1.0e-150, 1.0e-150, 1.0) == 1.0)
+assert(m.fma(1.0e20f, 1.0e20f, -1.0e38f) > 0.0f and m.fma(1.0e-25f, 1.0e-25f, 1.0f) == 1.0f)
+```
+
+## `fastExp` NaN and `fma` float zero, subnormal, and double-rounding midpoint
+
+```babble
+def m = import("std/math")
+assert(m.isNaN(m.fastExp(float(m.NAN))))
+assert(m.fma(2.0f, 3.0f, -6.0f) == 0.0f and m.fma(0.0f, 1.0f, -0.0f) == 0.0f)
+assert(m.fma(1.0e-30f, 1.0e-15f, 9.8E-45f) > 0.0f)
+def a = 1.0f + m.bitsToFloat(0x34000000)
+assert(m.fma(a, a, m.bitsToFloat(0x33800000)) > 1.0f)
+```

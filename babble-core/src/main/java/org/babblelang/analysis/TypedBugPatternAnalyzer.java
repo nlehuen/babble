@@ -247,6 +247,11 @@ public final class TypedBugPatternAnalyzer {
                 visitExpr(fw.rhs(), false);
                 checkSelfAssignField(fw);
             }
+            case TypedExpr.IndexWrite iw -> {
+                visitExpr(iw.receiver(), false);
+                visitExpr(iw.index(), false);
+                visitExpr(iw.rhs(), false);
+            }
             case TypedExpr.JavaFieldWrite jfw -> {
                 if (jfw.receiver() != null) {
                     visitExpr(jfw.receiver(), false);
@@ -827,6 +832,12 @@ public final class TypedBugPatternAnalyzer {
                 TypedExpr.Throw t = findUncaughtThrow(fw.receiver());
                 yield t != null ? t : findUncaughtThrow(fw.rhs());
             }
+            case TypedExpr.IndexWrite iw -> {
+                TypedExpr.Throw t = findUncaughtThrow(iw.receiver());
+                if (t != null) yield t;
+                t = findUncaughtThrow(iw.index());
+                yield t != null ? t : findUncaughtThrow(iw.rhs());
+            }
             case TypedExpr.JavaFieldWrite jfw -> {
                 TypedExpr.Throw t = findUncaughtThrow(jfw.receiver());
                 yield t != null ? t : findUncaughtThrow(jfw.rhs());
@@ -1028,6 +1039,13 @@ public final class TypedBugPatternAnalyzer {
                         && Objects.equals(fwa.compoundOp(), fwb.compoundOp())
                         && areEquivalentBranches(fwa.receiver(), fwb.receiver(), localBindings)
                         && areEquivalentBranches(fwa.rhs(), fwb.rhs(), localBindings);
+            }
+            case TypedExpr.IndexWrite iwa -> {
+                TypedExpr.IndexWrite iwb = (TypedExpr.IndexWrite) ub;
+                yield Objects.equals(iwa.compoundOp(), iwb.compoundOp())
+                        && areEquivalentBranches(iwa.receiver(), iwb.receiver(), localBindings)
+                        && areEquivalentBranches(iwa.index(), iwb.index(), localBindings)
+                        && areEquivalentBranches(iwa.rhs(), iwb.rhs(), localBindings);
             }
             case TypedExpr.JavaFieldRead jfa -> {
                 TypedExpr.JavaFieldRead jfb = (TypedExpr.JavaFieldRead) ub;

@@ -266,7 +266,10 @@ final class TupleEffectAnalyzer {
                             (litIdx != null && litIdx >= 0 && litIdx < tup.fixedPrefixCount())
                                     ? tup.elements().get(litIdx).capability()
                                     : TuplePackAlgebra.elementUnionCap(tup);
-                    resCapOverride = Capability.adapt(recvCap, slotCap);
+                    resCapOverride =
+                            slotCap.isBorrowed()
+                                    ? (recvCap.isConst() ? Capability.CONST_BORROWED : slotCap)
+                                    : Capability.adapt(recvCap, slotCap);
                 }
             }
             case "iterator" -> {

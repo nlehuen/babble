@@ -1,0 +1,178 @@
+# Internal JVM overlay primitive array overloads for std/parallel (BIP077-D6):
+# float, byte, short, char, and bool arrays.
+
+def ParallelSupport = import("org.babblelang.runtime.jvm").ParallelSupport
+
+# --- map ---
+
+export def mapFloatArray of (U: Send) = fn threadsafe calling f (arr: array of float, f: fn threadsafe (float): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    ParallelSupport.mapArray(arr, f, threads, chunkSize)
+)
+
+export def mapByteArray of (U: Send) = fn threadsafe calling f (arr: array of byte, f: fn threadsafe (byte): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    ParallelSupport.mapArray(arr, f, threads, chunkSize)
+)
+
+export def mapShortArray of (U: Send) = fn threadsafe calling f (arr: array of short, f: fn threadsafe (short): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    ParallelSupport.mapArray(arr, f, threads, chunkSize)
+)
+
+export def mapCharArray of (U: Send) = fn threadsafe calling f (arr: array of char, f: fn threadsafe (char): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    ParallelSupport.mapArray(arr, f, threads, chunkSize)
+)
+
+export def mapBoolArray of (U: Send) = fn threadsafe calling f (arr: array of bool, f: fn threadsafe (bool): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+    ParallelSupport.mapArray(arr, f, threads, chunkSize)
+)
+
+# --- filter ---
+
+export def filterFloatArray = fn threadsafe calling pred (arr: array of float, pred: fn threadsafe (float): bool, threads: int = 0, chunkSize: int = 0): mut unique list of float -> (
+    ParallelSupport.filterArray(arr, pred, threads, chunkSize)
+)
+
+export def filterByteArray = fn threadsafe calling pred (arr: array of byte, pred: fn threadsafe (byte): bool, threads: int = 0, chunkSize: int = 0): mut unique list of byte -> (
+    ParallelSupport.filterArray(arr, pred, threads, chunkSize)
+)
+
+export def filterShortArray = fn threadsafe calling pred (arr: array of short, pred: fn threadsafe (short): bool, threads: int = 0, chunkSize: int = 0): mut unique list of short -> (
+    ParallelSupport.filterArray(arr, pred, threads, chunkSize)
+)
+
+export def filterCharArray = fn threadsafe calling pred (arr: array of char, pred: fn threadsafe (char): bool, threads: int = 0, chunkSize: int = 0): mut unique list of char -> (
+    ParallelSupport.filterArray(arr, pred, threads, chunkSize)
+)
+
+export def filterBoolArray = fn threadsafe calling pred (arr: array of bool, pred: fn threadsafe (bool): bool, threads: int = 0, chunkSize: int = 0): mut unique list of bool -> (
+    ParallelSupport.filterArray(arr, pred, threads, chunkSize)
+)
+
+# --- reduce ---
+
+export def reduceFloatArrayDirect = fn threadsafe calling combine (arr: array of float, seed: float, combine: fn threadsafe associative (float, float): float, threads: int = 0, chunkSize: int = 0): float -> (
+    ParallelSupport.reduceArrayDirect(arr, seed, combine, threads, chunkSize)
+)
+
+export def reduceByteArrayDirect = fn threadsafe calling combine (arr: array of byte, seed: byte, combine: fn threadsafe associative (byte, byte): byte, threads: int = 0, chunkSize: int = 0): byte -> (
+    ParallelSupport.reduceArrayDirect(arr, seed, combine, threads, chunkSize)
+)
+
+export def reduceShortArrayDirect = fn threadsafe calling combine (arr: array of short, seed: short, combine: fn threadsafe associative (short, short): short, threads: int = 0, chunkSize: int = 0): short -> (
+    ParallelSupport.reduceArrayDirect(arr, seed, combine, threads, chunkSize)
+)
+
+export def reduceCharArrayDirect = fn threadsafe calling combine (arr: array of char, seed: char, combine: fn threadsafe associative (char, char): char, threads: int = 0, chunkSize: int = 0): char -> (
+    ParallelSupport.reduceArrayDirect(arr, seed, combine, threads, chunkSize)
+)
+
+export def reduceBoolArrayDirect = fn threadsafe calling combine (arr: array of bool, seed: bool, combine: fn threadsafe associative (bool, bool): bool, threads: int = 0, chunkSize: int = 0): bool -> (
+    ParallelSupport.reduceArrayDirect(arr, seed, combine, threads, chunkSize)
+)
+
+export def reduceFloatArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of float, seed: R, mapper: fn threadsafe (float): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    ParallelSupport.reduceArray(arr, seed, mapper, combine, threads, chunkSize)
+)
+
+export def reduceByteArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of byte, seed: R, mapper: fn threadsafe (byte): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    ParallelSupport.reduceArray(arr, seed, mapper, combine, threads, chunkSize)
+)
+
+export def reduceShortArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of short, seed: R, mapper: fn threadsafe (short): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    ParallelSupport.reduceArray(arr, seed, mapper, combine, threads, chunkSize)
+)
+
+export def reduceCharArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of char, seed: R, mapper: fn threadsafe (char): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    ParallelSupport.reduceArray(arr, seed, mapper, combine, threads, chunkSize)
+)
+
+export def reduceBoolArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of bool, seed: R, mapper: fn threadsafe (bool): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+    ParallelSupport.reduceArray(arr, seed, mapper, combine, threads, chunkSize)
+)
+
+# --- forEach ---
+
+export def forEachFloatArray = fn io threadsafe calling f (arr: array of float, f: fn io threadsafe (float): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.forEachArray(arr, f, threads, chunkSize)
+)
+
+export def forEachByteArray = fn io threadsafe calling f (arr: array of byte, f: fn io threadsafe (byte): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.forEachArray(arr, f, threads, chunkSize)
+)
+
+export def forEachShortArray = fn io threadsafe calling f (arr: array of short, f: fn io threadsafe (short): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.forEachArray(arr, f, threads, chunkSize)
+)
+
+export def forEachCharArray = fn io threadsafe calling f (arr: array of char, f: fn io threadsafe (char): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.forEachArray(arr, f, threads, chunkSize)
+)
+
+export def forEachBoolArray = fn io threadsafe calling f (arr: array of bool, f: fn io threadsafe (bool): any?, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.forEachArray(arr, f, threads, chunkSize)
+)
+
+# --- fill ---
+
+export def fillFloatArray = fn threadsafe calling f (dst: mut array of float, f: fn threadsafe (int): float, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.fillArray(dst, f, threads, chunkSize)
+)
+
+export def fillByteArray = fn threadsafe calling f (dst: mut array of byte, f: fn threadsafe (int): byte, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.fillArray(dst, f, threads, chunkSize)
+)
+
+export def fillShortArray = fn threadsafe calling f (dst: mut array of short, f: fn threadsafe (int): short, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.fillArray(dst, f, threads, chunkSize)
+)
+
+export def fillCharArray = fn threadsafe calling f (dst: mut array of char, f: fn threadsafe (int): char, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.fillArray(dst, f, threads, chunkSize)
+)
+
+export def fillBoolArray = fn threadsafe calling f (dst: mut array of bool, f: fn threadsafe (int): bool, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.fillArray(dst, f, threads, chunkSize)
+)
+
+# --- mapInPlace ---
+
+export def mapInPlaceFloatArray = fn threadsafe calling f (xs: mut array of float, f: fn threadsafe (float): float, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.mapInPlaceArray(xs, f, threads, chunkSize)
+)
+
+export def mapInPlaceByteArray = fn threadsafe calling f (xs: mut array of byte, f: fn threadsafe (byte): byte, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.mapInPlaceArray(xs, f, threads, chunkSize)
+)
+
+export def mapInPlaceShortArray = fn threadsafe calling f (xs: mut array of short, f: fn threadsafe (short): short, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.mapInPlaceArray(xs, f, threads, chunkSize)
+)
+
+export def mapInPlaceCharArray = fn threadsafe calling f (xs: mut array of char, f: fn threadsafe (char): char, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.mapInPlaceArray(xs, f, threads, chunkSize)
+)
+
+export def mapInPlaceBoolArray = fn threadsafe calling f (xs: mut array of bool, f: fn threadsafe (bool): bool, threads: int = 0, chunkSize: int = 0): void -> (
+    ParallelSupport.mapInPlaceArray(xs, f, threads, chunkSize)
+)
+
+# --- forEachChunkMut (BIP078-D3) ---
+
+export def forEachChunkMutFloatArray = fn threadsafe calling f (dst: mut array of float, chunkSize: int, f: fn threadsafe (int, mut slice of float): any?, threads: int = 0): void -> (
+    ParallelSupport.forEachChunkMutArray(dst, chunkSize, f, threads)
+)
+
+export def forEachChunkMutByteArray = fn threadsafe calling f (dst: mut array of byte, chunkSize: int, f: fn threadsafe (int, mut slice of byte): any?, threads: int = 0): void -> (
+    ParallelSupport.forEachChunkMutArray(dst, chunkSize, f, threads)
+)
+
+export def forEachChunkMutShortArray = fn threadsafe calling f (dst: mut array of short, chunkSize: int, f: fn threadsafe (int, mut slice of short): any?, threads: int = 0): void -> (
+    ParallelSupport.forEachChunkMutArray(dst, chunkSize, f, threads)
+)
+
+export def forEachChunkMutCharArray = fn threadsafe calling f (dst: mut array of char, chunkSize: int, f: fn threadsafe (int, mut slice of char): any?, threads: int = 0): void -> (
+    ParallelSupport.forEachChunkMutArray(dst, chunkSize, f, threads)
+)
+
+export def forEachChunkMutBoolArray = fn threadsafe calling f (dst: mut array of bool, chunkSize: int, f: fn threadsafe (int, mut slice of bool): any?, threads: int = 0): void -> (
+    ParallelSupport.forEachChunkMutArray(dst, chunkSize, f, threads)
+)

@@ -159,6 +159,21 @@ public final class HirEffectAnalysis {
                     }
                 }
             }
+            case HirExpr.SliceOp op -> {
+                // Creating a slice borrows the backing array; slice methods do not escape backing
+                // unless returning a slice or storing into a ref slice.
+                if (op.kind() == LoweringTargets.SliceOpKind.SET && !op.elemKind().isPrimitive()) {
+                    visitNonEscaping(op.receiver(), aliases, escaped);
+                    for (HirExpr a : op.args()) {
+                        collectEscapedUniqueParams(a, aliases, escaped);
+                    }
+                } else {
+                    visitNonEscaping(op.receiver(), aliases, escaped);
+                    for (HirExpr a : op.args()) {
+                        visitNonEscaping(a, aliases, escaped);
+                    }
+                }
+            }
             case HirExpr.Def d -> {
                 if (d.var() != null && aliases.containsKey(d.var().id())) {
                     visitNonEscaping(d.value(), aliases, escaped);
@@ -378,7 +393,20 @@ public final class HirEffectAnalysis {
                                         isNonNull(op.receiver()) && !hasCheck,
                                         true,
                                         true);
-                        case GET, GET_U16_LE, GET_I32_LE, GET_I64_LE ->
+                        case GET,
+                                GET_U8,
+                                GET_I16_LE,
+                                GET_I16_BE,
+                                GET_U16_LE,
+                                GET_U16_BE,
+                                GET_I32_LE,
+                                GET_I32_BE,
+                                GET_I64_LE,
+                                GET_I64_BE,
+                                GET_F32_LE,
+                                GET_F32_BE,
+                                GET_F64_LE,
+                                GET_F64_BE ->
                                 IrEffect.read(
                                         aliasOf(op.receiver()),
                                         op.inBounds()
@@ -386,9 +414,90 @@ public final class HirEffectAnalysis {
                                                 && !hasCheck,
                                         true,
                                         true);
-                        case SET, COPY, FILL, SET_I16_LE, SET_I32_LE, SET_I64_LE ->
+                        case SET,
+                                COPY,
+                                FILL,
+                                FILL_ALL,
+                                FILL_RANGE,
+                                SET_I16_LE,
+                                SET_I16_BE,
+                                SET_I32_LE,
+                                SET_I32_BE,
+                                SET_I64_LE,
+                                SET_I64_BE,
+                                SET_F32_LE,
+                                SET_F32_BE,
+                                SET_F64_LE,
+                                SET_F64_BE ->
                                 IrEffect.write(aliasOf(op.receiver()), false);
-                        case EQUALS, HASH_CODE, TO_STRING -> IrEffect.IMPURE_THROW;
+                        case COPY_TO ->
+                                IrEffect.write(
+                                        op.args().isEmpty()
+                                                ? IrEffect.AliasClass.SHARED
+                                                : aliasOf(op.args().get(0)),
+                                        false);
+                        case COPY_OF, COPY_OF_STRICT, EQUALS, HASH_CODE, TO_STRING ->
+                                IrEffect.IMPURE_THROW;
+                    };
+            case HirExpr.SliceOp op ->
+                    switch (op.kind()) {
+                        case SIZE ->
+                                IrEffect.read(
+                                        IrEffect.AliasClass.FROZEN,
+                                        isNonNull(op.receiver()) && !hasCheck,
+                                        true,
+                                        true);
+                        case GET,
+                                GET_U8,
+                                GET_I16_LE,
+                                GET_I16_BE,
+                                GET_U16_LE,
+                                GET_U16_BE,
+                                GET_I32_LE,
+                                GET_I32_BE,
+                                GET_I64_LE,
+                                GET_I64_BE,
+                                GET_F32_LE,
+                                GET_F32_BE,
+                                GET_F64_LE,
+                                GET_F64_BE,
+                                DOT,
+                                DOT_RAW ->
+                                IrEffect.read(IrEffect.AliasClass.SHARED, false, true, true);
+                        case SET,
+                                FILL_ALL,
+                                FILL_RANGE,
+                                COPY_TO,
+                                COPY_FROM_ARRAY,
+                                SET_I16_LE,
+                                SET_I16_BE,
+                                SET_I32_LE,
+                                SET_I32_BE,
+                                SET_I64_LE,
+                                SET_I64_BE,
+                                SET_F32_LE,
+                                SET_F32_BE,
+                                SET_F64_LE,
+                                SET_F64_BE,
+                                SCALE,
+                                AXPY,
+                                SCALE_RAW,
+                                AXPY_RAW ->
+                                IrEffect.write(IrEffect.AliasClass.SHARED, false);
+                        case OF_ARRAY,
+                                OF_RANGE,
+                                OF_LEN,
+                                SUB_RANGE,
+                                SUB_LEN,
+                                SPLIT_ARRAY_AT,
+                                SPLIT_SLICE_AT,
+                                CHUNKS_ARRAY,
+                                CHUNKS_SLICE,
+                                TO_ARRAY,
+                                EQUALS,
+                                HASH_CODE,
+                                TO_STRING ->
+                                IrEffect.IMPURE_THROW;
                     };
             case HirExpr.ThisFieldInit a -> IrEffect.write(IrEffect.AliasClass.SHARED, true);
             case HirExpr.ThisFieldAssign a ->

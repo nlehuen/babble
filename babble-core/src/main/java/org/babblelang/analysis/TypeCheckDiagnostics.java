@@ -119,6 +119,9 @@ final class TypeCheckDiagnostics {
 
     private String assignmentWideningNote(
             BabbleParser.AssignExpressionContext assign, int diagnosticLine) {
+        if (ScopeAnalysis.assignIndexTarget(assign) != null) {
+            return null;
+        }
         return noteForName(
                 assign,
                 ScopeAnalysis.assignName(assign),
@@ -227,6 +230,7 @@ final class TypeCheckDiagnostics {
                     || (type.getParent() instanceof BabbleParser.IsExpressionContext isCtx
                             && isCtx.right == type)
                     || type.getParent() instanceof BabbleParser.BindingPatternContext
+                    || type.getParent() instanceof BabbleParser.DefTupleBindContext
                     || type.getParent() instanceof BabbleParser.TypeOrDestructurePatternContext
                     || type.getParent() instanceof BabbleParser.NamedTypeParamContext
                     || type.getParent() instanceof BabbleParser.TypeOrDimRefArgContext) {
@@ -320,9 +324,15 @@ final class TypeCheckDiagnostics {
             checker.callableTyper.coerceSam(defVal, actual, declared);
         }
         if (tree instanceof BabbleParser.AssignExpressionContext assign) {
-            ParserRuleContext receiver = ScopeAnalysis.assignReceiver(assign);
-            if (receiver != null) {
-                walk(receiver);
+            ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(assign);
+            if (idxTarget != null) {
+                walk(idxTarget.receiver());
+                walk(idxTarget.index());
+            } else {
+                ParserRuleContext receiver = ScopeAnalysis.assignReceiver(assign);
+                if (receiver != null) {
+                    walk(receiver);
+                }
             }
             if (assign.value != null) {
                 walk(assign.value);
@@ -416,6 +426,7 @@ final class TypeCheckDiagnostics {
             }
             if (simple.OF() != null
                     && !"array".equals(simpleName)
+                    && !"slice".equals(simpleName)
                     && !"tuple".equals(simpleName)
                     && !"tensor".equals(simpleName)
                     && !checker.annotator.resolvesToArrayAlias(simple, checker.scopeOf(ctx))) {
@@ -513,9 +524,9 @@ final class TypeCheckDiagnostics {
             }
             return null;
         }
-        if (target instanceof Type.Array) {
-            // Arrays are handled separately by isArrayTypeErasedAtRuntime / unchecked cast
-            // warnings.
+        if (target instanceof Type.Array || target instanceof Type.Slice) {
+            // Arrays and slices are handled separately by isArrayTypeErasedAtRuntime / unchecked
+            // cast warnings.
             return null;
         }
         if (target instanceof Type.Instance inst && hasNonWildcardTypeArgs(inst.typeArguments())) {
@@ -586,6 +597,9 @@ final class TypeCheckDiagnostics {
             // can only check `array of int`, like any element-erased array.
             case Type.Array a ->
                     isArrayTypeErasedAtRuntime(a) || Type.containsBoundedScalar(a.element());
+            case Type.Slice s ->
+                    isArrayTypeErasedAtRuntime(new Type.Array(s.element()))
+                            || Type.containsBoundedScalar(s.element());
             case Type.Union u ->
                     u.members().stream().anyMatch(TypeCheckDiagnostics::containsErasedArray);
             case Type.Intersection i ->

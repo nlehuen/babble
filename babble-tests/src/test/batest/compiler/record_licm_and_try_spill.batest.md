@@ -183,30 +183,27 @@ fn r () -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=r
 fn r () -> int {nothrow unique}
-  (def f (freeze (direct-new X 5:int)))
+  (block
+    (set $cs_f_v 5:int)
+    null)
   (def s 0:int)
   (def i 0:int)
-  (block
-    (def $licm0 (get-field var(f).v))
-    (while (<:bool var(i) 3:int)
-      (block
-        (set s (+:int var(s) var($licm0)))
-        (set i (+:int var(i) 1:int)))))
+  (while (<:bool var(i) 3:int)
+    (block
+      (set s (+:int var(s) var($cs_f_v)))
+      (set i (+:int var(i) 1:int))))
   var(s)
 ```
 
 ```hir
 ;; hir -O2 fn=r
 fn r () -> int {nothrow unique}
-  (def f (freeze (direct-new X 5:int)))
   (def s 0:int)
   (def i 0:int)
-  (block
-    (def $licm0 (get-field var(f).v))
-    (while (<:bool var(i) 3:int)
-      (block
-        (set s (+:int var(s) var($licm0)))
-        (set i (+:int var(i) 1:int)))))
+  (while (<:bool var(i) 3:int)
+    (block
+      (set s (+:int var(s) 5:int))
+      (set i (+:int var(i) 1:int))))
   var(s)
 ```
 

@@ -59,6 +59,7 @@ final class WasmModulePruner {
         WasmCollectionOpsGen colOps = linker.collections();
         WasmRangeOpsGen rangeOps = linker.ranges();
         WasmTupleOpsGen tupleOps = linker.tuples();
+        org.babblelang.runtime.wasm.WasmSliceOpsGen sliceOps = linker.slices();
         org.babblelang.runtime.wasm.WasmTensorCoreGen tensorCore = linker.tensorCore();
         WasmObjectSystem objects = linker.objects();
 
@@ -111,6 +112,7 @@ final class WasmModulePruner {
         boolean hasCollections = false;
         boolean hasRanges = false;
         boolean hasTuples = false;
+        boolean hasSlices = false;
         boolean hasTensors = false;
         boolean eqBaseAdded = false;
         boolean sameBaseAdded = false;
@@ -224,6 +226,9 @@ final class WasmModulePruner {
             if (!hasTuples && constructedTypes.contains(ts.tupleType)) {
                 hasTuples = true;
             }
+            if (!hasSlices && constructedTypes.contains(ts.sliceType)) {
+                hasSlices = true;
+            }
             if (!hasTensors && constructedTypes.contains(ts.tensorType)) {
                 hasTensors = true;
             }
@@ -279,6 +284,17 @@ final class WasmModulePruner {
                     enqueue(liveFuncs, funcQueue, tupleOps.fnTupleFmt);
                 }
             }
+            if (hasSlices) {
+                if (liveFuncs.contains(rt.fnEquals)) {
+                    enqueue(liveFuncs, funcQueue, sliceOps.fnSliceEq);
+                }
+                if (liveFuncs.contains(rt.fnHashCode)) {
+                    enqueue(liveFuncs, funcQueue, sliceOps.fnSliceHash);
+                }
+                if (liveFuncs.contains(rt.fnFormat)) {
+                    enqueue(liveFuncs, funcQueue, sliceOps.fnSliceFmt);
+                }
+            }
             if (hasTensors) {
                 if (liveFuncs.contains(rt.fnEquals)) {
                     enqueue(liveFuncs, funcQueue, tensorCore.fnTensorEq);
@@ -321,6 +337,9 @@ final class WasmModulePruner {
                 hasTuples ? tupleOps.fnTupleHash : -1,
                 hasTuples ? tupleOps.fnTupleCompare : -1,
                 hasTuples ? tupleOps.fnTupleFmt : -1,
+                hasSlices ? sliceOps.fnSliceEq : -1,
+                hasSlices ? sliceOps.fnSliceHash : -1,
+                hasSlices ? sliceOps.fnSliceFmt : -1,
                 hasTensors ? tensorCore.fnTensorEq : -1,
                 hasTensors ? tensorCore.fnTensorHash : -1,
                 hasTensors ? tensorCore.fnTensorFmt : -1,

@@ -266,6 +266,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def a5 = array.of()
                 def a6 = (array of int)()
                 def a7 = (array of int)(1, 2)
+                def a7b = (array of int)(1, 2, 3)
                 def a8 = (array of int)(fill: 0)
                 def a9 = (array of int)(capacity: 5)
                 def a10 = array.of(x: 1)
@@ -280,7 +281,8 @@ public class Bip020P3ArrayOpsTestCase {
                 "Missing type: cannot infer type arguments for array",
                 "Missing type: cannot infer type arguments for array",
                 "Missing parameter: size",
-                "Too many parameters: 1 declared, 2 given",
+                "Type error: expected fn (int): T for array initializer, got int",
+                "Too many parameters: 2 declared, 3 given",
                 "No such parameter: fill",
                 "No such parameter: capacity",
                 "No such parameter: x",

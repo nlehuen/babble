@@ -136,7 +136,7 @@ error[E0220]: Wrong number of arguments for tensor.rand: expected 0..1, got 2
 ```
 
 ```diagnostic
-error[E0220]: Wrong number of arguments for tensor.fromArray: expected 1, got 0
+error[E0220]: Wrong number of arguments for tensor.fromArray: expected 1..2, got 0
   --> <input>:1:1
    |
  1 | (tensor of (float, 2)).fromArray()

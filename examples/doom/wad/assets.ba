@@ -42,13 +42,7 @@ export def SfxData = record (
 )
 
 def makeIntArr8 = fn (v: int): mut unique array of int -> (
-    def a = array of int (8)
-    var i = 0
-    while i < 8 do (
-        a.set(i, v)
-        i += 1
-    )
-    a
+    array of int (8, fn (_: int): int -> (v))
 )
 
 export def SpriteFrame = class () (
@@ -57,22 +51,17 @@ export def SpriteFrame = class () (
     var rotatable: bool = false
     var initialized: bool = false
 
-    def setRot = fn mut (rot: int, lump: int, flip: bool): void -> (
+    def setRot = fn mut (rot: int, lump: int, flip: bool) -> (
         if rot == 0 then (
-            var i = 0
-            while i < 8 do (
-                this.lumpIdx.set(i, lump)
-                this.flipped.set(i, flip)
-                i += 1
-            )
+            this.lumpIdx.fill(lump)
+            this.flipped.fill(flip)
             this.rotatable = false
         ) else if rot >= 1 and rot <= 8 then (
-            this.lumpIdx.set(rot - 1, lump)
-            this.flipped.set(rot - 1, flip)
+            this.lumpIdx.at(rot - 1) = lump
+            this.flipped.at(rot - 1) = flip
             this.rotatable = true
         )
         this.initialized = true
-        null
     )
 )
 
@@ -82,37 +71,31 @@ def emptyTransparentPatch = fn (): Patch -> (
     Patch(1, 1, 0, 0, freeze(px))
 )
 
-# Decode a Doom column-post picture lump into column-major `array of short` (-1 = transparent).
-export def decodePatch = fn (data: array of byte, lumpOff: int, lumpSize: int): Patch -> (
+# Decode a Doom column-post picture lump from a zero-copy `slice of byte` (-1 = transparent).
+export def decodePatchSlice = fn (lump: slice of byte): Patch -> (
+    def lumpSize = lump.size()
     if lumpSize < 8 then (
         return emptyTransparentPatch()
     )
-    def w = wad.readU16(data, lumpOff)
-    def h = wad.readU16(data, lumpOff + 2)
-    def leftOff = wad.readI16(data, lumpOff + 4)
-    def topOff = wad.readI16(data, lumpOff + 6)
+    def w = lump.getU16LE(0)
+    def h = lump.getU16LE(2)
+    def leftOff = int(lump.getI16LE(4))
+    def topOff = int(lump.getI16LE(6))
     if w <= 0 or h <= 0 or w > 4096 or h > 4096 or lumpSize < 8 + w * 4 then (
         return emptyTransparentPatch()
     )
     def pixels = array of short (w * h)
-    var fill = 0
-    def total = w * h
-    while fill < total do (
-        pixels.set(fill, short(-1))
-        fill += 1
-    )
-    var x = 0
-    while x < w do (
-        def colOff = wad.readI32(data, lumpOff + 8 + x * 4)
+    pixels.fill(short(-1))
+    for x in 0..<w do (
+        def colOff = lump.getI32LE(8 + x * 4)
         if colOff >= 0 and colOff < lumpSize then (
-            var p = lumpOff + colOff
-            def end = lumpOff + lumpSize
+            var p = colOff
             var topDelta = 0
             var prevTop = -1
             var guard = 0
-            while p < end and guard < 512 do (
+            while p < lumpSize and guard < 512 do (
                 guard += 1
-                def td = wad.readU8(data, p)
+                def td = lump.getU8(p)
                 if td == 255 then (break)
                 # Tall-patch support: if td <= prevTop, accumulate delta relative to prevTop
                 if td <= prevTop then (
@@ -121,24 +104,29 @@ export def decodePatch = fn (data: array of byte, lumpOff: int, lumpSize: int): 
                     topDelta = td
                 )
                 prevTop = topDelta
-                if p + 3 >= end then (break)
-                def count = wad.readU8(data, p + 1)
-                var row = 0
+                if p + 3 >= lumpSize then (break)
+                def count = lump.getU8(p + 1)
                 def colBase = x * h
-                while row < count do (
-                    if p + 3 + row >= end then (break)
+                for row in 0..<count do (
+                    if p + 3 + row >= lumpSize then (break)
                     def py = topDelta + row
                     if py >= 0 and py < h then (
-                        pixels.set(colBase + py, short(wad.readU8(data, p + 3 + row)))
+                        pixels.at(colBase + py) = short(lump.getU8(p + 3 + row))
                     )
-                    row += 1
                 )
                 p += count + 4
             )
         )
-        x += 1
     )
     Patch(w, h, leftOff, topOff, freeze(pixels))
+)
+
+# Decode a Doom column-post picture lump into column-major `array of short` (-1 = transparent).
+export def decodePatch = fn (data: array of byte, lumpOff: int, lumpSize: int): Patch -> (
+    if lumpSize < 8 or lumpOff < 0 or lumpSize > data.size() - lumpOff then (
+        return emptyTransparentPatch()
+    )
+    decodePatchSlice(data.sliceLen(lumpOff, lumpSize))
 )
 
 def parseTextureLump = fn (

@@ -361,11 +361,15 @@ def parseExpr : Nat → P Expr
     let t ← peek
     if isKw t "def" || isKw t "var" then
       discard advance
+      if isKw t "def" && (← atOp "(") then
+        unsupported "'def' destructuring"
       let n ← advance
       unless n.kind == .ident || n.kind == .kw do
         fail s!"expected a name after '{t.text}'"
       unless n.kind == .ident || isKw n "io" do
         fail s!"Keyword '{n.text}' cannot be used as a local variable name"
+      if isKw t "def" && ((← atOp "(") || (← atOp ".")) then
+        unsupported "'def' destructuring"
       -- Type parameters only matter to the front end (`def` only, `BIP069-D2`).
       let defGeneric ← if isKw t "def" && (← atKw "of") then do
           discard advance
@@ -703,10 +707,17 @@ def parseFn : Nat → P Expr
     expectOp "("; skipNL
     let params ← if ← atOp ")" then pure [] else parseParams f []
     expectOp ")"
-    let ret ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
+    let (ret, voidRet) ←
+      if ← atOp ":" then do
+        discard advance
+        skipNL
+        let isVoid := (← peek).kind == .kw && (← peek).text == "void"
+        let ty ← parseType f
+        pure (some ty, isVoid && !(← atOp "?") && !(← atOp "!"))
+      else pure (none, false)
     expectOp "->"; skipNL
     let body ← parseBlock f
-    pure (.fn (FnDef.markTailCalls { name := none, params, ret, body, generic }))
+    pure (.fn (FnDef.markTailCalls { name := none, params, ret, body, generic, voidRet }))
 
 def parseParams : Nat → List Param → P (List Param)
   | 0, _ => fail "too many parameters"

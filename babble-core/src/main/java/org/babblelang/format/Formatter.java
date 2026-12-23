@@ -259,6 +259,7 @@ public final class Formatter {
                         (parent instanceof BabbleParser.CallParametersContext && !isTypeApplyCall)
                                 || parent instanceof BabbleParser.SuperExpressionContext
                                 || parent instanceof BabbleParser.PatternArgsContext
+                                || parent instanceof BabbleParser.DefRecordPatternContext
                                 || parent instanceof BabbleParser.ScalarBoundsContext;
                 // What a block of an "if", a function, a class, a try/catch/finally... encloses is
                 // indented from
@@ -326,6 +327,8 @@ public final class Formatter {
                 || parent instanceof BabbleParser.OverloadTypeContext
                 || parent instanceof BabbleParser.AxiomValueHeadContext
                 || parent instanceof BabbleParser.PatternArgsContext
+                || parent instanceof BabbleParser.DefTuplePatternContext
+                || parent instanceof BabbleParser.DefRecordPatternContext
                 || parent instanceof BabbleParser.ScalarBoundsContext) {
             return IN_LIST;
         }

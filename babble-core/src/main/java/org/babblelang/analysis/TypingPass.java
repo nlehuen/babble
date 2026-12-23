@@ -70,6 +70,8 @@ final class TypingPass {
     final Map<BabbleParser.AxiomExpressionContext, Type> babbleAxiomTypes = new IdentityHashMap<>();
     final Map<ParserRuleContext, org.babblelang.analysis.model.TensorCallPlan> tensorPlans =
             new IdentityHashMap<>();
+    final Map<BabbleParser.DefRecordPatternContext, DefDestructureTyper.RecordDestructureInfo>
+            defRecordInfos = new IdentityHashMap<>();
     TypeEnv env = TypeEnv.EMPTY;
 
     /** Canonical AST-free {@link TypedProgramTree} emitted at the end of this pass. */

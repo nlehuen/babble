@@ -173,6 +173,7 @@ axiom org.babblelang.runtime.jvm.ParallelSupport: class notnull immutable static
     def filterList: fn of T threadsafe fresh calling pred (xs: list! of T, pred: java.util.function.Predicate! of T, threads: int, chunkSize: int): list! of T
     def filterRange: fn threadsafe fresh calling pred (start: int, end: int, pred: java.util.function.IntPredicate!, threads: int, chunkSize: int): list! of java.lang.Integer!
     def forEachArray: fn of T threadsafe calling f (arr: any!, f: java.util.function.Consumer! of T, threads: int, chunkSize: int): void
+    def forEachChunkMutArray: fn of S threadsafe shallow calling f (dst: mut any!, chunkSize: int, f: java.util.function.BiConsumer! of (java.lang.Integer!, S), threads: int): void
     def forEachIntRange: fn threadsafe calling f (r: org.babblelang.runtime.jvm.Range! of java.lang.Integer!, f: java.util.function.IntConsumer!, threads: int, chunkSize: int): void
     def forEachList: fn of T threadsafe calling f (xs: list! of T, f: java.util.function.Consumer! of T, threads: int, chunkSize: int): void
     def forEachMutArray: fn of T threadsafe shallow calling f (xs: mut any!, f: java.util.function.Consumer! of T, threads: int, chunkSize: int): void

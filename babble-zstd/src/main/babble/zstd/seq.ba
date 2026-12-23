@@ -134,7 +134,7 @@ def decodeLiteralsSection = fn (
     if off >= blockEnd then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Empty compressed block", off)
     )
-    def b0 = int(src.get(off)) & 255
+    def b0 = src.getU8(off)
     def litType = common.LiteralsBlockType.fromValue(b0 & 3)
     def sizeFormat = (b0 >>> 2) & 3
 
@@ -149,13 +149,13 @@ def decodeLiteralsSection = fn (
                 if off + 2 > blockEnd then (
                     throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated literals header", off)
                 )
-                regenSize = (b0 >>> 4) | ((int(src.get(off + 1)) & 255) << 4)
+                regenSize = (b0 >>> 4) | (src.getU8(off + 1) << 4)
             ) else (
                 headerSize = 3
                 if off + 3 > blockEnd then (
                     throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated literals header", off)
                 )
-                regenSize = (b0 >>> 4) | ((int(src.get(off + 1)) & 255) << 4) | ((int(src.get(off + 2)) & 255) << 12)
+                regenSize = (b0 >>> 4) | (src.getU8(off + 1) << 4) | (src.getU8(off + 2) << 12)
             )
             if regenSize > maxBlockSize then (
                 throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Literals regenerated size exceeds block maximum", off)
@@ -313,7 +313,7 @@ export def decodeCompressedBlock = fn (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Missing sequences header in compressed block", pos)
     )
 
-    def b0 = int(src.get(pos)) & 255
+    def b0 = src.getU8(pos)
     pos += 1
     var numSequences = 0
     if b0 == 0 then (
@@ -328,7 +328,7 @@ export def decodeCompressedBlock = fn (
         if pos >= blockEnd then (
             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated 2-byte sequence count", pos)
         )
-        numSequences = ((b0 - 128) << 8) + (int(src.get(pos)) & 255)
+        numSequences = ((b0 - 128) << 8) + src.getU8(pos)
         pos += 1
     ) else (
         if pos + 2 > blockEnd then (
@@ -341,7 +341,7 @@ export def decodeCompressedBlock = fn (
     if pos >= blockEnd then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated sequence compression modes byte", pos)
     )
-    def modesByte = int(src.get(pos)) & 255
+    def modesByte = src.getU8(pos)
     pos += 1
     if (modesByte & 3) != 0 then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved bits set in sequence modes byte", pos - 1)

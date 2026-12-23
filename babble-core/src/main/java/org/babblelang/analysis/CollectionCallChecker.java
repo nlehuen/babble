@@ -220,7 +220,7 @@ final class CollectionCallChecker {
         };
     }
 
-    private static boolean hasDefaultElement(Type elem) {
+    static boolean hasDefaultElement(Type elem) {
         if (elem instanceof Type.BoundedScalar bs) {
             return bs.bounds().contains(0L);
         }
@@ -246,14 +246,90 @@ final class CollectionCallChecker {
             checker.warn("Missing parameter: size", ctx);
             return Type.ERROR;
         }
-        if (args.size() > 1) {
-            checker.warn("Too many parameters: 1 declared, " + args.size() + " given", ctx);
+        if (args.size() > 2) {
+            checker.warn("Too many parameters: 2 declared, " + args.size() + " given", ctx);
             synthAll(args);
             return Type.ERROR;
         }
 
         BabbleParser.CallParameterContext arg0 = args.get(0);
         String name0 = ScopeAnalysis.callParamName(arg0);
+        if (args.size() == 2) {
+            if (name0 != null) {
+                synthAll(args);
+                checker.warn("No such parameter: " + name0, ctx);
+                return Type.ERROR;
+            }
+            Type lenType = checker.check(arg0.expression(), Type.INT);
+            checker.subsumes(arg0.expression(), lenType, Type.INT);
+            BabbleParser.CallParameterContext arg1 = args.get(1);
+            String name1 = ScopeAnalysis.callParamName(arg1);
+            if ("init".equals(name1)) {
+                Type initType = checker.check(arg1.expression(), hintElem);
+                Type elem;
+                if (explicitElem != null) {
+                    elem = explicitElem;
+                    checker.subsumes(arg1.expression(), initType, elem);
+                } else if (expectedElem != null
+                        && StaticScalarBounds.isAssignable(
+                                checker, arg1.expression(), initType, expectedElem)) {
+                    elem = expectedElem;
+                    checker.coerce(arg1.expression(), initType, elem);
+                } else {
+                    if (TypeChecker.isUnresolved(initType)) {
+                        return Type.ERROR;
+                    }
+                    elem = Type.unrefined(initType);
+                }
+                if (dependsOnTypeVar(elem)) {
+                    checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
+                    return Type.ERROR;
+                }
+                if (elemCap != null && elemCap.isUnique() && !checker.isDeeplyImmutable(elem)) {
+                    checker.warn(
+                            "Cannot initialize unique elements from a single init value: "
+                                    + new Type.Array(elem, elemCap),
+                            arg1.expression());
+                    return Type.ERROR;
+                }
+                return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
+            }
+            if (name1 == null) {
+                Type expectedFn =
+                        hintElem != null
+                                ? new Type.Function(
+                                        List.of(new Type.Parameter("i", Type.INT, false)), hintElem)
+                                : new Type.Function(
+                                        List.of(new Type.Parameter("i", Type.INT, false)),
+                                        Type.NULLABLE_ANY);
+                Type fnType = checker.check(arg1.expression(), expectedFn);
+                if (TypeChecker.isUnresolved(fnType)) {
+                    return hintElem != null ? new Type.Array(hintElem) : Type.ERROR;
+                }
+                Type retType = extractArrayInitFnReturn(fnType, arg1.expression());
+                if (retType == Type.ERROR) {
+                    return Type.ERROR;
+                }
+                Type elem;
+                if (explicitElem != null) {
+                    elem = explicitElem;
+                    checker.subsumes(arg1.expression(), retType, elem);
+                } else if (expectedElem != null
+                        && checker.algebra.assignable(retType, expectedElem)) {
+                    elem = expectedElem;
+                } else {
+                    elem = Type.unrefined(retType);
+                }
+                if (dependsOnTypeVar(elem)) {
+                    checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
+                    return Type.ERROR;
+                }
+                return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
+            }
+            synthAll(args);
+            checker.warn("No such parameter: " + name1, ctx);
+            return Type.ERROR;
+        }
         if ("from".equals(name0)) {
             Type fromHint =
                     hintElem != null
@@ -337,6 +413,47 @@ final class CollectionCallChecker {
 
         synthAll(args);
         checker.warn("No such parameter: " + name0, ctx);
+        return Type.ERROR;
+    }
+
+    private Type extractArrayInitFnReturn(Type fnType, BabbleParser.ExpressionContext at) {
+        if (fnType instanceof Type.Function f) {
+            int required = 0;
+            int max = f.parameters().size();
+            boolean hasRest = false;
+            for (Type.Parameter p : f.parameters()) {
+                if (p.rest()) {
+                    hasRest = true;
+                    break;
+                }
+                if (!p.optional()) {
+                    required++;
+                }
+            }
+            if (required > 1 || (!hasRest && max < 1)) {
+                checker.warn(
+                        "Type error: expected fn (int): T for array initializer, got " + fnType,
+                        at);
+                return Type.ERROR;
+            }
+            Type p0 = f.parameters().get(0).type();
+            if (!checker.algebra.assignable(Type.INT, p0)) {
+                checker.warn(
+                        "Type error: array initializer parameter must accept int, got " + p0, at);
+                return Type.ERROR;
+            }
+            return f.result();
+        }
+        if (fnType instanceof Type.Overloaded ov) {
+            for (Type.Function f : ov.alternatives()) {
+                if (f.parameters().size() >= 1
+                        && !f.parameters().get(0).rest()
+                        && checker.algebra.assignable(Type.INT, f.parameters().get(0).type())) {
+                    return f.result();
+                }
+            }
+        }
+        checker.warn("Type error: expected fn (int): T for array initializer, got " + fnType, at);
         return Type.ERROR;
     }
 

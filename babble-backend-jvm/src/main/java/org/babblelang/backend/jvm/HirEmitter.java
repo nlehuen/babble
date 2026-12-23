@@ -544,6 +544,13 @@ final class HirEmitter {
                 debugEmitter.emitExprLocation(op, ctx);
                 assigns.emitArrayOp(op, false);
             }
+            case HirExpr.SliceOp op
+                    when op.kind().isVoidWrite()
+                            && op.meta().checkedType() == null
+                            && op.meta().wideningRank() < 0 -> {
+                debugEmitter.emitExprLocation(op, ctx);
+                JvmSliceEmitter.emit(this, op, false);
+            }
             case HirExpr.While w -> controlOps.loops.emitWhile(w, false);
             case HirExpr.For f -> controlOps.loops.emitFor(f, false);
             case HirExpr.Block b -> controlOps.emitBlock(b, false);
@@ -624,6 +631,7 @@ final class HirEmitter {
             case HirExpr.JavaFieldGet g -> assigns.emitJavaFieldGet(g);
             case HirExpr.ArrayCreate c -> assigns.emitArrayCreate(c);
             case HirExpr.ArrayOp op -> assigns.emitArrayOp(op);
+            case HirExpr.SliceOp op -> JvmSliceEmitter.emit(this, op, true);
             case HirExpr.TensorOp to -> tensors.emitTensorOp(to);
             case HirExpr.TensorFusedKernel fk -> tensors.emitTensorFusedKernel(fk);
             case HirExpr.ModuleExportGet g -> assigns.emitModuleExportGet(g);

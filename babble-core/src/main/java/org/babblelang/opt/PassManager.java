@@ -9,6 +9,7 @@ import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVerifier;
 import org.babblelang.opt.hir.FbipReusePass;
 import org.babblelang.opt.hir.HirAeGraphPass;
+import org.babblelang.opt.hir.HirConstClonePass;
 import org.babblelang.opt.hir.HirDcePass;
 import org.babblelang.opt.hir.HirEGraphSimplifyPass;
 import org.babblelang.opt.hir.HirLicmPass;
@@ -53,6 +54,7 @@ public final class PassManager {
                     new PipelineRewritePass(),
                     new org.babblelang.opt.hir.HirArrayIdiomPass(),
                     new InlinePass(),
+                    new HirConstClonePass(),
                     new ScalarReplacePass(),
                     new TensorOptPass(),
                     new FbipReusePass(),

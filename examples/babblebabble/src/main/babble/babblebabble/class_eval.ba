@@ -47,7 +47,7 @@ def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): mut 
 
 def tagMethodOwner = fn (v: shared Val, ownerClassId: int, ownerIfaceId: int, ownerName: string): shared Val -> (
     if v is vals.FnVal then (
-        def sym = if v.name != null then (ownerName + "." + v.name!) else ("<fn>")
+        def sym = if v.name != null then (ownerName + "." + v.name) else ("<fn>")
         return vals.FnVal(
             v.name,
             v.expr,
@@ -75,7 +75,7 @@ def tagMethodOwner = fn (v: shared Val, ownerClassId: int, ownerIfaceId: int, ow
 
 def tagStaticMethodOwner = fn (v: shared Val, ownerName: string): shared Val -> (
     if v is vals.FnVal then (
-        def sym = if v.name != null then (ownerName + "." + v.name!) else ("<fn>")
+        def sym = if v.name != null then (ownerName + "." + v.name) else ("<fn>")
         return vals.FnVal(
             v.name,
             v.expr,
@@ -164,7 +164,7 @@ export def evalInterfaceExpr = fn io (
     def absMethods = set of string ()
     def staticId = vals.allocStatics(map())
     def staticMut: shared set of string = if ie.staticBody != null then (
-        collectStaticMut(ie.staticBody!)
+        collectStaticMut(ie.staticBody)
     ) else (
         set()
     )
@@ -175,7 +175,7 @@ export def evalInterfaceExpr = fn io (
             if stmt.value == null then (
                 absMethods.add(stmt.name)
             ) else (
-                def mv = tagMethodOwner(hook.evalExprNamed(stmt.value!, env, stmt.name), -1, ifaceId, ifaceName)
+                def mv = tagMethodOwner(hook.evalExprNamed(stmt.value, env, stmt.name), -1, ifaceId, ifaceName)
                 methods.put(stmt.name, mv)
             )
         )
@@ -194,7 +194,7 @@ export def evalInterfaceExpr = fn io (
     )
     vals.registerInterface(iface)
     if ie.staticBody != null then (
-        evalStaticBlockInto(ie.staticBody!, env, iface, null, iface.name, staticId, hook, sourcePath)
+        evalStaticBlockInto(ie.staticBody, env, iface, null, iface.name, staticId, hook, sourcePath)
     )
     iface
 )
@@ -447,7 +447,7 @@ export def evalEnumExpr = fn io (
     def cacheKey = string(rtId) + ":" + (sourcePath otherwise "<repl>") + ":" + string(ee.span.start) + ":" + string(ee.span.end)
     if enumCache.containsKey(cacheKey) then (
         def cached = enumCache.get(cacheKey)!
-        if cached.enumExpr != null and same(cached.enumExpr!, ee) then (
+        if cached.enumExpr != null and same(cached.enumExpr, ee) then (
             return cached
         )
     )
@@ -496,7 +496,7 @@ export def evalEnumExpr = fn io (
 
     def staticId = vals.allocStatics(map())
     def staticMut: shared set of string = if ee.staticBody != null then (
-        collectStaticMut(ee.staticBody!)
+        collectStaticMut(ee.staticBody)
     ) else (
         set()
     )
@@ -555,7 +555,7 @@ export def evalEnumExpr = fn io (
             ) else (
                 var cval: shared Val = vals.NULL_VAL
                 if hasValue and cdef.value != null then (
-                    cval = hook.evalExprIn(cdef.value!, initEnv)
+                    cval = hook.evalExprIn(cdef.value, initEnv)
                     cval = objs.maybeWidenAnnotated(cval, ee.valueType!, initEnv)
                     for prev in seenVals do (
                         if ops.valEqual(prev, cval, hook) then (
@@ -594,8 +594,8 @@ export def evalEnumExpr = fn io (
         )
 
         if ee.staticBody != null then (
-            scopes.hoistExprs(ee.staticBody!.exprs, initEnv, false, sourcePath, true)
-            for stmt in ee.staticBody!.exprs do (
+            scopes.hoistExprs(ee.staticBody.exprs, initEnv, false, sourcePath, true)
+            for stmt in ee.staticBody.exprs do (
                 hook.evalExprIn(stmt, initEnv)
                 if stmt is ast.DefExpr then (
                     def slot = initEnv.findSlot(stmt.name)
@@ -648,10 +648,10 @@ def runFieldInitializers = fn io (
         def fd = cls.fieldDecls.get(i)
         vals.instSetInitPos(inst, i)
         if not fd.fromHeader and not vals.instIsFieldSet(inst, i) and fd.initExpr != null then (
-            var v = hook.evalExprIn(fd.initExpr!, initEnv)
+            var v = hook.evalExprIn(fd.initExpr, initEnv)
             if fd.typeAnn != null then (
-                v = objs.maybeWidenAnnotated(v, fd.typeAnn!, initEnv)
-                v = objs.maybeWrapAdaptedFn(v, fd.typeAnn!, initEnv)
+                v = objs.maybeWidenAnnotated(v, fd.typeAnn, initEnv)
+                v = objs.maybeWrapAdaptedFn(v, fd.typeAnn, initEnv)
             )
             vals.instSetField(inst, i, v)
         )
@@ -715,7 +715,7 @@ def runInitBody = fn io (
     hook: shared CallHook
 ): void -> (
     def closureEnv = envMod.asEnv(cls.closure)
-    def pList: list of ast.ParamAst = if decl.expr.params != null then (decl.expr.params!) else (list())
+    def pList: list of ast.ParamAst = if decl.expr.params != null then (decl.expr.params) else (list())
     def paramEnv = objs.createCallEnv(pList, decl.expr.kwOnlyStart, args, names, closureEnv, inst, cls, null, hook)
 
     def stmts = decl.expr.body.exprs
@@ -816,8 +816,8 @@ export def constructInstance = fn io (
                 def hp = cls.headerParams.get(i)
                 var v = args.get(i)
                 if hp.paramType != null then (
-                    v = objs.maybeWidenAnnotated(v, hp.paramType!, closureEnv)
-                    v = objs.maybeWrapAdaptedFn(v, hp.paramType!, closureEnv)
+                    v = objs.maybeWidenAnnotated(v, hp.paramType, closureEnv)
+                    v = objs.maybeWrapAdaptedFn(v, hp.paramType, closureEnv)
                 )
                 fVals.add(v)
                 i += 1

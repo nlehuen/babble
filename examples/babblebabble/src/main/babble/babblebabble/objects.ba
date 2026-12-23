@@ -168,6 +168,18 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                 if v.elemTag == "any" and vals.arrayItems(v).isEmpty() then (return true)
                 return v.elemTag == expected.elemTag and v.nestedDims == expected.nestedDims
             )
+            case "slice" then (
+                if not (v is vals.SliceVal) then (return false)
+                if t.typeArgs.isEmpty() then (return true)
+                def b = v.backing
+                def expected = makeArrayCtor(t.typeArgs.get(0), env)
+                if expected.elemTag == "any" then (return true)
+                if expected.elemTypeVal == null and not isKnownBuiltinTypeName(expected.elemTag) then (
+                    return true
+                )
+                if b.elemTag == "any" and vals.arrayItems(b).isEmpty() then (return true)
+                return b.elemTag == expected.elemTag and b.nestedDims == expected.nestedDims
+            )
             else (
                 def resolved = resolveNamedType(t.name, env)
                 if resolved == null then (
@@ -753,7 +765,7 @@ def findIfaceParamIndex = fn (iface: vals.InterfaceVal, methodName: string, para
     for stmt in iface.expr.body.exprs do (
         if stmt is ast.DefExpr and stmt.name == methodName then (
             if stmt.typeAnn != null then (
-                def ta = stmt.typeAnn!
+                def ta = stmt.typeAnn
                 if ta is ast.FnTypeAst then (
                     var i = 0
                     while i < ta.params.size() do (
@@ -764,7 +776,7 @@ def findIfaceParamIndex = fn (iface: vals.InterfaceVal, methodName: string, para
                 )
             )
             if stmt.value != null then (
-                def sv = stmt.value!
+                def sv = stmt.value
                 if sv is ast.FnExpr then (
                     def idx = findParamIndex(sv.params, paramName)
                     if idx >= 0 then (return idx)
@@ -826,8 +838,8 @@ export def createCallEnv = fn io (
                 def p = params.get(k)
                 var v = args.get(k)
                 if p.paramType != null then (
-                    v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
-                    v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
+                    v = maybeWidenAnnotated(v, p.paramType, parentEnv)
+                    v = maybeWrapAdaptedFn(v, p.paramType, parentEnv)
                 )
                 callEnv.defineLocal(p.name, v, not p.isVar, false)
                 k += 1
@@ -909,15 +921,15 @@ export def createCallEnv = fn io (
         ) else if bound.get(k) >= 0 then (
             var v = args.get(bound.get(k))
             if p.paramType != null then (
-                v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
-                v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
+                v = maybeWidenAnnotated(v, p.paramType, parentEnv)
+                v = maybeWrapAdaptedFn(v, p.paramType, parentEnv)
             )
             callEnv.defineLocal(p.name, v, not p.isVar, false)
         ) else if p.defaultValue != null then (
-            var dv = hook.evalExprIn(p.defaultValue!, callEnv)
+            var dv = hook.evalExprIn(p.defaultValue, callEnv)
             if p.paramType != null then (
-                dv = maybeWidenAnnotated(dv, p.paramType!, parentEnv)
-                dv = maybeWrapAdaptedFn(dv, p.paramType!, parentEnv)
+                dv = maybeWidenAnnotated(dv, p.paramType, parentEnv)
+                dv = maybeWrapAdaptedFn(dv, p.paramType, parentEnv)
             )
             callEnv.defineLocal(p.name, dv, not p.isVar, false)
         ) else (
@@ -940,8 +952,8 @@ export def rebindIndexedCallEnv = fn io (
         def p = params.get(k)
         var v = args.get(k)
         if p.paramType != null then (
-            v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
-            v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
+            v = maybeWidenAnnotated(v, p.paramType, parentEnv)
+            v = maybeWrapAdaptedFn(v, p.paramType, parentEnv)
         )
         envMod.setIndexedCallSlot(callEnv, 1 + k, v)
         k += 1
@@ -986,8 +998,8 @@ export def createIndexedCallEnv = fn io (
                 def p = params.get(k)
                 var v = args.get(k)
                 if p.paramType != null then (
-                    v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
-                    v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
+                    v = maybeWidenAnnotated(v, p.paramType, parentEnv)
+                    v = maybeWrapAdaptedFn(v, p.paramType, parentEnv)
                 )
                 envMod.setIndexedCallSlot(callEnv, 1 + k, v)
                 k += 1
@@ -1070,15 +1082,15 @@ export def createIndexedCallEnv = fn io (
         ) else if bound.get(k) >= 0 then (
             var v = args.get(bound.get(k))
             if p.paramType != null then (
-                v = maybeWidenAnnotated(v, p.paramType!, parentEnv)
-                v = maybeWrapAdaptedFn(v, p.paramType!, parentEnv)
+                v = maybeWidenAnnotated(v, p.paramType, parentEnv)
+                v = maybeWrapAdaptedFn(v, p.paramType, parentEnv)
             )
             envMod.growIndexedCallSlot(callEnv, 1 + k, p.name, v, not p.isVar)
         ) else if p.defaultValue != null then (
-            var dv = hook.evalExprIn(p.defaultValue!, callEnv)
+            var dv = hook.evalExprIn(p.defaultValue, callEnv)
             if p.paramType != null then (
-                dv = maybeWidenAnnotated(dv, p.paramType!, parentEnv)
-                dv = maybeWrapAdaptedFn(dv, p.paramType!, parentEnv)
+                dv = maybeWidenAnnotated(dv, p.paramType, parentEnv)
+                dv = maybeWrapAdaptedFn(dv, p.paramType, parentEnv)
             )
             envMod.growIndexedCallSlot(callEnv, 1 + k, p.name, dv, not p.isVar)
         ) else (
@@ -1213,9 +1225,9 @@ export def invokeAdaptedFn = fn io (
     def fparams = adapted.fnType.params
     def n = fparams.size()
     def innerFn: vals.FnVal? = if adapted.inner is vals.FnVal then (
-        adapted.inner as vals.FnVal
-    ) else if adapted.inner is vals.BoundMethodVal and (adapted.inner as vals.BoundMethodVal).method is vals.FnVal then (
-        (adapted.inner as vals.BoundMethodVal).method as vals.FnVal
+        adapted.inner
+    ) else if adapted.inner is vals.BoundMethodVal and adapted.inner.method is vals.FnVal then (
+        adapted.inner.method
     ) else (
         null
     )
@@ -1357,7 +1369,7 @@ export def resolveCtorChoice = fn io (cls: shared vals.ClassVal, args: list of V
         )
     )
     for decl in cls.inits do (
-        def pList: list of ast.ParamAst = if decl.expr.params != null then (decl.expr.params!) else (list())
+        def pList: list of ast.ParamAst = if decl.expr.params != null then (decl.expr.params) else (list())
         def sc = scoreCallFit(pList, decl.expr.kwOnlyStart, args, names, defEnv)
         if sc >= 0 then (
             if sc > bestScore then (
@@ -1483,7 +1495,7 @@ export def setInstanceMember = fn io (
     )
     # A value assigned to a typed member widens to its type, as at construction.
     def wv = if fd.typeAnn != null then (
-        maybeWidenAnnotated(v, fd.typeAnn!, envMod.asEnv(inst.cls.closure))
+        maybeWidenAnnotated(v, fd.typeAnn, envMod.asEnv(inst.cls.closure))
     ) else (v)
     vals.instSetField(inst, idx, wv)
     null
@@ -1493,9 +1505,9 @@ export def setInstanceMember = fn io (
 def staticDecl = fn (target: Val, name: string): ast.DefExpr? -> (
     def body: ast.BlockExpr? = if target is vals.ClassVal then (
         if target.expr != null then (
-            target.expr!.staticBody
+            target.expr.staticBody
         ) else if target.enumExpr != null then (
-            target.enumExpr!.staticBody
+            target.enumExpr.staticBody
         ) else (null)
     ) else if target is vals.InterfaceVal then (target.expr.staticBody) else (null)
     if body == null then (return null)

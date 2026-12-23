@@ -307,11 +307,38 @@ public final class ScopeAnalysis {
     }
 
     /**
-     * True when the LHS of an assignment is a valid target ({@code x} or {@code expr.member}, not
-     * {@code expr?.member}).
+     * Parsed components of an indexed assignment target {@code recv.at(idx)} ({@code BIP077-D4}).
+     */
+    public record IndexedAssignTarget(
+            ParserRuleContext receiver, ParserRuleContext index, BabbleParser.CallContext call) {}
+
+    /**
+     * Extracts {@code recv.at(idx)} when the LHS of {@code ctx} is a single-argument positional
+     * {@code .at(idx)} call (not safe-navigated {@code ?.at}), or {@code null} otherwise.
+     */
+    public static IndexedAssignTarget assignIndexTarget(BabbleParser.AssignExpressionContext ctx) {
+        if (unwrap(ctx.lhs) instanceof BabbleParser.CallContext call
+                && call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() != null
+                && sel.safe == null
+                && "at".equals(selectorName(sel))) {
+            List<BabbleParser.CallParameterContext> params = call.callParameters().callParameter();
+            if (params.size() == 1
+                    && params.get(0).spread == null
+                    && params.get(0).memberName() == null) {
+                return new IndexedAssignTarget(sel.nonOrExpr(), params.get(0).expression(), call);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * True when the LHS of an assignment is a valid target ({@code x}, {@code expr.member}, or
+     * {@code expr.at(idx)}, not {@code expr?.member}).
      */
     public static boolean isValidAssignTarget(BabbleParser.AssignExpressionContext ctx) {
-        return unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel && sel.safe == null;
+        return (unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel && sel.safe == null)
+                || assignIndexTarget(ctx) != null;
     }
 
     /**
@@ -650,6 +677,10 @@ public final class ScopeAnalysis {
             return def.name.getText();
         }
         return null;
+    }
+
+    public static boolean isExplicitVoidReturn(BabbleParser.FunctionLiteralContext function) {
+        return CallableTyper.isExplicitVoidReturn(function);
     }
 
     public static String functionName(BabbleParser.FunctionLiteralContext function) {

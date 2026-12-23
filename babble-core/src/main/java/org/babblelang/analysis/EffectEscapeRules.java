@@ -88,7 +88,7 @@ final class EffectEscapeRules {
             return true;
         }
         for (Object b : own.outerBindings()) {
-            if (!port.isCapturedClassDef(b)) {
+            if (!port.isCapturedClassDef(b) && !port.isScopedConstBorrowedOuter(b)) {
                 return true;
             }
         }

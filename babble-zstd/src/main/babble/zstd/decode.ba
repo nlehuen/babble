@@ -27,7 +27,7 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
     if actualLen < 5 then (
         throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame header descriptor", offset + 4)
     )
-    def fhd = int(data.get(offset + 4)) & 0xFF
+    def fhd = data.getU8(offset + 4)
     if fhd & 0x08 != 0 or fhd & 0x10 != 0 then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved or unused frame header bit is set", offset + 4)
     )
@@ -46,7 +46,7 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
     var p = offset + 5
     var windowSize = 0L
     if not singleSegment then (
-        def wd = int(data.get(p)) & 0xFF
+        def wd = data.getU8(p)
         p += 1
         def exp = wd >>> 3
         def mant = wd & 0x07
@@ -56,7 +56,7 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
 
     var dictId = 0
     if dictIdBytes == 1 then (
-        dictId = int(data.get(p)) & 0xFF
+        dictId = data.getU8(p)
         p += 1
     ) else if dictIdBytes == 2 then (
         dictId = common.readU16LE(data, p)
@@ -68,7 +68,7 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
 
     var contentSize: long? = null
     if fcsBytes == 1 then (
-        contentSize = long(int(data.get(p)) & 0xFF)
+        contentSize = long(data.getU8(p))
     ) else if fcsBytes == 2 then (
         contentSize = long(common.readU16LE(data, p)) + 256L
     ) else if fcsBytes == 4 then (

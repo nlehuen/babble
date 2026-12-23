@@ -16,23 +16,11 @@ def FINE_MASK: int = 4095
 def RAD_TO_FINE: double = FINE_ANGLES / TAU
 
 def buildSinTable = fn (): mut unique array of double -> (
-    def t = array of double (FINE_ANGLES)
-    var i = 0
-    while i < FINE_ANGLES do (
-        t.set(i, math.sin((i * TAU) / FINE_ANGLES))
-        i += 1
-    )
-    t
+    array of double (FINE_ANGLES, fn (i: int): double -> (math.sin((i * TAU) / FINE_ANGLES)))
 )
 
 def buildCosTable = fn (): mut unique array of double -> (
-    def t = array of double (FINE_ANGLES)
-    var i = 0
-    while i < FINE_ANGLES do (
-        t.set(i, math.cos((i * TAU) / FINE_ANGLES))
-        i += 1
-    )
-    t
+    array of double (FINE_ANGLES, fn (i: int): double -> (math.cos((i * TAU) / FINE_ANGLES)))
 )
 
 def SIN_TABLE = freeze(buildSinTable())
@@ -76,17 +64,17 @@ export def degToRad = fn nothrow (deg: int): double -> (
     wrapAnglePos(deg * DEG_TO_RAD)
 )
 
-# Signed byte helper for packed byte arrays
-export def toByte = fn (v: int): byte -> (
-    byte((v << 24) >> 24)
+# Signed byte helper for packed byte arrays (BIP077-D6)
+export def toByte = fn nothrow (v: int): byte -> (
+    byte.wrap(v)
 )
 
 export def clampInt = fn nothrow (v: int, lo: int, hi: int): int -> (
-    if v < lo then (lo) else if v > hi then (hi) else (v)
+    math.clamp(v, lo, hi)
 )
 
 export def clampDouble = fn nothrow (v: double, lo: double, hi: double): double -> (
-    if v < lo then (lo) else if v > hi then (hi) else (v)
+    math.clamp(v, lo, hi)
 )
 
 # Floor-modulo returning [0, m) for positive m

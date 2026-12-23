@@ -229,6 +229,7 @@ public final class WasmProgramLinker {
     private final WasmCollectionOpsGen colOps;
     private final WasmRangeOpsGen rangeOps;
     private final org.babblelang.runtime.wasm.WasmTupleOpsGen tupleOps;
+    private final org.babblelang.runtime.wasm.WasmSliceOpsGen sliceOps;
     private final org.babblelang.runtime.wasm.WasmTensorCoreGen tensorCore;
     private final org.babblelang.runtime.wasm.WasmTensorViewGen tensorViews;
     private final org.babblelang.runtime.wasm.WasmTensorOpsGen tensorOps;
@@ -256,6 +257,9 @@ public final class WasmProgramLinker {
         this.rangeOps = new WasmRangeOpsGen(mod, ts, rt);
         this.colOps = new WasmCollectionOpsGen(mod, ts, rt, rangeOps);
         this.tupleOps = new org.babblelang.runtime.wasm.WasmTupleOpsGen(mod, ts, rt, colOps);
+        this.sliceOps =
+                new org.babblelang.runtime.wasm.WasmSliceOpsGen(
+                        mod, ts, rt, arrOps, colOps, tupleOps);
         this.tensorCore = new org.babblelang.runtime.wasm.WasmTensorCoreGen(mod, ts, rt, arrOps);
         this.tensorViews =
                 new org.babblelang.runtime.wasm.WasmTensorViewGen(mod, ts, rt, tensorCore);
@@ -349,6 +353,11 @@ public final class WasmProgramLinker {
         return spanTable;
     }
 
+    private static String stripConstCloneSuffix(String name) {
+        int idx = name.indexOf("$cc");
+        return idx > 0 ? name.substring(0, idx) : name;
+    }
+
     public void registerUserFunc(int funcIndex, String moduleName, String symbolName) {
         if (funcIndex >= 0) {
             userFuncSymbols.put(
@@ -403,6 +412,10 @@ public final class WasmProgramLinker {
 
     public org.babblelang.runtime.wasm.WasmTupleOpsGen tuples() {
         return tupleOps;
+    }
+
+    public org.babblelang.runtime.wasm.WasmSliceOpsGen slices() {
+        return sliceOps;
     }
 
     public org.babblelang.runtime.wasm.WasmTensorCoreGen tensorCore() {
@@ -1194,6 +1207,10 @@ public final class WasmProgramLinker {
                 walkExpr(a.receiver(), visitor);
                 for (HirExpr x : a.args()) walkExpr(x, visitor);
             }
+            case HirExpr.SliceOp s -> {
+                walkExpr(s.receiver(), visitor);
+                for (HirExpr x : s.args()) walkExpr(x, visitor);
+            }
             case HirExpr.TensorOp to -> {
                 if (to.target() != null) walkExpr(to.target(), visitor);
                 for (HirExpr x : to.dims()) walkExpr(x, visitor);
@@ -1376,13 +1393,13 @@ public final class WasmProgramLinker {
         WasmModule.FuncDef directDef = mod.addFunction(fnLabel, directSig, paramNames);
         String babbleSym;
         if (ownerClass != null && fn.memberName() != null) {
-            babbleSym = ownerClass.hir.displayName() + "." + fn.memberName();
+            babbleSym = ownerClass.hir.displayName() + "." + stripConstCloneSuffix(fn.memberName());
         } else if (ownerIface != null && fn.memberName() != null) {
-            babbleSym = ownerIface.hir.displayName() + "." + fn.memberName();
+            babbleSym = ownerIface.hir.displayName() + "." + stripConstCloneSuffix(fn.memberName());
         } else if (staticOwnerName != null && fn.name() != null && !fn.name().isEmpty()) {
-            babbleSym = staticOwnerName + "." + fn.name();
+            babbleSym = staticOwnerName + "." + stripConstCloneSuffix(fn.name());
         } else if (fn.name() != null && !fn.name().isEmpty()) {
-            babbleSym = fn.name();
+            babbleSym = stripConstCloneSuffix(fn.name());
         } else if (fn.jvmMethodName() != null && fn.jvmMethodName().startsWith("lambda$")) {
             String rest = fn.jvmMethodName().substring("lambda$".length());
             int lastDollar = rest.lastIndexOf('$');
@@ -1745,6 +1762,10 @@ public final class WasmProgramLinker {
             case HirExpr.ArrayOp a -> {
                 collectOverloadMetas(a.receiver(), out);
                 for (HirExpr x : a.args()) collectOverloadMetas(x, out);
+            }
+            case HirExpr.SliceOp s -> {
+                collectOverloadMetas(s.receiver(), out);
+                for (HirExpr x : s.args()) collectOverloadMetas(x, out);
             }
             case HirExpr.TensorOp to -> {
                 if (to.target() != null) collectOverloadMetas(to.target(), out);

@@ -91,41 +91,27 @@ export def Framebuffer = class (
     def statusBarHeight = fn (): int -> (32 * this.scale)
     def viewHeight3D = fn (): int -> (this.height - 32 * this.scale)
 
-    def clear = fn mut (colorIdx: int): void -> (
-        def b = tables.toByte(colorIdx)
-        var i = 0
-        def n = this.pixels.size()
-        while i < n do (
-            this.pixels.set(i, b)
-            i += 1
-        )
-        null
+    def clear = fn mut (colorIdx: int) -> (
+        this.pixels.fill(byte.wrap(colorIdx))
     )
 
-    def setPixel = fn mut (x: int, y: int, colorIdx: int): void -> (
+    def setPixel = fn mut (x: int, y: int, colorIdx: int) -> (
         if x >= 0 and x < this.width and y >= 0 and y < this.height then (
-            this.pixels.set(y * this.width + x, tables.toByte(colorIdx))
+            this.pixels.at(y * this.width + x) = byte.wrap(colorIdx)
         )
-        null
     )
 
-    def fillRect = fn mut (x: int, y: int, w: int, h: int, colorIdx: int): void -> (
+    def fillRect = fn mut (x: int, y: int, w: int, h: int, colorIdx: int) -> (
         def x0 = tables.clampInt(x, 0, this.width)
         def y0 = tables.clampInt(y, 0, this.height)
         def x1 = tables.clampInt(x + w, 0, this.width)
         def y1 = tables.clampInt(y + h, 0, this.height)
-        def b = tables.toByte(colorIdx)
-        var py = y0
-        while py < y1 do (
+        if x0 >= x1 or y0 >= y1 then (return)
+        def b = byte.wrap(colorIdx)
+        for py in y0..<y1 do (
             def row = py * this.width
-            var px = x0
-            while px < x1 do (
-                this.pixels.set(row + px, b)
-                px += 1
-            )
-            py += 1
+            this.pixels.fill(b, row + x0, row + x1)
         )
-        null
     )
 
     def fillRect320 = fn mut (x: int, y: int, w: int, h: int, colorIdx: int): void -> (
@@ -342,13 +328,8 @@ export def Framebuffer = class (
     )
 
     # Capture current framebuffer as the starting image of a Doom column-melt screen wipe
-    def startWipe = fn mut (seed: int): void -> (
-        var i = 0
-        def n = this.pixels.size()
-        while i < n do (
-            this.wipeOld.set(i, this.pixels.get(i))
-            i += 1
-        )
+    def startWipe = fn mut (seed: int) -> (
+        this.pixels.copyTo(this.wipeOld)
         # Generate balanced jagged column offsets in 2-pixel strips (classic Doom melt look)
         var st = seed * 1664525 + 1013904223
         var y = -(((st >>> 16) & 255) % 10)
@@ -366,7 +347,6 @@ export def Framebuffer = class (
             x += stripW
         )
         this.wiping = true
-        null
     )
 
     # Advance melt wipe columns by one 35 Hz tic; returns true while wipe is still active

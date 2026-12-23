@@ -880,6 +880,22 @@ final class HirNameInitAnalysis {
                                     na,
                                     op.meta());
                 }
+                case HirExpr.SliceOp op -> {
+                    HirExpr nr = fn.apply(op.receiver());
+                    List<HirExpr> na = rewriteList(op.args(), guaranteed);
+                    yield (nr == op.receiver() && na == op.args())
+                            ? op
+                            : new HirExpr.SliceOp(
+                                    op.kind(),
+                                    nr,
+                                    op.receiverText(),
+                                    op.elemKind(),
+                                    op.elementType(),
+                                    op.arrayClass(),
+                                    op.componentClass(),
+                                    na,
+                                    op.meta());
+                }
                 case HirExpr.ModuleExportGet g -> {
                     HirExpr nr = fn.apply(g.receiver());
                     yield nr == g.receiver()

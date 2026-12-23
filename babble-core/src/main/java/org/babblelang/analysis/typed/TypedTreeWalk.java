@@ -52,6 +52,11 @@ public final class TypedTreeWalk {
                 acceptIfNonNull(fw.receiver(), visitor);
                 acceptIfNonNull(fw.rhs(), visitor);
             }
+            case TypedExpr.IndexWrite iw -> {
+                acceptIfNonNull(iw.receiver(), visitor);
+                acceptIfNonNull(iw.index(), visitor);
+                acceptIfNonNull(iw.rhs(), visitor);
+            }
             case TypedExpr.JavaFieldWrite jfw -> {
                 acceptIfNonNull(jfw.receiver(), visitor);
                 acceptIfNonNull(jfw.rhs(), visitor);

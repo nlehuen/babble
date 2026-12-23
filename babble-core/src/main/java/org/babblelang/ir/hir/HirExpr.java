@@ -32,6 +32,7 @@ public sealed interface HirExpr
                 HirExpr.JavaFieldGet,
                 HirExpr.ArrayCreate,
                 HirExpr.ArrayOp,
+                HirExpr.SliceOp,
                 HirExpr.TensorOp,
                 HirExpr.TensorFusedKernel,
                 HirExpr.ModuleExportGet,
@@ -563,6 +564,27 @@ public sealed interface HirExpr
                     args,
                     provenInBounds,
                     meta);
+        }
+    }
+
+    /** Zero-copy {@code slice of T} creation and protocol operations ({@code BIP078}). */
+    record SliceOp(
+            LoweringTargets.SliceOpKind kind,
+            HirExpr receiver,
+            String receiverText,
+            PrimitiveKind elemKind,
+            HirArrayElementType elementType,
+            Class<?> arrayClass,
+            Class<?> componentClass,
+            List<HirExpr> args,
+            ExprMeta meta)
+            implements HirExpr {
+        public SliceOp {
+            elementType =
+                    elementType != null
+                            ? elementType
+                            : HirArrayElementType.from(elemKind, null, false, 0, componentClass);
+            args = List.copyOf(args);
         }
     }
 

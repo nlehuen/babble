@@ -240,6 +240,20 @@ final class MemberTypes {
             if (instance.type() == org.babblelang.runtime.jvm.Range.class) {
                 return rangeMember(instance, name, at);
             }
+            Type colCopy = ArrayMemberTypes.collectionCopyMember(instance, name);
+            if (colCopy != null) {
+                return colCopy;
+            }
+            if ("at".equals(name)
+                    && java.util.List.class.isAssignableFrom(instance.type())
+                    && !JavaTypeBridge.hasJavaMethod(instance.type(), "at")) {
+                return new Type.JavaMethod(
+                        instance.type(),
+                        instance.typeArguments(),
+                        instance.typeArgCapabilities(),
+                        "get",
+                        List.of());
+            }
             Type mem = javaMember(instance.type(), instance.typeArguments(), name, false, at);
             if (mem instanceof Type.JavaMethod jm && !instance.typeArgCapabilities().isEmpty()) {
                 return new Type.JavaMethod(
@@ -289,7 +303,7 @@ final class MemberTypes {
             switch (name) {
                 case "size":
                     return new Type.Function(List.of(), Type.INT, ARRAY_SIZE_EFFECTS);
-                case "get":
+                case "get", "at":
                     return new Type.Function(
                             List.of(
                                     new Type.Parameter(
@@ -317,6 +331,10 @@ final class MemberTypes {
                 case "toString":
                     return new Type.Function(List.of(), Type.STRING, ARRAY_PROTOCOL_EFFECTS);
                 default:
+                    Type bulk = ArrayMemberTypes.arrayBulkOrBinaryMember(array, name);
+                    if (bulk != null) {
+                        return bulk;
+                    }
                     break;
             }
             if (JavaTypeBridge.hasJavaMethod(Object.class, name)) {
@@ -326,7 +344,23 @@ final class MemberTypes {
             checker.warn("No such name in " + array + ": " + name, at);
             return Type.ERROR;
         }
-        // The 8 primitives, null, functions, any: memberless.
+        if (receiver instanceof Type.Slice slice) {
+            if ("length".equals(name)) {
+                checker.warn("No such name in " + slice + ": length (use size())", at);
+                return Type.ERROR;
+            }
+            Type m = SliceMemberTypes.sliceMember(slice, name);
+            if (m != null) {
+                return m;
+            }
+            checker.warn("No such name in " + slice + ": " + name, at);
+            return Type.ERROR;
+        }
+        Type scalarInst = ArrayMemberTypes.scalarInstanceMember(receiver, name);
+        if (scalarInst != null) {
+            return scalarInst;
+        }
+        // The remaining primitives, null, functions, any: memberless.
         checker.warn("Not a scope: " + receiverText, at);
         return Type.ERROR;
     }
@@ -520,14 +554,22 @@ final class MemberTypes {
         if (operand == Type.STRING) {
             return JavaTypeBridge.hasJavaMethod(String.class, name);
         }
-        if (operand instanceof Type.Array) {
+        if (operand instanceof Type.Array arr) {
             return "size".equals(name)
                     || "get".equals(name)
+                    || "at".equals(name)
                     || "set".equals(name)
                     || "equals".equals(name)
                     || "hashCode".equals(name)
                     || "toString".equals(name)
+                    || ArrayMemberTypes.arrayBulkOrBinaryMember(arr, name) != null
                     || JavaTypeBridge.hasJavaMethod(Object.class, name);
+        }
+        if (operand instanceof Type.Slice slice) {
+            return SliceMemberTypes.sliceMember(slice, name) != null;
+        }
+        if (ArrayMemberTypes.scalarInstanceMember(operand, name) != null) {
+            return true;
         }
         if (operand instanceof Type.JavaInstance java) {
             if (java.type() == org.babblelang.runtime.jvm.Range.class) {
@@ -536,6 +578,12 @@ final class MemberTypes {
                         || "equals".equals(name)
                         || "hashCode".equals(name)
                         || "toString".equals(name);
+            }
+            if (ArrayMemberTypes.collectionCopyMember(java, name) != null) {
+                return true;
+            }
+            if ("at".equals(name) && java.util.List.class.isAssignableFrom(java.type())) {
+                return true;
             }
             if (JavaTypeBridge.hasJavaMethod(java.type(), name)) {
                 return true;
@@ -586,6 +634,7 @@ final class MemberTypes {
                 || receiver instanceof Type.JavaClassValue
                 || receiver instanceof Type.JavaInstance
                 || receiver instanceof Type.Array
+                || receiver instanceof Type.Slice
                 || receiver instanceof Type.Tensor
                 || receiver instanceof Type.CoreTensor
                 || TypeChecker.isUnresolved(receiver))) {
@@ -1349,6 +1398,17 @@ final class MemberTypes {
                     LoweringTargets.ForKind.ARRAY,
                     JavaTypeBridge.checkedArrayClass(arr),
                     arr.element(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
+        }
+        if (iterType instanceof Type.Slice sl) {
+            return new TypeChecker.ForIterableInfo(
+                    LoweringTargets.ForKind.SLICE,
+                    JavaTypeBridge.checkedArrayClass(new Type.Array(sl.element())),
+                    sl.element(),
                     null,
                     null,
                     null,

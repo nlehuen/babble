@@ -9,12 +9,33 @@ def envMod = import("env.ba")
 
 def Env = envMod.Env
 
+def hoistDestrPat = fn io (
+    pat: shared ast.DefDestrPat,
+    target: Env,
+    seen: mut set of string,
+    sourcePath: string?
+): void -> (
+    if pat is ast.DefDestrBind then (
+        if pat.name != "_" then (
+            if seen.contains(pat.name) then (
+                vals.runtimeErrorAt("Duplicate definition: " + pat.name, pat.span, sourcePath)
+            )
+            seen.add(pat.name)
+            target.hoist(pat.name, true, false)
+        )
+    ) else if pat is ast.DefDestrTuple then (
+        for el in pat.elems do (hoistDestrPat(el, target, seen, sourcePath))
+    ) else if pat is ast.DefDestrRecord then (
+        for el in pat.elems do (hoistDestrPat(el, target, seen, sourcePath))
+    )
+)
+
 export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport: bool, sourcePath: string?, allowPrivate: bool = false): void -> (
     def n = exprs.size()
     if n == 0 then (return)
     if n == 1 then (
         def e0 = exprs.get(0)
-        if not (e0 is ast.DefExpr) and not (e0 is ast.InitExpr) then (return)
+        if not (e0 is ast.DefExpr) and not (e0 is ast.DefDestrExpr) and not (e0 is ast.InitExpr) then (return)
     )
     def seen = set of string ()
     var i = 0
@@ -34,6 +55,8 @@ export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport
                 seen.add(e.name)
                 target.hoist(e.name, not e.isVar, e.visibility == ast.Visibility.EXPORT)
             )
+        ) else if e is ast.DefDestrExpr then (
+            hoistDestrPat(e.pat, target, seen, sourcePath)
         ) else if e is ast.InitExpr then (
             vals.runtimeErrorAt("init is only allowed inside a class or record body", e.span, sourcePath)
         )
@@ -48,10 +71,29 @@ export def spanKey = fn (sp: tok.Span): string -> (
     string(sp.start) + ":" + string(sp.end)
 )
 
+def destrPatShadowsName = fn volatile (pat: shared ast.DefDestrPat, name: string): bool -> (
+    if pat is ast.DefDestrBind then (
+        return pat.name != "_" and pat.name == name
+    )
+    if pat is ast.DefDestrTuple then (
+        for el in pat.elems do (
+            if destrPatShadowsName(el, name) then (return true)
+        )
+    ) else if pat is ast.DefDestrRecord then (
+        for el in pat.elems do (
+            if destrPatShadowsName(el, name) then (return true)
+        )
+    )
+    false
+)
+
 def exprShadowsName = fn volatile (exprs: list of ast.Expr, name: string): bool -> (
     var i = 0
     while i < exprs.size() do (
         def e = exprs.get(i)
+        if e is ast.DefDestrExpr then (
+            if destrPatShadowsName(e.pat, name) then (return true)
+        )
         if e is ast.DefExpr then (
             if e.name != "_" and e.name == name then (
                 return true
@@ -68,13 +110,13 @@ def patternShadowsName = fn volatile (pat: ast.PatternAst, name: string): bool -
             return true
         )
         if pat.args != null then (
-            return patternArgsShadowName(pat.args!, name)
+            return patternArgsShadowName(pat.args, name)
         )
         return false
     )
     if pat is ast.TypeOrDestructurePattern then (
         if pat.args != null then (
-            return patternArgsShadowName(pat.args!, name)
+            return patternArgsShadowName(pat.args, name)
         )
         return false
     )
@@ -96,7 +138,7 @@ def patternArgsShadowName = fn volatile (pargs: ast.PatternArgsAst, name: string
         )
     )
     if pargs.rest != null then (
-        def rn = pargs.rest!.bindingName
+        def rn = pargs.rest.bindingName
         if rn != null and rn == name then (
             return true
         )
@@ -107,7 +149,7 @@ def patternArgsShadowName = fn volatile (pargs: ast.PatternArgsAst, name: string
 def markTailExpr = fn volatile (e: ast.Expr, selfName: string?, inTail: bool, tailSpans: mut set of int): void -> (
     if e is ast.ReturnExpr then (
         if e.value != null then (
-            markTailExpr(e.value!, selfName, true, tailSpans)
+            markTailExpr(e.value, selfName, true, tailSpans)
         )
         return
     )
@@ -137,7 +179,7 @@ def markTailExpr = fn volatile (e: ast.Expr, selfName: string?, inTail: bool, ta
         markTailExpr(e.test, selfName, false, tailSpans)
         markTailExpr(e.thenBlock, selfName, inTail, tailSpans)
         if e.elseBranch != null then (
-            markTailExpr(e.elseBranch!, selfName, inTail, tailSpans)
+            markTailExpr(e.elseBranch, selfName, inTail, tailSpans)
         )
         return
     )
@@ -150,13 +192,13 @@ def markTailExpr = fn volatile (e: ast.Expr, selfName: string?, inTail: bool, ta
                 selfName
             )
             if c.guard != null then (
-                markTailExpr(c.guard!, eff, false, tailSpans)
+                markTailExpr(c.guard, eff, false, tailSpans)
             )
             markTailExpr(c.body, eff, inTail, tailSpans)
         )
         if e.elseClause != null then (
-            def ec = e.elseClause!
-            def eff: string? = if selfName != null and ec.bindingName != null and ec.bindingName! == selfName then (
+            def ec = e.elseClause
+            def eff: string? = if selfName != null and ec.bindingName != null and ec.bindingName == selfName then (
                 null
             ) else (
                 selfName
@@ -184,7 +226,7 @@ def markTailExpr = fn volatile (e: ast.Expr, selfName: string?, inTail: bool, ta
         def allowTryTail = inTail and e.finallyBlock == null
         markTailExpr(e.tryBlock, selfName, allowTryTail, tailSpans)
         for c in e.catches do (
-            def eff: string? = if selfName != null and c.name != null and c.name! == selfName then (
+            def eff: string? = if selfName != null and c.name != null and c.name == selfName then (
                 null
             ) else (
                 selfName
@@ -192,7 +234,7 @@ def markTailExpr = fn volatile (e: ast.Expr, selfName: string?, inTail: bool, ta
             markTailExpr(c.body, eff, allowTryTail, tailSpans)
         )
         if e.finallyBlock != null then (
-            markTailExpr(e.finallyBlock!, selfName, false, tailSpans)
+            markTailExpr(e.finallyBlock, selfName, false, tailSpans)
         )
         return
     )
@@ -204,7 +246,7 @@ def markTailExpr = fn volatile (e: ast.Expr, selfName: string?, inTail: bool, ta
             ) else (
                 selfName
             )
-            markTailExpr(e.joinBlock!, eff, inTail, tailSpans)
+            markTailExpr(e.joinBlock, eff, inTail, tailSpans)
         )
         return
     )
@@ -259,13 +301,13 @@ def collectPatternBindings = fn io (pat: ast.PatternAst, inOr: bool, seen: mut s
             seen.add(pat.name)
         )
         if pat.args != null then (
-            collectPatternArgBindings(pat.args!, inOr, seen, sourcePath)
+            collectPatternArgBindings(pat.args, inOr, seen, sourcePath)
         )
         return
     )
     if pat is ast.TypeOrDestructurePattern then (
         if pat.args != null then (
-            collectPatternArgBindings(pat.args!, inOr, seen, sourcePath)
+            collectPatternArgBindings(pat.args, inOr, seen, sourcePath)
         )
         return
     )
@@ -283,13 +325,13 @@ def collectPatternArgBindings = fn io (pargs: ast.PatternArgsAst, inOr: bool, se
         collectPatternBindings(a.pattern, inOr, seen, sourcePath)
     )
     if pargs.rest != null then (
-        def rn = pargs.rest!.bindingName
+        def rn = pargs.rest.bindingName
         if rn != null and rn != "_" then (
             if inOr then (
-                vals.runtimeErrorAt("Pattern binding not allowed in OR-pattern: " + rn, pargs.rest!.span, sourcePath)
+                vals.runtimeErrorAt("Pattern binding not allowed in OR-pattern: " + rn, pargs.rest.span, sourcePath)
             )
             if seen.contains(rn) then (
-                vals.runtimeErrorAt("Duplicate pattern binding: " + rn, pargs.rest!.span, sourcePath)
+                vals.runtimeErrorAt("Duplicate pattern binding: " + rn, pargs.rest.span, sourcePath)
             )
             seen.add(rn)
         )
@@ -384,7 +426,7 @@ def resolveBlock = fn io (
     var validIndexed = tracked
     def seen = set of string ()
     for stmt in b.exprs do (
-        if stmt is ast.InitExpr then (
+        if stmt is ast.InitExpr or stmt is ast.DefDestrExpr then (
             anyDefOrInit = true
             validIndexed = false
         ) else if stmt is ast.DefExpr then (
@@ -440,7 +482,7 @@ def resolveBlock = fn io (
         if stmt is ast.DefExpr then (
             def sIdx = stmtSlots.get(i)
             def newVal: shared ast.Expr? = if stmt.value != null then (
-                resolveExpr(stmt.value!, true, stack, icCounter)
+                resolveExpr(stmt.value, true, stack, icCounter)
             ) else (
                 null
             )
@@ -490,11 +532,11 @@ def resolvePattern = fn io (
         return ast.MembershipPattern(resolveExpr(pat.container, false, EMPTY_STACK, icCounter), pat.span)
     )
     if pat is ast.BindingPattern then (
-        def newArgs = if pat.args != null then (resolvePatternArgs(pat.args!, icCounter)) else (null)
+        def newArgs = if pat.args != null then (resolvePatternArgs(pat.args, icCounter)) else (null)
         return ast.BindingPattern(pat.name, pat.bindingType, newArgs, pat.span)
     )
     if pat is ast.TypeOrDestructurePattern then (
-        def newArgs = if pat.args != null then (resolvePatternArgs(pat.args!, icCounter)) else (null)
+        def newArgs = if pat.args != null then (resolvePatternArgs(pat.args, icCounter)) else (null)
         return ast.TypeOrDestructurePattern(pat.targetType, newArgs, pat.span)
     )
     if pat is ast.OrPattern then (
@@ -556,9 +598,12 @@ def resolveExpr = fn io (
     if e is ast.LiterallyExpr then (
         return ast.LiterallyExpr(resolveBlock(e.body, tracked, stack, icCounter), e.span)
     )
+    if e is ast.DefDestrExpr then (
+        return ast.DefDestrExpr(e.pat, resolveExpr(e.value, tracked, stack, icCounter), e.span)
+    )
     if e is ast.DefExpr then (
         def newVal: shared ast.Expr? = if e.value != null then (
-            resolveExpr(e.value!, tracked, stack, icCounter)
+            resolveExpr(e.value, tracked, stack, icCounter)
         ) else (
             null
         )
@@ -568,7 +613,7 @@ def resolveExpr = fn io (
         def nt = resolveExpr(e.test, tracked, stack, icCounter)
         def nThen = resolveBlock(e.thenBlock, tracked, stack, icCounter)
         def nElse: shared ast.Expr? = if e.elseBranch != null then (
-            resolveExpr(e.elseBranch!, tracked, stack, icCounter)
+            resolveExpr(e.elseBranch, tracked, stack, icCounter)
         ) else (
             null
         )
@@ -604,12 +649,12 @@ def resolveExpr = fn io (
         def nCases = list of ast.CaseClauseAst ()
         for c in e.cases do (
             def nPat = resolvePattern(c.pattern, icCounter)
-            def nGuard = if c.guard != null then (resolveExpr(c.guard!, false, EMPTY_STACK, icCounter)) else (null)
+            def nGuard = if c.guard != null then (resolveExpr(c.guard, false, EMPTY_STACK, icCounter)) else (null)
             def nBody = resolveBlock(c.body, false, EMPTY_STACK, icCounter)
             nCases.add(ast.CaseClauseAst(nPat, nGuard, nBody, c.span))
         )
         def nElse = if e.elseClause != null then (
-            ast.ElseClauseAst(e.elseClause!.bindingName, resolveBlock(e.elseClause!.body, false, EMPTY_STACK, icCounter), e.elseClause!.span)
+            ast.ElseClauseAst(e.elseClause.bindingName, resolveBlock(e.elseClause.body, false, EMPTY_STACK, icCounter), e.elseClause.span)
         ) else (
             null
         )
@@ -622,7 +667,7 @@ def resolveExpr = fn io (
             nCatches.add(ast.CatchAst(cc.name, cc.catchType, resolveBlock(cc.body, false, EMPTY_STACK, icCounter), cc.span))
         )
         def nFin = if e.finallyBlock != null then (
-            resolveBlock(e.finallyBlock!, tracked, stack, icCounter)
+            resolveBlock(e.finallyBlock, tracked, stack, icCounter)
         ) else (
             null
         )
@@ -631,7 +676,7 @@ def resolveExpr = fn io (
     if e is ast.ParallelExpr then (
         def nPar = resolveBlockRaw(e.parallelBlock, icCounter)
         def nJoin = if e.joinBlock != null then (
-            resolveBlock(e.joinBlock!, false, EMPTY_STACK, icCounter)
+            resolveBlock(e.joinBlock, false, EMPTY_STACK, icCounter)
         ) else (
             null
         )
@@ -641,7 +686,7 @@ def resolveExpr = fn io (
         def nParams = list of ast.ParamAst ()
         for p in e.params do (
             def nDef = if p.defaultValue != null then (
-                resolveExpr(p.defaultValue!, false, EMPTY_STACK, icCounter)
+                resolveExpr(p.defaultValue, false, EMPTY_STACK, icCounter)
             ) else (
                 null
             )
@@ -702,19 +747,19 @@ def resolveExpr = fn io (
         def nCParams = list of ast.ClassParamAst ()
         for cp in e.params do (
             def nDef = if cp.defaultValue != null then (
-                resolveExpr(cp.defaultValue!, false, EMPTY_STACK, icCounter)
+                resolveExpr(cp.defaultValue, false, EMPTY_STACK, icCounter)
             ) else (
                 null
             )
             nCParams.add(ast.ClassParamAst(cp.isPrivate, cp.hasBinding, cp.isVar, cp.modifiers, cp.name, cp.paramType, nDef, cp.span))
         )
         def nBody = resolveBlockRaw(e.body, icCounter)
-        def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody!, icCounter)) else (null)
+        def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody, icCounter)) else (null)
         return ast.ClassExpr(e.isRecord, freeze(nCParams), e.kwOnlyStart, e.implementsList, nBody, nStatic, e.span)
     )
     if e is ast.InterfaceExpr then (
         def nBody = resolveBlockRaw(e.body, icCounter)
-        def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody!, icCounter)) else (null)
+        def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody, icCounter)) else (null)
         return ast.InterfaceExpr(e.extendsList, nBody, nStatic, e.span)
     )
     if e is ast.ObjectExpr then (
@@ -722,15 +767,15 @@ def resolveExpr = fn io (
     )
     if e is ast.EnumExpr then (
         def nBody = resolveBlockRaw(e.body, icCounter)
-        def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody!, icCounter)) else (null)
+        def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody, icCounter)) else (null)
         return ast.EnumExpr(e.valueType, e.implementsList, nBody, nStatic, e.span)
     )
     if e is ast.InitExpr then (
         def nParams: shared list? of ast.ParamAst = if e.params != null then (
             def tmp = list of ast.ParamAst ()
-            for p in e.params! do (
+            for p in e.params do (
                 def nDef = if p.defaultValue != null then (
-                    resolveExpr(p.defaultValue!, false, EMPTY_STACK, icCounter)
+                    resolveExpr(p.defaultValue, false, EMPTY_STACK, icCounter)
                 ) else (
                     null
                 )
@@ -832,11 +877,11 @@ def resolveExpr = fn io (
         )
     )
     if e is ast.ReturnExpr then (
-        def nv = if e.value != null then (resolveExpr(e.value!, tracked, stack, icCounter)) else (null)
+        def nv = if e.value != null then (resolveExpr(e.value, tracked, stack, icCounter)) else (null)
         return ast.ReturnExpr(nv, e.span)
     )
     if e is ast.BreakExpr then (
-        def nv = if e.value != null then (resolveExpr(e.value!, tracked, stack, icCounter)) else (null)
+        def nv = if e.value != null then (resolveExpr(e.value, tracked, stack, icCounter)) else (null)
         return ast.BreakExpr(nv, e.span)
     )
     if e is ast.ThrowExpr then (
