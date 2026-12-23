@@ -204,11 +204,7 @@ final class HirBulkCallLowerer {
             HirCallLowerer.SelectorView sel,
             List<TypedExpr.CallArg> args,
             ExprMeta meta) {
-        if (sel == null
-                || sel.safeNull()
-                || !"slice".equals(sel.methodName())
-                || args.isEmpty()
-                || args.size() > 2) {
+        if (!"slice".equals(sel.methodName()) || args.isEmpty() || args.size() > 2) {
             return null;
         }
         Type rt = sel.receiver().type();

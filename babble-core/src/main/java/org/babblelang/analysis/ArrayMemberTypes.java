@@ -212,7 +212,7 @@ final class ArrayMemberTypes {
                                             array,
                                             false,
                                             false,
-                                            true,
+                                            false,
                                             false,
                                             Capability.CONST_BORROWED)),
                             Type.INT,

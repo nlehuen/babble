@@ -33,12 +33,9 @@ final class InterpreterArrayOps {
         if (arrCreate != null) {
             Object[] args;
             if (arrCreate.kind() == LoweringTargets.ArrayCreationKind.FROM
-                    && ctx.callParameters().callParameter().isEmpty()
-                    && ctx.nonOrExpr()
-                            instanceof org.babblelang.parser.BabbleParser.SelectorContext selector
-                    && selector.safe == null) {
-                Object receiver = interp.visit(selector.nonOrExpr());
-                args = new Object[] {receiver};
+                    && ctx.callParameters().callParameter().isEmpty()) {
+                var selector = (org.babblelang.parser.BabbleParser.SelectorContext) ctx.nonOrExpr();
+                args = new Object[] {interp.visit(selector.nonOrExpr())};
             } else {
                 args = interp.arguments(ctx);
             }
