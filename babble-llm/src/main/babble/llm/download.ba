@@ -31,9 +31,24 @@ export def resolvePreset = fn (name: string): ModelPreset -> (
                 "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf"
             )
         )
+        case "mistral-5-nano" or "nemochonk-nano" then (
+            ModelPreset(
+                "mistral-5-nano",
+                "NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+                "https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/main/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"
+            )
+        )
+        case "mistral-5-nano-q2" then (
+            ModelPreset(
+                "mistral-5-nano-q2",
+                "NemoChonk-Nano-95B-A7B-Preview-Q2_K.gguf",
+                "https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/main/NemoChonk-Nano-95B-A7B-Preview-Q2_K.gguf"
+            )
+        )
         else (
             throw exception(
-                "Unknown model preset: " + name + " (supported: deepseek-r1-8b, deepseek-r1-1.5b)"
+                "Unknown model preset: " + name +
+                    " (supported: deepseek-r1-8b, deepseek-r1-1.5b, mistral-5-nano, mistral-5-nano-q2)"
             )
         )
 )

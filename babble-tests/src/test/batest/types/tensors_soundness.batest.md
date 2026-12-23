@@ -252,6 +252,24 @@ t.get(5)
 java.lang.IndexOutOfBoundsException: Index 5 out of bounds for axis 0 of size 3
 ```
 
+## Dynamic broadcast with static 1 preserves runtime extent under -O1/-O2 LICM hoisting
+
+```babble
+def f = fn (a: tensor of (float, dyn, dyn), b: tensor of (float, dyn)): float -> (
+    def m = a + b.unsqueeze(1)
+    var s = 0.0f
+    for c in 0..<m.dim(1) do (
+        for r in 0..<m.dim(0) do (s = s + m.get(r, c) * float(r * 10 + c + 1))
+    )
+    s
+)
+print(int(f((tensor of (float, 2, 3)).of(1f, 2f, 3f, 4f, 5f, 6f), tensor.of(10f, 20f))))
+```
+
+```stdout
+976
+```
+
 ## Parallel const shared reads and disjoint unique tensor moves
 
 ```babble

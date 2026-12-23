@@ -73,6 +73,9 @@ BABBLE_EXPORT void babble_matmul_q40_q80(const uint8_t *w_base, int64_t row_byte
 BABBLE_EXPORT void babble_matmul_q80_q80(const uint8_t *w_base, int64_t row_bytes, int r0, int r1,
         int k, int n, const babble_q8_0_act *x_q, float *out);
 
+BABBLE_EXPORT void babble_matmul_mxfp4_q80(const uint8_t *w_base, int64_t row_bytes, int r0, int r1,
+        int k, int n, const babble_q8_0_act *x_q, float *out);
+
 #ifdef __cplusplus
 }
 #endif

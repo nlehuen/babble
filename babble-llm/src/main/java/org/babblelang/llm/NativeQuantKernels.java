@@ -77,6 +77,7 @@ public final class NativeQuantKernels {
     private final MethodHandle matmulQ5K;
     private final MethodHandle matmulQ40;
     private final MethodHandle matmulQ80;
+    private final MethodHandle matmulMxfp4;
 
     private NativeQuantKernels(
             int activeIsa,
@@ -86,7 +87,8 @@ public final class NativeQuantKernels {
             MethodHandle matmulQ6K,
             MethodHandle matmulQ5K,
             MethodHandle matmulQ40,
-            MethodHandle matmulQ80) {
+            MethodHandle matmulQ80,
+            MethodHandle matmulMxfp4) {
         this.activeIsa = activeIsa;
         this.isaName = formatIsaName(activeIsa);
         this.quantizeQ8K = quantizeQ8K;
@@ -96,6 +98,7 @@ public final class NativeQuantKernels {
         this.matmulQ5K = matmulQ5K;
         this.matmulQ40 = matmulQ40;
         this.matmulQ80 = matmulQ80;
+        this.matmulMxfp4 = matmulMxfp4;
     }
 
     /**
@@ -168,9 +171,12 @@ public final class NativeQuantKernels {
             MethodHandle mQ80 =
                     linker.downcallHandle(
                             lookup.findOrThrow("babble_matmul_q80_q80"), matmulDesc, critical);
+            MethodHandle mMxfp4 =
+                    linker.downcallHandle(
+                            lookup.findOrThrow("babble_matmul_mxfp4_q80"), matmulDesc, critical);
 
             int isa = (int) activeIsaHandle.invokeExact();
-            return new NativeQuantKernels(isa, q8k, q80, mQ4K, mQ6K, mQ5K, mQ40, mQ80);
+            return new NativeQuantKernels(isa, q8k, q80, mQ4K, mQ6K, mQ5K, mQ40, mQ80, mMxfp4);
         } catch (Throwable t) {
             if (force) {
                 throw new IllegalStateException("Failed to load native VNNI library", t);
@@ -288,7 +294,7 @@ public final class NativeQuantKernels {
     private static boolean supportsFormat(StorageFormat fmt, long elemOff, int k) {
         return switch (fmt) {
             case Q4_K, Q6_K, Q5_K -> elemOff % 256L == 0L && k > 0 && k % 256 == 0;
-            case Q4_0, Q8_0 -> elemOff % 32L == 0L && k > 0 && k % 32 == 0;
+            case Q4_0, Q8_0, MXFP4 -> elemOff % 32L == 0L && k > 0 && k % 32 == 0;
             default -> false;
         };
     }
@@ -300,6 +306,7 @@ public final class NativeQuantKernels {
             case Q5_K -> matmulQ5K;
             case Q4_0 -> matmulQ40;
             case Q8_0 -> matmulQ80;
+            case MXFP4 -> matmulMxfp4;
             default -> throw new IllegalStateException("Unsupported native format: " + fmt);
         };
     }

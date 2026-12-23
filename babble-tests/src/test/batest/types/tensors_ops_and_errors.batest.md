@@ -50,6 +50,40 @@ print(int(t3.sum().item()))
 3
 ```
 
+## Factories: MXFP4 quantized fromMmap and matmul
+
+```skip
+wasm: mxfp4 mmap format is not supported in Wasm fromMmap
+```
+
+```babble
+def io = import("std/io")
+def mx = array of byte (17)
+mx.set(0, byte(127))
+for i in 0..<16 do (mx.set(1 + i, byte(-94)))
+def reg = io.BytesMappedRegion(freeze(move(mx)))
+def w = (tensor of (float, 1, 32)).fromMmap(reg, 0L, "mxfp4")
+assert(w.get(0, 0) == 1.0f and w.get(0, 16) == -1.0f)
+assert(w.matmul((tensor of (float, 32)).ones()).get(0) == 0.0f)
+```
+
+## Factories: Q2_K quantized fromMmap and matmul
+
+```skip
+wasm: q2_k mmap format is not supported in Wasm fromMmap
+```
+
+```babble
+def io = import("std/io")
+def q2 = array of byte (84)
+for i in 0..<16 do (q2.set(i, byte(1)))
+for i in 0..<64 do (q2.set(16 + i, byte(0x55)))
+q2.set(81, byte(0x3C))
+def reg = io.BytesMappedRegion(freeze(move(q2)))
+def w = (tensor of (float, 1, 256)).fromMmap(reg, 0L, "q2_k")
+assert(w.get(0, 0) == 1.0f and w.matmul((tensor of (float, 256)).ones()).get(0) == 256.0f)
+```
+
 ## Metadata: shape, isContiguous, and dynamic dim(axis)
 
 ```babble

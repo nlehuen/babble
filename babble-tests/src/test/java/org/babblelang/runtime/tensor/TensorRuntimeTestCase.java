@@ -119,6 +119,47 @@ public class TensorRuntimeTestCase {
                 expectedDot4,
                 QuantizationKernels.dotRowFloat(r4, 0, StorageFormat.Q4_0, 0, x, 0, 32),
                 1e-4f);
+
+        // MXFP4: 1 byte E8M0 scale (e=127 -> 0.5f, so E2M1 values * 1.0) + 16 packed nibbles
+        int[] kvals = {0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12};
+        ByteBuffer mxfp4 = ByteBuffer.allocate(17).order(ByteOrder.LITTLE_ENDIAN);
+        mxfp4.put((byte) 127); // e8m0_to_fp32_half(127) = 0.5f
+        float expectedDotMx = 0.0f;
+        for (int i = 0; i < 16; i++) {
+            int lo = i & 0x0F;
+            int hi = (15 - i) & 0x0F;
+            mxfp4.put((byte) (lo | (hi << 4)));
+            expectedDotMx += (kvals[lo] * 0.5f) * x[i] + (kvals[hi] * 0.5f) * x[i + 16];
+        }
+        MappedRegion rMx = new HeapByteMappedRegion(mxfp4.array());
+        assertEquals(
+                0.0f,
+                QuantizationKernels.readElementAsFloat(rMx, 0, StorageFormat.MXFP4, 0),
+                1e-6f);
+        assertEquals(
+                6.0f,
+                QuantizationKernels.readElementAsFloat(rMx, 0, StorageFormat.MXFP4, 7),
+                1e-6f);
+        assertEquals(
+                -6.0f,
+                QuantizationKernels.readElementAsFloat(rMx, 0, StorageFormat.MXFP4, 16),
+                1e-6f);
+        assertEquals(
+                expectedDotMx,
+                QuantizationKernels.dotRowFloat(rMx, 0, StorageFormat.MXFP4, 0, x, 0, 32),
+                1e-4f);
+        // Denormal E8M0 exponents e=0, e=1 and unaligned fallback
+        assertEquals(Float.intBitsToFloat(0x00200000), QuantizationKernels.e8m0ToFp32Half(0), 0.0f);
+        assertEquals(Float.intBitsToFloat(0x00400000), QuantizationKernels.e8m0ToFp32Half(1), 0.0f);
+        assertEquals(1.0f, QuantizationKernels.e8m0ToFp32Half(128), 0.0f);
+        assertEquals(
+                (kvals[1] * 0.5f) * x[0] + (kvals[2] * 0.5f) * x[1],
+                QuantizationKernels.dotRowFloat(rMx, 0, StorageFormat.MXFP4, 1, x, 0, 2),
+                1e-5f);
+        assertEquals(StorageFormat.MXFP4, StorageFormat.fromGgmlType(39));
+        assertEquals(StorageFormat.MXFP4, StorageFormat.fromName("mxfp4"));
+        assertEquals(StorageFormat.Q2_K, StorageFormat.fromGgmlType(10));
+        assertEquals(StorageFormat.Q2_K, StorageFormat.fromName("q2_k"));
     }
 
     @Test
@@ -128,13 +169,19 @@ public class TensorRuntimeTestCase {
             x[i] = ((i % 13) - 6) * 0.125f;
         }
         for (StorageFormat fmt :
-                new StorageFormat[] {StorageFormat.Q4_K, StorageFormat.Q5_K, StorageFormat.Q6_K}) {
+                new StorageFormat[] {
+                    StorageFormat.Q2_K, StorageFormat.Q4_K, StorageFormat.Q5_K, StorageFormat.Q6_K
+                }) {
             byte[] block = new byte[fmt.blockBytes()];
             ByteBuffer bb = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
             // Set valid small f16 scales at known positions
             if (fmt == StorageFormat.Q6_K) {
                 for (int i = 0; i < 208; i++) block[i] = (byte) ((i * 37 + 11) & 0xFF);
                 bb.putShort(208, Float16.fromFloatBits(0.25f));
+            } else if (fmt == StorageFormat.Q2_K) {
+                for (int i = 0; i < 80; i++) block[i] = (byte) ((i * 31 + 5) & 0xFF);
+                bb.putShort(80, Float16.fromFloatBits(0.25f));
+                bb.putShort(82, Float16.fromFloatBits(0.125f));
             } else {
                 bb.putShort(0, Float16.fromFloatBits(0.25f));
                 bb.putShort(2, Float16.fromFloatBits(0.125f));
@@ -468,9 +515,11 @@ public class TensorRuntimeTestCase {
             StorageFormat.MMAP_BF16,
             StorageFormat.Q4_0,
             StorageFormat.Q8_0,
+            StorageFormat.Q2_K,
             StorageFormat.Q4_K,
             StorageFormat.Q5_K,
-            StorageFormat.Q6_K
+            StorageFormat.Q6_K,
+            StorageFormat.MXFP4
         };
         float[] xArr = new float[k];
         for (int i = 0; i < k; i++) {
@@ -513,6 +562,21 @@ public class TensorRuntimeTestCase {
                 for (int off = 0; off < raw.length; off += bs) {
                     raw[off + 208] = (byte) (dF16 & 0xFF);
                     raw[off + 209] = (byte) ((dF16 >>> 8) & 0xFF);
+                }
+            } else if (fmt == StorageFormat.Q2_K) {
+                int bs = fmt.blockBytes();
+                short dF16 = Float16.fromFloatBits(0.125f);
+                short mF16 = Float16.fromFloatBits(0.0625f);
+                for (int off = 0; off < raw.length; off += bs) {
+                    raw[off + 80] = (byte) (dF16 & 0xFF);
+                    raw[off + 81] = (byte) ((dF16 >>> 8) & 0xFF);
+                    raw[off + 82] = (byte) (mF16 & 0xFF);
+                    raw[off + 83] = (byte) ((mF16 >>> 8) & 0xFF);
+                }
+            } else if (fmt == StorageFormat.MXFP4) {
+                int bs = fmt.blockBytes();
+                for (int off = 0; off < raw.length; off += bs) {
+                    raw[off] = (byte) (125 + ((off / bs) % 5));
                 }
             } else if (fmt == StorageFormat.MMAP_F32) {
                 java.nio.ByteBuffer bb =

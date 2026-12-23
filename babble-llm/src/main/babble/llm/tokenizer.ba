@@ -38,6 +38,16 @@ def isUnicodeLetter = fn (c: char): bool -> (
     isAsciiLetter(c) or (cp >= 192 and cp != 215 and cp != 247)
 )
 
+def isTekkenUpper = fn (c: char): bool -> (
+    def cp = int(c)
+    (c >= 'A' and c <= 'Z') or (cp >= 192 and cp <= 222 and cp != 215) or cp >= 256
+)
+
+def isTekkenLower = fn (c: char): bool -> (
+    def cp = int(c)
+    (c >= 'a' and c <= 'z') or (cp >= 223 and cp <= 255 and cp != 247) or cp >= 256
+)
+
 def isAsciiDigit = fn (c: char): bool -> (
     c >= '0' and c <= '9'
 )
@@ -164,6 +174,96 @@ export def pretokenizeLlama3 = fn (s: string): shared list of string -> (
     freeze(move(out))
 )
 
+# Pure-Babble Tekken / tekken-num3 pre-tokenizer matching Mistral 5 Nano (NemoChonk):
+# upper/lower word splitting with optional non-letter/digit/newline prefix, right-aligned
+# 3-digit grouping (`\p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))`), punctuation with trailing
+# `[\r\n/]*`, and standard whitespace rules.
+export def pretokenizeTekken = fn (s: string, num3Right: bool = true): shared list of string -> (
+    def out = list of string ()
+    def n = s.length()
+    var i = 0
+    while i < n do (
+        def ch = s.charAt(i)
+        if isUnicodeLetter(ch) or
+            (not isNewline(ch) and not isAsciiDigit(ch) and i + 1 < n and isUnicodeLetter(s.charAt(i + 1))) then (
+            var j = if isUnicodeLetter(ch) then (i) else (i + 1)
+            while j < n and isTekkenUpper(s.charAt(j)) do (
+                j = j + 1
+            )
+            while j < n and isTekkenLower(s.charAt(j)) do (
+                j = j + 1
+            )
+            out.add(s.substring(i, j))
+            i = j
+        ) else if isAsciiDigit(ch) then (
+            if num3Right then (
+                var endD = i + 1
+                while endD < n and isAsciiDigit(s.charAt(endD)) do (
+                    endD = endD + 1
+                )
+                def rem = endD - i
+                def take = if rem % 3 == 0 then (3) else (rem % 3)
+                out.add(s.substring(i, i + take))
+                i = i + take
+            ) else (
+                out.add(s.substring(i, i + 1))
+                i = i + 1
+            )
+        ) else if isNewline(ch) then (
+            var j = i + 1
+            while j < n and isNewline(s.charAt(j)) do (
+                j = j + 1
+            )
+            out.add(s.substring(i, j))
+            i = j
+        ) else if isSpaceNoNl(ch) then (
+            if ch == ' ' and i + 1 < n and not isWhitespace(s.charAt(i + 1)) and
+                not isUnicodeLetter(s.charAt(i + 1)) and not isAsciiDigit(s.charAt(i + 1)) then (
+                var j = i + 2
+                while j < n and not isWhitespace(s.charAt(j)) and not isUnicodeLetter(s.charAt(j)) and
+                    not isAsciiDigit(s.charAt(j)) do (
+                    j = j + 1
+                )
+                while j < n and (isNewline(s.charAt(j)) or s.charAt(j) == '/') do (
+                    j = j + 1
+                )
+                out.add(s.substring(i, j))
+                i = j
+            ) else (
+                var j = i + 1
+                while j < n and isSpaceNoNl(s.charAt(j)) do (
+                    j = j + 1
+                )
+                if j < n and isNewline(s.charAt(j)) then (
+                    while j < n and isNewline(s.charAt(j)) do (
+                        j = j + 1
+                    )
+                    out.add(s.substring(i, j))
+                    i = j
+                ) else if j < n and j - i > 1 then (
+                    out.add(s.substring(i, j - 1))
+                    i = j - 1
+                ) else (
+                    out.add(s.substring(i, j))
+                    i = j
+                )
+            )
+        ) else (
+            var j = i + 1
+            while j < n and not isWhitespace(s.charAt(j)) and not isUnicodeLetter(s.charAt(j)) and
+                not isAsciiDigit(s.charAt(j)) do (
+                j = j + 1
+            )
+            while j < n and (isNewline(s.charAt(j)) or s.charAt(j) == '/') do (
+                j = j + 1
+            )
+            out.add(s.substring(i, j))
+            i = j
+        )
+    )
+    freeze(move(out))
+)
+
 def encodeBytesToGpt2 = fn (raw: array of byte, b2u: array of char): shared list of string -> (
     def syms = list of string ()
     for i in 0..<raw.size() do (
@@ -233,9 +333,10 @@ export def StreamDecoder = class (
             piece == "<\uFF5Cend\u2581of\u2581sentence\uFF5C>" then (
             return ""
         )
-        # Control/special tokens like <think> or </think> are emitted verbatim
+        # Control/special tokens like <think>, </think>, [THINK], [/THINK] are emitted verbatim
         def ttype = if id < this.tok.tokenTypes.size() then (this.tok.tokenTypes.get(id)) else (1)
-        if ttype == 3 or ttype == 4 or piece.startsWith("<\uFF5C") or piece == "<think>" or piece == "</think>" then (
+        if ttype == 3 or ttype == 4 or piece.startsWith("<\uFF5C") or piece == "<think>" or piece == "</think>" or
+            piece == "[THINK]" or piece == "[/THINK]" then (
             def flushed = this.flush()
             return flushed + piece
         )
@@ -283,16 +384,21 @@ export def StreamDecoder = class (
     )
 )
 
+export def SpecialBucket = record (
+    items: shared list of string
+)
+
 export def Tokenizer = record (
     vocab: shared list of string,
     scores: shared list of double,
     tokenTypes: shared list of int,
     tokenToId: shared map of (string, int),
     mergeRanks: shared map of (string, int),
-    specialTokens: shared list of string,
+    specialsByPrefix: shared map of (string, SpecialBucket),
     byteToUni: shared array of char,
     uniToByte: shared map of (char, int),
     isGpt2: bool,
+    preTokenizer: string,
     bosId: int,
     eosId: int,
     addBos: bool
@@ -314,7 +420,8 @@ export def Tokenizer = record (
         )
         if this.isGpt2 then (
             def ttype = if id < this.tokenTypes.size() then (this.tokenTypes.get(id)) else (1)
-            if ttype == 3 or ttype == 4 or piece.startsWith("<\uFF5C") or piece == "<think>" or piece == "</think>" then (
+            if ttype == 3 or ttype == 4 or piece.startsWith("<\uFF5C") or piece == "<think>" or
+                piece == "</think>" or piece == "[THINK]" or piece == "[/THINK]" then (
                 return piece
             )
             def out = list of byte ()
@@ -353,10 +460,15 @@ export def Tokenizer = record (
     )
 
     private def matchSpecialAt = fn (s: string, pos: int): string? -> (
-        if s.charAt(pos) != '<' then (return null)
+        if pos + 2 > s.length() then (return null)
+        def c0 = s.charAt(pos)
+        if c0 != '<' and c0 != '[' then (return null)
+        def key = s.substring(pos, pos + 2)
+        def bucket = this.specialsByPrefix.get(key)
+        if bucket == null then (return null)
         var best: string? = null
         var bestLen = 0
-        for sp in this.specialTokens do (
+        for sp in bucket.items do (
             def sl = sp.length()
             if sl > bestLen and pos + sl <= s.length() and s.substring(pos, pos + sl) == sp then (
                 best = sp
@@ -367,7 +479,13 @@ export def Tokenizer = record (
     )
 
     private def encodePlainGpt2 = fn (segment: string, ids: mut list of int): void -> (
-        def chunks = pretokenizeLlama3(segment)
+        def chunks = if this.preTokenizer == "tekken-num3" then (
+            pretokenizeTekken(segment, true)
+        ) else if this.preTokenizer == "tekken" then (
+            pretokenizeTekken(segment, false)
+        ) else (
+            pretokenizeLlama3(segment)
+        )
         for chunk in chunks do (
             def raw = text.encodeUtf8(chunk)
             def initial = encodeBytesToGpt2(raw, this.byteToUni)
@@ -475,20 +593,39 @@ export def fromGguf = fn (meta: gguf.GgufMeta): Tokenizer -> (
     def tokenTypes = meta.vocabTokenTypes
     def merges = meta.vocabMerges
     def modelKind = gguf.metaString(meta, "tokenizer.ggml.model", "")
+    def preTokenizer = gguf.metaString(meta, "tokenizer.ggml.pre", "")
     def isGpt2 = modelKind == "gpt2" or merges.size() > 0
 
     def tokenToId = map of (string, int) ()
-    def specials = list of string ()
+    def specialBuckets = map of (string, mut list of string) ()
+    def specialKeys = list of string ()
     for i in 0..<vocab.size() do (
         def piece = vocab.get(i)
         tokenToId.put(piece, i)
-        if isGpt2 and piece.length() >= 3 and piece.charAt(0) == '<' then (
-            def ttype = if i < tokenTypes.size() then (tokenTypes.get(i)) else (1)
-            if ttype == 3 or ttype == 4 or piece.startsWith("<\uFF5C") or piece.startsWith("<|") or
-                piece == "<think>" or piece == "</think>" then (
-                specials.add(piece)
+        if isGpt2 and piece.length() >= 3 then (
+            def c0 = piece.charAt(0)
+            if c0 == '<' or c0 == '[' then (
+                def ttype = if i < tokenTypes.size() then (tokenTypes.get(i)) else (1)
+                if ttype == 3 or ttype == 4 or piece.startsWith("<\uFF5C") or piece.startsWith("<|") or
+                    piece == "<think>" or piece == "</think>" or piece == "[INST]" or piece == "[/INST]" or
+                    piece == "[THINK]" or piece == "[/THINK]" or piece == "[MODEL_SETTINGS]" or
+                    piece == "[/MODEL_SETTINGS]" or piece == "[SYSTEM_PROMPT]" or
+                    piece == "[/SYSTEM_PROMPT]" then (
+                    def pfx = piece.substring(0, 2)
+                    if not specialBuckets.containsKey(pfx) then (
+                        specialBuckets.put(pfx, list of string ())
+                        specialKeys.add(pfx)
+                    )
+                    specialBuckets.get(pfx)!.add(piece)
+                )
             )
         )
+    )
+    def specialsByPrefix = map of (string, SpecialBucket) ()
+    for k in specialKeys do (
+        def copy = list of string ()
+        for sp in specialBuckets.get(k)! do (copy.add(sp))
+        specialsByPrefix.put(k, SpecialBucket(freeze(move(copy))))
     )
 
     def mergeRanks = map of (string, int) ()
@@ -507,10 +644,11 @@ export def fromGguf = fn (meta: gguf.GgufMeta): Tokenizer -> (
         tokenTypes,
         freeze(move(tokenToId)),
         freeze(move(mergeRanks)),
-        freeze(move(specials)),
+        freeze(move(specialsByPrefix)),
         b2u,
         u2b,
         isGpt2,
+        preTokenizer,
         bosId,
         eosId,
         addBos

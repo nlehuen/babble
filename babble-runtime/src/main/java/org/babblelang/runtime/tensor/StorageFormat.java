@@ -11,9 +11,11 @@ public enum StorageFormat {
     MMAP_BF16(1, 2, 30),
     Q4_0(32, 18, 2),
     Q8_0(32, 34, 8),
+    Q2_K(256, 84, 10),
     Q4_K(256, 144, 12),
     Q5_K(256, 176, 13),
-    Q6_K(256, 210, 14);
+    Q6_K(256, 210, 14),
+    MXFP4(32, 17, 39);
 
     private final int blockElements;
     private final int blockBytes;
@@ -38,7 +40,13 @@ public enum StorageFormat {
     }
 
     public boolean isQuantized() {
-        return this == Q4_0 || this == Q8_0 || this == Q4_K || this == Q5_K || this == Q6_K;
+        return this == Q4_0
+                || this == Q8_0
+                || this == Q2_K
+                || this == Q4_K
+                || this == Q5_K
+                || this == Q6_K
+                || this == MXFP4;
     }
 
     public boolean isMmap() {
@@ -67,10 +75,12 @@ public enum StorageFormat {
             case 1 -> MMAP_F16;
             case 2 -> Q4_0;
             case 8 -> Q8_0;
+            case 10 -> Q2_K;
             case 12 -> Q4_K;
             case 13 -> Q5_K;
             case 14 -> Q6_K;
             case 30 -> MMAP_BF16;
+            case 39 -> MXFP4;
             default ->
                     throw new TensorShapeException(
                             "Unsupported GGML storage format id: " + ggmlType);
@@ -87,9 +97,11 @@ public enum StorageFormat {
             case "BF16", "BFLOAT16", "MMAP_BF16" -> MMAP_BF16;
             case "Q4_0" -> Q4_0;
             case "Q8_0" -> Q8_0;
+            case "Q2_K" -> Q2_K;
             case "Q4_K" -> Q4_K;
             case "Q5_K" -> Q5_K;
             case "Q6_K" -> Q6_K;
+            case "MXFP4" -> MXFP4;
             default -> throw new TensorShapeException("Unknown storage format: " + name);
         };
     }

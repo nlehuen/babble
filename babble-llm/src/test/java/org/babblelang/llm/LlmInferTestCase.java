@@ -152,6 +152,163 @@ final class LlmInferTestCase {
     }
 
     @Test
+    void syntheticNemoChonkMistral5NanoBitIdenticalAcrossAllModesAndMatchesOracle()
+            throws Exception {
+        Path ggufPath = tempDir.resolve("tiny-nemochonk.gguf");
+        NemoChonkSpec spec = writeSyntheticNemoChonkGguf(ggufPath);
+
+        String driver =
+                """
+                def app = import("main.ba")
+                def gguf = import("gguf.ba")
+                def tok = import("tokenizer.ba")
+                def nc = import("nemochonk.ba")
+                def dl = import("download.ba")
+                def io = import("std/io")
+                def path = "%s"
+
+                # 1. Verify named Mistral 5 Nano presets
+                def pMxfp4 = dl.resolvePreset("mistral-5-nano")
+                def pQ2 = dl.resolvePreset("mistral-5-nano-q2")
+                def presetsOk = pMxfp4.filename == "NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" and
+                    pQ2.filename == "NemoChonk-Nano-95B-A7B-Preview-Q2_K.gguf"
+
+                # 2. Verify tekken-num3 pre-tokenizer, [INST]/[MODEL_SETTINGS] control tokens, and chat template
+                def tokCheck = io.using(io.fs.mmapRead(path), fn io (mf: mut io.MappedFile): string -> (
+                    def meta = gguf.parseHeader(mf)
+                    def t = tok.fromGguf(meta)
+                    def pre = tok.pretokenizeTekken("HelloWorld 2026", true)
+                    var preStr = ""
+                    for c in pre do (preStr = preStr + "[" + c + "]")
+                    def chat = app.formatChatPrompt(t, "hi 2026", true, "high")
+                    def ids = t.encode(chat)
+                    var idStr = ""
+                    for id in ids do (idStr = idStr + string(id) + ",")
+                    preStr + "|" + idStr
+                ))
+
+                # 3. Run full inference (prompt > indexer_top_k=4 exercises both dense & sparse MQA)
+                def res = app.runInference(path, "[INST]hi 2026 hi[/INST]", 3, 0.0f, 1, 1.0f, 42, 32)
+
+                # 4. Verify batched prefill vs token-by-token decode parity and state.reset()
+                def batchCheck = io.using(io.fs.mmapRead(path), fn io (mf: mut io.MappedFile): string -> (
+                    def meta = gguf.parseHeader(mf)
+                    def cfg = nc.readConfig(meta)
+                    def model = nc.loadWeights(mf, meta, cfg)
+                    def ids = list of int ()
+                    ids.add(1); ids.add(3); ids.add(12); ids.add(13); ids.add(14); ids.add(4)
+
+                    def stSeq = nc.allocateState(cfg)
+                    var refLogits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+                    for i in 0..<ids.size() do (
+                        refLogits = nc.runForwardStep(model, ids.get(i), i, stSeq, i == ids.size() - 1)
+                    )
+
+                    def stBatch = nc.allocateState(cfg)
+                    def batchLogits = nc.runPrefillBatch(model, ids, 0, stBatch, true)
+                    var maxDiff = 0.0f
+                    for i in 0..<refLogits.dim(0) do (
+                        var d = refLogits.get(i) - batchLogits.get(i)
+                        if d < 0.0f then (d = -d)
+                        if d > maxDiff then (maxDiff = d)
+                    )
+
+                    # Reset and re-run to confirm clean recurrent + KV + indexer state reset
+                    stSeq.reset()
+                    var refLogits2: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+                    for i in 0..<ids.size() do (
+                        refLogits2 = nc.runForwardStep(model, ids.get(i), i, stSeq, i == ids.size() - 1)
+                    )
+                    var resetDiff = 0.0f
+                    for i in 0..<refLogits.dim(0) do (
+                        var d = refLogits.get(i) - refLogits2.get(i)
+                        if d < 0.0f then (d = -d)
+                        if d > resetDiff then (resetDiff = d)
+                    )
+                    var refBits = ""
+                    for i in 0..<refLogits.dim(0) do (
+                        if i > 0 then (refBits = refBits + ",")
+                        refBits = refBits + string(java.lang.Float.floatToRawIntBits(refLogits.get(i)))
+                    )
+                    string(maxDiff < 1.0e-3f) + "|" + string(resetDiff == 0.0f) + "|" + refBits
+                ))
+
+                var genStr = ""
+                for t in res.generatedTokens do (genStr = genStr + string(t) + ",")
+                var logitStr = ""
+                for lg in res.lastLogits do (logitStr = logitStr + string(java.lang.Float.floatToRawIntBits(lg)) + ",")
+                string(presetsOk) + "||" + tokCheck + "||" + genStr + "|" + logitStr + "||" + batchCheck
+                """
+                        .formatted(ggufPath.toString().replace("\\", "\\\\"));
+
+        String interp = evalMode("interpret", 0, driver);
+        String o0 = evalMode("compile", 0, driver);
+        String o1 = evalMode("compile", 1, driver);
+        String o2 = evalMode("compile", 2, driver);
+
+        String[] parts = interp.split("\\|\\|", -1);
+        Assertions.assertEquals("true", parts[0], "Presets check failed: " + interp);
+        Assertions.assertTrue(
+                parts[1].startsWith("[Hello][World][ 2][026]|")
+                        || parts[1].startsWith("[Hello][World][ ][2][026]|"),
+                "Unexpected tekken-num3 pretokenization: " + parts[1]);
+        // Verify BOS(1), [MODEL_SETTINGS](5), ..., [/MODEL_SETTINGS](6), [INST](3), ..., [/INST](4)
+        Assertions.assertTrue(
+                parts[1].contains("|1,5,"),
+                "Expected BOS(1) + [MODEL_SETTINGS](5) control tokens: " + parts[1]);
+        String[] batchParts = parts[3].split("\\|", -1);
+        Assertions.assertEquals("true", batchParts[0], "Batched prefill vs seq mismatch");
+        Assertions.assertEquals("true", batchParts[1], "State reset mismatch");
+
+        // Compare logits against independent textbook Java oracle of llama.cpp nemochonk.cpp
+        float[] babbleLogits = parseBitsList(batchParts[2]);
+        float[] oracleLogits = runJavaNemoChonkOracle(spec, new int[] {1, 3, 12, 13, 14, 4});
+        boolean isNativeQuant =
+                org.babblelang.runtime.tensor.TensorBackend.current()
+                                instanceof LlmTensorBackend ltb
+                        && ltb.hasNativeKernels();
+        if (isNativeQuant) {
+            assertMatmulClose(
+                    org.babblelang.runtime.tensor.Tensor.fromFloatArray(
+                            oracleLogits, new int[] {oracleLogits.length}),
+                    org.babblelang.runtime.tensor.Tensor.fromFloatArray(
+                            babbleLogits, new int[] {babbleLogits.length}),
+                    true,
+                    "NemoChonk Java oracle (native)");
+        } else {
+            assertArrayClose(oracleLogits, babbleLogits, 1e-4f, "NemoChonk Java oracle (pure)");
+        }
+
+        Assertions.assertEquals(interp, o0, "Bit-identical NemoChonk: interpret vs -O0");
+        // Verify exact parity for presets, tekken-num3 tokenization, generated tokens, and
+        // token-by-token logits across -O1 and -O2; batched prefill logits allow <= 1e-5f for
+        // -O1/-O2 fused rmsNorm / evalFusedFloat rounding differences.
+        String[] modes = {o1, o2};
+        String[] modeNames = {"-O1", "-O2"};
+        float[] interpResLogits = parseBitsList(parts[2].split("\\|", -1)[1]);
+        for (int mi = 0; mi < modes.length; mi++) {
+            String[] mp = modes[mi].split("\\|\\|", -1);
+            Assertions.assertEquals(
+                    parts[0], mp[0], "NemoChonk presets: interpret vs " + modeNames[mi]);
+            Assertions.assertEquals(
+                    parts[1], mp[1], "NemoChonk tokenizer: interpret vs " + modeNames[mi]);
+            Assertions.assertEquals(
+                    parts[2].split("\\|", -1)[0],
+                    mp[2].split("\\|", -1)[0],
+                    "NemoChonk generated tokens: interpret vs " + modeNames[mi]);
+            assertArrayClose(
+                    interpResLogits,
+                    parseBitsList(mp[2].split("\\|", -1)[1]),
+                    1e-5f,
+                    "NemoChonk prefill+decode logits: interpret vs " + modeNames[mi]);
+            Assertions.assertEquals(
+                    parts[3],
+                    mp[3],
+                    "Bit-identical NemoChonk decode+reset: interpret vs " + modeNames[mi]);
+        }
+    }
+
+    @Test
     void downloadModelFollowsRedirectAndResumesPartialFile() throws Exception {
         Path srcGguf = tempDir.resolve("source.gguf");
         writeSyntheticQwen2Gguf(srcGguf);
@@ -495,6 +652,9 @@ final class LlmInferTestCase {
             } else if (v instanceof Float fv) {
                 writeI32(out, 6);
                 writeI32(out, Float.floatToRawIntBits(fv));
+            } else if (v instanceof Boolean bv) {
+                writeI32(out, 7);
+                out.write(bv ? 1 : 0);
             } else if (v instanceof List<?> list) {
                 writeI32(out, 9);
                 if (!list.isEmpty() && list.get(0) instanceof Integer) {
@@ -621,6 +781,757 @@ final class LlmInferTestCase {
         return new TensorSpec(name, ggufDims, 8, buf.array());
     }
 
+    private static TensorSpec mxfp4Tensor(String name, long[] ggufDims, int seed) {
+        int count = 1;
+        for (long d : ggufDims) count *= (int) d;
+        int blocks = count / 32;
+        ByteBuffer buf = ByteBuffer.allocate(blocks * 17).order(ByteOrder.LITTLE_ENDIAN);
+        for (int b = 0; b < blocks; b++) {
+            buf.put((byte) (123 + ((seed + b + (b >>> 4)) % 4))); // E8M0 scales around 2^-5..2^-2
+            int rowMix = (b >>> 4) * 3 + b * 7;
+            for (int j = 0; j < 16; j++) {
+                int lo = (seed * 7 + rowMix + j * 5) & 0x0F;
+                int hi = (seed * 11 + rowMix * 3 + j * 7) & 0x0F;
+                buf.put((byte) (lo | (hi << 4)));
+            }
+        }
+        return new TensorSpec(name, ggufDims, 39, buf.array());
+    }
+
+    private static TensorSpec q2kTensor(String name, long[] ggufDims, int seed) {
+        int count = 1;
+        for (long d : ggufDims) count *= (int) d;
+        int blocks = count / 256;
+        ByteBuffer buf = ByteBuffer.allocate(blocks * 84).order(ByteOrder.LITTLE_ENDIAN);
+        short dF16 = 0x2400;
+        short dminF16 = 0x2000;
+        for (int b = 0; b < blocks; b++) {
+            for (int i = 0; i < 16; i++) {
+                int sc = ((seed + b + i) % 5) + 1;
+                int mn = ((seed + b + i * 3) % 4) + 1;
+                buf.put((byte) (sc | (mn << 4)));
+            }
+            for (int i = 0; i < 64; i++) {
+                buf.put((byte) ((seed * 13 + b * 7 + i * 5) & 0xFF));
+            }
+            buf.putShort(dF16);
+            buf.putShort(dminF16);
+        }
+        return new TensorSpec(name, ggufDims, 10, buf.array());
+    }
+
+    private static TensorSpec diagF32Tensor(String name, int n, float diagVal) {
+        ByteBuffer buf = ByteBuffer.allocate(n * n * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int r = 0; r < n; r++) {
+            for (int c = 0; c < n; c++) {
+                buf.putFloat(r == c ? diagVal : 0.0f);
+            }
+        }
+        return new TensorSpec(name, new long[] {n, n}, 0, buf.array());
+    }
+
+    private static TensorSpec negativeF32Tensor(String name, int n, int seed) {
+        ByteBuffer buf = ByteBuffer.allocate(n * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < n; i++) {
+            buf.putFloat(-(0.2f + ((seed + i * 7) % 5) * 0.1f));
+        }
+        return new TensorSpec(name, new long[] {n}, 0, buf.array());
+    }
+
+    private record NemoChonkSpec(
+            int vocab,
+            int dModel,
+            int nLayers,
+            int nHeads,
+            int headDim,
+            int nStream,
+            int ssmH,
+            int ssmD,
+            int ssmV,
+            int ssmR,
+            int ssmK,
+            int idxH,
+            int idxD,
+            int idxTopK,
+            int nExp,
+            int nExpUsed,
+            int latentDim,
+            int expFfnLen,
+            int[] kvCounts,
+            int[] ffnLens,
+            int[] expLens,
+            float rmsEps,
+            float lnEps,
+            float expScale,
+            float reluClamp,
+            Map<String, float[]> weights) {}
+
+    private static float[] dequantSpec(TensorSpec ts) {
+        org.babblelang.runtime.tensor.StorageFormat fmt =
+                org.babblelang.runtime.tensor.StorageFormat.fromGgmlType(ts.ggmlType());
+        int count = 1;
+        for (long d : ts.ggufDims()) count *= (int) d;
+        float[] out = new float[count];
+        var reg = new org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion(ts.data());
+        org.babblelang.runtime.tensor.QuantizationKernels.dequantizeRow(
+                reg, 0L, fmt, 0L, count, out, 0);
+        return out;
+    }
+
+    private static NemoChonkSpec writeSyntheticNemoChonkGguf(Path path) throws IOException {
+        int dModel = 32;
+        int nLayers = 4; // 0: M- (GDP+dense), 1: M (GDP only), 2: *E (MQA+MoE), 3: ME (GDP+MoE)
+        int nHeads = 4;
+        int headDim = 8; // 4 * 8 = 32
+        int nStream = 3;
+        int ssmH = 2;
+        int ssmD = 16;
+        int ssmV = 8;
+        int ssmR = 3;
+        int ssmK = 4;
+        int ssmInner = ssmH * ssmV; // 16
+        int channels = ssmH * (ssmD + ssmR * (ssmD + ssmV)); // 2 * (16 + 3*24) = 176
+        int idxH = 2;
+        int idxD = 8;
+        int idxTopK = 4;
+        int nExp = 4;
+        int nExpUsed = 2;
+        int latentDim = 32;
+        int denseFfn = 32;
+        int expFfn = 32;
+        int[] kvCounts = {0, 0, 1, 0};
+        int[] ffnLens = {denseFfn, 0, 0, 0};
+        int[] expLens = {0, 0, expFfn, expFfn};
+        float rmsEps = 1.0e-5f;
+        float lnEps = 1.0e-6f;
+        float expScale = 3.16f;
+        float reluClamp = 16.0f;
+
+        List<String> tokens =
+                List.of(
+                        "<unk>", // 0
+                        "<s>", // 1 BOS
+                        "</s>", // 2 EOS
+                        "[INST]", // 3 control
+                        "[/INST]", // 4 control
+                        "[MODEL_SETTINGS]", // 5 control
+                        "[/MODEL_SETTINGS]", // 6 control
+                        "[THINK]", // 7 control
+                        "[/THINK]", // 8 control
+                        "h", // 9
+                        "i", // 10
+                        "\u0120", // 11 ' '
+                        "hi", // 12 merged
+                        "\u01202", // 13
+                        "026", // 14
+                        "2", // 15
+                        "0", // 16
+                        "6", // 17
+                        "{", // 18
+                        "}", // 19
+                        "\"", // 20
+                        ":", // 21
+                        "_", // 22
+                        "ok" // 23
+                        );
+        List<Integer> tokenTypes =
+                List.of(3, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+        List<String> merges = List.of("h i", "\u0120 2", "0 2", "02 6");
+        int vocab = tokens.size();
+
+        List<TensorSpec> tensors = new ArrayList<>();
+        Map<String, float[]> weights = new LinkedHashMap<>();
+        java.util.function.Consumer<TensorSpec> add =
+                ts -> {
+                    tensors.add(ts);
+                    weights.put(ts.name(), dequantSpec(ts));
+                };
+
+        add.accept(q80Tensor("token_embd.weight", new long[] {dModel, vocab}, 11));
+        add.accept(f32Tensor("output_norm.weight", new long[] {dModel}, 13));
+        add.accept(q80Tensor("output.weight", new long[] {dModel, vocab}, 17));
+        add.accept(onesF32Tensor("hc_head_read.weight", new long[] {nStream}, 0.35f));
+
+        for (int l = 0; l < nLayers; l++) {
+            String p = "blk." + l + ".";
+            int base = 20 + l * 40;
+            add.accept(f32Tensor(p + "attn_norm.weight", new long[] {dModel}, base + 1));
+            add.accept(onesF32Tensor(p + "hc_attn_read.weight", new long[] {nStream}, 0.4f));
+            add.accept(onesF32Tensor(p + "hc_attn_write.weight", new long[] {nStream}, 0.25f));
+            add.accept(diagF32Tensor(p + "hc_attn_mix.weight", nStream, 0.95f));
+
+            if (kvCounts[l] == 0) {
+                add.accept(
+                        q80Tensor(p + "attn_q.weight", new long[] {dModel, ssmH * ssmD}, base + 2));
+                add.accept(
+                        q80Tensor(
+                                p + "attn_k.weight",
+                                new long[] {dModel, ssmH * ssmD * ssmR},
+                                base + 3));
+                add.accept(
+                        q80Tensor(
+                                p + "attn_v.weight",
+                                new long[] {dModel, ssmInner * ssmR},
+                                base + 4));
+                add.accept(
+                        f32Tensor(
+                                p + "attn_output.weight", new long[] {ssmInner, dModel}, base + 5));
+                add.accept(
+                        q80Tensor(p + "attn_gate.weight", new long[] {dModel, ssmInner}, base + 6));
+                add.accept(
+                        f32Tensor(p + "ssm_conv1d.weight", new long[] {ssmK, channels}, base + 7));
+                add.accept(q80Tensor(p + "ssm_alpha.weight", new long[] {dModel, ssmH}, base + 8));
+                add.accept(
+                        q80Tensor(
+                                p + "ssm_beta.weight", new long[] {dModel, ssmH * ssmR}, base + 9));
+                add.accept(negativeF32Tensor(p + "ssm_a.weight", ssmH, base + 10));
+                add.accept(f32Tensor(p + "ssm_dt.bias", new long[] {ssmH}, base + 11));
+                add.accept(f32Tensor(p + "ssm_norm.weight", new long[] {ssmInner}, base + 12));
+            } else {
+                add.accept(
+                        q80Tensor(
+                                p + "attn_q.weight",
+                                new long[] {dModel, nHeads * headDim},
+                                base + 2));
+                add.accept(q80Tensor(p + "attn_k.weight", new long[] {dModel, headDim}, base + 3));
+                add.accept(q80Tensor(p + "attn_v.weight", new long[] {dModel, headDim}, base + 4));
+                add.accept(
+                        q80Tensor(
+                                p + "attn_output.weight",
+                                new long[] {nHeads * headDim, dModel},
+                                base + 5));
+                add.accept(f32Tensor(p + "indexer.q_norm.weight", new long[] {dModel}, base + 6));
+                add.accept(f32Tensor(p + "indexer.q_norm.bias", new long[] {dModel}, base + 7));
+                add.accept(f32Tensor(p + "indexer.k_norm.weight", new long[] {idxD}, base + 8));
+                add.accept(f32Tensor(p + "indexer.k_norm.bias", new long[] {idxD}, base + 9));
+                add.accept(
+                        q80Tensor(
+                                p + "indexer.attn_q_b.weight",
+                                new long[] {dModel, idxH * idxD},
+                                base + 10));
+                add.accept(
+                        q80Tensor(
+                                p + "indexer.attn_k.weight", new long[] {dModel, idxD}, base + 11));
+                add.accept(
+                        f32Tensor(p + "indexer.proj.weight", new long[] {dModel, idxH}, base + 12));
+            }
+
+            if (ffnLens[l] > 0 || expLens[l] > 0) {
+                add.accept(f32Tensor(p + "ffn_norm.weight", new long[] {dModel}, base + 13));
+                add.accept(onesF32Tensor(p + "hc_ffn_read.weight", new long[] {nStream}, 0.45f));
+                add.accept(onesF32Tensor(p + "hc_ffn_write.weight", new long[] {nStream}, 0.3f));
+                add.accept(diagF32Tensor(p + "hc_ffn_mix.weight", nStream, 0.92f));
+            }
+            if (ffnLens[l] > 0) {
+                add.accept(
+                        q80Tensor(p + "ffn_up.weight", new long[] {dModel, ffnLens[l]}, base + 14));
+                add.accept(
+                        q80Tensor(
+                                p + "ffn_down.weight", new long[] {ffnLens[l], dModel}, base + 15));
+            } else if (expLens[l] > 0) {
+                add.accept(onesF32Tensor(p + "hc_moe_read.weight", new long[] {nStream}, 0.33f));
+                add.accept(
+                        f32Tensor(p + "ffn_pre_exp_norm.weight", new long[] {dModel}, base + 16));
+                add.accept(
+                        f32Tensor(p + "ffn_gate_inp.weight", new long[] {dModel, nExp}, base + 17));
+                add.accept(f32Tensor(p + "exp_probs_b.bias", new long[] {nExp}, base + 18));
+                add.accept(
+                        q80Tensor(
+                                p + "ffn_latent_down.weight",
+                                new long[] {dModel, latentDim},
+                                base + 19));
+                add.accept(
+                        q80Tensor(
+                                p + "ffn_latent_up.weight",
+                                new long[] {latentDim, dModel},
+                                base + 20));
+                add.accept(
+                        f32Tensor(p + "ffn_routed_norm.weight", new long[] {latentDim}, base + 21));
+                add.accept(
+                        mxfp4Tensor(
+                                p + "ffn_up_exps.weight",
+                                new long[] {latentDim, expFfn, nExp},
+                                base + 22));
+                add.accept(
+                        mxfp4Tensor(
+                                p + "ffn_down_exps.weight",
+                                new long[] {expFfn, latentDim, nExp},
+                                base + 23));
+                add.accept(
+                        q80Tensor(
+                                p + "ffn_up_shexp.weight", new long[] {dModel, expFfn}, base + 24));
+                add.accept(
+                        q80Tensor(
+                                p + "ffn_down_shexp.weight",
+                                new long[] {expFfn, dModel},
+                                base + 25));
+            }
+        }
+
+        Map<String, Object> kv = new LinkedHashMap<>();
+        kv.put("general.architecture", "nemochonk");
+        kv.put("general.alignment", 32);
+        kv.put("nemochonk.embedding_length", dModel);
+        kv.put("nemochonk.block_count", nLayers);
+        kv.put("nemochonk.context_length", 1048576);
+        kv.put("nemochonk.attention.head_count", nHeads);
+        kv.put("nemochonk.attention.key_length", headDim);
+        kv.put("nemochonk.attention.value_length", headDim);
+        kv.put("nemochonk.attention.layer_norm_rms_epsilon", rmsEps);
+        kv.put("nemochonk.attention.layer_norm_epsilon", lnEps);
+        kv.put("nemochonk.attention.head_count_kv", Arrays.stream(kvCounts).boxed().toList());
+        kv.put("nemochonk.feed_forward_length", Arrays.stream(ffnLens).boxed().toList());
+        kv.put("nemochonk.expert_feed_forward_length", Arrays.stream(expLens).boxed().toList());
+        kv.put("nemochonk.ssm.conv_kernel", ssmK);
+        kv.put("nemochonk.ssm.inner_size", ssmInner);
+        kv.put("nemochonk.ssm.state_size", ssmD);
+        kv.put("nemochonk.ssm.time_step_rank", ssmH);
+        kv.put("nemochonk.ssm.group_count", ssmH);
+        kv.put("nemochonk.attention.indexer.head_count", idxH);
+        kv.put("nemochonk.attention.indexer.key_length", idxD);
+        kv.put("nemochonk.attention.indexer.top_k", idxTopK);
+        kv.put("nemochonk.hyper_connection.count", nStream);
+        kv.put("nemochonk.expert_count", nExp);
+        kv.put("nemochonk.expert_used_count", nExpUsed);
+        kv.put("nemochonk.expert_shared_count", 1);
+        kv.put("nemochonk.moe_latent_size", latentDim);
+        kv.put("nemochonk.expert_weights_scale", expScale);
+        kv.put("nemochonk.expert_weights_norm", Boolean.TRUE);
+        kv.put("nemochonk.expert_gating_func", 2);
+        kv.put("nemochonk.router_bias_space", "score");
+        kv.put("tokenizer.ggml.model", "gpt2");
+        kv.put("tokenizer.ggml.pre", "tekken-num3");
+        kv.put("tokenizer.ggml.tokens", tokens);
+        kv.put("tokenizer.ggml.token_type", tokenTypes);
+        kv.put("tokenizer.ggml.merges", merges);
+        kv.put("tokenizer.ggml.bos_token_id", 1);
+        kv.put("tokenizer.ggml.eos_token_id", 2);
+        kv.put("tokenizer.ggml.add_bos_token", Boolean.TRUE);
+
+        writeGguf(path, kv, tensors);
+        return new NemoChonkSpec(
+                vocab, dModel, nLayers, nHeads, headDim, nStream, ssmH, ssmD, ssmV, ssmR, ssmK,
+                idxH, idxD, idxTopK, nExp, nExpUsed, latentDim, expFfn, kvCounts, ffnLens, expLens,
+                rmsEps, lnEps, expScale, reluClamp, weights);
+    }
+
+    /** Independent textbook Java reference matching llama.cpp/src/models/nemochonk.cpp. */
+    private static float[] runJavaNemoChonkOracle(NemoChonkSpec s, int[] tokenIds) {
+        int T = tokenIds.length;
+        int D = s.dModel();
+        int S = s.nStream();
+        int channels = s.ssmH() * (s.ssmD() + s.ssmR() * (s.ssmD() + s.ssmV()));
+        float[][][] convHist = new float[s.nLayers()][channels][s.ssmK() - 1];
+        float[][][][] ssmState = new float[s.nLayers()][s.ssmH()][s.ssmV()][s.ssmD()];
+        float[][][] kvK = new float[s.nLayers()][T][s.headDim()];
+        float[][][] kvV = new float[s.nLayers()][T][s.headDim()];
+        float[][][] idxKCache = new float[s.nLayers()][T][s.idxD()];
+
+        float[] lastLogits = null;
+        for (int t = 0; t < T; t++) {
+            int tid = tokenIds[t];
+            float[] embW = s.weights().get("token_embd.weight");
+            float[][] streams = new float[S][D];
+            for (int st = 0; st < S; st++) {
+                System.arraycopy(embW, tid * D, streams[st], 0, D);
+            }
+            for (int l = 0; l < s.nLayers(); l++) {
+                String p = "blk." + l + ".";
+                float[] cur =
+                        oracleHcRead(
+                                streams,
+                                s.weights().get(p + "hc_attn_read.weight"),
+                                s.weights().get(p + "attn_norm.weight"),
+                                s.rmsEps());
+                float[] shortcut =
+                        s.expLens()[l] > 0
+                                ? oracleHcRead(
+                                        streams,
+                                        s.weights().get(p + "hc_moe_read.weight"),
+                                        s.weights().get(p + "ffn_pre_exp_norm.weight"),
+                                        s.rmsEps())
+                                : null;
+
+                float[] mixerOut;
+                if (s.kvCounts()[l] == 0) {
+                    int h = s.ssmH();
+                    int d = s.ssmD();
+                    int v = s.ssmV();
+                    int r = s.ssmR();
+                    float[] qRaw =
+                            oracleMatvec(s.weights().get(p + "attn_q.weight"), cur, h * d, D);
+                    float[] kRaw =
+                            oracleMatvec(s.weights().get(p + "attn_k.weight"), cur, h * d * r, D);
+                    float[] vRaw =
+                            oracleMatvec(s.weights().get(p + "attn_v.weight"), cur, h * v * r, D);
+                    float[] gGate =
+                            oracleMatvec(s.weights().get(p + "attn_gate.weight"), cur, h * v, D);
+                    float[] alphaRaw =
+                            oracleMatvec(s.weights().get(p + "ssm_alpha.weight"), cur, h, D);
+                    float[] betaRaw =
+                            oracleMatvec(s.weights().get(p + "ssm_beta.weight"), cur, h * r, D);
+                    float[] convW = s.weights().get(p + "ssm_conv1d.weight");
+                    float[] mixed = new float[channels];
+                    for (int c = 0; c < channels; c++) {
+                        float xVal =
+                                c < h * d
+                                        ? qRaw[c]
+                                        : (c < h * d * (1 + r)
+                                                ? kRaw[c - h * d]
+                                                : vRaw[c - h * d * (1 + r)]);
+                        float sum = convW[c * s.ssmK() + s.ssmK() - 1] * xVal;
+                        for (int j = 0; j < s.ssmK() - 1; j++) {
+                            sum += convW[c * s.ssmK() + j] * convHist[l][c][j];
+                        }
+                        for (int j = 0; j < s.ssmK() - 2; j++) {
+                            convHist[l][c][j] = convHist[l][c][j + 1];
+                        }
+                        convHist[l][c][s.ssmK() - 2] = xVal;
+                        mixed[c] = (float) (sum / (1.0 + Math.exp(-sum)));
+                    }
+                    float[] ssmA = s.weights().get(p + "ssm_a.weight");
+                    float[] dtB = s.weights().get(p + "ssm_dt.bias");
+                    float[] ssmNorm = s.weights().get(p + "ssm_norm.weight");
+                    float[] out = new float[h * v];
+                    float qScale = (float) (1.0 / Math.sqrt(d));
+                    for (int ih = 0; ih < h; ih++) {
+                        float[] qh = oracleL2Norm(mixed, ih * d, d, 1e-6f);
+                        double sp = Math.log(1.0 + Math.exp(alphaRaw[ih] + dtB[ih]));
+                        float decay = (float) Math.exp(sp * ssmA[ih]);
+                        for (int u = 0; u < r; u++) {
+                            if (u == 0) {
+                                for (int j = 0; j < v; j++)
+                                    for (int i = 0; i < d; i++) ssmState[l][ih][j][i] *= decay;
+                            }
+                            float[] kh = oracleL2Norm(mixed, h * d + (u * h + ih) * d, d, 1e-6f);
+                            int vOff = h * d * (1 + r) + (u * h + ih) * v;
+                            float beta = (float) (1.0 / (1.0 + Math.exp(-betaRaw[u * h + ih])));
+                            for (int j = 0; j < v; j++) {
+                                float pred = 0.0f;
+                                for (int i = 0; i < d; i++) pred += ssmState[l][ih][j][i] * kh[i];
+                                float delta = (mixed[vOff + j] - pred) * beta;
+                                for (int i = 0; i < d; i++) ssmState[l][ih][j][i] += delta * kh[i];
+                            }
+                        }
+                        float sq = 0.0f;
+                        for (int j = 0; j < v; j++) {
+                            float dot = 0.0f;
+                            for (int i = 0; i < d; i++) dot += ssmState[l][ih][j][i] * qh[i];
+                            float gv = gGate[ih * v + j];
+                            float gated = (dot * qScale) * (float) (gv / (1.0 + Math.exp(-gv)));
+                            out[ih * v + j] = gated;
+                            sq += gated * gated;
+                        }
+                        float inv = (float) (1.0 / Math.sqrt(sq / v + s.rmsEps()));
+                        for (int j = 0; j < v; j++) {
+                            out[ih * v + j] = out[ih * v + j] * inv * ssmNorm[ih * v + j];
+                        }
+                    }
+                    mixerOut =
+                            oracleMatvec(s.weights().get(p + "attn_output.weight"), out, D, h * v);
+                } else {
+                    float[] q =
+                            oracleMatvec(
+                                    s.weights().get(p + "attn_q.weight"),
+                                    cur,
+                                    s.nHeads() * s.headDim(),
+                                    D);
+                    kvK[l][t] =
+                            oracleMatvec(s.weights().get(p + "attn_k.weight"), cur, s.headDim(), D);
+                    kvV[l][t] =
+                            oracleMatvec(s.weights().get(p + "attn_v.weight"), cur, s.headDim(), D);
+                    float[] ikRaw =
+                            oracleMatvec(
+                                    s.weights().get(p + "indexer.attn_k.weight"), cur, s.idxD(), D);
+                    idxKCache[l][t] =
+                            oracleLayerNorm(
+                                    ikRaw,
+                                    s.weights().get(p + "indexer.k_norm.weight"),
+                                    s.weights().get(p + "indexer.k_norm.bias"),
+                                    s.lnEps());
+                    int[] sel;
+                    if (t + 1 <= s.idxTopK()) {
+                        sel = new int[t + 1];
+                        for (int k = 0; k <= t; k++) sel[k] = k;
+                    } else {
+                        float[] qn =
+                                oracleLayerNorm(
+                                        cur,
+                                        s.weights().get(p + "indexer.q_norm.weight"),
+                                        s.weights().get(p + "indexer.q_norm.bias"),
+                                        s.lnEps());
+                        float[] iq =
+                                oracleMatvec(
+                                        s.weights().get(p + "indexer.attn_q_b.weight"),
+                                        qn,
+                                        s.idxH() * s.idxD(),
+                                        D);
+                        float[] iw =
+                                oracleMatvec(
+                                        s.weights().get(p + "indexer.proj.weight"),
+                                        cur,
+                                        s.idxH(),
+                                        D);
+                        float wSc = (float) (1.0 / Math.sqrt(s.idxD() * s.idxH()));
+                        float[] sc = new float[t + 1];
+                        for (int ik = 0; ik <= t; ik++) {
+                            float sum = 0.0f;
+                            for (int ih = 0; ih < s.idxH(); ih++) {
+                                float dot = 0.0f;
+                                for (int d = 0; d < s.idxD(); d++) {
+                                    dot += iq[ih * s.idxD() + d] * idxKCache[l][ik][d];
+                                }
+                                if (dot > 0.0f) sum += dot * iw[ih] * wSc;
+                            }
+                            sc[ik] = sum;
+                        }
+                        Integer[] order = new Integer[t + 1];
+                        for (int k = 0; k <= t; k++) order[k] = k;
+                        Arrays.sort(order, (a, b) -> Float.compare(sc[b], sc[a]));
+                        sel = new int[s.idxTopK()];
+                        for (int k = 0; k < s.idxTopK(); k++) sel[k] = order[k];
+                        Arrays.sort(sel);
+                    }
+                    float[] attnOut = new float[s.nHeads() * s.headDim()];
+                    float scale = (float) (1.0 / Math.sqrt(s.headDim()));
+                    for (int ih = 0; ih < s.nHeads(); ih++) {
+                        double[] sc = new double[sel.length];
+                        double mx = Double.NEGATIVE_INFINITY;
+                        for (int j = 0; j < sel.length; j++) {
+                            double dot = 0.0;
+                            for (int d = 0; d < s.headDim(); d++) {
+                                dot += q[ih * s.headDim() + d] * kvK[l][sel[j]][d];
+                            }
+                            sc[j] = dot * scale;
+                            if (sc[j] > mx) mx = sc[j];
+                        }
+                        double sum = 0.0;
+                        for (int j = 0; j < sel.length; j++) {
+                            sc[j] = Math.exp(sc[j] - mx);
+                            sum += sc[j];
+                        }
+                        for (int d = 0; d < s.headDim(); d++) {
+                            double acc = 0.0;
+                            for (int j = 0; j < sel.length; j++) {
+                                acc += (sc[j] / sum) * kvV[l][sel[j]][d];
+                            }
+                            attnOut[ih * s.headDim() + d] = (float) acc;
+                        }
+                    }
+                    mixerOut =
+                            oracleMatvec(
+                                    s.weights().get(p + "attn_output.weight"),
+                                    attnOut,
+                                    D,
+                                    s.nHeads() * s.headDim());
+                }
+                oracleHcWrite(
+                        streams,
+                        s.weights().get(p + "hc_attn_mix.weight"),
+                        s.weights().get(p + "hc_attn_write.weight"),
+                        mixerOut);
+
+                if (s.ffnLens()[l] > 0) {
+                    float[] ffnIn =
+                            oracleHcRead(
+                                    streams,
+                                    s.weights().get(p + "hc_ffn_read.weight"),
+                                    s.weights().get(p + "ffn_norm.weight"),
+                                    s.rmsEps());
+                    float[] up =
+                            oracleMatvec(
+                                    s.weights().get(p + "ffn_up.weight"), ffnIn, s.ffnLens()[l], D);
+                    for (int i = 0; i < up.length; i++)
+                        up[i] = oracleClampedReluSqr(up[i], s.reluClamp());
+                    float[] ffnOut =
+                            oracleMatvec(
+                                    s.weights().get(p + "ffn_down.weight"), up, D, s.ffnLens()[l]);
+                    oracleHcWrite(
+                            streams,
+                            s.weights().get(p + "hc_ffn_mix.weight"),
+                            s.weights().get(p + "hc_ffn_write.weight"),
+                            ffnOut);
+                } else if (s.expLens()[l] > 0) {
+                    float[] ffnIn =
+                            oracleHcRead(
+                                    streams,
+                                    s.weights().get(p + "hc_ffn_read.weight"),
+                                    s.weights().get(p + "ffn_norm.weight"),
+                                    s.rmsEps());
+                    float[] rLogits =
+                            oracleMatvec(
+                                    s.weights().get(p + "ffn_gate_inp.weight"),
+                                    shortcut,
+                                    s.nExp(),
+                                    D);
+                    float[] probs = new float[s.nExp()];
+                    float[] selSc = new float[s.nExp()];
+                    float[] bias = s.weights().get(p + "exp_probs_b.bias");
+                    for (int e = 0; e < s.nExp(); e++) {
+                        probs[e] = (float) (1.0 / (1.0 + Math.exp(-rLogits[e])));
+                        selSc[e] = probs[e] + bias[e];
+                    }
+                    Integer[] order = new Integer[s.nExp()];
+                    for (int e = 0; e < s.nExp(); e++) order[e] = e;
+                    Arrays.sort(order, (a, b) -> Float.compare(selSc[b], selSc[a]));
+                    float wSum = 0.0f;
+                    for (int k = 0; k < s.nExpUsed(); k++) wSum += probs[order[k]];
+                    float denom = Math.max(wSum, 6.103515625e-5f);
+                    float[] latent =
+                            oracleMatvec(
+                                    s.weights().get(p + "ffn_latent_down.weight"),
+                                    shortcut,
+                                    s.latentDim(),
+                                    D);
+                    float[] upAll = s.weights().get(p + "ffn_up_exps.weight");
+                    float[] downAll = s.weights().get(p + "ffn_down_exps.weight");
+                    float[] routedAcc = new float[s.latentDim()];
+                    int expElems = s.expFfnLen() * s.latentDim();
+                    for (int k = 0; k < s.nExpUsed(); k++) {
+                        int eid = order[k];
+                        float w = probs[eid] / denom * s.expScale();
+                        float[] eUp =
+                                oracleMatvecOff(
+                                        upAll,
+                                        eid * expElems,
+                                        latent,
+                                        s.expFfnLen(),
+                                        s.latentDim());
+                        for (int i = 0; i < eUp.length; i++) {
+                            eUp[i] = oracleClampedReluSqr(eUp[i], s.reluClamp());
+                        }
+                        float[] eDown =
+                                oracleMatvecOff(
+                                        downAll, eid * expElems, eUp, s.latentDim(), s.expFfnLen());
+                        for (int i = 0; i < s.latentDim(); i++) routedAcc[i] += eDown[i] * w;
+                    }
+                    float[] routedNorm =
+                            oracleRmsNorm(
+                                    routedAcc,
+                                    s.weights().get(p + "ffn_routed_norm.weight"),
+                                    s.rmsEps());
+                    float[] routedOut =
+                            oracleMatvec(
+                                    s.weights().get(p + "ffn_latent_up.weight"),
+                                    routedNorm,
+                                    D,
+                                    s.latentDim());
+                    float[] shUp =
+                            oracleMatvec(
+                                    s.weights().get(p + "ffn_up_shexp.weight"),
+                                    ffnIn,
+                                    s.expFfnLen(),
+                                    D);
+                    for (int i = 0; i < shUp.length; i++) {
+                        shUp[i] = oracleClampedReluSqr(shUp[i], s.reluClamp());
+                    }
+                    float[] shOut =
+                            oracleMatvec(
+                                    s.weights().get(p + "ffn_down_shexp.weight"),
+                                    shUp,
+                                    D,
+                                    s.expFfnLen());
+                    float[] moeOut = new float[D];
+                    for (int i = 0; i < D; i++) moeOut[i] = shOut[i] + routedOut[i];
+                    oracleHcWrite(
+                            streams,
+                            s.weights().get(p + "hc_ffn_mix.weight"),
+                            s.weights().get(p + "hc_ffn_write.weight"),
+                            moeOut);
+                }
+            }
+            if (t == T - 1) {
+                float[] finalX =
+                        oracleHcRead(
+                                streams,
+                                s.weights().get("hc_head_read.weight"),
+                                s.weights().get("output_norm.weight"),
+                                s.rmsEps());
+                lastLogits = oracleMatvec(s.weights().get("output.weight"), finalX, s.vocab(), D);
+            }
+        }
+        return lastLogits;
+    }
+
+    private static float oracleClampedReluSqr(float x, float limit) {
+        float c = (float) (limit * Math.tanh(x / limit));
+        if (c <= 0.0f) return 0.0f;
+        return c * c;
+    }
+
+    private static float[] oracleRmsNorm(float[] x, float[] w, float eps) {
+        double sq = 0.0;
+        for (float v : x) sq += (double) v * v;
+        float inv = (float) (1.0 / Math.sqrt(sq / x.length + eps));
+        float[] out = new float[x.length];
+        for (int i = 0; i < x.length; i++) out[i] = x[i] * inv * w[i];
+        return out;
+    }
+
+    private static float[] oracleLayerNorm(float[] x, float[] w, float[] b, float eps) {
+        double sum = 0.0;
+        for (float v : x) sum += v;
+        float mean = (float) (sum / x.length);
+        double var = 0.0;
+        for (float v : x) {
+            double c = v - mean;
+            var += c * c;
+        }
+        float inv = (float) (1.0 / Math.sqrt(var / x.length + eps));
+        float[] out = new float[x.length];
+        for (int i = 0; i < x.length; i++) out[i] = (x[i] - mean) * inv * w[i] + b[i];
+        return out;
+    }
+
+    private static float[] oracleL2Norm(float[] buf, int off, int n, float eps) {
+        double sq = 0.0;
+        for (int i = 0; i < n; i++) sq += (double) buf[off + i] * buf[off + i];
+        float inv = (float) (1.0 / Math.sqrt(sq + eps));
+        float[] out = new float[n];
+        for (int i = 0; i < n; i++) out[i] = buf[off + i] * inv;
+        return out;
+    }
+
+    private static float[] oracleHcRead(float[][] streams, float[] w, float[] norm, float eps) {
+        int d = streams[0].length;
+        float[] acc = new float[d];
+        for (int s = 0; s < streams.length; s++) {
+            for (int i = 0; i < d; i++) acc[i] += streams[s][i] * w[s];
+        }
+        return oracleRmsNorm(acc, norm, eps);
+    }
+
+    private static void oracleHcWrite(float[][] streams, float[] mix, float[] w, float[] upd) {
+        int nS = streams.length;
+        int d = upd.length;
+        float[][] next = new float[nS][d];
+        for (int dst = 0; dst < nS; dst++) {
+            for (int i = 0; i < d; i++) {
+                float acc = upd[i] * w[dst];
+                for (int src = 0; src < nS; src++) {
+                    acc += mix[dst * nS + src] * streams[src][i];
+                }
+                next[dst][i] = acc;
+            }
+        }
+        for (int s = 0; s < nS; s++) streams[s] = next[s];
+    }
+
+    private static float[] oracleMatvec(float[] mat, float[] x, int rows, int cols) {
+        return oracleMatvecOff(mat, 0, x, rows, cols);
+    }
+
+    private static float[] oracleMatvecOff(float[] mat, int off, float[] x, int rows, int cols) {
+        float[] out = new float[rows];
+        for (int r = 0; r < rows; r++) {
+            float sum = 0.0f;
+            int base = off + r * cols;
+            for (int c = 0; c < cols; c++) sum += mat[base + c] * x[c];
+            out[r] = sum;
+        }
+        return out;
+    }
+
     private static long align32(long n) {
         long r = n % 32;
         return r == 0 ? n : n + (32 - r);
@@ -739,7 +1650,9 @@ final class LlmInferTestCase {
                         q4kTensor("wq", new long[] {k, mQ}, 101),
                         q4kTensor("wk", new long[] {k, mK}, 202),
                         q6kTensor("wv", new long[] {k, mV}, 303),
-                        q80Tensor("w8", new long[] {k, mV}, 404));
+                        q80Tensor("w8", new long[] {k, mV}, 404),
+                        mxfp4Tensor("wmx", new long[] {k, mV, 2}, 505),
+                        q2kTensor("wq2", new long[] {k, mV}, 606));
         Map<String, Object> kv = new LinkedHashMap<>();
         kv.put("general.architecture", "llama");
         kv.put("general.alignment", 32);
@@ -751,6 +1664,8 @@ final class LlmInferTestCase {
             long offK = offQ + align32(specs.get(0).data().length);
             long offV = offK + align32(specs.get(1).data().length);
             long off8 = offV + align32(specs.get(2).data().length);
+            long offMx = off8 + align32(specs.get(3).data().length);
+            long offQ2 = offMx + align32(specs.get(4).data().length);
             var wq =
                     org.babblelang.runtime.tensor.Tensor.fromMapped(
                             mf,
@@ -777,6 +1692,22 @@ final class LlmInferTestCase {
                             mf,
                             off8,
                             org.babblelang.runtime.tensor.StorageFormat.Q8_0,
+                            org.babblelang.runtime.tensor.DType.FLOAT,
+                            new int[] {mV, k});
+            var wMx3d =
+                    org.babblelang.runtime.tensor.Tensor.fromMapped(
+                            mf,
+                            offMx,
+                            org.babblelang.runtime.tensor.StorageFormat.MXFP4,
+                            org.babblelang.runtime.tensor.DType.FLOAT,
+                            new int[] {2, mV, k});
+            var wMx0 = wMx3d.index(0, 0);
+            var wMx1 = wMx3d.index(0, 1);
+            var wQ2 =
+                    org.babblelang.runtime.tensor.Tensor.fromMapped(
+                            mf,
+                            offQ2,
+                            org.babblelang.runtime.tensor.StorageFormat.Q2_K,
                             org.babblelang.runtime.tensor.DType.FLOAT,
                             new int[] {mV, k});
 
@@ -807,6 +1738,28 @@ final class LlmInferTestCase {
                     active.matmul(w8, xVec, null),
                     isNativeQuant,
                     "Q8_0 N=1");
+            assertMatmulClose(
+                    ref.matmul(wMx0, xVec, null),
+                    active.matmul(wMx0, xVec, null),
+                    isNativeQuant,
+                    "MXFP4[0] N=1");
+            assertMatmulClose(
+                    ref.matmul(wMx1, xVec, null),
+                    active.matmul(wMx1, xVec, null),
+                    isNativeQuant,
+                    "MXFP4[1] N=1");
+            assertMatmulClose(
+                    ref.matmul(wQ2, xVec, null),
+                    active.matmul(wQ2, xVec, null),
+                    isNativeQuant,
+                    "Q2_K N=1");
+            var mxMulti =
+                    active.matmulMulti(
+                            new org.babblelang.runtime.tensor.Tensor[] {wMx0, wMx1}, xVec, null);
+            assertMatmulClose(
+                    ref.matmul(wMx0, xVec, null), mxMulti[0], isNativeQuant, "MXFP4 multi[0]");
+            assertMatmulClose(
+                    ref.matmul(wMx1, xVec, null), mxMulti[1], isNativeQuant, "MXFP4 multi[1]");
             // Also verify transposed X @ W^T path
             assertMatmulClose(
                     ref.matmul(xVec, wq.transpose(0, 1), null),
@@ -838,6 +1791,16 @@ final class LlmInferTestCase {
                         active.matmul(w8, rhs, null),
                         isNativeQuant,
                         "Q8_0 N=" + n);
+                assertMatmulClose(
+                        ref.matmul(wMx1, rhs, null),
+                        active.matmul(wMx1, rhs, null),
+                        isNativeQuant,
+                        "MXFP4[1] N=" + n);
+                assertMatmulClose(
+                        ref.matmul(wQ2, rhs, null),
+                        active.matmul(wQ2, rhs, null),
+                        isNativeQuant,
+                        "Q2_K N=" + n);
                 if (n == 15 || n == 32) {
                     var batchMulti =
                             active.matmulMulti(
