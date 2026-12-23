@@ -269,3 +269,34 @@ assert((2L..9L).start() == 2L and (2L..9L).end() == 9L)
 assert(('b'..'f').start() == 'b' and ('b'..'f').end() == 'f')
 assert((1.5..3.5).start() == 1.5 and (1.5..3.5).end() == 3.5)
 ```
+
+## Binary op with impure left and throwing right preserves left side effect
+
+```babble
+# skip interpreter-lean: unsupported: 'throw'
+def Boom = record ()
+var side = 0
+def bump = fn io (): int -> (side += 1; side)
+def r = try (bump() + (throw Boom())) catch _ (side)
+assert(r == 1)
+```
+
+## Constant folding of char relational and inequality comparisons
+
+```babble
+# skip interpreter-lean: unsupported: char literal
+assert(('a' < 'b') and not ('b' < 'a') and ('a' != 'b') and not ('a' != 'a'))
+assert(('b' > 'a') and not ('a' > 'b'))
+```
+
+## Constant folding of stepped char and mixed float range matches
+
+```babble
+# skip interpreter-lean: unsupported: 'match'
+def m1 = match 'c' case ('a'..'g').step(2) then (1) else (0)
+def m2 = match 'b' case ('a'..'g').step(2) then (1) else (0)
+def m3 = match 2 case 1.0..3.0 then (1) else (0)
+def m4 = match 2 case 1..3.0 then (1) else (0)
+def m5 = try (match 2 case (1..5).step(0) then (1) else (0)) catch _ (-1)
+assert(m1 == 1 and m2 == 0 and m3 == 1 and m4 == 1 and m5 == -1)
+```

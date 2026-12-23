@@ -397,6 +397,30 @@ println(fm(db), "|", fm(da), "|", bm(array.of(1.0f, 3.0f).asSlice()), "|", ufn()
 1|-1|1|4294967295|[20, 30]|[30, 40]
 ```
 
+## Bound array.mismatch across integral primitive array kinds
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+# skip wasm: not portable: bound core method value
+def mb = array.of(byte(1), byte(2)).mismatch
+def ms = array.of(short(1), short(2)).mismatch
+def mi = array.of(1, 2).mismatch
+def ml = array.of(1L, 2L).mismatch
+assert(mb(array.of(byte(1), byte(3))) == 1 and ms(array.of(short(1), short(3))) == 1)
+assert(mi(array.of(1, 3)) == 1 and ml(array.of(1L, 3L)) == 1)
+```
+
+## Bound array.mismatch across float, bool, and char array kinds
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+# skip wasm: not portable: bound core method value
+def mf = array.of(1.0f, 2.0f).mismatch
+def mz = array.of(true, false).mismatch
+def mc = array.of('a', 'b').mismatch
+assert(mf(array.of(1.0f, 3.0f)) == 1 and mz(array.of(true, true)) == 1 and mc(array.of('a', 'c')) == 1)
+```
+
 ## list(len, init:) and list(len, fn) with target-type hints and unannotated lambda
 
 ```babble
