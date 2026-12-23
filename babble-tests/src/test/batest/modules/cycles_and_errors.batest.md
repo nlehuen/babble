@@ -130,10 +130,11 @@ assert(xs.get(0) == "hi")
 
 ```babble
 # babble module=parity.ba
-export def state = object (
+export def State = class () (
     var even: (fn volatile (n: int): bool)? = null
     var odd: (fn volatile (n: int): bool)? = null
 )
+export def state = State()
 null
 ```
 

@@ -466,10 +466,7 @@ final class ModuleConstFolder {
                         ? module.clazz(ecr.classId())
                         : HirEnumOpt.findEnumClass(module, ecr.typeId());
         if (cls != null) {
-            if (!cls.isEnum()
-                    || cls.isObject()
-                    || !cls.hasCompiledClass()
-                    || cls.jvmName() == null) {
+            if (!cls.isEnum() || !cls.hasCompiledClass() || cls.jvmName() == null) {
                 return null;
             }
             if (jvmName == null) {
@@ -865,7 +862,6 @@ final class ModuleConstFolder {
             case HirExpr.ClassExpr ce -> {
                 HirClass cls = module.clazz(ce.classId());
                 yield cls != null
-                        && !cls.isObject()
                         && isTdzSafeStaticBlock(
                                 cls.staticBlock(),
                                 module,

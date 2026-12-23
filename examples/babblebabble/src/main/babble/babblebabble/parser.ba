@@ -28,7 +28,7 @@ def canStartExpression = fn (k: tok.TokenKind): bool -> (
         tok.TokenKind.TK_DEF or tok.TokenKind.TK_VAR or tok.TokenKind.TK_INIT or tok.TokenKind.TK_AXIOM or
         tok.TokenKind.TK_TYPE or tok.TokenKind.TK_WHILE or tok.TokenKind.TK_FOR or tok.TokenKind.TK_FOREVER or
         tok.TokenKind.TK_LITERALLY or tok.TokenKind.TK_PARALLEL or tok.TokenKind.TK_TRY or tok.TokenKind.TK_CLASS or tok.TokenKind.TK_RECORD or tok.TokenKind.TK_ENUM or
-        tok.TokenKind.TK_INTERFACE or tok.TokenKind.TK_OBJECT or tok.TokenKind.TK_FN or tok.TokenKind.TK_OVERLOAD or
+        tok.TokenKind.TK_INTERFACE or tok.TokenKind.TK_FN or tok.TokenKind.TK_OVERLOAD or
         tok.TokenKind.TK_THIS or tok.TokenKind.TK_SUPER or tok.TokenKind.TK_ID or tok.TokenKind.TK_IO or
         tok.TokenKind.TK_EXCEPTION or tok.TokenKind.TK_LPAREN or tok.TokenKind.TK_MINUS or tok.TokenKind.TK_TILDE or
         tok.TokenKind.TK_NOT or tok.TokenKind.TK_NULL or tok.TokenKind.TK_BOOLEAN or tok.TokenKind.TK_RECURSE or
@@ -738,18 +738,6 @@ def parseInterfaceExpr = fn volatile (c: mut Cursor): ast.InterfaceExpr -> (
     ast.InterfaceExpr(exts, body, staticBody, pt.spanFrom(startSpan, endSpan))
 )
 
-def parseObjectExpr = fn volatile (c: mut Cursor): ast.ObjectExpr -> (
-    def startSpan = c.expect(tok.TokenKind.TK_OBJECT).span()
-    var impls: shared list of ast.TypeAst = list()
-    if c.curKind() == tok.TokenKind.TK_IMPLEMENTS then (
-        c.advance()
-        impls = pt.parseTypeList(c)
-    )
-    c.skipNls()
-    def body = parseBlock(c)
-    ast.ObjectExpr(impls, body, pt.spanFrom(startSpan, body.span))
-)
-
 def parseEnumExpr = fn volatile (c: mut Cursor): ast.EnumExpr -> (
     def startSpan = c.expect(tok.TokenKind.TK_ENUM).span()
     var valueType: shared ast.TypeAst? = null
@@ -886,7 +874,6 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
         case tok.TokenKind.TK_TRY then (parseTryExpr(c))
         case tok.TokenKind.TK_CLASS or tok.TokenKind.TK_RECORD then (parseClassExpr(c))
         case tok.TokenKind.TK_INTERFACE then (parseInterfaceExpr(c))
-        case tok.TokenKind.TK_OBJECT then (parseObjectExpr(c))
         case tok.TokenKind.TK_ENUM then (parseEnumExpr(c))
         case tok.TokenKind.TK_FN then (parseFnExpr(c))
         case tok.TokenKind.TK_OVERLOAD then (parseOverloadExpr(c))

@@ -8,12 +8,11 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
 
 /**
- * Compiled {@code class}, {@code record}, or {@code object} declaration in {@link HirModule}
+ * Compiled {@code class}, {@code record}, or {@code enum} declaration in {@link HirModule}
  * (BIP014-I1).
  */
 public record HirClass(
         int id,
-        boolean isObject,
         ClassShape shape,
         String jvmName,
         List<String> implementedJvmInterfaces,
@@ -41,7 +40,6 @@ public record HirClass(
         boolean singletonBabbleClass) {
     public HirClass(
             int id,
-            boolean isObject,
             ClassShape shape,
             String jvmName,
             List<String> implementedJvmInterfaces,
@@ -67,7 +65,6 @@ public record HirClass(
             Map<String, Integer> unboxedMethodFunctionIds) {
         this(
                 id,
-                isObject,
                 shape,
                 jvmName,
                 implementedJvmInterfaces,
@@ -97,7 +94,6 @@ public record HirClass(
 
     public HirClass(
             int id,
-            boolean isObject,
             ClassShape shape,
             String jvmName,
             List<String> implementedJvmInterfaces,
@@ -122,7 +118,6 @@ public record HirClass(
             String[] memberNominalDescriptors) {
         this(
                 id,
-                isObject,
                 shape,
                 jvmName,
                 implementedJvmInterfaces,
@@ -150,7 +145,6 @@ public record HirClass(
 
     public HirClass(
             int id,
-            boolean isObject,
             ClassShape shape,
             String jvmName,
             List<String> implementedJvmInterfaces,
@@ -174,7 +168,6 @@ public record HirClass(
             int line) {
         this(
                 id,
-                isObject,
                 shape,
                 jvmName,
                 implementedJvmInterfaces,
@@ -202,7 +195,6 @@ public record HirClass(
 
     public HirClass(
             int id,
-            boolean isObject,
             ClassShape shape,
             String jvmName,
             List<String> implementedJvmInterfaces,
@@ -225,7 +217,6 @@ public record HirClass(
             int line) {
         this(
                 id,
-                isObject,
                 shape,
                 jvmName,
                 implementedJvmInterfaces,
@@ -360,7 +351,7 @@ public record HirClass(
      * or {@code $new[/$<k>]}) so no {@code cls$*$<Name>} wrapper is needed ({@code BIP065-I3}).
      */
     public boolean allConstructorsFast() {
-        if (isObject || isEnum()) {
+        if (isEnum()) {
             return false;
         }
         if (constructors.isEmpty()) {
@@ -416,7 +407,6 @@ public record HirClass(
             HirStaticBlock newStatic) {
         return new HirClass(
                 id,
-                isObject,
                 shape,
                 jvmName,
                 implementedJvmInterfaces,
@@ -447,7 +437,6 @@ public record HirClass(
     public HirClass withEnumInfo(HirEnumInfo newEnumInfo) {
         return new HirClass(
                 id,
-                isObject,
                 shape,
                 jvmName,
                 implementedJvmInterfaces,
@@ -478,7 +467,6 @@ public record HirClass(
     public HirClass withUnboxedMethodFunctionIds(Map<String, Integer> newUnboxed) {
         return new HirClass(
                 id,
-                isObject,
                 shape,
                 jvmName,
                 implementedJvmInterfaces,

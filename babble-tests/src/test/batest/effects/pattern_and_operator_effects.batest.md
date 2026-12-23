@@ -394,10 +394,10 @@ true
 ```babble
 def makeObj = fn io (base: int): int -> (
     var acc = base
-    def o = object (
+    def o = (class () (
         var extra: int = 2
         def run = fn mut io (): int -> (this.extra += 1; acc += this.extra; acc)
-    )
+    ))()
     o.run()
 )
 println(makeObj(10))
@@ -521,11 +521,9 @@ println(f(array.of(1, 2, 3)) + g(freeze(array.of(10, 20))))
 def I = interface (def hasNext: fn (): bool; def next: fn mut (): int)
 def S = interface (def iterator: fn (): I)
 def go = fn (s: mut S): int -> (var t = 0; for x in s do (t += x); t)
-def c = object implements S (
-def iterator = fn (): I -> (object implements I (
-var i = 0; def hasNext = fn (): bool -> (this.i < 3); def next = fn mut (): int -> (this.i += 1; this.i)
-))
-)
+def c = (class () implements S (
+def iterator = fn (): I -> (class () implements I (var i = 0; def hasNext = fn (): bool -> (this.i < 3); def next = fn mut (): int -> (this.i += 1; this.i)) ())
+))()
 println(go(c))
 ```
 

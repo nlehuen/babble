@@ -107,7 +107,6 @@ export def TokenKind = enum (
     def TK_NULL
     def TK_NOT
     def TK_RECURSE
-    def TK_OBJECT
     def TK_CLASS
     def TK_RECORD
     def TK_INIT
@@ -225,7 +224,6 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "not" then (TokenKind.TK_NOT)
         case "true" or "false" then (TokenKind.TK_BOOLEAN)
         case "recurse" then (TokenKind.TK_RECURSE)
-        case "object" then (TokenKind.TK_OBJECT)
         case "class" then (TokenKind.TK_CLASS)
         case "record" then (TokenKind.TK_RECORD)
         case "enum" then (TokenKind.TK_ENUM)

@@ -222,8 +222,7 @@ final class HirEmitter {
         }
         String raw = simple.substring(0, dollar);
         String innerSimple =
-                ("object".equals(raw)
-                                || "class".equals(raw)
+                ("class".equals(raw)
                                 || "record".equals(raw)
                                 || "interface".equals(raw)
                                 || "enum".equals(raw))
@@ -1206,33 +1205,14 @@ final class HirEmitter {
             emitEnumClassExpr(expr, cls, gen);
             return;
         }
-        boolean multiCtor = !cls.isObject() && cls.constructors().size() > 1;
+        boolean multiCtor = cls.constructors().size() > 1;
         if (multiCtor) {
             classValueMultiCtorArguments(cls);
         } else {
             classValueArguments(cls);
         }
         emitTypeRefs(cls.implementedTypes());
-        if (cls.isObject()) {
-            if (gen != null) {
-                emitInstanceFactory(gen);
-            } else {
-                emitInterpretedInstanceFactory();
-            }
-            ctx.line(expr.meta().line());
-            mv.invokestatic(
-                    BABBLE_CLASS,
-                    "object",
-                    "(L"
-                            + CLASS_SHAPE
-                            + ";L"
-                            + NAMESPACE
-                            + ";[Ljava/lang/Object;L"
-                            + CLASS_BODY
-                            + ";[Ljava/lang/Object;L"
-                            + INSTANCE_FACTORY
-                            + ";)Ljava/lang/Object;");
-        } else if (multiCtor) {
+        if (multiCtor) {
             if (gen != null && !gen.usesDirectCtorInit() && !gen.hasHeaderInitFields()) {
                 emitInstanceFactory(gen);
             } else {

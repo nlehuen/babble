@@ -951,7 +951,7 @@ println(cnt)
 ```babble
 # skip interpreter-lean: stuck: No such name: same
 def I = interface ( def bump: fn mut (): int )
-def mk = fn (): mut unique I -> ( object implements I ( var n: int = 0; def bump = fn mut (): int -> ( this.n += 1; this.n ) ) )
+def mk = fn (): mut unique I -> ( (class () implements I ( var n: int = 0; def bump = fn mut (): int -> ( this.n += 1; this.n ) ))() )
 def a = mk()
 def b = mk()
 a.bump()

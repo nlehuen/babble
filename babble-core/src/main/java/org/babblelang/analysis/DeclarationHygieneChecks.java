@@ -79,12 +79,6 @@ final class DeclarationHygieneChecks {
             Type declType = checker.typeOfDeclaration(def);
             if (declType instanceof Type.ClassValue cv && cv.descriptor() != null) {
                 exportedLocalDescriptors.add(cv.descriptor());
-            } else if (declType instanceof Type.Instance inst
-                    && inst.descriptor() != null
-                    && def.value != null
-                    && ScopeAnalysis.unwrap(def.value)
-                            instanceof BabbleParser.ObjectExpressionContext) {
-                exportedLocalDescriptors.add(inst.descriptor());
             }
         }
     }
@@ -114,12 +108,6 @@ final class DeclarationHygieneChecks {
             Type declType = checker.typeOfDeclaration(def);
             if (declType instanceof Type.ClassValue cv && cv.descriptor() != null) {
                 checkExportedNominalType(exportName, cv.descriptor(), defSpan);
-            } else if (declType instanceof Type.Instance inst
-                    && inst.descriptor() != null
-                    && def.value != null
-                    && ScopeAnalysis.unwrap(def.value)
-                            instanceof BabbleParser.ObjectExpressionContext) {
-                checkExportedNominalType(exportName, inst.descriptor(), defSpan);
             } else {
                 reportIfExposed(exportName, declType, defSpan);
             }

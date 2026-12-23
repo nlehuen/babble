@@ -119,12 +119,11 @@ final class HirNameInitAnalysis {
                             classStaticGuaranteedDefs.put(ce.classId(), beforeThisStmt);
                             Set<String> ctorDefs = new HashSet<>(headerInitialized);
                             ctorDefs.addAll(beforeThisStmt);
-                            if (!cls.isObject() && cls.staticBlock() == null) {
+                            if (cls.staticBlock() == null) {
                                 ctorDefs.add(d.name());
                             }
                             classCtorGuaranteedDefs.put(ce.classId(), ctorDefs);
-                            if (!cls.isObject()
-                                    && isNonEscapingStaticBlock(cls.staticBlock(), beforeThisStmt)
+                            if (isNonEscapingStaticBlock(cls.staticBlock(), beforeThisStmt)
                                     && isNonEscapingEnumInits(cls.enumInfo(), beforeThisStmt)) {
                                 Set<String> selfDefs = new HashSet<>(headerInitialized);
                                 selfDefs.addAll(beforeThisStmt);
@@ -443,7 +442,6 @@ final class HirNameInitAnalysis {
                 case HirExpr.ClassExpr ce -> {
                     HirClass cls = classes.get(ce.classId());
                     yield cls != null
-                            && !cls.isObject()
                             && isNonEscapingStaticBlock(cls.staticBlock(), knownDefs)
                             && isNonEscapingEnumInits(cls.enumInfo(), knownDefs);
                 }

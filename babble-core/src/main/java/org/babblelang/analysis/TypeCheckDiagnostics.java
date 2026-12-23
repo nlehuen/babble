@@ -304,8 +304,7 @@ final class TypeCheckDiagnostics {
             return;
         } else if (tree instanceof BabbleParser.BlockContext block
                 && (block.getParent() instanceof BabbleParser.ClassExpressionContext
-                        || block.getParent() instanceof BabbleParser.InterfaceExpressionContext
-                        || block.getParent() instanceof BabbleParser.ObjectExpressionContext)) {
+                        || block.getParent() instanceof BabbleParser.InterfaceExpressionContext)) {
             checker.stmt(block);
         } else if (tree instanceof BabbleParser.ExpressionContext
                 || tree instanceof BabbleParser.BlockContext) {

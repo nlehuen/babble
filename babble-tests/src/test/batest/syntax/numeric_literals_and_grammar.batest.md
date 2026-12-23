@@ -596,11 +596,11 @@ assert(p.first == 1 and p.second == 3)
 
 ```babble
 # skip verifier-lean: outside the fragment: named arguments
-def api = object (
+def api = (class () (
     def do = 10
     def catch = 5
     def match = fn (a: int, b: int,): int -> (a + b)
-)
+))()
 assert(api.match(a: api.do, b: api.catch,) == 15)
 ```
 

@@ -448,7 +448,7 @@ Box(1).echo("hi")
 
 ## W0022: Field hides inherited or enclosing field
 
-A class, record, object, or interface declares a field with the same name as a non-`private` field inherited from a supertype or accessible from an enclosing class/object scope. Rename one of the fields to avoid accidental shadowing.
+A class, record, enum, or interface declares a field with the same name as a non-`private` field inherited from a supertype or accessible from an enclosing class scope. Rename one of the fields to avoid accidental shadowing.
 
 ### Warning example
 

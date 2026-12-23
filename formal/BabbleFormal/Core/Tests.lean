@@ -73,7 +73,7 @@ def Color = enum (
 def Level = enum ( def LOW; def MID ) static ( def ALL = MID )
 def Code = enum of int ( def A = 10; def B = A.value * 2 )
 println(Color.GREY, \" \", Color.RED < Color.GREY, \" \", Level.ALL.ordinal, \" \", Code.fromValue(20), \" \", Code.valueOf(\"Z\"), \" \", Code.B.compareTo(Code.A))
-def o = object ( var hits = 0; def hit = fn mut (): int -> ( this.hits += 1; this.hits ) )
+def o = (class () ( var hits = 0; def hit = fn mut (): int -> ( this.hits += 1; this.hits ) ))()
 o.hit(); o.hit()
 println(o.hits, \" \", \"s\" + P(1, 1.0))
 "

@@ -135,7 +135,7 @@ assert(not (dyn(null) is any))
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: classof
 # skip wasm: not portable: java.lang.StringBuilder
-def obj = object ( def k = 7 )
+def obj = (class () ( def k = 7 ))()
 def Box = class (def x: int)
 assert(classof(obj) != null)
 assert(classof(Box(1)) == Box)
@@ -343,18 +343,18 @@ dyn(C()) as java.lang.Runnable
 Type error: expected java.lang.Runnable, got C
 ```
 
-## Error: Type error: expected java.lang.Runnable, got object
+## Error: Type error: expected java.lang.Runnable, got class
 
 ```babble
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: expects a front-end error
 # skip wasm: not portable: java.lang.Runnable
-def o = object ( def x = 1 )
+def o = (class () ( def x = 1 ))()
 dyn(o) as java.lang.Runnable
 ```
 
 ```error
-Type error: expected java.lang.Runnable, got object
+Type error: expected java.lang.Runnable, got class
 ```
 
 ## Nominal type collision across distinct modules reports module-qualified names

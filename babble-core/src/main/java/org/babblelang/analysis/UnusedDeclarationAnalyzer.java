@@ -1198,8 +1198,7 @@ public final class UnusedDeclarationAnalyzer {
                         && !pm.field.isParamField()
                         && curCallable != null
                         && curCallable.ownerTypeDeclId() == pm.owner.id()
-                        && (curCallable.isConstructor()
-                                || curCallable.kind() == TypedCallable.CallableKind.OBJECT_INIT);
+                        && curCallable.isConstructor();
         if (isCtorInit && pm.ctorInits == 0 && pm.modifications == 0) {
             pm.ctorInits++;
         } else {

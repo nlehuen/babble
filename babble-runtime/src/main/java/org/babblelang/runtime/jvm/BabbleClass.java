@@ -94,9 +94,6 @@ public final class BabbleClass extends BabbleType implements Callable {
 
     @Override
     public Object call(ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
-        if (shape.kind() == ClassShape.Kind.OBJECT) {
-            throw new BabbleException("object literals cannot be constructed again");
-        }
         if (shape.isEnum()) {
             throw EnumRuntime.cannotInstantiate(shape.name());
         }
@@ -126,9 +123,6 @@ public final class BabbleClass extends BabbleType implements Callable {
 
     public Object constructWithIndex(
             int ctorIndex, ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
-        if (shape.kind() == ClassShape.Kind.OBJECT) {
-            throw new BabbleException("object literals cannot be constructed again");
-        }
         ClassBody chosen =
                 constructors != null && ctorIndex >= 0 && ctorIndex < constructors.length
                         ? constructors[ctorIndex]
@@ -192,30 +186,6 @@ public final class BabbleClass extends BabbleType implements Callable {
         } catch (BabbleException ignored) {
             return false;
         }
-    }
-
-    /** Creates the single instance of an object literal. */
-    public static Object object(
-            ClassShape shape,
-            Namespace closure,
-            Object[] captured,
-            ClassBody body,
-            Object[] interfaces,
-            InstanceFactory factory) {
-        return object(
-                shape, closure, captured, body, interfaces, factory, ScriptRuntime.currentOrNull());
-    }
-
-    public static Object object(
-            ClassShape shape,
-            Namespace closure,
-            Object[] captured,
-            ClassBody body,
-            Object[] interfaces,
-            InstanceFactory factory,
-            ScriptRuntime rt) {
-        return new BabbleClass(shape, closure, captured, body, interfaces, factory)
-                .construct(rt, Arguments.NONE, null, null);
     }
 
     /** The default method an implemented interface provides for a name the class doesn't define. */

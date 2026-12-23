@@ -625,7 +625,6 @@ class JvmBytecodeEstimatorTestCase {
         HirClass ctorlessCls =
                 new HirClass(
                         5,
-                        true,
                         null,
                         "babble/TestObj",
                         List.of(),

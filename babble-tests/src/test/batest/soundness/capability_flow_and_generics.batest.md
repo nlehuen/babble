@@ -511,7 +511,7 @@ error[E0312]: Cannot transfer mut shared to const shared (return)
 def Reader = interface (def read: fn (): int)
 def leak = fn (m: mut shared Box): shared Reader -> (
     def make = fn (): shared Reader -> (
-        object implements Reader (def read = fn (): int -> (m.v))
+        (class () implements Reader (def read = fn (): int -> (m.v)))()
     )
     make()
 )
@@ -527,7 +527,7 @@ error[E0312]: Cannot transfer mut shared to const shared (return)
   --> <input>:4:40
    |
  4 | |     def make = fn (): shared Reader -> (
- 5 | |         object implements Reader (def read = fn (): int -> (m.v))
+ 5 | |         (class () implements Reader (def read = fn (): int -> (m.v)))()
  6 | |     )
    | |^
 ```
@@ -538,7 +538,7 @@ error[E0312]: Cannot transfer mut shared to const shared (return)
 # skip babblebabble, interpreter-lean: expects a front-end error
 def b = Box(1)
 def s: mut shared Box = b
-def o = object (def f: Box = s)
+def o = (class () (def f: Box = s))()
 def fb: shared Box = o.f
 s.v = 99
 println("ESCAPE:" + fb.v)
@@ -546,10 +546,10 @@ println("ESCAPE:" + fb.v)
 
 ```diagnostic
 error[E0312]: Cannot transfer mut shared to const shared (field f)
-  --> <input>:4:17
+  --> <input>:4:20
    |
- 4 | def o = object (def f: Box = s)
-   |                 ^^^^^^^^^^^^^^
+ 4 | def o = (class () (def f: Box = s))()
+   |                    ^^^^^^^^^^^^^^
 ```
 
 ## Operator method with shared parameter accepts mut shared operand

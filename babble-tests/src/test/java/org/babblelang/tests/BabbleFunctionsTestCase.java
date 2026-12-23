@@ -173,14 +173,15 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
         }
         // Rejected before running, so even when it would never run.
         assertRejected("if false then ( return 1 ); 2", "return outside of a function", 1);
-        assertRejected("def o = object ( def v = ( return 2 ) )", "return in a class body", 1);
+        assertRejected(
+                "def o = (class () ( def v = ( return 2 ) ))()", "return in a class body", 1);
     }
 
     @Test
     public void testReturnInsideObjectBodyIsRejected() throws Exception {
-        // An object body is a constructor: a return there has nothing to return from.
+        // A class body is a constructor: a return there has nothing to return from.
         assertRejected(
-                "def g = fn () -> ( object ( def v = ( return 2 ) ); 3 ); g()",
+                "def g = fn () -> ( (class () ( def v = ( return 2 ) ))(); 3 ); g()",
                 "return in a class body",
                 1);
     }
@@ -334,12 +335,12 @@ public class BabbleFunctionsTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 6,
                 interpret(
-                        "def o = object (\n"
+                        "def o = (class () (\n"
                                 + "  var total = 0\n"
                                 + "  def down = fn mut (n:int):int -> (\n"
                                 + "    if n < 1 then ( this.total ) else ( this.total = this.total + n; recurse(n - 1) )\n"
                                 + "  )\n"
-                                + ")\n"
+                                + "))()\n"
                                 + "o.down(3)\n"));
     }
 

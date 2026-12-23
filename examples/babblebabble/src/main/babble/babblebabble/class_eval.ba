@@ -202,9 +202,7 @@ export def evalInterfaceExpr = fn io (
 def buildClassMeta = fn io (
     name: string,
     isRecord: bool,
-    isObject: bool,
     classExpr: shared ast.ClassExpr?,
-    objExpr: shared ast.ObjectExpr?,
     env: Env,
     headerParams: shared list of ast.ClassParamAst,
     headerKwOnlyStart: int,
@@ -282,7 +280,7 @@ def buildClassMeta = fn io (
         methods.put(ms.name, mv)
     )
 
-    var fastRec = isRecord and not isObject and headerKwOnlyStart < 0 and not hasNonFieldHeader and inits.isEmpty() and bodyInits.isEmpty() and fieldDecls.size() == headerParams.size()
+    var fastRec = isRecord and headerKwOnlyStart < 0 and not hasNonFieldHeader and inits.isEmpty() and bodyInits.isEmpty() and fieldDecls.size() == headerParams.size()
     if fastRec then (
         def seenHdr = set of string ()
         for hp in headerParams do (
@@ -298,11 +296,9 @@ def buildClassMeta = fn io (
         clsId,
         name,
         isRecord,
-        isObject,
         false,
         false,
         classExpr,
-        objExpr,
         null,
         env,
         freeze(ifaces),
@@ -339,9 +335,7 @@ export def evalClassExpr = fn io (
     buildClassMeta(
         if nameHint != null then (nameHint) else if ce.isRecord then ("record") else ("class"),
         ce.isRecord,
-        false,
         ce,
-        null,
         env,
         ce.params,
         ce.kwOnlyStart,
@@ -351,31 +345,6 @@ export def evalClassExpr = fn io (
         hook,
         sourcePath
     )
-)
-
-export def evalObjectExpr = fn io (
-    oe: shared ast.ObjectExpr,
-    env: Env,
-    nameHint: string?,
-    hook: shared CallHook,
-    sourcePath: string?
-): shared Val -> (
-    def cls = buildClassMeta(
-        nameHint otherwise "object",
-        false,
-        true,
-        null,
-        oe,
-        env,
-        list(),
-        -1,
-        oe.implementsList,
-        oe.body,
-        null,
-        hook,
-        sourcePath
-    )
-    constructInstance(cls, list(), list(), hook)
 )
 
 def EnumValuesImpl = class (
@@ -511,10 +480,8 @@ export def evalEnumExpr = fn io (
         clsId,
         enumName,
         false,
-        false,
         true,
         hasValue,
-        null,
         null,
         ee,
         env,

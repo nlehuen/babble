@@ -32,7 +32,7 @@ algebraicMod: IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
 effectModifier: PURE | VOLATILE | IO | CONST | MUT | BORROWED | SHARED | NOTHROW | THREADSAFE
               | algebraicMod;
 
-memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | DO | MATCH | CASE | INIT | IF | THEN | ELSE | OTHERWISE | WHILE | FOR | DEF | RETURN | CLASS | INTERFACE | OBJECT | IMPLEMENTS | EXTENDS | IS | AS | THIS | SUPER | PRIVATE | STATIC | EXPORT | FN | NULL | BOOLEAN | RECURSE;
+memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | DO | MATCH | CASE | INIT | IF | THEN | ELSE | OTHERWISE | WHILE | FOR | DEF | RETURN | CLASS | INTERFACE | IMPLEMENTS | EXTENDS | IS | AS | THIS | SUPER | PRIVATE | STATIC | EXPORT | FN | NULL | BOOLEAN | RECURSE;
 
 effectPrefix
     : AXIOM receiverCap? purityMod? NOTHROW? THREADSAFE? algebraicMod* callingClause?
@@ -121,7 +121,6 @@ nonOrExpr:
                 (NL* STATIC NL* staticBlock=block)?                             # classExpression
           | INTERFACE (EXTENDS NL* typeList)? NL* interfaceBlock=block
                 (NL* STATIC NL* staticBlock=block)?                             # interfaceExpression
-          | OBJECT (IMPLEMENTS NL* typeList)? NL* createBlock=block             # objectExpression
           | ENUM (OF NL* valueType=type)? (IMPLEMENTS NL* typeList)? NL* enumBlock=block
                 (NL* STATIC NL* staticBlock=block)?                             # enumExpression
           | FN (OF typeParameters)? effectPrefix? fnParameters (':' type)? '->' NL* functionBlock=block # functionLiteral
@@ -507,7 +506,6 @@ NULL: 'null';
 NOT: 'not';
 BOOLEAN: 'true' | 'false';
 RECURSE: 'recurse';
-OBJECT: 'object';
 CLASS: 'class';
 RECORD: 'record';
 ENUM: 'enum';

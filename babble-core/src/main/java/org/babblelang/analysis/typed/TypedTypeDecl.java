@@ -125,10 +125,6 @@ public record TypedTypeDecl(
         return kind == ClassShape.Kind.INTERFACE;
     }
 
-    public boolean isObject() {
-        return kind == ClassShape.Kind.OBJECT;
-    }
-
     public boolean isValueClass() {
         return kind == ClassShape.Kind.VALUE_CLASS;
     }

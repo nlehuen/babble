@@ -720,15 +720,15 @@ error[E0306]: Cannot transfer mut borrowed to mut shared (field .next)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box = u ); discard(o); freeze(u) )
+def f = fn (): shared Box -> ( def u = Box(1); def o = (class () ( def b: mut Box = u ))(); discard(o); freeze(u) )
 ```
 
 ```diagnostic
-error[E0312]: Cannot freeze mut shared value: value must be mut unique
-  --> <input>:14:106
+error[E0312]: Cannot freeze u: reaches a non-unique value
+  --> <input>:14:112
    |
-14 | def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box = u ); discard(o); freeze(u) )
-   |                                                                                                          ^
+14 | def f = fn (): shared Box -> ( def u = Box(1); def o = (class () ( def b: mut Box = u ))(); discard(o); freeze(u) )
+   |                                                                                                                ^
 ```
 
 ## Frame-local closure assigning unique local to outer local demotes uniqueness

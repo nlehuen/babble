@@ -197,7 +197,8 @@ public class CompiledScriptReuseTestCase {
                                 var count = 0
                                 export def log: mut java.util.List of string = java.util.ArrayList()
                                 export def bump = fn io (): int -> (count += 1; count)
-                                export def sentinel = object (def tag = fn (): int -> (7))
+                                export def Sentinel = class () (def tag = fn (): int -> (7))
+                                export def sentinel = Sentinel()
                                 export def Sized = interface (def measure: fn (): double)
                                 export def Pt = record (x: double, y: double) implements Sized (
                                     def measure = fn (): double -> (this.x + this.y)

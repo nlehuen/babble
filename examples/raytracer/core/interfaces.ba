@@ -144,8 +144,10 @@ export def Hittable = interface extends Describable, Send (
     def kind = fn (): string -> ("hittable")
 )
 
-export def emptyHittable = object implements Hittable (
+export def EmptyHittable = record () implements Hittable (
     def hit = fn (r: Ray, tmin: double, tmax: double): HitRecord? -> (null)
     def boundingBox = fn (): AABB -> (AABB.empty)
     def kind = fn (): string -> ("empty")
 )
+
+export def emptyHittable: EmptyHittable = EmptyHittable()

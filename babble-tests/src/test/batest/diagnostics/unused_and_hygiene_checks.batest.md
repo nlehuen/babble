@@ -431,24 +431,42 @@ warning[W0022]: Field 's' on 'Nest' hides field 's' of enclosing type 'Out'
    = help: rename 's' so the enclosing field stays unambiguous
 ```
 
-## Exported object, constructor parameter, and bounded generic exposing unexported type report E0125
+## Exported class exposing unexported field type reports E0125
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def PrivI = interface (def tag: fn (): int)
-export def badObj = object (def f: PrivI? = null)
+export def BadObj = class () (def f: PrivI? = null)
 ```
 
 ```diagnostic
-error[E0125]: Exported declaration 'badObj' exposes non-exported type 'PrivI' in its public signature
-  --> <input>:2:29
+error[E0125]: Exported declaration 'BadObj' exposes non-exported type 'PrivI' in its public signature
+  --> <input>:2:31
    |
  1 | def PrivI = interface (def tag: fn (): int)
    |             ------------------------------- 'PrivI' is declared here without 'export'
- 2 | export def badObj = object (def f: PrivI? = null)
-   |                             ^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'PrivI'
+ 2 | export def BadObj = class () (def f: PrivI? = null)
+   |                               ^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'PrivI'
    |
    = help: export 'PrivI' as well or widen the signature to an exported interface or type
+```
+
+## Exported immediately-invoked anonymous class reports E0125
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+export def leaked = (class () (def k = 1))()
+```
+
+```diagnostic
+error[E0125]: Exported declaration 'leaked' exposes non-exported type 'class' in its public signature
+  --> <input>:1:1
+   |
+ 1 | export def leaked = (class () (def k = 1))()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ exposes non-exported type 'class'
+   |                      -------------------- 'class' is declared here without 'export'
+   |
+   = help: export 'class' as well or widen the signature to an exported interface or type
 ```
 
 ## Generic type parameters referenced via loops, locals, and nested closures stay clean

@@ -65,9 +65,9 @@ assert(Both().side() == "L:R")
 def Greeter = interface (
     def hello = fn (): string -> ( "hi" )
 )
-def loud = object implements Greeter (
+def loud = (class () implements Greeter (
     def hello = fn (): string -> ( super.hello() + "!" )
-)
+))()
 assert(loud.hello() == "hi!")
 ```
 

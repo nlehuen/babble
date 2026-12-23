@@ -1,7 +1,6 @@
 package org.babblelang.runtime.jvm;
 
 import java.lang.reflect.Proxy;
-import org.babblelang.common.ClassShape;
 
 /**
  * Value-level operations: hashing consistent with {@code ==}, identity, {@code is}, and the
@@ -179,11 +178,8 @@ public final class Values {
         return value instanceof BabbleFunction
                 || value instanceof BoundMethod
                 || value instanceof OverloadSet
-                || (value instanceof BabbleClass babbleClass
-                        && babbleClass.shape().kind() != ClassShape.Kind.OBJECT)
-                || (value instanceof Callable
-                        && !(value instanceof JavaType)
-                        && !(value instanceof BabbleClass));
+                || value instanceof BabbleClass
+                || (value instanceof Callable && !(value instanceof JavaType));
     }
 
     /** Unwraps a {@link JavaValue} wrapper to its underlying Java object, if wrapped. */

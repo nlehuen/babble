@@ -25,15 +25,12 @@ interpreter-lean: unsupported: non-null assertion '!'; expects a front-end error
 wasm: not portable: java.util.ArrayList; not portable: java.*; not portable: java.lang.StringBuilder
 ```
 
-## Reconstructing an object literal class fails with object literals error
+## Reconstructing an anonymous class via classof succeeds
 
 ```babble
-def o = object ( var x = 1 )
-coerce of (fn (): any?)(classof(o))()
-```
-
-```error
-object literals cannot be constructed again
+def o = (class () ( var x = 1 ))()
+def o2 = coerce of (fn (): any?)(classof(o))()
+assert(not same(o, o2) and classof(o) == classof(o2))
 ```
 
 ## Detached Java default method via union receiver invokes JavaDefaultCall

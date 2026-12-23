@@ -49,7 +49,7 @@ public class InterpreterNamespaceTest {
 
     @Test
     public void testObjectBodyFailureRestoresNamespace() {
-        assertNamespaceRestored("def o = object ( init ( nosuchname ) )");
+        assertNamespaceRestored("def o = (class () ( init ( nosuchname ) ))()");
     }
 
     @Test

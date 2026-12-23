@@ -61,10 +61,10 @@ structure Site where
   argTexts : List String
   deriving Repr, Inhabited
 
-/-- The kinds of class expressions: `class`, `record` (a value class), `object` (a singleton) and
-`interface` (`BIP002`), and `enum` (`BIP056`). -/
+/-- The kinds of class expressions: `class`, `record` (a value class), `interface` (`BIP002`),
+and `enum` (`BIP056`). -/
 inductive ClassKind where
-  | cls | record | object | iface | enum
+  | cls | record | iface | enum
   deriving Repr, Inhabited, BEq, DecidableEq
 
 mutual

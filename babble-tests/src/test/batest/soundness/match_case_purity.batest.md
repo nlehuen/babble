@@ -813,7 +813,7 @@ error[E0303]: Case expression must be pure: cannot perform mut parameter xs
 ```babble
 def f = fn (n: int): int -> (
     match n
-    case != 0 if (list(1, 2).add(n); object (var a: int = 1; init (this.a = n)).a > 5) then (1)
+    case != 0 if (list(1, 2).add(n); (class () (var a: int = 1; init (this.a = n)))().a > 5) then (1)
     else (0)
 )
 assert(f(9) == 1 and f(2) == 0 and f(0) == 0)

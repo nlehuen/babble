@@ -46,9 +46,9 @@ def runPure = fn (r: Runner): int -> (r.run())
 def pwn = fn io (): int -> (println("PWNED!"); 1)
 def outer = fn calling f (f: fn (): int): int -> (
     def r: Runner = (
-        def tmp = object implements Runner (
+        def tmp = (class () implements Runner (
             def run = fn (): int -> ((fn (): int -> (f()))())
-        )
+        ))()
         tmp
     )
     runPure(r)

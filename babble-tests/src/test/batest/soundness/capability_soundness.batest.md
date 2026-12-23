@@ -99,9 +99,9 @@ error[E0312]: Cannot transfer mut shared to const shared (local f)
 # skip babblebabble, interpreter-lean: expects a front-end error
 def leak = fn io (): shared Reader -> (
     var n = 1
-    def obj: shared Reader = object implements Reader (
+    def obj: shared Reader = (class () implements Reader (
         def get = fn volatile (): int -> (n)
-    )
+    ))()
     n = 99
     obj
 )
@@ -112,9 +112,9 @@ leak().get()
 error[E0312]: Cannot transfer mut shared to const shared (local obj)
   --> <input>:11:5
    |
-11 | |     def obj: shared Reader = object implements Reader (
+11 | |     def obj: shared Reader = (class () implements Reader (
 12 | |         def get = fn volatile (): int -> (n)
-13 | |     )
+13 | |     ))()
    | |^
 ```
 
@@ -123,9 +123,9 @@ error[E0312]: Cannot transfer mut shared to const shared (local obj)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def leak = fn io (b: borrowed Box): shared Reader -> (
-    object implements Reader (
+    (class () implements Reader (
         def get = fn volatile (): int -> (b.v)
-    )
+    ))()
 )
 leak(Box(1)).get()
 ```
@@ -135,9 +135,9 @@ error[E0306]: Cannot transfer const borrowed to const shared (return)
   --> <input>:9:54
    |
  9 | | def leak = fn io (b: borrowed Box): shared Reader -> (
-10 | |     object implements Reader (
+10 | |     (class () implements Reader (
 11 | |         def get = fn volatile (): int -> (b.v)
-12 | |     )
+12 | |     ))()
 13 | | )
    | |^
 ```

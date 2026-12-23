@@ -238,13 +238,13 @@ at Util.fail (<input>:2)
 at <module> (<input>:4)
 ```
 
-## Named and anonymous object methods keep their binding name on the stack
+## Named class methods keep their binding name on the stack
 
 ```babble
-def nothing = object (
+def Nothing = class () (
     def fail = fn (n: int): int -> ( 10 // n )
 )
-nothing.fail(0)
+Nothing().fail(0)
 ```
 
 ```error
@@ -252,14 +252,14 @@ java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
-at nothing.fail (<input>:2)
+at Nothing.fail (<input>:2)
 at <module> (<input>:4)
 ```
 
-## Anonymous object method uses object on the stack
+## Anonymous class method uses class on the stack
 
 ```babble
-(object ( def fail = fn (n: int): int -> ( 10 // n ) )).fail(0)
+((class () ( def fail = fn (n: int): int -> ( 10 // n ) ))()).fail(0)
 ```
 
 ```error
@@ -267,20 +267,21 @@ java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
-at object.fail (<input>:1)
+at class.fail (<input>:1)
 at <module> (<input>:1)
 ```
 
-## Named object init stack frame
+## Named class init stack frame
 
 ```babble
-def nothing = object (
+def Nothing = class () (
     init (
         var z = 1
         z -= 1
         10 // z
     )
 )
+Nothing()
 ```
 
 ```error
@@ -288,20 +289,20 @@ java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
-at nothing.init (<input>:5)
-at <module> (<input>:1)
+at Nothing.init (<input>:5)
+at <module> (<input>:8)
 ```
 
-## Anonymous object init stack frame
+## Anonymous class init stack frame
 
 ```babble
-object (
+(class () (
     init (
         var z = 1
         z -= 1
         10 // z
     )
-)
+))()
 ```
 
 ```error
@@ -309,7 +310,7 @@ java.lang.ArithmeticException: / by zero
 ```
 
 ```stacktrace
-at object.init (<input>:5)
+at class.init (<input>:5)
 at <module> (<input>:1)
 ```
 

@@ -27,9 +27,9 @@ error[E0201]: Type error: expected (): string, got (): int
 
 ```babble
 # skip babblebabble: expects a front-end error
-def f: java.util.function.Function of (int, string) = object implements java.util.function.Function of (int, string) (
+def f: java.util.function.Function of (int, string) = (class () implements java.util.function.Function of (int, string) (
     def apply = fn (s: string): int -> (s.length())
-)
+))()
 ```
 
 ```diagnostic

@@ -809,7 +809,7 @@ public final class WasmObjectSystem {
                         WasmValType.refNull(ts.classValType),
                         true,
                         ts.defaultConstExpr(WasmValType.refNull(ts.classValType)));
-        if (ci.hasCaptures && !hc.isObject()) {
+        if (ci.hasCaptures) {
             List<WasmTypeDef.Field> cvFields = new ArrayList<>();
             cvFields.add(
                     WasmTypeSystem.field(

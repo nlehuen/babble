@@ -93,8 +93,7 @@ final class SingletonClassAnalyzer {
                 if (decl.isStaticTopLevel() && decl.capturedBindings().isEmpty()) {
                     candidateTypes.add(decl.id());
                 }
-            } else if (!decl.isObject()
-                    && decl.isStaticTopLevel()
+            } else if (decl.isStaticTopLevel()
                     && decl.capturedBindings().isEmpty()
                     && hasNoMutableStaticField(decl)) {
                 candidateTypes.add(decl.id());
@@ -164,7 +163,7 @@ final class SingletonClassAnalyzer {
                 desc.enumPerEval = !candidateTypes.contains(decl.id());
                 desc.enumPerEvalValues =
                         desc.enumPerEval && desc.hasEnumValue() && !areEnumInitsInvariant(decl);
-            } else if (!decl.isInterface() && !decl.isObject()) {
+            } else if (!decl.isInterface()) {
                 desc.singletonBabbleClass = candidateTypes.contains(decl.id());
             }
         }

@@ -66,45 +66,7 @@ final class FieldInitAnalysis {
             if (decl.isInterface()) {
                 continue;
             }
-            if (decl.isObject()) {
-                analysis.checkObject(decl);
-            } else {
-                analysis.checkClass(decl);
-            }
-        }
-    }
-
-    /**
-     * Checks an {@code object}'s {@code init} block, and marks its {@code def} fields final-safe
-     * under the same rule as a class's ({@link #checkClass}): no inline field initializer and no
-     * {@code init} statement observes {@code this} before every field is assigned, so backends may
-     * store them immutably and typed ({@code BIP071-D2}).
-     */
-    private void checkObject(TypedTypeDecl decl) {
-        FieldMap fm = FieldMap.of(decl);
-        boolean allSafe = isInlineDefFinalSafe(decl, fm);
-        TypedCallable objInit = findObjectInit(decl);
-        if (objInit != null && objInit.body() != null) {
-            boolean[] thisUsedBeforeAll = {false};
-            boolean[] defFinalSafe = {true};
-            InitState end =
-                    walkExpr(
-                            decl,
-                            fm,
-                            objInit.body(),
-                            new InitState(fm.initialDa(), fm.initialDu(), false),
-                            0,
-                            false,
-                            thisUsedBeforeAll,
-                            defFinalSafe);
-            if (!end.unreachable) {
-                checkAllAssigned(fm, end.da, objInit.span());
-            }
-            allSafe &= defFinalSafe[0] && !thisUsedBeforeAll[0];
-        }
-        if (allSafe) {
-            tree.lowering().markAllDefFieldsFinalSafe(decl.id());
-            sink.onAllDefFieldsFinalSafe(decl.astOrigin());
+            analysis.checkClass(decl);
         }
     }
 
@@ -273,7 +235,7 @@ final class FieldInitAnalysis {
      * before all body fields are initialized (potentially triggering field TDZ).
      */
     static boolean classMayThrowFieldTdz(TypedProgramTree tree, TypedTypeDecl decl) {
-        if (tree == null || decl == null || decl.isInterface() || decl.isObject()) {
+        if (tree == null || decl == null || decl.isInterface()) {
             return false;
         }
         FieldMap fm = FieldMap.of(decl);
@@ -330,7 +292,7 @@ final class FieldInitAnalysis {
      * method's definition ({@code BIP032}).
      */
     static boolean methodMayBeUndefined(TypedProgramTree tree, TypedTypeDecl decl, String name) {
-        if (tree == null || decl == null || decl.isInterface() || decl.isObject()) {
+        if (tree == null || decl == null || decl.isInterface()) {
             return false;
         }
         FieldMap fm = FieldMap.of(decl);
@@ -756,15 +718,6 @@ final class FieldInitAnalysis {
             return;
         }
         TypedTreeWalk.forEachChild(expr, child -> findCallsToThis(child, consumer));
-    }
-
-    private static TypedCallable findObjectInit(TypedTypeDecl decl) {
-        for (TypedCallable init : decl.inits()) {
-            if (init.kind() == TypedCallable.CallableKind.OBJECT_INIT) {
-                return init;
-            }
-        }
-        return null;
     }
 
     // ---------------------------------------------------------------- DA/DU dataflow

@@ -95,7 +95,7 @@ def C = class () (
 ) static (
     def add = fn (a: int, b: int): int -> (a + b)
 )
-def o = object (var v: int = 0)
+def o = (class () (var v: int = 0))()
 o.v = (var j = 0; while j < 2 do (j += 1); j)
 def m = match (var k = 0; while k < 2 do (k += 1); k) case 2 then (5) else (0)
 assert(C.add(C().x, (var z = 0; while z < 4 do (z += 1); z)) + o.v + m == 14)

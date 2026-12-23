@@ -89,7 +89,6 @@ public class ResolverTestCase {
             if (p instanceof BabbleParser.FunctionLiteralContext
                     || (p instanceof BabbleParser.ClassExpressionContext
                             && isInClassBody(ctx, (BabbleParser.ClassExpressionContext) p))
-                    || p instanceof BabbleParser.ObjectExpressionContext
                     || p instanceof BabbleParser.FileContext) {
                 return p;
             }

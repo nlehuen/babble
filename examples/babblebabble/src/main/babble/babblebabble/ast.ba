@@ -450,12 +450,6 @@ export def InterfaceExpr = record (
     span: Span
 ) implements Expr
 
-export def ObjectExpr = record (
-    implementsList: list of TypeAst,
-    body: BlockExpr,
-    span: Span
-) implements Expr
-
 export def EnumExpr = record (
     valueType: TypeAst?,
     implementsList: list of TypeAst,

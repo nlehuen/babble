@@ -422,9 +422,9 @@ error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
 def Box = class (var v: int)
 def leaked: mut list of Box = list of Box ()
 def steal = fn io (p: Box) -> (
-    def o = object (
+    def o = (class () (
         def run = fn io () -> (leaked.add(p))
-    )
+    ))()
     o.run()
 )
 def b = Box(42)
@@ -433,11 +433,21 @@ println(same(leaked.get(0), b))
 ```
 
 ```diagnostic
-error[E0304]: Borrowed parameter p escapes via object method run: mark parameter as shared p
-  --> <input>:5:19
+error[E0304]: Borrowed parameter p escapes via captured class: mark parameter as shared p
+  --> <input>:4:13
    |
- 5 |         def run = fn io () -> (leaked.add(p))
-   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 4 | |     def o = (class () (
+ 5 | |         def run = fn io () -> (leaked.add(p))
+ 6 | |     ))()
+   | |^
+
+error[E0304]: Borrowed parameter p escapes via captured class: mark parameter as shared p
+  --> <input>:4:14
+   |
+ 4 | |     def o = (class () (
+ 5 | |         def run = fn io () -> (leaked.add(p))
+ 6 | |     ))()
+   | |^
 
 error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
   --> <input>:5:43
@@ -452,9 +462,9 @@ error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
 # skip babblebabble: expects a front-end error
 def Box = class (var v: int)
 def steal = fn io (dst: mut list of Box, p: Box) -> (
-    def op = object implements java.util.function.UnaryOperator of Box (
+    def op = (class () implements java.util.function.UnaryOperator of Box (
         def apply = fn volatile (old: Box): Box -> (p)
-    )
+    ))()
     dst.replaceAll(op)
 )
 def dst = list of Box (Box(0))
@@ -991,18 +1001,18 @@ error[E0306]: Cannot transfer const borrowed to const shared (variable frozenLea
 def Box = class (var v: int)
 def evil = fn (): int -> (
     def b = freeze(Box(1))
-    def o = object (init (b.v = 99))
+    def o = (class () (init (b.v = 99)))()
     b.v
 )
 evil()
 ```
 
 ```diagnostic
-error[E0312]: Cannot assign to field .v through const unique reference
-  --> <input>:4:27
+error[E0313]: Cannot assign to field .v through const shared reference
+  --> <input>:4:30
    |
- 4 |     def o = object (init (b.v = 99))
-   |                           ^^^^^^^^
+ 4 |     def o = (class () (init (b.v = 99)))()
+   |                              ^^^^^^^^
 ```
 
 ## Local class method throwing borrowed parameter is rejected (BIP032 round 27)

@@ -66,9 +66,10 @@ export def square = fn (s: double): Shape -> (
     )
     Square(s)
 )
-export def nothing = object implements Shape (
+export def Nothing = record () implements Shape (
     def area = fn (): double -> (0.0)
 )
+export def nothing: Shape = Nothing()
 ```
 
 ## A module is a package, a holder class, and a nest
@@ -82,14 +83,14 @@ assert(geo.total(geo.Rect(1.0, 2.0), geo.square(3.0)) == 11.0)
 ```jvm
 ;; jvm -O0,-O1,-O2 top-level in=geo.ba
 package babble.geo
-nest GeoBa: Shape Rect Counter Color Square$0 nothing
+nest GeoBa: Shape Rect Counter Color Square$0 Nothing
 public final class GeoBa
 public interface Shape
 public final class Rect implements Shape
 public final class Counter
 public enum Color
 public final class Square$0 implements Shape
-public final class nothing implements Shape
+public final class Nothing implements Shape
 ```
 
 ## Top-level functions are static methods of the holder
@@ -114,7 +115,6 @@ public final class GeoBa
   public static int first(Object)
   public static int first$1(Object)
   public static Shape square(CompiledFunction, Object, double)
-  static Object cls$0$nothing(BabbleClass, Object, Object[], String[], CallSite)
   private static synthetic int lambda$adder$4(CompiledFunction, Object, int)
 ```
 
@@ -230,7 +230,7 @@ public final class Square$0 implements Shape
   public String toString()
 ```
 
-## A top-level object literal takes its binding name
+## A top-level singleton record takes its binding name
 
 ```babble
 # skip interpreter-lean: virtual modules
@@ -239,17 +239,17 @@ assert(geo.nothing.describe() == "area 0.0")
 ```
 
 ```jvm
-;; jvm -O0,-O1,-O2 class=nothing in=geo.ba
-public final class nothing implements Shape
-  public Object area
-  public nothing(BabbleClass)
+;; jvm -O0,-O1,-O2 class=Nothing in=geo.ba
+public final class Nothing implements Shape
+  public Nothing()
   public boolean equals(Object)
+  public int hashCode()
   public double area()
   public bridge synthetic String describe()
   public String toString()
 ```
 
-## Local named and anonymous object literals are numbered
+## Local named and anonymous classes are numbered
 
 ```babble
 # babble module=local_obj.ba
@@ -257,15 +257,15 @@ export def HasVal = interface (
     def val: fn (): int
 )
 export def makeNamed = fn (x: int): HasVal -> (
-    def item = object implements HasVal (
+    def Item = class () implements HasVal (
         def val = fn (): int -> (x)
     )
-    item
+    Item()
 )
 export def makeAnon = fn (y: int): HasVal -> (
-    object implements HasVal (
+    (class () implements HasVal (
         def val = fn (): int -> (y)
-    )
+    ))()
 )
 ```
 
@@ -279,11 +279,11 @@ assert(m.makeAnon(9).val() == 9)
 ```jvm
 ;; jvm -O0,-O1,-O2 top-level in=local_obj.ba
 package babble.local_obj
-nest LocalObjBa: HasVal item$0 object$1
+nest LocalObjBa: HasVal Item$0 class$1
 public final class LocalObjBa
 public interface HasVal
-public final class item$0 implements HasVal
-public final class object$1 implements HasVal
+public final class Item$0 implements HasVal
+public final class class$1 implements HasVal
 ```
 
 ## Static methods on interfaces resolve collisions on the owning interface
@@ -599,18 +599,18 @@ public final class LogBox
   public String toString()
 ```
 
-## A top-level object named like the holder moves the holder to a dollar name
+## A top-level class named like the holder moves the holder to a dollar name
 
 ```babble
 # babble module=clash_obj.ba
-export def ClashObjBa = object (
+export def ClashObjBa = class () (
     def k = 7
 )
 ```
 
 ```babble
 # skip interpreter-lean: virtual modules
-assert(import("clash_obj.ba").ClashObjBa.k == 7)
+assert(import("clash_obj.ba").ClashObjBa().k == 7)
 ```
 
 ```jvm

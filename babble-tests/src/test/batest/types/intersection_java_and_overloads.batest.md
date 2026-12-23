@@ -335,7 +335,7 @@ warning[W0004]: Redundant type test: java.util.function.IntSupplier & java.io.Se
 
 ```babble
 # skip wasm: not portable: Java package import: org.babblelang.tests
-def o = object ( def orr: java.lang.Runnable & java.io.Serializable = fn () -> () )
+def o = (class () ( def orr: java.lang.Runnable & java.io.Serializable = fn () -> () ))()
 assert(Demo.isSerializableRunnable(o.orr))
 ```
 

@@ -245,7 +245,6 @@ final class PatternScopes {
             case BabbleParser.ClassExpressionContext cls ->
                     cls.RECORD() != null ? "record" : "class";
             case BabbleParser.InterfaceExpressionContext ignored -> "interface";
-            case BabbleParser.ObjectExpressionContext ignored -> "object";
             case BabbleParser.EnumExpressionContext ignored -> "enum";
             default -> null;
         };

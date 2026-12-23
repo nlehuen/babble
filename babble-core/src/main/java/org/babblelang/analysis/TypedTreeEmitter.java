@@ -133,9 +133,6 @@ final class TypedTreeEmitter {
                     callableIds.put(key, nextCallableId++);
                 }
             }
-            if (node.objectInit != null && !callableIds.containsKey(node.objectInit)) {
-                callableIds.put(node.objectInit, nextCallableId++);
-            }
         }
         discoverFunctions(file);
 
@@ -421,7 +418,6 @@ final class TypedTreeEmitter {
             case BabbleParser.ParallelExpressionContext c -> buildParallel(c);
             case BabbleParser.ClassExpressionContext c -> buildTypeDeclExpr(c);
             case BabbleParser.InterfaceExpressionContext c -> buildTypeDeclExpr(c);
-            case BabbleParser.ObjectExpressionContext c -> buildTypeDeclExpr(c);
             case BabbleParser.EnumExpressionContext c -> buildTypeDeclExpr(c);
             case BabbleParser.FunctionLiteralContext c -> buildLambdaExpr(c);
             case BabbleParser.OverloadExpressionContext c -> buildOverloadLiteral(c);
@@ -1081,8 +1077,7 @@ final class TypedTreeEmitter {
         int enclosingTid = -1;
         if (info != null && !info.ownerIsInterface()) {
             for (ParserRuleContext p = ctx.getParent(); p != null; p = p.getParent()) {
-                if (p instanceof BabbleParser.ClassExpressionContext
-                        || p instanceof BabbleParser.ObjectExpressionContext) {
+                if (p instanceof BabbleParser.ClassExpressionContext) {
                     TypeNode node = pass.typeNodes.get(p);
                     if (node != null && node.id.equals(info.ownerTypeId())) {
                         enclosingTid = typeNodeIds.getOrDefault(node.descriptor, -1);

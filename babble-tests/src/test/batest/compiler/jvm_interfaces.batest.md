@@ -107,7 +107,7 @@ class Impl (bias:double)
 def mk = fn (off: int) -> (
     def I = interface (def add = fn (x: int): int -> (x + off))
     def C = class (m: int) implements I (def run = fn (x: int): int -> (super.add(x) * m))
-    object (def eval = fn (m: int, x: int): int -> (def c = C(m); def i: I = c; i.add(x) + c.run(x)))
+    (class () (def eval = fn (m: int, x: int): int -> (def c = C(m); def i: I = c; i.add(x) + c.run(x))))()
 )
 assert(mk(10).eval(2, 5) == 45 and mk(100).eval(3, 5) == 420)
 ```
@@ -117,7 +117,7 @@ assert(mk(10).eval(2, 5) == 45 and mk(100).eval(3, 5) == 420)
 fn mk (off:int) -> obj {nothrow unique}
   (def I (iface-ref I))
   (def C (class-ref C))
-  (class-ref object)
+  (call (class-ref class))
 ```
 
 ```hir

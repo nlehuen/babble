@@ -322,8 +322,7 @@ final class MemberReadEffectAnalyzer {
                             && !inst.descriptor().parameterMembers.contains(member.index)) {
                         return true;
                     }
-                } else if (inst.descriptor().kind == ClassShape.Kind.OBJECT
-                        || inst.descriptor().isInterface()) {
+                } else if (inst.descriptor().isInterface()) {
                     TypeDescriptor.Member member =
                             w.ec.host.findMember(inst.descriptor(), fieldName);
                     if (member != null && !member.isMethod() && !member.hasFunction) {

@@ -112,14 +112,14 @@ error[E0201]: Type error: expected Sink(any), got Sink(string)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def feed = fn (c: Consumer of any): int -> (c.take(42))
-def impl = object implements Consumer of string (
+def impl = (class () implements Consumer of string (
     def take = fn (s: string): int -> (s.length())
-)
+))()
 feed(impl)
 ```
 
 ```diagnostic
-error[E0201]: Type error: expected Consumer(any), got object
+error[E0201]: Type error: expected Consumer(any), got class
   --> <input>:19:6
    |
 19 | feed(impl)

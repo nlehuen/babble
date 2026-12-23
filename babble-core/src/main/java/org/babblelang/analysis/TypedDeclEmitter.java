@@ -55,9 +55,6 @@ final class TypedDeclEmitter {
         for (TypeNode.Constructor ctor : node.constructors) {
             inits.add(buildConstructorCallable(node, tid, ctor));
         }
-        if (node.objectInit != null) {
-            inits.add(buildObjectInitCallable(node, tid, node.objectInit));
-        }
 
         BabbleParser.BlockContext bodyBlock = null;
         BabbleParser.BlockContext staticBlock = null;
@@ -70,9 +67,6 @@ final class TypedDeclEmitter {
             typeList = cls.typeList();
             hasPrimaryHeader =
                     cls.classParameters() != null && !cls.classParameters().classParam().isEmpty();
-        } else if (node.ctx instanceof BabbleParser.ObjectExpressionContext obj) {
-            bodyBlock = obj.createBlock;
-            typeList = obj.typeList();
         } else if (node.ctx instanceof BabbleParser.InterfaceExpressionContext iface) {
             bodyBlock = iface.interfaceBlock;
             staticBlock = iface.staticBlock;
@@ -178,6 +172,8 @@ final class TypedDeclEmitter {
             if (parent instanceof BabbleParser.DefExpressionContext def
                     && ScopeAnalysis.isDefValue(def, cur)) {
                 cur = def;
+            } else if (parent instanceof BabbleParser.CallContext call && call.nonOrExpr() == cur) {
+                cur = call;
             } else if (parent instanceof BabbleParser.BlockContext block
                     && block.getParent() instanceof BabbleParser.BlockExpressionContext blockExpr
                     && blockExpr.block() == block
@@ -599,62 +595,6 @@ final class TypedDeclEmitter {
                         body,
                         b.span(key),
                         b.origin(key));
-        b.callablesById.put(cid, callable);
-        b.builtCallables.add(callable);
-        return callable;
-    }
-
-    private TypedCallable buildObjectInitCallable(
-            TypeNode node, int ownerTid, BabbleParser.InitExpressionContext initCtx) {
-        int cid = b.callableIds.computeIfAbsent(initCtx, k -> b.nextCallableId++);
-        b.initBlockCallableIds.put(initCtx, cid);
-        TypedCallable existing = b.callablesById.get(cid);
-        if (existing != null) {
-            return existing;
-        }
-        b.callableStack.push(cid);
-        TypedExpr body = b.buildBlock(initCtx.initBlock, null);
-        b.callableStack.pop();
-
-        TypedCallable callable =
-                new TypedCallable(
-                        cid,
-                        TypedCallable.CallableKind.OBJECT_INIT,
-                        node.name + ".<init>",
-                        null,
-                        null,
-                        b.checker.inFile(initCtx),
-                        List.of(),
-                        0,
-                        0,
-                        -1,
-                        true,
-                        ownerTid,
-                        0,
-                        null,
-                        false,
-                        false,
-                        false,
-                        false,
-                        false,
-                        false,
-                        false,
-                        0,
-                        initCtx.getStart().getLine(),
-                        b.span(initCtx),
-                        collectInitDeclaredBindings(initCtx),
-                        buildInitParsedPrefix(initCtx, false),
-                        Set.of(),
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        b.bindings.resolveFrameBindings(initCtx),
-                        b.bindings.resolveCapturedBindings(initCtx),
-                        false,
-                        List.of(),
-                        new boolean[0],
-                        body,
-                        b.span(initCtx),
-                        b.origin(initCtx));
         b.callablesById.put(cid, callable);
         b.builtCallables.add(callable);
         return callable;

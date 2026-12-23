@@ -79,13 +79,12 @@ final class ClassGen {
             }
         }
         this.memberKinds = cls.memberKinds();
-        this.singletonBabbleClass = !cls.isObject() && cls.singletonBabbleClass();
+        this.singletonBabbleClass = cls.singletonBabbleClass();
         this.perEvalEnum = cls.enumInfo() != null && cls.enumInfo().perEval();
         this.finalMemberFlags = new boolean[shape.memberCount()];
         this.headerInitFlags = new boolean[shape.memberCount()];
         boolean canDirectInit =
-                !cls.isObject()
-                        && !fbipReused
+                !fbipReused
                         && !cls.fastRecord()
                         && cls.allDefFieldsFinalSafe()
                         && !cls.constructors().isEmpty()
@@ -98,7 +97,7 @@ final class ClassGen {
                 }
             }
             this.headerInitMemberIndices = new int[0];
-        } else if (!cls.isObject() && canUseFinalHeaderInit(cls)) {
+        } else if (canUseFinalHeaderInit(cls)) {
             List<Integer> headers = new ArrayList<>();
             for (HirParam p : cls.params()) {
                 int idx = p.memberIndex();
@@ -114,8 +113,7 @@ final class ClassGen {
         } else {
             this.headerInitMemberIndices = new int[0];
         }
-        boolean primVarDefSafe =
-                !cls.isObject() && cls.allDefFieldsFinalSafe() && canUseFinalHeaderInit(cls);
+        boolean primVarDefSafe = cls.allDefFieldsFinalSafe() && canUseFinalHeaderInit(cls);
         this.allFieldsDefSafe = primVarDefSafe;
         int[] rawPrimBits = cls.primDefBits();
         int[] adjPrimBits = new int[rawPrimBits.length];
@@ -131,7 +129,7 @@ final class ClassGen {
         this.fieldDescriptors = new String[shape.memberCount()];
         for (int i = 0; i < shape.memberCount(); i++) {
             PrimitiveKind mk = i < memberKinds.length ? memberKinds[i] : PrimitiveKind.NONE;
-            if (shape.isMethod(i) || cls.isObject() || cls.isEnum()) {
+            if (shape.isMethod(i) || cls.isEnum()) {
                 this.fieldDescriptors[i] = jvmDescriptor(mk);
             } else {
                 this.fieldDescriptors[i] =
@@ -278,9 +276,7 @@ final class ClassGen {
             staticMethodDefs = new HashMap<>();
             if (cls.hasFastConstructors()
                     || cls.isEnum()
-                    || (!cls.isObject()
-                            && cls.allDefFieldsFinalSafe()
-                            && canUseFinalHeaderInit(cls))) {
+                    || (cls.allDefFieldsFinalSafe() && canUseFinalHeaderInit(cls))) {
                 for (org.babblelang.ir.hir.HirExpr stmt : cls.body()) {
                     if (stmt instanceof org.babblelang.ir.hir.HirExpr.Def d
                             && d.target().kind() == LoweringTargets.DefKind.MEMBER
@@ -455,12 +451,10 @@ final class ClassGen {
                     "$babble$rt",
                     "L" + SCRIPT_RUNTIME + ";");
         }
-        if (!cls.isObject()) {
-            writer.addField(
-                    ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
-                    "$babble$class$static",
-                    "L" + BABBLE_CLASS + ";");
-        }
+        writer.addField(
+                ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
+                "$babble$class$static",
+                "L" + BABBLE_CLASS + ";");
         for (int i = 0; i < shape.memberCount(); i++) {
             if (isStaticMethodMember(i)) {
                 continue;

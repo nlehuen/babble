@@ -255,7 +255,6 @@ final class CrossModuleInlineExporter {
             if (val instanceof HirExpr.ClassExpr ce) {
                 HirClass cls = module.clazz(ce.classId());
                 if (cls != null
-                        && !cls.isObject()
                         && cls.jvmName() != null
                         && cls.capturedVars().isEmpty()
                         && (cls.implementedTypes().isEmpty() || cls.singletonBabbleClass())) {
@@ -372,9 +371,7 @@ final class CrossModuleInlineExporter {
                 if (cls != null) {
                     if (exports.contains(d.name())
                             && (cls.hasFastConstructors()
-                                    || (!cls.isObject()
-                                            && cls.hasCompiledClass()
-                                            && cls.capturedVars().isEmpty()))
+                                    || (cls.hasCompiledClass() && cls.capturedVars().isEmpty()))
                             && cls.allDefFieldsFinalSafe()
                             && cls.jvmName() != null) {
                         collectCrossModuleRecordMethods(cls, module, topTypes, result);
@@ -530,7 +527,6 @@ final class CrossModuleInlineExporter {
             return null;
         }
         if (cls == null
-                || cls.isObject()
                 || !(cls.hasFastConstructors()
                         || (cls.hasCompiledClass() && cls.capturedVars().isEmpty()))
                 || !cls.allDefFieldsFinalSafe()

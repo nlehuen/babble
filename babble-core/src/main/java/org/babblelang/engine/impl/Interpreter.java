@@ -232,24 +232,6 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         return babbleClass;
     }
 
-    /** An object literal is the single instance of an anonymous class. */
-    @Override
-    public Object visitObjectExpression(BabbleParser.ObjectExpressionContext ctx) {
-        setLast(ctx);
-        Object[] interfaces = types(ctx.typeList());
-        Object object =
-                BabbleClass.object(
-                        scopes.hierarchy().shape(ctx),
-                        namespace(),
-                        Arguments.NONE,
-                        new InterpretedClassBody(this, ctx),
-                        interfaces,
-                        InterpretedInstance::new,
-                        runtime);
-        setLast(ctx);
-        return object;
-    }
-
     @Override
     public Object visitEnumExpression(BabbleParser.EnumExpressionContext ctx) {
         setLast(ctx);

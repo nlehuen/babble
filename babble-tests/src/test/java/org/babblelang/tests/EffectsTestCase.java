@@ -910,15 +910,16 @@ public class EffectsTestCase {
                 """,
                 "value class");
 
-        // Inline `object (...)` inside a pure function executes its body under pure constraints:
+        // Inline `(class () (...))()` inside a pure function executes its body under pure
+        // constraints:
         assertHasError(
                 """
                 def f = fn (): any -> (
-                    object (
+                    (class () (
                         init (
                             println("side effect")
                         )
-                    )
+                    ))()
                 )
                 """,
                 "violates pure guarantee");
@@ -1240,9 +1241,9 @@ public class EffectsTestCase {
         assertEngineFails(
                 sandbox,
                 """
-                def o = object (
+                def o = (class () (
                     def x = (println("nope"); 1)
-                )
+                ))()
                 o.x
                 """,
                 "Top-level io is disabled on this engine");

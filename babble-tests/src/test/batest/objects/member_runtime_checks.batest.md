@@ -160,7 +160,7 @@ Member used before definition: b
 ## A singleton object keeps its state
 
 ```babble
-def counter = object ( var n = 0; def inc = fn mut (): int -> ( this.n += 1; this.n ) )
+def counter = (class () ( var n = 0; def inc = fn mut (): int -> ( this.n += 1; this.n ) ))()
 counter.inc()
 counter.inc()
 assert(counter.n == 2)

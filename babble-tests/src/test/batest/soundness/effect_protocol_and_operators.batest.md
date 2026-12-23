@@ -1069,7 +1069,7 @@ Stack overflow
 # skip babblebabble: expects a front-end error
 # skip verifier-lean: Babble Core overflows its stack
 def I = interface ( def m = fn nothrow (n: int): int -> (n) )
-def mk = fn (): I -> (object implements I ( def m = fn nothrow (n: int): int -> (1 + this.m(n + 1)) ))
+def mk = fn (): I -> ((class () implements I ( def m = fn nothrow (n: int): int -> (1 + this.m(n + 1)) ))())
 def run = fn (i: I): int -> (
     def _ = i.m(1)
     42

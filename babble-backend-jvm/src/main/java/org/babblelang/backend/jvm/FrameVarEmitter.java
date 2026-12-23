@@ -356,8 +356,7 @@ final class FrameVarEmitter {
                     while (value instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
                         value = b.statements().get(0);
                     }
-                    if (value instanceof HirExpr.ClassExpr ce
-                            && !emitter.module.clazz(ce.classId()).isObject()) {
+                    if (value instanceof HirExpr.ClassExpr ce) {
                         selfClassBindings.put(d.name(), ce.classId());
                     }
                 }
@@ -429,7 +428,7 @@ final class FrameVarEmitter {
                 HirExpr value = HirRewriter.unwrapTransparent(d.value());
                 if (value instanceof HirExpr.ClassExpr ce) {
                     HirClass cls = module.clazz(ce.classId());
-                    if (cls != null && !cls.isObject() && cls.capturedVars().isEmpty()) {
+                    if (cls != null && cls.capturedVars().isEmpty()) {
                         candidates.put(d.name(), ce.classId());
                     }
                 }

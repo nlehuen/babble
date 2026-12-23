@@ -58,10 +58,7 @@ public final class HirPrinter {
         }
         for (HirClass cls : module.classes().values()) {
             sb.append("  ")
-                    .append(
-                            cls.isObject()
-                                    ? "object"
-                                    : (cls.shape().isValue() ? "record" : "class"))
+                    .append(cls.shape().isValue() ? "record" : "class")
                     .append(" #")
                     .append(cls.id())
                     .append(' ')

@@ -180,8 +180,7 @@ final class TypeHierarchyIndex {
                     !decl.isEnum() && decl.isStaticTopLevel() && !anyDefaultReferencesThis(decl);
             boolean staticMethodSafe =
                     decl.isEnum()
-                            || (!decl.isObject()
-                                    && allDefFinalSafe
+                            || (allDefFinalSafe
                                     && decl.capturedBindings().isEmpty()
                                     && !anyDefaultReferencesThis(decl));
             LoweringTargets.TypeHierarchyInfo hierarchy =

@@ -97,7 +97,7 @@ A lexical variable was read or assigned before its `def` or `var` declaration wa
 
 ## E0106: Invalid this or super reference
 
-`this` was used outside of a class, record, object, or interface body, or `super` was used outside of a method.
+`this` was used outside of a class, record, enum, or interface body, or `super` was used outside of a method.
 
 ### Failing example
 
@@ -156,7 +156,7 @@ f(1) + f("hi")
 
 ## E0109: Invalid export or visibility modifier
 
-`export` cannot be applied to mutable `var` bindings or nested declarations, and `private` is only valid on class/object members.
+`export` cannot be applied to mutable `var` bindings or nested declarations, and `private` is only valid on class, record, or enum members.
 
 ### Failing example
 
@@ -241,7 +241,7 @@ def Sub = interface extends Base ()
 
 ## E0121: Missing or conflicting interface implementation
 
-A class, record, or object declared `implements` for an interface without implementing all required methods, or inherited conflicting default methods.
+A class, record, or enum declared `implements` for an interface without implementing all required methods, or inherited conflicting default methods.
 
 ### Failing example
 
@@ -335,7 +335,7 @@ def Vec = record (x: int) (
 
 ## E0125: Exported signature exposes non-exported local type
 
-An `export def` function, value, type alias, or nominal type signature exposes a file-local `class`, `record`, `interface`, `enum`, or `object` that is not exported by the module. Export the referenced nominal type as well, or widen the exported signature to an exported interface or type.
+An `export def` function, value, type alias, or nominal type signature exposes a file-local `class`, `record`, `interface`, or `enum` that is not exported by the module. Export the referenced nominal type as well, or widen the exported signature to an exported interface or type.
 
 ### Failing example
 
@@ -353,7 +353,7 @@ export def mintToken = fn (s: string): SecretToken -> ( SecretToken(s) )
 
 ## E0126: Keyword used as local variable name
 
-Class, interface, object, and `export def` members may define keyword member names (such as `def set`, `def map`, or `def match`, which callers access via `.set(...)`, `.map(...)`, or `.match(...)`), whereas local `def` and `var` bindings are restricted to normal identifiers (`ID` or contextual `io`).
+Class, record, enum, interface, and `export def` members may define keyword member names (such as `def set`, `def map`, or `def match`, which callers access via `.set(...)`, `.map(...)`, or `.match(...)`), whereas local `def` and `var` bindings are restricted to normal identifiers (`ID` or contextual `io`).
 
 ### Failing example
 

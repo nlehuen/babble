@@ -196,7 +196,6 @@ final class TypeNode {
     final List<String> parameters;
     final List<Integer> parameterMembers;
     final List<Constructor> constructors = new ArrayList<>();
-    BabbleParser.InitExpressionContext objectInit;
     final Set<String> uninitializedFields;
 
     /** Resolved parents: {@link TypeNode} interfaces or Java interface {@link Class}es. */
@@ -329,9 +328,6 @@ final class TypeNode {
     }
 
     boolean hasAnyInit() {
-        if (objectInit != null) {
-            return true;
-        }
         for (Constructor c : constructors) {
             if (c.initBlock != null || !c.isPrimary) {
                 return true;
@@ -345,7 +341,6 @@ final class TypeNode {
         this.ctx = null;
         this.scope = null;
         this.parentTypes = List.of();
-        this.objectInit = null;
         this.enumValueTypeCtx = null;
         for (EnumConstAst c : enumConstAsts) {
             c.detachAst();

@@ -25,9 +25,9 @@ def Sq = record (s: int) implements Named (
     def name = fn (): string -> ("sq")
     def describe = fn (): string -> ("square " + this.area())
 )
-def unit = object implements Shape (
+def unit = (class () implements Shape (
     def area = fn (): int -> (1)
-)
+))()
 def areaOf = fn (s: Shape): int -> (s.area())
 ```
 

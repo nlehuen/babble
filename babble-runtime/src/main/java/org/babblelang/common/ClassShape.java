@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The static description of a class, object or interface expression, computed by the analysis: its
- * display name, its members and their kinds, its constructor parameters, and its static members.
- * Every class value created by the same expression shares it.
+ * The static description of a class, record, enum, or interface expression, computed by the
+ * analysis: its display name, its members and their kinds, its constructor parameters, and its
+ * static members. Every class value created by the same expression shares it.
  *
  * <p>It is encoded as a string so that compiled code can hold it as a single constant.
  *
@@ -24,7 +24,6 @@ public final class ClassShape {
     public enum Kind {
         CLASS,
         VALUE_CLASS,
-        OBJECT,
         INTERFACE,
         ENUM
     }

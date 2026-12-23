@@ -221,7 +221,7 @@ def caught = try ( throw Item(5) ) catch e (
 )
 var done = false
 while not done do (
-    def o = object ( var k = 1; init ( this.k = 2 ) )
+    def _ = (class () ( var k = 1; init ( this.k = 2 ) ))()
     done = true
 )
 assert(sum == 4 and caught == 5)

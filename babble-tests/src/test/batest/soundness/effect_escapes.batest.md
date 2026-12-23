@@ -20,9 +20,9 @@ def boom = fn io (): int -> (println("ESCAPE:IO"); 0)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
-    object implements Runner (
+    (class () implements Runner (
         def run = fn (): int -> (f())
-    )
+    ))()
 )
 def exitBoom = fn io (): int -> (java.lang.System.exit(42); 0)
 def r = capture(exitBoom)
@@ -34,9 +34,9 @@ error[E0201]: Parameter in calling clause escapes via return: remove f from call
   --> <input>:10:55
    |
 10 | | def capture = fn calling f (f: fn (): int): Runner -> (
-11 | |     object implements Runner (
+11 | |     (class () implements Runner (
 12 | |         def run = fn (): int -> (f())
-13 | |     )
+13 | |     ))()
 14 | | )
    | |^
 
@@ -58,9 +58,9 @@ error[E0301]: Function run violates pure guarantee (performs I/O or external mut
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
-    def r = object implements Runner (
+    def r = (class () implements Runner (
         def run = fn (): int -> (f())
-    )
+    ))()
     r
 )
 smuggle(capture(boom))
@@ -71,9 +71,9 @@ error[E0201]: Parameter in calling clause escapes via return: remove f from call
   --> <input>:10:55
    |
 10 | | def capture = fn calling f (f: fn (): int): Runner -> (
-11 | |     def r = object implements Runner (
+11 | |     def r = (class () implements Runner (
 12 | |         def run = fn (): int -> (f())
-13 | |     )
+13 | |     ))()
 14 | |     r
 15 | | )
    | |^
@@ -96,11 +96,11 @@ error[E0301]: Function run violates pure guarantee (performs I/O or external mut
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
-    object implements Runner (
+    (class () implements Runner (
         var cb: fn (): int = fn (): int -> (0)
         init (this.cb = f)
         def run = fn (): int -> (this.cb())
-    )
+    ))()
 )
 smuggle(capture(boom))
 ```
@@ -110,9 +110,9 @@ error[E0201]: Parameter in calling clause escapes via return: remove f from call
   --> <input>:10:55
    |
 10 | | def capture = fn calling f (f: fn (): int): Runner -> (
-11 | |     object implements Runner (
+11 | |     (class () implements Runner (
    | ...
-15 | |     )
+15 | |     ))()
 16 | | )
    | |^
 
@@ -128,9 +128,9 @@ error[E0306]: Cannot transfer const borrowed to const shared (field .cb)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
-    object implements Runner (
+    (class () implements Runner (
         def run = fn (): int -> ((fn (): int -> (f()))())
-    )
+    ))()
 )
 smuggle(capture(boom))
 ```
@@ -140,9 +140,9 @@ error[E0201]: Parameter in calling clause escapes via return: remove f from call
   --> <input>:10:55
    |
 10 | | def capture = fn calling f (f: fn (): int): Runner -> (
-11 | |     object implements Runner (
+11 | |     (class () implements Runner (
 12 | |         def run = fn (): int -> ((fn (): int -> (f()))())
-13 | |     )
+13 | |     ))()
 14 | | )
    | |^
 
@@ -171,9 +171,9 @@ error[E0301]: Function violates pure guarantee (performs I/O or external mutatio
 # skip babblebabble, interpreter-lean: expects a front-end error
 def outer = fn (f: fn (): int) -> (
     fn calling f (): Runner -> (
-        object implements Runner (
+        (class () implements Runner (
             def run = fn (): int -> (f())
-        )
+        ))()
     )
 )
 smuggle(outer(boom)())
@@ -184,9 +184,9 @@ error[E0201]: Parameter in calling clause escapes via return: remove f from call
   --> <input>:11:32
    |
 11 | |     fn calling f (): Runner -> (
-12 | |         object implements Runner (
+12 | |         (class () implements Runner (
 13 | |             def run = fn (): int -> (f())
-14 | |         )
+14 | |         ))()
 15 | |     )
    | |^
 
@@ -208,9 +208,9 @@ error[E0301]: Function run violates pure guarantee (performs I/O or external mut
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def trigger = fn calling f (f: fn (): int): int -> (
-    def r: Runner = object implements Runner (
+    def r: Runner = (class () implements Runner (
         def run = fn (): int -> (f())
-    )
+    ))()
     smuggle(r)
 )
 trigger(boom)
@@ -373,9 +373,9 @@ error[E0301]: Function pureCall violates pure guarantee (performs I/O or externa
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def stash = fn (h: mut Holder, p: list of int) -> (
-    h.put(object (
+    h.put((class () (
         def get = fn volatile (): list of int -> (p)
-    ))
+    ))())
 )
 ```
 
@@ -383,17 +383,17 @@ def stash = fn (h: mut Holder, p: list of int) -> (
 error[E0304]: Borrowed parameter p escapes via call to h.put: mark parameter as shared p
   --> <input>:11:11
    |
-11 | |     h.put(object (
+11 | |     h.put((class () (
 12 | |         def get = fn volatile (): list of int -> (p)
-13 | |     ))
+13 | |     ))())
    | |^
 
 error[E0306]: Cannot pass const borrowed value to const shared parameter
   --> <input>:11:11
    |
-11 | |     h.put(object (
+11 | |     h.put((class () (
 12 | |         def get = fn volatile (): list of int -> (p)
-13 | |     ))
+13 | |     ))())
    | |^
 ```
 
@@ -402,9 +402,9 @@ error[E0306]: Cannot pass const borrowed value to const shared parameter
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def wrapObj = fn (p: list of int) -> (
-    object (
+    (class () (
         def get = fn volatile (): list of int -> (p)
-    )
+    ))()
 )
 def stash = fn (h: mut Holder, p: list of int) -> (
     h.put(wrapObj(p))
@@ -478,7 +478,7 @@ error[E0306]: Cannot pass const borrowed value to const shared parameter
 
 ```babble
 def makeBox = fn calling f (f: fn (): int) -> (
-    object (def v: int = f())
+    (class (def v: int))(f())
 )
 assert(makeBox(fn (): int -> (42)).v == 42)
 ```
@@ -488,10 +488,10 @@ assert(makeBox(fn (): int -> (42)).v == 42)
 ```babble
 # skip interpreter-lean: unsupported: 'list'
 def wrapPure = fn (f: fn (): int): Runner -> (
-    object implements Runner (def run = fn (): int -> (f()))
+    (class () implements Runner (def run = fn (): int -> (f())))()
 )
 def wrapList = fn (xs: list of int) -> (
-    object (def first = fn volatile (): int -> (xs.get(0)))
+    (class () (def first = fn volatile (): int -> (xs.get(0))))()
 )
 assert(wrapPure(fn (): int -> (7)).run() == 7)
 assert(wrapList(list(99)).first() == 99)

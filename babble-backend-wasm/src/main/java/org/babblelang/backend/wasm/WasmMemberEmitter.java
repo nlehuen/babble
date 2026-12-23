@@ -68,21 +68,6 @@ public final class WasmMemberEmitter {
             c.end();
         }
 
-        if (ci.hir.isObject()) {
-            // Every evaluation of an object literal creates its instance, as on the JVM (BIP032
-            // round 16): a cached singleton would share identity and var state between them.
-            if (ci.hasCapturingIfaces) {
-                emitPerEvalVTable(ci, ce.meta().line());
-            }
-            for (HirVar cv : ci.hir.capturedVars()) {
-                fe.emitCapturePush(cv, ce.meta().line());
-            }
-            if (ci.ctorHasOptMask) c.i32Const(0);
-            c.call(ci.directCtorIdx);
-            ctx.stackKind = PrimitiveKind.NONE;
-            return;
-        }
-
         if (ci.hasCaptures || ci.hasCapturingIfaces) {
             c.refFunc(ci.genericCtorIdx);
             rt.emitStringLit(c, ci.shape.name());
@@ -148,7 +133,7 @@ public final class WasmMemberEmitter {
         } else {
             c.refNull(ts.anyArrType);
         }
-        if (ci.hasCaptures && !ci.hir.isObject()) {
+        if (ci.hasCaptures) {
             for (HirVar cv0 : ci.hir.capturedVars()) {
                 fe.emitCapturePush(cv0, line);
             }
@@ -163,16 +148,7 @@ public final class WasmMemberEmitter {
             c.localGet(cv).refCast(ts.classValType).structGet(ts.classValType, 5).localSet(stArr);
             emitStaticBlockBody(ci, ci.hir.staticBlock(), stArr, cv);
         }
-        if (ci.hir.isObject()) {
-            c.localGet(vt).refAsNonNull();
-            for (HirVar cv0 : ci.hir.capturedVars()) {
-                fe.emitCapturePush(cv0, line);
-            }
-            if (ci.ctorHasOptMask) c.i32Const(0);
-            c.call(ci.directCtorIdx);
-        } else {
-            c.localGet(cv);
-        }
+        c.localGet(cv);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 

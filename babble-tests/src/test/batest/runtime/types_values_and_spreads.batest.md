@@ -184,12 +184,12 @@ dyn((array of Tag).of(Tag(1))) as string
 Type error: expected string, got array of any
 ```
 
-## Values same on booleans, toDouble on union, and isBabbleCallable on overload and object class
+## Values same on booleans, toDouble on union, and isBabbleCallable on overload and class
 
 ```babble
-def w = fn (x: int | string): double | string -> ( x )
-def ov = overload ( fn (x: int): int -> ( x + 1 ), fn (x: string): int -> ( 0 ) )
-def oc = classof(object ( def k = 1 ))
+def w = fn (x: int | string): double | string -> (x)
+def ov = overload (fn (x: int): int -> (x + 1), fn (x: string): int -> (0))
+def oc = classof((class () (def k = 1))())
 def b1: any = true; def b2: any = false
 assert(same(b1, b1) and not same(b1, b2))
 assert(w(1) == 1.0 and w("a") == "a" and not same(java.util.Objects.toString(ov), null) and not same(java.util.Objects.toString(oc), null))

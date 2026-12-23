@@ -514,21 +514,21 @@ error[E0306]: Cannot transfer const borrowed to const shared (field .x)
    |                                             ^^^^^^^
 ```
 
-## ModalKindTable allows stateless method-only object to cross
+## ModalKindTable allows stateless method-only record to cross
 
 ```babble
 # skip wasm: not portable: Java package import: org.babblelang.tests
-def Stateless = object ( def tag = fn (): int -> ( 1 ) )
+def Stateless = (record () ( def tag = fn (): int -> ( 1 ) ))()
 def keep = fn (h: mut Holder, s) -> ( h.x = s )
 def h = Holder(null)
 keep(h, Stateless)
 assert(h.x != null)
 ```
 
-## ModalKindTable rejects stateful object with field and method escaping borrowed param
+## ModalKindTable rejects stateful class with mutable field escaping borrowed param
 
 ```babble
-def Stateful = object ( def tag = fn (): int -> ( this.n ); def n = 1 )
+def Stateful = (class () ( def tag = fn (): int -> ( this.n ); var n = 1 ))()
 def keep = fn (h: mut Holder, s) -> ( h.x = s )
 def outer = fn (h: mut Holder) -> ( keep(h, Stateful) )
 ```

@@ -180,7 +180,7 @@ Pt(1, 2).x
 
 ## E0211: Private member access
 
-A `private` field or method was accessed from outside its declaring class or object.
+A `private` field or method was accessed from outside its declaring class, record, or enum.
 
 ### Failing example
 
