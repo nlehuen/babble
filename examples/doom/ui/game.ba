@@ -380,23 +380,34 @@ export def DoomGame = class (
             this.player.setMessage("SAVE MAP NOT IN THIS WAD")
             return false
         )
+        def sk = skillFromInt(hdr.skillNum)
+        def loaded = m.loadMap(
+            this.archive,
+            this.res,
+            hdr.episode,
+            hdr.mapNum,
+            sk,
+            this.config.noMonsters
+        )
+        def ok = save.applySave(data, loaded, this.player, this.specials, this.rng)
+        if not ok then (
+            this.player.setMessage("CORRUPT SAVE DATA")
+            return false
+        )
         this.currentEpisode = hdr.episode
         this.currentMap = hdr.mapNum
-        this.skill = skillFromInt(hdr.skillNum)
-        this.loadCurrentMap()
-        def ok = save.applySave(data, this.level!, this.player, this.specials, this.rng)
-        if ok then (
-            this.screen = t.GameScreen.PLAYING
-            this.menuOpen = false
-            this.automapOpen = false
-            this.frame.wiping = false
-            this.accumMs = 0.0
-            this.input.clearAll()
-            this.player.setMessage("GAME LOADED (SLOT " + slot + ")")
-            this.audio.playSound("DSSWTCHN", this.player.x, this.player.y, true)
-            this.audio.flush(this.res, this.host, this.player.x, this.player.y, this.player.angle)
-        )
-        ok
+        this.skill = sk
+        this.level = loaded
+        this.screen = t.GameScreen.PLAYING
+        this.menuOpen = false
+        this.automapOpen = false
+        this.frame.wiping = false
+        this.accumMs = 0.0
+        this.input.clearAll()
+        this.player.setMessage("GAME LOADED (SLOT " + slot + ")")
+        this.audio.playSound("DSSWTCHN", this.player.x, this.player.y, true)
+        this.audio.flush(this.res, this.host, this.player.x, this.player.y, this.player.angle)
+        true
     )
 
     # Advance simulation by `dtMs` milliseconds (fixed 35 Hz Doom tic rate, max 4 catch-up tics)
