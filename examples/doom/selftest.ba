@@ -296,9 +296,20 @@ def runSyntheticSuite = fn io (): void -> (
     g.handleKey(game.KEY_ESC, false)
     check(g.menuOpen, "Expected menu to toggle open")
     g.renderAndPresent()
+    # Holding Use (Space) across multiple tics must NOT skip skill select in menu
+    g.handleKey(game.KEY_USE, true)
+    g.tickOne()
+    g.tickOne()
+    g.tickOne()
+    g.handleKey(game.KEY_USE, false)
+    check(g.menuOpen and g.menuPage == 1, "Expected held Space in menu to stop at skill page, not auto-launch")
     g.handleKey(game.KEY_ESC, true)
     g.tickOne()
     g.handleKey(game.KEY_ESC, false)
+    g.handleKey(game.KEY_ESC, true)
+    g.tickOne()
+    g.handleKey(game.KEY_ESC, false)
+    check(not g.menuOpen, "Expected menu to close cleanly")
 
     # 8. Exit level -> Intermission -> E1M2 transition (including melt wipe completion)
     g.level!.exitRequested = 1

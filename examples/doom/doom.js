@@ -73,10 +73,23 @@ const state = {
   fpsText: '',
   audioCtx: null,
   sfxBuffers: new Map(),
+  activeVoices: 0,
+  launchSeq: 0,
   muted: false,
   mouseButtons: 0,
   running: false,
 };
+
+function isValidWadBytes(bytes) {
+  if (!bytes || bytes.byteLength < 12) return false;
+  const b0 = bytes[0];
+  const b1 = bytes[1];
+  const b2 = bytes[2];
+  const b3 = bytes[3];
+  const isIwad = b0 === 73 && b1 === 87 && b2 === 65 && b3 === 68;
+  const isPwad = b0 === 80 && b1 === 87 && b2 === 65 && b3 === 68;
+  return isIwad || isPwad;
+}
 
 function setStatus(msg) {
   statusEl.textContent = msg;
@@ -109,30 +122,81 @@ async function idbGetWad(key) {
   const db = await openWadDb();
   if (!db) return null;
   return new Promise((resolve) => {
+    let result = null;
     try {
       const tx = db.transaction(DB_STORE, 'readonly');
       const req = tx.objectStore(DB_STORE).get(key);
       req.onsuccess = () => {
         const val = req.result;
-        resolve(val instanceof Uint8Array ? val : val ? new Uint8Array(val) : null);
+        result = val instanceof Uint8Array ? val : val ? new Uint8Array(val) : null;
       };
-      req.onerror = () => resolve(null);
+      tx.oncomplete = () => {
+        db.close();
+        resolve(result);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve(null);
+      };
     } catch {
+      db.close();
       resolve(null);
     }
   });
 }
 
+async function idbDeleteWad(key) {
+  const db = await openWadDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      tx.objectStore(DB_STORE).delete(key);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
 async function idbPutWad(key, bytes) {
+  if (!isValidWadBytes(bytes)) return;
   const db = await openWadDb();
   if (!db) return;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(DB_STORE, 'readwrite');
       tx.objectStore(DB_STORE).put(bytes, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve();
+      };
     } catch {
+      db.close();
       resolve();
     }
   });
@@ -242,7 +306,7 @@ function presentIndexedFrame(ex, pixArr, palArr, width, height) {
 
 function uploadSfxPcm(ex, sfxId, sampleRate, pcmArr) {
   const pcm = wasmBytesToU8(ex, pcmArr);
-  if (pcm.length === 0 || sampleRate <= 0) return;
+  if (pcm.length === 0 || sampleRate < 3000 || sampleRate > 96000) return;
   const floatData = new Float32Array(pcm.length);
   for (let i = 0; i < pcm.length; i++) {
     floatData[i] = (pcm[i] - 128) / 128.0;
@@ -251,30 +315,46 @@ function uploadSfxPcm(ex, sfxId, sampleRate, pcmArr) {
 }
 
 function playSfxEvent(sfxId, volume, pan) {
-  if (state.muted) return;
+  if (state.muted || state.activeVoices >= 24) return;
   const ac = ensureAudioContext();
-  if (!ac) return;
+  if (!ac || ac.state !== 'running') return;
   const entry = state.sfxBuffers.get(sfxId);
   if (!entry) return;
-  if (!entry.audioBuffer) {
-    const buf = ac.createBuffer(1, entry.floatData.length, entry.sampleRate);
-    buf.getChannelData(0).set(entry.floatData);
-    entry.audioBuffer = buf;
+  try {
+    if (!entry.audioBuffer) {
+      const buf = ac.createBuffer(1, entry.floatData.length, entry.sampleRate);
+      buf.getChannelData(0).set(entry.floatData);
+      entry.audioBuffer = buf;
+    }
+    const src = ac.createBufferSource();
+    src.buffer = entry.audioBuffer;
+    const gain = ac.createGain();
+    gain.gain.value = Math.max(0, Math.min(1, volume / 255.0)) * 0.45;
+    let panner = null;
+    if (typeof ac.createStereoPanner === 'function') {
+      panner = ac.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan / 127.0));
+      src.connect(panner);
+      panner.connect(gain);
+    } else {
+      src.connect(gain);
+    }
+    gain.connect(ac.destination);
+    state.activeVoices += 1;
+    src.onended = () => {
+      state.activeVoices = Math.max(0, state.activeVoices - 1);
+      try {
+        src.disconnect();
+        if (panner) panner.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore teardown errors
+      }
+    };
+    src.start();
+  } catch {
+    // Never let Web Audio errors abort the Wasm simulation loop
   }
-  const src = ac.createBufferSource();
-  src.buffer = entry.audioBuffer;
-  const gain = ac.createGain();
-  gain.gain.value = Math.max(0, Math.min(1, volume / 255.0)) * 0.45;
-  if (typeof ac.createStereoPanner === 'function') {
-    const panner = ac.createStereoPanner();
-    panner.pan.value = Math.max(-1, Math.min(1, pan / 127.0));
-    src.connect(panner);
-    panner.connect(gain);
-  } else {
-    src.connect(gain);
-  }
-  gain.connect(ac.destination);
-  src.start();
 }
 
 async function loadDoomWasmBundle() {
@@ -309,10 +389,12 @@ async function loadDoomWasmBundle() {
 
 async function fetchDefaultWad() {
   const cached = await idbGetWad(DEFAULT_WAD_NAME);
-  if (cached && cached.byteLength >= 12) {
+  if (isValidWadBytes(cached)) {
     state.wadBytes = cached;
     state.wadName = DEFAULT_WAD_NAME + ' (cached)';
     return true;
+  } else if (cached) {
+    await idbDeleteWad(DEFAULT_WAD_NAME);
   }
   const candidates = ['./freedoom1.wad', './target/freedoom1.wad'];
   for (const url of candidates) {
@@ -322,7 +404,7 @@ async function fetchDefaultWad() {
       const resp = await fetch(url);
       if (!resp.ok) continue;
       const bytes = new Uint8Array(await resp.arrayBuffer());
-      if (bytes.byteLength >= 12) {
+      if (isValidWadBytes(bytes)) {
         state.wadBytes = bytes;
         state.wadName = DEFAULT_WAD_NAME;
         await idbPutWad(DEFAULT_WAD_NAME, bytes);
@@ -343,10 +425,21 @@ function stopLoop() {
   state.running = false;
 }
 
+function releaseInputs() {
+  state.mouseButtons = 0;
+  if (state.instance && state.running) {
+    const ex = state.instance.exports;
+    if (typeof ex.clearInput === 'function') {
+      ex.clearInput();
+    }
+  }
+}
+
 function frameLoop(now) {
   if (!state.running || !state.instance) return;
-  const dt = Math.min(100, Math.max(0, Math.round(now - state.lastTime)));
-  state.lastTime = now;
+  const rawDt = Math.min(100, Math.max(0, now - state.lastTime));
+  const dt = Math.floor(rawDt);
+  state.lastTime = now - (rawDt - dt);
   try {
     const rendered = state.instance.exports.tick(dt);
     if (rendered > 0) {
@@ -356,15 +449,23 @@ function frameLoop(now) {
     if (state.fpsAccum >= 1000) {
       const fps = Math.round((state.fpsFrames * 1000) / state.fpsAccum);
       const ex = state.instance.exports;
+      const ep = typeof ex.getCurrentEpisode === 'function' ? ex.getCurrentEpisode() : 1;
+      const w = ex.getWidth();
+      const h = ex.getHeight();
+      if (String(w) !== resSelect.value && (w === 320 || w === 640)) {
+        resSelect.value = String(w);
+      }
       state.fpsText =
         'Running ' +
         state.wadName +
-        ' — E1M' +
+        ' — E' +
+        ep +
+        'M' +
         ex.getCurrentMap() +
         ' | ' +
-        ex.getWidth() +
+        w +
         'x' +
-        ex.getHeight() +
+        h +
         ' | HP ' +
         ex.getPlayerHealth() +
         ' | ' +
@@ -388,6 +489,7 @@ async function launchGame() {
     setStatus('No WAD loaded yet. Run ./examples/doom/fetch_wad.sh or click Load .WAD...');
     return;
   }
+  const seq = ++state.launchSeq;
   stopLoop();
   state.sfxBuffers.clear();
   const width = parseInt(resSelect.value, 10) || 320;
@@ -433,6 +535,7 @@ async function launchGame() {
       },
     },
   });
+  if (seq !== state.launchSeq) return;
   if (typeof inst.exports._babble_run === 'function') {
     const st = inst.exports._babble_run();
     if (st !== 0) {
@@ -445,6 +548,7 @@ async function launchGame() {
   } else if (typeof inst.exports._start === 'function') {
     inst.exports._start();
   }
+  stopLoop();
   state.instance = inst;
   inst.exports.configure(1, mapNum, skill, width, height, 1, 1.0);
   const lumps = inst.exports.initFromHostWad();
@@ -454,15 +558,20 @@ async function launchGame() {
   saveBtn.disabled = false;
   loadBtn.disabled = false;
   state.running = true;
+  state.mouseButtons = 0;
   state.lastTime = performance.now();
   state.fpsFrames = 0;
   state.fpsAccum = 0;
+  const ep =
+    typeof inst.exports.getCurrentEpisode === 'function' ? inst.exports.getCurrentEpisode() : 1;
   setStatus(
     'Running ' +
       state.wadName +
       ' (' +
       lumps +
-      ' lumps) — E1M' +
+      ' lumps) — E' +
+      ep +
+      'M' +
       mapNum +
       ' at ' +
       width +
@@ -501,6 +610,7 @@ function wireEvents() {
   wadBtn.addEventListener('click', () => wadFile.click());
   wadFile.addEventListener('change', () => {
     const file = wadFile.files && wadFile.files[0];
+    wadFile.value = '';
     if (file) {
       loadUserWadFile(file).catch((err) => {
         setStatus('WAD error: ' + (err && err.message ? err.message : String(err)));
@@ -535,7 +645,8 @@ function wireEvents() {
     e.preventDefault();
     dropOverlay.hidden = false;
   });
-  stage.addEventListener('dragleave', () => {
+  stage.addEventListener('dragleave', (e) => {
+    if (e.relatedTarget && stage.contains(e.relatedTarget)) return;
     dropOverlay.hidden = true;
   });
   stage.addEventListener('drop', (e) => {
@@ -547,6 +658,15 @@ function wireEvents() {
         setStatus('WAD error: ' + (err && err.message ? err.message : String(err)));
       });
     }
+  });
+
+  // Release stuck keys/buttons on window blur, tab hide, or Pointer Lock exit
+  window.addEventListener('blur', releaseInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseInputs();
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement !== canvas) releaseInputs();
   });
 
   // Pointer Lock mouse look & fire
@@ -574,6 +694,7 @@ function wireEvents() {
   canvas.addEventListener('mousedown', (e) => {
     if (!state.instance || !state.running) return;
     ensureAudioContext();
+    if (document.pointerLockElement !== canvas) return;
     if (e.button === 0) {
       state.mouseButtons |= 1;
       state.instance.exports.mouseDelta(0, 0, state.mouseButtons);
@@ -582,7 +703,7 @@ function wireEvents() {
 
   window.addEventListener('mouseup', (e) => {
     if (!state.instance || !state.running) return;
-    if (e.button === 0) {
+    if (e.button === 0 && (state.mouseButtons & 1) !== 0) {
       state.mouseButtons &= ~1;
       state.instance.exports.mouseDelta(0, 0, state.mouseButtons);
     }
@@ -595,6 +716,7 @@ function wireEvents() {
     const code = KEY_MAP[e.code];
     if (code !== undefined) {
       e.preventDefault();
+      if (e.repeat) return;
       ensureAudioContext();
       state.instance.exports.keyEvent(code, 1);
     }
@@ -602,6 +724,8 @@ function wireEvents() {
 
   window.addEventListener('keyup', (e) => {
     if (!state.instance || !state.running) return;
+    const tag = document.activeElement ? document.activeElement.tagName : '';
+    if (tag === 'SELECT' || tag === 'INPUT') return;
     const code = KEY_MAP[e.code];
     if (code !== undefined) {
       e.preventDefault();

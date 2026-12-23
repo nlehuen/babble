@@ -266,6 +266,8 @@ export def DoomGame = class (
         this.screen = t.GameScreen.PLAYING
         this.menuOpen = false
         this.automapOpen = false
+        this.accumMs = 0.0
+        this.input.clearAll()
         null
     )
 
@@ -311,7 +313,10 @@ export def DoomGame = class (
             case KEY_STRAFE_L then (this.input.strafeLeft = pressed)
             case KEY_STRAFE_R then (this.input.strafeRight = pressed)
             case KEY_FIRE then (this.input.fire = pressed)
-            case KEY_USE then (this.input.use = pressed)
+            case KEY_USE then (
+                this.input.use = pressed
+                if pressed then (this.input.usePressed = true)
+            )
             case KEY_RUN then (this.input.run = pressed)
             case KEY_TAB then (if pressed then (this.input.automapToggle = true))
             case KEY_ESC then (if pressed then (this.input.menuToggle = true))
@@ -319,8 +324,8 @@ export def DoomGame = class (
             case KEY_BACKSPACE then (if pressed then (this.input.menuBack = true))
             case KEY_PLUS then (if pressed then (this.input.mapZoomIn = true))
             case KEY_MINUS then (if pressed then (this.input.mapZoomOut = true))
-            case KEY_F6 then (if pressed then (this.quicksave(0)))
-            case KEY_F9 then (if pressed then (this.quickload(0)))
+            case KEY_F6 then (if pressed then (this.input.quicksaveReq = true))
+            case KEY_F9 then (if pressed then (this.input.quickloadReq = true))
             case KEY_1 then (if pressed then (this.input.weaponRequest = 1))
             case KEY_2 then (if pressed then (this.input.weaponRequest = 2))
             case KEY_3 then (if pressed then (this.input.weaponRequest = 3))
@@ -335,6 +340,11 @@ export def DoomGame = class (
     def handleMouse = fn mut (dx: int, dy: int, buttons: int): void -> (
         this.input.mouseTurnAccum += dx * 1.0
         this.input.mouseFire = (buttons & 1) != 0
+        null
+    )
+
+    def clearInput = fn mut (): void -> (
+        this.input.clearAll()
         null
     )
 
@@ -391,7 +401,7 @@ export def DoomGame = class (
 
     # Advance simulation by `dtMs` milliseconds (fixed 35 Hz Doom tic rate, max 4 catch-up tics)
     def advanceMs = fn mut shared io (dtMs: int): bool -> (
-        def clamped = tables.clampInt(dtMs, 0, 120)
+        def clamped = tables.clampInt(dtMs, 0, 100)
         this.accumMs += clamped * 1.0
         def ticMs = 1000.0 / 35.0
         var stepped = false
@@ -401,6 +411,10 @@ export def DoomGame = class (
             this.tickOne()
             stepped = true
             steps += 1
+        )
+        # Drain excess accumulator after max catch-up so slow frames never cause 4x fast-forward bursts
+        if steps == 4 and this.accumMs > ticMs then (
+            this.accumMs = ticMs
         )
         if stepped then (
             this.renderAndPresent()
@@ -431,6 +445,7 @@ export def DoomGame = class (
                 this.menuOpen = true
                 this.menuPage = 0
                 this.menuCursor = 0
+                this.input.clearAll()
             )
             this.audio.playSound("DSSWTCHN", 0.0, 0.0, true)
         )
@@ -442,27 +457,38 @@ export def DoomGame = class (
             return
         )
 
+        # Edge-triggered F6 quicksave / F9 quickload (guarded against menu/wipe/dead/non-playing)
+        if this.input.quickloadReq then (
+            this.quickload(0)
+            this.input.clearEdges()
+            return
+        )
+        if this.input.quicksaveReq and this.screen == t.GameScreen.PLAYING and not this.player.dead then (
+            this.quicksave(0)
+        )
+
         match this.screen
             case t.GameScreen.TITLE then (
-                if this.input.menuEnter or this.input.use or this.input.fire or this.input.mouseFire then (
+                if this.input.menuEnter or this.input.usePressed or this.input.fire or this.input.mouseFire then (
                     this.startNewGame(this.config.episode, this.config.mapNum, this.skill, true)
                 )
             )
             case t.GameScreen.INTERMISSION then (
                 this.intermissionTics += 1
-                if this.intermissionTics > 20 and (this.input.menuEnter or this.input.use or this.input.fire) then (
+                if this.intermissionTics > 20 and (this.input.menuEnter or this.input.usePressed or this.input.fire) then (
                     this.frame.startWipe(this.rng.nextByte())
                     this.currentMap = this.nextMapNum
                     this.player.resetForNextLevel()
                     this.loadCurrentMap()
                     this.screen = t.GameScreen.PLAYING
                     this.automapOpen = false
+                    this.input.clearAll()
                 )
             )
             case t.GameScreen.VICTORY then (
                 this.intermissionTics += 1
-                if this.intermissionTics > 35 and (this.input.menuEnter or this.input.use) then (
-                    this.startNewGame(1, 1, this.skill, true)
+                if this.intermissionTics > 35 and (this.input.menuEnter or this.input.usePressed) then (
+                    this.startNewGame(this.currentEpisode, 1, this.skill, true)
                 )
             )
             case t.GameScreen.PLAYING then (
@@ -475,7 +501,7 @@ export def DoomGame = class (
                 )
                 if this.level != null then (
                     def lv = this.level!
-                    if this.player.dead and this.player.deathTics > 25 and (this.input.use or this.input.menuEnter) then (
+                    if this.player.dead and this.player.deathTics > 25 and (this.input.usePressed or this.input.menuEnter) then (
                         this.startNewGame(this.currentEpisode, this.currentMap, this.skill, true)
                     ) else (
                         lv.levelTics += 1
@@ -516,16 +542,30 @@ export def DoomGame = class (
         this.lastMapSecretsPct = if lv.totalSecrets > 0 then ((this.player.secrets * 100) // lv.totalSecrets) else (100)
         this.lastMapTimeSec = lv.levelTics // 35
         this.intermissionTics = 0
+        this.input.clearAll()
         this.frame.startWipe(this.rng.nextByte())
 
         if lv.exitRequested == 2 then (
             this.nextMapNum = 9
-            this.screen = t.GameScreen.INTERMISSION
+            if this.archive.findIndex("E" + this.currentEpisode + "M9") < 0 then (
+                this.screen = t.GameScreen.VICTORY
+            ) else (
+                this.screen = t.GameScreen.INTERMISSION
+            )
         ) else if this.currentMap == 8 then (
             this.screen = t.GameScreen.VICTORY
         ) else if this.currentMap == 9 then (
-            this.nextMapNum = 4
-            this.screen = t.GameScreen.INTERMISSION
+            # Classic Doom secret-level return map per episode (E1M9->4, E2M9->6, E3M9->7, E4M9->3)
+            this.nextMapNum = match this.currentEpisode
+                case 2 then (6)
+                case 3 then (7)
+                case 4 then (3)
+                else (4)
+            if this.archive.findIndex("E" + this.currentEpisode + "M" + this.nextMapNum) < 0 then (
+                this.screen = t.GameScreen.VICTORY
+            ) else (
+                this.screen = t.GameScreen.INTERMISSION
+            )
         ) else (
             this.nextMapNum = this.currentMap + 1
             if this.archive.findIndex("E" + this.currentEpisode + "M" + this.nextMapNum) < 0 then (
@@ -551,7 +591,7 @@ export def DoomGame = class (
             this.menuPage = 0
             this.menuCursor = 0
         )
-        if this.input.menuEnter or this.input.use then (
+        if this.input.menuEnter or this.input.usePressed then (
             this.audio.playSound("DSPISTOL", 0.0, 0.0, true)
             if this.menuPage == 0 then (
                 match this.menuCursor
@@ -581,12 +621,13 @@ export def DoomGame = class (
                     )
                     else (
                         this.player.godMode = not this.player.godMode
+                        this.config.godMode = this.player.godMode
                         this.player.setMessage(if this.player.godMode then ("DEGREELESSNESS MODE ON") else ("DEGREELESSNESS MODE OFF"))
                         this.menuOpen = false
                     )
             ) else (
                 def chosen = skillFromInt(this.menuCursor + 1)
-                this.startNewGame(1, 1, chosen, true)
+                this.startNewGame(this.currentEpisode, 1, chosen, true)
             )
         )
         null
@@ -649,7 +690,9 @@ export def DoomGame = class (
     )
 
     private def renderIntermissionScreen = fn mut shared (): void -> (
-        def bg = this.res.getPatch("WIMAP0")
+        def wimapIdx = tables.clampInt(this.currentEpisode - 1, 0, 2)
+        var bg = this.res.getPatch("WIMAP" + wimapIdx)
+        if bg == null then (bg = this.res.getPatch("WIMAP0"))
         if bg != null then (
             this.frame.drawPatch320(bg, 0, 0, false, null)
         ) else (
@@ -668,7 +711,7 @@ export def DoomGame = class (
 
     private def renderVictoryScreen = fn mut shared (): void -> (
         this.frame.clear(0)
-        this.frame.drawText320(this.res, "EPISODE 1 COMPLETED!", 84, 34, 176)
+        this.frame.drawText320(this.res, "EPISODE " + this.currentEpisode + " COMPLETED!", 84, 34, 176)
         this.frame.drawText320(this.res, "YOU FOUGHT YOUR WAY THROUGH", 48, 66, 4)
         this.frame.drawText320(this.res, "ALL NINE MAPS IN PURE BABBLE", 44, 82, 4)
         this.frame.drawText320(this.res, "COMPILED TO WEBASSEMBLY 3.0!", 44, 98, 4)

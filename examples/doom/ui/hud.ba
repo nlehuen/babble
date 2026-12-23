@@ -169,7 +169,7 @@ def selectFlashPrefix = fn (w: t.WeaponKind): string -> (
 )
 
 def selectFlashFrame = fn (player: t.Player): char -> (
-    if player.weaponState != 3 then (return ' ')
+    if player.dead or player.weaponState != 3 then (return ' ')
     def total = if player.weaponTotalTics > 0 then (player.weaponTotalTics) else (1)
     def elapsed = tables.clampInt(total - player.weaponTics, 0, total)
     match player.curWeapon
@@ -224,20 +224,21 @@ export def renderWeapon = fn (
     if patchOpt == null then (return)
 
     def speedSq = player.vx * player.vx + player.vy * player.vy
-    def bobAmp = if firing or player.weaponState != 0 then (0.0) else (math.min(speedSq * 0.06, 8.0))
+    def bobAmp = if player.dead or firing or player.weaponState != 0 then (0.0) else (math.min(speedSq * 0.06, 8.0))
     def bobX = int(bobAmp * math.cos(tick * 0.157))
     def bobY = int(math.abs(bobAmp * math.sin(tick * 0.157))) + int(player.weaponY)
 
     def sec = level.sectors.get(player.sectorId)
-    def fullBright = player.muzzleFlashTics > 0 or player.lightAmpTics > 0
+    def lightAmpOn = player.lightAmpTics > 0 and (player.lightAmpTics > 128 or (player.lightAmpTics & 8) != 0)
+    def fullBright = player.muzzleFlashTics > 0 or lightAmpOn
     def invuln = player.invulnTics > 0 and (player.invulnTics > 128 or (player.invulnTics & 8) != 0)
     def cmIdx = fb.lightColormap(sec.light, 0.0, if player.muzzleFlashTics > 0 then (2) else (0), fullBright, invuln)
     def cm = res.getColormap(cmIdx)
 
-    # Doom weapon patches use 320x200 screen-space negative offsets (origin at 0, 32)
+    # Doom weapon patches use 320x200 screen-space non-positive offsets (origin at 0, 32)
     def p = patchOpt
-    def drawX = if p.leftOffset < 0 then (bobX) else (160 + bobX)
-    def drawY = if p.topOffset < 0 then (bobY) else (168 + bobY)
+    def drawX = if p.leftOffset <= 0 then (bobX) else (160 + bobX)
+    def drawY = if p.topOffset <= 0 then (bobY) else (168 + bobY)
     frame.drawWeaponPatch320(p, drawX, drawY, cm)
 
     # Fullbright muzzle flash overlay (PISF/SHTF/CHGF/MISF/PLSF/BFGF)
@@ -249,8 +250,8 @@ export def renderWeapon = fn (
             if flashOpt != null then (
                 def fp = flashOpt
                 def flashCm = res.getColormap(if invuln then (32) else (0))
-                def fx = if fp.leftOffset < 0 then (bobX) else (160 + bobX)
-                def fy = if fp.topOffset < 0 then (bobY) else (168 + bobY)
+                def fx = if fp.leftOffset <= 0 then (bobX) else (160 + bobX)
+                def fy = if fp.topOffset <= 0 then (bobY) else (168 + bobY)
                 frame.drawWeaponPatch320(fp, fx, fy, flashCm)
             )
         )

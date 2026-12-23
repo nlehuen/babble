@@ -188,6 +188,7 @@ const state = {
   doomWadCache: new Map(),
   doomMouseButtons: 0,
   doomAudioCtx: null,
+  doomActiveVoices: 0,
   doomSfxBuffers: new Map(),
   guestModules: {},
   imageData: null,
@@ -252,34 +253,96 @@ function openDoomWadDb() {
   });
 }
 
+function isValidWadBytes(bytes) {
+  if (!bytes || bytes.byteLength < 12) return false;
+  const b0 = bytes[0];
+  const b1 = bytes[1];
+  const b2 = bytes[2];
+  const b3 = bytes[3];
+  const isIwad = b0 === 73 && b1 === 87 && b2 === 65 && b3 === 68;
+  const isPwad = b0 === 80 && b1 === 87 && b2 === 65 && b3 === 68;
+  return isIwad || isPwad;
+}
+
 async function idbGetDoomWad(key) {
   const db = await openDoomWadDb();
   if (!db) return null;
   return new Promise((resolve) => {
+    let result = null;
     try {
       const tx = db.transaction(DOOM_DB_STORE, 'readonly');
       const req = tx.objectStore(DOOM_DB_STORE).get(key);
       req.onsuccess = () => {
         const val = req.result;
-        resolve(val instanceof Uint8Array ? val : val ? new Uint8Array(val) : null);
+        result = val instanceof Uint8Array ? val : val ? new Uint8Array(val) : null;
       };
-      req.onerror = () => resolve(null);
+      tx.oncomplete = () => {
+        db.close();
+        resolve(result);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve(null);
+      };
     } catch {
+      db.close();
       resolve(null);
     }
   });
 }
 
+async function idbDeleteDoomWad(key) {
+  const db = await openDoomWadDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(DOOM_DB_STORE, 'readwrite');
+      tx.objectStore(DOOM_DB_STORE).delete(key);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
 async function idbPutDoomWad(key, bytes) {
+  if (!isValidWadBytes(bytes)) return;
   const db = await openDoomWadDb();
   if (!db) return;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(DOOM_DB_STORE, 'readwrite');
       tx.objectStore(DOOM_DB_STORE).put(bytes, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve();
+      };
     } catch {
+      db.close();
       resolve();
     }
   });
@@ -328,33 +391,57 @@ function ensureDoomAudio() {
 }
 
 function playDoomSfx(sfxId, volume, pan) {
+  if (state.doomActiveVoices >= 24) return;
   const ac = ensureDoomAudio();
-  if (!ac) return;
+  if (!ac || ac.state !== 'running') return;
   const entry = state.doomSfxBuffers.get(sfxId);
   if (!entry) return;
-  if (!entry.audioBuffer) {
-    const buf = ac.createBuffer(1, entry.floatData.length, entry.sampleRate);
-    buf.getChannelData(0).set(entry.floatData);
-    entry.audioBuffer = buf;
+  try {
+    if (!entry.audioBuffer) {
+      const buf = ac.createBuffer(1, entry.floatData.length, entry.sampleRate);
+      buf.getChannelData(0).set(entry.floatData);
+      entry.audioBuffer = buf;
+    }
+    const src = ac.createBufferSource();
+    src.buffer = entry.audioBuffer;
+    const gain = ac.createGain();
+    gain.gain.value = Math.max(0, Math.min(1, volume / 255.0)) * 0.45;
+    let panner = null;
+    if (typeof ac.createStereoPanner === 'function') {
+      panner = ac.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan / 127.0));
+      src.connect(panner);
+      panner.connect(gain);
+    } else {
+      src.connect(gain);
+    }
+    gain.connect(ac.destination);
+    state.doomActiveVoices += 1;
+    src.onended = () => {
+      state.doomActiveVoices = Math.max(0, state.doomActiveVoices - 1);
+      try {
+        src.disconnect();
+        if (panner) panner.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore teardown errors
+      }
+    };
+    src.start();
+  } catch {
+    // Ignore audio errors
   }
-  const src = ac.createBufferSource();
-  src.buffer = entry.audioBuffer;
-  const gain = ac.createGain();
-  gain.gain.value = Math.max(0, Math.min(1, volume / 255.0)) * 0.45;
-  if (typeof ac.createStereoPanner === 'function') {
-    const panner = ac.createStereoPanner();
-    panner.pan.value = Math.max(-1, Math.min(1, pan / 127.0));
-    src.connect(panner);
-    panner.connect(gain);
-  } else {
-    src.connect(gain);
+}
+
+function releaseDoomInputs() {
+  state.doomMouseButtons = 0;
+  if (state.doomActive && state.worker) {
+    state.worker.postMessage({ type: 'doom_clear_input', id: state.doomRunId });
   }
-  gain.connect(ac.destination);
-  src.start();
 }
 
 function stopDoomSession() {
-  if (state.doomActive && state.worker) {
+  if ((state.doomActive || state.doomRunId) && state.worker) {
     state.worker.postMessage({ type: 'doom_stop' });
   }
   state.doomActive = false;
@@ -374,9 +461,11 @@ async function resolveDoomWadBytes(wadName) {
     return state.doomWadCache.get(name);
   }
   const fromIdb = await idbGetDoomWad(name);
-  if (fromIdb && fromIdb.byteLength >= 12) {
+  if (isValidWadBytes(fromIdb)) {
     state.doomWadCache.set(name, fromIdb);
     return fromIdb;
+  } else if (fromIdb) {
+    await idbDeleteDoomWad(name);
   }
   const candidates = ['./' + name, './target/' + name, '../doom/target/' + name];
   for (const url of candidates) {
@@ -386,7 +475,7 @@ async function resolveDoomWadBytes(wadName) {
       const resp = await fetch(url);
       if (!resp.ok) continue;
       const bytes = new Uint8Array(await resp.arrayBuffer());
-      if (bytes.byteLength >= 12) {
+      if (isValidWadBytes(bytes)) {
         state.doomWadCache.set(name, bytes);
         await idbPutDoomWad(name, bytes);
         return bytes;
@@ -441,7 +530,7 @@ async function beginDoomAfterLaunch(runId, wadName) {
 async function loadPreset(name, onlyIfEmpty = false) {
   resetOrbit();
   if (wadBtn) {
-    wadBtn.hidden = name !== 'doom';
+    wadBtn.hidden = name !== 'doom' && !state.doomActive && !state.doomPendingWad;
   }
   if (PRESETS[name] !== undefined) {
     if (!onlyIfEmpty || editor.value === '') editor.value = PRESETS[name];
@@ -487,10 +576,13 @@ function ensureWorker() {
     }
     if (type === 'doom_started') {
       if (id !== state.doomRunId) return;
+      const ep = data.episode || 1;
       status.textContent =
         'Doom running (' +
         data.wadName +
-        ', E1M' +
+        ', E' +
+        ep +
+        'M' +
         data.map +
         ', ' +
         data.width +
@@ -503,6 +595,7 @@ function ensureWorker() {
     if (type === 'doom_sfx_upload') {
       if (!state.doomActive || id !== state.doomRunId) return;
       const pcm = data.pcm;
+      if (!pcm || pcm.length === 0 || data.sampleRate < 3000 || data.sampleRate > 96000) return;
       const floatData = new Float32Array(pcm.length);
       for (let i = 0; i < pcm.length; i++) {
         floatData[i] = (pcm[i] - 128) / 128.0;
@@ -524,7 +617,8 @@ function ensureWorker() {
         try {
           localStorage.setItem('babble-doom-slot-' + data.slot, bytesToBase64(data.bytes));
         } catch {
-          // Ignore storage quota errors
+          status.textContent =
+            'Saved in session memory (browser localStorage quota full; reload will not persist)';
         }
       }
       return;
@@ -628,7 +722,7 @@ function ensureWorker() {
 }
 
 function stopRun(reason) {
-  if (!state.activeRunId && !state.doomActive && !state.doomPendingWad) return;
+  if (!state.activeRunId && !state.doomActive && !state.doomPendingWad && !state.doomRunId) return;
   state.activeRunId = 0;
   state.orbitBusy = false;
   state.orbitPending = false;
@@ -714,7 +808,7 @@ async function loadLinkedModules() {
 
 function runCode() {
   if (!state.mjsUrl || !state.wasmBytes) return;
-  if (state.activeRunId || state.doomActive || state.doomPendingWad) {
+  if (state.activeRunId || state.doomActive || state.doomPendingWad || state.doomRunId) {
     stopRun(null);
   }
   output.textContent = '';
@@ -835,8 +929,11 @@ function orbitDone(error, ms) {
 async function handleUserWadFile(file) {
   if (!file) return;
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!isValidWadBytes(bytes)) {
+    status.textContent = 'Invalid WAD file: ' + file.name + ' (expected IWAD or PWAD header)';
+    return;
+  }
   state.doomWadCache.set(file.name, bytes);
-  state.doomWadCache.set('freedoom1.wad', bytes);
   await idbPutDoomWad(file.name, bytes);
   if (state.doomPendingWad) {
     startDoomInWorker(state.doomPendingWad.runId, file.name, bytes);
@@ -857,6 +954,7 @@ function wireEvents() {
     wadBtn.addEventListener('click', () => wadFile.click());
     wadFile.addEventListener('change', () => {
       const file = wadFile.files && wadFile.files[0];
+      wadFile.value = '';
       if (file) {
         handleUserWadFile(file).catch((err) => {
           status.textContent = 'WAD error: ' + (err && err.message ? err.message : String(err));
@@ -880,6 +978,10 @@ function wireEvents() {
     }
   });
 
+  if (editor && typeof editor.addEventListener === 'function') {
+    editor.addEventListener('focus', releaseDoomInputs);
+  }
+
   canvas.addEventListener('click', () => {
     if (!state.doomActive) return;
     ensureDoomAudio();
@@ -899,6 +1001,7 @@ function wireEvents() {
   canvas.addEventListener('mousedown', (e) => {
     if (!state.doomActive || !state.worker) return;
     ensureDoomAudio();
+    if (document.pointerLockElement !== canvas) return;
     if (e.button === 0) {
       state.doomMouseButtons |= 1;
       state.worker.postMessage({
@@ -922,12 +1025,20 @@ function wireEvents() {
         buttons: state.doomMouseButtons,
       });
     });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) releaseDoomInputs();
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement !== canvas) releaseDoomInputs();
+    });
   }
 
   if (typeof window.addEventListener === 'function') {
+    window.addEventListener('blur', releaseDoomInputs);
+
     window.addEventListener('mouseup', (e) => {
       if (!state.doomActive || !state.worker) return;
-      if (e.button === 0) {
+      if (e.button === 0 && (state.doomMouseButtons & 1) !== 0) {
         state.doomMouseButtons &= ~1;
         state.worker.postMessage({
           type: 'doom_mouse',
@@ -948,6 +1059,7 @@ function wireEvents() {
       const code = DOOM_KEY_MAP[e.code];
       if (code !== undefined) {
         e.preventDefault();
+        if (e.repeat) return;
         ensureDoomAudio();
         state.worker.postMessage({ type: 'doom_key', id: state.doomRunId, code, pressed: true });
       }
@@ -955,6 +1067,10 @@ function wireEvents() {
 
     window.addEventListener('keyup', (e) => {
       if (!state.doomActive || !state.worker) return;
+      const active = document.activeElement;
+      if (active === editor || (active && (active.tagName === 'SELECT' || active.tagName === 'INPUT'))) {
+        return;
+      }
       const code = DOOM_KEY_MAP[e.code];
       if (code !== undefined) {
         e.preventDefault();
