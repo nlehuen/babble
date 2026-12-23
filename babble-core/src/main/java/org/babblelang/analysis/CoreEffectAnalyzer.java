@@ -732,13 +732,28 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     }
 
     void reportOnce(String msg, SourceSpan at) {
-        if (!config.emitDiagnostics() || at == null || !at.hasLocation()) {
+        if (!shouldEmitDiagnostic(at)) {
             return;
         }
         String key = at.line() + ":" + (at.column() - 1) + ":" + msg;
         if (reportedMessages.add(key)) {
             ec.host.effectDiagnostic(msg, at);
         }
+    }
+
+    void warnOnce(String msg, Object siteKey) {
+        SourceSpan at = spanOf(siteKey);
+        if (!shouldEmitDiagnostic(at)) {
+            return;
+        }
+        String key = "W:" + at.line() + ":" + (at.column() - 1) + ":" + msg;
+        if (reportedMessages.add(key)) {
+            ec.host.effectWarning(msg, at);
+        }
+    }
+
+    private boolean shouldEmitDiagnostic(SourceSpan at) {
+        return config.emitDiagnostics() && at != null && at.hasLocation();
     }
 
     void reportCasePureOnce(String msg, Object siteKey) {

@@ -252,7 +252,7 @@ theorem box_freezable : Freezable boxes 0 :=
   ⟨(· = 0), rfl, by
     intro c hc; subst hc; exact ⟨_, rfl, by intro f hf; simp at hf; subst hf; trivial⟩⟩
 
-/-- `def b = mut Box(1); b.0 = 2; freeze(move(b))`: Babble's freeze of an existing `mut` graph. -/
+/-- `def b = mut Box(1); b.0 = 2; freeze(b)`: Babble's freeze of an existing `mut` graph. -/
 def realFreeze : Expr :=
   .letE "b" (box .mutShared 1) (.letE "_" (.set (.var "b") 0 (.int 2)) (.freezeObj (.var "b")))
 
@@ -342,7 +342,7 @@ theorem aliasedFreeze_throws :
     (fun hu => (hu 0 ⟨.refl, _, _, rfl⟩).1 (by simp [ECtx.locs, ECtx.plug, Frame.plug, Expr.locs])))
     .refl
 
-/-- `def b = mut Box(1); def h = mut Holder(b); freeze(move(b))`: the holder, outside the box's
+/-- `def b = mut Box(1); def h = mut Holder(b); freeze(b)`: the holder, outside the box's
 graph, still points into it, so the deep-uniqueness check fails and the freeze throws. -/
 def heldFreeze : Expr :=
   .letE "b" (box .mutShared 1) (.letE "h" (.new .mutShared 1 (.cons (.var "b") .nil))
@@ -372,7 +372,7 @@ theorem heldFreeze_throws :
         | cell ho => simp at ho
     exact absurd (hr hg.1) (by decide))) .refl
 
-/-- `freeze(move(mut Celled(var 0)))` is ill typed: an object holding a mutable cell cannot be
+/-- `freeze(mut Celled(var 0))` is ill typed: an object holding a mutable cell cannot be
 frozen in place. -/
 theorem freeze_cell_holder_rejected {W S Γ t} :
     ¬ HasType boxes W S Γ (.freezeObj (.new .mutShared 2 (.cons (.ref (.int 0)) .nil))) t := by

@@ -93,7 +93,7 @@ public class MainTestCase {
         String moving =
                 script(
                         "moving.ba",
-                        "def Box = class (var n: int)\ndef b = Box(1)\ndef f = freeze(move(b))\nprintln(f.n)\n");
+                        "def Box = class (var n: int)\ndef b = Box(1)\ndef f = freeze(b)\nprintln(f.n)\n");
         Assertions.assertEquals(new Run(0, List.of("1"), List.of()), run("", moving));
         Run kept = run("", "-keep-alive", moving);
         Assertions.assertTrue(

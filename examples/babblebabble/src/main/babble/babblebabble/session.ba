@@ -54,7 +54,7 @@ def buildParseDiagnostic = fn (err: pt.ParseError, sourcePath: string?): diag.Di
         def sec = if sp.endCol > 0 then (sp.endCol) else (sp.col + 1)
         secs.add(diag.LabeledSpan(diag.SourceSpan(file, sp.line, sp.col + 1, sel, sec), err.secondaryLabel, diag.LabelStyle.SECONDARY))
     )
-    diag.Diagnostic(err.code, diag.Severity.ERROR, err.message, primary, freeze(move(secs)), list(), err.helps)
+    diag.Diagnostic(err.code, diag.Severity.ERROR, err.message, primary, freeze(secs), list(), err.helps)
 )
 
 def buildGuestDiagnostic = fn io (

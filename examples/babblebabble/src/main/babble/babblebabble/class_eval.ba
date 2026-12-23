@@ -68,7 +68,7 @@ def tagMethodOwner = fn (v: shared Val, ownerClassId: int, ownerIfaceId: int, ow
         for alt in v.alts do (
             tagged.add(tagMethodOwner(alt, ownerClassId, ownerIfaceId, ownerName))
         )
-        return vals.OverloadVal(v.name, freeze(move(tagged)))
+        return vals.OverloadVal(v.name, freeze(tagged))
     )
     v
 )
@@ -96,7 +96,7 @@ def tagStaticMethodOwner = fn (v: shared Val, ownerName: string): shared Val -> 
         for alt in v.alts do (
             tagged.add(tagStaticMethodOwner(alt, ownerName))
         )
-        return vals.OverloadVal(v.name, freeze(move(tagged)))
+        return vals.OverloadVal(v.name, freeze(tagged))
     )
     v
 )
@@ -185,9 +185,9 @@ export def evalInterfaceExpr = fn io (
         ifaceName,
         ie,
         env,
-        freeze(move(parents)),
-        freeze(move(methods)),
-        freeze(move(absMethods)),
+        freeze(parents),
+        freeze(methods),
+        freeze(absMethods),
         staticId,
         staticMut,
         sourcePath
@@ -305,16 +305,16 @@ def buildClassMeta = fn io (
         objExpr,
         null,
         env,
-        freeze(move(ifaces)),
+        freeze(ifaces),
         headerParams,
         headerKwOnlyStart,
-        freeze(move(fieldDecls)),
-        freeze(move(fieldIndex)),
-        freeze(move(methods)),
-        freeze(move(methodDefPos)),
-        freeze(move(privateMembers)),
-        freeze(move(inits)),
-        freeze(move(bodyInits)),
+        freeze(fieldDecls),
+        freeze(fieldIndex),
+        freeze(methods),
+        freeze(methodDefPos),
+        freeze(privateMembers),
+        freeze(inits),
+        freeze(bodyInits),
         hasNonFieldHeader,
         staticId,
         staticMut,
@@ -518,14 +518,14 @@ export def evalEnumExpr = fn io (
         null,
         ee,
         env,
-        freeze(move(ifaces)),
+        freeze(ifaces),
         list(),
         -1,
-        freeze(move(fieldDecls)),
-        freeze(move(fieldIndex)),
-        freeze(move(methods)),
+        freeze(fieldDecls),
+        freeze(fieldIndex),
+        freeze(methods),
         map(),
-        freeze(move(privateMembers)),
+        freeze(privateMembers),
         list(),
         list(),
         false,
@@ -568,7 +568,7 @@ export def evalEnumExpr = fn io (
                 fvals.add(vals.StringVal(cname))
                 fvals.add(vals.IntVal(ord))
                 if hasValue then (fvals.add(cval))
-                def ec = vals.newImmutableInstance(cls, freeze(move(fvals)))
+                def ec = vals.newImmutableInstance(cls, freeze(fvals))
                 byName.put(cname, ord)
                 ord += 1
                 canonical.add(ec)
@@ -577,8 +577,8 @@ export def evalEnumExpr = fn io (
             )
         )
 
-        def frozenCanonical = freeze(move(canonical))
-        def frozenByName = freeze(move(byName))
+        def frozenCanonical = freeze(canonical)
+        def frozenByName = freeze(byName)
         vals.registerEnumConstants(clsId, frozenCanonical)
 
         def valuesFn = vals.NativeVal("values", EnumValuesImpl(frozenCanonical))
@@ -757,7 +757,7 @@ def runInitBody = fn io (
                 )
             )
             def targetInit = objs.resolveCtorChoice(cls, dArgs, dNames)
-            def frozenDArgs = freeze(move(dArgs))
+            def frozenDArgs = freeze(dArgs)
             if targetInit == null then (
                 runPrimaryInit(cls, inst, frozenDArgs, dNames, hook)
             ) else (
@@ -822,7 +822,7 @@ export def constructInstance = fn io (
                 fVals.add(v)
                 i += 1
             )
-            return vals.newImmutableInstance(cls, freeze(move(fVals)))
+            return vals.newImmutableInstance(cls, freeze(fVals))
         )
     )
 
@@ -836,7 +836,7 @@ export def constructInstance = fn io (
             fVals.add(initEnv.getVal(fd.name))
         )
         envMod.releaseIfUncaptured(initEnv)
-        return vals.newImmutableInstance(cls, freeze(move(fVals)))
+        return vals.newImmutableInstance(cls, freeze(fVals))
     )
 
     def inst = vals.newMutableInstance(cls, cls.fieldDecls.size())

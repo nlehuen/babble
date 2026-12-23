@@ -674,22 +674,22 @@ export def makeIterator = fn io (v: shared Val, hook: shared CallHook): shared v
     if v is vals.ArrayVal then (
         def snap = list of Val ()
         for item in vals.arrayItems(v) do (snap.add(item))
-        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(move(snap)), 0)))
+        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0)))
     )
     if v is vals.TupleVal then (
         def snap = list of Val ()
         for item in vals.tupleItems(v) do (snap.add(item))
-        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(move(snap)), 0)))
+        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0)))
     )
     if v is vals.ListVal then (
         def snap = list of Val ()
         for item in vals.listItems(v) do (snap.add(item))
-        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(move(snap)), 0)))
+        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0)))
     )
     if v is vals.SetVal then (
         def snap = list of Val ()
         for item in vals.setItems(v) do (snap.add(item))
-        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(move(snap)), 0)))
+        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0)))
     )
     if v is vals.RangeVal then (
         return makeRangeIterator(v, hook)

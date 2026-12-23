@@ -179,27 +179,27 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
                 if elemType == VT_STRING and key == "tokenizer.ggml.tokens" then (
                     def arr = list of string ()
                     for _ in 0..<count do (arr.add(c.readString(region)))
-                    vocabTokens = freeze(move(arr))
+                    vocabTokens = freeze(arr)
                 ) else if elemType == VT_STRING and key == "tokenizer.ggml.merges" then (
                     def arr = list of string ()
                     for _ in 0..<count do (arr.add(c.readString(region)))
-                    vocabMerges = freeze(move(arr))
+                    vocabMerges = freeze(arr)
                 ) else if elemType == VT_INT32 and key == "tokenizer.ggml.token_type" then (
                     def arr = list of int ()
                     for _ in 0..<count do (arr.add(c.readI32(region)))
-                    vocabTokenTypes = freeze(move(arr))
+                    vocabTokenTypes = freeze(arr)
                 ) else if elemType == VT_FLOAT32 and key == "tokenizer.ggml.scores" then (
                     def arr = list of double ()
                     for _ in 0..<count do (arr.add(c.readF32(region)))
-                    vocabScores = freeze(move(arr))
+                    vocabScores = freeze(arr)
                 ) else if elemType == VT_FLOAT64 and key == "tokenizer.ggml.scores" then (
                     def arr = list of double ()
                     for _ in 0..<count do (arr.add(c.readF64(region)))
-                    vocabScores = freeze(move(arr))
+                    vocabScores = freeze(arr)
                 ) else if (elemType == VT_INT32 or elemType == VT_UINT32) and count <= 4096 then (
                     def arr = list of int ()
                     for _ in 0..<count do (arr.add(c.readI32(region)))
-                    intArrays.put(key, IntArray(freeze(move(arr))))
+                    intArrays.put(key, IntArray(freeze(arr)))
                 ) else (
                     for _ in 0..<count do (c.skipScalar(region, elemType))
                 )
@@ -223,7 +223,7 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
         )
         def ggmlType = c.readI32(region)
         def relOff = c.readI64(region)
-        rawTensors.add(TensorInfo(name, freeze(move(dims)), ggmlType, relOff))
+        rawTensors.add(TensorInfo(name, freeze(dims), ggmlType, relOff))
     )
 
     def alignment = if ints.containsKey("general.alignment") then (
@@ -244,15 +244,15 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
         version,
         alignment,
         dataOffset,
-        freeze(move(strings)),
-        freeze(move(ints)),
-        freeze(move(floats)),
-        freeze(move(intArrays)),
+        freeze(strings),
+        freeze(ints),
+        freeze(floats),
+        freeze(intArrays),
         vocabTokens,
         vocabScores,
         vocabMerges,
         vocabTokenTypes,
-        freeze(move(tensors))
+        freeze(tensors)
     )
 )
 
@@ -267,7 +267,7 @@ export def metaIntArray = fn (m: GgufMeta, key: string, count: int, fallback: in
     def v = metaInt(m, key, fallback)
     def out = list of int ()
     for _ in 0..<count do (out.add(v))
-    freeze(move(out))
+    freeze(out)
 )
 
 export def metaFloat = fn (m: GgufMeta, key: string, fallback: double): double -> (

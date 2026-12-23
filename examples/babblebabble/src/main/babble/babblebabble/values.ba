@@ -116,7 +116,7 @@ def buildSmallIntCache = fn (): unique list of IntVal -> (
         out.add(IntVal(i))
         i += 1
     )
-    freeze(move(out))
+    freeze(out)
 )
 
 def SMALL_INT_CACHE: unique list of IntVal = buildSmallIntCache()

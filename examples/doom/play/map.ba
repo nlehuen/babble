@@ -824,8 +824,8 @@ export def loadMap = fn (
         case t.Skill.HURT_ME_PLENTY then (2)
         case t.Skill.ULTRA_VIOLENCE or t.Skill.NIGHTMARE then (4)
 
-    def nodesConst = freeze(move(nodes))
-    def subsectorsConst = freeze(move(subsectors))
+    def nodesConst = freeze(nodes)
+    def subsectorsConst = freeze(subsectors)
     def sectorCount = sectors.size()
 
     def findSectorForPoint = fn (px: double, py: double): int -> (
@@ -895,11 +895,11 @@ export def loadMap = fn (
         mapName,
         episode,
         mapNum,
-        freeze(move(vertices)),
+        freeze(vertices),
         sectors,
         sidedefs,
         linedefs,
-        freeze(move(segs)),
+        freeze(segs),
         subsectorsConst,
         nodesConst,
         mobjs,

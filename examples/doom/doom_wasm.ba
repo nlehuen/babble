@@ -89,7 +89,7 @@ export def configure = fn io (
 export def initFromHostWad = fn io (): int -> (
     def raw = wasm.doom_host.getWadBytes()
     if raw == null then (return -1)
-    def archive = wad.WadArchive.parse(freeze(move(raw)))
+    def archive = wad.WadArchive.parse(freeze(raw))
     def res = assets.Assets.load(archive)
     def g: mut shared game.DoomGame = game.DoomGame(archive, res, WasmPlatform(), launchCfg)
     g.start()

@@ -251,7 +251,7 @@ export def evalMatchExpr = fn io (
         if ec.bindingName != null and ec.bindingName! != "_" then (
             elseMap.put(ec.bindingName!, scrutinee)
         )
-        def elseEnv = envMod.childWithBindings(env, freeze(move(elseMap)))
+        def elseEnv = envMod.childWithBindings(env, freeze(elseMap))
         return hook.evalBlockIn(ec.body, elseEnv)
     )
     vals.NULL_VAL

@@ -115,8 +115,8 @@ def buildTablesFromWeights = fn (weights: array of int, numReadWeights: int, err
         i += 1
     )
 
-    def decTable = HuffDecodeTable(maxBits, freeze(move(decSymbols)), freeze(move(decBits)))
-    def encTable = HuffEncodeTable(maxBits, numReadWeights, freeze(move(fullWeights)), freeze(move(encCodes)), freeze(move(encBits)))
+    def decTable = HuffDecodeTable(maxBits, freeze(decSymbols), freeze(decBits))
+    def encTable = HuffEncodeTable(maxBits, numReadWeights, freeze(fullWeights), freeze(encCodes), freeze(encBits))
     HuffReadResult(decTable, encTable, 0)
 )
 

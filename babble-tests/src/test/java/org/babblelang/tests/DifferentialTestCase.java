@@ -394,8 +394,8 @@ public class DifferentialTestCase {
                 // BIP022-I2 Wave 2 negative parity: non-overloaded generic neg, and frozen
                 // soundness rejections.
                 "def OpSingleNeg = class () ( def neg of T = fn (): T? -> ( null ) ); -OpSingleNeg()",
-                "def MutA = class (var v: int) ( def inc = fn mut () -> ( this.v += 1 ) ); def idM = fn (xs: mut list of mut MutA): mut list of mut MutA -> ( xs ); def exploit2 = fn io (): shared array of MutA -> ( def ma = array.of(MutA(10)); def l = idM(...ma); def fma = freeze(move(ma)); l.get(0).inc(); fma ); exploit2().get(0).v",
-                "def MutA = class (var v: int) ( def inc = fn mut () -> ( this.v += 1 ) ); var sink: mut list? of mut MutA = null; def leak = fn io (xs: mut shared list of mut MutA) -> ( sink = xs ); def exploit3 = fn io (): shared array of MutA -> ( def ma = array.of(MutA(10)); leak(...ma); freeze(move(ma)) ); exploit3()");
+                "def MutA = class (var v: int) ( def inc = fn mut () -> ( this.v += 1 ) ); def idM = fn (xs: mut list of mut MutA): mut list of mut MutA -> ( xs ); def exploit2 = fn io (): shared array of MutA -> ( def ma = array.of(MutA(10)); def l = idM(...ma); def fma = freeze(ma); l.get(0).inc(); fma ); exploit2().get(0).v",
+                "def MutA = class (var v: int) ( def inc = fn mut () -> ( this.v += 1 ) ); var sink: mut list? of mut MutA = null; def leak = fn io (xs: mut shared list of mut MutA) -> ( sink = xs ); def exploit3 = fn io (): shared array of MutA -> ( def ma = array.of(MutA(10)); leak(...ma); freeze(ma) ); exploit3()");
     }
 
     /** Static inference: int -> double widening conversions and runtime parity. */

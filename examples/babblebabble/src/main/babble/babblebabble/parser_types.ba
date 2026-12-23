@@ -214,7 +214,7 @@ export def Cursor = class (def tokens: list of Token, def source: string) (
             label,
             secSpan,
             secLabel,
-            freeze(move(helps))
+            freeze(helps)
         ))
     )
 
@@ -355,7 +355,7 @@ export def parseType = fn (c: mut Cursor): shared ast.TypeAst -> (
             endSpan = next.span
             members.add(next)
         )
-        ast.UnionTypeAst(freeze(move(members)), spanFrom(startSpan, endSpan))
+        ast.UnionTypeAst(freeze(members), spanFrom(startSpan, endSpan))
     )
 )
 
@@ -376,7 +376,7 @@ export def parseIntersectionType = fn (c: mut Cursor): shared ast.TypeAst -> (
             endSpan = next.span
             members.add(next)
         )
-        ast.IntersectionTypeAst(freeze(move(members)), spanFrom(startSpan, endSpan))
+        ast.IntersectionTypeAst(freeze(members), spanFrom(startSpan, endSpan))
     )
 )
 
@@ -458,7 +458,7 @@ def parseOverloadType = fn (c: mut Cursor): ast.OverloadTypeAst -> (
         c.skipNls()
     )
     def endSpan = c.expect(tok.TokenKind.TK_RPAREN).span()
-    ast.OverloadTypeAst(freeze(move(alts)), spanFrom(startSpan, endSpan))
+    ast.OverloadTypeAst(freeze(alts), spanFrom(startSpan, endSpan))
 )
 
 def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
@@ -656,7 +656,7 @@ def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
     )
     # Empty bounds still parse, as in Babble.g4; the host type checker reports them (E0239).
     def endTok = c.expect(tok.TokenKind.TK_RPAREN)
-    ParsedBounds(ast.ScalarBoundsAst(freeze(move(cur))), endTok.span())
+    ParsedBounds(ast.ScalarBoundsAst(freeze(cur)), endTok.span())
 )
 
 def parseTypeName = fn (c: mut Cursor): NameSpan -> (
@@ -880,17 +880,17 @@ export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
             )
         )
         def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
-        TypeArgsSpan(freeze(move(args)), closeTok.span())
+        TypeArgsSpan(freeze(args), closeTok.span())
     ) else if c.curKind() == tok.TokenKind.TK_INT then (
         def intTok = c.advance()
         args.add(makeDimTypeAst(intTok.text, intTok.span()))
-        TypeArgsSpan(freeze(move(args)), intTok.span())
+        TypeArgsSpan(freeze(args), intTok.span())
     ) else (
         skipCapPrefix(c)
         def single = parseNonParenNullableType(c)
         def endSpan = single.span
         args.add(single)
-        TypeArgsSpan(freeze(move(args)), endSpan)
+        TypeArgsSpan(freeze(args), endSpan)
     )
 )
 
@@ -971,7 +971,7 @@ export def tryParseEffectPrefix = fn (c: mut Cursor): unique ast.EffectPrefixAst
             endSpan = idTok.span()
         )
     )
-    ast.EffectPrefixAst(freeze(move(words)), freeze(move(callingNames)), spanFrom(startSpan, endSpan))
+    ast.EffectPrefixAst(freeze(words), freeze(callingNames), spanFrom(startSpan, endSpan))
 )
 
 export def parseAxiomExpr = fn (c: mut Cursor, isExport: bool, startSpan: Span): unique ast.AxiomExpr -> (
@@ -995,7 +995,7 @@ export def parseAxiomExpr = fn (c: mut Cursor, isExport: bool, startSpan: Span):
     )
     c.expect(tok.TokenKind.TK_COLON)
     def endSpan = parseAxiomType(c)
-    ast.AxiomExpr(isExport, target, freeze(move(tparams)), spanFrom(startSpan, endSpan))
+    ast.AxiomExpr(isExport, target, freeze(tparams), spanFrom(startSpan, endSpan))
 )
 
 def skipCallingClause = fn (c: mut Cursor): Span -> (
@@ -1158,7 +1158,7 @@ def parseFnTypeParameters = fn (c: mut Cursor): FnTypeParamsResult -> (
         )
     )
     def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
-    FnTypeParamsResult(freeze(move(params)), kwOnlyStart, closeTok.span())
+    FnTypeParamsResult(freeze(params), kwOnlyStart, closeTok.span())
 )
 
 def parseFnTypeParam = fn (c: mut Cursor): ast.FnTypeParamAst -> (
@@ -1186,5 +1186,5 @@ def parseFnTypeParam = fn (c: mut Cursor): ast.FnTypeParamAst -> (
         endSpan = c.expect(tok.TokenKind.TK_ELLIPSIS).span()
         optional = true
     )
-    ast.FnTypeParamAst(freeze(move(mods)), name, ptype, restKind, optional, spanFrom(startSpan, endSpan))
+    ast.FnTypeParamAst(freeze(mods), name, ptype, restKind, optional, spanFrom(startSpan, endSpan))
 )

@@ -567,7 +567,7 @@ error[E0232]: Type error: expected array of any, got array of (array of string)
 16 | def b: mut array of any = a
    |                           ^
 
-error[E0201]: Cannot implicitly freeze named binding evil; use freeze(move(evil))
+error[E0201]: Cannot implicitly freeze named binding evil; use freeze(evil)
   --> <input>:18:10
    |
 18 | b.set(0, evil)
@@ -1045,7 +1045,7 @@ error[E0232]: Type error: expected array of any, got array of (array of string?)
 16 | def b: mut array of any = a
    |                           ^
 
-error[E0201]: Cannot implicitly freeze named binding nonNull; use freeze(move(nonNull))
+error[E0201]: Cannot implicitly freeze named binding nonNull; use freeze(nonNull)
   --> <input>:18:10
    |
 18 | b.set(0, nonNull)

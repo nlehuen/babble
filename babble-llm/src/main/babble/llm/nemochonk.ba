@@ -160,7 +160,7 @@ export def IndexerKCache = class (dim: int) (
             def n = KV_PAGE_SIZE * this.headDim
             def frozen = array of float (n)
             for i in 0..<n do (frozen.set(i, this.tail.get(i)))
-            this.pages.add(freeze(move(frozen)))
+            this.pages.add(freeze(frozen))
         )
         null
     )
@@ -302,7 +302,7 @@ def load1DArray = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: str
     def n = t.dim(0)
     def arr = array of float (n)
     for i in 0..<n do (arr.set(i, t.get(i)))
-    freeze(move(arr))
+    freeze(arr)
 )
 
 def load2DFlatArray = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared array of float -> (
@@ -316,7 +316,7 @@ def load2DFlatArray = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name:
             arr.set(rOff + c, t.get(r, c))
         )
     )
-    freeze(move(arr))
+    freeze(arr)
 )
 
 export def loadWeights = fn io (
@@ -471,7 +471,7 @@ export def loadWeights = fn io (
             )
         )
     )
-    NemoChonkModel(cfg, tokenEmbd, outputNorm, outputWeight, hcHeadRead, freeze(move(layers)))
+    NemoChonkModel(cfg, tokenEmbd, outputNorm, outputWeight, hcHeadRead, freeze(layers))
 )
 
 # ---- Normalization & Activation Primitives ----
@@ -741,7 +741,7 @@ def runGdpHead = fn threadsafe (
             res.set(oBase + j, ((s0 + s1) + (s2 + s3)) * qScale)
         )
     )
-    freeze(move(res))
+    freeze(res)
 )
 
 def runGdpStep = fn (
@@ -794,7 +794,7 @@ def runGdpStep = fn (
         )
         mixedBuf.set(c, siluScalar(sum))
     )
-    def mixed = freeze(move(mixedBuf))
+    def mixed = freeze(mixedBuf)
 
     def ssmA = lw.ssmA!
     def ssmDtBias = lw.ssmDtBias!
@@ -807,18 +807,18 @@ def runGdpStep = fn (
         )
         gBuf.set(ih, gv)
     )
-    def gArr = freeze(move(gBuf))
+    def gArr = freeze(gBuf)
 
     def betaSig = betaRaw.sigmoid()
     def betaBuf = array of float (h * r)
     for i in 0..<(h * r) do (
         betaBuf.set(i, betaSig.get(i))
     )
-    def betaArr = freeze(move(betaBuf))
+    def betaArr = freeze(betaBuf)
 
     def prevStates = list of (shared array of float) ()
     for ih in 0..<h do (prevStates.add(st.ssmStates.get(ih)))
-    def prevSnap = freeze(move(prevStates))
+    def prevSnap = freeze(prevStates)
 
     def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
         runGdpHead(ih, prevSnap.get(ih), mixed, gArr, betaArr, 1, h, d, v, r)
@@ -832,7 +832,7 @@ def runGdpStep = fn (
         def hr = headResults.get(ih)
         def newS = array of float (stateLen)
         for i in 0..<stateLen do (newS.set(i, hr.get(v + i)))
-        st.ssmStates.set(ih, freeze(move(newS)))
+        st.ssmStates.set(ih, freeze(newS))
 
         def hOff = ih * v
         var sq = 0.0f
@@ -902,7 +902,7 @@ def runGdpBatch = fn (
             mixedBuf.set(mBase + c, siluScalar(sum))
         )
     )
-    def mixed = freeze(move(mixedBuf))
+    def mixed = freeze(mixedBuf)
 
     def ssmA = lw.ssmA!
     def ssmDtBias = lw.ssmDtBias!
@@ -917,7 +917,7 @@ def runGdpBatch = fn (
             gBuf.set(t * h + ih, gv)
         )
     )
-    def gArr = freeze(move(gBuf))
+    def gArr = freeze(gBuf)
 
     def betaSig = betaMat.sigmoid()
     def betaBuf = array of float (batch * h * r)
@@ -927,11 +927,11 @@ def runGdpBatch = fn (
             betaBuf.set(bBase + i, betaSig.get(i, t))
         )
     )
-    def betaArr = freeze(move(betaBuf))
+    def betaArr = freeze(betaBuf)
 
     def prevStates = list of (shared array of float) ()
     for ih in 0..<h do (prevStates.add(st.ssmStates.get(ih)))
-    def prevSnap = freeze(move(prevStates))
+    def prevSnap = freeze(prevStates)
 
     def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
         runGdpHead(ih, prevSnap.get(ih), mixed, gArr, betaArr, batch, h, d, v, r)
@@ -947,7 +947,7 @@ def runGdpBatch = fn (
         def hr = headResults.get(ih)
         def newS = array of float (stateLen)
         for i in 0..<stateLen do (newS.set(i, hr.get(outLen + i)))
-        st.ssmStates.set(ih, freeze(move(newS)))
+        st.ssmStates.set(ih, freeze(newS))
 
         def hOff = ih * v
         for t in 0..<batch do (
@@ -1088,7 +1088,7 @@ def selectIndexerTopK = fn (
         )
         end = end - 1
     )
-    freeze(move(heapIdx))
+    freeze(heapIdx)
 )
 
 # Exact MQA attention over a selected list of KV positions (nKv == 1).
@@ -1139,7 +1139,7 @@ def computeSparseMqa = fn (
                 acc.set(d, acc.get(d) + w * vp.get(vOff + d))
             )
         )
-        freeze(move(acc))
+        freeze(acc)
     ))
     def out = array of float (nHeads * hDim)
     for h in 0..<nHeads do (
@@ -1206,7 +1206,7 @@ def runMqaStep = fn (
         for h in 0..<idxHeads do (idxWArr.set(h, idxProjRaw.get(h) * wScale))
         def selPos = selectIndexerTopK(idxQArr, idxWArr, idxCache, pos, idxHeads, idxDim, cfg.indexerTopK)
         def snap = kvCache.snapshotHeads().get(0)
-        computeSparseMqa(freeze(move(qArr)), snap, selPos, nHeads, hDim, scale)
+        computeSparseMqa(freeze(qArr), snap, selPos, nHeads, hDim, scale)
     )
     def attnVec = (tensor of (float, dyn)).fromUnique(move(attnOutArr))
     lw.wo.matmul(attnVec)
@@ -1260,7 +1260,7 @@ def runMqaBatch = fn (
     )
 
     def attnMat = if startPos + batch <= cfg.indexerTopK then (
-        def denseBuf = mdl.computePrefillAttention(freeze(move(qAll)), kvCache, startPos, batch, nHeads, 1, hDim, 0, scale)
+        def denseBuf = mdl.computePrefillAttention(freeze(qAll), kvCache, startPos, batch, nHeads, 1, hDim, 0, scale)
         (tensor of (float, dyn)).fromUnique(move(denseBuf)).unfold(0, batch, batch)
     ) else (
         def qNormed = applyLayerNormBatch(xMat, lw.indexerQNorm!, lw.indexerQNormB!, cfg.layerNormEps)
@@ -1282,7 +1282,7 @@ def runMqaBatch = fn (
                 for i in 0..<(idxHeads * idxDim) do (idxQArr.set(i, idxQMat.get(i, m)))
                 for h in 0..<idxHeads do (idxWArr.set(h, idxProjMat.get(h, m) * wScale))
                 def selPos = selectIndexerTopK(idxQArr, idxWArr, idxCache, pos, idxHeads, idxDim, cfg.indexerTopK)
-                computeSparseMqa(freeze(move(qTok)), snap, selPos, nHeads, hDim, scale)
+                computeSparseMqa(freeze(qTok), snap, selPos, nHeads, hDim, scale)
             )
             for i in 0..<(nHeads * hDim) do (
                 outBuf.set(i * batch + m, tokOut.get(i))
@@ -1342,7 +1342,7 @@ def routeToken = fn (
             weights.set(k, weights.get(k) * weightScale)
         )
     )
-    tuple(freeze(move(topIdx)), freeze(move(weights)))
+    tuple(freeze(topIdx), freeze(weights))
 )
 
 def runMoeStep = fn (

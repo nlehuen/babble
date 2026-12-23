@@ -116,7 +116,7 @@ assert(b.v == 2)
 ```babble
 # skip wasm: not portable: Java package import: org.babblelang.tests
 axiom java.util.function.Consumer.accept: fn (x: mut unique any!): void
-def c: java.util.function.Consumer of Box = fn (b: mut unique Box) -> ( discard(freeze(move(b))) )
+def c: java.util.function.Consumer of Box = fn (b: mut unique Box) -> ( discard(freeze(b)) )
 c.accept(Box(3))
 assert(true)
 ```

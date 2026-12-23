@@ -46,7 +46,7 @@ def build = fn (): unique Counter -> (
     def c = Counter(0)
     c.inc()
     c.inc()
-    freeze(move(c))
+    freeze(c)
 )
 assert(build().value() == 2)
 ```
@@ -119,16 +119,16 @@ def bad = fn (): shared Box -> (
     def u = Box(1)
     def alias = id(u)
     discard(alias.n)
-    freeze(move(u))
+    freeze(u)
 )
 ```
 
 ```diagnostic
-error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable value)
-  --> <input>:8:17
+error[E0312]: Cannot freeze u: reaches a shared mutable value
+  --> <input>:8:12
    |
- 8 |     freeze(move(u))
-   |                 ^
+ 8 |     freeze(u)
+   |            ^
 ```
 
 ## Operator method with unique parameter consumes unique local
@@ -221,7 +221,7 @@ def bad = fn (): shared B -> (
     def a = B(1)
     def x = B(2)
     discard(a + x)
-    freeze(move(x))
+    freeze(x)
 )
 ```
 
@@ -229,14 +229,8 @@ def bad = fn (): shared B -> (
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:12:12
    |
-12 |     freeze(move(x))
-   |            ^^^^^^^
-
-error[E0312]: Cannot move x: variable is not unique (mut shared)
-  --> <input>:12:17
-   |
-12 |     freeze(move(x))
-   |                 ^
+12 |     freeze(x)
+   |            ^
 ```
 
 ## Interface and overloaded operator methods

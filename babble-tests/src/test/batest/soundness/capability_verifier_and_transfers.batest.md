@@ -157,7 +157,7 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ```babble
 # skip babblebabble: expects a front-end error
 def xs = list of mut Box (Box(1), Box(2))
-def fxs = freeze(move(xs))
+def fxs = freeze(xs)
 def r = match fxs
     case is list(_, ...def rest) then (
         rest.get(0).v = 42
@@ -180,7 +180,7 @@ error[E0313]: Cannot assign to field .v through const shared reference
 ```babble
 # skip babblebabble: expects a front-end error
 def xs = (array of mut Box).of(Box(1), Box(2))
-def fxs = freeze(move(xs))
+def fxs = freeze(xs)
 def r = match fxs
     case is array(_, ...def rest) then (
         rest.get(0).v = 42
@@ -209,7 +209,7 @@ def g = fn (): mut shared array of any -> (
 def f = fn (): int -> (
     var xs = (array of any).of(Box(1))
     if xs is array of Box then (xs = g())
-    def frozen = freeze(move(xs))
+    def frozen = freeze(xs)
     frozen.size()
 )
 assert(f() == 1)
@@ -225,14 +225,8 @@ warning[W0003]: Unchecked cast: array of Box
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:9:25
    |
- 9 |     def frozen = freeze(move(xs))
-   |                         ^^^^^^^^
-
-error[E0312]: Cannot move xs: variable is not unique (mut shared)
-  --> <input>:9:30
-   |
- 9 |     def frozen = freeze(move(xs))
-   |                              ^^
+ 9 |     def frozen = freeze(xs)
+   |                         ^^
 ```
 
 ## Nullable list parameter supports read-only covariance like non-nullable list
@@ -322,7 +316,7 @@ assert(b.v == 1)
 def makeBox of T: fn (x: T): mut unique Box = fn (x: T): mut unique Box -> (Box(1))
 def f: fn (int): mut unique Box = makeBox of int
 def b = f(1)
-def fb: shared Box = freeze(move(b))
+def fb: shared Box = freeze(b)
 assert(fb.v == 1)
 ```
 
@@ -354,7 +348,7 @@ assert(f(m) == 1)
 ```
 
 ```diagnostic
-error[E0201]: Cannot implicitly freeze named binding m; use freeze(move(m))
+error[E0201]: Cannot implicitly freeze named binding m; use freeze(m)
   --> <input>:5:10
    |
  5 | assert(f(m) == 1)

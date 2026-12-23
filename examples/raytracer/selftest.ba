@@ -472,7 +472,7 @@ def runTests = fn () -> (
         defocusAngle: 0.0,
         focusDist: 1.0,
         background: core.SolidBackground(Vec3.zero),
-        lights: freeze(move(lightList))
+        lights: freeze(lightList)
     )
     def camBrute = core.Camera(
         aspectRatio: 1.0,

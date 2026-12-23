@@ -161,7 +161,7 @@ public class OwnershipTestCase {
                 def Holder of T = class (def item: T)
                 def makeFrozenDogs = fn (): shared list of Dog -> (
                     def xs = list(Dog("rex"))
-                    freeze(move(xs))
+                    freeze(xs)
                 )
                 def dogs: shared list of Dog = makeFrozenDogs()
                 def animals: list of shared Animal = dogs
@@ -270,19 +270,18 @@ public class OwnershipTestCase {
                 """,
                 "Use of moved variable b");
 
-        // `freeze(move(x))` consumes `x` -> use-after-freeze rejected; bare `freeze(x)` requires
-        // `move(x)` on a named binding
+        // `freeze(x)` consumes `x` -> use-after-freeze rejected; bare `freeze(x)` succeeds
         assertHasError(
                 """
                 def Box = class (var x: int)
                 def f = fn (): int -> (
                     def b = Box(1)
-                    def fb = freeze(move(b))
+                    def fb = freeze(b)
                     b.x + fb.x
                 )
                 """,
                 "Use of moved variable b");
-        assertHasError(
+        assertClean(
                 """
                 def Box = class (var x: int)
                 def f = fn (): int -> (
@@ -290,8 +289,7 @@ public class OwnershipTestCase {
                     def fb = freeze(b)
                     fb.x
                 )
-                """,
-                "Cannot freeze named binding b; use freeze(move(b))");
+                """);
 
         // Move on one branch of `if` makes variable @MOVED after merge until reassigned!
         assertHasError(
@@ -413,12 +411,12 @@ public class OwnershipTestCase {
                     def xs = (list of mut Box)(Box(1))
                     def b = Box(2)
                     xs.add(move(b))
-                    freeze(move(xs))
+                    freeze(xs)
                 )
                 def copyInts = fn (src: list of int): shared list of int -> (
                     def cp = list(from: src)
                     cp.add(99)
-                    freeze(move(cp))
+                    freeze(cp)
                 )
                 def bs = build()
                 def ints = copyInts(list(1, 2))
@@ -434,10 +432,10 @@ public class OwnershipTestCase {
                 def Box = class (var x: int)
                 def bad = fn (src: list of mut Box): shared list of mut Box -> (
                     def cp = (list of mut Box)(from: src)
-                    freeze(move(cp))
+                    freeze(cp)
                 )
                 """,
-                "Cannot move cp: variable is not unique");
+                "Cannot freeze cp: ");
 
         // Storing a `mut shared` param into a unique list demotes the list -> cannot freeze!
         assertHasError(
@@ -446,10 +444,10 @@ public class OwnershipTestCase {
                 def bad = fn (s: mut shared Box): shared list of mut Box -> (
                     def xs = (list of mut Box)(Box(1))
                     xs.add(s)
-                    freeze(move(xs))
+                    freeze(xs)
                 )
                 """,
-                "Cannot move xs: variable is not unique");
+                "Cannot freeze xs: ");
 
         // `@Unique` Java method annotation produces a `unique` list usable in pure `fn` & `freeze`!
         String javaUnique =
@@ -458,7 +456,7 @@ public class OwnershipTestCase {
                 def make = fn (): shared java.util.List of int? -> (
                     def xs = UF.freshList()!
                     xs.add(42)
-                    freeze(move(xs))
+                    freeze(xs)
                 )
                 make().get(0)
                 """;
@@ -473,7 +471,7 @@ public class OwnershipTestCase {
                 def make = fn (): shared java.util.List of int? -> (
                     def xs = UF.unannotatedList()!
                     xs.add(7)
-                    freeze(move(xs))
+                    freeze(xs)
                 )
                 make().get(0)
                 """;
@@ -529,7 +527,7 @@ public class OwnershipTestCase {
                     def b = Box(7)
                     println(b.x)
                     b.x = 8
-                    def fb = freeze(move(b))
+                    def fb = freeze(b)
                     println(fb.x)
                     fb
                 )
@@ -618,7 +616,7 @@ public class OwnershipTestCase {
                 """,
                 "Borrowed parameter b escapes");
 
-        // Soundness #3 (Hole 1): live borrow `def alias = idMut(u)` prevents `freeze(move(u))`!
+        // Soundness #3 (Hole 1): live borrow `def alias = idMut(u)` prevents `freeze(u)`!
         assertHasError(
                 """
                 def Box = class (var x: int)
@@ -626,12 +624,12 @@ public class OwnershipTestCase {
                 def exploit = fn (): shared Box -> (
                     def u = Box(1)
                     def alias = idMut(u)
-                    def fu = freeze(move(u))
+                    def fu = freeze(u)
                     alias.x = 99
                     fu
                 )
                 """,
-                "Cannot move u: value is borrowed by alias");
+                "Cannot freeze u: value is borrowed by alias");
 
         // Soundness #4 (Hole 1): `def alias = idMut(u); swap(u, alias)` is rejected by exclusivity!
         assertHasError(
@@ -759,10 +757,10 @@ public class OwnershipTestCase {
                 def Box = class (var x: int)
                 def bad = fn (a: mut shared Box): shared list of mut Box -> (
                     def xs = (list of mut Box)(a)
-                    freeze(move(xs))
+                    freeze(xs)
                 )
                 """,
-                "Cannot move xs: variable is not unique");
+                "Cannot freeze xs: ");
 
         // Soundness check #2: Mutating an element read back from a local container is rejected in
         // pure fn!
@@ -944,12 +942,12 @@ public class OwnershipTestCase {
                 def exploit2 = fn io (): shared array of mut MutA -> (
                     def ma = (array of mut MutA).of(MutA(10))
                     def l = idM(...ma)
-                    def fma = freeze(move(ma))
+                    def fma = freeze(ma)
                     l.get(0).inc()
                     fma
                 )
                 """,
-                "Cannot move ma");
+                "Cannot freeze ma");
         assertHasError(
                 """
                 def MutA = class (var v: int) ( def inc = fn mut () -> ( this.v += 1 ) )
@@ -958,10 +956,10 @@ public class OwnershipTestCase {
                 def exploit3 = fn io (): shared array of mut MutA -> (
                     def ma = (array of mut MutA).of(MutA(10))
                     leak(...ma)
-                    freeze(move(ma))
+                    freeze(ma)
                 )
                 """,
-                "Cannot move ma");
+                "Cannot freeze ma");
 
         // Positive counterparts: deeply immutable copied spreads and union-split spreads still
         // pass!

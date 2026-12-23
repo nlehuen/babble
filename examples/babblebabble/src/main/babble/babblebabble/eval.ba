@@ -250,7 +250,7 @@ export def getSourceTexts = fn io (ev: Evaluator): map of (string, string) -> (
     for e in getRt(ev.id).sourceTexts.entrySet() do (
         copy.put(e.getKey(), e.getValue())
     )
-    freeze(move(copy))
+    freeze(copy)
 )
 
 def pushCallFrame = fn io (rt: mut shared EvalRuntime, moduleName: string, symbolName: string, line: int): void -> (
@@ -290,7 +290,7 @@ def stampThrow = fn io (rt: mut shared EvalRuntime, gt: shared vals.GuestThrow):
         snapped.add(diag.BabbleFrame(rt.stackMods.get(i), rt.stackSyms.get(i), fline, false))
         i -= 1
     )
-    vals.GuestThrow(gt.thrown, sp, path, gt.code, freeze(move(snapped)))
+    vals.GuestThrow(gt.thrown, sp, path, gt.code, freeze(snapped))
 )
 
 export def evalFileAst = fn io (
@@ -494,7 +494,7 @@ def evalDefExpr = fn io (rt: mut shared EvalRuntime, d: shared ast.DefExpr, env:
                         aVals.add(av)
                         aNames.add(ca.label)
                     )
-                    v = cols.createArray(ctor, freeze(move(aVals)), aNames, rt.hook)
+                    v = cols.createArray(ctor, freeze(aVals), aNames, rt.hook)
                     handledTypedArray = true
                 )
             )
@@ -864,7 +864,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
                 alts.add(av)
             )
         )
-        return vals.OverloadVal(nameHint, freeze(move(alts)))
+        return vals.OverloadVal(nameHint, freeze(alts))
     )
 
     if e is ast.ClassExpr then (
@@ -1137,7 +1137,7 @@ def evalTryExpr = fn io (rt: mut shared EvalRuntime, t: shared ast.TryExpr, env:
                     for s in th.suppressed do (newSup.add(s))
                     newSup.add(fgt.thrown)
                     pendingThrow = vals.GuestThrow(
-                        vals.ExceptionVal(th.message, th.cause, freeze(move(newSup))),
+                        vals.ExceptionVal(th.message, th.cause, freeze(newSup)),
                         pendingThrow.span,
                         pendingThrow.sourcePath,
                         pendingThrow.code,
@@ -1320,7 +1320,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                     )
                     def oneArg = list of Val ()
                     oneArg.add(a0)
-                    return cols.evalListMethod(target, mname, freeze(move(oneArg)), rt.hook)
+                    return cols.evalListMethod(target, mname, freeze(oneArg), rt.hook)
                 )
                 if mname == "size" and argc == 0 then (
                     return vals.intVal(vals.listItems(target).size())
@@ -1348,7 +1348,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                     )
                     def oneArg = list of Val ()
                     oneArg.add(a0)
-                    return cols.evalArrayMethod(target, mname, freeze(move(oneArg)), EMPTY_NAMES, rt.hook)
+                    return cols.evalArrayMethod(target, mname, freeze(oneArg), EMPTY_NAMES, rt.hook)
                 )
                 if (mname == "size" or mname == "length") and argc == 0 then (
                     return vals.intVal(vals.arrayItems(target).size())
@@ -1370,7 +1370,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                     def twoArgs = list of Val ()
                     twoArgs.add(a0)
                     twoArgs.add(a1)
-                    return cols.evalArrayMethod(target, mname, freeze(move(twoArgs)), EMPTY_NAMES, rt.hook)
+                    return cols.evalArrayMethod(target, mname, freeze(twoArgs), EMPTY_NAMES, rt.hook)
                 )
             ) else if target is vals.InstanceVal then (
                 def callerClass = env.resolveThisClass()
@@ -1395,7 +1395,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                                 rawVals.add(v)
                                 i += 1
                             )
-                            argVals = freeze(move(rawVals))
+                            argVals = freeze(rawVals)
                         )
                         if rt.hasActiveTail and rt.currentTailThis != null and rt.currentTailFn != null then (
                             if same(m, rt.currentTailFn!) and same(target, rt.currentTailThis!) and rt.currentTailSpans!.contains(call.span.start) then (
@@ -1420,7 +1420,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                     rawVals.add(v)
                     i += 1
                 )
-                argVals = freeze(move(rawVals))
+                argVals = freeze(rawVals)
             )
             if rt.hasActiveTail and rt.currentTailFn != null then (
                 if rt.currentTailSpans!.contains(call.span.start) then (
@@ -1456,7 +1456,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                 rawVals.add(v)
                 i += 1
             )
-            argVals = freeze(move(rawVals))
+            argVals = freeze(rawVals)
         )
         if rt.hasActiveTail and rt.currentTailFn != null then (
             if rt.currentTailSpans!.contains(call.span.start) then (
@@ -1506,8 +1506,8 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
         if ca.spread then (anySpread = true)
     )
 
-    def frozenRawVals = freeze(move(rawVals))
-    def frozenRawNames = freeze(move(rawNames))
+    def frozenRawVals = freeze(rawVals)
+    def frozenRawNames = freeze(rawNames)
     var argVals: shared list of Val = frozenRawVals
     var argNames: shared list of string? = frozenRawNames
     if anySpread then (
@@ -1551,7 +1551,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                         if sc > bestScore then (
                             bestScore = sc
                             bestAlt = alt
-                            bestAdapted = freeze(move(cand))
+                            bestAdapted = freeze(cand)
                         )
                     )
                 )
@@ -1580,8 +1580,8 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                 )
                 si += 1
             )
-            argVals = freeze(move(expVals))
-            argNames = freeze(move(expNames))
+            argVals = freeze(expVals)
+            argNames = freeze(expNames)
         )
     )
 

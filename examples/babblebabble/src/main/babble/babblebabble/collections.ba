@@ -318,7 +318,7 @@ def compareWith = fn io (a: shared Val, b: shared Val, cmp: shared Val?, hook: s
         def cn = list of string? ()
         cn.add(null)
         cn.add(null)
-        def caFrozen = freeze(move(ca))
+        def caFrozen = freeze(ca)
         if cmp is vals.InstanceVal then (
             def res = hook.invokeMethod(cmp, "compare", caFrozen, cn)
             if res != null then (return ops.asInt(res))
@@ -562,7 +562,7 @@ export def evalCoreCtorMethod = fn io (kind: CoreCollectionKind, name: string, a
                     i += 2
                 )
                 def noNames = list of string? ()
-                return constructCoreCollection(kind, freeze(move(paired)), noNames, hook)
+                return constructCoreCollection(kind, freeze(paired), noNames, hook)
             )
             def noNames = list of string? ()
             constructCoreCollection(kind, args, noNames, hook)
@@ -747,7 +747,7 @@ export def evalListMethod = fn io (l: shared vals.ListVal, name: string, args: s
                         def cn = list of string? ()
                         cn.add(null)
                         cn.add(null)
-                        ops.asInt(hook.invoke(cmpFn, freeze(move(ca)), cn))
+                        ops.asInt(hook.invoke(cmpFn, freeze(ca), cn))
                     ) else (
                         ops.valCompare(cur, key, hook)
                     )
@@ -1012,7 +1012,7 @@ export def evalIn = fn io (elem: shared Val, container: shared Val, hook: shared
         ca.add(elem)
         def cn = list of string? ()
         cn.add(null)
-        def res = hook.invokeMethod(container, "contains", freeze(move(ca)), cn)
+        def res = hook.invokeMethod(container, "contains", freeze(ca), cn)
         if res != null then (
             return ops.isTruthy(res)
         )

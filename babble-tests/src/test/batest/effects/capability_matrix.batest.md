@@ -47,7 +47,7 @@ assert(takeConstUnique(freeze(Box(8))) == 8)
 assert(takeMutUnique(Box(9)) == 10)
 ```
 
-## Named mut unique binding rejects implicit freeze without freeze(move(x))
+## Named mut unique binding rejects implicit freeze without freeze(x)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
@@ -56,19 +56,19 @@ readShared(b)
 ```
 
 ```diagnostic
-error[E0201]: Cannot implicitly freeze named binding b; use freeze(move(b))
+error[E0201]: Cannot implicitly freeze named binding b; use freeze(b)
   --> <input>:10:12
    |
 10 | readShared(b)
    |            ^
 ```
 
-## Named mut unique binding freezes explicitly via freeze(move(x))
+## Named mut unique binding freezes explicitly via freeze(x)
 
 ```babble
 # skip interpreter-lean: stuck: No such name: freeze
 def b = Box(7)
-def fb: const shared Box = freeze(move(b))
+def fb: const shared Box = freeze(b)
 assert(readShared(fb) == 7 and readConst(fb) == 7)
 ```
 
@@ -290,7 +290,7 @@ def run = fn (): int -> (
     def b = Box(10)
     def view: borrowed Box = b
     def seen = view.v
-    def fb = freeze(move(b))
+    def fb = freeze(b)
     seen + fb.v
 )
 assert(run() == 20)
@@ -303,18 +303,18 @@ assert(run() == 20)
 def run = fn (): int -> (
     def b = Box(10)
     def view: borrowed Box = b
-    def fb = freeze(move(b))
+    def fb = freeze(b)
     view.v + fb.v
 )
 discard(run)
 ```
 
 ```diagnostic
-error[E0306]: Cannot move b: value is borrowed by view
-  --> <input>:12:26
+error[E0306]: Cannot freeze b: value is borrowed by view
+  --> <input>:12:21
    |
-12 |     def fb = freeze(move(b))
-   |                          ^
+12 |     def fb = freeze(b)
+   |                     ^
 ```
 
 ## BorrowLiveness rejects freeze while in-flight expression operand borrows target
@@ -324,17 +324,17 @@ error[E0306]: Cannot move b: value is borrowed by view
 def pair = fn (a: borrowed Box, b: shared Box): int -> (a.v + b.v)
 def run = fn (): int -> (
     def b = Box(10)
-    pair(b, freeze(move(b)))
+    pair(b, freeze(b))
 )
 discard(run)
 ```
 
 ```diagnostic
-error[E0306]: Cannot move b: value is borrowed by an in-flight expression operand
-  --> <input>:12:25
+error[E0306]: Cannot freeze b: value is borrowed by an in-flight expression operand
+  --> <input>:12:20
    |
-12 |     pair(b, freeze(move(b)))
-   |                         ^
+12 |     pair(b, freeze(b))
+   |                    ^
 ```
 
 ## Stored field rejects borrowed capability
@@ -617,7 +617,7 @@ def okMutShared = c.bumpShared()
 assert(okTemp.v == 1 and okMutShared.v == 3)
 ```
 
-## Calling const shared method on named mut unique binding requires explicit freeze(move(x))
+## Calling const shared method on named mut unique binding requires explicit freeze(x)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
@@ -629,7 +629,7 @@ discard(c.keep())
 ```
 
 ```diagnostic
-error[E0201]: Cannot implicitly freeze named binding c; use freeze(move(c))
+error[E0201]: Cannot implicitly freeze named binding c; use freeze(c)
   --> <input>:13:9
    |
 13 | discard(c.keep())
@@ -716,7 +716,7 @@ discard(bad)
 ```
 
 ```diagnostic
-error[E0312]: Cannot freeze named binding without freeze(move(...)): expected const shared, got mut unique
+error[E0312]: Cannot freeze named binding without freeze(...): expected const shared, got mut unique
   --> <input>:11:5
    |
 11 |     def fb: shared Box = b
@@ -731,18 +731,18 @@ def Outer = class (var inner: mut Wrap)
 def bad = fn (): mut shared Box -> (
     def o = Outer(Wrap(freeze(Box(0)), Box(1)))
     def leaked: mut shared Box = o.inner.m
-    discard(freeze(move(o)))
+    discard(freeze(o))
     leaked
 )
 discard(bad)
 ```
 
 ```diagnostic
-error[E0312]: Cannot move o: variable is not unique (reaches a non-unique value)
-  --> <input>:13:25
+error[E0312]: Cannot freeze o: reaches a non-unique value
+  --> <input>:13:20
    |
-13 |     discard(freeze(move(o)))
-   |                         ^
+13 |     discard(freeze(o))
+   |                    ^
 ```
 
 ## Freezing unique list whose element was later shared reports element witness
@@ -752,18 +752,18 @@ error[E0312]: Cannot move o: variable is not unique (reaches a non-unique value)
 def badList = fn (): mut shared Box -> (
     def xs = list of mut Box (Box(0))
     def leaked: mut shared Box = xs.get(0)
-    discard(freeze(move(xs)))
+    discard(freeze(xs))
     leaked
 )
 discard(badList)
 ```
 
 ```diagnostic
-error[E0312]: Cannot move xs: variable is not unique (element [[lit:i:0]] reaches a non-unique value)
-  --> <input>:12:25
+error[E0312]: Cannot freeze xs: element [[lit:i:0]] reaches a non-unique value
+  --> <input>:12:20
    |
-12 |     discard(freeze(move(xs)))
-   |                         ^^
+12 |     discard(freeze(xs))
+   |                    ^^
 ```
 
 ## Freezing unique array whose indexed element was later shared reports witness
@@ -774,18 +774,18 @@ def badArr = fn (): mut shared Box? -> (
     def arr = (array of mut Box?)(1)
     arr.set(0, Box(1))
     def leaked: mut shared Box? = arr.get(0)
-    discard(freeze(move(arr)))
+    discard(freeze(arr))
     leaked
 )
 discard(badArr)
 ```
 
 ```diagnostic
-error[E0312]: Cannot move arr: variable is not unique (field [[lit:i:0]] reaches a non-unique value)
-  --> <input>:13:25
+error[E0312]: Cannot freeze arr: field [[lit:i:0]] reaches a non-unique value
+  --> <input>:13:20
    |
-13 |     discard(freeze(move(arr)))
-   |                         ^^^
+13 |     discard(freeze(arr))
+   |                    ^^^
 ```
 
 ## Moving unique local with nested field captured by live closure reports borrow conflict
@@ -796,18 +796,18 @@ def bad = fn volatile (): int -> (
     def w = Wrap(freeze(Box(1)), Box(2))
     def mRef: mut borrowed Box = w.m
     def reader = fn volatile (): int -> (mRef.v)
-    def fw = freeze(move(w))
+    def fw = freeze(w)
     reader() + fw.m.v
 )
 discard(bad)
 ```
 
 ```diagnostic
-error[E0306]: Cannot move w: value is borrowed by reader
-  --> <input>:13:26
+error[E0306]: Cannot freeze w: value is borrowed by reader
+  --> <input>:13:21
    |
-13 |     def fw = freeze(move(w))
-   |                          ^
+13 |     def fw = freeze(w)
+   |                     ^
 ```
 
 ## Demoting named const unique local into const shared keeps source readable as const shared
@@ -995,7 +995,7 @@ def takeFrozen = fn (b: unique Box): int -> (b.v)
 assert(takeFrozen(Box(42)) == 42)
 ```
 
-## Calling const unique parameter with named mut unique requires explicit freeze(move(x))
+## Calling const unique parameter with named mut unique requires explicit freeze(x)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
@@ -1008,7 +1008,7 @@ discard(bad)
 ```
 
 ```diagnostic
-error[E0201]: Cannot implicitly freeze named binding b; use freeze(move(b))
+error[E0201]: Cannot implicitly freeze named binding b; use freeze(b)
   --> <input>:12:16
    |
 12 |     takeFrozen(b)
@@ -1174,7 +1174,7 @@ def bad = fn volatile (s: mut shared Box): int -> (
     var slot = Box(1)
     def setSlot = fn volatile (b: mut shared Box) -> (slot = b)
     setSlot(s)
-    def f = freeze(move(slot))
+    def f = freeze(slot)
     f.v
 )
 discard(bad)
@@ -1184,14 +1184,8 @@ discard(bad)
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:13:20
    |
-13 |     def f = freeze(move(slot))
-   |                    ^^^^^^^^^^
-
-error[E0312]: Cannot move slot: variable is not unique (mut shared)
-  --> <input>:13:25
-   |
-13 |     def f = freeze(move(slot))
-   |                         ^^^^
+13 |     def f = freeze(slot)
+   |                    ^^^^
 ```
 
 ## Generic callback capability transfer deferred during constraint collection (BIP059-D12)

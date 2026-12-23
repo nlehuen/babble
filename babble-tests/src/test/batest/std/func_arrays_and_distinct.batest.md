@@ -20,7 +20,7 @@ interpreter-lean: unsupported: 'array'; unsupported: 'list'; unsupported: char l
 
 ```babble
 def sa = array of string? (2); sa.set(0, "a"); sa.set(1, "b")
-assert(f.seqArray(freeze(move(sa))).toList().size() == 2)
+assert(f.seqArray(freeze(sa)).toList().size() == 2)
 assert(f.seqArray(array of int (from: list(1, 2))).count() == 2)
 assert(f.seqArray(array of long (from: list(3L, 4L))).toList().get(1) == 4L)
 assert(f.seqArray(array of double (from: list(1.5, 2.5))).toList().get(0) == 1.5)
@@ -61,9 +61,9 @@ assert(throws(fn io (): any? -> (i5.next())) and throws(fn io (): any? -> (i6.ne
 def xs = list of int ()
 var i: int = 0
 while i < 24 do (xs.add(i); xs.add(i); i += 1)
-assert(f.distinct(xs).size() == 24 and f.seq(freeze(move(xs))).distinct().toList().size() == 24)
+assert(f.distinct(xs).size() == 24 and f.seq(freeze(xs)).distinct().toList().size() == 24)
 def mx = list(null, 1, 2L, 'a', 1.5, float(2.5), true, false, "hi", 1, null, "hi")
-assert(f.seq(freeze(move(mx))).distinct().toList().size() == 9)
+assert(f.seq(freeze(mx)).distinct().toList().size() == 9)
 ```
 
 ## `takeWhile`, `dropWhile`, `empty`, and `iterate`

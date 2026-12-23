@@ -136,7 +136,7 @@ def raw = (array of byte).of(
     byte(0), byte(0), byte(-128), byte(63),
     byte(0), byte(0), byte(32), byte(64)
 )
-def reg = io.BytesMappedRegion(freeze(move(raw)))
+def reg = io.BytesMappedRegion(freeze(raw))
 def t = (tensor of (float, 2)).fromMmap(reg, 0L, "f32")
 def sum = (t.get(0) + t.get(1)) * 10.0f
 print(int(sum))

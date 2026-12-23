@@ -1303,7 +1303,7 @@ export def invokeAdaptedFn = fn io (
         outNames.add(null)
         m += 1
     )
-    hook.invoke(adapted.inner, freeze(move(outArgs)), outNames)
+    hook.invoke(adapted.inner, freeze(outArgs), outNames)
 )
 
 export def resolveOverload = fn io (ov: shared vals.OverloadVal, args: list of Val, names: list of string?): shared Val -> (

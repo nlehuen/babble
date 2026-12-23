@@ -128,7 +128,7 @@ def run = fn (n: int, x: int): double -> (
   var a = 0.0; var i = 0
   while i < n do (
     def s = list(1); def r = array.of(1, 2)
-    a += double(bm(move(s)) + bf(freeze(move(r)))) + bigSink((x + 1)); i += 1
+    a += double(bm(move(s)) + bf(freeze(r))) + bigSink((x + 1)); i += 1
   ); a
 )
 assert(run(2, 3) == 14.0)
@@ -157,7 +157,7 @@ fn run (n:int, x:int) -> double {pure unique}
     (block
       (def s (core-new list 1:int))
       (def r (array-new OF 1:int 2:int))
-      (set a += (+:double (proven-convert[double] (+:int (call-fn bm (move var(s))) (call-fn bf (freeze (move var(r)))))) (call-fn bigSink (widen[double] (+:int var(x) 1:int)))))
+      (set a += (+:double (proven-convert[double] (+:int (call-fn bm (move var(s))) (call-fn bf (freeze var(r))))) (call-fn bigSink (widen[double] (+:int var(x) 1:int)))))
       (set i += 1:int)))
   var(a)
 ```
@@ -179,7 +179,7 @@ fn run (n:int, x:int) -> double {pure unique}
         (set a += (+:double (proven-convert[double] (+:int (block
                   (def s#2 (move var(s#1)))
                   (jcall List.size var(s#2))) (block
-                  (def s#3 (freeze (move var(r))))
+                  (def s#3 (freeze var(r)))
                   (array-op SIZE var(s#3))))) var($licm0)))
         (set i += 1:int))))
   var(a)
@@ -202,7 +202,7 @@ fn run (n:int, x:int) -> double {pure unique}
         (set a += (+:double (proven-convert[double] (+:int (block
                   (def s#2 (move var(s#1)))
                   (jcall List.size var(s#2))) (block
-                  (def s#3 (freeze (move var(r))))
+                  (def s#3 (freeze var(r)))
                   (array-op SIZE var(s#3))))) var($licm0)))
         (set i += 1:int))))
   var(a)

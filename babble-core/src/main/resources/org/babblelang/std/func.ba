@@ -164,11 +164,11 @@ def chunkedOf of T = fn (xs: shared Iterable of T, chunkSize: int): mut unique l
     for x in xs do (
         cur.add(x)
         if cur.size() == chunkSize then (
-            chunks.add(freeze(move(cur)))
+            chunks.add(freeze(cur))
             cur = list of T ()
         )
     )
-    if cur.size() > 0 then (chunks.add(freeze(move(cur))))
+    if cur.size() > 0 then (chunks.add(freeze(cur)))
     chunks
 )
 
@@ -713,7 +713,7 @@ export def partition of T = fn calling pred (
     for x in xs do (
         if pred(x) then (yes.add(x)) else (no.add(x))
     )
-    Pair(freeze(move(yes)), freeze(move(no)))
+    Pair(freeze(yes), freeze(no))
 )
 
 export def groupBy of (T, K) = fn calling keyFn (
@@ -751,7 +751,7 @@ export def groupBy of (T, K) = fn calling keyFn (
             bucket.add(rev.get(i))
             i -= 1
         )
-        out.put(k, freeze(move(bucket)))
+        out.put(k, freeze(bucket))
     )
     out
 )

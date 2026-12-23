@@ -193,7 +193,7 @@ export def UdpSocket = class (
             def n = pkt.getLength()
             def out = copyBytes(buf, 0, n)
             UdpPacket(
-                freeze(move(out)),
+                freeze(out),
                 core.SocketAddr(pkt.getAddress().getHostAddress(), pkt.getPort()))
         ) catch e (
             throw classifyNetError(e, null)
@@ -344,7 +344,7 @@ def readResponseHeaders = fn io (conn: mut shared java.net.HttpURLConnection): s
             )
         )
     )
-    freeze(move(respHeaders))
+    freeze(respHeaders)
 )
 
 def JvmHttpClient = class () implements core.HttpClient (
@@ -358,7 +358,7 @@ def JvmHttpClient = class () implements core.HttpClient (
             if stream != null then (stream.close())
             conn.disconnect()
             def bodyCopy = copyBytes(rawBytes, 0, rawBytes.size())
-            core.HttpResponse(status, respHeaders, freeze(move(bodyCopy)))
+            core.HttpResponse(status, respHeaders, freeze(bodyCopy))
         ) catch e (
             if e is core.NetError then (throw e)
             throw classifyNetError(e, req.url)

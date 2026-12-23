@@ -564,7 +564,7 @@ assert(use(Impl()) == 0)
 # skip babblebabble: expects a front-end error
 def xs = java.util.ArrayList of int ()
 xs.add(1); xs.add(2)
-def fxs: shared java.util.ArrayList of int = freeze(move(xs))
+def fxs: shared java.util.ArrayList of int = freeze(xs)
 def it = fxs.iterator()
 it.next()
 it.remove()
@@ -586,7 +586,7 @@ error[E0312]: Cannot call mut method it.remove on iterator over const shared val
 def wipe = fn (it: mut java.util.Iterator of int) -> (it.next(); it.remove())
 def xs = java.util.ArrayList of int ()
 xs.add(1)
-def fxs: shared java.util.ArrayList of int = freeze(move(xs))
+def fxs: shared java.util.ArrayList of int = freeze(xs)
 wipe(fxs.iterator())
 ```
 
@@ -604,7 +604,7 @@ error[E0312]: Cannot pass iterator over const shared value to mut parameter
 # skip babblebabble: expects a front-end error
 def xs = java.util.ArrayList of int ()
 xs.add(1)
-def fxs: shared java.util.ArrayList of int = freeze(move(xs))
+def fxs: shared java.util.ArrayList of int = freeze(xs)
 def it = fxs.iterator()
 it.next()
 def rm = it.remove
@@ -648,7 +648,7 @@ def poke = fn (fm: shared java.util.LinkedHashMap of (string, int)): int? -> (
 )
 def m = java.util.LinkedHashMap of (string, int) (16, 0.75f, true)
 m.put("a", 1); m.put("b", 2)
-def fm: shared java.util.LinkedHashMap of (string, int) = freeze(move(m))
+def fm: shared java.util.LinkedHashMap of (string, int) = freeze(m)
 discard(poke(fm))
 ```
 

@@ -22,7 +22,7 @@ print("PWNED!")
 ```
 
 ```diagnostic
-error[E0201]: Cannot implicitly freeze named binding b; use freeze(move(b))
+error[E0201]: Cannot implicitly freeze named binding b; use freeze(b)
   --> <input>:4:15
    |
  4 | def t = tuple(b)
@@ -142,7 +142,7 @@ print("PWNED!")
 ```
 
 ```diagnostic
-error[E0201]: Cannot implicitly freeze named binding b; use freeze(move(b))
+error[E0201]: Cannot implicitly freeze named binding b; use freeze(b)
   --> <input>:5:3
    |
  5 | m(b)

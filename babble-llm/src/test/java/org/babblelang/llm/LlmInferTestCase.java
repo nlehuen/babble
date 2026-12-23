@@ -2174,7 +2174,7 @@ final class LlmInferTestCase {
                         q.set(i, float(((i * 41) % 103) - 51) * 0.02f)
                     )
                     def scale = float(1.0 / math.sqrt(double(hDim)))
-                    def out = mdl.computePrefillAttention(freeze(move(q)), cache, startPos, batch, nHeads, nKv, hDim, win, scale)
+                    def out = mdl.computePrefillAttention(freeze(q), cache, startPos, batch, nHeads, nKv, hDim, win, scale)
                     var res = ""
                     for i in 0..<out.size() do (
                         if i > 0 then (res = res + ",")

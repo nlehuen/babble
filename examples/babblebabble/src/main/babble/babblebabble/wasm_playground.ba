@@ -20,7 +20,7 @@ def buildWasmNamespace = fn io (): vals.NamespaceVal -> (
     def ns = map of (string, vals.Val) ()
     ns.put("raytracer", raytracer.raytracerNamespace())
     ns.put("doom", doom.doomNamespace())
-    vals.NamespaceVal("wasm", freeze(move(ns)))
+    vals.NamespaceVal("wasm", freeze(ns))
 )
 
 def HostSink = class () implements api.OutputSink (

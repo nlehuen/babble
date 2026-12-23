@@ -68,15 +68,15 @@ error[E0305]: Use of moved variable b
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (): shared Box -> ( def b = Box(1); def c = move(b); discard(c); freeze(move(b)) )
+def f = fn (): shared Box -> ( def b = Box(1); def c = move(b); discard(c); freeze(b) )
 ```
 
 ```diagnostic
 error[E0305]: Use of moved variable b
-  --> <input>:14:89
+  --> <input>:14:84
    |
-14 | def f = fn (): shared Box -> ( def b = Box(1); def c = move(b); discard(c); freeze(move(b)) )
-   |                                                                                         ^
+14 | def f = fn (): shared Box -> ( def b = Box(1); def c = move(b); discard(c); freeze(b) )
+   |                                                                                    ^
 ```
 
 ## Freeze on deeply immutable scalar and null succeeds
@@ -95,30 +95,30 @@ assert(f() == 42)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (b: mut unique Box): int -> ( def fb = freeze(move(b)); fb.v + b.v )
+def f = fn (b: mut unique Box): int -> ( def fb = freeze(b); fb.v + b.v )
 ```
 
 ```diagnostic
 error[E0305]: Use of moved variable b
-  --> <input>:14:75
+  --> <input>:14:69
    |
-14 | def f = fn (b: mut unique Box): int -> ( def fb = freeze(move(b)); fb.v + b.v )
-   |                                                                           ^
+14 | def f = fn (b: mut unique Box): int -> ( def fb = freeze(b); fb.v + b.v )
+   |                                                                     ^
 ```
 
 ## Freeze rejects borrowed parameter even after local reassignment
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (var b: Box): shared Box -> ( b = Box(1); freeze(move(b)) )
+def f = fn (var b: Box): shared Box -> ( b = Box(1); freeze(b) )
 ```
 
 ```diagnostic
-error[E0306]: Cannot move borrowed parameter b
-  --> <input>:14:66
+error[E0306]: Cannot freeze borrowed parameter b
+  --> <input>:14:61
    |
-14 | def f = fn (var b: Box): shared Box -> ( b = Box(1); freeze(move(b)) )
-   |                                                                  ^
+14 | def f = fn (var b: Box): shared Box -> ( b = Box(1); freeze(b) )
+   |                                                             ^
 ```
 
 ## Reading moved unique parameter is rejected
@@ -289,21 +289,15 @@ error[E0312]: Cannot call mut method on const shared value
 def Leaker = class (var v: int) (
     def leak = fn mut shared io (): mut shared Leaker -> ( this )
 )
-def f = fn io (): shared Leaker -> ( def x = Leaker(1); discard(x.leak()); freeze(move(x)) )
+def f = fn io (): shared Leaker -> ( def x = Leaker(1); discard(x.leak()); freeze(x) )
 ```
 
 ```diagnostic
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:17:83
    |
-17 | def f = fn io (): shared Leaker -> ( def x = Leaker(1); discard(x.leak()); freeze(move(x)) )
-   |                                                                                   ^^^^^^^
-
-error[E0312]: Cannot move x: variable is not unique (mut shared)
-  --> <input>:17:88
-   |
-17 | def f = fn io (): shared Leaker -> ( def x = Leaker(1); discard(x.leak()); freeze(move(x)) )
-   |                                                                                        ^
+17 | def f = fn io (): shared Leaker -> ( def x = Leaker(1); discard(x.leak()); freeze(x) )
+   |                                                                                   ^
 ```
 
 ## Calling mut method on union containing frozen is rejected
@@ -363,7 +357,7 @@ error[E0312]: Cannot call mut method capacity on const shared value
 axiom java.lang.StringBuilder.new: fn pure fresh (s: string!)
 axiom java.lang.StringBuilder.capacity: fn shared pure (): int
 def f = fn (sb: shared java.lang.StringBuilder): int -> ( sb.capacity() )
-def mk = fn (): unique java.lang.StringBuilder -> ( def sb = java.lang.StringBuilder("ab"); freeze(move(sb)) )
+def mk = fn (): unique java.lang.StringBuilder -> ( def sb = java.lang.StringBuilder("ab"); freeze(sb) )
 assert(f(mk()) >= 2)
 ```
 
@@ -511,84 +505,60 @@ error[E0305]: Use of moved variable b
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (): shared Box -> ( def xs = list of mut Box (); def b = Box(1); xs.add(b); freeze(move(b)) )
+def f = fn (): shared Box -> ( def xs = list of mut Box (); def b = Box(1); xs.add(b); freeze(b) )
 ```
 
 ```diagnostic
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:14:95
    |
-14 | def f = fn (): shared Box -> ( def xs = list of mut Box (); def b = Box(1); xs.add(b); freeze(move(b)) )
-   |                                                                                               ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:14:100
-   |
-14 | def f = fn (): shared Box -> ( def xs = list of mut Box (); def b = Box(1); xs.add(b); freeze(move(b)) )
-   |                                                                                                    ^
+14 | def f = fn (): shared Box -> ( def xs = list of mut Box (); def b = Box(1); xs.add(b); freeze(b) )
+   |                                                                                               ^
 ```
 
 ## Storing unique local into list literal, entry, array.of, and array.set demotes uniqueness
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f1 = fn (): shared Box -> ( def b = Box(1); def xs = list of mut Box (b); discard(xs); freeze(move(b)) )
+def f1 = fn (): shared Box -> ( def b = Box(1); def xs = list of mut Box (b); discard(xs); freeze(b) )
 ```
 
 ```diagnostic
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:14:99
    |
-14 | def f1 = fn (): shared Box -> ( def b = Box(1); def xs = list of mut Box (b); discard(xs); freeze(move(b)) )
-   |                                                                                                   ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:14:104
-   |
-14 | def f1 = fn (): shared Box -> ( def b = Box(1); def xs = list of mut Box (b); discard(xs); freeze(move(b)) )
-   |                                                                                                        ^
+14 | def f1 = fn (): shared Box -> ( def b = Box(1); def xs = list of mut Box (b); discard(xs); freeze(b) )
+   |                                                                                                   ^
 ```
 
 ## Storing unique local into entry demotes uniqueness
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (): shared Box -> ( def b = Box(1); def e = (entry of (string, mut Box))("k", b); discard(e); freeze(move(b)) )
+def f = fn (): shared Box -> ( def b = Box(1); def e = (entry of (string, mut Box))("k", b); discard(e); freeze(b) )
 ```
 
 ```diagnostic
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:14:113
    |
-14 | def f = fn (): shared Box -> ( def b = Box(1); def e = (entry of (string, mut Box))("k", b); discard(e); freeze(move(b)) )
-   |                                                                                                                 ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:14:118
-   |
-14 | def f = fn (): shared Box -> ( def b = Box(1); def e = (entry of (string, mut Box))("k", b); discard(e); freeze(move(b)) )
-   |                                                                                                                      ^
+14 | def f = fn (): shared Box -> ( def b = Box(1); def e = (entry of (string, mut Box))("k", b); discard(e); freeze(b) )
+   |                                                                                                                 ^
 ```
 
 ## Storing unique local into array.of demotes uniqueness
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (): shared Box -> ( def b = Box(1); def a = (array of mut Box).of(b); discard(a); freeze(move(b)) )
+def f = fn (): shared Box -> ( def b = Box(1); def a = (array of mut Box).of(b); discard(a); freeze(b) )
 ```
 
 ```diagnostic
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:14:101
    |
-14 | def f = fn (): shared Box -> ( def b = Box(1); def a = (array of mut Box).of(b); discard(a); freeze(move(b)) )
-   |                                                                                                     ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:14:106
-   |
-14 | def f = fn (): shared Box -> ( def b = Box(1); def a = (array of mut Box).of(b); discard(a); freeze(move(b)) )
-   |                                                                                                          ^
+14 | def f = fn (): shared Box -> ( def b = Box(1); def a = (array of mut Box).of(b); discard(a); freeze(b) )
+   |                                                                                                     ^
 ```
 
 ## Storing unique local into array.set demotes uniqueness
@@ -599,7 +569,7 @@ def f = fn (): shared Box -> (
     def a = (array of mut Box?)(1)
     def b = Box(1)
     a.set(0, b)
-    freeze(move(b))
+    freeze(b)
 )
 ```
 
@@ -607,14 +577,8 @@ def f = fn (): shared Box -> (
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:18:12
    |
-18 |     freeze(move(b))
-   |            ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:18:17
-   |
-18 |     freeze(move(b))
-   |                 ^
+18 |     freeze(b)
+   |            ^
 ```
 
 ## Storing into local fresh container absorbs element provenance without escaping
@@ -624,7 +588,7 @@ error[E0312]: Cannot move b: variable is not unique (mut shared)
 def f = fn (b: mut shared Box): int -> (
     def h = Holder(null); h.child = b; def c = h.child
     def h2 = Holder(null); def n = h2.link(b)
-    def h3 = Holder(null); h3.child = Box(3); def fh = freeze(move(h3)); def c3 = fh.child
+    def h3 = Holder(null); h3.child = Box(3); def fh = freeze(h3); def c3 = fh.child
     (if c != null then ( c.v ) else ( 0 )) + n + (if c3 != null then ( c3.v ) else ( 0 ))
 )
 assert(f(Box(4)) == 11)
@@ -634,21 +598,15 @@ assert(f(Box(4)) == 11)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (): shared Box -> ( def h = Holder(null); def b = Box(1); h.child = b; freeze(move(b)) )
+def f = fn (): shared Box -> ( def h = Holder(null); def b = Box(1); h.child = b; freeze(b) )
 ```
 
 ```diagnostic
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:14:90
    |
-14 | def f = fn (): shared Box -> ( def h = Holder(null); def b = Box(1); h.child = b; freeze(move(b)) )
-   |                                                                                          ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:14:95
-   |
-14 | def f = fn (): shared Box -> ( def h = Holder(null); def b = Box(1); h.child = b; freeze(move(b)) )
-   |                                                                                               ^
+14 | def f = fn (): shared Box -> ( def h = Holder(null); def b = Box(1); h.child = b; freeze(b) )
+   |                                                                                          ^
 ```
 
 ## Local fresh container mut method with extra mut parameter stores normally
@@ -712,21 +670,15 @@ assert(f(Box(4)) == 4 and g(Box(5)) == 5)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (): shared Box -> ( def b = Box(1); def h = Holder(b); discard(h); freeze(move(b)) )
+def f = fn (): shared Box -> ( def b = Box(1); def h = Holder(b); discard(h); freeze(b) )
 ```
 
 ```diagnostic
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:14:86
    |
-14 | def f = fn (): shared Box -> ( def b = Box(1); def h = Holder(b); discard(h); freeze(move(b)) )
-   |                                                                                      ^^^^^^^
-
-error[E0312]: Cannot move b: variable is not unique (mut shared)
-  --> <input>:14:91
-   |
-14 | def f = fn (): shared Box -> ( def b = Box(1); def h = Holder(b); discard(h); freeze(move(b)) )
-   |                                                                                           ^
+14 | def f = fn (): shared Box -> ( def b = Box(1); def h = Holder(b); discard(h); freeze(b) )
+   |                                                                                      ^
 ```
 
 ## Self-assignment this.next = this is allowed without shared
@@ -768,21 +720,15 @@ error[E0306]: Cannot transfer mut borrowed to mut shared (field .next)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box = u ); discard(o); freeze(move(u)) )
+def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box = u ); discard(o); freeze(u) )
 ```
 
 ```diagnostic
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:14:106
    |
-14 | def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box = u ); discard(o); freeze(move(u)) )
-   |                                                                                                          ^^^^^^^
-
-error[E0312]: Cannot move u: variable is not unique (mut shared)
-  --> <input>:14:111
-   |
-14 | def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box = u ); discard(o); freeze(move(u)) )
-   |                                                                                                               ^
+14 | def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box = u ); discard(o); freeze(u) )
+   |                                                                                                          ^
 ```
 
 ## Frame-local closure assigning unique local to outer local demotes uniqueness
@@ -791,7 +737,7 @@ error[E0312]: Cannot move u: variable is not unique (mut shared)
 # skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> (
     var slot: mut shared Box? = null
-    def h = fn (): shared Box -> ( def u = Box(1); slot = u; freeze(move(u)) )
+    def h = fn (): shared Box -> ( def u = Box(1); slot = u; freeze(u) )
     h()
 )
 ```
@@ -800,14 +746,8 @@ def f = fn (): shared Box -> (
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:16:69
    |
-16 |     def h = fn (): shared Box -> ( def u = Box(1); slot = u; freeze(move(u)) )
-   |                                                                     ^^^^^^^
-
-error[E0312]: Cannot move u: variable is not unique (mut shared)
-  --> <input>:16:74
-   |
-16 |     def h = fn (): shared Box -> ( def u = Box(1); slot = u; freeze(move(u)) )
-   |                                                                          ^
+16 |     def h = fn (): shared Box -> ( def u = Box(1); slot = u; freeze(u) )
+   |                                                                     ^
 ```
 
 ## Assigning unique local to global variable demotes uniqueness
@@ -815,15 +755,15 @@ error[E0312]: Cannot move u: variable is not unique (mut shared)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 var gSlot: mut Box? = null
-def f = fn io (): shared Box -> ( def u = Box(1); gSlot = u; freeze(move(u)) )
+def f = fn io (): shared Box -> ( def u = Box(1); gSlot = u; freeze(u) )
 ```
 
 ```diagnostic
-error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable value)
-  --> <input>:15:74
+error[E0312]: Cannot freeze u: reaches a shared mutable value
+  --> <input>:15:69
    |
-15 | def f = fn io (): shared Box -> ( def u = Box(1); gSlot = u; freeze(move(u)) )
-   |                                                                          ^
+15 | def f = fn io (): shared Box -> ( def u = Box(1); gSlot = u; freeze(u) )
+   |                                                                     ^
 ```
 
 ## Assigning unique local to static class field demotes uniqueness
@@ -832,7 +772,7 @@ error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable va
 # skip babblebabble, interpreter-lean: expects a front-end error
 def Cache = class () static (
     private var slot: mut Box? = null
-    def f = fn io (): shared Box -> ( def u = Box(1); this.slot = u; freeze(move(u)) )
+    def f = fn io (): shared Box -> ( def u = Box(1); this.slot = u; freeze(u) )
 )
 ```
 
@@ -840,14 +780,8 @@ def Cache = class () static (
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:16:77
    |
-16 |     def f = fn io (): shared Box -> ( def u = Box(1); this.slot = u; freeze(move(u)) )
-   |                                                                             ^^^^^^^
-
-error[E0312]: Cannot move u: variable is not unique (mut shared)
-  --> <input>:16:82
-   |
-16 |     def f = fn io (): shared Box -> ( def u = Box(1); this.slot = u; freeze(move(u)) )
-   |                                                                                  ^
+16 |     def f = fn io (): shared Box -> ( def u = Box(1); this.slot = u; freeze(u) )
+   |                                                                             ^
 ```
 
 ## Escaped closure capturing unique local demotes uniqueness
@@ -857,7 +791,7 @@ error[E0312]: Cannot move u: variable is not unique (mut shared)
 def makeReader = fn (flag: bool): fn (): int -> (
     def u = Box(1)
     def cap = u
-    if flag then ( discard(freeze(move(u))) )
+    if flag then ( discard(freeze(u)) )
     fn (): int -> ( cap.v )
 )
 ```
@@ -866,14 +800,8 @@ def makeReader = fn (flag: bool): fn (): int -> (
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:17:35
    |
-17 |     if flag then ( discard(freeze(move(u))) )
-   |                                   ^^^^^^^
-
-error[E0312]: Cannot move u: variable is not unique (mut shared)
-  --> <input>:17:40
-   |
-17 |     if flag then ( discard(freeze(move(u))) )
-   |                                        ^
+17 |     if flag then ( discard(freeze(u)) )
+   |                                   ^
 
 error[E0302]: Function violates deterministic guarantee: mark function as volatile (or io)
   --> <input>:18:5
@@ -896,16 +824,16 @@ def ErrBox = class (var v: int)
 def f = fn (): shared ErrBox -> (
     def u = ErrBox(1)
     try ( throw u ) catch e: ErrBox ( discard(e) )
-    freeze(move(u))
+    freeze(u)
 )
 ```
 
 ```diagnostic
-error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable value)
-  --> <input>:18:17
+error[E0312]: Cannot freeze u: reaches a shared mutable value
+  --> <input>:18:12
    |
-18 |     freeze(move(u))
-   |                 ^
+18 |     freeze(u)
+   |            ^
 ```
 
 ## Conditionally throwing unique local out of function demotes uniqueness
@@ -916,16 +844,16 @@ def ErrBox = class (var v: int)
 def f = fn (flag: bool): shared ErrBox -> (
     def u = ErrBox(1)
     if flag then ( throw u )
-    freeze(move(u))
+    freeze(u)
 )
 ```
 
 ```diagnostic
-error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable value)
-  --> <input>:18:17
+error[E0312]: Cannot freeze u: reaches a shared mutable value
+  --> <input>:18:12
    |
-18 |     freeze(move(u))
-   |                 ^
+18 |     freeze(u)
+   |            ^
 ```
 
 ## Early return moves unique local and discarded self-returning call preserves uniqueness
@@ -933,7 +861,7 @@ error[E0312]: Cannot move u: variable is not unique (reaches a shared mutable va
 ```babble
 # skip interpreter-lean: stuck: No such name: move
 def mk = fn (): mut unique Box -> ( def u = Box(5); return move(u) )
-def ok = fn (): shared Box -> ( def b = Box(1); b.bumpSelf(); freeze(move(b)) )
+def ok = fn (): shared Box -> ( def b = Box(1); b.bumpSelf(); freeze(b) )
 assert(mk().v == 5 and ok().v == 2)
 ```
 
@@ -941,15 +869,15 @@ assert(mk().v == 5 and ok().v == 2)
 
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
-def f = fn (): shared Box -> ( def b = Box(1); def a = b.self(); discard(a); freeze(move(b)) )
+def f = fn (): shared Box -> ( def b = Box(1); def a = b.self(); discard(a); freeze(b) )
 ```
 
 ```diagnostic
-error[E0312]: Cannot move b: variable is not unique (reaches a shared mutable value)
-  --> <input>:14:90
+error[E0312]: Cannot freeze b: reaches a shared mutable value
+  --> <input>:14:85
    |
-14 | def f = fn (): shared Box -> ( def b = Box(1); def a = b.self(); discard(a); freeze(move(b)) )
-   |                                                                                          ^
+14 | def f = fn (): shared Box -> ( def b = Box(1); def a = b.self(); discard(a); freeze(b) )
+   |                                                                                     ^
 ```
 
 ## Copied spread of unique local into shared rest parameter demotes uniqueness
@@ -957,21 +885,15 @@ error[E0312]: Cannot move b: variable is not unique (reaches a shared mutable va
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def sink = fn (items: mut shared Box...): int -> ( var n = 0; for x in items do ( n += 1 ); n )
-def f = fn (): shared list of mut Box -> ( def xs = list of mut Box (Box(1)); discard(sink(...xs)); freeze(move(xs)) )
+def f = fn (): shared list of mut Box -> ( def xs = list of mut Box (Box(1)); discard(sink(...xs)); freeze(xs) )
 ```
 
 ```diagnostic
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:15:108
    |
-15 | def f = fn (): shared list of mut Box -> ( def xs = list of mut Box (Box(1)); discard(sink(...xs)); freeze(move(xs)) )
-   |                                                                                                            ^^^^^^^^
-
-error[E0312]: Cannot move xs: variable is not unique (mut shared)
-  --> <input>:15:113
-   |
-15 | def f = fn (): shared list of mut Box -> ( def xs = list of mut Box (Box(1)); discard(sink(...xs)); freeze(move(xs)) )
-   |                                                                                                                 ^^
+15 | def f = fn (): shared list of mut Box -> ( def xs = list of mut Box (Box(1)); discard(sink(...xs)); freeze(xs) )
+   |                                                                                                            ^^
 ```
 
 ## Copied spread of unique local into returned rest parameter demotes uniqueness
@@ -979,15 +901,15 @@ error[E0312]: Cannot move xs: variable is not unique (mut shared)
 ```babble
 # skip babblebabble, interpreter-lean: expects a front-end error
 def idRest = fn (items: Box...): java.lang.Iterable of Box -> ( items )
-def f = fn (): shared list of Box -> ( def xs = list(Box(1)); def ys = idRest(...xs); discard(ys); freeze(move(xs)) )
+def f = fn (): shared list of Box -> ( def xs = list(Box(1)); def ys = idRest(...xs); discard(ys); freeze(xs) )
 ```
 
 ```diagnostic
-error[E0312]: Cannot move xs: variable is not unique (reaches a shared mutable value)
-  --> <input>:15:112
+error[E0312]: Cannot freeze xs: reaches a shared mutable value
+  --> <input>:15:107
    |
-15 | def f = fn (): shared list of Box -> ( def xs = list(Box(1)); def ys = idRest(...xs); discard(ys); freeze(move(xs)) )
-   |                                                                                                                ^^
+15 | def f = fn (): shared list of Box -> ( def xs = list(Box(1)); def ys = idRest(...xs); discard(ys); freeze(xs) )
+   |                                                                                                           ^^
 ```
 
 ## Fresh rvalue spread into rest parameter succeeds

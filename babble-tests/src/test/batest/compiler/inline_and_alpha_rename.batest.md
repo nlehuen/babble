@@ -583,7 +583,7 @@ fn run (n:int, fl:bool) -> int {pure unique}
 ```babble
 # skip interpreter-lean: unsupported: 'list'
 def boxWrap = fn (x: int?, a: mut unique list of int, b: mut unique list of int): int -> (
-    def f = freeze(move(b)); def m = move(a)
+    def f = freeze(b); def m = move(a)
     def v = if x != null then (((((x + 1))))) else (0)
     def t = (idG of int)(v)
     def s = ((t + 1) + (v + 2)) + (v + 3) + (m.size() + f.size())
@@ -606,7 +606,7 @@ fn run (x:obj) -> int {pure unique}
     (def x#2 var(x#1))
     (def a (core-new list 1:int))
     (def b (core-new list 2:int 3:int))
-    (def f (freeze (move var(b))))
+    (def f (freeze var(b)))
     (def m (move var(a)))
     (def v (if (!=:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
     (def t (call (type-apply name(idG)) var(v)))
@@ -621,7 +621,7 @@ fn run (x:obj) -> int {pure unique}
     (def x#2 var(x#1))
     (def a (core-new list 1:int))
     (def b (core-new list 2:int 3:int))
-    (def f (freeze (move var(b))))
+    (def f (freeze var(b)))
     (def m (move var(a)))
     (def v (if (!=:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
     (def t (call (type-apply name(idG)) var(v)))

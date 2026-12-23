@@ -367,12 +367,12 @@ export def raytracerNamespace = fn io (): vals.NamespaceVal -> (
     m.put("solidBackground", host("solidBackground", 3, fn io (a: Args): int -> (wasm.raytracer.solidBackground(a.num(0), a.num(1), a.num(2)))))
     m.put("camera", host("camera", 12, fn io (a: Args): int -> (wasm.raytracer.camera(a.num(0), a.num(1), a.num(2), a.num(3), a.num(4), a.num(5), a.num(6), a.num(7), a.num(8), a.num(9), a.num(10), a.num(11)))))
     m.put("render", host("render", 5, fn io (a: Args): int -> (wasm.raytracer.render(a.handle(0), a.num(1), a.handle(2), a.handle(3), a.handle(4)))))
-    vals.NamespaceVal("wasm.raytracer", freeze(move(m)))
+    vals.NamespaceVal("wasm.raytracer", freeze(m))
 )
 
 # The `wasm` global of a playground session: `wasm.raytracer.<name>` calls raytracer.wasm.
 export def wasmNamespace = fn io (): vals.NamespaceVal -> (
     def ns = map of (string, vals.Val) ()
     ns.put("raytracer", raytracerNamespace())
-    vals.NamespaceVal("wasm", freeze(move(ns)))
+    vals.NamespaceVal("wasm", freeze(ns))
 )

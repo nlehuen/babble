@@ -78,7 +78,7 @@ export def NullPlatform = class () implements HostPlatform (
             copy.set(i, payload.get(i))
             i += 1
         )
-        this.slots.put(slot, freeze(move(copy)))
+        this.slots.put(slot, freeze(copy))
         1
     )
 
@@ -370,7 +370,7 @@ export def DoomGame = class (
             this.player.setMessage("NO SAVE IN SLOT " + slot)
             return false
         )
-        def data = freeze(move(raw))
+        def data = freeze(raw)
         def hdr = save.peekSaveHeader(data)
         if not hdr.ok then (
             this.player.setMessage("CORRUPT SAVE DATA")

@@ -124,8 +124,8 @@ export def LayerKvCache = class (nKv: int, hDim: int) (
                 kf.set(i, kt.get(i))
                 vf.set(i, vt.get(i))
             )
-            this.kPages.get(kh).add(freeze(move(kf)))
-            this.vPages.get(kh).add(freeze(move(vf)))
+            this.kPages.get(kh).add(freeze(kf))
+            this.vPages.get(kh).add(freeze(vf))
         )
         null
     )
@@ -152,15 +152,15 @@ export def LayerKvCache = class (nKv: int, hDim: int) (
             )
             out.add(
                 KvHeadSnapshot(
-                    freeze(move(kpCopy)),
-                    freeze(move(vpCopy)),
-                    freeze(move(ktSnap)),
-                    freeze(move(vtSnap)),
+                    freeze(kpCopy),
+                    freeze(vpCopy),
+                    freeze(ktSnap),
+                    freeze(vtSnap),
                     tailStart
                 )
             )
         )
-        freeze(move(out))
+        freeze(out)
     )
 )
 
@@ -234,7 +234,7 @@ def buildInvFreq = fn (
         def factor = if hasFactors then (double(ropeFreqFactors!.get(i))) else (1.0)
         out.set(i, 1.0 / (basePow * factor))
     )
-    freeze(move(out))
+    freeze(out)
 )
 
 def load1DDense = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared tensor of (float, dyn) -> (
@@ -286,7 +286,7 @@ export def loadWeights = fn io (
             )
         )
     )
-    TransformerModel(cfg, tokenEmbd, outputNorm, outputWeight, localInvFreq, globalInvFreq, freeze(move(layers)))
+    TransformerModel(cfg, tokenEmbd, outputNorm, outputWeight, localInvFreq, globalInvFreq, freeze(layers))
 )
 
 def applyNorm = fn (
@@ -621,7 +621,7 @@ def computeDecodeGroupPartial = fn threadsafe (
     for i in 0..<(groupSize * hDim) do (
         out.set(aBase + i, acc.get(i))
     )
-    freeze(move(out))
+    freeze(out)
 )
 
 export def computeLayerAttention = fn (
@@ -663,7 +663,7 @@ export def computeLayerAttention = fn (
     def snaps = cache.snapshotHeads()
     def qCopy = array of float (nHeads * hDim)
     for i in 0..<(nHeads * hDim) do (qCopy.set(i, qRot.get(i)))
-    def qShared = freeze(move(qCopy))
+    def qShared = freeze(qCopy)
     def groupElems = groupSize * hDim
     def nChunks = if seqLen >= 256 and nKv <= 4 then (4) else if seqLen >= 256 and nKv <= 8 then (2) else (1)
     if nChunks == 1 then (
@@ -686,7 +686,7 @@ export def computeLayerAttention = fn (
                 gOut,
                 0
             )
-            freeze(move(gOut))
+            freeze(gOut)
         ))
         for kh in 0..<nKv do (
             def go = groupOuts.get(kh)
@@ -1168,7 +1168,7 @@ def computePrefillGroupBlockTiled = fn threadsafe (
             )
         )
     )
-    freeze(move(blockOut))
+    freeze(blockOut)
 )
 
 export def computePrefillAttention = fn (
@@ -1440,10 +1440,10 @@ export def runPrefillBatch = fn (
             globalSinBuf.set(off + i, float(math.sin(aGlob)))
         )
     )
-    def localCos = freeze(move(localCosBuf))
-    def localSin = freeze(move(localSinBuf))
-    def globalCos = freeze(move(globalCosBuf))
-    def globalSin = freeze(move(globalSinBuf))
+    def localCos = freeze(localCosBuf)
+    def localSin = freeze(localSinBuf)
+    def globalCos = freeze(globalCosBuf)
+    def globalSin = freeze(globalSinBuf)
 
     for l in 0..<cfg.numLayers do (
         def lw = model.layers.get(l)
@@ -1502,7 +1502,7 @@ export def runPrefillBatch = fn (
                         )
                     )
                 )
-                freeze(move(kvOut))
+                freeze(kvOut)
             ) else (
                 def h = idx - nKv
                 def hBase = h * hDim
@@ -1534,7 +1534,7 @@ export def runPrefillBatch = fn (
                         )
                     )
                 )
-                freeze(move(qOut))
+                freeze(qOut)
             )
         ))
 
@@ -1572,7 +1572,7 @@ export def runPrefillBatch = fn (
 
         # Pure-Babble KV-grouped tiled FlashAttention batched causal GQA (BIP076-D7)
         def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
-        def attnMatBuf = computePrefillAttention(freeze(move(qAll)), cache, startPos, batch, nHeads, nKv, hDim, win, scale)
+        def attnMatBuf = computePrefillAttention(freeze(qAll), cache, startPos, batch, nHeads, nKv, hDim, win, scale)
         def attnMat = (tensor of (float, dyn)).fromUnique(move(attnMatBuf)).unfold(0, batch, batch)
         var attnProj = lw.wo.matmul(attnMat)
         if lw.postAttnNorm != null then (

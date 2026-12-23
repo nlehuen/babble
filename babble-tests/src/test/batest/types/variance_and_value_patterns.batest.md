@@ -876,7 +876,7 @@ error[E0220]: Type error: type argument int cannot be a primitive in array of T
 def Buf of T = class (def a: array of T)
 def a = (array of string?)(1)
 a.set(0, "hi")
-def b: Buf of string? = Buf(freeze(move(a)))
+def b: Buf of string? = Buf(freeze(a))
 println(b.a.get(0))
 ```
 

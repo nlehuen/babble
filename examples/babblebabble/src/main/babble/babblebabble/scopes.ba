@@ -371,7 +371,7 @@ def resolveBlockRaw = fn io (
     for e in b.exprs do (
         out.add(resolveExpr(e, false, EMPTY_STACK, icCounter))
     )
-    ast.BlockExpr(freeze(move(out)), b.span, b.hasDefs, false, list(), list())
+    ast.BlockExpr(freeze(out), b.span, b.hasDefs, false, list(), list())
 )
 
 def resolveBlock = fn io (
@@ -406,14 +406,14 @@ def resolveBlock = fn io (
         for e in b.exprs do (
             out.add(resolveExpr(e, tracked, stack, icCounter))
         )
-        return ast.BlockExpr(freeze(move(out)), b.span, false, false, list(), list())
+        return ast.BlockExpr(freeze(out), b.span, false, false, list(), list())
     )
     if not validIndexed then (
         def out = list of ast.Expr ()
         for e in b.exprs do (
             out.add(resolveExpr(e, false, EMPTY_STACK, icCounter))
         )
-        return ast.BlockExpr(freeze(move(out)), b.span, true, false, list(), list())
+        return ast.BlockExpr(freeze(out), b.span, true, false, list(), list())
     )
 
     def slotNamesMut = list of string ()
@@ -429,8 +429,8 @@ def resolveBlock = fn io (
             stmtSlots.add(-1)
         )
     )
-    def frozenNames: shared list of string = freeze(move(slotNamesMut))
-    def frozenFinals = freeze(move(slotFinalsMut))
+    def frozenNames: shared list of string = freeze(slotNamesMut)
+    def frozenFinals = freeze(slotFinalsMut)
     stack.add(frozenNames)
 
     def out = list of ast.Expr ()
@@ -462,7 +462,7 @@ def resolveBlock = fn io (
         i += 1
     )
     stack.remove(stack.size() - 1)
-    ast.BlockExpr(freeze(move(out)), b.span, true, true, frozenNames, frozenFinals)
+    ast.BlockExpr(freeze(out), b.span, true, true, frozenNames, frozenFinals)
 )
 
 def resolvePatternArgs = fn io (
@@ -473,7 +473,7 @@ def resolvePatternArgs = fn io (
     for a in pargs.args do (
         newArgs.add(ast.PatternArgAst(a.label, resolvePattern(a.pattern, icCounter), a.span))
     )
-    ast.PatternArgsAst(freeze(move(newArgs)), pargs.rest, pargs.span)
+    ast.PatternArgsAst(freeze(newArgs), pargs.rest, pargs.span)
 )
 
 def resolvePattern = fn io (
@@ -502,7 +502,7 @@ def resolvePattern = fn io (
         for alt in pat.alternatives do (
             newAlts.add(resolvePattern(alt, icCounter))
         )
-        return ast.OrPattern(freeze(move(newAlts)), pat.span)
+        return ast.OrPattern(freeze(newAlts), pat.span)
     )
     pat
 )
@@ -591,7 +591,7 @@ def resolveExpr = fn io (
             if e.varName != "_" then (
                 fMut.add(e.varName)
             )
-            def fNames: shared list of string = freeze(move(fMut))
+            def fNames: shared list of string = freeze(fMut)
             stack.add(fNames)
             def nBody = resolveBlock(e.body, true, stack, icCounter)
             stack.remove(stack.size() - 1)
@@ -613,7 +613,7 @@ def resolveExpr = fn io (
         ) else (
             null
         )
-        return ast.MatchExpr(nScrut, freeze(move(nCases)), nElse, e.span)
+        return ast.MatchExpr(nScrut, freeze(nCases), nElse, e.span)
     )
     if e is ast.TryExpr then (
         def nTry = resolveBlock(e.tryBlock, tracked, stack, icCounter)
@@ -626,7 +626,7 @@ def resolveExpr = fn io (
         ) else (
             null
         )
-        return ast.TryExpr(nTry, freeze(move(nCatches)), nFin, e.span)
+        return ast.TryExpr(nTry, freeze(nCatches), nFin, e.span)
     )
     if e is ast.ParallelExpr then (
         def nPar = resolveBlockRaw(e.parallelBlock, icCounter)
@@ -647,7 +647,7 @@ def resolveExpr = fn io (
             )
             nParams.add(ast.ParamAst(p.isVar, p.modifiers, p.name, p.paramType, p.restKind, nDef, p.span))
         )
-        def frozenParams = freeze(move(nParams))
+        def frozenParams = freeze(nParams)
         if checkFnParamsIndexable(frozenParams) then (
             def fnNamesMut = list of string ()
             def fnFinalsMut = list of bool ()
@@ -657,8 +657,8 @@ def resolveExpr = fn io (
                 fnNamesMut.add(p.name)
                 fnFinalsMut.add(not p.isVar)
             )
-            def fnNames: shared list of string = freeze(move(fnNamesMut))
-            def fnFinals = freeze(move(fnFinalsMut))
+            def fnNames: shared list of string = freeze(fnNamesMut)
+            def fnFinals = freeze(fnFinalsMut)
             def fnStack: mut shared list of shared list of string = list()
             fnStack.add(fnNames)
             def nBody = resolveBlock(e.body, true, fnStack, icCounter)
@@ -696,7 +696,7 @@ def resolveExpr = fn io (
         for a in e.alts do (
             nAlts.add(resolveExpr(a, false, EMPTY_STACK, icCounter))
         )
-        return ast.OverloadExpr(freeze(move(nAlts)), e.span)
+        return ast.OverloadExpr(freeze(nAlts), e.span)
     )
     if e is ast.ClassExpr then (
         def nCParams = list of ast.ClassParamAst ()
@@ -710,7 +710,7 @@ def resolveExpr = fn io (
         )
         def nBody = resolveBlockRaw(e.body, icCounter)
         def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody!, icCounter)) else (null)
-        return ast.ClassExpr(e.isRecord, freeze(move(nCParams)), e.kwOnlyStart, e.implementsList, nBody, nStatic, e.span)
+        return ast.ClassExpr(e.isRecord, freeze(nCParams), e.kwOnlyStart, e.implementsList, nBody, nStatic, e.span)
     )
     if e is ast.InterfaceExpr then (
         def nBody = resolveBlockRaw(e.body, icCounter)
@@ -736,7 +736,7 @@ def resolveExpr = fn io (
                 )
                 tmp.add(ast.ParamAst(p.isVar, p.modifiers, p.name, p.paramType, p.restKind, nDef, p.span))
             )
-            freeze(move(tmp))
+            freeze(tmp)
         ) else (
             null
         )
@@ -761,7 +761,7 @@ def resolveExpr = fn io (
             )
             nArgs.add(ast.CallArgAst(ca.label, ca.spread, resolveExpr(ca.value, tracked, stack, icCounter), ca.span))
         )
-        return ast.CallExpr(nCallee, freeze(move(nArgs)), e.span, simple)
+        return ast.CallExpr(nCallee, freeze(nArgs), e.span, simple)
     )
     if e is ast.NegateExpr then (
         return ast.NegateExpr(resolveExpr(e.operand, tracked, stack, icCounter), e.span)
@@ -850,5 +850,5 @@ export def resolveFileAst = fn io (file: ast.FileAst, icCounter: mut shared list
     for e in file.exprs do (
         out.add(resolveExpr(e, false, EMPTY_STACK, icCounter))
     )
-    ast.FileAst(freeze(move(out)), file.source)
+    ast.FileAst(freeze(out), file.source)
 )

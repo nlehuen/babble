@@ -321,6 +321,8 @@ public final class DiagnosticHints {
                     "Impossible type test",
                     "Redundant size comparison:",
                     "Impossible size comparison:",
+                    "Redundant move(",
+                    "Redundant freeze(",
                     "always",
                     "never null")) {
                 return DiagnosticCode.W0004;
@@ -511,7 +513,8 @@ public final class DiagnosticHints {
         if (message.startsWith("Use import(")) {
             return DiagnosticCode.E0112;
         }
-        if (message.startsWith("No such export:") || message.contains("export")) {
+        if (message.startsWith("No such export:")
+                || (message.contains("export") && !message.startsWith("Cannot freeze "))) {
             return DiagnosticCode.E0111;
         }
         if (message.contains("constructor delegation")) {

@@ -226,7 +226,7 @@ error[E0201]: Type error: expected int, got int?
 # skip babblebabble: expects a front-end error
 def m = map of (string, int) (entry("a", 1))
 def e = m.entrySet().iterator().next()
-def fr = freeze(move(e))
+def fr = freeze(e)
 m.put("a", 99)
 println(fr.getValue())
 ```
@@ -235,14 +235,8 @@ println(fr.getValue())
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:3:17
    |
- 3 | def fr = freeze(move(e))
-   |                 ^^^^^^^
-
-error[E0312]: Cannot move e: variable is not unique (mut shared)
-  --> <input>:3:22
-   |
- 3 | def fr = freeze(move(e))
-   |                      ^
+ 3 | def fr = freeze(e)
+   |                 ^
 ```
 
 ## Java Iterator implementation with io next() is rejected by Iterator.next axiom
@@ -1308,7 +1302,7 @@ def observe = fn (fr: shared java.util.LinkedHashMap of (string, int)): int? -> 
 def mk = fn (): shared java.util.LinkedHashMap of (string, int) -> (
     def m = java.util.LinkedHashMap of (string, int) (16, 0.75f, true)
     m.put("a", 1)
-    freeze(move(m))
+    freeze(m)
 )
 println(observe(mk()))
 ```

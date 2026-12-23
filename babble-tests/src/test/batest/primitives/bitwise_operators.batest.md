@@ -569,7 +569,7 @@ def Bucket = class () (
 def run = fn (): int -> (
     def b = Bucket()
     def a = list(1, 2)
-    def r = b + freeze(move(a))
+    def r = b + freeze(a)
     r.items.size()
 )
 assert(run() == 2)

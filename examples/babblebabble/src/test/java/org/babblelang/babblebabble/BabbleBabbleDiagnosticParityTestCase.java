@@ -98,7 +98,7 @@ public class BabbleBabbleDiagnosticParityTestCase {
                     d.Severity.ERROR,
                     "Cannot assign 'string' to 'int'",
                     primary,
-                    freeze(move(sec)),
+                    freeze(sec),
                     list("implicit narrowing is disabled"),
                     list("convert with 'int(...)'")
                 )

@@ -72,14 +72,14 @@ def JsHttpClient = class () implements core.HttpClient (
             )
             i += 1
         )
-        core.HttpResponse(status, freeze(move(hdrs)), wasm.babble_net.http_last_body())
+        core.HttpResponse(status, freeze(hdrs), wasm.babble_net.http_last_body())
     )
 
     def open = fn io (req: core.HttpRequest): mut unique core.HttpStream -> (
         def resp = this.send(req)
         def bodyBytes = resp.bytes()
         def sz = long(bodyBytes.size())
-        core.BytesHttpStream(resp.status, resp.headers, io.BytesReader(freeze(move(bodyBytes))), sz)
+        core.BytesHttpStream(resp.status, resp.headers, io.BytesReader(freeze(bodyBytes)), sz)
     )
 
     def get = fn io (url: string): mut unique core.HttpResponse -> (

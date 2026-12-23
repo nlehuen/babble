@@ -133,17 +133,17 @@ error[E0312]: Cannot move xs: variable is not unique (reaches a non-unique value
 def bad = fn volatile (): int -> (
     def xs = list of int (1, 2)
     def f = fn volatile (): int -> (xs.size())
-    def fr = freeze(move(xs))
+    def fr = freeze(xs)
     f() + fr.size()
 )
 ```
 
 ```diagnostic
-error[E0312]: Cannot move xs: variable is not unique (captured by a live closure)
-  --> <input>:19:26
+error[E0201]: Cannot freeze xs: captured by a live closure
+  --> <input>:19:21
    |
-19 |     def fr = freeze(move(xs))
-   |                          ^^
+19 |     def fr = freeze(xs)
+   |                     ^^
 ```
 
 ## Frame-local closure updating local var and local list mutation remain pure
@@ -514,7 +514,7 @@ error[E0306]: Exclusivity error: mut target tail.get(0) aliases argument arr.get
 def b = Box(1)
 def xs = list of mut Box (b, b)
 match xs
-case is list(_, ...def tail) then (freeze(move(tail)))
+case is list(_, ...def tail) then (freeze(tail))
 else (null)
 ```
 
@@ -522,14 +522,8 @@ else (null)
 error[E0312]: Cannot freeze mut shared value: value must be mut unique
   --> <input>:19:43
    |
-19 | case is list(_, ...def tail) then (freeze(move(tail)))
-   |                                           ^^^^^^^^^^
-
-error[E0312]: Cannot move tail: variable is not unique (mut shared)
-  --> <input>:19:48
-   |
-19 | case is list(_, ...def tail) then (freeze(move(tail)))
-   |                                                ^^^^
+19 | case is list(_, ...def tail) then (freeze(tail))
+   |                                           ^^^^
 ```
 
 ## View of fresh Optional holding a live local must not be unique
@@ -551,7 +545,7 @@ error[E0312]: Cannot pass const shared value to mut unique parameter
 19 |     def c = addL(java.util.Optional.of(a).get())
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0201]: Cannot implicitly freeze named binding a; use freeze(move(a))
+error[E0201]: Cannot implicitly freeze named binding a; use freeze(a)
   --> <input>:19:40
    |
 19 |     def c = addL(java.util.Optional.of(a).get())
@@ -578,7 +572,7 @@ error[E0312]: Cannot pass const shared value to mut unique parameter
 20 |     def c = addL(java.util.Optional.of(R(a)).orElseThrow().xs)
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0201]: Cannot implicitly freeze named binding a; use freeze(move(a))
+error[E0201]: Cannot implicitly freeze named binding a; use freeze(a)
   --> <input>:20:42
    |
 20 |     def c = addL(java.util.Optional.of(R(a)).orElseThrow().xs)
@@ -1110,7 +1104,7 @@ def test = fn io (): string -> (
     def p = Pair(Box(1), Box(2))
     match move(p)
     case def all: Pair(def first, _) then (
-        def fp = freeze(move(all))
+        def fp = freeze(all)
         first.x = 99
         "" + fp.a.x
     )
