@@ -76,17 +76,23 @@ export def SpriteFrame = class () (
     )
 )
 
+def emptyTransparentPatch = fn (): Patch -> (
+    def px = array of short (1)
+    px.set(0, short(-1))
+    Patch(1, 1, 0, 0, freeze(move(px)))
+)
+
 # Decode a Doom column-post picture lump into column-major `array of short` (-1 = transparent).
 export def decodePatch = fn (data: array of byte, lumpOff: int, lumpSize: int): Patch -> (
     if lumpSize < 8 then (
-        return Patch(1, 1, 0, 0, array of short (1))
+        return emptyTransparentPatch()
     )
     def w = wad.readU16(data, lumpOff)
     def h = wad.readU16(data, lumpOff + 2)
     def leftOff = wad.readI16(data, lumpOff + 4)
     def topOff = wad.readI16(data, lumpOff + 6)
     if w <= 0 or h <= 0 or w > 4096 or h > 4096 or lumpSize < 8 + w * 4 then (
-        return Patch(1, 1, 0, 0, array of short (1))
+        return emptyTransparentPatch()
     )
     def pixels = array of short (w * h)
     var fill = 0
@@ -195,6 +201,7 @@ export def Assets = class (
     def flatByName: map of (string, int),
     def skyFlatId: int,
     def switchPairs: map of (int, int),
+    private def patchByName: map of (string, int),
     private def flatAnims: list of AnimSeq,
     private def texAnims: list of AnimSeq,
     private def spriteMap: mut map of (string, mut SpriteFrame)
@@ -308,6 +315,15 @@ export def Assets = class (
         decoded
     )
 
+    def getWallPatch = fn mut (name: string): Patch? -> (
+        def key = wad.normalizeName(name)
+        def pIdxOpt = this.patchByName.get(key)
+        if pIdxOpt != null then (
+            return this.getPatchByLumpIndex(pIdxOpt)
+        )
+        this.getPatch(key)
+    )
+
     def getWallTexture = fn mut (texId: int): WallTexture? -> (
         if texId < 0 or texId >= this.texDefs.size() then (return null)
         def cached = this.texCache.get(texId)
@@ -326,7 +342,7 @@ export def Assets = class (
         while p < td.patches.size() do (
             def ref = td.patches.get(p)
             if ref.patchIdx >= 0 and ref.patchIdx < this.pnames.size() then (
-                def patchOpt = this.getPatch(this.pnames.get(ref.patchIdx))
+                def patchOpt = this.getWallPatch(this.pnames.get(ref.patchIdx))
                 if patchOpt != null then (
                     def patch = patchOpt
                     var px = 0
@@ -585,13 +601,15 @@ export def Assets = class (
             null
         )
 
-        # 7. Standard Doom 1 animated flats & wall textures
+        # 7. Standard Doom animated flats & wall textures
         def flatAnims = list of AnimSeq ()
         def flatByNameConst = freeze(move(flatByName))
         appendAnimRange(flatByNameConst, flatAnims, "NUKAGE1", "NUKAGE3")
         appendAnimRange(flatByNameConst, flatAnims, "FWATER1", "FWATER4")
+        appendAnimRange(flatByNameConst, flatAnims, "SWATER1", "SWATER4")
         appendAnimRange(flatByNameConst, flatAnims, "LAVA1", "LAVA4")
         appendAnimRange(flatByNameConst, flatAnims, "BLOOD1", "BLOOD3")
+        appendAnimRange(flatByNameConst, flatAnims, "RROCK05", "RROCK08")
         appendAnimRange(flatByNameConst, flatAnims, "SLIME01", "SLIME04")
         appendAnimRange(flatByNameConst, flatAnims, "SLIME05", "SLIME08")
         appendAnimRange(flatByNameConst, flatAnims, "SLIME09", "SLIME12")
@@ -599,15 +617,30 @@ export def Assets = class (
         def texAnims = list of AnimSeq ()
         def texByNameConst = freeze(move(texByName))
         appendAnimRange(texByNameConst, texAnims, "BLODGR1", "BLODGR4")
+        appendAnimRange(texByNameConst, texAnims, "BLODRIP1", "BLODRIP4")
         appendAnimRange(texByNameConst, texAnims, "SLADRIP1", "SLADRIP3")
         appendAnimRange(texByNameConst, texAnims, "FIREBLU1", "FIREBLU2")
         appendAnimRange(texByNameConst, texAnims, "FIRELAV3", "FIRELAVA")
         appendAnimRange(texByNameConst, texAnims, "FIREMAG1", "FIREMAG3")
         appendAnimRange(texByNameConst, texAnims, "FIREWALA", "FIREWALL")
         appendAnimRange(texByNameConst, texAnims, "GSTFONT1", "GSTFONT3")
+        appendAnimRange(texByNameConst, texAnims, "ROCKRED1", "ROCKRED3")
         appendAnimRange(texByNameConst, texAnims, "BFALL1", "BFALL4")
         appendAnimRange(texByNameConst, texAnims, "SFALL1", "SFALL4")
         appendAnimRange(texByNameConst, texAnims, "WFALL1", "WFALL4")
+        appendAnimRange(texByNameConst, texAnims, "DBRAIN1", "DBRAIN4")
+
+        # 7b. Wall patch namespace (P_START..P_END / PP_START..PP_END) so flats cannot shadow patches
+        def patchByName = map of (string, int) ()
+        def patchLumps = archive.lumpsBetween("P_START", "P_END", "PP_START", "PP_END")
+        var pi = 0
+        while pi < patchLumps.size() do (
+            def pl = patchLumps.get(pi)
+            if pl.size >= 8 then (
+                patchByName.put(pl.name, pl.index)
+            )
+            pi += 1
+        )
 
         # 8. Sprites (S_START..S_END / SS_START..SS_END)
         def spriteMap = map of (string, mut SpriteFrame) ()
@@ -646,6 +679,7 @@ export def Assets = class (
             flatByNameConst,
             skyFlatId,
             freeze(move(switchPairs)),
+            freeze(move(patchByName)),
             freeze(move(flatAnims)),
             freeze(move(texAnims)),
             spriteMap

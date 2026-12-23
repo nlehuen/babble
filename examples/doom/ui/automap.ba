@@ -26,10 +26,11 @@ export def renderAutomap = fn (
         def ld = level.linedefs.get(i)
         def visible = (ld.flags & t.ML_DONTDRAW) == 0 and (ld.mapped or player.computerMap)
         if visible then (
+            var drawLine = true
             var color = 176  # solid 1-sided wall (red)
             if not ld.mapped then (
                 color = 96  # computer-map unvisited (grey)
-            ) else if ld.leftSide >= 0 and (ld.flags & t.ML_SECRET) == 0 then (
+            ) else if ld.rightSide >= 0 and ld.leftSide >= 0 and (ld.flags & t.ML_SECRET) == 0 then (
                 def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
                 def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
                 if fs.floorH != bs.floorH then (
@@ -37,15 +38,14 @@ export def renderAutomap = fn (
                 ) else if fs.ceilH != bs.ceilH then (
                     color = 231  # ceiling / door line (yellow)
                 ) else (
-                    color = 96
+                    drawLine = false
                 )
             )
-            def x0 = int(cx + (ld.x1 - player.x) * scale)
-            def y0 = int(cy - (ld.y1 - player.y) * scale)
-            def x1 = int(cx + (ld.x2 - player.x) * scale)
-            def y1 = int(cy - (ld.y2 - player.y) * scale)
-            if not (x0 < 0 and x1 < 0) and not (x0 >= frame.width and x1 >= frame.width) and
-                not (y0 < 0 and y1 < 0) and not (y0 >= clipH and y1 >= clipH) then (
+            if drawLine then (
+                def x0 = int(cx + (ld.x1 - player.x) * scale)
+                def y0 = int(cy - (ld.y1 - player.y) * scale)
+                def x1 = int(cx + (ld.x2 - player.x) * scale)
+                def y1 = int(cy - (ld.y2 - player.y) * scale)
                 frame.drawLine(x0, y0, x1, y1, clipH, color)
             )
         )

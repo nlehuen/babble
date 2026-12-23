@@ -143,7 +143,7 @@ export def WadArchive = class (
         )
         def numLumps = readI32(bytes, 4)
         def dirOffset = readI32(bytes, 8)
-        if numLumps < 0 or dirOffset < 0 or dirOffset + numLumps * 16 > bytes.size() then (
+        if numLumps < 0 or dirOffset < 0 or dirOffset > bytes.size() or numLumps > (bytes.size() - dirOffset) // 16 then (
             throw exception("Invalid WAD directory: numLumps=" + numLumps + ", dirOffset=" + dirOffset)
         )
         def lumps = list of WadLump ()
@@ -154,7 +154,7 @@ export def WadArchive = class (
             def pos = readI32(bytes, ent)
             def sz = readI32(bytes, ent + 4)
             def name = readName8(bytes, ent + 8)
-            if sz > 0 and (pos < 0 or pos + sz > bytes.size()) then (
+            if sz < 0 or (sz > 0 and (pos < 0 or pos > bytes.size() or sz > bytes.size() - pos)) then (
                 throw exception("WAD lump out of bounds: " + name)
             )
             lumps.add(WadLump(i, name, pos, sz))
