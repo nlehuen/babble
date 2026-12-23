@@ -83,7 +83,7 @@ def JsProcess = class () implements core.Process (
             throw core.SysError(core.SysErrorKind.EXEC_FAILED, -1, raw.substring(sep1 + 1))
         )
         def parsedCode = text.parseInt(head)
-        def code = if parsedCode != null then (parsedCode) else (-1)
+        def code = parsedCode otherwise -1
         def rest = raw.substring(sep1 + 1)
         def sep2 = rest.indexOf("\u001F")
         if sep2 < 0 then (return core.ProcessResult(code, rest, ""))

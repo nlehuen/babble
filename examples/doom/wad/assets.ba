@@ -221,13 +221,13 @@ export def Assets = class (
         def key = wad.normalizeName(name)
         if key == "" or key == "-" then (return -1)
         def id = this.texByName.get(key)
-        if id != null then (id) else (-1)
+        id otherwise -1
     )
 
     def findFlatId = fn (name: string): int -> (
         def key = wad.normalizeName(name)
         def id = this.flatByName.get(key)
-        if id != null then (id) else (0)
+        id otherwise 0
     )
 
     # Resolve animated texture id at a given game tick (8 tics per animation frame)
@@ -278,7 +278,7 @@ export def Assets = class (
 
     def toggleSwitch = fn (texId: int): int -> (
         def paired = this.switchPairs.get(texId)
-        if paired != null then (paired) else (-1)
+        paired otherwise -1
     )
 
     def getPatchByLumpIndex = fn mut (lumpIdx: int): Patch? -> (
@@ -545,7 +545,7 @@ export def Assets = class (
             flatByName.put("DEFAULT", 0)
         )
         def skyFlatOpt = flatByName.get("F_SKY1")
-        def skyFlatId = if skyFlatOpt != null then (skyFlatOpt) else (-1)
+        def skyFlatId = skyFlatOpt otherwise -1
 
         def appendAnimRange = fn (
             byName: map of (string, int),

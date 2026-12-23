@@ -121,18 +121,18 @@ def binOpAt : P (Option (Option BinOp × Bool × Nat × Nat)) := do
   let t ← peek
   if t.kind == .op then
     return match t.text with
-      | "*" => some (some .mul, false, 7, 1)
-      | "/" => some (some .div, false, 7, 1)
-      | "//" => some (some .floorDiv, false, 7, 1)
-      | "%" => some (some .mod, false, 7, 1)
-      | "+" => some (some .add, false, 6, 1)
-      | "-" => some (some .sub, false, 6, 1)
-      | "<<" => some (some .shl, false, 5, 1)
-      | ">>" => some (some .shr, false, 5, 1)
-      | ">>>" => some (some .ushr, false, 5, 1)
-      | "&" => some (some .bitAnd, false, 4, 1)
-      | "^" => some (some .bitXor, false, 3, 1)
-      | "|" => some (some .bitOr, false, 2, 1)
+      | "*" => some (some .mul, false, 8, 1)
+      | "/" => some (some .div, false, 8, 1)
+      | "//" => some (some .floorDiv, false, 8, 1)
+      | "%" => some (some .mod, false, 8, 1)
+      | "+" => some (some .add, false, 7, 1)
+      | "-" => some (some .sub, false, 7, 1)
+      | "<<" => some (some .shl, false, 6, 1)
+      | ">>" => some (some .shr, false, 6, 1)
+      | ">>>" => some (some .ushr, false, 6, 1)
+      | "&" => some (some .bitAnd, false, 5, 1)
+      | "^" => some (some .bitXor, false, 4, 1)
+      | "|" => some (some .bitOr, false, 3, 1)
       | "<" => some (some .lt, false, 0, 1)
       | "<=" => some (some .le, false, 0, 1)
       | "==" => some (some .eq, false, 0, 1)
@@ -465,6 +465,10 @@ def parseBinRest : Nat → Nat → Expr → P Expr
       if isOp next ".." || isOp next "..<" then
         fail s!"Range operator '{next.text}' cannot be chained with '{t.text}'"
       parseBinRest f minPrec (.range lhs rhs (isOp t ".."))
+    else if isKw (← peekPastNL) "otherwise" && 2 ≥ minPrec then
+      skipNL; discard advance; skipNL
+      let rhs ← parseBin f 2
+      parseBinRest f minPrec (.nullCoalesce lhs rhs)
     else if (isKw t "as" || isKw t "is") then unsupported s!"'{t.text}'"
     else match ← binOpAt with
       | some (op, negated, prec, width) =>

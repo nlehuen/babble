@@ -821,12 +821,12 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
         case tok.TokenKind.TK_LPAREN then (parseBlock(c))
         case tok.TokenKind.TK_MINUS then (
             c.advance()
-            def operand = parsePratt(c, 17, false)
+            def operand = parsePratt(c, 18, false)
             ast.NegateExpr(operand, pt.spanFrom(t.span(), operand.span))
         )
         case tok.TokenKind.TK_TILDE then (
             c.advance()
-            def operand = parsePratt(c, 17, false)
+            def operand = parsePratt(c, 18, false)
             ast.BitNotExpr(operand, pt.spanFrom(t.span(), operand.span))
         )
         case tok.TokenKind.TK_NOT then (
@@ -924,19 +924,23 @@ def infixPrec = fn (c: Cursor): int -> (
     if k == tok.TokenKind.TK_NL then (
         def after = c.peekAfterNls().kind
         if after == tok.TokenKind.TK_DOT or after == tok.TokenKind.TK_SAFE_DOT then (
-            return 18
+            return 19
+        )
+        if after == tok.TokenKind.TK_OTHERWISE then (
+            return 10
         )
         return -1
     )
     match k
-        case tok.TokenKind.TK_DOT or tok.TokenKind.TK_SAFE_DOT or tok.TokenKind.TK_BANG or tok.TokenKind.TK_OF or tok.TokenKind.TK_LPAREN then (18)
-        case tok.TokenKind.TK_AS then (16)
-        case tok.TokenKind.TK_MUL or tok.TokenKind.TK_DIV or tok.TokenKind.TK_FLOOR_DIV or tok.TokenKind.TK_REM then (15)
-        case tok.TokenKind.TK_PLUS or tok.TokenKind.TK_MINUS then (14)
-        case tok.TokenKind.TK_SHL or tok.TokenKind.TK_SHR or tok.TokenKind.TK_USHR then (13)
-        case tok.TokenKind.TK_AMP then (12)
-        case tok.TokenKind.TK_CARET then (11)
-        case tok.TokenKind.TK_PIPE then (10)
+        case tok.TokenKind.TK_DOT or tok.TokenKind.TK_SAFE_DOT or tok.TokenKind.TK_BANG or tok.TokenKind.TK_OF or tok.TokenKind.TK_LPAREN then (19)
+        case tok.TokenKind.TK_AS then (17)
+        case tok.TokenKind.TK_MUL or tok.TokenKind.TK_DIV or tok.TokenKind.TK_FLOOR_DIV or tok.TokenKind.TK_REM then (16)
+        case tok.TokenKind.TK_PLUS or tok.TokenKind.TK_MINUS then (15)
+        case tok.TokenKind.TK_SHL or tok.TokenKind.TK_SHR or tok.TokenKind.TK_USHR then (14)
+        case tok.TokenKind.TK_AMP then (13)
+        case tok.TokenKind.TK_CARET then (12)
+        case tok.TokenKind.TK_PIPE then (11)
+        case tok.TokenKind.TK_OTHERWISE then (10)
         case tok.TokenKind.TK_RANGE or tok.TokenKind.TK_RANGE_EXCL then (9)
         case tok.TokenKind.TK_IS or tok.TokenKind.TK_IN or
         tok.TokenKind.TK_LT or tok.TokenKind.TK_LTE or tok.TokenKind.TK_EQ or
@@ -986,7 +990,7 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
         if isStmtPrefix and prec > 3 then (
             break
         )
-        if prec == 18 then (
+        if prec == 19 then (
             if c.curKind() == tok.TokenKind.TK_NL then (
                 c.skipNls()
             )
@@ -1009,11 +1013,21 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
             )
             continue
         )
-        if prec == 16 then (
+        if prec == 17 then (
             c.advance()
             c.skipNls()
             def targetType = pt.parseType(c)
             left = ast.AsExpr(left, targetType, pt.spanFrom(left.span, targetType.span))
+            continue
+        )
+        if prec == 10 then (
+            if c.curKind() == tok.TokenKind.TK_NL then (
+                c.skipNls()
+            )
+            c.advance()
+            c.skipNls()
+            def right = parsePratt(c, 10, false)
+            left = ast.NullCoalesceExpr(left, right, pt.spanFrom(left.span, right.span))
             continue
         )
         if prec == 9 then (

@@ -537,6 +537,12 @@ export def RangeExpr = record (
     span: Span
 ) implements Expr
 
+export def NullCoalesceExpr = record (
+    left: Expr,
+    right: Expr,
+    span: Span
+) implements Expr
+
 export def BinaryExpr = record (
     op: string,
     left: Expr,

@@ -473,7 +473,7 @@ def mentions (x : String) : Nat → CE → Bool
     | .decl _ y _ v => y == x || v.any m
     | .assign y _ v => y == x || m v
     | .unary _ a | .ret a | .throw a | .member a _ _ => m a
-    | .binary _ a b | .and a b | .or a b | .range a b _ | .isIn a b _ | .while a b
+    | .binary _ a b | .and a b | .or a b | .range a b _ | .nullCoalesce a b | .isIn a b _ | .while a b
     | .setMember a _ _ b => m a || m b
     | .ite c t el => m c || m t || el.any m
     | .forIn y it b => m it || (y != x && m b)
@@ -1349,6 +1349,7 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
           | none => primary
         pure (.letE v (.tryE caught x onThrow) (seqE f' (.var v)), k)
     | .range .. => throw "ranges as values"
+    | .nullCoalesce .. => throw "null coalescing"
     | .isIn .. => throw "in over a non-range"
     | .forIn .. => throw "for over a non-range"
     | .brk v =>

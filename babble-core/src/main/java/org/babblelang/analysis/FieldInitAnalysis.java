@@ -1056,6 +1056,16 @@ final class FieldInitAnalysis {
                             inClosure,
                             thisUsedBeforeAll,
                             defFinalSafe);
+            case TypedExpr.NullCoalesce nc ->
+                    walkNullCoalesce(
+                            decl,
+                            fm,
+                            nc,
+                            state,
+                            loopDepth,
+                            inClosure,
+                            thisUsedBeforeAll,
+                            defFinalSafe);
             case TypedExpr.Match matchExpr ->
                     walkMatch(
                             decl,
@@ -1411,6 +1421,47 @@ final class FieldInitAnalysis {
             elseOut = afterTest.copy();
         }
         return flow.joinNullable(thenOut, elseOut);
+    }
+
+    private InitState walkNullCoalesce(
+            TypedTypeDecl decl,
+            FieldMap fm,
+            TypedExpr.NullCoalesce nc,
+            InitState state,
+            int loopDepth,
+            boolean inClosure,
+            boolean[] thisUsedBeforeAll,
+            boolean[] defFinalSafe) {
+        InitState afterLeft =
+                walkExpr(
+                        decl,
+                        fm,
+                        nc.left(),
+                        state,
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+        if (nc.left().type() == Type.NOTHING) {
+            return new InitState(afterLeft.da, afterLeft.du, true);
+        }
+        InitState rightOut =
+                walkExpr(
+                        decl,
+                        fm,
+                        nc.right(),
+                        afterLeft.copy(),
+                        loopDepth,
+                        inClosure,
+                        thisUsedBeforeAll,
+                        defFinalSafe);
+        if (nc.right().type() == Type.NOTHING) {
+            rightOut = new InitState(rightOut.da, rightOut.du, true);
+        }
+        if (nc.left().type() == Type.NULL) {
+            return rightOut;
+        }
+        return flow.joinNullable(afterLeft, rightOut);
     }
 
     private InitState walkMatch(

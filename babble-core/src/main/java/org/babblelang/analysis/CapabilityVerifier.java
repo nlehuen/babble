@@ -493,6 +493,10 @@ final class CapabilityVerifier {
                 verifyExpr(i.thenBranch(), owner, inCtor, requireCap);
                 verifyExpr(i.elseBranch(), owner, inCtor, requireCap);
             }
+            case TypedExpr.NullCoalesce nc -> {
+                verifyExpr(nc.left(), owner, inCtor, requireCap);
+                verifyExpr(nc.right(), owner, inCtor, requireCap);
+            }
             case TypedExpr.While w -> {
                 verifyExpr(w.condition(), owner, inCtor, requireCap);
                 enclosingLoops.put(w.loopId(), w);

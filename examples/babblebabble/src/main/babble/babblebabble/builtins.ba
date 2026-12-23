@@ -496,7 +496,7 @@ export def createGlobalEnv = fn io (
 export def evalExceptionMethod = fn io (ex: shared vals.ExceptionVal, name: string, hook: shared CallHook?): shared Val -> (
     match name
         case "getMessage" then (vals.StringVal(ex.message))
-        case "getCause" then (if ex.cause != null then (ex.cause!) else (vals.NULL_VAL))
+        case "getCause" then (ex.cause otherwise vals.NULL_VAL)
         case "getSuppressed" then (
             def items = list of Val ()
             for s in ex.suppressed do (items.add(s))

@@ -262,6 +262,11 @@ public final class StructuredFlow<S> {
                     && alwaysExits(ifExpr.thenBranch())
                     && alwaysExits(ifExpr.elseBranch());
         }
+        if (expr instanceof TypedExpr.NullCoalesce nc) {
+            return alwaysExits(nc.left())
+                    || (nc.left().type() == org.babblelang.analysis.model.Type.NULL
+                            && alwaysExits(nc.right()));
+        }
         if (expr instanceof TypedExpr.Match m && m.elseArm() != null) {
             if (!alwaysExits(m.elseArm().body())) {
                 return false;

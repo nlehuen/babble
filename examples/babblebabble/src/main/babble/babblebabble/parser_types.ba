@@ -58,6 +58,7 @@ def friendlyKind = fn (k: tok.TokenKind): string -> (
         case tok.TokenKind.TK_THEN then ("'then'")
         case tok.TokenKind.TK_DO then ("'do'")
         case tok.TokenKind.TK_ELSE then ("'else'")
+        case tok.TokenKind.TK_OTHERWISE then ("'otherwise'")
         case tok.TokenKind.TK_IN then ("'in'")
         case tok.TokenKind.TK_DEF then ("'def'")
         case tok.TokenKind.TK_FN then ("'fn'")

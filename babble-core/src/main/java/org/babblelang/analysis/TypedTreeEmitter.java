@@ -468,6 +468,7 @@ final class TypedTreeEmitter {
                             typeOf(c),
                             span(c),
                             origin(c));
+            case BabbleParser.NullCoalesceContext c -> buildNullCoalesce(c);
             case BabbleParser.RangeExpressionContext c -> buildRangeExpr(c);
             case BabbleParser.IsExpressionContext c ->
                     new TypedExpr.TypeTest(
@@ -1292,6 +1293,19 @@ final class TypedTreeEmitter {
                 typeOf(ctx),
                 span(ctx),
                 origin(ctx));
+    }
+
+    private TypedExpr buildNullCoalesce(BabbleParser.NullCoalesceContext ctx) {
+        TypedExpr rawLeft = buildExpr(ctx.left);
+        TypedExpr left = rawLeft;
+        int leftWidenRank = 0;
+        if (rawLeft instanceof TypedExpr.Widen w) {
+            left = w.expr();
+            leftWidenRank = w.targetRank();
+        }
+        TypedExpr right = buildExpr(ctx.right);
+        return new TypedExpr.NullCoalesce(
+                nextNodeId++, left, right, leftWidenRank, typeOf(ctx), span(ctx), origin(ctx));
     }
 
     private TypedExpr buildRangeExpr(BabbleParser.RangeExpressionContext ctx) {

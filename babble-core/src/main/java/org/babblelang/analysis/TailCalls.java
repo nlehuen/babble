@@ -168,6 +168,9 @@ final class TailCalls {
                                 : lastExpression(i.elseBranch());
                 yield elseE != null && alwaysRecurses(elseE);
             }
+            case TypedExpr.NullCoalesce nc ->
+                    nc.left().type() == org.babblelang.analysis.model.Type.NULL
+                            && alwaysRecurses(nc.right());
             case TypedExpr.Match m -> {
                 for (TypedExpr.TypedMatchArm arm : m.arms()) {
                     TypedExpr armLast = lastExpression(arm.body());
@@ -210,6 +213,7 @@ final class TailCalls {
                                 : lastExpression(i.elseBranch());
                 yield elseE != null && acknowledged(elseE);
             }
+            case TypedExpr.NullCoalesce nc -> acknowledged(nc.right());
             case TypedExpr.Match m -> {
                 for (TypedExpr.TypedMatchArm arm : m.arms()) {
                     TypedExpr armLast = lastExpression(arm.body());
@@ -334,6 +338,14 @@ final class TailCalls {
                 } else if (i.elseBranch() != null) {
                     walkBlock(fn, i.elseBranch(), clean, inHandler);
                 }
+            }
+            case TypedExpr.NullCoalesce nc -> {
+                walkStatement(fn, nc.left(), false, inHandler);
+                walkStatement(
+                        fn,
+                        nc.right(),
+                        clean && !(nc.right() instanceof TypedExpr.Widen),
+                        inHandler);
             }
             case TypedExpr.Match m -> {
                 for (TypedExpr.TypedMatchArm arm : m.arms()) {

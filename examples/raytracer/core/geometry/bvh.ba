@@ -105,9 +105,9 @@ export def BVHNode = class (def left: Hittable, def right: Hittable, def bbox: A
             return hitNear
         )
         def far: Hittable = if leftFirst then (this.right) else (this.left)
-        def farTmax: double = if hitNear != null then (hitNear.t) else (tmax)
+        def farTmax: double = hitNear?.t otherwise tmax
         def hitFar: HitRecord? = far.hit(r, tmin, farTmax)
-        if hitFar != null then (hitFar) else (hitNear)
+        hitFar otherwise hitNear
     )
 
     def kind = fn (): string -> ("bvh_node")

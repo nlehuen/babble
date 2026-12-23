@@ -85,6 +85,7 @@ inductive Expr where
   | or (a b : Expr)
   /-- `a..b` (`inclusive`) or `a..<b`. -/
   | range (a b : Expr) (inclusive : Bool)
+  | nullCoalesce (a b : Expr)
   /-- `x in r` / `x not in r`. -/
   | isIn (x r : Expr) (negated : Bool)
   | ite (c t : Expr) (e : Option Expr)
@@ -252,6 +253,7 @@ def markTail : Nat → Option String → Bool → Bool → Bool → Expr → Exp
     | .and a b => .and (sub a) (sub b)
     | .or a b => .or (sub a) (sub b)
     | .range a b i => .range (sub a) (sub b) i
+    | .nullCoalesce a b => .nullCoalesce (sub a) (sub b)
     | .isIn x r neg => .isIn (sub x) (sub r) neg
     | .while c b => .while (sub c) (sub b)
     | .forIn n it b => .forIn n (sub it) (sub b)

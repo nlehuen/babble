@@ -99,6 +99,7 @@ final class ExpressionTyper {
             }
             case BabbleParser.BinaryOpContext c ->
                     checker.operators.binaryOp(c, checker.synth(c.left), checker.synth(c.right));
+            case BabbleParser.NullCoalesceContext c -> visitNullCoalesce(c, expected, role);
             case BabbleParser.RangeExpressionContext c -> visitRangeExpression(c, expected);
             case BabbleParser.IsExpressionContext c -> visitIsExpression(c);
             case BabbleParser.InExpressionContext c -> checker.matchTyper.typeInExpression(c);
@@ -997,6 +998,89 @@ final class ExpressionTyper {
             return Type.ERROR;
         }
         return OperatorTypes.integralUnaryResult(operand);
+    }
+
+    private Type visitNullCoalesce(
+            BabbleParser.NullCoalesceContext ctx, Type expected, TypeChecker.Role role) {
+        boolean used = role.isUsed();
+        Type rightExpected =
+                expected != null && expected != Type.ERROR && expected != Type.NOTHING && used
+                        ? expected
+                        : null;
+        Type leftExpected = rightExpected != null ? Type.nullable(rightExpected) : null;
+        Type leftType = checker.type(ctx.left, leftExpected, TypeChecker.Role.VALUE);
+        TypeEnv baseEnv = checker.walk.env;
+        if (leftType == Type.NOTHING) {
+            checker.type(ctx.right, rightExpected, role);
+            checker.walk.env = baseEnv;
+            return Type.NOTHING;
+        }
+        if (leftType == Type.ERROR) {
+            checker.type(ctx.right, rightExpected, role);
+            checker.walk.env = baseEnv;
+            return Type.ERROR;
+        }
+        if (!canBeNull(leftType)) {
+            checker.warn("Not nullable: " + ctx.left.getText(), ctx);
+            checker.type(ctx.right, rightExpected, role);
+            checker.walk.env = baseEnv;
+            return Type.ERROR;
+        }
+        if (leftType == Type.NULL) {
+            checker.analysisWarn("Left-hand side of 'otherwise' is always null", ctx.left);
+        }
+
+        ParserRuleContext lhsDecl = checker.narrowing.narrowableDeclaration(ctx.left);
+        if (lhsDecl != null && leftType != Type.NULL) {
+            checker.walk.env = baseEnv.apply(java.util.Map.of(lhsDecl, Type.NULL));
+        }
+        Type rightType = checker.type(ctx.right, rightExpected, role);
+        TypeEnv rightEnv = checker.walk.env;
+
+        Type nonNullLeft = leftType == Type.NULL ? Type.NOTHING : Type.withoutNull(leftType);
+        if (leftType == Type.NULL) {
+            checker.walk.env = rightEnv;
+        } else if (rightType == Type.NOTHING) {
+            checker.walk.env = baseEnv;
+            if (lhsDecl != null && nonNullLeft != Type.NOTHING) {
+                checker.walk.env = baseEnv.apply(java.util.Map.of(lhsDecl, nonNullLeft));
+            }
+        } else {
+            checker.walk.env = TypeEnv.joinBranches(baseEnv, baseEnv, rightEnv, checker.algebra);
+        }
+
+        if (rightType == Type.ERROR) {
+            return Type.ERROR;
+        }
+        if (expected != null && expected != Type.ERROR && used) {
+            if (leftType != Type.NULL) {
+                checker.subsumes(ctx.left, nonNullLeft, expected);
+            }
+            checker.subsumes(ctx.right, rightType, expected);
+            return expected;
+        }
+        if (leftType == Type.NULL) {
+            return rightType;
+        }
+        if (rightType == Type.NOTHING) {
+            return nonNullLeft;
+        }
+        Type joined = checker.algebra.join(nonNullLeft, rightType);
+        if (joined == null) {
+            if (!used) {
+                return Type.NULL;
+            }
+            checker.warn(
+                    "Type error: the branches of otherwise have different types: "
+                            + nonNullLeft
+                            + " and "
+                            + rightType,
+                    ctx);
+            return Type.ERROR;
+        }
+        checker.coerce(ctx.left, nonNullLeft, joined);
+        checker.coerce(ctx.right, rightType, joined);
+        return joined;
     }
 
     private Type visitRangeExpression(BabbleParser.RangeExpressionContext ctx, Type expected) {

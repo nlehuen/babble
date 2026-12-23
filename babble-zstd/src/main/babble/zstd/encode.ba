@@ -18,7 +18,7 @@ def writeFrameHeader = fn (
     out.writeI32LE(common.ZSTD_MAGIC)
     def windowSize = 1L << windowLog
     def singleSegment = contentSize >= 0L and contentSize <= windowSize
-    def dictId = if d != null then (d.dictId) else (0)
+    def dictId = d?.dictId otherwise 0
     var dictIdFlag = 0
     if dictId != 0 then (
         if dictId > 0 and dictId <= 255 then (

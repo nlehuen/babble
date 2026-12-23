@@ -265,7 +265,7 @@ export def decodeUtf8 = fn (bytes: array of byte, offset: int = 0, len: int = -1
 export def decodeUtf8Lossy = fn (bytes: array of byte, offset: int = 0, len: int = -1): string -> (
     def n = if len < 0 then (bytes.size() - offset) else (len)
     def r = decodeUtf8Core(bytes, offset, n, true)
-    if r == null then ("") else (r)
+    r otherwise ""
 )
 
 # Safe nothrow scalar parsers (T?)

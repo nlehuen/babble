@@ -32,7 +32,7 @@ algebraicMod: IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
 effectModifier: PURE | VOLATILE | IO | CONST | MUT | BORROWED | SHARED | NOTHROW | THREADSAFE
               | algebraicMod;
 
-memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | DO | MATCH | CASE | INIT | IF | THEN | ELSE | WHILE | FOR | DEF | RETURN | CLASS | INTERFACE | OBJECT | IMPLEMENTS | EXTENDS | IS | AS | THIS | SUPER | PRIVATE | STATIC | EXPORT | FN | NULL | BOOLEAN | RECURSE;
+memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | DO | MATCH | CASE | INIT | IF | THEN | ELSE | OTHERWISE | WHILE | FOR | DEF | RETURN | CLASS | INTERFACE | OBJECT | IMPLEMENTS | EXTENDS | IS | AS | THIS | SUPER | PRIVATE | STATIC | EXPORT | FN | NULL | BOOLEAN | RECURSE;
 
 effectPrefix
     : AXIOM receiverCap? purityMod? NOTHROW? THREADSAFE? algebraicMod* callingClause?
@@ -148,6 +148,8 @@ nonOrExpr:
           | left=nonOrExpr op='&' NL* right=nonOrExpr                           # binaryOp
           | left=nonOrExpr op='^' NL* right=nonOrExpr                           # binaryOp
           | left=nonOrExpr op='|' NL* right=nonOrExpr                           # binaryOp
+          // Null-coalescing: evaluates 'left' once; if null, short-circuits to 'right' (BIP081).
+          | <assoc=right> left=nonOrExpr NL* OTHERWISE NL* right=nonOrExpr      # nullCoalesce
           | left=nonOrExpr op=(RANGE | RANGE_EXCL) NL* right=nonOrExpr          # rangeExpression
           | left=nonOrExpr IS NL* right=type                                    # isExpression
           // Membership: "x in c" is "match x case in c then (true) else (false)", "x not in c"
@@ -460,6 +462,7 @@ CASE: 'case';
 THEN: 'then';
 DO: 'do';
 ELSE: 'else';
+OTHERWISE: 'otherwise';
 DEF: 'def';
 VAR: 'var';
 RETURN: 'return';

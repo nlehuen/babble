@@ -1043,48 +1043,27 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
+    public Object visitNullCoalesce(BabbleParser.NullCoalesceContext ctx) {
+        setLast(ctx);
+        Object left = visit(ctx.left);
+        setLast(ctx);
+        if (left != null) {
+            return widen(ctx.left, left);
+        }
+        Object right = visit(ctx.right);
+        setLast(ctx);
+        return widen(ctx.right, right);
+    }
+
+    @Override
     public Object visitRangeExpression(BabbleParser.RangeExpressionContext ctx) {
         setLast(ctx);
         Object left = widen(ctx.left, visit(ctx.left));
         Object right = widen(ctx.right, visit(ctx.right));
         setLast(ctx);
         boolean inclusive = ctx.op.getType() == BabbleLexer.RANGE;
-        // The analysis types both bounds and rejects null or incomparable ones.
-        LoweringTargets.RangeTarget target = scopes.lowering().rangeTarget(ctx);
-        if (target.isEnum()) {
-            return org.babblelang.runtime.jvm.Ranges.ofEnumValues(left, right, inclusive);
-        }
-        return switch (target.elemKind()) {
-            case BYTE ->
-                    org.babblelang.runtime.jvm.Ranges.ofByte(
-                            ((Number) left).byteValue(), ((Number) right).byteValue(), inclusive);
-            case SHORT ->
-                    org.babblelang.runtime.jvm.Ranges.ofShort(
-                            ((Number) left).shortValue(), ((Number) right).shortValue(), inclusive);
-            case INT ->
-                    org.babblelang.runtime.jvm.Ranges.ofInt(
-                            ((Number) left).intValue(), ((Number) right).intValue(), inclusive);
-            case LONG ->
-                    org.babblelang.runtime.jvm.Ranges.ofLong(
-                            ((Number) left).longValue(), ((Number) right).longValue(), inclusive);
-            case CHAR ->
-                    org.babblelang.runtime.jvm.Ranges.ofChar(
-                            (Character) left, (Character) right, inclusive);
-            case FLOAT ->
-                    org.babblelang.runtime.jvm.Ranges.ofFloat(
-                            ((Number) left).floatValue(), ((Number) right).floatValue(), inclusive);
-            case DOUBLE ->
-                    org.babblelang.runtime.jvm.Ranges.ofDouble(
-                            ((Number) left).doubleValue(),
-                            ((Number) right).doubleValue(),
-                            inclusive);
-            default ->
-                    org.babblelang.runtime.jvm.Ranges.ofComparable(
-                            (Comparable<Object>) Faces.toJava(left, Comparable.class, runtime),
-                            (Comparable<Object>) Faces.toJava(right, Comparable.class, runtime),
-                            inclusive);
-        };
+        return InterpreterSpreadSupport.buildRange(
+                left, right, inclusive, scopes.lowering().rangeTarget(ctx), runtime);
     }
 
     @Override

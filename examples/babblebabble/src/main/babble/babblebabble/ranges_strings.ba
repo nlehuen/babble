@@ -715,7 +715,7 @@ export def makeIterator = fn io (v: shared Val, hook: shared CallHook): shared v
 
 export def decodeUtf8Bytes = fn (bytes: array of byte): string -> (
     def s = text.decodeUtf8(bytes)
-    if s != null then (s) else ("")
+    s otherwise ""
 )
 
 export def evalIteratorMethod = fn io (it: shared vals.IteratorVal, name: string): shared Val -> (

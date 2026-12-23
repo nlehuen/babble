@@ -894,7 +894,7 @@ export def render = fn io (
         Camera()
     )
 
-    def effBg: Background = if background != null then (background) else (baseCam.background)
+    def effBg: Background = background otherwise baseCam.background
     if effBg is SolidBackground then (
         def c = effBg.color
         wasm.raytracer.solidBackground(c.x, c.y, c.z)

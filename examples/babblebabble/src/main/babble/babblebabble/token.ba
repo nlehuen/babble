@@ -85,6 +85,7 @@ export def TokenKind = enum (
     def TK_CASE
     def TK_THEN
     def TK_ELSE
+    def TK_OTHERWISE
     def TK_DEF
     def TK_VAR
     def TK_RETURN
@@ -201,6 +202,7 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "case" then (TokenKind.TK_CASE)
         case "then" then (TokenKind.TK_THEN)
         case "else" then (TokenKind.TK_ELSE)
+        case "otherwise" then (TokenKind.TK_OTHERWISE)
         case "def" then (TokenKind.TK_DEF)
         case "var" then (TokenKind.TK_VAR)
         case "return" then (TokenKind.TK_RETURN)

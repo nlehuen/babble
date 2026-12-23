@@ -143,35 +143,35 @@ export def triggerQuickload = fn io (slot: int): int -> (
 )
 
 export def getWidth = fn io (): int -> (
-    if activeGame != null then (activeGame!.frame.width) else (launchCfg.width)
+    activeGame?.frame?.width otherwise launchCfg.width
 )
 
 export def getHeight = fn io (): int -> (
-    if activeGame != null then (activeGame!.frame.height) else (launchCfg.height)
+    activeGame?.frame?.height otherwise launchCfg.height
 )
 
 export def getPlayerHealth = fn io (): int -> (
-    if activeGame != null then (activeGame!.player.health) else (0)
+    activeGame?.player?.health otherwise 0
 )
 
 export def getPlayerArmor = fn io (): int -> (
-    if activeGame != null then (activeGame!.player.armor) else (0)
+    activeGame?.player?.armor otherwise 0
 )
 
 export def getCurrentMap = fn io (): int -> (
-    if activeGame != null then (activeGame!.currentMap) else (launchCfg.mapNum)
+    activeGame?.currentMap otherwise launchCfg.mapNum
 )
 
 export def getTickCount = fn io (): int -> (
-    if activeGame != null then (activeGame!.tickCount) else (0)
+    activeGame?.tickCount otherwise 0
 )
 
 export def getKills = fn io (): int -> (
-    if activeGame != null then (activeGame!.player.kills) else (0)
+    activeGame?.player?.kills otherwise 0
 )
 
 export def isMenuOpen = fn io (): int -> (
-    if activeGame != null and activeGame!.menuOpen then (1) else (0)
+    if activeGame?.menuOpen otherwise false then (1) else (0)
 )
 
 "doom.wasm ready"

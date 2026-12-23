@@ -51,7 +51,7 @@ def JsHttpClient = class () implements core.HttpClient (
             throw core.NetError(core.NetErrorKind.HTTP_ERROR, raw.substring(sep1 + 1), req.url)
         )
         def parsedStatus = text.parseInt(head)
-        def status = if parsedStatus != null then (parsedStatus) else (0)
+        def status = parsedStatus otherwise 0
         def hdrText = raw.substring(sep1 + 1)
 
         def hdrs = map of (string, string) ()

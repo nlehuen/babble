@@ -73,7 +73,7 @@ export def WadArchive = class (
     def findIndex = fn (name: string): int -> (
         def key = normalizeName(name)
         def found = this.byName.get(key)
-        if found != null then (found) else (-1)
+        found otherwise -1
     )
 
     def find = fn (name: string): WadLump? -> (

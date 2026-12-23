@@ -436,6 +436,16 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {}
 
+    record NullCoalesce(
+            int nodeId,
+            TypedExpr left,
+            TypedExpr right,
+            int leftWidenRank,
+            Type type,
+            SourceSpan span,
+            Object astOrigin)
+            implements TypedExpr {}
+
     record While(
             int nodeId,
             LoopId loopId,

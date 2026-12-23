@@ -66,6 +66,10 @@ public final class TypedTreeWalk {
                 acceptIfNonNull(i.thenBranch(), visitor);
                 acceptIfNonNull(i.elseBranch(), visitor);
             }
+            case TypedExpr.NullCoalesce nc -> {
+                acceptIfNonNull(nc.left(), visitor);
+                acceptIfNonNull(nc.right(), visitor);
+            }
             case TypedExpr.While w -> {
                 acceptIfNonNull(w.condition(), visitor);
                 acceptIfNonNull(w.body(), visitor);
