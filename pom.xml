@@ -330,6 +330,7 @@
                         <excludes>
                             <exclude>target/**</exclude>
                             <exclude>**/target/**</exclude>
+                            <exclude>.m2/**</exclude>
                             <exclude>**/.venv/**</exclude>
                         </excludes>
                         <flexmark>
@@ -346,6 +347,7 @@
                         <excludes>
                             <exclude>target/**</exclude>
                             <exclude>**/target/**</exclude>
+                            <exclude>.m2/**</exclude>
                             <exclude>**/.venv/**</exclude>
                         </excludes>
                         <eclipseCdt>
