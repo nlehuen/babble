@@ -627,6 +627,9 @@ export def evalScalarMethod = fn io (v: shared Val, name: string, args: shared l
         case "toUnsignedInt" then (
             if v is vals.ByteVal then (vals.intVal(v.v.toUnsignedInt())) else if v is vals.ShortVal then (vals.intVal(v.v.toUnsignedInt())) else (vals.runtimeError("No such member: toUnsignedInt on " + ops.describeVal(v)))
         )
+        case "toUnsignedLong" then (
+            if v is vals.IntVal then (vals.LongVal(v.v.toUnsignedLong())) else (vals.runtimeError("No such member: toUnsignedLong on " + ops.describeVal(v)))
+        )
         case "equals" then (vals.boolVal(ops.valEqual(v, args.get(0), hook)))
         case "hashCode" then (vals.IntVal(ops.valHash(v, hook)))
         case "toString" then (vals.StringVal(ops.formatVal(v, hook)))

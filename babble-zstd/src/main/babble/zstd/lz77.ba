@@ -147,8 +147,8 @@ def hash3 = fn (buf: array of byte, pos: int, hashLog: int): int -> (
 
 # Hash 6 bytes at buf[pos..pos+5] for DFAST long hash table.
 def hash6 = fn (buf: array of byte, pos: int, hashLog: int): int -> (
-    def lo = long(common.readI32LE(buf, pos)) & 4294967295L
-    def hi = long(common.readU16LE(buf, pos + 4)) << 32
+    def lo = buf.getI32LE(pos).toUnsignedLong()
+    def hi = long(buf.getU16LE(pos + 4)) << 32
     def v = lo | hi
     int(((v * -7046029288634856825L) >>> (64 - hashLog)))
 )
@@ -173,37 +173,23 @@ export def SeqStore = class () (
         if this.litLen + len > this.litBuf.size() then (
             var newCap = this.litBuf.size() * 2
             while newCap < this.litLen + len do (newCap = newCap * 2)
-            def next = array of byte (newCap)
-            common.copyBytes(this.litBuf, 0, next, 0, this.litLen)
-            this.litBuf = next
+            this.litBuf = this.litBuf.copyOf(newCap)
         )
-        common.copyBytes(src, off, this.litBuf, this.litLen, len)
+        src.copyTo(this.litBuf, this.litLen, off, len)
         this.litLen += len
-        null
     )
 
     def addSeq = fn mut (ll: int, ml: int, ofVal: int): void -> (
         if this.seqCount >= this.seqLL.size() then (
             def newCap = this.seqLL.size() * 2
-            def nLL = array of int (newCap)
-            def nML = array of int (newCap)
-            def nOF = array of int (newCap)
-            var i = 0
-            while i < this.seqCount do (
-                nLL.set(i, this.seqLL.get(i))
-                nML.set(i, this.seqML.get(i))
-                nOF.set(i, this.seqOfVal.get(i))
-                i += 1
-            )
-            this.seqLL = nLL
-            this.seqML = nML
-            this.seqOfVal = nOF
+            this.seqLL = this.seqLL.copyOf(newCap)
+            this.seqML = this.seqML.copyOf(newCap)
+            this.seqOfVal = this.seqOfVal.copyOf(newCap)
         )
-        this.seqLL.set(this.seqCount, ll)
-        this.seqML.set(this.seqCount, ml)
-        this.seqOfVal.set(this.seqCount, ofVal)
+        this.seqLL.at(this.seqCount) = ll
+        this.seqML.at(this.seqCount) = ml
+        this.seqOfVal.at(this.seqCount) = ofVal
         this.seqCount += 1
-        null
     )
 )
 
@@ -348,11 +334,7 @@ export def MatchFinder = class () (
             if this.chainTable.size() != cSize then (
                 this.chainTable = array of int (cSize)
             )
-            i = 0
-            while i < cSize do (
-                this.chainTable.set(i, -1)
-                i += 1
-            )
+            this.chainTable.fill(-1)
             this.chainMask = cSize - 1
         ) else (
             this.chainMask = 0
@@ -383,12 +365,7 @@ export def MatchFinder = class () (
         if needed <= this.histBuf.size() then (return)
         var cap = this.histBuf.size() * 2
         while cap < needed do (cap = cap * 2)
-        def next = array of byte (cap)
-        if this.histLen > 0 then (
-            common.copyBytes(this.histBuf, 0, next, 0, this.histLen)
-        )
-        this.histBuf = next
-        null
+        this.histBuf = this.histBuf.copyOf(cap)
     )
 
     private def compactIfNeeded = fn mut (incoming: int): void -> (
@@ -401,12 +378,9 @@ export def MatchFinder = class () (
         def keep = if this.histLen > this.windowSize then (this.windowSize) else (this.histLen)
         def shift = this.histLen - keep
         if shift > 0 then (
-            var i = 0
-            while i < keep do (
-                this.histBuf.set(i, this.histBuf.get(shift + i))
-                i += 1
-            )
+            this.histBuf.copyTo(this.histBuf, dstOff: 0, srcOff: shift, len: keep)
             this.histLen = keep
+            var i = 0
             def hSize = this.hashTable.size()
             i = 0
             while i < hSize do (
@@ -460,12 +434,9 @@ export def MatchFinder = class () (
     )
 
     private def matchLength = fn (p1: int, p2: int, endPos: int): int -> (
-        var len = 0
         def maxLen = endPos - p2
-        while len < maxLen and this.histBuf.get(p1 + len) == this.histBuf.get(p2 + len) do (
-            len += 1
-        )
-        len
+        def mm = this.histBuf.sliceLen(p1, maxLen).mismatch(this.histBuf.sliceLen(p2, maxLen))
+        if mm < 0 then (maxLen) else (mm)
     )
 
     private def maxOffsetAt = fn (pos: int, blockStart: int): int -> (

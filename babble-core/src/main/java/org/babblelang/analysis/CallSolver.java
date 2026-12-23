@@ -33,6 +33,16 @@ final class CallSolver {
     private List<org.babblelang.analysis.model.TensorShape.DimConstraint> callDimConstraints =
             List.of();
 
+    private static final Method LIST_TO_ARRAY_METHOD;
+
+    static {
+        try {
+            LIST_TO_ARRAY_METHOD = java.util.List.class.getMethod("toArray");
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private final TypeChecker checker;
     private final CollectionCallChecker collections;
     private final JavaCallSolver javaCalls;
@@ -293,6 +303,22 @@ final class CallSolver {
             return javaCalls.javaConstructorCall(java, arguments, ctx, expected, recordTarget);
         }
         if (callee instanceof Type.JavaMethod method) {
+            if ("toArray".equals(method.name())
+                    && arguments.isEmpty()
+                    && method.methodTypeArguments().isEmpty()
+                    && java.util.List.class.isAssignableFrom(method.owner())
+                    && method.typeArguments().size() == 1
+                    && !CollectionCallChecker.dependsOnTypeVar(method.typeArguments().get(0))) {
+                if (recordTarget) {
+                    recordMethod(LIST_TO_ARRAY_METHOD, false, ctx);
+                }
+                Type elem = method.typeArguments().get(0);
+                org.babblelang.analysis.model.Capability elemCap =
+                        method.typeArgCapabilities().size() == 1
+                                ? method.typeArgCapabilities().get(0)
+                                : null;
+                return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
+            }
             List<Method> all = JavaTypes.methods(method.owner(), method.name());
             Map<TypeVariable<?>, Type> receiverEnv =
                     method.typeArguments().isEmpty()

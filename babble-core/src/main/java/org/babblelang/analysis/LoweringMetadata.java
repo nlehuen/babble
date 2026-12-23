@@ -63,6 +63,8 @@ public final class LoweringMetadata {
     private final Map<String, LoweringTargets.WasmImportSpec> wasmImports = new LinkedHashMap<>();
     private final Map<ParserRuleContext, org.babblelang.analysis.model.TensorCallPlan> tensorPlans =
             new IdentityHashMap<>();
+    private final Set<ParserRuleContext> listInitFnCalls =
+            Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
      * AST-level range-membership pattern decomposition for {@code case lo..hi} / {@code
@@ -324,5 +326,15 @@ public final class LoweringMetadata {
 
     public org.babblelang.analysis.model.TensorCallPlan tensorPlan(ParserRuleContext ctx) {
         return tensorPlans.get(ctx);
+    }
+
+    void markListInitFn(ParserRuleContext ctx) {
+        if (ctx != null) {
+            listInitFnCalls.add(ctx);
+        }
+    }
+
+    public boolean isListInitFn(ParserRuleContext ctx) {
+        return listInitFnCalls.contains(ctx);
     }
 }

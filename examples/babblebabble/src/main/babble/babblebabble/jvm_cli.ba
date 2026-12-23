@@ -41,12 +41,7 @@ if args.size() >= 1 then (
         def scriptPath = java.nio.file.Path.of(args.get(idx)).toAbsolutePath().normalize()
         def root = scriptPath.getParent()
         def source = java.nio.file.Files.readString(scriptPath, java.nio.charset.StandardCharsets.UTF_8)!
-        def guestArgs = list of string ()
-        var i = idx + 1
-        while i < args.size() do (
-            guestArgs.add(args.get(i))
-            i += 1
-        )
+        def guestArgs = args.slice(idx + 1)
         def fileName = scriptPath.getFileName()
         def res = api.runWith(
             source,

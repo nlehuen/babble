@@ -160,6 +160,12 @@ final class SliceMembers {
                                 checkArity(name, args.length, 1);
                                 return slice.equals(args[0]);
                             };
+            case "mismatch" ->
+                    (Callable)
+                            (rt, args, names, site) -> {
+                                checkArity(name, args.length, 1);
+                                return slice.mismatch((Slice) Values.unwrap(args[0]));
+                            };
             case "hashCode" ->
                     (Callable)
                             (rt, args, names, site) -> {

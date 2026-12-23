@@ -290,6 +290,29 @@ final class JvmTensorEmitter {
                 emitTensor(op.target());
                 mv.invokevirtual(TENSOR, "contiguous", "()" + TENSOR_DESC);
             }
+            case OP_TO_ARRAY -> {
+                emitTensor(op.target());
+                mv.invokevirtual(TENSOR, "toArray", "()Ljava/lang/Object;");
+                String arrDesc = tensorArrayDescriptor(plan.dtypeName());
+                if (arrDesc != null) {
+                    mv.checkcast(arrDesc);
+                }
+            }
+            case OP_TO_LIST -> {
+                emitTensor(op.target());
+                mv.invokevirtual(TENSOR, "toList", "()Ljava/util/List;");
+            }
+            case OP_COPY_TO -> {
+                emitTensor(op.target());
+                emitter.emitBoxed(op.args().get(0));
+                if (op.args().size() >= 2) {
+                    emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                } else {
+                    mv.iconst_0();
+                }
+                mv.invokevirtual(TENSOR, "copyTo", "(Ljava/lang/Object;I)V");
+                mv.aconst_null();
+            }
             case OP_REPEAT_INTERLEAVE -> {
                 emitTensor(op.target());
                 mv.loadConstant(plan.resolvedAxes()[0]);
@@ -535,6 +558,24 @@ final class JvmTensorEmitter {
         if (!expected.isPrimitive()) {
             boxOn(emitter.ctx.mv, produced);
         }
+    }
+
+    private static String tensorArrayDescriptor(String dtypeName) {
+        if (dtypeName == null) {
+            return null;
+        }
+        return switch (dtypeName) {
+            case "float" -> "[F";
+            case "double" -> "[D";
+            case "int" -> "[I";
+            case "long" -> "[J";
+            case "short" -> "[S";
+            case "byte" -> "[B";
+            case "bool" -> "[Z";
+            case "float16" -> "[Lorg/babblelang/runtime/jvm/Float16;";
+            case "bfloat16" -> "[Lorg/babblelang/runtime/jvm/BFloat16;";
+            default -> null;
+        };
     }
 
     private void unboxIfNeeded(PrimitiveKind expected) {

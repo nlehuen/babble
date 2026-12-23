@@ -72,6 +72,7 @@ final class SliceEffectAnalyzer {
                 || "copyTo".equals(name)
                 || "toArray".equals(name)
                 || "equals".equals(name)
+                || "mismatch".equals(name)
                 || "hashCode".equals(name)
                 || "toString".equals(name)
                 || SliceMemberTypes.isSliceBlasMethod(name)
@@ -383,7 +384,7 @@ final class SliceEffectAnalyzer {
                                 true);
                 resultCap = Capability.CONST_SHARED;
             }
-            case "equals" -> {
+            case "equals", "mismatch" -> {
                 CallContract.SlotMode[] pModes =
                         argExprs.length == 1
                                 ? new CallContract.SlotMode[] {CallContract.SlotMode.CONST_BORROW}

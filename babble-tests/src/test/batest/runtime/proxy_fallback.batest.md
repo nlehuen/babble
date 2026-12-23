@@ -7,13 +7,14 @@ References: BIP002 (Java interface bridges & SAM adapters), JavaTypes, Faces, Ja
 def Demo = import("org.babblelang.tests").JavaClassDemo
 def ju = import("java.util"); def juf = import("java.util.function")
 axiom java.lang.reflect.InvocationHandler.invoke: fn io (p: any?, m: java.lang.reflect.Method?, a: array? of any?): any?
+axiom java.io.File: class immutable ()
 def findM = fn io (c: mut shared java.lang.Class of any?, n: string): shared java.lang.reflect.Method -> (
     for m in c.getMethods() do ( if m != null and m.getName() == n then ( return m ) )
     c.getMethods().get(0)!
 )
-def args17 = fn io (a: mut shared any, b: mut shared any, c: mut shared any, d: mut shared any) -> (
-    def l = list of mut any(a, b, c, d)
-    var i = 0; while i < 13 do ( l.add(0); i += 1 ); l.toArray()
+def args17 = fn io (a: shared any?, b: shared any?, c: shared any?, d: shared any?) -> (
+    def l = list of any?(a, b, c, d)
+    for _ in 0..<13 do ( l.add(0) ); l.toArray()
 )
 def makeP17 = fn io () -> ( Demo.Arity17Sam(fn (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q) -> ( a + b )) )
 ```

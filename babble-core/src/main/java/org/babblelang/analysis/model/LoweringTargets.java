@@ -1091,6 +1091,7 @@ public final class LoweringTargets {
         SET_F64_LE,
         SET_F64_BE,
         EQUALS,
+        MISMATCH,
         HASH_CODE,
         TO_STRING;
 
@@ -1131,6 +1132,7 @@ public final class LoweringTargets {
                         GET_F64_LE,
                         GET_F64_BE,
                         EQUALS,
+                        MISMATCH,
                         HASH_CODE,
                         TO_STRING ->
                         false;
@@ -1164,6 +1166,7 @@ public final class LoweringTargets {
         COPY_FROM_ARRAY,
         TO_ARRAY,
         EQUALS,
+        MISMATCH,
         HASH_CODE,
         TO_STRING,
         GET_U8,

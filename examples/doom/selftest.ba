@@ -105,7 +105,6 @@ def runExternalWadCheck = fn io (wadPath: string): void -> (
             " maps loaded, soaked 70 tics, save/loaded, and rendered deterministically (" +
             archive.lumpCount() + " lumps)"
     )
-    null
 )
 
 def cliArgs = sys.args

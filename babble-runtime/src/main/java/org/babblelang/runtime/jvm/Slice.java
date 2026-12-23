@@ -591,6 +591,93 @@ public final class Slice {
 
     // ---------------------------------------------------------------- Object contract
 
+    /**
+     * Returns the index of the first mismatch between {@code this} and {@code other}, or {@code -1}
+     * if they are equal ({@code BIP078-D2}).
+     */
+    public int mismatch(Slice other) {
+        if (this == other) {
+            return -1;
+        }
+        if (backing instanceof Float16[] a && other.backing instanceof Float16[] b) {
+            return ArraySupport.mismatchHalfFloat(a, offset, length, b, other.offset, other.length);
+        }
+        if (backing instanceof BFloat16[] a && other.backing instanceof BFloat16[] b) {
+            return ArraySupport.mismatchHalfFloat(a, offset, length, b, other.offset, other.length);
+        }
+        if (backing instanceof Object[] a && other.backing instanceof Object[] b) {
+            return ArraySupport.mismatchObjectRange(
+                    a, offset, length, b, other.offset, other.length);
+        }
+        return switch (backing) {
+            case float[] a ->
+                    Arrays.mismatch(
+                            a,
+                            offset,
+                            offset + length,
+                            (float[]) other.backing,
+                            other.offset,
+                            other.offset + other.length);
+            case double[] a ->
+                    Arrays.mismatch(
+                            a,
+                            offset,
+                            offset + length,
+                            (double[]) other.backing,
+                            other.offset,
+                            other.offset + other.length);
+            case int[] a ->
+                    Arrays.mismatch(
+                            a,
+                            offset,
+                            offset + length,
+                            (int[]) other.backing,
+                            other.offset,
+                            other.offset + other.length);
+            case long[] a ->
+                    Arrays.mismatch(
+                            a,
+                            offset,
+                            offset + length,
+                            (long[]) other.backing,
+                            other.offset,
+                            other.offset + other.length);
+            case byte[] a ->
+                    Arrays.mismatch(
+                            a,
+                            offset,
+                            offset + length,
+                            (byte[]) other.backing,
+                            other.offset,
+                            other.offset + other.length);
+            case short[] a ->
+                    Arrays.mismatch(
+                            a,
+                            offset,
+                            offset + length,
+                            (short[]) other.backing,
+                            other.offset,
+                            other.offset + other.length);
+            case char[] a ->
+                    Arrays.mismatch(
+                            a,
+                            offset,
+                            offset + length,
+                            (char[]) other.backing,
+                            other.offset,
+                            other.offset + other.length);
+            case boolean[] a ->
+                    Arrays.mismatch(
+                            a,
+                            offset,
+                            offset + length,
+                            (boolean[]) other.backing,
+                            other.offset,
+                            other.offset + other.length);
+            default -> 0;
+        };
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {

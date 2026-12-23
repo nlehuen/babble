@@ -760,6 +760,7 @@ public sealed interface TypedExpr {
             List<Type> typeArgs,
             SourceSpan calleeSpan,
             List<CallArg> args,
+            boolean initFn,
             Type type,
             SourceSpan span,
             Object astOrigin)

@@ -347,6 +347,19 @@ export def evalArrayMethod = fn io (arr: shared vals.ArrayVal, name: string, arg
         )
         case "iterator" then (vals.IteratorVal(rs.makeIterator(arr, hook)))
         case "equals" then (vals.boolVal(ops.valEqual(arr, args.get(0), hook)))
+        case "mismatch" then (
+            def other = args.get(0) as vals.ArrayVal
+            if same(arr, other) then (return vals.IntVal(-1))
+            def ai = vals.arrayItems(arr)
+            def bi = vals.arrayItems(other)
+            def aLen = ai.size()
+            def bLen = bi.size()
+            def minLen = if aLen < bLen then (aLen) else (bLen)
+            for i in 0..<minLen do (
+                if not ops.valEqual(ai.get(i), bi.get(i), hook) then (return vals.IntVal(i))
+            )
+            vals.IntVal(if aLen != bLen then (minLen) else (-1))
+        )
         case "hashCode" then (vals.IntVal(ops.valHash(arr, hook)))
         case "toString" then (vals.StringVal(ops.formatVal(arr, hook)))
         else (
@@ -386,13 +399,9 @@ export def tupleSlice = fn io (t: shared vals.TupleVal, start: int): vals.TupleV
 )
 
 export def listSlice = fn io (l: shared vals.ListVal, start: int): vals.ListVal -> (
-    def items = list of Val ()
-    var i = start
-    while i < vals.listItems(l).size() do (
-        items.add(vals.listItems(l).get(i))
-        i += 1
-    )
-    vals.newListVal(items)
+    def src = vals.listItems(l)
+    if start >= src.size() then (return vals.newListVal(list()))
+    vals.newListVal(src.slice(start))
 )
 
 # --- Sorted insertion helpers (read-only index lookup avoids mut-param exclusivity) ---
@@ -475,6 +484,20 @@ def mapSortedPos = fn io (entries: list of vals.MapEntryPair, cmp: shared Val?, 
 
 # --- Core collection constructors (list, set, sortedset, map, sortedmap, entry) ---
 
+def isListInitFnArg = fn (v: Val): bool -> (
+    if v is vals.FnVal then (
+        def ps = v.expr.params
+        if ps.isEmpty() then (return false)
+        var req = 0
+        for p in ps do (
+            if p.restKind != ast.RestKind.NONE then (return req == 0)
+            if p.defaultValue == null then (req += 1)
+        )
+        return req <= 1
+    )
+    v is vals.BoundMethodVal or v is vals.OverloadVal or v is vals.AdaptedFnVal
+)
+
 export def constructCoreCollection = fn io (
     kind: CoreCollectionKind,
     args: shared list of Val,
@@ -517,6 +540,26 @@ export def constructCoreCollection = fn io (
         )
         if nm == "from" then (
             return coreFrom(kind, args.get(0), null, hook)
+        )
+    )
+    if kind == CoreCollectionKind.LIST and args.size() == 2 and n0 == null then (
+        if n1 != null and n1 == "init" then (
+            def len = ops.asInt(args.get(0))
+            if len < 0 then (illegalCapacity(kind, len))
+            def items = list of Val ()
+            def fillVal = args.get(1)
+            for _ in 0..<len do (items.add(fillVal))
+            return vals.newListVal(items)
+        )
+        if n1 == null and ops.isIntegral(args.get(0)) and isListInitFnArg(args.get(1)) then (
+            def len = ops.asInt(args.get(0))
+            if len < 0 then (illegalCapacity(kind, len))
+            def items = list of Val ()
+            def initFn = args.get(1)
+            for i in 0..<len do (
+                items.add(hook.invoke(initFn, list(vals.intVal(i)), list of string? ()))
+            )
+            return vals.newListVal(items)
         )
     )
     if args.size() == 2 and n0 != null and n1 != null then (
@@ -696,7 +739,7 @@ export def evalTupleMethod = fn io (t: shared vals.TupleVal, name: string, args:
         )
 )
 
-export def evalListMethod = fn io (l: shared vals.ListVal, name: string, args: shared list of Val, hook: shared CallHook): shared Val -> (
+export def evalListMethod = fn io (l: shared vals.ListVal, name: string, args: shared list of Val, hook: shared CallHook, names: list of string? = list()): shared Val -> (
     match name
         case "size" then (vals.IntVal(vals.listItems(l).size()))
         case "isEmpty" then (vals.boolVal(vals.listItems(l).isEmpty()))
@@ -801,13 +844,22 @@ export def evalListMethod = fn io (l: shared vals.ListVal, name: string, args: s
             def from = ops.asInt(args.get(0))
             def to = ops.asInt(args.get(1))
             if from < 0 or to > vals.listItems(l).size() or from > to then (vals.runtimeError("Index out of bounds"))
-            def sub = list of Val ()
-            var i = from
-            while i < to do (
-                sub.add(vals.listItems(l).get(i))
-                i += 1
+            vals.newListVal(vals.listItems(l).slice(from, to))
+        )
+        case "slice" then (
+            def sz = vals.listItems(l).size()
+            var startVal = if args.size() >= 1 and (0 >= names.size() or names.get(0) == null) then (ops.asInt(args.get(0))) else (0)
+            var endVal = if args.size() >= 2 and (1 >= names.size() or names.get(1) == null) then (ops.asInt(args.get(1))) else (sz)
+            for ai in 0..<args.size() do (
+                if ai < names.size() and names.get(ai) != null then (
+                    def nm = names.get(ai)!
+                    if nm == "start" then (startVal = ops.asInt(args.get(ai))) else if nm == "end" then (endVal = ops.asInt(args.get(ai)))
+                )
             )
-            vals.newListVal(sub)
+            if startVal < 0 then (vals.runtimeError("java.lang.IndexOutOfBoundsException: fromIndex = " + string(startVal)))
+            if endVal > sz then (vals.runtimeError("java.lang.IndexOutOfBoundsException: toIndex = " + string(endVal)))
+            if startVal > endVal then (vals.runtimeError("java.lang.IllegalArgumentException: fromIndex(" + string(startVal) + ") > toIndex(" + string(endVal) + ")"))
+            vals.newListVal(vals.listItems(l).slice(startVal, endVal))
         )
         case "reversed" then (
             def rev = list of Val ()
@@ -853,7 +905,7 @@ export def evalListMethod = fn io (l: shared vals.ListVal, name: string, args: s
         case "toArray" then (
             def copy = list of Val ()
             for item in vals.listItems(l) do (copy.add(item))
-            vals.newArrayVal("any", null, 0, copy)
+            vals.newArrayVal(inferTagFromItems(copy), null, 0, copy)
         )
         case "copy" then (
             def copy = list of Val ()

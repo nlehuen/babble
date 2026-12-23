@@ -45,27 +45,14 @@ export def RecordingPlatform = class () implements game.HostPlatform (
     )
 
     def saveSlot = fn mut shared io (slot: int, label: string, payload: array of byte): int -> (
-        def copy = array of byte (payload.size())
-        var i = 0
-        while i < payload.size() do (
-            copy.set(i, payload.get(i))
-            i += 1
-        )
-        this.slots.put(slot, freeze(copy))
+        this.slots.put(slot, freeze(payload.copyOf()))
         1
     )
 
     def loadSlot = fn mut shared io (slot: int): mut unique (array of byte)? -> (
         def found = this.slots.get(slot)
         if found == null then (return null)
-        def src = found
-        def copy = array of byte (src.size())
-        var i = 0
-        while i < src.size() do (
-            copy.set(i, src.get(i))
-            i += 1
-        )
-        copy
+        found.copyOf()
     )
 
     def setRawSlot = fn mut (slot: int, payload: shared array of byte): void -> (
@@ -136,37 +123,26 @@ export def assertThrows = fn (body: fn (): void, msg: string): void -> (
 
 export def countDistinctColors = fn (pixels: array of byte): int -> (
     def seen = array of bool (256)
-    var i = 0
-    while i < pixels.size() do (
-        seen.set(int(pixels.get(i)) & 255, true)
-        i += 1
+    for i in 0..<pixels.size() do (
+        seen.at(pixels.at(i).toUnsignedInt()) = true
     )
     var total = 0
-    var c = 0
-    while c < 256 do (
-        if seen.get(c) then (total += 1)
-        c += 1
+    for c in 0..<256 do (
+        if seen.at(c) then (total += 1)
     )
     total
 )
 
 export def snapshotPixels = fn (pixels: array of byte, len: int): mut unique array of byte -> (
     def n = if len < pixels.size() then (len) else (pixels.size())
-    def out = array of byte (n)
-    var i = 0
-    while i < n do (
-        out.set(i, pixels.get(i))
-        i += 1
-    )
-    out
+    pixels.sliceLen(0, n).toArray()
 )
 
 export def frameDiffPixels = fn (a: array of byte, b: array of byte, len: int): int -> (
+    if a.sliceLen(0, len).equals(b.sliceLen(0, len)) then (return 0)
     var diffs = 0
-    var i = 0
-    while i < len do (
-        if a.get(i) != b.get(i) then (diffs += 1)
-        i += 1
+    for i in 0..<len do (
+        if a.at(i) != b.at(i) then (diffs += 1)
     )
     diffs
 )

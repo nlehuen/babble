@@ -475,6 +475,216 @@ public final class Tensor implements Iterable<Object> {
         return new Tensor(outStore, 0L, shape.clone(), contiguousStrides(shape), true, false);
     }
 
+    /**
+     * Copies all elements of this tensor in row-major logical order into {@code dst} starting at
+     * {@code dstOff} ({@code BIP077-D4}).
+     */
+    public void copyTo(Object dst, int dstOff) {
+        long totalLong = size();
+        if (totalLong > Integer.MAX_VALUE) {
+            throw new TensorShapeException("Tensor size exceeds array capacity: " + totalLong);
+        }
+        int total = (int) totalLong;
+        int dstLen = java.lang.reflect.Array.getLength(dst);
+        if (dstOff < 0 || dstOff > dstLen - total) {
+            throw new ArrayIndexOutOfBoundsException(
+                    "Tensor.copyTo out of bounds: dstOff="
+                            + dstOff
+                            + ", len="
+                            + total
+                            + ", dstLen="
+                            + dstLen);
+        }
+        if (total == 0) {
+            return;
+        }
+        DType dt = dtype();
+        if (contiguous && storage.isMutableDenseArray()) {
+            int off = (int) offset;
+            switch (dt) {
+                case FLOAT, DOUBLE, INT, LONG, SHORT, BYTE, BOOL ->
+                        System.arraycopy(storage.backingArray(), off, dst, dstOff, total);
+                case FLOAT16 -> {
+                    short[] src = storage.shortArray();
+                    Float16[] out = (Float16[]) dst;
+                    for (int i = 0; i < total; i++) {
+                        out[dstOff + i] = Float16.fromBits(src[off + i]);
+                    }
+                }
+                case BFLOAT16 -> {
+                    short[] src = storage.shortArray();
+                    BFloat16[] out = (BFloat16[]) dst;
+                    for (int i = 0; i < total; i++) {
+                        out[dstOff + i] = BFloat16.fromBits(src[off + i]);
+                    }
+                }
+            }
+            return;
+        }
+        if (contiguous
+                && dt == DType.FLOAT
+                && storage.format().isMmap()
+                && dst instanceof float[] fa) {
+            QuantizationKernels.dequantizeRow(
+                    storage.mapped(),
+                    storage.mappedByteOffset(),
+                    storage.format(),
+                    offset,
+                    total,
+                    fa,
+                    dstOff);
+            return;
+        }
+        long[] coords = new long[shape.length];
+        switch (dt) {
+            case FLOAT -> {
+                float[] out = (float[]) dst;
+                for (int i = 0; i < total; i++) {
+                    out[dstOff + i] =
+                            storage.getFloat(
+                                    JvmCpuTensorBackend.flatOffset(coords, strides, offset));
+                    JvmCpuTensorBackend.incrementCoords(coords, shape);
+                }
+            }
+            case DOUBLE -> {
+                double[] out = (double[]) dst;
+                for (int i = 0; i < total; i++) {
+                    out[dstOff + i] =
+                            storage.getDouble(
+                                    JvmCpuTensorBackend.flatOffset(coords, strides, offset));
+                    JvmCpuTensorBackend.incrementCoords(coords, shape);
+                }
+            }
+            case INT -> {
+                int[] out = (int[]) dst;
+                for (int i = 0; i < total; i++) {
+                    out[dstOff + i] =
+                            (int)
+                                    storage.getLong(
+                                            JvmCpuTensorBackend.flatOffset(
+                                                    coords, strides, offset));
+                    JvmCpuTensorBackend.incrementCoords(coords, shape);
+                }
+            }
+            case LONG -> {
+                long[] out = (long[]) dst;
+                for (int i = 0; i < total; i++) {
+                    out[dstOff + i] =
+                            storage.getLong(
+                                    JvmCpuTensorBackend.flatOffset(coords, strides, offset));
+                    JvmCpuTensorBackend.incrementCoords(coords, shape);
+                }
+            }
+            case SHORT -> {
+                short[] out = (short[]) dst;
+                for (int i = 0; i < total; i++) {
+                    out[dstOff + i] =
+                            (short)
+                                    storage.getLong(
+                                            JvmCpuTensorBackend.flatOffset(
+                                                    coords, strides, offset));
+                    JvmCpuTensorBackend.incrementCoords(coords, shape);
+                }
+            }
+            case BYTE -> {
+                byte[] out = (byte[]) dst;
+                for (int i = 0; i < total; i++) {
+                    out[dstOff + i] =
+                            (byte)
+                                    storage.getLong(
+                                            JvmCpuTensorBackend.flatOffset(
+                                                    coords, strides, offset));
+                    JvmCpuTensorBackend.incrementCoords(coords, shape);
+                }
+            }
+            case BOOL -> {
+                boolean[] out = (boolean[]) dst;
+                for (int i = 0; i < total; i++) {
+                    out[dstOff + i] =
+                            storage.getBool(
+                                    JvmCpuTensorBackend.flatOffset(coords, strides, offset));
+                    JvmCpuTensorBackend.incrementCoords(coords, shape);
+                }
+            }
+            case FLOAT16 -> {
+                Float16[] out = (Float16[]) dst;
+                for (int i = 0; i < total; i++) {
+                    out[dstOff + i] =
+                            (Float16)
+                                    storage.getBoxed(
+                                            JvmCpuTensorBackend.flatOffset(
+                                                    coords, strides, offset));
+                    JvmCpuTensorBackend.incrementCoords(coords, shape);
+                }
+            }
+            case BFLOAT16 -> {
+                BFloat16[] out = (BFloat16[]) dst;
+                for (int i = 0; i < total; i++) {
+                    out[dstOff + i] =
+                            (BFloat16)
+                                    storage.getBoxed(
+                                            JvmCpuTensorBackend.flatOffset(
+                                                    coords, strides, offset));
+                    JvmCpuTensorBackend.incrementCoords(coords, shape);
+                }
+            }
+        }
+    }
+
+    public void copyTo(Object dst) {
+        copyTo(dst, 0);
+    }
+
+    /**
+     * Materializes all elements into a fresh typed primitive/half-float array ({@code BIP077-D4}).
+     */
+    public Object toArray() {
+        long totalLong = size();
+        if (totalLong > Integer.MAX_VALUE) {
+            throw new TensorShapeException("Tensor size exceeds array capacity: " + totalLong);
+        }
+        int total = (int) totalLong;
+        Object arr =
+                switch (dtype()) {
+                    case FLOAT -> new float[total];
+                    case DOUBLE -> new double[total];
+                    case INT -> new int[total];
+                    case LONG -> new long[total];
+                    case SHORT -> new short[total];
+                    case BYTE -> new byte[total];
+                    case BOOL -> new boolean[total];
+                    case FLOAT16 -> new Float16[total];
+                    case BFLOAT16 -> new BFloat16[total];
+                };
+        copyTo(arr, 0);
+        return arr;
+    }
+
+    /** Materializes all elements into a fresh {@link java.util.ArrayList} ({@code BIP077-D4}). */
+    public java.util.List<Object> toList() {
+        long totalLong = size();
+        if (totalLong > Integer.MAX_VALUE) {
+            throw new TensorShapeException("Tensor size exceeds list capacity: " + totalLong);
+        }
+        int total = (int) totalLong;
+        java.util.ArrayList<Object> out = new java.util.ArrayList<>(total);
+        if (total == 0) {
+            return out;
+        }
+        if (contiguous && storage.isMutableDenseArray()) {
+            for (int i = 0; i < total; i++) {
+                out.add(storage.getBoxed(offset + i));
+            }
+            return out;
+        }
+        long[] coords = new long[shape.length];
+        for (int i = 0; i < total; i++) {
+            out.add(storage.getBoxed(JvmCpuTensorBackend.flatOffset(coords, strides, offset)));
+            JvmCpuTensorBackend.incrementCoords(coords, shape);
+        }
+        return out;
+    }
+
     public Tensor reshape(int... targetDims) {
         int wildcard = -1;
         long knownProd = 1L;

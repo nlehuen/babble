@@ -255,6 +255,20 @@ export def evalSliceMethod = fn io (
             vals.NULL_VAL
         )
         case "equals" then (vals.boolVal(ops.valEqual(sl, args.get(0), hook)))
+        case "mismatch" then (
+            def other = args.get(0) as vals.SliceVal
+            if same(sl, other) then (return vals.IntVal(-1))
+            def oItems = vals.arrayItems(other.backing)
+            def oOff = other.offset
+            def oLen = other.length
+            def minLen = if slen < oLen then (slen) else (oLen)
+            for i in 0..<minLen do (
+                if not ops.valEqual(items.get(off + i), oItems.get(oOff + i), hook) then (
+                    return vals.IntVal(i)
+                )
+            )
+            vals.IntVal(if slen != oLen then (minLen) else (-1))
+        )
         case "hashCode" then (vals.IntVal(ops.valHash(sl, hook)))
         case "toString" then (vals.StringVal(ops.formatVal(sl, hook)))
         else (

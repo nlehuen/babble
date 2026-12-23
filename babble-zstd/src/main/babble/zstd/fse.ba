@@ -198,25 +198,23 @@ export def buildEncodeTable = fn (probs: array of int, numSymbols: int, accuracy
 
 # Forward LSB-first bitstream reader for FSE table headers (borrows src per call).
 def ForwardBitReader = class (
-    private def start: int,
-    private def maxEnd: int
+    private def start: int
 ) (
-    private var bytePos: int = this.start
+    private var bytePos: int = 0
     private var bits: long = 0L
     private var bitsCount: int = 0
     private var totalConsumed: int = 0
 
-    def refill = fn mut (src: array of byte): void -> (
-        while this.bitsCount <= 56 and this.bytePos < this.maxEnd do (
-            def b = int(src.get(this.bytePos)) & 255
+    def refill = fn mut (src: slice of byte): void -> (
+        while this.bitsCount <= 56 and this.bytePos < src.size() do (
+            def b = src.getU8(this.bytePos)
             this.bits = this.bits | (long(b) << this.bitsCount)
             this.bitsCount += 8
             this.bytePos += 1
         )
-        null
     )
 
-    def readBits = fn mut (src: array of byte, n: int): int -> (
+    def readBits = fn mut (src: slice of byte, n: int): int -> (
         if n == 0 then (return 0)
         if this.bitsCount < n then (this.refill(src))
         if this.bitsCount < n then (
@@ -245,8 +243,9 @@ export def readFseTable = fn (
     if off >= maxEnd then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE header", off)
     )
-    def reader = ForwardBitReader(off, maxEnd)
-    def accuracyLog = reader.readBits(src, 4) + 5
+    def view = src.slice(off, maxEnd)
+    def reader = ForwardBitReader(off)
+    def accuracyLog = reader.readBits(view, 4) + 5
     if accuracyLog > maxAccLog then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE accuracyLog " + accuracyLog + " exceeds max " + maxAccLog, off)
     )
@@ -261,7 +260,7 @@ export def readFseTable = fn (
     while remaining > 1 and sym <= maxSymbol do (
         if prevIsZero then (
             while true do (
-                def rep = reader.readBits(src, 2)
+                def rep = reader.readBits(view, 2)
                 sym += rep
                 if rep < 3 then (break)
             )
@@ -270,10 +269,10 @@ export def readFseTable = fn (
             )
         )
         def maxVal = (2 * threshold - 1) - remaining
-        def small = reader.readBits(src, nbBits - 1)
+        def small = reader.readBits(view, nbBits - 1)
         var count = small
         if small >= maxVal then (
-            def hiBit = reader.readBits(src, 1)
+            def hiBit = reader.readBits(view, 1)
             def full = small | (hiBit << (nbBits - 1))
             count = if full >= threshold then (full - maxVal) else (full)
         )

@@ -242,6 +242,19 @@ final class SliceMemberTypes {
                                             "other", Type.NULLABLE_ANY, false, false, true, false)),
                             Type.BOOL,
                             SLICE_READ_EFFECTS);
+            case "mismatch" ->
+                    new Type.Function(
+                            List.of(
+                                    new Type.Parameter(
+                                            "other",
+                                            slice,
+                                            false,
+                                            false,
+                                            true,
+                                            false,
+                                            Capability.CONST_BORROWED)),
+                            Type.INT,
+                            SLICE_SIZE_EFFECTS);
             case "hashCode" -> new Type.Function(List.of(), Type.INT, SLICE_READ_EFFECTS);
             case "toString" -> new Type.Function(List.of(), Type.STRING, SLICE_READ_EFFECTS);
             case "dot" -> {

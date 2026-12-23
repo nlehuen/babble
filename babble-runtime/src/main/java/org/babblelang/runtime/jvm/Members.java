@@ -61,6 +61,12 @@ public final class Members {
                     && !JavaClass.of(target.getClass()).isDeclared("at")) {
                 return JavaObject.member(target, "get");
             }
+            // BIP077-D6: synthetic xs.slice(start, end = xs.size()) on core list.
+            if ("slice".equals(name)
+                    && target instanceof java.util.List<?> list
+                    && !JavaClass.of(target.getClass()).isDeclared("slice")) {
+                return listSliceMethod(list);
+            }
             // As Java calls return them: not wrapped, but their methods are as callable.
             return JavaObject.member(target, name);
         }
@@ -92,10 +98,38 @@ public final class Members {
                         };
             }
         }
+        if ("toUnsignedLong".equals(name) && target instanceof Integer iv) {
+            long unsigned = Integer.toUnsignedLong(iv);
+            return (Callable)
+                    (rt, args, names, site) -> {
+                        if (args.length != 0) {
+                            throw new BabbleException(
+                                    "toUnsignedLong() takes 0 arguments, "
+                                            + args.length
+                                            + " given");
+                        }
+                        return unsigned;
+                    };
+        }
         if (isBoxedPrimitive(target) && JavaClass.of(target.getClass()).isDeclared(name)) {
             return JavaObject.member(target, name);
         }
         throw new BabbleException("Not a scope: " + targetText);
+    }
+
+    private static final String[] LIST_SLICE_PARAMS = {"start", "end"};
+
+    private static Callable listSliceMethod(java.util.List<?> list) {
+        return (rt, args, names, site) -> {
+            Arguments.Binder b = Arguments.binder(LIST_SLICE_PARAMS, args, names);
+            Object startObj = b.take(0);
+            if (startObj == Arguments.MISSING) throw b.missing(0);
+            Object endObj = b.take(1);
+            b.rejectLeftovers();
+            int start = ((Number) startObj).intValue();
+            int end = endObj == Arguments.MISSING ? list.size() : ((Number) endObj).intValue();
+            return CoreCollections.listSliceRange(list, start, end);
+        };
     }
 
     private static Callable collectionCopyMethod(Object target, int kind) {

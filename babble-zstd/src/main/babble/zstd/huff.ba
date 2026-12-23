@@ -125,14 +125,15 @@ export def readHuffTable = fn (src: array of byte, off: int, maxEnd: int): HuffR
     if off >= maxEnd then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated Huffman table header", off)
     )
-    def headerByte = int(src.get(off)) & 255
+    def view = src.slice(off, maxEnd)
+    def headerByte = view.getU8(0)
     def weights = array of int (256)
     var numWeights = 0
     var bytesRead = 0
 
     if headerByte < 128 then (
         def compSize = headerByte
-        if compSize == 0 or off + 1 + compSize > maxEnd then (
+        if compSize == 0 or 1 + compSize > view.size() then (
             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE Huffman weight header", off)
         )
         numWeights = fse.decodeHuffWeightsFse(src, off + 1, compSize, weights)
@@ -140,15 +141,13 @@ export def readHuffTable = fn (src: array of byte, off: int, maxEnd: int): HuffR
     ) else (
         numWeights = headerByte - 127
         def numBytes = (numWeights + 1) >>> 1
-        if off + 1 + numBytes > maxEnd then (
+        if 1 + numBytes > view.size() then (
             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated direct Huffman weight header", off)
         )
-        var i = 0
-        while i < numWeights do (
-            def b = int(src.get(off + 1 + (i >>> 1))) & 255
+        for i in 0..<numWeights do (
+            def b = view.getU8(1 + (i >>> 1))
             def w = if (i & 1) == 0 then (b >>> 4) else (b & 15)
-            weights.set(i, w)
-            i += 1
+            weights.at(i) = w
         )
         bytesRead = 1 + numBytes
     )
@@ -196,9 +195,10 @@ export def decode4Stream = fn (
     if compSize < 6 then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated 4-stream Huffman jump table", off)
     )
-    def s1 = common.readU16LE(src, off)
-    def s2 = common.readU16LE(src, off + 2)
-    def s3 = common.readU16LE(src, off + 4)
+    def jt = src.sliceLen(off, 6)
+    def s1 = jt.getU16LE(0)
+    def s2 = jt.getU16LE(2)
+    def s3 = jt.getU16LE(4)
     def s4 = compSize - 6 - s1 - s2 - s3
     if s1 <= 0 or s2 <= 0 or s3 <= 0 or s4 <= 0 then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid 4-stream Huffman jump table sizes", off)

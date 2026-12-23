@@ -10,15 +10,16 @@ def seq = import("seq.ba")
 # Throws TRUNCATED on 0-byte or incomplete headers, CORRUPTION on invalid headers.
 export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -1): common.FrameInfo -> (
     def actualLen = common.validateSlice(data.size(), offset, len, "data")
+    def view = data.sliceLen(offset, actualLen)
     if actualLen < 4 then (
         throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame magic", offset)
     )
-    def magic = common.readI32LE(data, offset)
+    def magic = view.getI32LE(0)
     if magic & common.SKIPPABLE_MAGIC_MASK == common.SKIPPABLE_MAGIC_BASE then (
         if actualLen < 8 then (
             throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated skippable frame header", offset)
         )
-        def skipSize = common.readU32LE(data, offset + 4)
+        def skipSize = view.getI32LE(4).toUnsignedLong()
         return common.FrameInfo(common.FrameKind.SKIPPABLE, skipSize, 0L, null, false, 0, 8)
     )
     if magic != common.ZSTD_MAGIC then (
@@ -27,7 +28,7 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
     if actualLen < 5 then (
         throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame header descriptor", offset + 4)
     )
-    def fhd = data.getU8(offset + 4)
+    def fhd = view.getU8(4)
     if fhd & 0x08 != 0 or fhd & 0x10 != 0 then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved or unused frame header bit is set", offset + 4)
     )
@@ -43,10 +44,10 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
         throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame header", offset)
     )
 
-    var p = offset + 5
+    var p = 5
     var windowSize = 0L
     if not singleSegment then (
-        def wd = data.getU8(p)
+        def wd = view.getU8(p)
         p += 1
         def exp = wd >>> 3
         def mant = wd & 0x07
@@ -56,25 +57,25 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
 
     var dictId = 0
     if dictIdBytes == 1 then (
-        dictId = data.getU8(p)
+        dictId = view.getU8(p)
         p += 1
     ) else if dictIdBytes == 2 then (
-        dictId = common.readU16LE(data, p)
+        dictId = view.getU16LE(p)
         p += 2
     ) else if dictIdBytes == 4 then (
-        dictId = common.readI32LE(data, p)
+        dictId = view.getI32LE(p)
         p += 4
     )
 
     var contentSize: long? = null
     if fcsBytes == 1 then (
-        contentSize = long(data.getU8(p))
+        contentSize = long(view.getU8(p))
     ) else if fcsBytes == 2 then (
-        contentSize = long(common.readU16LE(data, p)) + 256L
+        contentSize = long(view.getU16LE(p)) + 256L
     ) else if fcsBytes == 4 then (
-        contentSize = common.readU32LE(data, p)
+        contentSize = view.getI32LE(p).toUnsignedLong()
     ) else if fcsBytes == 8 then (
-        contentSize = common.readI64LE(data, p)
+        contentSize = view.getI64LE(p)
     )
 
     if singleSegment and contentSize != null then (

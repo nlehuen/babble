@@ -547,6 +547,7 @@ public final class ArraySupport {
             case "fill" -> new ArrayMethod(array, "fill", 6);
             case "copyOf" -> new ArrayMethod(array, "copyOf", 7);
             case "copyTo" -> new ArrayMethod(array, "copyTo", 8);
+            case "mismatch" -> new ArrayMethod(array, "mismatch", 9);
             default -> {
                 if (array instanceof byte[]) {
                     Integer byteKind = BYTE_ARRAY_OPS.get(name);
@@ -650,6 +651,13 @@ public final class ArraySupport {
                                     : ((Number) lenObj).intValue();
                     copyToAny(receiver, srcOff, dst, dstOff, len, rt);
                     yield null;
+                }
+                case 9 -> {
+                    Arguments.Binder b = Arguments.binder(EQUALS_PARAMS, args, names);
+                    Object other = b.take(0);
+                    if (other == Arguments.MISSING) throw b.missing(0);
+                    b.rejectLeftovers();
+                    yield mismatchAny(receiver, other);
                 }
                 case 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 -> {
                     Arguments.Binder b = Arguments.binder(OFF_PARAMS, args, names);
@@ -1079,6 +1087,91 @@ public final class ArraySupport {
                 dstOff,
                 len,
                 rt);
+    }
+
+    public static int mismatch(byte[] a, byte[] b) {
+        return Arrays.mismatch(a, b);
+    }
+
+    public static int mismatch(short[] a, short[] b) {
+        return Arrays.mismatch(a, b);
+    }
+
+    public static int mismatch(int[] a, int[] b) {
+        return Arrays.mismatch(a, b);
+    }
+
+    public static int mismatch(long[] a, long[] b) {
+        return Arrays.mismatch(a, b);
+    }
+
+    public static int mismatch(float[] a, float[] b) {
+        return Arrays.mismatch(a, b);
+    }
+
+    public static int mismatch(double[] a, double[] b) {
+        return Arrays.mismatch(a, b);
+    }
+
+    public static int mismatch(boolean[] a, boolean[] b) {
+        return Arrays.mismatch(a, b);
+    }
+
+    public static int mismatch(char[] a, char[] b) {
+        return Arrays.mismatch(a, b);
+    }
+
+    public static int mismatchAny(Object a, Object b) {
+        Object ra = Values.unwrap(a);
+        Object rb = Values.unwrap(b);
+        if (ra == rb) return -1;
+        if (ra instanceof byte[] aa && rb instanceof byte[] bb) return Arrays.mismatch(aa, bb);
+        if (ra instanceof short[] aa && rb instanceof short[] bb) return Arrays.mismatch(aa, bb);
+        if (ra instanceof int[] aa && rb instanceof int[] bb) return Arrays.mismatch(aa, bb);
+        if (ra instanceof long[] aa && rb instanceof long[] bb) return Arrays.mismatch(aa, bb);
+        if (ra instanceof float[] aa && rb instanceof float[] bb) return Arrays.mismatch(aa, bb);
+        if (ra instanceof double[] aa && rb instanceof double[] bb) return Arrays.mismatch(aa, bb);
+        if (ra instanceof boolean[] aa && rb instanceof boolean[] bb)
+            return Arrays.mismatch(aa, bb);
+        if (ra instanceof char[] aa && rb instanceof char[] bb) return Arrays.mismatch(aa, bb);
+        if (ra instanceof Float16[] aa && rb instanceof Float16[] bb) {
+            return mismatchHalfFloat(aa, 0, aa.length, bb, 0, bb.length);
+        }
+        if (ra instanceof BFloat16[] aa && rb instanceof BFloat16[] bb) {
+            return mismatchHalfFloat(aa, 0, aa.length, bb, 0, bb.length);
+        }
+        Object[] oa = (Object[]) ra;
+        Object[] ob = (Object[]) rb;
+        return mismatchObjectRange(oa, 0, oa.length, ob, 0, ob.length);
+    }
+
+    static int mismatchHalfFloat(Object[] a, int aOff, int aLen, Object[] b, int bOff, int bLen) {
+        int minLen = Math.min(aLen, bLen);
+        for (int i = 0; i < minLen; i++) {
+            float fa =
+                    a[aOff + i] instanceof Float16 h
+                            ? h.floatValue()
+                            : ((BFloat16) a[aOff + i]).floatValue();
+            float fb =
+                    b[bOff + i] instanceof Float16 h
+                            ? h.floatValue()
+                            : ((BFloat16) b[bOff + i]).floatValue();
+            if (Float.compare(fa, fb) != 0) {
+                return i;
+            }
+        }
+        return aLen != bLen ? minLen : -1;
+    }
+
+    static int mismatchObjectRange(Object[] a, int aOff, int aLen, Object[] b, int bOff, int bLen) {
+        int minLen = Math.min(aLen, bLen);
+        for (int i = 0; i < minLen; i++) {
+            if (!Operators.structuralEqual(
+                    Values.fromJava(a[aOff + i]), Values.fromJava(b[bOff + i]))) {
+                return i;
+            }
+        }
+        return aLen != bLen ? minLen : -1;
     }
 
     private static boolean canArrayCopyForward(

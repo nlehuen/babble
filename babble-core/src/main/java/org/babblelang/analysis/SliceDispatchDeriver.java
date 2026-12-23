@@ -48,6 +48,7 @@ final class SliceDispatchDeriver {
                     Map.entry("set", new FixedOp(LoweringTargets.SliceOpKind.SET, 2)),
                     Map.entry("toArray", new FixedOp(LoweringTargets.SliceOpKind.TO_ARRAY, 0)),
                     Map.entry("equals", new FixedOp(LoweringTargets.SliceOpKind.EQUALS, 1)),
+                    Map.entry("mismatch", new FixedOp(LoweringTargets.SliceOpKind.MISMATCH, 1)),
                     Map.entry("hashCode", new FixedOp(LoweringTargets.SliceOpKind.HASH_CODE, 0)),
                     Map.entry("toString", new FixedOp(LoweringTargets.SliceOpKind.TO_STRING, 0)));
 

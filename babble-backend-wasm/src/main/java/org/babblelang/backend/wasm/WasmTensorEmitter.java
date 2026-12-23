@@ -21,6 +21,7 @@ final class WasmTensorEmitter {
     private final WasmFuncEmitter fn;
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
+    private final org.babblelang.runtime.wasm.WasmArrayOpsGen arrOps;
     private final WasmTensorCoreGen core;
     private final WasmTensorViewGen views;
     private final WasmTensorOpsGen ops;
@@ -29,6 +30,7 @@ final class WasmTensorEmitter {
         this.fn = fn;
         this.ts = linker.types();
         this.rt = linker.runtime();
+        this.arrOps = linker.arrays();
         this.core = linker.tensorCore();
         this.views = linker.tensorViews();
         this.ops = linker.tensorOps();
@@ -258,6 +260,9 @@ final class WasmTensorEmitter {
                 emitTensor(op.target());
                 c.call(views.fnContiguous);
             }
+            case OP_TO_ARRAY -> emitTensorToArray(op, plan);
+            case OP_TO_LIST -> emitTensorToList(op);
+            case OP_COPY_TO -> emitTensorCopyTo(op, plan, line);
             case OP_REPEAT_INTERLEAVE -> {
                 emitTensor(op.target());
                 c.i32Const(plan.resolvedAxes()[0]);
@@ -919,6 +924,141 @@ final class WasmTensorEmitter {
             fn.emitBoxed(e);
         }
         c.arrayNewFixed(ts.anyArrType, exprs.size());
+    }
+
+    private static PrimitiveKind primitiveKindOfDtype(String dtypeName) {
+        if (dtypeName == null) {
+            return PrimitiveKind.FLOAT;
+        }
+        return switch (dtypeName) {
+            case "float" -> PrimitiveKind.FLOAT;
+            case "double" -> PrimitiveKind.DOUBLE;
+            case "float16" -> PrimitiveKind.FLOAT16;
+            case "bfloat16" -> PrimitiveKind.BFLOAT16;
+            case "byte" -> PrimitiveKind.BYTE;
+            case "short" -> PrimitiveKind.SHORT;
+            case "int" -> PrimitiveKind.INT;
+            case "long" -> PrimitiveKind.LONG;
+            case "bool" -> PrimitiveKind.BOOL;
+            default -> PrimitiveKind.FLOAT;
+        };
+    }
+
+    private void emitTensorToArray(HirExpr.TensorOp op, TensorCallPlan plan) {
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        WasmCodeBuilder c = ctx.code;
+        PrimitiveKind pk = primitiveKindOfDtype(plan.dtypeName());
+        int wt = arrOps.wrapperTypeFor(pk);
+        int bt = arrOps.backingArrTypeFor(pk);
+        int rawArr = ctx.newLocal("$ttaRaw", WasmValType.ref(bt));
+        emitTensor(op.target());
+        c.call(views.fnContiguous).structGet(ts.tensorType, 5).refCast(bt).localSet(rawArr);
+        c.globalGet(arrOps.primTypeDescGlobal(pk))
+                .refAsNonNull()
+                .i32Const(0)
+                .localGet(rawArr)
+                .structNew(wt);
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void emitTensorToList(HirExpr.TensorOp op) {
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int ct = ctx.newLocal("$ttlT", WasmValType.ref(ts.tensorType));
+        int dt = ctx.newLocal("$ttlDt", WasmValType.I32);
+        int data =
+                ctx.newLocal(
+                        "$ttlData", new WasmValType.Ref(WasmValType.HeapType.Abstract.ANY, false));
+        int sz = ctx.newLocal("$ttlSz", WasmValType.I32);
+        int cap = ctx.newLocal("$ttlCap", WasmValType.I32);
+        int arr = ctx.newLocal("$ttlArr", WasmValType.ref(ts.anyArrType));
+        int i = ctx.newLocal("$ttlI", WasmValType.I32);
+        emitTensor(op.target());
+        c.call(views.fnContiguous).localTee(ct);
+        c.structGet(ts.tensorType, 0).localSet(dt);
+        c.localGet(ct).structGet(ts.tensorType, 5).localSet(data);
+        c.localGet(ct).structGet(ts.tensorType, 1).call(core.fnTotalSize).localSet(sz);
+        c.localGet(sz)
+                .i32Const(4)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .if_(WasmValType.I32)
+                .i32Const(4)
+                .else_()
+                .localGet(sz)
+                .end()
+                .localSet(cap);
+        c.localGet(cap).arrayNewDefault(ts.anyArrType).localSet(arr);
+        c.i32Const(0).localSet(i);
+        c.block().loop();
+        c.localGet(i).localGet(sz).op(WasmInstr.SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(arr)
+                .localGet(i)
+                .localGet(dt)
+                .localGet(data)
+                .localGet(i)
+                .call(core.fnReadBoxed)
+                .arraySet(ts.anyArrType);
+        c.localGet(i).i32Const(1).op(WasmInstr.SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        c.localGet(arr).localGet(sz).refNull(ts.listType).i32Const(0).structNew(ts.listType);
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void emitTensorCopyTo(HirExpr.TensorOp op, TensorCallPlan plan, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        WasmCodeBuilder c = ctx.code;
+        PrimitiveKind pk = primitiveKindOfDtype(plan.dtypeName());
+        int wt = arrOps.wrapperTypeFor(pk);
+        int bt = arrOps.backingArrTypeFor(pk);
+        int tLoc = ctx.newLocal("$tctT", WasmValType.ref(ts.tensorType));
+        int ct = ctx.newLocal("$tctCt", WasmValType.ref(ts.tensorType));
+        int srcArr = ctx.newLocal("$tctSrc", WasmValType.ref(bt));
+        int dstArr = ctx.newLocal("$tctDst", WasmValType.ref(bt));
+        int dstOff = ctx.newLocal("$tctOff", WasmValType.I32);
+        int sz = ctx.newLocal("$tctSz", WasmValType.I32);
+        int dstLen = ctx.newLocal("$tctDstLen", WasmValType.I32);
+
+        emitTensor(op.target());
+        c.localSet(tLoc);
+        fn.emitBoxed(op.args().get(0));
+        c.refCast(wt)
+                .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
+                .refAsNonNull()
+                .localTee(dstArr)
+                .arrayLen()
+                .localSet(dstLen);
+        if (op.args().size() >= 2) {
+            fn.emitAs(op.args().get(1), PrimitiveKind.INT);
+            c.localSet(dstOff);
+        } else {
+            c.i32Const(0).localSet(dstOff);
+        }
+        c.localGet(tLoc).call(views.fnContiguous).localTee(ct);
+        c.structGet(ts.tensorType, 1).call(core.fnTotalSize).localSet(sz);
+        c.localGet(ct).structGet(ts.tensorType, 5).refCast(bt).localSet(srcArr);
+        c.localGet(dstOff)
+                .i32Const(0)
+                .op(WasmInstr.SimpleOp.I32_LT_S)
+                .localGet(dstOff)
+                .localGet(dstLen)
+                .localGet(sz)
+                .op(WasmInstr.SimpleOp.I32_SUB)
+                .op(WasmInstr.SimpleOp.I32_GT_S)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .if_();
+        rt.emitStringLit(
+                c, "java.lang.ArrayIndexOutOfBoundsException: Tensor.copyTo out of bounds");
+        c.i32Const(line).call(rt.fnThrowJavaRuntime).unreachable().end();
+        c.localGet(sz).i32Const(0).op(WasmInstr.SimpleOp.I32_GT_S).if_();
+        c.localGet(dstArr)
+                .localGet(dstOff)
+                .localGet(srcArr)
+                .i32Const(0)
+                .localGet(sz)
+                .arrayCopy(bt, bt);
+        c.end();
+        c.refNull(ts.anyType);
+        ctx.stackKind = PrimitiveKind.NONE;
     }
 
     private void unboxIfNeeded(PrimitiveKind kind, int line) {

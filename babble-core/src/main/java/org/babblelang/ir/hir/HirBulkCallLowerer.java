@@ -129,6 +129,25 @@ final class HirBulkCallLowerer {
                                 .withEffects(EffectSet.EMPTY));
             }
         }
+        if ("toUnsignedLong".equals(mName) && args.isEmpty()) {
+            Type base = Type.unrefined(sel.receiver().type());
+            if (base == Type.INT) {
+                int line = meta.line();
+                HirExpr recv = builder.lowerExpr(sel.receiver());
+                HirExpr asLong =
+                        new HirExpr.ProvenConvert(
+                                recv, PrimitiveKind.LONG, ExprMeta.of(line, PrimitiveKind.LONG));
+                return new HirExpr.Binary(
+                        HirExpr.BinaryOp.BIT_AND,
+                        asLong,
+                        new HirExpr.Const(0xFFFF_FFFFL, ExprMeta.of(line, PrimitiveKind.LONG)),
+                        sel.receiverText(),
+                        "4294967295",
+                        meta.withKind(PrimitiveKind.LONG)
+                                .withBounds(IntBounds.of(0L, 4294967295L))
+                                .withEffects(EffectSet.EMPTY));
+            }
+        }
         return null;
     }
 
@@ -168,12 +187,246 @@ final class HirBulkCallLowerer {
     }
 
     private static boolean hasJavaCopyMethod(Class<?> cls) {
+        return hasJavaMethod(cls, "copy", 0);
+    }
+
+    private static boolean hasJavaMethod(Class<?> cls, String name, int minArity) {
         for (java.lang.reflect.Method m : cls.getMethods()) {
-            if ("copy".equals(m.getName()) && m.getParameterCount() == 0) {
+            if (name.equals(m.getName()) && m.getParameterCount() >= minArity) {
                 return true;
             }
         }
         return false;
+    }
+
+    static HirExpr tryLowerListSlice(
+            HirBuilder builder,
+            HirCallLowerer.SelectorView sel,
+            List<TypedExpr.CallArg> args,
+            ExprMeta meta) {
+        if (sel == null
+                || sel.safeNull()
+                || !"slice".equals(sel.methodName())
+                || args.isEmpty()
+                || args.size() > 2) {
+            return null;
+        }
+        Type rt = sel.receiver().type();
+        if (!(rt instanceof Type.JavaInstance ji)
+                || !java.util.List.class.isAssignableFrom(ji.type())
+                || hasJavaMethod(ji.type(), "slice", 0)) {
+            return null;
+        }
+        TypedExpr[] bound = bindNamedArgs(args, new String[] {"start", "end"});
+        if (bound[0] == null) {
+            return null;
+        }
+        int line = meta.line();
+        ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT);
+        ExprMeta refMeta = ExprMeta.of(line, PrimitiveKind.NONE).withNonNull(true);
+
+        HirVar listVar = synthVar(builder, "$lsList", PrimitiveKind.NONE);
+        HirVar startVar = synthVar(builder, "$lsStart", PrimitiveKind.INT);
+        HirVar endVar = synthVar(builder, "$lsEnd", PrimitiveKind.INT);
+
+        HirExpr recvExpr = builder.lowerExpr(sel.receiver());
+        HirExpr startExpr = builder.lowerExpr(bound[0]);
+        HirExpr endExpr =
+                bound[1] != null
+                        ? builder.lowerExpr(bound[1])
+                        : new HirExpr.JavaMethodCall(
+                                new HirExpr.VarRead(listVar, refMeta),
+                                "$lsList",
+                                line,
+                                false,
+                                LIST_SIZE_TARGET,
+                                List.of(),
+                                intMeta);
+        HirExpr subList =
+                new HirExpr.JavaMethodCall(
+                        new HirExpr.VarRead(listVar, refMeta),
+                        "$lsList",
+                        line,
+                        false,
+                        LIST_SUBLIST_TARGET,
+                        List.of(
+                                new HirExpr.VarRead(startVar, intMeta),
+                                new HirExpr.VarRead(endVar, intMeta)),
+                        refMeta);
+        HirExpr copyCall =
+                new HirExpr.CoreCollectionCall(
+                        "list", List.of(new HirCallArg("from", subList, false)), meta);
+
+        return new HirExpr.Block(
+                List.of(
+                        defVar(listVar, recvExpr, refMeta),
+                        defVar(startVar, startExpr, intMeta),
+                        defVar(endVar, endExpr, intMeta),
+                        copyCall),
+                false,
+                NO_NAMES,
+                List.of(listVar, startVar, endVar),
+                -1,
+                meta);
+    }
+
+    static HirExpr lowerListFilled(
+            HirBuilder builder, List<TypedExpr.CallArg> args, ExprMeta meta) {
+        int line = meta.line();
+        ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT);
+        ExprMeta refMeta = ExprMeta.of(line, PrimitiveKind.NONE);
+        ExprMeta listMeta = refMeta.withNonNull(true);
+
+        HirExpr lenExpr = builder.lowerExpr(args.get(0).expr());
+        HirExpr valExpr = builder.lowerExpr(args.get(1).expr());
+
+        HirVar lenVar = synthVar(builder, "$lLen", PrimitiveKind.INT);
+        HirVar valVar = synthVar(builder, "$lVal", valExpr.meta().kind());
+        HirVar outVar = synthVar(builder, "$lOut", PrimitiveKind.NONE);
+        HirVar idxVar = synthVar(builder, "$lI", PrimitiveKind.INT);
+
+        HirExpr newList =
+                new HirExpr.CoreCollectionCall(
+                        "list",
+                        List.of(
+                                new HirCallArg(
+                                        "capacity", new HirExpr.VarRead(lenVar, intMeta), false)),
+                        listMeta);
+        HirExpr addCall =
+                new HirExpr.JavaMethodCall(
+                        new HirExpr.VarRead(outVar, listMeta),
+                        "$lOut",
+                        line,
+                        false,
+                        LIST_ADD_TARGET,
+                        List.of(new HirExpr.VarRead(valVar, valExpr.meta())),
+                        ExprMeta.of(line, PrimitiveKind.BOOL));
+        HirExpr.CountedRangeLoop cr =
+                new HirExpr.CountedRangeLoop(
+                        new HirExpr.Const(0, intMeta),
+                        new HirExpr.VarRead(lenVar, intMeta),
+                        null,
+                        false,
+                        false,
+                        PrimitiveKind.INT);
+        LoweringTargets.ForLoopTarget forTarget =
+                new LoweringTargets.ForLoopTarget(
+                        LoweringTargets.ForKind.COUNTED_RANGE,
+                        null,
+                        PrimitiveKind.INT,
+                        null,
+                        -1,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null);
+        HirExpr loop =
+                new HirExpr.For(
+                        null,
+                        forTarget,
+                        idxVar,
+                        List.of(idxVar),
+                        List.of(addCall),
+                        -1,
+                        null,
+                        cr,
+                        refMeta);
+
+        return new HirExpr.Block(
+                List.of(
+                        defVar(lenVar, lenExpr, intMeta),
+                        defVar(valVar, valExpr, valExpr.meta()),
+                        defVar(outVar, newList, listMeta),
+                        loop,
+                        new HirExpr.VarRead(
+                                outVar, meta.withKind(PrimitiveKind.NONE).withNonNull(true))),
+                false,
+                NO_NAMES,
+                List.of(lenVar, valVar, outVar),
+                -1,
+                meta);
+    }
+
+    static HirExpr lowerListTabulate(
+            HirBuilder builder, List<TypedExpr.CallArg> args, CallSite site, ExprMeta meta) {
+        int line = meta.line();
+        ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT);
+        ExprMeta refMeta = ExprMeta.of(line, PrimitiveKind.NONE);
+        ExprMeta listMeta = refMeta.withNonNull(true);
+
+        HirExpr lenExpr = builder.lowerExpr(args.get(0).expr());
+        TypedExpr fnTyped = args.get(1).expr();
+        HirExpr fnExpr = builder.lowerExpr(fnTyped);
+
+        HirVar lenVar = synthVar(builder, "$lLen", PrimitiveKind.INT);
+        HirVar fnVar = synthVar(builder, "$lFn", PrimitiveKind.NONE);
+        HirVar outVar = synthVar(builder, "$lOut", PrimitiveKind.NONE);
+        HirVar idxVar = synthVar(builder, "$lI", PrimitiveKind.INT);
+
+        HirExpr newList =
+                new HirExpr.CoreCollectionCall(
+                        "list",
+                        List.of(
+                                new HirCallArg(
+                                        "capacity", new HirExpr.VarRead(lenVar, intMeta), false)),
+                        listMeta);
+        HirExpr elemCall =
+                buildInitFnCall(builder, fnTyped, fnVar, idxVar, PrimitiveKind.NONE, line, site);
+        HirExpr addCall =
+                new HirExpr.JavaMethodCall(
+                        new HirExpr.VarRead(outVar, listMeta),
+                        "$lOut",
+                        line,
+                        false,
+                        LIST_ADD_TARGET,
+                        List.of(elemCall),
+                        ExprMeta.of(line, PrimitiveKind.BOOL));
+        HirExpr.CountedRangeLoop cr =
+                new HirExpr.CountedRangeLoop(
+                        new HirExpr.Const(0, intMeta),
+                        new HirExpr.VarRead(lenVar, intMeta),
+                        null,
+                        false,
+                        false,
+                        PrimitiveKind.INT);
+        LoweringTargets.ForLoopTarget forTarget =
+                new LoweringTargets.ForLoopTarget(
+                        LoweringTargets.ForKind.COUNTED_RANGE,
+                        null,
+                        PrimitiveKind.INT,
+                        null,
+                        -1,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null);
+        HirExpr loop =
+                new HirExpr.For(
+                        null,
+                        forTarget,
+                        idxVar,
+                        List.of(idxVar),
+                        List.of(addCall),
+                        -1,
+                        null,
+                        cr,
+                        refMeta);
+
+        return new HirExpr.Block(
+                List.of(
+                        defVar(lenVar, lenExpr, intMeta),
+                        defVar(fnVar, fnExpr, refMeta),
+                        defVar(outVar, newList, listMeta),
+                        loop,
+                        new HirExpr.VarRead(
+                                outVar, meta.withKind(PrimitiveKind.NONE).withNonNull(true))),
+                false,
+                NO_NAMES,
+                List.of(lenVar, fnVar, outVar),
+                -1,
+                meta);
     }
 
     static HirExpr lowerArraySizeFn(
@@ -831,6 +1084,12 @@ final class HirBulkCallLowerer {
             resolveListMethod("get", int.class);
     private static final LoweringTargets.JavaCallTarget LIST_SET_TARGET =
             resolveListMethod("set", int.class, Object.class);
+    private static final LoweringTargets.JavaCallTarget LIST_SIZE_TARGET =
+            resolveListMethod("size");
+    private static final LoweringTargets.JavaCallTarget LIST_ADD_TARGET =
+            resolveListMethod("add", Object.class);
+    private static final LoweringTargets.JavaCallTarget LIST_SUBLIST_TARGET =
+            resolveListMethod("subList", int.class, int.class);
 
     private static LoweringTargets.JavaCallTarget resolveListMethod(
             String name, Class<?>... params) {

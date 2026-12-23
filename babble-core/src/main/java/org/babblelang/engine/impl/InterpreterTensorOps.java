@@ -194,6 +194,13 @@ final class InterpreterTensorOps {
             }
             case OP_ITEM -> ((Tensor) recv).item();
             case OP_CONTIGUOUS -> ((Tensor) recv).contiguous();
+            case OP_TO_ARRAY -> ((Tensor) recv).toArray();
+            case OP_TO_LIST -> ((Tensor) recv).toList();
+            case OP_COPY_TO -> {
+                int dstOff = args.length >= 2 ? ((Number) args[1]).intValue() : 0;
+                ((Tensor) recv).copyTo(args[0], dstOff);
+                yield null;
+            }
             case OP_REPEAT_INTERLEAVE ->
                     ((Tensor) recv)
                             .repeatInterleave(

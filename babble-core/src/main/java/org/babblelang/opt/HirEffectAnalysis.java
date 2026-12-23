@@ -436,7 +436,7 @@ public final class HirEffectAnalysis {
                                                 ? IrEffect.AliasClass.SHARED
                                                 : aliasOf(op.args().get(0)),
                                         false);
-                        case COPY_OF, COPY_OF_STRICT, EQUALS, HASH_CODE, TO_STRING ->
+                        case COPY_OF, COPY_OF_STRICT, EQUALS, MISMATCH, HASH_CODE, TO_STRING ->
                                 IrEffect.IMPURE_THROW;
                     };
             case HirExpr.SliceOp op ->
@@ -495,6 +495,7 @@ public final class HirEffectAnalysis {
                                 CHUNKS_SLICE,
                                 TO_ARRAY,
                                 EQUALS,
+                                MISMATCH,
                                 HASH_CODE,
                                 TO_STRING ->
                                 IrEffect.IMPURE_THROW;
@@ -555,7 +556,12 @@ public final class HirEffectAnalysis {
                             (!hasCheck && isSafeStaticMetaDim(to.plan()))
                                     ? IrEffect.PURE_NOTHROW
                                     : IrEffect.PURE_MAY_THROW;
-                    case BUILDER_SET, BUILDER_FILL, BUILDER_BUILD, OP_WITH_DIMS, FACTORY_RAND ->
+                    case BUILDER_SET,
+                            BUILDER_FILL,
+                            BUILDER_BUILD,
+                            OP_COPY_TO,
+                            OP_WITH_DIMS,
+                            FACTORY_RAND ->
                             IrEffect.IMPURE_THROW;
                     default ->
                             to.reuseFirstUnique() ? IrEffect.IMPURE_THROW : IrEffect.PURE_MAY_THROW;
