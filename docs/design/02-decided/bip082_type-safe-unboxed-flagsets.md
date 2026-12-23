@@ -20,7 +20,7 @@ Babble `enum`s (`BIP056`) provide sound nominal single-choice values, but real s
 - [`examples/doom/doom_wasm.ba`](../../../examples/doom/doom_wasm.ba): launch configuration bitmask (`1=startImmediately`, `2=godMode`, `4=allWeapons`, `8=noMonsters`).
 - [`examples/doom/play/save.ba`](../../../examples/doom/play/save.ba): serialized actor state flags (`1=alive`, `2=removed`, `4=solid`, `8=shootable`).
 
-Using raw `int` constants loses all static type safety—`(ld.flags & t.KEY_RED_CARD) != 0` compiles silently—while `set of LineFlag` allocates a hash set on the heap, which is unacceptable in 35 Hz inner loops and binary codecs (`examples/doom`, `babble-zstd`, `std/io`).
+Using raw `int` constants loses all static type safety—`(ld.flags & t.KEY_RED_CARD) != 0` compiles silently—while `set of LineFlag` allocates a hash set on the heap, which is unacceptable in 35 Hz inner loops and binary codecs (`examples/doom`, `babble-zstd`, `std/io`). Conversely, arbitrary integer membership tables with `> 64` non-enum values (such as the 141 linedef special numbers tested in `examples/doom/play/specials.ba`) belong in `std/collections.BitSet` (paired with `BitSet.of(...)` in [BIP083](bip083_stdlib-ergonomics-and-dogfood-lifting.md)) rather than `flagset of E`.
 
 ---
 
@@ -110,4 +110,4 @@ def lineFlags = (flagset of LineFlag).fromBitsTruncating(data.getU16LE(p + 4))
 
 - **`BIP082-P1` — Front end & typing:** Contextual `flagset` in `Babble.g4`/`babblebabble`/Lean 4, `Type.FlagSet(Type.Instance enumType)`, `<= 64` constant & single-bit power-of-two validation, `ModalKindTable` deeply immutable (`Send & Sync`), `flagset(...)` type inference, `BIP038` `in`/`not in`, bitwise/compound ops, `fromBits`/`fromBitsTruncating`, and `TypedModuleSummary`.
 - **`BIP082-P2` — Lowering & optimizer:** Unboxed `int`/`long` lowering in `Interpreter`, `HirBuilder`/JVM, WebAssembly 3.0, and `babblebabble`, zero-allocation `for e in fs` bit-scan lowering (dense & sparse), constant folding, `BIP047` `size()` bounds, and `.batest.md` positive + `BIP032` soundness suites.
-- **`BIP082-P3` — Dogfood:** Migrate `examples/doom` (`LineFlag`, `KeyFlag`, `Player.weapons: flagset of WeaponKind`, launch flags), `babble-zstd`, and `std/io` open flags to `flagset of E`, and verify the full 11-engine CI gate (`BIP067`).
+- **`BIP082-P3` — Dogfood:** Migrate `examples/doom` (`LineFlag`, `KeyFlag`, `Player.weapons: flagset of WeaponKind`, launch & save actor flags), `babble-zstd` (RFC 8878 frame-header descriptor flags), and `std/io` open flags to `flagset of E` (keeping `> 64`-entry integer membership sets like Doom's 141 line specials on `std/collections.BitSet`), and verify the full 11-engine CI gate (`BIP067`).
