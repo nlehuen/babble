@@ -122,6 +122,12 @@ export def mouseDelta = fn io (dx: int, dy: int, buttons: int): int -> (
     0
 )
 
+export def clearInput = fn io (): int -> (
+    if activeGame == null then (return -1)
+    activeGame!.clearInput()
+    0
+)
+
 export def setResolution = fn io (width: int, height: int): int -> (
     launchCfg.width = if width >= 640 then (640) else (320)
     launchCfg.height = if launchCfg.width == 640 then (400) else (200)
@@ -156,6 +162,10 @@ export def getPlayerHealth = fn io (): int -> (
 
 export def getPlayerArmor = fn io (): int -> (
     activeGame?.player?.armor otherwise 0
+)
+
+export def getCurrentEpisode = fn io (): int -> (
+    activeGame?.currentEpisode otherwise launchCfg.episode
 )
 
 export def getCurrentMap = fn io (): int -> (

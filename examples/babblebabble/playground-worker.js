@@ -152,6 +152,7 @@ async function startDoomSession({ id, doomMjsUrl, doomWasmBytes, wadBytes, wadNa
       state.cachedDoomLoader = await import(doomMjsUrl);
       state.cachedDoomMjsUrl = doomMjsUrl;
     }
+    if (state.doomRunId !== id) return;
     const wadU8 = wadBytes instanceof Uint8Array ? wadBytes : new Uint8Array(wadBytes);
     let inst = null;
     inst = await state.cachedDoomLoader.instantiateBabble(doomWasmBytes, {
@@ -161,6 +162,7 @@ async function startDoomSession({ id, doomMjsUrl, doomWasmBytes, wadBytes, wadNa
             return u8ToWasmBytes(inst.exports, wadU8);
           },
           presentFrame(pixArr, palArr, w, h) {
+            if (state.doomRunId !== id) return;
             const ex = inst.exports;
             const pal = wasmBytesToU8(ex, palArr);
             const palU32 = state.doomPalU32;
@@ -185,28 +187,23 @@ async function startDoomSession({ id, doomMjsUrl, doomWasmBytes, wadBytes, wadNa
             for (; i < count; i++) {
               dst[i] = palU32[get1(pixArr, i) & 0xff];
             }
-            self.postMessage(
-              { id: state.doomRunId, type: 'doom_frame', width: w, height: h, rgba },
-              [rgba.buffer],
-            );
+            self.postMessage({ id, type: 'doom_frame', width: w, height: h, rgba }, [rgba.buffer]);
           },
           uploadSfx(sfxId, sampleRate, pcmArr) {
+            if (state.doomRunId !== id) return;
             const pcm = wasmBytesToU8(inst.exports, pcmArr);
-            self.postMessage(
-              { id: state.doomRunId, type: 'doom_sfx_upload', sfxId, sampleRate, pcm },
-              [pcm.buffer],
-            );
+            self.postMessage({ id, type: 'doom_sfx_upload', sfxId, sampleRate, pcm }, [pcm.buffer]);
           },
           playSfx(sfxId, volume, pan) {
-            self.postMessage({ id: state.doomRunId, type: 'doom_sfx_play', sfxId, volume, pan });
+            if (state.doomRunId !== id) return;
+            self.postMessage({ id, type: 'doom_sfx_play', sfxId, volume, pan });
           },
           saveSlot(slot, _label, payloadArr) {
+            if (state.doomRunId !== id) return 0;
             const bytes = wasmBytesToU8(inst.exports, payloadArr);
             state.doomSaves.set(slot, bytes);
             const copy = new Uint8Array(bytes);
-            self.postMessage({ id: state.doomRunId, type: 'doom_save', slot, bytes: copy }, [
-              copy.buffer,
-            ]);
+            self.postMessage({ id, type: 'doom_save', slot, bytes: copy }, [copy.buffer]);
             return 1;
           },
           loadSlot(slot) {
@@ -217,6 +214,7 @@ async function startDoomSession({ id, doomMjsUrl, doomWasmBytes, wadBytes, wadNa
         },
       },
     });
+    if (state.doomRunId !== id) return;
     if (typeof inst.exports._babble_run === 'function') {
       const st = inst.exports._babble_run();
       if (st !== 0) {
@@ -251,24 +249,50 @@ async function startDoomSession({ id, doomMjsUrl, doomWasmBytes, wadBytes, wadNa
     if (lumps <= 0) {
       throw new Error('doom.wasm rejected WAD file: ' + state.doomWadName);
     }
+    if (state.doomRunId !== id) return;
     state.doomInstance = inst;
     state.doomLastTime = performance.now();
+    const ep =
+      typeof inst.exports.getCurrentEpisode === 'function' ? inst.exports.getCurrentEpisode() : 1;
+    let lastEp = ep;
+    let lastMap = inst.exports.getCurrentMap();
     self.postMessage({
       id,
       type: 'doom_started',
       width: inst.exports.getWidth(),
       height: inst.exports.getHeight(),
-      map: inst.exports.getCurrentMap(),
+      episode: ep,
+      map: lastMap,
       lumps,
       wadName: state.doomWadName,
     });
     state.doomTimer = setInterval(() => {
       if (!state.doomInstance || state.doomRunId !== id) return;
       const now = performance.now();
-      const dt = Math.min(100, Math.max(0, Math.round(now - state.doomLastTime)));
-      state.doomLastTime = now;
+      const rawDt = Math.min(100, Math.max(0, now - state.doomLastTime));
+      const dt = Math.floor(rawDt);
+      state.doomLastTime = now - (rawDt - dt);
       try {
         state.doomInstance.exports.tick(dt);
+        const curEp =
+          typeof state.doomInstance.exports.getCurrentEpisode === 'function'
+            ? state.doomInstance.exports.getCurrentEpisode()
+            : 1;
+        const curMap = state.doomInstance.exports.getCurrentMap();
+        if (curEp !== lastEp || curMap !== lastMap) {
+          lastEp = curEp;
+          lastMap = curMap;
+          self.postMessage({
+            id,
+            type: 'doom_started',
+            width: state.doomInstance.exports.getWidth(),
+            height: state.doomInstance.exports.getHeight(),
+            episode: curEp,
+            map: curMap,
+            lumps,
+            wadName: state.doomWadName,
+          });
+        }
       } catch (err) {
         stopDoom();
         self.postMessage({
@@ -344,6 +368,16 @@ function init() {
     if (msg.type === 'doom_mouse') {
       if (state.doomInstance && state.doomRunId === msg.id) {
         state.doomInstance.exports.mouseDelta(msg.dx | 0, msg.dy | 0, msg.buttons | 0);
+      }
+      return;
+    }
+    if (msg.type === 'doom_clear_input') {
+      if (
+        state.doomInstance &&
+        state.doomRunId === msg.id &&
+        typeof state.doomInstance.exports.clearInput === 'function'
+      ) {
+        state.doomInstance.exports.clearInput();
       }
       return;
     }
