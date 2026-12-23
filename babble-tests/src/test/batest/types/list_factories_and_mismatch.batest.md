@@ -421,6 +421,20 @@ def mc = array.of('a', 'b').mismatch
 assert(mf(array.of(1.0f, 3.0f)) == 1 and mz(array.of(true, true)) == 1 and mc(array.of('a', 'c')) == 1)
 ```
 
+## Bound array.copyTo with default and explicit ranges including zero length
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+# skip wasm: not portable: bound core method value
+def src = array.of(10, 20, 30)
+def dst = array of int (5)
+def cp = src.copyTo
+cp(dst)
+cp(dst, 3, 1, 2)
+cp(dst, 0, 0, 0)
+assert(dst.at(0) == 10 and dst.at(2) == 30 and dst.at(3) == 20 and dst.at(4) == 30)
+```
+
 ## list(len, init:) and list(len, fn) with target-type hints and unannotated lambda
 
 ```babble
