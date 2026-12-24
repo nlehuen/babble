@@ -441,6 +441,7 @@ final class HirTensorLifter {
                                 && isClassNothrow(graph, r)
                                 && (p.scalarOnLeft()
                                         || p.scalarOnRight()
+                                        || "static".equals(p.accumDtypeName())
                                         || isStaticPositiveShape(dims));
                 return ENode.tensor(bop, TensorInfo.elementwise(dtype, dims, customBc, nt), l, r);
             }
@@ -596,7 +597,13 @@ final class HirTensorLifter {
                         child);
             }
             case VIEW_BROADCAST -> {
-                if (to.target() == null || !isStaticPositiveShape(dims)) return null;
+                boolean staticPos = isStaticPositiveShape(dims);
+                boolean staticSym =
+                        !staticPos
+                                && dims != null
+                                && "static".equals(p.accumDtypeName())
+                                && allSimplePureShapeArgs(to.dims());
+                if (to.target() == null || (!staticPos && !staticSym)) return null;
                 int child =
                         liftExpr(
                                 to.target(),
@@ -610,13 +617,15 @@ final class HirTensorLifter {
                                 nextOpaque);
                 TensorInfo cInfo = firstInfo(graph, child);
                 boolean compat =
-                        cInfo != null
-                                && isStaticPositiveShape(cInfo.dims())
-                                && isBroadcastCompatible(cInfo.dims(), dims);
+                        staticSym
+                                || (cInfo != null
+                                        && isStaticPositiveShape(cInfo.dims())
+                                        && isBroadcastCompatible(cInfo.dims(), dims));
                 boolean nt = isClassNothrow(graph, child) && compat;
+                Object extra = staticSym ? ("sym:" + (nextOpaque[0]++)) : null;
                 return ENode.tensor(
                         ENode.Op.TENSOR_BROADCAST,
-                        TensorInfo.view(dtype, dims, List.of(), nt, false, null),
+                        TensorInfo.view(dtype, dims, List.of(), nt, false, extra),
                         child);
             }
             case VIEW_FLATTEN -> {
@@ -979,7 +988,13 @@ final class HirTensorLifter {
             case VIEW_RESHAPE -> isStaticPositiveShape(extractStaticDims(p.targetShape()));
             case VIEW_UNSQUEEZE, VIEW_SQUEEZE ->
                     p.resolvedAxes() != null && p.resolvedAxes().length == 1;
-            case VIEW_BROADCAST -> isStaticPositiveShape(extractStaticDims(p.targetShape()));
+            case VIEW_BROADCAST -> {
+                List<Integer> d = extractStaticDims(p.targetShape());
+                yield isStaticPositiveShape(d)
+                        || (d != null
+                                && "static".equals(p.accumDtypeName())
+                                && allSimplePureShapeArgs(to.dims()));
+            }
             case VIEW_FLATTEN -> p.resolvedAxes() != null && p.resolvedAxes().length == 2;
             case OP_CONTIGUOUS -> true;
             case VIEW_SLICE ->
@@ -1076,5 +1091,53 @@ final class HirTensorLifter {
 
     private boolean isPureNothrowIntervening(HirExpr expr) {
         return HirTensorInfoInference.isPureNothrowTensorExpr(expr, module);
+    }
+
+    private static boolean allSimplePureShapeArgs(List<HirExpr> args) {
+        if (args == null) {
+            return true;
+        }
+        for (HirExpr a : args) {
+            if (!isSimplePureShapeArg(a)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isSimplePureShapeArg(HirExpr expr) {
+        if (expr instanceof HirExpr.Const) {
+            return true;
+        }
+        if (expr instanceof HirExpr.VarRead vr) {
+            return !vr.var().mayBeUndefined() || vr.var().definitelyDefined();
+        }
+        if (expr instanceof HirExpr.TensorOp to
+                && to.plan() != null
+                && to.plan().kind() == OpKind.META_DIM) {
+            return to.target() != null
+                    && isSimplePureShapeArg(to.target())
+                    && allSimplePureShapeArgs(to.args());
+        }
+        if (expr instanceof HirExpr.ThisRef) {
+            return true;
+        }
+        if (expr instanceof HirExpr.ThisFieldGet fr) {
+            return fr.immutableField()
+                    && fr.definitelyDefined()
+                    && fr.receiver() != null
+                    && isSimplePureShapeArg(fr.receiver());
+        }
+        if (expr instanceof HirExpr.Unary u) {
+            return isSimplePureShapeArg(u.operand());
+        }
+        if (expr instanceof HirExpr.Binary b) {
+            return switch (b.op()) {
+                case ADD, SUB, MUL ->
+                        isSimplePureShapeArg(b.left()) && isSimplePureShapeArg(b.right());
+                default -> false;
+            };
+        }
+        return false;
     }
 }

@@ -313,6 +313,7 @@ public final class DimAlgebra {
             case DimExpr.Div d -> containsVar(d.left(), target) || containsVar(d.right(), target);
             case DimExpr.Const ignored -> false;
             case DimExpr.Dyn ignored -> false;
+            case DimExpr.Path ignored -> false;
         };
     }
 
@@ -331,6 +332,29 @@ public final class DimAlgebra {
                     return Integer.compare(
                             System.identityHashCode(var.owner()),
                             System.identityHashCode(va.var.owner()));
+                }
+                return -1;
+            }
+        }
+
+        record PathAtom(DimExpr.Path path, String sortKey) implements Atom {
+            @Override
+            public int compareTo(Atom o) {
+                if (o instanceof VarAtom) {
+                    return 1;
+                }
+                if (o instanceof PathAtom pa) {
+                    int cmp = sortKey.compareTo(pa.sortKey);
+                    if (cmp != 0) {
+                        return cmp;
+                    }
+                    if (path.root() instanceof TensorShape.DimRoot.Local l1
+                            && pa.path.root() instanceof TensorShape.DimRoot.Local l2) {
+                        return Integer.compare(
+                                System.identityHashCode(l1.symbol()),
+                                System.identityHashCode(l2.symbol()));
+                    }
+                    return 0;
                 }
                 return -1;
             }
@@ -609,6 +633,7 @@ public final class DimAlgebra {
                 DimExpr base =
                         switch (e.getKey()) {
                             case Atom.VarAtom va -> new DimExpr.Var(va.var());
+                            case Atom.PathAtom pa -> pa.path();
                             case Atom.DivAtom da ->
                                     new DimExpr.Div(da.num().toDimExpr(), da.den().toDimExpr());
                         };
@@ -647,11 +672,24 @@ public final class DimAlgebra {
         }
     }
 
+    private static String pathSortKey(DimExpr.Path p) {
+        String rootKey =
+                switch (p.root()) {
+                    case TensorShape.DimRoot.Local l -> "L:" + l.name();
+                    case TensorShape.DimRoot.Param pr -> "P:" + pr.index();
+                    case TensorShape.DimRoot.This th -> "T:" + th.typeId();
+                    case TensorShape.DimRoot.ModuleDef md ->
+                            "M:" + md.moduleKey() + ":" + md.name();
+                };
+        return p.fields().isEmpty() ? rootKey : rootKey + "." + String.join(".", p.fields());
+    }
+
     private static Poly normalize(DimExpr expr) {
         return switch (expr) {
             case DimExpr.Const c -> Poly.constant(c.value());
             case DimExpr.Var v ->
                     Poly.atom(new Atom.VarAtom(v.var(), v.var().name() + "#" + v.var().index()));
+            case DimExpr.Path p -> Poly.atom(new Atom.PathAtom(p, pathSortKey(p)));
             case DimExpr.Add a -> normalize(a.left()).add(normalize(a.right()));
             case DimExpr.Sub s -> normalize(s.left()).sub(normalize(s.right()));
             case DimExpr.Mul m -> normalize(m.left()).mul(normalize(m.right()));
@@ -667,22 +705,23 @@ public final class DimAlgebra {
             DimExpr a, DimExpr b, Poly pa, Poly pb, List<DimConstraint> constraints) {
         EGraph eg = new EGraph();
         Map<Type.TypeVar, String> varSyms = new HashMap<>();
-        int idA = intern(eg, a, varSyms);
-        int idB = intern(eg, b, varSyms);
-        int idPa = intern(eg, pa.toDimExpr(), varSyms);
-        int idPb = intern(eg, pb.toDimExpr(), varSyms);
+        Map<DimExpr.Path, String> pathSyms = new HashMap<>();
+        int idA = intern(eg, a, varSyms, pathSyms);
+        int idB = intern(eg, b, varSyms, pathSyms);
+        int idPa = intern(eg, pa.toDimExpr(), varSyms, pathSyms);
+        int idPb = intern(eg, pb.toDimExpr(), varSyms, pathSyms);
         eg.union(idA, idPa);
         eg.union(idB, idPb);
         for (DimConstraint c : constraints) {
             if (c.left().hasDyn() || c.right().hasDyn()) {
                 continue;
             }
-            int l = intern(eg, c.left(), varSyms);
-            int r = intern(eg, c.right(), varSyms);
+            int l = intern(eg, c.left(), varSyms, pathSyms);
+            int r = intern(eg, c.right(), varSyms, pathSyms);
             eg.union(l, r);
             try {
-                int lp = intern(eg, normalize(c.left()).toDimExpr(), varSyms);
-                int rp = intern(eg, normalize(c.right()).toDimExpr(), varSyms);
+                int lp = intern(eg, normalize(c.left()).toDimExpr(), varSyms, pathSyms);
+                int rp = intern(eg, normalize(c.right()).toDimExpr(), varSyms, pathSyms);
                 eg.union(l, lp);
                 eg.union(r, rp);
                 eg.union(lp, rp);
@@ -694,7 +733,11 @@ public final class DimAlgebra {
         return eg.areEquivalent(idA, idB);
     }
 
-    private static int intern(EGraph eg, DimExpr expr, Map<Type.TypeVar, String> varSyms) {
+    private static int intern(
+            EGraph eg,
+            DimExpr expr,
+            Map<Type.TypeVar, String> varSyms,
+            Map<DimExpr.Path, String> pathSyms) {
         return switch (expr) {
             case DimExpr.Const c -> eg.add(ENode.constVal(c.value(), PrimitiveKind.LONG));
             case DimExpr.Var v -> {
@@ -703,34 +746,40 @@ public final class DimAlgebra {
                                 v.var(), k -> "dim$" + varSyms.size() + "$" + k.name());
                 yield eg.add(ENode.opaque(sym, PrimitiveKind.LONG));
             }
+            case DimExpr.Path p -> {
+                String sym =
+                        pathSyms.computeIfAbsent(
+                                p, k -> "pdim$" + pathSyms.size() + "$" + k.format());
+                yield eg.add(ENode.opaque(sym, PrimitiveKind.LONG));
+            }
             case DimExpr.Add a ->
                     eg.add(
                             ENode.binary(
                                     ENode.Op.ADD,
                                     PrimitiveKind.LONG,
-                                    intern(eg, a.left(), varSyms),
-                                    intern(eg, a.right(), varSyms)));
+                                    intern(eg, a.left(), varSyms, pathSyms),
+                                    intern(eg, a.right(), varSyms, pathSyms)));
             case DimExpr.Sub s ->
                     eg.add(
                             ENode.binary(
                                     ENode.Op.SUB,
                                     PrimitiveKind.LONG,
-                                    intern(eg, s.left(), varSyms),
-                                    intern(eg, s.right(), varSyms)));
+                                    intern(eg, s.left(), varSyms, pathSyms),
+                                    intern(eg, s.right(), varSyms, pathSyms)));
             case DimExpr.Mul m ->
                     eg.add(
                             ENode.binary(
                                     ENode.Op.MUL,
                                     PrimitiveKind.LONG,
-                                    intern(eg, m.left(), varSyms),
-                                    intern(eg, m.right(), varSyms)));
+                                    intern(eg, m.left(), varSyms, pathSyms),
+                                    intern(eg, m.right(), varSyms, pathSyms)));
             case DimExpr.Div d ->
                     eg.add(
                             ENode.binary(
                                     ENode.Op.FLOOR_DIV,
                                     PrimitiveKind.LONG,
-                                    intern(eg, d.left(), varSyms),
-                                    intern(eg, d.right(), varSyms)));
+                                    intern(eg, d.left(), varSyms, pathSyms),
+                                    intern(eg, d.right(), varSyms, pathSyms)));
             case DimExpr.Dyn ignored -> eg.add(ENode.opaque("dyn$", PrimitiveKind.LONG));
         };
     }

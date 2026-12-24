@@ -109,7 +109,86 @@ public record TensorShape(List<ShapeItem> items) {
         }
     }
 
-    /** Symbolic, constant, dynamic, or algebraic dimension expression ({@code BIP033-D3}). */
+    /**
+     * AST-free root of a path-dependent dimension expression ({@code BIP079-D1}, {@code
+     * BIP079-D4}).
+     */
+    public sealed interface DimRoot {
+        /** Immutable local {@code def} binding or constructor parameter. */
+        record Local(Type.SymbolId symbol, String name) implements DimRoot {
+            public Local {
+                Objects.requireNonNull(symbol, "symbol");
+                Objects.requireNonNull(name, "name");
+            }
+
+            @Override
+            public String format() {
+                return name;
+            }
+        }
+
+        /**
+         * Positional parameter of a dependent function type ({@code BIP079-D4}): alpha-equivalent
+         * by parameter index so {@code fn (a: M): T(a.D)} equals {@code fn (b: M): T(b.D)}.
+         */
+        record Param(int index, String name) implements DimRoot {
+            public Param {
+                if (index < 0) {
+                    throw new IllegalArgumentException("Negative param index: " + index);
+                }
+                name = name != null ? name : ("$" + index);
+            }
+
+            @Override
+            public boolean equals(Object o) {
+                return this == o || (o instanceof Param p && index == p.index);
+            }
+
+            @Override
+            public int hashCode() {
+                return Integer.hashCode(index);
+            }
+
+            @Override
+            public String format() {
+                return name;
+            }
+        }
+
+        /**
+         * Enclosing {@code this} receiver of a {@code record}, {@code class}, or {@code interface}.
+         */
+        record This(String typeId) implements DimRoot {
+            public This {
+                Objects.requireNonNull(typeId, "typeId");
+            }
+
+            @Override
+            public String format() {
+                return "this";
+            }
+        }
+
+        /** Top-level or module-exported immutable {@code def}. */
+        record ModuleDef(String moduleKey, String name) implements DimRoot {
+            public ModuleDef {
+                Objects.requireNonNull(moduleKey, "moduleKey");
+                Objects.requireNonNull(name, "name");
+            }
+
+            @Override
+            public String format() {
+                return name;
+            }
+        }
+
+        String format();
+    }
+
+    /**
+     * Symbolic, constant, dynamic, path-dependent, or algebraic dimension expression ({@code
+     * BIP033-D3}, {@code BIP079}).
+     */
     public sealed interface DimExpr {
 
         record Const(long value) implements DimExpr {
@@ -132,6 +211,50 @@ public record TensorShape(List<ShapeItem> items) {
             @Override
             public String format() {
                 return var.name();
+            }
+
+            @Override
+            public String toString() {
+                return format();
+            }
+        }
+
+        /**
+         * Path-dependent dimension expression rooted at a statically stable immutable {@code def},
+         * parameter, {@code this}, or module {@code def} ({@code BIP079-D1}, {@code BIP079-D4}).
+         */
+        record Path(DimRoot root, List<String> fields) implements DimExpr {
+            public Path {
+                Objects.requireNonNull(root, "root");
+                fields = fields == null || fields.isEmpty() ? List.of() : List.copyOf(fields);
+            }
+
+            public Path append(String field) {
+                List<String> next = new ArrayList<>(fields.size() + 1);
+                next.addAll(fields);
+                next.add(field);
+                return new Path(root, next);
+            }
+
+            public Path appendAll(List<String> extra) {
+                if (extra == null || extra.isEmpty()) {
+                    return this;
+                }
+                List<String> next = new ArrayList<>(fields.size() + extra.size());
+                next.addAll(fields);
+                next.addAll(extra);
+                return new Path(root, next);
+            }
+
+            @Override
+            public String format() {
+                if (fields.isEmpty()) {
+                    return root.format();
+                }
+                if (root instanceof DimRoot.This) {
+                    return String.join(".", fields);
+                }
+                return root.format() + "." + String.join(".", fields);
             }
 
             @Override
@@ -242,6 +365,7 @@ public record TensorShape(List<ShapeItem> items) {
                 case Dyn ignored -> true;
                 case Const ignored -> false;
                 case Var ignored -> false;
+                case Path ignored -> false;
                 case Add a -> a.left().hasDyn() || a.right().hasDyn();
                 case Sub s -> s.left().hasDyn() || s.right().hasDyn();
                 case Mul m -> m.left().hasDyn() || m.right().hasDyn();
@@ -270,41 +394,72 @@ public record TensorShape(List<ShapeItem> items) {
                 }
                 case Const ignored -> {}
                 case Dyn ignored -> {}
+                case Path ignored -> {}
             }
+        }
+
+        default void collectPaths(Set<Path> out) {
+            switch (this) {
+                case Path p -> out.add(p);
+                case Add a -> {
+                    a.left().collectPaths(out);
+                    a.right().collectPaths(out);
+                }
+                case Sub s -> {
+                    s.left().collectPaths(out);
+                    s.right().collectPaths(out);
+                }
+                case Mul m -> {
+                    m.left().collectPaths(out);
+                    m.right().collectPaths(out);
+                }
+                case Div d -> {
+                    d.left().collectPaths(out);
+                    d.right().collectPaths(out);
+                }
+                case Const ignored -> {}
+                case Var ignored -> {}
+                case Dyn ignored -> {}
+            }
+        }
+
+        default DimExpr mapLeaf(java.util.function.UnaryOperator<DimExpr> mapper) {
+            return switch (this) {
+                case Add a -> {
+                    DimExpr nl = a.left().mapLeaf(mapper);
+                    DimExpr nr = a.right().mapLeaf(mapper);
+                    yield (nl == a.left() && nr == a.right()) ? a : new Add(nl, nr);
+                }
+                case Sub s -> {
+                    DimExpr nl = s.left().mapLeaf(mapper);
+                    DimExpr nr = s.right().mapLeaf(mapper);
+                    yield (nl == s.left() && nr == s.right()) ? s : new Sub(nl, nr);
+                }
+                case Mul m -> {
+                    DimExpr nl = m.left().mapLeaf(mapper);
+                    DimExpr nr = m.right().mapLeaf(mapper);
+                    yield (nl == m.left() && nr == m.right()) ? m : new Mul(nl, nr);
+                }
+                case Div d -> {
+                    DimExpr nl = d.left().mapLeaf(mapper);
+                    DimExpr nr = d.right().mapLeaf(mapper);
+                    yield (nl == d.left() && nr == d.right()) ? d : new Div(nl, nr);
+                }
+                default -> {
+                    DimExpr m = mapper.apply(this);
+                    yield m != null ? m : this;
+                }
+            };
         }
 
         default DimExpr substitute(Map<Type.TypeVar, Type> env) {
             if (env == null || env.isEmpty()) {
                 return this;
             }
-            return switch (this) {
-                case Const c -> c;
-                case Dyn d -> d;
-                case Var v -> {
-                    Type bound = env.get(v.var());
-                    yield bound instanceof Type.DimArg da ? da.dim() : v;
-                }
-                case Add a -> {
-                    DimExpr nl = a.left().substitute(env);
-                    DimExpr nr = a.right().substitute(env);
-                    yield (nl == a.left() && nr == a.right()) ? a : new Add(nl, nr);
-                }
-                case Sub s -> {
-                    DimExpr nl = s.left().substitute(env);
-                    DimExpr nr = s.right().substitute(env);
-                    yield (nl == s.left() && nr == s.right()) ? s : new Sub(nl, nr);
-                }
-                case Mul m -> {
-                    DimExpr nl = m.left().substitute(env);
-                    DimExpr nr = m.right().substitute(env);
-                    yield (nl == m.left() && nr == m.right()) ? m : new Mul(nl, nr);
-                }
-                case Div d -> {
-                    DimExpr nl = d.left().substitute(env);
-                    DimExpr nr = d.right().substitute(env);
-                    yield (nl == d.left() && nr == d.right()) ? d : new Div(nl, nr);
-                }
-            };
+            return mapLeaf(leaf ->
+                    leaf instanceof Var v && env.get(v.var()) instanceof Type.DimArg da
+                            ? da.dim()
+                            : leaf);
         }
     }
 

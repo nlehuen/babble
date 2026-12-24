@@ -305,7 +305,37 @@ final class TypeCheckDiagnostics {
         } else if (tree instanceof BabbleParser.BlockContext block
                 && (block.getParent() instanceof BabbleParser.ClassExpressionContext
                         || block.getParent() instanceof BabbleParser.InterfaceExpressionContext)) {
-            checker.stmt(block);
+            ParserRuleContext parent = (ParserRuleContext) block.getParent();
+            TypeNode tn = checker.pass.typeNodes.get(parent);
+            if (tn != null) {
+                if (parent instanceof BabbleParser.ClassExpressionContext cls
+                        && cls.whereClause() != null) {
+                    DependentRecordChecker.resolveWhereConstraints(
+                            checker, tn.descriptor, cls.whereClause(), checker.scopeOf(cls));
+                } else if (parent instanceof BabbleParser.InterfaceExpressionContext iface
+                        && iface.whereClause() != null) {
+                    DependentRecordChecker.resolveWhereConstraints(
+                            checker, tn.descriptor, iface.whereClause(), checker.scopeOf(iface));
+                }
+            }
+            List<org.babblelang.analysis.model.TensorShape.DimConstraint> typeCons =
+                    tn != null
+                            ? PathDimResolver.collectAllDescriptorConstraints(tn.descriptor)
+                            : List.of();
+            if (!typeCons.isEmpty()) {
+                checker.dimConstraintStack.push(typeCons);
+            }
+            try {
+                checker.stmt(block);
+                for (int i = 0; i < tree.getChildCount(); i++) {
+                    walk(tree.getChild(i));
+                }
+            } finally {
+                if (!typeCons.isEmpty()) {
+                    checker.dimConstraintStack.pop();
+                }
+            }
+            return;
         } else if (tree instanceof BabbleParser.ExpressionContext
                 || tree instanceof BabbleParser.BlockContext) {
             checker.synth((ParserRuleContext) tree);
@@ -428,6 +458,7 @@ final class TypeCheckDiagnostics {
                     && !"slice".equals(simpleName)
                     && !"tuple".equals(simpleName)
                     && !"tensor".equals(simpleName)
+                    && !DimRefinementAlgebra.isPureDimRefinement(simple)
                     && !checker.annotator.resolvesToArrayAlias(simple, checker.scopeOf(ctx))) {
                 warn(
                         "Cannot test erased type arguments with 'is': use 'is " + simpleName + "'",
@@ -482,6 +513,13 @@ final class TypeCheckDiagnostics {
                     .setIsBuiltin(ctx, ScopeAnalysis.simpleTypeNameText(singleSimple));
         }
         checker.pass.analysis.lowering().setCheckedType(ctx, LoweringAnalyzer.descriptor(target));
+        Type targetBase = Type.withoutNull(target);
+        if (targetBase instanceof Type.Instance inst && !inst.dimRefinements().isEmpty()) {
+            checker.pass.analysis.lowering().setDimRefinements(ctx, inst.dimRefinements());
+        } else if (targetBase instanceof Type.Tensor ten
+                && PathDimTransforms.shapeHasPath(ten.shape())) {
+            checker.pass.analysis.lowering().setTensorCheckShape(ctx, ten.shape());
+        }
         checker.walk.isTargetTypes.put(ctx, target);
         return target;
     }
@@ -649,6 +687,12 @@ final class TypeCheckDiagnostics {
         Set<BindingId> typeRefs = new HashSet<>();
         for (BabbleParser.DefExpressionContext def : checker.annotator.referencedTypeDefs()) {
             BindingId bid = checker.walk.declBindings.get(def);
+            if (bid != null) {
+                typeRefs.add(bid);
+            }
+        }
+        for (ParserRuleContext dimDecl : checker.pathDims.referencedDimDecls()) {
+            BindingId bid = checker.walk.declBindings.get(dimDecl);
             if (bid != null) {
                 typeRefs.add(bid);
             }

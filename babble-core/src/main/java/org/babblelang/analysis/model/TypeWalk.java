@@ -65,7 +65,17 @@ final class TypeWalk {
                 yield false;
             }
             case Type.Overloaded ov -> anyMatchList(ov.alternatives(), predicate);
-            case Type.Instance inst -> anyMatchList(inst.typeArguments(), predicate);
+            case Type.Instance inst -> {
+                if (anyMatchList(inst.typeArguments(), predicate)) {
+                    yield true;
+                }
+                for (DimExpr d : inst.dimRefinements().values()) {
+                    if (anyMatchDim(d, predicate)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
             case Type.JavaInstance ji -> anyMatchList(ji.typeArguments(), predicate);
             case Type.CoreCollection cc -> anyMatchList(cc.typeArguments(), predicate);
             case Type.JavaMethod jm -> anyMatchList(jm.typeArguments(), predicate);
@@ -229,8 +239,11 @@ final class TypeWalk {
             }
             case Type.Instance inst -> {
                 List<Type> mapped = mapList(inst.typeArguments(), mapper);
-                yield mapped != inst.typeArguments()
-                        ? new Type.Instance(inst.descriptor(), mapped, inst.typeArgCapabilities())
+                java.util.Map<String, DimExpr> mappedRefs =
+                        mapDimRefinements(inst.dimRefinements(), mapper);
+                yield (mapped != inst.typeArguments() || mappedRefs != inst.dimRefinements())
+                        ? new Type.Instance(
+                                inst.descriptor(), mapped, inst.typeArgCapabilities(), mappedRefs)
                         : inst;
             }
             case Type.JavaInstance ji -> {
@@ -316,6 +329,7 @@ final class TypeWalk {
         return switch (dim) {
             case DimExpr.Const c -> c;
             case DimExpr.Dyn d -> d;
+            case DimExpr.Path p -> p;
             case DimExpr.Var v -> {
                 Type mapped = mapper.apply(v.var());
                 if (mapped instanceof Type.DimArg da) {
@@ -361,6 +375,55 @@ final class TypeWalk {
                     DimExpr nr = mapDim(c.right(), mapper);
                     return (nl == c.left() && nr == c.right()) ? c : new DimConstraint(nl, nr);
                 });
+    }
+
+    private static java.util.Map<String, DimExpr> mapDimRefinements(
+            java.util.Map<String, DimExpr> refs, UnaryOperator<Type> mapper) {
+        if (refs == null || refs.isEmpty()) {
+            return refs;
+        }
+        java.util.Map<String, DimExpr> out = null;
+        for (java.util.Map.Entry<String, DimExpr> e : refs.entrySet()) {
+            DimExpr nd = mapDim(e.getValue(), mapper);
+            if (out != null) {
+                out.put(e.getKey(), nd);
+            } else if (nd != e.getValue()) {
+                out = new java.util.LinkedHashMap<>();
+                for (java.util.Map.Entry<String, DimExpr> prev : refs.entrySet()) {
+                    if (prev.getKey().equals(e.getKey())) {
+                        break;
+                    }
+                    out.put(prev.getKey(), prev.getValue());
+                }
+                out.put(e.getKey(), nd);
+            }
+        }
+        return out != null ? out : refs;
+    }
+
+    static String formatInstance(Type.Instance inst) {
+        StringBuilder sb = new StringBuilder(inst.descriptor().name).append(" of (");
+        boolean first = true;
+        for (int i = 0; i < inst.typeArguments().size(); i++) {
+            if (!first) {
+                sb.append(", ");
+            }
+            first = false;
+            Capability cap = inst.typeArgCapability(i);
+            if (cap != Capability.CONST_SHARED) {
+                sb.append(cap.surfacePrefixStored());
+            }
+            sb.append(inst.typeArguments().get(i));
+        }
+        for (java.util.Map.Entry<String, DimExpr> e : inst.dimRefinements().entrySet()) {
+            if (!first) {
+                sb.append(", ");
+            }
+            first = false;
+            sb.append(e.getKey()).append(" = ").append(e.getValue().format());
+        }
+        sb.append(')');
+        return sb.toString();
     }
 
     private static List<Type> mapList(List<Type> src, UnaryOperator<Type> mapper) {

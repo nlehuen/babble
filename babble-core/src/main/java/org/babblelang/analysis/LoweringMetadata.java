@@ -63,6 +63,16 @@ public final class LoweringMetadata {
     private final Map<String, LoweringTargets.WasmImportSpec> wasmImports = new LinkedHashMap<>();
     private final Map<ParserRuleContext, org.babblelang.analysis.model.TensorCallPlan> tensorPlans =
             new IdentityHashMap<>();
+    private final Map<
+                    BabbleParser.CallContext,
+                    List<org.babblelang.analysis.model.TensorShape.DimConstraint>>
+            ctorWhereChecks = new IdentityHashMap<>();
+    private final Map<
+                    ParserRuleContext,
+                    Map<String, org.babblelang.analysis.model.TensorShape.DimExpr>>
+            dimRefinements = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, org.babblelang.analysis.model.TensorShape>
+            tensorCheckShapes = new IdentityHashMap<>();
     private final Set<ParserRuleContext> listInitFnCalls =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -194,6 +204,49 @@ public final class LoweringMetadata {
 
     void setCheckedType(ParserRuleContext ctx, String descriptor) {
         checkedTypes.put(ctx, descriptor);
+    }
+
+    void setCtorWhereChecks(
+            BabbleParser.CallContext ctx,
+            List<org.babblelang.analysis.model.TensorShape.DimConstraint> checks) {
+        if (checks == null || checks.isEmpty()) {
+            ctorWhereChecks.remove(ctx);
+        } else {
+            ctorWhereChecks.put(ctx, checks);
+        }
+    }
+
+    public List<org.babblelang.analysis.model.TensorShape.DimConstraint> ctorWhereChecks(
+            BabbleParser.CallContext ctx) {
+        return ctorWhereChecks.getOrDefault(ctx, List.of());
+    }
+
+    void setDimRefinements(
+            ParserRuleContext ctx,
+            Map<String, org.babblelang.analysis.model.TensorShape.DimExpr> refs) {
+        if (refs == null || refs.isEmpty()) {
+            dimRefinements.remove(ctx);
+        } else {
+            dimRefinements.put(ctx, refs);
+        }
+    }
+
+    public Map<String, org.babblelang.analysis.model.TensorShape.DimExpr> dimRefinements(
+            ParserRuleContext ctx) {
+        return dimRefinements.getOrDefault(ctx, Map.of());
+    }
+
+    void setTensorCheckShape(
+            ParserRuleContext ctx, org.babblelang.analysis.model.TensorShape shape) {
+        if (shape == null) {
+            tensorCheckShapes.remove(ctx);
+        } else {
+            tensorCheckShapes.put(ctx, shape);
+        }
+    }
+
+    public org.babblelang.analysis.model.TensorShape tensorCheckShape(ParserRuleContext ctx) {
+        return tensorCheckShapes.get(ctx);
     }
 
     /**

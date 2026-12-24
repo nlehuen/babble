@@ -135,7 +135,7 @@ final class TensorMethodTyping {
                                 false,
                                 false,
                                 false));
-                yield Type.INT;
+                yield Type.NONNEG_INT;
             }
             // Explicit-of shape/dtype methods
             case "relabel" -> {
@@ -196,13 +196,18 @@ final class TensorMethodTyping {
                             ctx);
                     yield Type.ERROR;
                 }
+                boolean staticBroadcastOk =
+                        t.shape().isFixedRank()
+                                && target.isFixedRank()
+                                && !t.shape().hasDyn()
+                                && !target.hasDyn();
                 checker.walk.tensorPlans.put(
                         ctx,
                         new TensorCallPlan(
                                 OpKind.VIEW_BROADCAST,
                                 null,
                                 dt,
-                                null,
+                                staticBroadcastOk ? "static" : null,
                                 target,
                                 null,
                                 null,

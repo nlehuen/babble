@@ -1,21 +1,24 @@
 package org.babblelang.analysis;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.Type;
 
 /**
- * Persistent lexical occurrence-typing environment ({@code BIP010} §4.4, {@code BIP077-D2}): wraps
- * an immutable map of narrowed types for local declarations and immutable {@code def} field chains
- * ({@link PathKey}), with algebraic {@link Refinement} combinators and explicit {@link #evict},
- * {@link #evictAll}, and {@link #enterCallable} barriers.
+ * Persistent lexical occurrence-typing environment ({@code BIP010} §4.4, {@code BIP077-D2}, {@code
+ * BIP079-D6}): wraps an immutable map of narrowed types for local declarations and immutable {@code
+ * def} field chains ({@link PathKey}) plus flow-sensitive dimension equality constraints, with
+ * algebraic {@link Refinement} combinators and explicit {@link #evict}, {@link #evictAll}, and
+ * {@link #enterCallable} barriers.
  */
 final class TypeEnv {
-    static final TypeEnv EMPTY = new TypeEnv(Collections.emptyMap());
+    static final TypeEnv EMPTY = new TypeEnv(Collections.emptyMap(), List.of());
 
     /**
      * Occurrence-typing key: either a bare local declaration ({@code fields} empty) or an immutable
@@ -48,19 +51,43 @@ final class TypeEnv {
         }
     }
 
-    record Refinement(Map<PathKey, Type> whenTrue, Map<PathKey, Type> whenFalse) {
-        static final Refinement EMPTY = new Refinement(Map.of(), Map.of());
+    record Refinement(
+            Map<PathKey, Type> whenTrue,
+            Map<PathKey, Type> whenFalse,
+            List<DimConstraint> whenTrueDims,
+            List<DimConstraint> whenFalseDims) {
+        static final Refinement EMPTY = new Refinement(Map.of(), Map.of(), List.of(), List.of());
+
+        Refinement(Map<PathKey, Type> whenTrue, Map<PathKey, Type> whenFalse) {
+            this(whenTrue, whenFalse, List.of(), List.of());
+        }
+
+        Refinement withDims(List<DimConstraint> trueDims, List<DimConstraint> falseDims) {
+            return new Refinement(
+                    whenTrue,
+                    whenFalse,
+                    concat(whenTrueDims, trueDims),
+                    concat(whenFalseDims, falseDims));
+        }
 
         Refinement invert() {
-            return new Refinement(whenFalse, whenTrue);
+            return new Refinement(whenFalse, whenTrue, whenFalseDims, whenTrueDims);
         }
 
         Refinement and(Refinement other, java.util.function.BinaryOperator<Type> combiner) {
-            return new Refinement(merge(whenTrue, other.whenTrue, combiner), Map.of());
+            return new Refinement(
+                    merge(whenTrue, other.whenTrue, combiner),
+                    Map.of(),
+                    concat(whenTrueDims, other.whenTrueDims),
+                    List.of());
         }
 
         Refinement or(Refinement other, java.util.function.BinaryOperator<Type> combiner) {
-            return new Refinement(Map.of(), merge(whenFalse, other.whenFalse, combiner));
+            return new Refinement(
+                    Map.of(),
+                    merge(whenFalse, other.whenFalse, combiner),
+                    List.of(),
+                    concat(whenFalseDims, other.whenFalseDims));
         }
 
         Refinement without(Set<ParserRuleContext> excluded) {
@@ -74,7 +101,20 @@ final class TypeEnv {
             if (nextTrue == whenTrue && nextFalse == whenFalse) {
                 return this;
             }
-            return new Refinement(nextTrue, nextFalse);
+            return new Refinement(nextTrue, nextFalse, whenTrueDims, whenFalseDims);
+        }
+
+        private static List<DimConstraint> concat(List<DimConstraint> a, List<DimConstraint> b) {
+            if (a == null || a.isEmpty()) {
+                return b == null || b.isEmpty() ? List.of() : b;
+            }
+            if (b == null || b.isEmpty()) {
+                return a;
+            }
+            List<DimConstraint> out = new ArrayList<>(a.size() + b.size());
+            out.addAll(a);
+            out.addAll(b);
+            return Collections.unmodifiableList(out);
         }
 
         private static Map<PathKey, Type> strip(
@@ -116,13 +156,19 @@ final class TypeEnv {
     }
 
     private final Map<PathKey, Type> narrowings;
+    private final List<DimConstraint> dimConstraints;
 
-    private TypeEnv(Map<PathKey, Type> narrowings) {
+    private TypeEnv(Map<PathKey, Type> narrowings, List<DimConstraint> dimConstraints) {
         this.narrowings = narrowings;
+        this.dimConstraints = dimConstraints;
     }
 
     boolean isEmpty() {
-        return narrowings.isEmpty();
+        return narrowings.isEmpty() && dimConstraints.isEmpty();
+    }
+
+    List<DimConstraint> dimConstraints() {
+        return dimConstraints;
     }
 
     Type lookup(ParserRuleContext declaration) {
@@ -134,12 +180,29 @@ final class TypeEnv {
     }
 
     TypeEnv apply(Map<PathKey, Type> refinements) {
-        if (refinements == null || refinements.isEmpty()) {
+        return apply(refinements, List.of());
+    }
+
+    TypeEnv apply(Map<PathKey, Type> refinements, List<DimConstraint> addedDims) {
+        boolean hasTypes = refinements != null && !refinements.isEmpty();
+        boolean hasDims = addedDims != null && !addedDims.isEmpty();
+        if (!hasTypes && !hasDims) {
             return this;
         }
-        Map<PathKey, Type> next = new HashMap<>(narrowings);
-        next.putAll(refinements);
-        return new TypeEnv(Collections.unmodifiableMap(next));
+        Map<PathKey, Type> nextTypes = narrowings;
+        if (hasTypes) {
+            Map<PathKey, Type> copy = new HashMap<>(narrowings);
+            copy.putAll(refinements);
+            nextTypes = Collections.unmodifiableMap(copy);
+        }
+        List<DimConstraint> nextDims = dimConstraints;
+        if (hasDims) {
+            List<DimConstraint> copy = new ArrayList<>(dimConstraints.size() + addedDims.size());
+            copy.addAll(dimConstraints);
+            copy.addAll(addedDims);
+            nextDims = Collections.unmodifiableList(copy);
+        }
+        return new TypeEnv(nextTypes, nextDims);
     }
 
     TypeEnv evict(ParserRuleContext declaration) {
@@ -160,7 +223,9 @@ final class TypeEnv {
         if (!changed) {
             return this;
         }
-        return next.isEmpty() ? EMPTY : new TypeEnv(Collections.unmodifiableMap(next));
+        return next.isEmpty() && dimConstraints.isEmpty()
+                ? EMPTY
+                : new TypeEnv(Collections.unmodifiableMap(next), dimConstraints);
     }
 
     TypeEnv evictAll(Set<ParserRuleContext> declarations) {
@@ -181,7 +246,9 @@ final class TypeEnv {
         if (!changed) {
             return this;
         }
-        return next.isEmpty() ? EMPTY : new TypeEnv(Collections.unmodifiableMap(next));
+        return next.isEmpty() && dimConstraints.isEmpty()
+                ? EMPTY
+                : new TypeEnv(Collections.unmodifiableMap(next), dimConstraints);
     }
 
     TypeEnv enterCallable() {
@@ -202,7 +269,9 @@ final class TypeEnv {
         if (!changed) {
             return this;
         }
-        return next.isEmpty() ? EMPTY : new TypeEnv(Collections.unmodifiableMap(next));
+        return next.isEmpty() && dimConstraints.isEmpty()
+                ? EMPTY
+                : new TypeEnv(Collections.unmodifiableMap(next), dimConstraints);
     }
 
     /**
@@ -212,7 +281,9 @@ final class TypeEnv {
     static TypeEnv joinBranches(
             TypeEnv base, TypeEnv branchA, TypeEnv branchB, TypeAlgebra algebra) {
         if (base.narrowings.isEmpty()) {
-            return EMPTY;
+            return base.dimConstraints.isEmpty()
+                    ? EMPTY
+                    : new TypeEnv(Map.of(), base.dimConstraints);
         }
         Map<PathKey, Type> joined = null;
         for (Map.Entry<PathKey, Type> entry : base.narrowings.entrySet()) {
@@ -234,6 +305,8 @@ final class TypeEnv {
         if (joined == null) {
             return base;
         }
-        return joined.isEmpty() ? EMPTY : new TypeEnv(Collections.unmodifiableMap(joined));
+        return joined.isEmpty() && base.dimConstraints.isEmpty()
+                ? EMPTY
+                : new TypeEnv(Collections.unmodifiableMap(joined), base.dimConstraints);
     }
 }

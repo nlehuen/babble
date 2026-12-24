@@ -164,6 +164,7 @@ export def classifyBuiltinType = fn (name: string): int -> (
         "set" or "sortedset" or "map" or "sortedmap" or "entry" or "tuple" or "range" or
         "exception" or "array" then (BK_OTHER_BUILTIN)
         case "byte" then (BK_BYTE)
+        case "dim" then (BK_OTHER_BUILTIN)
         case "double" then (BK_DOUBLE)
         case "float" then (BK_FLOAT)
         case "float16" then (BK_FLOAT16)
@@ -196,6 +197,14 @@ export def EffectPrefixAst = record (
 # Layer 2 scalar bounds (BIP047-I7): sorted disjoint closed intervals [lo0, hi0, lo1, hi1, ...].
 export def ScalarBoundsAst = record (intervals: list of long)
 
+# Path-dependent dimension expressions and constraints (BIP079).
+export def DimExprAst = interface ()
+export def DimConstAst = record (value: int) implements DimExprAst
+export def DimPathAst = record (root: string, fields: list of string) implements DimExprAst
+export def DimBinAst = record (op: string, left: DimExprAst, right: DimExprAst) implements DimExprAst
+export def DimConstraintAst = record (left: DimExprAst, right: DimExprAst, text: string)
+export def DimRefinementAst = record (field: string, dim: DimExprAst)
+
 export def SimpleTypeAst = record (
     name: string,
     typeArgs: list of TypeAst,
@@ -203,7 +212,8 @@ export def SimpleTypeAst = record (
     span: Span,
     hasTypeArgs: bool = false,
     bounds: ScalarBoundsAst? = null,
-    builtinKind: int = -1
+    builtinKind: int = -1,
+    dimRefinements: list of DimRefinementAst = list()
 ) implements TypeAst
 
 export def simpleBuiltinKind = fn (t: SimpleTypeAst): int -> (
@@ -449,14 +459,16 @@ export def ClassExpr = record (
     implementsList: list of TypeAst,
     body: BlockExpr,
     staticBody: BlockExpr?,
-    span: Span
+    span: Span,
+    whereConstraints: list of DimConstraintAst = list()
 ) implements Expr
 
 export def InterfaceExpr = record (
     extendsList: list of TypeAst,
     body: BlockExpr,
     staticBody: BlockExpr?,
-    span: Span
+    span: Span,
+    whereConstraints: list of DimConstraintAst = list()
 ) implements Expr
 
 export def EnumExpr = record (

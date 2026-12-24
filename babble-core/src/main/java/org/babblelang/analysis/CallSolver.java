@@ -190,6 +190,7 @@ final class CallSolver {
             return overloads.overloadedCall(overloaded, arguments, ctx, expected);
         }
         if (callee instanceof Type.Function function) {
+            function = checker.pathDims.instantiateDependentFunction(function, arguments, ctx);
             List<? extends ParserRuleContext> decls = checker.parameterDecls(function);
             // Under BIP053 §4.3.2, every const-borrowed parameter enables read-only covariance
             // (TypeVariance + Capability.view) regardless of return type.

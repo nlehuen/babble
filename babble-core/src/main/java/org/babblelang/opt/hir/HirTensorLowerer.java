@@ -662,6 +662,10 @@ final class HirTensorLowerer {
             case TENSOR_BROADCAST -> {
                 HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
                 if (x == null || info.dims() == null) yield null;
+                if (!HirTensorInfoInference.isStaticPositiveShape(info.dims())) {
+                    if (orig == null) yield null;
+                    yield new HirExpr.TensorOp(orig.plan(), x, orig.dims(), List.of(), false, meta);
+                }
                 TensorShape sh = shapeFromInfo(info, orig);
                 TensorCallPlan plan =
                         new TensorCallPlan(

@@ -605,6 +605,26 @@ public final class DiagnosticHints {
         if (containsAny(message, "Value members are read-only", "Cannot assign final field")) {
             return DiagnosticCode.E0213;
         }
+        if (startsWithAny(
+                message,
+                "Path-dependent dimension ",
+                "Dimension path ",
+                "Cannot use 'this' in dimension",
+                "Cannot select dimension field ",
+                "No such dimension field ",
+                "No such field for dim refinement ",
+                "Duplicate dim refinement ",
+                "Dim refinement ",
+                "Positional type arguments must come before named dim refinements")) {
+            return DiagnosticCode.E0244;
+        }
+        if (startsWithAny(
+                message,
+                "Dependent argument ",
+                "Forward or cyclic dependent parameter reference:",
+                "Local dimension cannot escape inside invariant type:")) {
+            return DiagnosticCode.E0245;
+        }
         if (message.contains("mut")) {
             return DiagnosticCode.E0303;
         }

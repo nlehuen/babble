@@ -156,7 +156,22 @@ final class Narrowing {
                     }
                 }
             }
-            return StaticScalarBounds.extractComparisonRefinement(checker, opCtx);
+            TypeEnv.Refinement scalarRef =
+                    StaticScalarBounds.extractComparisonRefinement(checker, opCtx);
+            org.babblelang.analysis.model.TensorShape.DimExpr lDim =
+                    checker.pathDims.exprToDimExpr(opCtx.left);
+            org.babblelang.analysis.model.TensorShape.DimExpr rDim =
+                    checker.pathDims.exprToDimExpr(opCtx.right);
+            if (lDim != null && rDim != null && !lDim.hasDyn() && !rDim.hasDyn()) {
+                var dc =
+                        List.of(
+                                new org.babblelang.analysis.model.TensorShape.DimConstraint(
+                                        lDim, rDim));
+                return opCtx.op.getType() == BabbleLexer.EQ
+                        ? scalarRef.withDims(dc, List.of())
+                        : scalarRef.withDims(List.of(), dc);
+            }
+            return scalarRef;
         }
         if (expr instanceof BabbleParser.BinaryOpContext opCtx) {
             return StaticScalarBounds.extractComparisonRefinement(checker, opCtx);

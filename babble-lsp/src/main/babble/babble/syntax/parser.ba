@@ -701,6 +701,12 @@ def parseClassExpr = fn volatile (c: mut Cursor): ast.ClassExpr -> (
         impls = pt.parseTypeList(c)
         endSpan = impls.get(impls.size() - 1).span
     )
+    var whereCons: shared list of ast.DimConstraintAst = list()
+    if c.curKind() == tok.TokenKind.TK_WHERE then (
+        def wc = pt.parseWhereClause(c)
+        whereCons = wc.constraints
+        endSpan = wc.endSpan
+    )
     def body = if c.curKind() == tok.TokenKind.TK_LPAREN and not c.isParenCallArgs() then (
         def b = parseBlock(c)
         endSpan = b.span
@@ -717,7 +723,16 @@ def parseClassExpr = fn volatile (c: mut Cursor): ast.ClassExpr -> (
         staticBody = sb
         endSpan = sb.span
     )
-    ast.ClassExpr(isRecord, cp.params, cp.kwOnlyStart, impls, body, staticBody, pt.spanFrom(kw.span(), endSpan))
+    ast.ClassExpr(
+        isRecord,
+        cp.params,
+        cp.kwOnlyStart,
+        impls,
+        body,
+        staticBody,
+        pt.spanFrom(kw.span(), endSpan),
+        whereCons
+    )
 )
 
 def parseInterfaceExpr = fn volatile (c: mut Cursor): ast.InterfaceExpr -> (
@@ -727,6 +742,11 @@ def parseInterfaceExpr = fn volatile (c: mut Cursor): ast.InterfaceExpr -> (
         c.advance()
         c.skipNls()
         exts = pt.parseTypeList(c)
+    )
+    var whereCons: shared list of ast.DimConstraintAst = list()
+    if c.curKind() == tok.TokenKind.TK_WHERE then (
+        def wc = pt.parseWhereClause(c)
+        whereCons = wc.constraints
     )
     c.skipNls()
     def body = parseBlock(c)
@@ -740,7 +760,7 @@ def parseInterfaceExpr = fn volatile (c: mut Cursor): ast.InterfaceExpr -> (
         staticBody = sb
         endSpan = sb.span
     )
-    ast.InterfaceExpr(exts, body, staticBody, pt.spanFrom(startSpan, endSpan))
+    ast.InterfaceExpr(exts, body, staticBody, pt.spanFrom(startSpan, endSpan), whereCons)
 )
 
 def parseEnumExpr = fn volatile (c: mut Cursor): ast.EnumExpr -> (

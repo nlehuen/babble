@@ -755,6 +755,19 @@ def hasOnlyHeaderRecordFields = fn (cls: vals.ClassVal): bool -> (
     true
 )
 
+def checkWhereConstraints = fn io (cls: shared vals.ClassVal, inst: shared vals.InstanceVal): void -> (
+    def ce = cls.expr
+    if ce == null or ce.whereConstraints.isEmpty() then (return)
+    def closureEnv = envMod.asEnv(cls.closure)
+    for dc in ce.whereConstraints do (
+        def lhs = objs.evalDimExprAst(dc.left, inst, closureEnv)
+        def rhs = objs.evalDimExprAst(dc.right, inst, closureEnv)
+        if lhs != rhs then (
+            vals.runtimeError("Dimension constraint failed: " + dc.text)
+        )
+    )
+)
+
 export def constructInstance = fn io (
     cls: shared vals.ClassVal,
     args: shared list of Val,
@@ -785,7 +798,9 @@ export def constructInstance = fn io (
                 fVals.add(v)
                 i += 1
             )
-            return vals.newImmutableInstance(cls, freeze(fVals))
+            def inst = vals.newImmutableInstance(cls, freeze(fVals))
+            checkWhereConstraints(cls, inst)
+            return inst
         )
     )
 
@@ -799,7 +814,9 @@ export def constructInstance = fn io (
             fVals.add(initEnv.getVal(fd.name))
         )
         envMod.releaseIfUncaptured(initEnv)
-        return vals.newImmutableInstance(cls, freeze(fVals))
+        def inst = vals.newImmutableInstance(cls, freeze(fVals))
+        checkWhereConstraints(cls, inst)
+        return inst
     )
 
     def inst = vals.newMutableInstance(cls, cls.fieldDecls.size())
@@ -813,5 +830,6 @@ export def constructInstance = fn io (
             runInitBody(cls, inst, chosen, args, names, hook)
         )
     )
+    checkWhereConstraints(cls, inst)
     inst
 )

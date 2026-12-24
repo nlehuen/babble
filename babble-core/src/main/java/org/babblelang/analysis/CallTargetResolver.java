@@ -1824,6 +1824,10 @@ final class CallTargetResolver {
                             contracts.buildOmittedCallbackDefaults(cParams, forwarded, callArgs));
             CallTransfer.apply(contract, input, w.state, w);
         }
+        if (call instanceof TypedExpr.NewBabble nb && !nb.runtimeWhereChecks().isEmpty()) {
+            w.accum.nothrow = false;
+            w.flow.recordActiveTryUnwinds();
+        }
         return EvalResult.of(
                 ctorRef, computeCtorCapability(node, clsDecl, resType, imm, ctorFresh));
     }

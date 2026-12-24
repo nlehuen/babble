@@ -74,7 +74,13 @@ def isTopLevelStarter = fn (k: tok.TokenKind): bool -> (
 )
 
 export def NameSpan = record (name: string, endSpan: Span)
-export def TypeArgsSpan = record (args: list of ast.TypeAst, endSpan: Span)
+export def TypeArgsSpan = record (
+    args: list of ast.TypeAst,
+    endSpan: Span,
+    dimRefinements: list of ast.DimRefinementAst = list()
+)
+export def WhereClauseResult = record (constraints: list of ast.DimConstraintAst, endSpan: Span)
+def DimExprSpan = record (dim: ast.DimExprAst, endSpan: Span)
 export def FnTypeParamsResult = record (params: list of ast.FnTypeParamAst, kwOnlyStart: int, endSpan: Span)
 
 export def Cursor = class (
@@ -538,12 +544,14 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
         nullMod = ast.NullMod.NONNULL
     )
     var args: shared list of ast.TypeAst = list()
+    var dimRefs: shared list of ast.DimRefinementAst = list()
     var hasTypeArgs = false
     if c.curKind() == tok.TokenKind.TK_OF then (
         hasTypeArgs = true
         c.advance()
         def ta = parseTypeArguments(c)
         args = ta.args
+        dimRefs = ta.dimRefinements
         endSpan = ta.endSpan
     )
     ast.SimpleTypeAst(
@@ -553,7 +561,8 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
         spanFrom(startSpan, endSpan),
         hasTypeArgs,
         bounds,
-        ast.classifyBuiltinType(nameRes.name)
+        ast.classifyBuiltinType(nameRes.name),
+        dimRefs
     )
 )
 
@@ -695,41 +704,127 @@ export def parseTypeParameters = fn (c: mut Cursor): mut unique list of ast.Type
     params
 )
 
-def parseDimAtom = fn (c: mut Cursor): Span -> (
+def parseIntDimText = fn (raw: string): int -> (
+    var acc = 0
+    var i = 0
+    while i < raw.length() do (
+        def ch = raw.charAt(i)
+        if ch >= '0' and ch <= '9' then (
+            acc = acc * 10 + (int(ch) - int('0'))
+        )
+        i += 1
+    )
+    acc
+)
+
+def parseDimAtom = fn (c: mut Cursor): DimExprSpan -> (
     def t = c.cur()
-    if t.kind == tok.TokenKind.TK_INT or t.kind == tok.TokenKind.TK_ID then (
+    if t.kind == tok.TokenKind.TK_INT then (
         c.advance()
-        return t.span()
+        return DimExprSpan(ast.DimConstAst(parseIntDimText(t.text)), t.span())
+    )
+    if t.kind == tok.TokenKind.TK_THIS then (
+        c.advance()
+        def fields = list of string ()
+        c.expect(tok.TokenKind.TK_DOT)
+        def firstField = c.expectMemberName()
+        fields.add(firstField.text)
+        var endSpan = firstField.span()
+        while c.curKind() == tok.TokenKind.TK_DOT do (
+            c.advance()
+            def ft = c.expectMemberName()
+            fields.add(ft.text)
+            endSpan = ft.span()
+        )
+        return DimExprSpan(ast.DimPathAst("this", freeze(fields)), endSpan)
+    )
+    if t.kind == tok.TokenKind.TK_ID then (
+        c.advance()
+        def fields = list of string ()
+        var endSpan = t.span()
+        while c.curKind() == tok.TokenKind.TK_DOT do (
+            c.advance()
+            def ft = c.expectMemberName()
+            fields.add(ft.text)
+            endSpan = ft.span()
+        )
+        return DimExprSpan(ast.DimPathAst(t.text, freeze(fields)), endSpan)
     )
     if t.kind == tok.TokenKind.TK_LPAREN then (
         c.advance()
         c.skipNls()
-        parseDimExpr(c)
+        def inner = parseDimExprFull(c)
         c.skipNls()
-        return c.expect(tok.TokenKind.TK_RPAREN).span()
+        def close = c.expect(tok.TokenKind.TK_RPAREN)
+        return DimExprSpan(inner.dim, close.span())
     )
     c.failAt(t)
-    t.span()
+    DimExprSpan(ast.DimConstAst(0), t.span())
 )
 
-def parseDimMul = fn (c: mut Cursor): Span -> (
-    var endSpan = parseDimAtom(c)
+def parseDimMulFull = fn (c: mut Cursor): DimExprSpan -> (
+    var cur = parseDimAtom(c)
     while c.curKind() == tok.TokenKind.TK_MUL or c.curKind() == tok.TokenKind.TK_DIV do (
-        c.advance()
+        def opTok = c.advance()
         c.skipNls()
-        endSpan = parseDimAtom(c)
+        def rhs = parseDimAtom(c)
+        cur = DimExprSpan(ast.DimBinAst(opTok.text, cur.dim, rhs.dim), rhs.endSpan)
     )
-    endSpan
+    cur
+)
+
+def parseDimExprFull = fn (c: mut Cursor): DimExprSpan -> (
+    var cur = parseDimMulFull(c)
+    while c.curKind() == tok.TokenKind.TK_PLUS or c.curKind() == tok.TokenKind.TK_MINUS do (
+        def opTok = c.advance()
+        c.skipNls()
+        def rhs = parseDimMulFull(c)
+        cur = DimExprSpan(ast.DimBinAst(opTok.text, cur.dim, rhs.dim), rhs.endSpan)
+    )
+    cur
 )
 
 def parseDimExpr = fn (c: mut Cursor): Span -> (
-    var endSpan = parseDimMul(c)
-    while c.curKind() == tok.TokenKind.TK_PLUS or c.curKind() == tok.TokenKind.TK_MINUS do (
+    parseDimExprFull(c).endSpan
+)
+
+def parseDimConstraintOne = fn (c: mut Cursor): ast.DimConstraintAst -> (
+    def startTok = c.cur()
+    def lhs = parseDimExprFull(c)
+    c.expect(tok.TokenKind.TK_EQ)
+    c.skipNls()
+    def rhs = parseDimExprFull(c)
+    def txt = c.source.substring(startTok.start, rhs.endSpan.end)
+    ast.DimConstraintAst(lhs.dim, rhs.dim, txt)
+)
+
+export def parseWhereClause = fn (c: mut Cursor): WhereClauseResult -> (
+    c.expect(tok.TokenKind.TK_WHERE)
+    c.skipNls()
+    def cons = list of ast.DimConstraintAst ()
+    if c.curKind() == tok.TokenKind.TK_LPAREN then (
         c.advance()
         c.skipNls()
-        endSpan = parseDimMul(c)
+        cons.add(parseDimConstraintOne(c))
+        c.skipNls()
+        while c.curKind() == tok.TokenKind.TK_COMMA do (
+            c.advance()
+            c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                break
+            )
+            cons.add(parseDimConstraintOne(c))
+            c.skipNls()
+        )
+        def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
+        WhereClauseResult(freeze(cons), closeTok.span())
+    ) else (
+        def dc = parseDimConstraintOne(c)
+        cons.add(dc)
+        def endTok = c.prevNonTrivial(c.pos)
+        def endSpan = if endTok != null then (endTok.span()) else (c.cur().span())
+        WhereClauseResult(freeze(cons), endSpan)
     )
-    endSpan
 )
 
 def isDimOp = fn (k: tok.TokenKind): bool -> (
@@ -742,7 +837,7 @@ def parseDimTail = fn (c: mut Cursor, startSpan: Span): Span -> (
     while isDimOp(c.curKind()) do (
         c.advance()
         c.skipNls()
-        endSpan = parseDimAtom(c)
+        endSpan = parseDimAtom(c).endSpan
     )
     endSpan
 )
@@ -797,8 +892,8 @@ def parseTypeArg = fn (c: mut Cursor): shared ast.TypeAst -> (
         def endSpan = parseDimExpr(c)
         return makeDimTypeAst(t.text, spanFrom(t.span(), endSpan))
     )
-    # Leading INT dim expr (e.g. 3, 2 * 4, 2 - 5)
-    if t.kind == tok.TokenKind.TK_INT then (
+    # Leading INT or THIS dim expr (e.g. 3, 2 * 4, this.D, this.H * this.K)
+    if t.kind == tok.TokenKind.TK_INT or t.kind == tok.TokenKind.TK_THIS then (
         def endSpan = parseDimExpr(c)
         return makeDimTypeAst(t.text, spanFrom(t.span(), endSpan))
     )
@@ -842,11 +937,20 @@ def parseTypeArg = fn (c: mut Cursor): shared ast.TypeAst -> (
 
 export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
     def args = list of ast.TypeAst ()
+    def dimRefs = list of ast.DimRefinementAst ()
     if c.curKind() == tok.TokenKind.TK_LPAREN then (
         c.advance()
         c.skipNls()
         if c.curKind() != tok.TokenKind.TK_RPAREN then (
-            args.add(parseTypeArg(c))
+            if c.curKind() == tok.TokenKind.TK_ID and c.peek(1).kind == tok.TokenKind.TK_ASSIGN then (
+                def fTok = c.advance()
+                c.advance()
+                c.skipNls()
+                def ds = parseDimExprFull(c)
+                dimRefs.add(ast.DimRefinementAst(fTok.text, ds.dim))
+            ) else (
+                args.add(parseTypeArg(c))
+            )
             c.skipNls()
             while c.curKind() == tok.TokenKind.TK_COMMA do (
                 c.advance()
@@ -854,16 +958,29 @@ export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
                 if c.curKind() == tok.TokenKind.TK_RPAREN then (
                     break
                 )
-                args.add(parseTypeArg(c))
+                if c.curKind() == tok.TokenKind.TK_ID and c.peek(1).kind == tok.TokenKind.TK_ASSIGN then (
+                    def fTok = c.advance()
+                    c.advance()
+                    c.skipNls()
+                    def ds = parseDimExprFull(c)
+                    dimRefs.add(ast.DimRefinementAst(fTok.text, ds.dim))
+                ) else (
+                    args.add(parseTypeArg(c))
+                )
                 c.skipNls()
             )
         )
         def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
-        TypeArgsSpan(freeze(args), closeTok.span())
+        TypeArgsSpan(freeze(args), closeTok.span(), freeze(dimRefs))
     ) else if c.curKind() == tok.TokenKind.TK_INT then (
         def intTok = c.advance()
         args.add(makeDimTypeAst(intTok.text, intTok.span()))
         TypeArgsSpan(freeze(args), intTok.span())
+    ) else if c.curKind() == tok.TokenKind.TK_THIS then (
+        def thisTok = c.cur()
+        def endSpan = parseDimAtom(c).endSpan
+        args.add(makeDimTypeAst(thisTok.text, spanFrom(thisTok.span(), endSpan)))
+        TypeArgsSpan(freeze(args), endSpan)
     ) else (
         skipCapPrefix(c)
         def single = parseNonParenNullableType(c)

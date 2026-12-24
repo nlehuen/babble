@@ -70,6 +70,32 @@ final class MemberTypes {
     record ResolvedMember(
             TypeDescriptor owner, TypeDescriptor.Member member, Map<Type.TypeVar, Type> env) {}
 
+    /** Looks up a member on {@code desc} or any of its Babble ancestor descriptors. */
+    static TypeDescriptor.Member findDescriptorMember(TypeDescriptor desc, String name) {
+        return findDescriptorMemberRec(
+                desc, name, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static TypeDescriptor.Member findDescriptorMemberRec(
+            TypeDescriptor desc, String name, Set<TypeDescriptor> seen) {
+        if (desc == null || !seen.add(desc)) {
+            return null;
+        }
+        TypeDescriptor.Member direct = desc.members.get(name);
+        if (direct != null) {
+            return direct;
+        }
+        for (Object p : desc.parents) {
+            if (p instanceof TypeDescriptor pd) {
+                TypeDescriptor.Member found = findDescriptorMemberRec(pd, name, seen);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     /** {@code receiver.name}, read. */
     Type member(
             Type receiver,
@@ -77,12 +103,22 @@ final class MemberTypes {
             boolean own,
             ParserRuleContext at,
             ParserRuleContext receiverExpression) {
-        return member(receiver, name, own, at, receiverExpression.getText());
+        return member(receiver, name, own, at, receiverExpression.getText(), receiverExpression);
     }
 
     /** {@code receiver.name}, read, given the receiver's source text. */
     Type member(
             Type receiver, String name, boolean own, ParserRuleContext at, String receiverText) {
+        return member(receiver, name, own, at, receiverText, null);
+    }
+
+    private Type member(
+            Type receiver,
+            String name,
+            boolean own,
+            ParserRuleContext at,
+            String receiverText,
+            ParserRuleContext receiverExpr) {
         if (receiver == Type.NOTHING) {
             // Never evaluated: the receiver never yields a value (nothing is the bottom type).
             return Type.NOTHING;
@@ -124,7 +160,9 @@ final class MemberTypes {
                 }
                 Type rawMember = checker.memberType(resolved.owner(), resolved.member());
                 Type substituted = checker.algebra.substitute(rawMember, resolved.env());
-                return applyGenericMemberParamCaps(rawMember, substituted, instance);
+                Type capApplied = applyGenericMemberParamCaps(rawMember, substituted, instance);
+                return checker.pathDims.projectMemberType(
+                        instance, resolved.owner(), capApplied, receiverExpr);
             }
             if (instance.descriptor().isEnum()) {
                 if ("toString".equals(name)) {
@@ -306,7 +344,7 @@ final class MemberTypes {
             }
             switch (name) {
                 case "size":
-                    return new Type.Function(List.of(), Type.INT, ARRAY_SIZE_EFFECTS);
+                    return new Type.Function(List.of(), Type.NONNEG_INT, ARRAY_SIZE_EFFECTS);
                 case "get", "at":
                     return new Type.Function(
                             List.of(
@@ -1201,6 +1239,10 @@ final class MemberTypes {
             return;
         }
         Type projectedIface = checker.algebra.projectToBabble(selfInst, iface.descriptor);
+        if (projectedIface instanceof Type.Instance projInst) {
+            DependentRecordChecker.checkInterfaceWhereConformance(
+                    checker, type.descriptor, projInst, type.ctx);
+        }
         Map<Type.TypeVar, Type> ifaceEnv =
                 projectedIface instanceof Type.Instance proj
                         ? checker.algebra.instanceEnv(proj)

@@ -755,7 +755,20 @@ final class HirDeclLowerer {
         TypedCallable fn = builder.tree.callable(cid);
         int savedFn = builder.currentCallableId;
         builder.currentCallableId = cid;
+        builder.pushVarScope();
         try {
+            for (org.babblelang.analysis.typed.BindingId cap : fn.capturedBindings()) {
+                HirVar hv = builder.hirVar(cap);
+                if (hv != null) {
+                    builder.bindActiveVar(hv.name(), hv);
+                }
+            }
+            for (TypedParam p : fn.params()) {
+                HirVar hv = builder.hirVar(p.binding());
+                if (hv != null) {
+                    builder.bindActiveVar(p.name(), hv);
+                }
+            }
             int id = builder.functionIds.get(cid);
             int ownerCls = builder.methodOwnerClassIds.get(cid);
             String memberName = builder.methodMemberNames.get(cid);
@@ -848,6 +861,7 @@ final class HirDeclLowerer {
                     functionLambdaOwnerJvmNames.get(cid),
                     functionLambdaOwnerInterfaces.contains(cid));
         } finally {
+            builder.popVarScope();
             builder.currentCallableId = savedFn;
         }
     }

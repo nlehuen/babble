@@ -1577,14 +1577,15 @@ final class LlmInferTestCase {
 
                     # Token-by-token reference
                     def kvSeq = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
-                    var refLogits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+                    var refLogitsOpt: shared tensor? of (float, model.config.vocabSize) = null
                     for i in 0..<ids.size() do (
-                        refLogits = mdl.runForwardStep(model, ids.get(i), i, kvSeq, i == ids.size() - 1)
+                        refLogitsOpt = mdl.runForwardStep(model, ids.get(i), i, kvSeq, i == ids.size() - 1)
                     )
+                    def refLogits = refLogitsOpt!
 
                     # Batched prefill
                     def kvBatch = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
-                    def batchLogits = mdl.runPrefillBatch(model, ids, 0, kvBatch, true)
+                    def batchLogits = mdl.runPrefillBatch(model, ids, 0, kvBatch, true)!
 
                     var maxDiff = 0.0f
                     for i in 0..<refLogits.dim(0) do (
@@ -1599,17 +1600,13 @@ final class LlmInferTestCase {
                     for i in 0..<32 do (longChunk.add(i %% cfg.vocabSize))
                     mdl.runPrefillBatch(model, longChunk, 0, kvLong, false)
                     mdl.runPrefillBatch(model, longChunk, 32, kvLong, false)
-                    def pagedLogits = mdl.runForwardStep(model, 4, 64, kvLong, true)
+                    def pagedLogits = mdl.runForwardStep(model, 4, 64, kvLong, true)!
                     for c in kvLong do (c.reset())
 
-                    # Stochastic sampling: top-k=4 < V and pure top-p (top-k=0)
+                    # Stochastic sampling: top-k=4 < V and pure top-p (top-k=0) directly on typed logits!
                     def rng = sys.Lcg32(42)
-                    def s1 = pagedLogits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-                        smp.sampleToken(lv, 0.7f, 4, 0.95f, rng)
-                    ))
-                    def s2 = pagedLogits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-                        smp.sampleToken(lv, 0.7f, 0, 0.95f, rng)
-                    ))
+                    def s1 = smp.sampleToken(pagedLogits, 0.7f, 4, 0.95f, rng)
+                    def s2 = smp.sampleToken(pagedLogits, 0.7f, 0, 0.95f, rng)
                     def okDiff = maxDiff < 1.0e-3f
                     def okS = s1 >= 0 and s1 < cfg.vocabSize and s2 >= 0 and s2 < cfg.vocabSize
                     string(okDiff) + "|" + string(okS) + "|" + string(s1) + "|" + string(s2)

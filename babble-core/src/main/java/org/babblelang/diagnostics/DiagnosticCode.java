@@ -110,6 +110,14 @@ public enum DiagnosticCode {
             Severity.ERROR,
             DiagnosticCategory.TYPE,
             "Invalid tensor dimension constraint or einsum specification"),
+    E0244(
+            Severity.ERROR,
+            DiagnosticCategory.TYPE,
+            "Invalid path-dependent dimension or dim refinement"),
+    E0245(
+            Severity.ERROR,
+            DiagnosticCategory.TYPE,
+            "Invalid dependent parameter or escaping local dimension"),
 
     // ---------------------------------------------------------------- E0300–E0399: Effects,
     // Capabilities, Ownership, Termination

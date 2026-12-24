@@ -74,6 +74,54 @@ public final class HirBuilder {
     int functionCount = 0;
 
     int currentCallableId = -1;
+    private final java.util.Deque<Map<String, HirVar>> activeNamedVars =
+            new java.util.ArrayDeque<>();
+
+    void pushVarScope() {
+        activeNamedVars.push(new HashMap<>());
+    }
+
+    void popVarScope() {
+        if (!activeNamedVars.isEmpty()) {
+            activeNamedVars.pop();
+        }
+    }
+
+    void bindActiveVar(String name, HirVar var) {
+        if (name != null && var != null && !activeNamedVars.isEmpty()) {
+            activeNamedVars.peek().put(name, var);
+        }
+    }
+
+    HirVar lookupActiveVar(String name) {
+        for (Map<String, HirVar> frame : activeNamedVars) {
+            HirVar v = frame.get(name);
+            if (v != null) {
+                return v;
+            }
+        }
+        return null;
+    }
+
+    int currentEnclosingClassId() {
+        return currentCallableId > 0 ? methodOwnerClassIds.getOrDefault(currentCallableId, -1) : -1;
+    }
+
+    HirVar freshTempVar(String name, PrimitiveKind kind) {
+        int ownerId = currentCallableId > 0 ? functionIds.getOrDefault(currentCallableId, 0) : 0;
+        return new HirVar(
+                nextVarId++,
+                name,
+                org.babblelang.analysis.model.VariableKind.DEFINITION,
+                ownerId,
+                kind,
+                false,
+                true,
+                false,
+                true,
+                false,
+                false);
+    }
 
     private HirBuilder(
             String className,
@@ -457,21 +505,29 @@ public final class HirBuilder {
                     new HirExpr.NonNull(
                             lowerExpr(nna.expr()), nna.expectedDescriptor(), metaOf(nna));
             case TypedExpr.In in -> matchLowerer.lowerIn(in);
-            case TypedExpr.TypeTest tt ->
-                    new HirExpr.Is(
-                            lowerExpr(tt.expr()),
-                            tt.isBuiltin(),
-                            lowering.isTarget(tt.nodeId()),
-                            lowering.isIntersectionTargets(tt.nodeId()),
-                            lowering.checkedType(tt.nodeId()),
-                            metaOf(tt));
-            case TypedExpr.TypeCast tc ->
-                    new HirExpr.As(
-                            lowerExpr(tc.expr()),
-                            lowering.asTarget(tc.nodeId()),
-                            lowering.asSamTarget(tc.nodeId()),
-                            lowering.checkedType(tc.nodeId()),
-                            metaOf(tc));
+            case TypedExpr.TypeTest tt -> {
+                HirExpr refined = DependentDimLowering.lowerRefinedIs(this, tt);
+                yield refined != null
+                        ? refined
+                        : new HirExpr.Is(
+                                lowerExpr(tt.expr()),
+                                tt.isBuiltin(),
+                                lowering.isTarget(tt.nodeId()),
+                                lowering.isIntersectionTargets(tt.nodeId()),
+                                lowering.checkedType(tt.nodeId()),
+                                metaOf(tt));
+            }
+            case TypedExpr.TypeCast tc -> {
+                HirExpr refined = DependentDimLowering.lowerRefinedAs(this, tc);
+                yield refined != null
+                        ? refined
+                        : new HirExpr.As(
+                                lowerExpr(tc.expr()),
+                                lowering.asTarget(tc.nodeId()),
+                                lowering.asSamTarget(tc.nodeId()),
+                                lowering.checkedType(tc.nodeId()),
+                                metaOf(tc));
+            }
             case TypedExpr.Block blk -> lowerBlock(blk);
             case TypedExpr.If ifExpr -> lowerIfExpr(ifExpr);
             case TypedExpr.NullCoalesce nc -> lowerNullCoalesce(nc);
@@ -502,6 +558,9 @@ public final class HirBuilder {
                         def.init() != null
                                 ? wrapJavaSam(lowerExpr(def.init()), def.nodeId())
                                 : null;
+                if (hv != null && def.defKind() == LoweringTargets.DefKind.LEXICAL) {
+                    bindActiveVar(def.name(), hv);
+                }
                 if ("_".equals(def.name())
                         && def.defKind() == LoweringTargets.DefKind.LEXICAL
                         && hv == null) {
@@ -567,8 +626,11 @@ public final class HirBuilder {
             case TypedExpr.InvokeValue iv ->
                     callLowerer.lowerCall(iv, iv.args(), tree.textOf(iv.calleeSpan()), -1);
             case TypedExpr.NewBabble nb ->
-                    callLowerer.lowerCall(
-                            nb, nb.args(), tree.textOf(nb.calleeSpan()), nb.ctorIndex());
+                    DependentDimLowering.wrapWithWhereChecks(
+                            this,
+                            callLowerer.lowerCall(
+                                    nb, nb.args(), tree.textOf(nb.calleeSpan()), nb.ctorIndex()),
+                            nb);
             case TypedExpr.ArrayNew an ->
                     callLowerer.lowerCall(an, an.args(), tree.textOf(an.calleeSpan()), -1);
             case TypedExpr.CollectionNew cn ->
@@ -890,10 +952,18 @@ public final class HirBuilder {
 
     private HirExpr lowerExprBlock(TypedExpr.Block block, int innerWiden, int outerWiden) {
         List<HirExpr> stmts = new ArrayList<>(block.statements().size());
-        for (TypedExpr e : block.statements()) {
-            stmts.add(lowerExpr(e));
-        }
         List<HirVar> declVars = hirVars(block.declaredFrameBindings());
+        pushVarScope();
+        try {
+            for (HirVar dv : declVars) {
+                bindActiveVar(dv.name(), dv);
+            }
+            for (TypedExpr e : block.statements()) {
+                stmts.add(lowerExpr(e));
+            }
+        } finally {
+            popVarScope();
+        }
         boolean opensNs = declVars.isEmpty() && block.opensScope();
         String[] declNames = opensNs ? block.declaredNames().toArray(new String[0]) : new String[0];
         if (block.isExprBlock()) {

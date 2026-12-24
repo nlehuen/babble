@@ -2,6 +2,7 @@ package org.babblelang.analysis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
@@ -13,6 +14,8 @@ import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.common.ClassShape;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -227,5 +230,163 @@ class DimAlgebraTestCase {
         assertFalse(TensorTypeAlgebra.checkAxisSubtype(unlabB, batchB, List.of()).ok());
         assertFalse(TensorTypeAlgebra.checkAxisSubtype(batchDyn, batchB, List.of()).ok());
         assertFalse(TensorTypeAlgebra.checkAxisSubtype(unlabDyn, unlabB, List.of()).ok());
+    }
+
+    @Test
+    void pathDependentDimsAlphaEquivalenceAndConstraintSaturation() {
+        // Param roots are alpha-equivalent by index regardless of display name.
+        DimExpr.Path p0a = new DimExpr.Path(new TensorShape.DimRoot.Param(0, "cfg"), List.of("D"));
+        DimExpr.Path p0b =
+                new DimExpr.Path(new TensorShape.DimRoot.Param(0, "config"), List.of("D"));
+        DimExpr.Path p1 = new DimExpr.Path(new TensorShape.DimRoot.Param(1, "cfg"), List.of("D"));
+        assertTrue(DimAlgebra.areEquivalent(p0a, p0b, List.of()));
+        assertFalse(DimAlgebra.areEquivalent(p0a, p1, List.of()));
+
+        // Distinct Local symbols with the same display name never unify.
+        DimExpr.Path locA =
+                new DimExpr.Path(
+                        new TensorShape.DimRoot.Local(new Type.SymbolId("c@1"), "c"), List.of("D"));
+        DimExpr.Path locB =
+                new DimExpr.Path(
+                        new TensorShape.DimRoot.Local(new Type.SymbolId("c@2"), "c"), List.of("D"));
+        assertFalse(DimAlgebra.areEquivalent(locA, locB, List.of()));
+
+        // Path-dependent E-graph constraint saturation:
+        // given c.H == c.Hkv * c.G and c.D == c.H * c.K => c.D == c.Hkv * c.G * c.K.
+        TensorShape.DimRoot root = new TensorShape.DimRoot.This("ModelConfig#1");
+        DimExpr.Path h = new DimExpr.Path(root, List.of("H"));
+        DimExpr.Path hkv = new DimExpr.Path(root, List.of("Hkv"));
+        DimExpr.Path g = new DimExpr.Path(root, List.of("G"));
+        DimExpr.Path k = new DimExpr.Path(root, List.of("K"));
+        DimExpr.Path d = new DimExpr.Path(root, List.of("D"));
+        DimConstraint c1 = new DimConstraint(h, new DimExpr.Mul(hkv, g));
+        DimConstraint c2 = new DimConstraint(d, new DimExpr.Mul(h, k));
+        DimExpr triple = new DimExpr.Mul(new DimExpr.Mul(hkv, g), k);
+        assertTrue(DimAlgebra.areEquivalent(d, triple, List.of(c1, c2)));
+        assertFalse(DimAlgebra.areEquivalent(d, new DimExpr.Mul(hkv, k), List.of(c1, c2)));
+    }
+
+    @Test
+    void pathDimTransformsLawTests() {
+        TensorShape.DimRoot.This th = new TensorShape.DimRoot.This("Rec#1");
+        TensorShape.DimRoot.Param p0 = new TensorShape.DimRoot.Param(0, "cfg");
+        TensorShape.DimRoot.Local loc =
+                new TensorShape.DimRoot.Local(new Type.SymbolId("x@1"), "x");
+        DimExpr.Path thisD = new DimExpr.Path(th, List.of("D"));
+        DimExpr.Path paramD = new DimExpr.Path(p0, List.of("D"));
+        DimExpr.Path locPath = new DimExpr.Path(loc, List.of());
+
+        Type.Tensor tenThis =
+                new Type.Tensor(
+                        Type.FLOAT, new TensorShape(List.of(new ShapeItem.Axis("a", thisD))));
+        Type.Tensor tenParam =
+                new Type.Tensor(
+                        Type.FLOAT, new TensorShape(List.of(new ShapeItem.Axis(null, paramD))));
+        TypeDescriptor td =
+                new TypeDescriptor("Rec#1", ClassShape.Kind.VALUE_CLASS, "Rec", List.of("T"), true);
+        Type.Instance refined =
+                new Type.Instance(
+                        td,
+                        List.of(tenThis),
+                        List.of(org.babblelang.analysis.model.Capability.CONST_SHARED),
+                        java.util.Map.of("D", thisD));
+        Type.Tuple tup =
+                new Type.Tuple(
+                        List.of(
+                                new Type.TupleElem(
+                                        tenParam,
+                                        org.babblelang.analysis.model.Capability.CONST_SHARED)));
+        Type.Array arr =
+                new Type.Array(tenParam, org.babblelang.analysis.model.Capability.CONST_SHARED);
+        Type.Slice sl =
+                new Type.Slice(tenParam, org.babblelang.analysis.model.Capability.CONST_SHARED);
+        Type.Union un = (Type.Union) Type.union(List.of(tenParam, Type.NULL));
+        Type.JavaInstance ji =
+                new Type.JavaInstance(
+                        List.class,
+                        List.of(tenParam),
+                        List.of(org.babblelang.analysis.model.Capability.CONST_SHARED));
+        Type.Function fn =
+                new Type.Function(
+                        List.of(),
+                        List.of(new Type.Parameter("t", tenParam, false, false, false, true)),
+                        tenParam);
+
+        assertFalse(PathDimTransforms.hasAnyPath(null));
+        assertFalse(PathDimTransforms.hasAnyPath(Type.INT));
+        assertTrue(PathDimTransforms.hasAnyPath(refined));
+        assertTrue(PathDimTransforms.hasAnyPath(tup));
+        assertTrue(PathDimTransforms.hasAnyPath(arr));
+        assertTrue(PathDimTransforms.hasAnyPath(sl));
+        assertTrue(PathDimTransforms.hasAnyPath(un));
+        assertTrue(PathDimTransforms.hasAnyPath(ji));
+        assertTrue(PathDimTransforms.hasAnyPath(fn));
+        assertEquals(java.util.Set.of(0), PathDimTransforms.collectParamIndices(fn));
+        assertEquals(java.util.Set.of(), PathDimTransforms.collectParamIndices(null));
+
+        // substituteThisInType + applyRefinementsToThis + substituteThisPath + substituteThisTypeId
+        assertNull(PathDimTransforms.substituteThisInType(null, "Rec#1", locPath, null));
+        assertEquals(
+                Type.INT, PathDimTransforms.substituteThisInType(Type.INT, "Rec#1", locPath, null));
+        Type sub1 =
+                PathDimTransforms.substituteThisInType(
+                        refined, "Rec#1", locPath, java.util.Map.of("D", new DimExpr.Const(4)));
+        assertTrue(
+                sub1 instanceof Type.Instance si
+                        && si.dimRefinements().get("D").equals(new DimExpr.Const(4)));
+        Type sub2 =
+                PathDimTransforms.substituteThisInType(
+                        refined, "Rec#1", locPath, java.util.Map.of());
+        assertTrue(sub2 instanceof Type.Instance);
+        assertEquals(
+                refined,
+                PathDimTransforms.applyRefinementsToThis(refined, "Rec#1", java.util.Map.of()));
+        Type refApplied =
+                PathDimTransforms.applyRefinementsToThis(
+                        refined, "Rec#1", java.util.Map.of("D", new DimExpr.Const(8)));
+        assertTrue(
+                refApplied instanceof Type.Instance si
+                        && si.dimRefinements().get("D").equals(new DimExpr.Const(8)));
+        assertEquals(
+                new DimExpr.Path(loc, List.of("D")),
+                PathDimTransforms.substituteThisPath(thisD, "Rec#1", locPath));
+        assertEquals(
+                new DimExpr.Const(5),
+                PathDimTransforms.substituteThisPath(new DimExpr.Const(5), "Rec#1", locPath));
+        assertEquals(thisD, PathDimTransforms.substituteThisTypeId(thisD, "Rec#1", "Rec#1"));
+        assertEquals(
+                new DimExpr.Path(new TensorShape.DimRoot.This("Sub#2"), List.of("D")),
+                PathDimTransforms.substituteThisTypeId(thisD, "Rec#1", "Sub#2"));
+
+        // substituteParamPaths with present path, missing path (widen to dyn), and dim arg
+        Type subFn =
+                PathDimTransforms.substituteParamPaths(
+                        fn, java.util.Map.of(0, locPath), java.util.Map.of(), false);
+        assertFalse(PathDimTransforms.hasAnyParamPath(subFn));
+        Type widenedFn =
+                PathDimTransforms.substituteParamPaths(
+                        fn, java.util.Map.of(), java.util.Map.of(), true);
+        assertFalse(PathDimTransforms.hasAnyPath(widenedFn));
+        Type unchanged =
+                PathDimTransforms.substituteParamPaths(
+                        tenParam, java.util.Map.of(), java.util.Map.of(), false);
+        assertEquals(tenParam, unchanged);
+        Type directDim =
+                PathDimTransforms.substituteParamPaths(
+                        new Type.Tensor(
+                                Type.FLOAT,
+                                new TensorShape(
+                                        List.of(
+                                                new ShapeItem.Axis(
+                                                        null, new DimExpr.Path(p0, List.of()))))),
+                        java.util.Map.of(),
+                        java.util.Map.of(0, new DimExpr.Const(16)),
+                        false);
+        assertTrue(directDim instanceof Type.Tensor tt && tt.shape().toString().contains("16"));
+
+        // mapDimsInType drops Dyn refinements cleanly
+        Type dropped = PathDimTransforms.mapDimsInType(refined, d -> TensorShape.DYN_DIM);
+        assertTrue(dropped instanceof Type.Instance di && di.dimRefinements().isEmpty());
+        assertNull(PathDimTransforms.mapDimsInType(null, d -> d));
     }
 }

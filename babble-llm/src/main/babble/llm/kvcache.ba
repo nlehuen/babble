@@ -22,8 +22,8 @@ def makeTailArrays = fn (nKv: int, hDim: int): mut shared list of (mut array of 
 )
 
 export def LayerKvCache = class (nKv: int, hDim: int) (
-    def numKvHeads: int = nKv
-    def headDim: int = hDim
+    def numKvHeads: dim = nKv as dim
+    def headDim: dim = hDim as dim
     def kPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
     def vPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
     def kTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)

@@ -614,7 +614,7 @@ final class DispatchTargetDeriver {
             lowering.setArgumentBinding(cb.nodeId(), binding);
             sink.onArgumentBinding(cb.astOrigin(), binding);
         }
-        if (callee instanceof Type.Function fn && fn.typeParameters().isEmpty()) {
+        if (callee instanceof Type.Function fn && hasNoValueTypeParameters(fn)) {
             deriveBabbleCall(fn, binding, cb.nodeId(), cb.astOrigin(), cb.calleeExpr());
         }
     }
@@ -653,7 +653,7 @@ final class DispatchTargetDeriver {
         if (cm.safeNull() || !(callee instanceof Type.Function function)) {
             return;
         }
-        if (function.typeParameters().isEmpty()) {
+        if (hasNoValueTypeParameters(function)) {
             if (cm.isStatic()) {
                 if (!deriveStaticMethodCall(cm, function, binding)) {
                     deriveBabbleCall(function, binding, cm.nodeId(), cm.astOrigin(), null);
@@ -837,7 +837,7 @@ final class DispatchTargetDeriver {
             lowering.setArgumentBinding(cs.nodeId(), binding);
             sink.onArgumentBinding(cs.astOrigin(), binding);
         }
-        if (callee instanceof Type.Function fn && fn.typeParameters().isEmpty()) {
+        if (callee instanceof Type.Function fn && hasNoValueTypeParameters(fn)) {
             deriveBabbleCall(fn, binding, cs.nodeId(), cs.astOrigin(), null);
         }
     }
@@ -910,7 +910,7 @@ final class DispatchTargetDeriver {
         if (safe || !(callee instanceof Type.Function function)) {
             return;
         }
-        if (function.typeParameters().isEmpty()) {
+        if (hasNoValueTypeParameters(function)) {
             deriveBabbleCall(function, binding, iv.nodeId(), iv.astOrigin(), iv.calleeExpr());
             if (selRecv != null) {
                 deriveDirectClassMethodCall(iv.nodeId(), iv.astOrigin(), selRecv, selName, binding);
@@ -977,7 +977,7 @@ final class DispatchTargetDeriver {
                             resolved.directCallableId(),
                             resolved.directTargetInFile(),
                             binding);
-            if (target.exactSet() && alt.typeParameters().isEmpty() && binding != null) {
+            if (target.exactSet() && hasNoValueTypeParameters(alt) && binding != null) {
                 if (target.directCallableId() > 0) {
                     TypedCallable tc = tree.callable(target.directCallableId());
                     if (tc != null && tc.ownerTypeDeclId() < 0) {
@@ -1508,9 +1508,28 @@ final class DispatchTargetDeriver {
         sink.onJavaCallTarget(astOrigin, target);
     }
 
+    private static boolean hasNoValueTypeParameters(Type.Function fn) {
+        for (Type.TypeVar tp : fn.typeParameters()) {
+            if (tp.kind() != Type.TypeVar.Kind.DIM) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private int resolveLocalBabbleTarget(Type.Function function, TypedExpr rawCalleeExpr) {
         TypedExpr calleeExpr = unwrapSingleExprBlock(rawCalleeExpr);
         int litCid = facts.functionLiteralId(function);
+        if (calleeExpr instanceof TypedExpr.TypeApplyExpr ta) {
+            TypedExpr inner = unwrapSingleExprBlock(ta.target());
+            Type orig = inner != null ? rawType(inner) : null;
+            if (orig instanceof Type.Function origFn && hasNoValueTypeParameters(origFn)) {
+                calleeExpr = inner;
+                if (litCid <= 0) {
+                    litCid = facts.functionLiteralId(origFn);
+                }
+            }
+        }
         TypedCallable litCallable = litCid > 0 ? tree.callable(litCid) : null;
         if (litCallable != null && litCallable.inFile() && litCallable.ownerTypeDeclId() < 0) {
             if (calleeExpr instanceof TypedExpr.Lambda lam && lam.callableId() == litCid) {

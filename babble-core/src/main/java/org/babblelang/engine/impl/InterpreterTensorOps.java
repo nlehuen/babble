@@ -281,15 +281,148 @@ final class InterpreterTensorOps {
     }
 
     private static int evalDim(Namespace ns, DimExpr dim) {
+        return evalDimWithThis(ns, dim, null);
+    }
+
+    static int evalDimWithThis(Namespace ns, DimExpr dim, Object thisOverride) {
         return switch (dim) {
             case DimExpr.Const c -> (int) c.value();
             case DimExpr.Dyn ignored -> -1;
             case DimExpr.Var v -> ((Number) ns.lookup(v.var().name())).intValue();
-            case DimExpr.Add a -> evalDim(ns, a.left()) + evalDim(ns, a.right());
-            case DimExpr.Sub s -> evalDim(ns, s.left()) - evalDim(ns, s.right());
-            case DimExpr.Mul m -> evalDim(ns, m.left()) * evalDim(ns, m.right());
-            case DimExpr.Div d -> Math.floorDiv(evalDim(ns, d.left()), evalDim(ns, d.right()));
+            case DimExpr.Path p -> evalPathDim(ns, p, thisOverride);
+            case DimExpr.Add a ->
+                    evalDimWithThis(ns, a.left(), thisOverride)
+                            + evalDimWithThis(ns, a.right(), thisOverride);
+            case DimExpr.Sub s ->
+                    evalDimWithThis(ns, s.left(), thisOverride)
+                            - evalDimWithThis(ns, s.right(), thisOverride);
+            case DimExpr.Mul m ->
+                    evalDimWithThis(ns, m.left(), thisOverride)
+                            * evalDimWithThis(ns, m.right(), thisOverride);
+            case DimExpr.Div d ->
+                    Math.floorDiv(
+                            evalDimWithThis(ns, d.left(), thisOverride),
+                            evalDimWithThis(ns, d.right(), thisOverride));
         };
+    }
+
+    private static int evalPathDim(Namespace ns, DimExpr.Path p, Object thisOverride) {
+        Object cur =
+                p.root() instanceof TensorShape.DimRoot.This
+                        ? (thisOverride != null ? thisOverride : ns.lookup("this"))
+                        : ns.lookup(p.root().format());
+        for (String field : p.fields()) {
+            cur = org.babblelang.runtime.jvm.Members.select(cur, field, null);
+        }
+        return ((Number) cur).intValue();
+    }
+
+    static void checkWhereConstraints(
+            Namespace ns, Object instance, java.util.List<TensorShape.DimConstraint> checks) {
+        for (TensorShape.DimConstraint dc : checks) {
+            int lhs = evalDimWithThis(ns, dc.left(), instance);
+            int rhs = evalDimWithThis(ns, dc.right(), instance);
+            if (lhs != rhs) {
+                throw new org.babblelang.runtime.jvm.BabbleException(
+                        "Dimension constraint failed: " + dc.format());
+            }
+        }
+    }
+
+    static boolean matchesDependentChecks(
+            Namespace ns,
+            Object value,
+            org.babblelang.analysis.LoweringMetadata lowering,
+            org.antlr.v4.runtime.ParserRuleContext ctx) {
+        if (!org.babblelang.runtime.jvm.Types.matches(value, lowering.checkedType(ctx))) {
+            return false;
+        }
+        if (value == null) {
+            return true;
+        }
+        var dimRefs = lowering.dimRefinements(ctx);
+        if (!dimRefs.isEmpty() && !matchesDimRefinements(ns, value, dimRefs)) {
+            return false;
+        }
+        var tenShape = lowering.tensorCheckShape(ctx);
+        return tenShape == null || matchesTensorShape(ns, (Tensor) value, tenShape);
+    }
+
+    static Object checkDependentChecks(
+            Namespace ns,
+            Object value,
+            org.babblelang.analysis.LoweringMetadata lowering,
+            org.antlr.v4.runtime.ParserRuleContext ctx) {
+        String targetDesc = lowering.checkedType(ctx);
+        Object checked = org.babblelang.runtime.jvm.Types.check(value, targetDesc);
+        if (checked != null) {
+            var dimRefs = lowering.dimRefinements(ctx);
+            if (!dimRefs.isEmpty()) {
+                checkDimRefinements(ns, checked, dimRefs, targetDesc);
+            }
+            var tenShape = lowering.tensorCheckShape(ctx);
+            if (tenShape != null) {
+                checkTensorShape(ns, (Tensor) checked, tenShape, targetDesc);
+            }
+        }
+        return checked;
+    }
+
+    static boolean matchesDimRefinements(
+            Namespace ns, Object instance, java.util.Map<String, DimExpr> refinements) {
+        for (java.util.Map.Entry<String, DimExpr> e : refinements.entrySet()) {
+            Object fieldVal = org.babblelang.runtime.jvm.Members.select(instance, e.getKey(), null);
+            if (((Number) fieldVal).intValue() != evalDimWithThis(ns, e.getValue(), null)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static void checkDimRefinements(
+            Namespace ns,
+            Object instance,
+            java.util.Map<String, DimExpr> refinements,
+            String targetDesc) {
+        for (java.util.Map.Entry<String, DimExpr> e : refinements.entrySet()) {
+            Object fieldVal = org.babblelang.runtime.jvm.Members.select(instance, e.getKey(), null);
+            if (((Number) fieldVal).intValue() != evalDimWithThis(ns, e.getValue(), null)) {
+                throw new org.babblelang.runtime.jvm.BabbleException(
+                        "Type error: expected "
+                                + targetDesc
+                                + " ("
+                                + e.getKey()
+                                + " == "
+                                + e.getValue().format()
+                                + ")");
+            }
+        }
+    }
+
+    static boolean matchesTensorShape(Namespace ns, Tensor t, TensorShape shape) {
+        for (int i = 0; i < shape.fixedRank(); i++) {
+            DimExpr d = ((ShapeItem.Axis) shape.items().get(i)).dim();
+            if (!(d instanceof DimExpr.Dyn) && t.dim(i) != evalDimWithThis(ns, d, null)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static void checkTensorShape(Namespace ns, Tensor t, TensorShape shape, String targetDesc) {
+        for (int i = 0; i < shape.fixedRank(); i++) {
+            DimExpr d = ((ShapeItem.Axis) shape.items().get(i)).dim();
+            if (!(d instanceof DimExpr.Dyn) && t.dim(i) != evalDimWithThis(ns, d, null)) {
+                throw new org.babblelang.runtime.jvm.BabbleException(
+                        "Type error: expected "
+                                + targetDesc
+                                + " (axis "
+                                + i
+                                + " == "
+                                + d.format()
+                                + ")");
+            }
+        }
     }
 
     /**

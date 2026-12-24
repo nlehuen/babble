@@ -236,6 +236,12 @@ public final class TypeDescriptor {
     /** Field names declared without an inline {@code = expr} initializer ({@code BIP040-D6}). */
     public final Set<String> uninitializedFields = new LinkedHashSet<>();
 
+    /**
+     * Algebraic dimension invariants declared via {@code where ...} on a {@code record}, {@code
+     * class}, or {@code interface} ({@code BIP079-D2}).
+     */
+    public final List<TensorShape.DimConstraint> dimConstraints = new ArrayList<>();
+
     /** Resolved parents: {@link TypeDescriptor} interfaces or Java interface {@link Class}es. */
     public final List<Object> parents = new ArrayList<>();
 

@@ -32,7 +32,7 @@ algebraicMod: IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
 effectModifier: PURE | VOLATILE | IO | CONST | MUT | BORROWED | SHARED | NOTHROW | THREADSAFE
               | algebraicMod;
 
-memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | DO | MATCH | CASE | INIT | IF | THEN | ELSE | OTHERWISE | WHILE | FOR | DEF | RETURN | CLASS | INTERFACE | IMPLEMENTS | EXTENDS | IS | AS | THIS | SUPER | PRIVATE | STATIC | EXPORT | FN | NULL | BOOLEAN | RECURSE;
+memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | DO | MATCH | CASE | INIT | IF | THEN | ELSE | OTHERWISE | WHILE | FOR | DEF | RETURN | CLASS | INTERFACE | IMPLEMENTS | EXTENDS | WHERE | IS | AS | THIS | SUPER | PRIVATE | STATIC | EXPORT | FN | NULL | BOOLEAN | RECURSE;
 
 effectPrefix
     : AXIOM receiverCap? purityMod? NOTHROW? THREADSAFE? algebraicMod* callingClause?
@@ -117,9 +117,9 @@ nonOrExpr:
             ( (NL* catchClause)+ (NL* FINALLY NL* finallyBlock=block)?
             | NL* FINALLY NL* finallyBlock=block
             )                                                                   # tryExpression
-          | (CLASS | RECORD) classParameters (IMPLEMENTS NL* typeList)? classBlock=block?
+          | (CLASS | RECORD) classParameters (IMPLEMENTS NL* typeList)? (NL* whereClause)? classBlock=block?
                 (NL* STATIC NL* staticBlock=block)?                             # classExpression
-          | INTERFACE (EXTENDS NL* typeList)? NL* interfaceBlock=block
+          | INTERFACE (EXTENDS NL* typeList)? (NL* whereClause)? NL* interfaceBlock=block
                 (NL* STATIC NL* staticBlock=block)?                             # interfaceExpression
           | ENUM (OF NL* valueType=type)? (IMPLEMENTS NL* typeList)? NL* enumBlock=block
                 (NL* STATIC NL* staticBlock=block)?                             # enumExpression
@@ -261,6 +261,7 @@ typeParam: ID rest=ELLIPSIS? (':' type ('==' NL* dimExpr)?)?  # namedTypeParam
          ;
 
 typeArg: label=ID ':' NL* dimExpr                             # labeledDimArg
+       | name=ID '=' NL* dimExpr                              # namedDimRefinementArg
        | dimExprNonType                                       # dimExprArg
        | type pack=ELLIPSIS?                                  # typeOrDimRefArg
        ;
@@ -270,10 +271,16 @@ typeArguments: '(' NL* (typeArg (NL* ',' NL* typeArg)* (NL* ',')?)? NL* ')'
              | INT
              ;
 
+whereClause: WHERE NL* (dimConstraint | '(' NL* dimConstraint (NL* ',' NL* dimConstraint)* (NL* ',')? NL* ')');
+
+dimConstraint: dimExpr '==' NL* dimExpr;
+
+dimPath: (THIS | ID) ('.' memberName)*;
+
 dimExpr: dimMul (op=('+' | '-') NL* dimMul)*;
 dimMul:  dimAtom (op=('*' | '/') NL* dimAtom)*;
 dimAtom: INT
-       | ID
+       | dimPath
        | '(' NL* dimExpr NL* ')'
        ;
 
@@ -286,10 +293,11 @@ dimMulNonType:  dimAtomNonType (op=('*' | '/') NL* dimAtom)*
               ;
 
 dimAtomNonType: INT
+              | THIS ('.' memberName)+
               | '(' NL* dimExprNonType NL* ')'
               ;
 
-dimAtomId:      ID
+dimAtomId:      dimPath
               | '(' NL* dimAtomId NL* ')'
               ;
 
@@ -514,6 +522,7 @@ TYPE: 'type';
 INTERFACE: 'interface';
 IMPLEMENTS: 'implements';
 EXTENDS: 'extends';
+WHERE: 'where';
 IS: 'is';
 AS: 'as';
 THIS: 'this';

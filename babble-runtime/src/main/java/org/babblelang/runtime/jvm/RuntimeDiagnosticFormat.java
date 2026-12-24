@@ -86,6 +86,9 @@ public final class RuntimeDiagnosticFormat {
                         "on null")) {
                     return CODE_NULL_DEREF;
                 }
+                if (msg.startsWith("Dimension constraint failed:")) {
+                    return CODE_TENSOR_SHAPE;
+                }
                 if (msg.startsWith("Type error:") || msg.contains("Cannot cast")) {
                     return CODE_CAST_FAILED;
                 }

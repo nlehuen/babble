@@ -45,6 +45,8 @@ final class TypingPass {
             new IdentityHashMap<>();
     final Map<BabbleParser.CallContext, Integer> resolvedConstructorIndices =
             new IdentityHashMap<>();
+    final Map<BabbleParser.CallContext, List<DependentRecordChecker.RuntimeWhereCheck>>
+            ctorWhereChecks = new IdentityHashMap<>();
     final Map<ParserRuleContext, LoweringTargets.JavaSamTarget> samTargets =
             new IdentityHashMap<>();
     final Map<BabbleParser.ForExpressionContext, LoweringTargets.JavaSamTarget> forElemSamTargets =
