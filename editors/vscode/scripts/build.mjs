@@ -171,6 +171,31 @@ export { tags } from "@lezer/highlight";
     " */",
   ].join("\n");
 
+  // Under strict CSP (`style-src 'self'` without `'unsafe-inline'`), `style-mod`
+  // falls back to injecting `<style>` tags on `Document` because it checks
+  // `!root.head` before using Constructable Stylesheets (`adoptedStyleSheets`).
+  // Patch `style-mod` at bundle time to prefer `adoptedStyleSheets` whenever the
+  // browser supports `CSSStyleSheet`, eliminating `style-src-elem` violations.
+  const cspSafeStyleModPlugin = {
+    name: "csp-safe-style-mod",
+    setup(build) {
+      build.onLoad({ filter: /style-mod[\\/]src[\\/]style-mod\.js$/ }, (args) => {
+        const src = fs.readFileSync(args.path, "utf8");
+        const needle = "if (!root.head && root.adoptedStyleSheets && win.CSSStyleSheet)";
+        if (!src.includes(needle)) {
+          throw new Error(
+            `Expected style-mod adoptedStyleSheets guard not found in ${args.path}; update cspSafeStyleModPlugin`
+          );
+        }
+        const patched = src.replace(
+          needle,
+          "if (root.adoptedStyleSheets && win && win.CSSStyleSheet)"
+        );
+        return { contents: patched, loader: "js" };
+      });
+    },
+  };
+
   const result = await esbuild.build({
     stdin: {
       contents: entrySource,
@@ -178,6 +203,7 @@ export { tags } from "@lezer/highlight";
       sourcefile: "cm6-entry.mjs",
       loader: "js",
     },
+    plugins: [cspSafeStyleModPlugin],
     bundle: true,
     format: "esm",
     platform: "browser",
