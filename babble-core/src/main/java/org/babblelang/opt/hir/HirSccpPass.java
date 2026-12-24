@@ -1434,6 +1434,7 @@ public final class HirSccpPass implements HirPass {
                                     ac.componentIsJavaInterface(),
                                     ac.componentClass(),
                                     newArgs,
+                                    ac.linearStackEligible(),
                                     ac.meta())
                             : ac;
             // After array(n) succeeds, n >= 0 is guaranteed on surviving paths.

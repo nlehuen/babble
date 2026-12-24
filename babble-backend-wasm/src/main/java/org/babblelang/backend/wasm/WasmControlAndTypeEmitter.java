@@ -1005,6 +1005,13 @@ final class WasmControlAndTypeEmitter {
                     .localSet(innerFin.exitKindLocal())
                     .br(ctx.relDepth(innerFin.normalDepth()));
         } else {
+            if (ctx.linearSavedSpLocal >= 0) {
+                int retTmp = ctx.newLocal("$linRetTmp", ts.valTypeFor(ctx.fnReturnKind));
+                c.localSet(retTmp);
+                org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitCleanup(
+                        ctx, fn.linker().linearMem());
+                c.localGet(retTmp);
+            }
             c.return_();
         }
         ctx.stackKind = r.meta().kind();
@@ -1184,6 +1191,10 @@ final class WasmControlAndTypeEmitter {
             } else if (ctx.ownerClass != null && ctx.funcInfo == null) {
                 c.unreachable();
             } else {
+                if (ctx.linearSavedSpLocal >= 0) {
+                    org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitCleanup(
+                            ctx, fn.linker().linearMem());
+                }
                 c.localGet(retValLocal).return_();
             }
             ctx.popBlock();

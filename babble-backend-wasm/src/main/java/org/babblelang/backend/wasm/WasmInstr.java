@@ -21,7 +21,12 @@ public sealed interface WasmInstr
                 WasmInstr.RefNull,
                 WasmInstr.RefTypeOp,
                 WasmInstr.BrOnCast,
-                WasmInstr.SelectTyped {
+                WasmInstr.SelectTyped,
+                WasmInstr.MemOp,
+                WasmInstr.V128Const,
+                WasmInstr.V128Shuffle,
+                WasmInstr.SimdLane,
+                WasmInstr.AtomicFence {
 
     /**
      * Block result signature: empty ({@code 0x40}), single value type, or concrete func type index.
@@ -264,7 +269,150 @@ public sealed interface WasmInstr
         I32_TRUNC_SAT_F32_S(0xFC, 0x00, "i32.trunc_sat_f32_s"),
         I32_TRUNC_SAT_F64_S(0xFC, 0x02, "i32.trunc_sat_f64_s"),
         I64_TRUNC_SAT_F32_S(0xFC, 0x04, "i64.trunc_sat_f32_s"),
-        I64_TRUNC_SAT_F64_S(0xFC, 0x06, "i64.trunc_sat_f64_s");
+        I64_TRUNC_SAT_F64_S(0xFC, 0x06, "i64.trunc_sat_f64_s"),
+        // Fixed-Width 128-bit SIMD zero-immediate ops (0xFD prefix; BIP089-D3)
+        I8X16_SWIZZLE(0xFD, 0x0E, "i8x16.swizzle"),
+        I8X16_SPLAT(0xFD, 0x0F, "i8x16.splat"),
+        I16X8_SPLAT(0xFD, 0x10, "i16x8.splat"),
+        I32X4_SPLAT(0xFD, 0x11, "i32x4.splat"),
+        I64X2_SPLAT(0xFD, 0x12, "i64x2.splat"),
+        F32X4_SPLAT(0xFD, 0x13, "f32x4.splat"),
+        F64X2_SPLAT(0xFD, 0x14, "f64x2.splat"),
+        I8X16_EQ(0xFD, 0x23, "i8x16.eq"),
+        I8X16_NE(0xFD, 0x24, "i8x16.ne"),
+        I8X16_LT_S(0xFD, 0x25, "i8x16.lt_s"),
+        I8X16_LT_U(0xFD, 0x26, "i8x16.lt_u"),
+        I8X16_GT_S(0xFD, 0x27, "i8x16.gt_s"),
+        I8X16_GT_U(0xFD, 0x28, "i8x16.gt_u"),
+        I8X16_LE_S(0xFD, 0x29, "i8x16.le_s"),
+        I8X16_LE_U(0xFD, 0x2A, "i8x16.le_u"),
+        I8X16_GE_S(0xFD, 0x2B, "i8x16.ge_s"),
+        I8X16_GE_U(0xFD, 0x2C, "i8x16.ge_u"),
+        I16X8_EQ(0xFD, 0x2D, "i16x8.eq"),
+        I16X8_NE(0xFD, 0x2E, "i16x8.ne"),
+        I32X4_EQ(0xFD, 0x37, "i32x4.eq"),
+        I32X4_NE(0xFD, 0x38, "i32x4.ne"),
+        F32X4_EQ(0xFD, 0x41, "f32x4.eq"),
+        F32X4_NE(0xFD, 0x42, "f32x4.ne"),
+        F32X4_LT(0xFD, 0x43, "f32x4.lt"),
+        F32X4_GT(0xFD, 0x44, "f32x4.gt"),
+        F32X4_LE(0xFD, 0x45, "f32x4.le"),
+        F32X4_GE(0xFD, 0x46, "f32x4.ge"),
+        F64X2_EQ(0xFD, 0x47, "f64x2.eq"),
+        F64X2_NE(0xFD, 0x48, "f64x2.ne"),
+        F64X2_LT(0xFD, 0x49, "f64x2.lt"),
+        F64X2_GT(0xFD, 0x4A, "f64x2.gt"),
+        F64X2_LE(0xFD, 0x4B, "f64x2.le"),
+        F64X2_GE(0xFD, 0x4C, "f64x2.ge"),
+        V128_NOT(0xFD, 0x4D, "v128.not"),
+        V128_AND(0xFD, 0x4E, "v128.and"),
+        V128_ANDNOT(0xFD, 0x4F, "v128.andnot"),
+        V128_OR(0xFD, 0x50, "v128.or"),
+        V128_XOR(0xFD, 0x51, "v128.xor"),
+        V128_BITSELECT(0xFD, 0x52, "v128.bitselect"),
+        V128_ANY_TRUE(0xFD, 0x53, "v128.any_true"),
+        F32X4_DEMOTE_F64X2_ZERO(0xFD, 0x5E, "f32x4.demote_f64x2_zero"),
+        F64X2_PROMOTE_LOW_F32X4(0xFD, 0x5F, "f64x2.promote_low_f32x4"),
+        I8X16_ABS(0xFD, 0x60, "i8x16.abs"),
+        I8X16_NEG(0xFD, 0x61, "i8x16.neg"),
+        I8X16_ALL_TRUE(0xFD, 0x63, "i8x16.all_true"),
+        I8X16_BITMASK(0xFD, 0x64, "i8x16.bitmask"),
+        F32X4_CEIL(0xFD, 0x67, "f32x4.ceil"),
+        F32X4_FLOOR(0xFD, 0x68, "f32x4.floor"),
+        F32X4_TRUNC(0xFD, 0x69, "f32x4.trunc"),
+        F32X4_NEAREST(0xFD, 0x6A, "f32x4.nearest"),
+        I8X16_SHL(0xFD, 0x6B, "i8x16.shl"),
+        I8X16_SHR_S(0xFD, 0x6C, "i8x16.shr_s"),
+        I8X16_SHR_U(0xFD, 0x6D, "i8x16.shr_u"),
+        I8X16_ADD(0xFD, 0x6E, "i8x16.add"),
+        I8X16_SUB(0xFD, 0x71, "i8x16.sub"),
+        F64X2_CEIL(0xFD, 0x74, "f64x2.ceil"),
+        F64X2_FLOOR(0xFD, 0x75, "f64x2.floor"),
+        I8X16_MIN_S(0xFD, 0x76, "i8x16.min_s"),
+        I8X16_MIN_U(0xFD, 0x77, "i8x16.min_u"),
+        I8X16_MAX_S(0xFD, 0x78, "i8x16.max_s"),
+        I8X16_MAX_U(0xFD, 0x79, "i8x16.max_u"),
+        F64X2_TRUNC(0xFD, 0x7A, "f64x2.trunc"),
+        I16X8_EXTADD_PAIRWISE_I8X16_S(0xFD, 0x7C, "i16x8.extadd_pairwise_i8x16_s"),
+        I16X8_EXTADD_PAIRWISE_I8X16_U(0xFD, 0x7D, "i16x8.extadd_pairwise_i8x16_u"),
+        I32X4_EXTADD_PAIRWISE_I16X8_S(0xFD, 0x7E, "i32x4.extadd_pairwise_i16x8_s"),
+        I32X4_EXTADD_PAIRWISE_I16X8_U(0xFD, 0x7F, "i32x4.extadd_pairwise_i16x8_u"),
+        I16X8_ABS(0xFD, 0x80, "i16x8.abs"),
+        I16X8_NEG(0xFD, 0x81, "i16x8.neg"),
+        I16X8_ALL_TRUE(0xFD, 0x83, "i16x8.all_true"),
+        I16X8_BITMASK(0xFD, 0x84, "i16x8.bitmask"),
+        I16X8_EXTEND_LOW_I8X16_S(0xFD, 0x87, "i16x8.extend_low_i8x16_s"),
+        I16X8_EXTEND_HIGH_I8X16_S(0xFD, 0x88, "i16x8.extend_high_i8x16_s"),
+        I16X8_EXTEND_LOW_I8X16_U(0xFD, 0x89, "i16x8.extend_low_i8x16_u"),
+        I16X8_EXTEND_HIGH_I8X16_U(0xFD, 0x8A, "i16x8.extend_high_i8x16_u"),
+        I16X8_SHL(0xFD, 0x8B, "i16x8.shl"),
+        I16X8_SHR_S(0xFD, 0x8C, "i16x8.shr_s"),
+        I16X8_SHR_U(0xFD, 0x8D, "i16x8.shr_u"),
+        I16X8_ADD(0xFD, 0x8E, "i16x8.add"),
+        I16X8_SUB(0xFD, 0x91, "i16x8.sub"),
+        F64X2_NEAREST(0xFD, 0x94, "f64x2.nearest"),
+        I16X8_MUL(0xFD, 0x95, "i16x8.mul"),
+        I16X8_EXTMUL_LOW_I8X16_S(0xFD, 0x9C, "i16x8.extmul_low_i8x16_s"),
+        I16X8_EXTMUL_HIGH_I8X16_S(0xFD, 0x9D, "i16x8.extmul_high_i8x16_s"),
+        I16X8_EXTMUL_LOW_I8X16_U(0xFD, 0x9E, "i16x8.extmul_low_i8x16_u"),
+        I16X8_EXTMUL_HIGH_I8X16_U(0xFD, 0x9F, "i16x8.extmul_high_i8x16_u"),
+        I32X4_ABS(0xFD, 0xA0, "i32x4.abs"),
+        I32X4_NEG(0xFD, 0xA1, "i32x4.neg"),
+        I32X4_ALL_TRUE(0xFD, 0xA3, "i32x4.all_true"),
+        I32X4_BITMASK(0xFD, 0xA4, "i32x4.bitmask"),
+        I32X4_EXTEND_LOW_I16X8_S(0xFD, 0xA7, "i32x4.extend_low_i16x8_s"),
+        I32X4_EXTEND_HIGH_I16X8_S(0xFD, 0xA8, "i32x4.extend_high_i16x8_s"),
+        I32X4_EXTEND_LOW_I16X8_U(0xFD, 0xA9, "i32x4.extend_low_i16x8_u"),
+        I32X4_EXTEND_HIGH_I16X8_U(0xFD, 0xAA, "i32x4.extend_high_i16x8_u"),
+        I32X4_SHL(0xFD, 0xAB, "i32x4.shl"),
+        I32X4_SHR_S(0xFD, 0xAC, "i32x4.shr_s"),
+        I32X4_SHR_U(0xFD, 0xAD, "i32x4.shr_u"),
+        I32X4_ADD(0xFD, 0xAE, "i32x4.add"),
+        I32X4_SUB(0xFD, 0xB1, "i32x4.sub"),
+        I32X4_MUL(0xFD, 0xB5, "i32x4.mul"),
+        I32X4_DOT_I16X8_S(0xFD, 0xBA, "i32x4.dot_i16x8_s"),
+        I32X4_EXTMUL_LOW_I16X8_S(0xFD, 0xBC, "i32x4.extmul_low_i16x8_s"),
+        I32X4_EXTMUL_HIGH_I16X8_S(0xFD, 0xBD, "i32x4.extmul_high_i16x8_s"),
+        I32X4_EXTMUL_LOW_I16X8_U(0xFD, 0xBE, "i32x4.extmul_low_i16x8_u"),
+        I32X4_EXTMUL_HIGH_I16X8_U(0xFD, 0xBF, "i32x4.extmul_high_i16x8_u"),
+        I64X2_ABS(0xFD, 0xC0, "i64x2.abs"),
+        I64X2_NEG(0xFD, 0xC1, "i64x2.neg"),
+        I64X2_ALL_TRUE(0xFD, 0xC3, "i64x2.all_true"),
+        I64X2_BITMASK(0xFD, 0xC4, "i64x2.bitmask"),
+        I64X2_EXTEND_LOW_I32X4_S(0xFD, 0xC7, "i64x2.extend_low_i32x4_s"),
+        I64X2_EXTEND_HIGH_I32X4_S(0xFD, 0xC8, "i64x2.extend_high_i32x4_s"),
+        I64X2_EXTEND_LOW_I32X4_U(0xFD, 0xC9, "i64x2.extend_low_i32x4_u"),
+        I64X2_EXTEND_HIGH_I32X4_U(0xFD, 0xCA, "i64x2.extend_high_i32x4_u"),
+        I64X2_SHL(0xFD, 0xCB, "i64x2.shl"),
+        I64X2_SHR_S(0xFD, 0xCC, "i64x2.shr_s"),
+        I64X2_SHR_U(0xFD, 0xCD, "i64x2.shr_u"),
+        I64X2_ADD(0xFD, 0xCE, "i64x2.add"),
+        I64X2_SUB(0xFD, 0xD1, "i64x2.sub"),
+        I64X2_MUL(0xFD, 0xD5, "i64x2.mul"),
+        F32X4_ABS(0xFD, 0xE0, "f32x4.abs"),
+        F32X4_NEG(0xFD, 0xE1, "f32x4.neg"),
+        F32X4_SQRT(0xFD, 0xE3, "f32x4.sqrt"),
+        F32X4_ADD(0xFD, 0xE4, "f32x4.add"),
+        F32X4_SUB(0xFD, 0xE5, "f32x4.sub"),
+        F32X4_MUL(0xFD, 0xE6, "f32x4.mul"),
+        F32X4_DIV(0xFD, 0xE7, "f32x4.div"),
+        F32X4_MIN(0xFD, 0xE8, "f32x4.min"),
+        F32X4_MAX(0xFD, 0xE9, "f32x4.max"),
+        F64X2_ABS(0xFD, 0xEC, "f64x2.abs"),
+        F64X2_NEG(0xFD, 0xED, "f64x2.neg"),
+        F64X2_SQRT(0xFD, 0xEF, "f64x2.sqrt"),
+        F64X2_ADD(0xFD, 0xF0, "f64x2.add"),
+        F64X2_SUB(0xFD, 0xF1, "f64x2.sub"),
+        F64X2_MUL(0xFD, 0xF2, "f64x2.mul"),
+        F64X2_DIV(0xFD, 0xF3, "f64x2.div"),
+        F64X2_MIN(0xFD, 0xF4, "f64x2.min"),
+        F64X2_MAX(0xFD, 0xF5, "f64x2.max"),
+        I32X4_TRUNC_SAT_F32X4_S(0xFD, 0xF8, "i32x4.trunc_sat_f32x4_s"),
+        I32X4_TRUNC_SAT_F32X4_U(0xFD, 0xF9, "i32x4.trunc_sat_f32x4_u"),
+        F32X4_CONVERT_I32X4_S(0xFD, 0xFA, "f32x4.convert_i32x4_s"),
+        F32X4_CONVERT_I32X4_U(0xFD, 0xFB, "f32x4.convert_i32x4_u"),
+        F64X2_CONVERT_LOW_I32X4_S(0xFD, 0xFE, "f64x2.convert_low_i32x4_s"),
+        F64X2_CONVERT_LOW_I32X4_U(0xFD, 0xFF, "f64x2.convert_low_i32x4_u");
 
         private final int prefix;
         private final int opcode;
@@ -315,7 +463,12 @@ public sealed interface WasmInstr
         ARRAY_GET_S(0xFB, 0x0C, "array.get_s", IdxKind.TYPE),
         ARRAY_GET_U(0xFB, 0x0D, "array.get_u", IdxKind.TYPE),
         ARRAY_SET(0xFB, 0x0E, "array.set", IdxKind.TYPE),
-        ARRAY_FILL(0xFB, 0x10, "array.fill", IdxKind.TYPE);
+        ARRAY_FILL(0xFB, 0x10, "array.fill", IdxKind.TYPE),
+        // Linear memory single-index ops (BIP089-D3)
+        MEMORY_SIZE(0, 0x3F, "memory.size", IdxKind.MEMORY),
+        MEMORY_GROW(0, 0x40, "memory.grow", IdxKind.MEMORY),
+        DATA_DROP(0xFC, 0x09, "data.drop", IdxKind.DATA),
+        MEMORY_FILL(0xFC, 0x0B, "memory.fill", IdxKind.MEMORY);
 
         public enum IdxKind {
             FUNC,
@@ -323,7 +476,9 @@ public sealed interface WasmInstr
             LOCAL,
             GLOBAL,
             TAG,
-            LABEL
+            LABEL,
+            MEMORY,
+            DATA
         }
 
         private final int prefix;
@@ -363,7 +518,10 @@ public sealed interface WasmInstr
         STRUCT_SET(0xFB, 0x05, "struct.set"),
         ARRAY_NEW_FIXED(0xFB, 0x08, "array.new_fixed"),
         ARRAY_NEW_DATA(0xFB, 0x09, "array.new_data"),
-        ARRAY_COPY(0xFB, 0x11, "array.copy");
+        ARRAY_COPY(0xFB, 0x11, "array.copy"),
+        // Bulk linear memory two-index ops (0xFC prefix; BIP089-D3)
+        MEMORY_INIT(0xFC, 0x08, "memory.init"),
+        MEMORY_COPY(0xFC, 0x0A, "memory.copy");
 
         private final int prefix;
         private final int opcode;
@@ -459,5 +617,222 @@ public sealed interface WasmInstr
             WasmValType.HeapType dstType)
             implements WasmInstr {}
 
+    /** Memory immediate argument ({@code align}, {@code offset}, and multi-memory index). */
+    record MemArg(int alignLog2, int offset, int memoryIndex) {
+        public MemArg {
+            if (alignLog2 < 0 || alignLog2 > 6) {
+                throw new IllegalArgumentException("Invalid alignLog2: " + alignLog2);
+            }
+            if (offset < 0) {
+                throw new IllegalArgumentException("Negative memarg offset: " + offset);
+            }
+            if (memoryIndex < 0) {
+                throw new IllegalArgumentException("Negative memory index: " + memoryIndex);
+            }
+        }
+
+        public static MemArg of(int alignLog2, int offset) {
+            return new MemArg(alignLog2, offset, 0);
+        }
+
+        public static MemArg of(int alignLog2, int offset, int memoryIndex) {
+            return new MemArg(alignLog2, offset, memoryIndex);
+        }
+    }
+
+    /**
+     * Memory-argument opcodes: scalar loads/stores, {@code 0xFD} SIMD loads/stores, and {@code
+     * 0xFE} atomic memory ops ({@code BIP089-D3}).
+     */
+    enum MemOpKind {
+        // Scalar loads
+        I32_LOAD(0, 0x28, "i32.load", 2, false),
+        I64_LOAD(0, 0x29, "i64.load", 3, false),
+        F32_LOAD(0, 0x2A, "f32.load", 2, false),
+        F64_LOAD(0, 0x2B, "f64.load", 3, false),
+        I32_LOAD8_S(0, 0x2C, "i32.load8_s", 0, false),
+        I32_LOAD8_U(0, 0x2D, "i32.load8_u", 0, false),
+        I32_LOAD16_S(0, 0x2E, "i32.load16_s", 1, false),
+        I32_LOAD16_U(0, 0x2F, "i32.load16_u", 1, false),
+        I64_LOAD8_S(0, 0x30, "i64.load8_s", 0, false),
+        I64_LOAD8_U(0, 0x31, "i64.load8_u", 0, false),
+        I64_LOAD16_S(0, 0x32, "i64.load16_s", 1, false),
+        I64_LOAD16_U(0, 0x33, "i64.load16_u", 1, false),
+        I64_LOAD32_S(0, 0x34, "i64.load32_s", 2, false),
+        I64_LOAD32_U(0, 0x35, "i64.load32_u", 2, false),
+        // Scalar stores
+        I32_STORE(0, 0x36, "i32.store", 2, false),
+        I64_STORE(0, 0x37, "i64.store", 3, false),
+        F32_STORE(0, 0x38, "f32.store", 2, false),
+        F64_STORE(0, 0x39, "f64.store", 3, false),
+        I32_STORE8(0, 0x3A, "i32.store8", 0, false),
+        I32_STORE16(0, 0x3B, "i32.store16", 1, false),
+        I64_STORE8(0, 0x3C, "i64.store8", 0, false),
+        I64_STORE16(0, 0x3D, "i64.store16", 1, false),
+        I64_STORE32(0, 0x3E, "i64.store32", 2, false),
+        // 0xFD Fixed-Width SIMD loads/stores
+        V128_LOAD(0xFD, 0x00, "v128.load", 4, false),
+        V128_LOAD8X8_S(0xFD, 0x01, "v128.load8x8_s", 3, false),
+        V128_LOAD8X8_U(0xFD, 0x02, "v128.load8x8_u", 3, false),
+        V128_LOAD16X4_S(0xFD, 0x03, "v128.load16x4_s", 3, false),
+        V128_LOAD16X4_U(0xFD, 0x04, "v128.load16x4_u", 3, false),
+        V128_LOAD32X2_S(0xFD, 0x05, "v128.load32x2_s", 3, false),
+        V128_LOAD32X2_U(0xFD, 0x06, "v128.load32x2_u", 3, false),
+        V128_LOAD8_SPLAT(0xFD, 0x07, "v128.load8_splat", 0, false),
+        V128_LOAD16_SPLAT(0xFD, 0x08, "v128.load16_splat", 1, false),
+        V128_LOAD32_SPLAT(0xFD, 0x09, "v128.load32_splat", 2, false),
+        V128_LOAD64_SPLAT(0xFD, 0x0A, "v128.load64_splat", 3, false),
+        V128_STORE(0xFD, 0x0B, "v128.store", 4, false),
+        V128_LOAD32_ZERO(0xFD, 0x5C, "v128.load32_zero", 2, false),
+        V128_LOAD64_ZERO(0xFD, 0x5D, "v128.load64_zero", 3, false),
+        // 0xFE Threads / Atomics memory ops (natural alignment required by spec)
+        MEMORY_ATOMIC_NOTIFY(0xFE, 0x00, "memory.atomic.notify", 2, true),
+        MEMORY_ATOMIC_WAIT32(0xFE, 0x01, "memory.atomic.wait32", 2, true),
+        MEMORY_ATOMIC_WAIT64(0xFE, 0x02, "memory.atomic.wait64", 3, true),
+        I32_ATOMIC_LOAD(0xFE, 0x10, "i32.atomic.load", 2, true),
+        I64_ATOMIC_LOAD(0xFE, 0x11, "i64.atomic.load", 3, true),
+        I32_ATOMIC_LOAD8_U(0xFE, 0x12, "i32.atomic.load8_u", 0, true),
+        I32_ATOMIC_LOAD16_U(0xFE, 0x13, "i32.atomic.load16_u", 1, true),
+        I32_ATOMIC_STORE(0xFE, 0x17, "i32.atomic.store", 2, true),
+        I64_ATOMIC_STORE(0xFE, 0x18, "i64.atomic.store", 3, true),
+        I32_ATOMIC_STORE8(0xFE, 0x19, "i32.atomic.store8", 0, true),
+        I32_ATOMIC_STORE16(0xFE, 0x1A, "i32.atomic.store16", 1, true),
+        I32_ATOMIC_RMW_ADD(0xFE, 0x1E, "i32.atomic.rmw.add", 2, true),
+        I64_ATOMIC_RMW_ADD(0xFE, 0x1F, "i64.atomic.rmw.add", 3, true),
+        I32_ATOMIC_RMW_SUB(0xFE, 0x25, "i32.atomic.rmw.sub", 2, true),
+        I32_ATOMIC_RMW_AND(0xFE, 0x2C, "i32.atomic.rmw.and", 2, true),
+        I32_ATOMIC_RMW_OR(0xFE, 0x33, "i32.atomic.rmw.or", 2, true),
+        I32_ATOMIC_RMW_XOR(0xFE, 0x3A, "i32.atomic.rmw.xor", 2, true),
+        I32_ATOMIC_RMW_XCHG(0xFE, 0x41, "i32.atomic.rmw.xchg", 2, true),
+        I32_ATOMIC_RMW_CMPXCHG(0xFE, 0x48, "i32.atomic.rmw.cmpxchg", 2, true),
+        I64_ATOMIC_RMW_CMPXCHG(0xFE, 0x49, "i64.atomic.rmw.cmpxchg", 3, true);
+
+        private final int prefix;
+        private final int opcode;
+        private final String wat;
+        private final int naturalAlignLog2;
+        private final boolean requireNaturalAlign;
+
+        MemOpKind(
+                int prefix,
+                int opcode,
+                String wat,
+                int naturalAlignLog2,
+                boolean requireNaturalAlign) {
+            this.prefix = prefix;
+            this.opcode = opcode;
+            this.wat = wat;
+            this.naturalAlignLog2 = naturalAlignLog2;
+            this.requireNaturalAlign = requireNaturalAlign;
+        }
+
+        public int prefix() {
+            return prefix;
+        }
+
+        public int opcode() {
+            return opcode;
+        }
+
+        public String wat() {
+            return wat;
+        }
+
+        public int naturalAlignLog2() {
+            return naturalAlignLog2;
+        }
+
+        public boolean requireNaturalAlign() {
+            return requireNaturalAlign;
+        }
+    }
+
+    /** 0xFD SIMD lane extract/replace opcodes ({@code BIP089-D3}). */
+    enum SimdLaneOp {
+        I8X16_EXTRACT_LANE_S(0x15, "i8x16.extract_lane_s", 16),
+        I8X16_EXTRACT_LANE_U(0x16, "i8x16.extract_lane_u", 16),
+        I8X16_REPLACE_LANE(0x17, "i8x16.replace_lane", 16),
+        I16X8_EXTRACT_LANE_S(0x18, "i16x8.extract_lane_s", 8),
+        I16X8_EXTRACT_LANE_U(0x19, "i16x8.extract_lane_u", 8),
+        I16X8_REPLACE_LANE(0x1A, "i16x8.replace_lane", 8),
+        I32X4_EXTRACT_LANE(0x1B, "i32x4.extract_lane", 4),
+        I32X4_REPLACE_LANE(0x1C, "i32x4.replace_lane", 4),
+        I64X2_EXTRACT_LANE(0x1D, "i64x2.extract_lane", 2),
+        I64X2_REPLACE_LANE(0x1E, "i64x2.replace_lane", 2),
+        F32X4_EXTRACT_LANE(0x1F, "f32x4.extract_lane", 4),
+        F32X4_REPLACE_LANE(0x20, "f32x4.replace_lane", 4),
+        F64X2_EXTRACT_LANE(0x21, "f64x2.extract_lane", 2),
+        F64X2_REPLACE_LANE(0x22, "f64x2.replace_lane", 2);
+
+        private final int subOpcode;
+        private final String wat;
+        private final int laneCount;
+
+        SimdLaneOp(int subOpcode, String wat, int laneCount) {
+            this.subOpcode = subOpcode;
+            this.wat = wat;
+            this.laneCount = laneCount;
+        }
+
+        public int subOpcode() {
+            return subOpcode;
+        }
+
+        public String wat() {
+            return wat;
+        }
+
+        public int laneCount() {
+            return laneCount;
+        }
+    }
+
     record SelectTyped(WasmValType type) implements WasmInstr {}
+
+    record MemOp(MemOpKind op, MemArg memArg) implements WasmInstr {
+        public MemOp {
+            Objects.requireNonNull(op, "op");
+            Objects.requireNonNull(memArg, "memArg");
+        }
+    }
+
+    record V128Const(byte[] bytes) implements WasmInstr {
+        public V128Const {
+            Objects.requireNonNull(bytes, "bytes");
+            if (bytes.length != 16) {
+                throw new IllegalArgumentException(
+                        "v128.const requires 16 bytes, got: " + bytes.length);
+            }
+            bytes = bytes.clone();
+        }
+
+        @Override
+        public byte[] bytes() {
+            return bytes.clone();
+        }
+    }
+
+    record V128Shuffle(byte[] lanes) implements WasmInstr {
+        public V128Shuffle {
+            Objects.requireNonNull(lanes, "lanes");
+            if (lanes.length != 16) {
+                throw new IllegalArgumentException(
+                        "i8x16.shuffle requires 16 lanes, got: " + lanes.length);
+            }
+            lanes = lanes.clone();
+        }
+
+        @Override
+        public byte[] lanes() {
+            return lanes.clone();
+        }
+    }
+
+    record SimdLane(SimdLaneOp op, int lane) implements WasmInstr {
+        public SimdLane {
+            Objects.requireNonNull(op, "op");
+        }
+    }
+
+    record AtomicFence() implements WasmInstr {}
 }

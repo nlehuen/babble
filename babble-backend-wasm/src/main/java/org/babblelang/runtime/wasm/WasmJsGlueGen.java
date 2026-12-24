@@ -283,6 +283,16 @@ public final class WasmJsGlueGen {
               if (!ex || typeof ex._babble_bytes_new !== "function") return null;
               const len = u8.length | 0;
               const arr = ex._babble_bytes_new(len);
+              if (len >= 64 && ex._babble_mem && typeof ex._babble_io_alloc === "function" && typeof ex._babble_bytes_copy_from_mem === "function") {
+                const ptr = ex._babble_io_alloc(len);
+                try {
+                  new Uint8Array(ex._babble_mem.buffer, ptr, len).set(u8);
+                  ex._babble_bytes_copy_from_mem(arr, 0, ptr, len);
+                } finally {
+                  ex._babble_io_free(ptr);
+                }
+                return arr;
+              }
               const set16 = ex._babble_bytes_set_i32x4;
               const set1 = ex._babble_bytes_set_u8;
               let i = 0;
@@ -301,6 +311,15 @@ public final class WasmJsGlueGen {
               const ex = hostState && hostState.exports;
               if (!arr || !ex || typeof ex._babble_bytes_len !== "function") return new Uint8Array(0);
               const len = ex._babble_bytes_len(arr) | 0;
+              if (len >= 64 && ex._babble_mem && typeof ex._babble_io_alloc === "function" && typeof ex._babble_bytes_copy_to_mem === "function") {
+                const ptr = ex._babble_io_alloc(len);
+                try {
+                  ex._babble_bytes_copy_to_mem(arr, 0, ptr, len);
+                  return new Uint8Array(ex._babble_mem.buffer, ptr, len).slice();
+                } finally {
+                  ex._babble_io_free(ptr);
+                }
+              }
               const u8 = new Uint8Array(len);
               const get4 = ex._babble_bytes_get_i32;
               const get1 = ex._babble_bytes_get_u8;
@@ -610,17 +629,27 @@ public final class WasmJsGlueGen {
                       const avail = page.length - pageOff;
                       if (avail <= 0) break;
                       const chunk = Math.min(remaining, avail);
-                      let i = 0;
-                      const lim16 = chunk - 15;
-                      for (; i < lim16; i += 16) {
-                        const p0 = pageOff + i;
-                        const w0 = page[p0] | (page[p0 + 1] << 8) | (page[p0 + 2] << 16) | (page[p0 + 3] << 24);
-                        const w1 = page[p0 + 4] | (page[p0 + 5] << 8) | (page[p0 + 6] << 16) | (page[p0 + 7] << 24);
-                        const w2 = page[p0 + 8] | (page[p0 + 9] << 8) | (page[p0 + 10] << 16) | (page[p0 + 11] << 24);
-                        const w3 = page[p0 + 12] | (page[p0 + 13] << 8) | (page[p0 + 14] << 16) | (page[p0 + 15] << 24);
-                        set16(dstArr, outPos + i, w0, w1, w2, w3);
+                      if (chunk >= 64 && ex._babble_mem && typeof ex._babble_io_alloc === "function" && typeof ex._babble_bytes_copy_from_mem === "function") {
+                        const ptr = ex._babble_io_alloc(chunk);
+                        try {
+                          new Uint8Array(ex._babble_mem.buffer, ptr, chunk).set(page.subarray(pageOff, pageOff + chunk));
+                          ex._babble_bytes_copy_from_mem(dstArr, outPos, ptr, chunk);
+                        } finally {
+                          ex._babble_io_free(ptr);
+                        }
+                      } else {
+                        let i = 0;
+                        const lim16 = chunk - 15;
+                        for (; i < lim16; i += 16) {
+                          const p0 = pageOff + i;
+                          const w0 = page[p0] | (page[p0 + 1] << 8) | (page[p0 + 2] << 16) | (page[p0 + 3] << 24);
+                          const w1 = page[p0 + 4] | (page[p0 + 5] << 8) | (page[p0 + 6] << 16) | (page[p0 + 7] << 24);
+                          const w2 = page[p0 + 8] | (page[p0 + 9] << 8) | (page[p0 + 10] << 16) | (page[p0 + 11] << 24);
+                          const w3 = page[p0 + 12] | (page[p0 + 13] << 8) | (page[p0 + 14] << 16) | (page[p0 + 15] << 24);
+                          set16(dstArr, outPos + i, w0, w1, w2, w3);
+                        }
+                        for (; i < chunk; i++) set1(dstArr, outPos + i, page[pageOff + i]);
                       }
-                      for (; i < chunk; i++) set1(dstArr, outPos + i, page[pageOff + i]);
                       pos += BigInt(chunk);
                       outPos += chunk;
                       remaining -= chunk;
@@ -841,8 +870,20 @@ public final class WasmJsGlueGen {
               const mod = await WebAssembly.compile(bytes, { builtins: ["js-string"] });
               const hostState = options._babbleState ?? { capturedStack: null };
               const imports = createBabbleImports({ ...options, _babbleState: hostState });
+              if (WebAssembly.Module.imports(mod).some((imp) => imp.module === "babble_shared" && imp.name === "memory")) {
+                const sharedMem = options.sharedMemory ?? (
+                  typeof SharedArrayBuffer !== "undefined"
+                    ? new WebAssembly.Memory({ initial: options.sharedInitialPages ?? 4, maximum: options.sharedMaxPages ?? 256, shared: true })
+                    : new WebAssembly.Memory({ initial: options.sharedInitialPages ?? 4, maximum: options.sharedMaxPages ?? 256 })
+                );
+                imports.babble_shared = { ...(imports.babble_shared || {}), memory: sharedMem };
+                hostState.sharedMemory = sharedMem;
+              }
               const instance = await WebAssembly.instantiate(mod, imports);
               hostState.exports = instance.exports;
+              if (hostState.sharedMemory) {
+                instance._babbleSharedMemory = hostState.sharedMemory;
+              }
               return instance;
             }
 

@@ -176,6 +176,7 @@ public final class HirRewriter {
                                 c.componentIsJavaInterface(),
                                 c.componentClass(),
                                 na,
+                                c.linearStackEligible(),
                                 c.meta());
             }
             case HirExpr.TensorOp to -> {

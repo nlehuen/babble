@@ -555,11 +555,15 @@ final class WasmModulePruner {
         int oldImportCount = mod.funcImports().size();
         int oldTotalFuncs = mod.totalFuncCount();
         List<WasmModule.FuncImport> oldImports = mod.funcImports();
+        List<WasmModule.MemoryImport> oldMemImports = mod.memoryImports();
+        List<WasmModule.MemoryDef> oldDefinedMemories = mod.definedMemories();
+        int oldTotalMemories = mod.totalMemoryCount();
         List<WasmModule.FuncDef> oldDefined = mod.definedFuncs();
         List<WasmModule.GlobalDef> oldGlobals = mod.globals();
 
         boolean[] liveFunc = new boolean[oldTotalFuncs];
         boolean[] liveGlobal = new boolean[oldGlobals.size()];
+        boolean[] liveMemory = new boolean[oldTotalMemories];
         ArrayDeque<Integer> fq = new ArrayDeque<>();
         ArrayDeque<Integer> gq = new ArrayDeque<>();
 
@@ -583,6 +587,8 @@ final class WasmModulePruner {
                     liveGlobal[e.index()] = true;
                     gq.add(e.index());
                 }
+            } else if (e.kind() == WasmModule.ExportKind.MEMORY) {
+                liveMemory[e.index()] = true;
             }
         }
         for (WasmProgramLinker.ModuleLinkInfo mi : linkedModules) {
@@ -611,7 +617,18 @@ final class WasmModulePruner {
                                         && !liveGlobal[i.index()]) {
                                     liveGlobal[i.index()] = true;
                                     gq.add(i.index());
+                                } else if (i.op().idxKind() == WasmInstr.IdxOp.IdxKind.MEMORY) {
+                                    liveMemory[i.index()] = true;
                                 }
+                            } else if (ins instanceof WasmInstr.Idx2 i2) {
+                                if (i2.op() == WasmInstr.Idx2Op.MEMORY_COPY) {
+                                    liveMemory[i2.index1()] = true;
+                                    liveMemory[i2.index2()] = true;
+                                } else if (i2.op() == WasmInstr.Idx2Op.MEMORY_INIT) {
+                                    liveMemory[i2.index2()] = true;
+                                }
+                            } else if (ins instanceof WasmInstr.MemOp m) {
+                                liveMemory[m.memArg().memoryIndex()] = true;
                             }
                         });
             }
@@ -630,6 +647,31 @@ final class WasmModulePruner {
                         }
                     }
                 }
+            }
+        }
+
+        int[] memRemap = new int[oldTotalMemories];
+        Arrays.fill(memRemap, -1);
+        List<WasmModule.MemoryImport> newMemImports = new ArrayList<>();
+        int nextMem = 0;
+        for (int i = 0; i < oldMemImports.size(); i++) {
+            if (liveMemory[i]) {
+                WasmModule.MemoryImport imp = oldMemImports.get(i);
+                memRemap[i] = nextMem;
+                newMemImports.add(
+                        new WasmModule.MemoryImport(
+                                nextMem, imp.module(), imp.field(), imp.limits(), imp.debugName()));
+                nextMem++;
+            }
+        }
+        List<WasmModule.MemoryDef> newDefinedMemories = new ArrayList<>();
+        for (int i = 0; i < oldDefinedMemories.size(); i++) {
+            int oldIdx = oldMemImports.size() + i;
+            if (liveMemory[oldIdx]) {
+                WasmModule.MemoryDef mem = oldDefinedMemories.get(i);
+                memRemap[oldIdx] = nextMem;
+                newDefinedMemories.add(new WasmModule.MemoryDef(nextMem, mem.name(), mem.limits()));
+                nextMem++;
             }
         }
 
@@ -706,7 +748,9 @@ final class WasmModulePruner {
         }
 
         for (WasmModule.FuncDef fn : newDefined) {
-            fn.code().remapFuncsAndGlobals(idx -> funcRemap[idx], idx -> globalRemap[idx]);
+            fn.code()
+                    .remapFuncsGlobalsAndMemories(
+                            idx -> funcRemap[idx], idx -> globalRemap[idx], idx -> memRemap[idx]);
         }
 
         List<WasmModule.ExportDef> newExports = new ArrayList<>(mod.exports().size());
@@ -714,10 +758,27 @@ final class WasmModulePruner {
             int remapped =
                     switch (e.kind()) {
                         case FUNC -> funcRemap[e.index()];
+                        case MEMORY -> memRemap[e.index()];
                         case GLOBAL -> globalRemap[e.index()];
                         case TAG -> e.index();
                     };
             newExports.add(new WasmModule.ExportDef(e.name(), e.kind(), remapped));
+        }
+
+        List<WasmModule.DataSegment> newDataSegments = new ArrayList<>(mod.dataSegments().size());
+        for (WasmModule.DataSegment seg : mod.dataSegments()) {
+            if (seg instanceof WasmModule.ActiveData a) {
+                int mappedMem = a.memoryIndex() < memRemap.length ? memRemap[a.memoryIndex()] : -1;
+                if (mappedMem >= 0) {
+                    newDataSegments.add(
+                            new WasmModule.ActiveData(mappedMem, a.offset(), a.bytes()));
+                } else {
+                    // Pruned memory: replace with empty passive segment to preserve data indices
+                    newDataSegments.add(new WasmModule.PassiveData(new byte[0]));
+                }
+            } else {
+                newDataSegments.add(seg);
+            }
         }
 
         Set<Integer> newDeclaredFuncRefs = new LinkedHashSet<>();
@@ -731,9 +792,12 @@ final class WasmModulePruner {
 
         mod.applyPruned(
                 newImports,
+                newMemImports,
+                newDefinedMemories,
                 newDefined,
                 newGlobals,
                 newExports,
+                newDataSegments,
                 newDeclaredFuncRefs,
                 newStartFunc,
                 newProgramFuncStart,

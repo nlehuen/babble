@@ -241,6 +241,7 @@ public final class WasmCodeBuilder {
             case WasmInstr.I64Const ignored -> true;
             case WasmInstr.F32Const ignored -> true;
             case WasmInstr.F64Const ignored -> true;
+            case WasmInstr.V128Const ignored -> true;
             case WasmInstr.RefNull ignored -> true;
             default -> false;
         };
@@ -294,17 +295,47 @@ public final class WasmCodeBuilder {
         }
     }
 
-    /** Rewrites every function and global index through {@code funcMap} / {@code globalMap}. */
-    void remapFuncsAndGlobals(
+    /**
+     * Rewrites every function, global, and memory index ({@code BIP073-D11}, {@code BIP089-D1}).
+     */
+    void remapFuncsGlobalsAndMemories(
             java.util.function.IntUnaryOperator funcMap,
-            java.util.function.IntUnaryOperator globalMap) {
+            java.util.function.IntUnaryOperator globalMap,
+            java.util.function.IntUnaryOperator memMap) {
         for (int k = 0; k < instructions.size(); k++) {
-            if (instructions.get(k) instanceof WasmInstr.Idx i) {
+            WasmInstr cur = instructions.get(k);
+            if (cur instanceof WasmInstr.Idx i) {
                 WasmInstr.IdxOp.IdxKind kind = i.op().idxKind();
                 if (kind == WasmInstr.IdxOp.IdxKind.FUNC) {
                     instructions.set(k, new WasmInstr.Idx(i.op(), funcMap.applyAsInt(i.index())));
                 } else if (kind == WasmInstr.IdxOp.IdxKind.GLOBAL) {
                     instructions.set(k, new WasmInstr.Idx(i.op(), globalMap.applyAsInt(i.index())));
+                } else if (kind == WasmInstr.IdxOp.IdxKind.MEMORY) {
+                    instructions.set(k, new WasmInstr.Idx(i.op(), memMap.applyAsInt(i.index())));
+                }
+            } else if (cur instanceof WasmInstr.Idx2 i2) {
+                if (i2.op() == WasmInstr.Idx2Op.MEMORY_COPY) {
+                    instructions.set(
+                            k,
+                            new WasmInstr.Idx2(
+                                    i2.op(),
+                                    memMap.applyAsInt(i2.index1()),
+                                    memMap.applyAsInt(i2.index2())));
+                } else if (i2.op() == WasmInstr.Idx2Op.MEMORY_INIT) {
+                    instructions.set(
+                            k,
+                            new WasmInstr.Idx2(
+                                    i2.op(), i2.index1(), memMap.applyAsInt(i2.index2())));
+                }
+            } else if (cur instanceof WasmInstr.MemOp m) {
+                int mapped = memMap.applyAsInt(m.memArg().memoryIndex());
+                if (mapped != m.memArg().memoryIndex()) {
+                    instructions.set(
+                            k,
+                            new WasmInstr.MemOp(
+                                    m.op(),
+                                    new WasmInstr.MemArg(
+                                            m.memArg().alignLog2(), m.memArg().offset(), mapped)));
                 }
             }
         }
@@ -634,5 +665,152 @@ public final class WasmCodeBuilder {
 
     public WasmCodeBuilder externConvertAny() {
         return op(WasmInstr.SimpleOp.EXTERN_CONVERT_ANY);
+    }
+
+    // ---------------------------------------------------------------- linear memory, SIMD &
+    // atomics
+
+    public WasmCodeBuilder memOp(WasmInstr.MemOpKind op, int alignLog2, int offset, int memIdx) {
+        return add(new WasmInstr.MemOp(op, WasmInstr.MemArg.of(alignLog2, offset, memIdx)));
+    }
+
+    public WasmCodeBuilder memOp(WasmInstr.MemOpKind op, int alignLog2, int offset) {
+        return memOp(op, alignLog2, offset, 0);
+    }
+
+    public WasmCodeBuilder memOp(WasmInstr.MemOpKind op, int offset) {
+        return memOp(op, op.naturalAlignLog2(), offset, 0);
+    }
+
+    public WasmCodeBuilder memOp(WasmInstr.MemOpKind op) {
+        return memOp(op, op.naturalAlignLog2(), 0, 0);
+    }
+
+    public WasmCodeBuilder i32Load(int offset) {
+        return memOp(WasmInstr.MemOpKind.I32_LOAD, 2, offset, 0);
+    }
+
+    public WasmCodeBuilder i32Load(int alignLog2, int offset, int memIdx) {
+        return memOp(WasmInstr.MemOpKind.I32_LOAD, alignLog2, offset, memIdx);
+    }
+
+    public WasmCodeBuilder i64Load(int offset) {
+        return memOp(WasmInstr.MemOpKind.I64_LOAD, 3, offset, 0);
+    }
+
+    public WasmCodeBuilder i64Load(int alignLog2, int offset, int memIdx) {
+        return memOp(WasmInstr.MemOpKind.I64_LOAD, alignLog2, offset, memIdx);
+    }
+
+    public WasmCodeBuilder f32Load(int offset) {
+        return memOp(WasmInstr.MemOpKind.F32_LOAD, 2, offset, 0);
+    }
+
+    public WasmCodeBuilder f64Load(int offset) {
+        return memOp(WasmInstr.MemOpKind.F64_LOAD, 3, offset, 0);
+    }
+
+    public WasmCodeBuilder i32Load8S(int offset) {
+        return memOp(WasmInstr.MemOpKind.I32_LOAD8_S, 0, offset, 0);
+    }
+
+    public WasmCodeBuilder i32Load8U(int offset) {
+        return memOp(WasmInstr.MemOpKind.I32_LOAD8_U, 0, offset, 0);
+    }
+
+    public WasmCodeBuilder i32Load16S(int offset) {
+        return memOp(WasmInstr.MemOpKind.I32_LOAD16_S, 1, offset, 0);
+    }
+
+    public WasmCodeBuilder i32Load16U(int offset) {
+        return memOp(WasmInstr.MemOpKind.I32_LOAD16_U, 1, offset, 0);
+    }
+
+    public WasmCodeBuilder i32Store(int offset) {
+        return memOp(WasmInstr.MemOpKind.I32_STORE, 2, offset, 0);
+    }
+
+    public WasmCodeBuilder i32Store(int alignLog2, int offset, int memIdx) {
+        return memOp(WasmInstr.MemOpKind.I32_STORE, alignLog2, offset, memIdx);
+    }
+
+    public WasmCodeBuilder i64Store(int offset) {
+        return memOp(WasmInstr.MemOpKind.I64_STORE, 3, offset, 0);
+    }
+
+    public WasmCodeBuilder i64Store(int alignLog2, int offset, int memIdx) {
+        return memOp(WasmInstr.MemOpKind.I64_STORE, alignLog2, offset, memIdx);
+    }
+
+    public WasmCodeBuilder f32Store(int offset) {
+        return memOp(WasmInstr.MemOpKind.F32_STORE, 2, offset, 0);
+    }
+
+    public WasmCodeBuilder f64Store(int offset) {
+        return memOp(WasmInstr.MemOpKind.F64_STORE, 3, offset, 0);
+    }
+
+    public WasmCodeBuilder i32Store8(int offset) {
+        return memOp(WasmInstr.MemOpKind.I32_STORE8, 0, offset, 0);
+    }
+
+    public WasmCodeBuilder i32Store16(int offset) {
+        return memOp(WasmInstr.MemOpKind.I32_STORE16, 1, offset, 0);
+    }
+
+    public WasmCodeBuilder memorySize(int memIdx) {
+        return add(new WasmInstr.Idx(WasmInstr.IdxOp.MEMORY_SIZE, memIdx));
+    }
+
+    public WasmCodeBuilder memoryGrow(int memIdx) {
+        return add(new WasmInstr.Idx(WasmInstr.IdxOp.MEMORY_GROW, memIdx));
+    }
+
+    public WasmCodeBuilder memoryFill(int memIdx) {
+        return add(new WasmInstr.Idx(WasmInstr.IdxOp.MEMORY_FILL, memIdx));
+    }
+
+    public WasmCodeBuilder memoryCopy(int dstMemIdx, int srcMemIdx) {
+        return add(new WasmInstr.Idx2(WasmInstr.Idx2Op.MEMORY_COPY, dstMemIdx, srcMemIdx));
+    }
+
+    public WasmCodeBuilder memoryInit(int dataIdx, int memIdx) {
+        return add(new WasmInstr.Idx2(WasmInstr.Idx2Op.MEMORY_INIT, dataIdx, memIdx));
+    }
+
+    public WasmCodeBuilder dataDrop(int dataIdx) {
+        return add(new WasmInstr.Idx(WasmInstr.IdxOp.DATA_DROP, dataIdx));
+    }
+
+    public WasmCodeBuilder v128Load(int alignLog2, int offset, int memIdx) {
+        return memOp(WasmInstr.MemOpKind.V128_LOAD, alignLog2, offset, memIdx);
+    }
+
+    public WasmCodeBuilder v128Load(int offset) {
+        return memOp(WasmInstr.MemOpKind.V128_LOAD, 4, offset, 0);
+    }
+
+    public WasmCodeBuilder v128Store(int alignLog2, int offset, int memIdx) {
+        return memOp(WasmInstr.MemOpKind.V128_STORE, alignLog2, offset, memIdx);
+    }
+
+    public WasmCodeBuilder v128Store(int offset) {
+        return memOp(WasmInstr.MemOpKind.V128_STORE, 4, offset, 0);
+    }
+
+    public WasmCodeBuilder v128Const(byte[] bytes) {
+        return add(new WasmInstr.V128Const(bytes));
+    }
+
+    public WasmCodeBuilder v128Shuffle(byte[] lanes) {
+        return add(new WasmInstr.V128Shuffle(lanes));
+    }
+
+    public WasmCodeBuilder simdLane(WasmInstr.SimdLaneOp op, int lane) {
+        return add(new WasmInstr.SimdLane(op, lane));
+    }
+
+    public WasmCodeBuilder atomicFence() {
+        return add(new WasmInstr.AtomicFence());
     }
 }

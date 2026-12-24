@@ -43,7 +43,7 @@ import org.jacoco.report.xml.XMLFormatter;
 public final class StdlibCoverageReport {
 
     private static final List<String> NON_JVM_OVERLAY_SUFFIXES =
-            List.of(".wasm-js.ba", ".wasm-bare.ba");
+            List.of(".wasm.ba", ".wasm-js.ba", ".wasm-bare.ba");
     private static final String JVM_OVERLAY_SUFFIX = ".jvm.ba";
     private static final String BASE_SUFFIX = ".ba";
 

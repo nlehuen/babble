@@ -53,13 +53,29 @@ final class WasmHostExports {
     }
 
     /**
-     * Exports compact WasmGC {@code $I8Arr} packed-word transfer helpers so {@code wasm-js} host
-     * imports pass {@code array of byte} directly without hex encoding or linear memory ({@code
-     * BIP073-D10}, {@code BIP073-Q3}).
+     * Exports compact WasmGC {@code $I8Arr} transfer helpers plus the opt-in {@code _babble_mem}
+     * zero-copy linear-memory host staging bridge ({@code BIP073-D10}, {@code BIP089-D4}).
      */
-    static void exportByteArrayHostBridge(WasmModule mod, WasmTypeSystem ts) {
+    static void exportByteArrayHostBridge(
+            WasmModule mod,
+            WasmTypeSystem ts,
+            org.babblelang.runtime.wasm.WasmLinearMemoryGen linearMem) {
         WasmValType refI8 = WasmValType.ref(ts.i8ArrType);
         WasmValType i32 = WasmValType.I32;
+
+        // Zero-copy linear-memory transfer slab exports (BIP089-D4)
+        int memIdx = linearMem.ensureLocalMemory();
+        mod.addExport("_babble_mem", WasmModule.ExportKind.MEMORY, memIdx);
+        mod.addExport("_babble_io_alloc", WasmModule.ExportKind.FUNC, linearMem.ensureHeapAlloc());
+        mod.addExport("_babble_io_free", WasmModule.ExportKind.FUNC, linearMem.ensureHeapFree());
+        mod.addExport(
+                "_babble_bytes_copy_from_mem",
+                WasmModule.ExportKind.FUNC,
+                linearMem.ensureBytesCopyFromMem());
+        mod.addExport(
+                "_babble_bytes_copy_to_mem",
+                WasmModule.ExportKind.FUNC,
+                linearMem.ensureBytesCopyToMem());
 
         WasmModule.FuncDef fNew =
                 mod.addFunction(

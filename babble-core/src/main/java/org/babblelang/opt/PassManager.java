@@ -13,6 +13,7 @@ import org.babblelang.opt.hir.HirConstClonePass;
 import org.babblelang.opt.hir.HirDcePass;
 import org.babblelang.opt.hir.HirEGraphSimplifyPass;
 import org.babblelang.opt.hir.HirLicmPass;
+import org.babblelang.opt.hir.HirLinearEscapePass;
 import org.babblelang.opt.hir.HirPredicateReorderPass;
 import org.babblelang.opt.hir.HirSccpPass;
 import org.babblelang.opt.hir.HirTryNormalize;
@@ -60,7 +61,8 @@ public final class PassManager {
                     new FbipReusePass(),
                     new HirDcePass(),
                     new HirLicmPass(),
-                    new HirPredicateReorderPass());
+                    new HirPredicateReorderPass(),
+                    new HirLinearEscapePass());
 
     private final List<HirPass> passes;
 

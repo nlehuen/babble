@@ -293,6 +293,10 @@ public class WasmProgramLinkerTestCase {
         assertFalse(
                 exportNames(js).contains("_babble_bytes_new"),
                 "Byte-array bridge exports must be omitted when no byte-array host import exists");
+        assertEquals(
+                0,
+                js.totalMemoryCount(),
+                "Minimal pure-GC wasm-js module must emit zero linear memories (BIP089-D1)");
     }
 
     @Test
@@ -322,12 +326,19 @@ public class WasmProgramLinkerTestCase {
                 exportNames(js)
                         .containsAll(
                                 Set.of(
+                                        "_babble_mem",
+                                        "_babble_io_alloc",
+                                        "_babble_io_free",
+                                        "_babble_bytes_copy_from_mem",
+                                        "_babble_bytes_copy_to_mem",
                                         "_babble_bytes_new",
                                         "_babble_bytes_len",
                                         "_babble_bytes_get_u8",
                                         "_babble_bytes_get_i32",
                                         "_babble_bytes_set_u8",
                                         "_babble_bytes_set_i32x4")));
+        assertEquals(1, js.totalMemoryCount());
+        WasmVerifier.verify(js);
         // Module encodes cleanly with valid Wasm magic
         byte[] bytes = WasmWriter.encode(js);
         assertArrayEquals(

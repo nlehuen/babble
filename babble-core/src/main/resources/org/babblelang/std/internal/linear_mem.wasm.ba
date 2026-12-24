@@ -1,0 +1,34 @@
+# Layer 2 internal: portable fallback for LinearMemoryBuffer (BIP089-D6).
+# On JVM, Interpreter, babblebabble, and Lean, LinearMemoryBuffer uses its GC array of byte backing directly.
+
+export def isNativeLinear = fn nothrow (): bool -> (false)
+
+export def alloc = fn (size: int): int -> (0)
+
+export def free = fn (ptr: int): void -> (null)
+
+export def realloc = fn (ptr: int, newSize: int): int -> (0)
+
+export def getByte = fn (ptr: int, off: int): byte -> (byte(0))
+
+export def setByte = fn (ptr: int, off: int, v: byte): void -> (null)
+
+export def getI16LE = fn (ptr: int, off: int): int -> (0)
+
+export def getI32LE = fn (ptr: int, off: int): int -> (0)
+
+export def getI64LE = fn (ptr: int, off: int): long -> (0L)
+
+export def setI16LE = fn (ptr: int, off: int, v: int): void -> (null)
+
+export def setI32LE = fn (ptr: int, off: int, v: int): void -> (null)
+
+export def setI64LE = fn (ptr: int, off: int, v: long): void -> (null)
+
+export def fill = fn (ptr: int, off: int, len: int, v: byte): void -> (null)
+
+export def copyWithin = fn (ptr: int, dstOff: int, srcOff: int, len: int): void -> (null)
+
+export def copyTo = fn (ptr: int, srcOff: int, dst: mut array of byte, dstOff: int, len: int): void -> (null)
+
+export def copyFrom = fn (ptr: int, dstOff: int, src: array of byte, srcOff: int, len: int): void -> (null)

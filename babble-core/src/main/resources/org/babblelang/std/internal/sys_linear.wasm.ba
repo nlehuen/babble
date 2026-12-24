@@ -1,0 +1,219 @@
+# Internal WebAssembly linear-memory implementation of LinearMemoryBuffer, LinearAllocator,
+# and LinearBumpArena (BIP089-D6, BIP089-D7). Used by both std/sys.wasm-js.ba and
+# std/sys.wasm-bare.ba with zero host imports.
+
+def core = import("./sys_core.ba")
+def lin = import("./linear_mem.wasm.ba")
+
+export def LinearMemoryBuffer = class (
+    private var ptr: int,
+    private def len: int,
+    private var alive: bool
+) implements MemoryBuffer (
+    private def checkAlive = fn (): void -> (
+        if not this.alive then (
+            throw exception("MemoryBuffer already freed")
+        )
+        null
+    )
+
+    private def checkSpan = fn (offset: int, width: int): void -> (
+        this.checkAlive()
+        if offset < 0 or offset + width > this.len then (
+            throw exception("MemoryBuffer index out of bounds: " + offset)
+        )
+        null
+    )
+
+    def size = fn (): int -> (this.len)
+
+    def isAlive = fn (): bool -> (this.alive)
+
+    def getByte = fn (index: int): byte -> (
+        this.checkSpan(index, 1)
+        literally (lin.getByte(this.ptr, index))
+    )
+
+    def setByte = fn mut (index: int, value: byte): void -> (
+        this.checkSpan(index, 1)
+        literally (lin.setByte(this.ptr, index, value))
+    )
+
+    def getI16LE = fn (offset: int): int -> (
+        this.checkSpan(offset, 2)
+        literally (lin.getI16LE(this.ptr, offset))
+    )
+
+    def getI32LE = fn (offset: int): int -> (
+        this.checkSpan(offset, 4)
+        literally (lin.getI32LE(this.ptr, offset))
+    )
+
+    def getI64LE = fn (offset: int): long -> (
+        this.checkSpan(offset, 8)
+        literally (lin.getI64LE(this.ptr, offset))
+    )
+
+    def setI16LE = fn mut (offset: int, value: int): void -> (
+        this.checkSpan(offset, 2)
+        literally (lin.setI16LE(this.ptr, offset, value))
+    )
+
+    def setI32LE = fn mut (offset: int, value: int): void -> (
+        this.checkSpan(offset, 4)
+        literally (lin.setI32LE(this.ptr, offset, value))
+    )
+
+    def setI64LE = fn mut (offset: int, value: long): void -> (
+        this.checkSpan(offset, 8)
+        literally (lin.setI64LE(this.ptr, offset, value))
+    )
+
+    def fill = fn mut (offset: int, count: int, value: byte): void -> (
+        this.checkAlive()
+        if offset < 0 or count < 0 or offset + count > this.len then (
+            throw exception("MemoryBuffer fill out of bounds")
+        )
+        if count > 0 then (
+            literally (lin.fill(this.ptr, offset, count, value))
+        )
+    )
+
+    def copyWithin = fn mut (dstOff: int, srcOff: int, count: int): void -> (
+        this.checkAlive()
+        if dstOff < 0 or srcOff < 0 or count < 0 or dstOff + count > this.len or srcOff + count > this.len then (
+            throw exception("MemoryBuffer copyWithin out of bounds")
+        )
+        if count > 0 then (
+            literally (lin.copyWithin(this.ptr, dstOff, srcOff, count))
+        )
+    )
+
+    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, count: int): void -> (
+        this.checkAlive()
+        if srcOff < 0 or dstOff < 0 or count < 0 or srcOff + count > this.len or dstOff + count > dst.size() then (
+            throw exception("MemoryBuffer copyTo out of bounds")
+        )
+        if count > 0 then (
+            literally (lin.copyTo(this.ptr, srcOff, dst, dstOff, count))
+        )
+    )
+
+    def copyFrom = fn mut (dstOff: int, src: array of byte, srcOff: int, count: int): void -> (
+        this.checkAlive()
+        if srcOff < 0 or dstOff < 0 or count < 0 or dstOff + count > this.len or srcOff + count > src.size() then (
+            throw exception("MemoryBuffer copyFrom out of bounds")
+        )
+        if count > 0 then (
+            literally (lin.copyFrom(this.ptr, dstOff, src, srcOff, count))
+        )
+    )
+
+    def release = fn mut (): void -> (
+        this.checkAlive()
+        this.alive = false
+        def p = this.ptr
+        this.ptr = 0
+        literally (lin.free(p))
+    )
+
+    def reallocRaw = fn mut (newSize: int): mut unique LinearMemoryBuffer -> (
+        this.checkAlive()
+        def oldLen = this.len
+        this.alive = false
+        def oldPtr = this.ptr
+        this.ptr = 0
+        def newPtr = literally (lin.realloc(oldPtr, newSize))
+        if newSize > oldLen then (
+            discard(literally (lin.fill(newPtr, oldLen, newSize - oldLen, byte(0))))
+        )
+        LinearMemoryBuffer(newPtr, newSize, true)
+    )
+)
+
+export def LinearAllocator = class () implements Allocator (
+    def allocLinear = fn mut (size: int, align: int = 8): mut unique LinearMemoryBuffer -> (
+        if size < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
+        def p = literally (lin.alloc(size))
+        if size > 0 then (
+            discard(literally (lin.fill(p, 0, size, byte(0))))
+        )
+        LinearMemoryBuffer(p, size, true)
+    )
+
+    def freeLinear = fn mut (buf: mut unique LinearMemoryBuffer): void -> (
+        buf.release()
+    )
+
+    def reallocLinear = fn mut (buf: mut unique LinearMemoryBuffer, newSize: int, align: int = 8): mut unique LinearMemoryBuffer -> (
+        if newSize < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
+        buf.reallocRaw(newSize)
+    )
+
+    def alloc = fn mut (size: int, align: int = 8): mut unique MemoryBuffer -> (
+        this.allocLinear(size, align)
+    )
+
+    def free = fn mut (buf: mut unique MemoryBuffer): void -> (
+        if buf is LinearMemoryBuffer then (
+            buf.release()
+        )
+        null
+    )
+
+    def realloc = fn mut (buf: mut unique MemoryBuffer, newSize: int, align: int = 8): mut unique MemoryBuffer -> (
+        if newSize < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
+        if buf is LinearMemoryBuffer then (
+            buf.reallocRaw(newSize)
+        ) else (
+            def out = this.allocLinear(newSize, align)
+            def copyLen = if buf.size() < newSize then (buf.size()) else (newSize)
+            if copyLen > 0 then (
+                def tmp = array of byte (copyLen)
+                buf.copyTo(0, tmp, 0, copyLen)
+                out.copyFrom(0, tmp, 0, copyLen)
+            )
+            move(out)
+        )
+    )
+)
+
+export def LinearBumpArena = class (
+    private def backing: mut LinearMemoryBuffer
+) (
+    private var cursor: int = 0
+
+    def capacity = fn (): int -> (this.backing.size())
+    def used = fn (): int -> (this.cursor)
+    def remaining = fn (): int -> (this.backing.size() - this.cursor)
+
+    def allocOffset = fn mut (len: int, align: int = 16): int -> (
+        if len < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative bump size"))
+        def a = if align <= 1 then (1) else (align)
+        def rem = this.cursor % a
+        def aligned = if rem == 0 then (this.cursor) else (this.cursor + (a - rem))
+        if aligned + len > this.backing.size() then (
+            throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "LinearBumpArena exhausted")
+        )
+        this.cursor = aligned + len
+        aligned
+    )
+
+    def getByte = fn (index: int): byte -> (this.backing.getByte(index))
+    def setByte = fn mut (index: int, value: byte): void -> (this.backing.setByte(index, value))
+    def getI16LE = fn (offset: int): int -> (this.backing.getI16LE(offset))
+    def getI32LE = fn (offset: int): int -> (this.backing.getI32LE(offset))
+    def getI64LE = fn (offset: int): long -> (this.backing.getI64LE(offset))
+    def setI16LE = fn mut (offset: int, value: int): void -> (this.backing.setI16LE(offset, value))
+    def setI32LE = fn mut (offset: int, value: int): void -> (this.backing.setI32LE(offset, value))
+    def setI64LE = fn mut (offset: int, value: long): void -> (this.backing.setI64LE(offset, value))
+    def fill = fn mut (offset: int, count: int, value: byte): void -> (this.backing.fill(offset, count, value))
+    def copyWithin = fn mut (dstOff: int, srcOff: int, count: int): void -> (this.backing.copyWithin(dstOff, srcOff, count))
+    def reset = fn mut (): void -> (
+        this.cursor = 0
+        null
+    )
+    def release = fn mut (): void -> (
+        this.backing.release()
+    )
+)

@@ -100,6 +100,7 @@ public final class WasmTensorOpsGen {
     private final WasmRuntimeGen rt;
     private final WasmTensorCoreGen core;
     private final WasmTensorViewGen views;
+    private final WasmSimdKernelsGen simdKernels;
 
     public final int fnMathExp;
     public final int fnMathLog;
@@ -116,6 +117,9 @@ public final class WasmTensorOpsGen {
     public final int fnDot;
     public final int fnDotScalar;
     public final int fnEinsumCompiled;
+    private final WasmModule.FuncDef dMatmulDef;
+    private boolean matmulUsed;
+    private boolean matmulNtUsed;
     public final WasmTensorNormGen norm;
     public final WasmTensorFusedGen fused;
 
@@ -125,10 +129,21 @@ public final class WasmTensorOpsGen {
             WasmRuntimeGen rt,
             WasmTensorCoreGen core,
             WasmTensorViewGen views) {
+        this(mod, ts, rt, core, views, null);
+    }
+
+    public WasmTensorOpsGen(
+            WasmModule mod,
+            WasmTypeSystem ts,
+            WasmRuntimeGen rt,
+            WasmTensorCoreGen core,
+            WasmTensorViewGen views,
+            WasmSimdKernelsGen simdKernels) {
         this.ts = ts;
         this.rt = rt;
         this.core = core;
         this.views = views;
+        this.simdKernels = simdKernels;
 
         WasmValType i32 = WasmValType.I32;
         WasmValType f64 = WasmValType.F64;
@@ -225,12 +240,13 @@ public final class WasmTensorOpsGen {
         this.fnReduce = dReduce.funcIndex();
         this.fnTopk = dTopk.funcIndex();
         this.fnMatmul = dMatmul.funcIndex();
+        this.dMatmulDef = dMatmul;
         this.fnDot = dDot.funcIndex();
         this.fnDotScalar = dDotScalar.funcIndex();
         this.fnEinsumCompiled = dEinsum.funcIndex();
 
         this.norm = new WasmTensorNormGen(mod, ts, rt, core, views, this);
-        this.fused = new WasmTensorFusedGen(mod, ts, core, views, this, this.norm);
+        this.fused = new WasmTensorFusedGen(mod, ts, core, views, this, this.norm, simdKernels);
 
         emitMathForward(dExp, rt.impF64Exp, 0);
         emitMathForward(dLog, rt.impF64Log, 1);
@@ -243,10 +259,32 @@ public final class WasmTensorOpsGen {
         emitBinaryScalar(dBinScalar);
         emitReduce(dReduce);
         emitTopk(dTopk);
-        emitMatmul(dMatmul);
         emitDot(dDot);
         emitDotScalar(dDotScalar);
         emitEinsumCompiled(dEinsum);
+    }
+
+    public void markMatmulUsed() {
+        this.matmulUsed = true;
+    }
+
+    public void markMatmulNtUsed() {
+        this.matmulUsed = true;
+        this.matmulNtUsed = true;
+    }
+
+    /**
+     * Emits {@code tensor_matmul} and {@code tensor_matmul_nt} bodies lazily only when actually
+     * referenced, after {@code mod.markUserStart()}, so unused SIMD/linear-memory helper types
+     * never pollute pure-GC modules ({@code BIP089-D1}).
+     */
+    public void finalizeMatmulBodies() {
+        if (matmulUsed) {
+            emitMatmul(dMatmulDef);
+        }
+        if (matmulNtUsed) {
+            fused.finalizeMatmulNT();
+        }
     }
 
     private void emitMathForward(WasmModule.FuncDef fn, int impIdx, int kind) {
@@ -1346,6 +1384,9 @@ public final class WasmTensorOpsGen {
         int da = fn.addLocal("da", WasmValType.I32, 3);
         int db = fn.addLocal("db", WasmValType.I32, 3);
         int pos = fn.addLocal("pos", WasmValType.I32, 3);
+        int simdMode = fn.addLocal("simdMode", WasmValType.I32, 3);
+        int aSliceOff = fn.addLocal("aSliceOff", WasmValType.I32, 3);
+        int bSliceOff = fn.addLocal("bSliceOff", WasmValType.I32, 3);
 
         c.localGet(0).structGet(ts.tensorType, 0).localTee(dt).localSet(outDt);
         c.localGet(dt).localGet(1).structGet(ts.tensorType, 0).op(SimpleOp.I32_NE).if_();
@@ -1534,6 +1575,11 @@ public final class WasmTensorOpsGen {
         c.localGet(aR).arrayNewDefault(ts.i32ArrType).localSet(aCoords);
         c.localGet(bR).arrayNewDefault(ts.i32ArrType).localSet(bbCoords);
 
+        c.i32Const(0).localSet(simdMode);
+        if (simdKernels != null) {
+            simdKernels.emitMatmulSimdCheck(c, core, a2, b2, dt, 2, m, kDim, n, simdMode);
+        }
+
         c.i32Const(0).localSet(pos);
         c.i32Const(0).localSet(bIdx);
         c.block().loop();
@@ -1585,6 +1631,14 @@ public final class WasmTensorOpsGen {
         c.localGet(bbCoords).localGet(i).localGet(idx).arraySet(ts.i32ArrType);
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
         c.end().end();
+
+        if (simdKernels != null) {
+            c.localGet(simdMode).if_();
+            simdKernels.emitMatmulSimdBatchDispatch(
+                    c, core, simdMode, a2, b2, aCoords, bbCoords, aBr, bBr, aSliceOff, bSliceOff,
+                    outData, pos, m, kDim, n);
+            c.else_();
+        }
 
         c.i32Const(0).localSet(r);
         c.block().loop();
@@ -1642,6 +1696,9 @@ public final class WasmTensorOpsGen {
         c.end().end();
         c.localGet(r).i32Const(1).op(SimpleOp.I32_ADD).localSet(r).br(0);
         c.end().end();
+        if (simdKernels != null) {
+            c.end();
+        }
         c.localGet(bCoords).localGet(batchSh).call(core.fnIncCoords).drop();
         c.localGet(bIdx).i32Const(1).op(SimpleOp.I32_ADD).localSet(bIdx).br(0);
         c.end().end();

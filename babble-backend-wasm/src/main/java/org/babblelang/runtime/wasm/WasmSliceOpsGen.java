@@ -63,6 +63,13 @@ public final class WasmSliceOpsGen {
     private int fnScaleDoubleRaw = -1;
     private int fnAxpyFloatRaw = -1;
     private int fnAxpyDoubleRaw = -1;
+    private WasmLinearMemoryGen lin;
+    private WasmSimdKernelsGen simdKernels;
+
+    public void setSimdKernels(WasmLinearMemoryGen lin, WasmSimdKernelsGen simdKernels) {
+        this.lin = lin;
+        this.simdKernels = simdKernels;
+    }
 
     public WasmSliceOpsGen(
             WasmModule mod,
@@ -815,6 +822,41 @@ public final class WasmSliceOpsGen {
         rt.emitStringLit(c, "Slice length mismatch in dot");
         c.localGet(6).call(rt.fnThrowMsg).unreachable().end();
 
+        if (simdKernels != null && lin != null) {
+            // Stage large contiguous slices into scratch linear memory for bit-exact 4-way v128
+            // SIMD dot (BIP089-D5)
+            int savedSp = fn.addLocal("savedSp", WasmValType.I32, 7);
+            int halfBytes = fn.addLocal("halfBytes", WasmValType.I32, 7);
+            int buf = fn.addLocal("buf", WasmValType.I32, 7);
+            int bPtr = fn.addLocal("bPtr", WasmValType.I32, 7);
+            int res = fn.addLocal("simdRes", ft, 7);
+            int shift = dbl ? 3 : 2;
+            c.localGet(2).i32Const(128).op(SimpleOp.I32_GE_S).if_();
+            c.localGet(2)
+                    .i32Const(shift)
+                    .op(SimpleOp.I32_SHL)
+                    .i32Const(15)
+                    .op(SimpleOp.I32_ADD)
+                    .i32Const(-16)
+                    .op(SimpleOp.I32_AND)
+                    .localSet(halfBytes);
+            c.globalGet(lin.spGlobal()).localSet(savedSp);
+            c.localGet(halfBytes)
+                    .i32Const(1)
+                    .op(SimpleOp.I32_SHL)
+                    .call(lin.ensureScratchPush())
+                    .localSet(buf);
+            c.localGet(buf).localGet(halfBytes).op(SimpleOp.I32_ADD).localSet(bPtr);
+            int fToMem = dbl ? lin.ensureF64CopyToMem() : lin.ensureF32CopyToMem();
+            int fDot = dbl ? simdKernels.ensureLinDotF64() : simdKernels.ensureLinDotF32();
+            c.localGet(0).localGet(1).localGet(buf).localGet(2).call(fToMem);
+            c.localGet(3).localGet(4).localGet(bPtr).localGet(2).call(fToMem);
+            c.localGet(buf).localGet(bPtr).localGet(2).call(fDot).localSet(res);
+            c.localGet(savedSp).localGet(buf).call(lin.ensureScratchPop());
+            c.localGet(res).return_();
+            c.end();
+        }
+
         c.localGet(2).i32Const(3).op(SimpleOp.I32_SUB).localSet(lim);
         c.i32Const(0).localSet(i);
         c.block().loop();
@@ -966,6 +1008,9 @@ public final class WasmSliceOpsGen {
     // ---------------------------------------------------------------- HIR lowering
 
     public void emitSliceOp(WasmFuncEmitter fe, HirExpr.SliceOp op) {
+        if (WasmLinearArrayEmitter.tryEmitSliceOp(fe, op, this)) {
+            return;
+        }
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = op.meta().line();

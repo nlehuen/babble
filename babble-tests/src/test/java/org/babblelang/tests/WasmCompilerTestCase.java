@@ -1753,4 +1753,38 @@ public class WasmCompilerTestCase {
         Assertions.assertTrue(out.ok(), "V8 execution failed: " + out.error());
         Assertions.assertEquals("\"25.5\"", out.resultJson());
     }
+
+    @Test
+    public void linearMemoryBufferOnWasmBareZeroHostImports() throws Exception {
+        Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable(), "Node.js not available");
+        String code =
+                """
+                def sys = import("std/sys")
+                def alloc = sys.LinearAllocator()
+                def buf = alloc.allocLinear(64)
+                buf.setI32LE(3, 0x12345678)
+                buf.setI64LE(11, 0x0102030405060708L)
+                buf.fill(24, 8, byte(7))
+                buf.copyWithin(28, 24, 8)
+                def v = buf.getI32LE(3) + int(buf.getI64LE(11) & 255L) + int(buf.getByte(35))
+                alloc.freeLinear(move(buf))
+                v
+                """;
+        WasmCompiler.CompileResult compiled = compile(code, CompilationTarget.WASM_BARE, 2);
+        Assertions.assertEquals(
+                0,
+                compiled.module().funcImports().size(),
+                "wasm-bare LinearMemoryBuffer must have zero host imports (BIP089-D6)");
+        Assertions.assertEquals(
+                1,
+                compiled.module().totalMemoryCount(),
+                "LinearMemoryBuffer must activate $mem_local");
+        String wat = org.babblelang.backend.wasm.WatPrinter.print(compiled.module());
+        Assertions.assertTrue(
+                wat.contains("i32.load") && wat.contains("i64.load") && wat.contains("memory.fill"),
+                "Expected native linear load/fill instructions in WAT");
+        NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBabbleBare(compiled.wasmBytes());
+        Assertions.assertTrue(out.ok(), "V8 execution failed: " + out.error());
+        Assertions.assertEquals("\"" + (0x12345678 + 8 + 7) + "\"", out.resultJson());
+    }
 }
