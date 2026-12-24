@@ -1106,38 +1106,12 @@ final class HirTensorLifter {
     }
 
     private static boolean isSimplePureShapeArg(HirExpr expr) {
-        if (expr instanceof HirExpr.Const) {
+        if (HirPurity.isPureNothrowTerminating(expr, null)) {
             return true;
         }
-        if (expr instanceof HirExpr.VarRead vr) {
-            return !vr.var().mayBeUndefined() || vr.var().definitelyDefined();
-        }
-        if (expr instanceof HirExpr.TensorOp to
+        return expr instanceof HirExpr.TensorOp to
                 && to.plan() != null
-                && to.plan().kind() == OpKind.META_DIM) {
-            return to.target() != null
-                    && isSimplePureShapeArg(to.target())
-                    && allSimplePureShapeArgs(to.args());
-        }
-        if (expr instanceof HirExpr.ThisRef) {
-            return true;
-        }
-        if (expr instanceof HirExpr.ThisFieldGet fr) {
-            return fr.immutableField()
-                    && fr.definitelyDefined()
-                    && fr.receiver() != null
-                    && isSimplePureShapeArg(fr.receiver());
-        }
-        if (expr instanceof HirExpr.Unary u) {
-            return isSimplePureShapeArg(u.operand());
-        }
-        if (expr instanceof HirExpr.Binary b) {
-            return switch (b.op()) {
-                case ADD, SUB, MUL ->
-                        isSimplePureShapeArg(b.left()) && isSimplePureShapeArg(b.right());
-                default -> false;
-            };
-        }
-        return false;
+                && to.plan().kind() == OpKind.META_DIM
+                && isSimplePureShapeArg(to.target());
     }
 }
