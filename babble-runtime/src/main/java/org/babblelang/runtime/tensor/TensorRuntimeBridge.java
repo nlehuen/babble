@@ -156,7 +156,22 @@ public final class TensorRuntimeBridge {
             boolean divMode,
             boolean reuseX) {
         return CpuFusedTensorKernels.addRmsNormPair(
-                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX);
+                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, false);
+    }
+
+    public static Tensor[] addRmsNormPair(
+            Tensor x,
+            Tensor r,
+            Tensor weight,
+            double eps,
+            int[] axes,
+            boolean keepDims,
+            boolean addsOne,
+            boolean divMode,
+            boolean reuseX,
+            boolean reuseR) {
+        return CpuFusedTensorKernels.addRmsNormPair(
+                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, reuseR);
     }
 
     public static Tensor addLayerNorm(

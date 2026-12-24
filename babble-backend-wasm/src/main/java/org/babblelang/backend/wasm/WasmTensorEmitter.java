@@ -449,7 +449,7 @@ final class WasmTensorEmitter {
                 fn.emitAs(op.args().get(2), PrimitiveKind.DOUBLE);
                 emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
                 c.i32Const(plan.keepDims() ? 1 : 0);
-                c.i32Const("addsOne".equals(plan.opDetail()) ? 1 : 0);
+                c.i32Const(TensorCallPlan.hasDetailFlag(plan.opDetail(), "addsOne") ? 1 : 0);
                 c.i32Const(plan.kind() == OpKind.OP_ADD_RMS_NORM_DIV_PAIR ? 1 : 0);
                 c.i32Const(op.reuseFirstUnique() ? 1 : 0);
                 c.call(ops.fused.fnAddRmsNormPair).structNew(ts.tupleType);

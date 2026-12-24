@@ -191,10 +191,11 @@ def applyNorm = fn (
     w: shared tensor of (float, dyn),
     eps: float,
     addsOne: bool
-): tensor of (float, dyn) -> (
-    def sq = (x * x).mean().item()
-    def inv = float(math.rsqrt(double(sq) + double(eps)))
-    if addsOne then (x * inv * (w + 1.0f)) else (x * inv * w)
+): const unique tensor of (float, dyn) -> (
+    def sq = (x * x).mean()
+    def inv = (sq + eps).rsqrt()
+    def wEff = if addsOne then (w + 1.0f) else (w)
+    (x * inv) * wEff
 )
 
 # Column-wise RMSNorm over a [D, B] dense activation matrix for batched prefill.
@@ -204,7 +205,7 @@ def applyNormBatch = fn (
     w: tensor of (float, dyn),
     eps: float,
     addsOne: bool
-): tensor of (float, dyn, dyn) -> (
+): const unique tensor of (float, dyn, dyn) -> (
     def sq = (xMat * xMat).mean(0, true)
     def inv = (sq + eps).rsqrt()
     def wEff = if addsOne then (w + 1.0f) else (w)
@@ -332,10 +333,15 @@ export def runForwardStep = fn (
     def groupSize = nHeads // nKv
 
     # 1. Materialize dense token embedding row (+ Gemma sqrt(D) scaling when enabled)
-    var x = model.tokenEmbd.index(0, tokenId).contiguous()
+    def xRow = model.tokenEmbd.index(0, tokenId).contiguous()
+    def xBuf = array of float (dModel)
     if cfg.scaleEmbeddings then (
-        x = x * float(math.sqrt(double(dModel)))
+        def embScale = float(math.sqrt(double(dModel)))
+        for r in 0..<dModel do (xBuf.at(r) = xRow.get(r) * embScale)
+    ) else (
+        for r in 0..<dModel do (xBuf.at(r) = xRow.get(r))
     )
+    var x: const unique tensor of (float, dyn) = (tensor of (float, dyn)).fromUnique(move(xBuf))
 
     # Precompute cos/sin tables once (reusing global table when localRopeTheta == globalRopeTheta)
     def (globalCos, globalSin) = buildTrigTables(pos, model.globalInvFreq)
@@ -348,72 +354,83 @@ export def runForwardStep = fn (
     def scale = float(math.rsqrt(double(hDim)))
     def slot = pos % kv.KV_PAGE_SIZE
     def dstBase = slot * hDim
+    def rmsEps = cfg.rmsEps
+    def rmsAddsOne = cfg.rmsAddsOne
 
-    for l in 0..<cfg.numLayers do (
-        def lw = model.layers.at(l)
-        def xNorm = applyNorm(x, lw.attnNorm, cfg.rmsEps, cfg.rmsAddsOne)
-        var qFlat = lw.wq.matmul(xNorm)
-        var kFlat = lw.wk.matmul(xNorm)
-        var vFlat = lw.wv.matmul(xNorm)
-        if lw.bq != null then (qFlat = qFlat + lw.bq)
-        if lw.bk != null then (kFlat = kFlat + lw.bk)
-        if lw.bv != null then (vFlat = vFlat + lw.bv)
+    if cfg.numLayers > 0 then (
+        var xNorm: shared tensor of (float, dyn) = applyNorm(x, model.layers.at(0).attnNorm, rmsEps, rmsAddsOne)
+        for l in 0..<cfg.numLayers do (
+            def lw = model.layers.at(l)
+            var qFlat = lw.wq.matmul(xNorm)
+            var kFlat = lw.wk.matmul(xNorm)
+            var vFlat = lw.wv.matmul(xNorm)
+            if lw.bq != null then (qFlat = qFlat + lw.bq)
+            if lw.bk != null then (kFlat = kFlat + lw.bk)
+            if lw.bv != null then (vFlat = vFlat + lw.bv)
 
-        def cosSlice = (if lw.isGlobal then (globalCos) else (localCos)).asSlice()
-        def sinSlice = (if lw.isGlobal then (globalSin) else (localSin)).asSlice()
-        def cache = kvCaches.at(l)
+            def cosSlice = (if lw.isGlobal then (globalCos) else (localCos)).asSlice()
+            def sinSlice = (if lw.isGlobal then (globalSin) else (localSin)).asSlice()
+            def cache = kvCaches.at(l)
 
-        # Copy + optional QK-norm + RoPE directly into head-major paged KV cache and qRot
-        for kh in 0..<nKv do (
-            def srcBase = kh * hDim
-            def ktSlice = cache.kTails.at(kh).sliceLenMut(dstBase, hDim)
-            def vtSlice = cache.vTails.at(kh).sliceLenMut(dstBase, hDim)
-            for d in 0..<hDim do (
-                ktSlice.at(d) = kFlat.get(srcBase + d)
-                vtSlice.at(d) = vFlat.get(srcBase + d)
+            # Copy + optional QK-norm + RoPE directly into head-major paged KV cache and qRot
+            for kh in 0..<nKv do (
+                def srcBase = kh * hDim
+                def ktSlice = cache.kTails.at(kh).sliceLenMut(dstBase, hDim)
+                def vtSlice = cache.vTails.at(kh).sliceLenMut(dstBase, hDim)
+                for d in 0..<hDim do (
+                    ktSlice.at(d) = kFlat.get(srcBase + d)
+                    vtSlice.at(d) = vFlat.get(srcBase + d)
+                )
+                if lw.kNorm != null then (
+                    applyHeadRmsNorm(ktSlice, lw.kNorm, rmsEps, rmsAddsOne)
+                )
+                rotateHeadDispatch(ktSlice, cosSlice, sinSlice, cfg.interleavedRope)
             )
-            if lw.kNorm != null then (
-                applyHeadRmsNorm(ktSlice, lw.kNorm, cfg.rmsEps, cfg.rmsAddsOne)
+            for h in 0..<nHeads do (
+                def hBase = h * hDim
+                def qSlice = qRot.sliceLenMut(hBase, hDim)
+                for d in 0..<hDim do (
+                    qSlice.at(d) = qFlat.get(hBase + d)
+                )
+                if lw.qNorm != null then (
+                    applyHeadRmsNorm(qSlice, lw.qNorm, rmsEps, rmsAddsOne)
+                )
+                rotateHeadDispatch(qSlice, cosSlice, sinSlice, cfg.interleavedRope)
             )
-            rotateHeadDispatch(ktSlice, cosSlice, sinSlice, cfg.interleavedRope)
-        )
-        for h in 0..<nHeads do (
-            def hBase = h * hDim
-            def qSlice = qRot.sliceLenMut(hBase, hDim)
-            for d in 0..<hDim do (
-                qSlice.at(d) = qFlat.get(hBase + d)
+            cache.count = pos + 1
+            if cache.count % kv.KV_PAGE_SIZE == 0 then (
+                cache.commitFullPage()
             )
-            if lw.qNorm != null then (
-                applyHeadRmsNorm(qSlice, lw.qNorm, cfg.rmsEps, cfg.rmsAddsOne)
-            )
-            rotateHeadDispatch(qSlice, cosSlice, sinSlice, cfg.interleavedRope)
-        )
-        cache.count = pos + 1
-        if cache.count % kv.KV_PAGE_SIZE == 0 then (
-            cache.commitFullPage()
-        )
 
-        # Pure-Babble zero-copy parallel FlashAttention GQA over [startPos..pos]
-        def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
-        def startPos = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
-        def attnOutArr = attn.computeLayerAttention(qRot, cache, startPos, pos, nHeads, groupSize, hDim, scale)
-        def attnVec = (tensor of (float, dyn)).fromUnique(move(attnOutArr))
-        var attnProj = lw.wo.matmul(attnVec)
-        if lw.postAttnNorm != null then (
-            attnProj = applyNorm(attnProj, lw.postAttnNorm, cfg.rmsEps, cfg.rmsAddsOne)
-        )
-        x = x + attnProj
+            # Pure-Babble zero-copy parallel FlashAttention GQA over [startPos..pos]
+            def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
+            def startPos = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
+            def attnOutArr = attn.computeLayerAttention(qRot, cache, startPos, pos, nHeads, groupSize, hDim, scale)
+            def attnVec = (tensor of (float, dyn)).fromUnique(move(attnOutArr))
+            var attnProj = lw.wo.matmul(attnVec)
+            if lw.postAttnNorm != null then (
+                attnProj = applyNorm(attnProj, lw.postAttnNorm, rmsEps, rmsAddsOne)
+            )
+            def ffnW = lw.ffnNorm
+            x = move(x) + move(attnProj)
+            def ffnIn = applyNorm(x, ffnW, rmsEps, rmsAddsOne)
 
-        # Pre-FFN RMSNorm + fused Gate/Up GEMV + fused SwiGLU/GeGLU + residual
-        def ffnIn = applyNorm(x, lw.ffnNorm, cfg.rmsEps, cfg.rmsAddsOne)
-        def gateRaw = lw.wGate.matmul(ffnIn)
-        def upRaw = lw.wUp.matmul(ffnIn)
-        def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
-        var ffnOut = lw.wDown.matmul(gated)
-        if lw.postFfnNorm != null then (
-            ffnOut = applyNorm(ffnOut, lw.postFfnNorm, cfg.rmsEps, cfg.rmsAddsOne)
+            # Fused Gate/Up GEMV + fused SwiGLU/GeGLU + residual rotated with next-layer attnNorm
+            def gateRaw = lw.wGate.matmul(ffnIn)
+            def upRaw = lw.wUp.matmul(ffnIn)
+            def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
+            var ffnOut = lw.wDown.matmul(gated)
+            if lw.postFfnNorm != null then (
+                ffnOut = applyNorm(ffnOut, lw.postFfnNorm, rmsEps, rmsAddsOne)
+            )
+            if l + 1 < cfg.numLayers then (
+                def nextAttnW = model.layers.at(l + 1).attnNorm
+                x = move(x) + move(ffnOut)
+                xNorm = applyNorm(x, nextAttnW, rmsEps, rmsAddsOne)
+            ) else (
+                x = move(x) + ffnOut
+            )
         )
-        x = x + ffnOut
     )
 
     if not computeLogits then (
@@ -476,106 +493,116 @@ export def runPrefillBatch = fn (
     def kvBatchElems = batch * hDim
     def qTokElems = nHeads * hDim
 
-    for l in 0..<cfg.numLayers do (
-        def lw = model.layers.at(l)
-        def xNorm = applyNormBatch(xMat, lw.attnNorm, cfg.rmsEps, cfg.rmsAddsOne)
-        var qMat: shared tensor of (float, dyn, dyn) = lw.wq.matmul(xNorm)
-        var kMat: shared tensor of (float, dyn, dyn) = lw.wk.matmul(xNorm)
-        var vMat: shared tensor of (float, dyn, dyn) = lw.wv.matmul(xNorm)
-        if lw.bq != null then (qMat = addBiasBatch(qMat, lw.bq))
-        if lw.bk != null then (kMat = addBiasBatch(kMat, lw.bk))
-        if lw.bv != null then (vMat = addBiasBatch(vMat, lw.bv))
+    def eps = cfg.rmsEps
+    def addsOne = cfg.rmsAddsOne
 
-        def cosArr = if lw.isGlobal then (globalCos) else (localCos)
-        def sinArr = if lw.isGlobal then (globalSin) else (localSin)
-        def qRef = qMat
-        def kRef = kMat
-        def vRef = vMat
-        def qNormOpt = lw.qNorm
-        def kNormOpt = lw.kNorm
-        def interleaved = cfg.interleavedRope
-        def eps = cfg.rmsEps
-        def addsOne = cfg.rmsAddsOne
+    if cfg.numLayers > 0 then (
+        var xNorm: shared tensor of (float, dyn, dyn) = applyNormBatch(xMat, model.layers.at(0).attnNorm, eps, addsOne)
+        for l in 0..<cfg.numLayers do (
+            def lw = model.layers.at(l)
+            var qMat: shared tensor of (float, dyn, dyn) = lw.wq.matmul(xNorm)
+            var kMat: shared tensor of (float, dyn, dyn) = lw.wk.matmul(xNorm)
+            var vMat: shared tensor of (float, dyn, dyn) = lw.wv.matmul(xNorm)
+            if lw.bq != null then (qMat = addBiasBatch(qMat, lw.bq))
+            if lw.bk != null then (kMat = addBiasBatch(kMat, lw.bk))
+            if lw.bv != null then (vMat = addBiasBatch(vMat, lw.bv))
 
-        # Parallel RoPE directly into disjoint slices of qAll, kBatch, and vBatch
-        par.forEachChunkMut(qAll, qTokElems, fn threadsafe (m: int, qmSlice: mut slice of float): void -> (
-            def cosS = cosArr.sliceLen(m * half, half)
-            def sinS = sinArr.sliceLen(m * half, half)
-            for h in 0..<nHeads do (
-                def hBase = h * hDim
-                def qHead = qmSlice.sliceLenMut(hBase, hDim)
-                for d in 0..<hDim do (
-                    qHead.at(d) = qRef.get(hBase + d, m)
-                )
-                if qNormOpt != null then (
-                    applyHeadRmsNorm(qHead, qNormOpt, eps, addsOne)
-                )
-                rotateHeadDispatch(qHead, cosS, sinS, interleaved)
-            )
-        ))
-        par.forEachChunkMut(kBatch, kvBatchElems, fn threadsafe (kh: int, kHeadBuf: mut slice of float): void -> (
-            def srcBase = kh * hDim
-            for m in 0..<batch do (
-                def kHead = kHeadBuf.sliceLenMut(m * hDim, hDim)
-                for d in 0..<hDim do (
-                    kHead.at(d) = kRef.get(srcBase + d, m)
-                )
-                if kNormOpt != null then (
-                    applyHeadRmsNorm(kHead, kNormOpt, eps, addsOne)
-                )
-                rotateHeadDispatch(kHead, cosArr.sliceLen(m * half, half), sinArr.sliceLen(m * half, half), interleaved)
-            )
-        ))
-        par.forEachChunkMut(vBatch, kvBatchElems, fn threadsafe (kh: int, vHeadBuf: mut slice of float): void -> (
-            def srcBase = kh * hDim
-            for m in 0..<batch do (
-                def vHead = vHeadBuf.sliceLenMut(m * hDim, hDim)
-                for d in 0..<hDim do (
-                    vHead.at(d) = vRef.get(srcBase + d, m)
-                )
-            )
-        ))
+            def cosArr = if lw.isGlobal then (globalCos) else (localCos)
+            def sinArr = if lw.isGlobal then (globalSin) else (localSin)
+            def qRef = qMat
+            def kRef = kMat
+            def vRef = vMat
+            def qNormOpt = lw.qNorm
+            def kNormOpt = lw.kNorm
+            def interleaved = cfg.interleavedRope
 
-        # Bulk-copy rotated K, V into head-major paged KV cache in page-sized chunks
-        def cache = kvCaches.at(l)
-        var m = 0
-        while m < batch do (
-            def pos = startPos + m
-            def slot = pos % kv.KV_PAGE_SIZE
-            def copyTokens = math.min(batch - m, kv.KV_PAGE_SIZE - slot)
-            def copyElems = copyTokens * hDim
-            def dstOff = slot * hDim
-            for kh in 0..<nKv do (
-                def srcOff = (kh * batch + m) * hDim
-                kBatch.sliceLen(srcOff, copyElems).copyTo(cache.kTails.at(kh), dstOff)
-                vBatch.sliceLen(srcOff, copyElems).copyTo(cache.vTails.at(kh), dstOff)
+            # Parallel RoPE directly into disjoint slices of qAll, kBatch, and vBatch
+            par.forEachChunkMut(qAll, qTokElems, fn threadsafe (m: int, qmSlice: mut slice of float): void -> (
+                def cosS = cosArr.sliceLen(m * half, half)
+                def sinS = sinArr.sliceLen(m * half, half)
+                for h in 0..<nHeads do (
+                    def hBase = h * hDim
+                    def qHead = qmSlice.sliceLenMut(hBase, hDim)
+                    for d in 0..<hDim do (
+                        qHead.at(d) = qRef.get(hBase + d, m)
+                    )
+                    if qNormOpt != null then (
+                        applyHeadRmsNorm(qHead, qNormOpt, eps, addsOne)
+                    )
+                    rotateHeadDispatch(qHead, cosS, sinS, interleaved)
+                )
+            ))
+            par.forEachChunkMut(kBatch, kvBatchElems, fn threadsafe (kh: int, kHeadBuf: mut slice of float): void -> (
+                def srcBase = kh * hDim
+                for m in 0..<batch do (
+                    def kHead = kHeadBuf.sliceLenMut(m * hDim, hDim)
+                    for d in 0..<hDim do (
+                        kHead.at(d) = kRef.get(srcBase + d, m)
+                    )
+                    if kNormOpt != null then (
+                        applyHeadRmsNorm(kHead, kNormOpt, eps, addsOne)
+                    )
+                    rotateHeadDispatch(kHead, cosArr.sliceLen(m * half, half), sinArr.sliceLen(m * half, half), interleaved)
+                )
+            ))
+            par.forEachChunkMut(vBatch, kvBatchElems, fn threadsafe (kh: int, vHeadBuf: mut slice of float): void -> (
+                def srcBase = kh * hDim
+                for m in 0..<batch do (
+                    def vHead = vHeadBuf.sliceLenMut(m * hDim, hDim)
+                    for d in 0..<hDim do (
+                        vHead.at(d) = vRef.get(srcBase + d, m)
+                    )
+                )
+            ))
+
+            # Bulk-copy rotated K, V into head-major paged KV cache in page-sized chunks
+            def cache = kvCaches.at(l)
+            var m = 0
+            while m < batch do (
+                def pos = startPos + m
+                def slot = pos % kv.KV_PAGE_SIZE
+                def copyTokens = math.min(batch - m, kv.KV_PAGE_SIZE - slot)
+                def copyElems = copyTokens * hDim
+                def dstOff = slot * hDim
+                for kh in 0..<nKv do (
+                    def srcOff = (kh * batch + m) * hDim
+                    kBatch.sliceLen(srcOff, copyElems).copyTo(cache.kTails.at(kh), dstOff)
+                    vBatch.sliceLen(srcOff, copyElems).copyTo(cache.vTails.at(kh), dstOff)
+                )
+                cache.count = pos + copyTokens
+                if cache.count % kv.KV_PAGE_SIZE == 0 then (
+                    cache.commitFullPage()
+                )
+                m = m + copyTokens
             )
-            cache.count = pos + copyTokens
-            if cache.count % kv.KV_PAGE_SIZE == 0 then (
-                cache.commitFullPage()
+
+            # Pure-Babble KV-grouped tiled FlashAttention batched causal GQA (zero snapshotHeads / freeze)
+            def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
+            def attnMatBuf = attn.computePrefillAttention(qAll, cache, startPos, batch, nHeads, nKv, hDim, win, scale)
+            def attnMat = (tensor of (float, dyn, dyn)).fromUnique(move(attnMatBuf), nHeads * hDim, batch)
+            var attnProj = lw.wo.matmul(attnMat)
+            if lw.postAttnNorm != null then (
+                attnProj = applyNormBatch(attnProj, lw.postAttnNorm, eps, addsOne)
             )
-            m = m + copyTokens
+            def ffnW = lw.ffnNorm
+            xMat = move(xMat) + move(attnProj)
+            def ffnIn = applyNormBatch(xMat, ffnW, eps, addsOne)
+
+            def gateRaw = lw.wGate.matmul(ffnIn)
+            def upRaw = lw.wUp.matmul(ffnIn)
+            def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
+            var ffnOut = lw.wDown.matmul(gated)
+            if lw.postFfnNorm != null then (
+                ffnOut = applyNormBatch(ffnOut, lw.postFfnNorm, eps, addsOne)
+            )
+            if l + 1 < cfg.numLayers then (
+                def nextAttnW = model.layers.at(l + 1).attnNorm
+                xMat = move(xMat) + move(ffnOut)
+                xNorm = applyNormBatch(xMat, nextAttnW, eps, addsOne)
+            ) else (
+                xMat = move(xMat) + ffnOut
+            )
         )
-
-        # Pure-Babble KV-grouped tiled FlashAttention batched causal GQA (zero snapshotHeads / freeze)
-        def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
-        def attnMatBuf = attn.computePrefillAttention(qAll, cache, startPos, batch, nHeads, nKv, hDim, win, scale)
-        def attnMat = (tensor of (float, dyn, dyn)).fromUnique(move(attnMatBuf), nHeads * hDim, batch)
-        var attnProj = lw.wo.matmul(attnMat)
-        if lw.postAttnNorm != null then (
-            attnProj = applyNormBatch(attnProj, lw.postAttnNorm, cfg.rmsEps, cfg.rmsAddsOne)
-        )
-        xMat = xMat + attnProj
-
-        def ffnIn = applyNormBatch(xMat, lw.ffnNorm, cfg.rmsEps, cfg.rmsAddsOne)
-        def gateRaw = lw.wGate.matmul(ffnIn)
-        def upRaw = lw.wUp.matmul(ffnIn)
-        def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
-        var ffnOut = lw.wDown.matmul(gated)
-        if lw.postFfnNorm != null then (
-            ffnOut = applyNormBatch(ffnOut, lw.postFfnNorm, cfg.rmsEps, cfg.rmsAddsOne)
-        )
-        xMat = xMat + ffnOut
     )
 
     if not computeLastLogits then (

@@ -716,8 +716,17 @@ final class HirTensorLicmHelper {
         if (expr == null || found[0] || expr instanceof HirExpr.Literally) {
             return;
         }
-        if (expr instanceof HirExpr.TensorOp to && to.reuseFirstUnique()) {
-            if (targetVarId < 0 || mentionsVar(to.target(), targetVarId)) {
+        if (expr instanceof HirExpr.TensorOp to) {
+            if (to.reuseFirstUnique()
+                    && (targetVarId < 0 || mentionsVar(to.target(), targetVarId))) {
+                found[0] = true;
+                return;
+            }
+            if (to.plan() != null
+                    && org.babblelang.analysis.model.TensorCallPlan.hasDetailFlag(
+                            to.plan().opDetail(), "reuseB")
+                    && !to.args().isEmpty()
+                    && (targetVarId < 0 || mentionsVar(to.args().get(0), targetVarId))) {
                 found[0] = true;
                 return;
             }

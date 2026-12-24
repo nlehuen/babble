@@ -304,3 +304,40 @@ print("" + snap.get(0) + "," + acc.get(0) + "," + acc.get(1))
 ```stdout
 1.0,4.0,5.0
 ```
+
+## Adversarial FBIP reuse soundness: loop-outer def and try/catch read
+
+```babble
+def base = tensor.of(1f, 2f, 3f)
+var tot = 0f
+for i in 0..<3 do (tot = tot + (base + float(i)).get(0))
+def fresh = tensor.of(10f, 20f)
+def caught = try ((fresh * 2f).get(5)) catch _ (fresh.get(0) + fresh.get(1))
+assert(tot + base.get(0) == 7f and caught == 30f)
+```
+
+## Adversarial FBIP reuse soundness: same-var add+rmsNorm and contiguous alias
+
+```babble
+def x = tensor.of(1.0f, 3.0f)
+def s = x + x
+def n = (s * ((s * s).mean() + 1.0e-5f).rsqrt()) * tensor.of(1.0f, 2.0f)
+def orig = tensor.of(5.0f, 6.0f)
+def c = orig.contiguous()
+def d = c * 2.0f
+assert(x.get(0) == 1.0f and s.get(0) == 2.0f and n.get(0) > 0.44f and orig.get(0) + d.get(0) == 15.0f)
+```
+
+## FBIP local tensor reuse across while and iterable for loops
+
+```babble
+def run = fn (xs: list of float): float -> (
+    def t = tensor.of(1f, 2f)
+    var i = 0
+    var acc = 0f
+    while i < 2 do (acc = acc + (t + float(i)).get(0); i += 1)
+    for v in xs do (acc = acc + (t * v).get(1))
+    acc + t.get(0)
+)
+assert(run(list.of(2f, 3f)) == 14f)
+```

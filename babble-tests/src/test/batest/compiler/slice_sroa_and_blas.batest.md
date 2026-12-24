@@ -199,3 +199,123 @@ fn blasStep (x:obj, y:obj, n:int) -> float {unique}
   (slice-op AXPY_RAW var($sl_sx$base) 0:int var($sl_sx$len) 0.5:float var($sl_sy$base) 0:int var($sl_sy$len))
   (slice-op DOT_RAW var($sl_sx$base) 0:int var($sl_sx$len) var($sl_sy$base) 0:int var($sl_sy$len))
 ```
+
+## Inline ephemeral slice BLAS-1 lowers to raw ops
+
+```babble
+def inlineBlas = fn (x: mut array of float, y: array of float, off: int, n: int): float -> (
+    x.sliceLenMut(off, n).scale(2.0f)
+    x.sliceLenMut(off, n).axpy(0.5f, y.sliceLen(off, n))
+    x.sliceLen(off, n).dot(y.sliceLen(off, n))
+)
+def u = array of float (6, fn (i) -> (float(i + 1)))
+def v = array of float (6, fn (i) -> (2.0f))
+assert(inlineBlas(u, v, 1, 4) == 64.0f)
+```
+
+```hir
+;; hir -O0 fn=inlineBlas
+fn inlineBlas (x:obj, y:obj, off:int, n:int) -> float {unique}
+  (slice-op SCALE (slice-op OF_LEN var(x) var(off) var(n)) 2.0:float)
+  (slice-op AXPY (slice-op OF_LEN var(x) var(off) var(n)) 0.5:float (slice-op OF_LEN var(y) var(off) var(n)))
+  (slice-op DOT (slice-op OF_LEN var(x) var(off) var(n)) (slice-op OF_LEN var(y) var(off) var(n)))
+```
+
+```hir
+;; hir -O1 fn=inlineBlas
+fn inlineBlas (x:obj, y:obj, off:int, n:int) -> float {unique}
+  (block
+    (def $sl_r$base#1 var(x))
+    (def $sl_r$off#1 var(off))
+    (def $sl_r$len#1 var(n))
+    (def $sl_arrLen#1 (array-op SIZE var($sl_r$base#1)))
+    (if (or (or (<:bool var($sl_r$off#1) 0:int) (<:bool var($sl_r$len#1) 0:int)) (>:bool var($sl_r$off#1) (-:int var($sl_arrLen#1) var($sl_r$len#1))))
+      (block
+        (array-op GET var($sl_r$base#1) -1:int)
+        null)
+      null)
+    (slice-op SCALE_RAW var($sl_r$base#1) var($sl_r$off#1) var($sl_r$len#1) 2.0:float))
+  (block
+    (def $sl_r$base#2 var(x))
+    (def $sl_r$off#2 var(off))
+    (def $sl_r$len#2 var(n))
+    (def $sl_arrLen#2 (array-op SIZE var($sl_r$base#2)))
+    (if (or (or (<:bool var($sl_r$off#2) 0:int) (<:bool var($sl_r$len#2) 0:int)) (>:bool var($sl_r$off#2) (-:int var($sl_arrLen#2) var($sl_r$len#2))))
+      (block
+        (array-op GET var($sl_r$base#2) -1:int)
+        null)
+      null)
+    (def $sl_o$base#1 var(y))
+    (def $sl_o$off#1 var(off))
+    (def $sl_o$len#1 var(n))
+    (def $sl_arrLen#3 (array-op SIZE var($sl_o$base#1)))
+    (if (or (or (<:bool var($sl_o$off#1) 0:int) (<:bool var($sl_o$len#1) 0:int)) (>:bool var($sl_o$off#1) (-:int var($sl_arrLen#3) var($sl_o$len#1))))
+      (block
+        (array-op GET var($sl_o$base#1) -1:int)
+        null)
+      null)
+    (slice-op AXPY_RAW var($sl_r$base#2) var($sl_r$off#2) var($sl_r$len#2) 0.5:float var($sl_o$base#1) var($sl_o$off#1) var($sl_o$len#1)))
+  (block
+    (def $sl_r$base#3 var(x))
+    (def $sl_r$off#3 var(off))
+    (def $sl_r$len#3 var(n))
+    (def $sl_arrLen#4 (array-op SIZE var($sl_r$base#3)))
+    (if (or (or (<:bool var($sl_r$off#3) 0:int) (<:bool var($sl_r$len#3) 0:int)) (>:bool var($sl_r$off#3) (-:int var($sl_arrLen#4) var($sl_r$len#3))))
+      (block
+        (array-op GET var($sl_r$base#3) -1:int)
+        null)
+      null)
+    (def $sl_o$base#2 var(y))
+    (def $sl_o$off#2 var(off))
+    (def $sl_o$len#2 var(n))
+    (def $sl_arrLen#5 (array-op SIZE var($sl_o$base#2)))
+    (if (or (or (<:bool var($sl_o$off#2) 0:int) (<:bool var($sl_o$len#2) 0:int)) (>:bool var($sl_o$off#2) (-:int var($sl_arrLen#5) var($sl_o$len#2))))
+      (block
+        (array-op GET var($sl_o$base#2) -1:int)
+        null)
+      null)
+    (slice-op DOT_RAW var($sl_r$base#3) var($sl_r$off#3) var($sl_r$len#3) var($sl_o$base#2) var($sl_o$off#2) var($sl_o$len#2)))
+```
+
+```hir
+;; hir -O2 fn=inlineBlas
+fn inlineBlas (x:obj, y:obj, off:int, n:int) -> float {unique}
+  (block
+    (def $sl_arrLen#1 (array-op SIZE var(x)))
+    (if (or (or (<:bool var(off) 0:int) (<:bool var(n) 0:int)) (>:bool var(off) (-:int var($sl_arrLen#1) var(n))))
+      (block
+        (array-op GET var(x) -1:int)
+        null)
+      null)
+    (slice-op SCALE_RAW var(x) var(off) var(n) 2.0:float))
+  (block
+    (def $sl_arrLen#2 (array-op SIZE var(x)))
+    (def $cse0 (<:bool var(off) 0:int))
+    (if (or (or var($cse0) (<:bool var(n) 0:int)) (>:bool var(off) (-:int var($sl_arrLen#2) var(n))))
+      (block
+        (array-op GET var(x) -1:int)
+        null)
+      null)
+    (def $sl_arrLen#3 (array-op SIZE var(y)))
+    (if (or (or var($cse0) (<:bool var(n) 0:int)) (>:bool var(off) (-:int var($sl_arrLen#3) var(n))))
+      (block
+        (array-op GET var(y) -1:int)
+        null)
+      null)
+    (slice-op AXPY_RAW var(x) var(off) var(n) 0.5:float var(y) var(off) var(n)))
+  (block
+    (def $sl_arrLen#4 (array-op SIZE var(x)))
+    (def $cse1 (<:bool var(off) 0:int))
+    (if (or (or var($cse1) (<:bool var(n) 0:int)) (>:bool var(off) (-:int var($sl_arrLen#4) var(n))))
+      (block
+        (array-op GET var(x) -1:int)
+        null)
+      null)
+    (def $sl_arrLen#5 (array-op SIZE var(y)))
+    (if (or (or var($cse1) (<:bool var(n) 0:int)) (>:bool var(off) (-:int var($sl_arrLen#5) var(n))))
+      (block
+        (array-op GET var(y) -1:int)
+        null)
+      null)
+    (slice-op DOT_RAW var(x) var(off) var(n) var(y) var(off) var(n)))
+```

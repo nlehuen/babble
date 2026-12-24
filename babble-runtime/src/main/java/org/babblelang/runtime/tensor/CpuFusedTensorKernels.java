@@ -60,7 +60,7 @@ final class CpuFusedTensorKernels {
             boolean reuseX) {
         Tensor[] pair =
                 addRmsNormInternal(
-                        x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, false);
+                        x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, false, false);
         return pair[1];
     }
 
@@ -73,9 +73,10 @@ final class CpuFusedTensorKernels {
             boolean keepDims,
             boolean addsOne,
             boolean divMode,
-            boolean reuseX) {
+            boolean reuseX,
+            boolean reuseR) {
         return addRmsNormInternal(
-                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, true);
+                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, reuseR, true);
     }
 
     private static Tensor[] addRmsNormInternal(
@@ -88,6 +89,7 @@ final class CpuFusedTensorKernels {
             boolean addsOne,
             boolean divMode,
             boolean reuseX,
+            boolean reuseR,
             boolean emitResidual) {
         if (x.dtype() == DType.FLOAT
                 && r.dtype() == DType.FLOAT
@@ -106,12 +108,15 @@ final class CpuFusedTensorKernels {
             float[] rArr = r.storage().floatArray();
             float[] wArr = weight != null ? weight.storage().floatArray() : null;
             float epsF = (float) eps;
+            boolean canReuseX = canReuseDisjoint(x, r, weight, reuseX);
+            boolean canReuseR = canReuseDisjoint(r, x, weight, reuseR);
 
             if (rank == 1 && (normAxes.length == 0 || (normAxes.length == 1 && normAxes[0] == 0))) {
                 int n = shape[0];
                 if (n > 0 && (weight == null || (weight.rank() == 1 && weight.dim(0) == n))) {
-                    TensorStorage hStore = emitResidual ? allocateOrReuseFloat(x, reuseX, n) : null;
-                    TensorStorage outStore = TensorStorage.allocateDense(DType.FLOAT, n);
+                    TensorStorage hStore =
+                            emitResidual ? allocateOrReuseFloat(x, canReuseX, n) : null;
+                    TensorStorage outStore = allocateOrReuseFloat(r, canReuseR, n);
                     addRmsNorm1D(
                             xArr,
                             rArr,
@@ -123,7 +128,7 @@ final class CpuFusedTensorKernels {
                             addsOne,
                             divMode);
                     Tensor hTensor = emitResidual ? wrapOrReuse(x, hStore, shape) : null;
-                    Tensor yTensor = wrapDense(outStore, shape);
+                    Tensor yTensor = wrapOrReuse(r, outStore, shape);
                     return new Tensor[] {hTensor, yTensor};
                 }
             } else if (rank == 2 && normAxes.length == 1) {
@@ -133,8 +138,8 @@ final class CpuFusedTensorKernels {
                 if (rows > 0 && cols > 0 && ax == 0 && isAxis0Weight(weight, rows)) {
                     int total = rows * cols;
                     TensorStorage hStore =
-                            emitResidual ? allocateOrReuseFloat(x, reuseX, total) : null;
-                    TensorStorage outStore = TensorStorage.allocateDense(DType.FLOAT, total);
+                            emitResidual ? allocateOrReuseFloat(x, canReuseX, total) : null;
+                    TensorStorage outStore = allocateOrReuseFloat(r, canReuseR, total);
                     addRmsNorm2DAxis0(
                             xArr,
                             rArr,
@@ -147,14 +152,14 @@ final class CpuFusedTensorKernels {
                             addsOne,
                             divMode);
                     Tensor hTensor = emitResidual ? wrapOrReuse(x, hStore, shape) : null;
-                    Tensor yTensor = wrapDense(outStore, shape);
+                    Tensor yTensor = wrapOrReuse(r, outStore, shape);
                     return new Tensor[] {hTensor, yTensor};
                 }
                 if (rows > 0 && cols > 0 && ax == 1 && isAxis1Weight(weight, cols)) {
                     int total = rows * cols;
                     TensorStorage hStore =
-                            emitResidual ? allocateOrReuseFloat(x, reuseX, total) : null;
-                    TensorStorage outStore = TensorStorage.allocateDense(DType.FLOAT, total);
+                            emitResidual ? allocateOrReuseFloat(x, canReuseX, total) : null;
+                    TensorStorage outStore = allocateOrReuseFloat(r, canReuseR, total);
                     addRmsNorm2DAxis1(
                             xArr,
                             rArr,
@@ -167,7 +172,7 @@ final class CpuFusedTensorKernels {
                             addsOne,
                             divMode);
                     Tensor hTensor = emitResidual ? wrapOrReuse(x, hStore, shape) : null;
-                    Tensor yTensor = wrapDense(outStore, shape);
+                    Tensor yTensor = wrapOrReuse(r, outStore, shape);
                     return new Tensor[] {hTensor, yTensor};
                 }
             }
@@ -825,6 +830,13 @@ final class CpuFusedTensorKernels {
         return (accumDtype == null || accumDtype.isEmpty())
                 ? null
                 : DType.fromBabbleName(accumDtype);
+    }
+
+    private static boolean canReuseDisjoint(
+            Tensor target, Tensor other, Tensor weight, boolean flag) {
+        return flag
+                && target.storage() != other.storage()
+                && (weight == null || target.storage() != weight.storage());
     }
 
     private static TensorStorage allocateOrReuseFloat(Tensor x, boolean reuseX, int len) {

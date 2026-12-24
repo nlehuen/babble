@@ -270,7 +270,7 @@ fn stepLoop (x0:obj, r:obj, w:obj, eps:float) -> float {pure unique}
       (def norm
         (block
           (def sq (tensor-op OP_REDUCE:MEAN (tensor-op OP_BINARY:MUL var(x) var(x)) 0:int true:bool))
-          (def inv (tensor-fused float steps=2 var(sq) var(eps)))
+          (def inv (tensor-fused float :reuse steps=2 var(sq) var(eps)))
           (def wEff var(w))
           (tensor-fused float steps=2 var(x) var(inv) (tensor-op VIEW_UNSQUEEZE var(wEff) 1:int))))
       (set acc (+:float (+:float var(acc) (tensor-op OP_GET var(norm) 1:int 0:int)) (tensor-op OP_GET var(x) 0:int 1:int)))))
@@ -591,7 +591,7 @@ fn fLogSm (x:obj) -> obj {pure unique}
 ;; hir -O1 fn=fLogSm
 fn fLogSm (x:obj) -> obj {pure unique}
   (def shifted (tensor-op OP_BINARY:SUB var(x) (tensor-op OP_REDUCE:MAX var(x) 1:int true:bool)))
-  (def exps (tensor-op OP_UNARY:EXP var(shifted)))
+  (def exps (tensor-op OP_UNARY:EXP :reuse var(shifted)))
   (tensor-fused float steps=2 var(exps) (tensor-op OP_REDUCE:SUM var(exps) 1:int true:bool))
 ```
 

@@ -564,7 +564,14 @@ public final class HirEffectAnalysis {
                             FACTORY_RAND ->
                             IrEffect.IMPURE_THROW;
                     default ->
-                            to.reuseFirstUnique() ? IrEffect.IMPURE_THROW : IrEffect.PURE_MAY_THROW;
+                            (to.reuseFirstUnique()
+                                            || (to.plan() != null
+                                                    && org.babblelang.analysis.model.TensorCallPlan
+                                                            .hasDetailFlag(
+                                                                    to.plan().opDetail(),
+                                                                    "reuseB")))
+                                    ? IrEffect.IMPURE_THROW
+                                    : IrEffect.PURE_MAY_THROW;
                 };
             }
             case HirExpr.TensorFusedKernel fk ->

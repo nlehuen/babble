@@ -321,3 +321,43 @@ error[E0212]: Not a scope: b.x
  5 |     b.x.length()
    |     ^^^^^^^^^^
 ```
+
+## Inline ephemeral slice BLAS-1 preserves exact evaluation order on OOB
+
+```babble
+# skip interpreter-lean: unsupported: float literal
+def a = array of float (4)
+def b = array of float (4)
+var log = ""
+def bump = fn io (t: string, v: float): float -> (log = log + t; v)
+try (a.sliceLenMut(0, 4).axpy(bump("A", 1.0f), b.sliceLen(2, 5))) catch _ (log = log + "E")
+try (a.sliceLenMut(2, 5).axpy(bump("B", 1.0f), b.sliceLen(0, 4))) catch _ (log = log + "F")
+assert(log == "AEF")
+```
+
+## Inline OF_ARRAY, OF_RANGE, and computed float/double alpha BLAS-1
+
+```babble
+# skip interpreter-lean: unsupported: float literal
+def g1 = fn (a: mut array of float, b: array of float, x: mut array of double, y: array of double, k: int): float -> (
+  def d = a.asSlice().dot(b.slice(0, 2))
+  a.sliceMut(0, 2).axpy(float(k), b.slice(0, 2))
+  x.sliceMut(0, 2).axpy(double(k), y.slice(0, 2))
+  d + a.get(0) + float(x.get(0))
+)
+assert(g1(array.of(1f, 2f), array.of(2f, 2f), array.of(1.0, 2.0), array.of(2.0, 4.0), 1) == 12f)
+```
+
+## Mixed local, inline, and parameter slice BLAS-1 SROA fallback
+
+```babble
+# skip interpreter-lean: unsupported: float literal
+def g2 = fn (a: mut array of float, b: array of float, p: slice of float): float -> (
+  def sb = b.slice(0, 2)
+  a.sliceMut(0, 2).axpy(0.5f, sb)
+  a.sliceMut(0, 2).axpy(0.5f, p)
+  sb.dot(a.slice(0, 2)) + a.slice(0, 2).dot(p) + sb.dot(p)
+)
+def v = array.of(2f, 2f)
+assert(g2(array.of(1f, 2f), v, v.slice(0, 2)) == 36f)
+```

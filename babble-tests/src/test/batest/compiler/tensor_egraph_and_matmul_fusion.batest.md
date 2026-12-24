@@ -40,7 +40,7 @@ fn normB (x:obj, w:obj, eps:float, add1:bool) -> obj {pure unique}
 ;; hir -O1 fn=normB
 fn normB (x:obj, w:obj, eps:float, add1:bool) -> obj {pure unique}
   (def sq (tensor-op OP_REDUCE:MEAN (tensor-op OP_BINARY:MUL var(x) var(x)) 0:int true:bool))
-  (def inv (tensor-fused float steps=2 var(sq) var(eps)))
+  (def inv (tensor-fused float :reuse steps=2 var(sq) var(eps)))
   (def wEff (if var(add1) (tensor-op OP_BINARY:ADD var(w) 1.0:float) var(w)))
   (tensor-fused float steps=2 var(x) var(inv) (tensor-op VIEW_UNSQUEEZE var(wEff) 1:int))
 ```
@@ -114,7 +114,7 @@ fn f (x:obj, w:obj, eps:float) -> obj {pure unique}
 ;; hir -O1 fn=f
 fn f (x:obj, w:obj, eps:float) -> obj {pure unique}
   (def sq (tensor-op OP_REDUCE:MEAN (tensor-op OP_BINARY:MUL var(x) var(x)) 0:int true:bool))
-  (def inv (tensor-fused float steps=2 var(sq) var(eps)))
+  (def inv (tensor-fused float :reuse steps=2 var(sq) var(eps)))
   (tensor-fused float steps=2 var(x) var(inv) (tensor-op VIEW_UNSQUEEZE var(w) 1:int))
 ```
 
@@ -312,11 +312,21 @@ print(java.lang.Float.floatToRawIntBits(sm(x).get(0, 2) + sm(x).get(1, 0)))
 ```
 
 ```hir
-;; hir -O0,-O1 fn=sm
+;; hir -O0 fn=sm
 fn sm (x:obj) -> obj {pure unique}
   (def m (tensor-op OP_REDUCE:MAX var(x) 1:int true:bool))
   (def shifted (tensor-op OP_BINARY:SUB var(x) var(m)))
   (def exps (tensor-op OP_UNARY:EXP var(shifted)))
+  (def s (tensor-op OP_REDUCE:SUM var(exps) 1:int true:bool))
+  (tensor-op OP_BINARY:DIV var(exps) var(s))
+```
+
+```hir
+;; hir -O1 fn=sm
+fn sm (x:obj) -> obj {pure unique}
+  (def m (tensor-op OP_REDUCE:MAX var(x) 1:int true:bool))
+  (def shifted (tensor-op OP_BINARY:SUB var(x) var(m)))
+  (def exps (tensor-op OP_UNARY:EXP :reuse var(shifted)))
   (def s (tensor-op OP_REDUCE:SUM var(exps) 1:int true:bool))
   (tensor-op OP_BINARY:DIV var(exps) var(s))
 ```
@@ -709,4 +719,149 @@ print(ln3((tensor of (float, 2, 3, 4)).ones(), (tensor of (float, 4)).ones()).su
 
 ```error
 Cannot broadcast shapes [2, 3, 4] and [4, 1]
+```
+
+## Residual add + 2D axis-0 RMSNorm fuses into OP_ADD_RMS_NORM_PAIR with dual reuse at -O2
+
+```babble
+def step = fn (a: const unique tensor of (float, dyn, dyn), b: const unique tensor of (float, dyn, dyn), w: tensor of (float, dyn)): float -> (
+  var x = move(a)
+  x = move(x) + move(b)
+  def n = (x * ((x * x).mean(0, true) + 1e-5f).rsqrt()) * w.unsqueeze(1)
+  x.get(1, 0) + n.get(1, 0)
+)
+print(int(step((tensor of (float, 2, 2)).full(2f), (tensor of (float, 2, 2)).ones(), tensor.of(1f, 2f))))
+```
+
+```stdout
+4
+```
+
+```hir
+;; hir -O0 fn=step
+fn step (a:obj, b:obj, w:obj) -> float {pure unique}
+  (def x (move var(a)))
+  (set x (tensor-op OP_BINARY:ADD (move var(x)) (move var(b))))
+  (def n (tensor-op OP_BINARY:MUL (tensor-op OP_BINARY:MUL var(x) (tensor-op OP_UNARY:RSQRT (tensor-op OP_BINARY:ADD (tensor-op OP_REDUCE:MEAN (tensor-op OP_BINARY:MUL var(x) var(x)) 0:int true:bool) 1.0E-5:float))) (tensor-op VIEW_UNSQUEEZE var(w) 1:int)))
+  (+:float (tensor-op OP_GET var(x) 1:int 0:int) (tensor-op OP_GET var(n) 1:int 0:int))
+```
+
+```hir
+;; hir -O1 fn=step
+fn step (a:obj, b:obj, w:obj) -> float {pure unique}
+  (def x (move var(a)))
+  (set x (tensor-op OP_BINARY:ADD :reuse (move var(x)) (move var(b))))
+  (def n (tensor-fused float steps=4 var(x) (tensor-op OP_REDUCE:MEAN (tensor-op OP_BINARY:MUL var(x) var(x)) 0:int true:bool) 1.0E-5:float (tensor-op VIEW_UNSQUEEZE var(w) 1:int)))
+  (+:float (tensor-op OP_GET var(x) 1:int 0:int) (tensor-op OP_GET var(n) 1:int 0:int))
+```
+
+```hir
+;; hir -O2 fn=step
+fn step (a:obj, b:obj, w:obj) -> float {pure unique}
+  (def x (move var(a)))
+  (block
+    (def $rnPair#13 (tensor-op OP_ADD_RMS_NORM_PAIR:reuseB :reuse (move var(x)) (move var(b)) var(w) 1.0E-5:float))
+    (set x (tensor-op OP_TENSOR_PAIR_GET var($rnPair#13) 0:int))
+    (def n (tensor-op OP_TENSOR_PAIR_GET var($rnPair#13) 1:int)))
+  (+:float (tensor-op OP_GET var(x) 1:int 0:int) (tensor-op OP_GET var(n) 1:int 0:int))
+```
+
+```wat
+;; wat -O2 fn=step
+(func $M0_fn1_step (type $t1) (param $a (ref null $Any)) (param $b (ref null $Any)) (param $w (ref null $Any)) (result f32)
+  (local $v_x (ref null $Any))
+  (local $v_n (ref null $Any))
+  (local $v_$rnPair_13 (ref null $Any))
+  local.get 0
+  local.set 3
+  local.get 3
+  ref.cast (ref $Tensor)
+  local.get 1
+  ref.cast (ref $Tensor)
+  local.get 2
+  ref.cast (ref null $Tensor)
+  f32.const 1.0E-5
+  f64.promote_f32
+  i32.const 0
+  array.new_fixed $I32Arr 1
+  i32.const 1
+  i32.const 0
+  i32.const 0
+  i32.const 1
+  call $tensor_add_rms_norm_pair
+  struct.new $Tuple
+  local.set 5
+  local.get 5
+  ref.cast (ref $Tuple)
+  struct.get $Tuple 0
+  i32.const 0
+  array.get $AnyArr
+  ref.cast (ref $Tensor)
+  local.set 3
+  local.get 5
+  ref.cast (ref $Tuple)
+  struct.get $Tuple 0
+  i32.const 1
+  array.get $AnyArr
+  ref.cast (ref $Tensor)
+  local.set 4
+  local.get 3
+  ref.cast (ref $Tensor)
+  i32.const 1
+  i32.const 0
+  array.new_fixed $I32Arr 2
+  call $tensor_get
+  i32.const 5
+  call $unbox_float
+  local.get 4
+  ref.cast (ref $Tensor)
+  i32.const 1
+  i32.const 0
+  array.new_fixed $I32Arr 2
+  call $tensor_get
+  i32.const 5
+  call $unbox_float
+  f32.add
+)
+```
+
+## Path-sensitive single-use local tensor reuse in SwiGLU/GeGLU branch at -O2
+
+```babble
+def ffnAct = fn (a: tensor of (float, dyn), b: tensor of (float, dyn), useSilu: bool): tensor of (float, dyn) -> (
+    def gate = a * 2.0f
+    def up = b * 3.0f
+    if useSilu then (gate.silu() * up) else (gate.gelu() * up)
+)
+def x = tensor.of(1.0f, -1.0f, 2.0f)
+def y = tensor.of(0.5f, 1.5f, -0.5f)
+print(java.lang.Float.floatToRawIntBits(ffnAct(x, y, true).get(0) + ffnAct(x, y, false).get(2)))
+```
+
+```stdout
+-1068048040
+```
+
+```hir
+;; hir -O0 fn=ffnAct
+fn ffnAct (a:obj, b:obj, useSilu:bool) -> obj {pure unique}
+  (def gate (tensor-op OP_BINARY:MUL var(a) 2.0:float))
+  (def up (tensor-op OP_BINARY:MUL var(b) 3.0:float))
+  (if var(useSilu) (block (tensor-op OP_BINARY:MUL (tensor-op OP_UNARY:SILU var(gate)) var(up))) (block (tensor-op OP_BINARY:MUL (tensor-op OP_UNARY:GELU var(gate)) var(up))))
+```
+
+```hir
+;; hir -O1 fn=ffnAct
+fn ffnAct (a:obj, b:obj, useSilu:bool) -> obj {pure unique}
+  (def gate (tensor-op OP_BINARY:MUL var(a) 2.0:float))
+  (def up (tensor-op OP_BINARY:MUL var(b) 3.0:float))
+  (if var(useSilu) (tensor-fused float :reuse steps=2 var(gate) var(up)) (tensor-fused float :reuse steps=2 var(gate) var(up)))
+```
+
+```hir
+;; hir -O2 fn=ffnAct
+fn ffnAct (a:obj, b:obj, useSilu:bool) -> obj {pure unique}
+  (def gate (tensor-op OP_BINARY:MUL var(a) 2.0:float))
+  (def up (tensor-op OP_BINARY:MUL var(b) 3.0:float))
+  (if var(useSilu) (tensor-fused float :reuse steps=2 var(gate) var(up)) (tensor-fused float :reuse steps=2 var(gate) var(up)))
 ```

@@ -299,4 +299,65 @@ public class CpuFusedTensorKernelsTestCase {
         assertNotNull(TensorRuntimeBridge.logSoftmax(d2, new int[] {1}, true, false));
         assertNotNull(TensorRuntimeBridge.logSoftmax(d2, new int[] {1}, true, true));
     }
+
+    @Test
+    void addRmsNormPairDualReuseAndAliasGuards() {
+        double eps = 1.0e-5;
+        int[] ax0 = new int[] {0};
+        int[] ax1 = new int[] {1};
+        Tensor a1 = floatTensor(new int[] {4}, 1f, -2f, 3f, -4f);
+        Tensor b1 = floatTensor(new int[] {4}, 0.5f, 1.5f, -0.5f, 2f);
+        Tensor w1 = floatTensor(new int[] {4}, 0.5f, 1.5f, -1f, 2f);
+        Tensor sum1 = a1.add(b1);
+        Tensor norm1 = TensorRuntimeBridge.rmsNorm(sum1, w1, eps, ax0, true, false, false);
+
+        // Dual in-place reuse on disjoint fresh buffers
+        Tensor a1Fresh = floatTensor(new int[] {4}, 1f, -2f, 3f, -4f);
+        Tensor b1Fresh = floatTensor(new int[] {4}, 0.5f, 1.5f, -0.5f, 2f);
+        Tensor[] pair1 =
+                TensorRuntimeBridge.addRmsNormPair(
+                        a1Fresh, b1Fresh, w1, eps, ax0, true, false, false, true, true);
+        assertSame(a1Fresh.storage(), pair1[0].storage());
+        assertSame(b1Fresh.storage(), pair1[1].storage());
+        assertBitExactFloat(sum1, pair1[0]);
+        assertBitExactFloat(norm1, pair1[1]);
+
+        // Alias guards: shared storage between x/r or r/weight must not overwrite live storage
+        Tensor[] aliasXR =
+                TensorRuntimeBridge.addRmsNormPair(
+                        a1, a1, w1, eps, ax0, true, false, false, false, true);
+        assertNotSame(a1.storage(), aliasXR[1].storage());
+        Tensor[] aliasRW =
+                TensorRuntimeBridge.addRmsNormPair(
+                        a1, w1, w1, eps, ax0, true, false, false, false, true);
+        assertNotSame(w1.storage(), aliasRW[1].storage());
+        assertEquals(0.5f, w1.getFloat1D(0));
+
+        // 2D axis-0 and axis-1 dual reuse
+        Tensor m1 = floatTensor(new int[] {2, 2}, 1f, -2f, 3f, -4f);
+        Tensor m2 = floatTensor(new int[] {2, 2}, 0.5f, 1f, -1f, 2f);
+        Tensor w2 = floatTensor(new int[] {2}, 0.5f, 1.5f);
+        Tensor sum2 = m1.add(m2);
+        Tensor m1c = floatTensor(new int[] {2, 2}, 1f, -2f, 3f, -4f);
+        Tensor m2c = floatTensor(new int[] {2, 2}, 0.5f, 1f, -1f, 2f);
+        Tensor[] pair2Ax0 =
+                TensorRuntimeBridge.addRmsNormPair(
+                        m1c, m2c, w2.unsqueeze(1), eps, ax0, true, true, false, true, true);
+        assertSame(m1c.storage(), pair2Ax0[0].storage());
+        assertSame(m2c.storage(), pair2Ax0[1].storage());
+        assertBitExactFloat(sum2, pair2Ax0[0]);
+        assertBitExactFloat(
+                TensorRuntimeBridge.rmsNorm(sum2, w2, eps, ax0, true, true, false), pair2Ax0[1]);
+
+        Tensor m1d = floatTensor(new int[] {2, 2}, 1f, -2f, 3f, -4f);
+        Tensor m2d = floatTensor(new int[] {2, 2}, 0.5f, 1f, -1f, 2f);
+        Tensor[] pair2Ax1 =
+                TensorRuntimeBridge.addRmsNormPair(
+                        m1d, m2d, w2.unsqueeze(0), eps, ax1, true, false, true, true, true);
+        assertSame(m1d.storage(), pair2Ax1[0].storage());
+        assertSame(m2d.storage(), pair2Ax1[1].storage());
+        assertBitExactFloat(sum2, pair2Ax1[0]);
+        assertBitExactFloat(
+                TensorRuntimeBridge.rmsNorm(sum2, w2, eps, ax1, true, false, true), pair2Ax1[1]);
+    }
 }
