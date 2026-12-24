@@ -233,7 +233,8 @@ public final class HirBuilder {
                 ownExportedFunctions,
                 nextVarId,
                 nextOwnerId,
-                lowering.wasmImports());
+                lowering.wasmImports(),
+                HirTensorSymMeta.collect(this));
     }
 
     int ownerIdOf(BindingInfo bi) {

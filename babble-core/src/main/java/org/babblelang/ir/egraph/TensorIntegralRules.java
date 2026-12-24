@@ -3,6 +3,8 @@ package org.babblelang.ir.egraph;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.babblelang.analysis.DimAlgebra;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 
 /**
  * Strictly integral-only ({@code "int"} / {@code "long"}) tensor ring, matmul, and reduction
@@ -46,12 +48,14 @@ final class TensorIntegralRules {
 
         switch (n.op()) {
             case TENSOR_ADD -> {
-                // A + 0 -> A, 0 + A -> A
-                if (TensorRuleSupport.isIntegralZeroScalar(g, r)) {
+                // A + 0 -> A, 0 + A -> A (scalar or matching-shape zeros tensor)
+                if (TensorRuleSupport.isIntegralZeroScalar(g, r)
+                        || isMatchingZeroTensor(g, r, l, dt)) {
                     out.union(id, l);
                     return;
                 }
-                if (TensorRuleSupport.isIntegralZeroScalar(g, l)) {
+                if (TensorRuleSupport.isIntegralZeroScalar(g, l)
+                        || isMatchingZeroTensor(g, l, r, dt)) {
                     out.union(id, r);
                     return;
                 }
@@ -59,51 +63,106 @@ final class TensorIntegralRules {
                 tryFactorBinaryMul(g, id, info, l, r, ENode.Op.TENSOR_ADD, out);
             }
             case TENSOR_SUB -> {
-                // A - 0 -> A
-                if (TensorRuleSupport.isIntegralZeroScalar(g, r)) {
+                // A - 0 -> A (scalar or matching-shape zeros tensor)
+                if (TensorRuleSupport.isIntegralZeroScalar(g, r)
+                        || isMatchingZeroTensor(g, r, l, dt)) {
                     out.union(id, l);
                     return;
                 }
-                // A - A -> zeros(shape) (guarded by nothrow + static positive shape)
+                // A - A -> zeros(shape) (guarded by nothrow + known shape)
                 if (g.find(l) == g.find(r)
                         && TensorRuleSupport.isClassNothrow(g, l)
-                        && TensorRuleSupport.isStaticPositiveShape(info.dims())) {
+                        && TensorRuleSupport.hasKnownShape(info)) {
                     Object zero = "long".equals(dt) ? 0L : 0;
                     out.addAndUnion(
                             id,
                             ENode.tensor(
                                     ENode.Op.TENSOR_FULL,
-                                    TensorInfo.factory(dt, info.dims(), true, zero)));
+                                    TensorRuleSupport.copySym(
+                                            TensorInfo.factory(dt, info.dims(), true, zero),
+                                            info)));
                     return;
                 }
                 // A * C - B * C -> (A - B) * C
                 tryFactorBinaryMul(g, id, info, l, r, ENode.Op.TENSOR_SUB, out);
             }
             case TENSOR_MUL -> {
-                // A * 0 -> zeros(shape), 0 * A -> zeros(shape)
-                if (TensorRuleSupport.isStaticPositiveShape(info.dims())) {
+                // A * ones(S) -> A, ones(S) * A -> A (matching-shape integral ones tensor)
+                if (isMatchingOneTensor(g, r, l, dt)) {
+                    out.union(id, l);
+                    return;
+                }
+                if (isMatchingOneTensor(g, l, r, dt)) {
+                    out.union(id, r);
+                    return;
+                }
+                // A * 0 -> zeros(shape), 0 * A -> zeros(shape) (scalar or matching zeros tensor)
+                if (TensorRuleSupport.hasKnownShape(info)) {
                     Object zero = "long".equals(dt) ? 0L : 0;
-                    if (TensorRuleSupport.isIntegralZeroScalar(g, r)
+                    if ((TensorRuleSupport.isIntegralZeroScalar(g, r)
+                                    || isMatchingZeroTensor(g, r, l, dt))
                             && TensorRuleSupport.isClassNothrow(g, l)) {
                         out.addAndUnion(
                                 id,
                                 ENode.tensor(
                                         ENode.Op.TENSOR_FULL,
-                                        TensorInfo.factory(dt, info.dims(), true, zero)));
+                                        TensorRuleSupport.copySym(
+                                                TensorInfo.factory(dt, info.dims(), true, zero),
+                                                info)));
                         return;
                     }
-                    if (TensorRuleSupport.isIntegralZeroScalar(g, l)
+                    if ((TensorRuleSupport.isIntegralZeroScalar(g, l)
+                                    || isMatchingZeroTensor(g, l, r, dt))
                             && TensorRuleSupport.isClassNothrow(g, r)) {
                         out.addAndUnion(
                                 id,
                                 ENode.tensor(
                                         ENode.Op.TENSOR_FULL,
-                                        TensorInfo.factory(dt, info.dims(), true, zero)));
+                                        TensorRuleSupport.copySym(
+                                                TensorInfo.factory(dt, info.dims(), true, zero),
+                                                info)));
                     }
                 }
             }
             default -> {}
         }
+    }
+
+    private static boolean isMatchingZeroTensor(
+            EGraphView g, int zeroClass, int otherClass, String dt) {
+        TensorInfo oi = TensorRuleSupport.findTensorInfo(g, otherClass);
+        if (!TensorRuleSupport.hasKnownShape(oi)) {
+            return false;
+        }
+        for (ENode n : g.nodesIn(zeroClass)) {
+            if (n.op() == ENode.Op.TENSOR_FULL && isZeroFill(n)) {
+                TensorInfo fi = TensorRuleSupport.infoOf(n);
+                if (fi != null && dt.equals(fi.dtype()) && TensorRuleSupport.sameShape(g, fi, oi)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isMatchingOneTensor(
+            EGraphView g, int oneClass, int otherClass, String dt) {
+        TensorInfo oi = TensorRuleSupport.findTensorInfo(g, otherClass);
+        if (!TensorRuleSupport.hasKnownShape(oi)) {
+            return false;
+        }
+        for (ENode n : g.nodesIn(oneClass)) {
+            if (n.op() == ENode.Op.TENSOR_FULL) {
+                TensorInfo fi = TensorRuleSupport.infoOf(n);
+                if (fi != null
+                        && dt.equals(fi.dtype())
+                        && TensorRuleSupport.isIntegralOneFillValue(fi.extra())
+                        && TensorRuleSupport.sameShape(g, fi, oi)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void tryFactorBinaryMul(
@@ -153,21 +212,21 @@ final class TensorIntegralRules {
                 if (common < 0) {
                     continue;
                 }
-                // Ensure both remaining terms are tensor-shaped with matching static dims
+                // Ensure both remaining terms are tensor-shaped with provably matching shapes
                 TensorInfo lrInfo = TensorRuleSupport.findTensorInfo(g, leftRem);
                 TensorInfo rrInfo = TensorRuleSupport.findTensorInfo(g, rightRem);
-                if (lrInfo == null
-                        || rrInfo == null
-                        || !TensorRuleSupport.isStaticPositiveShape(lrInfo.dims())
-                        || !lrInfo.dims().equals(rrInfo.dims())) {
+                if (!TensorRuleSupport.hasKnownShape(lrInfo)
+                        || !TensorRuleSupport.sameShape(g, lrInfo, rrInfo)) {
                     continue;
                 }
                 TensorInfo sumInfo =
-                        TensorInfo.elementwise(
-                                info.dtype(),
-                                lrInfo.dims(),
-                                false,
-                                lrInfo.nothrow() && rrInfo.nothrow());
+                        TensorRuleSupport.copySym(
+                                TensorInfo.elementwise(
+                                        info.dtype(),
+                                        lrInfo.dims(),
+                                        false,
+                                        lrInfo.nothrow() && rrInfo.nothrow()),
+                                lrInfo);
                 int combined = g.addHelper(ENode.tensor(addOrSub, sumInfo, leftRem, rightRem));
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_MUL, info, combined, common));
                 return;
@@ -187,23 +246,23 @@ final class TensorIntegralRules {
         if (info == null
                 || !TensorRuleSupport.isIntegralDtype(info.dtype())
                 || info.hasCustomBroadcast()
-                || !TensorRuleSupport.isStaticPositiveShape(info.dims())) {
+                || !TensorRuleSupport.hasKnownShape(info)) {
             return;
         }
         int l = n.child(0), r = n.child(1);
-        // (A op B) op C -> A op (B op C) when all 3 operands share the same static shape
+        // (A op B) op C -> A op (B op C) when all 3 operands share the same known shape
         for (ENode ln : g.nodesIn(l)) {
             if (ln.op() != n.op()) {
                 continue;
             }
             TensorInfo li = TensorRuleSupport.infoNoBroadcast(ln);
-            if (li == null || !info.dims().equals(li.dims())) {
+            if (li == null || !TensorRuleSupport.sameShape(g, info, li)) {
                 continue;
             }
             TensorInfo bi = TensorRuleSupport.findTensorInfo(g, ln.child(1));
             TensorInfo ci = TensorRuleSupport.findTensorInfo(g, r);
-            if (sameShapeOrScalar(bi, info.dims(), g, ln.child(1))
-                    && sameShapeOrScalar(ci, info.dims(), g, r)
+            if (sameShapeOrScalar(g, bi, info, ln.child(1))
+                    && sameShapeOrScalar(g, ci, info, r)
                     && !(TensorRuleSupport.isScalarClass(g, ln.child(1))
                             && TensorRuleSupport.isScalarClass(g, r))) {
                 int bc = g.addHelper(ENode.tensor(n.op(), info, ln.child(1), r));
@@ -216,13 +275,13 @@ final class TensorIntegralRules {
                 continue;
             }
             TensorInfo ri = TensorRuleSupport.infoNoBroadcast(rn);
-            if (ri == null || !info.dims().equals(ri.dims())) {
+            if (ri == null || !TensorRuleSupport.sameShape(g, info, ri)) {
                 continue;
             }
             TensorInfo ai = TensorRuleSupport.findTensorInfo(g, l);
             TensorInfo bi = TensorRuleSupport.findTensorInfo(g, rn.child(0));
-            if (sameShapeOrScalar(ai, info.dims(), g, l)
-                    && sameShapeOrScalar(bi, info.dims(), g, rn.child(0))
+            if (sameShapeOrScalar(g, ai, info, l)
+                    && sameShapeOrScalar(g, bi, info, rn.child(0))
                     && !(TensorRuleSupport.isScalarClass(g, l)
                             && TensorRuleSupport.isScalarClass(g, rn.child(0)))) {
                 int ab = g.addHelper(ENode.tensor(n.op(), info, l, rn.child(0)));
@@ -232,11 +291,11 @@ final class TensorIntegralRules {
     }
 
     private static boolean sameShapeOrScalar(
-            TensorInfo ti, List<Integer> expectedDims, EGraphView g, int classId) {
+            EGraphView g, TensorInfo ti, TensorInfo expectedInfo, int classId) {
         if (TensorRuleSupport.isScalarClass(g, classId)) {
             return true;
         }
-        return ti != null && expectedDims.equals(ti.dims());
+        return TensorRuleSupport.sameShape(g, ti, expectedInfo);
     }
 
     // ---------------------------------------------------------------- matmul distributivity &
@@ -275,16 +334,16 @@ final class TensorIntegralRules {
                     if (g.find(lm.child(1)) == g.find(rm.child(1))) {
                         TensorInfo aInfo = TensorRuleSupport.findTensorInfo(g, lm.child(0));
                         TensorInfo bInfo = TensorRuleSupport.findTensorInfo(g, rm.child(0));
-                        if (aInfo != null
-                                && bInfo != null
-                                && TensorRuleSupport.isStaticPositiveShape(aInfo.dims())
-                                && aInfo.dims().equals(bInfo.dims())) {
+                        if (TensorRuleSupport.hasKnownShape(aInfo)
+                                && TensorRuleSupport.sameShape(g, aInfo, bInfo)) {
                             TensorInfo abInfo =
-                                    TensorInfo.elementwise(
-                                            dt,
-                                            aInfo.dims(),
-                                            false,
-                                            aInfo.nothrow() && bInfo.nothrow());
+                                    TensorRuleSupport.copySym(
+                                            TensorInfo.elementwise(
+                                                    dt,
+                                                    aInfo.dims(),
+                                                    false,
+                                                    aInfo.nothrow() && bInfo.nothrow()),
+                                            aInfo);
                             int ab =
                                     g.addHelper(
                                             ENode.tensor(n.op(), abInfo, lm.child(0), rm.child(0)));
@@ -297,16 +356,16 @@ final class TensorIntegralRules {
                     if (g.find(lm.child(0)) == g.find(rm.child(0))) {
                         TensorInfo bInfo = TensorRuleSupport.findTensorInfo(g, lm.child(1));
                         TensorInfo cInfo = TensorRuleSupport.findTensorInfo(g, rm.child(1));
-                        if (bInfo != null
-                                && cInfo != null
-                                && TensorRuleSupport.isStaticPositiveShape(bInfo.dims())
-                                && bInfo.dims().equals(cInfo.dims())) {
+                        if (TensorRuleSupport.hasKnownShape(bInfo)
+                                && TensorRuleSupport.sameShape(g, bInfo, cInfo)) {
                             TensorInfo bcInfo =
-                                    TensorInfo.elementwise(
-                                            dt,
-                                            bInfo.dims(),
-                                            false,
-                                            bInfo.nothrow() && cInfo.nothrow());
+                                    TensorRuleSupport.copySym(
+                                            TensorInfo.elementwise(
+                                                    dt,
+                                                    bInfo.dims(),
+                                                    false,
+                                                    bInfo.nothrow() && cInfo.nothrow()),
+                                            bInfo);
                             int bc =
                                     g.addHelper(
                                             ENode.tensor(n.op(), bcInfo, lm.child(1), rm.child(1)));
@@ -320,7 +379,7 @@ final class TensorIntegralRules {
             return;
         }
 
-        // 2. Matmul identities with eye / zeros (2-D static shapes)
+        // 2. Matmul identities with eye / zeros (2-D concrete or symbolic shapes)
         if (n.op() != ENode.Op.TENSOR_MATMUL) {
             return;
         }
@@ -328,11 +387,19 @@ final class TensorIntegralRules {
             return;
         }
         int lhs = n.child(0), rhs = n.child(1);
-        int[] dL = TensorRuleSupport.static2D(g, lhs);
-        int[] dR = TensorRuleSupport.static2D(g, rhs);
-        if (dL == null || dR == null || dL[1] != dR[0]) {
+        TensorInfo lInfo = TensorRuleSupport.findTensorInfo(g, lhs);
+        TensorInfo rInfo = TensorRuleSupport.findTensorInfo(g, rhs);
+        List<DimExpr> lSym = lInfo != null ? lInfo.effectiveSymDims() : null;
+        List<DimExpr> rSym = rInfo != null ? rInfo.effectiveSymDims() : null;
+        if (!TensorSymbolicShape.hasKnownNonDynDims(lSym)
+                || !TensorSymbolicShape.hasKnownNonDynDims(rSym)
+                || lSym.size() != 2
+                || rSym.size() != 2
+                || !DimAlgebra.areEquivalent(lSym.get(1), rSym.get(0), g.dimConstraints())) {
             return;
         }
+        List<DimExpr> outSym = List.of(lSym.get(0), rSym.get(1));
+        List<Integer> outDims = TensorSymbolicShape.toStaticDims(outSym);
         Object zero = "long".equals(dt) ? 0L : 0;
         for (ENode rn : g.nodesIn(rhs)) {
             if (rn.op() == ENode.Op.TENSOR_EYE) {
@@ -346,7 +413,8 @@ final class TensorIntegralRules {
                         id,
                         ENode.tensor(
                                 ENode.Op.TENSOR_FULL,
-                                TensorInfo.factory(dt, List.of(dL[0], dR[1]), true, zero)));
+                                TensorRuleSupport.withSym(
+                                        TensorInfo.factory(dt, outDims, true, zero), outSym)));
                 return;
             }
         }
@@ -362,7 +430,8 @@ final class TensorIntegralRules {
                         id,
                         ENode.tensor(
                                 ENode.Op.TENSOR_FULL,
-                                TensorInfo.factory(dt, List.of(dL[0], dR[1]), true, zero)));
+                                TensorRuleSupport.withSym(
+                                        TensorInfo.factory(dt, outDims, true, zero), outSym)));
                 return;
             }
         }
@@ -413,8 +482,10 @@ final class TensorIntegralRules {
                 if (aClass >= 0) {
                     int ab = g.addHelper(ENode.tensor(ENode.Op.TENSOR_MATMUL, info, aClass, rhs));
                     TensorInfo mulInfo =
-                            TensorInfo.elementwise(
-                                    info.dtype(), info.dims(), false, info.nothrow());
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.elementwise(
+                                            info.dtype(), info.dims(), false, info.nothrow()),
+                                    info);
                     out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_MUL, mulInfo, ab, cClass));
                 }
             }
@@ -438,8 +509,10 @@ final class TensorIntegralRules {
                 if (bClass >= 0) {
                     int ab = g.addHelper(ENode.tensor(ENode.Op.TENSOR_MATMUL, info, lhs, bClass));
                     TensorInfo mulInfo =
-                            TensorInfo.elementwise(
-                                    info.dtype(), info.dims(), false, info.nothrow());
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.elementwise(
+                                            info.dtype(), info.dims(), false, info.nothrow()),
+                                    info);
                     out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_MUL, mulInfo, ab, cClass));
                 }
             }
@@ -469,17 +542,21 @@ final class TensorIntegralRules {
                 TensorInfo aInfo = TensorRuleSupport.findTensorInfo(g, aClass);
                 TensorInfo bInfo = TensorRuleSupport.findTensorInfo(g, bClass);
                 TensorInfo aMulInfo =
-                        TensorInfo.elementwise(
-                                info.dtype(),
-                                aInfo != null ? aInfo.dims() : null,
-                                false,
-                                aInfo != null && aInfo.nothrow());
+                        TensorRuleSupport.copySym(
+                                TensorInfo.elementwise(
+                                        info.dtype(),
+                                        aInfo != null ? aInfo.dims() : null,
+                                        false,
+                                        aInfo != null && aInfo.nothrow()),
+                                aInfo);
                 TensorInfo bMulInfo =
-                        TensorInfo.elementwise(
-                                info.dtype(),
-                                bInfo != null ? bInfo.dims() : null,
-                                false,
-                                bInfo != null && bInfo.nothrow());
+                        TensorRuleSupport.copySym(
+                                TensorInfo.elementwise(
+                                        info.dtype(),
+                                        bInfo != null ? bInfo.dims() : null,
+                                        false,
+                                        bInfo != null && bInfo.nothrow()),
+                                bInfo);
                 int ac = g.addHelper(ENode.tensor(ENode.Op.TENSOR_MUL, aMulInfo, aClass, cClass));
                 int bc = g.addHelper(ENode.tensor(ENode.Op.TENSOR_MUL, bMulInfo, bClass, cClass));
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_MATMUL, mi, ac, bClass));
@@ -505,7 +582,7 @@ final class TensorIntegralRules {
         int leftClass = n.child(0);
         int rightClass = n.child(1);
 
-        // (A @ B) @ C -> A @ (B @ C) for matching static batch prefix (rank >= 2)
+        // (A @ B) @ C -> A @ (B @ C) for matching batch prefix (concrete or symbolic, BIP087-D6)
         for (ENode ab : g.nodesIn(leftClass)) {
             if (ab.op() != ENode.Op.TENSOR_MATMUL) {
                 continue;
@@ -520,27 +597,33 @@ final class TensorIntegralRules {
             if (cd == null) {
                 continue;
             }
-            long leftFlops = (long) cd.m * cd.k * cd.n + (long) cd.m * cd.n * cd.p;
-            long rightFlops = (long) cd.k * cd.n * cd.p + (long) cd.m * cd.k * cd.p;
+            long leftFlops = cd.mEst * cd.kEst * cd.nEst + cd.mEst * cd.nEst * cd.pEst;
+            long rightFlops = cd.kEst * cd.nEst * cd.pEst + cd.mEst * cd.kEst * cd.pEst;
             if (rightFlops < leftFlops) {
+                List<DimExpr> bcSym = withTail(cd.batch, cd.k, cd.p);
+                List<DimExpr> abcSym = withTail(cd.batch, cd.m, cd.p);
                 TensorInfo bcInfo =
-                        TensorInfo.matmul(
-                                dtype,
-                                withTail(cd.batch, cd.k, cd.p),
-                                accum,
-                                cd.n,
-                                outerInfo.nothrow());
+                        TensorRuleSupport.withSym(
+                                TensorInfo.matmul(
+                                        dtype,
+                                        TensorSymbolicShape.toStaticDims(bcSym),
+                                        accum,
+                                        cd.nConst,
+                                        outerInfo.nothrow()),
+                                bcSym);
                 int bc =
                         g.addHelper(
                                 ENode.tensor(
                                         ENode.Op.TENSOR_MATMUL, bcInfo, ab.child(1), rightClass));
                 TensorInfo abcInfo =
-                        TensorInfo.matmul(
-                                dtype,
-                                withTail(cd.batch, cd.m, cd.p),
-                                accum,
-                                cd.k,
-                                outerInfo.nothrow());
+                        TensorRuleSupport.withSym(
+                                TensorInfo.matmul(
+                                        dtype,
+                                        TensorSymbolicShape.toStaticDims(abcSym),
+                                        accum,
+                                        cd.kConst,
+                                        outerInfo.nothrow()),
+                                abcSym);
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_MATMUL, abcInfo, ab.child(0), bc));
             }
         }
@@ -560,66 +643,98 @@ final class TensorIntegralRules {
             if (cd == null) {
                 continue;
             }
-            long leftFlops = (long) cd.m * cd.k * cd.n + (long) cd.m * cd.n * cd.p;
-            long rightFlops = (long) cd.k * cd.n * cd.p + (long) cd.m * cd.k * cd.p;
+            long leftFlops = cd.mEst * cd.kEst * cd.nEst + cd.mEst * cd.nEst * cd.pEst;
+            long rightFlops = cd.kEst * cd.nEst * cd.pEst + cd.mEst * cd.kEst * cd.pEst;
             if (leftFlops < rightFlops) {
+                List<DimExpr> abSym = withTail(cd.batch, cd.m, cd.n);
+                List<DimExpr> abcSym = withTail(cd.batch, cd.m, cd.p);
                 TensorInfo abInfo =
-                        TensorInfo.matmul(
-                                dtype,
-                                withTail(cd.batch, cd.m, cd.n),
-                                accum,
-                                cd.k,
-                                outerInfo.nothrow());
+                        TensorRuleSupport.withSym(
+                                TensorInfo.matmul(
+                                        dtype,
+                                        TensorSymbolicShape.toStaticDims(abSym),
+                                        accum,
+                                        cd.kConst,
+                                        outerInfo.nothrow()),
+                                abSym);
                 int ab =
                         g.addHelper(
                                 ENode.tensor(
                                         ENode.Op.TENSOR_MATMUL, abInfo, leftClass, bc.child(0)));
                 TensorInfo abcInfo =
-                        TensorInfo.matmul(
-                                dtype,
-                                withTail(cd.batch, cd.m, cd.p),
-                                accum,
-                                cd.n,
-                                outerInfo.nothrow());
+                        TensorRuleSupport.withSym(
+                                TensorInfo.matmul(
+                                        dtype,
+                                        TensorSymbolicShape.toStaticDims(abcSym),
+                                        accum,
+                                        cd.nConst,
+                                        outerInfo.nothrow()),
+                                abcSym);
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_MATMUL, abcInfo, ab, bc.child(1)));
             }
         }
     }
 
-    private record ChainDims(List<Integer> batch, int m, int k, int n, int p) {}
+    private record ChainDims(
+            List<DimExpr> batch,
+            DimExpr m,
+            DimExpr k,
+            DimExpr n,
+            DimExpr p,
+            long mEst,
+            long kEst,
+            long nEst,
+            long pEst,
+            int kConst,
+            int nConst) {}
 
     private static ChainDims matchBatchedChain(EGraphView g, int a, int b, int c) {
         TensorInfo ai = TensorRuleSupport.findTensorInfo(g, a);
         TensorInfo bi = TensorRuleSupport.findTensorInfo(g, b);
         TensorInfo ci = TensorRuleSupport.findTensorInfo(g, c);
-        if (ai == null
-                || bi == null
-                || ci == null
-                || !TensorRuleSupport.isStaticPositiveShape(ai.dims())
-                || !TensorRuleSupport.isStaticPositiveShape(bi.dims())
-                || !TensorRuleSupport.isStaticPositiveShape(ci.dims())) {
+        List<DimExpr> as = ai != null ? ai.effectiveSymDims() : null;
+        List<DimExpr> bs = bi != null ? bi.effectiveSymDims() : null;
+        List<DimExpr> cs = ci != null ? ci.effectiveSymDims() : null;
+        if (!TensorSymbolicShape.hasKnownNonDynDims(as)
+                || !TensorSymbolicShape.hasKnownNonDynDims(bs)
+                || !TensorSymbolicShape.hasKnownNonDynDims(cs)) {
             return null;
         }
-        int r = ai.dims().size();
-        if (r < 2 || bi.dims().size() != r || ci.dims().size() != r) {
+        int r = as.size();
+        if (r < 2 || bs.size() != r || cs.size() != r) {
             return null;
         }
-        List<Integer> batch = ai.dims().subList(0, r - 2);
-        if (!batch.equals(bi.dims().subList(0, r - 2))
-                || !batch.equals(ci.dims().subList(0, r - 2))) {
+        List<DimExpr> batch = as.subList(0, r - 2);
+        if (!TensorSymbolicShape.sameShape(batch, bs.subList(0, r - 2), g.dimConstraints())
+                || !TensorSymbolicShape.sameShape(
+                        batch, cs.subList(0, r - 2), g.dimConstraints())) {
             return null;
         }
-        int m = ai.dims().get(r - 2), k = ai.dims().get(r - 1);
-        int k2 = bi.dims().get(r - 2), n = bi.dims().get(r - 1);
-        int n2 = ci.dims().get(r - 2), p = ci.dims().get(r - 1);
-        if (k != k2 || n != n2) {
+        DimExpr m = as.get(r - 2), k = as.get(r - 1);
+        DimExpr k2 = bs.get(r - 2), n = bs.get(r - 1);
+        DimExpr n2 = cs.get(r - 2), p = cs.get(r - 1);
+        if (!DimAlgebra.areEquivalent(k, k2, g.dimConstraints())
+                || !DimAlgebra.areEquivalent(n, n2, g.dimConstraints())) {
             return null;
         }
-        return new ChainDims(batch, m, k, n, p);
+        int kConst = ai.dims() != null && ai.dims().size() == r ? ai.dims().get(r - 1) : -1;
+        int nConst = bi.dims() != null && bi.dims().size() == r ? bi.dims().get(r - 1) : -1;
+        return new ChainDims(
+                batch,
+                m,
+                k,
+                n,
+                p,
+                TensorSymbolicShape.estimateDim(m, TensorSymbolicShape.SYM_DIM_ESTIMATE),
+                TensorSymbolicShape.estimateDim(k, TensorSymbolicShape.SYM_DIM_ESTIMATE),
+                TensorSymbolicShape.estimateDim(n, TensorSymbolicShape.SYM_DIM_ESTIMATE),
+                TensorSymbolicShape.estimateDim(p, TensorSymbolicShape.SYM_DIM_ESTIMATE),
+                kConst,
+                nConst);
     }
 
-    private static List<Integer> withTail(List<Integer> batch, int d0, int d1) {
-        List<Integer> res = new ArrayList<>(batch.size() + 2);
+    private static <T> List<T> withTail(List<T> batch, T d0, T d1) {
+        List<T> res = new ArrayList<>(batch.size() + 2);
         res.addAll(batch);
         res.add(d0);
         res.add(d1);
@@ -654,7 +769,10 @@ final class TensorIntegralRules {
                     if (aClass >= 0) {
                         int sumA = g.addHelper(ENode.tensor(ENode.Op.TENSOR_SUM, info, aClass));
                         TensorInfo mulInfo =
-                                TensorInfo.elementwise(dt, info.dims(), false, info.nothrow());
+                                TensorRuleSupport.copySym(
+                                        TensorInfo.elementwise(
+                                                dt, info.dims(), false, info.nothrow()),
+                                        info);
                         out.addAndUnion(
                                 id, ENode.tensor(ENode.Op.TENSOR_MUL, mulInfo, sumA, cClass));
                     }
@@ -686,7 +804,7 @@ final class TensorIntegralRules {
             }
             return;
         }
-        // sum(A, ax, kd) + sum(B, ax, kd) -> sum(A + B, ax, kd) when shapes match
+        // sum(A, ax, kd) + sum(B, ax, kd) -> sum(A + B, ax, kd) when shapes provably match
         if ((n.op() == ENode.Op.TENSOR_ADD || n.op() == ENode.Op.TENSOR_SUB)
                 && !info.hasCustomBroadcast()) {
             for (ENode ls : g.nodesIn(n.child(0))) {
@@ -709,16 +827,16 @@ final class TensorIntegralRules {
                     }
                     TensorInfo aInfo = TensorRuleSupport.findTensorInfo(g, ls.child(0));
                     TensorInfo bInfo = TensorRuleSupport.findTensorInfo(g, rs.child(0));
-                    if (aInfo != null
-                            && bInfo != null
-                            && TensorRuleSupport.isStaticPositiveShape(aInfo.dims())
-                            && aInfo.dims().equals(bInfo.dims())) {
+                    if (TensorRuleSupport.hasKnownShape(aInfo)
+                            && TensorRuleSupport.sameShape(g, aInfo, bInfo)) {
                         TensorInfo combInfo =
-                                TensorInfo.elementwise(
-                                        dt,
-                                        aInfo.dims(),
-                                        false,
-                                        aInfo.nothrow() && bInfo.nothrow());
+                                TensorRuleSupport.copySym(
+                                        TensorInfo.elementwise(
+                                                dt,
+                                                aInfo.dims(),
+                                                false,
+                                                aInfo.nothrow() && bInfo.nothrow()),
+                                        aInfo);
                         int comb =
                                 g.addHelper(
                                         ENode.tensor(n.op(), combInfo, ls.child(0), rs.child(0)));

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.common.TestOnly;
 
 /**
@@ -82,7 +83,18 @@ public final class EGraph implements EGraphView {
     private final Set<Integer> nonNullClasses = new HashSet<>();
     private final Map<String, CallProps> callProps = new HashMap<>();
     private final Deque<Integer> worklist = new ArrayDeque<>();
+    private List<DimConstraint> dimConstraints = List.of();
     private int totalNodes = 0;
+
+    public void setDimConstraints(List<DimConstraint> constraints) {
+        this.dimConstraints =
+                constraints == null || constraints.isEmpty() ? List.of() : List.copyOf(constraints);
+    }
+
+    @Override
+    public List<DimConstraint> dimConstraints() {
+        return dimConstraints;
+    }
 
     private record ParentEdge(ENode node, int classId) {}
 

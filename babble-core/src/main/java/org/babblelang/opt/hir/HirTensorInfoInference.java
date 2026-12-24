@@ -10,15 +10,19 @@ import java.util.Set;
 import org.babblelang.analysis.DimAlgebra;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.analysis.model.TensorShape;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.egraph.TensorInfo;
 import org.babblelang.ir.egraph.TensorRules;
+import org.babblelang.ir.egraph.TensorSymbolicShape;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
+import org.babblelang.ir.hir.HirTensorSymMeta;
 import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 
@@ -36,12 +40,28 @@ final class HirTensorInfoInference {
      * dtypes.
      */
     static Map<Integer, TensorInfo> collectFunctionVarInfos(HirFunction fn) {
+        return collectFunctionVarInfos(fn, null);
+    }
+
+    static Map<Integer, TensorInfo> collectFunctionVarInfos(HirFunction fn, HirModule module) {
         Map<Integer, TensorInfo> infos = new HashMap<>();
         if (fn == null) {
             return infos;
         }
+        HirTensorSymMeta symMeta = module != null ? module.tensorSymMeta() : HirTensorSymMeta.EMPTY;
+        List<DimConstraint> constraints = symMeta.dimConstraints();
         for (HirParam p : fn.params()) {
-            if (p.var() != null && p.checkedType() != null) {
+            if (p.var() == null) {
+                continue;
+            }
+            HirTensorSymMeta.TensorTypeMeta tm = symMeta.varTensor(p.var().id());
+            if (tm != null && tm.shape() != null && tm.shape().isFixedRank()) {
+                List<DimExpr> sym = TensorSymbolicShape.fromShape(tm.shape());
+                infos.put(
+                        p.var().id(),
+                        TensorInfo.leaf(tm.dtype(), extractStaticDims(tm.shape()))
+                                .withSymDims(sym));
+            } else if (p.checkedType() != null) {
                 TensorInfo ti = parseTensorDescriptor(p.checkedType());
                 if (ti != null) {
                     infos.put(p.var().id(), ti);
@@ -56,7 +76,7 @@ final class HirTensorInfoInference {
         for (int pass = 0; pass < 2; pass++) {
             Map<Integer, TensorInfo> discovered = new HashMap<>();
             for (HirExpr stmt : fn.body()) {
-                walkBindings(stmt, infos, discovered, poisoned);
+                walkBindings(stmt, infos, discovered, poisoned, module, constraints);
             }
             for (Map.Entry<Integer, TensorInfo> e : discovered.entrySet()) {
                 int vid = e.getKey();
@@ -65,7 +85,7 @@ final class HirTensorInfoInference {
                 } else if (!infos.containsKey(vid)) {
                     infos.put(vid, e.getValue());
                 } else {
-                    TensorInfo merged = mergeTensorInfo(infos.get(vid), e.getValue());
+                    TensorInfo merged = mergeTensorInfo(infos.get(vid), e.getValue(), constraints);
                     if (merged == null) {
                         poisoned.add(vid);
                         infos.remove(vid);
@@ -82,37 +102,51 @@ final class HirTensorInfoInference {
             HirExpr expr,
             Map<Integer, TensorInfo> known,
             Map<Integer, TensorInfo> discovered,
-            Set<Integer> poisoned) {
+            Set<Integer> poisoned,
+            HirModule module,
+            List<DimConstraint> constraints) {
         if (expr == null) {
             return;
         }
         if (expr instanceof HirExpr.Def d && d.var() != null && d.value() != null) {
             int vid = d.var().id();
-            TensorInfo ti = inferTensorInfo(d.value(), known, discovered);
-            recordBinding(vid, ti, discovered, poisoned);
+            TensorInfo ti = inferTensorInfo(d.value(), known, discovered, module);
+            if (ti == null && module != null) {
+                HirTensorSymMeta.TensorTypeMeta tm = module.tensorSymMeta().varTensor(vid);
+                if (tm != null && tm.shape() != null && tm.shape().isFixedRank()) {
+                    ti =
+                            TensorInfo.leaf(tm.dtype(), extractStaticDims(tm.shape()))
+                                    .withSymDims(TensorSymbolicShape.fromShape(tm.shape()));
+                }
+            }
+            recordBinding(vid, ti, discovered, poisoned, constraints);
         } else if (expr instanceof HirExpr.VarAssign va
                 && va.var() != null
                 && va.operator() == null
                 && va.value() != null) {
             int vid = va.var().id();
-            TensorInfo ti = inferTensorInfo(va.value(), known, discovered);
+            TensorInfo ti = inferTensorInfo(va.value(), known, discovered, module);
             if (ti == null) {
                 // Unknown assignment rhs may change rank/dtype: conservatively drop info.
                 poisoned.add(vid);
             } else {
-                recordBinding(vid, ti, discovered, poisoned);
+                recordBinding(vid, ti, discovered, poisoned, constraints);
             }
         }
         HirRewriter.rewriteChildren(
                 expr,
                 c -> {
-                    walkBindings(c, known, discovered, poisoned);
+                    walkBindings(c, known, discovered, poisoned, module, constraints);
                     return c;
                 });
     }
 
     private static void recordBinding(
-            int vid, TensorInfo ti, Map<Integer, TensorInfo> discovered, Set<Integer> poisoned) {
+            int vid,
+            TensorInfo ti,
+            Map<Integer, TensorInfo> discovered,
+            Set<Integer> poisoned,
+            List<DimConstraint> constraints) {
         if (ti == null || poisoned.contains(vid)) {
             return;
         }
@@ -120,7 +154,7 @@ final class HirTensorInfoInference {
         if (prev == null) {
             discovered.put(vid, ti);
         } else {
-            TensorInfo merged = mergeTensorInfo(prev, ti);
+            TensorInfo merged = mergeTensorInfo(prev, ti, constraints);
             if (merged == null) {
                 poisoned.add(vid);
                 discovered.remove(vid);
@@ -130,7 +164,8 @@ final class HirTensorInfoInference {
         }
     }
 
-    private static TensorInfo mergeTensorInfo(TensorInfo a, TensorInfo b) {
+    private static TensorInfo mergeTensorInfo(
+            TensorInfo a, TensorInfo b, List<DimConstraint> constraints) {
         if (a == null || b == null) {
             return null;
         }
@@ -138,6 +173,7 @@ final class HirTensorInfoInference {
         List<Integer> da = a.dims();
         List<Integer> db = b.dims();
         List<Integer> dims;
+        List<DimExpr> symDims = null;
         if (da != null && db != null && da.size() == db.size()) {
             dims = new ArrayList<>(da.size());
             for (int i = 0; i < da.size(); i++) {
@@ -145,47 +181,132 @@ final class HirTensorInfoInference {
                 int y = db.get(i);
                 dims.add(x == y ? x : -1);
             }
+            List<DimExpr> sa = a.effectiveSymDims();
+            List<DimExpr> sb = b.effectiveSymDims();
+            if (sa != null && sb != null && sa.size() == sb.size()) {
+                List<DimExpr> mergedSym = new ArrayList<>(sa.size());
+                boolean anySym = false;
+                for (int i = 0; i < sa.size(); i++) {
+                    DimExpr xa = sa.get(i);
+                    DimExpr yb = sb.get(i);
+                    if (xa != null
+                            && yb != null
+                            && !xa.hasDyn()
+                            && !yb.hasDyn()
+                            && DimAlgebra.areEquivalent(xa, yb, constraints)) {
+                        mergedSym.add(xa);
+                        anySym |= DimAlgebra.tryConstEval(xa).isEmpty();
+                    } else {
+                        mergedSym.add(TensorShape.DYN_DIM);
+                    }
+                }
+                if (anySym) {
+                    symDims = List.copyOf(mergedSym);
+                }
+            }
         } else {
             dims = null;
         }
         if (dt == null && dims == null) {
             return null;
         }
-        return TensorInfo.leaf(dt, dims, false, a.contiguous() && b.contiguous());
+        TensorInfo leaf = TensorInfo.leaf(dt, dims, false, a.contiguous() && b.contiguous());
+        return symDims != null ? leaf.withSymDims(symDims) : leaf;
     }
 
     private static TensorInfo inferTensorInfo(
-            HirExpr expr, Map<Integer, TensorInfo> known, Map<Integer, TensorInfo> discovered) {
+            HirExpr expr,
+            Map<Integer, TensorInfo> known,
+            Map<Integer, TensorInfo> discovered,
+            HirModule module) {
         if (expr instanceof HirExpr.VarRead vr) {
             TensorInfo ti = discovered.get(vr.var().id());
             return ti != null ? ti : known.get(vr.var().id());
         }
-        return inferTensorInfo(expr, known);
+        return inferTensorInfo(expr, known, module);
     }
 
     static TensorInfo inferTensorInfo(HirExpr expr, Map<Integer, TensorInfo> varInfos) {
+        return inferTensorInfo(expr, varInfos, null);
+    }
+
+    static TensorInfo inferTensorInfo(
+            HirExpr expr, Map<Integer, TensorInfo> varInfos, HirModule module) {
         if (expr == null) {
             return null;
         }
         if (expr instanceof HirExpr.VarRead vr) {
-            return varInfos.get(vr.var().id());
+            TensorInfo ti = varInfos.get(vr.var().id());
+            if (ti != null) {
+                return ti;
+            }
+            return null;
         }
         if (expr instanceof HirExpr.TensorOp to && to.plan() != null) {
-            return TensorInfo.leaf(
-                    to.plan().dtypeName(),
-                    extractStaticDims(to.plan().targetShape()),
-                    false,
-                    TensorOptPass.isKnownContiguousProducer(to));
+            List<DimExpr> sym = TensorSymbolicShape.fromShape(to.plan().targetShape());
+            TensorInfo leaf =
+                    TensorInfo.leaf(
+                            to.plan().dtypeName(),
+                            extractStaticDims(to.plan().targetShape()),
+                            false,
+                            TensorOptPass.isKnownContiguousProducer(to));
+            return sym != null ? leaf.withSymDims(sym) : leaf;
+        }
+        if (expr instanceof HirExpr.ThisFieldGet fg && fg.immutableField() && module != null) {
+            String recvTypeId =
+                    fg.classId() >= 0
+                            ? module.tensorSymMeta().classTypeId(fg.classId())
+                            : resolveNominalTypeId(fg.receiver(), module.tensorSymMeta());
+            if (recvTypeId != null) {
+                HirTensorSymMeta.TensorTypeMeta tm =
+                        module.tensorSymMeta().fieldTensor(recvTypeId, fg.memberName());
+                if (tm != null && tm.shape() != null && tm.shape().isFixedRank()) {
+                    List<DimExpr> sym = TensorSymbolicShape.fromShape(tm.shape());
+                    // Only attach symbolic `This`-rooted field shapes when receiver is `this` so
+                    // unrelated instances never conflate `this.D`.
+                    boolean attachSym =
+                            sym != null
+                                    && (fg.receiver() instanceof HirExpr.ThisRef
+                                            || !TensorSymbolicShape.hasSymbolicAxis(sym));
+                    TensorInfo leaf = TensorInfo.leaf(tm.dtype(), extractStaticDims(tm.shape()));
+                    return attachSym ? leaf.withSymDims(sym) : leaf;
+                }
+            }
         }
         if (expr instanceof HirExpr.If iff) {
-            TensorInfo t = inferTensorInfo(iff.thenBranch(), varInfos);
+            TensorInfo t = inferTensorInfo(iff.thenBranch(), varInfos, module);
             if (t != null) {
                 return t;
             }
-            return inferTensorInfo(iff.elseBranch(), varInfos);
+            return inferTensorInfo(iff.elseBranch(), varInfos, module);
         }
         if (expr instanceof HirExpr.Block blk && !blk.statements().isEmpty()) {
-            return inferTensorInfo(blk.statements().get(blk.statements().size() - 1), varInfos);
+            return inferTensorInfo(
+                    blk.statements().get(blk.statements().size() - 1), varInfos, module);
+        }
+        return null;
+    }
+
+    static String resolveNominalTypeId(HirExpr expr, HirTensorSymMeta symMeta) {
+        if (expr == null || symMeta == null || symMeta.isEmpty()) {
+            return null;
+        }
+        if (expr instanceof HirExpr.ThisRef tr) {
+            return symMeta.classTypeId(tr.enclosingClassId());
+        }
+        if (expr instanceof HirExpr.VarRead vr && vr.var() != null) {
+            return symMeta.varTypeId(vr.var().id());
+        }
+        if (expr instanceof HirExpr.ThisFieldGet fg && fg.immutableField()) {
+            String parent =
+                    fg.classId() >= 0
+                            ? symMeta.classTypeId(fg.classId())
+                            : resolveNominalTypeId(fg.receiver(), symMeta);
+            return symMeta.fieldTypeId(parent, fg.memberName());
+        }
+        if (expr instanceof HirExpr.DynamicSelect ds && !ds.safe()) {
+            String parent = resolveNominalTypeId(ds.receiver(), symMeta);
+            return symMeta.fieldTypeId(parent, ds.memberName());
         }
         return null;
     }
@@ -316,29 +437,6 @@ final class HirTensorInfoInference {
             };
         }
         return null;
-    }
-
-    static boolean isBroadcastCompatible(List<Integer> src, List<Integer> dst) {
-        if (src == null || dst == null || src.size() > dst.size()) {
-            return false;
-        }
-        int off = dst.size() - src.size();
-        for (int i = 0; i < src.size(); i++) {
-            int sd = src.get(i);
-            int dd = dst.get(off + i);
-            if (sd != dd && sd != 1) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    static long product(List<Integer> dims) {
-        long p = 1L;
-        for (int d : dims) {
-            p *= d;
-        }
-        return p;
     }
 
     static boolean isStaticPositiveShape(List<Integer> dims) {

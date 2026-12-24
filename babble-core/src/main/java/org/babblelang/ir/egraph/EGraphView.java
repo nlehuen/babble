@@ -1,7 +1,9 @@
 package org.babblelang.ir.egraph;
 
 import java.util.Collection;
+import java.util.List;
 import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
 
 /**
  * Shared read/construct view over both cyclic {@link EGraph} and Cranelift-style acyclic {@link
@@ -68,6 +70,14 @@ public interface EGraphView {
      */
     default boolean canonicalizesCommutative() {
         return false;
+    }
+
+    /**
+     * Active symbolic dimension equality constraints ({@code where} clauses and immutable {@code
+     * def} dim aliases) visible in the lifted scope ({@code BIP087-D1}).
+     */
+    default List<DimConstraint> dimConstraints() {
+        return List.of();
     }
 
     /**

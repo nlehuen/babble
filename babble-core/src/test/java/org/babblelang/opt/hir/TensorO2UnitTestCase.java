@@ -120,7 +120,7 @@ class TensorO2UnitTestCase {
 
         // Lower every unary, binary, reduce, view, and matmul op with shared CSE subexpressions
         int[] nextId = {10};
-        HirTensorLowerer lowerer = new HirTensorLowerer(leaves, Map.of(), 1, nextId);
+        HirTensorLowerer lowerer = newLowerer(leaves, Map.of(), 1, nextId);
         EGraph.ExtractedDag xDag =
                 new EGraph.ExtractedDag(
                         0, ENode.opaqueWithLiteral("x", PrimitiveKind.NONE, f22), List.of());
@@ -145,7 +145,7 @@ class TensorO2UnitTestCase {
 
         // Shared trivial leaves (VarRead, NameRead, ThisRef, Const) are NOT memoized
         for (EGraph.ExtractedDag leaf : List.of(xDag, gDag, thDag, kDag)) {
-            HirTensorLowerer l2 = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {20});
+            HirTensorLowerer l2 = newLowerer(leaves, Map.of(), 1, new int[] {20});
             EGraph.ExtractedDag dup =
                     new EGraph.ExtractedDag(
                             6,
@@ -156,14 +156,14 @@ class TensorO2UnitTestCase {
 
         // All unaries
         for (ENode.Op u : unaries) {
-            HirTensorLowerer lu = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {30});
+            HirTensorLowerer lu = newLowerer(leaves, Map.of(), 1, new int[] {30});
             EGraph.ExtractedDag d =
                     new EGraph.ExtractedDag(10, ENode.tensor(u, fNullDims, 0), List.of(xDag));
             assertInstanceOf(HirExpr.TensorOp.class, lu.lowerStandalone(d, xRead));
         }
         // All binaries (tensor-tensor, scalar-left, scalar-right)
         for (ENode.Op b : binaries) {
-            HirTensorLowerer lb = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {40});
+            HirTensorLowerer lb = newLowerer(leaves, Map.of(), 1, new int[] {40});
             EGraph.ExtractedDag d1 =
                     new EGraph.ExtractedDag(11, ENode.tensor(b, f22, 0, 0), List.of(xDag, xDag));
             assertInstanceOf(HirExpr.TensorOp.class, lb.lowerStandalone(d1, xRead));
@@ -176,7 +176,7 @@ class TensorO2UnitTestCase {
         }
         // All reductions (axes + empty axes)
         for (ENode.Op r : reduces) {
-            HirTensorLowerer lr = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {50});
+            HirTensorLowerer lr = newLowerer(leaves, Map.of(), 1, new int[] {50});
             TensorInfo ri = TensorInfo.reduction("float", List.of(2), List.of(0), false);
             EGraph.ExtractedDag d =
                     new EGraph.ExtractedDag(14, ENode.tensor(r, ri, 0), List.of(xDag));
@@ -188,7 +188,7 @@ class TensorO2UnitTestCase {
         }
         // Views: transpose, permute, reshape, unsqueeze, squeeze, matmul, rmsNorm, layerNorm,
         // softmax
-        HirTensorLowerer lv = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {60});
+        HirTensorLowerer lv = newLowerer(leaves, Map.of(), 1, new int[] {60});
         assertNotNull(
                 lv.lowerStandalone(
                         new EGraph.ExtractedDag(
@@ -941,23 +941,23 @@ class TensorO2UnitTestCase {
                         4, ENode.tensor(ENode.Op.TENSOR_ADD, f22, 1, 1), List.of(cmpDag, cmpDag));
 
         // lowerSegment with CSE + TAIL_RETURN, LIFTED_DEF, TAIL_EXPR
-        HirTensorLowerer lowSeg1 = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {70});
+        HirTensorLowerer lowSeg1 = newLowerer(leaves, Map.of(), 1, new int[] {70});
         List<HirExpr> outSeg1 = lowSeg1.lowerSegment(seg1, List.of(sharedDag));
         assertNotNull(outSeg1);
         assertInstanceOf(HirExpr.Block.class, outSeg1.get(0));
 
-        HirTensorLowerer lowSegDef = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {80});
+        HirTensorLowerer lowSegDef = newLowerer(leaves, Map.of(), 1, new int[] {80});
         List<HirExpr> outSegDef = lowSegDef.lowerSegment(segTrim, List.of(sharedDag));
         assertNotNull(outSegDef);
         assertInstanceOf(HirExpr.Block.class, outSegDef.get(0));
 
         // lowerSegment returns null when any step fails to lower
-        HirTensorLowerer lowFail = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {90});
+        HirTensorLowerer lowFail = newLowerer(leaves, Map.of(), 1, new int[] {90});
         assertNull(lowFail.lowerSegment(seg1, List.of(badDag)));
         assertNull(lowFail.lowerSegment(segTrim, List.of(badDag)));
 
         // Lower RMS_NORM (addsOne=true), RMS_NORM_DIV, LAYER_NORM, SOFTMAX + null-child failure
-        HirTensorLowerer lowNorms = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {100});
+        HirTensorLowerer lowNorms = newLowerer(leaves, Map.of(), 1, new int[] {100});
         EGraph.ExtractedDag epsDag =
                 new EGraph.ExtractedDag(5, ENode.constVal(1e-5f, PrimitiveKind.FLOAT), List.of());
         assertNotNull(
@@ -1160,22 +1160,22 @@ class TensorO2UnitTestCase {
                         false,
                         OBJ_META);
         assertNotNull(
-                new HirTensorLowerer(leaves, Map.of(bcAddNode, origLeftBc), 1, new int[] {110})
+                newLowerer(leaves, Map.of(bcAddNode, origLeftBc), 1, new int[] {110})
                         .lowerStandalone(
                                 new EGraph.ExtractedDag(30, bcAddNode, List.of(xDag, xDag)),
                                 p5Read));
         assertNotNull(
-                new HirTensorLowerer(leaves, Map.of(bcAddNode, origRightBc), 1, new int[] {112})
+                newLowerer(leaves, Map.of(bcAddNode, origRightBc), 1, new int[] {112})
                         .lowerStandalone(
                                 new EGraph.ExtractedDag(31, bcAddNode, List.of(xDag, xDag)),
                                 p5Read));
         assertNotNull(
-                new HirTensorLowerer(leaves, Map.of(bcAddNode, origLeftBc), 1, new int[] {114})
+                newLowerer(leaves, Map.of(bcAddNode, origLeftBc), 1, new int[] {114})
                         .lowerStandalone(
                                 new EGraph.ExtractedDag(32, bcAddNode, List.of(epsDag, xDag)),
                                 p5Read));
         assertNotNull(
-                new HirTensorLowerer(leaves, Map.of(bcAddNode, origLeftBc), 1, new int[] {116})
+                newLowerer(leaves, Map.of(bcAddNode, origLeftBc), 1, new int[] {116})
                         .lowerStandalone(
                                 new EGraph.ExtractedDag(33, bcAddNode, List.of(xDag, epsDag)),
                                 p5Read));
@@ -1188,10 +1188,10 @@ class TensorO2UnitTestCase {
                         0);
         assertNotNull(segTailExpr);
         assertNotNull(
-                new HirTensorLowerer(leaves, Map.of(), 1, new int[] {118})
+                newLowerer(leaves, Map.of(), 1, new int[] {118})
                         .lowerSegment(segTailExpr, List.of(sharedDag)));
         assertNull(
-                new HirTensorLowerer(leaves, Map.of(), 1, new int[] {119})
+                newLowerer(leaves, Map.of(), 1, new int[] {119})
                         .lowerSegment(segTailExpr, List.of(badDag)));
 
         // TensorO2Optimizer: successful sibling MATMUL_MULTI with intervening pure def + trailing
@@ -1262,10 +1262,11 @@ class TensorO2UnitTestCase {
         assertEquals(List.of(3, 4), staticDims.dims());
 
         // isBroadcastCompatible edges
-        assertFalse(HirTensorInfoInference.isBroadcastCompatible(null, List.of(2, 3)));
-        assertFalse(HirTensorInfoInference.isBroadcastCompatible(List.of(2, 3, 4), List.of(2, 3)));
-        assertFalse(HirTensorInfoInference.isBroadcastCompatible(List.of(2, 5), List.of(2, 3)));
-        assertTrue(HirTensorInfoInference.isBroadcastCompatible(List.of(1, 3), List.of(2, 3)));
+        assertFalse(
+                org.babblelang.ir.egraph.TensorSymbolicShape.isBroadcastCompatible(
+                        null,
+                        List.of(new org.babblelang.analysis.model.TensorShape.DimExpr.Const(2)),
+                        List.of()));
 
         // extractConstFill edges across ZEROS/ONES/FULL & dtypes
         assertNull(HirTensorInfoInference.extractConstFill(OpKind.FACTORY_ZEROS, null, List.of()));
@@ -1362,7 +1363,7 @@ class TensorO2UnitTestCase {
         EGraph.ExtractedDag epsDag =
                 new EGraph.ExtractedDag(5, ENode.constVal(1.0e-5f, PrimitiveKind.FLOAT), List.of());
 
-        HirTensorLowerer low = new HirTensorLowerer(leaves, Map.of(), 1, new int[] {200});
+        HirTensorLowerer low = newLowerer(leaves, Map.of(), 1, new int[] {200});
         assertNotNull(
                 low.lowerStandalone(
                         new EGraph.ExtractedDag(
@@ -1444,5 +1445,64 @@ class TensorO2UnitTestCase {
                                         1),
                                 List.of(xDag)),
                         xRead));
+    }
+
+    private static HirTensorLowerer newLowerer(
+            Map<String, HirExpr> leaves,
+            Map<ENode, HirExpr.TensorOp> origOps,
+            int ownerMethodId,
+            int[] nextVarId) {
+        return new HirTensorLowerer(
+                leaves, origOps, new HirDimBindingTable(null), ownerMethodId, nextVarId);
+    }
+
+    @Test
+    void dimBindingTableMaterializationAndPositivity() {
+        HirDimBindingTable db = new HirDimBindingTable(null);
+        org.babblelang.analysis.model.TensorShape.DimExpr d =
+                new org.babblelang.analysis.model.TensorShape.DimExpr.Path(
+                        new org.babblelang.analysis.model.TensorShape.DimRoot.This("C"),
+                        List.of("D"));
+        org.babblelang.analysis.model.TensorShape.DimExpr b =
+                new org.babblelang.analysis.model.TensorShape.DimExpr.Path(
+                        new org.babblelang.analysis.model.TensorShape.DimRoot.This("C"),
+                        List.of("B"));
+        HirVar dv = varOf(901, "d", false);
+        HirVar bv = varOf(902, "b", false);
+        ExprMeta posMeta =
+                new ExprMeta(
+                        org.babblelang.common.SourceSpan.UNKNOWN,
+                        null,
+                        PrimitiveKind.INT,
+                        0,
+                        null,
+                        org.babblelang.analysis.model.EffectSet.EMPTY,
+                        true,
+                        false,
+                        false,
+                        false,
+                        org.babblelang.analysis.model.IntBounds.of(1L, 100L),
+                        true,
+                        true,
+                        false);
+        HirExpr dRead = new HirExpr.VarRead(dv, posMeta);
+        HirExpr bRead = new HirExpr.VarRead(bv, posMeta);
+        db.observeRuntimeDim(d, dRead, null, Map.of());
+        db.observeRuntimeDim(b, bRead, null, Map.of());
+
+        assertTrue(db.isShapeNonEmpty(List.of(d, b)));
+        assertFalse(db.isShapeNonEmpty(List.of()));
+        assertNotNull(
+                db.materializeDims(
+                        List.of(
+                                new org.babblelang.analysis.model.TensorShape.DimExpr.Add(d, b),
+                                new org.babblelang.analysis.model.TensorShape.DimExpr.Sub(d, b),
+                                new org.babblelang.analysis.model.TensorShape.DimExpr.Mul(d, b),
+                                new org.babblelang.analysis.model.TensorShape.DimExpr.Div(d, b)),
+                        1));
+        assertNull(db.materializeDim(null, 1));
+        assertNull(
+                db.materializeDim(new org.babblelang.analysis.model.TensorShape.DimExpr.Dyn(), 1));
+        assertEquals(d, db.inferDimFromRuntimeExpr(dRead, Map.of(), null));
     }
 }

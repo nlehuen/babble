@@ -163,6 +163,19 @@ final class TypedTreeEmitter {
             }
         }
 
+        Map<BindingId, org.babblelang.analysis.model.TensorShape.DimRoot> bindingDimRoots =
+                new java.util.HashMap<>();
+        for (Map.Entry<ParserRuleContext, Type.SymbolId> e :
+                checker.pathDims.declSymbols().entrySet()) {
+            BindingId bid = declBindings.get(e.getKey());
+            if (bid != null) {
+                bindingDimRoots.put(
+                        bid,
+                        new org.babblelang.analysis.model.TensorShape.DimRoot.Local(
+                                e.getValue(), bid.name()));
+            }
+        }
+
         org.babblelang.analysis.typed.TypedTypingFacts typingFacts =
                 new org.babblelang.analysis.typed.TypedTypingFacts(
                         resolvedLiterals,
@@ -177,7 +190,9 @@ final class TypedTreeEmitter {
                         nonCyclicStaticImportNodeIds,
                         staticImportedModules,
                         exprJavaFieldTargets,
-                        exprByNodeId);
+                        exprByNodeId,
+                        checker.pathDims.activePathConstraints(),
+                        bindingDimRoots);
         int fileStartLine = file.getStart() != null ? file.getStart().getLine() : 1;
         AnalysisSession session = pass.analysis.session();
         ModuleInterface selfMi = pass.analysis.moduleInterface();

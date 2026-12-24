@@ -2,6 +2,8 @@ package org.babblelang.ir.egraph;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.babblelang.analysis.DimAlgebra;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 
 /**
  * Strictly bit-exact view/layout algebra and view–op/view–reduction commutation rules ({@code
@@ -77,8 +79,15 @@ final class TensorViewRules {
                 if (rank >= 2 && a0 >= 0 && a1 >= 0 && a0 != a1) {
                     List<Integer> swap = TensorRuleSupport.swapPerm(rank, a0, a1);
                     TensorInfo permInfo =
-                            TensorInfo.view(
-                                    info.dtype(), info.dims(), swap, info.nothrow(), false, null);
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.view(
+                                            info.dtype(),
+                                            info.dims(),
+                                            swap,
+                                            info.nothrow(),
+                                            false,
+                                            null),
+                                    info);
                     out.addAndUnion(
                             id, ENode.tensor(ENode.Op.TENSOR_PERMUTE, permInfo, n.child(0)));
                 }
@@ -115,13 +124,15 @@ final class TensorViewRules {
                 int[] swap = new int[2];
                 if (TensorRuleSupport.isSingleSwapPerm(p2, swap)) {
                     TensorInfo trInfo =
-                            TensorInfo.view(
-                                    info.dtype(),
-                                    info.dims(),
-                                    List.of(swap[0], swap[1]),
-                                    info.nothrow(),
-                                    false,
-                                    null);
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.view(
+                                            info.dtype(),
+                                            info.dims(),
+                                            List.of(swap[0], swap[1]),
+                                            info.nothrow(),
+                                            false,
+                                            null),
+                                    info);
                     out.addAndUnion(
                             id, ENode.tensor(ENode.Op.TENSOR_TRANSPOSE, trInfo, n.child(0)));
                 }
@@ -141,72 +152,80 @@ final class TensorViewRules {
                         out.union(id, inner.child(0));
                     } else {
                         TensorInfo merged =
-                                TensorInfo.view(
-                                        info.dtype(),
-                                        info.dims(),
-                                        composed,
-                                        info.nothrow() && ii.nothrow(),
-                                        false,
-                                        null);
+                                TensorRuleSupport.copySym(
+                                        TensorInfo.view(
+                                                info.dtype(),
+                                                info.dims(),
+                                                composed,
+                                                info.nothrow() && ii.nothrow(),
+                                                false,
+                                                null),
+                                        info);
                         out.addAndUnion(
                                 id, ENode.tensor(ENode.Op.TENSOR_PERMUTE, merged, inner.child(0)));
                     }
                 }
             }
             case TENSOR_FLATTEN -> {
-                if (!TensorRuleSupport.isStaticPositiveShape(info.dims())) {
+                if (info.axes().size() == 2
+                        && info.axes().get(0).equals(info.axes().get(1))
+                        && info.nothrow()) {
+                    out.union(id, n.child(0));
+                    return;
+                }
+                if (!TensorRuleSupport.hasKnownShape(info)) {
                     return;
                 }
                 TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, n.child(0));
                 if (xInfo != null
-                        && TensorRuleSupport.isStaticPositiveShape(xInfo.dims())
-                        && TensorRuleSupport.staticProduct(xInfo.dims())
-                                == TensorRuleSupport.staticProduct(info.dims())) {
-                    if (xInfo.dims().equals(info.dims())) {
+                        && TensorRuleSupport.hasKnownShape(xInfo)
+                        && TensorRuleSupport.sameElementCount(g, xInfo, info)) {
+                    if (TensorRuleSupport.sameShape(g, xInfo, info)) {
                         out.union(id, n.child(0));
                     } else {
                         TensorInfo rInfo =
-                                TensorInfo.view(
-                                        info.dtype(),
-                                        info.dims(),
-                                        List.of(),
-                                        info.nothrow(),
-                                        xInfo.contiguous(),
-                                        null);
+                                TensorRuleSupport.copySym(
+                                        TensorInfo.view(
+                                                info.dtype(),
+                                                info.dims(),
+                                                List.of(),
+                                                info.nothrow(),
+                                                xInfo.contiguous(),
+                                                null),
+                                        info);
                         out.addAndUnion(
                                 id, ENode.tensor(ENode.Op.TENSOR_RESHAPE, rInfo, n.child(0)));
                     }
                 }
             }
             case TENSOR_RESHAPE -> {
-                if (!TensorRuleSupport.isStaticPositiveShape(info.dims())) {
+                if (!TensorRuleSupport.hasKnownShape(info)) {
                     return;
                 }
                 TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, n.child(0));
-                if (xInfo != null && info.dims().equals(xInfo.dims())) {
+                if (xInfo != null && TensorRuleSupport.sameShape(g, xInfo, info)) {
                     out.union(id, n.child(0));
                     return;
                 }
-                long outerProd = TensorRuleSupport.staticProduct(info.dims());
                 for (ENode inner : g.nodesIn(n.child(0))) {
                     if (inner.op() != ENode.Op.TENSOR_RESHAPE) {
                         continue;
                     }
                     TensorInfo ii = TensorRuleSupport.infoOf(inner);
                     if (ii != null
-                            && TensorRuleSupport.isStaticPositiveShape(ii.dims())
-                            && TensorRuleSupport.staticProduct(ii.dims()) == outerProd) {
+                            && TensorRuleSupport.hasKnownShape(ii)
+                            && TensorRuleSupport.sameElementCount(g, ii, info)) {
                         out.addAndUnion(
                                 id, ENode.tensor(ENode.Op.TENSOR_RESHAPE, info, inner.child(0)));
                     }
                 }
             }
             case TENSOR_BROADCAST -> {
-                if (!TensorRuleSupport.isStaticPositiveShape(info.dims())) {
+                if (!TensorRuleSupport.hasKnownShape(info) || info.extra() != null) {
                     return;
                 }
                 TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, n.child(0));
-                if (xInfo != null && info.dims().equals(xInfo.dims())) {
+                if (xInfo != null && TensorRuleSupport.sameShape(g, xInfo, info)) {
                     out.union(id, n.child(0));
                     return;
                 }
@@ -216,7 +235,8 @@ final class TensorViewRules {
                     }
                     TensorInfo ii = TensorRuleSupport.infoOf(inner);
                     if (ii != null
-                            && TensorRuleSupport.isStaticPositiveShape(ii.dims())
+                            && TensorRuleSupport.hasKnownShape(ii)
+                            && ii.extra() == null
                             && ii.nothrow()) {
                         out.addAndUnion(
                                 id, ENode.tensor(ENode.Op.TENSOR_BROADCAST, info, inner.child(0)));
@@ -224,11 +244,27 @@ final class TensorViewRules {
                 }
             }
             case TENSOR_SLICE -> {
-                int[] sl = sliceParams(info);
-                if (sl == null || info.axes().size() != 1) {
+                if (info.axes().size() != 1) {
                     return;
                 }
                 int ax = info.axes().get(0);
+                // BIP087: symbolic full-axis slice `slice(ax, 0, D, 1) -> x` when D == x.dim(ax)
+                DimExpr symEnd = symSliceEnd(info);
+                if (symEnd != null) {
+                    TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, n.child(0));
+                    List<DimExpr> xSym = xInfo != null ? xInfo.effectiveSymDims() : null;
+                    if (xSym != null
+                            && ax >= 0
+                            && ax < xSym.size()
+                            && DimAlgebra.areEquivalent(symEnd, xSym.get(ax), g.dimConstraints())) {
+                        out.union(id, n.child(0));
+                    }
+                    return;
+                }
+                int[] sl = sliceParams(info);
+                if (sl == null) {
+                    return;
+                }
                 int start = sl[0];
                 int end = sl[1];
                 int step = sl[2];
@@ -268,13 +304,15 @@ final class TensorViewRules {
                             && ne <= Integer.MAX_VALUE
                             && nst <= Integer.MAX_VALUE) {
                         TensorInfo merged =
-                                TensorInfo.view(
-                                        info.dtype(),
-                                        info.dims(),
-                                        List.of(ax),
-                                        info.nothrow() && ii.nothrow(),
-                                        false,
-                                        List.of((int) ns, (int) ne, (int) nst));
+                                TensorRuleSupport.copySym(
+                                        TensorInfo.view(
+                                                info.dtype(),
+                                                info.dims(),
+                                                List.of(ax),
+                                                info.nothrow() && ii.nothrow(),
+                                                false,
+                                                List.of((int) ns, (int) ne, (int) nst)),
+                                        info);
                         out.addAndUnion(
                                 id, ENode.tensor(ENode.Op.TENSOR_SLICE, merged, inner.child(0)));
                     }
@@ -314,9 +352,15 @@ final class TensorViewRules {
                     }
                     TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, inner.child(0));
                     if (xInfo != null
-                            && xInfo.dims() != null
-                            && unAx < xInfo.dims().size()
-                            && xInfo.dims().get(unAx) == 1) {
+                            && ((xInfo.dims() != null
+                                            && unAx < xInfo.dims().size()
+                                            && xInfo.dims().get(unAx) == 1)
+                                    || (xInfo.effectiveSymDims() != null
+                                            && unAx < xInfo.effectiveSymDims().size()
+                                            && DimAlgebra.areEquivalent(
+                                                    xInfo.effectiveSymDims().get(unAx),
+                                                    new DimExpr.Const(1),
+                                                    g.dimConstraints())))) {
                         out.union(id, inner.child(0));
                     }
                 }
@@ -501,86 +545,106 @@ final class TensorViewRules {
             switch (inner.op()) {
                 case TENSOR_BROADCAST -> {
                     // u(broadcast(x, s)) -> broadcast(u(x), s) — shrinks element count!
-                    if (!TensorRuleSupport.isStaticPositiveShape(vi.dims())) {
+                    if (!TensorRuleSupport.hasKnownShape(vi) || vi.extra() != null) {
                         continue;
                     }
                     TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, inner.child(0));
                     TensorInfo uxInfo =
-                            TensorInfo.elementwise(
-                                    info.dtype(),
-                                    xInfo != null ? xInfo.dims() : null,
-                                    false,
-                                    xInfo != null && xInfo.nothrow());
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.elementwise(
+                                            info.dtype(),
+                                            xInfo != null ? xInfo.dims() : null,
+                                            false,
+                                            xInfo != null && xInfo.nothrow()),
+                                    xInfo);
                     int ux = g.addHelper(ENode.tensor(n.op(), uxInfo, inner.child(0)));
                     TensorInfo bcOut =
-                            TensorInfo.view(
-                                    info.dtype(),
-                                    info.dims() != null ? info.dims() : vi.dims(),
-                                    List.of(),
-                                    info.nothrow() && vi.nothrow(),
-                                    false,
-                                    null);
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.view(
+                                            info.dtype(),
+                                            info.dims() != null ? info.dims() : vi.dims(),
+                                            List.of(),
+                                            info.nothrow() && vi.nothrow(),
+                                            false,
+                                            null),
+                                    info,
+                                    vi);
                     out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_BROADCAST, bcOut, ux));
                 }
                 case TENSOR_TRANSPOSE, TENSOR_PERMUTE -> {
                     // u(transpose/permute(x)) -> transpose/permute(u(x)) — restores contiguity!
                     TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, inner.child(0));
                     TensorInfo uxInfo =
-                            TensorInfo.elementwise(
-                                    info.dtype(),
-                                    xInfo != null ? xInfo.dims() : null,
-                                    false,
-                                    xInfo != null && xInfo.nothrow());
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.elementwise(
+                                            info.dtype(),
+                                            xInfo != null ? xInfo.dims() : null,
+                                            false,
+                                            xInfo != null && xInfo.nothrow()),
+                                    xInfo);
                     int ux = g.addHelper(ENode.tensor(n.op(), uxInfo, inner.child(0)));
                     TensorInfo vOut =
-                            TensorInfo.view(
-                                    info.dtype(),
-                                    info.dims() != null ? info.dims() : vi.dims(),
-                                    vi.axes(),
-                                    info.nothrow() && vi.nothrow(),
-                                    false,
-                                    null);
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.view(
+                                            info.dtype(),
+                                            info.dims() != null ? info.dims() : vi.dims(),
+                                            vi.axes(),
+                                            info.nothrow() && vi.nothrow(),
+                                            false,
+                                            null),
+                                    info,
+                                    vi);
                     out.addAndUnion(id, ENode.tensor(inner.op(), vOut, ux));
                 }
                 case TENSOR_RESHAPE -> {
-                    if (!TensorRuleSupport.isStaticPositiveShape(vi.dims())) {
+                    if (!TensorRuleSupport.hasKnownShape(vi)) {
                         continue;
                     }
                     TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, inner.child(0));
                     TensorInfo uxInfo =
-                            TensorInfo.elementwise(
-                                    info.dtype(),
-                                    xInfo != null ? xInfo.dims() : null,
-                                    false,
-                                    xInfo != null && xInfo.nothrow());
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.elementwise(
+                                            info.dtype(),
+                                            xInfo != null ? xInfo.dims() : null,
+                                            false,
+                                            xInfo != null && xInfo.nothrow()),
+                                    xInfo);
                     int ux = g.addHelper(ENode.tensor(n.op(), uxInfo, inner.child(0)));
                     TensorInfo vOut =
-                            TensorInfo.view(
-                                    info.dtype(),
-                                    info.dims() != null ? info.dims() : vi.dims(),
-                                    List.of(),
-                                    info.nothrow() && vi.nothrow(),
-                                    true,
-                                    null);
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.view(
+                                            info.dtype(),
+                                            info.dims() != null ? info.dims() : vi.dims(),
+                                            List.of(),
+                                            info.nothrow() && vi.nothrow(),
+                                            true,
+                                            null),
+                                    info,
+                                    vi);
                     out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_RESHAPE, vOut, ux));
                 }
                 case TENSOR_UNSQUEEZE, TENSOR_SQUEEZE -> {
                     TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, inner.child(0));
                     TensorInfo uxInfo =
-                            TensorInfo.elementwise(
-                                    info.dtype(),
-                                    xInfo != null ? xInfo.dims() : null,
-                                    false,
-                                    xInfo != null && xInfo.nothrow());
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.elementwise(
+                                            info.dtype(),
+                                            xInfo != null ? xInfo.dims() : null,
+                                            false,
+                                            xInfo != null && xInfo.nothrow()),
+                                    xInfo);
                     int ux = g.addHelper(ENode.tensor(n.op(), uxInfo, inner.child(0)));
                     TensorInfo vOut =
-                            TensorInfo.view(
-                                    info.dtype(),
-                                    info.dims() != null ? info.dims() : vi.dims(),
-                                    vi.axes(),
-                                    info.nothrow() && vi.nothrow(),
-                                    true,
-                                    null);
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.view(
+                                            info.dtype(),
+                                            info.dims() != null ? info.dims() : vi.dims(),
+                                            vi.axes(),
+                                            info.nothrow() && vi.nothrow(),
+                                            true,
+                                            null),
+                                    info,
+                                    vi);
                     out.addAndUnion(id, ENode.tensor(inner.op(), vOut, ux));
                 }
                 default -> {}
@@ -623,58 +687,56 @@ final class TensorViewRules {
                     continue;
                 }
                 TensorInfo ri = TensorRuleSupport.infoOf(rn);
-                if (ri == null || !sameViewParams(ln.op(), li, ri)) {
+                if (ri == null || !sameViewParams(g, ln.op(), li, ri)) {
                     continue;
                 }
+                TensorInfo lx = TensorRuleSupport.findTensorInfo(g, ln.child(0));
+                TensorInfo rx = TensorRuleSupport.findTensorInfo(g, rn.child(0));
                 if (ln.op() == ENode.Op.TENSOR_BROADCAST) {
-                    if (!TensorRuleSupport.isStaticPositiveShape(li.dims())) {
+                    if (!TensorRuleSupport.hasKnownShape(li) || li.extra() != null) {
                         continue;
                     }
                     if (isPotentiallyThrowingBinary(n.op(), info.dtype()) && !info.nonEmpty()) {
                         continue;
                     }
-                    // Only pull broadcast out when pre-broadcast shapes statically match
-                    TensorInfo lx = TensorRuleSupport.findTensorInfo(g, ln.child(0));
-                    TensorInfo rx = TensorRuleSupport.findTensorInfo(g, rn.child(0));
-                    if (lx == null
-                            || rx == null
-                            || !TensorRuleSupport.isStaticPositiveShape(lx.dims())
-                            || !lx.dims().equals(rx.dims())) {
+                    // Only pull broadcast out when pre-broadcast shapes provably match
+                    if (!TensorRuleSupport.hasKnownShape(lx)
+                            || !TensorRuleSupport.sameShape(g, lx, rx)) {
                         continue;
                     }
                 }
-                TensorInfo lx = TensorRuleSupport.findTensorInfo(g, ln.child(0));
-                TensorInfo rx = TensorRuleSupport.findTensorInfo(g, rn.child(0));
                 List<Integer> preDims =
                         (lx != null && lx.dims() != null)
                                 ? lx.dims()
                                 : (rx != null ? rx.dims() : null);
-                if (ln.op() == ENode.Op.TENSOR_RESHAPE
-                        && (lx == null
-                                || rx == null
-                                || lx.dims() == null
-                                || !lx.dims().equals(rx.dims()))) {
+                if (ln.op() == ENode.Op.TENSOR_RESHAPE && !TensorRuleSupport.sameShape(g, lx, rx)) {
                     continue;
                 }
+                TensorInfo preSrc = (lx != null && lx.symDims() != null) ? lx : rx;
                 TensorInfo binInfo =
-                        TensorInfo.elementwise(
-                                info.dtype(),
-                                preDims,
-                                false,
-                                info.nothrow() && li.nothrow() && ri.nothrow());
+                        TensorRuleSupport.copySym(
+                                TensorInfo.elementwise(
+                                        info.dtype(),
+                                        preDims,
+                                        false,
+                                        info.nothrow() && li.nothrow() && ri.nothrow()),
+                                preSrc);
                 int combined = g.addHelper(ENode.tensor(n.op(), binInfo, ln.child(0), rn.child(0)));
                 boolean vContig =
                         ln.op() == ENode.Op.TENSOR_RESHAPE
                                 || ln.op() == ENode.Op.TENSOR_UNSQUEEZE
                                 || ln.op() == ENode.Op.TENSOR_SQUEEZE;
                 TensorInfo vOut =
-                        TensorInfo.view(
-                                info.dtype(),
-                                info.dims() != null ? info.dims() : li.dims(),
-                                li.axes(),
-                                info.nothrow() && li.nothrow() && ri.nothrow(),
-                                vContig,
-                                null);
+                        TensorRuleSupport.copySym(
+                                TensorInfo.view(
+                                        info.dtype(),
+                                        info.dims() != null ? info.dims() : li.dims(),
+                                        li.axes(),
+                                        info.nothrow() && li.nothrow() && ri.nothrow(),
+                                        vContig,
+                                        null),
+                                info,
+                                li);
                 out.addAndUnion(id, ENode.tensor(ln.op(), vOut, combined));
             }
         }
@@ -699,24 +761,25 @@ final class TensorViewRules {
                 continue;
             }
             if (inner.op() == ENode.Op.TENSOR_BROADCAST) {
-                if (!TensorRuleSupport.isStaticPositiveShape(vi.dims())) {
+                if (!TensorRuleSupport.hasKnownShape(vi) || vi.extra() != null) {
                     continue;
                 }
                 if (mayThrow && !info.nonEmpty()) {
                     continue;
                 }
             }
-            if (inner.op() == ENode.Op.TENSOR_RESHAPE
-                    && !TensorRuleSupport.isStaticPositiveShape(vi.dims())) {
+            if (inner.op() == ENode.Op.TENSOR_RESHAPE && !TensorRuleSupport.hasKnownShape(vi)) {
                 continue;
             }
             TensorInfo xInfo = TensorRuleSupport.findTensorInfo(g, inner.child(0));
             TensorInfo binInfo =
-                    TensorInfo.elementwise(
-                            info.dtype(),
-                            xInfo != null ? xInfo.dims() : null,
-                            false,
-                            !mayThrow && xInfo != null && xInfo.nothrow());
+                    TensorRuleSupport.copySym(
+                            TensorInfo.elementwise(
+                                    info.dtype(),
+                                    xInfo != null ? xInfo.dims() : null,
+                                    false,
+                                    !mayThrow && xInfo != null && xInfo.nothrow()),
+                            xInfo);
             int c0 = scalarOnLeft ? scalarClass : inner.child(0);
             int c1 = scalarOnLeft ? inner.child(0) : scalarClass;
             int bin = g.addHelper(ENode.tensor(n.op(), binInfo, c0, c1));
@@ -725,13 +788,16 @@ final class TensorViewRules {
                             || inner.op() == ENode.Op.TENSOR_UNSQUEEZE
                             || inner.op() == ENode.Op.TENSOR_SQUEEZE;
             TensorInfo vOut =
-                    TensorInfo.view(
-                            info.dtype(),
-                            info.dims() != null ? info.dims() : vi.dims(),
-                            vi.axes(),
-                            info.nothrow() && vi.nothrow(),
-                            vContig,
-                            null);
+                    TensorRuleSupport.copySym(
+                            TensorInfo.view(
+                                    info.dtype(),
+                                    info.dims() != null ? info.dims() : vi.dims(),
+                                    vi.axes(),
+                                    info.nothrow() && vi.nothrow(),
+                                    vContig,
+                                    null),
+                            info,
+                            vi);
             out.addAndUnion(id, ENode.tensor(inner.op(), vOut, bin));
         }
     }
@@ -797,13 +863,17 @@ final class TensorViewRules {
             List<Integer> xDims = xInfo != null ? xInfo.dims() : null;
             List<Integer> redDims =
                     info.keepDims() ? replaceDim(xDims, origAx, 1) : removeDim(xDims, origAx);
+            List<DimExpr> xSym = xInfo != null ? xInfo.effectiveSymDims() : null;
+            List<DimExpr> redSym = TensorSymbolicShape.reduce(xSym, origAx, info.keepDims());
             TensorInfo redInfo =
-                    TensorInfo.reduction(
-                            info.dtype(),
-                            redDims,
-                            List.of(origAx),
-                            info.keepDims(),
-                            info.nothrow() && pi.nothrow());
+                    TensorRuleSupport.withSym(
+                            TensorInfo.reduction(
+                                    info.dtype(),
+                                    redDims,
+                                    List.of(origAx),
+                                    info.keepDims(),
+                                    info.nothrow() && pi.nothrow()),
+                            redSym);
             int redNode = g.addHelper(ENode.tensor(n.op(), redInfo, inner.child(0)));
             List<Integer> pPrime =
                     info.keepDims() ? pi.axes() : permAfterRemovingAxis(pi.axes(), ax, origAx);
@@ -811,13 +881,15 @@ final class TensorViewRules {
                 out.union(id, redNode);
             } else {
                 TensorInfo pOut =
-                        TensorInfo.view(
-                                info.dtype(),
-                                info.dims(),
-                                pPrime,
-                                info.nothrow() && pi.nothrow(),
-                                false,
-                                null);
+                        TensorRuleSupport.copySym(
+                                TensorInfo.view(
+                                        info.dtype(),
+                                        info.dims(),
+                                        pPrime,
+                                        info.nothrow() && pi.nothrow(),
+                                        false,
+                                        null),
+                                info);
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_PERMUTE, pOut, redNode));
             }
         }
@@ -868,7 +940,7 @@ final class TensorViewRules {
         };
     }
 
-    private static boolean sameViewParams(ENode.Op op, TensorInfo a, TensorInfo b) {
+    private static boolean sameViewParams(EGraphView g, ENode.Op op, TensorInfo a, TensorInfo b) {
         return switch (op) {
             case TENSOR_TRANSPOSE -> {
                 if (a.axes().size() != 2 || b.axes().size() != 2) {
@@ -879,9 +951,22 @@ final class TensorViewRules {
                 yield Math.min(a0, a1) == Math.min(b0, b1) && Math.max(a0, a1) == Math.max(b0, b1);
             }
             case TENSOR_PERMUTE, TENSOR_UNSQUEEZE, TENSOR_SQUEEZE -> a.axes().equals(b.axes());
-            case TENSOR_RESHAPE, TENSOR_BROADCAST -> a.dims() != null && a.dims().equals(b.dims());
+            case TENSOR_RESHAPE, TENSOR_BROADCAST ->
+                    a.extra() == null && b.extra() == null && TensorRuleSupport.sameShape(g, a, b);
             default -> false;
         };
+    }
+
+    private static DimExpr symSliceEnd(TensorInfo info) {
+        if (info == null || !(info.extra() instanceof List<?> raw) || raw.size() != 3) {
+            return null;
+        }
+        if (Integer.valueOf(0).equals(raw.get(0))
+                && raw.get(1) instanceof DimExpr endDim
+                && Integer.valueOf(1).equals(raw.get(2))) {
+            return endDim;
+        }
+        return null;
     }
 
     private static boolean isReduceOp(ENode.Op op) {

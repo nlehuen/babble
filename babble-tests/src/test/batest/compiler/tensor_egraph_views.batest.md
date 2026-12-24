@@ -259,7 +259,7 @@ fn f (x:obj) -> obj {pure}
 ;; hir -O1 fn=f
 fn f (x:obj) -> obj {pure}
   (def a (tensor-op OP_BINARY:ADD var(x) 1.0:float))
-  (tensor-op VIEW_SLICE (tensor-op VIEW_BROADCAST (tensor-op VIEW_RESHAPE var(a) 2:int 3:int) 2:int 3:int) 0:int 0:int 2:int 1:int)
+  (tensor-op VIEW_SLICE var(a) 0:int 0:int 2:int 1:int)
 ```
 
 ```hir

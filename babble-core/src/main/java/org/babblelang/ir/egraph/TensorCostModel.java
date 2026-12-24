@@ -79,7 +79,7 @@ public final class TensorCostModel {
     /** Self cost of a single {@link ENode} (shared with DAG cost evaluation). */
     public static int nodeSelfCost(ENode node) {
         TensorInfo info = TensorRuleSupport.infoOf(node);
-        long elems = TensorRuleSupport.staticElementCount(info, ELEM_CAP);
+        long elems = TensorSymbolicShape.estimatedElementCount(info, ELEM_CAP);
         return switch (node.op()) {
             case TENSOR_MATMUL -> matmulCost(info, 50);
             case TENSOR_MATMUL_NT, TENSOR_MATMUL_TN -> matmulCost(info, 50);
@@ -112,7 +112,10 @@ public final class TensorCostModel {
                     elems > 0 ? 3 + (int) elems : 3;
             case TENSOR_SUM, TENSOR_MEAN, TENSOR_RMAX, TENSOR_RMIN, TENSOR_PROD ->
                     elems > 0 ? 6 + (int) elems : 6;
-            case TENSOR_FULL, TENSOR_EYE -> elems > 0 ? 2 + (int) Math.max(1L, elems / 4L) : 2;
+            case TENSOR_FULL, TENSOR_EYE -> {
+                long staticElems = TensorRuleSupport.staticElementCount(info, ELEM_CAP);
+                yield staticElems > 0 ? 2 + (int) Math.max(1L, staticElems / 4L) : 4;
+            }
             case TENSOR_CONTIGUOUS -> elems > 0 ? 3 + (int) elems : 8;
             case TENSOR_RMS_NORM,
                     TENSOR_RMS_NORM_DIV,
@@ -161,6 +164,20 @@ public final class TensorCostModel {
                 }
             }
         }
+        // BIP087-D6: symbolic matmul proxy FLOP estimate when dims include symbolic axes
+        if (info != null) {
+            List<org.babblelang.analysis.model.TensorShape.DimExpr> sym = info.effectiveSymDims();
+            if (sym != null && sym.size() >= 2 && TensorSymbolicShape.hasKnownNonDynDims(sym)) {
+                long outElems = TensorSymbolicShape.estimatedElementCount(info, FLOP_CAP);
+                long kEst =
+                        info.contractedDim() > 0
+                                ? info.contractedDim()
+                                : TensorSymbolicShape.SYM_DIM_ESTIMATE;
+                if (outElems > 0) {
+                    return base + (int) Math.min(FLOP_CAP, satMul(outElems, kEst));
+                }
+            }
+        }
         return base;
     }
 
@@ -183,7 +200,7 @@ public final class TensorCostModel {
             return 0;
         }
         TensorInfo info = TensorRuleSupport.infoOf(node);
-        long elems = TensorRuleSupport.staticElementCount(info, ELEM_CAP);
+        long elems = TensorSymbolicShape.estimatedElementCount(info, ELEM_CAP);
         int perInput = elems > 0 ? Math.max(4, (int) Math.min(25_000L, elems / 2L)) : 12;
         return satAdd(0, perInput * nonContigInputs);
     }

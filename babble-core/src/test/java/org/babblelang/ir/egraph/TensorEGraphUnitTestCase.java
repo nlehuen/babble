@@ -92,23 +92,6 @@ class TensorEGraphUnitTestCase {
         assertTrue(TensorRuleSupport.isClassNothrow(g, opqNothrow));
         assertFalse(TensorRuleSupport.isClassNothrow(g, opqNoDims));
         assertFalse(TensorRuleSupport.isClassNothrow(g, opqThrows));
-        assertNull(TensorRuleSupport.static2D(g, opqNoDims));
-        assertNull(
-                TensorRuleSupport.static2D(
-                        g,
-                        g.add(
-                                ENode.opaqueWithLiteral(
-                                        "d",
-                                        PrimitiveKind.NONE,
-                                        TensorInfo.leaf("float", List.of(-1, 3))))));
-        assertNull(
-                TensorRuleSupport.static2D(
-                        g,
-                        g.add(
-                                ENode.opaqueWithLiteral(
-                                        "d2",
-                                        PrimitiveKind.NONE,
-                                        TensorInfo.leaf("float", List.of(3, -1))))));
         assertFalse(TensorRuleSupport.has2DShapeUnitAxis(g, opqNoDims, 0));
         assertFalse(TensorRuleSupport.has2DShapeUnitAxis(g, opqThrows, 0));
         assertNull(TensorRuleSupport.infoOf(null));
@@ -178,7 +161,7 @@ class TensorEGraphUnitTestCase {
         ENode noInfoTr = ENode.tensor(ENode.Op.TENSOR_TRANSPOSE, null, 0);
         assertFalse(TensorRuleSupport.isLastTwoTranspose(noInfoTr, 2));
         assertFalse(TensorRuleSupport.hasSingleAxis(noInfoTr, 0));
-        assertNull(TensorRuleSupport.infoWithStaticExtra(noInfoTr));
+        assertNull(TensorRuleSupport.infoWithKnownExtra(noInfoTr));
         assertNull(TensorRuleSupport.infoNoBroadcast(noInfoTr));
         assertNull(TensorRuleSupport.infoMatchingDtype(noInfoTr, "float", true));
 

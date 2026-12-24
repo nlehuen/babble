@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.IntPredicate;
+import org.babblelang.analysis.DimAlgebra;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 
 /**
  * Stage 2 tensor kernel-fusion rewrite rules ({@code RMSNorm}, {@code LayerNorm}, {@code Softmax},
@@ -899,7 +901,15 @@ final class TensorFusionRules {
             return true;
         }
         int actual = ti.dims().get(axis);
-        return actual < 0 || actual == expectedDim;
+        if (actual >= 0) {
+            return actual == expectedDim;
+        }
+        List<DimExpr> sym = ti.effectiveSymDims();
+        if (sym != null && axis < sym.size() && !sym.get(axis).hasDyn()) {
+            return DimAlgebra.areEquivalent(
+                    sym.get(axis), new DimExpr.Const(expectedDim), g.dimConstraints());
+        }
+        return true;
     }
 
     private static WeightMatch unwrapAddsOne(

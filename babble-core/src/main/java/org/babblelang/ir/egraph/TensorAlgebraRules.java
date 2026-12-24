@@ -261,16 +261,13 @@ final class TensorAlgebraRules {
         if (info == null) {
             return;
         }
-        // where(c, x, x) -> x (when c is nothrow and shapes statically match x)
+        // where(c, x, x) -> x (when c is nothrow and shapes provably match x)
         if (n.op() == ENode.Op.TENSOR_WHERE && n.arity() == 3) {
             int cClass = n.child(0), aClass = n.child(1), bClass = n.child(2);
             if (g.find(aClass) == g.find(bClass) && TensorRuleSupport.isClassNothrow(g, cClass)) {
                 TensorInfo ci = TensorRuleSupport.findTensorInfo(g, cClass);
                 TensorInfo ai = TensorRuleSupport.findTensorInfo(g, aClass);
-                if (ci != null
-                        && ai != null
-                        && TensorRuleSupport.isStaticPositiveShape(ci.dims())
-                        && ci.dims().equals(ai.dims())) {
+                if (TensorRuleSupport.hasKnownShape(ci) && TensorRuleSupport.sameShape(g, ci, ai)) {
                     out.union(id, aClass);
                     return;
                 }
@@ -293,8 +290,10 @@ final class TensorAlgebraRules {
                                             an.child(0),
                                             bn.child(0)));
                     TensorInfo uInfo =
-                            TensorInfo.elementwise(
-                                    info.dtype(), info.dims(), false, info.nothrow());
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.elementwise(
+                                            info.dtype(), info.dims(), false, info.nothrow()),
+                                    info);
                     out.addAndUnion(id, ENode.tensor(an.op(), uInfo, w));
                 }
             }
@@ -305,12 +304,13 @@ final class TensorAlgebraRules {
         // 1)
         if (n.op() == ENode.Op.TENSOR_SLICE && info.axes().size() == 1) {
             int ax = info.axes().get(0);
-            if (!(info.extra() instanceof List<?> sl) || sl.size() != 3) {
+            if (!(info.extra() instanceof List<?> sl)
+                    || sl.size() != 3
+                    || !(sl.get(0) instanceof Integer start)
+                    || !(sl.get(1) instanceof Integer end)
+                    || !(sl.get(2) instanceof Integer step)) {
                 return;
             }
-            int start = (Integer) sl.get(0);
-            int end = (Integer) sl.get(1);
-            int step = (Integer) sl.get(2);
             if (step != 1 || start < 0 || end < start) {
                 return;
             }
@@ -326,27 +326,99 @@ final class TensorAlgebraRules {
             return;
         }
 
-        // Constant folding on TENSOR_FULL: u(full(s, c)) -> full(s, u(c)) for NEG/ABS
-        if ((n.op() == ENode.Op.TENSOR_NEG || n.op() == ENode.Op.TENSOR_ABS) && n.arity() == 1) {
+        // BIP087-I3: constant-fill view folding (bit-exact on ALL dtypes & symbolic shapes)
+        if ((n.op() == ENode.Op.TENSOR_TRANSPOSE
+                        || n.op() == ENode.Op.TENSOR_PERMUTE
+                        || n.op() == ENode.Op.TENSOR_RESHAPE
+                        || n.op() == ENode.Op.TENSOR_BROADCAST
+                        || n.op() == ENode.Op.TENSOR_UNSQUEEZE
+                        || n.op() == ENode.Op.TENSOR_SQUEEZE)
+                && n.arity() == 1
+                && info.nothrow()
+                && info.extra() == null
+                && TensorRuleSupport.hasKnownShape(info)) {
             for (ENode inner : g.nodesIn(n.child(0))) {
                 if (inner.op() != ENode.Op.TENSOR_FULL) {
                     continue;
                 }
-                TensorInfo fi = TensorRuleSupport.infoWithStaticExtra(inner);
-                if (fi == null) {
+                TensorInfo fi = TensorRuleSupport.infoWithKnownExtra(inner);
+                if (fi == null || !fi.dtype().equals(info.dtype())) {
                     continue;
                 }
-                Object folded = evalExactUnaryConst(n.op(), fi.dtype(), fi.extra());
-                if (folded != null) {
-                    TensorInfo outInfo = TensorInfo.factory(fi.dtype(), fi.dims(), true, folded);
+                if (n.op() == ENode.Op.TENSOR_RESHAPE
+                        && !TensorRuleSupport.sameElementCount(g, fi, info)) {
+                    continue;
+                }
+                TensorInfo outInfo =
+                        TensorRuleSupport.copySym(
+                                TensorInfo.factory(info.dtype(), info.dims(), true, fi.extra()),
+                                info);
+                out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_FULL, outInfo));
+            }
+            return;
+        }
+
+        // BIP087-I3 / D5: constant-fill reduction folding:
+        // - max/min(full(S, c), ax) -> full(S', c) when nonEmpty(S) is proved
+        // - mean(zeros(S), ax) -> zeros(S') when nonEmpty(S) is proved (0/0 is NaN when empty!)
+        // - sum(zeros(S), ax) -> zeros(S') (exact for +0.0 and integral 0 even on empty shapes)
+        if ((n.op() == ENode.Op.TENSOR_RMAX
+                        || n.op() == ENode.Op.TENSOR_RMIN
+                        || n.op() == ENode.Op.TENSOR_MEAN
+                        || n.op() == ENode.Op.TENSOR_SUM)
+                && n.arity() == 1
+                && info.dims() != null
+                && !info.dims().isEmpty()
+                && TensorRuleSupport.hasKnownShape(info)) {
+            for (ENode inner : g.nodesIn(n.child(0))) {
+                if (inner.op() != ENode.Op.TENSOR_FULL) {
+                    continue;
+                }
+                TensorInfo fi = TensorRuleSupport.infoWithKnownExtra(inner);
+                if (fi == null || !fi.dtype().equals(info.dtype())) {
+                    continue;
+                }
+                boolean ok =
+                        switch (n.op()) {
+                            case TENSOR_RMAX, TENSOR_RMIN -> fi.nonEmpty();
+                            case TENSOR_MEAN ->
+                                    fi.nonEmpty() && TensorRuleSupport.isZeroFillValue(fi.extra());
+                            case TENSOR_SUM -> TensorRuleSupport.isZeroFillValue(fi.extra());
+                            default -> false;
+                        };
+                if (ok) {
+                    TensorInfo outInfo =
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.factory(info.dtype(), info.dims(), true, fi.extra()),
+                                    info);
                     out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_FULL, outInfo));
                 }
             }
             return;
         }
 
-        // full(s, c1) op full(s, c2) -> full(s, c1 op c2) for exact ADD/SUB/MUL on matching static
-        // shapes
+        // Constant folding on TENSOR_FULL: u(full(s, c)) -> full(s, u(c)) for NEG/ABS
+        if ((n.op() == ENode.Op.TENSOR_NEG || n.op() == ENode.Op.TENSOR_ABS) && n.arity() == 1) {
+            for (ENode inner : g.nodesIn(n.child(0))) {
+                if (inner.op() != ENode.Op.TENSOR_FULL) {
+                    continue;
+                }
+                TensorInfo fi = TensorRuleSupport.infoWithKnownExtra(inner);
+                if (fi == null) {
+                    continue;
+                }
+                Object folded = evalExactUnaryConst(n.op(), fi.dtype(), fi.extra());
+                if (folded != null) {
+                    TensorInfo outInfo =
+                            TensorRuleSupport.copySym(
+                                    TensorInfo.factory(fi.dtype(), fi.dims(), true, folded), fi);
+                    out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_FULL, outInfo));
+                }
+            }
+            return;
+        }
+
+        // full(s, c1) op full(s, c2) -> full(s, c1 op c2) for exact ADD/SUB/MUL on matching shapes
         if ((n.op() == ENode.Op.TENSOR_ADD
                         || n.op() == ENode.Op.TENSOR_SUB
                         || n.op() == ENode.Op.TENSOR_MUL)
@@ -355,7 +427,7 @@ final class TensorAlgebraRules {
                 if (ln.op() != ENode.Op.TENSOR_FULL) {
                     continue;
                 }
-                TensorInfo li = TensorRuleSupport.infoWithStaticExtra(ln);
+                TensorInfo li = TensorRuleSupport.infoWithKnownExtra(ln);
                 if (li == null) {
                     continue;
                 }
@@ -367,14 +439,16 @@ final class TensorAlgebraRules {
                     if (ri == null
                             || ri.extra() == null
                             || !li.dtype().equals(ri.dtype())
-                            || !li.dims().equals(ri.dims())) {
+                            || !TensorRuleSupport.sameShape(g, li, ri)) {
                         continue;
                     }
                     Object folded =
                             evalExactBinaryConst(n.op(), li.dtype(), li.extra(), ri.extra());
                     if (folded != null) {
                         TensorInfo outInfo =
-                                TensorInfo.factory(li.dtype(), li.dims(), true, folded);
+                                TensorRuleSupport.copySym(
+                                        TensorInfo.factory(li.dtype(), li.dims(), true, folded),
+                                        li);
                         out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_FULL, outInfo));
                     }
                 }

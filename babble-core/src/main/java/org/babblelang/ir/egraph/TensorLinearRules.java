@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 
 /**
  * Strictly bit-exact linear-algebra and {@code einsum} lowering rules across all dtypes including
@@ -65,26 +66,31 @@ final class TensorLinearRules {
                 int aClass = rn.child(0);
                 TensorInfo aInfo = TensorRuleSupport.findTensorInfo(g, aClass);
                 TensorInfo bInfo = TensorRuleSupport.findTensorInfo(g, bClass);
-                if (!sameBatchRank(aInfo, bInfo, rank)) {
+                if (!sameBatchRank(g, aInfo, bInfo, rank)) {
                     continue;
                 }
                 List<Integer> abDims = swapLastTwo(info.dims());
+                List<DimExpr> abSym = swapLastTwo(info.effectiveSymDims());
                 TensorInfo abInfo =
-                        TensorInfo.matmul(
-                                info.dtype(),
-                                abDims,
-                                info.accumDtype(),
-                                info.contractedDim(),
-                                info.nothrow() && li.nothrow() && ri.nothrow());
+                        TensorRuleSupport.withSym(
+                                TensorInfo.matmul(
+                                        info.dtype(),
+                                        abDims,
+                                        info.accumDtype(),
+                                        info.contractedDim(),
+                                        info.nothrow() && li.nothrow() && ri.nothrow()),
+                                abSym);
                 int ab = g.addHelper(ENode.tensor(ENode.Op.TENSOR_MATMUL, abInfo, aClass, bClass));
                 TensorInfo trOut =
-                        TensorInfo.view(
-                                info.dtype(),
-                                info.dims(),
-                                List.of(rank - 2, rank - 1),
-                                info.nothrow(),
-                                false,
-                                null);
+                        TensorRuleSupport.copySym(
+                                TensorInfo.view(
+                                        info.dtype(),
+                                        info.dims(),
+                                        List.of(rank - 2, rank - 1),
+                                        info.nothrow(),
+                                        false,
+                                        null),
+                                info);
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_TRANSPOSE, trOut, ab));
             }
         }
@@ -113,35 +119,41 @@ final class TensorLinearRules {
             int bClass = mm.child(1);
             TensorInfo aInfo = TensorRuleSupport.findTensorInfo(g, aClass);
             TensorInfo bInfo = TensorRuleSupport.findTensorInfo(g, bClass);
-            if (!sameBatchRank(aInfo, bInfo, rank)) {
+            if (!sameBatchRank(g, aInfo, bInfo, rank)) {
                 continue;
             }
             List<Integer> axes = List.of(rank - 2, rank - 1);
             TensorInfo btInfo =
-                    TensorInfo.view(
-                            mi.dtype(),
-                            swapLastTwo(bInfo.dims()),
-                            axes,
-                            bInfo.nothrow(),
-                            false,
-                            null);
+                    TensorRuleSupport.withSym(
+                            TensorInfo.view(
+                                    mi.dtype(),
+                                    swapLastTwo(bInfo.dims()),
+                                    axes,
+                                    bInfo.nothrow(),
+                                    false,
+                                    null),
+                            swapLastTwo(bInfo.effectiveSymDims()));
             TensorInfo atInfo =
-                    TensorInfo.view(
-                            mi.dtype(),
-                            swapLastTwo(aInfo.dims()),
-                            axes,
-                            aInfo.nothrow(),
-                            false,
-                            null);
+                    TensorRuleSupport.withSym(
+                            TensorInfo.view(
+                                    mi.dtype(),
+                                    swapLastTwo(aInfo.dims()),
+                                    axes,
+                                    aInfo.nothrow(),
+                                    false,
+                                    null),
+                            swapLastTwo(aInfo.effectiveSymDims()));
             int bt = g.addHelper(ENode.tensor(ENode.Op.TENSOR_TRANSPOSE, btInfo, bClass));
             int at = g.addHelper(ENode.tensor(ENode.Op.TENSOR_TRANSPOSE, atInfo, aClass));
             TensorInfo mmOut =
-                    TensorInfo.matmul(
-                            mi.dtype(),
-                            info.dims(),
-                            mi.accumDtype(),
-                            mi.contractedDim(),
-                            info.nothrow() && mi.nothrow());
+                    TensorRuleSupport.copySym(
+                            TensorInfo.matmul(
+                                    mi.dtype(),
+                                    info.dims(),
+                                    mi.accumDtype(),
+                                    mi.contractedDim(),
+                                    info.nothrow() && mi.nothrow()),
+                            info);
             out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_MATMUL, mmOut, bt, at));
         }
     }
@@ -180,7 +192,10 @@ final class TensorLinearRules {
                 // acc init!)
                 int ab = g.addHelper(ENode.tensor(ENode.Op.TENSOR_MATMUL, info, ln.child(0), rhs));
                 TensorInfo negInfo =
-                        TensorInfo.elementwise(info.dtype(), info.dims(), false, info.nothrow());
+                        TensorRuleSupport.copySym(
+                                TensorInfo.elementwise(
+                                        info.dtype(), info.dims(), false, info.nothrow()),
+                                info);
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_NEG, negInfo, ab));
             }
         }
@@ -192,7 +207,10 @@ final class TensorLinearRules {
                 // A @ (-B) -> -(A @ B) (integral only)
                 int ab = g.addHelper(ENode.tensor(ENode.Op.TENSOR_MATMUL, info, lhs, rn.child(0)));
                 TensorInfo negInfo =
-                        TensorInfo.elementwise(info.dtype(), info.dims(), false, info.nothrow());
+                        TensorRuleSupport.copySym(
+                                TensorInfo.elementwise(
+                                        info.dtype(), info.dims(), false, info.nothrow()),
+                                info);
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_NEG, negInfo, ab));
             }
         }
@@ -275,7 +293,9 @@ final class TensorLinearRules {
                 out.union(id, x);
             } else {
                 TensorInfo pInfo =
-                        TensorInfo.view(dt, info.dims(), perm, info.nothrow(), false, null);
+                        TensorRuleSupport.copySym(
+                                TensorInfo.view(dt, info.dims(), perm, info.nothrow(), false, null),
+                                info);
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_PERMUTE, pInfo, x));
             }
             return;
@@ -296,8 +316,14 @@ final class TensorLinearRules {
             }
             if (droppedAxis >= 0 && outIdx == outSpec.length()) {
                 TensorInfo redInfo =
-                        TensorInfo.reduction(
-                                dt, info.dims(), List.of(droppedAxis), false, info.nothrow());
+                        TensorRuleSupport.copySym(
+                                TensorInfo.reduction(
+                                        dt,
+                                        info.dims(),
+                                        List.of(droppedAxis),
+                                        false,
+                                        info.nothrow()),
+                                info);
                 out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_SUM, redInfo, x));
             }
         }
@@ -419,8 +445,10 @@ final class TensorLinearRules {
         dimsB.add(bInfo.dims().get(pbK));
         dimsB.add(bInfo.dims().get(pbN));
 
-        int aArg = permuteOrKeep(g, dt, aClass, permA, dimsA, aInfo.nothrow());
-        int bArg = permuteOrKeep(g, dt, bClass, permB, dimsB, bInfo.nothrow());
+        List<DimExpr> symA = TensorSymbolicShape.permute(aInfo.effectiveSymDims(), permA);
+        List<DimExpr> symB = TensorSymbolicShape.permute(bInfo.effectiveSymDims(), permB);
+        int aArg = permuteOrKeep(g, dt, aClass, permA, dimsA, symA, aInfo.nothrow());
+        int bArg = permuteOrKeep(g, dt, bClass, permB, dimsB, symB, bInfo.nothrow());
 
         // Matmul output order is [batch..., mCh, nCh]
         List<Character> mmOrder = new ArrayList<>(expectedRank);
@@ -434,9 +462,17 @@ final class TensorLinearRules {
         }
         mmDims.add(aInfo.dims().get(paM));
         mmDims.add(bInfo.dims().get(pbN));
+        List<DimExpr> mmSym = null;
+        if (symA != null && symB != null) {
+            mmSym = new ArrayList<>(expectedRank);
+            mmSym.addAll(symA.subList(0, batchChars.size() + 1));
+            mmSym.add(symB.get(batchChars.size() + 1));
+        }
 
         int kDim = aInfo.dims().get(paK);
-        TensorInfo mmInfo = TensorInfo.matmul(dt, mmDims, accum, kDim, info.nothrow());
+        TensorInfo mmInfo =
+                TensorRuleSupport.withSym(
+                        TensorInfo.matmul(dt, mmDims, accum, kDim, info.nothrow()), mmSym);
         int mmNode = g.addHelper(ENode.tensor(ENode.Op.TENSOR_MATMUL, mmInfo, aArg, bArg));
 
         // Permute mm output to sOut if needed
@@ -448,7 +484,9 @@ final class TensorLinearRules {
             out.union(id, mmNode);
         } else {
             TensorInfo pOut =
-                    TensorInfo.view(dt, info.dims(), outPerm, info.nothrow(), false, null);
+                    TensorRuleSupport.copySym(
+                            TensorInfo.view(dt, info.dims(), outPerm, info.nothrow(), false, null),
+                            info);
             out.addAndUnion(id, ENode.tensor(ENode.Op.TENSOR_PERMUTE, pOut, mmNode));
         }
     }
@@ -459,6 +497,7 @@ final class TensorLinearRules {
             int tensorClass,
             List<Integer> perm,
             List<Integer> outDims,
+            List<DimExpr> outSym,
             boolean nothrow) {
         if (TensorRuleSupport.isIdentityPerm(perm)) {
             return tensorClass;
@@ -466,10 +505,15 @@ final class TensorLinearRules {
         int[] swap = new int[2];
         if (TensorRuleSupport.isSingleSwapPerm(perm, swap)) {
             TensorInfo trInfo =
-                    TensorInfo.view(dt, outDims, List.of(swap[0], swap[1]), nothrow, false, null);
+                    TensorRuleSupport.withSym(
+                            TensorInfo.view(
+                                    dt, outDims, List.of(swap[0], swap[1]), nothrow, false, null),
+                            outSym);
             return g.addHelper(ENode.tensor(ENode.Op.TENSOR_TRANSPOSE, trInfo, tensorClass));
         }
-        TensorInfo pInfo = TensorInfo.view(dt, outDims, perm, nothrow, false, null);
+        TensorInfo pInfo =
+                TensorRuleSupport.withSym(
+                        TensorInfo.view(dt, outDims, perm, nothrow, false, null), outSym);
         return g.addHelper(ENode.tensor(ENode.Op.TENSOR_PERMUTE, pInfo, tensorClass));
     }
 
@@ -483,26 +527,28 @@ final class TensorLinearRules {
         return ti != null && ti.dims() != null && ti.dims().size() == rank;
     }
 
-    private static boolean sameBatchRank(TensorInfo a, TensorInfo b, int rank) {
+    private static boolean sameBatchRank(EGraphView g, TensorInfo a, TensorInfo b, int rank) {
         if (!hasRank(a, rank) || !hasRank(b, rank)) {
             return false;
         }
-        for (int i = 0; i < rank - 2; i++) {
-            int da = a.dims().get(i), db = b.dims().get(i);
-            if (da <= 0 || db <= 0 || da != db) {
-                return false;
-            }
+        if (rank == 2) {
+            return true;
         }
-        return true;
+        List<DimExpr> aSym = a.effectiveSymDims();
+        List<DimExpr> bSym = b.effectiveSymDims();
+        return aSym != null
+                && bSym != null
+                && TensorSymbolicShape.sameShape(
+                        aSym.subList(0, rank - 2), bSym.subList(0, rank - 2), g.dimConstraints());
     }
 
-    private static List<Integer> swapLastTwo(List<Integer> dims) {
+    private static <T> List<T> swapLastTwo(List<T> dims) {
         if (dims == null || dims.size() < 2) {
             return null;
         }
-        List<Integer> copy = new ArrayList<>(dims);
+        List<T> copy = new ArrayList<>(dims);
         int r = copy.size();
-        int tmp = copy.get(r - 2);
+        T tmp = copy.get(r - 2);
         copy.set(r - 2, copy.get(r - 1));
         copy.set(r - 1, tmp);
         return copy;

@@ -30,6 +30,7 @@ import org.babblelang.ir.hir.HirVar;
 final class HirTensorLowerer {
     private final Map<String, HirExpr> leaves;
     private final Map<ENode, HirExpr.TensorOp> origOps;
+    private final HirDimBindingTable dimBindings;
     private final int ownerMethodId;
     private final int[] nextVarId;
     private final Map<Integer, HirVar> emittedClasses = new HashMap<>();
@@ -39,10 +40,12 @@ final class HirTensorLowerer {
     HirTensorLowerer(
             Map<String, HirExpr> leaves,
             Map<ENode, HirExpr.TensorOp> origOps,
+            HirDimBindingTable dimBindings,
             int ownerMethodId,
             int[] nextVarId) {
         this.leaves = leaves;
         this.origOps = origOps;
+        this.dimBindings = dimBindings;
         this.ownerMethodId = ownerMethodId;
         this.nextVarId = nextVarId;
     }
@@ -634,6 +637,8 @@ final class HirTensorLowerer {
             case TENSOR_RESHAPE -> {
                 HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
                 if (x == null) yield null;
+                List<HirExpr> dims = lowerShapeDims(info, orig, effLine);
+                if (dims == null) yield null;
                 TensorShape sh = shapeFromInfo(info, orig);
                 TensorCallPlan plan =
                         new TensorCallPlan(
@@ -651,28 +656,25 @@ final class HirTensorLowerer {
                                 false,
                                 false,
                                 false);
-                List<HirExpr> dims = new ArrayList<>();
-                if (info.dims() != null) {
-                    for (int d : info.dims()) {
-                        dims.add(intConst(d, effLine));
-                    }
-                }
                 yield new HirExpr.TensorOp(plan, x, dims, List.of(), false, meta);
             }
             case TENSOR_BROADCAST -> {
                 HirExpr x = lowerChild(dag, 0, refCounts, pendingCse, effLine);
                 if (x == null || info.dims() == null) yield null;
-                if (!HirTensorInfoInference.isStaticPositiveShape(info.dims())) {
-                    if (orig == null) yield null;
-                    yield new HirExpr.TensorOp(orig.plan(), x, orig.dims(), List.of(), false, meta);
+                List<HirExpr> dims = lowerShapeDims(info, orig, effLine);
+                if (dims == null) yield null;
+                if (!HirTensorInfoInference.isStaticPositiveShape(info.dims()) && orig != null) {
+                    yield new HirExpr.TensorOp(orig.plan(), x, dims, List.of(), false, meta);
                 }
                 TensorShape sh = shapeFromInfo(info, orig);
+                String staticTag =
+                        HirTensorInfoInference.isStaticPositiveShape(info.dims()) ? null : "static";
                 TensorCallPlan plan =
                         new TensorCallPlan(
                                 OpKind.VIEW_BROADCAST,
                                 null,
                                 info.dtype(),
-                                null,
+                                staticTag,
                                 sh,
                                 null,
                                 null,
@@ -683,10 +685,6 @@ final class HirTensorLowerer {
                                 false,
                                 false,
                                 false);
-                List<HirExpr> dims = new ArrayList<>(info.dims().size());
-                for (int d : info.dims()) {
-                    dims.add(intConst(d, effLine));
-                }
                 yield new HirExpr.TensorOp(plan, x, dims, List.of(), false, meta);
             }
             case TENSOR_FLATTEN -> {
@@ -730,7 +728,18 @@ final class HirTensorLowerer {
                 int[] axes = toIntArray(info.axes());
                 if (axes.length != 1) yield null;
                 int s = (Integer) raw.get(0);
-                int e = (Integer) raw.get(1);
+                HirExpr endExpr;
+                if (raw.get(1) instanceof Integer ei) {
+                    endExpr = intConst(ei, effLine);
+                } else if (raw.get(1) instanceof DimExpr de) {
+                    endExpr = dimBindings.materializeDim(de, effLine);
+                    if (endExpr == null && orig != null && orig.args().size() >= 3) {
+                        endExpr = orig.args().get(2);
+                    }
+                    if (endExpr == null) yield null;
+                } else {
+                    yield null;
+                }
                 int st = (Integer) raw.get(2);
                 TensorCallPlan plan =
                         new TensorCallPlan(
@@ -752,7 +761,7 @@ final class HirTensorLowerer {
                         List.of(
                                 intConst(axes[0], effLine),
                                 intConst(s, effLine),
-                                intConst(e, effLine),
+                                endExpr,
                                 intConst(st, effLine));
                 yield new HirExpr.TensorOp(plan, x, List.of(), args, false, meta);
             }
@@ -918,10 +927,8 @@ final class HirTensorLowerer {
             }
             case TENSOR_FULL -> {
                 if (info.dims() == null || info.extra() == null) yield null;
-                List<HirExpr> dims = new ArrayList<>(info.dims().size());
-                for (int d : info.dims()) {
-                    dims.add(intConst(d, effLine));
-                }
+                List<HirExpr> dims = lowerShapeDims(info, orig, effLine);
+                if (dims == null) yield null;
                 TensorShape sh = shapeFromInfo(info, orig);
                 if (isExactZero(info.extra())) {
                     TensorCallPlan plan =
@@ -939,10 +946,8 @@ final class HirTensorLowerer {
             }
             case TENSOR_EYE -> {
                 if (info.dims() == null || info.dims().size() != 2) yield null;
-                List<HirExpr> dims =
-                        List.of(
-                                intConst(info.dims().get(0), effLine),
-                                intConst(info.dims().get(1), effLine));
+                List<HirExpr> dims = lowerShapeDims(info, orig, effLine);
+                if (dims == null) yield null;
                 TensorCallPlan plan =
                         TensorCallPlan.factory(
                                 OpKind.FACTORY_EYE, info.dtype(), shapeFromInfo(info, orig));
@@ -1067,9 +1072,29 @@ final class HirTensorLowerer {
         return new HirExpr.Const(val, ExprMeta.of(line, PrimitiveKind.INT, true, false));
     }
 
+    private List<HirExpr> lowerShapeDims(TensorInfo info, HirExpr.TensorOp orig, int effLine) {
+        if (info != null && HirTensorInfoInference.isStaticPositiveShape(info.dims())) {
+            List<HirExpr> out = new ArrayList<>(info.dims().size());
+            for (int d : info.dims()) {
+                out.add(intConst(d, effLine));
+            }
+            return out;
+        }
+        if (orig != null && orig.dims() != null && !orig.dims().isEmpty()) {
+            return orig.dims();
+        }
+        if (info != null && info.symDims() != null) {
+            return dimBindings.materializeDims(info.symDims(), effLine);
+        }
+        return null;
+    }
+
     private static TensorShape shapeFromInfo(TensorInfo info, HirExpr.TensorOp orig) {
         if (orig != null && orig.plan() != null && orig.plan().targetShape() != null) {
             return orig.plan().targetShape();
+        }
+        if (info != null && info.symDims() != null) {
+            return org.babblelang.ir.egraph.TensorSymbolicShape.toTensorShape(info.symDims());
         }
         if (info == null || info.dims() == null) {
             return TensorShape.DYN_RANK;

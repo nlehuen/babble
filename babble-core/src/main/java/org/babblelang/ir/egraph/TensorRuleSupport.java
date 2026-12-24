@@ -3,6 +3,7 @@ package org.babblelang.ir.egraph;
 import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.runtime.jvm.BFloat16;
 import org.babblelang.runtime.jvm.Float16;
 
@@ -18,19 +19,22 @@ final class TensorRuleSupport {
     }
 
     static TensorInfo findTensorInfo(EGraphView g, int classId) {
+        TensorInfo withDims = null;
         TensorInfo fallback = null;
         for (ENode n : g.nodesIn(classId)) {
             TensorInfo ti = infoOf(n);
             if (ti != null) {
-                if (ti.dims() != null) {
+                if (ti.symDims() != null) {
                     return ti;
                 }
-                if (fallback == null) {
+                if (ti.dims() != null && withDims == null) {
+                    withDims = ti;
+                } else if (fallback == null) {
                     fallback = ti;
                 }
             }
         }
-        return fallback;
+        return withDims != null ? withDims : fallback;
     }
 
     static boolean isClassNothrow(EGraphView g, int classId) {
@@ -44,16 +48,6 @@ final class TensorRuleSupport {
             }
         }
         return false;
-    }
-
-    static int[] static2D(EGraphView g, int classId) {
-        TensorInfo ti = findTensorInfo(g, classId);
-        if (ti == null || ti.dims() == null || ti.dims().size() != 2) {
-            return null;
-        }
-        int d0 = ti.dims().get(0);
-        int d1 = ti.dims().get(1);
-        return (d0 > 0 && d1 > 0) ? new int[] {d0, d1} : null;
     }
 
     static boolean hasRank(EGraphView g, int classId, int expectedRank) {
@@ -332,8 +326,59 @@ final class TensorRuleSupport {
         return ti != null && ti.axes().size() == 1 && ti.axes().get(0) == expectedAxis;
     }
 
-    static TensorInfo infoWithStaticExtra(ENode node) {
+    static TensorInfo infoWithKnownExtra(ENode node) {
         TensorInfo ti = infoOf(node);
-        return (ti != null && ti.extra() != null && isStaticPositiveShape(ti.dims())) ? ti : null;
+        return (ti != null && ti.extra() != null && hasKnownShape(ti)) ? ti : null;
+    }
+
+    /** True iff {@code info} has a known concrete or non-dyn symbolic shape ({@code BIP087-D1}). */
+    static boolean hasKnownShape(TensorInfo info) {
+        return info != null && TensorSymbolicShape.hasKnownNonDynDims(info.effectiveSymDims());
+    }
+
+    /** True iff {@code a} and {@code b} have provably identical concrete or symbolic shapes. */
+    static boolean sameShape(EGraphView g, TensorInfo a, TensorInfo b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        if (isStaticPositiveShape(a.dims()) && isStaticPositiveShape(b.dims())) {
+            return a.dims().equals(b.dims());
+        }
+        return TensorSymbolicShape.sameShape(
+                a.effectiveSymDims(), b.effectiveSymDims(), g.dimConstraints());
+    }
+
+    /** True iff {@code a} and {@code b} have provably identical element counts. */
+    static boolean sameElementCount(EGraphView g, TensorInfo a, TensorInfo b) {
+        if (isStaticPositiveShape(a.dims()) && isStaticPositiveShape(b.dims())) {
+            return staticProduct(a.dims()) == staticProduct(b.dims());
+        }
+        return TensorSymbolicShape.sameElementCount(
+                a.effectiveSymDims(), b.effectiveSymDims(), g.dimConstraints());
+    }
+
+    static TensorInfo withSym(TensorInfo info, List<DimExpr> sym) {
+        return (sym != null && TensorSymbolicShape.hasSymbolicAxis(sym))
+                ? info.withSymDims(sym)
+                : info;
+    }
+
+    static TensorInfo copySym(TensorInfo dst, TensorInfo src) {
+        return (src != null && src.symDims() != null) ? dst.withSymDims(src.symDims()) : dst;
+    }
+
+    static TensorInfo copySym(TensorInfo dst, TensorInfo primary, TensorInfo fallback) {
+        return copySym(dst, primary.symDims() != null ? primary : fallback);
+    }
+
+    static boolean isZeroFillValue(Object extra) {
+        return (extra instanceof Integer i && i == 0)
+                || (extra instanceof Long l && l == 0L)
+                || (extra instanceof Float f && Float.floatToRawIntBits(f) == 0)
+                || (extra instanceof Double d && Double.doubleToRawLongBits(d) == 0L);
+    }
+
+    static boolean isIntegralOneFillValue(Object extra) {
+        return (extra instanceof Integer i && i == 1) || (extra instanceof Long l && l == 1L);
     }
 }
