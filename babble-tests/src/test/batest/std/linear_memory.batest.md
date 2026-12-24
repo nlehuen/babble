@@ -140,6 +140,7 @@ var errs = 0; try (a.allocLinear(-1)) catch _ (errs += 1); assert(errs == 1)
 ## Bit-exact SIMD slice.dot with cancellation and odd length (`BIP089-D5`)
 
 ```babble
+# skip babblebabble: uses Java classes
 def n = 131
 def af = array of float (n)
 def bf = array of float (n)
@@ -159,6 +160,7 @@ println(java.lang.Float.floatToRawIntBits(af.slice(0, n).dot(bf.slice(0, n))))
 ## Bit-exact SIMD slice.dot IEEE-754 special values (`BIP089-D5`)
 
 ```babble
+# skip babblebabble: uses Java classes
 def spA = array of float (128)
 def spB = array of float (128)
 for i in 0..<128 do (spA.at(i) = -0.0f; spB.at(i) = 0.0f)
@@ -171,6 +173,7 @@ assert(java.lang.Float.isNaN(nanVal))
 ## Bit-exact SIMD float tensor matmul parity (`BIP089-D5`)
 
 ```babble
+# skip babblebabble: uses Java classes
 def a = array of float (72); def b = array of float (99)
 for i in 0..<72 do (a.at(i) = float(i))
 for i in 0..<99 do (b.at(i) = float(i))
@@ -185,6 +188,7 @@ println(java.lang.Float.floatToRawIntBits(c.get(7, 10)))
 ## Bit-exact SIMD float tensor matmulNT parity (`BIP089-D5`)
 
 ```babble
+# skip babblebabble: uses Java classes
 def a = array of float (72); def b = array of float (99)
 for i in 0..<72 do (a.at(i) = float(i))
 for i in 0..<99 do (b.at(i) = float(i))
@@ -199,6 +203,7 @@ println(java.lang.Float.floatToRawIntBits(c.get(7, 10)))
 ## Bit-exact SIMD double tensor matmul parity (`BIP089-D5`)
 
 ```babble
+# skip babblebabble: uses Java classes
 def fa = array of double (20); def fb = array of double (35)
 for i in 0..<20 do (fa.at(i) = double(i))
 for i in 0..<35 do (fb.at(i) = double(i))
