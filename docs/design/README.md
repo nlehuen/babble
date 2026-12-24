@@ -92,9 +92,10 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 
 ### Decided (`02-decided/`)
 
-|    BIP     |                                             Title                                              |    Date    |                            Status                            |                                                                                                                                                                                                                                                                                                                                                                  Summary                                                                                                                                                                                                                                                                                                                                                                  |
-|------------|------------------------------------------------------------------------------------------------|------------|--------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **BIP082** | [Type-safe unboxed bitflags (`flagset of E`)](02-decided/bip082_type-safe-unboxed-flagsets.md) | 2026-12-23 | Decided (`BIP082-D1`–`D5` settled; `BIP082-P1`–`P3` planned) | Strictly immutable, zero-allocation, nominally typed bitmask value type `flagset of E` over any Babble `enum` `E` with `<= 64` canonical constants (`1 << e.ordinal` for symbolic `enum`; exact `e.value` for single-bit power-of-two `enum of int`/`long`), compiling to a single unboxed `int` or `long` on JVM and WebAssembly 3.0 with type-inferred `flagset(...)`, bitwise/set ops (`\|`, `&`, `^`, `~`, `\|=`, `&=`, `^=`), `e in fs` membership (`BIP038`), zero-allocation `for e in fs` bit-scan loops, and `nothrow` `fromBits` (`E?`) / `fromBitsTruncating` wire bridging for `examples/doom`, `babble-zstd` frame-header flags, and `std/io` (while `> 64`-entry integer membership sets stay on `std/collections.BitSet`). |
+|    BIP     |                                                            Title                                                             |    Date    |                            Status                             |                                                                                                                                                                                                                                                                                                                                                                                                                                                         Summary                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+|------------|------------------------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP082** | [Type-safe unboxed bitflags (`flagset of E`)](02-decided/bip082_type-safe-unboxed-flagsets.md)                               | 2026-12-23 | Decided (`BIP082-D1`–`D5` settled; `BIP082-P1`–`P3` planned)  | Strictly immutable, zero-allocation, nominally typed bitmask value type `flagset of E` over any Babble `enum` `E` with `<= 64` canonical constants (`1 << e.ordinal` for symbolic `enum`; exact `e.value` for single-bit power-of-two `enum of int`/`long`), compiling to a single unboxed `int` or `long` on JVM and WebAssembly 3.0 with type-inferred `flagset(...)`, bitwise/set ops (`\|`, `&`, `^`, `~`, `\|=`, `&=`, `^=`), `e in fs` membership (`BIP038`), zero-allocation `for e in fs` bit-scan loops, and `nothrow` `fromBits` (`E?`) / `fromBitsTruncating` wire bridging for `examples/doom`, `babble-zstd` frame-header flags, and `std/io` (while `> 64`-entry integer membership sets stay on `std/collections.BitSet`).                                                                                                                                                                                |
+| **BIP088** | [Pure-Babble unit test framework (`std/test`) & live watch runner](02-decided/bip088_unit-test-framework-and-live-runner.md) | 2026-12-24 | Decided (`BIP088-D1`–`D10` settled; `BIP088-P1`–`P6` planned) | Zero-grammar-change pure-Babble unit test framework split into Layer-1 `std/test` (`wasm-bare`-clean) and Layer-3 `std/test/host` (`tempDir`, `assertSnapshot`, `runMain`), single canonical `export def suite = test.suite(...)` DSL with `Context`-only `t.assert*`/`t.expect*`, `s.each` tables, `s.property` with Hypothesis-style integrated choice-stream shrinking, static `*_test.ba` discovery + synthetic harness generation across JVM and Wasm 3.0, file-level parallelism across warm `CribWorkerPool` workers + `BIP043` `threadsafe` `s.parallel(...)`, live watch runner (`babble -test --watch` / `babble-crib --watch`) with dependency-prioritized full runs, `GET /api/results` JSON, `GET /api/events` SSE, CSRF-guarded rerun/snapshot controls, strict-CSP live-refreshed HTML dashboard, Maven `babble:test`, opt-in `--coverage` JaCoCo integration, and follow-up JUnit Platform `TestEngine`. |
 
 ### In progress (`03-in-progress/`)
 
@@ -295,6 +296,7 @@ flowchart BT
     BIP084["BIP084\nFormatter directives"]
     BIP085["BIP085\nE-graph tensor rules & fusion"]
     BIP086["BIP086\nBabble LSP & MCP over JVM and WasmGC"]
+    BIP088["BIP088\nUnit test framework & live runner"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -434,6 +436,9 @@ flowchart BT
     BIP085 -.->|amends| BIP033
     BIP085 -.->|amends| BIP046
     BIP085 -.->|amends| BIP076
+    BIP088 -.->|amends| BIP041
+    BIP088 -.->|amends| BIP051
+    BIP088 -.->|amends| BIP055
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -592,6 +597,9 @@ flowchart BT
     BIP086 --> BIP055
     BIP086 --> BIP062
     BIP086 --> BIP069
+    BIP088 --> BIP065
+    BIP088 --> BIP083
+    BIP088 --> BIP086
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -602,7 +610,7 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP079,BIP080,BIP081,BIP083,BIP084,BIP085,BIP086 implemented
     class BIP018,BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
-    class BIP082 decided
+    class BIP082,BIP088 decided
     class BIP015,BIP050,BIP072 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP036,BIP037,BIP039,BIP049,BIP058,BIP068 archived
     class BIP044,BIP045 reference
@@ -694,6 +702,7 @@ flowchart BT
     click BIP084 "04-implemented/bip084_formatter-directives.md"
     click BIP085 "04-implemented/bip085_egraph-tensor-equivalence-rules-and-fusion.md"
     click BIP086 "04-implemented/bip086_babble-lsp-and-wasm.md"
+    click BIP088 "02-decided/bip088_unit-test-framework-and-live-runner.md"
 ```
 
 ## Milestones done
