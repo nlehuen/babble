@@ -12,6 +12,7 @@ import org.babblelang.batest.BatestOutcomeWriter;
 import org.babblelang.batest.BatestOutcomeWriter.Status;
 import org.babblelang.batest.BatestRunner;
 import org.babblelang.engine.BabbleScriptEngine;
+import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
@@ -33,6 +34,11 @@ public class BabbleBabbleJvmEngineTestCase {
                 BatestOutcomeWriter.open(System.getProperty("batest.record"), ENGINE.id());
         Assumptions.assumeTrue(writer != null, "-Dbatest.record=<dir> records this engine");
         List<Entry> corpus = BabbleBabbleEngines.corpus();
+        // Warm up the self-hosted interpreter before per-case timeouts start so cold
+        // initialization on slow CI runners is not charged to the first case in shard 0.
+        var warmup = new BabbleScriptEngineFactory().getScriptEngine();
+        warmup.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.BABBLEBABBLE);
+        warmup.eval("1");
         ExecutorService runner = newRunner();
         int pass = 0;
         int fail = 0;
