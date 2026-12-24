@@ -73,8 +73,7 @@ doom.launch(
     allWeapons: false,
     noMonsters: false,
     mouseSensitivity: 1.0
-)
-`,
+)`,
   },
   {
     path: 'examples/hello.ba',
@@ -97,8 +96,7 @@ println("Point=", p)
 println("norm2=", p.norm2())
 println("match=", tag)
 println("sumTail(100)=", sumTail(100, 0))
-p.norm2() + sumTail(10, 0)
-`,
+p.norm2() + sumTail(10, 0)`,
   },
   {
     path: 'examples/bitwise.ba',
@@ -112,8 +110,7 @@ def mask = ((0xF0 & 0x3C) | 0x05) ^ 0x01
 println("add10(32)=", add10(32))
 println("mask=", mask)
 println("shifted=", mask << 2)
-add10(mask)
-`,
+add10(mask)`,
   },
   {
     path: 'examples/exceptions.ba',
@@ -129,8 +126,7 @@ try (
     log.add("finally")
 )
 println(log)
-log.size()
-`,
+log.size()`,
   },
 ];
 
