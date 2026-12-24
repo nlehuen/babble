@@ -194,7 +194,6 @@ final class TensorTypes {
             BabbleParser.TypeArgumentsContext ta,
             ParserRuleContext site) {
         ScopeNode scope = checker.scopeOf(site);
-        List<DimConstraint> constraints = checker.activeDimConstraints();
         if ("cast".equals(methodName) || "matmulAccum".equals(methodName)) {
             List<Type> args = checker.annotator.resolveTypeArguments(ta, scope);
             if (args.size() != 1) {
@@ -221,6 +220,7 @@ final class TensorTypes {
             if (targetShape == null) {
                 return Type.ERROR;
             }
+            List<DimConstraint> constraints = checker.activeDimConstraints();
             TensorTypeAlgebra.ShapeCheck check =
                     TensorTypeAlgebra.checkShapeSubtype(
                             receiver.shape().stripLabels(), targetShape.stripLabels(), constraints);
@@ -235,6 +235,7 @@ final class TensorTypes {
             if (targetShape == null) {
                 return Type.ERROR;
             }
+            List<DimConstraint> constraints = checker.activeDimConstraints();
             if (!receiver.shape().hasDyn() && !targetShape.hasDyn()) {
                 if (!DimAlgebra.productsEqual(receiver.shape(), targetShape, constraints)) {
                     checker.warn(
@@ -253,6 +254,7 @@ final class TensorTypes {
             if (targetShape == null) {
                 return Type.ERROR;
             }
+            List<DimConstraint> constraints = checker.activeDimConstraints();
             if (!canBroadcast(receiver.shape(), targetShape, constraints)) {
                 checker.warn(
                         "Cannot broadcast tensor shape " + receiver.shape() + " to " + targetShape,

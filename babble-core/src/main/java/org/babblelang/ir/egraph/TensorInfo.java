@@ -1,6 +1,7 @@
 package org.babblelang.ir.egraph;
 
 import java.util.List;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 
 /**
  * Immutable tensor metadata carried in {@link ENode#literal()} for {@code TENSOR_*} e-nodes and
@@ -22,10 +23,41 @@ public record TensorInfo(
         boolean nothrow,
         boolean nonEmpty,
         boolean contiguous,
-        Object extra) {
+        Object extra,
+        List<DimExpr> symDims) {
     public TensorInfo {
         dims = dims != null ? List.copyOf(dims) : null;
         axes = axes != null ? List.copyOf(axes) : List.of();
+        symDims = symDims != null ? List.copyOf(symDims) : null;
+    }
+
+    public TensorInfo(
+            String dtype,
+            List<Integer> dims,
+            List<Integer> axes,
+            boolean keepDims,
+            String accumDtype,
+            boolean addsOne,
+            boolean hasCustomBroadcast,
+            int contractedDim,
+            boolean nothrow,
+            boolean nonEmpty,
+            boolean contiguous,
+            Object extra) {
+        this(
+                dtype,
+                dims,
+                axes,
+                keepDims,
+                accumDtype,
+                addsOne,
+                hasCustomBroadcast,
+                contractedDim,
+                nothrow,
+                nonEmpty,
+                contiguous,
+                extra,
+                null);
     }
 
     public static TensorInfo leaf(String dtype, List<Integer> dims) {
@@ -234,11 +266,39 @@ public record TensorInfo(
                 nothrow,
                 nonEmpty,
                 contiguous,
-                extra);
+                extra,
+                symDims);
     }
 
     public TensorInfo withContiguous(boolean contiguous) {
         return this.contiguous == contiguous ? this : withFacts(nothrow, nonEmpty, contiguous);
+    }
+
+    public TensorInfo withSymDims(List<DimExpr> newSymDims) {
+        List<Integer> newDims =
+                newSymDims != null ? TensorSymbolicShape.toStaticDims(newSymDims) : dims;
+        return new TensorInfo(
+                dtype,
+                newDims,
+                axes,
+                keepDims,
+                accumDtype,
+                addsOne,
+                hasCustomBroadcast,
+                contractedDim,
+                nothrow,
+                nonEmpty || isAllPositive(newDims),
+                contiguous,
+                extra,
+                newSymDims);
+    }
+
+    /**
+     * Returns the symbolic shape of this tensor if attached, or derives one from constant {@link
+     * #dims()} ({@code -1} becomes {@code dyn}).
+     */
+    public List<DimExpr> effectiveSymDims() {
+        return symDims != null ? symDims : TensorSymbolicShape.fromStaticDims(dims);
     }
 
     public TensorInfo withDims(List<Integer> newDims) {
@@ -270,7 +330,8 @@ public record TensorInfo(
                 nothrow,
                 nonEmpty,
                 contiguous,
-                newExtra);
+                newExtra,
+                symDims);
     }
 
     public int rank() {

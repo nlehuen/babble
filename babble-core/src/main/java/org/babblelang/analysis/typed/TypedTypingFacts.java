@@ -4,11 +4,14 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
+import org.babblelang.analysis.model.TensorShape.DimRoot;
 import org.babblelang.analysis.model.Type;
 
 /**
@@ -34,6 +37,8 @@ public final class TypedTypingFacts {
     private final Map<Integer, ModuleDescriptor> staticImportedModules;
     private final Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets;
     private final Map<Integer, TypedExpr> exprByNodeId;
+    private final List<DimConstraint> activeDimConstraints;
+    private final Map<BindingId, DimRoot> bindingDimRoots;
 
     public TypedTypingFacts(
             Map<Integer, Object> resolvedLiterals,
@@ -49,6 +54,73 @@ public final class TypedTypingFacts {
             Map<Integer, ModuleDescriptor> staticImportedModules,
             Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets,
             Map<Integer, TypedExpr> exprByNodeId) {
+        this(
+                resolvedLiterals,
+                exprCallChecks,
+                exprSamTargets,
+                exprOverloadSelections,
+                resolvedOverloadCalls,
+                resolvedRestKinds,
+                resolvedSpreadAdapts,
+                functionLiteralIds,
+                moduleImportNodeIds,
+                nonCyclicStaticImportNodeIds,
+                staticImportedModules,
+                exprJavaFieldTargets,
+                exprByNodeId,
+                List.of(),
+                Map.of());
+    }
+
+    public TypedTypingFacts(
+            Map<Integer, Object> resolvedLiterals,
+            Map<Integer, String> exprCallChecks,
+            Map<Integer, LoweringTargets.JavaSamTarget> exprSamTargets,
+            Map<Integer, LoweringTargets.OverloadSelection> exprOverloadSelections,
+            Map<Integer, TypedOverloadResolution> resolvedOverloadCalls,
+            Map<Integer, PrimitiveKind> resolvedRestKinds,
+            Map<Integer, LoweringTargets.SpreadAdapt[]> resolvedSpreadAdapts,
+            Map<Type.Function, Integer> functionLiteralIds,
+            Set<Integer> moduleImportNodeIds,
+            Set<Integer> nonCyclicStaticImportNodeIds,
+            Map<Integer, ModuleDescriptor> staticImportedModules,
+            Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets,
+            Map<Integer, TypedExpr> exprByNodeId,
+            List<DimConstraint> activeDimConstraints) {
+        this(
+                resolvedLiterals,
+                exprCallChecks,
+                exprSamTargets,
+                exprOverloadSelections,
+                resolvedOverloadCalls,
+                resolvedRestKinds,
+                resolvedSpreadAdapts,
+                functionLiteralIds,
+                moduleImportNodeIds,
+                nonCyclicStaticImportNodeIds,
+                staticImportedModules,
+                exprJavaFieldTargets,
+                exprByNodeId,
+                activeDimConstraints,
+                Map.of());
+    }
+
+    public TypedTypingFacts(
+            Map<Integer, Object> resolvedLiterals,
+            Map<Integer, String> exprCallChecks,
+            Map<Integer, LoweringTargets.JavaSamTarget> exprSamTargets,
+            Map<Integer, LoweringTargets.OverloadSelection> exprOverloadSelections,
+            Map<Integer, TypedOverloadResolution> resolvedOverloadCalls,
+            Map<Integer, PrimitiveKind> resolvedRestKinds,
+            Map<Integer, LoweringTargets.SpreadAdapt[]> resolvedSpreadAdapts,
+            Map<Type.Function, Integer> functionLiteralIds,
+            Set<Integer> moduleImportNodeIds,
+            Set<Integer> nonCyclicStaticImportNodeIds,
+            Map<Integer, ModuleDescriptor> staticImportedModules,
+            Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets,
+            Map<Integer, TypedExpr> exprByNodeId,
+            List<DimConstraint> activeDimConstraints,
+            Map<BindingId, DimRoot> bindingDimRoots) {
         this.resolvedLiterals = copyMap(resolvedLiterals);
         this.exprCallChecks = copyMap(exprCallChecks);
         this.exprSamTargets = copyMap(exprSamTargets);
@@ -74,6 +146,19 @@ public final class TypedTypingFacts {
         this.staticImportedModules = copyMap(staticImportedModules);
         this.exprJavaFieldTargets = copyMap(exprJavaFieldTargets);
         this.exprByNodeId = copyMap(exprByNodeId);
+        this.activeDimConstraints =
+                activeDimConstraints == null || activeDimConstraints.isEmpty()
+                        ? List.of()
+                        : List.copyOf(activeDimConstraints);
+        this.bindingDimRoots = copyMap(bindingDimRoots);
+    }
+
+    public List<DimConstraint> activeDimConstraints() {
+        return activeDimConstraints;
+    }
+
+    public Map<BindingId, DimRoot> bindingDimRoots() {
+        return bindingDimRoots;
     }
 
     private static <K, V> Map<K, V> copyMap(Map<K, V> src) {

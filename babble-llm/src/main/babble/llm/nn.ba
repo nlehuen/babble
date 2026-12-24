@@ -5,25 +5,26 @@
 def math = import("std/math")
 
 # Gemma-style RMSNorm: x * rsqrt(mean(x^2) + eps) * (1 + weight)
+# Fused at -O2 by TensorOptPass into single-pass rmsNorm (BIP085, BIP087).
 export def rmsNorm of (D: dim) = fn (
     x: tensor of (float, D),
     weight: tensor of (float, D),
     eps: float
 ): tensor of (float, D) -> (
-    def sq = (x * x).mean().item()
-    def inv = float(math.rsqrt(double(sq) + double(eps)))
-    x * inv * (weight + 1.0f)
+    def sq = (x * x).mean()
+    def inv = (sq + eps).rsqrt()
+    (x * inv) * (weight + 1.0f)
 )
 
-# Standard Llama / Qwen2 RMSNorm: x * rsqrt(mean(x^2) + eps) * weight (BIP075-D4)
+# Standard Llama / Qwen2 RMSNorm: x * rsqrt(mean(x^2) + eps) * weight (BIP075-D4, BIP085, BIP087)
 export def rmsNormLlama of (D: dim) = fn (
     x: tensor of (float, D),
     weight: tensor of (float, D),
     eps: float
 ): tensor of (float, D) -> (
-    def sq = (x * x).mean().item()
-    def inv = float(math.rsqrt(double(sq) + double(eps)))
-    x * inv * weight
+    def sq = (x * x).mean()
+    def inv = (sq + eps).rsqrt()
+    (x * inv) * weight
 )
 
 # Apply Rotary Positional Embedding (RoPE) to a [H, D] head tensor at sequence position `pos`.
@@ -73,12 +74,11 @@ export def swigluFfn of (D: dim, F: dim) = fn (
     wDown.matmul(gate * up)
 )
 
-# Numerically stable softmax over a 1-D tensor
+# Numerically stable softmax over a 1-D tensor (fused at -O2 into single-pass softmax, BIP085/BIP087)
 export def softmax1D of (N: dim) = fn (logits: tensor of (float, N)): tensor of (float, N) -> (
-    def mx = logits.max().item()
+    def mx = logits.max()
     def exps = (logits - mx).exp()
-    def denom = exps.sum().item()
-    exps / denom
+    exps / exps.sum()
 )
 
 # Grouped-Query Attention (GQA) decode step with static H == Hkv * G constraint,

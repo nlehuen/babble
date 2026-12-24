@@ -1154,7 +1154,14 @@ public final class WasmTensorOpsGen {
                 .op(SimpleOp.I64_EXTEND_I32_S)
                 .call(core.fnWriteI64);
         c.else_();
-        c.localGet(1).i32Const(R_MEAN).op(SimpleOp.I32_EQ).if_();
+        c.localGet(1)
+                .i32Const(R_MEAN)
+                .op(SimpleOp.I32_EQ)
+                .localGet(redCount)
+                .i32Const(0)
+                .op(SimpleOp.I32_GT_S)
+                .op(SimpleOp.I32_AND)
+                .if_();
         c.localGet(acc)
                 .localGet(redCount)
                 .op(SimpleOp.F64_CONVERT_I32_S)

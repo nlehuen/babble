@@ -83,7 +83,7 @@ final class TensorO2Optimizer {
                 || expr instanceof HirExpr.Try) {
             return expr;
         }
-        if (HirTensorLifter.isLiftableExpr(expr)) {
+        if (lifter.isLiftable(expr)) {
             HirTensorLifter.LiftedExpr le = lifter.tryLiftExpr(expr);
             if (le != null) {
                 HirExpr lowered = optimizeStandalone(le, expr, ownerId, nextVarId);
@@ -118,7 +118,7 @@ final class TensorO2Optimizer {
             return null;
         }
         HirTensorLowerer lowerer =
-                new HirTensorLowerer(seg.leaves, seg.origOps, ownerId, nextVarId);
+                new HirTensorLowerer(seg.leaves, seg.origOps, seg.dimBindings, ownerId, nextVarId);
         return lowerer.lowerSegment(seg, bestDags);
     }
 
@@ -136,7 +136,8 @@ final class TensorO2Optimizer {
         if (bestCost >= origCost) {
             return null;
         }
-        HirTensorLowerer lowerer = new HirTensorLowerer(le.leaves, le.origOps, ownerId, nextVarId);
+        HirTensorLowerer lowerer =
+                new HirTensorLowerer(le.leaves, le.origOps, le.dimBindings, ownerId, nextVarId);
         return lowerer.lowerStandalone(bestDag, origExpr);
     }
 

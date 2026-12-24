@@ -115,6 +115,10 @@ final class PathDimResolver {
         return activePathConstraints.isEmpty() ? List.of() : activePathConstraints;
     }
 
+    Map<ParserRuleContext, Type.SymbolId> declSymbols() {
+        return declSymbols.isEmpty() ? Map.of() : declSymbols;
+    }
+
     /**
      * Canonical {@link DimExpr.Path} for a declaration ({@code ModuleDef} at top-level or {@code
      * Local}).

@@ -171,6 +171,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP084** | [Formatter directives (`#@ keep-sorted` and `#@ formatter`)](04-implemented/bip084_formatter-directives.md)                                                                   | 2026-12-23 | Implemented (`BIP084-D1`–`D7`; `BIP084-I1`–`I4`)                                                      | Adds strict `#@` comment directives enforced by `Formatter` (`babble -format` / `babble:format-check`) with zero grammar or runtime changes: `#@ keep-sorted:on` / `#@ keep-sorted:off` (lexicographical token-stream sorting across all 20 homogeneous syntactic lists, bottom-up nesting, EOF auto-close at top level, lossless trivia/comma handling, permutation-aware `Formatter.check()`) and `#@ formatter:off` / `#@ formatter:on` (strictly verbatim line opt-out with live paren-stack tracking and orthogonal composition with `keep-sorted`), adopted in compatible curated axiom files.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **BIP085** | [Bit-exact e-graph tensor equivalence rules, two-stage saturation & fused kernels](04-implemented/bip085_egraph-tensor-equivalence-rules-and-fusion.md)                       | 2026-12-23 | Implemented (`BIP085-D1`–`D7`, `BIP085-I1`–`I6`)                                                      | Expands `-O2` `TensorOptPass` into a modular, Z3-verified (`formal/smt/verify_tensor_rules.py`), strictly bit-exact tensor e-graph optimizer with 2-stage saturation + backoff, a contiguity- and element-count-aware `TensorCostModel`, `nothrow`/`nonEmpty`/`contiguous` facts on `TensorInfo`, 4 compiler-only rule clusters (unified view/layout algebra & view–op/reduction commutation, exact elementwise/cast/`(A @ B)^T` identities, `einsum` & structural/factory canonicalization, and integral ring/matmul/reduction laws), and 4 targeted bit-exact fused runtime kernels across JVM and Wasm 3.0 (`addRmsNorm`/`addLayerNorm` single- and dual-output, `matmulNT`/`matmulTN`, `matmulBias`/`matmulScale`, and `logSoftmax`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **BIP086** | [Babble Language Server Protocol (LSP) & MCP over JVM and WebAssembly 3.0 (`WasmGC`)](04-implemented/bip086_babble-lsp-and-wasm.md)                                           | 2026-12-24 | Implemented (`BIP086-D1`–`D10`; `BIP086-I1`–`I6`)                                                     | Single pure-Babble (`WASM_BARE`-clean) LSP 3.17 and read-only MCP server in a 9th reactor module (`babble-lsp`), sharing one resilient LL(1)/LL(2)+Pratt parser (`babble/syntax/`) with `examples/babblebabble`, compiled via `babblec` to both precompiled `-O2` JVM bytecode (enriched asynchronously on JDK 25 virtual threads by `BabbleCoreOracle`) and WebAssembly 3.0 `WasmGC` (`-target wasm-js -O2`), powering `babble -lsp`/`-mcp`, zero-JVM Node.js 24 stdio runners, a strict-CSP MIT-attributed CodeMirror 6 browser playground, and a universal Desktop/Web VS Code extension (`editors/vscode/`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **BIP087** | [Symbolic & path-dependent shape tensor e-graph rules](04-implemented/bip087_symbolic-shape-tensor-egraph-rules.md)                                                           | 2026-12-24 | Implemented (`BIP087-D1`–`D6`, `BIP087-I1`–`I3`)                                                      | Extends `-O1` direct tensor view simplification and `-O2` `BIP085` tensor e-graph rules from compile-time constant shapes (`List<Integer>`) to full symbolic and path-dependent `TensorShape`s (`List<DimExpr>`) and `where` constraints (`BIP079`): structured symbolic shapes & `where` constraints in HIR and `TensorInfo`, lifter `DimBindingTable` (`DimExpr → HirExpr`) with `META_DIM` inlining unification, real symbolic hashconsing retiring `"sym:" + id`, O(1) `-O1` symbolic identity `reshape`/`broadcast` elision, full symbolic view/algebra/integral/fusion rule upgrades, `IntBounds >= 1` positivity (`nonEmpty`) propagation while keeping `dim = int(>= 0)`, and symbolic proxy sizing in `TensorCostModel`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ### Reference / Informational (`05-reference/`)
 
@@ -296,6 +297,7 @@ flowchart BT
     BIP084["BIP084\nFormatter directives"]
     BIP085["BIP085\nE-graph tensor rules & fusion"]
     BIP086["BIP086\nBabble LSP & MCP over JVM and WasmGC"]
+    BIP087["BIP087\nSymbolic-shape tensor e-graph rules"]
     BIP088["BIP088\nUnit test framework & live runner"]
 
     %% Supersedes
@@ -436,6 +438,7 @@ flowchart BT
     BIP085 -.->|amends| BIP033
     BIP085 -.->|amends| BIP046
     BIP085 -.->|amends| BIP076
+    BIP087 -.->|amends| BIP085
     BIP088 -.->|amends| BIP041
     BIP088 -.->|amends| BIP051
     BIP088 -.->|amends| BIP055
@@ -597,6 +600,9 @@ flowchart BT
     BIP086 --> BIP055
     BIP086 --> BIP062
     BIP086 --> BIP069
+    BIP087 --> BIP047
+    BIP087 --> BIP079
+    BIP087 --> BIP085
     BIP088 --> BIP065
     BIP088 --> BIP083
     BIP088 --> BIP086
@@ -608,7 +614,7 @@ flowchart BT
     classDef draft fill:#fdecef,stroke:#c62828,stroke-width:1.5px,stroke-dasharray:5 3,color:#6b111a
     classDef archived fill:#e2e3e5,stroke:#6c757d,stroke-width:1.5px,color:#383d41
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
-    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP079,BIP080,BIP081,BIP083,BIP084,BIP085,BIP086 implemented
+    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP079,BIP080,BIP081,BIP083,BIP084,BIP085,BIP086,BIP087 implemented
     class BIP018,BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
     class BIP082,BIP088 decided
     class BIP015,BIP050,BIP072 draft
@@ -702,6 +708,7 @@ flowchart BT
     click BIP084 "04-implemented/bip084_formatter-directives.md"
     click BIP085 "04-implemented/bip085_egraph-tensor-equivalence-rules-and-fusion.md"
     click BIP086 "04-implemented/bip086_babble-lsp-and-wasm.md"
+    click BIP087 "04-implemented/bip087_symbolic-shape-tensor-egraph-rules.md"
     click BIP088 "02-decided/bip088_unit-test-framework-and-live-runner.md"
 ```
 

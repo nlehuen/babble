@@ -2,13 +2,18 @@ package org.babblelang.opt.hir;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import org.babblelang.analysis.DimAlgebra;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.analysis.model.TensorShape;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
+import org.babblelang.ir.egraph.TensorInfo;
+import org.babblelang.ir.egraph.TensorSymbolicShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
@@ -105,8 +110,10 @@ public final class TensorOptPass implements HirPass {
         }
 
         // 3. Direct view/metadata algebra + elementwise TensorFusedKernel fusion
+        Map<Integer, TensorInfo> varInfos =
+                HirTensorInfoInference.collectFunctionVarInfos(fn, module);
         List<HirExpr> afterDirect =
-                HirRewriter.rewriteList(current, s -> optExpr(s, module, rewrites));
+                HirRewriter.rewriteList(current, s -> optExpr(s, module, varInfos, rewrites));
 
         // 4. -O2 Post-extraction dual-output residual+norm & sibling MATMUL_MULTI fusion
         if (isO2) {
@@ -241,20 +248,24 @@ public final class TensorOptPass implements HirPass {
             HirTensorLifter lifter = new HirTensorLifter(module, fn);
             cur = TensorO2Optimizer.optEGraphInsideExpr(cur, lifter, ownerId, nextVarId, rewrites);
         }
-        return optExpr(cur, module, rewrites);
+        Map<Integer, TensorInfo> varInfos =
+                HirTensorInfoInference.collectFunctionVarInfos(fn, module);
+        return optExpr(cur, module, varInfos, rewrites);
     }
 
     // ---------------------------------------------------------------- -O1/-O2 direct expression
     // optimization
 
-    private HirExpr optExpr(HirExpr expr, HirModule module, int[] rewrites) {
+    private HirExpr optExpr(
+            HirExpr expr, HirModule module, Map<Integer, TensorInfo> varInfos, int[] rewrites) {
         if (expr instanceof HirExpr.Literally
                 || expr instanceof HirExpr.Block
                 || expr instanceof HirExpr.For
                 || expr instanceof HirExpr.Try) {
             return expr; // BIP048-D5 & avoid re-traversing already-processed child statement blocks
         }
-        HirExpr cur = HirRewriter.rewriteChildren(expr, c -> optExpr(c, module, rewrites));
+        HirExpr cur =
+                HirRewriter.rewriteChildren(expr, c -> optExpr(c, module, varInfos, rewrites));
 
         // 1. Static shape-check elimination on `x as tensor of (...)`
         if (cur instanceof HirExpr.As a
@@ -273,7 +284,7 @@ public final class TensorOptPass implements HirPass {
         TensorCallPlan plan = op.plan();
 
         // 2. Algebraic view & metadata simplifications
-        HirExpr simplified = simplifyTensorOp(op, plan, module, rewrites);
+        HirExpr simplified = simplifyTensorOp(op, plan, module, varInfos, rewrites);
         if (simplified != op) {
             return simplified;
         }
@@ -287,7 +298,11 @@ public final class TensorOptPass implements HirPass {
     }
 
     private HirExpr simplifyTensorOp(
-            HirExpr.TensorOp op, TensorCallPlan plan, HirModule module, int[] rewrites) {
+            HirExpr.TensorOp op,
+            TensorCallPlan plan,
+            HirModule module,
+            Map<Integer, TensorInfo> varInfos,
+            int[] rewrites) {
         switch (plan.kind()) {
             case VIEW_RELABEL -> {
                 if (op.target() != null) {
@@ -359,13 +374,64 @@ public final class TensorOptPass implements HirPass {
                 }
             }
             case VIEW_RESHAPE -> {
+                List<DimConstraint> constraints = module.tensorSymMeta().dimConstraints();
+                List<DimExpr> dstSym = TensorSymbolicShape.fromShape(plan.targetShape());
+                if (op.target() != null
+                        && op.meta().checkedType() == null
+                        && isPureNothrowDims(op.dims(), module)) {
+                    TensorInfo srcInfo =
+                            HirTensorInfoInference.inferTensorInfo(op.target(), varInfos, module);
+                    if (srcInfo != null
+                            && TensorSymbolicShape.sameShape(
+                                    srcInfo.effectiveSymDims(), dstSym, constraints)) {
+                        rewrites[0]++;
+                        return op.target();
+                    }
+                }
                 if (op.target() instanceof HirExpr.TensorOp inner
                         && inner.plan().kind() == OpKind.VIEW_RESHAPE
-                        && hasStaticSize(inner.plan().targetShape())
-                        && hasStaticSize(plan.targetShape())) {
-                    rewrites[0]++;
-                    return new HirExpr.TensorOp(
-                            plan, inner.target(), op.dims(), op.args(), false, op.meta());
+                        && inner.meta().checkedType() == null
+                        && isPureNothrowDims(inner.dims(), module)) {
+                    List<DimExpr> innerSym =
+                            TensorSymbolicShape.fromShape(inner.plan().targetShape());
+                    boolean sameCount =
+                            (hasStaticSize(inner.plan().targetShape())
+                                            && hasStaticSize(plan.targetShape()))
+                                    || TensorSymbolicShape.sameElementCount(
+                                            innerSym, dstSym, constraints);
+                    if (sameCount) {
+                        rewrites[0]++;
+                        if (op.meta().checkedType() == null
+                                && isPureNothrowDims(op.dims(), module)
+                                && inner.target() != null) {
+                            TensorInfo rootInfo =
+                                    HirTensorInfoInference.inferTensorInfo(
+                                            inner.target(), varInfos, module);
+                            if (rootInfo != null
+                                    && TensorSymbolicShape.sameShape(
+                                            rootInfo.effectiveSymDims(), dstSym, constraints)) {
+                                return inner.target();
+                            }
+                        }
+                        return new HirExpr.TensorOp(
+                                plan, inner.target(), op.dims(), op.args(), false, op.meta());
+                    }
+                }
+            }
+            case VIEW_BROADCAST -> {
+                if (op.target() != null
+                        && op.meta().checkedType() == null
+                        && isPureNothrowDims(op.dims(), module)) {
+                    List<DimConstraint> constraints = module.tensorSymMeta().dimConstraints();
+                    List<DimExpr> dstSym = TensorSymbolicShape.fromShape(plan.targetShape());
+                    TensorInfo srcInfo =
+                            HirTensorInfoInference.inferTensorInfo(op.target(), varInfos, module);
+                    if (srcInfo != null
+                            && TensorSymbolicShape.sameShape(
+                                    srcInfo.effectiveSymDims(), dstSym, constraints)) {
+                        rewrites[0]++;
+                        return op.target();
+                    }
                 }
             }
             case OP_CAST -> {
@@ -714,5 +780,47 @@ public final class TensorOptPass implements HirPass {
             }
         }
         return true;
+    }
+
+    static boolean isPureNothrowDims(List<HirExpr> dims, HirModule module) {
+        if (dims == null || dims.isEmpty()) {
+            return true;
+        }
+        for (HirExpr d : dims) {
+            if (!isPureNothrowDimArg(d, module)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isPureNothrowDimArg(HirExpr d, HirModule module) {
+        if (d == null) {
+            return false;
+        }
+        if (HirPurity.isPureNothrowTerminating(d, module)) {
+            return true;
+        }
+        if (d instanceof HirExpr.TensorOp to
+                && to.plan() != null
+                && to.plan().kind() == OpKind.META_DIM) {
+            return isPureNothrowDimArg(to.target(), module);
+        }
+        if (d instanceof HirExpr.DynamicSelect ds && !ds.safe() && module != null) {
+            String typeId =
+                    HirTensorInfoInference.resolveNominalTypeId(
+                            ds.receiver(), module.tensorSymMeta());
+            return typeId != null
+                    && module.tensorSymMeta().hasImmutableField(typeId, ds.memberName())
+                    && isPureNothrowDimArg(ds.receiver(), module);
+        }
+        if (d instanceof HirExpr.Binary bin
+                && (bin.op() == HirExpr.BinaryOp.ADD
+                        || bin.op() == HirExpr.BinaryOp.SUB
+                        || bin.op() == HirExpr.BinaryOp.MUL)) {
+            return isPureNothrowDimArg(bin.left(), module)
+                    && isPureNothrowDimArg(bin.right(), module);
+        }
+        return false;
     }
 }

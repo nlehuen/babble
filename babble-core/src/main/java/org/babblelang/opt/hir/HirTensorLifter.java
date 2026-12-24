@@ -10,13 +10,11 @@ import static org.babblelang.opt.hir.HirTensorInfoInference.extractConstFill;
 import static org.babblelang.opt.hir.HirTensorInfoInference.extractStaticDims;
 import static org.babblelang.opt.hir.HirTensorInfoInference.firstInfo;
 import static org.babblelang.opt.hir.HirTensorInfoInference.inferTensorInfo;
-import static org.babblelang.opt.hir.HirTensorInfoInference.isBroadcastCompatible;
 import static org.babblelang.opt.hir.HirTensorInfoInference.isClassNothrow;
 import static org.babblelang.opt.hir.HirTensorInfoInference.isStaticPositiveShape;
 import static org.babblelang.opt.hir.HirTensorInfoInference.mapBinaryOp;
 import static org.babblelang.opt.hir.HirTensorInfoInference.mapReduceOp;
 import static org.babblelang.opt.hir.HirTensorInfoInference.mapUnaryOp;
-import static org.babblelang.opt.hir.HirTensorInfoInference.product;
 import static org.babblelang.opt.hir.HirTensorInfoInference.toAxisList;
 
 import java.util.ArrayList;
@@ -25,11 +23,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.DimAlgebra;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.egraph.TensorInfo;
+import org.babblelang.ir.egraph.TensorSymbolicShape;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
@@ -68,6 +70,7 @@ final class HirTensorLifter {
         final List<Integer> liveRootClassIds;
         final Map<String, HirExpr> leaves;
         final Map<ENode, HirExpr.TensorOp> origOps;
+        final HirDimBindingTable dimBindings;
 
         LiftedSegment(
                 EGraph graph,
@@ -76,7 +79,8 @@ final class HirTensorLifter {
                 List<SegmentStep> steps,
                 List<Integer> liveRootClassIds,
                 Map<String, HirExpr> leaves,
-                Map<ENode, HirExpr.TensorOp> origOps) {
+                Map<ENode, HirExpr.TensorOp> origOps,
+                HirDimBindingTable dimBindings) {
             this.graph = graph;
             this.startIdx = startIdx;
             this.endIdx = endIdx;
@@ -84,6 +88,7 @@ final class HirTensorLifter {
             this.liveRootClassIds = liveRootClassIds;
             this.leaves = leaves;
             this.origOps = origOps;
+            this.dimBindings = dimBindings;
         }
     }
 
@@ -92,25 +97,43 @@ final class HirTensorLifter {
         final int rootId;
         final Map<String, HirExpr> leaves;
         final Map<ENode, HirExpr.TensorOp> origOps;
+        final HirDimBindingTable dimBindings;
 
         LiftedExpr(
                 EGraph graph,
                 int rootId,
                 Map<String, HirExpr> leaves,
-                Map<ENode, HirExpr.TensorOp> origOps) {
+                Map<ENode, HirExpr.TensorOp> origOps,
+                HirDimBindingTable dimBindings) {
             this.graph = graph;
             this.rootId = rootId;
             this.leaves = leaves;
             this.origOps = origOps;
+            this.dimBindings = dimBindings;
         }
     }
+
+    private record LiftCtx(
+            EGraph graph,
+            Map<String, HirExpr> leaves,
+            Map<Integer, String> leafKeys,
+            Map<ENode, HirExpr.TensorOp> origOps,
+            Map<Integer, TensorInfo> varInfos,
+            Map<Integer, Integer> varToClass,
+            Map<Integer, Integer> inlinedUses,
+            int[] nextOpaque,
+            HirDimBindingTable dimBindings) {}
 
     private final HirModule module;
     private final Map<Integer, TensorInfo> paramInfos;
 
     HirTensorLifter(HirModule module, HirFunction fn) {
         this.module = module;
-        this.paramInfos = collectFunctionVarInfos(fn);
+        this.paramInfos = collectFunctionVarInfos(fn, module);
+    }
+
+    boolean isLiftable(HirExpr expr) {
+        return isLiftableExpr(expr, module);
     }
 
     /**
@@ -121,13 +144,21 @@ final class HirTensorLifter {
         Set<Integer> mutated = collectMutatedVars(stmts);
 
         EGraph graph = new EGraph();
-        Map<String, HirExpr> leaves = new LinkedHashMap<>();
-        Map<Integer, String> leafKeys = new HashMap<>();
-        Map<ENode, HirExpr.TensorOp> origOps = new HashMap<>();
+        HirDimBindingTable dimBindings = new HirDimBindingTable(module);
+        graph.setDimConstraints(dimBindings.constraints());
         Map<Integer, TensorInfo> varInfos = new HashMap<>(paramInfos);
-        Map<Integer, Integer> varToClass = new HashMap<>();
-        Map<Integer, Integer> inlinedUses = new HashMap<>();
-        int[] nextOpaque = {0};
+        dimBindings.preScan(stmts, start, varInfos, module);
+        LiftCtx ctx =
+                new LiftCtx(
+                        graph,
+                        new LinkedHashMap<>(),
+                        new HashMap<>(),
+                        new HashMap<>(),
+                        varInfos,
+                        new HashMap<>(),
+                        new HashMap<>(),
+                        new int[] {0},
+                        dimBindings);
 
         List<SegmentStep> rawSteps = new ArrayList<>();
         int idx = start;
@@ -140,16 +171,16 @@ final class HirTensorLifter {
             }
             if (stmt instanceof HirExpr.Def d && d.var() != null && d.value() != null) {
                 int vid = d.var().id();
-                TensorInfo rhsInfo = inferTensorInfo(d.value(), varInfos);
+                TensorInfo rhsInfo = inferTensorInfo(d.value(), ctx.varInfos(), module);
                 if (rhsInfo != null) {
-                    varInfos.put(vid, rhsInfo);
+                    ctx.varInfos().put(vid, rhsInfo);
                 }
                 int uses = totalUses.getOrDefault(vid, 0);
                 boolean inlineable =
                         !mutated.contains(vid)
                                 && !d.var().cell()
                                 && !d.var().isCaptured()
-                                && isLiftableExpr(d.value())
+                                && isLiftableExpr(d.value(), module)
                                 && !isMultiUseHeavyProducer(d.value(), uses);
                 if (inlineable) {
                     // Do not inline MATMUL/MATMUL_ACCUM across intervening defs to preserve
@@ -160,24 +191,15 @@ final class HirTensorLifter {
                         }
                         return null;
                     }
-                    int cid =
-                            liftExpr(
-                                    d.value(),
-                                    graph,
-                                    leaves,
-                                    leafKeys,
-                                    origOps,
-                                    varInfos,
-                                    varToClass,
-                                    inlinedUses,
-                                    nextOpaque);
-                    varToClass.put(vid, cid);
+                    int cid = liftExpr(d.value(), ctx);
+                    ctx.varToClass().put(vid, cid);
                     rawSteps.add(new SegmentStep(StepKind.LIFTED_DEF, idx, stmt, d, cid, false));
                     sawLiftableTensor = true;
                     idx++;
                     continue;
                 }
                 if (isPureNothrowIntervening(d.value())) {
+                    dimBindings.observeLocalDef(vid, d.value(), ctx.varInfos(), module);
                     rawSteps.add(
                             new SegmentStep(StepKind.PRESERVED_OPAQUE_DEF, idx, stmt, d, -1, true));
                     idx++;
@@ -188,33 +210,13 @@ final class HirTensorLifter {
             if (idx == stmts.size() - 1) {
                 if (stmt instanceof HirExpr.Return r
                         && r.value() != null
-                        && isLiftableExpr(r.value())) {
-                    int cid =
-                            liftExpr(
-                                    r.value(),
-                                    graph,
-                                    leaves,
-                                    leafKeys,
-                                    origOps,
-                                    varInfos,
-                                    varToClass,
-                                    inlinedUses,
-                                    nextOpaque);
+                        && isLiftableExpr(r.value(), module)) {
+                    int cid = liftExpr(r.value(), ctx);
                     rawSteps.add(new SegmentStep(StepKind.TAIL_RETURN, idx, stmt, null, cid, true));
                     sawLiftableTensor = true;
                     idx++;
-                } else if (isLiftableExpr(stmt)) {
-                    int cid =
-                            liftExpr(
-                                    stmt,
-                                    graph,
-                                    leaves,
-                                    leafKeys,
-                                    origOps,
-                                    varInfos,
-                                    varToClass,
-                                    inlinedUses,
-                                    nextOpaque);
+                } else if (isLiftableExpr(stmt, module)) {
+                    int cid = liftExpr(stmt, ctx);
                     rawSteps.add(new SegmentStep(StepKind.TAIL_EXPR, idx, stmt, null, cid, true));
                     sawLiftableTensor = true;
                     idx++;
@@ -249,7 +251,7 @@ final class HirTensorLifter {
             if (st.kind() == StepKind.LIFTED_DEF) {
                 int vid = st.defNode().var().id();
                 int total = totalUses.getOrDefault(vid, 0);
-                int inlined = inlinedUses.getOrDefault(vid, 0);
+                int inlined = ctx.inlinedUses().getOrDefault(vid, 0);
                 boolean live = (total == 0) || (inlined < total);
                 if (live) {
                     steps.set(
@@ -276,8 +278,9 @@ final class HirTensorLifter {
                 endIdx,
                 List.copyOf(steps),
                 List.copyOf(liveRootClassIds),
-                leaves,
-                origOps);
+                ctx.leaves(),
+                ctx.origOps(),
+                dimBindings);
     }
 
     /**
@@ -285,150 +288,128 @@ final class HirTensorLifter {
      * HirExpr.TensorOp}.
      */
     LiftedExpr tryLiftExpr(HirExpr expr) {
-        if (expr == null || containsLiterally(expr) || !isLiftableExpr(expr)) {
+        if (expr == null || containsLiterally(expr) || !isLiftableExpr(expr, module)) {
             return null;
         }
         EGraph graph = new EGraph();
-        Map<String, HirExpr> leaves = new LinkedHashMap<>();
-        Map<Integer, String> leafKeys = new HashMap<>();
-        Map<ENode, HirExpr.TensorOp> origOps = new HashMap<>();
+        HirDimBindingTable dimBindings = new HirDimBindingTable(module);
+        graph.setDimConstraints(dimBindings.constraints());
         Map<Integer, TensorInfo> varInfos = new HashMap<>(paramInfos);
-        int rootId =
-                liftExpr(
-                        expr,
+        dimBindings.preScanExpr(expr, varInfos, module);
+        LiftCtx ctx =
+                new LiftCtx(
                         graph,
-                        leaves,
-                        leafKeys,
-                        origOps,
+                        new LinkedHashMap<>(),
+                        new HashMap<>(),
+                        new HashMap<>(),
                         varInfos,
                         Map.of(),
                         new HashMap<>(),
-                        new int[] {0});
-        return new LiftedExpr(graph, rootId, leaves, origOps);
+                        new int[] {0},
+                        dimBindings);
+        int rootId = liftExpr(expr, ctx);
+        return new LiftedExpr(graph, rootId, ctx.leaves(), ctx.origOps(), dimBindings);
     }
 
     // ---------------------------------------------------------------- lifting expressions
 
-    private int liftExpr(
-            HirExpr raw,
-            EGraph graph,
-            Map<String, HirExpr> leaves,
-            Map<Integer, String> leafKeys,
-            Map<ENode, HirExpr.TensorOp> origOps,
-            Map<Integer, TensorInfo> varInfos,
-            Map<Integer, Integer> varToClass,
-            Map<Integer, Integer> inlinedUses,
-            int[] nextOpaque) {
+    private int liftExpr(HirExpr raw, LiftCtx ctx) {
         if (raw instanceof HirExpr.Const c
                 && (c.meta().kind().isNumeric() || c.value() == null)
                 && c.meta().checkedType() == null) {
-            return graph.add(ENode.constVal(c.value(), c.meta().kind()));
+            return ctx.graph().add(ENode.constVal(c.value(), c.meta().kind()));
         }
         if (raw instanceof HirExpr.VarRead vr && vr.meta().checkedType() == null) {
-            Integer existingClass = varToClass.get(vr.var().id());
+            Integer existingClass = ctx.varToClass().get(vr.var().id());
             if (existingClass != null) {
-                inlinedUses.merge(vr.var().id(), 1, Integer::sum);
+                ctx.inlinedUses().merge(vr.var().id(), 1, Integer::sum);
                 return existingClass;
             }
-            String key = leafKeys.computeIfAbsent(vr.var().id(), k -> "v#" + vr.var().id());
-            leaves.putIfAbsent(key, raw);
+            String key = ctx.leafKeys().computeIfAbsent(vr.var().id(), k -> "v#" + vr.var().id());
+            ctx.leaves().putIfAbsent(key, raw);
             boolean varNothrow = !vr.var().mayBeUndefined() || vr.var().definitelyDefined();
-            TensorInfo base = varInfos.get(vr.var().id());
-            TensorInfo ti =
-                    base != null
-                            ? base.withFacts(varNothrow, base.nonEmpty(), base.contiguous())
-                            : TensorInfo.leaf(null, null, varNothrow, false);
-            return graph.add(ENode.opaqueWithLiteral(key, vr.meta().kind(), ti));
+            TensorInfo base = ctx.varInfos().get(vr.var().id());
+            TensorInfo ti;
+            if (base != null) {
+                List<DimExpr> sym = ctx.dimBindings().normalizeLeafShape(base.effectiveSymDims());
+                ctx.dimBindings().observeTensorLeaf(raw, sym, module);
+                boolean ne = base.nonEmpty() || ctx.dimBindings().isShapeNonEmpty(sym);
+                ti = attachSym(base.withFacts(varNothrow, ne, base.contiguous()), sym);
+            } else {
+                ti = TensorInfo.leaf(null, null, varNothrow, false);
+            }
+            return ctx.graph().add(ENode.opaqueWithLiteral(key, vr.meta().kind(), ti));
         }
         if (raw instanceof HirExpr.TensorOp to && to.meta().checkedType() == null) {
-            ENode node =
-                    tryBuildTensorENode(
-                            to,
-                            graph,
-                            leaves,
-                            leafKeys,
-                            origOps,
-                            varInfos,
-                            varToClass,
-                            inlinedUses,
-                            nextOpaque);
+            ENode node = tryBuildTensorENode(to, ctx);
             if (node != null) {
-                origOps.putIfAbsent(node, to);
-                return graph.add(node);
+                ctx.origOps().putIfAbsent(node, to);
+                return ctx.graph().add(node);
             }
         }
         // Opaque fallback leaf
-        String key = "$op#" + (nextOpaque[0]++);
-        leaves.put(key, raw);
-        TensorInfo base = inferTensorInfo(raw, varInfos);
+        String key = "$op#" + (ctx.nextOpaque()[0]++);
+        ctx.leaves().put(key, raw);
+        TensorInfo base = inferTensorInfo(raw, ctx.varInfos(), module);
         boolean opNothrow = HirPurity.isPureNothrowTerminating(raw, module);
         boolean opContig = TensorOptPass.isKnownContiguousProducer(raw);
-        TensorInfo ti =
-                base != null
-                        ? base.withFacts(opNothrow, base.nonEmpty(), opContig || base.contiguous())
-                        : TensorInfo.leaf(null, null, opNothrow, opContig);
-        return graph.add(ENode.opaqueWithLiteral(key, raw.meta().kind(), ti));
+        TensorInfo ti;
+        if (base != null) {
+            List<DimExpr> sym = ctx.dimBindings().normalizeLeafShape(base.effectiveSymDims());
+            ctx.dimBindings().observeTensorLeaf(raw, sym, module);
+            boolean ne = base.nonEmpty() || ctx.dimBindings().isShapeNonEmpty(sym);
+            ti = attachSym(base.withFacts(opNothrow, ne, opContig || base.contiguous()), sym);
+        } else {
+            ti = TensorInfo.leaf(null, null, opNothrow, opContig);
+        }
+        return ctx.graph().add(ENode.opaqueWithLiteral(key, raw.meta().kind(), ti));
     }
 
-    private ENode tryBuildTensorENode(
-            HirExpr.TensorOp to,
-            EGraph graph,
-            Map<String, HirExpr> leaves,
-            Map<Integer, String> leafKeys,
-            Map<ENode, HirExpr.TensorOp> origOps,
-            Map<Integer, TensorInfo> varInfos,
-            Map<Integer, Integer> varToClass,
-            Map<Integer, Integer> inlinedUses,
-            int[] nextOpaque) {
+    private static TensorInfo attachSym(TensorInfo info, List<DimExpr> symDims) {
+        if (symDims != null && TensorSymbolicShape.hasSymbolicAxis(symDims)) {
+            return info.withSymDims(symDims);
+        }
+        return info;
+    }
+
+    private static TensorInfo finalizeInfo(
+            TensorInfo info, List<DimExpr> symDims, HirDimBindingTable db) {
+        TensorInfo out = attachSym(info, symDims);
+        if (!out.nonEmpty() && db.isShapeNonEmpty(symDims)) {
+            out = out.withFacts(out.nothrow(), true, out.contiguous());
+        }
+        return out;
+    }
+
+    private ENode tryBuildTensorENode(HirExpr.TensorOp to, LiftCtx ctx) {
         TensorCallPlan p = to.plan();
         if (p == null) {
             return null;
         }
+        EGraph graph = ctx.graph();
+        HirDimBindingTable db = ctx.dimBindings();
+        List<DimConstraint> constraints = db.constraints();
         String dtype = p.dtypeName();
         List<Integer> dims = extractStaticDims(p.targetShape());
+        List<DimExpr> symDims =
+                db.normalizeShape(p.targetShape(), to.dims(), ctx.varInfos(), module);
+        boolean knownSym = TensorSymbolicShape.hasKnownNonDynDims(symDims);
         switch (p.kind()) {
             case OP_UNARY -> {
                 ENode.Op uop = mapUnaryOp(p.opDetail());
                 if (uop == null || to.target() == null) return null;
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 boolean nt = isClassNothrow(graph, child);
-                return ENode.tensor(uop, TensorInfo.elementwise(dtype, dims, false, nt), child);
+                return ENode.tensor(
+                        uop,
+                        finalizeInfo(TensorInfo.elementwise(dtype, dims, false, nt), symDims, db),
+                        child);
             }
             case OP_BINARY -> {
                 ENode.Op bop = mapBinaryOp(p.opDetail());
                 if (bop == null || to.target() == null || to.args().size() != 1) return null;
-                int l =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
-                int r =
-                        liftExpr(
-                                to.args().get(0),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int l = liftExpr(to.target(), ctx);
+                int r = liftExpr(to.args().get(0), ctx);
                 boolean customBc =
                         !p.scalarOnLeft()
                                 && !p.scalarOnRight()
@@ -442,23 +423,18 @@ final class HirTensorLifter {
                                 && (p.scalarOnLeft()
                                         || p.scalarOnRight()
                                         || "static".equals(p.accumDtypeName())
-                                        || isStaticPositiveShape(dims));
-                return ENode.tensor(bop, TensorInfo.elementwise(dtype, dims, customBc, nt), l, r);
+                                        || knownSym);
+                return ENode.tensor(
+                        bop,
+                        finalizeInfo(
+                                TensorInfo.elementwise(dtype, dims, customBc, nt), symDims, db),
+                        l,
+                        r);
             }
             case OP_REDUCE -> {
                 ENode.Op rop = mapReduceOp(p.opDetail());
                 if (rop == null || to.target() == null) return null;
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 TensorInfo cInfo = firstInfo(graph, child);
                 boolean childNonEmpty = cInfo != null && cInfo.nonEmpty();
                 boolean nt =
@@ -466,8 +442,15 @@ final class HirTensorLifter {
                                 && (childNonEmpty || rop != ENode.Op.TENSOR_RMAX);
                 return ENode.tensor(
                         rop,
-                        TensorInfo.reduction(
-                                dtype, dims, toAxisList(p.resolvedAxes()), p.keepDims(), nt),
+                        finalizeInfo(
+                                TensorInfo.reduction(
+                                        dtype,
+                                        dims,
+                                        toAxisList(p.resolvedAxes()),
+                                        p.keepDims(),
+                                        nt),
+                                symDims,
+                                db),
                         child);
             }
             case VIEW_TRANSPOSE -> {
@@ -476,65 +459,50 @@ final class HirTensorLifter {
                         || p.resolvedAxes().length != 2) {
                     return null;
                 }
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 boolean nt = isClassNothrow(graph, child) && dims != null;
                 return ENode.tensor(
                         ENode.Op.TENSOR_TRANSPOSE,
-                        TensorInfo.view(dtype, dims, toAxisList(p.resolvedAxes()), nt, false, null),
+                        finalizeInfo(
+                                TensorInfo.view(
+                                        dtype, dims, toAxisList(p.resolvedAxes()), nt, false, null),
+                                symDims,
+                                db),
                         child);
             }
             case VIEW_PERMUTE -> {
                 if (to.target() == null || p.resolvedAxes() == null) return null;
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 boolean nt = isClassNothrow(graph, child) && dims != null;
                 return ENode.tensor(
                         ENode.Op.TENSOR_PERMUTE,
-                        TensorInfo.view(dtype, dims, toAxisList(p.resolvedAxes()), nt, false, null),
+                        finalizeInfo(
+                                TensorInfo.view(
+                                        dtype, dims, toAxisList(p.resolvedAxes()), nt, false, null),
+                                symDims,
+                                db),
                         child);
             }
             case VIEW_RESHAPE -> {
-                if (to.target() == null || !isStaticPositiveShape(dims)) return null;
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                if (to.target() == null
+                        || !knownSym
+                        || !TensorOptPass.isPureNothrowDims(to.dims(), module)) {
+                    return null;
+                }
+                int child = liftExpr(to.target(), ctx);
                 TensorInfo cInfo = firstInfo(graph, child);
                 boolean sameSize =
                         cInfo != null
-                                && isStaticPositiveShape(cInfo.dims())
-                                && product(cInfo.dims()) == product(dims);
+                                && TensorSymbolicShape.sameElementCount(
+                                        cInfo.effectiveSymDims(), symDims, constraints);
                 boolean nt = isClassNothrow(graph, child) && sameSize;
                 boolean contig = cInfo != null && cInfo.contiguous();
                 return ENode.tensor(
                         ENode.Op.TENSOR_RESHAPE,
-                        TensorInfo.view(dtype, dims, List.of(), nt, contig, null),
+                        finalizeInfo(
+                                TensorInfo.view(dtype, dims, List.of(), nt, contig, null),
+                                symDims,
+                                db),
                         child);
             }
             case VIEW_UNSQUEEZE -> {
@@ -543,24 +511,22 @@ final class HirTensorLifter {
                         || p.resolvedAxes().length != 1) {
                     return null;
                 }
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 TensorInfo cInfo = firstInfo(graph, child);
                 boolean nt = isClassNothrow(graph, child) && dims != null;
                 boolean contig = cInfo != null && cInfo.contiguous();
                 return ENode.tensor(
                         ENode.Op.TENSOR_UNSQUEEZE,
-                        TensorInfo.view(
-                                dtype, dims, toAxisList(p.resolvedAxes()), nt, contig, null),
+                        finalizeInfo(
+                                TensorInfo.view(
+                                        dtype,
+                                        dims,
+                                        toAxisList(p.resolvedAxes()),
+                                        nt,
+                                        contig,
+                                        null),
+                                symDims,
+                                db),
                         child);
             }
             case VIEW_SQUEEZE -> {
@@ -569,63 +535,63 @@ final class HirTensorLifter {
                         || p.resolvedAxes().length != 1) {
                     return null;
                 }
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 TensorInfo cInfo = firstInfo(graph, child);
                 int ax = p.resolvedAxes()[0];
                 boolean unitAxis =
                         cInfo != null
-                                && cInfo.dims() != null
-                                && ax >= 0
-                                && ax < cInfo.dims().size()
-                                && cInfo.dims().get(ax) == 1;
+                                && ((cInfo.dims() != null
+                                                && ax >= 0
+                                                && ax < cInfo.dims().size()
+                                                && cInfo.dims().get(ax) == 1)
+                                        || (cInfo.effectiveSymDims() != null
+                                                && ax >= 0
+                                                && ax < cInfo.effectiveSymDims().size()
+                                                && DimAlgebra.areEquivalent(
+                                                        cInfo.effectiveSymDims().get(ax),
+                                                        new DimExpr.Const(1),
+                                                        constraints)));
                 boolean nt = isClassNothrow(graph, child) && unitAxis;
                 boolean contig = cInfo != null && cInfo.contiguous();
                 return ENode.tensor(
                         ENode.Op.TENSOR_SQUEEZE,
-                        TensorInfo.view(
-                                dtype, dims, toAxisList(p.resolvedAxes()), nt, contig, null),
+                        finalizeInfo(
+                                TensorInfo.view(
+                                        dtype,
+                                        dims,
+                                        toAxisList(p.resolvedAxes()),
+                                        nt,
+                                        contig,
+                                        null),
+                                symDims,
+                                db),
                         child);
             }
             case VIEW_BROADCAST -> {
-                boolean staticPos = isStaticPositiveShape(dims);
+                boolean knownSymBc = knownSym && TensorOptPass.isPureNothrowDims(to.dims(), module);
                 boolean staticSym =
-                        !staticPos
+                        !knownSymBc
                                 && dims != null
                                 && "static".equals(p.accumDtypeName())
-                                && allSimplePureShapeArgs(to.dims());
-                if (to.target() == null || (!staticPos && !staticSym)) return null;
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                                && TensorOptPass.isPureNothrowDims(to.dims(), module);
+                if (to.target() == null || (!knownSymBc && !staticSym)) return null;
+                int child = liftExpr(to.target(), ctx);
                 TensorInfo cInfo = firstInfo(graph, child);
                 boolean compat =
-                        staticSym
-                                || (cInfo != null
-                                        && isStaticPositiveShape(cInfo.dims())
-                                        && isBroadcastCompatible(cInfo.dims(), dims));
+                        (knownSymBc
+                                        && cInfo != null
+                                        && TensorSymbolicShape.isBroadcastCompatible(
+                                                cInfo.effectiveSymDims(), symDims, constraints))
+                                || staticSym
+                                || "static".equals(p.accumDtypeName());
                 boolean nt = isClassNothrow(graph, child) && compat;
-                Object extra = staticSym ? ("sym:" + (nextOpaque[0]++)) : null;
+                Object extra = staticSym ? ("sym:" + (ctx.nextOpaque()[0]++)) : null;
                 return ENode.tensor(
                         ENode.Op.TENSOR_BROADCAST,
-                        TensorInfo.view(dtype, dims, List.of(), nt, false, extra),
+                        finalizeInfo(
+                                TensorInfo.view(dtype, dims, List.of(), nt, false, extra),
+                                symDims,
+                                db),
                         child);
             }
             case VIEW_FLATTEN -> {
@@ -634,43 +600,34 @@ final class HirTensorLifter {
                         || p.resolvedAxes().length != 2) {
                     return null;
                 }
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 TensorInfo cInfo = firstInfo(graph, child);
                 boolean nt = isClassNothrow(graph, child) && dims != null;
                 boolean contig = cInfo != null && cInfo.contiguous();
                 return ENode.tensor(
                         ENode.Op.TENSOR_FLATTEN,
-                        TensorInfo.view(
-                                dtype, dims, toAxisList(p.resolvedAxes()), nt, contig, null),
+                        finalizeInfo(
+                                TensorInfo.view(
+                                        dtype,
+                                        dims,
+                                        toAxisList(p.resolvedAxes()),
+                                        nt,
+                                        contig,
+                                        null),
+                                symDims,
+                                db),
                         child);
             }
             case OP_CONTIGUOUS -> {
                 if (to.target() == null) return null;
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 boolean nt = isClassNothrow(graph, child);
                 return ENode.tensor(
                         ENode.Op.TENSOR_CONTIGUOUS,
-                        TensorInfo.view(dtype, dims, List.of(), nt, true, null),
+                        finalizeInfo(
+                                TensorInfo.view(dtype, dims, List.of(), nt, true, null),
+                                symDims,
+                                db),
                         child);
             }
             case VIEW_SLICE -> {
@@ -684,54 +641,69 @@ final class HirTensorLifter {
                 Integer e = constInt(to.args().get(2));
                 Integer st =
                         to.args().size() >= 4 ? constInt(to.args().get(3)) : Integer.valueOf(1);
-                if (s == null || e == null || st == null || st <= 0) {
+                if (s == null || st == null || st <= 0) {
                     return null;
                 }
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 TensorInfo cInfo = firstInfo(graph, child);
                 int ax = p.resolvedAxes()[0];
+                if (e != null) {
+                    boolean inBounds =
+                            cInfo != null
+                                    && cInfo.dims() != null
+                                    && ax >= 0
+                                    && ax < cInfo.dims().size()
+                                    && cInfo.dims().get(ax) >= 0
+                                    && s >= 0
+                                    && e >= s
+                                    && e <= cInfo.dims().get(ax);
+                    boolean nt = isClassNothrow(graph, child) && inBounds;
+                    return ENode.tensor(
+                            ENode.Op.TENSOR_SLICE,
+                            finalizeInfo(
+                                    TensorInfo.view(
+                                            dtype, dims, List.of(ax), nt, false, List.of(s, e, st)),
+                                    symDims,
+                                    db),
+                            child);
+                }
+                // BIP087: symbolic full-axis slice `slice(ax, 0, D, 1)` where D is a known DimExpr.
+                if (s != 0 || st != 1) {
+                    return null;
+                }
+                DimExpr endDim =
+                        db.inferDimFromRuntimeExpr(to.args().get(2), ctx.varInfos(), module);
+                if (endDim == null || endDim.hasDyn()) {
+                    return null;
+                }
+                db.observeRuntimeDim(endDim, to.args().get(2), module, ctx.varInfos());
+                List<DimExpr> cSym = cInfo != null ? cInfo.effectiveSymDims() : null;
                 boolean inBounds =
-                        cInfo != null
-                                && cInfo.dims() != null
+                        cSym != null
                                 && ax >= 0
-                                && ax < cInfo.dims().size()
-                                && cInfo.dims().get(ax) >= 0
-                                && s >= 0
-                                && e >= s
-                                && e <= cInfo.dims().get(ax);
+                                && ax < cSym.size()
+                                && DimAlgebra.areEquivalent(endDim, cSym.get(ax), constraints);
                 boolean nt = isClassNothrow(graph, child) && inBounds;
                 return ENode.tensor(
                         ENode.Op.TENSOR_SLICE,
-                        TensorInfo.view(dtype, dims, List.of(ax), nt, false, List.of(s, e, st)),
+                        finalizeInfo(
+                                TensorInfo.view(
+                                        dtype, dims, List.of(ax), nt, false, List.of(0, endDim, 1)),
+                                symDims,
+                                db),
                         child);
             }
             case OP_CAST -> {
                 if (to.target() == null) return null;
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 boolean nt = isClassNothrow(graph, child);
                 return ENode.tensor(
                         ENode.Op.TENSOR_CAST,
-                        TensorInfo.elementwise(dtype, dims, false, nt).withExtra(p.opDetail()),
+                        finalizeInfo(
+                                TensorInfo.elementwise(dtype, dims, false, nt)
+                                        .withExtra(p.opDetail()),
+                                symDims,
+                                db),
                         child);
             }
             case OP_CLAMP -> {
@@ -739,55 +711,35 @@ final class HirTensorLifter {
                 Double lo = constDouble(to.args().get(0));
                 Double hi = constDouble(to.args().get(1));
                 if (lo == null || hi == null) return null;
-                int child =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int child = liftExpr(to.target(), ctx);
                 boolean nt = isClassNothrow(graph, child) && lo <= hi;
                 return ENode.tensor(
                         ENode.Op.TENSOR_CLAMP,
-                        TensorInfo.elementwise(dtype, dims, false, nt).withExtra(List.of(lo, hi)),
+                        finalizeInfo(
+                                TensorInfo.elementwise(dtype, dims, false, nt)
+                                        .withExtra(List.of(lo, hi)),
+                                symDims,
+                                db),
                         child);
             }
             case OP_DOT -> {
                 if (to.target() == null || to.args().size() != 1) return null;
-                int l =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
-                int r =
-                        liftExpr(
-                                to.args().get(0),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int l = liftExpr(to.target(), ctx);
+                int r = liftExpr(to.args().get(0), ctx);
                 TensorInfo li = firstInfo(graph, l);
                 TensorInfo ri = firstInfo(graph, r);
                 boolean compat =
                         li != null
                                 && ri != null
-                                && isStaticPositiveShape(li.dims())
-                                && li.dims().size() == 1
-                                && li.dims().equals(ri.dims());
+                                && ((isStaticPositiveShape(li.dims())
+                                                && li.dims().size() == 1
+                                                && li.dims().equals(ri.dims()))
+                                        || (li.effectiveSymDims() != null
+                                                && li.effectiveSymDims().size() == 1
+                                                && TensorSymbolicShape.sameShape(
+                                                        li.effectiveSymDims(),
+                                                        ri.effectiveSymDims(),
+                                                        constraints)));
                 boolean nt = isClassNothrow(graph, l) && isClassNothrow(graph, r) && compat;
                 return ENode.tensor(
                         ENode.Op.TENSOR_DOT,
@@ -805,69 +757,30 @@ final class HirTensorLifter {
                 }
                 if (tArgs.isEmpty() || tArgs.size() > 2) return null;
                 int[] kids = new int[tArgs.size()];
-                boolean nt = isStaticPositiveShape(dims);
+                boolean nt = knownSym;
                 for (int i = 0; i < tArgs.size(); i++) {
-                    kids[i] =
-                            liftExpr(
-                                    tArgs.get(i),
-                                    graph,
-                                    leaves,
-                                    leafKeys,
-                                    origOps,
-                                    varInfos,
-                                    varToClass,
-                                    inlinedUses,
-                                    nextOpaque);
+                    kids[i] = liftExpr(tArgs.get(i), ctx);
                     nt &= isClassNothrow(graph, kids[i]);
                 }
                 return ENode.tensor(
                         ENode.Op.TENSOR_EINSUM,
-                        TensorInfo.factory(dtype, dims, nt, p.opDetail()),
+                        finalizeInfo(
+                                TensorInfo.factory(dtype, dims, nt, p.opDetail()), symDims, db),
                         kids);
             }
             case FACTORY_WHERE -> {
                 if (to.args().size() != 3) return null;
-                int c =
-                        liftExpr(
-                                to.args().get(0),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
-                int a =
-                        liftExpr(
-                                to.args().get(1),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
-                int b =
-                        liftExpr(
-                                to.args().get(2),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
+                int c = liftExpr(to.args().get(0), ctx);
+                int a = liftExpr(to.args().get(1), ctx);
+                int b = liftExpr(to.args().get(2), ctx);
                 boolean nt =
                         isClassNothrow(graph, c)
                                 && isClassNothrow(graph, a)
                                 && isClassNothrow(graph, b)
-                                && isStaticPositiveShape(dims);
+                                && knownSym;
                 return ENode.tensor(
                         ENode.Op.TENSOR_WHERE,
-                        TensorInfo.elementwise(dtype, dims, false, nt),
+                        finalizeInfo(TensorInfo.elementwise(dtype, dims, false, nt), symDims, db),
                         c,
                         a,
                         b);
@@ -880,68 +793,45 @@ final class HirTensorLifter {
                 }
                 int nT = to.args().size() - 1;
                 int[] kids = new int[nT];
-                boolean nt = isStaticPositiveShape(dims);
+                boolean nt = knownSym;
                 for (int i = 0; i < nT; i++) {
-                    kids[i] =
-                            liftExpr(
-                                    to.args().get(i + 1),
-                                    graph,
-                                    leaves,
-                                    leafKeys,
-                                    origOps,
-                                    varInfos,
-                                    varToClass,
-                                    inlinedUses,
-                                    nextOpaque);
+                    kids[i] = liftExpr(to.args().get(i + 1), ctx);
                     nt &= isClassNothrow(graph, kids[i]);
                 }
                 return ENode.tensor(
                         ENode.Op.TENSOR_CONCAT,
-                        TensorInfo.view(dtype, dims, List.of(p.resolvedAxes()[0]), nt, true, null),
+                        finalizeInfo(
+                                TensorInfo.view(
+                                        dtype, dims, List.of(p.resolvedAxes()[0]), nt, true, null),
+                                symDims,
+                                db),
                         kids);
             }
             case FACTORY_ZEROS, FACTORY_ONES, FACTORY_FULL -> {
-                if (!isStaticPositiveShape(dims)) return null;
+                if (!knownSym || !TensorOptPass.isPureNothrowDims(to.dims(), module)) return null;
                 Object fill = extractConstFill(p.kind(), dtype, to.args());
                 if (fill == null) return null;
                 return ENode.tensor(
-                        ENode.Op.TENSOR_FULL, TensorInfo.factory(dtype, dims, true, fill));
+                        ENode.Op.TENSOR_FULL,
+                        finalizeInfo(TensorInfo.factory(dtype, dims, true, fill), symDims, db));
             }
             case FACTORY_EYE -> {
-                if (!isStaticPositiveShape(dims)
-                        || dims.size() != 2
-                        || !dims.get(0).equals(dims.get(1))) {
+                if (!knownSym
+                        || symDims.size() != 2
+                        || !DimAlgebra.areEquivalent(symDims.get(0), symDims.get(1), constraints)
+                        || !TensorOptPass.isPureNothrowDims(to.dims(), module)) {
                     return null;
                 }
                 return ENode.tensor(
-                        ENode.Op.TENSOR_EYE, TensorInfo.factory(dtype, dims, true, null));
+                        ENode.Op.TENSOR_EYE,
+                        finalizeInfo(TensorInfo.factory(dtype, dims, true, null), symDims, db));
             }
             case OP_MATMUL, OP_MATMUL_ACCUM -> {
                 if (to.target() == null || to.args().size() != 1) return null;
-                int lhs =
-                        liftExpr(
-                                to.target(),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
-                int rhs =
-                        liftExpr(
-                                to.args().get(0),
-                                graph,
-                                leaves,
-                                leafKeys,
-                                origOps,
-                                varInfos,
-                                varToClass,
-                                inlinedUses,
-                                nextOpaque);
-                TensorInfo lhsInfo = inferTensorInfo(to.target(), varInfos);
-                TensorInfo rhsInfo = inferTensorInfo(to.args().get(0), varInfos);
+                int lhs = liftExpr(to.target(), ctx);
+                int rhs = liftExpr(to.args().get(0), ctx);
+                TensorInfo lhsInfo = firstInfo(graph, lhs);
+                TensorInfo rhsInfo = firstInfo(graph, rhs);
                 int contractedDim =
                         (lhsInfo != null
                                         && lhsInfo.dims() != null
@@ -956,11 +846,29 @@ final class HirTensorLifter {
                                 && rhsInfo.dims().size() >= 2
                                 && rhsInfo.dims().get(rhsInfo.dims().size() - 2) == contractedDim
                                 && isStaticPositiveShape(dims);
+                boolean symCompat = false;
+                if (!staticCompat && knownSym && lhsInfo != null && rhsInfo != null) {
+                    List<DimExpr> lSym = lhsInfo.effectiveSymDims();
+                    List<DimExpr> rSym = rhsInfo.effectiveSymDims();
+                    if (lSym != null && rSym != null && lSym.size() >= 2 && rSym.size() >= 2) {
+                        symCompat =
+                                DimAlgebra.areEquivalent(
+                                        lSym.get(lSym.size() - 1),
+                                        rSym.get(rSym.size() - 2),
+                                        constraints);
+                    }
+                }
                 boolean nt =
-                        isClassNothrow(graph, lhs) && isClassNothrow(graph, rhs) && staticCompat;
+                        isClassNothrow(graph, lhs)
+                                && isClassNothrow(graph, rhs)
+                                && (staticCompat || symCompat);
                 return ENode.tensor(
                         ENode.Op.TENSOR_MATMUL,
-                        TensorInfo.matmul(dtype, dims, p.accumDtypeName(), contractedDim, nt),
+                        finalizeInfo(
+                                TensorInfo.matmul(
+                                        dtype, dims, p.accumDtypeName(), contractedDim, nt),
+                                symDims,
+                                db),
                         lhs,
                         rhs);
             }
@@ -972,7 +880,7 @@ final class HirTensorLifter {
 
     // ---------------------------------------------------------------- predicates & info inference
 
-    static boolean isLiftableExpr(HirExpr e) {
+    static boolean isLiftableExpr(HirExpr e, HirModule module) {
         if (!(e instanceof HirExpr.TensorOp to)
                 || to.plan() == null
                 || e.meta().checkedType() != null) {
@@ -985,15 +893,20 @@ final class HirTensorLifter {
             case OP_REDUCE -> mapReduceOp(p.opDetail()) != null;
             case VIEW_TRANSPOSE -> p.resolvedAxes() != null && p.resolvedAxes().length == 2;
             case VIEW_PERMUTE -> p.resolvedAxes() != null;
-            case VIEW_RESHAPE -> isStaticPositiveShape(extractStaticDims(p.targetShape()));
+            case VIEW_RESHAPE ->
+                    TensorSymbolicShape.hasKnownNonDynDims(
+                                    TensorSymbolicShape.fromShape(p.targetShape()))
+                            && TensorOptPass.isPureNothrowDims(to.dims(), module);
             case VIEW_UNSQUEEZE, VIEW_SQUEEZE ->
                     p.resolvedAxes() != null && p.resolvedAxes().length == 1;
             case VIEW_BROADCAST -> {
                 List<Integer> d = extractStaticDims(p.targetShape());
-                yield isStaticPositiveShape(d)
+                yield (TensorSymbolicShape.hasKnownNonDynDims(
+                                        TensorSymbolicShape.fromShape(p.targetShape()))
+                                && TensorOptPass.isPureNothrowDims(to.dims(), module))
                         || (d != null
                                 && "static".equals(p.accumDtypeName())
-                                && allSimplePureShapeArgs(to.dims()));
+                                && TensorOptPass.isPureNothrowDims(to.dims(), module));
             }
             case VIEW_FLATTEN -> p.resolvedAxes() != null && p.resolvedAxes().length == 2;
             case OP_CONTIGUOUS -> true;
@@ -1002,7 +915,13 @@ final class HirTensorLifter {
                             && p.resolvedAxes().length == 1
                             && to.args().size() >= 3
                             && constInt(to.args().get(1)) != null
-                            && constInt(to.args().get(2)) != null
+                            && (constInt(to.args().get(2)) != null
+                                    || (Integer.valueOf(0).equals(constInt(to.args().get(1)))
+                                            && (to.args().size() < 4
+                                                    || Integer.valueOf(1)
+                                                            .equals(constInt(to.args().get(3))))
+                                            && TensorOptPass.isPureNothrowDims(
+                                                    List.of(to.args().get(2)), module)))
                             && (to.args().size() < 4 || constInt(to.args().get(3)) != null);
             case OP_CAST -> true;
             case OP_CLAMP ->
@@ -1017,11 +936,15 @@ final class HirTensorLifter {
                             && p.resolvedAxes().length == 1
                             && to.args().size() >= 3;
             case FACTORY_ZEROS, FACTORY_ONES, FACTORY_FULL ->
-                    isStaticPositiveShape(extractStaticDims(p.targetShape()))
+                    TensorSymbolicShape.hasKnownNonDynDims(
+                                    TensorSymbolicShape.fromShape(p.targetShape()))
+                            && TensorOptPass.isPureNothrowDims(to.dims(), module)
                             && extractConstFill(p.kind(), p.dtypeName(), to.args()) != null;
             case FACTORY_EYE -> {
-                List<Integer> d = extractStaticDims(p.targetShape());
-                yield isStaticPositiveShape(d) && d.size() == 2 && d.get(0).equals(d.get(1));
+                List<DimExpr> sym = TensorSymbolicShape.fromShape(p.targetShape());
+                yield TensorSymbolicShape.hasKnownNonDynDims(sym)
+                        && sym.size() == 2
+                        && TensorOptPass.isPureNothrowDims(to.dims(), module);
             }
             case OP_MATMUL, OP_MATMUL_ACCUM -> true;
             default -> false;
@@ -1091,27 +1014,5 @@ final class HirTensorLifter {
 
     private boolean isPureNothrowIntervening(HirExpr expr) {
         return HirTensorInfoInference.isPureNothrowTensorExpr(expr, module);
-    }
-
-    private static boolean allSimplePureShapeArgs(List<HirExpr> args) {
-        if (args == null) {
-            return true;
-        }
-        for (HirExpr a : args) {
-            if (!isSimplePureShapeArg(a)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean isSimplePureShapeArg(HirExpr expr) {
-        if (HirPurity.isPureNothrowTerminating(expr, null)) {
-            return true;
-        }
-        return expr instanceof HirExpr.TensorOp to
-                && to.plan() != null
-                && to.plan().kind() == OpKind.META_DIM
-                && isSimplePureShapeArg(to.target());
     }
 }
