@@ -1,5 +1,61 @@
-const PRESETS = {
-  doom: `def doom = import("doom.ba")
+const DEFAULT_EXAMPLE_PATH = 'examples/weekend_cover.ba';
+
+const EXAMPLE_LIST = [
+  {
+    path: 'examples/weekend_cover.ba',
+    category: 'Raytracer',
+    title: 'Weekend Cover',
+    sceneFile: 'weekend_cover.ba',
+    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
+  },
+  {
+    path: 'examples/three_spheres.ba',
+    category: 'Raytracer',
+    title: 'Three Spheres',
+    sceneFile: 'three_spheres.ba',
+    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
+  },
+  {
+    path: 'examples/triceratops.ba',
+    category: 'Raytracer',
+    title: 'Baby Triceratops',
+    sceneFile: 'triceratops.ba',
+    call: 'rt.render(build(imageWidth: 240, samplesPerPixel: 16))',
+  },
+  {
+    path: 'examples/cornell_box.ba',
+    category: 'Raytracer',
+    title: 'Cornell Box',
+    sceneFile: 'cornell_box.ba',
+    call: 'rt.render(build(imageWidth: 200, samplesPerPixel: 64))',
+  },
+  {
+    path: 'examples/sdf_cube.ba',
+    category: 'Raytracer',
+    title: 'Sculpted SDF Cube',
+    sceneFile: 'sdf_cube.ba',
+    call: 'rt.render(build(imageWidth: 240, samplesPerPixel: 32))',
+  },
+  {
+    path: 'examples/sdf_sculpture.ba',
+    category: 'Raytracer',
+    title: 'SDF Sculpture',
+    sceneFile: 'sdf_sculpture.ba',
+    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
+  },
+  {
+    path: 'examples/fractal_terrain.ba',
+    category: 'Raytracer',
+    title: 'Fractal Terrain (Tail Recursion)',
+    sceneFile: 'fractal_terrain.ba',
+    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 48))',
+  },
+  {
+    path: 'examples/doom_launcher.ba',
+    category: 'Doom',
+    title: 'Doom (Freedoom Phase 1 — WasmGC)',
+    isDoom: true,
+    source: `def doom = import("doom.ba")
 
 # Interpreted Babble launcher -> runs compiled doom.wasm at 35 Hz!
 # Edit mission (1..9), skill, resolution (320x200 or 640x400), or flags and press Run.
@@ -17,8 +73,14 @@ doom.launch(
     allWeapons: false,
     noMonsters: false,
     mouseSensitivity: 1.0
-)`,
-  hello: `def Point = record (x: int, y: int) (
+)
+`,
+  },
+  {
+    path: 'examples/hello.ba',
+    category: 'Language Tour',
+    title: 'Records, Match & Tail Recursion',
+    source: `def Point = record (x: int, y: int) (
     def norm2 = fn (): int -> (this.x * this.x + this.y * this.y)
 )
 
@@ -35,8 +97,14 @@ println("Point=", p)
 println("norm2=", p.norm2())
 println("match=", tag)
 println("sumTail(100)=", sumTail(100, 0))
-p.norm2() + sumTail(10, 0)`,
-  bitwise: `def makeAdder = fn (base: int): fn (int): int -> (
+p.norm2() + sumTail(10, 0)
+`,
+  },
+  {
+    path: 'examples/bitwise.ba',
+    category: 'Language Tour',
+    title: 'Bitwise & Closures (BIP051)',
+    source: `def makeAdder = fn (base: int): fn (int): int -> (
     fn (x: int): int -> (base + x)
 )
 def add10 = makeAdder(10)
@@ -44,8 +112,14 @@ def mask = ((0xF0 & 0x3C) | 0x05) ^ 0x01
 println("add10(32)=", add10(32))
 println("mask=", mask)
 println("shifted=", mask << 2)
-add10(mask)`,
-  exceptions: `def log = list of string ()
+add10(mask)
+`,
+  },
+  {
+    path: 'examples/exceptions.ba',
+    category: 'Language Tour',
+    title: 'Try / Catch / Finally (BIP028)',
+    source: `def log = list of string ()
 try (
     log.add("try")
     throw exception("handled in Wasm!")
@@ -55,41 +129,27 @@ try (
     log.add("finally")
 )
 println(log)
-log.size()`,
-};
+log.size()
+`,
+  },
+];
 
-// Raytracer presets: shared scene modules from examples/raytracer/scenes/, fetched on demand
-// with an interactive `rt.render(build(...))` entry call appended for the playground editor.
-const SCENE_PRESETS = {
-  weekend_cover: {
-    file: 'weekend_cover.ba',
-    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
-  },
-  three_spheres: {
-    file: 'three_spheres.ba',
-    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
-  },
-  triceratops: {
-    file: 'triceratops.ba',
-    call: 'rt.render(build(imageWidth: 240, samplesPerPixel: 16))',
-  },
-  cornell_box: {
-    file: 'cornell_box.ba',
-    call: 'rt.render(build(imageWidth: 200, samplesPerPixel: 64))',
-  },
-  sdf_cube: {
-    file: 'sdf_cube.ba',
-    call: 'rt.render(build(imageWidth: 240, samplesPerPixel: 32))',
-  },
-  sdf_sculpture: {
-    file: 'sdf_sculpture.ba',
-    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 64))',
-  },
-  fractal_terrain: {
-    file: 'fractal_terrain.ba',
-    call: 'rt.render(build(imageWidth: 320, samplesPerPixel: 48))',
-  },
-};
+const EXAMPLES_BY_PATH = new Map(EXAMPLE_LIST.map((ex) => [ex.path, ex]));
+const RESERVED_SYSTEM_PATHS = new Set(['raytracer.ba', 'doom.ba']);
+
+const WORKSPACE_DB_NAME = 'babble-playground-workspace-v1';
+const WORKSPACE_DB_STORE = 'files';
+const ACTIVE_PATH_STORAGE_KEY = 'babble-playground-active-path';
+const NAV_COLLAPSED_STORAGE_KEY = 'babble-playground-nav-collapsed';
+const COL_WEIGHTS_STORAGE_KEY = 'babble-playground-col-weights';
+const ROW_WEIGHTS_STORAGE_KEY = 'babble-playground-row-weights';
+
+const MIN_LEFT_COL_PX = 140;
+const MIN_MID_COL_PX = 220;
+const MIN_RIGHT_COL_PX = 240;
+const MIN_CONSOLE_ROW_PX = 80;
+const MIN_SCREEN_ROW_PX = 120;
+const KEYBOARD_RESIZE_STEP_PX = 24;
 
 const DOOM_DB_NAME = 'babble-doom-wads-v1';
 const DOOM_DB_STORE = 'wads';
@@ -128,53 +188,55 @@ const DOOM_KEY_MAP = {
   Digit7: 27,
 };
 
-async function fetchSceneSource(presetDef) {
-  const candidates = [
-    './scenes/' + presetDef.file,
-    './target/scenes/' + presetDef.file,
-    '../raytracer/scenes/' + presetDef.file,
-  ];
-  let lastErr = null;
-  for (const url of candidates) {
-    try {
-      const resp = await fetch(url);
-      if (!resp.ok) {
-        lastErr = new Error('HTTP ' + resp.status + ' fetching ' + url);
-        continue;
-      }
-      const text = (await resp.text()).trimEnd();
-      return (
-        text +
-        '\n\n# Render in raytracer.wasm (drag the image to orbit, double-click to reset)\n' +
-        presetDef.call +
-        '\n'
-      );
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-  throw lastErr;
-}
-
-// Modules the guest can import, fetched at start-up (imports run synchronously inside Wasm).
+// Modules the guest can import at /workspace root, fetched at start-up.
 const GUEST_MODULES = {
   'raytracer.ba': './guest/raytracer.ba',
   'doom.ba': './guest/doom.ba',
 };
 
-const editor = document.getElementById('editor');
-const output = document.getElementById('output');
+const activeFilePathEl = document.getElementById('activeFilePath');
 const status = document.getElementById('status');
+const workspaceGrid = document.getElementById('workspaceGrid');
+const navPanel = document.getElementById('navPanel');
+const navContent = document.getElementById('navContent');
+const navRail = document.getElementById('navRail');
+const middleCol = document.getElementById('middleCol');
+const rightCol = document.getElementById('rightCol');
+const consolePanel = document.getElementById('consolePanel');
+const splitterLeft = document.getElementById('splitterLeft');
+const splitterRight = document.getElementById('splitterRight');
+const splitterConsole = document.getElementById('splitterConsole');
+const newFileBtn = document.getElementById('newFileBtn');
+const collapseNavBtn = document.getElementById('collapseNavBtn');
+const expandNavBtn = document.getElementById('expandNavBtn');
+const fileForm = document.getElementById('fileForm');
+const fileNameInput = document.getElementById('fileNameInput');
+const fileFormOkBtn = document.getElementById('fileFormOkBtn');
+const fileFormCancelBtn = document.getElementById('fileFormCancelBtn');
+const fileFormError = document.getElementById('fileFormError');
+const userFilesList = document.getElementById('userFilesList');
+const examplesToggleBtn = document.getElementById('examplesToggleBtn');
+const examplesList = document.getElementById('examplesList');
 const runBtn = document.getElementById('runBtn');
 const stopBtn = document.getElementById('stopBtn');
 const formatBtn = document.getElementById('formatBtn');
+const resetBtn = document.getElementById('resetBtn');
 const wadBtn = document.getElementById('wadBtn');
 const wadFile = document.getElementById('wadFile');
-const preset = document.getElementById('preset');
+const editor = document.getElementById('editor');
+const clearOutputBtn = document.getElementById('clearOutputBtn');
+const output = document.getElementById('output');
+const screenPanel = document.getElementById('screenPanel');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
+const confirmModal = document.getElementById('confirmModal');
+const confirmTitle = document.getElementById('confirmTitle');
+const confirmMessage = document.getElementById('confirmMessage');
+const confirmOkBtn = document.getElementById('confirmOkBtn');
+const confirmCancelBtn = document.getElementById('confirmCancelBtn');
 
 const WHEEL_SETTLE_MS = 150;
+const SAVE_DEBOUNCE_MS = 220;
 
 const state = {
   mjsUrl: null,
@@ -192,6 +254,18 @@ const state = {
   doomActiveVoices: 0,
   doomSfxBuffers: new Map(),
   guestModules: {},
+  pristineExamples: new Map(),
+  workspaceFiles: new Map(),
+  activePath: DEFAULT_EXAMPLE_PATH,
+  navCollapsed: false,
+  colWeights: [1, 2, 3],
+  rowWeights: [1, 1.35],
+  splitterDrag: null,
+  examplesExpanded: true,
+  fileFormMode: null, // null | { kind: 'create' } | { kind: 'rename', oldPath: string }
+  confirmAction: null,
+  saveTimer: null,
+  pendingSavePath: null,
   imageData: null,
   worker: null,
   // Camera view adjustments applied on top of the scene's camera.
@@ -202,22 +276,169 @@ const state = {
   pendingPanY: 0,
   hasPanned: false,
   pendingReset: false,
-  canOrbit: false, // the last run rendered, so its world can be traced again
-  drag: null, // { mode, x, y, lastX, lastY, yaw, pitch } while dragging
-  lastMode: 'orbit', // 'orbit' | 'pan' | 'zoom'
-  orbitBusy: false, // a view render is running in the worker
-  orbitPending: false, // a full-quality render is owed once the previews stop
-  sentViewKey: '', // the view key of the last request
+  canOrbit: false,
+  drag: null,
+  lastMode: 'orbit',
+  orbitBusy: false,
+  orbitPending: false,
+  sentViewKey: '',
   wheelTimer: null,
   runSeq: 0,
   activeRunId: 0,
   cmEditor: null,
 };
 
-function setEditorValue(text) {
+function storageGet(key) {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key, val) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(key, val);
+  } catch {
+    // Ignore quota or disabled storage errors
+  }
+}
+
+function clearChildren(el) {
+  if (!el) return;
+  if (typeof el.replaceChildren === 'function') {
+    el.replaceChildren();
+  } else {
+    el.textContent = '';
+  }
+}
+
+function setCssVar(el, prop, value) {
+  if (!el || !el.style) return;
+  if (typeof el.style.setProperty === 'function') {
+    el.style.setProperty(prop, value);
+  } else {
+    el.style[prop] = value;
+  }
+}
+
+function measureRect(el, fallbackW, fallbackH) {
+  if (el && typeof el.getBoundingClientRect === 'function') {
+    return el.getBoundingClientRect();
+  }
+  return { width: fallbackW, height: fallbackH };
+}
+
+function setBodyResizeClass(cls, active) {
+  if (!document.body || !document.body.classList) return;
+  if (active) {
+    document.body.classList.add(cls);
+  } else {
+    document.body.classList.remove(cls);
+  }
+}
+
+function applyColWeights(w0, w1, w2, persist = true) {
+  state.colWeights = [w0, w1, w2];
+  setCssVar(workspaceGrid, '--col-left', w0.toFixed(4) + 'fr');
+  setCssVar(workspaceGrid, '--col-mid', w1.toFixed(4) + 'fr');
+  setCssVar(workspaceGrid, '--col-right', w2.toFixed(4) + 'fr');
+  if (persist) {
+    storageSet(COL_WEIGHTS_STORAGE_KEY, JSON.stringify(state.colWeights));
+  }
+}
+
+function applyRowWeights(rConsole, rScreen, persist = true) {
+  state.rowWeights = [rConsole, rScreen];
+  setCssVar(rightCol, '--row-console', rConsole.toFixed(4));
+  setCssVar(rightCol, '--row-screen', rScreen.toFixed(4));
+  if (persist) {
+    storageSet(ROW_WEIGHTS_STORAGE_KEY, JSON.stringify(state.rowWeights));
+  }
+}
+
+function restoreSavedLayoutWeights() {
+  const rawCols = storageGet(COL_WEIGHTS_STORAGE_KEY);
+  if (rawCols) {
+    try {
+      const arr = JSON.parse(rawCols);
+      if (
+        Array.isArray(arr) &&
+        arr.length === 3 &&
+        arr.every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0.1)
+      ) {
+        applyColWeights(arr[0], arr[1], arr[2], false);
+      }
+    } catch {
+      // Ignore malformed stored weights
+    }
+  }
+  const rawRows = storageGet(ROW_WEIGHTS_STORAGE_KEY);
+  if (rawRows) {
+    try {
+      const arr = JSON.parse(rawRows);
+      if (
+        Array.isArray(arr) &&
+        arr.length === 2 &&
+        arr.every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0.1)
+      ) {
+        applyRowWeights(arr[0], arr[1], false);
+      }
+    } catch {
+      // Ignore malformed stored weights
+    }
+  }
+}
+
+function setScreenVisible(visible) {
+  canvas.hidden = !visible;
+  if (screenPanel) {
+    screenPanel.hidden = !visible;
+  }
+  if (splitterConsole) {
+    splitterConsole.hidden = !visible;
+  }
+}
+
+function isBuiltInExample(relPath) {
+  return EXAMPLES_BY_PATH.has(relPath);
+}
+
+function isExampleModified(relPath) {
+  if (!EXAMPLES_BY_PATH.has(relPath)) return false;
+  if (!state.pristineExamples.has(relPath) || !state.workspaceFiles.has(relPath)) return false;
+  return state.workspaceFiles.get(relPath) !== state.pristineExamples.get(relPath);
+}
+
+function isDoomSelected() {
+  const ex = EXAMPLES_BY_PATH.get(state.activePath);
+  return Boolean(ex && ex.isDoom);
+}
+
+function updateActivePathUi() {
+  const modified = isExampleModified(state.activePath);
+  if (activeFilePathEl) {
+    activeFilePathEl.textContent =
+      '/workspace/' + state.activePath + (modified ? ' (modified)' : '');
+  }
+  if (resetBtn) {
+    resetBtn.hidden = !isBuiltInExample(state.activePath);
+  }
+  if (wadBtn) {
+    wadBtn.hidden = !isDoomSelected() && !state.doomActive && !state.doomPendingWad;
+  }
+}
+
+function setEditorValue(text, switchingFile = false) {
   editor.value = text;
   if (state.cmEditor) {
-    state.cmEditor.setDoc(text);
+    if (switchingFile && typeof state.cmEditor.openFile === 'function') {
+      state.cmEditor.openFile(state.activePath, text);
+    } else {
+      state.cmEditor.setDoc(text);
+    }
   }
 }
 
@@ -238,6 +459,796 @@ function resetOrbit() {
   state.pendingReset = false;
   clearWheelTimer();
 }
+
+async function fetchSceneSource(exDef) {
+  const candidates = [
+    './scenes/' + exDef.sceneFile,
+    './target/scenes/' + exDef.sceneFile,
+    '../raytracer/scenes/' + exDef.sceneFile,
+  ];
+  let lastErr = null;
+  for (const url of candidates) {
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        lastErr = new Error('HTTP ' + resp.status + ' fetching ' + url);
+        continue;
+      }
+      const text = (await resp.text()).trimEnd();
+      return (
+        text +
+        '\n\n# Render in raytracer.wasm (drag the image to orbit, double-click to reset)\n' +
+        exDef.call +
+        '\n'
+      );
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
+
+// --- Workspace Virtual Filesystem IndexedDB ---
+
+function openWorkspaceDb() {
+  return new Promise((resolve) => {
+    const idb = window.indexedDB;
+    if (!idb) {
+      resolve(null);
+      return;
+    }
+    try {
+      const req = idb.open(WORKSPACE_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(WORKSPACE_DB_STORE)) {
+          db.createObjectStore(WORKSPACE_DB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbLoadAllWorkspaceFiles() {
+  const out = new Map();
+  const db = await openWorkspaceDb();
+  if (!db) return out;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(WORKSPACE_DB_STORE, 'readonly');
+      const store = tx.objectStore(WORKSPACE_DB_STORE);
+      const keysReq = store.getAllKeys();
+      const valsReq = store.getAll();
+      tx.oncomplete = () => {
+        const keys = keysReq.result || [];
+        const vals = valsReq.result || [];
+        for (let i = 0; i < keys.length; i++) {
+          const k = String(keys[i]);
+          const v = vals[i];
+          const content =
+            typeof v === 'string'
+              ? v
+              : v && typeof v.content === 'string'
+                ? v.content
+                : null;
+          if (content !== null) {
+            out.set(k, content);
+          }
+        }
+        db.close();
+        resolve(out);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(out);
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve(out);
+      };
+    } catch {
+      db.close();
+      resolve(out);
+    }
+  });
+}
+
+async function idbPutWorkspaceFile(relPath, content) {
+  const db = await openWorkspaceDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(WORKSPACE_DB_STORE, 'readwrite');
+      tx.objectStore(WORKSPACE_DB_STORE).put({ content, updatedAt: Date.now() }, relPath);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+async function idbDeleteWorkspaceFiles(relPaths) {
+  const db = await openWorkspaceDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(WORKSPACE_DB_STORE, 'readwrite');
+      const store = tx.objectStore(WORKSPACE_DB_STORE);
+      for (const p of relPaths) {
+        store.delete(p);
+      }
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+function flushPendingSave() {
+  if (state.saveTimer !== null) {
+    clearTimeout(state.saveTimer);
+    state.saveTimer = null;
+  }
+  const pathToSave = state.pendingSavePath;
+  state.pendingSavePath = null;
+  if (pathToSave && state.workspaceFiles.has(pathToSave)) {
+    const content = state.workspaceFiles.get(pathToSave);
+    idbPutWorkspaceFile(pathToSave, content);
+  }
+}
+
+function scheduleWorkspaceSave(relPath, content) {
+  const wasModified = isExampleModified(relPath);
+  state.workspaceFiles.set(relPath, content);
+  const nowModified = isExampleModified(relPath);
+  if (wasModified !== nowModified) {
+    updateActivePathUi();
+    renderWorkspaceTree();
+  }
+  if (state.pendingSavePath && state.pendingSavePath !== relPath) {
+    flushPendingSave();
+  }
+  state.pendingSavePath = relPath;
+  if (state.saveTimer !== null) {
+    clearTimeout(state.saveTimer);
+  }
+  state.saveTimer = setTimeout(() => {
+    state.saveTimer = null;
+    const p = state.pendingSavePath;
+    state.pendingSavePath = null;
+    if (p && state.workspaceFiles.has(p)) {
+      idbPutWorkspaceFile(p, state.workspaceFiles.get(p));
+    }
+  }, SAVE_DEBOUNCE_MS);
+}
+
+function normalizeUserVirtualPath(rawInput) {
+  let raw = String(rawInput || '').trim();
+  if (!raw) {
+    return { ok: false, error: 'Enter a file name (for example, main.ba).' };
+  }
+  if (raw.includes('\\')) {
+    return { ok: false, error: 'Use forward slashes (/) for folder paths.' };
+  }
+  if (raw.startsWith('/workspace/')) {
+    raw = raw.slice('/workspace/'.length);
+  } else if (raw.startsWith('workspace/')) {
+    raw = raw.slice('workspace/'.length);
+  }
+  raw = raw.replace(/^\/+/, '');
+  if (!raw || raw.endsWith('/')) {
+    return { ok: false, error: 'File path cannot end with /.' };
+  }
+  if (!raw.endsWith('.ba')) {
+    raw += '.ba';
+  }
+  const parts = raw.split('/');
+  const clean = [];
+  for (const part of parts) {
+    if (!part || part === '.' || part === '..') {
+      return { ok: false, error: 'Relative "." or ".." path segments are not allowed.' };
+    }
+    if (!/^[A-Za-z0-9_.-]+$/.test(part)) {
+      return { ok: false, error: 'Use letters, digits, "_", "-", or "." in file names.' };
+    }
+    clean.push(part);
+  }
+  const normalized = clean.join('/');
+  if (RESERVED_SYSTEM_PATHS.has(normalized)) {
+    return { ok: false, error: '"' + normalized + '" is a reserved linked system module.' };
+  }
+  if (EXAMPLES_BY_PATH.has(normalized) || normalized.startsWith('examples/')) {
+    return {
+      ok: false,
+      error: 'Custom virtual files must be created outside the built-in examples/ folder.',
+    };
+  }
+  return { ok: true, path: normalized };
+}
+
+function suggestNewFileName() {
+  if (!state.workspaceFiles.has('scratch.ba')) return 'scratch.ba';
+  let idx = 2;
+  while (state.workspaceFiles.has('scratch_' + idx + '.ba')) {
+    idx++;
+  }
+  return 'scratch_' + idx + '.ba';
+}
+
+function setNavCollapsed(collapsed) {
+  state.navCollapsed = Boolean(collapsed);
+  if (workspaceGrid && workspaceGrid.classList) {
+    if (state.navCollapsed) {
+      workspaceGrid.classList.add('nav-collapsed');
+    } else {
+      workspaceGrid.classList.remove('nav-collapsed');
+    }
+  }
+  if (navContent) navContent.hidden = state.navCollapsed;
+  if (navRail) navRail.hidden = !state.navCollapsed;
+  if (splitterLeft) splitterLeft.hidden = state.navCollapsed;
+  storageSet(NAV_COLLAPSED_STORAGE_KEY, state.navCollapsed ? '1' : '0');
+}
+
+function captureColMetrics() {
+  const leftRect = measureRect(navPanel, 220, 700);
+  const midRect = measureRect(middleCol, 440, 700);
+  const rightRect = measureRect(rightCol, 660, 700);
+  return {
+    leftPx: leftRect.width,
+    midPx: midRect.width,
+    rightPx: rightRect.width,
+    collapsed: state.navCollapsed,
+    savedLeftWeight: state.colWeights[0],
+  };
+}
+
+function captureRowMetrics() {
+  const cRect = measureRect(consolePanel, 600, 320);
+  const sRect = measureRect(screenPanel, 600, 420);
+  return {
+    consolePx: cRect.height,
+    screenPx: sRect.height,
+  };
+}
+
+function resizeLeftSplitter(dx, base) {
+  if (base.collapsed) return;
+  const pairPx = base.leftPx + base.midPx;
+  const totalPx = pairPx + base.rightPx;
+  if (pairPx <= MIN_LEFT_COL_PX + MIN_MID_COL_PX || totalPx <= 0) return;
+  const nextLeft = Math.max(
+    MIN_LEFT_COL_PX,
+    Math.min(pairPx - MIN_MID_COL_PX, base.leftPx + dx),
+  );
+  const nextMid = pairPx - nextLeft;
+  applyColWeights(
+    (nextLeft / totalPx) * 6,
+    (nextMid / totalPx) * 6,
+    (base.rightPx / totalPx) * 6,
+    true,
+  );
+}
+
+function resizeRightSplitter(dx, base) {
+  const pairPx = base.midPx + base.rightPx;
+  if (pairPx <= MIN_MID_COL_PX + MIN_RIGHT_COL_PX) return;
+  const nextMid = Math.max(
+    MIN_MID_COL_PX,
+    Math.min(pairPx - MIN_RIGHT_COL_PX, base.midPx + dx),
+  );
+  const nextRight = pairPx - nextMid;
+  if (!base.collapsed) {
+    const totalPx = base.leftPx + pairPx;
+    if (totalPx <= 0) return;
+    applyColWeights(
+      (base.leftPx / totalPx) * 6,
+      (nextMid / totalPx) * 6,
+      (nextRight / totalPx) * 6,
+      true,
+    );
+  } else {
+    const remWeight = Math.max(0.5, 6 - base.savedLeftWeight);
+    applyColWeights(
+      base.savedLeftWeight,
+      (nextMid / pairPx) * remWeight,
+      (nextRight / pairPx) * remWeight,
+      true,
+    );
+  }
+}
+
+function resizeConsoleSplitter(dy, base) {
+  const pairPx = base.consolePx + base.screenPx;
+  if (pairPx <= MIN_CONSOLE_ROW_PX + MIN_SCREEN_ROW_PX) return;
+  const nextConsole = Math.max(
+    MIN_CONSOLE_ROW_PX,
+    Math.min(pairPx - MIN_SCREEN_ROW_PX, base.consolePx + dy),
+  );
+  const nextScreen = pairPx - nextConsole;
+  applyRowWeights(
+    (nextConsole / pairPx) * 2.35,
+    (nextScreen / pairPx) * 2.35,
+    true,
+  );
+}
+
+function bindSplitter(el, { axis, captureBase, onDelta, onReset }) {
+  if (!el) return;
+  const bodyClass = axis === 'x' ? 'is-resizing-col' : 'is-resizing-row';
+
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    state.splitterDrag = {
+      el,
+      axis,
+      bodyClass,
+      startPos: axis === 'x' ? e.clientX : e.clientY,
+      base: captureBase(),
+    };
+    if (el.classList) el.classList.add('dragging');
+    setBodyResizeClass(bodyClass, true);
+    if (typeof el.setPointerCapture === 'function' && e.pointerId !== undefined) {
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic pointer events without active pointerId
+      }
+    }
+  });
+
+  el.addEventListener('pointermove', (e) => {
+    if (!state.splitterDrag || state.splitterDrag.el !== el) return;
+    const pos = axis === 'x' ? e.clientX : e.clientY;
+    onDelta(pos - state.splitterDrag.startPos, state.splitterDrag.base);
+  });
+
+  const endSplitterDrag = () => {
+    if (!state.splitterDrag || state.splitterDrag.el !== el) return;
+    if (el.classList) el.classList.remove('dragging');
+    setBodyResizeClass(state.splitterDrag.bodyClass, false);
+    state.splitterDrag = null;
+  };
+
+  el.addEventListener('pointerup', endSplitterDrag);
+  el.addEventListener('pointercancel', endSplitterDrag);
+  el.addEventListener('dblclick', () => {
+    onReset();
+  });
+
+  el.addEventListener('keydown', (e) => {
+    if (axis === 'x') {
+      if (e.key === 'ArrowLeft') {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        onDelta(-KEYBOARD_RESIZE_STEP_PX, captureBase());
+      } else if (e.key === 'ArrowRight') {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        onDelta(KEYBOARD_RESIZE_STEP_PX, captureBase());
+      }
+    } else if (e.key === 'ArrowUp') {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      onDelta(-KEYBOARD_RESIZE_STEP_PX, captureBase());
+    } else if (e.key === 'ArrowDown') {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      onDelta(KEYBOARD_RESIZE_STEP_PX, captureBase());
+    }
+  });
+}
+
+function getUserFilePaths() {
+  const paths = [];
+  for (const relPath of state.workspaceFiles.keys()) {
+    if (!EXAMPLES_BY_PATH.has(relPath) && !RESERVED_SYSTEM_PATHS.has(relPath)) {
+      paths.push(relPath);
+    }
+  }
+  paths.sort();
+  return paths;
+}
+
+function createTreeItemButton(relPath, displayName, titleText, isModified) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'tree-item-btn';
+  if (btn.dataset) {
+    btn.dataset.path = relPath;
+  } else {
+    btn.dataPath = relPath;
+  }
+  if (typeof btn.setAttribute === 'function') {
+    btn.setAttribute('data-path', relPath);
+  }
+  btn.title = titleText || '/workspace/' + relPath;
+
+  const nameSpan = document.createElement('span');
+  nameSpan.className = 'tree-item-name';
+  nameSpan.textContent = displayName;
+  btn.appendChild(nameSpan);
+
+  if (isModified) {
+    const dot = document.createElement('span');
+    dot.className = 'modified-dot';
+    dot.textContent = '•';
+    dot.title = 'Modified in IndexedDB (click Reset to restore)';
+    btn.appendChild(dot);
+  }
+
+  btn.addEventListener('click', () => {
+    selectWorkspaceFile(relPath);
+  });
+  return btn;
+}
+
+function renderWorkspaceTree() {
+  if (userFilesList) {
+    clearChildren(userFilesList);
+    const userPaths = getUserFilePaths();
+    if (userPaths.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'tree-empty';
+      empty.textContent = 'No custom files yet';
+      userFilesList.appendChild(empty);
+    } else {
+      for (const relPath of userPaths) {
+        const row = document.createElement('div');
+        row.className = 'tree-row' + (state.activePath === relPath ? ' active' : '');
+        const btn = createTreeItemButton(relPath, relPath, '/workspace/' + relPath, false);
+        row.appendChild(btn);
+
+        const actions = document.createElement('div');
+        actions.className = 'tree-row-actions';
+
+        const renBtn = document.createElement('button');
+        renBtn.type = 'button';
+        renBtn.className = 'tree-icon-btn';
+        renBtn.textContent = '✎';
+        renBtn.title = 'Rename ' + relPath;
+        if (typeof renBtn.setAttribute === 'function') {
+          renBtn.setAttribute('aria-label', 'Rename ' + relPath);
+        }
+        renBtn.addEventListener('click', (e) => {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          openFileForm({ kind: 'rename', oldPath: relPath }, relPath);
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'tree-icon-btn danger';
+        delBtn.textContent = '×';
+        delBtn.title = 'Delete ' + relPath;
+        if (typeof delBtn.setAttribute === 'function') {
+          delBtn.setAttribute('aria-label', 'Delete ' + relPath);
+        }
+        delBtn.addEventListener('click', (e) => {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          requestDeleteVirtualFile(relPath);
+        });
+
+        actions.appendChild(renBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(actions);
+        userFilesList.appendChild(row);
+      }
+    }
+  }
+
+  if (examplesToggleBtn) {
+    examplesToggleBtn.textContent = (state.examplesExpanded ? '▾' : '▸') + ' examples/';
+    if (typeof examplesToggleBtn.setAttribute === 'function') {
+      examplesToggleBtn.setAttribute('aria-expanded', state.examplesExpanded ? 'true' : 'false');
+    }
+  }
+
+  if (examplesList) {
+    examplesList.hidden = !state.examplesExpanded;
+    clearChildren(examplesList);
+    let lastCategory = '';
+    for (const ex of EXAMPLE_LIST) {
+      if (ex.category !== lastCategory) {
+        lastCategory = ex.category;
+        const cat = document.createElement('div');
+        cat.className = 'tree-category-label';
+        cat.textContent = ex.category;
+        examplesList.appendChild(cat);
+      }
+      const row = document.createElement('div');
+      row.className = 'tree-row' + (state.activePath === ex.path ? ' active' : '');
+      const shortName = ex.path.slice('examples/'.length);
+      const btn = createTreeItemButton(
+        ex.path,
+        shortName,
+        ex.title + ' (/workspace/' + ex.path + ')',
+        isExampleModified(ex.path),
+      );
+      row.appendChild(btn);
+      examplesList.appendChild(row);
+    }
+  }
+}
+
+async function ensurePristineExampleLoaded(ex) {
+  if (state.pristineExamples.has(ex.path)) {
+    return state.pristineExamples.get(ex.path);
+  }
+  if (typeof ex.source === 'string') {
+    state.pristineExamples.set(ex.path, ex.source);
+    return ex.source;
+  }
+  const fetched = await fetchSceneSource(ex);
+  state.pristineExamples.set(ex.path, fetched);
+  return fetched;
+}
+
+async function ensureWorkspaceFileLoaded(relPath) {
+  if (state.workspaceFiles.has(relPath)) {
+    const ex = EXAMPLES_BY_PATH.get(relPath);
+    if (ex && !state.pristineExamples.has(relPath)) {
+      ensurePristineExampleLoaded(ex)
+        .then(() => {
+          updateActivePathUi();
+          renderWorkspaceTree();
+        })
+        .catch(() => {});
+    }
+    return state.workspaceFiles.get(relPath);
+  }
+  const ex = EXAMPLES_BY_PATH.get(relPath);
+  if (!ex) return '';
+  const text = await ensurePristineExampleLoaded(ex);
+  if (!state.workspaceFiles.has(relPath)) {
+    state.workspaceFiles.set(relPath, text);
+    if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+      state.cmEditor.syncVirtualFile(relPath, text);
+    }
+  }
+  return state.workspaceFiles.get(relPath);
+}
+
+async function selectWorkspaceFile(relPath, fallbackToHello = false) {
+  flushPendingSave();
+  resetOrbit();
+  state.activePath = relPath;
+  storageSet(ACTIVE_PATH_STORAGE_KEY, relPath);
+  updateActivePathUi();
+  renderWorkspaceTree();
+  try {
+    const text = await ensureWorkspaceFileLoaded(relPath);
+    if (state.activePath === relPath) {
+      setEditorValue(text, true);
+      updateActivePathUi();
+      renderWorkspaceTree();
+    }
+  } catch (err) {
+    if (state.activePath === relPath) {
+      if (fallbackToHello && relPath !== 'examples/hello.ba') {
+        await selectWorkspaceFile('examples/hello.ba', false);
+      } else {
+        output.textContent = String(err);
+      }
+    }
+  }
+}
+
+async function preloadRemainingPristineExamples() {
+  for (const ex of EXAMPLE_LIST) {
+    try {
+      const pristine = await ensurePristineExampleLoaded(ex);
+      if (!state.workspaceFiles.has(ex.path)) {
+        state.workspaceFiles.set(ex.path, pristine);
+        if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+          state.cmEditor.syncVirtualFile(ex.path, pristine);
+        }
+      }
+    } catch {
+      // Optional scene file may be absent in minimal test fixtures
+    }
+  }
+  updateActivePathUi();
+  renderWorkspaceTree();
+}
+
+function openFileForm(mode, initialValue) {
+  if (!fileForm || !fileNameInput) return;
+  if (state.navCollapsed) {
+    setNavCollapsed(false);
+  }
+  state.fileFormMode = mode;
+  fileForm.hidden = false;
+  if (fileFormError) {
+    fileFormError.hidden = true;
+    fileFormError.textContent = '';
+  }
+  fileNameInput.value = initialValue || '';
+  if (typeof fileNameInput.focus === 'function') fileNameInput.focus();
+  if (typeof fileNameInput.select === 'function') fileNameInput.select();
+}
+
+function closeFileForm() {
+  state.fileFormMode = null;
+  if (fileForm) fileForm.hidden = true;
+  if (fileFormError) {
+    fileFormError.hidden = true;
+    fileFormError.textContent = '';
+  }
+}
+
+function showFileFormError(msg) {
+  if (!fileFormError) return;
+  fileFormError.textContent = msg;
+  fileFormError.hidden = false;
+}
+
+async function submitFileForm() {
+  if (!state.fileFormMode || !fileNameInput) return;
+  const check = normalizeUserVirtualPath(fileNameInput.value);
+  if (!check.ok) {
+    showFileFormError(check.error);
+    return;
+  }
+  const targetPath = check.path;
+  const mode = state.fileFormMode;
+
+  if (mode.kind === 'create') {
+    if (state.workspaceFiles.has(targetPath)) {
+      showFileFormError('File "/workspace/' + targetPath + '" already exists.');
+      return;
+    }
+    flushPendingSave();
+    const starter = '# /workspace/' + targetPath + '\n\n';
+    state.workspaceFiles.set(targetPath, starter);
+    await idbPutWorkspaceFile(targetPath, starter);
+    if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+      await state.cmEditor.syncVirtualFile(targetPath, starter);
+    }
+    closeFileForm();
+    await selectWorkspaceFile(targetPath);
+    return;
+  }
+
+  if (mode.kind === 'rename') {
+    const oldPath = mode.oldPath;
+    if (targetPath === oldPath) {
+      closeFileForm();
+      return;
+    }
+    if (state.workspaceFiles.has(targetPath)) {
+      showFileFormError('File "/workspace/' + targetPath + '" already exists.');
+      return;
+    }
+    flushPendingSave();
+    const content = state.workspaceFiles.get(oldPath) ?? '';
+    state.workspaceFiles.delete(oldPath);
+    state.workspaceFiles.set(targetPath, content);
+    await idbDeleteWorkspaceFiles([oldPath]);
+    await idbPutWorkspaceFile(targetPath, content);
+    if (state.cmEditor) {
+      if (typeof state.cmEditor.removeVirtualFile === 'function') {
+        await state.cmEditor.removeVirtualFile(oldPath);
+      }
+      if (typeof state.cmEditor.syncVirtualFile === 'function') {
+        await state.cmEditor.syncVirtualFile(targetPath, content);
+      }
+    }
+    closeFileForm();
+    if (state.activePath === oldPath) {
+      await selectWorkspaceFile(targetPath);
+    } else {
+      renderWorkspaceTree();
+    }
+  }
+}
+
+function openConfirmModal({ title, message, confirmLabel, onConfirm }) {
+  if (!confirmModal) {
+    onConfirm();
+    return;
+  }
+  state.confirmAction = onConfirm;
+  if (confirmTitle) confirmTitle.textContent = title;
+  if (confirmMessage) confirmMessage.textContent = message;
+  if (confirmOkBtn) confirmOkBtn.textContent = confirmLabel || 'Confirm';
+  confirmModal.hidden = false;
+  if (confirmOkBtn && typeof confirmOkBtn.focus === 'function') {
+    confirmOkBtn.focus();
+  }
+}
+
+function closeConfirmModal() {
+  state.confirmAction = null;
+  if (confirmModal) confirmModal.hidden = true;
+}
+
+function requestDeleteVirtualFile(relPath) {
+  openConfirmModal({
+    title: 'Delete Virtual File',
+    message: 'Delete "/workspace/' + relPath + '" from IndexedDB? This cannot be undone.',
+    confirmLabel: 'Delete',
+    onConfirm: async () => {
+      flushPendingSave();
+      state.workspaceFiles.delete(relPath);
+      await idbDeleteWorkspaceFiles([relPath]);
+      if (state.cmEditor && typeof state.cmEditor.removeVirtualFile === 'function') {
+        await state.cmEditor.removeVirtualFile(relPath);
+      }
+      if (state.activePath === relPath) {
+        await selectWorkspaceFile(DEFAULT_EXAMPLE_PATH, true);
+      } else {
+        renderWorkspaceTree();
+      }
+    },
+  });
+}
+
+function requestResetExamples() {
+  openConfirmModal({
+    title: 'Reset Examples',
+    message:
+      'Restore all examples in /workspace/examples/ to their pristine state? Your custom virtual files in /workspace/ will not be affected.',
+    confirmLabel: 'Reset Examples',
+    onConfirm: async () => {
+      if (state.pendingSavePath && EXAMPLES_BY_PATH.has(state.pendingSavePath)) {
+        if (state.saveTimer !== null) {
+          clearTimeout(state.saveTimer);
+          state.saveTimer = null;
+        }
+        state.pendingSavePath = null;
+      } else {
+        flushPendingSave();
+      }
+      const examplePaths = EXAMPLE_LIST.map((ex) => ex.path);
+      await idbDeleteWorkspaceFiles(examplePaths);
+      for (const ex of EXAMPLE_LIST) {
+        if (state.pristineExamples.has(ex.path)) {
+          const pristine = state.pristineExamples.get(ex.path);
+          state.workspaceFiles.set(ex.path, pristine);
+          if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+            state.cmEditor.syncVirtualFile(ex.path, pristine);
+          }
+        } else {
+          state.workspaceFiles.delete(ex.path);
+        }
+      }
+      if (EXAMPLES_BY_PATH.has(state.activePath)) {
+        const text = await ensureWorkspaceFileLoaded(state.activePath);
+        setEditorValue(text, false);
+      }
+      updateActivePathUi();
+      renderWorkspaceTree();
+      status.textContent = 'Restored /workspace/examples/ to pristine state';
+    },
+  });
+}
+
+// --- Doom WAD IndexedDB, Audio & Controls ---
 
 function openDoomWadDb() {
   return new Promise((resolve) => {
@@ -376,13 +1387,14 @@ function base64ToBytes(b64) {
 
 function loadDoomSavesFromStorage() {
   const out = {};
-  if (typeof localStorage === 'undefined') return out;
   for (let slot = 0; slot < 6; slot++) {
-    try {
-      const raw = localStorage.getItem('babble-doom-slot-' + slot);
-      if (raw) out[slot] = base64ToBytes(raw);
-    } catch {
-      // Ignore storage access errors
+    const raw = storageGet('babble-doom-slot-' + slot);
+    if (raw) {
+      try {
+        out[slot] = base64ToBytes(raw);
+      } catch {
+        // Ignore malformed save entry
+      }
     }
   }
   return out;
@@ -462,6 +1474,7 @@ function stopDoomSession() {
   if (document.pointerLockElement === canvas && typeof document.exitPointerLock === 'function') {
     document.exitPointerLock();
   }
+  updateActivePathUi();
 }
 
 async function resolveDoomWadBytes(wadName) {
@@ -504,8 +1517,9 @@ function startDoomInWorker(runId, wadName, wadBytes) {
   state.doomSfxBuffers.clear();
   canvas.classList.add('doom-canvas');
   canvas.style.width = '640px';
-  canvas.hidden = false;
+  setScreenVisible(true);
   stopBtn.disabled = false;
+  updateActivePathUi();
   status.textContent = 'Initializing ' + wadName + ' in doom.wasm...';
   state.worker.postMessage({
     type: 'doom_start',
@@ -529,40 +1543,15 @@ async function beginDoomAfterLaunch(runId, wadName) {
       'WAD "' +
       wadName +
       '" not found locally. Run ./examples/doom/fetch_wad.sh or click Load .WAD... (or drop a .wad onto the canvas).';
-    canvas.hidden = false;
+    setScreenVisible(true);
     canvas.classList.add('doom-canvas');
+    updateActivePathUi();
     return;
   }
   startDoomInWorker(runId, wadName, bytes);
 }
 
-async function loadPreset(name, onlyIfEmpty = false) {
-  resetOrbit();
-  if (wadBtn) {
-    wadBtn.hidden = name !== 'doom' && !state.doomActive && !state.doomPendingWad;
-  }
-  if (PRESETS[name] !== undefined) {
-    if (!onlyIfEmpty || editor.value === '') setEditorValue(PRESETS[name]);
-    return;
-  }
-  const scene = SCENE_PRESETS[name];
-  if (!scene) return;
-  try {
-    const text = await fetchSceneSource(scene);
-    if (preset.value === name && (!onlyIfEmpty || editor.value === '')) {
-      setEditorValue(text);
-    }
-  } catch (err) {
-    if (preset.value === name) {
-      if (onlyIfEmpty && editor.value === '') {
-        preset.value = 'hello';
-        setEditorValue(PRESETS.hello);
-      } else {
-        output.textContent = String(err);
-      }
-    }
-  }
-}
+// --- Execution Worker & Raytracer Orbit ---
 
 function ensureWorker() {
   if (state.worker) return state.worker;
@@ -653,7 +1642,7 @@ function ensureWorker() {
         canvas.style.width = Math.min(width * 2, 860) + 'px';
         state.imageData = ctx.createImageData(width, height);
       }
-      canvas.hidden = false;
+      setScreenVisible(true);
       if (!state.orbitBusy) {
         status.textContent = 'Rendering ' + width + 'x' + height + ' in raytracer.wasm...';
       }
@@ -754,7 +1743,6 @@ function stopRun(reason) {
   }
 }
 
-// Loads one compiled module: the first candidate whose .mjs and .wasm both exist.
 async function loadWasm(candidates) {
   let lastErr = null;
   for (const candidate of candidates) {
@@ -780,7 +1768,6 @@ async function loadWasm(candidates) {
   throw lastErr;
 }
 
-// raytracer.wasm, doom.wasm, and guest modules are optional: without them only those demos fail.
 async function loadLinkedModules() {
   try {
     const rt = await loadWasm([
@@ -815,13 +1802,33 @@ async function loadLinkedModules() {
   }
 }
 
+function buildWorkerModules() {
+  const merged = {};
+  for (const [k, v] of state.workspaceFiles.entries()) {
+    merged[k] = v;
+  }
+  for (const [k, v] of Object.entries(state.guestModules)) {
+    merged[k] = v;
+  }
+  return merged;
+}
+
 function runCode() {
   if (!state.mjsUrl || !state.wasmBytes) return;
   if (state.activeRunId || state.doomActive || state.doomPendingWad || state.doomRunId) {
     stopRun(null);
   }
+  const currentSource = editor.value;
+  if (state.activePath) {
+    state.workspaceFiles.set(state.activePath, currentSource);
+  }
+  if (state.cmEditor) {
+    state.cmEditor.setDoc(currentSource);
+  }
+  flushPendingSave();
+
   output.textContent = '';
-  canvas.hidden = true;
+  setScreenVisible(false);
   canvas.classList.remove('doom-canvas');
   state.imageData = null;
   state.canOrbit = false;
@@ -845,16 +1852,15 @@ function runCode() {
     rtWasmBytes: state.rtWasmBytes,
     doomMjsUrl: state.doomMjsUrl,
     doomWasmBytes: state.doomWasmBytes,
-    modules: state.guestModules,
-    source: editor.value,
+    modules: buildWorkerModules(),
+    source: currentSource,
+    sourcePath: state.activePath,
     yaw: state.orbitYaw,
     pitch: state.orbitPitch,
     zoom: state.zoomScale,
   });
 }
 
-// Asks the worker to trace the last world again from the current camera view: one sample per
-// pixel while dragging or zooming, adaptive sampling up to the scene's count once interaction ends.
 function requestOrbit(preview) {
   if (!state.canOrbit || !state.worker) return;
   if (state.orbitBusy) {
@@ -902,7 +1908,6 @@ function orbitDone(error, ms) {
     return;
   }
   if (state.drag || state.wheelTimer !== null) {
-    // Still interacting: preview newest view if it moved; the full render waits for settle.
     state.orbitPending = true;
     if (
       state.sentViewKey !== state.orbitYaw + ',' + state.orbitPitch + ',' + state.zoomScale ||
@@ -955,9 +1960,88 @@ async function handleUserWadFile(file) {
 }
 
 function wireEvents() {
-  preset.addEventListener('change', () => {
-    loadPreset(preset.value);
+  bindSplitter(splitterLeft, {
+    axis: 'x',
+    captureBase: captureColMetrics,
+    onDelta: resizeLeftSplitter,
+    onReset: () => applyColWeights(1, 2, 3, true),
   });
+  bindSplitter(splitterRight, {
+    axis: 'x',
+    captureBase: captureColMetrics,
+    onDelta: resizeRightSplitter,
+    onReset: () => applyColWeights(1, 2, 3, true),
+  });
+  bindSplitter(splitterConsole, {
+    axis: 'y',
+    captureBase: captureRowMetrics,
+    onDelta: resizeConsoleSplitter,
+    onReset: () => applyRowWeights(1, 1.35, true),
+  });
+
+  if (collapseNavBtn) {
+    collapseNavBtn.addEventListener('click', () => setNavCollapsed(true));
+  }
+  if (expandNavBtn) {
+    expandNavBtn.addEventListener('click', () => setNavCollapsed(false));
+  }
+  if (examplesToggleBtn) {
+    examplesToggleBtn.addEventListener('click', () => {
+      state.examplesExpanded = !state.examplesExpanded;
+      renderWorkspaceTree();
+    });
+  }
+  if (newFileBtn) {
+    newFileBtn.addEventListener('click', () => {
+      openFileForm({ kind: 'create' }, suggestNewFileName());
+    });
+  }
+  if (fileFormOkBtn) {
+    fileFormOkBtn.addEventListener('click', () => {
+      submitFileForm();
+    });
+  }
+  if (fileFormCancelBtn) {
+    fileFormCancelBtn.addEventListener('click', closeFileForm);
+  }
+  if (fileNameInput) {
+    fileNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        submitFileForm();
+      } else if (e.key === 'Escape') {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        closeFileForm();
+      }
+    });
+  }
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', requestResetExamples);
+  }
+  if (clearOutputBtn) {
+    clearOutputBtn.addEventListener('click', () => {
+      output.textContent = '';
+    });
+  }
+
+  if (confirmOkBtn) {
+    confirmOkBtn.addEventListener('click', () => {
+      const fn = state.confirmAction;
+      closeConfirmModal();
+      if (fn) fn();
+    });
+  }
+  if (confirmCancelBtn) {
+    confirmCancelBtn.addEventListener('click', closeConfirmModal);
+  }
+  if (confirmModal) {
+    confirmModal.addEventListener('click', (e) => {
+      if (e && e.target === confirmModal) {
+        closeConfirmModal();
+      }
+    });
+  }
 
   if (wadBtn && wadFile) {
     wadBtn.addEventListener('click', () => wadFile.click());
@@ -973,11 +2057,11 @@ function wireEvents() {
   }
 
   canvas.addEventListener('dragover', (e) => {
-    if (preset.value !== 'doom' && !state.doomActive && !state.doomPendingWad) return;
+    if (!isDoomSelected() && !state.doomActive && !state.doomPendingWad) return;
     e.preventDefault();
   });
   canvas.addEventListener('drop', (e) => {
-    if (preset.value !== 'doom' && !state.doomActive && !state.doomPendingWad) return;
+    if (!isDoomSelected() && !state.doomActive && !state.doomPendingWad) return;
     e.preventDefault();
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (file) {
@@ -989,6 +2073,11 @@ function wireEvents() {
 
   if (editor && typeof editor.addEventListener === 'function') {
     editor.addEventListener('focus', releaseDoomInputs);
+    editor.addEventListener('input', () => {
+      if (state.activePath) {
+        scheduleWorkspaceSave(state.activePath, editor.value);
+      }
+    });
   }
 
   canvas.addEventListener('click', () => {
@@ -1060,6 +2149,13 @@ function wireEvents() {
     });
 
     window.addEventListener('keydown', (e) => {
+      if (confirmModal && !confirmModal.hidden) {
+        if (e.key === 'Escape') {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          closeConfirmModal();
+        }
+        return;
+      }
       if (!state.doomActive || !state.worker) return;
       const active = document.activeElement;
       if (
@@ -1081,6 +2177,7 @@ function wireEvents() {
     });
 
     window.addEventListener('keyup', (e) => {
+      if (confirmModal && !confirmModal.hidden) return;
       if (!state.doomActive || !state.worker) return;
       const active = document.activeElement;
       if (
@@ -1204,23 +2301,71 @@ function wireEvents() {
   });
 }
 
+async function initWorkspace() {
+  for (const ex of EXAMPLE_LIST) {
+    if (typeof ex.source === 'string') {
+      state.pristineExamples.set(ex.path, ex.source);
+      state.workspaceFiles.set(ex.path, ex.source);
+    }
+  }
+  const saved = await idbLoadAllWorkspaceFiles();
+  for (const [relPath, content] of saved.entries()) {
+    if (!RESERVED_SYSTEM_PATHS.has(relPath)) {
+      state.workspaceFiles.set(relPath, content);
+    }
+  }
+  const remembered = storageGet(ACTIVE_PATH_STORAGE_KEY);
+  const initialPath =
+    remembered && (state.workspaceFiles.has(remembered) || EXAMPLES_BY_PATH.has(remembered))
+      ? remembered
+      : DEFAULT_EXAMPLE_PATH;
+  await selectWorkspaceFile(initialPath, true);
+  preloadRemainingPristineExamples();
+}
+
 async function init() {
+  restoreSavedLayoutWeights();
+  if (storageGet(NAV_COLLAPSED_STORAGE_KEY) === '1') {
+    setNavCollapsed(true);
+  }
   wireEvents();
-  const initialPreset = loadPreset(preset.value, true);
+  renderWorkspaceTree();
+
+  const workspaceReady = initWorkspace();
+
   // Mount self-hosted CodeMirror 6 + WasmGC babble-lsp asynchronously in real browsers.
   if (typeof HTMLElement !== 'undefined' && editor instanceof HTMLElement) {
     import('./lsp-client.js')
-      .then(({ mountPlaygroundEditor }) =>
-        mountPlaygroundEditor({ editor, formatBtn, onRun: runCode }),
-      )
+      .then(async ({ mountPlaygroundEditor }) => {
+        await workspaceReady;
+        return mountPlaygroundEditor({
+          editor,
+          formatBtn,
+          onRun: runCode,
+          onDocChanged: (text) => {
+            if (state.activePath) {
+              scheduleWorkspaceSave(state.activePath, text);
+            }
+          },
+          getWorkspaceSnapshot: () => ({
+            activePath: state.activePath,
+            files: Object.fromEntries(state.workspaceFiles),
+          }),
+        });
+      })
       .then((cmEd) => {
         if (cmEd) {
           state.cmEditor = cmEd;
-          if (editor.value) cmEd.setDoc(editor.value);
+          if (typeof cmEd.openFile === 'function') {
+            cmEd.openFile(state.activePath, editor.value);
+          } else if (editor.value) {
+            cmEd.setDoc(editor.value);
+          }
         }
       })
       .catch(() => {});
   }
+
   const candidates = [
     { mjs: './babblebabble.mjs', wasm: './babblebabble.wasm' },
     {
@@ -1230,7 +2375,7 @@ async function init() {
   ];
   try {
     const bb = await loadWasm(candidates);
-    await Promise.all([loadLinkedModules(), initialPreset]);
+    await Promise.all([loadLinkedModules(), workspaceReady]);
     state.mjsUrl = bb.mjsUrl;
     state.wasmBytes = bb.bytes;
     status.textContent =
@@ -1246,8 +2391,8 @@ async function init() {
       ')';
     runBtn.disabled = false;
   } catch (err) {
-    await initialPreset;
-    status.textContent = 'Build the Wasm playground first (see footer / README.md)';
+    await workspaceReady;
+    status.textContent = 'Build the Wasm playground first (see examples/babblebabble/README.md)';
     output.textContent = String(err);
   }
 }

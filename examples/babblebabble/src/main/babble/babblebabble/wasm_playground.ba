@@ -29,14 +29,24 @@ def HostSink = class () implements api.OutputSink (
     )
 )
 
-# Serves `import("raytracer")`, `import("doom")`, and other guest modules from the page.
+# Serves `import("raytracer.ba")`, `import("doom.ba")`, and `/workspace` virtual modules from the page.
 def HostLoader = class () implements api.ModuleLoader (
-    # A relative spec names a module next to the one importing it, as on the JVM host
+    # A relative spec names a module next to the one importing it, falling back to `/workspace` root
     def loadSource = fn shared io (spec: string, fromPath: string?): api.LoadedModule? -> (
-        def resolved = import("values.ba").resolveRelative(spec, fromPath)
+        def v = import("values.ba")
+        def resolved = v.resolveRelative(spec, fromPath)
         def path = if resolved.endsWith(".ba") then (resolved) else (resolved + ".ba")
         def source = wasm.playground.loadModule(path)
-        if source != null then (api.LoadedModule(path, source)) else (null)
+        if source != null then (
+            api.LoadedModule(path, source)
+        ) else if not spec.startsWith("./") and not spec.startsWith("../") then (
+            def rootSpec = v.normalizePath(spec)
+            def rootPath = if rootSpec.endsWith(".ba") then (rootSpec) else (rootSpec + ".ba")
+            def rootSource = if rootPath != path then (wasm.playground.loadModule(rootPath)) else (null)
+            if rootSource != null then (api.LoadedModule(rootPath, rootSource)) else (null)
+        ) else (
+            null
+        )
     )
 )
 
