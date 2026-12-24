@@ -153,7 +153,7 @@ final class ExpressionTyper {
         TypeEnv.Refinement refinement = checker.narrowing.extractRefinement(ctx.test);
         TypeEnv baseEnv = checker.walk.env;
 
-        checker.walk.env = baseEnv.apply(refinement.whenTrue());
+        checker.walk.env = baseEnv.apply(refinement.whenTrue(), refinement.whenTrueDims());
         Type thenType = checker.type(ctx.thenBlock, expected, role);
         TypeEnv thenEnv = checker.walk.env;
 
@@ -161,7 +161,7 @@ final class ExpressionTyper {
         Type elseType;
         TypeEnv elseEnv;
         if (otherwise != null) {
-            checker.walk.env = baseEnv.apply(refinement.whenFalse());
+            checker.walk.env = baseEnv.apply(refinement.whenFalse(), refinement.whenFalseDims());
             elseType = checker.type(otherwise, expected, role);
             elseEnv = checker.walk.env;
         } else {
@@ -175,13 +175,15 @@ final class ExpressionTyper {
             checker.walk.env =
                     checker.walk.env.apply(
                             StaticScalarBounds.filterScalarRefinements(
-                                    refinement.whenFalse(), assigned));
+                                    refinement.whenFalse(), assigned),
+                            refinement.whenFalseDims());
         } else if (elseType == Type.NOTHING && thenType != Type.NOTHING) {
             Set<ParserRuleContext> assigned = checker.narrowing.assignedLocals(ctx.thenBlock);
             checker.walk.env =
                     checker.walk.env.apply(
                             StaticScalarBounds.filterScalarRefinements(
-                                    refinement.whenTrue(), assigned));
+                                    refinement.whenTrue(), assigned),
+                            refinement.whenTrueDims());
         }
 
         boolean used = role.isUsed();
@@ -318,13 +320,34 @@ final class ExpressionTyper {
                 }
             }
         } else {
+            Type flowValue =
+                    (ScopeAnalysis.isVar(ctx) || checker.isReassigned(ctx))
+                            ? DimRefinementAlgebra.stripRefinementsForMutableVar(value)
+                            : value;
             checker.callableTyper.flowInto(
                     ctx,
                     kind == LoweringTargets.DefKind.MEMBER
                             || kind == LoweringTargets.DefKind.STATIC,
-                    value,
+                    flowValue,
                     errorSite,
                     ctx);
+        }
+        if (ctx.VAR() == null && !checker.isReassigned(ctx) && ctx.value != null) {
+            Type effectiveType = declared != null ? declared : value;
+            if (effectiveType != null && effectiveType != Type.ERROR) {
+                if (Type.isDimCompatible(effectiveType)) {
+                    checker.pathDims.recordLocalDimEquality(
+                            ctx, ctx.name.getText(), checker.pathDims.exprToDimExpr(ctx.value));
+                } else if (effectiveType instanceof Type.Instance inst) {
+                    if (!inst.dimRefinements().isEmpty()
+                            || !inst.descriptor().dimConstraints.isEmpty()) {
+                        checker.pathDims.registerInstancePathConstraints(
+                                checker.pathDims.canonicalDeclPath(ctx, ctx.name.getText()), inst);
+                    }
+                    checker.pathDims.recordConstructorDefAliases(
+                            ctx, ctx.name.getText(), ctx.value, inst);
+                }
+            }
         }
         return value;
     }
@@ -337,7 +360,7 @@ final class ExpressionTyper {
         TypeEnv.Refinement refinement = checker.narrowing.extractRefinement(ctx.test);
         Type blockExpected =
                 (expected == Type.ANY || expected == Type.NULLABLE_ANY) ? expected : null;
-        checker.walk.env = afterTest.apply(refinement.whenTrue());
+        checker.walk.env = afterTest.apply(refinement.whenTrue(), refinement.whenTrueDims());
         TypeChecker.LoopContext loop =
                 new TypeChecker.LoopContext(
                         expected != null && expected != Type.ERROR && role.isUsed()
@@ -493,6 +516,10 @@ final class ExpressionTyper {
             for (int i = 0; i < node.constructors.size(); i++) {
                 checker.constructorParameters(node.descriptor, i);
             }
+            if (ctx.whereClause() != null) {
+                DependentRecordChecker.resolveWhereConstraints(
+                        checker, node.descriptor, ctx.whereClause(), checker.scopeOf(ctx));
+            }
             checker.checkConstructorOverloadConflicts(node);
         }
         return new Type.ClassValue(node.descriptor);
@@ -519,7 +546,12 @@ final class ExpressionTyper {
     }
 
     private Type visitInterfaceExpression(BabbleParser.InterfaceExpressionContext ctx) {
-        return new Type.ClassValue(checker.pass.typeNodes.get(ctx).descriptor);
+        TypeNode node = checker.pass.typeNodes.get(ctx);
+        if (node != null && ctx.whereClause() != null) {
+            DependentRecordChecker.resolveWhereConstraints(
+                    checker, node.descriptor, ctx.whereClause(), checker.scopeOf(ctx));
+        }
+        return new Type.ClassValue(node.descriptor);
     }
 
     private Type visitParallelExpression(
@@ -868,15 +900,25 @@ final class ExpressionTyper {
                         if (otherwise != null) {
                             ref = ref.without(checker.narrowing.assignedLocals(otherwise));
                         }
-                        checker.walk.env = checker.walk.env.apply(ref.whenFalse());
+                        checker.walk.env =
+                                checker.walk.env.apply(ref.whenFalse(), ref.whenFalseDims());
                     } else if (elseType == Type.NOTHING && thenType != Type.NOTHING) {
                         TypeEnv.Refinement ref =
                                 checker.narrowing
                                         .extractRefinement(ifCtx.test)
                                         .without(checker.narrowing.assignedLocals(ifCtx.thenBlock));
-                        checker.walk.env = checker.walk.env.apply(ref.whenTrue());
+                        checker.walk.env =
+                                checker.walk.env.apply(ref.whenTrue(), ref.whenTrueDims());
                     }
                 }
+            }
+            ScopeNode blockScope = checker.pass.scopeNodes.get(ctx);
+            if (blockScope != null
+                    && blockScope.kind == ScopeNode.Kind.BLOCK
+                    && !blockScope.names.isEmpty()) {
+                type =
+                        checker.pathDims.widenDepartingLocals(
+                                type, Set.copyOf(blockScope.names.values()), ctx);
             }
             return type;
         } finally {
@@ -1319,6 +1361,13 @@ final class ExpressionTyper {
             }
         }
         checker.pass.analysis.lowering().setCheckedType(ctx, LoweringAnalyzer.descriptor(target));
+        Type targetBase = Type.withoutNull(target);
+        if (targetBase instanceof Type.Instance inst && !inst.dimRefinements().isEmpty()) {
+            checker.pass.analysis.lowering().setDimRefinements(ctx, inst.dimRefinements());
+        } else if (targetBase instanceof Type.Tensor ten
+                && PathDimTransforms.shapeHasPath(ten.shape())) {
+            checker.pass.analysis.lowering().setTensorCheckShape(ctx, ten.shape());
+        }
         return target;
     }
 
@@ -1853,11 +1902,12 @@ final class ExpressionTyper {
                             function.type(),
                             checker.scopeOf(function),
                             org.babblelang.analysis.model.Capability.Position.RETURN);
+            Type expectedRet = checker.pathDims.instantiateBodyParams(function, qt.type());
             ParserRuleContext site = ctx.expression() != null ? ctx.expression() : ctx;
             if (qt.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
-                checker.subsumesBorrow(site, ctx, value, qt.type());
+                checker.subsumesBorrow(site, ctx, value, expectedRet);
             } else {
-                checker.subsumes(site, ctx, value, qt.type());
+                checker.subsumes(site, ctx, value, expectedRet);
             }
         }
         return Type.NOTHING;

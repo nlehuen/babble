@@ -177,7 +177,7 @@ final class SliceMemberTypes {
             return creation;
         }
         return switch (name) {
-            case "size" -> new Type.Function(List.of(), Type.INT, SLICE_SIZE_EFFECTS);
+            case "size" -> new Type.Function(List.of(), Type.NONNEG_INT, SLICE_SIZE_EFFECTS);
             case "get", "at" ->
                     new Type.Function(
                             List.of(

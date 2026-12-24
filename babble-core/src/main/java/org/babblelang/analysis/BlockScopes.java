@@ -99,6 +99,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
 
     final Map<ParserRuleContext, ScopeNode> scopeNodes = new HashMap<>();
     final List<Occurrence> occurrences = new ArrayList<>();
+    final List<Occurrence> dimPathOccurrences = new ArrayList<>();
     final List<PendingImport> imports = new ArrayList<>();
     final List<PendingAxiomExpr> axiomExpressions = new ArrayList<>();
 
@@ -157,7 +158,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
      * The key of the module analysed, its types' ids derive from, or null: see {@link
      * ModuleLoader#moduleKey}.
      */
-    private String moduleKey;
+    String moduleKey;
 
     /** How many types of each name the module has so far, for their ids. */
     private final Map<String, Integer> typeNames = new HashMap<>();
@@ -1870,8 +1871,42 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                 preludeAtomRefs.add(
                         new PendingPreludeAtom(path.get(0), current(), ctx.getStart().getLine()));
             }
+            if (!path.isEmpty()
+                    && ctx.OF() == null
+                    && !scopes.isEmpty()
+                    && isRuntimeDimTypePosition(ctx)) {
+                dimPathOccurrences.add(new Occurrence(ctx, path.get(0), current()));
+            }
         }
         return super.visitSimpleType(ctx);
+    }
+
+    @Override
+    public Void visitDimPath(BabbleParser.DimPathContext ctx) {
+        if (!scopes.isEmpty() && isRuntimeDimTypePosition(ctx)) {
+            dimPathOccurrences.add(
+                    new Occurrence(
+                            ctx, ctx.THIS() != null ? "this" : ctx.ID().getText(), current()));
+        }
+        return super.visitDimPath(ctx);
+    }
+
+    private static boolean isRuntimeDimTypePosition(ParserRuleContext ctx) {
+        for (ParserRuleContext p = ctx.getParent(); p != null; p = p.getParent()) {
+            if (p instanceof BabbleParser.TypeApplyContext
+                    || p instanceof BabbleParser.AsExpressionContext
+                    || p instanceof BabbleParser.IsExpressionContext) {
+                return true;
+            }
+            if (p instanceof BabbleParser.DefExpressionContext
+                    || p instanceof BabbleParser.FnParamContext
+                    || p instanceof BabbleParser.FunctionLiteralContext
+                    || p instanceof BabbleParser.ClassParamContext
+                    || p instanceof BabbleParser.WhereClauseContext) {
+                return false;
+            }
+        }
+        return false;
     }
 
     @Override

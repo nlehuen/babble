@@ -1,0 +1,491 @@
+package org.babblelang.analysis;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.TensorShape;
+import org.babblelang.analysis.model.TensorShape.DimExpr;
+import org.babblelang.analysis.model.TensorShape.DimRoot;
+import org.babblelang.analysis.model.TensorShape.ShapeItem;
+import org.babblelang.analysis.model.Type;
+
+/**
+ * Pure type/dimension path substitutions, variance-aware widening, and path/parameter inspection
+ * utilities for {@link PathDimResolver} ({@code BIP079-D4}).
+ */
+final class PathDimTransforms {
+    private PathDimTransforms() {}
+
+    private enum Variance {
+        COVARIANT,
+        INVARIANT,
+        CONTRAVARIANT
+    }
+
+    static Type substituteThisInType(
+            Type type,
+            String thisTypeId,
+            DimExpr.Path replacement,
+            Map<String, DimExpr> refinements) {
+        if (!hasAnyPath(type)) {
+            return type;
+        }
+        return mapDimsInType(
+                type,
+                dim ->
+                        dim.mapLeaf(leaf -> {
+                            if (leaf instanceof DimExpr.Path p
+                                    && p.root() instanceof DimRoot.This th
+                                    && th.typeId().equals(thisTypeId)) {
+                                DimExpr ref =
+                                        p.fields().size() == 1 && refinements != null
+                                                ? refinements.get(p.fields().get(0))
+                                                : null;
+                                if (ref != null) {
+                                    return ref;
+                                }
+                                return replacement != null
+                                        ? replacement.appendAll(p.fields())
+                                        : leaf;
+                            }
+                            return leaf;
+                        }));
+    }
+
+    static Type applyRefinementsToThis(
+            Type type, String thisTypeId, Map<String, DimExpr> refinements) {
+        return refinements.isEmpty()
+                ? type
+                : substituteThisInType(type, thisTypeId, null, refinements);
+    }
+
+    static Type substituteParamPaths(
+            Type type,
+            Map<Integer, DimExpr.Path> argPaths,
+            Map<Integer, DimExpr> argDims,
+            boolean widenMissingToDyn) {
+        if (!hasAnyParamPath(type)) {
+            return type;
+        }
+        return mapDimsInType(
+                type,
+                dim ->
+                        dim.mapLeaf(leaf -> {
+                            if (leaf instanceof DimExpr.Path p
+                                    && p.root() instanceof DimRoot.Param pr) {
+                                if (p.fields().isEmpty() && argDims.containsKey(pr.index())) {
+                                    return argDims.get(pr.index());
+                                }
+                                DimExpr.Path ap = argPaths.get(pr.index());
+                                if (ap != null) {
+                                    return ap.appendAll(p.fields());
+                                }
+                                return widenMissingToDyn ? TensorShape.DYN_DIM : leaf;
+                            }
+                            return leaf;
+                        }));
+    }
+
+    static Type widenPathsInType(
+            TypeChecker checker,
+            Type type,
+            Predicate<DimRoot> isEscaping,
+            ParserRuleContext site,
+            boolean reportInvariantEscape) {
+        return widenRec(checker, type, isEscaping, Variance.COVARIANT, site, reportInvariantEscape);
+    }
+
+    private static Type widenRec(
+            TypeChecker checker,
+            Type type,
+            Predicate<DimRoot> isEscaping,
+            Variance var,
+            ParserRuleContext site,
+            boolean reportInvariantEscape) {
+        if (!hasAnyPath(type)) {
+            return type;
+        }
+        return switch (type) {
+            case Type.Tensor t ->
+                    mapTensorDims(
+                            t,
+                            d ->
+                                    widenDim(
+                                            checker,
+                                            d,
+                                            isEscaping,
+                                            var,
+                                            type,
+                                            site,
+                                            reportInvariantEscape));
+            case Type.Instance inst -> {
+                List<Type> newArgs =
+                        widenArgs(
+                                inst.typeArguments(),
+                                i ->
+                                        var == Variance.COVARIANT
+                                                        && checker.variance.isBabbleParamCovariant(
+                                                                inst.descriptor(), i, false)
+                                                ? Variance.COVARIANT
+                                                : Variance.INVARIANT,
+                                checker,
+                                isEscaping,
+                                site,
+                                reportInvariantEscape);
+                Map<String, DimExpr> newRefs = inst.dimRefinements();
+                if (!newRefs.isEmpty()) {
+                    Map<String, DimExpr> kept = new LinkedHashMap<>();
+                    boolean refsChanged = false;
+                    for (Map.Entry<String, DimExpr> e : newRefs.entrySet()) {
+                        if (mentionsEscapingRoot(e.getValue(), isEscaping)) {
+                            if (var != Variance.COVARIANT) {
+                                warnInvariant(checker, type, site, reportInvariantEscape);
+                                kept.put(e.getKey(), e.getValue());
+                            } else {
+                                refsChanged = true;
+                            }
+                        } else {
+                            kept.put(e.getKey(), e.getValue());
+                        }
+                    }
+                    if (refsChanged) {
+                        newRefs = kept;
+                    }
+                }
+                yield (newArgs != inst.typeArguments() || newRefs != inst.dimRefinements())
+                        ? new Type.Instance(
+                                inst.descriptor(), newArgs, inst.typeArgCapabilities(), newRefs)
+                        : inst;
+            }
+            case Type.Union u -> {
+                List<Type> members =
+                        widenArgs(
+                                u.members(),
+                                i -> var,
+                                checker,
+                                isEscaping,
+                                site,
+                                reportInvariantEscape);
+                yield members != u.members() ? Type.union(members) : u;
+            }
+            case Type.Tuple tup -> {
+                List<Type.TupleElem> elems = new ArrayList<>(tup.elements().size());
+                boolean changed = false;
+                for (Type.TupleElem el : tup.elements()) {
+                    Variance cv = el.capability().isMut() ? Variance.INVARIANT : var;
+                    Type nt =
+                            widenRec(
+                                    checker,
+                                    el.type(),
+                                    isEscaping,
+                                    cv,
+                                    site,
+                                    reportInvariantEscape);
+                    changed |= (nt != el.type());
+                    elems.add(nt != el.type() ? el.withType(nt) : el);
+                }
+                yield changed ? new Type.Tuple(elems) : tup;
+            }
+            case Type.JavaInstance ji -> {
+                List<Type> newArgs =
+                        widenArgs(
+                                ji.typeArguments(),
+                                i -> Variance.INVARIANT,
+                                checker,
+                                isEscaping,
+                                site,
+                                reportInvariantEscape);
+                yield newArgs != ji.typeArguments()
+                        ? new Type.JavaInstance(ji.type(), newArgs, ji.typeArgCapabilities())
+                        : ji;
+            }
+            case Type.Array arr -> {
+                Type ne =
+                        widenRec(
+                                checker,
+                                arr.element(),
+                                isEscaping,
+                                Variance.INVARIANT,
+                                site,
+                                reportInvariantEscape);
+                yield ne != arr.element() ? new Type.Array(ne, arr.elementCapability()) : arr;
+            }
+            case Type.Function fn -> {
+                boolean changed = false;
+                List<Type.Parameter> ps = new ArrayList<>(fn.parameters().size());
+                for (Type.Parameter p : fn.parameters()) {
+                    Type nt =
+                            widenRec(
+                                    checker,
+                                    p.type(),
+                                    isEscaping,
+                                    Variance.CONTRAVARIANT,
+                                    site,
+                                    reportInvariantEscape);
+                    changed |= (nt != p.type());
+                    ps.add(nt != p.type() ? p.withType(nt) : p);
+                }
+                Type nr =
+                        widenRec(
+                                checker, fn.result(), isEscaping, var, site, reportInvariantEscape);
+                changed |= (nr != fn.result());
+                yield changed
+                        ? new Type.Function(
+                                fn.typeParameters(),
+                                ps,
+                                nr,
+                                fn.returnCapability(),
+                                fn.effects(),
+                                fn.forwardedEffectParams(),
+                                fn.capturedCallings(),
+                                fn.dimConstraints())
+                        : fn;
+            }
+            default -> type;
+        };
+    }
+
+    private static List<Type> widenArgs(
+            List<Type> src,
+            java.util.function.IntFunction<Variance> varianceAt,
+            TypeChecker checker,
+            Predicate<DimRoot> isEscaping,
+            ParserRuleContext site,
+            boolean reportInvariantEscape) {
+        List<Type> out = null;
+        for (int i = 0; i < src.size(); i++) {
+            Type orig = src.get(i);
+            Type next =
+                    widenRec(
+                            checker,
+                            orig,
+                            isEscaping,
+                            varianceAt.apply(i),
+                            site,
+                            reportInvariantEscape);
+            if (next != orig && out == null) {
+                out = new ArrayList<>(src.subList(0, i));
+            }
+            if (out != null) {
+                out.add(next);
+            }
+        }
+        return out != null ? out : src;
+    }
+
+    private static void warnInvariant(
+            TypeChecker checker, Type wholeType, ParserRuleContext site, boolean report) {
+        if (report && site != null) {
+            checker.warn("Local dimension cannot escape inside invariant type: " + wholeType, site);
+        }
+    }
+
+    private static DimExpr widenDim(
+            TypeChecker checker,
+            DimExpr dim,
+            Predicate<DimRoot> isEscaping,
+            Variance var,
+            Type wholeType,
+            ParserRuleContext site,
+            boolean reportInvariantEscape) {
+        if (!mentionsEscapingRoot(dim, isEscaping)) {
+            return dim;
+        }
+        if (var != Variance.COVARIANT) {
+            warnInvariant(checker, wholeType, site, reportInvariantEscape);
+            return dim;
+        }
+        return TensorShape.DYN_DIM;
+    }
+
+    private static boolean mentionsEscapingRoot(DimExpr dim, Predicate<DimRoot> isEscaping) {
+        Set<DimExpr.Path> paths = new HashSet<>();
+        dim.collectPaths(paths);
+        for (DimExpr.Path p : paths) {
+            if (isEscaping.test(p.root())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static DimExpr substituteThisPath(DimExpr dim, String thisTypeId, DimExpr.Path replacement) {
+        return dim.mapLeaf(leaf -> {
+            if (leaf instanceof DimExpr.Path p
+                    && p.root() instanceof DimRoot.This th
+                    && th.typeId().equals(thisTypeId)) {
+                return replacement.appendAll(p.fields());
+            }
+            return leaf;
+        });
+    }
+
+    static DimExpr substituteThisTypeId(DimExpr dim, String fromTypeId, String toTypeId) {
+        if (fromTypeId.equals(toTypeId)) {
+            return dim;
+        }
+        return dim.mapLeaf(leaf -> {
+            if (leaf instanceof DimExpr.Path p
+                    && p.root() instanceof DimRoot.This th
+                    && th.typeId().equals(fromTypeId)) {
+                return new DimExpr.Path(new DimRoot.This(toTypeId), p.fields());
+            }
+            return leaf;
+        });
+    }
+
+    static Type mapDimsInType(Type type, UnaryOperator<DimExpr> mapper) {
+        if (type == null || !hasAnyPath(type)) {
+            return type;
+        }
+        return Type.mapTypes(
+                type,
+                t -> {
+                    if (t instanceof Type.Tensor ten) {
+                        return mapTensorDims(ten, mapper);
+                    }
+                    if (t instanceof Type.Instance inst && !inst.dimRefinements().isEmpty()) {
+                        return mapInstanceDims(inst, mapper);
+                    }
+                    return null;
+                });
+    }
+
+    private static Type.Tensor mapTensorDims(Type.Tensor t, UnaryOperator<DimExpr> mapper) {
+        List<ShapeItem> items = new ArrayList<>(t.shape().items().size());
+        boolean changed = false;
+        for (ShapeItem it : t.shape().items()) {
+            if (it instanceof ShapeItem.Axis ax) {
+                DimExpr nd = mapper.apply(ax.dim());
+                if (nd != ax.dim()) {
+                    items.add(new ShapeItem.Axis(ax.label(), nd));
+                    changed = true;
+                } else {
+                    items.add(ax);
+                }
+            } else {
+                items.add(it);
+            }
+        }
+        return changed ? new Type.Tensor(t.element(), new TensorShape(items)) : t;
+    }
+
+    private static Type.Instance mapInstanceDims(
+            Type.Instance inst, UnaryOperator<DimExpr> mapper) {
+        List<Type> newArgs = inst.typeArguments();
+        boolean argsChanged = false;
+        if (!newArgs.isEmpty()) {
+            List<Type> mappedArgs = new ArrayList<>(newArgs.size());
+            for (Type a : newArgs) {
+                Type na = mapDimsInType(a, mapper);
+                if (na != a) {
+                    argsChanged = true;
+                }
+                mappedArgs.add(na);
+            }
+            if (argsChanged) {
+                newArgs = mappedArgs;
+            }
+        }
+        Map<String, DimExpr> mapped = new LinkedHashMap<>();
+        boolean refsChanged = false;
+        for (Map.Entry<String, DimExpr> e : inst.dimRefinements().entrySet()) {
+            DimExpr nd = mapper.apply(e.getValue());
+            if (nd != e.getValue()) {
+                refsChanged = true;
+            }
+            if (nd instanceof DimExpr.Dyn) {
+                refsChanged = true;
+            } else {
+                mapped.put(e.getKey(), nd);
+            }
+        }
+        return (argsChanged || refsChanged)
+                ? new Type.Instance(
+                        inst.descriptor(),
+                        newArgs,
+                        inst.typeArgCapabilities(),
+                        refsChanged ? mapped : inst.dimRefinements())
+                : inst;
+    }
+
+    static boolean hasAnyPath(Type type) {
+        return type != null && Type.anyMatch(type, PathDimTransforms::hasDirectPath);
+    }
+
+    private static boolean hasDirectPath(Type t) {
+        if (t instanceof Type.Tensor ten) {
+            return shapeHasPath(ten.shape());
+        }
+        if (t instanceof Type.Instance inst) {
+            for (DimExpr d : inst.dimRefinements().values()) {
+                if (dimHasPath(d)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static boolean hasAnyParamPath(Type type) {
+        return !collectParamIndices(type).isEmpty();
+    }
+
+    static Set<Integer> collectParamIndices(Type type) {
+        Set<Integer> out = new HashSet<>();
+        if (type != null) {
+            Type.anyMatch(
+                    type,
+                    t -> {
+                        collectDirectParamIndices(t, out);
+                        return false;
+                    });
+        }
+        return out;
+    }
+
+    private static void collectDirectParamIndices(Type t, Set<Integer> out) {
+        if (t instanceof Type.Tensor ten) {
+            for (ShapeItem it : ten.shape().items()) {
+                if (it instanceof ShapeItem.Axis ax) {
+                    collectDimParamIndices(ax.dim(), out);
+                }
+            }
+        } else if (t instanceof Type.Instance inst) {
+            for (DimExpr d : inst.dimRefinements().values()) {
+                collectDimParamIndices(d, out);
+            }
+        }
+    }
+
+    private static void collectDimParamIndices(DimExpr d, Set<Integer> out) {
+        Set<DimExpr.Path> paths = new HashSet<>();
+        d.collectPaths(paths);
+        for (DimExpr.Path p : paths) {
+            if (p.root() instanceof DimRoot.Param pr) {
+                out.add(pr.index());
+            }
+        }
+    }
+
+    static boolean shapeHasPath(TensorShape shape) {
+        for (ShapeItem it : shape.items()) {
+            if (it instanceof ShapeItem.Axis ax && dimHasPath(ax.dim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean dimHasPath(DimExpr dim) {
+        Set<DimExpr.Path> paths = new HashSet<>();
+        dim.collectPaths(paths);
+        return !paths.isEmpty();
+    }
+}

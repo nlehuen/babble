@@ -18,15 +18,15 @@ export def computePrefillAttention = attn.computePrefillAttention
 
 export def ModelConfig = record (
     arch: string,
-    vocabSize: int,
-    hiddenDim: int,
-    ffnDim: int,
-    numLayers: int,
-    numHeads: int,
-    numKvHeads: int,
-    headDim: int,
-    maxSeqLen: int,
-    slidingWindow: int,
+    vocabSize: dim,
+    hiddenDim: dim,
+    ffnDim: dim,
+    numLayers: dim,
+    numHeads: dim,
+    numKvHeads: dim,
+    headDim: dim,
+    maxSeqLen: dim,
+    slidingWindow: dim,
     localRopeTheta: double,
     globalRopeTheta: double,
     globalLayerPeriod: int,
@@ -38,51 +38,62 @@ export def ModelConfig = record (
 )
 
 export def LayerWeights = record (
-    attnNorm: tensor of (float, dyn),
-    postAttnNorm: tensor? of (float, dyn),
-    wq: tensor of (float, dyn, dyn),
-    wk: tensor of (float, dyn, dyn),
-    wv: tensor of (float, dyn, dyn),
-    wo: tensor of (float, dyn, dyn),
-    bq: tensor? of (float, dyn),
-    bk: tensor? of (float, dyn),
-    bv: tensor? of (float, dyn),
-    qNorm: tensor? of (float, dyn),
-    kNorm: tensor? of (float, dyn),
-    ffnNorm: tensor of (float, dyn),
-    postFfnNorm: tensor? of (float, dyn),
-    wGate: tensor of (float, dyn, dyn),
-    wUp: tensor of (float, dyn, dyn),
-    wDown: tensor of (float, dyn, dyn),
+    hiddenDim: dim,
+    ffnDim: dim,
+    numHeads: dim,
+    numKvHeads: dim,
+    headDim: dim,
+    attnNorm: tensor of (float, hiddenDim),
+    postAttnNorm: tensor? of (float, hiddenDim),
+    wq: tensor of (float, numHeads * headDim, hiddenDim),
+    wk: tensor of (float, numKvHeads * headDim, hiddenDim),
+    wv: tensor of (float, numKvHeads * headDim, hiddenDim),
+    wo: tensor of (float, hiddenDim, numHeads * headDim),
+    bq: tensor? of (float, numHeads * headDim),
+    bk: tensor? of (float, numKvHeads * headDim),
+    bv: tensor? of (float, numKvHeads * headDim),
+    qNorm: tensor? of (float, headDim),
+    kNorm: tensor? of (float, headDim),
+    ffnNorm: tensor of (float, hiddenDim),
+    postFfnNorm: tensor? of (float, hiddenDim),
+    wGate: tensor of (float, ffnDim, hiddenDim),
+    wUp: tensor of (float, ffnDim, hiddenDim),
+    wDown: tensor of (float, hiddenDim, ffnDim),
     isGlobal: bool
 )
 
 export def TransformerModel = record (
     config: ModelConfig,
-    tokenEmbd: tensor of (float, dyn, dyn),
-    outputNorm: tensor of (float, dyn),
-    outputWeight: tensor of (float, dyn, dyn),
+    tokenEmbd: tensor of (float, config.vocabSize, config.hiddenDim),
+    outputNorm: tensor of (float, config.hiddenDim),
+    outputWeight: tensor of (float, config.vocabSize, config.hiddenDim),
     localInvFreq: shared array of double,
     globalInvFreq: shared array of double,
-    layers: shared list of LayerWeights
+    layers: shared list of (LayerWeights of (
+        hiddenDim = config.hiddenDim,
+        ffnDim = config.ffnDim,
+        numHeads = config.numHeads,
+        numKvHeads = config.numKvHeads,
+        headDim = config.headDim
+    ))
 )
 
 export def readConfig = fn (meta: gguf.GgufMeta): ModelConfig -> (
     def arch = gguf.metaString(meta, "general.architecture", "gemma4")
     def isGemma = arch == "gemma4" or arch == "gemma3" or arch == "gemma2" or arch == "gemma"
     def isLlama = arch == "llama"
-    def vocabSize = if meta.vocabTokens.size() > 0 then (
+    def vocabSize: dim = (if meta.vocabTokens.size() > 0 then (
         meta.vocabTokens.size()
-    ) else (gguf.metaInt(meta, arch + ".vocab_size", 256))
-    def hiddenDim = gguf.metaInt(meta, arch + ".embedding_length", 16)
-    def ffnDim = gguf.metaInt(meta, arch + ".feed_forward_length", hiddenDim * 2)
-    def numLayers = gguf.metaInt(meta, arch + ".block_count", 2)
-    def numHeads = gguf.metaInt(meta, arch + ".attention.head_count", 4)
-    def numKvHeads = gguf.metaInt(meta, arch + ".attention.head_count_kv", numHeads)
-    def headDim = gguf.metaInt(meta, arch + ".attention.key_length", hiddenDim // numHeads)
-    def maxSeqLen = gguf.metaInt(meta, arch + ".context_length", 64)
+    ) else (gguf.metaInt(meta, arch + ".vocab_size", 256))) as dim
+    def hiddenDim: dim = gguf.metaInt(meta, arch + ".embedding_length", 16) as dim
+    def ffnDim: dim = gguf.metaInt(meta, arch + ".feed_forward_length", hiddenDim * 2) as dim
+    def numLayers: dim = gguf.metaInt(meta, arch + ".block_count", 2) as dim
+    def numHeads: dim = gguf.metaInt(meta, arch + ".attention.head_count", 4) as dim
+    def numKvHeads: dim = gguf.metaInt(meta, arch + ".attention.head_count_kv", numHeads) as dim
+    def headDim: dim = gguf.metaInt(meta, arch + ".attention.key_length", hiddenDim // numHeads) as dim
+    def maxSeqLen: dim = gguf.metaInt(meta, arch + ".context_length", 64) as dim
     def defaultWin = if isGemma then (32) else (0)
-    def slidingWindow = gguf.metaInt(meta, arch + ".attention.sliding_window", defaultWin)
+    def slidingWindow: dim = gguf.metaInt(meta, arch + ".attention.sliding_window", defaultWin) as dim
     def defaultGlobalTheta = if isGemma then (1000000.0) else (10000.0)
     def globalTheta = gguf.metaFloat(meta, arch + ".rope.freq_base", defaultGlobalTheta)
     def localTheta = gguf.metaFloat(meta, arch + ".rope.freq_base_local", globalTheta)
@@ -146,10 +157,10 @@ export def loadWeights = fn io (
     meta: gguf.GgufMeta,
     cfg: ModelConfig
 ): TransformerModel -> (
-    def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight")
-    def outputNorm = load1DDense(region, meta, "output_norm.weight")
+    def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight") as tensor of (float, cfg.vocabSize, cfg.hiddenDim)
+    def outputNorm = load1DDense(region, meta, "output_norm.weight") as tensor of (float, cfg.hiddenDim)
     def outputWeight = if meta.tensors.containsKey("output.weight") then (
-        gguf.load2D(region, meta, "output.weight")
+        gguf.load2D(region, meta, "output.weight") as tensor of (float, cfg.vocabSize, cfg.hiddenDim)
     ) else (tokenEmbd)
     def ropeFreqs = load1DDenseOpt(region, meta, "rope_freqs.weight")
     def globalInvFreq = buildInvFreq(cfg.headDim, cfg.globalRopeTheta, ropeFreqs)
@@ -157,28 +168,39 @@ export def loadWeights = fn io (
         globalInvFreq
     ) else (buildInvFreq(cfg.headDim, cfg.localRopeTheta, ropeFreqs))
 
-    def layers = list of LayerWeights ()
+    def layers = list of (LayerWeights of (
+        hiddenDim = cfg.hiddenDim,
+        ffnDim = cfg.ffnDim,
+        numHeads = cfg.numHeads,
+        numKvHeads = cfg.numKvHeads,
+        headDim = cfg.headDim
+    )) ()
     for l in 0..<cfg.numLayers do (
         def p = "blk." + string(l) + "."
         def isGlobal = cfg.slidingWindow <= 0 or (cfg.globalLayerPeriod > 0 and ((l + 1) % cfg.globalLayerPeriod == 0))
         layers.add(
             LayerWeights(
-                load1DDense(region, meta, p + "attn_norm.weight"),
-                load1DDenseOpt(region, meta, p + "post_attention_norm.weight"),
-                gguf.load2D(region, meta, p + "attn_q.weight"),
-                gguf.load2D(region, meta, p + "attn_k.weight"),
-                gguf.load2D(region, meta, p + "attn_v.weight"),
-                gguf.load2D(region, meta, p + "attn_output.weight"),
-                load1DDenseOpt(region, meta, p + "attn_q.bias"),
-                load1DDenseOpt(region, meta, p + "attn_k.bias"),
-                load1DDenseOpt(region, meta, p + "attn_v.bias"),
-                load1DDenseOpt(region, meta, p + "attn_q_norm.weight"),
-                load1DDenseOpt(region, meta, p + "attn_k_norm.weight"),
-                load1DDense(region, meta, p + "ffn_norm.weight"),
-                load1DDenseOpt(region, meta, p + "post_ffw_norm.weight"),
-                gguf.load2D(region, meta, p + "ffn_gate.weight"),
-                gguf.load2D(region, meta, p + "ffn_up.weight"),
-                gguf.load2D(region, meta, p + "ffn_down.weight"),
+                cfg.hiddenDim,
+                cfg.ffnDim,
+                cfg.numHeads,
+                cfg.numKvHeads,
+                cfg.headDim,
+                load1DDense(region, meta, p + "attn_norm.weight") as tensor of (float, cfg.hiddenDim),
+                load1DDenseOpt(region, meta, p + "post_attention_norm.weight") as tensor? of (float, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "attn_q.weight") as tensor of (float, cfg.numHeads * cfg.headDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "attn_k.weight") as tensor of (float, cfg.numKvHeads * cfg.headDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "attn_v.weight") as tensor of (float, cfg.numKvHeads * cfg.headDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "attn_output.weight") as tensor of (float, cfg.hiddenDim, cfg.numHeads * cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_q.bias") as tensor? of (float, cfg.numHeads * cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_k.bias") as tensor? of (float, cfg.numKvHeads * cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_v.bias") as tensor? of (float, cfg.numKvHeads * cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_q_norm.weight") as tensor? of (float, cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_k_norm.weight") as tensor? of (float, cfg.headDim),
+                load1DDense(region, meta, p + "ffn_norm.weight") as tensor of (float, cfg.hiddenDim),
+                load1DDenseOpt(region, meta, p + "post_ffw_norm.weight") as tensor? of (float, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "ffn_gate.weight") as tensor of (float, cfg.ffnDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "ffn_up.weight") as tensor of (float, cfg.ffnDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "ffn_down.weight") as tensor of (float, cfg.hiddenDim, cfg.ffnDim),
                 isGlobal
             )
         )
@@ -186,12 +208,12 @@ export def loadWeights = fn io (
     TransformerModel(cfg, tokenEmbd, outputNorm, outputWeight, localInvFreq, globalInvFreq, freeze(layers))
 )
 
-def applyNorm = fn (
-    x: tensor of (float, dyn),
-    w: shared tensor of (float, dyn),
+def applyNorm of (D: dim) = fn (
+    x: tensor of (float, D),
+    w: shared tensor of (float, D),
     eps: float,
     addsOne: bool
-): const unique tensor of (float, dyn) -> (
+): const unique tensor of (float, D) -> (
     def sq = (x * x).mean()
     def inv = (sq + eps).rsqrt()
     def wEff = if addsOne then (w + 1.0f) else (w)
@@ -200,29 +222,29 @@ def applyNorm = fn (
 
 # Column-wise RMSNorm over a [D, B] dense activation matrix for batched prefill.
 # Fused at -O2 by TensorOptPass into single-pass parallel CpuFloatKernels.rmsNorm (BIP076-D3).
-def applyNormBatch = fn (
-    xMat: tensor of (float, dyn, dyn),
-    w: tensor of (float, dyn),
+def applyNormBatch of (D: dim, B: dim) = fn (
+    xMat: tensor of (float, D, B),
+    w: tensor of (float, D),
     eps: float,
     addsOne: bool
-): const unique tensor of (float, dyn, dyn) -> (
+): const unique tensor of (float, D, B) -> (
     def sq = (xMat * xMat).mean(0, true)
     def inv = (sq + eps).rsqrt()
     def wEff = if addsOne then (w + 1.0f) else (w)
-    (xMat * inv) * wEff.unsqueeze(1)
+    (xMat * inv.broadcast of (D, B) ()) * wEff.unsqueeze(1).broadcast of (D, B) ()
 )
 
-def addBiasBatch = fn (
-    mat: tensor of (float, dyn, dyn),
-    bias: tensor of (float, dyn)
-): shared tensor of (float, dyn, dyn) -> (
-    mat + bias.unsqueeze(1)
+def addBiasBatch of (D: dim, B: dim) = fn (
+    mat: tensor of (float, D, B),
+    bias: tensor of (float, D)
+): shared tensor of (float, D, B) -> (
+    mat + bias.unsqueeze(1).broadcast of (D, B) ()
 )
 
 # Per-head in-place RMSNorm for models with attn_q_norm / attn_k_norm weights (e.g. Gemma 3/4, Qwen3).
-def applyHeadRmsNorm = fn threadsafe (
+def applyHeadRmsNorm of (H: dim) = fn threadsafe (
     head: mut slice of float,
-    w: shared tensor of (float, dyn),
+    w: shared tensor of (float, H),
     eps: float,
     addsOne: bool
 ): void -> (
@@ -324,12 +346,12 @@ export def runForwardStep = fn (
     pos: int,
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLogits: bool = true
-): shared tensor of (float, dyn) -> (
+): shared tensor? of (float, model.config.vocabSize) -> (
     def cfg = model.config
-    def dModel = cfg.hiddenDim
-    def nHeads = cfg.numHeads
-    def nKv = cfg.numKvHeads
-    def hDim = cfg.headDim
+    def dModel: dim = cfg.hiddenDim
+    def nHeads: dim = cfg.numHeads
+    def nKv: dim = cfg.numKvHeads
+    def hDim: dim = cfg.headDim
     def groupSize = nHeads // nKv
 
     # 1. Materialize dense token embedding row (+ Gemma sqrt(D) scaling when enabled)
@@ -341,7 +363,7 @@ export def runForwardStep = fn (
     ) else (
         for r in 0..<dModel do (xBuf.at(r) = xRow.get(r))
     )
-    var x: const unique tensor of (float, dyn) = (tensor of (float, dyn)).fromUnique(move(xBuf))
+    var x: const unique tensor of (float, dModel) = (tensor of (float, dModel)).fromUnique(move(xBuf))
 
     # Precompute cos/sin tables once (reusing global table when localRopeTheta == globalRopeTheta)
     def (globalCos, globalSin) = buildTrigTables(pos, model.globalInvFreq)
@@ -358,7 +380,7 @@ export def runForwardStep = fn (
     def rmsAddsOne = cfg.rmsAddsOne
 
     if cfg.numLayers > 0 then (
-        var xNorm: shared tensor of (float, dyn) = applyNorm(x, model.layers.at(0).attnNorm, rmsEps, rmsAddsOne)
+        var xNorm: shared tensor of (float, dModel) = applyNorm(x, model.layers.at(0).attnNorm, rmsEps, rmsAddsOne)
         for l in 0..<cfg.numLayers do (
             def lw = model.layers.at(l)
             var qFlat = lw.wq.matmul(xNorm)
@@ -406,7 +428,7 @@ export def runForwardStep = fn (
             def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
             def startPos = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
             def attnOutArr = attn.computeLayerAttention(qRot, cache, startPos, pos, nHeads, groupSize, hDim, scale)
-            def attnVec = (tensor of (float, dyn)).fromUnique(move(attnOutArr))
+            def attnVec = (tensor of (float, nHeads * hDim)).fromUnique(move(attnOutArr))
             var attnProj = lw.wo.matmul(attnVec)
             if lw.postAttnNorm != null then (
                 attnProj = applyNorm(attnProj, lw.postAttnNorm, rmsEps, rmsAddsOne)
@@ -434,7 +456,7 @@ export def runForwardStep = fn (
     )
 
     if not computeLogits then (
-        return (tensor of (float, 1)).zeros()
+        return null
     )
 
     # 3. Final RMSNorm + LM head projection to vocabulary logits
@@ -451,16 +473,16 @@ export def runPrefillBatch = fn (
     startPos: int,
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLastLogits: bool
-): shared tensor of (float, dyn) -> (
-    def batch = tokenIds.size()
+): shared tensor? of (float, model.config.vocabSize) -> (
+    def batch: dim = tokenIds.size() as dim
     if batch == 1 then (
         return runForwardStep(model, tokenIds.at(0), startPos, kvCaches, computeLastLogits)
     )
     def cfg = model.config
-    def dModel = cfg.hiddenDim
-    def nHeads = cfg.numHeads
-    def nKv = cfg.numKvHeads
-    def hDim = cfg.headDim
+    def dModel: dim = cfg.hiddenDim
+    def nHeads: dim = cfg.numHeads
+    def nKv: dim = cfg.numKvHeads
+    def hDim: dim = cfg.headDim
     def half = hDim // 2
     def scale = float(math.rsqrt(double(hDim)))
     def embScale = float(math.sqrt(double(dModel)))
@@ -479,7 +501,7 @@ export def runPrefillBatch = fn (
             )
         )
     )
-    var xMat = (tensor of (float, dyn, dyn)).fromUnique(move(xBuf), dModel, batch)
+    var xMat = (tensor of (float, dModel, batch)).fromUnique(move(xBuf), dModel, batch)
 
     # Precompute RoPE cos/sin once (reusing global table when localRopeTheta == globalRopeTheta)
     def (globalCos, globalSin) = buildBatchTrigTables(startPos, batch, model.globalInvFreq)
@@ -497,12 +519,12 @@ export def runPrefillBatch = fn (
     def addsOne = cfg.rmsAddsOne
 
     if cfg.numLayers > 0 then (
-        var xNorm: shared tensor of (float, dyn, dyn) = applyNormBatch(xMat, model.layers.at(0).attnNorm, eps, addsOne)
+        var xNorm: shared tensor of (float, dModel, batch) = applyNormBatch(xMat, model.layers.at(0).attnNorm, eps, addsOne)
         for l in 0..<cfg.numLayers do (
             def lw = model.layers.at(l)
-            var qMat: shared tensor of (float, dyn, dyn) = lw.wq.matmul(xNorm)
-            var kMat: shared tensor of (float, dyn, dyn) = lw.wk.matmul(xNorm)
-            var vMat: shared tensor of (float, dyn, dyn) = lw.wv.matmul(xNorm)
+            var qMat: shared tensor of (float, nHeads * hDim, batch) = lw.wq.matmul(xNorm)
+            var kMat: shared tensor of (float, nKv * hDim, batch) = lw.wk.matmul(xNorm)
+            var vMat: shared tensor of (float, nKv * hDim, batch) = lw.wv.matmul(xNorm)
             if lw.bq != null then (qMat = addBiasBatch(qMat, lw.bq))
             if lw.bk != null then (kMat = addBiasBatch(kMat, lw.bk))
             if lw.bv != null then (vMat = addBiasBatch(vMat, lw.bv))
@@ -579,7 +601,7 @@ export def runPrefillBatch = fn (
             # Pure-Babble KV-grouped tiled FlashAttention batched causal GQA (zero snapshotHeads / freeze)
             def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
             def attnMatBuf = attn.computePrefillAttention(qAll, cache, startPos, batch, nHeads, nKv, hDim, win, scale)
-            def attnMat = (tensor of (float, dyn, dyn)).fromUnique(move(attnMatBuf), nHeads * hDim, batch)
+            def attnMat = (tensor of (float, nHeads * hDim, batch)).fromUnique(move(attnMatBuf), nHeads * hDim, batch)
             var attnProj = lw.wo.matmul(attnMat)
             if lw.postAttnNorm != null then (
                 attnProj = applyNormBatch(attnProj, lw.postAttnNorm, eps, addsOne)
@@ -606,14 +628,14 @@ export def runPrefillBatch = fn (
     )
 
     if not computeLastLogits then (
-        return (tensor of (float, 1)).zeros()
+        return null
     )
 
     # Extract final token column -> final RMSNorm -> LM head projection ONCE
     def lastCol = batch - 1
     def xFinal = xMat
     def lastBuf = array of float (dModel, fn (r: int): float -> (xFinal.get(r, lastCol)))
-    def xLast = (tensor of (float, dyn)).fromUnique(move(lastBuf))
+    def xLast = (tensor of (float, dModel)).fromUnique(move(lastBuf))
     def finalNorm = applyNorm(xLast, model.outputNorm, cfg.rmsEps, cfg.rmsAddsOne)
     model.outputWeight.matmul(finalNorm)
 )

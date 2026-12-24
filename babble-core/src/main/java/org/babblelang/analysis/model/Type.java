@@ -3,8 +3,11 @@ package org.babblelang.analysis.model;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -53,6 +56,23 @@ public sealed interface Type {
 
     /** Built-in erased structural marker interface for safe concurrent shared access (BIP043). */
     Simple SYNC = new Simple("Sync", Object.class);
+
+    /**
+     * Non-negative 32-bit integer {@code int(>= 0)}, the type-level synonym for {@code dim} ({@code
+     * BIP079-D1}).
+     */
+    BoundedScalar NONNEG_INT =
+            new BoundedScalar(INT, PrimitiveKind.INT, IntBounds.NON_NEGATIVE_INT);
+
+    /**
+     * Whether {@code t} is a statically non-negative {@code int} usable as a path-dependent {@code
+     * dim} ({@code BIP079-D1}).
+     */
+    static boolean isDimCompatible(Type t) {
+        return t instanceof BoundedScalar bs
+                && bs.kind() == PrimitiveKind.INT
+                && bs.bounds().min() >= 0L;
+    }
 
     /**
      * A discrete integral or character scalar type refined by non-empty, non-full {@link IntBounds}
@@ -1428,23 +1448,38 @@ public sealed interface Type {
         }
     }
 
-    /** An instance of a class, object literal or interface: nominal. */
+    /**
+     * An instance of a class, object literal or interface: nominal, with optional named {@code dim}
+     * field refinements ({@code ModelConfig of (hiddenDim = 4096)}, {@code BIP079-D3}).
+     */
     record Instance(
             TypeDescriptor descriptor,
             List<Type> typeArguments,
-            List<Capability> typeArgCapabilities)
+            List<Capability> typeArgCapabilities,
+            Map<String, TensorShape.DimExpr> dimRefinements)
             implements Type {
         public Instance {
             typeArguments = typeArguments != null ? List.copyOf(typeArguments) : List.of();
             typeArgCapabilities = normalizeCaps(typeArguments, typeArgCapabilities);
+            dimRefinements =
+                    dimRefinements == null || dimRefinements.isEmpty()
+                            ? Map.of()
+                            : Collections.unmodifiableMap(new LinkedHashMap<>(dimRefinements));
+        }
+
+        public Instance(
+                TypeDescriptor descriptor,
+                List<Type> typeArguments,
+                List<Capability> typeArgCapabilities) {
+            this(descriptor, typeArguments, typeArgCapabilities, Map.of());
         }
 
         public Instance(TypeDescriptor descriptor) {
-            this(descriptor, List.of(), List.of());
+            this(descriptor, List.of(), List.of(), Map.of());
         }
 
         public Instance(TypeDescriptor descriptor, List<Type> typeArguments) {
-            this(descriptor, typeArguments, List.of());
+            this(descriptor, typeArguments, List.of(), Map.of());
         }
 
         public Capability typeArgCapability(int index) {
@@ -1454,14 +1489,31 @@ public sealed interface Type {
         }
 
         public Instance withCapabilities(List<Capability> caps) {
-            return new Instance(descriptor, typeArguments, caps);
+            return new Instance(descriptor, typeArguments, caps, dimRefinements);
+        }
+
+        public Instance withDimRefinements(Map<String, TensorShape.DimExpr> refinements) {
+            if (refinements == null || refinements.isEmpty()) {
+                return dimRefinements.isEmpty()
+                        ? this
+                        : new Instance(descriptor, typeArguments, typeArgCapabilities, Map.of());
+            }
+            return new Instance(descriptor, typeArguments, typeArgCapabilities, refinements);
+        }
+
+        public Instance withoutDimRefinements() {
+            return dimRefinements.isEmpty()
+                    ? this
+                    : new Instance(descriptor, typeArguments, typeArgCapabilities, Map.of());
         }
 
         @Override
         public String toString() {
-            return typeArguments.isEmpty()
-                    ? descriptor.name
-                    : descriptor.name + formatTypeArgs(typeArguments, typeArgCapabilities);
+            return dimRefinements.isEmpty()
+                    ? (typeArguments.isEmpty()
+                            ? descriptor.name
+                            : descriptor.name + formatTypeArgs(typeArguments, typeArgCapabilities))
+                    : TypeWalk.formatInstance(this);
         }
     }
 

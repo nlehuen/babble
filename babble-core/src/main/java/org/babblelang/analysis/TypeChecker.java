@@ -149,6 +149,7 @@ final class TypeChecker {
     final ExceptionTyper exceptionTyper = new ExceptionTyper(this);
     final TypeCheckDiagnostics diag = new TypeCheckDiagnostics(this);
     final CallableTyper callableTyper = new CallableTyper(this);
+    final PathDimResolver pathDims = new PathDimResolver(this);
     ImportedSummaries imported;
 
     EffectModifiers effectModifiers;
@@ -156,13 +157,23 @@ final class TypeChecker {
             dimConstraintStack = new java.util.ArrayDeque<>();
 
     List<org.babblelang.analysis.model.TensorShape.DimConstraint> activeDimConstraints() {
-        if (dimConstraintStack.isEmpty()) {
+        List<org.babblelang.analysis.model.TensorShape.DimConstraint> envDims =
+                walk.env.dimConstraints();
+        List<org.babblelang.analysis.model.TensorShape.DimConstraint> pathDimsCons =
+                pathDims.activePathConstraints();
+        if (dimConstraintStack.isEmpty() && envDims.isEmpty() && pathDimsCons.isEmpty()) {
             return List.of();
         }
         List<org.babblelang.analysis.model.TensorShape.DimConstraint> out = new ArrayList<>();
         for (List<org.babblelang.analysis.model.TensorShape.DimConstraint> frame :
                 dimConstraintStack) {
             out.addAll(frame);
+        }
+        if (!envDims.isEmpty()) {
+            out.addAll(envDims);
+        }
+        if (!pathDimsCons.isEmpty()) {
+            out.addAll(pathDimsCons);
         }
         return out;
     }
@@ -774,6 +785,7 @@ final class TypeChecker {
 
     private void startNewPass() {
         this.walk = new TypingPass();
+        pathDims.resetForWalk();
         annotator.clear();
         results.clear();
         callSolver.reset();
@@ -1015,6 +1027,11 @@ final class TypeChecker {
                 }
             } else {
                 declared = annotator.declaredType(declaration);
+                if (declaration instanceof BabbleParser.FnParamContext
+                        && ownerOfParam(declaration)
+                                instanceof BabbleParser.FunctionLiteralContext fnLit) {
+                    declared = pathDims.instantiateBodyParams(fnLit, declared);
+                }
             }
             walk.declarationTypes.put(declaration, declared);
             return declared;
@@ -1092,7 +1109,8 @@ final class TypeChecker {
                     }
                     type =
                             (ScopeAnalysis.isVar(def) || isReassigned(def))
-                                    ? Type.unrefined(inferred(valueType))
+                                    ? DimRefinementAlgebra.stripRefinementsForMutableVar(
+                                            Type.unrefined(inferred(valueType)))
                                     : inferred(valueType);
                 }
             } else if (ScopeAnalysis.isParamDecl(declaration)
@@ -1210,28 +1228,34 @@ final class TypeChecker {
     /** The type of a function literal: its parameters and annotated or inferred result. */
     Type.Function signature(BabbleParser.FunctionLiteralContext literal, Type expected) {
         callableTyper.applyContextualType(literal, expected);
-        List<Type.Parameter> params = callableTyper.functionParameters(literal);
-        callableTyper.typeDefaultValues(literal);
+        pathDims.pushDepFnParams();
+        List<Type.Parameter> params;
         Type result;
         org.babblelang.analysis.model.Capability retCap;
-        if (literal.type() != null) {
-            org.babblelang.analysis.model.QualType qt =
-                    annotator.qualAnnotation(
-                            literal.type(),
-                            scopeOf(literal),
-                            org.babblelang.analysis.model.Capability.Position.RETURN);
-            result = qt.type();
-            retCap = qt.capability();
-        } else if (results.isInferring(literal)) {
-            Type provisional = results.frame(literal).provisional;
-            if (provisional == null) {
-                return recursiveSignature(literal);
+        try {
+            params = callableTyper.functionParameters(literal);
+            callableTyper.typeDefaultValues(literal);
+            if (literal.type() != null) {
+                org.babblelang.analysis.model.QualType qt =
+                        annotator.qualAnnotation(
+                                literal.type(),
+                                scopeOf(literal),
+                                org.babblelang.analysis.model.Capability.Position.RETURN);
+                result = qt.type();
+                retCap = qt.capability();
+            } else if (results.isInferring(literal)) {
+                Type provisional = results.frame(literal).provisional;
+                if (provisional == null) {
+                    return recursiveSignature(literal);
+                }
+                result = provisional;
+                retCap = inferredReturnCapability(literal, result);
+            } else {
+                result = callableTyper.inferFunctionResult(literal);
+                retCap = inferredReturnCapability(literal, result);
             }
-            result = provisional;
-            retCap = inferredReturnCapability(literal, result);
-        } else {
-            result = callableTyper.inferFunctionResult(literal);
-            retCap = inferredReturnCapability(literal, result);
+        } finally {
+            pathDims.popDepFnParams();
         }
         List<Type.TypeVar> tparams = effectiveTypeParams(literal);
         return recordFunctionLiteral(
@@ -1265,12 +1289,19 @@ final class TypeChecker {
      * alone, without typing its default values or body.
      */
     private Type.Function declaredSignature(BabbleParser.FunctionLiteralContext literal) {
-        List<Type.Parameter> params = callableTyper.functionParameters(literal);
-        org.babblelang.analysis.model.QualType qt =
-                annotator.qualAnnotation(
-                        literal.type(),
-                        scopeOf(literal),
-                        org.babblelang.analysis.model.Capability.Position.RETURN);
+        pathDims.pushDepFnParams();
+        List<Type.Parameter> params;
+        org.babblelang.analysis.model.QualType qt;
+        try {
+            params = callableTyper.functionParameters(literal);
+            qt =
+                    annotator.qualAnnotation(
+                            literal.type(),
+                            scopeOf(literal),
+                            org.babblelang.analysis.model.Capability.Position.RETURN);
+        } finally {
+            pathDims.popDepFnParams();
+        }
         return recordFunctionLiteral(
                 new Type.Function(
                         effectiveTypeParams(literal),
@@ -1659,52 +1690,61 @@ final class TypeChecker {
             List<BabbleParser.ClassParamContext> decls = cls.classParameters().classParam();
             int kwStart = ScopeAnalysis.keywordOnlyStart(cls.classParameters());
             List<Type.Parameter> result = new ArrayList<>(decls.size());
-            for (int i = 0; i < decls.size(); i++) {
-                BabbleParser.ClassParamContext parameter = decls.get(i);
-                Type type;
-                org.babblelang.analysis.model.Capability cap;
-                boolean isFieldParam;
-                if (parameter.type() != null) {
-                    isFieldParam =
-                            cls.RECORD() != null
-                                    || parameter.DEF() != null
-                                    || parameter.VAR() != null;
-                    org.babblelang.analysis.model.QualType qt =
-                            annotator.qualAnnotation(
-                                    parameter.type(),
-                                    scope,
-                                    isFieldParam
-                                            ? org.babblelang.analysis.model.Capability.Position
-                                                    .STORED
-                                            : org.babblelang.analysis.model.Capability.Position
-                                                    .PARAM);
-                    type = qt.type();
-                    cap = qt.capability();
-                } else {
-                    type = parameterType(parameter, scope);
-                    isFieldParam =
-                            cls.RECORD() != null
-                                    || parameter.DEF() != null
-                                    || parameter.VAR() != null;
-                    cap =
-                            isFieldParam
-                                    ? org.babblelang.analysis.model.Capability.CONST_SHARED
-                                    : org.babblelang.analysis.model.Capability.CONST_BORROWED;
+            pathDims.pushDepHeader(node);
+            try {
+                for (int i = 0; i < decls.size(); i++) {
+                    BabbleParser.ClassParamContext parameter = decls.get(i);
+                    Type type;
+                    org.babblelang.analysis.model.Capability cap;
+                    boolean isFieldParam;
+                    if (parameter.type() != null) {
+                        isFieldParam =
+                                cls.RECORD() != null
+                                        || parameter.DEF() != null
+                                        || parameter.VAR() != null;
+                        org.babblelang.analysis.model.QualType qt =
+                                annotator.qualAnnotation(
+                                        parameter.type(),
+                                        scope,
+                                        isFieldParam
+                                                ? org.babblelang.analysis.model.Capability.Position
+                                                        .STORED
+                                                : org.babblelang.analysis.model.Capability.Position
+                                                        .PARAM);
+                        type = qt.type();
+                        cap = qt.capability();
+                    } else {
+                        type = parameterType(parameter, scope);
+                        isFieldParam =
+                                cls.RECORD() != null
+                                        || parameter.DEF() != null
+                                        || parameter.VAR() != null;
+                        cap =
+                                isFieldParam
+                                        ? org.babblelang.analysis.model.Capability.CONST_SHARED
+                                        : org.babblelang.analysis.model.Capability.CONST_BORROWED;
+                    }
+                    walk.declaredCapabilities.put(parameter, cap);
+                    String paramName = parameter.ident().getText();
+                    TypeDescriptor.Member memberDesc = node.members.get(paramName);
+                    if (isFieldParam && memberDesc != null) {
+                        memberDesc.capability = cap;
+                    }
+                    if (isFieldParam && parameter.VAR() == null) {
+                        pathDims.bindDepHeaderField(paramName, type);
+                    }
+                    checkConstructorDefault(parameter.defaultValue, type);
+                    result.add(
+                            new Type.Parameter(
+                                    paramName,
+                                    type,
+                                    parameter.defaultValue != null,
+                                    i >= kwStart,
+                                    false,
+                                    cap));
                 }
-                walk.declaredCapabilities.put(parameter, cap);
-                TypeDescriptor.Member memberDesc = node.members.get(parameter.ident().getText());
-                if (isFieldParam && memberDesc != null) {
-                    memberDesc.capability = cap;
-                }
-                checkConstructorDefault(parameter.defaultValue, type);
-                result.add(
-                        new Type.Parameter(
-                                parameter.ident().getText(),
-                                type,
-                                parameter.defaultValue != null,
-                                i >= kwStart,
-                                false,
-                                cap));
+            } finally {
+                pathDims.popDepHeader();
             }
             return result;
         }

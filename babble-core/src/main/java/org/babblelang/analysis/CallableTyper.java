@@ -214,9 +214,13 @@ final class CallableTyper {
                 cap = qt.capability();
                 checker.walk.declaredCapabilities.put(parameter, cap);
             }
+            String paramName = parameter.ident().getText();
+            if (parameter.VAR() == null) {
+                checker.pathDims.bindDepFnParam(i, paramName, type, parameter);
+            }
             result.add(
                     new Type.Parameter(
-                            parameter.ident().getText(),
+                            paramName,
                             type,
                             parameter.defaultValue != null,
                             i >= kwStart,
@@ -379,12 +383,14 @@ final class CallableTyper {
 
     Type expectedReturnType(BabbleParser.FunctionLiteralContext function) {
         if (function.type() != null) {
-            return checker.annotator
-                    .qualAnnotation(
-                            function.type(),
-                            checker.scopeOf(function),
-                            org.babblelang.analysis.model.Capability.Position.RETURN)
-                    .type();
+            Type raw =
+                    checker.annotator
+                            .qualAnnotation(
+                                    function.type(),
+                                    checker.scopeOf(function),
+                                    org.babblelang.analysis.model.Capability.Position.RETURN)
+                            .type();
+            return checker.pathDims.instantiateBodyParams(function, raw);
         }
         return checker.walk.contextualReturnTypes.get(function);
     }
@@ -505,6 +511,17 @@ final class CallableTyper {
             result = next;
         }
         if (literal.type() == null) {
+            ScopeNode fnScope = checker.scopeOf(literal);
+            if (fnScope != null && !fnScope.names.isEmpty()) {
+                Set<ParserRuleContext> localDecls =
+                        Collections.newSetFromMap(new IdentityHashMap<>());
+                for (ParserRuleContext d : fnScope.names.values()) {
+                    if (!(d instanceof BabbleParser.FnParamContext)) {
+                        localDecls.add(d);
+                    }
+                }
+                result = checker.pathDims.widenDepartingLocals(result, localDecls, literal);
+            }
             Type target =
                     expectedReturn != null && expectedReturn != Type.ERROR
                             ? expectedReturn
@@ -637,7 +654,7 @@ final class CallableTyper {
                             function.type(),
                             checker.scopeOf(function),
                             org.babblelang.analysis.model.Capability.Position.RETURN);
-            Type expected = qt.type();
+            Type expected = checker.pathDims.instantiateBodyParams(function, qt.type());
             boolean borrow =
                     qt.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED;
             List<BabbleParser.ExpressionContext> statements = function.functionBlock.expression();

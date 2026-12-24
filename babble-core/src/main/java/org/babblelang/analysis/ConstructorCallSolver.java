@@ -133,25 +133,39 @@ final class ConstructorCallSolver {
             for (Type.Parameter p : parameters) {
                 substituted.add(p.withType(checker.algebra.substitute(p.type(), env)));
             }
-            Type result =
+            DependentRecordChecker.DependentCtorResult dep =
+                    DependentRecordChecker.prepareConstructorCall(
+                            checker, node, substituted, arguments, ctx);
+            recordWhereChecks(ctx, dep.runtimeChecks());
+            Type.Instance result =
                     explicitTypeArgCaps != null
                                     && explicitTypeArgCaps.size() == explicitTypeArgs.size()
                             ? new Type.Instance(node, explicitTypeArgs, explicitTypeArgCaps)
                             : new Type.Instance(node, explicitTypeArgs);
             boolean frozenBorrowSafe = true;
-            solver.bind(substituted, decls, arguments, ctx, frozenBorrowSafe, forwarded);
-            return result;
+            solver.bind(
+                    dep.substitutedParams(), decls, arguments, ctx, frozenBorrowSafe, forwarded);
+            return result.withDimRefinements(dep.synthesizedRefinements());
         }
         if (classVars.isEmpty()) {
-            Type result = new Type.Instance(node);
+            DependentRecordChecker.DependentCtorResult dep =
+                    DependentRecordChecker.prepareConstructorCall(
+                            checker, node, parameters, arguments, ctx);
+            recordWhereChecks(ctx, dep.runtimeChecks());
+            Type.Instance result = new Type.Instance(node);
             boolean frozenBorrowSafe = true;
-            solver.bind(parameters, decls, arguments, ctx, frozenBorrowSafe, forwarded);
-            return result;
+            solver.bind(
+                    dep.substitutedParams(), decls, arguments, ctx, frozenBorrowSafe, forwarded);
+            return result.withDimRefinements(dep.synthesizedRefinements());
         }
+        DependentRecordChecker.DependentCtorResult dep =
+                DependentRecordChecker.prepareConstructorCall(
+                        checker, node, parameters, arguments, ctx);
+        recordWhereChecks(ctx, dep.runtimeChecks());
         Type inferred =
                 solver.genericBabbleCall(
                         classVars,
-                        parameters,
+                        dep.substitutedParams(),
                         decls,
                         new Type.Instance(node, List.copyOf(classVars)),
                         uniqueResult,
@@ -161,18 +175,37 @@ final class ConstructorCallSolver {
                         ctx,
                         node.name,
                         expected);
-        if (inferred instanceof Type.Instance inst
-                && expected != null
-                && Type.withoutNull(expected) instanceof Type.Instance expInst
-                && expInst.descriptor() == inst.descriptor()
-                && expInst.typeArgCapabilities().size() == inst.typeArguments().size()) {
-            List<Capability> inherited = new ArrayList<>(expInst.typeArgCapabilities().size());
-            for (Capability c : expInst.typeArgCapabilities()) {
-                inherited.add(c.isBorrowed() ? Capability.CONST_SHARED : c);
+        if (inferred instanceof Type.Instance inst) {
+            if (expected != null
+                    && Type.withoutNull(expected) instanceof Type.Instance expInst
+                    && expInst.descriptor() == inst.descriptor()
+                    && expInst.typeArgCapabilities().size() == inst.typeArguments().size()) {
+                List<Capability> inherited = new ArrayList<>(expInst.typeArgCapabilities().size());
+                for (Capability c : expInst.typeArgCapabilities()) {
+                    inherited.add(c.isBorrowed() ? Capability.CONST_SHARED : c);
+                }
+                inst = new Type.Instance(inst.descriptor(), inst.typeArguments(), inherited);
             }
-            return new Type.Instance(inst.descriptor(), inst.typeArguments(), inherited);
+            return inst.withDimRefinements(dep.synthesizedRefinements());
         }
         return inferred;
+    }
+
+    private void recordWhereChecks(
+            BabbleParser.CallContext ctx, List<DependentRecordChecker.RuntimeWhereCheck> checks) {
+        if (checks.isEmpty()) {
+            checker.pass.analysis.lowering().setCtorWhereChecks(ctx, List.of());
+            return;
+        }
+        checker.walk.ctorWhereChecks.put(ctx, checks);
+        List<org.babblelang.analysis.model.TensorShape.DimConstraint> dcs =
+                new ArrayList<>(checks.size());
+        for (DependentRecordChecker.RuntimeWhereCheck rc : checks) {
+            dcs.add(
+                    new org.babblelang.analysis.model.TensorShape.DimConstraint(
+                            rc.left(), rc.right()));
+        }
+        checker.pass.analysis.lowering().setCtorWhereChecks(ctx, dcs);
     }
 
     private List<? extends ParserRuleContext> constructorParamDecls(

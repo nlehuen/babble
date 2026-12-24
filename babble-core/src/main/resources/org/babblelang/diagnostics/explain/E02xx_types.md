@@ -563,3 +563,45 @@ def g = f of (4, 8, 16)
 def f of (H: dim, K: dim, D: dim == H * K) = fn (x: tensor of (float, D)): tensor of (float, D) -> ( x )
 def g = f of (4, 8, 32)
 ```
+
+## E0244: Invalid path-dependent dimension or dim refinement
+
+A path-dependent tensor dimension (`p.f.g`) or named `dim` refinement (`Cfg of (D = 4096)`) must start from an immutable `def` binding (or `this`) and traverse only immutable `def` fields of non-nullable records/classes/interfaces, ending in a `dim` (`int(>= 0)`) type.
+
+### Failing example
+
+```babble fail=E0244
+var n: dim = 4
+def x: tensor of (float, n) = (tensor of (float, 4)).zeros()
+```
+
+### Fixed example
+
+```babble ok
+def n: dim = 4
+def x: tensor of (float, n) = (tensor of (float, n)).zeros()
+x.dim(0)
+```
+
+## E0245: Invalid dependent parameter or escaping local dimension
+
+In a dependent function signature, later parameters may only depend on earlier immutable parameters, and every call site must pass an immutable `def` path (or constant/arithmetic `dim`) for any parameter depended upon by a later parameter. A local `dim` binding cannot escape its lexical scope inside an invariant mutable container.
+
+### Failing example
+
+```babble fail=E0245
+def Cfg = record (D: dim)
+def makeCfg = fn (): Cfg -> ( Cfg(4) )
+def run = fn (c: Cfg, x: tensor of (float, c.D)): int -> ( x.dim(0) )
+run(makeCfg(), (tensor of (float, 4)).zeros())
+```
+
+### Fixed example
+
+```babble ok
+def Cfg = record (D: dim)
+def makeCfg = fn (): Cfg -> ( Cfg(4) )
+def run = fn (c: Cfg, x: tensor of (float, c.D)): int -> ( x.dim(0) )
+def c = makeCfg()
+run(c, (tensor of (float, c.D)).zeros())
+```

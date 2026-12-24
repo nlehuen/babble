@@ -600,3 +600,73 @@ fn fLogSm (x:obj) -> obj {pure unique}
 fn fLogSm (x:obj) -> obj {pure unique}
   (tensor-op OP_LOG_SOFTMAX:logOfSoftmax var(x))
 ```
+
+## Generic dim-parameterized RMSNorm and residual+RMSNorm pair fuse with explicit symbolic broadcast at -O2
+
+```babble
+# babble large="tests dim-generic direct call + symbolic broadcast lifting into OP_RMS_NORM and OP_ADD_RMS_NORM_PAIR"
+def normCol of (D: dim, B: dim) = fn (xMat: tensor of (float, D, B), w: tensor of (float, D), eps: float): tensor of (float, D, B) -> (
+    def sq = (xMat * xMat).mean(0, true)
+    def inv = (sq + eps).rsqrt()
+    (xMat * inv.broadcast of (D, B) ()) * w.unsqueeze(1).broadcast of (D, B) ()
+)
+def stepLoop of (D: dim, B: dim) = fn (x0: tensor of (float, D, B), r: tensor of (float, D, B), w: tensor of (float, D), eps: float): float -> (
+    var x = x0
+    var acc = 0.0f
+    for _ in 0..<2 do (
+        x = x + r
+        def norm = normCol(x, w, eps)
+        acc = acc + norm.get(1, 0) + x.get(0, 1)
+    )
+    acc
+)
+def x0 = tensor.of(tensor.of(1.0f, -2.0f), tensor.of(3.0f, -4.0f))
+def r = tensor.of(tensor.of(0.25f, 0.5f), tensor.of(-0.5f, 1.0f))
+def w = tensor.of(1.5f, 0.75f)
+assert(java.lang.Float.floatToRawIntBits(stepLoop(x0, r, w, 1.0e-5f)) == -1087116769)
+```
+
+```hir
+;; hir -O0 fn=stepLoop
+fn stepLoop (x0:obj, r:obj, w:obj, eps:float) -> float {pure unique}
+  (def x var(x0))
+  (def acc 0.0:float)
+  (for-range _ ..< 0:int 2:int
+    (block
+      (set x (tensor-op OP_BINARY:ADD var(x) var(r)))
+      (def norm (call-fn normCol var(x) var(w) var(eps)))
+      (set acc (+:float (+:float var(acc) (tensor-op OP_GET var(norm) 1:int 0:int)) (tensor-op OP_GET var(x) 0:int 1:int)))))
+  var(acc)
+```
+
+```hir
+;; hir -O1 fn=stepLoop
+fn stepLoop (x0:obj, r:obj, w:obj, eps:float) -> float {pure unique}
+  (def x var(x0))
+  (def acc 0.0:float)
+  (for-range _ ..< 0:int 2:int
+    (block
+      (set x (tensor-op OP_BINARY:ADD var(x) var(r)))
+      (def norm
+        (block
+          (def sq (tensor-op OP_REDUCE:MEAN (tensor-op OP_BINARY:MUL var(x) var(x)) 0:int true:bool))
+          (def inv (tensor-fused float steps=2 var(sq) var(eps)))
+          (tensor-fused float steps=2 var(x) (tensor-op VIEW_BROADCAST var(inv) (tensor-op META_DIM var(x)) (tensor-op META_DIM var(x))) (tensor-op VIEW_BROADCAST (tensor-op VIEW_UNSQUEEZE var(w) 1:int) (tensor-op META_DIM var(x)) (tensor-op META_DIM var(x))))))
+      (set acc (+:float (+:float var(acc) (tensor-op OP_GET var(norm) 1:int 0:int)) (tensor-op OP_GET var(x) 0:int 1:int)))))
+  var(acc)
+```
+
+```hir
+;; hir -O2 fn=stepLoop
+fn stepLoop (x0:obj, r:obj, w:obj, eps:float) -> float {pure unique}
+  (def x var(x0))
+  (def acc 0.0:float)
+  (for-range _ ..< 0:int 2:int
+    (block
+      (block
+        (def $rnPair#26 (tensor-op OP_ADD_RMS_NORM_PAIR var(x) var(r) var(w) var(eps)))
+        (set x (tensor-op OP_TENSOR_PAIR_GET var($rnPair#26) 0:int))
+        (def norm (tensor-op OP_TENSOR_PAIR_GET var($rnPair#26) 1:int)))
+      (set acc (+:float (+:float var(acc) (tensor-op OP_GET var(norm) 1:int 0:int)) (tensor-op OP_GET var(x) 0:int 1:int)))))
+  var(acc)
+```

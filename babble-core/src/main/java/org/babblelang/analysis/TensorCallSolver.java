@@ -332,6 +332,7 @@ final class TensorCallSolver {
             }
             case DimExpr.Const ignored -> {}
             case DimExpr.Dyn ignored -> {}
+            case DimExpr.Path ignored -> {}
         }
     }
 
@@ -382,6 +383,7 @@ final class TensorCallSolver {
                     mentionsSolvingDim(store, d.left()) || mentionsSolvingDim(store, d.right());
             case DimExpr.Const ignored -> false;
             case DimExpr.Dyn ignored -> false;
+            case DimExpr.Path ignored -> false;
         };
     }
 

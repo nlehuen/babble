@@ -45,6 +45,9 @@ final class Resolver {
         for (BlockScopes.Occurrence occurrence : pass.occurrences) {
             bind(occurrence.ctx(), occurrence.name(), occurrence.scope());
         }
+        for (BlockScopes.Occurrence occurrence : pass.dimPathOccurrences) {
+            bindDimPathValue(occurrence.ctx(), occurrence.name(), occurrence.scope());
+        }
         // Declarations bind to their own variable (each unnamed '_' gets a distinct frame slot).
         for (Map.Entry<ParserRuleContext, ScopeNode> definition :
                 pass.definitionScopes.entrySet()) {
@@ -192,6 +195,32 @@ final class Resolver {
     }
 
     // ---------------------------------------------------------------- binding
+
+    private void bindDimPathValue(ParserRuleContext occurrence, String name, ScopeNode from) {
+        for (ScopeNode s = from; s != null; s = s.parent) {
+            Map<String, Resolution.Variable> declaredHere = variables.get(s);
+            if (declaredHere != null) {
+                Resolution.Variable variable = declaredHere.get(name);
+                if (variable != null && !notBoundYet(occurrence, s, variable)) {
+                    ParserRuleContext decl = variable.declaration();
+                    if (!(decl instanceof BabbleParser.DefExpressionContext def)
+                            || !(ScopeAnalysis.unwrap(def.value)
+                                            instanceof BabbleParser.ClassExpressionContext
+                                    || ScopeAnalysis.unwrap(def.value)
+                                            instanceof BabbleParser.InterfaceExpressionContext
+                                    || ScopeAnalysis.unwrap(def.value)
+                                            instanceof BabbleParser.EnumExpressionContext
+                                    || ScopeAnalysis.unwrap(def.value)
+                                            instanceof BabbleParser.TypeAliasExpressionContext)) {
+                        use(variable, s, from);
+                    }
+                    return;
+                }
+            } else if (s.names.containsKey(name)) {
+                return;
+            }
+        }
+    }
 
     /**
      * Finds the declaration a name refers to from a scope. A name found in a namespace scope, or

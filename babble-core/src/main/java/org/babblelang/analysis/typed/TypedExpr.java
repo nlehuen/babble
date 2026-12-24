@@ -725,6 +725,7 @@ public sealed interface TypedExpr {
             List<CallArg> args,
             LoweringTargets.ArgumentBinding argBinding,
             List<Type> typeArgs,
+            List<org.babblelang.analysis.model.TensorShape.DimConstraint> runtimeWhereChecks,
             Type type,
             SourceSpan span,
             Object astOrigin)
@@ -732,6 +733,38 @@ public sealed interface TypedExpr {
         public NewBabble {
             args = TypedTreeWalk.copyList(args);
             typeArgs = TypedTreeWalk.copyList(typeArgs);
+            runtimeWhereChecks = TypedTreeWalk.copyList(runtimeWhereChecks);
+        }
+
+        public NewBabble(
+                int nodeId,
+                TypeDescriptor typeDescriptor,
+                int typeDeclId,
+                int ctorIndex,
+                boolean isRecord,
+                TypedExpr classExpr,
+                SourceSpan calleeSpan,
+                List<CallArg> args,
+                LoweringTargets.ArgumentBinding argBinding,
+                List<Type> typeArgs,
+                Type type,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    nodeId,
+                    typeDescriptor,
+                    typeDeclId,
+                    ctorIndex,
+                    isRecord,
+                    classExpr,
+                    calleeSpan,
+                    args,
+                    argBinding,
+                    typeArgs,
+                    List.of(),
+                    type,
+                    span,
+                    astOrigin);
         }
     }
 

@@ -277,17 +277,24 @@ final class TensorTypes {
             return null;
         }
         if (ta.nonParenNullableType() != null) {
-            String bare =
-                    ta.nonParenNullableType() instanceof BabbleParser.NonParenSimpleContext nps
-                            ? nps.simpleType().getText()
-                            : null;
-            if ("dyn".equals(bare)) {
-                return new TensorShape(List.of(new ShapeItem.Axis(null, TensorShape.DYN_DIM)));
-            }
-            if (bare != null) {
-                Type.TypeVar dv = ann.resolveTypeVar(bare, ta, scope);
-                if (dv != null && dv.isDim()) {
-                    return new TensorShape(List.of(new ShapeItem.Axis(null, new DimExpr.Var(dv))));
+            if (ta.nonParenNullableType() instanceof BabbleParser.NonParenSimpleContext nps
+                    && nps.simpleType().OF() == null
+                    && nps.simpleType().nullMod == null
+                    && nps.simpleType().typeName() != null
+                    && !nps.simpleType().typeName().ident().isEmpty()) {
+                List<String> path = ScopeAnalysis.simpleTypePath(nps.simpleType());
+                String root = path.get(0);
+                if (path.size() > 1
+                        || "dyn".equals(root)
+                        || ann.resolveTypeVar(root, ta, scope) != null
+                        || TypeChecker.resolveName(null, root, scope) != null) {
+                    DimExpr d =
+                            TensorTypeAnnotations.resolveDimPathParts(
+                                    ann, root, path.subList(1, path.size()), ta, scope, List.of());
+                    if (d == null) {
+                        return null;
+                    }
+                    return new TensorShape(List.of(new ShapeItem.Axis(null, d)));
                 }
             }
             ann.checker.warn("Unknown dimension in tensor shape: " + ta.getText(), ta);

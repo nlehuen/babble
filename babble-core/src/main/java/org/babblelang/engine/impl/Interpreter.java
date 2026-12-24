@@ -354,7 +354,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             return Values.isBuiltin(value, builtin);
         }
         setLast(ctx);
-        return Types.matches(value, scopes.lowering().checkedType(ctx));
+        return InterpreterTensorOps.matchesDependentChecks(
+                namespace(), value, scopes.lowering(), ctx);
     }
 
     /**
@@ -386,7 +387,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         if (sam != null) {
             value = Faces.toJavaSam(value, sam.samInterface(), sam.markers(), runtime);
         }
-        return Types.check(value, scopes.lowering().checkedType(ctx));
+        return InterpreterTensorOps.checkDependentChecks(
+                namespace(), value, scopes.lowering(), ctx);
     }
 
     @Override
@@ -1736,10 +1738,14 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             Object[] raw = arguments(ctx);
             Object[] args = bindStaticArguments(ctx, raw);
             setLast(ctx);
-            return Types.check(
+            Object constructed =
                     bc.constructWithIndex(
-                            ctorIdx, runtime, args, effectiveCallNames(ctx, raw), site),
-                    scopes.lowering().checkedType(ctx));
+                            ctorIdx, runtime, args, effectiveCallNames(ctx, raw), site);
+            var whereChecks = scopes.lowering().ctorWhereChecks(ctx);
+            if (!whereChecks.isEmpty()) {
+                InterpreterTensorOps.checkWhereConstraints(namespace(), constructed, whereChecks);
+            }
+            return Types.check(constructed, scopes.lowering().checkedType(ctx));
         }
         var callable = Calls.callable(callee, site);
         Object[] raw = arguments(ctx);

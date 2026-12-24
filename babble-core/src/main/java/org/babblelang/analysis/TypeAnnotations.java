@@ -11,7 +11,6 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.model.Capability;
-import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.QualType;
 import org.babblelang.analysis.model.Type;
@@ -956,32 +955,7 @@ final class TypeAnnotations {
     Type nonParenAnnotation(
             BabbleParser.NonParenNullableTypeContext primary, ScopeNode scope, boolean allowRaw) {
         if (primary instanceof BabbleParser.FunctionTypeContext function) {
-            List<Type.TypeVar> tparams = typeVarsOf(function, scope);
-            boolean interfaceMethod = isDirectInterfaceMethodType(function, scope);
-            EffectSet effs =
-                    checker.effectModifiers != null
-                            ? checker.effectModifiers
-                                    .parseFunctionTypePrefix(
-                                            function, interfaceMethod, checker.checkingEffects)
-                                    .toEffectSet()
-                            : EffectSet.EMPTY;
-            List<Type.Parameter> fnParams =
-                    functionTypeParameters(function.fnTypeParameters(), scope);
-            java.util.Set<Integer> forwarded =
-                    resolveForwardedParams(function.effectPrefix(), fnParams);
-            QualType retQt =
-                    function.type() != null
-                            ? qualAnnotation(function.type(), scope, Capability.Position.RETURN)
-                            : new QualType(Type.NULLABLE_ANY, Capability.CONST_BORROWED);
-            return new Type.Function(
-                    tparams,
-                    fnParams,
-                    retQt.type(),
-                    retQt.capability(),
-                    effs,
-                    forwarded,
-                    resolveCapturedCallings(function.effectPrefix(), fnParams).keySet(),
-                    dimConstraintsOf(function));
+            return DimRefinementAlgebra.resolveFunctionType(this, function, scope);
         }
         if (primary instanceof BabbleParser.OverloadTypeContext overload) {
             return resolveOverloadTypes(
@@ -1185,7 +1159,7 @@ final class TypeAnnotations {
         return p;
     }
 
-    private static boolean isDirectInterfaceMethodType(
+    static boolean isDirectInterfaceMethodType(
             BabbleParser.FunctionTypeContext fn, ScopeNode scope) {
         if (scope == null || scope.kind != ScopeNode.Kind.INTERFACE_BODY) {
             return false;
@@ -1214,7 +1188,7 @@ final class TypeAnnotations {
         return "overload";
     }
 
-    private List<Type.Parameter> functionTypeParameters(
+    List<Type.Parameter> functionTypeParameters(
             BabbleParser.FnTypeParametersContext declaration, ScopeNode scope) {
         List<Type.Parameter> result = new ArrayList<>();
         int kwStart = ScopeAnalysis.keywordOnlyStart(declaration);
@@ -1234,6 +1208,9 @@ final class TypeAnnotations {
                 checker.effectModifiers.parseParamMods(parameter, checker.checkingEffects);
             }
             String name = parameter.ident() != null ? parameter.ident().getText() : "p" + index;
+            if (parameter.ident() != null) {
+                checker.pathDims.bindDepFnParam(index, name, type, parameter);
+            }
             boolean optional = parameter.optional != null;
             boolean keywordOnly = index >= kwStart;
             result.add(
@@ -1277,18 +1254,19 @@ final class TypeAnnotations {
                         ? null
                         : TypeChecker.resolveName(null, path.get(0), scope);
         if (path.size() == 1 && resolved == null) {
-            if ("array".equals(path.get(0))) {
-                return instantiateArrayOrSliceType(type, scope, false);
-            }
-            if ("slice".equals(path.get(0))) {
-                return instantiateArrayOrSliceType(type, scope, true);
-            }
-            if ("tuple".equals(path.get(0))) {
-                return TupleTypeAnnotations.instantiateTupleType(this, type, scope, allowRaw);
-            }
-            if ("tensor".equals(path.get(0))) {
-                return TensorTypeAnnotations.instantiateTensorType(this, type, scope);
-            }
+            Type special =
+                    switch (path.get(0)) {
+                        case "array" -> instantiateArrayOrSliceType(type, scope, false);
+                        case "slice" -> instantiateArrayOrSliceType(type, scope, true);
+                        case "tuple" ->
+                                TupleTypeAnnotations.instantiateTupleType(
+                                        this, type, scope, allowRaw);
+                        case "tensor" ->
+                                TensorTypeAnnotations.instantiateTensorType(this, type, scope);
+                        case "dim" -> TensorTypeAnnotations.resolveDimTypeSynonym(this, type);
+                        default -> null;
+                    };
+            if (special != null) return special;
             Class<?> coreCollection =
                     switch (path.get(0)) {
                         case "list" -> java.util.List.class;
@@ -1577,6 +1555,14 @@ final class TypeAnnotations {
             BabbleParser.SimpleTypeContext simple,
             ScopeNode scope,
             boolean allowRaw) {
+        if (simple.OF() != null) {
+            Type refined =
+                    DimRefinementAlgebra.instantiateWithRefinements(
+                            this, node, simple, scope, allowRaw);
+            if (refined != null) {
+                return refined;
+            }
+        }
         int expected = node.typeParameters.size();
         if (simple.OF() == null) {
             if (expected == 0) {

@@ -1,5 +1,7 @@
 package org.babblelang.ir.egraph;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.function.IntPredicate;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -80,7 +82,8 @@ final class TensorFusionRules {
                 continue;
             }
             WeightMatch wm =
-                    extractCompatibleWeight(g, core.xDims(), core.axes(), wExprClass, true);
+                    extractCompatibleWeight(
+                            g, core.xDims(), core.axes(), wExprClass, true, outerInfo.nothrow());
             if (wm == null) {
                 continue;
             }
@@ -117,7 +120,7 @@ final class TensorFusionRules {
 
     private static RmsCore matchRmsMulOrder(
             EGraphView g, TensorInfo info, int xClass, int invClass) {
-        for (ENode inv : g.nodesIn(invClass)) {
+        for (ENode inv : nodesUnwrappingStaticBroadcast(g, invClass, info.nothrow())) {
             if (inv.op() != ENode.Op.TENSOR_RSQRT) {
                 continue;
             }
@@ -130,7 +133,7 @@ final class TensorFusionRules {
     }
 
     private static RmsCore matchRmsDiv(EGraphView g, TensorInfo info, int xClass, int denomClass) {
-        for (ENode denom : g.nodesIn(denomClass)) {
+        for (ENode denom : nodesUnwrappingStaticBroadcast(g, denomClass, info.nothrow())) {
             if (denom.op() != ENode.Op.TENSOR_SQRT) {
                 continue;
             }
@@ -237,7 +240,8 @@ final class TensorFusionRules {
                         continue;
                     }
                     WeightMatch wm =
-                            extractCompatibleWeight(g, lc.xDims(), lc.axes(), wExpr, false);
+                            extractCompatibleWeight(
+                                    g, lc.xDims(), lc.axes(), wExpr, false, info.nothrow());
                     if (wm != null) {
                         int nullT = g.addHelper(ENode.constVal(null, PrimitiveKind.NONE));
                         emitLayerNorm(id, lc, wm.weightClass(), nullT, info.dims(), out);
@@ -263,7 +267,12 @@ final class TensorFusionRules {
                     if (bareLc != null) {
                         WeightMatch bm =
                                 extractCompatibleWeight(
-                                        g, bareLc.xDims(), bareLc.axes(), bExpr, false);
+                                        g,
+                                        bareLc.xDims(),
+                                        bareLc.axes(),
+                                        bExpr,
+                                        false,
+                                        info.nothrow());
                         if (bm != null) {
                             int nullT = g.addHelper(ENode.constVal(null, PrimitiveKind.NONE));
                             emitLayerNorm(id, bareLc, nullT, bm.weightClass(), info.dims(), out);
@@ -284,10 +293,20 @@ final class TensorFusionRules {
                                 }
                                 WeightMatch wm =
                                         extractCompatibleWeight(
-                                                g, lc.xDims(), lc.axes(), wExpr, false);
+                                                g,
+                                                lc.xDims(),
+                                                lc.axes(),
+                                                wExpr,
+                                                false,
+                                                si.nothrow());
                                 WeightMatch bm =
                                         extractCompatibleWeight(
-                                                g, lc.xDims(), lc.axes(), bExpr, false);
+                                                g,
+                                                lc.xDims(),
+                                                lc.axes(),
+                                                bExpr,
+                                                false,
+                                                info.nothrow());
                                 if (wm != null && bm != null) {
                                     emitLayerNorm(
                                             id,
@@ -341,7 +360,7 @@ final class TensorFusionRules {
             return null;
         }
         if (n.op() == ENode.Op.TENSOR_DIV) {
-            for (ENode denom : g.nodesIn(n.child(1))) {
+            for (ENode denom : nodesUnwrappingStaticBroadcast(g, n.child(1), info.nothrow())) {
                 if (denom.op() == ENode.Op.TENSOR_SQRT) {
                     LayerCore c = matchLayerDenom(g, info, n.child(0), denom.child(0), true);
                     if (c != null) {
@@ -355,7 +374,7 @@ final class TensorFusionRules {
 
     private static LayerCore matchLayerMulOrder(
             EGraphView g, TensorInfo info, int diffClass, int invClass) {
-        for (ENode inv : g.nodesIn(invClass)) {
+        for (ENode inv : nodesUnwrappingStaticBroadcast(g, invClass, info.nothrow())) {
             if (inv.op() == ENode.Op.TENSOR_RSQRT) {
                 LayerCore c = matchLayerDenom(g, info, diffClass, inv.child(0), false);
                 if (c != null) {
@@ -418,7 +437,9 @@ final class TensorFusionRules {
                                 continue;
                             }
                             int xClass = diff.child(0);
-                            for (ENode mean : g.nodesIn(diff.child(1))) {
+                            for (ENode mean :
+                                    nodesUnwrappingStaticBroadcast(
+                                            g, diff.child(1), di.nothrow())) {
                                 if (mean.op() != ENode.Op.TENSOR_MEAN) {
                                     continue;
                                 }
@@ -465,7 +486,7 @@ final class TensorFusionRules {
         }
         int expsClass = n.child(0);
         int sumClass = n.child(1);
-        for (ENode sum : g.nodesIn(sumClass)) {
+        for (ENode sum : nodesUnwrappingStaticBroadcast(g, sumClass, info.nothrow())) {
             if (sum.op() != ENode.Op.TENSOR_SUM) {
                 continue;
             }
@@ -490,7 +511,8 @@ final class TensorFusionRules {
                         continue;
                     }
                     int xClass = sub.child(0);
-                    for (ENode max : g.nodesIn(sub.child(1))) {
+                    for (ENode max :
+                            nodesUnwrappingStaticBroadcast(g, sub.child(1), subInfo.nothrow())) {
                         if (max.op() != ENode.Op.TENSOR_RMAX) {
                             continue;
                         }
@@ -779,12 +801,34 @@ final class TensorFusionRules {
 
     private record WeightMatch(int weightClass, boolean addsOne) {}
 
+    private static Collection<ENode> nodesUnwrappingStaticBroadcast(
+            EGraphView g, int classId, boolean outerNothrow) {
+        Collection<ENode> direct = g.nodesIn(classId);
+        if (!outerNothrow) {
+            return direct;
+        }
+        List<ENode> expanded = null;
+        for (ENode n : direct) {
+            if (n.op() == ENode.Op.TENSOR_BROADCAST) {
+                TensorInfo bi = TensorRuleSupport.infoOf(n);
+                if (bi != null && bi.nothrow()) {
+                    if (expanded == null) {
+                        expanded = new ArrayList<>(direct);
+                    }
+                    expanded.addAll(g.nodesIn(n.child(0)));
+                }
+            }
+        }
+        return expanded != null ? expanded : direct;
+    }
+
     private static WeightMatch extractCompatibleWeight(
             EGraphView g,
             List<Integer> xDims,
             List<Integer> axes,
             int wExprClass,
-            boolean allowAddsOne) {
+            boolean allowAddsOne,
+            boolean outerNothrow) {
         if (xDims == null) {
             return null;
         }
@@ -803,7 +847,7 @@ final class TensorFusionRules {
             if (ax == 0 || ax == 1) {
                 int unsqueezeAxis = ax == 0 ? 1 : 0;
                 int expectedDim = xDims.get(ax);
-                for (ENode wn : g.nodesIn(wExprClass)) {
+                for (ENode wn : nodesUnwrappingStaticBroadcast(g, wExprClass, outerNothrow)) {
                     if (wn.op() == ENode.Op.TENSOR_UNSQUEEZE
                             && TensorRuleSupport.hasSingleAxis(wn, unsqueezeAxis)) {
                         WeightMatch inner =

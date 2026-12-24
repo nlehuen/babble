@@ -699,7 +699,7 @@ public class TypeCheckerTestCase {
                         + "parts.length = 1\n"
                         + "parts.length\n"
                         + "parts.nope",
-                "4:17 Type error: expected string, got int",
+                "4:17 Type error: expected string, got int(>= 0)",
                 "5:1 No such field in array of string: length (use size())",
                 "6:1 No such name in array of string: length (use size())",
                 "7:1 No such name in array of string: nope");

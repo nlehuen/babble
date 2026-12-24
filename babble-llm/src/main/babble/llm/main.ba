@@ -88,11 +88,11 @@ def prefillPrompt = fn (
     startPos: int,
     kvLen: int,
     kvCaches: mut list of (mut mdl.LayerKvCache)
-): tuple of (tensor of (float, dyn), int) -> (
+): tuple of (shared tensor? of (float, model.config.vocabSize), int) -> (
     def avail = kvLen - startPos
     def total = math.min(promptIds.size(), avail)
     var pos = startPos
-    var logits: shared tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+    var logits: shared tensor? of (float, model.config.vocabSize) = null
     var idx = 0
     while idx < total do (
         def chunkLen = math.min(total - idx, mdl.PREFILL_BATCH_SIZE)
@@ -181,22 +181,20 @@ export def runInference = fn io (
         def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
 
         def pf = prefillPrompt(model, promptIds, 0, kvLen, kvCaches)
-        var logits: tensor of (float, dyn) = pf.get(0)
+        var logits: shared tensor? of (float, model.config.vocabSize) = pf.get(0)
         var pos = pf.get(1)
 
         def generated = list of int ()
         for _ in 0..<maxTokens do (
-            if pos >= kvLen then (break)
-            def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-                smp.sampleToken(lv, temperature, topK, topP, rng)
-            ))
+            if pos >= kvLen or logits == null then (break)
+            def nextId = smp.sampleToken(logits, temperature, topK, topP, rng)
             generated.add(nextId)
             if nextId == tokenizer.eosId then (break)
             logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true)
             pos = pos + 1
         )
 
-        def outLogits = logits.toList()
+        def outLogits = if logits != null then (logits.toList()) else (list of float ())
         def genFrozen = freeze(generated)
         InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(outLogits))
     ))
@@ -267,7 +265,7 @@ def runStreamingTurn = fn io (
     def promptIds = tokenizer.encode(promptText, includeBos)
     def sw = time.stopwatch()
     def pf = prefillPrompt(model, promptIds, startPos, kvLen, kvCaches)
-    var logits: tensor of (float, dyn) = pf.get(0)
+    var logits: shared tensor? of (float, model.config.vocabSize) = pf.get(0)
     var pos = pf.get(1)
     def prefilled = pos - startPos
     def prefillElapsed = sw.elapsed()
@@ -276,10 +274,8 @@ def runStreamingTurn = fn io (
     sw.reset()
     var genCount = 0
     for _ in 0..<maxTokens do (
-        if pos >= kvLen then (break)
-        def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-            smp.sampleToken(lv, temperature, topK, topP, rng)
-        ))
+        if pos >= kvLen or logits == null then (break)
+        def nextId = smp.sampleToken(logits, temperature, topK, topP, rng)
         if nextId == tokenizer.eosId then (break)
         io.print(decoder.push(nextId))
         genCount = genCount + 1

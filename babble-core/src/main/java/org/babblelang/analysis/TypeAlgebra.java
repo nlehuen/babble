@@ -659,15 +659,21 @@ final class TypeAlgebra {
                             instanceof Type.Instance proj)) {
                 return false;
             }
-            return proj.typeArguments().size() != target.typeArguments().size()
-                    || argumentsRelate(
-                            proj.typeArguments(),
-                            proj.typeArgCapabilities(),
-                            target.typeArguments(),
-                            target.typeArgCapabilities(),
-                            mode,
-                            borrow,
-                            i -> env.isBabbleParamCovariant(target.descriptor(), i, borrow));
+            boolean argsOk =
+                    proj.typeArguments().size() != target.typeArguments().size()
+                            || argumentsRelate(
+                                    proj.typeArguments(),
+                                    proj.typeArgCapabilities(),
+                                    target.typeArguments(),
+                                    target.typeArgCapabilities(),
+                                    mode,
+                                    borrow,
+                                    i ->
+                                            env.isBabbleParamCovariant(
+                                                    target.descriptor(), i, borrow));
+            return argsOk
+                    && DimRefinementAlgebra.refinementsSatisfy(
+                            TypeAlgebra.this, store, proj, target);
         }
 
         private boolean toFunction(Type sub, Type.Function target, RelateMode mode) {
@@ -1444,6 +1450,12 @@ final class TypeAlgebra {
                 && sameParameters(fa, fb)) {
             return mergeFunctions(fa, fb);
         }
+        if (a instanceof Type.Instance ia && b instanceof Type.Instance ib) {
+            Type.Instance joinedInst = DimRefinementAlgebra.joinInstanceRefinements(this, ia, ib);
+            if (joinedInst != null) {
+                return joinedInst;
+            }
+        }
         Type numJoined = HalfFloatTypes.numericWideningJoin(a, b);
         if (numJoined != null) {
             return numJoined;
@@ -1487,6 +1499,12 @@ final class TypeAlgebra {
         }
         if (current instanceof Type.Tensor ta && value instanceof Type.Tensor tb) {
             return TensorTypeAlgebra.joinTensors(ta, tb, activeDimConstraints());
+        }
+        if (current instanceof Type.Instance ia && value instanceof Type.Instance ib) {
+            Type.Instance joinedInst = DimRefinementAlgebra.joinInstanceRefinements(this, ia, ib);
+            if (joinedInst != null) {
+                return joinedInst;
+            }
         }
         return HalfFloatTypes.numericWideningJoin(current, value);
     }

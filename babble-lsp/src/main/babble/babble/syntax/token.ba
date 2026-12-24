@@ -116,6 +116,7 @@ export def TokenKind = enum (
     def TK_INTERFACE
     def TK_IMPLEMENTS
     def TK_EXTENDS
+    def TK_WHERE
     def TK_IS
     def TK_AS
     def TK_THIS
@@ -285,6 +286,7 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "var" then (TokenKind.TK_VAR)
         case "void" then (TokenKind.TK_VOID)
         case "volatile" then (TokenKind.TK_VOLATILE)
+        case "where" then (TokenKind.TK_WHERE)
         case "while" then (TokenKind.TK_WHILE)
         #@ keep-sorted:off
         else (TokenKind.TK_ID)

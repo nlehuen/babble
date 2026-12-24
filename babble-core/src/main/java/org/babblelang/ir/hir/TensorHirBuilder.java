@@ -104,51 +104,7 @@ final class TensorHirBuilder {
     }
 
     private static HirExpr lowerDimExpr(HirBuilder b, DimExpr dim, SourceSpan span) {
-        int line = span != null ? span.line() : 0;
-        ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT, true, false);
-        return switch (dim) {
-            case DimExpr.Const c -> new HirExpr.Const((int) c.value(), intMeta);
-            case DimExpr.Dyn ignored -> new HirExpr.Const(-1, intMeta);
-            case DimExpr.Var v -> {
-                HirExpr derived = deriveDimFromCallableParams(b, v.var(), span);
-                if (derived != null) {
-                    yield derived;
-                }
-                yield new HirExpr.NameRead(v.var().name(), false, false, intMeta);
-            }
-            case DimExpr.Add a ->
-                    new HirExpr.Binary(
-                            HirExpr.BinaryOp.ADD,
-                            lowerDimExpr(b, a.left(), span),
-                            lowerDimExpr(b, a.right(), span),
-                            a.left().format(),
-                            a.right().format(),
-                            intMeta);
-            case DimExpr.Sub s ->
-                    new HirExpr.Binary(
-                            HirExpr.BinaryOp.SUB,
-                            lowerDimExpr(b, s.left(), span),
-                            lowerDimExpr(b, s.right(), span),
-                            s.left().format(),
-                            s.right().format(),
-                            intMeta);
-            case DimExpr.Mul m ->
-                    new HirExpr.Binary(
-                            HirExpr.BinaryOp.MUL,
-                            lowerDimExpr(b, m.left(), span),
-                            lowerDimExpr(b, m.right(), span),
-                            m.left().format(),
-                            m.right().format(),
-                            intMeta);
-            case DimExpr.Div d ->
-                    new HirExpr.Binary(
-                            HirExpr.BinaryOp.FLOOR_DIV,
-                            lowerDimExpr(b, d.left(), span),
-                            lowerDimExpr(b, d.right(), span),
-                            d.left().format(),
-                            d.right().format(),
-                            intMeta);
-        };
+        return DependentDimLowering.lowerDimExpr(b, dim, span, null);
     }
 
     static HirExpr lowerDimParamReadByName(HirBuilder b, TypedExpr.VarRef vr) {
@@ -160,8 +116,7 @@ final class TensorHirBuilder {
      * callable's tensor parameter (e.g., {@code x.dim(axis)}) when parameter-derivable ({@code
      * BIP033} §9.3).
      */
-    private static HirExpr deriveDimFromCallableParams(
-            HirBuilder b, Type.TypeVar dimVar, SourceSpan span) {
+    static HirExpr deriveDimFromCallableParams(HirBuilder b, Type.TypeVar dimVar, SourceSpan span) {
         return deriveDimByName(b, dimVar.name(), span, 0);
     }
 

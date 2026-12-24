@@ -174,13 +174,18 @@ final class TensorCallTyping {
         }
         Type resElem = returnsBool ? Type.BOOL : left.element();
         String dt = TensorTypes.dtypeNameOf(resElem);
+        boolean staticShapeOk =
+                left.shape().isFixedRank()
+                        && right.shape().isFixedRank()
+                        && !left.shape().hasDyn()
+                        && !right.shape().hasDyn();
         checker.walk.tensorPlans.put(
                 ctx,
                 new TensorCallPlan(
                         OpKind.OP_BINARY,
                         binKind,
                         dt,
-                        null,
+                        staticShapeOk ? "static" : null,
                         bc.shape(),
                         null,
                         bc.leftMap(),

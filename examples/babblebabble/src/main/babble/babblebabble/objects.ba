@@ -142,6 +142,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             case "bool" then (return v is vals.BoolVal)
             case "byte" then (return v is vals.ByteVal)
             case "char" then (return v is vals.CharVal)
+            case "dim" then (return v is vals.IntVal and v.v >= 0)
             case "double" then (return v is vals.DoubleVal)
             case "entry" then (return v is vals.EntryVal)
             case "exception" then (return v is vals.ExceptionVal)
@@ -190,7 +191,10 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                     return true
                 )
                 if resolved is vals.ClassVal then (
-                    return v is vals.InstanceVal and v.cls.id == resolved.id
+                    if not (v is vals.InstanceVal and v.cls.id == resolved.id) then (
+                        return false
+                    )
+                    return checkDimRefinements(v, t.dimRefinements, env)
                 )
                 if resolved is vals.InterfaceVal then (
                     if resolved.name == "Iterable" then (
@@ -203,7 +207,10 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                             return true
                         )
                     )
-                    return v is vals.InstanceVal and classImplements(v.cls, resolved.id)
+                    if not (v is vals.InstanceVal and classImplements(v.cls, resolved.id)) then (
+                        return false
+                    )
+                    return checkDimRefinements(v, t.dimRefinements, env)
                 )
                 if resolved is vals.TypeVal then (
                     return checkType(v, resolved.typeAst, envMod.asEnv(resolved.env))
@@ -367,8 +374,57 @@ def castMismatch = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): strin
     "Type error: expected " + typeDisplayName(t) + ", got " + got
 )
 
+export def evalDimExprAst = fn io (d: ast.DimExprAst, thisInst: shared vals.InstanceVal?, env: Env): int -> (
+    if d is ast.DimConstAst then (return d.value)
+    if d is ast.DimBinAst then (
+        def l = evalDimExprAst(d.left, thisInst, env)
+        def r = evalDimExprAst(d.right, thisInst, env)
+        return match d.op
+            case "+" then (l + r)
+            case "-" then (l - r)
+            case "*" then (l * r)
+            else (l // r)
+    )
+    if d is ast.DimPathAst then (
+        var cur: shared Val? = null
+        if d.root == "this" then (
+            cur = thisInst
+        ) else if thisInst != null and thisInst.cls.fieldIndex.containsKey(d.root) then (
+            cur = vals.instGetField(thisInst, thisInst.cls.fieldIndex.get(d.root)!)
+        ) else (
+            cur = env.lookup(d.root)
+        )
+        for f in d.fields do (
+            if cur != null and cur is vals.InstanceVal and cur.cls.fieldIndex.containsKey(f) then (
+                cur = vals.instGetField(cur, cur.cls.fieldIndex.get(f)!)
+            ) else (
+                return -1
+            )
+        )
+        if cur != null and cur is vals.IntVal then (return cur.v)
+        return -1
+    )
+    -1
+)
+
+def checkDimRefinements = fn io (
+    inst: shared vals.InstanceVal,
+    refs: list of ast.DimRefinementAst,
+    env: Env
+): bool -> (
+    if refs.isEmpty() then (return true)
+    for r in refs do (
+        if not inst.cls.fieldIndex.containsKey(r.field) then (return false)
+        def fv = vals.instGetField(inst, inst.cls.fieldIndex.get(r.field)!)
+        def expected = evalDimExprAst(r.dim, null, env)
+        if not (fv is vals.IntVal and fv.v == expected) then (return false)
+    )
+    true
+)
+
 def targetNumericRankCode = fn (t: ast.TypeAst): int -> (
     if t is ast.SimpleTypeAst then (
+        if t.name == "dim" then (return vals.RANK_INT)
         def bk = ast.simpleBuiltinKind(t)
         if bk >= ast.BK_BYTE and bk <= ast.BK_DOUBLE then (
             return bk - 1
@@ -407,7 +463,7 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
     if ops.canWidenRank(vr, tr) then (
         def widened = ops.widenNumericToRankCode(v, tr)
         # Bounded targets check the widened value too (BIP047-I7): byte(-1) as int(> 0) fails.
-        if not (t is ast.SimpleTypeAst and t.bounds != null) or checkType(widened, t, env) then (
+        if not (t is ast.SimpleTypeAst and (t.bounds != null or t.name == "dim")) or checkType(widened, t, env) then (
             return widened
         )
     )

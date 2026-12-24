@@ -189,6 +189,15 @@ final class TensorTypeAnnotations {
         return Type.ERROR;
     }
 
+    /** Resolves contextual {@code dim} type synonym to {@code int(>= 0)} ({@code BIP079-D1}). */
+    static Type resolveDimTypeSynonym(TypeAnnotations ann, BabbleParser.SimpleTypeContext simple) {
+        if (simple.OF() != null) {
+            ann.checker.warn("dim does not accept type arguments", simple);
+            return Type.ERROR;
+        }
+        return Type.NONNEG_INT;
+    }
+
     /** Resolves `tensor of (T, ...)` or `tensor of T` in type-annotation position. */
     static Type instantiateTensorType(
             TypeAnnotations ann, BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
@@ -353,11 +362,41 @@ final class TensorTypeAnnotations {
                         return null;
                     }
                 }
+                List<String> pathParts = extractSimpleDimPath(ref.type());
+                if (pathParts != null && !pathParts.isEmpty()) {
+                    DimExpr pd =
+                            ann.checker.pathDims.resolveDimPath(
+                                    pathParts.get(0),
+                                    pathParts.subList(1, pathParts.size()),
+                                    ref,
+                                    scope,
+                                    false);
+                    if (pd == null) {
+                        return null;
+                    }
+                    items.add(new ShapeItem.Axis(null, pd));
+                    continue;
+                }
                 ann.checker.warn("Unknown dimension in tensor shape: " + ref.getText(), ref);
                 return null;
             }
         }
         return new TensorShape(items);
+    }
+
+    static List<String> extractSimpleDimPath(BabbleParser.TypeContext type) {
+        if (type == null || type.capPrefix() != null) {
+            return null;
+        }
+        BabbleParser.SimpleTypeContext simple = TypeAnnotations.singleSimpleType(type);
+        if (simple == null
+                || simple.OF() != null
+                || simple.nullMod != null
+                || simple.typeName() == null
+                || simple.typeName().ident().isEmpty()) {
+            return null;
+        }
+        return ScopeAnalysis.simpleTypePath(simple);
     }
 
     /** Parses a `dimExpr` grammar node into an AST-free validated {@link DimExpr}. */
@@ -409,8 +448,8 @@ final class TensorTypeAnnotations {
         if (ctx.INT() != null) {
             return parseIntDim(ann, ctx.INT().getText(), ctx);
         }
-        if (ctx.ID() != null) {
-            return resolveDimIdent(ann, ctx.ID().getText(), ctx, scope, localVars);
+        if (ctx.dimPath() != null) {
+            return resolveDimPathCtx(ann, ctx.dimPath(), scope, localVars);
         }
         return resolveDimExpr(ann, ctx.dimExpr(), scope, localVars);
     }
@@ -469,6 +508,13 @@ final class TensorTypeAnnotations {
         if (ctx.INT() != null) {
             return parseIntDim(ann, ctx.INT().getText(), ctx);
         }
+        if (ctx.THIS() != null) {
+            List<String> fields = new ArrayList<>(ctx.memberName().size());
+            for (BabbleParser.MemberNameContext m : ctx.memberName()) {
+                fields.add(m.getText());
+            }
+            return resolveDimPathParts(ann, "this", fields, ctx, scope, localVars);
+        }
         return resolveDimExprNonType(ann, ctx.dimExprNonType(), scope, localVars);
     }
 
@@ -477,10 +523,70 @@ final class TensorTypeAnnotations {
             BabbleParser.DimAtomIdContext ctx,
             ScopeNode scope,
             List<Type.TypeVar> localVars) {
-        if (ctx.ID() != null) {
-            return resolveDimIdent(ann, ctx.ID().getText(), ctx, scope, localVars);
+        if (ctx.dimPath() != null) {
+            return resolveDimPathCtx(ann, ctx.dimPath(), scope, localVars);
         }
         return resolveDimAtomId(ann, ctx.dimAtomId(), scope, localVars);
+    }
+
+    static DimExpr resolveDimPathCtx(
+            TypeAnnotations ann,
+            BabbleParser.DimPathContext ctx,
+            ScopeNode scope,
+            List<Type.TypeVar> localVars) {
+        String root = ctx.THIS() != null ? "this" : ctx.ID().getText();
+        List<String> fields = new ArrayList<>(ctx.memberName().size());
+        for (BabbleParser.MemberNameContext m : ctx.memberName()) {
+            fields.add(m.getText());
+        }
+        return resolveDimPathParts(ann, root, fields, ctx, scope, localVars);
+    }
+
+    static DimExpr resolveDimPathParts(
+            TypeAnnotations ann,
+            String root,
+            List<String> fields,
+            ParserRuleContext site,
+            ScopeNode scope,
+            List<Type.TypeVar> localVars) {
+        if (fields.isEmpty() && !"this".equals(root)) {
+            if ("dyn".equals(root)) {
+                return TensorShape.DYN_DIM;
+            }
+            for (Type.TypeVar tv : localVars) {
+                if (root.equals(tv.name())) {
+                    if (tv.isDim()) {
+                        return new DimExpr.Var(tv);
+                    }
+                    ann.checker.warn(
+                            "Expected dim parameter in dimension expression, got " + root, site);
+                    return null;
+                }
+            }
+            Type.TypeVar tv = ann.resolveTypeVar(root, site, scope);
+            if (tv != null) {
+                if (tv.isDim()) {
+                    return new DimExpr.Var(tv);
+                }
+                ann.checker.warn(
+                        "Expected dim parameter in dimension expression, got " + root, site);
+                return null;
+            }
+        }
+        if (fields.isEmpty() && !"this".equals(root)) {
+            DimExpr resolved = ann.checker.pathDims.resolveDimPath(root, fields, site, scope, true);
+            if (resolved != null) {
+                return resolved;
+            }
+            // Re-run non-silently if it resolved to a local/field with a specific BIP079 error,
+            // otherwise keep the canonical "Unknown dimension parameter: <root>" message.
+            if (TypeChecker.resolveName(null, root, scope) != null) {
+                return ann.checker.pathDims.resolveDimPath(root, fields, site, scope, false);
+            }
+            ann.checker.warn("Unknown dimension parameter: " + root, site);
+            return null;
+        }
+        return ann.checker.pathDims.resolveDimPath(root, fields, site, scope, false);
     }
 
     private static DimExpr parseIntDim(TypeAnnotations ann, String raw, ParserRuleContext site) {
@@ -495,37 +601,6 @@ final class TensorTypeAnnotations {
             ann.checker.warn("Invalid tensor dimension literal: " + raw, site);
             return null;
         }
-    }
-
-    private static DimExpr resolveDimIdent(
-            TypeAnnotations ann,
-            String name,
-            ParserRuleContext site,
-            ScopeNode scope,
-            List<Type.TypeVar> localVars) {
-        if ("dyn".equals(name)) {
-            return TensorShape.DYN_DIM;
-        }
-        for (Type.TypeVar tv : localVars) {
-            if (name.equals(tv.name())) {
-                if (tv.isDim()) {
-                    return new DimExpr.Var(tv);
-                }
-                ann.checker.warn(
-                        "Expected dim parameter in dimension expression, got " + name, site);
-                return null;
-            }
-        }
-        Type.TypeVar tv = ann.resolveTypeVar(name, site, scope);
-        if (tv != null) {
-            if (tv.isDim()) {
-                return new DimExpr.Var(tv);
-            }
-            ann.checker.warn("Expected dim parameter in dimension expression, got " + name, site);
-            return null;
-        }
-        ann.checker.warn("Unknown dimension parameter: " + name, site);
-        return null;
     }
 
     private static DimExpr validateAndSimplify(

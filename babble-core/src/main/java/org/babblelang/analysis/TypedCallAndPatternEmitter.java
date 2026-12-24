@@ -261,6 +261,17 @@ final class TypedCallAndPatternEmitter {
         }
         if (calleeType instanceof Type.ClassValue cv) {
             int ctorIdx = b.results.resolvedConstructorIndices.getOrDefault(ctx, 0);
+            List<DependentRecordChecker.RuntimeWhereCheck> rawChecks =
+                    b.results.ctorWhereChecks.get(ctx);
+            List<org.babblelang.analysis.model.TensorShape.DimConstraint> whereChecks = List.of();
+            if (rawChecks != null && !rawChecks.isEmpty()) {
+                whereChecks = new ArrayList<>(rawChecks.size());
+                for (DependentRecordChecker.RuntimeWhereCheck rc : rawChecks) {
+                    whereChecks.add(
+                            new org.babblelang.analysis.model.TensorShape.DimConstraint(
+                                    rc.left(), rc.right()));
+                }
+            }
             return new TypedExpr.NewBabble(
                     b.nextNodeId++,
                     cv.descriptor(),
@@ -272,6 +283,7 @@ final class TypedCallAndPatternEmitter {
                     args,
                     argBinding,
                     cv.typeArguments(),
+                    whereChecks,
                     callType,
                     b.span(ctx),
                     b.origin(ctx));
