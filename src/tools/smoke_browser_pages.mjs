@@ -525,11 +525,19 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
       await cdp.assertClean(new Set(), true);
 
       const initState = await cdp.evalJs(`
+        const navRect = document.getElementById('navPanel').getBoundingClientRect();
+        const midRect = document.querySelector('.middle-col').getBoundingClientRect();
+        const rightRect = document.querySelector('.right-col').getBoundingClientRect();
         return {
           status: document.getElementById('status').textContent,
           output: document.getElementById('output').textContent,
-          preset: document.getElementById('preset').value,
+          activePath: document.getElementById('activeFilePath').textContent,
           editor: document.getElementById('editor').value,
+          screenHidden: document.getElementById('screenPanel').hidden,
+          canvasHidden: document.getElementById('canvas').hidden,
+          navW: navRect.width,
+          midW: midRect.width,
+          rightW: rightRect.width,
         };
       `);
       if (!initState.status.startsWith('Ready (')) {
@@ -542,8 +550,78 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
       if (hasStagedDoom && !initState.status.includes('doom.wasm')) {
         throw new Error('doom.wasm missing in status: ' + initState.status);
       }
+      if (initState.activePath !== '/workspace/examples/weekend_cover.ba') {
+        throw new Error('Unexpected initial activePath: ' + initState.activePath);
+      }
+      if (!initState.screenHidden || !initState.canvasHidden) {
+        throw new Error('Screen panel should start hidden before a graphical run');
+      }
+      // Verify 1/6 : 1/3 : 1/2 (1 : 2 : 3) column proportions
+      if (
+        initState.navW < 100 ||
+        Math.abs(initState.midW / initState.navW - 2.0) > 0.08 ||
+        Math.abs(initState.rightW / initState.navW - 3.0) > 0.08
+      ) {
+        throw new Error(
+          `Expected 1:2:3 column proportions, got ${initState.navW} : ${initState.midW} : ${initState.rightW}`,
+        );
+      }
       if (!initState.editor.includes('import("raytracer.ba")') || !initState.editor.includes('rt.render(build(')) {
         throw new Error('Default raytracer scene source did not load into editor');
+      }
+
+      // Verify collapsible navigation rail and expand back
+      const collapseCheck = await cdp.evalJs(`
+        document.getElementById('collapseNavBtn').click();
+        const collapsedW = document.getElementById('navPanel').getBoundingClientRect().width;
+        const leftSplitterHidden = document.getElementById('splitterLeft').hidden;
+        document.getElementById('expandNavBtn').click();
+        const expandedW = document.getElementById('navPanel').getBoundingClientRect().width;
+        return { collapsedW, leftSplitterHidden, expandedW };
+      `);
+      if (
+        collapseCheck.collapsedW > 45 ||
+        !collapseCheck.leftSplitterHidden ||
+        collapseCheck.expandedW < 100
+      ) {
+        throw new Error('Collapsible nav widths unexpected: ' + JSON.stringify(collapseCheck));
+      }
+
+      // Verify dragging #splitterLeft resizes left vs middle columns without moving right column, and double-click resets
+      const leftSplitPt = await cdp.evalJs(`
+        const r = document.getElementById('splitterLeft').getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      `);
+      await cdp.dragMouse(leftSplitPt.x, leftSplitPt.y, leftSplitPt.x + 80, leftSplitPt.y);
+      const resizedCols = await cdp.evalJs(`
+        return {
+          navW: document.getElementById('navPanel').getBoundingClientRect().width,
+          midW: document.getElementById('middleCol').getBoundingClientRect().width,
+          rightW: document.getElementById('rightCol').getBoundingClientRect().width,
+        };
+      `);
+      if (
+        resizedCols.navW - initState.navW < 65 ||
+        initState.midW - resizedCols.midW < 65 ||
+        Math.abs(resizedCols.rightW - initState.rightW) > 3
+      ) {
+        throw new Error(
+          'Column splitter drag did not resize left/middle cleanly: ' + JSON.stringify(resizedCols),
+        );
+      }
+      const leftSplitAfterPt = await cdp.evalJs(`
+        const r = document.getElementById('splitterLeft').getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      `);
+      await cdp.doubleClickMouse(leftSplitAfterPt.x, leftSplitAfterPt.y);
+      const resetCols = await cdp.evalJs(`
+        return {
+          navW: document.getElementById('navPanel').getBoundingClientRect().width,
+          midW: document.getElementById('middleCol').getBoundingClientRect().width,
+        };
+      `);
+      if (Math.abs(resetCols.midW / resetCols.navW - 2.0) > 0.08) {
+        throw new Error('Column splitter double-click did not reset 1:2:3 proportions');
       }
 
       // Shrink render dimensions so CI runs stay under ~2s while still exercising the full Wasm pipeline.
@@ -563,8 +641,45 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
       );
       await cdp.assertClean(new Set(), true);
 
+      // Verify dragging #splitterConsole resizes console height vs screen height, and double-click resets
+      const rowBefore = await cdp.evalJs(`
+        const sp = document.getElementById('splitterConsole');
+        const r = sp.getBoundingClientRect();
+        return {
+          hidden: sp.hidden,
+          x: Math.round(r.left + r.width / 2),
+          y: Math.round(r.top + r.height / 2),
+          consoleH: document.getElementById('consolePanel').getBoundingClientRect().height,
+          screenH: document.getElementById('screenPanel').getBoundingClientRect().height,
+        };
+      `);
+      if (rowBefore.hidden) {
+        throw new Error('Expected #splitterConsole to be visible when #screenPanel is visible');
+      }
+      await cdp.dragMouse(rowBefore.x, rowBefore.y, rowBefore.x, rowBefore.y + 80);
+      const rowAfter = await cdp.evalJs(`
+        const r = document.getElementById('splitterConsole').getBoundingClientRect();
+        return {
+          x: Math.round(r.left + r.width / 2),
+          y: Math.round(r.top + r.height / 2),
+          consoleH: document.getElementById('consolePanel').getBoundingClientRect().height,
+          screenH: document.getElementById('screenPanel').getBoundingClientRect().height,
+        };
+      `);
+      if (
+        rowAfter.consoleH - rowBefore.consoleH < 65 ||
+        rowBefore.screenH - rowAfter.screenH < 65
+      ) {
+        throw new Error(
+          'Console splitter drag did not resize console height cleanly: ' +
+            JSON.stringify({ rowBefore, rowAfter }),
+        );
+      }
+      await cdp.doubleClickMouse(rowAfter.x, rowAfter.y);
+
       const renderState = await cdp.evalJs(`
         const c = document.getElementById('canvas');
+        const sp = document.getElementById('screenPanel');
         c.scrollIntoView({ block: 'center' });
         const ctx = c.getContext('2d');
         const data = ctx.getImageData(0, 0, c.width, c.height).data;
@@ -575,6 +690,7 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
         const rect = c.getBoundingClientRect();
         return {
           hidden: c.hidden,
+          screenHidden: sp.hidden,
           width: c.width,
           height: c.height,
           nonBlack,
@@ -584,7 +700,13 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
           cy: Math.round(rect.top + rect.height / 2),
         };
       `);
-      if (renderState.hidden || renderState.width !== 16 || renderState.height <= 0 || renderState.nonBlack === 0) {
+      if (
+        renderState.hidden ||
+        renderState.screenHidden ||
+        renderState.width !== 16 ||
+        renderState.height <= 0 ||
+        renderState.nonBlack === 0
+      ) {
         throw new Error('Canvas did not render non-empty image: ' + JSON.stringify(renderState));
       }
       if (!renderState.output.includes('=> 16x')) {
@@ -613,15 +735,19 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
         "(['Orbit failed', 'Worker failed'].includes(document.getElementById('status').textContent)) ? document.getElementById('output').textContent : ''",
       );
 
+      // Select /workspace/examples/hello.ba from left navigation and verify screen panel hides
       await cdp.evalJs(`
-        const p = document.getElementById('preset');
-        p.value = 'hello';
-        p.dispatchEvent(new Event('change'));
-        document.getElementById('runBtn').click();
+        document.querySelector('[data-path="examples/hello.ba"]').click();
       `);
       await cdp.waitFor(
+        "document.getElementById('editor').value.includes('Point = record')",
+        'hello example load',
+        10000,
+      );
+      await cdp.evalJs(`document.getElementById('runBtn').click();`);
+      await cdp.waitFor(
         "!document.getElementById('runBtn').disabled",
-        'hello preset run',
+        'hello example run',
         25000,
         "document.getElementById('status').textContent === 'Worker failed' ? document.getElementById('output').textContent : ''",
       );
@@ -630,15 +756,121 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
       const helloState = await cdp.evalJs(`
         return {
           hidden: document.getElementById('canvas').hidden,
+          screenHidden: document.getElementById('screenPanel').hidden,
           output: document.getElementById('output').textContent,
           status: document.getElementById('status').textContent,
         };
       `);
-      if (!helloState.hidden || !helloState.output.includes('Point=Point(x: 3, y: 4)') || !helloState.output.includes('=> 80')) {
-        throw new Error('Unexpected hello preset state: ' + JSON.stringify(helloState));
+      if (
+        !helloState.hidden ||
+        !helloState.screenHidden ||
+        !helloState.output.includes('Point=Point(x: 3, y: 4)') ||
+        !helloState.output.includes('=> 80')
+      ) {
+        throw new Error('Unexpected hello example state: ' + JSON.stringify(helloState));
       }
+
+      // Edit hello.ba, create custom virtual files in IndexedDB, and execute cross-file import
+      await cdp.evalJs(`
+        const ed = document.getElementById('editor');
+        ed.value = '# modified hello in idb\\n100 + 23\\n';
+        ed.dispatchEvent(new Event('input'));
+        document.getElementById('newFileBtn').click();
+        document.getElementById('fileNameInput').value = 'helper.ba';
+        document.getElementById('fileFormOkBtn').click();
+      `);
+      await cdp.waitFor(
+        "document.getElementById('activeFilePath').textContent === '/workspace/helper.ba'",
+        'helper.ba virtual file creation',
+        10000,
+      );
+      await cdp.evalJs(`
+        const ed = document.getElementById('editor');
+        ed.value = 'export def answer = fn (): int -> (42)\\n';
+        ed.dispatchEvent(new Event('input'));
+        document.getElementById('newFileBtn').click();
+        document.getElementById('fileNameInput').value = 'app.ba';
+        document.getElementById('fileFormOkBtn').click();
+      `);
+      await cdp.waitFor(
+        "document.getElementById('activeFilePath').textContent === '/workspace/app.ba'",
+        'app.ba virtual file creation',
+        10000,
+      );
+      await cdp.evalJs(`
+        const ed = document.getElementById('editor');
+        ed.value = 'def h = import("helper.ba")\\nh.answer()\\n';
+        ed.dispatchEvent(new Event('input'));
+        document.getElementById('runBtn').click();
+      `);
+      await cdp.waitFor(
+        "!document.getElementById('runBtn').disabled && document.getElementById('output').textContent.includes('=> 42')",
+        'cross-file virtual module execution',
+        25000,
+        "document.getElementById('status').textContent === 'Worker failed' ? document.getElementById('output').textContent : ''",
+      );
+      // Allow IndexedDB transactions to settle before reloading
+      await new Promise((r) => setTimeout(r, 350));
+
+      // Reload page to verify IndexedDB persistence of custom virtual files & example edits
+      await cdp.navigate(srv.url + '/babble/');
+      await cdp.waitFor(
+        "document.getElementById('runBtn')?.disabled === false",
+        'babble playground reload from IndexedDB',
+        25000,
+      );
+      await cdp.assertClean(new Set(), true);
+
+      const postReload = await cdp.evalJs(`
+        return {
+          activePath: document.getElementById('activeFilePath').textContent,
+          editor: document.getElementById('editor').value,
+          hasHelper: Boolean(document.querySelector('[data-path="helper.ba"]')),
+          hasApp: Boolean(document.querySelector('[data-path="app.ba"]')),
+        };
+      `);
+      if (
+        postReload.activePath !== '/workspace/app.ba' ||
+        !postReload.editor.includes('import("helper.ba")') ||
+        !postReload.hasHelper ||
+        !postReload.hasApp
+      ) {
+        throw new Error('IndexedDB virtual files did not persist across reload: ' + JSON.stringify(postReload));
+      }
+
+      // Switch to modified examples/hello.ba and verify Reset button + confirmation restores pristine state
+      await cdp.evalJs(`
+        document.querySelector('[data-path="examples/hello.ba"]').click();
+      `);
+      await cdp.waitFor(
+        "document.getElementById('editor').value.includes('# modified hello in idb')",
+        'persisted modified hello.ba load',
+        10000,
+      );
+      await cdp.evalJs(`
+        document.getElementById('resetBtn').click();
+        if (document.getElementById('confirmModal').hidden) {
+          throw new Error('Expected Reset confirmation modal to open');
+        }
+        document.getElementById('confirmOkBtn').click();
+      `);
+      await cdp.waitFor(
+        "document.getElementById('editor').value.includes('Point = record')",
+        'Reset restores pristine examples/hello.ba',
+        10000,
+      );
+      const afterReset = await cdp.evalJs(`
+        return {
+          activePath: document.getElementById('activeFilePath').textContent,
+          hasHelper: Boolean(document.querySelector('[data-path="helper.ba"]')),
+        };
+      `);
+      if (afterReset.activePath.includes('(modified)') || !afterReset.hasHelper) {
+        throw new Error('Reset failed or deleted custom virtual file: ' + JSON.stringify(afterReset));
+      }
+
       console.log(
-        `[PASS] Staged /babble/ headless Chrome + CSP smoke (${initState.preset}: ${renderState.width}x${renderState.height}, orbit + hello verified)`,
+        `[PASS] Staged /babble/ headless Chrome + CSP smoke (${initState.activePath}: ${renderState.width}x${renderState.height}, 1:2:3 layout, IndexedDB VFS + Reset verified)`,
       );
     } finally {
       cdp.close();

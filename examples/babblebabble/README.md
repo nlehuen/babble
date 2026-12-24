@@ -80,7 +80,11 @@ mvn -B -f examples/babblebabble/pom.xml test -Pfull-parity
 
 ## Starting the Browser Playground
 
-The browser playground (`playground.html`, `playground.css`, `playground.js`, `playground-worker.js`) runs `babblebabble` compiled to WebAssembly 3.0 (`WasmGC`) completely client-side inside a dedicated Web Worker with zero backend server and no inline scripts or styles (strict CSP compatible, with a **Stop** button to terminate runaway programs).
+The browser playground (`playground.html`, `playground.css`, `playground.js`, `lsp-client.js`, `playground-worker.js`) runs `babblebabble` and `babble-lsp` compiled to WebAssembly 3.0 (`WasmGC`) completely client-side inside dedicated Web Workers with zero backend server and no inline scripts or styles (strict CSP compatible):
+
+- **Left column (`1/6` default width, collapsible & resizable)**: `/workspace` virtual filesystem tree backed by IndexedDB (`babble-playground-workspace-v1`). Built-in presets live under `/workspace/examples/*.ba` (`weekend_cover.ba`, ..., `doom_launcher.ba`, `hello.ba`, `bitwise.ba`, `exceptions.ba`), and **+ New** creates custom virtual `.ba` files (supporting rename, delete, and cross-file `import("...")` resolution in both `babblebabble.wasm` execution and `babble-lsp.wasm` diagnostics/completion).
+- **Middle column (`1/3` default width, resizable)**: action toolbar (**Run (`Ctrl+Enter`)**, **Stop**, **Format**, confirmation-gated **Reset** for restoring `/workspace/examples/` to their pristine state, and **Load .WAD...** for Doom) above the full-height CodeMirror 6 editor. Drag the vertical splitters between columns to resize them (double-click a splitter to restore `1/6 : 1/3 : 1/2`).
+- **Right column (`1/2` default width, resizable)**: scrollable **Console** output on top and conditional **Screen** framebuffer (`<canvas>`) below, separated by a horizontal drag splitter to resize console vs. screen height (hidden on console-only scripts so the console fills the right column).
 
 ### Option 1: Using the Maven build (recommended)
 
@@ -94,7 +98,7 @@ The browser playground (`playground.html`, `playground.css`, `playground.js`, `p
    ```bash
    java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/babblebabble -p 8000
    ```
-3. Open [http://127.0.0.1:8000/playground.html](http://127.0.0.1:8000/playground.html) in your browser, pick a preset or edit the code, and press **Run** (`Ctrl+Enter` / `Cmd+Enter`) or **Stop** to cancel a running script.
+3. Open [http://127.0.0.1:8000/playground.html](http://127.0.0.1:8000/playground.html) in your browser, pick an example under `/workspace/examples/` or create a new virtual file in `/workspace/`, and press **Run** (`Ctrl+Enter` / `Cmd+Enter`) or **Stop** to cancel a running script.
 
 `playground.js` automatically loads `./babblebabble.mjs` and `./babblebabble.wasm` (and falls back to `./target/babblebabble-playground.mjs` / `./target/babblebabble-playground.wasm` when launched from the repo), then `./raytracer.mjs` and `./raytracer.wasm` (falling back to `./target/raytracer.*`) for the raytracer demo.
 

@@ -87,9 +87,7 @@ public class FrontendJsHygieneTestCase {
                                 "jsPath",
                                 RepoPaths.resolve("examples/babblebabble/playground.js")
                                         .toAbsolutePath()
-                                        .toString(),
-                                "selectId",
-                                "preset"),
+                                        .toString()),
                         Map.of(
                                 "htmlPath",
                                 RepoPaths.resolve("examples/raytracer/wasm_canvas.html")

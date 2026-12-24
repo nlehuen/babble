@@ -350,6 +350,33 @@ function orbit({ id, yaw, pitch, zoom, panX, panY, reset, samples }) {
   });
 }
 
+function normalizeRelPath(p) {
+  const parts = String(p || '').split('/');
+  const stack = [];
+  for (const seg of parts) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (stack.length > 0) stack.pop();
+    } else {
+      stack.push(seg);
+    }
+  }
+  return stack.join('/');
+}
+
+function resolveHostModule(modules, sourcePath, spec) {
+  if (!modules) return null;
+  const raw = String(spec || '');
+  const slash = sourcePath ? sourcePath.lastIndexOf('/') : -1;
+  if (slash >= 0) {
+    const rel = normalizeRelPath(sourcePath.slice(0, slash + 1) + raw);
+    if (Object.hasOwn(modules, rel)) return modules[rel];
+  }
+  const norm = normalizeRelPath(raw);
+  if (Object.hasOwn(modules, norm)) return modules[norm];
+  return Object.hasOwn(modules, raw) ? modules[raw] : null;
+}
+
 function init() {
   self.addEventListener('message', async (event) => {
     const msg = event.data;
@@ -399,6 +426,7 @@ function init() {
       doomWasmBytes,
       modules,
       source,
+      sourcePath,
       yaw,
       pitch,
       zoom,
@@ -455,7 +483,7 @@ function init() {
         host: {
           playground: {
             getSource: () => source,
-            loadModule: (spec) => (Object.hasOwn(modules, spec) ? modules[spec] : null),
+            loadModule: (spec) => resolveHostModule(modules, sourcePath, spec),
             writeOut: (s) => stdoutChunks.push(s),
             writeResult: (s) => {
               resultText = s;

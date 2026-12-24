@@ -130,6 +130,10 @@ function offsetToLspPos(doc, offset) {
   return { line: line.number - 1, character: clamped - line.from };
 }
 
+function cleanRelPath(relPath) {
+  return String(relPath || "playground.ba").replace(/^\/+/, "");
+}
+
 class PlaygroundLspBridge {
   constructor(workerUrl, onDiagnostics) {
     this.worker = new Worker(workerUrl, { type: "module" });
@@ -137,7 +141,8 @@ class PlaygroundLspBridge {
     this.nextId = 1;
     this.pending = new Map();
     this.controlPending = new Map();
-    this.docUri = "file:///workspace/playground.ba";
+    this.relPath = "examples/weekend_cover.ba";
+    this.docUri = "file:///workspace/" + this.relPath;
     this.docVersion = 0;
     this.initialized = false;
 
@@ -198,13 +203,21 @@ class PlaygroundLspBridge {
     });
   }
 
-  async initialize(initialText) {
+  async initialize(initialRelPath, initialText, workspaceFiles) {
     await this.sendRequest("initialize", {
       processId: null,
       rootUri: "file:///workspace",
       capabilities: {},
     });
     this.sendNotification("initialized", {});
+    if (workspaceFiles && typeof workspaceFiles === "object") {
+      for (const [rel, content] of Object.entries(workspaceFiles)) {
+        await this.setVirtualFile("/workspace/" + cleanRelPath(rel), String(content));
+      }
+    }
+    this.relPath = cleanRelPath(initialRelPath);
+    this.docUri = "file:///workspace/" + this.relPath;
+    await this.setVirtualFile("/workspace/" + this.relPath, initialText);
     this.initialized = true;
     this.docVersion = 1;
     this.sendNotification("textDocument/didOpen", {
@@ -217,8 +230,38 @@ class PlaygroundLspBridge {
     });
   }
 
+  openDocument(relPath, text) {
+    const nextRel = cleanRelPath(relPath);
+    const nextUri = "file:///workspace/" + nextRel;
+    if (!this.initialized) {
+      this.relPath = nextRel;
+      this.docUri = nextUri;
+      return;
+    }
+    this.setVirtualFile("/workspace/" + nextRel, text);
+    if (nextUri !== this.docUri) {
+      this.sendNotification("textDocument/didClose", {
+        textDocument: { uri: this.docUri },
+      });
+      this.relPath = nextRel;
+      this.docUri = nextUri;
+      this.docVersion = 1;
+      this.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri: this.docUri,
+          languageId: "babble",
+          version: this.docVersion,
+          text,
+        },
+      });
+    } else {
+      this.updateDocument(text);
+    }
+  }
+
   updateDocument(text) {
     if (!this.initialized) return;
+    this.setVirtualFile("/workspace/" + this.relPath, text);
     this.docVersion += 1;
     this.sendNotification("textDocument/didChange", {
       textDocument: { uri: this.docUri, version: this.docVersion },
@@ -266,7 +309,13 @@ async function resolveLspWorkerUrl() {
   return null;
 }
 
-export async function mountPlaygroundEditor({ editor, formatBtn, onRun }) {
+export async function mountPlaygroundEditor({
+  editor,
+  formatBtn,
+  onRun,
+  onDocChanged,
+  getWorkspaceSnapshot,
+}) {
   // Progressive enhancement guard: skip CodeMirror 6 in mocked-DOM Node tests.
   if (
     typeof window === "undefined" ||
@@ -311,8 +360,7 @@ export async function mountPlaygroundEditor({ editor, formatBtn, onRun }) {
         border: "1px solid #2a3142",
         borderRadius: "10px",
         fontSize: "0.92rem",
-        minHeight: "260px",
-        maxHeight: "480px",
+        height: "100%",
       },
       ".cm-scroller": {
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
@@ -368,7 +416,7 @@ export async function mountPlaygroundEditor({ editor, formatBtn, onRun }) {
 
   const lspCompletion = async (context) => {
     if (!bridge || !bridge.initialized) return null;
-    const word = context.matchBefore(/[A-Za-z0-9_]*$/);
+    const word = context.matchBefore(/[A-Za-z0-9_./]*$/);
     if (!word && !context.explicit) return null;
     const lspPos = offsetToLspPos(context.state.doc, context.pos);
     const res = await bridge.complete(lspPos.line, lspPos.character);
@@ -419,12 +467,15 @@ export async function mountPlaygroundEditor({ editor, formatBtn, onRun }) {
           if (!update.docChanged) return;
           const text = update.state.doc.toString();
           editor.value = text;
-          if (!syncingFromTextarea && bridge && bridge.initialized) {
-            if (changeTimer !== null) clearTimeout(changeTimer);
-            changeTimer = setTimeout(() => {
-              changeTimer = null;
-              bridge.updateDocument(text);
-            }, 120);
+          if (!syncingFromTextarea) {
+            if (onDocChanged) onDocChanged(text);
+            if (bridge && bridge.initialized) {
+              if (changeTimer !== null) clearTimeout(changeTimer);
+              changeTimer = setTimeout(() => {
+                changeTimer = null;
+                bridge.updateDocument(text);
+              }, 120);
+            }
           }
         }),
       ],
@@ -436,19 +487,54 @@ export async function mountPlaygroundEditor({ editor, formatBtn, onRun }) {
   editor.hidden = true;
   host.hidden = false;
 
-  const setDoc = (text) => {
+  const replaceViewText = (text, clearDiags = false) => {
     const cur = view.state.doc.toString();
-    if (cur === text) return;
-    syncingFromTextarea = true;
-    try {
-      view.dispatch({
-        changes: { from: 0, to: cur.length, insert: text },
-      });
-    } finally {
-      syncingFromTextarea = false;
+    if (cur !== text) {
+      syncingFromTextarea = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: cur.length, insert: text },
+        });
+      } finally {
+        syncingFromTextarea = false;
+      }
     }
+    if (clearDiags) {
+      view.dispatch(cm.setDiagnostics(view.state, []));
+    }
+  };
+
+  const setDoc = (text) => {
+    if (changeTimer !== null) {
+      clearTimeout(changeTimer);
+      changeTimer = null;
+    }
+    replaceViewText(text, false);
     if (bridge && bridge.initialized) {
       bridge.updateDocument(text);
+    }
+  };
+
+  const openFile = (relPath, text) => {
+    if (changeTimer !== null) {
+      clearTimeout(changeTimer);
+      changeTimer = null;
+    }
+    replaceViewText(text, true);
+    if (bridge) {
+      bridge.openDocument(relPath, text);
+    }
+  };
+
+  const syncVirtualFile = async (relPath, content) => {
+    if (bridge) {
+      await bridge.setVirtualFile("/workspace/" + cleanRelPath(relPath), content);
+    }
+  };
+
+  const removeVirtualFile = async (relPath) => {
+    if (bridge) {
+      await bridge.setVirtualFile("/workspace/" + cleanRelPath(relPath), null);
     }
   };
 
@@ -468,18 +554,24 @@ export async function mountPlaygroundEditor({ editor, formatBtn, onRun }) {
         }));
         view.dispatch(cm.setDiagnostics(view.state, cmDiags));
       });
-      await bridge.initialize(view.state.doc.toString());
-      // Pre-register guest stubs (raytracer.ba, doom.ba) if present
+      // Pre-register guest stubs (raytracer.ba, doom.ba) and current workspace snapshot
+      const snapshot = getWorkspaceSnapshot ? getWorkspaceSnapshot() : null;
+      const filesMap = snapshot && snapshot.files ? { ...snapshot.files } : {};
       for (const guestName of ["raytracer.ba", "doom.ba"]) {
-        try {
-          const resp = await fetch("./guest/" + guestName);
-          if (resp.ok) {
-            await bridge.setVirtualFile("/workspace/" + guestName, await resp.text());
+        if (!Object.hasOwn(filesMap, guestName)) {
+          try {
+            const resp = await fetch("./guest/" + guestName);
+            if (resp.ok) {
+              filesMap[guestName] = await resp.text();
+            }
+          } catch {
+            // Best-effort guest virtual registration
           }
-        } catch {
-          // Best-effort guest virtual registration
         }
       }
+      const initialPath =
+        snapshot && snapshot.activePath ? snapshot.activePath : "examples/weekend_cover.ba";
+      await bridge.initialize(initialPath, view.state.doc.toString(), filesMap);
       if (formatBtn) {
         formatBtn.disabled = false;
         formatBtn.addEventListener("click", async () => {
@@ -487,6 +579,7 @@ export async function mountPlaygroundEditor({ editor, formatBtn, onRun }) {
           if (formatted !== null) {
             setDoc(formatted);
             editor.value = formatted;
+            if (onDocChanged) onDocChanged(formatted);
           }
         });
       }
@@ -495,5 +588,5 @@ export async function mountPlaygroundEditor({ editor, formatBtn, onRun }) {
     }
   }
 
-  return { view, setDoc, bridge };
+  return { view, setDoc, openFile, syncVirtualFile, removeVirtualFile, bridge };
 }

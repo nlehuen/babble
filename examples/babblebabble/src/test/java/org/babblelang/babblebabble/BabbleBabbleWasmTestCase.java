@@ -482,30 +482,34 @@ public class BabbleBabbleWasmTestCase {
             Assertions.assertEquals(200, doomFacadeResp.statusCode());
             Assertions.assertTrue(doomFacadeResp.body().contains("export def launch"));
 
-            int raytracerGroup =
-                    resp.body().indexOf("<optgroup label=\"Raytracer (linked raytracer.wasm)\">");
-            int languageTourGroup = resp.body().indexOf("<optgroup label=\"Language tour\">");
-            Assertions.assertTrue(
-                    raytracerGroup >= 0 && raytracerGroup < languageTourGroup,
-                    "Raytracer optgroup should appear above Language tour in playground.html");
-            int firstOption = resp.body().indexOf("<option ", raytracerGroup);
-            Assertions.assertTrue(
-                    firstOption > raytracerGroup
-                            && resp.body()
-                                    .regionMatches(
-                                            firstOption,
-                                            "<option value=\"weekend_cover\"",
-                                            0,
-                                            "<option value=\"weekend_cover\"".length()),
-                    "First example selector option should be weekend_cover");
+            for (String requiredId :
+                    List.of(
+                            "id=\"workspaceGrid\"",
+                            "id=\"navPanel\"",
+                            "id=\"newFileBtn\"",
+                            "id=\"examplesList\"",
+                            "id=\"userFilesList\"",
+                            "id=\"resetBtn\"",
+                            "id=\"screenPanel\"",
+                            "/workspace/examples/weekend_cover.ba")) {
+                Assertions.assertTrue(
+                        resp.body().contains(requiredId),
+                        "Missing expected playground element in playground.html: " + requiredId);
+            }
 
+            String playgroundJs =
+                    Files.readString(
+                            PLAYGROUND_HTML_DIR.resolve("playground.js"), StandardCharsets.UTF_8);
             Path sharedScenesDir = BabbleBabblePaths.resolve("examples/raytracer/scenes");
             Path copiedScenesDir = PLAYGROUND_HTML_DIR.resolve("target/scenes");
-            List<String> sceneNames = extractRaytracerSceneOptions(resp.body());
+            List<String> sceneNames = extractRaytracerSceneOptions(playgroundJs);
             Assertions.assertTrue(
                     sceneNames.size() >= 6,
-                    "Expected >= 6 raytracer scene presets in playground.html, got: "
-                            + sceneNames);
+                    "Expected >= 6 raytracer scene presets in playground.js, got: " + sceneNames);
+            Assertions.assertEquals(
+                    "weekend_cover",
+                    sceneNames.get(0),
+                    "First raytracer example should be weekend_cover");
             for (String sceneName : sceneNames) {
                 Assertions.assertTrue(
                         Files.exists(sharedScenesDir.resolve(sceneName + ".ba")),
@@ -529,19 +533,12 @@ public class BabbleBabbleWasmTestCase {
         }
     }
 
-    static List<String> extractRaytracerSceneOptions(String html) {
-        Matcher groupMatcher =
-                Pattern.compile(
-                                "<optgroup\\b[^>]*label=\"Raytracer[^\"]*\"[^>]*>(.*?)</optgroup>",
-                                Pattern.DOTALL)
-                        .matcher(html);
-        Assertions.assertTrue(
-                groupMatcher.find(), "Missing Raytracer <optgroup> in playground.html");
-        Matcher optMatcher =
-                Pattern.compile("<option\\b[^>]*value=\"([^\"]+)\"").matcher(groupMatcher.group(1));
+    static List<String> extractRaytracerSceneOptions(String playgroundJs) {
+        Matcher sceneMatcher =
+                Pattern.compile("sceneFile:\\s*'([^']+)\\.ba'").matcher(playgroundJs);
         List<String> scenes = new ArrayList<>();
-        while (optMatcher.find()) {
-            scenes.add(optMatcher.group(1));
+        while (sceneMatcher.find()) {
+            scenes.add(sceneMatcher.group(1));
         }
         return scenes;
     }
@@ -550,10 +547,10 @@ public class BabbleBabbleWasmTestCase {
     public void playgroundScriptsInitializeRunAndOrbitInNode(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(isNodeAvailable(), "Node.js with Wasm 3.0 required");
 
-        String playgroundHtml =
+        String playgroundJs =
                 Files.readString(
-                        PLAYGROUND_HTML_DIR.resolve("playground.html"), StandardCharsets.UTF_8);
-        List<String> sceneNames = extractRaytracerSceneOptions(playgroundHtml);
+                        PLAYGROUND_HTML_DIR.resolve("playground.js"), StandardCharsets.UTF_8);
+        List<String> sceneNames = extractRaytracerSceneOptions(playgroundJs);
         for (String file :
                 List.of("playground.html", "playground.css", "playground.js", "playground-worker.js")) {
             Files.copy(PLAYGROUND_HTML_DIR.resolve(file), tmp.resolve(file));
@@ -637,6 +634,14 @@ public class BabbleBabbleWasmTestCase {
                     await new Promise((r) => setTimeout(r, 10000));
                     return;
                   }
+                  if (src.includes('import("helper.ba")')) {
+                    const helper = host.playground.loadModule('helper.ba');
+                    if (!helper || !helper.includes('fortyTwo')) {
+                      throw new Error('Missing virtual helper.ba: ' + helper);
+                    }
+                    host.playground.writeResult('42');
+                    return;
+                  }
                   if (src.includes('rt.render(')) {
                     const facade = host.playground.loadModule('raytracer.ba');
                     if (!facade || !facade.includes('export def render')) {
@@ -662,47 +667,71 @@ public class BabbleBabbleWasmTestCase {
 
                 const [dir, serverUrl] = process.argv.slice(1);
                 const html = fs.readFileSync(path.join(dir, 'playground.html'), 'utf8');
-                const selectedMatch = html.match(/<option value="([^"]+)" selected>/);
-                assert.ok(selectedMatch, 'Expected a default selected preset in playground.html');
 
-                const makeEl = (extra = {}) => ({
-                  value: '',
-                  textContent: '',
-                  disabled: false,
-                  hidden: false,
-                  width: 320,
-                  height: 180,
-                  style: {},
-                  listeners: {},
-                  classList: { add() {}, remove() {} },
-                  addEventListener(type, fn) {
-                    (this.listeners[type] ||= []).push(fn);
-                  },
-                  dispatch(type, event = {}) {
-                    for (const fn of this.listeners[type] || []) fn(event);
-                  },
-                  appendChild(node) {
-                    this.textContent += node.textContent || '';
-                  },
-                  getContext() {
-                    return {
-                      createImageData: (w, h) => ({
-                        width: w,
-                        height: h,
-                        data: new Uint8ClampedArray(w * h * 4),
-                      }),
-                      putImageData() {},
-                    };
-                  },
-                  setPointerCapture() {},
-                  ...extra,
-                });
+                const makeEl = (extra = {}) => {
+                  const classes = new Set();
+                  return {
+                    value: '',
+                    textContent: '',
+                    disabled: false,
+                    hidden: false,
+                    width: 320,
+                    height: 180,
+                    style: {},
+                    dataset: {},
+                    attrs: {},
+                    children: [],
+                    listeners: {},
+                    classList: {
+                      add(c) { classes.add(c); },
+                      remove(c) { classes.delete(c); },
+                      contains(c) { return classes.has(c); },
+                    },
+                    setAttribute(k, v) {
+                      this.attrs[k] = String(v);
+                    },
+                    addEventListener(type, fn) {
+                      (this.listeners[type] ||= []).push(fn);
+                    },
+                    dispatch(type, event = {}) {
+                      for (const fn of this.listeners[type] || []) fn(event);
+                    },
+                    appendChild(node) {
+                      this.children.push(node);
+                      this.textContent += node.textContent || '';
+                    },
+                    replaceChildren(...nodes) {
+                      this.children = [...nodes];
+                      this.textContent = nodes.map((n) => n.textContent || '').join('');
+                    },
+                    getContext() {
+                      return {
+                        createImageData: (w, h) => ({
+                          width: w,
+                          height: h,
+                          data: new Uint8ClampedArray(w * h * 4),
+                        }),
+                        putImageData() {},
+                      };
+                    },
+                    setPointerCapture() {},
+                    ...extra,
+                  };
+                };
+
+                const findTreeButton = (root, targetPath) => {
+                  for (const child of root.children || []) {
+                    if (child.dataset && child.dataset.path === targetPath) return child;
+                    const found = findTreeButton(child, targetPath);
+                    if (found) return found;
+                  }
+                  return null;
+                };
 
                 const els = {};
                 const idRe = /<([a-z0-9]+)\\b([^>]*\\bid="([^"]+)"[^>]*)>/gi;
                 let idMatch;
                 while ((idMatch = idRe.exec(html)) !== null) {
-                  const tag = idMatch[1].toLowerCase();
                   const attrs = idMatch[2];
                   const id = idMatch[3];
                   const widthMatch = /\\bwidth="(\\d+)"/i.exec(attrs);
@@ -713,7 +742,6 @@ public class BabbleBabbleWasmTestCase {
                   };
                   if (widthMatch) extra.width = Number(widthMatch[1]);
                   if (heightMatch) extra.height = Number(heightMatch[1]);
-                  if (tag === 'select') extra.value = selectedMatch[1];
                   if (id === 'status') {
                     const textMatch = /<span\\b[^>]*\\bid="status"[^>]*>([^<]*)<\\/span>/i.exec(html);
                     if (textMatch) extra.textContent = textMatch[1];
@@ -829,9 +857,21 @@ public class BabbleBabbleWasmTestCase {
                     els.status.textContent.includes('raytracer.wasm'),
                     els.status.textContent,
                   );
-                  assert.equal(els.preset.value, 'weekend_cover');
+                  assert.equal(els.activeFilePath.textContent, '/workspace/examples/weekend_cover.ba');
+                  assert.equal(els.screenPanel.hidden, true);
+                  assert.equal(els.canvas.hidden, true);
                   assert.ok(els.editor.value.includes('import("raytracer.ba")'));
                   assert.ok(els.editor.value.includes('rt.render(build('));
+
+                  // Collapsible navigation toggles cleanly
+                  els.collapseNavBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('nav-collapsed'), true);
+                  assert.equal(els.navContent.hidden, true);
+                  assert.equal(els.navRail.hidden, false);
+                  els.expandNavBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('nav-collapsed'), false);
+                  assert.equal(els.navContent.hidden, false);
+                  assert.equal(els.navRail.hidden, true);
 
                   els.runBtn.dispatch('click');
                   await waitFor(
@@ -841,6 +881,8 @@ public class BabbleBabbleWasmTestCase {
                       els.status.textContent === 'Worker failed' ? els.output.textContent : ''
                     ),
                   );
+                  assert.equal(els.screenPanel.hidden, false);
+                  assert.equal(els.splitterConsole.hidden, false);
                   assert.equal(els.canvas.hidden, false);
                   assert.equal(els.canvas.width, 4);
                   assert.equal(els.canvas.height, 2);
@@ -849,6 +891,24 @@ public class BabbleBabbleWasmTestCase {
                     els.status.textContent.includes('drag the image to orbit, Shift+drag to pan, wheel to zoom'),
                     els.status.textContent,
                   );
+
+                  // Column and console resize splitters update CSS custom properties and double-click resets
+                  els.splitterLeft.dispatch('pointerdown', { button: 0, clientX: 200, pointerId: 3 });
+                  els.splitterLeft.dispatch('pointermove', { clientX: 260 });
+                  els.splitterLeft.dispatch('pointerup', {});
+                  assert.notEqual(els.workspaceGrid.style['--col-left'], '1.0000fr');
+                  els.splitterLeft.dispatch('dblclick', {});
+                  assert.equal(els.workspaceGrid.style['--col-left'], '1.0000fr');
+                  assert.equal(els.workspaceGrid.style['--col-mid'], '2.0000fr');
+                  assert.equal(els.workspaceGrid.style['--col-right'], '3.0000fr');
+
+                  els.splitterConsole.dispatch('pointerdown', { button: 0, clientY: 300, pointerId: 4 });
+                  els.splitterConsole.dispatch('pointermove', { clientY: 380 });
+                  els.splitterConsole.dispatch('pointerup', {});
+                  assert.notEqual(els.rightCol.style['--row-console'], '1.0000');
+                  els.splitterConsole.dispatch('dblclick', {});
+                  assert.equal(els.rightCol.style['--row-console'], '1.0000');
+                  assert.equal(els.rightCol.style['--row-screen'], '1.3500');
 
                   els.canvas.dispatch('pointerdown', { clientX: 100, clientY: 100, pointerId: 1 });
                   els.canvas.dispatch('pointermove', { clientX: 60, clientY: 120 });
@@ -910,32 +970,92 @@ public class BabbleBabbleWasmTestCase {
                   assert.ok(!els.status.textContent.includes('panned'), els.status.textContent);
                   assert.ok(!els.status.textContent.includes('zoom'), els.status.textContent);
 
-                  els.preset.value = 'three_spheres';
-                  els.preset.dispatch('change');
+                  const threeSpheresBtn = findTreeButton(els.examplesList, 'examples/three_spheres.ba');
+                  assert.ok(threeSpheresBtn, 'Missing examples/three_spheres.ba nav button');
+                  threeSpheresBtn.dispatch('click');
                   await waitFor(
                     () => els.editor.value.includes('Book 1 Chapter 13 scene'),
-                    'three_spheres preset load',
+                    'three_spheres example load',
                   );
                   assert.ok(els.editor.value.includes('import("raytracer.ba")'));
 
-                  els.preset.value = 'hello';
-                  els.preset.dispatch('change');
-                  assert.ok(els.editor.value.startsWith('def Point = record'), els.editor.value);
+                  const helloBtn = findTreeButton(els.examplesList, 'examples/hello.ba');
+                  assert.ok(helloBtn, 'Missing examples/hello.ba nav button');
+                  helloBtn.dispatch('click');
+                  await waitFor(
+                    () => els.editor.value.startsWith('def Point = record'),
+                    'hello example load',
+                  );
 
                   els.runBtn.dispatch('click');
                   await waitFor(
                     () => !els.runBtn.disabled,
-                    'hello preset run',
+                    'hello example run',
                     () => (
                       els.status.textContent === 'Worker failed' ? els.output.textContent : ''
                     ),
                   );
+                  assert.equal(els.screenPanel.hidden, true);
                   assert.equal(els.canvas.hidden, true);
                   assert.ok(
                     els.output.textContent.includes('Point=Point(3, 4)'),
                     els.output.textContent,
                   );
                   assert.ok(els.output.textContent.includes('=> 80'), els.output.textContent);
+
+                  // Modify built-in example, then create custom virtual files & cross-import
+                  els.editor.value = '# edited hello example\\n1 + 1\\n';
+                  els.editor.dispatch('input');
+                  assert.ok(els.activeFilePath.textContent.includes('(modified)'), els.activeFilePath.textContent);
+
+                  els.newFileBtn.dispatch('click');
+                  els.fileNameInput.value = 'helper.ba';
+                  els.fileFormOkBtn.dispatch('click');
+                  await waitFor(
+                    () => els.activeFilePath.textContent === '/workspace/helper.ba',
+                    'create helper.ba virtual file',
+                  );
+                  els.editor.value = 'export def fortyTwo = 42\\n';
+                  els.editor.dispatch('input');
+
+                  els.newFileBtn.dispatch('click');
+                  els.fileNameInput.value = 'app';
+                  els.fileFormOkBtn.dispatch('click');
+                  await waitFor(
+                    () => els.activeFilePath.textContent === '/workspace/app.ba',
+                    'create app.ba virtual file',
+                  );
+                  assert.equal(els.resetBtn.hidden, true);
+                  els.editor.value = 'def h = import("helper.ba")\\nh.fortyTwo\\n';
+                  els.editor.dispatch('input');
+                  els.runBtn.dispatch('click');
+                  await waitFor(
+                    () => !els.runBtn.disabled,
+                    'virtual module cross-import run',
+                    () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
+                  );
+                  assert.ok(els.output.textContent.includes('=> 42'), els.output.textContent);
+
+                  // Switch back to modified example and test Reset confirmation
+                  findTreeButton(els.examplesList, 'examples/hello.ba').dispatch('click');
+                  await waitFor(
+                    () => els.activeFilePath.textContent.includes('examples/hello.ba'),
+                    'return to edited hello.ba',
+                  );
+                  assert.equal(els.resetBtn.hidden, false);
+                  assert.ok(els.editor.value.includes('# edited hello example'), els.editor.value);
+                  els.resetBtn.dispatch('click');
+                  assert.equal(els.confirmModal.hidden, false);
+                  els.confirmOkBtn.dispatch('click');
+                  await waitFor(
+                    () => els.editor.value.startsWith('def Point = record'),
+                    'reset examples restores pristine hello.ba',
+                  );
+                  assert.ok(!els.activeFilePath.textContent.includes('(modified)'));
+                  assert.ok(
+                    findTreeButton(els.userFilesList, 'helper.ba'),
+                    'Resetting examples must preserve custom virtual files',
+                  );
 
                   els.editor.value = '// SLOW_STOP_PROBE';
                   els.runBtn.dispatch('click');

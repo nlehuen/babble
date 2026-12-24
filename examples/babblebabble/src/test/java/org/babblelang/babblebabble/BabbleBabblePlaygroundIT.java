@@ -55,54 +55,77 @@ public class BabbleBabblePlaygroundIT {
 
                 const [dir, serverUrl] = process.argv.slice(1);
                 const html = fs.readFileSync(path.join(dir, 'playground.html'), 'utf8');
-                const selectedMatch = html.match(/<option value="([^"]+)" selected>/);
-                assert.ok(selectedMatch, 'Expected a default selected preset in playground.html');
 
-                const makeEl = (extra = {}) => ({
-                  value: '',
-                  textContent: '',
-                  disabled: false,
-                  hidden: false,
-                  width: 320,
-                  height: 180,
-                  style: {},
-                  listeners: {},
-                  classList: { add() {}, remove() {} },
-                  addEventListener(type, fn) {
-                    (this.listeners[type] ||= []).push(fn);
-                  },
-                  dispatch(type, event = {}) {
-                    for (const fn of this.listeners[type] || []) fn(event);
-                  },
-                  appendChild(node) {
-                    this.textContent += node.textContent || '';
-                  },
-                  getContext() {
-                    return {
-                      createImageData: (w, h) => ({
-                        width: w,
-                        height: h,
-                        data: new Uint8ClampedArray(w * h * 4),
-                      }),
-                      putImageData() {},
-                    };
-                  },
-                  setPointerCapture() {},
-                  ...extra,
-                });
+                const makeEl = (extra = {}) => {
+                  const classes = new Set();
+                  return {
+                    value: '',
+                    textContent: '',
+                    disabled: false,
+                    hidden: false,
+                    width: 320,
+                    height: 180,
+                    style: {},
+                    dataset: {},
+                    attrs: {},
+                    children: [],
+                    listeners: {},
+                    classList: {
+                      add(c) { classes.add(c); },
+                      remove(c) { classes.delete(c); },
+                      contains(c) { return classes.has(c); },
+                    },
+                    setAttribute(k, v) {
+                      this.attrs[k] = String(v);
+                    },
+                    addEventListener(type, fn) {
+                      (this.listeners[type] ||= []).push(fn);
+                    },
+                    dispatch(type, event = {}) {
+                      for (const fn of this.listeners[type] || []) fn(event);
+                    },
+                    appendChild(node) {
+                      this.children.push(node);
+                      this.textContent += node.textContent || '';
+                    },
+                    replaceChildren(...nodes) {
+                      this.children = [...nodes];
+                      this.textContent = nodes.map((n) => n.textContent || '').join('');
+                    },
+                    getContext() {
+                      return {
+                        createImageData: (w, h) => ({
+                          width: w,
+                          height: h,
+                          data: new Uint8ClampedArray(w * h * 4),
+                        }),
+                        putImageData() {},
+                      };
+                    },
+                    setPointerCapture() {},
+                    ...extra,
+                  };
+                };
+
+                const findTreeButton = (root, targetPath) => {
+                  for (const child of root.children || []) {
+                    if (child.dataset && child.dataset.path === targetPath) return child;
+                    const found = findTreeButton(child, targetPath);
+                    if (found) return found;
+                  }
+                  return null;
+                };
 
                 const els = {};
                 const idRe = /<([a-z0-9]+)\\b([^>]*\\bid="([^"]+)"[^>]*)>/gi;
                 let idMatch;
                 while ((idMatch = idRe.exec(html)) !== null) {
-                  const tag = idMatch[1].toLowerCase();
                   const attrs = idMatch[2];
                   const id = idMatch[3];
                   const extra = {
                     disabled: /\\bdisabled\\b/i.test(attrs),
                     hidden: /\\bhidden\\b/i.test(attrs),
                   };
-                  if (tag === 'select') extra.value = selectedMatch[1];
                   els[id] = makeEl(extra);
                 }
 
@@ -227,6 +250,7 @@ public class BabbleBabblePlaygroundIT {
                     'packaged real raytracer run',
                     () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
                   );
+                  assert.equal(els.screenPanel.hidden, false);
                   assert.equal(els.canvas.hidden, false);
                   assert.equal(els.canvas.width, 16);
                   assert.ok(els.canvas.height > 0);
@@ -245,21 +269,59 @@ public class BabbleBabblePlaygroundIT {
                     ),
                   );
 
-                  els.preset.value = 'hello';
-                  els.preset.dispatch('change');
+                  const helloBtn = findTreeButton(els.examplesList, 'examples/hello.ba');
+                  assert.ok(helloBtn, 'Missing examples/hello.ba nav button');
+                  helloBtn.dispatch('click');
+                  await waitFor(
+                    () => els.editor.value.includes('Point = record'),
+                    'packaged hello load',
+                  );
                   els.runBtn.dispatch('click');
                   await waitFor(
                     () => !els.runBtn.disabled,
                     'packaged real hello run',
                     () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
                   );
+                  assert.equal(els.screenPanel.hidden, true);
                   assert.equal(els.canvas.hidden, true);
                   assert.ok(els.output.textContent.includes('Point=Point(x: 3, y: 4)'), els.output.textContent);
                   assert.ok(els.output.textContent.includes('=> 80'), els.output.textContent);
 
-                  els.preset.value = 'doom';
-                  els.preset.dispatch('change');
-                  assert.ok(els.editor.value.includes('import("doom.ba")'), els.editor.value);
+                  // Verify real babblebabble-playground.wasm cross-file virtual module import
+                  els.newFileBtn.dispatch('click');
+                  els.fileNameInput.value = 'lib/math.ba';
+                  els.fileFormOkBtn.dispatch('click');
+                  await waitFor(
+                    () => els.activeFilePath.textContent === '/workspace/lib/math.ba',
+                    'create lib/math.ba virtual file',
+                  );
+                  els.editor.value = 'export def triple = fn (x: int): int -> (x * 3)\\n';
+                  els.editor.dispatch('input');
+
+                  els.newFileBtn.dispatch('click');
+                  els.fileNameInput.value = 'use_math.ba';
+                  els.fileFormOkBtn.dispatch('click');
+                  await waitFor(
+                    () => els.activeFilePath.textContent === '/workspace/use_math.ba',
+                    'create use_math.ba virtual file',
+                  );
+                  els.editor.value = 'def m = import("lib/math.ba")\\nm.triple(14)\\n';
+                  els.editor.dispatch('input');
+                  els.runBtn.dispatch('click');
+                  await waitFor(
+                    () => !els.runBtn.disabled,
+                    'packaged real virtual module import run',
+                    () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
+                  );
+                  assert.ok(els.output.textContent.includes('=> 42'), els.output.textContent);
+
+                  const doomBtn = findTreeButton(els.examplesList, 'examples/doom_launcher.ba');
+                  assert.ok(doomBtn, 'Missing examples/doom_launcher.ba nav button');
+                  doomBtn.dispatch('click');
+                  await waitFor(
+                    () => els.editor.value.includes('import("doom.ba")'),
+                    'packaged doom_launcher.ba load',
+                  );
                   els.runBtn.dispatch('click');
                   await waitFor(
                     () => els.output.textContent.includes('=> Doom E1M1 (320x200, freedoom1.wad)'),
@@ -271,14 +333,18 @@ public class BabbleBabblePlaygroundIT {
                   assert.equal(els.stopBtn.disabled, true);
                   assert.equal(els.runBtn.disabled, false);
 
-                  els.preset.value = 'hello';
-                  els.preset.dispatch('change');
+                  findTreeButton(els.examplesList, 'examples/hello.ba').dispatch('click');
+                  await waitFor(
+                    () => els.editor.value.includes('Point = record'),
+                    'packaged hello load after stopping doom',
+                  );
                   els.runBtn.dispatch('click');
                   await waitFor(
                     () => !els.runBtn.disabled,
                     'packaged hello run after stopping doom',
                     () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
                   );
+                  assert.equal(els.screenPanel.hidden, true);
                   assert.equal(els.canvas.hidden, true);
                   assert.ok(els.output.textContent.includes('=> 80'), els.output.textContent);
                 })()

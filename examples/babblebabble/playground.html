@@ -7,52 +7,130 @@
   <link rel="stylesheet" href="./playground.css" />
 </head>
 <body>
-  <header>
-    <h1>babblebabble — Self-Hosted Babble Playground</h1>
-    <p>Babble's portable interpreter written in Babble, compiled to WebAssembly 3.0 (WasmGC) and running live in your browser.</p>
-    <p>The raytracer and Doom demos interpret a short Babble script (importing <code>raytracer.ba</code> or <code>doom.ba</code>) whose calls drive the compiled <code>raytracer.wasm</code> or <code>doom.wasm</code> module linked to the interpreter.</p>
+  <header class="app-header">
+    <div class="brand-group">
+      <h1 class="app-title">babblebabble</h1>
+      <span class="app-badge">WasmGC Playground</span>
+      <span id="activeFilePath" class="active-path">/workspace/examples/weekend_cover.ba</span>
+    </div>
+    <span id="status" class="status-text">Loading babblebabble.wasm...</span>
   </header>
 
-  <main>
-    <div class="toolbar">
-      <select id="preset" aria-label="Example program">
-        <optgroup label="Raytracer (linked raytracer.wasm)">
-          <option value="weekend_cover" selected>Weekend Cover</option>
-          <option value="three_spheres">Three Spheres</option>
-          <option value="triceratops">Baby Triceratops</option>
-          <option value="cornell_box">Cornell Box</option>
-          <option value="sdf_cube">Sculpted SDF Cube</option>
-          <option value="sdf_sculpture">SDF Sculpture</option>
-          <option value="fractal_terrain">Fractal Terrain (Tail Recursion)</option>
-        </optgroup>
-        <optgroup label="Doom (linked doom.wasm)">
-          <option value="doom">Doom (Freedoom Phase 1 — WasmGC)</option>
-        </optgroup>
-        <optgroup label="Language tour">
-          <option value="hello">Records, Match &amp; Tail Recursion</option>
-          <option value="bitwise">Bitwise &amp; Closures (BIP051)</option>
-          <option value="exceptions">Try / Catch / Finally (BIP028)</option>
-        </optgroup>
-      </select>
-      <button id="runBtn" disabled>Run (Ctrl+Enter)</button>
-      <button id="stopBtn" class="stop-btn" disabled>Stop</button>
-      <button id="formatBtn" type="button" class="secondary-btn" disabled>Format</button>
-      <button id="wadBtn" type="button" hidden>Load .WAD...</button>
-      <input id="wadFile" type="file" accept=".wad,.WAD" hidden />
-      <span id="status">Loading babblebabble.wasm...</span>
-    </div>
+  <main id="workspaceGrid" class="workspace-grid">
+    <aside id="navPanel" class="nav-panel" aria-label="Workspace navigation">
+      <div id="navContent" class="nav-content">
+        <div class="nav-header">
+          <span class="nav-title">/workspace</span>
+          <div class="nav-header-actions">
+            <button id="newFileBtn" type="button" class="small-btn" title="Create new virtual file in /workspace">+ New</button>
+            <button id="collapseNavBtn" type="button" class="icon-btn" title="Collapse navigation" aria-label="Collapse navigation">«</button>
+          </div>
+        </div>
 
-    <div id="cm-host" hidden></div>
-    <textarea id="editor" spellcheck="false"></textarea>
-    <div id="output" class="output"></div>
-    <canvas id="canvas" width="320" height="180" tabindex="0" hidden></canvas>
+        <div id="fileForm" class="file-form" hidden>
+          <input id="fileNameInput" type="text" spellcheck="false" placeholder="my_script.ba" aria-label="Virtual file path" />
+          <div class="file-form-actions">
+            <button id="fileFormOkBtn" type="button" class="small-btn">Save</button>
+            <button id="fileFormCancelBtn" type="button" class="small-btn secondary-btn">Cancel</button>
+          </div>
+          <div id="fileFormError" class="form-error" hidden></div>
+        </div>
+
+        <div class="nav-tree">
+          <div class="tree-section">
+            <div class="tree-section-label">Files</div>
+            <div id="userFilesList" class="tree-list"></div>
+          </div>
+
+          <div class="tree-section">
+            <button id="examplesToggleBtn" type="button" class="folder-toggle" aria-expanded="true">▾ examples/</button>
+            <div id="examplesList" class="tree-list examples-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="navRail" class="nav-rail" hidden>
+        <button id="expandNavBtn" type="button" class="icon-btn" title="Expand navigation" aria-label="Expand navigation">»</button>
+      </div>
+    </aside>
+
+    <div
+      id="splitterLeft"
+      class="splitter splitter-col"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize navigation and editor columns"
+      tabindex="0"
+      title="Drag to resize columns (double-click to reset)"
+    ></div>
+
+    <section id="middleCol" class="middle-col" aria-label="Editor">
+      <div class="toolbar">
+        <button id="runBtn" type="button" disabled>Run (Ctrl+Enter)</button>
+        <button id="stopBtn" type="button" class="stop-btn" disabled>Stop</button>
+        <button id="formatBtn" type="button" class="secondary-btn" disabled>Format</button>
+        <button id="resetBtn" type="button" class="secondary-btn" title="Restore /workspace/examples to their pristine state">Reset</button>
+        <button id="wadBtn" type="button" class="secondary-btn" hidden>Load .WAD...</button>
+        <input id="wadFile" type="file" accept=".wad,.WAD" hidden />
+      </div>
+
+      <div class="editor-pane">
+        <div id="cm-host" hidden></div>
+        <textarea id="editor" spellcheck="false" aria-label="Babble source code"></textarea>
+      </div>
+    </section>
+
+    <div
+      id="splitterRight"
+      class="splitter splitter-col"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize editor and output columns"
+      tabindex="0"
+      title="Drag to resize columns (double-click to reset)"
+    ></div>
+
+    <section id="rightCol" class="right-col" aria-label="Console and screen output">
+      <div id="consolePanel" class="console-panel">
+        <div class="panel-header">
+          <span class="panel-title">Console</span>
+          <button id="clearOutputBtn" type="button" class="small-btn secondary-btn">Clear</button>
+        </div>
+        <div id="output" class="output"></div>
+      </div>
+
+      <div
+        id="splitterConsole"
+        class="splitter splitter-row"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize console height"
+        tabindex="0"
+        title="Drag to resize console height (double-click to reset)"
+        hidden
+      ></div>
+
+      <div id="screenPanel" class="screen-panel" hidden>
+        <div class="panel-header">
+          <span class="panel-title">Screen</span>
+        </div>
+        <div class="screen-stage">
+          <canvas id="canvas" width="320" height="180" tabindex="0" hidden></canvas>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <footer>
-    Build the Wasm bundle with Maven (or <code>babble-cli -compile</code>) and launch locally with Babble's dev server (see <code>README.md</code>):<br />
-    <code>mvn -B -f examples/babblebabble/pom.xml package -DskipTests</code> (builds <code>babblebabble-playground.wasm</code>, <code>raytracer.wasm</code>, and <code>doom.wasm</code>)<br />
-    <code>java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/babblebabble -p 8000</code>
-  </footer>
+  <div id="confirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" hidden>
+    <div class="modal-card">
+      <h2 id="confirmTitle" class="modal-title">Confirm</h2>
+      <p id="confirmMessage" class="modal-message"></p>
+      <div class="modal-actions">
+        <button id="confirmCancelBtn" type="button" class="secondary-btn">Cancel</button>
+        <button id="confirmOkBtn" type="button" class="stop-btn">Confirm</button>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="./playground.js"></script>
 </body>
