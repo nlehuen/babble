@@ -458,32 +458,41 @@ def appendAfterEach = fn (parent: shared list of HookFn, s: shared Suite): share
 )
 
 def runSingleCase = fn io (
-    tc: TestCaseEntry,
+    fullId: string,
+    tcName: string,
+    tcSkip: string?,
+    tcBody: HookFn,
     suitePath: shared list of string,
     allTags: shared list of string,
     beforeEach: list of HookFn,
     afterEach: list of HookFn,
-    opts: RunOptions,
-    hooks: mut shared RunnerHooks?
-): TestResult -> (
-    def fullId = joinPath(suitePath) + "::" + tc.name
-    if opts.listOnly then (
-        return TestResult(fullId, tc.name, suitePath, allTags, TestStatus.PASSED, 0L, 0, 0, list(), list(), "", "")
+    listOnly: bool,
+    seed: long,
+    updateSnapshots: bool,
+    snapshotBaseDir: string,
+    testFileStem: string,
+    hooks: mut shared RunnerHooks?,
+    outTests: mut shared list of TestResult
+): void -> (
+    if listOnly then (
+        outTests.add(TestResult(fullId, tcName, suitePath, allTags, TestStatus.PASSED, 0L, 0, 0, list(), list(), "", ""))
+        return
     )
-    if tc.skipReason != null then (
-        def res = TestResult(fullId, tc.name, suitePath, allTags, TestStatus.SKIPPED, 0L, 0, 0, list(), list(), tc.skipReason, "")
+    if tcSkip != null then (
+        def res = TestResult(fullId, tcName, suitePath, allTags, TestStatus.SKIPPED, 0L, 0, 0, list(), list(), tcSkip, "")
         if hooks != null then (hooks.onTestEnd(res))
-        return res
+        outTests.add(res)
+        return
     )
-    if hooks != null then (hooks.onTestStart(fullId, tc.name))
+    if hooks != null then (hooks.onTestStart(fullId, tcName))
     def t0 = if hooks != null then (hooks.nowNanos()) else (0L)
     def ctx = ta.Context(
         fullId,
-        opts.seed,
+        seed,
         null,
-        opts.updateSnapshots,
-        opts.snapshotBaseDir,
-        opts.testFileStem
+        updateSnapshots,
+        snapshotBaseDir,
+        testFileStem
     )
     var uncaughtMsg = ""
     var aborted = false
@@ -495,8 +504,7 @@ def runSingleCase = fn io (
             bh(ctx)
             bi += 1
         )
-        def bodyFn = tc.body
-        bodyFn(ctx)
+        tcBody(ctx)
     ) catch _: ta.TestAbort (
         aborted = true
     ) catch _: ta.TestSkip (
@@ -530,7 +538,7 @@ def runSingleCase = fn io (
     )
     def res = TestResult(
         fullId,
-        tc.name,
+        tcName,
         suitePath,
         allTags,
         status,
@@ -543,7 +551,7 @@ def runSingleCase = fn io (
         uncaughtMsg
     )
     if hooks != null then (hooks.onTestEnd(res))
-    res
+    outTests.add(res)
 )
 
 def collectSuiteResults = fn io (
@@ -606,7 +614,23 @@ def collectSuiteResults = fn io (
                     outTests.add(failRes)
                     if hooks != null then (hooks.onTestEnd(failRes))
                 ) else (
-                    outTests.add(runSingleCase(tc, path, entryTags, beforeEach, afterEach, opts, hooks))
+                    runSingleCase(
+                        fullId,
+                        tc.name,
+                        tc.skipReason,
+                        tc.body,
+                        path,
+                        entryTags,
+                        beforeEach,
+                        afterEach,
+                        opts.listOnly,
+                        opts.seed,
+                        opts.updateSnapshots,
+                        opts.snapshotBaseDir,
+                        opts.testFileStem,
+                        hooks,
+                        outTests
+                    )
                 )
             )
             ei += 1
