@@ -164,25 +164,19 @@ final class SliceSroaHelper {
     private static HirFunction scalarizeRound(HirFunction fn, int[] nextVarId, int[] rewrites) {
         Map<Integer, HirVar> localVars = new LinkedHashMap<>();
         collectEligibleLocalVars(fn, localVars);
-        if (localVars.isEmpty()) {
-            return fn;
-        }
 
         Map<Integer, HirExpr.Def> defByVar = new LinkedHashMap<>();
         Set<Integer> disqualified = new HashSet<>();
-        for (HirExpr stmt : fn.body()) {
-            collectDefs(stmt, localVars, defByVar, disqualified);
-        }
-        if (defByVar.isEmpty()) {
-            return fn;
+        if (!localVars.isEmpty()) {
+            for (HirExpr stmt : fn.body()) {
+                collectDefs(stmt, localVars, defByVar, disqualified);
+            }
         }
         Set<Integer> candidates = new HashSet<>(defByVar.keySet());
         candidates.removeAll(disqualified);
-        if (candidates.isEmpty()) {
-            return fn;
-        }
 
-        // Fixed-point escape pruning: DOT / AXPY require BOTH slice operands to remain scalarized.
+        // Fixed-point escape pruning: DOT / AXPY require BOTH slice operands to remain scalarized
+        // (either a scalarized local var or an inline OF_ARRAY/OF_RANGE/OF_LEN slice create).
         boolean pruned = true;
         while (pruned && !candidates.isEmpty()) {
             pruned = false;
@@ -193,7 +187,7 @@ final class SliceSroaHelper {
                 pruned = true;
             }
         }
-        if (candidates.isEmpty()) {
+        if (candidates.isEmpty() && !hasInlineBlas1(fn.body())) {
             return fn;
         }
 
@@ -423,65 +417,104 @@ final class SliceSroaHelper {
         }
         if (expr instanceof HirExpr.SliceOp op) {
             int recvId = sliceVarId(op.receiver(), candidates);
-            if (recvId >= 0) {
+            HirExpr.SliceOp inlineRecv = recvId < 0 ? inlineCreate(op.receiver()) : null;
+            if (recvId >= 0 || inlineRecv != null) {
                 switch (op.kind()) {
-                    case SIZE,
-                            GET,
-                            SET,
-                            GET_U8,
-                            GET_I16_LE,
-                            GET_I16_BE,
-                            GET_U16_LE,
-                            GET_U16_BE,
-                            GET_I32_LE,
-                            GET_I32_BE,
-                            GET_I64_LE,
-                            GET_I64_BE,
-                            GET_F32_LE,
-                            GET_F32_BE,
-                            GET_F64_LE,
-                            GET_F64_BE,
-                            SET_I16_LE,
-                            SET_I16_BE,
-                            SET_I32_LE,
-                            SET_I32_BE,
-                            SET_I64_LE,
-                            SET_I64_BE,
-                            SET_F32_LE,
-                            SET_F32_BE,
-                            SET_F64_LE,
-                            SET_F64_BE,
-                            SCALE -> {
-                        for (HirExpr a : op.args()) {
-                            verifyExpr(a, true, candidates, bad);
-                        }
-                        return;
-                    }
                     case DOT -> {
-                        int otherId = sliceVarId(op.args().get(0), candidates);
-                        if (otherId >= 0) {
+                        HirExpr otherExpr = op.args().get(0);
+                        int otherId = sliceVarId(otherExpr, candidates);
+                        HirExpr.SliceOp inlineOther = otherId < 0 ? inlineCreate(otherExpr) : null;
+                        if (otherId >= 0 || inlineOther != null) {
+                            if (inlineRecv != null) {
+                                verifyInlineCreate(inlineRecv, candidates, bad);
+                            }
+                            if (inlineOther != null) {
+                                verifyInlineCreate(inlineOther, candidates, bad);
+                            }
                             return;
                         }
-                        bad.add(recvId);
-                        verifyExpr(op.args().get(0), true, candidates, bad);
+                        if (recvId >= 0) {
+                            bad.add(recvId);
+                        } else {
+                            verifyInlineCreate(inlineRecv, candidates, bad);
+                        }
+                        verifyExpr(otherExpr, true, candidates, bad);
                         return;
                     }
                     case AXPY -> {
                         verifyExpr(op.args().get(0), true, candidates, bad);
-                        int otherId = sliceVarId(op.args().get(1), candidates);
-                        if (otherId >= 0) {
+                        HirExpr otherExpr = op.args().get(1);
+                        int otherId = sliceVarId(otherExpr, candidates);
+                        HirExpr.SliceOp inlineOther = otherId < 0 ? inlineCreate(otherExpr) : null;
+                        if (otherId >= 0 || inlineOther != null) {
+                            if (inlineRecv != null) {
+                                verifyInlineCreate(inlineRecv, candidates, bad);
+                            }
+                            if (inlineOther != null) {
+                                verifyInlineCreate(inlineOther, candidates, bad);
+                            }
                             return;
                         }
-                        bad.add(recvId);
-                        verifyExpr(op.args().get(1), true, candidates, bad);
+                        if (recvId >= 0) {
+                            bad.add(recvId);
+                        } else {
+                            verifyInlineCreate(inlineRecv, candidates, bad);
+                        }
+                        verifyExpr(otherExpr, true, candidates, bad);
                         return;
                     }
-                    default -> {
-                        bad.add(recvId);
+                    case SCALE -> {
+                        if (inlineRecv != null) {
+                            verifyInlineCreate(inlineRecv, candidates, bad);
+                        }
                         for (HirExpr a : op.args()) {
                             verifyExpr(a, true, candidates, bad);
                         }
                         return;
+                    }
+                    default -> {
+                        if (recvId >= 0) {
+                            switch (op.kind()) {
+                                case SIZE,
+                                        GET,
+                                        SET,
+                                        GET_U8,
+                                        GET_I16_LE,
+                                        GET_I16_BE,
+                                        GET_U16_LE,
+                                        GET_U16_BE,
+                                        GET_I32_LE,
+                                        GET_I32_BE,
+                                        GET_I64_LE,
+                                        GET_I64_BE,
+                                        GET_F32_LE,
+                                        GET_F32_BE,
+                                        GET_F64_LE,
+                                        GET_F64_BE,
+                                        SET_I16_LE,
+                                        SET_I16_BE,
+                                        SET_I32_LE,
+                                        SET_I32_BE,
+                                        SET_I64_LE,
+                                        SET_I64_BE,
+                                        SET_F32_LE,
+                                        SET_F32_BE,
+                                        SET_F64_LE,
+                                        SET_F64_BE -> {
+                                    for (HirExpr a : op.args()) {
+                                        verifyExpr(a, true, candidates, bad);
+                                    }
+                                    return;
+                                }
+                                default -> {
+                                    bad.add(recvId);
+                                    for (HirExpr a : op.args()) {
+                                        verifyExpr(a, true, candidates, bad);
+                                    }
+                                    return;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -581,14 +614,259 @@ final class SliceSroaHelper {
         if (expr instanceof HirExpr.Def d && d.var() != null && plan.containsKey(d.var().id())) {
             return buildScalarizedDef(plan.get(d.var().id()), d, fnId, plan, nextVarId, rewrites);
         }
-        if (expr instanceof HirExpr.SliceOp op && op.receiver() instanceof HirExpr.VarRead vr) {
-            SliceCandidate cand = plan.get(vr.var().id());
-            if (cand != null) {
-                return rewriteSliceOp(op, cand, fnId, plan, nextVarId, rewrites);
+        if (expr instanceof HirExpr.SliceOp op) {
+            if (op.kind() == LoweringTargets.SliceOpKind.SCALE
+                    || op.kind() == LoweringTargets.SliceOpKind.DOT
+                    || op.kind() == LoweringTargets.SliceOpKind.AXPY) {
+                HirExpr rewritten = tryRewriteBlas1(op, fnId, plan, nextVarId, rewrites);
+                if (rewritten != null) {
+                    return rewritten;
+                }
+            }
+            if (op.receiver() instanceof HirExpr.VarRead vr) {
+                SliceCandidate cand = plan.get(vr.var().id());
+                if (cand != null) {
+                    return rewriteSliceOp(op, cand, fnId, plan, nextVarId, rewrites);
+                }
             }
         }
         return HirRewriter.rewriteChildren(
                 expr, child -> rewriteExpr(child, fnId, plan, nextVarId, rewrites));
+    }
+
+    private static HirExpr.SliceOp inlineCreate(HirExpr expr) {
+        if (expr == null) {
+            return null;
+        }
+        HirExpr u = RecordLayout.unwrapOwnership(expr);
+        return (u instanceof HirExpr.SliceOp sop && isScalarizableCreate(sop.kind())) ? sop : null;
+    }
+
+    private static void verifyInlineCreate(
+            HirExpr.SliceOp create, Set<Integer> candidates, Set<Integer> bad) {
+        verifyExpr(create.receiver(), true, candidates, bad);
+        for (HirExpr a : create.args()) {
+            verifyExpr(a, true, candidates, bad);
+        }
+    }
+
+    private static boolean hasInlineBlas1(List<HirExpr> stmts) {
+        boolean[] found = {false};
+        for (HirExpr s : stmts) {
+            scanInlineBlas1(s, found);
+            if (found[0]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void scanInlineBlas1(HirExpr expr, boolean[] found) {
+        if (expr == null || found[0]) {
+            return;
+        }
+        if (expr instanceof HirExpr.SliceOp op) {
+            if (op.kind() == LoweringTargets.SliceOpKind.SCALE
+                    && inlineCreate(op.receiver()) != null) {
+                found[0] = true;
+                return;
+            }
+            if (op.kind() == LoweringTargets.SliceOpKind.DOT
+                    && inlineCreate(op.receiver()) != null
+                    && inlineCreate(op.args().get(0)) != null) {
+                found[0] = true;
+                return;
+            }
+            if (op.kind() == LoweringTargets.SliceOpKind.AXPY
+                    && inlineCreate(op.receiver()) != null
+                    && inlineCreate(op.args().get(1)) != null) {
+                found[0] = true;
+                return;
+            }
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    scanInlineBlas1(c, found);
+                    return c;
+                });
+    }
+
+    private static HirExpr tryRewriteBlas1(
+            HirExpr.SliceOp op,
+            int fnId,
+            Map<Integer, SliceCandidate> plan,
+            int[] nextVarId,
+            int[] rewrites) {
+        SliceCandidate recvCand =
+                op.receiver() instanceof HirExpr.VarRead vr ? plan.get(vr.var().id()) : null;
+        HirExpr.SliceOp recvInline = recvCand == null ? inlineCreate(op.receiver()) : null;
+        if (recvCand == null && recvInline == null) {
+            return null;
+        }
+        int line = op.meta().line();
+        ExprMeta refMeta = ExprMeta.of(line, PrimitiveKind.NONE).withNonNull(true);
+        ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT);
+
+        if (op.kind() == LoweringTargets.SliceOpKind.SCALE) {
+            rewrites[0]++;
+            if (recvCand != null) {
+                HirExpr alpha = rewriteExpr(op.args().get(0), fnId, plan, nextVarId, rewrites);
+                return new HirExpr.SliceOp(
+                        LoweringTargets.SliceOpKind.SCALE_RAW,
+                        new HirExpr.VarRead(recvCand.baseVar(), refMeta),
+                        op.receiverText(),
+                        op.elemKind(),
+                        op.elementType(),
+                        op.arrayClass(),
+                        op.componentClass(),
+                        List.of(
+                                new HirExpr.VarRead(recvCand.offVar(), intMeta),
+                                new HirExpr.VarRead(recvCand.lenVar(), intMeta),
+                                alpha),
+                        op.meta());
+            }
+            List<HirExpr> stmts = new ArrayList<>();
+            List<HirVar> temps = new ArrayList<>();
+            SliceCandidate rTmp =
+                    bindInlineSlice(
+                            recvInline, "r", line, fnId, plan, nextVarId, rewrites, stmts, temps);
+            HirExpr alpha = rewriteExpr(op.args().get(0), fnId, plan, nextVarId, rewrites);
+            stmts.add(
+                    new HirExpr.SliceOp(
+                            LoweringTargets.SliceOpKind.SCALE_RAW,
+                            new HirExpr.VarRead(rTmp.baseVar(), refMeta),
+                            op.receiverText(),
+                            op.elemKind(),
+                            op.elementType(),
+                            op.arrayClass(),
+                            op.componentClass(),
+                            List.of(
+                                    new HirExpr.VarRead(rTmp.offVar(), intMeta),
+                                    new HirExpr.VarRead(rTmp.lenVar(), intMeta),
+                                    alpha),
+                            op.meta()));
+            return new HirExpr.Block(stmts, false, NO_NAMES, temps, -1, op.meta());
+        }
+
+        int otherArgIdx = op.kind() == LoweringTargets.SliceOpKind.DOT ? 0 : 1;
+        HirExpr otherExpr = op.args().get(otherArgIdx);
+        SliceCandidate otherCand =
+                otherExpr instanceof HirExpr.VarRead ovr ? plan.get(ovr.var().id()) : null;
+        HirExpr.SliceOp otherInline = otherCand == null ? inlineCreate(otherExpr) : null;
+        if (otherCand == null && otherInline == null) {
+            return null;
+        }
+        rewrites[0]++;
+        List<HirExpr> stmts = new ArrayList<>();
+        List<HirVar> temps = new ArrayList<>();
+        SliceCandidate rUse =
+                recvCand != null
+                        ? recvCand
+                        : bindInlineSlice(
+                                recvInline,
+                                "r",
+                                line,
+                                fnId,
+                                plan,
+                                nextVarId,
+                                rewrites,
+                                stmts,
+                                temps);
+        HirExpr alphaUse = null;
+        if (op.kind() == LoweringTargets.SliceOpKind.AXPY) {
+            HirExpr alphaRewritten = rewriteExpr(op.args().get(0), fnId, plan, nextVarId, rewrites);
+            if (otherInline != null
+                    && !(alphaRewritten instanceof HirExpr.VarRead
+                            || alphaRewritten instanceof HirExpr.Const)) {
+                PrimitiveKind ak =
+                        op.elemKind() == PrimitiveKind.DOUBLE
+                                ? PrimitiveKind.DOUBLE
+                                : PrimitiveKind.FLOAT;
+                HirVar alphaVar = synthVar(nextVarId, "alpha", fnId, ak, null);
+                temps.add(alphaVar);
+                ExprMeta aMeta = ExprMeta.of(line, ak);
+                stmts.add(
+                        new HirExpr.Def(
+                                alphaVar.name(), LEXICAL_DEF, alphaVar, alphaRewritten, aMeta));
+                alphaUse = new HirExpr.VarRead(alphaVar, aMeta);
+            } else {
+                alphaUse = alphaRewritten;
+            }
+        }
+        SliceCandidate oUse =
+                otherCand != null
+                        ? otherCand
+                        : bindInlineSlice(
+                                otherInline,
+                                "o",
+                                line,
+                                fnId,
+                                plan,
+                                nextVarId,
+                                rewrites,
+                                stmts,
+                                temps);
+        HirExpr rawOp =
+                op.kind() == LoweringTargets.SliceOpKind.DOT
+                        ? new HirExpr.SliceOp(
+                                LoweringTargets.SliceOpKind.DOT_RAW,
+                                new HirExpr.VarRead(rUse.baseVar(), refMeta),
+                                op.receiverText(),
+                                op.elemKind(),
+                                op.elementType(),
+                                op.arrayClass(),
+                                op.componentClass(),
+                                List.of(
+                                        new HirExpr.VarRead(rUse.offVar(), intMeta),
+                                        new HirExpr.VarRead(rUse.lenVar(), intMeta),
+                                        new HirExpr.VarRead(oUse.baseVar(), refMeta),
+                                        new HirExpr.VarRead(oUse.offVar(), intMeta),
+                                        new HirExpr.VarRead(oUse.lenVar(), intMeta)),
+                                op.meta())
+                        : new HirExpr.SliceOp(
+                                LoweringTargets.SliceOpKind.AXPY_RAW,
+                                new HirExpr.VarRead(rUse.baseVar(), refMeta),
+                                op.receiverText(),
+                                op.elemKind(),
+                                op.elementType(),
+                                op.arrayClass(),
+                                op.componentClass(),
+                                List.of(
+                                        new HirExpr.VarRead(rUse.offVar(), intMeta),
+                                        new HirExpr.VarRead(rUse.lenVar(), intMeta),
+                                        alphaUse,
+                                        new HirExpr.VarRead(oUse.baseVar(), refMeta),
+                                        new HirExpr.VarRead(oUse.offVar(), intMeta),
+                                        new HirExpr.VarRead(oUse.lenVar(), intMeta)),
+                                op.meta());
+        if (stmts.isEmpty()) {
+            return rawOp;
+        }
+        stmts.add(rawOp);
+        return new HirExpr.Block(stmts, false, NO_NAMES, temps, -1, op.meta());
+    }
+
+    private static SliceCandidate bindInlineSlice(
+            HirExpr.SliceOp create,
+            String tag,
+            int line,
+            int fnId,
+            Map<Integer, SliceCandidate> plan,
+            int[] nextVarId,
+            int[] rewrites,
+            List<HirExpr> stmts,
+            List<HirVar> temps) {
+        String arrRefDesc = arrayRefInternalName(create.elemKind(), create.arrayClass());
+        HirVar baseVar = synthVar(nextVarId, tag + "$base", fnId, PrimitiveKind.NONE, arrRefDesc);
+        HirVar offVar = synthVar(nextVarId, tag + "$off", fnId, PrimitiveKind.INT, null);
+        HirVar lenVar = synthVar(nextVarId, tag + "$len", fnId, PrimitiveKind.INT, null);
+        temps.add(baseVar);
+        temps.add(offVar);
+        temps.add(lenVar);
+        SliceCandidate cand = new SliceCandidate(null, create, baseVar, offVar, lenVar);
+        emitSliceInit(cand, line, fnId, plan, nextVarId, rewrites, stmts, temps);
+        return cand;
     }
 
     private static HirExpr buildScalarizedDef(
@@ -599,15 +877,27 @@ final class SliceSroaHelper {
             int[] nextVarId,
             int[] rewrites) {
         rewrites[0]++;
+        List<HirExpr> stmts = new ArrayList<>();
+        List<HirVar> localTemps = new ArrayList<>();
+        emitSliceInit(cand, def.meta().line(), fnId, plan, nextVarId, rewrites, stmts, localTemps);
+        return new HirExpr.Block(stmts, false, NO_NAMES, localTemps, -1, def.meta());
+    }
+
+    private static void emitSliceInit(
+            SliceCandidate cand,
+            int line,
+            int fnId,
+            Map<Integer, SliceCandidate> plan,
+            int[] nextVarId,
+            int[] rewrites,
+            List<HirExpr> stmts,
+            List<HirVar> localTemps) {
         HirExpr.SliceOp create = cand.createOp();
-        int line = def.meta().line();
         ExprMeta refMeta = ExprMeta.of(line, PrimitiveKind.NONE).withNonNull(true);
         ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT);
         ExprMeta boolMeta = ExprMeta.of(line, PrimitiveKind.BOOL);
 
         HirExpr arrExpr = rewriteExpr(create.receiver(), fnId, plan, nextVarId, rewrites);
-        List<HirExpr> stmts = new ArrayList<>();
-        List<HirVar> localTemps = new ArrayList<>();
         stmts.add(
                 new HirExpr.Def(
                         cand.baseVar().name(), LEXICAL_DEF, cand.baseVar(), arrExpr, refMeta));
@@ -731,7 +1021,6 @@ final class SliceSroaHelper {
             }
             default -> throw new IllegalStateException("Unexpected slice create: " + create.kind());
         }
-        return new HirExpr.Block(stmts, false, NO_NAMES, localTemps, -1, def.meta());
     }
 
     private static HirExpr rewriteSliceOp(
@@ -752,59 +1041,6 @@ final class SliceSroaHelper {
 
         return switch (op.kind()) {
             case SIZE -> new HirExpr.VarRead(cand.lenVar(), op.meta());
-            case DOT -> {
-                HirExpr.VarRead otherVr = (HirExpr.VarRead) op.args().get(0);
-                SliceCandidate other = plan.get(otherVr.var().id());
-                yield new HirExpr.SliceOp(
-                        LoweringTargets.SliceOpKind.DOT_RAW,
-                        readBase,
-                        op.receiverText(),
-                        op.elemKind(),
-                        op.elementType(),
-                        op.arrayClass(),
-                        op.componentClass(),
-                        List.of(
-                                readOff,
-                                readLen,
-                                new HirExpr.VarRead(other.baseVar(), refMeta),
-                                new HirExpr.VarRead(other.offVar(), intMeta),
-                                new HirExpr.VarRead(other.lenVar(), intMeta)),
-                        op.meta());
-            }
-            case SCALE -> {
-                HirExpr alpha = rewriteExpr(op.args().get(0), fnId, plan, nextVarId, rewrites);
-                yield new HirExpr.SliceOp(
-                        LoweringTargets.SliceOpKind.SCALE_RAW,
-                        readBase,
-                        op.receiverText(),
-                        op.elemKind(),
-                        op.elementType(),
-                        op.arrayClass(),
-                        op.componentClass(),
-                        List.of(readOff, readLen, alpha),
-                        op.meta());
-            }
-            case AXPY -> {
-                HirExpr alpha = rewriteExpr(op.args().get(0), fnId, plan, nextVarId, rewrites);
-                HirExpr.VarRead otherVr = (HirExpr.VarRead) op.args().get(1);
-                SliceCandidate other = plan.get(otherVr.var().id());
-                yield new HirExpr.SliceOp(
-                        LoweringTargets.SliceOpKind.AXPY_RAW,
-                        readBase,
-                        op.receiverText(),
-                        op.elemKind(),
-                        op.elementType(),
-                        op.arrayClass(),
-                        op.componentClass(),
-                        List.of(
-                                readOff,
-                                readLen,
-                                alpha,
-                                new HirExpr.VarRead(other.baseVar(), refMeta),
-                                new HirExpr.VarRead(other.offVar(), intMeta),
-                                new HirExpr.VarRead(other.lenVar(), intMeta)),
-                        op.meta());
-            }
             default -> {
                 LoweringTargets.ArrayOpKind arrKind = toArrayOpKind(op.kind());
                 int width = byteOpWidth(op.kind());

@@ -81,24 +81,21 @@ export def fma = overload (
     fn nothrow (a: double, b: double, c: double): double -> (ffma.fmaDouble(a, b, c))
 )
 
-# Deterministic Cody-Waite degree-6 minimax float exp matching CpuFloatKernels.fastExpFloat (BIP077-D6).
+# Deterministic branchless Cody-Waite degree-6 minimax float exp matching CpuFloatKernels.fastExpFloat (BIP077-D6).
 export def fastExp = fn axiom pure nothrow threadsafe (x: float): float -> (
-    if java.lang.Float.isNaN(x) then (
-        x
-    ) else (
-        def xc = java.lang.Math.max(-104.0f, java.lang.Math.min(88.72284f, x))
-        def nf = (xc * 1.442695f + 12582912.0f) - 12582912.0f
-        def nInt = int(nf)
-        var r = xc + nf * -0.69314575f
-        r = r + nf * -0.0000014286068f
-        def p = (((((0.0013888889f * r + 0.008333334f) * r + 0.041666668f) * r + 0.16666667f) * r + 0.5f) * r + 1.0f) * r + 1.0f
-        def k1 = nInt >> 1
-        def k2 = nInt - k1
-        def s1 = java.lang.Float.intBitsToFloat((k1 + 127) << 23)
-        def s2 = java.lang.Float.intBitsToFloat((k2 + 127) << 23)
-        def res = (p * s1) * s2
-        if x == 1.0f / 0.0f then (1.0f / 0.0f) else (res)
-    )
+    def xc = java.lang.Math.max(-104.0f, java.lang.Math.min(88.72284f, x))
+    def t = xc * 1.442695f + 12582912.0f
+    def nf = t - 12582912.0f
+    def nInt = java.lang.Float.floatToRawIntBits(t) - 1262485504
+    var r = xc + nf * -0.69314575f
+    r = r + nf * -0.0000014286068f
+    def p = (((((0.0013888889f * r + 0.008333334f) * r + 0.041666668f) * r + 0.16666667f) * r + 0.5f) * r + 1.0f) * r + 1.0f
+    def k1 = nInt >> 1
+    def k2 = nInt - k1
+    def s1 = java.lang.Float.intBitsToFloat((k1 + 127) << 23)
+    def s2 = java.lang.Float.intBitsToFloat((k2 + 127) << 23)
+    def res = (p * s1) * s2
+    if x == 1.0f / 0.0f then (1.0f / 0.0f) else (res)
 )
 
 # Rounding, ordering, and interpolation

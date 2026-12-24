@@ -171,6 +171,40 @@ public record TensorCallPlan(
                 };
     }
 
+    public static boolean hasDetailFlag(String opDetail, String flag) {
+        if (opDetail == null || opDetail.isEmpty()) {
+            return false;
+        }
+        if (opDetail.equals(flag)) {
+            return true;
+        }
+        int start = 0;
+        int len = opDetail.length();
+        while (start < len) {
+            int comma = opDetail.indexOf(',', start);
+            int end = comma < 0 ? len : comma;
+            if (end - start == flag.length()
+                    && opDetail.regionMatches(start, flag, 0, end - start)) {
+                return true;
+            }
+            if (comma < 0) {
+                break;
+            }
+            start = comma + 1;
+        }
+        return false;
+    }
+
+    public static String withDetailFlag(String opDetail, String flag) {
+        if (opDetail == null || opDetail.isEmpty()) {
+            return flag;
+        }
+        if (hasDetailFlag(opDetail, flag)) {
+            return opDetail;
+        }
+        return opDetail + "," + flag;
+    }
+
     @Override
     public String toString() {
         return "TensorCallPlan("

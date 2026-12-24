@@ -104,22 +104,34 @@ final class JvmTensorO2Emitter {
         emitter.emitAs(op.args().get(2), PrimitiveKind.DOUBLE);
         base.emitConstIntArray(plan.resolvedAxes());
         emitBool(mv, plan.keepDims());
-        emitBool(mv, "addsOne".equals(plan.opDetail()));
+        emitBool(mv, TensorCallPlan.hasDetailFlag(plan.opDetail(), "addsOne"));
         boolean divMode =
                 plan.kind() == OpKind.OP_ADD_RMS_NORM_DIV
                         || plan.kind() == OpKind.OP_ADD_RMS_NORM_DIV_PAIR;
         emitBool(mv, divMode);
         emitBool(mv, op.reuseFirstUnique());
-        String retDesc = pair ? ("[" + JvmTensorEmitter.TENSOR_DESC) : JvmTensorEmitter.TENSOR_DESC;
-        mv.invokestatic(
-                JvmTensorEmitter.BRIDGE,
-                pair ? "addRmsNormPair" : "addRmsNorm",
-                "("
-                        + JvmTensorEmitter.TENSOR_DESC
-                        + JvmTensorEmitter.TENSOR_DESC
-                        + JvmTensorEmitter.TENSOR_DESC
-                        + "D[IZZZZ)"
-                        + retDesc);
+        if (pair) {
+            emitBool(mv, TensorCallPlan.hasDetailFlag(plan.opDetail(), "reuseB"));
+            mv.invokestatic(
+                    JvmTensorEmitter.BRIDGE,
+                    "addRmsNormPair",
+                    "("
+                            + JvmTensorEmitter.TENSOR_DESC
+                            + JvmTensorEmitter.TENSOR_DESC
+                            + JvmTensorEmitter.TENSOR_DESC
+                            + "D[IZZZZZ)["
+                            + JvmTensorEmitter.TENSOR_DESC);
+        } else {
+            mv.invokestatic(
+                    JvmTensorEmitter.BRIDGE,
+                    "addRmsNorm",
+                    "("
+                            + JvmTensorEmitter.TENSOR_DESC
+                            + JvmTensorEmitter.TENSOR_DESC
+                            + JvmTensorEmitter.TENSOR_DESC
+                            + "D[IZZZZ)"
+                            + JvmTensorEmitter.TENSOR_DESC);
+        }
     }
 
     static void emitAddLayerNorm(

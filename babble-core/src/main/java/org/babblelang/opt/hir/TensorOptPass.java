@@ -112,7 +112,7 @@ public final class TensorOptPass implements HirPass {
         if (isO2) {
             afterDirect =
                     TensorO2Optimizer.fuseResidualNorms(
-                            afterDirect, module, ownerId, nextVarId, rewrites);
+                            afterDirect, module, fn, ownerId, nextVarId, rewrites);
             afterDirect =
                     TensorO2Optimizer.fuseSiblingMatmuls(
                             afterDirect, module, ownerId, nextVarId, rewrites);

@@ -170,10 +170,16 @@ final class TensorO2Optimizer {
      * OP_ADD_*_NORM_PAIR} + {@code OP_TENSOR_PAIR_GET} dispatch ({@code BIP085-D5}).
      */
     static List<HirExpr> fuseResidualNorms(
-            List<HirExpr> stmts, HirModule module, int ownerId, int[] nextVarId, int[] rewrites) {
+            List<HirExpr> stmts,
+            HirModule module,
+            HirFunction fn,
+            int ownerId,
+            int[] nextVarId,
+            int[] rewrites) {
         if (stmts.size() < 2) {
             return stmts;
         }
+        Set<Integer> reusableVars = null;
         List<HirExpr> out = null;
         int i = 0;
         while (i < stmts.size()) {
@@ -217,13 +223,18 @@ final class TensorO2Optimizer {
                     break;
                 }
                 if (match != null) {
+                    if (reusableVars == null) {
+                        reusableVars = FbipReusePass.findReusableTensorVars(fn);
+                    }
                     if (out == null) {
                         out = new ArrayList<>(stmts.size());
                         for (int k = 0; k < i; k++) {
                             out.add(stmts.get(k));
                         }
                     }
-                    out.add(buildResidualNormPairBlock(stmts, add, match, ownerId, nextVarId));
+                    out.add(
+                            buildResidualNormPairBlock(
+                                    stmts, add, match, reusableVars, ownerId, nextVarId));
                     rewrites[0]++;
                     i = match.idx + 1;
                     continue;
@@ -537,8 +548,21 @@ final class TensorO2Optimizer {
         return HirRewriter.rewriteChildren(expr, c -> substituteVars(c, subst));
     }
 
+    private static boolean sameVarOperand(HirExpr a, HirExpr b) {
+        HirExpr ua = a instanceof HirExpr.Move m ? m.operand() : a;
+        HirExpr ub = b instanceof HirExpr.Move m ? m.operand() : b;
+        return ua instanceof HirExpr.VarRead va
+                && ub instanceof HirExpr.VarRead vb
+                && va.var().id() == vb.var().id();
+    }
+
     private static HirExpr buildResidualNormPairBlock(
-            List<HirExpr> stmts, AddStmt add, NormMatch norm, int ownerId, int[] nextVarId) {
+            List<HirExpr> stmts,
+            AddStmt add,
+            NormMatch norm,
+            Set<Integer> reusableVars,
+            int ownerId,
+            int[] nextVarId) {
         int line = add.originalStmt.meta().line();
         HirVar pairVar =
                 new HirVar(
@@ -561,10 +585,23 @@ final class TensorO2Optimizer {
                     case OP_LAYER_NORM -> OpKind.OP_ADD_LAYER_NORM_PAIR;
                     default -> OpKind.OP_ADD_RMS_NORM_PAIR;
                 };
+        HirExpr xExpr = add.addOp.target();
+        HirExpr rExpr = add.addOp.args().get(0);
+        boolean reuseX =
+                add.addOp.reuseFirstUnique()
+                        || FbipReusePass.isReusableUniqueTensor(xExpr, reusableVars);
+        boolean reuseR =
+                pairKind != OpKind.OP_ADD_LAYER_NORM_PAIR
+                        && !sameVarOperand(xExpr, rExpr)
+                        && FbipReusePass.isReusableUniqueTensor(rExpr, reusableVars);
+        String pairDetail =
+                reuseR
+                        ? TensorCallPlan.withDetailFlag(nPlan.opDetail(), "reuseB")
+                        : nPlan.opDetail();
         TensorCallPlan pairPlan =
                 new TensorCallPlan(
                         pairKind,
-                        nPlan.opDetail(),
+                        pairDetail,
                         nPlan.dtypeName(),
                         nPlan.accumDtypeName(),
                         nPlan.targetShape(),
@@ -578,15 +615,15 @@ final class TensorO2Optimizer {
                         false,
                         false);
         List<HirExpr> pairArgs = new ArrayList<>(1 + norm.normOp.args().size());
-        pairArgs.add(add.addOp.args().get(0));
+        pairArgs.add(rExpr);
         pairArgs.addAll(norm.normOp.args());
         HirExpr pairOp =
                 new HirExpr.TensorOp(
                         pairPlan,
-                        add.addOp.target(),
+                        xExpr,
                         List.of(),
                         pairArgs,
-                        add.addOp.reuseFirstUnique(),
+                        reuseX,
                         ExprMeta.of(line, PrimitiveKind.NONE));
         HirExpr pairDef =
                 new HirExpr.Def(

@@ -58,14 +58,14 @@ public final class FbipReusePass implements HirPass {
         boolean fnChanged = false;
         for (Map.Entry<Integer, HirFunction> e : module.functions().entrySet()) {
             HirFunction fn = e.getValue();
-            Set<Integer> singleUseUniqueParams = findSingleUseUniqueParams(fn);
+            Set<Integer> reusableVars = findReusableTensorVars(fn);
             List<HirExpr> body =
                     HirRewriter.rewriteList(
                             fn.body(),
                             s ->
                                     rewriteTensorReuse(
                                             rewriteCollections(s, rewrites),
-                                            singleUseUniqueParams,
+                                            reusableVars,
                                             rewrites));
             if (!fn.namespaceScope() && !context.target().isWasm()) {
                 body = rewriteTailRecordReuse(fn, body, module, initBindings, rewrites);
@@ -389,6 +389,376 @@ public final class FbipReusePass implements HirPass {
                 });
     }
 
+    static Set<Integer> findReusableTensorVars(HirFunction fn) {
+        if (fn == null) {
+            return Set.of();
+        }
+        Set<Integer> reusableVars = new HashSet<>(findSingleUseUniqueParams(fn));
+        reusableVars.addAll(findSingleUseFreshLocalTensors(fn));
+        return reusableVars;
+    }
+
+    private static Set<Integer> findSingleUseFreshLocalTensors(HirFunction fn) {
+        Set<Integer> paramIds = new HashSet<>();
+        for (HirParam p : fn.params()) {
+            if (p.var() != null) {
+                paramIds.add(p.var().id());
+            }
+        }
+        Map<Integer, Integer> declLoopScope = new HashMap<>();
+        Set<Integer> disqualified = new HashSet<>();
+        int[] nextLoopScope = {1};
+        collectFreshLocalTensorDefs(
+                fn.body(), paramIds, 0, nextLoopScope, declLoopScope, disqualified);
+        declLoopScope.keySet().removeAll(disqualified);
+        if (declLoopScope.isEmpty()) {
+            return Set.of();
+        }
+        Set<Integer> candidates = declLoopScope.keySet();
+        int[] walkLoopScope = {1};
+        Map<Integer, Integer> counts =
+                countStmtsPathSensitive(
+                        fn.body(), candidates, declLoopScope, 0, walkLoopScope, disqualified);
+        Set<Integer> eligible = new HashSet<>();
+        for (int id : candidates) {
+            if (!disqualified.contains(id) && counts.getOrDefault(id, 0) == 1) {
+                eligible.add(id);
+            }
+        }
+        return eligible;
+    }
+
+    private static void collectFreshLocalTensorDefs(
+            List<HirExpr> stmts,
+            Set<Integer> paramIds,
+            int loopScope,
+            int[] nextLoopScope,
+            Map<Integer, Integer> declLoopScope,
+            Set<Integer> disqualified) {
+        for (HirExpr s : stmts) {
+            collectFreshLocalTensorDefsExpr(
+                    s, paramIds, loopScope, nextLoopScope, declLoopScope, disqualified);
+        }
+    }
+
+    private static void collectFreshLocalTensorDefsExpr(
+            HirExpr expr,
+            Set<Integer> paramIds,
+            int loopScope,
+            int[] nextLoopScope,
+            Map<Integer, Integer> declLoopScope,
+            Set<Integer> disqualified) {
+        if (expr == null || expr instanceof HirExpr.Literally) {
+            return;
+        }
+        if (expr instanceof HirExpr.Def d && d.var() != null) {
+            int vid = d.var().id();
+            if (!paramIds.contains(vid)
+                    && !d.var().cell()
+                    && !d.var().isCaptured()
+                    && d.var().kind() == org.babblelang.analysis.model.VariableKind.DEFINITION
+                    && d.value() != null
+                    && isFreshLocalTensorProducer(d.value())) {
+                if (declLoopScope.containsKey(vid)) {
+                    disqualified.add(vid);
+                } else {
+                    declLoopScope.put(vid, loopScope);
+                }
+            } else {
+                disqualified.add(vid);
+            }
+            collectFreshLocalTensorDefsExpr(
+                    d.value(), paramIds, loopScope, nextLoopScope, declLoopScope, disqualified);
+            return;
+        }
+        if (expr instanceof HirExpr.VarAssign a && a.var() != null) {
+            disqualified.add(a.var().id());
+            collectFreshLocalTensorDefsExpr(
+                    a.value(), paramIds, loopScope, nextLoopScope, declLoopScope, disqualified);
+            return;
+        }
+        if (expr instanceof HirExpr.While w) {
+            int innerScope = nextLoopScope[0]++;
+            collectFreshLocalTensorDefsExpr(
+                    w.cond(), paramIds, innerScope, nextLoopScope, declLoopScope, disqualified);
+            collectFreshLocalTensorDefsExpr(
+                    w.body(), paramIds, innerScope, nextLoopScope, declLoopScope, disqualified);
+            return;
+        }
+        if (expr instanceof HirExpr.For f) {
+            if (f.countedRange() != null) {
+                collectFreshLocalTensorDefsExpr(
+                        f.countedRange().start(),
+                        paramIds,
+                        loopScope,
+                        nextLoopScope,
+                        declLoopScope,
+                        disqualified);
+                collectFreshLocalTensorDefsExpr(
+                        f.countedRange().end(),
+                        paramIds,
+                        loopScope,
+                        nextLoopScope,
+                        declLoopScope,
+                        disqualified);
+                collectFreshLocalTensorDefsExpr(
+                        f.countedRange().step(),
+                        paramIds,
+                        loopScope,
+                        nextLoopScope,
+                        declLoopScope,
+                        disqualified);
+            } else {
+                collectFreshLocalTensorDefsExpr(
+                        f.iterable(),
+                        paramIds,
+                        loopScope,
+                        nextLoopScope,
+                        declLoopScope,
+                        disqualified);
+            }
+            int innerScope = nextLoopScope[0]++;
+            collectFreshLocalTensorDefs(
+                    f.body(), paramIds, innerScope, nextLoopScope, declLoopScope, disqualified);
+            return;
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    collectFreshLocalTensorDefsExpr(
+                            c, paramIds, loopScope, nextLoopScope, declLoopScope, disqualified);
+                    return c;
+                });
+    }
+
+    private static boolean isFreshLocalTensorProducer(HirExpr e) {
+        if (e instanceof HirExpr.TensorFusedKernel) {
+            return true;
+        }
+        if (!(e instanceof HirExpr.TensorOp to)) {
+            return false;
+        }
+        return switch (to.plan().kind()) {
+            case FACTORY_ZEROS,
+                    FACTORY_ONES,
+                    FACTORY_EYE,
+                    FACTORY_FULL,
+                    FACTORY_OF,
+                    FACTORY_ARANGE,
+                    FACTORY_RAND,
+                    FACTORY_FROM_ARRAY,
+                    FACTORY_FROM_UNIQUE,
+                    FACTORY_CONCAT,
+                    FACTORY_STACK,
+                    FACTORY_WHERE,
+                    FACTORY_EINSUM,
+                    OP_REPEAT_INTERLEAVE,
+                    OP_UNARY,
+                    OP_BINARY,
+                    OP_CLAMP,
+                    OP_REDUCE,
+                    OP_GATHER,
+                    OP_MATMUL,
+                    OP_MATMUL_ACCUM,
+                    OP_MATMUL_NT,
+                    OP_MATMUL_TN,
+                    OP_MATMUL_BIAS,
+                    OP_MATMUL_SCALE,
+                    OP_MATMUL_MULTI_GET,
+                    OP_TENSOR_PAIR_GET,
+                    OP_DOT,
+                    OP_RMS_NORM,
+                    OP_RMS_NORM_DIV,
+                    OP_ADD_RMS_NORM,
+                    OP_ADD_RMS_NORM_DIV,
+                    OP_LAYER_NORM,
+                    OP_ADD_LAYER_NORM,
+                    OP_SOFTMAX,
+                    OP_LOG_SOFTMAX,
+                    BUILDER_BUILD ->
+                    true;
+            default -> false;
+        };
+    }
+
+    private static Map<Integer, Integer> countStmtsPathSensitive(
+            List<HirExpr> stmts,
+            Set<Integer> candidates,
+            Map<Integer, Integer> declLoopScope,
+            int loopScope,
+            int[] nextLoopScope,
+            Set<Integer> disqualified) {
+        Map<Integer, Integer> total = new HashMap<>();
+        for (HirExpr s : stmts) {
+            mergeSum(
+                    total,
+                    countExprPathSensitive(
+                            s, candidates, declLoopScope, loopScope, nextLoopScope, disqualified));
+        }
+        return total;
+    }
+
+    private static Map<Integer, Integer> countExprPathSensitive(
+            HirExpr expr,
+            Set<Integer> candidates,
+            Map<Integer, Integer> declLoopScope,
+            int loopScope,
+            int[] nextLoopScope,
+            Set<Integer> disqualified) {
+        if (expr == null) {
+            return Map.of();
+        }
+        if (expr instanceof HirExpr.Literally l) {
+            Set<Integer> touched = new HashSet<>();
+            HirLiterally.collectVarIds(l.body(), touched);
+            touched.retainAll(candidates);
+            disqualified.addAll(touched);
+            return Map.of();
+        }
+        if (expr instanceof HirExpr.VarRead vr) {
+            int id = vr.var().id();
+            if (candidates.contains(id)) {
+                if (declLoopScope.getOrDefault(id, -1) != loopScope) {
+                    disqualified.add(id);
+                    return Map.of();
+                }
+                return Map.of(id, 1);
+            }
+            return Map.of();
+        }
+        if (expr instanceof HirExpr.If iff) {
+            Map<Integer, Integer> res =
+                    new HashMap<>(
+                            countExprPathSensitive(
+                                    iff.cond(),
+                                    candidates,
+                                    declLoopScope,
+                                    loopScope,
+                                    nextLoopScope,
+                                    disqualified));
+            Map<Integer, Integer> thenC =
+                    countExprPathSensitive(
+                            iff.thenBranch(),
+                            candidates,
+                            declLoopScope,
+                            loopScope,
+                            nextLoopScope,
+                            disqualified);
+            Map<Integer, Integer> elseC =
+                    countExprPathSensitive(
+                            iff.elseBranch(),
+                            candidates,
+                            declLoopScope,
+                            loopScope,
+                            nextLoopScope,
+                            disqualified);
+            Map<Integer, Integer> branchMax = new HashMap<>(thenC);
+            for (Map.Entry<Integer, Integer> e : elseC.entrySet()) {
+                branchMax.merge(e.getKey(), e.getValue(), Math::max);
+            }
+            mergeSum(res, branchMax);
+            return res;
+        }
+        if (expr instanceof HirExpr.While w) {
+            int innerScope = nextLoopScope[0]++;
+            Map<Integer, Integer> res = new HashMap<>();
+            mergeSum(
+                    res,
+                    countExprPathSensitive(
+                            w.cond(),
+                            candidates,
+                            declLoopScope,
+                            innerScope,
+                            nextLoopScope,
+                            disqualified));
+            mergeSum(
+                    res,
+                    countExprPathSensitive(
+                            w.body(),
+                            candidates,
+                            declLoopScope,
+                            innerScope,
+                            nextLoopScope,
+                            disqualified));
+            return res;
+        }
+        if (expr instanceof HirExpr.For f) {
+            Map<Integer, Integer> res = new HashMap<>();
+            if (f.countedRange() != null) {
+                mergeSum(
+                        res,
+                        countExprPathSensitive(
+                                f.countedRange().start(),
+                                candidates,
+                                declLoopScope,
+                                loopScope,
+                                nextLoopScope,
+                                disqualified));
+                mergeSum(
+                        res,
+                        countExprPathSensitive(
+                                f.countedRange().end(),
+                                candidates,
+                                declLoopScope,
+                                loopScope,
+                                nextLoopScope,
+                                disqualified));
+                mergeSum(
+                        res,
+                        countExprPathSensitive(
+                                f.countedRange().step(),
+                                candidates,
+                                declLoopScope,
+                                loopScope,
+                                nextLoopScope,
+                                disqualified));
+            } else {
+                mergeSum(
+                        res,
+                        countExprPathSensitive(
+                                f.iterable(),
+                                candidates,
+                                declLoopScope,
+                                loopScope,
+                                nextLoopScope,
+                                disqualified));
+            }
+            int innerScope = nextLoopScope[0]++;
+            mergeSum(
+                    res,
+                    countStmtsPathSensitive(
+                            f.body(),
+                            candidates,
+                            declLoopScope,
+                            innerScope,
+                            nextLoopScope,
+                            disqualified));
+            return res;
+        }
+        Map<Integer, Integer> res = new HashMap<>();
+        HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    mergeSum(
+                            res,
+                            countExprPathSensitive(
+                                    c,
+                                    candidates,
+                                    declLoopScope,
+                                    loopScope,
+                                    nextLoopScope,
+                                    disqualified));
+                    return c;
+                });
+        return res;
+    }
+
+    private static void mergeSum(Map<Integer, Integer> dst, Map<Integer, Integer> src) {
+        for (Map.Entry<Integer, Integer> e : src.entrySet()) {
+            dst.merge(e.getKey(), e.getValue(), Integer::sum);
+        }
+    }
+
     private HirExpr rewriteTensorReuse(
             HirExpr expr, Set<Integer> singleUseUniqueParams, int[] rewrites) {
         if (expr instanceof HirExpr.Literally) {
@@ -431,8 +801,7 @@ public final class FbipReusePass implements HirPass {
         return cur;
     }
 
-    private static boolean isReusableUniqueTensor(
-            HirExpr expr, Set<Integer> singleUseUniqueParams) {
+    static boolean isReusableUniqueTensor(HirExpr expr, Set<Integer> singleUseUniqueParams) {
         if (expr instanceof HirExpr.Move) {
             return true;
         }
