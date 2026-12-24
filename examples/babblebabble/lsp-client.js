@@ -104,7 +104,7 @@ function createBabbleStreamMode() {
         if (BABBLE_MODIFIERS.has(w)) return "modifier";
         if (BABBLE_TYPES.has(w)) return "typeName";
         if (BABBLE_ATOMS.has(w)) return "atom";
-        if (BABBLE_BUILTINS.has(w)) return "standard";
+        if (BABBLE_BUILTINS.has(w)) return "variableName.standard";
         if (/^[A-Z]/.test(w)) return "typeName";
         return "variableName";
       }
@@ -359,9 +359,6 @@ export async function mountPlaygroundEditor({ editor, formatBtn, onRun }) {
         const dom = document.createElement("div");
         dom.className = "babble-hover-tip";
         const pre = document.createElement("pre");
-        pre.style.margin = "0";
-        pre.style.whiteSpace = "pre-wrap";
-        pre.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
         pre.textContent = text.replace(/```babble\n?/g, "").replace(/```/g, "").trim();
         dom.appendChild(pre);
         return { dom };
