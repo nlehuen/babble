@@ -59,16 +59,19 @@ public final class WasmWriter {
         out.write(MAGIC_AND_VERSION, 0, MAGIC_AND_VERSION.length);
 
         // Wasm 3.0 strict section order:
-        // 1 Type, 2 Import, 3 Function, 13 Tag, 6 Global, 7 Export, 8 Start, 9 Element, 12
-        // DataCount, 10 Code, 11 Data, 0 Custom(name, sourceMappingURL)
+        // 1 Type, 2 Import, 3 Function, 5 Memory, 13 Tag, 6 Global, 7 Export, 8 Start, 9 Element,
+        // 12 DataCount, 10 Code, 11 Data, 0 Custom(name, sourceMappingURL)
         if (!module.recGroups().isEmpty()) {
             writeSection(out, 1, encodeTypeSection(module));
         }
-        if (!module.funcImports().isEmpty()) {
+        if (module.hasImports()) {
             writeSection(out, 2, encodeImportSection(module));
         }
         if (!module.definedFuncs().isEmpty()) {
             writeSection(out, 3, encodeFunctionSection(module));
+        }
+        if (!module.definedMemories().isEmpty()) {
+            writeSection(out, 5, encodeMemorySection(module));
         }
         if (!module.tags().isEmpty()) {
             writeSection(out, 13, encodeTagSection(module));
@@ -88,9 +91,9 @@ public final class WasmWriter {
         if (!funcRefs.isEmpty()) {
             writeSection(out, 9, encodeDeclarativeElemSection(funcRefs));
         }
-        if (!module.passiveDatas().isEmpty()) {
+        if (!module.dataSegments().isEmpty()) {
             ByteArrayOutputStream sec = new ByteArrayOutputStream();
-            WasmLeb128.writeU32(sec, module.passiveDatas().size());
+            WasmLeb128.writeU32(sec, module.dataSegments().size());
             writeSection(out, 12, sec.toByteArray());
         }
         List<WasmSourceMapBuilder.CodeMapping> mappings = new ArrayList<>();
@@ -105,7 +108,7 @@ public final class WasmWriter {
                                 payloadStart + m.wasmByteOffset(), m.span()));
             }
         }
-        if (!module.passiveDatas().isEmpty()) {
+        if (!module.dataSegments().isEmpty()) {
             writeSection(out, 11, encodeDataSection(module));
         }
         NameSectionMode effectiveNameMode = nameMode != null ? nameMode : NameSectionMode.NONE;
@@ -206,15 +209,47 @@ public final class WasmWriter {
 
     private static byte[] encodeImportSection(WasmModule module) {
         ByteArrayOutputStream sec = new ByteArrayOutputStream();
-        List<WasmModule.FuncImport> imports = module.funcImports();
-        WasmLeb128.writeU32(sec, imports.size());
-        for (WasmModule.FuncImport imp : imports) {
+        List<WasmModule.FuncImport> funcImports = module.funcImports();
+        List<WasmModule.MemoryImport> memImports = module.memoryImports();
+        WasmLeb128.writeU32(sec, funcImports.size() + memImports.size());
+        for (WasmModule.FuncImport imp : funcImports) {
             WasmLeb128.writeName(sec, imp.module());
             WasmLeb128.writeName(sec, imp.field());
             sec.write(0x00); // func import
             WasmLeb128.writeU32(sec, imp.typeIndex());
         }
+        for (WasmModule.MemoryImport imp : memImports) {
+            WasmLeb128.writeName(sec, imp.module());
+            WasmLeb128.writeName(sec, imp.field());
+            sec.write(0x02); // memory import
+            encodeLimits(sec, imp.limits());
+        }
         return sec.toByteArray();
+    }
+
+    private static byte[] encodeMemorySection(WasmModule module) {
+        ByteArrayOutputStream sec = new ByteArrayOutputStream();
+        List<WasmModule.MemoryDef> memories = module.definedMemories();
+        WasmLeb128.writeU32(sec, memories.size());
+        for (WasmModule.MemoryDef mem : memories) {
+            encodeLimits(sec, mem.limits());
+        }
+        return sec.toByteArray();
+    }
+
+    private static void encodeLimits(ByteArrayOutputStream out, WasmModule.Limits limits) {
+        if (limits.shared()) {
+            out.write(0x03);
+            WasmLeb128.writeU32(out, limits.minPages());
+            WasmLeb128.writeU32(out, limits.maxPages());
+        } else if (limits.maxPages() >= 0) {
+            out.write(0x01);
+            WasmLeb128.writeU32(out, limits.minPages());
+            WasmLeb128.writeU32(out, limits.maxPages());
+        } else {
+            out.write(0x00);
+            WasmLeb128.writeU32(out, limits.minPages());
+        }
     }
 
     private static byte[] encodeFunctionSection(WasmModule module) {
@@ -333,12 +368,31 @@ public final class WasmWriter {
 
     private static byte[] encodeDataSection(WasmModule module) {
         ByteArrayOutputStream sec = new ByteArrayOutputStream();
-        List<byte[]> datas = module.passiveDatas();
+        List<WasmModule.DataSegment> datas = module.dataSegments();
         WasmLeb128.writeU32(sec, datas.size());
-        for (byte[] data : datas) {
-            sec.write(0x01); // passive segment
-            WasmLeb128.writeU32(sec, data.length);
-            sec.write(data, 0, data.length);
+        for (WasmModule.DataSegment seg : datas) {
+            switch (seg) {
+                case WasmModule.PassiveData p -> {
+                    byte[] data = p.bytes();
+                    sec.write(0x01); // passive segment
+                    WasmLeb128.writeU32(sec, data.length);
+                    sec.write(data, 0, data.length);
+                }
+                case WasmModule.ActiveData a -> {
+                    byte[] data = a.bytes();
+                    if (a.memoryIndex() == 0) {
+                        sec.write(0x00); // active segment, memory 0
+                    } else {
+                        sec.write(0x02); // active segment, explicit memidx
+                        WasmLeb128.writeU32(sec, a.memoryIndex());
+                    }
+                    sec.write(0x41); // i32.const offset
+                    WasmLeb128.writeS32(sec, a.offset());
+                    sec.write(0x0B); // end expr
+                    WasmLeb128.writeU32(sec, data.length);
+                    sec.write(data, 0, data.length);
+                }
+            }
         }
         return sec.toByteArray();
     }
@@ -623,6 +677,45 @@ public final class WasmWriter {
                     out.write(0x1C);
                     WasmLeb128.writeU32(out, 1);
                     s.type().writeTo(out);
+                }
+                case WasmInstr.MemOp m -> {
+                    if (m.op().prefix() != 0) {
+                        out.write(m.op().prefix());
+                        WasmLeb128.writeU32(out, m.op().opcode());
+                    } else {
+                        out.write(m.op().opcode());
+                    }
+                    WasmInstr.MemArg ma = m.memArg();
+                    if (ma.memoryIndex() == 0) {
+                        WasmLeb128.writeU32(out, ma.alignLog2());
+                        WasmLeb128.writeU32(out, ma.offset());
+                    } else {
+                        WasmLeb128.writeU32(out, ma.alignLog2() | 0x40);
+                        WasmLeb128.writeU32(out, ma.memoryIndex());
+                        WasmLeb128.writeU32(out, ma.offset());
+                    }
+                }
+                case WasmInstr.V128Const v -> {
+                    out.write(0xFD);
+                    WasmLeb128.writeU32(out, 0x0C);
+                    byte[] bytes = v.bytes();
+                    out.write(bytes, 0, 16);
+                }
+                case WasmInstr.V128Shuffle sh -> {
+                    out.write(0xFD);
+                    WasmLeb128.writeU32(out, 0x0D);
+                    byte[] lanes = sh.lanes();
+                    out.write(lanes, 0, 16);
+                }
+                case WasmInstr.SimdLane sl -> {
+                    out.write(0xFD);
+                    WasmLeb128.writeU32(out, sl.op().subOpcode());
+                    out.write(sl.lane() & 0xFF);
+                }
+                case WasmInstr.AtomicFence ignored -> {
+                    out.write(0xFE);
+                    WasmLeb128.writeU32(out, 0x03);
+                    out.write(0x00);
                 }
             }
         }

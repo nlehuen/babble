@@ -17,6 +17,7 @@ import java.util.Set;
 public final class WasmModule {
     public enum ExportKind {
         FUNC(0x00, "func"),
+        MEMORY(0x02, "memory"),
         GLOBAL(0x03, "global"),
         TAG(0x04, "tag");
 
@@ -39,6 +40,72 @@ public final class WasmModule {
 
     public record FuncImport(
             int funcIndex, String module, String field, int typeIndex, String debugName) {}
+
+    /** Linear memory limits in 64 KiB pages ({@code BIP089-D3}). */
+    public record Limits(int minPages, int maxPages, boolean shared) {
+        public Limits {
+            if (minPages < 0) {
+                throw new IllegalArgumentException("Negative minPages: " + minPages);
+            }
+            if (maxPages >= 0 && maxPages < minPages) {
+                throw new IllegalArgumentException(
+                        "maxPages (" + maxPages + ") < minPages (" + minPages + ")");
+            }
+            if (shared && maxPages < 0) {
+                throw new IllegalArgumentException("Shared memory requires explicit maxPages");
+            }
+        }
+
+        public static Limits unshared(int minPages) {
+            return new Limits(minPages, -1, false);
+        }
+
+        public static Limits unshared(int minPages, int maxPages) {
+            return new Limits(minPages, maxPages, false);
+        }
+
+        public static Limits shared(int minPages, int maxPages) {
+            return new Limits(minPages, maxPages, true);
+        }
+    }
+
+    public record MemoryImport(
+            int memoryIndex, String module, String field, Limits limits, String debugName) {}
+
+    public record MemoryDef(int memoryIndex, String name, Limits limits) {}
+
+    /** Unified data segment representation (passive or active; {@code BIP089-D3}). */
+    public sealed interface DataSegment permits PassiveData, ActiveData {
+        byte[] bytes();
+    }
+
+    public record PassiveData(byte[] bytes) implements DataSegment {
+        public PassiveData {
+            bytes = bytes.clone();
+        }
+
+        @Override
+        public byte[] bytes() {
+            return bytes.clone();
+        }
+    }
+
+    public record ActiveData(int memoryIndex, int offset, byte[] bytes) implements DataSegment {
+        public ActiveData {
+            if (memoryIndex < 0) {
+                throw new IllegalArgumentException("Negative memoryIndex: " + memoryIndex);
+            }
+            if (offset < 0) {
+                throw new IllegalArgumentException("Negative active data offset: " + offset);
+            }
+            bytes = bytes.clone();
+        }
+
+        @Override
+        public byte[] bytes() {
+            return bytes.clone();
+        }
+    }
 
     public record Local(String name, WasmValType type) {
         public Local {
@@ -193,11 +260,13 @@ public final class WasmModule {
     private final List<WasmTypeDef.RecGroup> recGroups = new ArrayList<>();
     private final List<WasmTypeDef.SubType> flatTypes = new ArrayList<>();
     private final List<FuncImport> funcImports = new ArrayList<>();
+    private final List<MemoryImport> memoryImports = new ArrayList<>();
+    private final List<MemoryDef> definedMemories = new ArrayList<>();
     private final List<FuncDef> definedFuncs = new ArrayList<>();
     private final List<TagDef> tags = new ArrayList<>();
     private final List<GlobalDef> globals = new ArrayList<>();
     private final List<ExportDef> exports = new ArrayList<>();
-    private final List<byte[]> passiveDatas = new ArrayList<>();
+    private final List<DataSegment> dataSegments = new ArrayList<>();
     private final Set<Integer> declaredFuncRefs = new LinkedHashSet<>();
     private int startFuncIndex = -1;
     private int userImportCount;
@@ -306,6 +375,22 @@ public final class WasmModule {
         return idx;
     }
 
+    public int addMemoryImport(String module, String field, Limits limits, String debugName) {
+        if (!definedMemories.isEmpty()) {
+            throw new IllegalStateException(
+                    "All memory imports must be added before defined memories");
+        }
+        int idx = memoryImports.size();
+        memoryImports.add(new MemoryImport(idx, module, field, limits, debugName));
+        return idx;
+    }
+
+    public int addMemory(String name, Limits limits) {
+        int idx = memoryImports.size() + definedMemories.size();
+        definedMemories.add(new MemoryDef(idx, name, limits));
+        return idx;
+    }
+
     public FuncDef addFunction(String name, int typeIndex) {
         return addFunction(name, typeIndex, List.of());
     }
@@ -342,8 +427,14 @@ public final class WasmModule {
     }
 
     public int addPassiveData(byte[] bytes) {
-        int idx = passiveDatas.size();
-        passiveDatas.add(bytes.clone());
+        int idx = dataSegments.size();
+        dataSegments.add(new PassiveData(bytes));
+        return idx;
+    }
+
+    public int addActiveData(int memoryIndex, int offset, byte[] bytes) {
+        int idx = dataSegments.size();
+        dataSegments.add(new ActiveData(memoryIndex, offset, bytes));
         return idx;
     }
 
@@ -365,21 +456,30 @@ public final class WasmModule {
      */
     void applyPruned(
             List<FuncImport> newImports,
+            List<MemoryImport> newMemoryImports,
+            List<MemoryDef> newDefinedMemories,
             List<FuncDef> newDefined,
             List<GlobalDef> newGlobals,
             List<ExportDef> newExports,
+            List<DataSegment> newDataSegments,
             Set<Integer> newDeclaredFuncRefs,
             int newStartFuncIndex,
             int newProgramFuncStart,
             int newProgramGlobalStart) {
         funcImports.clear();
         funcImports.addAll(newImports);
+        memoryImports.clear();
+        memoryImports.addAll(newMemoryImports);
+        definedMemories.clear();
+        definedMemories.addAll(newDefinedMemories);
         definedFuncs.clear();
         definedFuncs.addAll(newDefined);
         globals.clear();
         globals.addAll(newGlobals);
         exports.clear();
         exports.addAll(newExports);
+        dataSegments.clear();
+        dataSegments.addAll(newDataSegments);
         declaredFuncRefs.clear();
         declaredFuncRefs.addAll(newDeclaredFuncRefs);
         startFuncIndex = newStartFuncIndex;
@@ -505,6 +605,30 @@ public final class WasmModule {
         return Collections.unmodifiableList(funcImports);
     }
 
+    public List<MemoryImport> memoryImports() {
+        return Collections.unmodifiableList(memoryImports);
+    }
+
+    public List<MemoryDef> definedMemories() {
+        return Collections.unmodifiableList(definedMemories);
+    }
+
+    public int totalMemoryCount() {
+        return memoryImports.size() + definedMemories.size();
+    }
+
+    public String memoryName(int memoryIndex) {
+        if (memoryIndex < memoryImports.size()) {
+            MemoryImport imp = memoryImports.get(memoryIndex);
+            return imp.debugName() != null ? imp.debugName() : imp.module() + "." + imp.field();
+        }
+        return definedMemories.get(memoryIndex - memoryImports.size()).name();
+    }
+
+    public boolean hasImports() {
+        return !funcImports.isEmpty() || !memoryImports.isEmpty();
+    }
+
     public List<FuncDef> definedFuncs() {
         return Collections.unmodifiableList(definedFuncs);
     }
@@ -540,8 +664,18 @@ public final class WasmModule {
         return Collections.unmodifiableList(exports);
     }
 
+    public List<DataSegment> dataSegments() {
+        return Collections.unmodifiableList(dataSegments);
+    }
+
     public List<byte[]> passiveDatas() {
-        return Collections.unmodifiableList(passiveDatas);
+        List<byte[]> out = new ArrayList<>();
+        for (DataSegment seg : dataSegments) {
+            if (seg instanceof PassiveData p) {
+                out.add(p.bytes());
+            }
+        }
+        return Collections.unmodifiableList(out);
     }
 
     public Set<Integer> declaredFuncRefs() {

@@ -124,6 +124,31 @@ public final class WasmVerifier {
         for (WasmModule.FuncImport imp : module.funcImports()) {
             requireFuncType(module, imp.typeIndex(), "import " + imp.module() + "." + imp.field());
         }
+        int memCount = module.totalMemoryCount();
+        for (int i = 0; i < module.memoryImports().size(); i++) {
+            WasmModule.MemoryImport imp = module.memoryImports().get(i);
+            if (imp.memoryIndex() != i) {
+                throw new IllegalStateException(
+                        "WasmVerifier: memory import index mismatch at " + i);
+            }
+            verifyLimits(imp.limits(), "memory import " + imp.module() + "." + imp.field());
+        }
+        for (int i = 0; i < module.definedMemories().size(); i++) {
+            WasmModule.MemoryDef mem = module.definedMemories().get(i);
+            int expectedIdx = module.memoryImports().size() + i;
+            if (mem.memoryIndex() != expectedIdx) {
+                throw new IllegalStateException(
+                        "WasmVerifier: memory def index mismatch at " + expectedIdx);
+            }
+            verifyLimits(mem.limits(), "memory " + mem.name());
+        }
+
+        // Data segments
+        for (int i = 0; i < module.dataSegments().size(); i++) {
+            if (module.dataSegments().get(i) instanceof WasmModule.ActiveData a) {
+                requireBounds(a.memoryIndex(), memCount, "active data segment " + i + " memory");
+            }
+        }
 
         // Tags (must have empty result vector)
         for (WasmModule.TagDef tag : module.tags()) {
@@ -145,6 +170,7 @@ public final class WasmVerifier {
                 case FUNC ->
                         requireBounds(
                                 exp.index(), module.totalFuncCount(), "export func " + exp.name());
+                case MEMORY -> requireBounds(exp.index(), memCount, "export memory " + exp.name());
                 case GLOBAL ->
                         requireBounds(
                                 exp.index(),
@@ -201,6 +227,7 @@ public final class WasmVerifier {
                         case WasmInstr.I64Const c -> true;
                         case WasmInstr.F32Const c -> true;
                         case WasmInstr.F64Const c -> true;
+                        case WasmInstr.V128Const c -> true;
                         case WasmInstr.RefNull r -> true;
                         case WasmInstr.Simple s ->
                                 switch (s.op()) {
@@ -261,7 +288,8 @@ public final class WasmVerifier {
         int funcCount = module.totalFuncCount();
         int globalCount = module.globals().size();
         int tagCount = module.tags().size();
-        int dataCount = module.passiveDatas().size();
+        int memCount = module.totalMemoryCount();
+        int dataCount = module.dataSegments().size();
 
         for (WasmInstr ins : instrs) {
             switch (ins) {
@@ -395,6 +423,10 @@ public final class WasmVerifier {
                             }
                         }
                         case TAG -> requireBounds(i.index(), tagCount, owner + " " + i.op().wat());
+                        case MEMORY ->
+                                requireBounds(i.index(), memCount, owner + " " + i.op().wat());
+                        case DATA ->
+                                requireBounds(i.index(), dataCount, owner + " " + i.op().wat());
                         case LABEL -> {
                             if (i.index() < 0 || i.index() > blocks.size()) {
                                 throw new IllegalStateException(
@@ -492,14 +524,23 @@ public final class WasmVerifier {
                                                 + i.index1());
                             }
                             if (!(arr.element().type() instanceof WasmValType.Num
-                                    || arr.element().type() instanceof WasmValType.Packed)) {
+                                    || arr.element().type() instanceof WasmValType.Packed
+                                    || arr.element().type() instanceof WasmValType.Vec)) {
                                 throw new IllegalStateException(
                                         "WasmVerifier: "
                                                 + owner
-                                                + " array.new_data requires numeric or packed array element type at "
+                                                + " array.new_data requires numeric, vector, or packed array element type at "
                                                 + i.index1());
                             }
                             requireBounds(i.index2(), dataCount, owner + " array.new_data segment");
+                        }
+                        case MEMORY_INIT -> {
+                            requireBounds(i.index1(), dataCount, owner + " memory.init segment");
+                            requireBounds(i.index2(), memCount, owner + " memory.init memory");
+                        }
+                        case MEMORY_COPY -> {
+                            requireBounds(i.index1(), memCount, owner + " memory.copy dst memory");
+                            requireBounds(i.index2(), memCount, owner + " memory.copy src memory");
                         }
                         case ARRAY_COPY -> {
                             requireBounds(i.index1(), typeCount, owner + " array.copy dst type");
@@ -567,6 +608,60 @@ public final class WasmVerifier {
                 case WasmInstr.F64Const c -> {}
                 case WasmInstr.SelectTyped s ->
                         verifyValType(typeCount, owner + " select", s.type());
+                case WasmInstr.MemOp m -> {
+                    WasmInstr.MemArg ma = m.memArg();
+                    requireBounds(ma.memoryIndex(), memCount, owner + " " + m.op().wat());
+                    if (m.op().requireNaturalAlign()) {
+                        if (ma.alignLog2() != m.op().naturalAlignLog2()) {
+                            throw new IllegalStateException(
+                                    "WasmVerifier: "
+                                            + owner
+                                            + " "
+                                            + m.op().wat()
+                                            + " requires natural alignLog2="
+                                            + m.op().naturalAlignLog2()
+                                            + ", got "
+                                            + ma.alignLog2());
+                        }
+                    } else if (ma.alignLog2() > m.op().naturalAlignLog2()) {
+                        throw new IllegalStateException(
+                                "WasmVerifier: "
+                                        + owner
+                                        + " "
+                                        + m.op().wat()
+                                        + " alignment 2^"
+                                        + ma.alignLog2()
+                                        + " exceeds natural width 2^"
+                                        + m.op().naturalAlignLog2());
+                    }
+                }
+                case WasmInstr.V128Const ignored -> {}
+                case WasmInstr.V128Shuffle sh -> {
+                    for (byte lane : sh.lanes()) {
+                        int u = lane & 0xFF;
+                        if (u >= 32) {
+                            throw new IllegalStateException(
+                                    "WasmVerifier: "
+                                            + owner
+                                            + " i8x16.shuffle lane out of range [0, 32): "
+                                            + u);
+                        }
+                    }
+                }
+                case WasmInstr.SimdLane sl -> {
+                    if (sl.lane() < 0 || sl.lane() >= sl.op().laneCount()) {
+                        throw new IllegalStateException(
+                                "WasmVerifier: "
+                                        + owner
+                                        + " "
+                                        + sl.op().wat()
+                                        + " lane out of range [0, "
+                                        + sl.op().laneCount()
+                                        + "): "
+                                        + sl.lane());
+                    }
+                }
+                case WasmInstr.AtomicFence ignored -> {}
             }
         }
         if (!blocks.isEmpty()) {
@@ -621,6 +716,13 @@ public final class WasmVerifier {
                     "WasmVerifier: " + context + " expected func type at " + typeIdx);
         }
         return ft;
+    }
+
+    private static void verifyLimits(WasmModule.Limits limits, String context) {
+        if (limits.minPages() > 65536 || limits.maxPages() > 65536) {
+            throw new IllegalStateException(
+                    "WasmVerifier: " + context + " exceeds Wasm32 65536-page limit");
+        }
     }
 
     private static void requireBounds(int idx, int limit, String context) {

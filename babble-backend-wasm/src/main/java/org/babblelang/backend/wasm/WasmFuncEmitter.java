@@ -49,6 +49,10 @@ public final class WasmFuncEmitter {
                 new ArrayList<>(); // structured Wasm block depth tracker
         public final Deque<LoopFrame> loops = new ArrayDeque<>();
         public final Deque<FinallyFrame> finallies = new ArrayDeque<>();
+        public final Map<
+                        Integer, org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot>
+                linearArrays = new HashMap<>();
+        public int linearSavedSpLocal = -1;
         public PrimitiveKind stackKind = PrimitiveKind.NONE;
         public org.babblelang.ir.hir.ExprMeta currentExprMeta;
 
@@ -530,6 +534,19 @@ public final class WasmFuncEmitter {
                 allocateLocalVar(v);
             }
 
+            // 4b. Prepare BIP089-D8 shadow-stack linear arrays (if any) with try_table unwind.
+            boolean hasLinear =
+                    org.babblelang.runtime.wasm.WasmLinearArrayEmitter.prepareFunction(
+                            linker, ctx, hf);
+            int linRetLocal = -1;
+            if (hasLinear) {
+                linRetLocal = ctx.newLocal("$linRet", ts.valTypeFor(hf.returnKind()));
+                ctx.pushBlock("lin_catch");
+                c.block(WasmValType.EXNREF);
+                ctx.pushBlock("lin_try");
+                c.tryTable(List.of(WasmInstr.CatchClause.catchAllRef(0)));
+            }
+
             // 5. Emit body producing fnReturnKind
             if (hf.bodyWideningRank() >= 0 && !hf.body().isEmpty()) {
                 for (int i = 0; i < hf.body().size() - 1; i++) {
@@ -540,6 +557,20 @@ public final class WasmFuncEmitter {
                 convertStack(ctx.stackKind, hf.returnKind(), hf.line());
             } else {
                 emitStmtList(hf.body(), hf.returnKind());
+            }
+
+            if (hasLinear) {
+                c.localSet(linRetLocal);
+                c.end(); // end try_table
+                ctx.popBlock(); // pop lin_try
+                org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitCleanup(
+                        ctx, linker.linearMem());
+                c.localGet(linRetLocal).return_();
+                c.end(); // end block(exnref)
+                ctx.popBlock(); // pop lin_catch
+                org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitCleanup(
+                        ctx, linker.linearMem());
+                c.throwRef();
             }
         } finally {
             this.ctx = prev;

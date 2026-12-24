@@ -217,6 +217,16 @@ function ensureAudioContext() {
 function u8ToWasmBytes(ex, u8) {
   const len = u8.length | 0;
   const arr = ex._babble_bytes_new(len);
+  if (len >= 64 && ex._babble_mem && typeof ex._babble_io_alloc === 'function' && typeof ex._babble_bytes_copy_from_mem === 'function') {
+    const ptr = ex._babble_io_alloc(len);
+    try {
+      new Uint8Array(ex._babble_mem.buffer, ptr, len).set(u8);
+      ex._babble_bytes_copy_from_mem(arr, 0, ptr, len);
+    } finally {
+      ex._babble_io_free(ptr);
+    }
+    return arr;
+  }
   const set16 = ex._babble_bytes_set_i32x4;
   const set1 = ex._babble_bytes_set_u8;
   let i = 0;
@@ -237,6 +247,15 @@ function u8ToWasmBytes(ex, u8) {
 function wasmBytesToU8(ex, arr) {
   if (!arr) return new Uint8Array(0);
   const len = ex._babble_bytes_len(arr) | 0;
+  if (len >= 64 && ex._babble_mem && typeof ex._babble_io_alloc === 'function' && typeof ex._babble_bytes_copy_to_mem === 'function') {
+    const ptr = ex._babble_io_alloc(len);
+    try {
+      ex._babble_bytes_copy_to_mem(arr, 0, ptr, len);
+      return new Uint8Array(ex._babble_mem.buffer, ptr, len).slice();
+    } finally {
+      ex._babble_io_free(ptr);
+    }
+  }
   const out = new Uint8Array(len);
   const get4 = ex._babble_bytes_get_i32;
   const get1 = ex._babble_bytes_get_u8;
@@ -287,19 +306,32 @@ function presentIndexedFrame(ex, pixArr, palArr, width, height) {
   }
   const dst = state.imageU32;
   const count = width * height;
-  const get4 = ex._babble_bytes_get_i32;
-  const get1 = ex._babble_bytes_get_u8;
-  let i = 0;
-  const lim = count - 3;
-  for (; i < lim; i += 4) {
-    const w = get4(pixArr, i);
-    dst[i] = palU32[w & 0xff];
-    dst[i + 1] = palU32[(w >>> 8) & 0xff];
-    dst[i + 2] = palU32[(w >>> 16) & 0xff];
-    dst[i + 3] = palU32[(w >>> 24) & 0xff];
-  }
-  for (; i < count; i++) {
-    dst[i] = palU32[get1(pixArr, i) & 0xff];
+  if (ex._babble_mem && typeof ex._babble_io_alloc === 'function' && typeof ex._babble_bytes_copy_to_mem === 'function') {
+    const ptr = ex._babble_io_alloc(count);
+    try {
+      ex._babble_bytes_copy_to_mem(pixArr, 0, ptr, count);
+      const px = new Uint8Array(ex._babble_mem.buffer, ptr, count);
+      for (let i = 0; i < count; i++) {
+        dst[i] = palU32[px[i]];
+      }
+    } finally {
+      ex._babble_io_free(ptr);
+    }
+  } else {
+    const get4 = ex._babble_bytes_get_i32;
+    const get1 = ex._babble_bytes_get_u8;
+    let i = 0;
+    const lim = count - 3;
+    for (; i < lim; i += 4) {
+      const w = get4(pixArr, i);
+      dst[i] = palU32[w & 0xff];
+      dst[i + 1] = palU32[(w >>> 8) & 0xff];
+      dst[i + 2] = palU32[(w >>> 16) & 0xff];
+      dst[i + 3] = palU32[(w >>> 24) & 0xff];
+    }
+    for (; i < count; i++) {
+      dst[i] = palU32[get1(pixArr, i) & 0xff];
+    }
   }
   ctx.putImageData(state.imageData, 0, 0);
 }

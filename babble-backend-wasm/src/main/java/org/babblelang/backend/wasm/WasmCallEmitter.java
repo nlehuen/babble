@@ -197,6 +197,10 @@ public final class WasmCallEmitter {
         WasmProgramLinker.FuncInfo fi = ctx.modInfo.functions.get(call.functionId());
         emitBoundDirectArgs(
                 fi, ctx.envLocal, null, call.args(), call.binding(), call.meta().line());
+        if (ctx.linearSavedSpLocal >= 0) {
+            org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitCleanup(
+                    ctx, fe.linker().linearMem());
+        }
         ctx.code.returnCall(fi.directFuncIdx);
         ctx.stackKind = fi.hir.returnKind();
     }

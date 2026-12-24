@@ -1393,6 +1393,9 @@ public final class WasmArrayOpsGen {
     }
 
     public void emitArrayOp(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
+        if (WasmLinearArrayEmitter.tryEmitArrayOp(fe, op, this)) {
+            return;
+        }
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = op.meta().line();

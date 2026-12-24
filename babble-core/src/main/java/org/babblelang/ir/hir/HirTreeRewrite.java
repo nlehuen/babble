@@ -276,6 +276,7 @@ public final class HirTreeRewrite {
                                 c.componentIsJavaInterface(),
                                 c.componentClass(),
                                 na,
+                                c.linearStackEligible(),
                                 c.meta());
             }
             case HirExpr.TensorOp to -> {
@@ -919,6 +920,7 @@ public final class HirTreeRewrite {
                             c.componentIsJavaInterface(),
                             c.componentClass(),
                             c.args(),
+                            c.linearStackEligible(),
                             meta);
             case HirExpr.TensorOp to ->
                     new HirExpr.TensorOp(

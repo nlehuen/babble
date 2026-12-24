@@ -1,0 +1,25 @@
+# Layer 2: WebAssembly bare-metal overlay for std/sys (BIP051-D4, BIP089-D6).
+# Uses native $mem_local LinearMemoryBuffer/LinearAllocator/LinearBumpArena with zero host imports.
+
+def core = import("./internal/sys_core.ba")
+def wasmLin = import("./internal/sys_linear.wasm.ba")
+
+export def SysErrorKind = core.SysErrorKind
+export def SysError = core.SysError
+export def RuntimeInfo = core.RuntimeInfo
+export def ProcessResult = core.ProcessResult
+export def Env = core.Env
+export def Process = core.Process
+export def HeapMemoryBuffer = core.HeapMemoryBuffer
+export def SystemAllocator = core.SystemAllocator
+export def BumpArena = core.BumpArena
+export def LinearMemoryBuffer = wasmLin.LinearMemoryBuffer
+export def LinearAllocator = wasmLin.LinearAllocator
+export def LinearBumpArena = wasmLin.LinearBumpArena
+export def Random = core.Random
+export def Rng = core.Rng
+export def Lcg32 = core.Lcg32
+
+export def runtimeInfo = fn (): RuntimeInfo -> (RuntimeInfo("wasm-bare", "none", "wasm32", 1))
+export def collectCycles = fn (): void -> (null)
+export def args: list of string = list()

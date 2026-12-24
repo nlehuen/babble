@@ -73,6 +73,23 @@ public final class WatPrinter {
                     .append(typeLabel(module, imp.typeIndex()))
                     .append(")))\n");
         }
+        for (WasmModule.MemoryImport imp : module.memoryImports()) {
+            sb.append("  (import \"")
+                    .append(escape(imp.module()))
+                    .append("\" \"")
+                    .append(escape(imp.field()))
+                    .append("\" (memory ")
+                    .append(memoryLabel(module, imp.memoryIndex()));
+            printLimits(sb, imp.limits());
+            sb.append("))\n");
+        }
+
+        // Defined memories
+        for (WasmModule.MemoryDef mem : module.definedMemories()) {
+            sb.append("  (memory ").append(memoryLabel(module, mem.memoryIndex()));
+            printLimits(sb, mem.limits());
+            sb.append(")\n");
+        }
 
         // Tags
         List<WasmModule.TagDef> tags = module.tags();
@@ -111,6 +128,7 @@ public final class WatPrinter {
                     .append(' ');
             switch (exp.kind()) {
                 case FUNC -> sb.append(funcLabel(module, exp.index()));
+                case MEMORY -> sb.append(memoryLabel(module, exp.index()));
                 case GLOBAL -> sb.append(globalLabel(module, exp.index()));
                 case TAG -> sb.append(tagLabel(module, exp.index()));
             }
@@ -132,13 +150,30 @@ public final class WatPrinter {
             sb.append(")\n");
         }
 
-        // Passive data segments
-        for (int i = 0; !programOnly && i < module.passiveDatas().size(); i++) {
-            sb.append("  (data $d")
-                    .append(i)
-                    .append(" \"")
-                    .append(escapeBytes(module.passiveDatas().get(i)))
-                    .append("\")\n");
+        // Data segments (passive & active)
+        for (int i = 0; !programOnly && i < module.dataSegments().size(); i++) {
+            WasmModule.DataSegment seg = module.dataSegments().get(i);
+            switch (seg) {
+                case WasmModule.PassiveData p ->
+                        sb.append("  (data $d")
+                                .append(i)
+                                .append(" \"")
+                                .append(escapeBytes(p.bytes()))
+                                .append("\")\n");
+                case WasmModule.ActiveData a -> {
+                    sb.append("  (data $d").append(i);
+                    if (a.memoryIndex() > 0) {
+                        sb.append(" (memory ")
+                                .append(memoryLabel(module, a.memoryIndex()))
+                                .append(')');
+                    }
+                    sb.append(" (i32.const ")
+                            .append(a.offset())
+                            .append(") \"")
+                            .append(escapeBytes(a.bytes()))
+                            .append("\")\n");
+                }
+            }
         }
 
         // Defined functions
@@ -324,30 +359,61 @@ public final class WatPrinter {
             case WasmInstr.F32Const c -> sb.append("f32.const ").append(formatF32(c.value()));
             case WasmInstr.F64Const c -> sb.append("f64.const ").append(formatF64(c.value()));
             case WasmInstr.Idx i -> {
-                sb.append(i.op().wat()).append(' ');
-                switch (i.op().idxKind()) {
-                    case FUNC -> sb.append(funcLabel(module, i.index()));
-                    case TYPE -> sb.append(typeLabel(module, i.index()));
-                    case GLOBAL -> sb.append(globalLabel(module, i.index()));
-                    case TAG -> sb.append(tagLabel(module, i.index()));
-                    case LOCAL, LABEL -> sb.append(i.index());
+                sb.append(i.op().wat());
+                if (i.op().idxKind() == WasmInstr.IdxOp.IdxKind.MEMORY) {
+                    if (i.index() > 0) {
+                        sb.append(' ').append(memoryLabel(module, i.index()));
+                    }
+                } else {
+                    sb.append(' ');
+                    switch (i.op().idxKind()) {
+                        case FUNC -> sb.append(funcLabel(module, i.index()));
+                        case TYPE -> sb.append(typeLabel(module, i.index()));
+                        case GLOBAL -> sb.append(globalLabel(module, i.index()));
+                        case TAG -> sb.append(tagLabel(module, i.index()));
+                        case DATA -> sb.append("$d").append(i.index());
+                        case LOCAL, LABEL -> sb.append(i.index());
+                        case MEMORY -> {}
+                    }
                 }
             }
             case WasmInstr.Idx2 i -> {
-                sb.append(i.op().wat()).append(' ');
+                sb.append(i.op().wat());
                 switch (i.op()) {
                     case STRUCT_GET, STRUCT_GET_S, STRUCT_GET_U, STRUCT_SET ->
-                            sb.append(typeLabel(module, i.index1())).append(' ').append(i.index2());
+                            sb.append(' ')
+                                    .append(typeLabel(module, i.index1()))
+                                    .append(' ')
+                                    .append(i.index2());
                     case ARRAY_NEW_FIXED ->
-                            sb.append(typeLabel(module, i.index1())).append(' ').append(i.index2());
+                            sb.append(' ')
+                                    .append(typeLabel(module, i.index1()))
+                                    .append(' ')
+                                    .append(i.index2());
                     case ARRAY_NEW_DATA ->
-                            sb.append(typeLabel(module, i.index1()))
+                            sb.append(' ')
+                                    .append(typeLabel(module, i.index1()))
                                     .append(" $d")
                                     .append(i.index2());
                     case ARRAY_COPY ->
-                            sb.append(typeLabel(module, i.index1()))
+                            sb.append(' ')
+                                    .append(typeLabel(module, i.index1()))
                                     .append(' ')
                                     .append(typeLabel(module, i.index2()));
+                    case MEMORY_INIT -> {
+                        if (i.index2() > 0) {
+                            sb.append(' ').append(memoryLabel(module, i.index2()));
+                        }
+                        sb.append(" $d").append(i.index1());
+                    }
+                    case MEMORY_COPY -> {
+                        if (i.index1() > 0 || i.index2() > 0) {
+                            sb.append(' ')
+                                    .append(memoryLabel(module, i.index1()))
+                                    .append(' ')
+                                    .append(memoryLabel(module, i.index2()));
+                        }
+                    }
                 }
             }
             case WasmInstr.Block b -> {
@@ -393,6 +459,33 @@ public final class WatPrinter {
                             .append(')');
             case WasmInstr.SelectTyped s ->
                     sb.append("select (result ").append(formatType(module, s.type())).append(')');
+            case WasmInstr.MemOp m -> {
+                sb.append(m.op().wat());
+                WasmInstr.MemArg ma = m.memArg();
+                if (ma.memoryIndex() > 0) {
+                    sb.append(' ').append(memoryLabel(module, ma.memoryIndex()));
+                }
+                if (ma.offset() > 0) {
+                    sb.append(" offset=").append(ma.offset());
+                }
+                if (ma.alignLog2() != m.op().naturalAlignLog2()) {
+                    sb.append(" align=").append(1 << ma.alignLog2());
+                }
+            }
+            case WasmInstr.V128Const v -> {
+                sb.append("v128.const i8x16");
+                for (byte b : v.bytes()) {
+                    sb.append(String.format(java.util.Locale.ROOT, " 0x%02x", b & 0xFF));
+                }
+            }
+            case WasmInstr.V128Shuffle sh -> {
+                sb.append("i8x16.shuffle");
+                for (byte lane : sh.lanes()) {
+                    sb.append(' ').append(lane & 0xFF);
+                }
+            }
+            case WasmInstr.SimdLane sl -> sb.append(sl.op().wat()).append(' ').append(sl.lane());
+            case WasmInstr.AtomicFence ignored -> sb.append("atomic.fence");
         }
     }
 
@@ -463,6 +556,26 @@ public final class WatPrinter {
             }
         }
         return "$tag" + idx;
+    }
+
+    private static String memoryLabel(WasmModule module, int idx) {
+        if (idx >= 0 && idx < module.totalMemoryCount()) {
+            String name = module.memoryName(idx);
+            if (name != null && !name.isEmpty()) {
+                return "$" + sanitize(name);
+            }
+        }
+        return "$mem" + idx;
+    }
+
+    private static void printLimits(StringBuilder sb, WasmModule.Limits limits) {
+        sb.append(' ').append(limits.minPages());
+        if (limits.maxPages() >= 0) {
+            sb.append(' ').append(limits.maxPages());
+        }
+        if (limits.shared()) {
+            sb.append(" shared");
+        }
     }
 
     private static String formatF32(float v) {

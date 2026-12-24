@@ -185,6 +185,7 @@ public final class HirTryNormalize {
                                     c.componentIsJavaInterface(),
                                     c.componentClass(),
                                     na,
+                                    c.linearStackEligible(),
                                     c.meta()),
                             c.meta());
                 }

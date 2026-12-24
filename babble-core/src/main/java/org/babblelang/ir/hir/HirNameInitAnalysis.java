@@ -840,6 +840,7 @@ final class HirNameInitAnalysis {
                                     c.componentIsJavaInterface(),
                                     c.componentClass(),
                                     na,
+                                    c.linearStackEligible(),
                                     c.meta());
                 }
                 case HirExpr.TensorOp to -> {

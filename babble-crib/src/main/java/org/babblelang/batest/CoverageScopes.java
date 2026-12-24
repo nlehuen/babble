@@ -138,6 +138,7 @@ public final class CoverageScopes {
                     "org.babblelang.opt.hir.HirStdFuncRewriter",
                     "org.babblelang.opt.hir.HirArrayIdiomPass",
                     "org.babblelang.opt.hir.HirConstClonePass",
+                    "org.babblelang.opt.hir.HirLinearEscapePass",
                     "org.babblelang.opt.hir.HirLittleEndianFusion",
                     "org.babblelang.backend.jvm.BulkArrayOpEmitter",
                     "org.babblelang.backend.jvm.JvmTensorO2Emitter");

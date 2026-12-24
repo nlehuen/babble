@@ -401,6 +401,15 @@ final class WasmVarAndDefEmitter {
             }
         }
         if (d.var() != null) {
+            org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot linSlot =
+                    ctx.linearArrays.get(d.var().id());
+            if (linSlot != null
+                    && d.value() instanceof HirExpr.ArrayCreate ac
+                    && ac.linearStackEligible()) {
+                org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitLinearArrayDef(
+                        fn, linSlot, ac);
+                return;
+            }
             allocateLocalVar(d.var());
             WasmFuncEmitter.VarSlot slot = ctx.vars.get(d.var().id());
             if (d.value() != null) {

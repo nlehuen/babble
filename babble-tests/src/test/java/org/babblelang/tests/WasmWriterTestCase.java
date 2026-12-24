@@ -1,9 +1,11 @@
 package org.babblelang.tests;
 
 import java.util.List;
+import org.babblelang.backend.wasm.WasmCodeBuilder;
 import org.babblelang.backend.wasm.WasmInstr;
 import org.babblelang.backend.wasm.WasmModule;
 import org.babblelang.backend.wasm.WasmTypeDef;
+import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
 import org.babblelang.backend.wasm.WasmVerifier;
 import org.babblelang.backend.wasm.WasmWriter;
@@ -607,5 +609,515 @@ public class WasmWriterTestCase {
         Assertions.assertFalse(
                 abiDiags.isEmpty(),
                 "Expected non-primitive wasm host import parameter to be rejected");
+    }
+
+    @Test
+    public void wasmLinearMemoryMultiMemoryBulkOpsAndActiveData() {
+        WasmModule mod = new WasmModule("lin_mem_test");
+        int m0 = mod.addMemory("mem_local", WasmModule.Limits.unshared(1, 4));
+        int m1 = mod.addMemory("mem_aux", WasmModule.Limits.unshared(1, 2));
+        // Active data segment in memory 0 at offset 16: LE int 0x12345678
+        mod.addActiveData(m0, 16, new byte[] {0x78, 0x56, 0x34, 0x12});
+        // Active data segment in memory 1 at offset 32: LE int 1000
+        mod.addActiveData(m1, 32, new byte[] {(byte) 0xE8, 0x03, 0x00, 0x00});
+        mod.addExport("mem0", WasmModule.ExportKind.MEMORY, m0);
+
+        int fnType = mod.addFuncType("run", List.of(), List.of(WasmValType.I32));
+        WasmModule.FuncDef fn = mod.addFunction("run", fnType);
+        var c = fn.code();
+        // Grow mem0 by 1 page (old size == 1), fill 8 bytes at 64 with 0x01, copy 4 bytes from
+        // mem0[16..20) to mem1[40..44), then return unaligned i32 from mem0[17]? No, exact test:
+        // read mem0[16] (0x12345678) + mem1[32] (1000) + mem1[40] (0x12345678) + oldPages (1)
+        // + byte at mem0[65] (1)
+        c.i32Const(1).memoryGrow(m0); // pushes old size = 1
+        c.i32Const(64).i32Const(1).i32Const(8).memoryFill(m0);
+        c.i32Const(40).i32Const(16).i32Const(4).memoryCopy(m1, m0);
+        c.i32Const(16).i32Load(0, 0, m0).op(WasmInstr.SimpleOp.I32_ADD);
+        c.i32Const(32).i32Load(2, 0, m1).op(WasmInstr.SimpleOp.I32_ADD);
+        c.i32Const(40).i32Load(0, 0, m1).op(WasmInstr.SimpleOp.I32_ADD);
+        c.i32Const(65).i32Load8U(0).op(WasmInstr.SimpleOp.I32_ADD);
+        mod.addExport("run", WasmModule.ExportKind.FUNC, fn.funcIndex());
+
+        WasmVerifier.verify(mod);
+        String wat = WatPrinter.print(mod);
+        Assertions.assertTrue(wat.contains("(memory $mem_local 1 4)"), wat);
+        Assertions.assertTrue(wat.contains("(memory $mem_aux 1 2)"), wat);
+        Assertions.assertTrue(wat.contains("memory.copy $mem_aux $mem_local"), wat);
+        Assertions.assertTrue(wat.contains("i32.load $mem_aux"), wat);
+        byte[] wasm = WasmWriter.encode(mod, true);
+
+        Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
+        NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBare(wasm, "run", List.of());
+        Assertions.assertTrue(out.ok(), "Node error: " + out.error());
+        int expected = 1 + 0x12345678 + 1000 + 0x12345678 + 1;
+        Assertions.assertEquals(String.valueOf(expected), out.resultJson());
+    }
+
+    @Test
+    public void wasmSimdV128DotAndI8x16QuantizedDot() {
+        WasmModule mod = new WasmModule("simd_test");
+        mod.addMemory("mem_local", WasmModule.Limits.unshared(1));
+        int fnType = mod.addFuncType("simdTest", List.of(), List.of(WasmValType.I32));
+        WasmModule.FuncDef fn = mod.addFunction("simdTest", fnType);
+        int va = fn.addLocal("va", WasmValType.V128, 0);
+        int vb = fn.addLocal("vb", WasmValType.V128, 0);
+        int acc = fn.addLocal("acc", WasmValType.V128, 0);
+        var c = fn.code();
+        // Store 4 floats [1.0, 2.0, 3.0, 4.0] at offset 0 and [5.0, 6.0, 7.0, 8.0] at offset 16
+        c.i32Const(0).f32Const(1.0f).f32Store(0);
+        c.i32Const(4).f32Const(2.0f).f32Store(0);
+        c.i32Const(8).f32Const(3.0f).f32Store(0);
+        c.i32Const(12).f32Const(4.0f).f32Store(0);
+        c.i32Const(16).f32Const(5.0f).f32Store(0);
+        c.i32Const(20).f32Const(6.0f).f32Store(0);
+        c.i32Const(24).f32Const(7.0f).f32Store(0);
+        c.i32Const(28).f32Const(8.0f).f32Store(0);
+        // f32x4 dot product: 1*5 + 2*6 + 3*7 + 4*8 = 5 + 12 + 21 + 32 = 70
+        c.i32Const(0).v128Load(0).localSet(va);
+        c.i32Const(16).v128Load(0).localSet(vb);
+        c.localGet(va).localGet(vb).op(WasmInstr.SimpleOp.F32X4_MUL).localSet(acc);
+        c.localGet(acc).simdLane(WasmInstr.SimdLaneOp.F32X4_EXTRACT_LANE, 0);
+        c.localGet(acc).simdLane(WasmInstr.SimdLaneOp.F32X4_EXTRACT_LANE, 1);
+        c.op(WasmInstr.SimpleOp.F32_ADD);
+        c.localGet(acc).simdLane(WasmInstr.SimdLaneOp.F32X4_EXTRACT_LANE, 2);
+        c.localGet(acc).simdLane(WasmInstr.SimdLaneOp.F32X4_EXTRACT_LANE, 3);
+        c.op(WasmInstr.SimpleOp.F32_ADD);
+        c.op(WasmInstr.SimpleOp.F32_ADD);
+        c.op(WasmInstr.SimpleOp.I32_TRUNC_SAT_F32_S);
+        // Add an i8x16 -> i16x8 -> i32x4.dot_i16x8_s check:
+        // v1 = [1, 2, 3, 4, 5, 6, 7, 8, ...], v2 = [2, 2, 2, 2, 2, 2, 2, 2, ...]
+        // low 8 dot = (1+2+3+4+5+6+7+8)*2 = 72
+        byte[] b1 = {1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0};
+        byte[] b2 = {2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0};
+        c.v128Const(b1).op(WasmInstr.SimpleOp.I16X8_EXTEND_LOW_I8X16_S);
+        c.v128Const(b2).op(WasmInstr.SimpleOp.I16X8_EXTEND_LOW_I8X16_S);
+        c.op(WasmInstr.SimpleOp.I32X4_DOT_I16X8_S).localSet(acc);
+        c.localGet(acc).simdLane(WasmInstr.SimdLaneOp.I32X4_EXTRACT_LANE, 0);
+        c.localGet(acc).simdLane(WasmInstr.SimdLaneOp.I32X4_EXTRACT_LANE, 1);
+        c.op(WasmInstr.SimpleOp.I32_ADD);
+        c.localGet(acc).simdLane(WasmInstr.SimdLaneOp.I32X4_EXTRACT_LANE, 2);
+        c.localGet(acc).simdLane(WasmInstr.SimdLaneOp.I32X4_EXTRACT_LANE, 3);
+        c.op(WasmInstr.SimpleOp.I32_ADD);
+        c.op(WasmInstr.SimpleOp.I32_ADD);
+        c.op(WasmInstr.SimpleOp.I32_ADD);
+        mod.addExport("simdTest", WasmModule.ExportKind.FUNC, fn.funcIndex());
+
+        WasmVerifier.verify(mod);
+        String wat = WatPrinter.print(mod);
+        Assertions.assertTrue(wat.contains("f32x4.mul"), wat);
+        Assertions.assertTrue(wat.contains("i32x4.dot_i16x8_s"), wat);
+        byte[] wasm = WasmWriter.encode(mod, true);
+
+        Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
+        NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBare(wasm, "simdTest", List.of());
+        Assertions.assertTrue(out.ok(), "Node error: " + out.error());
+        Assertions.assertEquals("142", out.resultJson());
+    }
+
+    @Test
+    public void wasmAtomicsOnSharedMemory() {
+        WasmModule mod = new WasmModule("atomic_test");
+        int mShared = mod.addMemory("mem_shared", WasmModule.Limits.shared(1, 2));
+        int fnType = mod.addFuncType("atomicTest", List.of(), List.of(WasmValType.I32));
+        WasmModule.FuncDef fn = mod.addFunction("atomicTest", fnType);
+        var c = fn.code();
+        c.i32Const(0).i32Const(10).memOp(WasmInstr.MemOpKind.I32_ATOMIC_STORE, 2, 0, mShared);
+        c.atomicFence();
+        c.i32Const(0).i32Const(5).memOp(WasmInstr.MemOpKind.I32_ATOMIC_RMW_ADD, 2, 0, mShared);
+        c.drop(); // old value 10, now 15
+        c.i32Const(0)
+                .i32Const(15)
+                .i32Const(42)
+                .memOp(WasmInstr.MemOpKind.I32_ATOMIC_RMW_CMPXCHG, 2, 0, mShared);
+        c.drop(); // swapped 15 -> 42
+        c.i32Const(0).memOp(WasmInstr.MemOpKind.I32_ATOMIC_LOAD, 2, 0, mShared);
+        mod.addExport("atomicTest", WasmModule.ExportKind.FUNC, fn.funcIndex());
+
+        WasmVerifier.verify(mod);
+        String wat = WatPrinter.print(mod);
+        Assertions.assertTrue(wat.contains("(memory $mem_shared 1 2 shared)"), wat);
+        Assertions.assertTrue(wat.contains("i32.atomic.rmw.cmpxchg"), wat);
+        byte[] wasm = WasmWriter.encode(mod, true);
+
+        Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
+        NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBare(wasm, "atomicTest", List.of());
+        Assertions.assertTrue(out.ok(), "Node error: " + out.error());
+        Assertions.assertEquals("42", out.resultJson());
+    }
+
+    @Test
+    public void verifierRejectsInvalidMemoryAndSimdEncodings() {
+        // Bad alignment > natural width
+        WasmModule m1 = new WasmModule("bad_align");
+        m1.addMemory("m", WasmModule.Limits.unshared(1));
+        int sig = m1.addFuncType("f", List.of(), List.of(WasmValType.I32));
+        m1.addFunction("f", sig).code().i32Const(0).i32Load(3, 0, 0);
+        Assertions.assertThrows(IllegalStateException.class, () -> WasmVerifier.verify(m1));
+
+        // Atomic requires exact natural alignment
+        WasmModule m2 = new WasmModule("bad_atomic_align");
+        m2.addMemory("m", WasmModule.Limits.shared(1, 2));
+        int sig2 = m2.addFuncType("f", List.of(), List.of(WasmValType.I32));
+        m2.addFunction("f", sig2)
+                .code()
+                .i32Const(0)
+                .memOp(WasmInstr.MemOpKind.I32_ATOMIC_LOAD, 0, 0, 0);
+        Assertions.assertThrows(IllegalStateException.class, () -> WasmVerifier.verify(m2));
+
+        // Out-of-range SIMD lane
+        WasmModule m3 = new WasmModule("bad_lane");
+        int sig3 = m3.addFuncType("f", List.of(WasmValType.V128), List.of(WasmValType.F32));
+        m3.addFunction("f", sig3)
+                .code()
+                .localGet(0)
+                .simdLane(WasmInstr.SimdLaneOp.F32X4_EXTRACT_LANE, 4);
+        Assertions.assertThrows(IllegalStateException.class, () -> WasmVerifier.verify(m3));
+
+        // Out-of-range memory index
+        WasmModule m4 = new WasmModule("bad_mem_idx");
+        int sig4 = m4.addFuncType("f", List.of(), List.of(WasmValType.I32));
+        m4.addFunction("f", sig4).code().memorySize(0);
+        Assertions.assertThrows(IllegalStateException.class, () -> WasmVerifier.verify(m4));
+
+        // Shared memory without maxPages rejected by Limits
+        Assertions.assertThrows(
+                IllegalArgumentException.class, () -> new WasmModule.Limits(1, -1, true));
+    }
+
+    @Test
+    public void wasmLinearMemoryAllocatorCoalescingAndScratchStack() {
+        WasmModule mod = new WasmModule("lin_alloc_test");
+        var ts =
+                new org.babblelang.backend.wasm.WasmTypeSystem(
+                        mod, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+        var rt =
+                new org.babblelang.runtime.wasm.WasmRuntimeGen(
+                        mod, ts, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+        var lin = new org.babblelang.runtime.wasm.WasmLinearMemoryGen(mod, ts, rt);
+        int fnAlloc = lin.ensureHeapAlloc();
+        int fnFree = lin.ensureHeapFree();
+        int fnRealloc = lin.ensureHeapRealloc();
+        int fnPush = lin.ensureScratchPush();
+        int fnPop = lin.ensureScratchPop();
+        int m = lin.localMemoryIndex();
+
+        int fnType = mod.addFuncType("testAlloc", List.of(), List.of(WasmValType.I32));
+        WasmModule.FuncDef fn = mod.addFunction("testAlloc", fnType);
+        int p1 = fn.addLocal("p1", WasmValType.I32, 0);
+        int p2 = fn.addLocal("p2", WasmValType.I32, 0);
+        int p3 = fn.addLocal("p3", WasmValType.I32, 0);
+        int p4 = fn.addLocal("p4", WasmValType.I32, 0);
+        int savedSp = fn.addLocal("savedSp", WasmValType.I32, 0);
+        int sp1 = fn.addLocal("sp1", WasmValType.I32, 0);
+        var c = fn.code();
+        // Allocate 3 blocks (100, 200, 100), write sentinels, free p1 + p2 (coalesce -> 336+),
+        // allocate 250 bytes (reuses coalesced p1!), realloc p3 to 100000 bytes (triggers
+        // memory.grow), verify sentinel preserved, free all, test scratch push/pop!
+        c.i32Const(100).call(fnAlloc).localSet(p1);
+        c.i32Const(200).call(fnAlloc).localSet(p2);
+        c.i32Const(100).call(fnAlloc).localSet(p3);
+        c.localGet(p3).i32Const(0x13572468).memOp(WasmInstr.MemOpKind.I32_STORE, 2, 0, m);
+        c.localGet(p1).call(fnFree);
+        c.localGet(p2).call(fnFree);
+        c.i32Const(250).call(fnAlloc).localSet(p4);
+        // p4 should reuse p1's exact address because p1 and p2 coalesced!
+        c.localGet(p4)
+                .localGet(p1)
+                .op(WasmInstr.SimpleOp.I32_NE)
+                .if_()
+                .i32Const(-1)
+                .return_()
+                .end();
+        // Realloc p3 past initial page boundary (100_000 bytes)
+        c.localGet(p3).i32Const(100_000).call(fnRealloc).localSet(p3);
+        c.localGet(p3)
+                .memOp(WasmInstr.MemOpKind.I32_LOAD, 2, 0, m)
+                .i32Const(0x13572468)
+                .op(WasmInstr.SimpleOp.I32_NE)
+                .if_()
+                .i32Const(-2)
+                .return_()
+                .end();
+        c.localGet(p4).call(fnFree);
+        c.localGet(p3).call(fnFree);
+        // Test scratch push/pop (small stack + large heap fallback)
+        c.globalGet(lin.spGlobal()).localSet(savedSp);
+        c.i32Const(64).call(fnPush).localSet(sp1);
+        c.localGet(sp1).i32Const(99).memOp(WasmInstr.MemOpKind.I32_STORE, 2, 0, m);
+        c.localGet(savedSp).localGet(sp1).call(fnPop);
+        c.globalGet(lin.spGlobal())
+                .localGet(savedSp)
+                .op(WasmInstr.SimpleOp.I32_NE)
+                .if_()
+                .i32Const(-3)
+                .return_()
+                .end();
+        c.i32Const(2_000_000).call(fnPush).localSet(sp1);
+        c.localGet(savedSp).localGet(sp1).call(fnPop);
+        c.i32Const(777);
+        mod.addExport("testAlloc", WasmModule.ExportKind.FUNC, fn.funcIndex());
+        rt.emitPolymorphicHelpers(
+                -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+                false, false, false, false, false);
+        rt.finalizeStrings();
+
+        WasmVerifier.verify(mod);
+        byte[] wasm = WasmWriter.encode(mod);
+        Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
+        NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBare(wasm, "testAlloc", List.of());
+        Assertions.assertTrue(out.ok(), "Node error: " + out.error());
+        Assertions.assertEquals("777", out.resultJson());
+    }
+
+    @Test
+    public void wasmSimdQ8_0QuantizedDotAndBlas1ScaleAxpy() {
+        WasmModule mod = new WasmModule("simd_q8_test");
+        var ts =
+                new org.babblelang.backend.wasm.WasmTypeSystem(
+                        mod, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+        var rt =
+                new org.babblelang.runtime.wasm.WasmRuntimeGen(
+                        mod, ts, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+        var lin = new org.babblelang.runtime.wasm.WasmLinearMemoryGen(mod, ts, rt);
+        var simd = new org.babblelang.runtime.wasm.WasmSimdKernelsGen(mod, ts, lin);
+        int fnQ8 = simd.ensureSimdDotQ8_0();
+        int fnScale = simd.ensureLinScaleF32();
+        int fnAxpy = simd.ensureLinAxpyF32();
+        int fnDot = simd.ensureLinDotF32();
+        int fnAlloc = lin.ensureHeapAlloc();
+        int fnFree = lin.ensureHeapFree();
+        int m = lin.localMemoryIndex();
+
+        int fnType = mod.addFuncType("testSimdQ8", List.of(), List.of(WasmValType.I32));
+        WasmModule.FuncDef fn = mod.addFunction("testSimdQ8", fnType);
+        int wPtr = fn.addLocal("wPtr", WasmValType.I32, 0);
+        int xPtr = fn.addLocal("xPtr", WasmValType.I32, 0);
+        int wsPtr = fn.addLocal("wsPtr", WasmValType.I32, 0);
+        int xsPtr = fn.addLocal("xsPtr", WasmValType.I32, 0);
+        int i = fn.addLocal("i", WasmValType.I32, 0);
+        int q8Res = fn.addLocal("q8Res", WasmValType.I32, 0);
+        var c = fn.code();
+        // 1 block of 32 bytes: w[i] = 2, x[i] = 3 -> int dot = 32 * 6 = 192; scales 0.5 * 2.0 = 1.0
+        c.i32Const(32).call(fnAlloc).localSet(wPtr);
+        c.i32Const(32).call(fnAlloc).localSet(xPtr);
+        c.i32Const(4).call(fnAlloc).localSet(wsPtr);
+        c.i32Const(4).call(fnAlloc).localSet(xsPtr);
+        c.localGet(wPtr).i32Const(2).i32Const(32).memoryFill(m);
+        c.localGet(xPtr).i32Const(3).i32Const(32).memoryFill(m);
+        c.localGet(wsPtr).f32Const(0.5f).memOp(WasmInstr.MemOpKind.F32_STORE, 2, 0, m);
+        c.localGet(xsPtr).f32Const(2.0f).memOp(WasmInstr.MemOpKind.F32_STORE, 2, 0, m);
+        c.localGet(wPtr)
+                .localGet(xPtr)
+                .i32Const(1)
+                .localGet(wsPtr)
+                .localGet(xsPtr)
+                .call(fnQ8)
+                .op(WasmInstr.SimpleOp.I32_TRUNC_SAT_F32_S)
+                .localSet(q8Res);
+        c.localGet(wPtr).call(fnFree);
+        c.localGet(xPtr).call(fnFree);
+        c.localGet(wsPtr).call(fnFree);
+        c.localGet(xsPtr).call(fnFree);
+
+        // Now test f32 scale & axpy & dot over 5 elements (4 SIMD + 1 scalar tail):
+        // y = [1, 2, 3, 4, 5], x = [1, 1, 1, 1, 1]; scale(y, 2) -> [2, 4, 6, 8, 10];
+        // axpy(y, 3, x) -> [5, 7, 9, 11, 13]; dot(y, x) = 45
+        c.i32Const(20).call(fnAlloc).localSet(wPtr);
+        c.i32Const(20).call(fnAlloc).localSet(xPtr);
+        c.i32Const(0).localSet(i);
+        c.block().loop();
+        c.localGet(i).i32Const(5).op(WasmInstr.SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(wPtr)
+                .localGet(i)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .localGet(i)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .op(WasmInstr.SimpleOp.F32_CONVERT_I32_S)
+                .memOp(WasmInstr.MemOpKind.F32_STORE, 2, 0, m);
+        c.localGet(xPtr)
+                .localGet(i)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .f32Const(1.0f)
+                .memOp(WasmInstr.MemOpKind.F32_STORE, 2, 0, m);
+        c.localGet(i).i32Const(1).op(WasmInstr.SimpleOp.I32_ADD).localSet(i);
+        c.br(0).end().end();
+        c.localGet(wPtr).i32Const(5).f32Const(2.0f).call(fnScale);
+        c.localGet(wPtr).i32Const(5).f32Const(3.0f).localGet(xPtr).call(fnAxpy);
+        c.localGet(q8Res)
+                .localGet(wPtr)
+                .localGet(xPtr)
+                .i32Const(5)
+                .call(fnDot)
+                .op(WasmInstr.SimpleOp.I32_TRUNC_SAT_F32_S)
+                .op(WasmInstr.SimpleOp.I32_ADD);
+        c.localGet(wPtr).call(fnFree);
+        c.localGet(xPtr).call(fnFree);
+        mod.addExport("testSimdQ8", WasmModule.ExportKind.FUNC, fn.funcIndex());
+        rt.emitPolymorphicHelpers(
+                -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+                false, false, false, false, false);
+        rt.finalizeStrings();
+
+        WasmVerifier.verify(mod);
+        byte[] wasm = WasmWriter.encode(mod);
+        Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
+        NodeWasmRunner.RunOutcome out = NodeWasmRunner.runBare(wasm, "testSimdQ8", List.of());
+        Assertions.assertTrue(out.ok(), "Node error: " + out.error());
+        // 192 + 45 = 237
+        Assertions.assertEquals("237", out.resultJson());
+    }
+
+    @Test
+    public void wasmSharedMemoryWorkerThreadsAtomicsAndSimdDot() throws Exception {
+        Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
+        WasmModule mod = new WasmModule();
+        WasmTypeSystem ts =
+                new WasmTypeSystem(mod, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+        org.babblelang.runtime.wasm.WasmSharedMemGen shared =
+                new org.babblelang.runtime.wasm.WasmSharedMemGen(mod, ts);
+        int shMem = shared.ensureSharedMemory(4, 16);
+        int fnClaim = shared.ensureClaimChunk();
+        int fnCancel = shared.ensureSetCancel();
+        int fnIsCancelled = shared.ensureIsCancelled();
+        int fnMarkDone = shared.ensureMarkDone();
+        int fnWaitDone = shared.ensureWaitDone();
+        int fnDot = shared.ensureSharedSimdDotF32();
+        // Also define a private non-shared $mem_local (memory 1) to verify multi-memory coexistence
+        int localMem = mod.addMemory("mem_local", new WasmModule.Limits(1, 4, false));
+
+        // workerRun(ptrA, ptrB, totalElems, chunkSize, outPtr) -> i32 chunksProcessed
+        WasmValType i32 = WasmValType.I32;
+        var workerFn =
+                mod.addFunction(
+                        "worker_run",
+                        ts.internFuncType(List.of(i32, i32, i32, i32, i32), List.of(i32)),
+                        List.of("ptrA", "ptrB", "total", "chunk", "outPtr"));
+        int start = workerFn.addLocal("start", i32, 5);
+        int cnt = workerFn.addLocal("cnt", i32, 5);
+        int processed = workerFn.addLocal("processed", i32, 5);
+        int slot = workerFn.addLocal("slot", i32, 5);
+        WasmCodeBuilder c = workerFn.code();
+        // Touch private $mem_local to verify each worker has isolated local memory
+        c.i32Const(0).i32Const(123).i32Store(2, 0, localMem);
+        c.i32Const(0).localSet(processed);
+        c.block().loop();
+        c.localGet(3).call(fnClaim).localSet(start);
+        c.localGet(start).localGet(2).op(WasmInstr.SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(2).localGet(start).op(WasmInstr.SimpleOp.I32_SUB).localSet(cnt);
+        c.localGet(cnt).localGet(3).op(WasmInstr.SimpleOp.I32_GT_S).if_();
+        c.localGet(3).localSet(cnt);
+        c.end();
+        c.localGet(start).localGet(3).op(WasmInstr.SimpleOp.I32_DIV_S).localSet(slot);
+        c.localGet(4)
+                .localGet(slot)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .op(WasmInstr.SimpleOp.I32_ADD);
+        c.localGet(0)
+                .localGet(start)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .op(WasmInstr.SimpleOp.I32_ADD);
+        c.localGet(1)
+                .localGet(start)
+                .i32Const(2)
+                .op(WasmInstr.SimpleOp.I32_SHL)
+                .op(WasmInstr.SimpleOp.I32_ADD);
+        c.localGet(cnt).call(fnDot);
+        c.memOp(WasmInstr.MemOpKind.F32_STORE, 2, 0, shMem);
+        c.localGet(processed).i32Const(1).op(WasmInstr.SimpleOp.I32_ADD).localSet(processed);
+        c.br(0).end().end();
+        c.call(fnMarkDone).drop();
+        c.localGet(processed);
+
+        mod.addExport("worker_run", WasmModule.ExportKind.FUNC, workerFn.funcIndex());
+        mod.addExport("set_cancel", WasmModule.ExportKind.FUNC, fnCancel);
+        mod.addExport("is_cancelled", WasmModule.ExportKind.FUNC, fnIsCancelled);
+        mod.addExport("wait_done", WasmModule.ExportKind.FUNC, fnWaitDone);
+
+        WasmVerifier.verify(mod);
+        byte[] wasm = WasmWriter.encode(mod);
+
+        java.nio.file.Path tmpDir = java.nio.file.Files.createTempDirectory("babble-shared-wasm");
+        try {
+            java.nio.file.Path wasmPath = tmpDir.resolve("shared.wasm");
+            java.nio.file.Files.write(wasmPath, wasm);
+            java.nio.file.Path runnerPath = tmpDir.resolve("run.mjs");
+            String js =
+                    """
+                    import fs from "node:fs";
+                    import { Worker, isMainThread, workerData, parentPort } from "node:worker_threads";
+                    import { fileURLToPath } from "node:url";
+
+                    const wasmBytes = fs.readFileSync(new URL("./shared.wasm", import.meta.url));
+                    const TOTAL = 4096;
+                    const CHUNK = 256;
+                    const PTR_A = 4096;
+                    const PTR_B = PTR_A + TOTAL * 4;
+                    const PTR_OUT = PTR_B + TOTAL * 4;
+
+                    if (isMainThread) {
+                      const mem = new WebAssembly.Memory({ initial: 4, maximum: 16, shared: true });
+                      const f32 = new Float32Array(mem.buffer);
+                      for (let i = 0; i < TOTAL; i++) {
+                        f32[(PTR_A >> 2) + i] = (i % 16) + 1;
+                        f32[(PTR_B >> 2) + i] = 2.0;
+                      }
+                      const mainInst = (await WebAssembly.instantiate(wasmBytes, { babble_shared: { memory: mem } })).instance;
+                      const workers = [];
+                      for (let w = 0; w < 4; w++) {
+                        workers.push(new Promise((resolve, reject) => {
+                          const wk = new Worker(fileURLToPath(import.meta.url), { workerData: { mem } });
+                          wk.on("message", resolve);
+                          wk.on("error", reject);
+                        }));
+                      }
+                      const counts = await Promise.all(workers);
+                      const totalChunks = counts.reduce((a, b) => a + b, 0);
+                      let sum = 0;
+                      for (let c = 0; c < TOTAL / CHUNK; c++) {
+                        sum += f32[(PTR_OUT >> 2) + c];
+                      }
+                      mainInst.exports.set_cancel(1);
+                      const cancelled = mainInst.exports.is_cancelled();
+                      console.log(JSON.stringify({ totalChunks, sum, cancelled }));
+                    } else {
+                      const { mem } = workerData;
+                      const inst = (await WebAssembly.instantiate(wasmBytes, { babble_shared: { memory: mem } })).instance;
+                      const processed = inst.exports.worker_run(PTR_A, PTR_B, TOTAL, CHUNK, PTR_OUT);
+                      parentPort.postMessage(processed);
+                    }
+                    """;
+            java.nio.file.Files.writeString(runnerPath, js);
+            ProcessBuilder pb =
+                    new ProcessBuilder("node", "--experimental-wasm-exnref", runnerPath.toString());
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            String output =
+                    new String(
+                                    p.getInputStream().readAllBytes(),
+                                    java.nio.charset.StandardCharsets.UTF_8)
+                            .trim();
+            int code = p.waitFor();
+            Assertions.assertEquals(0, code, "Node worker_threads failed: " + output);
+            // Expected sum: 4096 / 16 = 256 blocks * (sum 1..16 = 136) * 2.0 = 69632
+            Assertions.assertEquals("{\"totalChunks\":16,\"sum\":69632,\"cancelled\":1}", output);
+        } finally {
+            try (var walk = java.nio.file.Files.walk(tmpDir)) {
+                walk.sorted(java.util.Comparator.reverseOrder())
+                        .forEach(p -> {
+                            try {
+                                java.nio.file.Files.deleteIfExists(p);
+                            } catch (Exception ignored) {
+                                // best-effort temp dir cleanup
+                            }
+                        });
+            }
+        }
     }
 }

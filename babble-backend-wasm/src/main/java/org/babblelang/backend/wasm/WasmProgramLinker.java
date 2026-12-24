@@ -223,6 +223,9 @@ public final class WasmProgramLinker {
     private final Map<String, WasmImportBinding> wasmImports = new LinkedHashMap<>();
     private boolean usesByteArrayHostImports;
     private final WasmRuntimeGen rt;
+    private final org.babblelang.runtime.wasm.WasmLinearMemoryGen linearMem;
+    private final org.babblelang.runtime.wasm.WasmSimdKernelsGen simdKernels;
+    private final org.babblelang.runtime.wasm.WasmSharedMemGen sharedMem;
     private final WasmRuntimeOpsGen ops;
     private final WasmArrayOpsGen arrOps;
     private final WasmStringOpsGen strOps;
@@ -251,6 +254,9 @@ public final class WasmProgramLinker {
         declareUserWasmImports();
         mod.markRuntimeStart();
         this.rt = new WasmRuntimeGen(mod, ts, target);
+        this.linearMem = new org.babblelang.runtime.wasm.WasmLinearMemoryGen(mod, ts, rt);
+        this.simdKernels = new org.babblelang.runtime.wasm.WasmSimdKernelsGen(mod, ts, linearMem);
+        this.sharedMem = new org.babblelang.runtime.wasm.WasmSharedMemGen(mod, ts);
         this.ops = new WasmRuntimeOpsGen(mod, ts, rt, target);
         this.arrOps = new WasmArrayOpsGen(mod, ts, rt, ops);
         this.strOps = new WasmStringOpsGen(mod, ts, rt, arrOps);
@@ -260,12 +266,13 @@ public final class WasmProgramLinker {
         this.sliceOps =
                 new org.babblelang.runtime.wasm.WasmSliceOpsGen(
                         mod, ts, rt, arrOps, colOps, tupleOps);
+        this.sliceOps.setSimdKernels(linearMem, simdKernels);
         this.tensorCore = new org.babblelang.runtime.wasm.WasmTensorCoreGen(mod, ts, rt, arrOps);
         this.tensorViews =
                 new org.babblelang.runtime.wasm.WasmTensorViewGen(mod, ts, rt, tensorCore);
         this.tensorOps =
                 new org.babblelang.runtime.wasm.WasmTensorOpsGen(
-                        mod, ts, rt, tensorCore, tensorViews);
+                        mod, ts, rt, tensorCore, tensorViews, simdKernels);
         this.ops.setCollections(colOps);
         this.ops.setTuples(tupleOps);
         this.objects = new WasmObjectSystem(this);
@@ -388,6 +395,18 @@ public final class WasmProgramLinker {
 
     public WasmRuntimeGen runtime() {
         return rt;
+    }
+
+    public org.babblelang.runtime.wasm.WasmLinearMemoryGen linearMem() {
+        return linearMem;
+    }
+
+    public org.babblelang.runtime.wasm.WasmSimdKernelsGen simdKernels() {
+        return simdKernels;
+    }
+
+    public org.babblelang.runtime.wasm.WasmSharedMemGen sharedMem() {
+        return sharedMem;
     }
 
     public WasmRuntimeOpsGen ops() {
@@ -567,7 +586,10 @@ public final class WasmProgramLinker {
 
         for (ModuleLinkInfo info : linkedModules) {
             for (FuncInfo fi : info.functions.values()) {
-                funcEmitter.emitFunction(info, fi);
+                if (!org.babblelang.runtime.wasm.WasmLinearBufferIntrinsicGen.tryEmitIntrinsic(
+                        this, info, fi)) {
+                    funcEmitter.emitFunction(info, fi);
+                }
                 if (fi.genericFuncDef != null) {
                     callEmitter.emitGenericTrampoline(info, fi);
                 }
@@ -582,6 +604,9 @@ public final class WasmProgramLinker {
 
         // Phase 3: Emit entry-point exports (_start stub, _babble_run, and result/error readers)
         WasmModule.FuncDef startFn = emitEntryPoints();
+
+        // Phase 3b: Emit deferred SIMD matmul bodies after markUserStart() (BIP089-D1)
+        tensorOps.finalizeMatmulBodies();
 
         // Phase 4: Closed-world gating, deferred init/string finalization, and reachability pruning
         WasmModulePruner.finalizeAndPrune(
@@ -1574,7 +1599,7 @@ public final class WasmProgramLinker {
             mod.addExport("_babble_error_js", WasmModule.ExportKind.FUNC, errJs.funcIndex());
 
             if (usesByteArrayHostImports) {
-                WasmHostExports.exportByteArrayHostBridge(mod, ts);
+                WasmHostExports.exportByteArrayHostBridge(mod, ts, linearMem);
             }
         }
         if (!linkedModules.isEmpty()) {

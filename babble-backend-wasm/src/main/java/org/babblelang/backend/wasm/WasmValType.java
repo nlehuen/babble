@@ -7,7 +7,8 @@ import java.util.Objects;
  * WebAssembly 3.0 value types, packed storage types, and heap types ({@code BIP025-I0}, {@code
  * BIP025-D1}).
  */
-public sealed interface WasmValType permits WasmValType.Num, WasmValType.Packed, WasmValType.Ref {
+public sealed interface WasmValType
+        permits WasmValType.Num, WasmValType.Packed, WasmValType.Vec, WasmValType.Ref {
 
     /** Numeric value types. */
     enum Num implements WasmValType {
@@ -48,6 +49,33 @@ public sealed interface WasmValType permits WasmValType.Num, WasmValType.Packed,
         private final String wat;
 
         Packed(int opcode, String wat) {
+            this.opcode = opcode;
+            this.wat = wat;
+        }
+
+        public int opcode() {
+            return opcode;
+        }
+
+        @Override
+        public String wat() {
+            return wat;
+        }
+
+        @Override
+        public void writeTo(ByteArrayOutputStream out) {
+            out.write(opcode);
+        }
+    }
+
+    /** 128-bit SIMD vector value type ({@code BIP089-D3}). */
+    enum Vec implements WasmValType {
+        V128(0x7B, "v128");
+
+        private final int opcode;
+        private final String wat;
+
+        Vec(int opcode, String wat) {
             this.opcode = opcode;
             this.wat = wat;
         }
@@ -177,6 +205,7 @@ public sealed interface WasmValType permits WasmValType.Num, WasmValType.Packed,
     WasmValType F64 = Num.F64;
     WasmValType I8 = Packed.I8;
     WasmValType I16 = Packed.I16;
+    WasmValType V128 = Vec.V128;
 
     Ref ANYREF = new Ref(HeapType.Abstract.ANY, true);
     Ref EQREF = new Ref(HeapType.Abstract.EQ, true);

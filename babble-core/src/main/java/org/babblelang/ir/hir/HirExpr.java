@@ -454,6 +454,7 @@ public sealed interface HirExpr
             boolean componentIsJavaInterface,
             Class<?> componentClass,
             List<HirExpr> args,
+            boolean linearStackEligible,
             ExprMeta meta)
             implements HirExpr {
         public ArrayCreate {
@@ -462,6 +463,27 @@ public sealed interface HirExpr
                             ? elementType
                             : HirArrayElementType.from(elemKind, null, false, 0, componentClass);
             args = List.copyOf(args);
+        }
+
+        public ArrayCreate(
+                LoweringTargets.ArrayCreationKind kind,
+                PrimitiveKind elemKind,
+                HirArrayElementType elementType,
+                String componentInternalName,
+                boolean componentIsJavaInterface,
+                Class<?> componentClass,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            this(
+                    kind,
+                    elemKind,
+                    elementType,
+                    componentInternalName,
+                    componentIsJavaInterface,
+                    componentClass,
+                    args,
+                    false,
+                    meta);
         }
 
         public ArrayCreate(
@@ -480,6 +502,23 @@ public sealed interface HirExpr
                     componentIsJavaInterface,
                     componentClass,
                     args,
+                    false,
+                    meta);
+        }
+
+        public ArrayCreate withLinearStackEligible(boolean eligible) {
+            if (linearStackEligible == eligible) {
+                return this;
+            }
+            return new ArrayCreate(
+                    kind,
+                    elemKind,
+                    elementType,
+                    componentInternalName,
+                    componentIsJavaInterface,
+                    componentClass,
+                    args,
+                    eligible,
                     meta);
         }
     }

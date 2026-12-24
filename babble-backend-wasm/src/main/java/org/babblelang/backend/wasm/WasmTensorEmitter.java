@@ -365,16 +365,19 @@ final class WasmTensorEmitter {
                 c.call(views.fnCast);
             }
             case OP_MATMUL -> {
+                ops.markMatmulUsed();
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
                 c.i32Const(-1).call(ops.fnMatmul);
             }
             case OP_MATMUL_ACCUM -> {
+                ops.markMatmulUsed();
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
                 c.i32Const(WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())).call(ops.fnMatmul);
             }
             case OP_MATMUL_MULTI -> {
+                ops.markMatmulUsed();
                 for (HirExpr w : op.args()) {
                     emitTensor(w);
                 }
@@ -393,6 +396,7 @@ final class WasmTensorEmitter {
                 c.arrayGet(ts.anyArrType).refCast(ts.tensorType);
             }
             case OP_DOT -> {
+                ops.markMatmulUsed();
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
                 c.call(ops.fnDot);
@@ -485,6 +489,7 @@ final class WasmTensorEmitter {
                 c.arrayGet(ts.anyArrType).refCast(ts.tensorType);
             }
             case OP_MATMUL_NT -> {
+                ops.markMatmulNtUsed();
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
                 c.i32Const(
@@ -494,6 +499,7 @@ final class WasmTensorEmitter {
                 c.call(ops.fused.fnMatmulNT);
             }
             case OP_MATMUL_TN -> {
+                ops.markMatmulUsed();
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
                 c.i32Const(
@@ -503,6 +509,7 @@ final class WasmTensorEmitter {
                 c.call(ops.fused.fnMatmulTN);
             }
             case OP_MATMUL_BIAS -> {
+                ops.markMatmulUsed();
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
                 emitTensor(op.args().get(1));
@@ -513,6 +520,7 @@ final class WasmTensorEmitter {
                 c.call(ops.fused.fnMatmulBias);
             }
             case OP_MATMUL_SCALE -> {
+                ops.markMatmulUsed();
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
                 fn.emitBoxed(op.args().get(1));
@@ -858,6 +866,7 @@ final class WasmTensorEmitter {
         emitBoxedArray(tensorArgs);
         emitConstIntArray(axisArr);
         emitConstIntArray(offsets);
+        ops.markMatmulUsed();
         c.i32Const(outRank).i32Const(totalSyms).call(ops.fnEinsumCompiled);
     }
 

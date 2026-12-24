@@ -1,6 +1,7 @@
 # Layer 2: WebAssembly/JS overlay for std/sys (BIP051-D4, BIP051-D7, BIP051-D23).
 
 def core = import("./internal/sys_core.ba")
+def wasmLin = import("./internal/sys_linear.wasm.ba")
 def text = import("std/text")
 
 #@ keep-sorted:on
@@ -26,6 +27,9 @@ export def Process = core.Process
 export def HeapMemoryBuffer = core.HeapMemoryBuffer
 export def SystemAllocator = core.SystemAllocator
 export def BumpArena = core.BumpArena
+export def LinearMemoryBuffer = wasmLin.LinearMemoryBuffer
+export def LinearAllocator = wasmLin.LinearAllocator
+export def LinearBumpArena = wasmLin.LinearBumpArena
 export def Random = core.Random
 export def Rng = core.Rng
 export def Lcg32 = core.Lcg32

@@ -136,6 +136,194 @@ export def BumpArena = class (
     )
 )
 
+# Explicit linear-memory buffer portable/JVM implementation (BIP089-D6, BIP089-D7).
+# WebAssembly targets (wasm-js & wasm-bare) overlay this with $mem_local intrinsics in
+# std/internal/sys_linear_wasm.ba.
+export def LinearMemoryBuffer = class (
+    private var backing: mut array of byte,
+    private def len: int,
+    private var alive: bool
+) implements MemoryBuffer (
+    private def checkAlive = fn (): void -> (
+        if not this.alive then (
+            throw exception("MemoryBuffer already freed")
+        )
+        null
+    )
+
+    def size = fn (): int -> (this.len)
+
+    def isAlive = fn (): bool -> (this.alive)
+
+    def getByte = fn (index: int): byte -> (
+        literally (this.checkAlive())
+        this.backing.get(index)
+    )
+
+    def setByte = fn mut (index: int, value: byte): void -> (
+        literally (this.checkAlive())
+        this.backing.set(index, value)
+        null
+    )
+
+    def getI16LE = fn (offset: int): int -> (
+        literally (this.checkAlive())
+        this.backing.getU16LE(offset)
+    )
+
+    def getI32LE = fn (offset: int): int -> (
+        literally (this.checkAlive())
+        this.backing.getI32LE(offset)
+    )
+
+    def getI64LE = fn (offset: int): long -> (
+        literally (this.checkAlive())
+        this.backing.getI64LE(offset)
+    )
+
+    def setI16LE = fn mut (offset: int, value: int): void -> (
+        literally (this.checkAlive())
+        this.backing.setI16LE(offset, value)
+        null
+    )
+
+    def setI32LE = fn mut (offset: int, value: int): void -> (
+        literally (this.checkAlive())
+        this.backing.setI32LE(offset, value)
+        null
+    )
+
+    def setI64LE = fn mut (offset: int, value: long): void -> (
+        literally (this.checkAlive())
+        this.backing.setI64LE(offset, value)
+        null
+    )
+
+    def fill = fn mut (offset: int, count: int, value: byte): void -> (
+        literally (this.checkAlive())
+        this.backing.fill(value, offset, offset + count)
+        null
+    )
+
+    def copyWithin = fn mut (dstOff: int, srcOff: int, count: int): void -> (
+        literally (this.checkAlive())
+        this.backing.copyTo(this.backing, dstOff, srcOff, count)
+        null
+    )
+
+    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, count: int): void -> (
+        literally (this.checkAlive())
+        this.backing.copyTo(dst, dstOff, srcOff, count)
+        null
+    )
+
+    def copyFrom = fn mut (dstOff: int, src: array of byte, srcOff: int, count: int): void -> (
+        literally (this.checkAlive())
+        src.copyTo(this.backing, dstOff, srcOff, count)
+        null
+    )
+
+    def release = fn mut (): void -> (
+        literally (this.checkAlive())
+        this.alive = false
+        this.backing = array of byte (0)
+        null
+    )
+
+    def reallocRaw = fn mut (newSize: int): mut unique LinearMemoryBuffer -> (
+        literally (this.checkAlive())
+        this.alive = false
+        def out = array of byte (newSize)
+        def copyLen = if this.len < newSize then (this.len) else (newSize)
+        if copyLen > 0 then (this.backing.copyTo(out, 0, 0, copyLen))
+        this.backing = array of byte (0)
+        LinearMemoryBuffer(move(out), newSize, true)
+    )
+)
+
+export def LinearAllocator = class () implements Allocator (
+    def allocLinear = fn mut (size: int, align: int = 8): mut unique LinearMemoryBuffer -> (
+        if size < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
+        LinearMemoryBuffer(array of byte (size), size, true)
+    )
+
+    def freeLinear = fn mut (buf: mut unique LinearMemoryBuffer): void -> (
+        buf.release()
+    )
+
+    def reallocLinear = fn mut (buf: mut unique LinearMemoryBuffer, newSize: int, align: int = 8): mut unique LinearMemoryBuffer -> (
+        if newSize < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
+        buf.reallocRaw(newSize)
+    )
+
+    def alloc = fn mut (size: int, align: int = 8): mut unique MemoryBuffer -> (
+        this.allocLinear(size, align)
+    )
+
+    def free = fn mut (buf: mut unique MemoryBuffer): void -> (
+        if buf is LinearMemoryBuffer then (
+            buf.release()
+        )
+        null
+    )
+
+    def realloc = fn mut (buf: mut unique MemoryBuffer, newSize: int, align: int = 8): mut unique MemoryBuffer -> (
+        if newSize < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
+        if buf is LinearMemoryBuffer then (
+            buf.reallocRaw(newSize)
+        ) else (
+            def out = this.allocLinear(newSize, align)
+            def copyLen = if buf.size() < newSize then (buf.size()) else (newSize)
+            if copyLen > 0 then (
+                def tmp = array of byte (copyLen)
+                buf.copyTo(0, tmp, 0, copyLen)
+                out.copyFrom(0, tmp, 0, copyLen)
+            )
+            move(out)
+        )
+    )
+)
+
+export def LinearBumpArena = class (
+    private def backing: mut LinearMemoryBuffer
+) (
+    private var cursor: int = 0
+
+    def capacity = fn (): int -> (this.backing.size())
+    def used = fn (): int -> (this.cursor)
+    def remaining = fn (): int -> (this.backing.size() - this.cursor)
+
+    def allocOffset = fn mut (len: int, align: int = 16): int -> (
+        if len < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative bump size"))
+        def a = if align <= 1 then (1) else (align)
+        def rem = this.cursor % a
+        def aligned = if rem == 0 then (this.cursor) else (this.cursor + (a - rem))
+        if aligned + len > this.backing.size() then (
+            throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "LinearBumpArena exhausted")
+        )
+        this.cursor = aligned + len
+        aligned
+    )
+
+    def getByte = fn (index: int): byte -> (this.backing.getByte(index))
+    def setByte = fn mut (index: int, value: byte): void -> (this.backing.setByte(index, value))
+    def getI16LE = fn (offset: int): int -> (this.backing.getI16LE(offset))
+    def getI32LE = fn (offset: int): int -> (this.backing.getI32LE(offset))
+    def getI64LE = fn (offset: int): long -> (this.backing.getI64LE(offset))
+    def setI16LE = fn mut (offset: int, value: int): void -> (this.backing.setI16LE(offset, value))
+    def setI32LE = fn mut (offset: int, value: int): void -> (this.backing.setI32LE(offset, value))
+    def setI64LE = fn mut (offset: int, value: long): void -> (this.backing.setI64LE(offset, value))
+    def fill = fn mut (offset: int, count: int, value: byte): void -> (this.backing.fill(offset, count, value))
+    def copyWithin = fn mut (dstOff: int, srcOff: int, count: int): void -> (this.backing.copyWithin(dstOff, srcOff, count))
+    def reset = fn mut (): void -> (
+        this.cursor = 0
+        null
+    )
+    def release = fn mut (): void -> (
+        this.backing.release()
+    )
+)
+
 # SplitMix64 helper for seeding Xoshiro256**
 def splitMix64Next = fn (state: long): long -> (
     var z = state + -7046029254386353131L
