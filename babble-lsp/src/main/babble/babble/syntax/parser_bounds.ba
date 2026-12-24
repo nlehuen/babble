@@ -1,0 +1,117 @@
+# Scalar-bound interval arithmetic and token/lex classification helpers for babble/syntax.
+# Pure portable Babble (WASM_BARE-clean).
+
+def textMod = import("std/text")
+def tok = import("babble/syntax/token.ba")
+def strs = import("babble/syntax/strings.ba")
+
+export def isCoreScalarName = fn (n: string): bool -> (
+    n == "byte" or n == "short" or n == "char" or n == "int" or n == "long" or n == "float16" or
+        n == "bfloat16" or n == "float" or n == "double" or n == "bool" or n == "string"
+)
+
+export def isScalarLitKind = fn (k: tok.TokenKind): bool -> (
+    k == tok.TokenKind.TK_INT or k == tok.TokenKind.TK_LONG or k == tok.TokenKind.TK_CHAR
+)
+
+export def isRangeOpKind = fn (k: tok.TokenKind): bool -> (
+    k == tok.TokenKind.TK_RANGE or k == tok.TokenKind.TK_RANGE_EXCL
+)
+
+export def isRelOpKind = fn (k: tok.TokenKind): bool -> (
+    k == tok.TokenKind.TK_LT or k == tok.TokenKind.TK_LTE or k == tok.TokenKind.TK_GT or
+        k == tok.TokenKind.TK_GTE or k == tok.TokenKind.TK_EQ or k == tok.TokenKind.TK_NEQ
+)
+
+export def kindMin = fn (n: string): long -> (
+    match n
+        case "byte" then (-128L)
+        case "short" then (-32768L)
+        case "char" then (0L)
+        case "int" then (-2147483648L)
+        else (-9223372036854775807L - 1L)
+)
+
+export def kindMax = fn (n: string): long -> (
+    match n
+        case "byte" then (127L)
+        case "short" then (32767L)
+        case "char" then (65535L)
+        case "int" then (2147483647L)
+        else (9223372036854775807L)
+)
+
+# Intersection of two sorted disjoint interval lists.
+export def meetIntervals = fn (a: list of long, b: list of long): mut unique list of long -> (
+    def out = list of long ()
+    var i = 0
+    var j = 0
+    while i < a.size() and j < b.size() do (
+        def lo = if a.get(i) > b.get(j) then (a.get(i)) else (b.get(j))
+        def hi = if a.get(i + 1) < b.get(j + 1) then (a.get(i + 1)) else (b.get(j + 1))
+        if lo <= hi then (out.add(lo); out.add(hi))
+        if a.get(i + 1) < b.get(j + 1) then (i += 2) else (j += 2)
+    )
+    out
+)
+
+# [kMin, kMax] minus the closed range [lo, hi].
+export def excludedRange = fn (lo: long, hi: long, kMin: long, kMax: long): mut unique list of long -> (
+    def out = list of long ()
+    if lo > kMin then (out.add(kMin); out.add(lo - 1L))
+    if hi < kMax then (out.add(hi + 1L); out.add(kMax))
+    out
+)
+
+export def parseIntOrLongDigits = fn (kind: tok.TokenKind, text: string, neg: bool): long -> (
+    def raw = if kind == tok.TokenKind.TK_LONG then (text.substring(0, text.length() - 1)) else (text)
+    var rdx = 10
+    var start = 0
+    if raw.length() > 2 and raw.charAt(0) == '0' then (
+        def p = raw.charAt(1)
+        if p == 'x' or p == 'X' then (rdx = 16; start = 2) else if p == 'b' or p == 'B' then (rdx = 2; start = 2) else if p == 'o' or p == 'O' then (rdx = 8; start = 2)
+    )
+    var acc = 0L
+    var i = start
+    while i < raw.length() do (
+        def ch = raw.charAt(i)
+        if ch != '_' then (
+            acc = acc * long(rdx) + long(textMod.digitValue(ch, 16))
+        )
+        i += 1
+    )
+    if rdx != 10 and kind == tok.TokenKind.TK_INT then (
+        def iv = int(acc)
+        return if neg then (-long(iv)) else (long(iv))
+    )
+    if neg then (-acc) else (acc)
+)
+
+export def canStartExpression = fn (k: tok.TokenKind): bool -> (
+    match k
+        case tok.TokenKind.TK_IF or tok.TokenKind.TK_MATCH or tok.TokenKind.TK_EXPORT or tok.TokenKind.TK_PRIVATE or
+        tok.TokenKind.TK_DEF or tok.TokenKind.TK_VAR or tok.TokenKind.TK_INIT or tok.TokenKind.TK_AXIOM or
+        tok.TokenKind.TK_TYPE or tok.TokenKind.TK_WHILE or tok.TokenKind.TK_FOR or tok.TokenKind.TK_FOREVER or
+        tok.TokenKind.TK_LITERALLY or tok.TokenKind.TK_PARALLEL or tok.TokenKind.TK_TRY or tok.TokenKind.TK_CLASS or tok.TokenKind.TK_RECORD or tok.TokenKind.TK_ENUM or
+        tok.TokenKind.TK_INTERFACE or tok.TokenKind.TK_FN or tok.TokenKind.TK_OVERLOAD or
+        tok.TokenKind.TK_THIS or tok.TokenKind.TK_SUPER or tok.TokenKind.TK_ID or tok.TokenKind.TK_IO or
+        tok.TokenKind.TK_EXCEPTION or tok.TokenKind.TK_LPAREN or tok.TokenKind.TK_MINUS or tok.TokenKind.TK_TILDE or
+        tok.TokenKind.TK_NOT or tok.TokenKind.TK_NULL or tok.TokenKind.TK_BOOLEAN or tok.TokenKind.TK_RECURSE or
+        tok.TokenKind.TK_LONG or tok.TokenKind.TK_INT or tok.TokenKind.TK_FLOAT16 or tok.TokenKind.TK_BFLOAT16 or tok.TokenKind.TK_FLOAT or tok.TokenKind.TK_DOUBLE or
+        tok.TokenKind.TK_CHAR or tok.TokenKind.TK_STRING or tok.TokenKind.TK_RAW_STRING or
+        tok.TokenKind.TK_MULTILINE_STRING or tok.TokenKind.TK_RAW_MULTILINE_STRING or
+        tok.TokenKind.TK_RETURN or tok.TokenKind.TK_BREAK or tok.TokenKind.TK_CONTINUE or tok.TokenKind.TK_THROW then (true)
+        else (tok.isCoreCollectionKeyword(k) or tok.isCoreScalarKeyword(k))
+)
+
+export def classifyLexCode = fn (lexErr: strs.LexError): string -> (
+    if lexErr.code.length() > 0 then (return lexErr.code)
+    def m = lexErr.message
+    if lexErr.atEnd or m.indexOf("unterminated") >= 0 or m.indexOf("Unterminated") >= 0 or m.indexOf("token recognition error at: '\"'") >= 0 or m.indexOf("token recognition error at: '\"\"") >= 0 or m.indexOf("token recognition error at: '\"") >= 0 then (
+        return "E0002"
+    )
+    if m.indexOf("escape") >= 0 or m.indexOf("Escape") >= 0 or m.indexOf("\\u") >= 0 then (
+        return "E0003"
+    )
+    "E0001"
+)

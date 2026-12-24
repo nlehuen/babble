@@ -1,0 +1,222 @@
+# JVM host entrypoint for babble-lsp (compiled at -O2 and loaded via Launcher.open) (BIP086-D4).
+# Bridges Java HostVfs / BabbleCoreOracle callbacks into the pure-Babble LspServer.
+
+def j = import("json.ba")
+def orc = import("oracle.ba")
+def srv = import("server.ba")
+def pr = import("babble/syntax/parser_resilient.ba")
+def fmtMod = import("features/formatter.ba")
+
+def fnHeap = map of (int, mut (java.util.function.Function of (string, string?))) ()
+var nextFnId: int = 1
+
+def registerFn = fn io (f: mut shared java.util.function.Function? of (string, string?)): int -> (
+    if f == null then (return -1)
+    def id = nextFnId
+    nextFnId += 1
+    fnHeap.put(id, f)
+    id
+)
+
+def invokeFn = fn io (id: int, arg: string): string? -> (
+    if id < 0 then (return null)
+    def f = fnHeap.get(id)
+    if f == null then (return null)
+    f!.apply(arg)
+)
+
+# Java-backed HostVfs adapter accepting (readFileFn, listFilesFn) from Java.
+def CallbackVfs = record (
+    readId: int,
+    listId: int
+) implements orc.HostVfs (
+    def readFile = fn io (path: string): string? -> (
+        invokeFn(this.readId, path)
+    )
+
+    def listBabbleFiles = fn io (rootPath: string): list of string -> (
+        def out = list of string ()
+        def raw = invokeFn(this.listId, rootPath)
+        if raw != null then (
+            def text = raw
+            if text.length() > 0 then (
+                for line in text.split("\n") do (
+                    if line.length() > 0 then (out.add(line))
+                )
+            )
+        )
+        freeze(out)
+    )
+)
+
+# Java-backed HostSemanticOracle adapter accepting JSON-encoded bridge functions from BabbleCoreOracle.
+def CallbackOracle = record (
+    enabled: bool,
+    analyzeId: int,
+    hoverId: int,
+    completeId: int,
+    explainId: int
+) implements orc.HostSemanticOracle (
+    def isAvailable = fn (): bool -> (this.enabled)
+
+    def analyzeDocument = fn io (uri: string): shared list of orc.OracleDiagnostic -> (
+        if not this.enabled then (return freeze(list of orc.OracleDiagnostic ()))
+        def raw = invokeFn(this.analyzeId, uri)
+        if raw == null then (return freeze(list of orc.OracleDiagnostic ()))
+        parseOracleDiagsJson(raw)
+    )
+
+    def hoverAt = fn io (uri: string, line: int, col: int): orc.OracleHover? -> (
+        if not this.enabled then (return null)
+        def raw = invokeFn(this.hoverId, uri + "\n" + string(line) + "\n" + string(col))
+        if raw == null then (return null)
+        def parsed = j.parse(raw)
+        if not j.isObj(parsed) then (return null)
+        orc.OracleHover(
+            j.getStr(parsed, "type") otherwise "",
+            j.getStr(parsed, "effects") otherwise "",
+            j.getStr(parsed, "capability") otherwise "",
+            j.getStr(parsed, "detail") otherwise ""
+        )
+    )
+
+    def completionsAt = fn io (uri: string, line: int, col: int, receiverChain: string): list of orc.OracleMember -> (
+        def out = list of orc.OracleMember ()
+        if not this.enabled then (return freeze(out))
+        def raw = invokeFn(this.completeId, uri + "\n" + string(line) + "\n" + string(col) + "\n" + receiverChain)
+        if raw == null then (return freeze(out))
+        def parsed = j.parse(raw)
+        def arr = j.asArr(parsed)
+        if arr == null then (return freeze(out))
+        for item in arr do (
+            out.add(orc.OracleMember(
+                j.getStr(item, "name") otherwise "",
+                j.getInt(item, "kind") otherwise 2,
+                j.getStr(item, "detail") otherwise "",
+                j.getStr(item, "doc") otherwise ""
+            ))
+        )
+        freeze(out)
+    )
+
+    def explainCode = fn io (code: string): string? -> (
+        if not this.enabled then (return null)
+        invokeFn(this.explainId, code)
+    )
+)
+
+def parseOracleDiagsJson = fn volatile (raw: string): shared list of orc.OracleDiagnostic -> (
+    def out = list of orc.OracleDiagnostic ()
+    def parsed = j.parse(raw)
+    def arr = j.asArr(parsed)
+    if arr == null then (return freeze(out))
+    for item in arr do (
+        def relList = list of orc.OracleRelated ()
+        def relArr = j.getArr(item, "related")
+        if relArr != null then (
+            for r in relArr do (
+                relList.add(orc.OracleRelated(
+                    j.getStr(r, "uri") otherwise "",
+                    j.getInt(r, "startLine") otherwise 1,
+                    j.getInt(r, "startCol") otherwise 1,
+                    j.getInt(r, "endLine") otherwise 1,
+                    j.getInt(r, "endCol") otherwise 2,
+                    j.getStr(r, "message") otherwise ""
+                ))
+            )
+        )
+        def helpsList = list of string ()
+        def hArr = j.getArr(item, "helps")
+        if hArr != null then (
+            for h in hArr do (
+                def hs = j.asStr(h)
+                if hs != null then (helpsList.add(hs))
+            )
+        )
+        out.add(orc.OracleDiagnostic(
+            j.getStr(item, "uri") otherwise "",
+            j.getStr(item, "code") otherwise "E0200",
+            j.getInt(item, "severity") otherwise 1,
+            j.getStr(item, "message") otherwise "",
+            j.getInt(item, "startLine") otherwise 1,
+            j.getInt(item, "startCol") otherwise 1,
+            j.getInt(item, "endLine") otherwise 1,
+            j.getInt(item, "endCol") otherwise 2,
+            freeze(relList),
+            freeze(helpsList)
+        ))
+    )
+    freeze(out)
+)
+
+export def newServer = fn io (
+    readFileFn: mut shared java.util.function.Function? of (string, string?),
+    listFilesFn: mut shared java.util.function.Function? of (string, string?),
+    oracleEnabled: bool,
+    analyzeFn: mut shared java.util.function.Function? of (string, string?),
+    hoverFn: mut shared java.util.function.Function? of (string, string?),
+    completeFn: mut shared java.util.function.Function? of (string, string?),
+    explainFn: mut shared java.util.function.Function? of (string, string?)
+): mut shared srv.LspServer -> (
+    def vfs = CallbackVfs(registerFn(readFileFn), registerFn(listFilesFn))
+    def oracle = CallbackOracle(
+        oracleEnabled,
+        registerFn(analyzeFn),
+        registerFn(hoverFn),
+        registerFn(completeFn),
+        registerFn(explainFn)
+    )
+    srv.createServer(vfs, oracle)
+)
+
+export def setWorkspaceRoot = fn (s: mut shared srv.LspServer, root: string): void -> (
+    s.setWorkspaceRoot(root)
+)
+
+export def addSearchRoot = fn (s: mut shared srv.LspServer, root: string): void -> (
+    s.addSearchRoot(root)
+)
+
+export def registerStdFile = fn (s: mut shared srv.LspServer, key: string, content: string): void -> (
+    s.registerStdFile(key, content)
+)
+
+export def handleLspMessage = fn io (s: mut shared srv.LspServer, rawJson: string): string? -> (
+    s.handleLspMessage(rawJson)
+)
+
+export def handleMcpMessage = fn io (s: mut shared srv.LspServer, rawJson: string): string? -> (
+    s.handleMcpMessage(rawJson)
+)
+
+export def mergeOracleDiagnosticsJson = fn volatile (s: mut shared srv.LspServer, uri: string, version: int, diagsJson: string): bool -> (
+    s.mergeOracleDiagnostics(uri, version, parseOracleDiagsJson(diagsJson))
+)
+
+export def drainNotificationsJson = fn volatile (s: mut shared srv.LspServer): string -> (
+    def notes = s.drainNotifications()
+    def arr = list of j.JsonVal ()
+    for n in notes do (arr.add(j.JsonStr(n)))
+    j.stringify(j.JsonArr(freeze(arr)))
+)
+
+export def getOpenFileText = fn (s: srv.LspServer, uri: string): string? -> (
+    s.getOpenFileText(uri)
+)
+
+export def getDocumentVersion = fn (s: srv.LspServer, uri: string): int -> (
+    s.getDocumentVersion(uri)
+)
+
+export def getEarlyCutoffHits = fn (s: srv.LspServer): int -> (
+    s.getEarlyCutoffHits()
+)
+
+export def formatSource = fn io (source: string): string? -> (
+    fmtMod.formatSource(source)
+)
+
+export def parseResilientSummary = fn volatile (source: string): string -> (
+    def res = pr.parseResilient(source)
+    string(res.file.exprs.size()) + ":" + string(res.errors.size()) + ":" + string(res.comments.size())
+)

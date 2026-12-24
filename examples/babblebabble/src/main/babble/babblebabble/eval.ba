@@ -4,12 +4,12 @@
 # BIP048 literally/forever, BIP051 bitwise + std/... modules + Wasm-portable intrinsics.
 # Pure portable Babble (WASM_BARE-clean, zero java.* references).
 
-def tok = import("token.ba")
-def ast = import("ast.ba")
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
 def textMod = import("std/text")
-def parser = import("parser.ba")
+def parser = import("babble/syntax/parser.ba")
 def vals = import("values.ba")
-def diag = import("diagnostic.ba")
+def diag = import("babble/syntax/diagnostic.ba")
 def envMod = import("env.ba")
 def scopes = import("scopes.ba")
 def ops = import("operators.ba")

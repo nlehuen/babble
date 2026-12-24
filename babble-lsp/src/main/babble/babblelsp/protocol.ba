@@ -1,0 +1,356 @@
+# LSP 3.17 JSON-RPC 2.0 protocol dispatcher & server capabilities (BIP086-P2).
+# Pure portable Babble (WASM_BARE-clean).
+
+def j = import("json.ba")
+def pos = import("positions.ba")
+def vfsMod = import("vfs.ba")
+def wsMod = import("workspace.ba")
+def diagsMod = import("features/diagnostics.ba")
+def navMod = import("features/nav_hover.ba")
+def compMod = import("features/completion_sig.ba")
+def symMod = import("features/symbols_tokens.ba")
+def fmtMod = import("features/formatter.ba")
+
+export def jsonRpcResponse = fn volatile (idVal: j.JsonVal, result: j.JsonVal): string -> (
+    def m = map of (string, j.JsonVal) ()
+    m.put("jsonrpc", j.JsonStr("2.0"))
+    m.put("id", idVal)
+    m.put("result", result)
+    j.stringify(j.JsonObj(freeze(m)))
+)
+
+export def jsonRpcError = fn volatile (idVal: j.JsonVal, code: int, message: string): string -> (
+    def err = map of (string, j.JsonVal) ()
+    err.put("code", j.JsonInt(long(code)))
+    err.put("message", j.JsonStr(message))
+    def m = map of (string, j.JsonVal) ()
+    m.put("jsonrpc", j.JsonStr("2.0"))
+    m.put("id", idVal)
+    m.put("error", j.JsonObj(freeze(err)))
+    j.stringify(j.JsonObj(freeze(m)))
+)
+
+def buildCapabilities = fn volatile (utf8: bool): j.JsonVal -> (
+    def caps = map of (string, j.JsonVal) ()
+    caps.put("positionEncoding", j.JsonStr(if utf8 then ("utf-8") else ("utf-16")))
+
+    def sync = map of (string, j.JsonVal) ()
+    sync.put("openClose", j.JsonBool(true))
+    sync.put("change", j.JsonInt(2L))
+    sync.put("save", j.JsonBool(true))
+    caps.put("textDocumentSync", j.JsonObj(freeze(sync)))
+
+    caps.put("hoverProvider", j.JsonBool(true))
+    caps.put("definitionProvider", j.JsonBool(true))
+    caps.put("declarationProvider", j.JsonBool(true))
+    caps.put("typeDefinitionProvider", j.JsonBool(true))
+    caps.put("implementationProvider", j.JsonBool(true))
+    caps.put("referencesProvider", j.JsonBool(true))
+    caps.put("documentHighlightProvider", j.JsonBool(true))
+    caps.put("documentSymbolProvider", j.JsonBool(true))
+    caps.put("workspaceSymbolProvider", j.JsonBool(true))
+    caps.put("foldingRangeProvider", j.JsonBool(true))
+    caps.put("selectionRangeProvider", j.JsonBool(true))
+    caps.put("documentFormattingProvider", j.JsonBool(true))
+    caps.put("codeActionProvider", j.JsonBool(true))
+    caps.put("inlayHintProvider", j.JsonBool(true))
+
+    def ren = map of (string, j.JsonVal) ()
+    ren.put("prepareProvider", j.JsonBool(true))
+    caps.put("renameProvider", j.JsonObj(freeze(ren)))
+
+    def compTriggers = list of j.JsonVal (j.JsonStr("."), j.JsonStr("\""), j.JsonStr(":"))
+    def comp = map of (string, j.JsonVal) ()
+    comp.put("triggerCharacters", j.JsonArr(freeze(compTriggers)))
+    caps.put("completionProvider", j.JsonObj(freeze(comp)))
+
+    def sigTriggers = list of j.JsonVal (j.JsonStr("("), j.JsonStr(","))
+    def sig = map of (string, j.JsonVal) ()
+    sig.put("triggerCharacters", j.JsonArr(freeze(sigTriggers)))
+    caps.put("signatureHelpProvider", j.JsonObj(freeze(sig)))
+
+    def tokTypes = list of j.JsonVal ()
+    for tt in symMod.SEMANTIC_TOKEN_TYPES do (tokTypes.add(j.JsonStr(tt)))
+    def tokMods = list of j.JsonVal ()
+    for tm in symMod.SEMANTIC_TOKEN_MODIFIERS do (tokMods.add(j.JsonStr(tm)))
+    def legend = map of (string, j.JsonVal) ()
+    legend.put("tokenTypes", j.JsonArr(freeze(tokTypes)))
+    legend.put("tokenModifiers", j.JsonArr(freeze(tokMods)))
+    def sem = map of (string, j.JsonVal) ()
+    sem.put("legend", j.JsonObj(freeze(legend)))
+    sem.put("full", j.JsonBool(true))
+    caps.put("semanticTokensProvider", j.JsonObj(freeze(sem)))
+
+    def diagProv = map of (string, j.JsonVal) ()
+    diagProv.put("interFileDependencies", j.JsonBool(true))
+    diagProv.put("workspaceDiagnostics", j.JsonBool(false))
+    caps.put("diagnosticProvider", j.JsonObj(freeze(diagProv)))
+
+    j.JsonObj(freeze(caps))
+)
+
+def extractTextDocUri = fn (params: j.JsonVal?): string? -> (
+    def td = j.getField(params, "textDocument")
+    j.getStr(td, "uri")
+)
+
+def extractPosLine = fn (params: j.JsonVal?): int -> (
+    def p = j.getField(params, "position")
+    j.getInt(p, "line") otherwise 0
+)
+
+def extractPosChar = fn (params: j.JsonVal?): int -> (
+    def p = j.getField(params, "position")
+    j.getInt(p, "character") otherwise 0
+)
+
+export def dispatchLsp = fn io (
+    ws: mut wsMod.Workspace,
+    notifications: mut list of string,
+    msgObj: j.JsonVal
+): string? -> (
+    def method = j.getStr(msgObj, "method")
+    def idVal = j.getField(msgObj, "id")
+    def params = j.getField(msgObj, "params")
+    if method == null then (
+        return null
+    )
+    def m = method!
+
+    # --- Lifecycle ---
+    if m == "initialize" then (
+        # Negotiate UTF-16 vs UTF-8 encoding
+        var useUtf8 = false
+        def caps = j.getField(params, "capabilities")
+        def gen = j.getField(caps, "general")
+        def encs = j.getArr(gen, "positionEncodings")
+        if encs != null then (
+            var hasUtf16 = false
+            var hasUtf8 = false
+            for e in encs! do (
+                def es = j.asStr(e)
+                if es == "utf-16" then (hasUtf16 = true)
+                if es == "utf-8" then (hasUtf8 = true)
+            )
+            if hasUtf8 and not hasUtf16 then (useUtf8 = true)
+        )
+        ws.setPositionEncoding(useUtf8)
+        def rootUri = j.getStr(params, "rootUri")
+        if rootUri != null and rootUri!.length() > 0 then (
+            ws.vfs.setWorkspaceRoot(vfsMod.uriToPath(rootUri!))
+        ) else (
+            def rootPath = j.getStr(params, "rootPath")
+            if rootPath != null and rootPath!.length() > 0 then (
+                ws.vfs.setWorkspaceRoot(rootPath!)
+            )
+        )
+        def info = map of (string, j.JsonVal) ()
+        info.put("name", j.JsonStr("babble-lsp"))
+        info.put("version", j.JsonStr("1.0.0"))
+        def res = map of (string, j.JsonVal) ()
+        res.put("capabilities", buildCapabilities(useUtf8))
+        res.put("serverInfo", j.JsonObj(freeze(info)))
+        return if idVal != null then (jsonRpcResponse(idVal!, j.JsonObj(freeze(res)))) else (null)
+    )
+    if m == "initialized" or m == "$/cancelRequest" or m == "$/setTrace" or m == "exit" then (
+        return null
+    )
+    if m == "shutdown" then (
+        return if idVal != null then (jsonRpcResponse(idVal!, j.JNULL)) else (null)
+    )
+
+    # --- Document Sync ---
+    if m == "textDocument/didOpen" then (
+        def td = j.getField(params, "textDocument")
+        def uri = j.getStr(td, "uri")
+        def text = j.getStr(td, "text")
+        def ver = j.getInt(td, "version") otherwise 0
+        if uri != null and text != null then (
+            ws.vfs.openDocument(uri!, ver, text!)
+            def affected = ws.analyzeUri(uri!)
+            for au in affected do (
+                def st = ws.docs.get(au)
+                if st != null then (
+                    notifications.add(diagsMod.publishDiagnosticsNotification(st!, ws.utf8Positions))
+                )
+            )
+        )
+        return null
+    )
+    if m == "textDocument/didChange" then (
+        def td = j.getField(params, "textDocument")
+        def uri = j.getStr(td, "uri")
+        def ver = j.getInt(td, "version") otherwise 0
+        def changes = j.getArr(params, "contentChanges")
+        if uri != null and changes != null then (
+            var curText = ws.vfs.readUri(uri!) otherwise ""
+            for ch in changes! do (
+                def newText = j.getStr(ch, "text") otherwise ""
+                def rObj = j.getField(ch, "range")
+                if rObj != null then (
+                    def sObj = j.getField(rObj, "start")
+                    def eObj = j.getField(rObj, "end")
+                    def sl = j.getInt(sObj, "line") otherwise 0
+                    def sc = j.getInt(sObj, "character") otherwise 0
+                    def el = j.getInt(eObj, "line") otherwise 0
+                    def ec = j.getInt(eObj, "character") otherwise 0
+                    curText = pos.applyIncrementalEdit(curText, sl, sc, el, ec, newText, ws.utf8Positions)
+                ) else (
+                    curText = newText
+                )
+            )
+            ws.vfs.updateDocument(uri!, ver, curText)
+            def affected = ws.analyzeUri(uri!)
+            for au in affected do (
+                def st = ws.docs.get(au)
+                if st != null then (
+                    notifications.add(diagsMod.publishDiagnosticsNotification(st!, ws.utf8Positions))
+                )
+            )
+        )
+        return null
+    )
+    if m == "textDocument/didSave" then (
+        def uri = extractTextDocUri(params)
+        if uri != null then (
+            def savedText = j.getStr(params, "text")
+            if savedText != null then (
+                ws.vfs.updateDocument(uri!, ws.vfs.versionOf(uri!) + 1, savedText!)
+            )
+            def affected = ws.analyzeUri(uri!)
+            for au in affected do (
+                def st = ws.docs.get(au)
+                if st != null then (
+                    notifications.add(diagsMod.publishDiagnosticsNotification(st!, ws.utf8Positions))
+                )
+            )
+        )
+        return null
+    )
+    if m == "textDocument/didClose" then (
+        def uri = extractTextDocUri(params)
+        if uri != null then (
+            ws.vfs.closeDocument(uri!)
+            def emptyParams = map of (string, j.JsonVal) ()
+            emptyParams.put("uri", j.JsonStr(uri!))
+            emptyParams.put("diagnostics", j.JsonArr(list()))
+            def nmsg = map of (string, j.JsonVal) ()
+            nmsg.put("jsonrpc", j.JsonStr("2.0"))
+            nmsg.put("method", j.JsonStr("textDocument/publishDiagnostics"))
+            nmsg.put("params", j.JsonObj(freeze(emptyParams)))
+            notifications.add(j.stringify(j.JsonObj(freeze(nmsg))))
+        )
+        return null
+    )
+
+    if idVal == null then (
+        return null
+    )
+
+    # --- Language Features ---
+    def uri = extractTextDocUri(params)
+    if m == "textDocument/hover" and uri != null then (
+        return jsonRpcResponse(idVal!, navMod.computeHover(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if (m == "textDocument/definition" or m == "textDocument/declaration") and uri != null then (
+        return jsonRpcResponse(idVal!, navMod.computeDefinition(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if m == "textDocument/typeDefinition" and uri != null then (
+        return jsonRpcResponse(idVal!, navMod.computeTypeDefinition(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if m == "textDocument/implementation" and uri != null then (
+        return jsonRpcResponse(idVal!, navMod.computeImplementation(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if m == "textDocument/references" and uri != null then (
+        def ctx = j.getField(params, "context")
+        def inc = j.asBool(j.getField(ctx, "includeDeclaration")) otherwise true
+        return jsonRpcResponse(idVal!, navMod.computeReferences(ws, uri!, extractPosLine(params), extractPosChar(params), inc))
+    )
+    if m == "textDocument/documentHighlight" and uri != null then (
+        return jsonRpcResponse(idVal!, navMod.computeDocumentHighlight(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if m == "textDocument/prepareRename" and uri != null then (
+        return jsonRpcResponse(idVal!, navMod.computePrepareRename(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if m == "textDocument/rename" and uri != null then (
+        def newName = j.getStr(params, "newName") otherwise ""
+        return jsonRpcResponse(idVal!, navMod.computeRename(ws, uri!, extractPosLine(params), extractPosChar(params), newName))
+    )
+    if m == "textDocument/completion" and uri != null then (
+        return jsonRpcResponse(idVal!, compMod.computeCompletion(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if m == "textDocument/signatureHelp" and uri != null then (
+        return jsonRpcResponse(idVal!, compMod.computeSignatureHelp(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if m == "textDocument/documentSymbol" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        def res = if doc != null then (symMod.computeDocumentSymbols(doc!, ws.utf8Positions)) else (j.JsonArr(list()))
+        return jsonRpcResponse(idVal!, res)
+    )
+    if m == "workspace/symbol" then (
+        def q = j.getStr(params, "query") otherwise ""
+        return jsonRpcResponse(idVal!, symMod.computeWorkspaceSymbols(ws, q))
+    )
+    if m == "textDocument/foldingRange" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        def res = if doc != null then (symMod.computeFoldingRanges(doc!)) else (j.JsonArr(list()))
+        return jsonRpcResponse(idVal!, res)
+    )
+    if m == "textDocument/selectionRange" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        def posArr = j.getArr(params, "positions")
+        def plist = list of pos.LspPos ()
+        if posArr != null then (
+            for pv in posArr! do (
+                plist.add(pos.LspPos(j.getInt(pv, "line") otherwise 0, j.getInt(pv, "character") otherwise 0))
+            )
+        )
+        def res = if doc != null then (symMod.computeSelectionRanges(doc!, freeze(plist), ws.utf8Positions)) else (j.JsonArr(list()))
+        return jsonRpcResponse(idVal!, res)
+    )
+    if m == "textDocument/semanticTokens/full" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        def res = if doc != null then (symMod.computeSemanticTokens(doc!, ws.utf8Positions)) else (j.JNULL)
+        return jsonRpcResponse(idVal!, res)
+    )
+    if m == "textDocument/inlayHint" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        def rObj = j.getField(params, "range")
+        def sl = j.getInt(j.getField(rObj, "start"), "line") otherwise 0
+        def el = j.getInt(j.getField(rObj, "end"), "line") otherwise 999999
+        def res = if doc != null then (symMod.computeInlayHints(doc!, sl, el, ws.utf8Positions)) else (j.JsonArr(list()))
+        return jsonRpcResponse(idVal!, res)
+    )
+    if m == "textDocument/codeAction" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        def ctx = j.getField(params, "context")
+        def diags = j.getArr(ctx, "diagnostics")
+        def res = if doc != null then (symMod.computeCodeActions(doc!, j.getField(params, "range"), diags)) else (j.JsonArr(list()))
+        return jsonRpcResponse(idVal!, res)
+    )
+    if m == "textDocument/formatting" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        if doc == null then (return jsonRpcResponse(idVal!, j.JsonArr(list())))
+        def formatted = fmtMod.formatSource(doc!.text)
+        if formatted == null or formatted! == doc!.text then (
+            return jsonRpcResponse(idVal!, j.JsonArr(list()))
+        )
+        def endPos = pos.offsetToLspPos(doc!.lineIndex, doc!.text.length(), ws.utf8Positions)
+        def fullRange = pos.LspRange(pos.LspPos(0, 0), endPos)
+        def edit = map of (string, j.JsonVal) ()
+        edit.put("range", pos.rangeToJson(fullRange))
+        edit.put("newText", j.JsonStr(formatted!))
+        def edits = list of j.JsonVal (j.JsonObj(freeze(edit)))
+        return jsonRpcResponse(idVal!, j.JsonArr(freeze(edits)))
+    )
+    if m == "textDocument/diagnostic" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        def report = map of (string, j.JsonVal) ()
+        report.put("kind", j.JsonStr("full"))
+        def items: shared list of j.JsonVal = if doc != null then (diagsMod.computeDiagnostics(doc, ws.utf8Positions)) else (freeze(list of j.JsonVal ()))
+        report.put("items", j.JsonArr(items))
+        return jsonRpcResponse(idVal!, j.JsonObj(freeze(report)))
+    )
+
+    jsonRpcError(idVal!, -32601, "Method not found: " + m)
+)

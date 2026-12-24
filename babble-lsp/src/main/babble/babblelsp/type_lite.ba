@@ -1,0 +1,461 @@
+# Tier-2 lightweight pure-Babble type formatting and built-in member tables (BIP086-D5, BIP035-P6 foundation).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def ast = import("babble/syntax/ast.ba")
+
+export def BuiltinMember = record (
+    name: string,
+    kind: int,
+    detail: string,
+    doc: string
+)
+
+# LSP CompletionItemKind constants
+export def CK_METHOD: int = 2
+export def CK_FUNCTION: int = 3
+export def CK_CONSTRUCTOR: int = 4
+export def CK_FIELD: int = 5
+export def CK_VARIABLE: int = 6
+export def CK_CLASS: int = 7
+export def CK_INTERFACE: int = 8
+export def CK_MODULE: int = 9
+export def CK_PROPERTY: int = 10
+export def CK_ENUM: int = 13
+export def CK_KEYWORD: int = 14
+export def CK_ENUM_MEMBER: int = 20
+export def CK_STRUCT: int = 22
+
+export def formatNullMod = fn (nm: ast.NullMod): string -> (
+    match nm
+        case ast.NullMod.NULLABLE then ("?")
+        case ast.NullMod.NONNULL then ("!")
+        else ("")
+)
+
+export def formatTypeParams = fn volatile (tps: list of ast.TypeParamAst): string -> (
+    if tps.isEmpty() then (return "")
+    def sb = text.StringBuilder()
+    sb.append(" of ")
+    if tps.size() > 1 then (sb.append("("))
+    var i = 0
+    while i < tps.size() do (
+        if i > 0 then (sb.append(", "))
+        def tp = tps.get(i)
+        sb.append(tp.name)
+        if tp.variadic then (sb.append("..."))
+        if tp.bound != null then (
+            sb.append(": ")
+            sb.append(formatTypeAst(tp.bound!))
+        )
+        i += 1
+    )
+    if tps.size() > 1 then (sb.append(")"))
+    sb.toString()
+)
+
+export def formatEffects = fn (eff: ast.EffectPrefixAst?): string -> (
+    if eff == null then (return "")
+    def sb = text.StringBuilder()
+    for w in eff!.words do (
+        if sb.length() > 0 then (sb.append(" "))
+        sb.append(w)
+    )
+    if not eff!.callingNames.isEmpty() then (
+        if sb.length() > 0 then (sb.append(" "))
+        sb.append("calling ")
+        var i = 0
+        while i < eff!.callingNames.size() do (
+            if i > 0 then (sb.append(", "))
+            sb.append(eff!.callingNames.get(i))
+            i += 1
+        )
+    )
+    sb.toString()
+)
+
+export def formatTypeAst = fn volatile (t: ast.TypeAst): string -> (
+    if t is ast.SimpleTypeAst then (
+        def sb = text.StringBuilder()
+        sb.append(t.name)
+        sb.append(formatNullMod(t.nullMod))
+        if not t.typeArgs.isEmpty() then (
+            sb.append(" of ")
+            if t.typeArgs.size() > 1 then (sb.append("("))
+            var i = 0
+            while i < t.typeArgs.size() do (
+                if i > 0 then (sb.append(", "))
+                sb.append(formatTypeAst(t.typeArgs.get(i)))
+                i += 1
+            )
+            if t.typeArgs.size() > 1 then (sb.append(")"))
+        )
+        return sb.toString()
+    )
+    if t is ast.ParenTypeAst then (
+        return "(" + formatTypeAst(t.inner) + ")" + formatNullMod(t.nullMod)
+    )
+    if t is ast.UnionTypeAst then (
+        def sb = text.StringBuilder()
+        var i = 0
+        while i < t.members.size() do (
+            if i > 0 then (sb.append(" | "))
+            sb.append(formatTypeAst(t.members.get(i)))
+            i += 1
+        )
+        return sb.toString()
+    )
+    if t is ast.IntersectionTypeAst then (
+        def sb = text.StringBuilder()
+        var i = 0
+        while i < t.members.size() do (
+            if i > 0 then (sb.append(" & "))
+            sb.append(formatTypeAst(t.members.get(i)))
+            i += 1
+        )
+        return sb.toString()
+    )
+    if t is ast.FnTypeAst then (
+        def sb = text.StringBuilder()
+        sb.append("fn")
+        def ef = formatEffects(t.effects)
+        if ef.length() > 0 then (sb.append(" "); sb.append(ef))
+        sb.append(" (")
+        var i = 0
+        while i < t.params.size() do (
+            if i > 0 then (sb.append(", "))
+            def p = t.params.get(i)
+            if p.name != null then (sb.append(p.name!); sb.append(": "))
+            sb.append(formatTypeAst(p.paramType))
+            if p.restKind == ast.RestKind.VARIADIC or p.restKind == ast.RestKind.PACK_VARIADIC then (
+                sb.append("...")
+            ) else if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (
+                sb.append("?...")
+            )
+            i += 1
+        )
+        sb.append(")")
+        if t.returnType != null then (
+            sb.append(": ")
+            sb.append(formatTypeAst(t.returnType!))
+        )
+        return sb.toString()
+    )
+    if t is ast.OverloadTypeAst then (
+        return "overload"
+    )
+    if t is ast.NullTypeAst then (
+        return "null"
+    )
+    if t is ast.ErrorType then (
+        return "<error>"
+    )
+    "any"
+)
+
+export def formatFnSignature = fn volatile (
+    name: string,
+    tparams: list of ast.TypeParamAst,
+    f: ast.FnExpr
+): string -> (
+    def sb = text.StringBuilder()
+    sb.append("fn")
+    def ef = formatEffects(f.effects)
+    if ef.length() > 0 then (sb.append(" "); sb.append(ef))
+    if name.length() > 0 then (sb.append(" "); sb.append(name))
+    sb.append(formatTypeParams(tparams))
+    sb.append("(")
+    var i = 0
+    while i < f.params.size() do (
+        if i > 0 then (sb.append(", "))
+        if i == f.kwOnlyStart then (sb.append("..., "))
+        def p = f.params.get(i)
+        if p.isVar then (sb.append("var "))
+        sb.append(p.name)
+        if p.paramType != null then (
+            sb.append(": ")
+            sb.append(formatTypeAst(p.paramType!))
+        )
+        if p.restKind == ast.RestKind.VARIADIC or p.restKind == ast.RestKind.PACK_VARIADIC then (
+            sb.append("...")
+        ) else if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (
+            sb.append("?...")
+        )
+        if p.defaultValue != null then (sb.append(" = ..."))
+        i += 1
+    )
+    sb.append(")")
+    if f.returnType != null then (
+        sb.append(": ")
+        sb.append(formatTypeAst(f.returnType!))
+    )
+    sb.toString()
+)
+
+export def formatClassHeader = fn volatile (
+    name: string,
+    tparams: list of ast.TypeParamAst,
+    c: ast.ClassExpr
+): string -> (
+    def sb = text.StringBuilder()
+    sb.append(if c.isRecord then ("record ") else ("class "))
+    sb.append(name)
+    sb.append(formatTypeParams(tparams))
+    sb.append("(")
+    var i = 0
+    while i < c.params.size() do (
+        if i > 0 then (sb.append(", "))
+        def p = c.params.get(i)
+        if p.isPrivate then (sb.append("private "))
+        if p.hasBinding then (sb.append(if p.isVar then ("var ") else ("def ")))
+        sb.append(p.name)
+        if p.paramType != null then (
+            sb.append(": ")
+            sb.append(formatTypeAst(p.paramType!))
+        )
+        i += 1
+    )
+    sb.append(")")
+    if not c.implementsList.isEmpty() then (
+        sb.append(" implements ")
+        var k = 0
+        while k < c.implementsList.size() do (
+            if k > 0 then (sb.append(", "))
+            sb.append(formatTypeAst(c.implementsList.get(k)))
+            k += 1
+        )
+    )
+    sb.toString()
+)
+
+# Strips outer nullability (`?` / `!`) and generic ` of ...` to recover base type head.
+export def baseTypeName = fn (typeText: string): string -> (
+    var s = typeText.trim()
+    # Strip capability prefixes (const/mut/unique/borrowed/shared)
+    var changed = true
+    while changed do (
+        changed = false
+        for pref in list("const ", "mut ", "unique ", "borrowed ", "shared ") do (
+            if s.startsWith(pref) then (
+                s = s.substring(pref.length(), s.length()).trim()
+                changed = true
+            )
+        )
+    )
+    if s.startsWith("(") and s.endsWith(")") then (
+        s = s.substring(1, s.length() - 1).trim()
+    )
+    def ofIdx = s.indexOf(" of ")
+    if ofIdx > 0 then (
+        s = s.substring(0, ofIdx).trim()
+    )
+    while s.endsWith("?") or s.endsWith("!") do (
+        s = s.substring(0, s.length() - 1)
+    )
+    s
+)
+
+# Extracts first generic argument from `list of T`, `array of T`, `slice of T`, etc.
+export def firstTypeArg = fn (typeText: string): string? -> (
+    def ofIdx = typeText.indexOf(" of ")
+    if ofIdx < 0 then (return null)
+    var arg = typeText.substring(ofIdx + 4, typeText.length()).trim()
+    if arg.startsWith("(") and arg.endsWith(")") then (
+        arg = arg.substring(1, arg.length() - 1).trim()
+        def comma = arg.indexOf(",")
+        if comma > 0 then (
+            arg = arg.substring(0, comma).trim()
+        )
+    )
+    if arg.length() == 0 then (null) else (arg)
+)
+
+# Core built-in member tables for zero-JVM WasmGC & JVM dot-completion and hover.
+export def builtinMembersOf = fn (typeText: string): list of BuiltinMember -> (
+    def head = baseTypeName(typeText)
+    def out = list of BuiltinMember ()
+    match head
+        case "string" then (
+            out.add(BuiltinMember("length", CK_METHOD, "fn (): int", "Number of UTF-16 code units in this string."))
+            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when length() == 0."))
+            out.add(BuiltinMember("charAt", CK_METHOD, "fn (index: int): char", "Returns the char at 0-based index."))
+            out.add(BuiltinMember("substring", CK_METHOD, "fn (start: int, end: int): string", "Returns the slice [start, end)."))
+            out.add(BuiltinMember("indexOf", CK_METHOD, "fn (sub: string, from: int = 0): int", "Returns first index of sub, or -1."))
+            out.add(BuiltinMember("lastIndexOf", CK_METHOD, "fn (sub: string): int", "Returns last index of sub, or -1."))
+            out.add(BuiltinMember("startsWith", CK_METHOD, "fn (prefix: string): bool", "Tests whether this string begins with prefix."))
+            out.add(BuiltinMember("endsWith", CK_METHOD, "fn (suffix: string): bool", "Tests whether this string ends with suffix."))
+            out.add(BuiltinMember("contains", CK_METHOD, "fn (sub: string): bool", "Tests whether sub occurs in this string."))
+            out.add(BuiltinMember("trim", CK_METHOD, "fn (): string", "Removes leading and trailing ASCII whitespace."))
+            out.add(BuiltinMember("toLowerCase", CK_METHOD, "fn (): string", "Converts to lowercase."))
+            out.add(BuiltinMember("toUpperCase", CK_METHOD, "fn (): string", "Converts to uppercase."))
+            out.add(BuiltinMember("replace", CK_METHOD, "fn (old: string, new: string): string", "Replaces all literal occurrences."))
+            out.add(BuiltinMember("split", CK_METHOD, "fn (sep: string): list of string", "Splits on literal separator."))
+            out.add(BuiltinMember("repeat", CK_METHOD, "fn (n: int): string", "Repeats this string n times."))
+            out.add(BuiltinMember("toBytes", CK_METHOD, "fn (): array of byte", "Encodes as UTF-8 bytes."))
+        )
+        case "list" then (
+            def elem = firstTypeArg(typeText) otherwise "T"
+            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Number of elements."))
+            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when size() == 0."))
+            out.add(BuiltinMember("get", CK_METHOD, "fn (index: int): " + elem, "Reads element at index."))
+            out.add(BuiltinMember("at", CK_METHOD, "fn (index: int): " + elem, "Assignable l-value indexing (BIP077)."))
+            out.add(BuiltinMember("set", CK_METHOD, "fn mut (index: int, value: " + elem + "): " + elem, "Replaces element at index."))
+            out.add(BuiltinMember("add", CK_METHOD, "fn mut (value: " + elem + "): bool", "Appends value to the end."))
+            out.add(BuiltinMember("addAll", CK_METHOD, "fn mut (other: Iterable of " + elem + "): bool", "Appends all elements from other."))
+            out.add(BuiltinMember("remove", CK_METHOD, "fn mut (index: int): " + elem, "Removes element at index."))
+            out.add(BuiltinMember("clear", CK_METHOD, "fn mut (): void", "Removes all elements."))
+            out.add(BuiltinMember("contains", CK_METHOD, "fn (value: " + elem + "): bool", "Linear membership test."))
+            out.add(BuiltinMember("indexOf", CK_METHOD, "fn (value: " + elem + "): int", "First index of value, or -1."))
+            out.add(BuiltinMember("slice", CK_METHOD, "fn (from: int, to: int): list of " + elem, "Returns sublist copy [from, to)."))
+            out.add(BuiltinMember("snapshot", CK_METHOD, "fn (): list of " + elem, "Creates an immutable copy."))
+            out.add(BuiltinMember("iterator", CK_METHOD, "fn (): Iterator of " + elem, "Returns an element iterator."))
+        )
+        case "set" or "sortedset" then (
+            def elem = firstTypeArg(typeText) otherwise "T"
+            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Number of elements."))
+            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when empty."))
+            out.add(BuiltinMember("contains", CK_METHOD, "fn (value: " + elem + "): bool", "Tests membership."))
+            out.add(BuiltinMember("add", CK_METHOD, "fn mut (value: " + elem + "): bool", "Inserts value; returns true if added."))
+            out.add(BuiltinMember("remove", CK_METHOD, "fn mut (value: " + elem + "): bool", "Removes value; returns true if present."))
+            out.add(BuiltinMember("clear", CK_METHOD, "fn mut (): void", "Removes all elements."))
+            out.add(BuiltinMember("toList", CK_METHOD, "fn (): list of " + elem, "Copies elements to a list."))
+        )
+        case "map" or "sortedmap" then (
+            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Number of entries."))
+            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when empty."))
+            out.add(BuiltinMember("get", CK_METHOD, "fn (key: K): V?", "Looks up key, returning null if absent."))
+            out.add(BuiltinMember("put", CK_METHOD, "fn mut (key: K, value: V): V?", "Associates key with value."))
+            out.add(BuiltinMember("remove", CK_METHOD, "fn mut (key: K): V?", "Removes key."))
+            out.add(BuiltinMember("containsKey", CK_METHOD, "fn (key: K): bool", "Tests whether key is present."))
+            out.add(BuiltinMember("keys", CK_METHOD, "fn (): list of K", "Snapshot list of keys."))
+            out.add(BuiltinMember("values", CK_METHOD, "fn (): list of V", "Snapshot list of values."))
+            out.add(BuiltinMember("entries", CK_METHOD, "fn (): list of entry of (K, V)", "Snapshot list of key/value entries."))
+            out.add(BuiltinMember("clear", CK_METHOD, "fn mut (): void", "Removes all entries."))
+        )
+        case "array" or "slice" then (
+            def elem = firstTypeArg(typeText) otherwise "T"
+            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Length of this " + head + "."))
+            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when size() == 0."))
+            out.add(BuiltinMember("get", CK_METHOD, "fn (index: int): " + elem, "Reads element at index."))
+            out.add(BuiltinMember("at", CK_METHOD, "fn (index: int): " + elem, "Assignable l-value indexing (BIP077)."))
+            out.add(BuiltinMember("set", CK_METHOD, "fn mut (index: int, value: " + elem + "): void", "Writes element at index."))
+            out.add(BuiltinMember("fill", CK_METHOD, "fn mut (value: " + elem + "): void", "Fills elements with value."))
+            out.add(BuiltinMember("slice", CK_METHOD, "fn (from: int, to: int): borrowed slice of " + elem, "Borrowed 1-D view [from, to) (BIP078)."))
+            out.add(BuiltinMember("copyOf", CK_METHOD, "fn (newLen: int): unique array of " + elem, "Copies into a new array."))
+            out.add(BuiltinMember("copyTo", CK_METHOD, "fn (dst: mut array of " + elem + ", dstOffset: int = 0): void", "Bulk copies into dst."))
+            if head == "slice" then (
+                out.add(BuiltinMember("splitAt", CK_METHOD, "fn (mid: int): tuple of (slice of " + elem + ", slice of " + elem + ")", "Splits view at mid."))
+                out.add(BuiltinMember("chunksMut", CK_METHOD, "fn mut (chunkSize: int): list of mut slice of " + elem, "Disjoint mutable chunks."))
+            )
+            if elem == "byte" then (
+                out.add(BuiltinMember("getIntLE", CK_METHOD, "fn (offset: int): int", "Reads 32-bit little-endian int."))
+                out.add(BuiltinMember("getLongLE", CK_METHOD, "fn (offset: int): long", "Reads 64-bit little-endian long."))
+                out.add(BuiltinMember("getShortLE", CK_METHOD, "fn (offset: int): short", "Reads 16-bit little-endian short."))
+                out.add(BuiltinMember("setIntLE", CK_METHOD, "fn mut (offset: int, value: int): void", "Writes 32-bit little-endian int."))
+            )
+        )
+        case "tensor" then (
+            out.add(BuiltinMember("shape", CK_METHOD, "fn (): tuple", "Runtime shape dimensions."))
+            out.add(BuiltinMember("rank", CK_METHOD, "fn (): int", "Number of axes."))
+            out.add(BuiltinMember("numel", CK_METHOD, "fn (): long", "Total element count."))
+            out.add(BuiltinMember("matmul", CK_METHOD, "fn (rhs: tensor): tensor", "Matrix multiplication."))
+            out.add(BuiltinMember("transpose", CK_METHOD, "fn (a: int, b: int): tensor", "Zero-copy axis swap."))
+            out.add(BuiltinMember("reshape", CK_METHOD, "fn (dims...): tensor", "Reshapes tensor view."))
+            out.add(BuiltinMember("sum", CK_METHOD, "fn (axis: int = -1): tensor", "Sum reduction."))
+            out.add(BuiltinMember("softmax", CK_METHOD, "fn (axis: int = -1): tensor", "Numerically stable softmax."))
+        )
+        case "range" then (
+            def elem = firstTypeArg(typeText) otherwise "int"
+            out.add(BuiltinMember("start", CK_METHOD, "fn (): " + elem, "Start bound."))
+            out.add(BuiltinMember("end", CK_METHOD, "fn (): " + elem, "End bound."))
+            out.add(BuiltinMember("step", CK_METHOD, "fn (s: int): range of " + elem, "Creates a stepped range."))
+            out.add(BuiltinMember("contains", CK_METHOD, "fn (x: " + elem + "): bool", "Tests membership in range."))
+            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when range has no elements."))
+        )
+        case "exception" then (
+            out.add(BuiltinMember("getMessage", CK_METHOD, "fn (): string?", "Returns the exception message."))
+        )
+        else (null)
+    freeze(out)
+)
+
+# Returns the return type of a known built-in member call, if statically known.
+export def builtinMemberReturnType = fn (receiverType: string, memberName: string): string? -> (
+    def head = baseTypeName(receiverType)
+    match head
+        case "string" then (
+            match memberName
+                case "length" or "indexOf" or "lastIndexOf" then ("int")
+                case "isEmpty" or "startsWith" or "endsWith" or "contains" then ("bool")
+                case "charAt" then ("char")
+                case "substring" or "trim" or "toLowerCase" or "toUpperCase" or "replace" or "repeat" then ("string")
+                case "split" then ("list of string")
+                case "toBytes" then ("array of byte")
+                else (null)
+        )
+        case "list" or "array" or "slice" then (
+            def elem = firstTypeArg(receiverType) otherwise "any"
+            match memberName
+                case "size" or "indexOf" then ("int")
+                case "isEmpty" or "contains" or "add" then ("bool")
+                case "get" or "at" or "set" or "remove" then (elem)
+                case "slice" then (if head == "list" then ("list of " + elem) else ("slice of " + elem))
+                case "snapshot" then ("list of " + elem)
+                case "getIntLE" then ("int")
+                case "getLongLE" then ("long")
+                case "getShortLE" then ("short")
+                else (null)
+        )
+        case "set" or "sortedset" then (
+            match memberName
+                case "size" then ("int")
+                case "isEmpty" or "contains" or "add" or "remove" then ("bool")
+                else (null)
+        )
+        case "map" or "sortedmap" then (
+            match memberName
+                case "size" then ("int")
+                case "isEmpty" or "containsKey" then ("bool")
+                else (null)
+        )
+        case "range" then (
+            def elem = firstTypeArg(receiverType) otherwise "int"
+            match memberName
+                case "start" or "end" then (elem)
+                case "contains" or "isEmpty" then ("bool")
+                case "step" then (receiverType)
+                else (null)
+        )
+        else (null)
+)
+
+# Prelude implicits & core built-ins that are always in scope without an import.
+export def isPreludeName = fn (name: string): bool -> (
+    match name
+        case "print" or "println" or "assert" or "import" or "same" or "classof" or
+        "freeze" or "move" or "STDOUT" or "STDERR" or "args" or
+        "byte" or "short" or "int" or "long" or "float16" or "bfloat16" or
+        "float" or "double" or "bool" or "char" or "string" or
+        "list" or "set" or "sortedset" or "map" or "sortedmap" or "entry" or
+        "tuple" or "array" or "slice" or "tensor" or "range" or "exception" or
+        "flagset" or "any" or "void" or "null" or "true" or "false" or
+        "java" or "javax" or "wasm" or "_" or
+        "Closer" or "MemoryBuffer" or "Allocator" or
+        "Iterable" or "Iterator" or "Comparable" or "Comparator" or "Appendable" or
+        "Send" or "Sync" or "affiche" or "afficherc" or "suppose" or "importe" then (true)
+        else (false)
+)
+
+export def ALL_KEYWORDS: list of string = list(
+    "def", "var", "export", "private", "static", "fn", "overload", "of",
+    "class", "record", "interface", "enum", "init", "implements", "extends", "type", "axiom",
+    "if", "then", "else", "otherwise", "match", "case", "while", "for", "in", "do",
+    "try", "catch", "finally", "throw", "return", "break", "continue", "recurse",
+    "parallel", "forever", "literally", "and", "or", "not", "is", "as",
+    "this", "super", "null", "true", "false",
+    "const", "mut", "unique", "borrowed", "shared",
+    "pure", "volatile", "io", "nothrow", "threadsafe", "calling",
+    "byte", "short", "int", "long", "float16", "bfloat16", "float", "double",
+    "bool", "char", "string", "void", "any",
+    "list", "set", "sortedset", "map", "sortedmap", "entry", "tuple", "array", "slice", "tensor", "range", "exception"
+)

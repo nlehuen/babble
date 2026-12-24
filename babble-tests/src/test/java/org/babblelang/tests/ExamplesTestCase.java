@@ -39,6 +39,9 @@ public class ExamplesTestCase {
         final ModuleSource source;
 
         SharedRoot(Path root) throws IOException {
+            engine.put(
+                    BabbleScriptEngine.MODULE_PATH,
+                    List.of(RepoPaths.resolve("babble-lsp/src/main/babble")));
             this.source =
                     engine.getEffectiveModuleSource(
                             FileModuleSource.rooted(root), CompilationTarget.JVM);

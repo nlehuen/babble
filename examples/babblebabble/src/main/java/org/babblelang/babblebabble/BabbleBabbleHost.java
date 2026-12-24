@@ -310,11 +310,11 @@ public final class BabbleBabbleHost {
                     (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
             hostEngine.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.COMPILE);
             hostEngine.put("babble.opt", optLevel);
-            hostEngine.put(
-                    BabbleScriptEngine.MODULE_SOURCE,
-                    new ClassPathModuleSource(
-                            BabbleBabbleHost.class.getClassLoader(), "babblebabble"));
-            Object mod = hostEngine.eval("import(\"jvm_bridge.ba\")");
+            ClassPathModuleSource cpSource =
+                    new ClassPathModuleSource(BabbleBabbleHost.class.getClassLoader(), "");
+            hostEngine.put(BabbleScriptEngine.MODULE_SOURCE, cpSource);
+            hostEngine.put(BabbleScriptEngine.MODULE_PATH, List.of(cpSource));
+            Object mod = hostEngine.eval("import(\"babblebabble/jvm_bridge.ba\")");
             return wrapBridgeModule(mod);
         } catch (ScriptException e) {
             throw new IllegalStateException("Failed to compile babblebabble host bridge", e);

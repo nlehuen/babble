@@ -36,11 +36,13 @@
       </select>
       <button id="runBtn" disabled>Run (Ctrl+Enter)</button>
       <button id="stopBtn" class="stop-btn" disabled>Stop</button>
+      <button id="formatBtn" type="button" class="secondary-btn" disabled>Format</button>
       <button id="wadBtn" type="button" hidden>Load .WAD...</button>
       <input id="wadFile" type="file" accept=".wad,.WAD" hidden />
       <span id="status">Loading babblebabble.wasm...</span>
     </div>
 
+    <div id="cm-host" hidden></div>
     <textarea id="editor" spellcheck="false"></textarea>
     <div id="output" class="output"></div>
     <canvas id="canvas" width="320" height="180" tabindex="0" hidden></canvas>

@@ -2,11 +2,11 @@
 # Single entry point used by JVM host adapter, CLI, Wasm 3.0 playground, and meta-circular self-hosting.
 # Pure portable Babble (WASM_BARE-clean, zero java.* references).
 
-def parser = import("parser.ba")
+def parser = import("babble/syntax/parser.ba")
 def vals = import("values.ba")
 def ops = import("operators.ba")
 def sessMod = import("session.ba")
-def diag = import("diagnostic.ba")
+def diag = import("babble/syntax/diagnostic.ba")
 
 export def EvalResult = sessMod.EvalResult
 export def Diagnostic = diag.Diagnostic

@@ -17,6 +17,7 @@ public final class RepoPaths {
                     "babble-backend-wasm",
                     "babble-cli",
                     "babble-crib",
+                    "babble-lsp",
                     "babble-maven-plugin");
 
     private static final Path ROOT = findRoot();

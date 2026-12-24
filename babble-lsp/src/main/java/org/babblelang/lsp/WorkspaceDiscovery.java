@@ -1,0 +1,218 @@
+package org.babblelang.lsp;
+
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/**
+ * Build-independent instant workspace & Java classpath discovery ({@code BIP086-D7}).
+ *
+ * <p>Never blocks editor startup on {@code mvn}. Statically inspects standard Babble/Maven layouts
+ * ({@code src/main/babble}, {@code src/test/babble}, {@code pom.xml} {@code <sourceDirectory>} /
+ * {@code <searchPaths>}, {@code target/classes}, {@code target/lib/*.jar}) and combines them with
+ * explicit CLI {@code -I} / {@code --classpath} entries. An explicit {@link
+ * #reloadMavenClasspath(Path)} hook supports opt-in background Maven classpath resolution.
+ */
+public final class WorkspaceDiscovery {
+    private static final Pattern SOURCE_DIR_TAG =
+            Pattern.compile("<sourceDirectory>\\s*([^<]+?)\\s*</sourceDirectory>");
+    private static final Pattern SEARCH_PATH_TAG =
+            Pattern.compile("<searchPath>\\s*([^<]+?)\\s*</searchPath>");
+
+    public record WorkspaceLayout(Path root, List<Path> searchRoots, List<Path> classpathEntries) {}
+
+    private WorkspaceDiscovery() {}
+
+    /** Performs instant, build-independent discovery rooted at {@code root}. */
+    public static WorkspaceLayout discover(
+            Path root, List<Path> extraSearchPaths, List<Path> extraClasspath) {
+        Path normRoot = (root != null ? root : Path.of(".")).toAbsolutePath().normalize();
+        Set<Path> search = new LinkedHashSet<>();
+        Set<Path> cp = new LinkedHashSet<>();
+
+        if (extraSearchPaths != null) {
+            for (Path p : extraSearchPaths) {
+                if (p != null) {
+                    search.add(p.toAbsolutePath().normalize());
+                }
+            }
+        }
+        if (extraClasspath != null) {
+            for (Path p : extraClasspath) {
+                if (p != null && Files.exists(p)) {
+                    cp.add(p.toAbsolutePath().normalize());
+                }
+            }
+        }
+
+        // Standard Babble / Maven source roots
+        addIfDir(search, normRoot.resolve("src/main/babble"));
+        addIfDir(search, normRoot.resolve("src/test/babble"));
+        addIfDir(search, normRoot);
+
+        // Parse pom.xml statically (no mvn subprocess)
+        Path pom = normRoot.resolve("pom.xml");
+        if (Files.isRegularFile(pom)) {
+            parsePomStatic(normRoot, pom, search);
+        }
+
+        // Already-built target classes and copied dependency libs
+        addIfDir(cp, normRoot.resolve("target/classes"));
+        addIfDir(cp, normRoot.resolve("target/test-classes"));
+        Path targetLib = normRoot.resolve("target/lib");
+        if (Files.isDirectory(targetLib)) {
+            try (Stream<Path> s = Files.list(targetLib)) {
+                s.filter(p -> p.toString().endsWith(".jar")).sorted().forEach(cp::add);
+            } catch (IOException ignored) {
+                // Best-effort discovery
+            }
+        }
+
+        return new WorkspaceLayout(normRoot, List.copyOf(search), List.copyOf(cp));
+    }
+
+    /** Creates an isolated {@link URLClassLoader} over discovered classpath entries. */
+    public static ClassLoader buildClassLoader(List<Path> classpathEntries, ClassLoader parent) {
+        if (classpathEntries == null || classpathEntries.isEmpty()) {
+            return parent;
+        }
+        List<URL> urls = new ArrayList<>();
+        for (Path entry : classpathEntries) {
+            try {
+                if (Files.exists(entry)) {
+                    urls.add(entry.toUri().toURL());
+                }
+            } catch (IOException ignored) {
+                // Skip invalid entry
+            }
+        }
+        if (urls.isEmpty()) {
+            return parent;
+        }
+        return new URLClassLoader(urls.toArray(URL[]::new), parent);
+    }
+
+    /** Lists all {@code .ba} files under {@code root}, skipping build/VCS output directories. */
+    public static List<Path> listBabbleFiles(Path root) {
+        if (root == null || !Files.isDirectory(root)) {
+            return List.of();
+        }
+        List<Path> out = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(root, 12)) {
+            walk.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".ba"))
+                    .filter(p -> !isIgnoredPath(root, p))
+                    .sorted()
+                    .limit(2000)
+                    .forEach(out::add);
+        } catch (IOException ignored) {
+            // Best-effort walk
+        }
+        return out;
+    }
+
+    /**
+     * Opt-in background Maven classpath resolver ({@code mvn dependency:build-classpath}), invoked
+     * only on explicit user command ({@code babble/reloadClasspath}).
+     */
+    public static List<Path> reloadMavenClasspath(Path root) {
+        if (root == null || !Files.isRegularFile(root.resolve("pom.xml"))) {
+            return List.of();
+        }
+        try {
+            Path tmpOut = Files.createTempFile("babble-lsp-cp-", ".txt");
+            try {
+                Process proc =
+                        new ProcessBuilder(
+                                        "mvn",
+                                        "-q",
+                                        "dependency:build-classpath",
+                                        "-Dmdep.outputFile=" + tmpOut.toAbsolutePath())
+                                .directory(root.toFile())
+                                .redirectErrorStream(true)
+                                .start();
+                int exit = proc.waitFor();
+                if (exit != 0) {
+                    return List.of();
+                }
+                String raw = Files.readString(tmpOut, StandardCharsets.UTF_8).trim();
+                if (raw.isEmpty()) {
+                    return List.of();
+                }
+                List<Path> entries = new ArrayList<>();
+                for (String part : raw.split(Pattern.quote(java.io.File.pathSeparator))) {
+                    if (!part.isBlank()) {
+                        Path p = Path.of(part.trim());
+                        if (Files.exists(p)) {
+                            entries.add(p.toAbsolutePath().normalize());
+                        }
+                    }
+                }
+                return List.copyOf(entries);
+            } finally {
+                Files.deleteIfExists(tmpOut);
+            }
+        } catch (IOException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return List.of();
+        }
+    }
+
+    private static void parsePomStatic(Path root, Path pom, Set<Path> search) {
+        try {
+            String xml = Files.readString(pom, StandardCharsets.UTF_8);
+            extractPaths(root, xml, SOURCE_DIR_TAG, search);
+            extractPaths(root, xml, SEARCH_PATH_TAG, search);
+        } catch (IOException ignored) {
+            // Best-effort static POM inspection
+        }
+    }
+
+    private static void extractPaths(Path root, String xml, Pattern pat, Set<Path> out) {
+        Matcher m = pat.matcher(xml);
+        while (m.find()) {
+            String raw = m.group(1).replace("${project.basedir}", root.toString()).trim();
+            if (raw.contains("${")) {
+                continue;
+            }
+            Path p = Path.of(raw);
+            if (!p.isAbsolute()) {
+                p = root.resolve(p);
+            }
+            addIfDir(out, p.toAbsolutePath().normalize());
+        }
+    }
+
+    private static void addIfDir(Set<Path> out, Path dir) {
+        if (Files.isDirectory(dir)) {
+            out.add(dir.toAbsolutePath().normalize());
+        }
+    }
+
+    private static boolean isIgnoredPath(Path root, Path file) {
+        Path rel = root.relativize(file);
+        for (Path seg : rel) {
+            String s = seg.toString();
+            if (s.equals("target")
+                    || s.equals(".git")
+                    || s.equals("node_modules")
+                    || s.equals(".m2")
+                    || s.equals("dist")) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

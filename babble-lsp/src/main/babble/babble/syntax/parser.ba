@@ -2,11 +2,13 @@
 # Implements BIP051-D21 expression/nonOrExpr split, BIP051-D13 contextual io, and BIP048 literally/forever.
 # Pure portable Babble (WASM_BARE-clean).
 
-def tok = import("token.ba")
-def strs = import("strings.ba")
-def lexMod = import("lexer.ba")
-def ast = import("ast.ba")
-def pt = import("parser_types.ba")
+def tok = import("babble/syntax/token.ba")
+def strs = import("babble/syntax/strings.ba")
+def lexMod = import("babble/syntax/lexer.ba")
+def ast = import("babble/syntax/ast.ba")
+def pt = import("babble/syntax/parser_types.ba")
+def pb = import("babble/syntax/parser_bounds.ba")
+def ph = import("babble/syntax/parser_helpers.ba")
 
 def Span = tok.Span
 def Cursor = pt.Cursor
@@ -22,35 +24,48 @@ def FnParamsResult = record (params: list of ast.ParamAst, kwOnlyStart: int, end
 def ClassParamsResult = record (params: list of ast.ClassParamAst, kwOnlyStart: int, endSpan: Span)
 def CallParamsSpan = record (args: list of ast.CallArgAst, endSpan: Span)
 
-def canStartExpression = fn (k: tok.TokenKind): bool -> (
-    match k
-        case tok.TokenKind.TK_IF or tok.TokenKind.TK_MATCH or tok.TokenKind.TK_EXPORT or tok.TokenKind.TK_PRIVATE or
-        tok.TokenKind.TK_DEF or tok.TokenKind.TK_VAR or tok.TokenKind.TK_INIT or tok.TokenKind.TK_AXIOM or
-        tok.TokenKind.TK_TYPE or tok.TokenKind.TK_WHILE or tok.TokenKind.TK_FOR or tok.TokenKind.TK_FOREVER or
-        tok.TokenKind.TK_LITERALLY or tok.TokenKind.TK_PARALLEL or tok.TokenKind.TK_TRY or tok.TokenKind.TK_CLASS or tok.TokenKind.TK_RECORD or tok.TokenKind.TK_ENUM or
-        tok.TokenKind.TK_INTERFACE or tok.TokenKind.TK_FN or tok.TokenKind.TK_OVERLOAD or
-        tok.TokenKind.TK_THIS or tok.TokenKind.TK_SUPER or tok.TokenKind.TK_ID or tok.TokenKind.TK_IO or
-        tok.TokenKind.TK_EXCEPTION or tok.TokenKind.TK_LPAREN or tok.TokenKind.TK_MINUS or tok.TokenKind.TK_TILDE or
-        tok.TokenKind.TK_NOT or tok.TokenKind.TK_NULL or tok.TokenKind.TK_BOOLEAN or tok.TokenKind.TK_RECURSE or
-        tok.TokenKind.TK_LONG or tok.TokenKind.TK_INT or tok.TokenKind.TK_FLOAT16 or tok.TokenKind.TK_BFLOAT16 or tok.TokenKind.TK_FLOAT or tok.TokenKind.TK_DOUBLE or
-        tok.TokenKind.TK_CHAR or tok.TokenKind.TK_STRING or tok.TokenKind.TK_RAW_STRING or
-        tok.TokenKind.TK_MULTILINE_STRING or tok.TokenKind.TK_RAW_MULTILINE_STRING or
-        tok.TokenKind.TK_RETURN or tok.TokenKind.TK_BREAK or tok.TokenKind.TK_CONTINUE or tok.TokenKind.TK_THROW then (true)
-        else (tok.isCoreCollectionKeyword(k) or tok.isCoreScalarKeyword(k))
-)
-
-def parseFileAst = fn volatile (c: mut Cursor): ast.FileAst -> (
+export def parseFileAst = fn volatile (c: mut Cursor): ast.FileAst -> (
     c.skipSeps()
     def exprs = list of ast.Expr ()
-    exprs.add(parseExpr(c))
-    while c.isSep(c.curKind()) do (
-        c.skipSeps()
+    if not c.resilient then (
+        exprs.add(parseExpr(c))
+        while c.isSep(c.curKind()) do (
+            c.skipSeps()
+            if c.curKind() == tok.TokenKind.TK_EOF then (
+                break
+            )
+            exprs.add(parseExpr(c))
+        )
+        c.expect(tok.TokenKind.TK_EOF)
+        return ast.FileAst(freeze(exprs), c.source)
+    )
+    while c.curKind() != tok.TokenKind.TK_EOF do (
+        def before = c.pos
+        def startTok = c.cur()
+        try (
+            exprs.add(parseExpr(c))
+        ) catch e: ParseBail (
+            c.recordError(e.error)
+            c.syncAfterError(before, false)
+            exprs.add(ast.ErrorExpr(e.error.message, e.error.code, null, pt.spanFrom(startTok.span(), c.cur().span())))
+        )
         if c.curKind() == tok.TokenKind.TK_EOF then (
             break
         )
-        exprs.add(parseExpr(c))
+        if c.isSep(c.curKind()) then (
+            c.skipSeps()
+        ) else if c.pos == before then (
+            c.recordError(ParseError("Syntax error: unexpected '" + c.cur().text + "'", c.cur().line, c.cur().col + 1, false, false, "E0010", c.cur().span().endLine, c.cur().span().endCol))
+            def stray = c.advance()
+            exprs.add(ast.ErrorExpr("unexpected token", "E0010", null, stray.span()))
+            c.skipSeps()
+        ) else (
+            def t = c.cur()
+            c.recordError(ParseError("Syntax error: unexpected '" + t.text + "'", t.line, t.col + 1, false, false, "E0010", t.span().endLine, t.span().endCol))
+            c.syncAfterError(c.pos, false)
+            c.skipSeps()
+        )
     )
-    c.expect(tok.TokenKind.TK_EOF)
     ast.FileAst(freeze(exprs), c.source)
 )
 
@@ -58,17 +73,43 @@ def parseBlock = fn volatile (c: mut Cursor): ast.BlockExpr -> (
     def openTok = c.expect(tok.TokenKind.TK_LPAREN)
     c.skipSeps()
     def exprs = list of ast.Expr ()
-    if c.curKind() != tok.TokenKind.TK_RPAREN then (
-        exprs.add(parseExpr(c))
-        while c.isSep(c.curKind()) do (
-            c.skipSeps()
-            if c.curKind() == tok.TokenKind.TK_RPAREN then (
-                break
-            )
+    if not c.resilient then (
+        if c.curKind() != tok.TokenKind.TK_RPAREN then (
             exprs.add(parseExpr(c))
+            while c.isSep(c.curKind()) do (
+                c.skipSeps()
+                if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                    break
+                )
+                exprs.add(parseExpr(c))
+            )
+        )
+        def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
+        return ast.BlockExpr(freeze(exprs), pt.spanFrom(openTok.span(), closeTok.span()))
+    )
+    while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF do (
+        def before = c.pos
+        def startTok = c.cur()
+        try (
+            exprs.add(parseExpr(c))
+        ) catch e: ParseBail (
+            c.recordError(e.error)
+            c.syncAfterError(before, true)
+            exprs.add(ast.ErrorExpr(e.error.message, e.error.code, null, pt.spanFrom(startTok.span(), c.cur().span())))
+        )
+        if c.curKind() == tok.TokenKind.TK_RPAREN or c.curKind() == tok.TokenKind.TK_EOF then (
+            break
+        )
+        if c.isSep(c.curKind()) then (
+            c.skipSeps()
+        ) else (
+            def t = c.cur()
+            c.recordError(ParseError("Syntax error: unexpected '" + t.text + "'", t.line, t.col + 1, false, false, "E0010", t.span().endLine, t.span().endCol))
+            c.syncAfterError(before, true)
+            c.skipSeps()
         )
     )
-    def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
+    def closeTok = c.expectRparenResilient(openTok.span())
     ast.BlockExpr(freeze(exprs), pt.spanFrom(openTok.span(), closeTok.span()))
 )
 
@@ -241,23 +282,42 @@ def parseClassParam = fn volatile (c: mut Cursor): ast.ClassParamAst -> (
 )
 
 def parseCallParameters = fn volatile (c: mut Cursor): CallParamsSpan -> (
-    c.expect(tok.TokenKind.TK_LPAREN)
+    def openTok = c.expect(tok.TokenKind.TK_LPAREN)
     c.skipNls()
     def args = list of ast.CallArgAst ()
-    if c.curKind() != tok.TokenKind.TK_RPAREN then (
-        args.add(parseCallParam(c))
-        c.skipNls()
-        while c.curKind() == tok.TokenKind.TK_COMMA do (
-            c.advance()
-            c.skipNls()
-            if c.curKind() == tok.TokenKind.TK_RPAREN then (
-                break
-            )
+    if c.curKind() != tok.TokenKind.TK_RPAREN and (not c.resilient or c.curKind() != tok.TokenKind.TK_EOF) then (
+        if not c.resilient then (
             args.add(parseCallParam(c))
             c.skipNls()
+            while c.curKind() == tok.TokenKind.TK_COMMA do (
+                c.advance()
+                c.skipNls()
+                if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                    break
+                )
+                args.add(parseCallParam(c))
+                c.skipNls()
+            )
+        ) else (
+            while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF do (
+                def before = c.pos
+                try (
+                    args.add(parseCallParam(c))
+                ) catch e: ParseBail (
+                    c.recordError(e.error)
+                    c.syncAfterError(before, true)
+                )
+                c.skipNls()
+                if c.curKind() == tok.TokenKind.TK_COMMA then (
+                    c.advance()
+                    c.skipNls()
+                ) else (
+                    break
+                )
+            )
         )
     )
-    def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
+    def closeTok = if c.resilient then (c.expectRparenResilient(openTok.span())) else (c.expect(tok.TokenKind.TK_RPAREN))
     CallParamsSpan(freeze(args), closeTok.span())
 )
 
@@ -494,88 +554,9 @@ def parseElseClause = fn volatile (c: mut Cursor): ast.ElseClauseAst -> (
     ast.ElseClauseAst(bindingName, body, pt.spanFrom(startSpan, body.span))
 )
 
-def parseDefDestrPat = fn volatile (c: mut Cursor): shared ast.DefDestrPat -> (
-    def startSpan = c.cur().span()
-    if c.curKind() == tok.TokenKind.TK_LPAREN then (
-        c.advance()
-        c.skipNls()
-        def elems = list of ast.DefDestrPat ()
-        while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF do (
-            def elem = if c.curKind() == tok.TokenKind.TK_LPAREN or (tok.isIdent(c.curKind()) and (c.peek(1).kind == tok.TokenKind.TK_LPAREN or c.peek(1).kind == tok.TokenKind.TK_DOT)) then (
-                parseDefDestrPat(c)
-            ) else (
-                def nm = c.expectIdent()
-                var ta: shared ast.TypeAst? = null
-                var eSpan = nm.span()
-                if c.curKind() == tok.TokenKind.TK_COLON then (
-                    c.advance()
-                    def ann = pt.parseType(c)
-                    ta = ann
-                    eSpan = ann.span
-                )
-                ast.DefDestrBind(nm.text, ta, pt.spanFrom(nm.span(), eSpan))
-            )
-            elems.add(elem)
-            c.skipNls()
-            if c.curKind() == tok.TokenKind.TK_COMMA then (
-                c.advance()
-                c.skipNls()
-            ) else (
-                break
-            )
-        )
-        def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
-        return ast.DefDestrTuple(freeze(elems), pt.spanFrom(startSpan, closeTok.span()))
-    )
-    # Record destructure: ident ('.' memberName)* '(' args... ')'
-    c.expectIdent()
-    while c.curKind() == tok.TokenKind.TK_DOT do (
-        c.advance()
-        if tok.isMemberName(c.curKind()) then (c.advance()) else (c.failAt(c.cur()))
-    )
-    c.expect(tok.TokenKind.TK_LPAREN)
-    c.skipNls()
-    def fnames = list of string? ()
-    def elems = list of ast.DefDestrPat ()
-    while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF do (
-        if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
-            c.advance()
-            c.skipNls()
-            if c.curKind() == tok.TokenKind.TK_COMMA then (
-                c.advance()
-                c.skipNls()
-            )
-            break
-        )
-        var fname: string? = null
-        if tok.isMemberName(c.curKind()) and c.peek(1).kind == tok.TokenKind.TK_COLON then (
-            fname = c.advance().text
-            c.advance()
-            c.skipNls()
-        )
-        def elem = if c.curKind() == tok.TokenKind.TK_LPAREN or (tok.isIdent(c.curKind()) and (c.peek(1).kind == tok.TokenKind.TK_LPAREN or c.peek(1).kind == tok.TokenKind.TK_DOT)) then (
-            parseDefDestrPat(c)
-        ) else (
-            def nm = c.expectIdent()
-            ast.DefDestrBind(nm.text, null, nm.span())
-        )
-        fnames.add(fname)
-        elems.add(elem)
-        c.skipNls()
-        if c.curKind() == tok.TokenKind.TK_COMMA then (
-            c.advance()
-            c.skipNls()
-        ) else (
-            break
-        )
-    )
-    def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
-    ast.DefDestrRecord(freeze(fnames), freeze(elems), pt.spanFrom(startSpan, closeTok.span()))
-)
-
 def parseDefDestrExpr = fn volatile (c: mut Cursor, startSpan: Span): ast.DefDestrExpr -> (
     c.expect(tok.TokenKind.TK_DEF)
-    def pat = parseDefDestrPat(c)
+    def pat = ph.parseDefDestrPat(c)
     c.expect(tok.TokenKind.TK_ASSIGN)
     c.skipNls()
     def v = parseExpr(c)
@@ -607,20 +588,44 @@ def parseDefExpr = fn volatile (c: mut Cursor, vis: ast.Visibility, startSpan: S
     try (
         var typeAnn: shared ast.TypeAst? = null
         if c.curKind() == tok.TokenKind.TK_COLON then (
-            c.advance()
-            def ta = pt.parseType(c)
-            typeAnn = ta
-            endSpan = ta.span
+            def colTok = c.advance()
+            if not c.resilient then (
+                def ta = pt.parseType(c)
+                typeAnn = ta
+                endSpan = ta.span
+            ) else (
+                try (
+                    def ta = pt.parseType(c)
+                    typeAnn = ta
+                    endSpan = ta.span
+                ) catch e: ParseBail (
+                    c.recordError(e.error)
+                    typeAnn = ast.ErrorType(e.error.message, e.error.code, colTok.span())
+                    endSpan = colTok.span()
+                )
+            )
         )
         var value: shared ast.Expr? = null
         if c.curKind() == tok.TokenKind.TK_ASSIGN then (
-            c.advance()
+            def eqTok = c.advance()
             c.skipNls()
-            def v = parseExpr(c)
-            value = v
-            endSpan = v.span
+            if not c.resilient then (
+                def v = parseExpr(c)
+                value = v
+                endSpan = v.span
+            ) else (
+                try (
+                    def v = parseExpr(c)
+                    value = v
+                    endSpan = v.span
+                ) catch e: ParseBail (
+                    c.recordError(e.error)
+                    value = ast.ErrorExpr(e.error.message, e.error.code, null, eqTok.span())
+                    endSpan = eqTok.span()
+                )
+            )
         )
-        ast.DefExpr(vis, isVar, nameTok.text, tparams, typeAnn, value, pt.spanFrom(startSpan, endSpan))
+        ast.DefExpr(vis, isVar, nameTok.text, tparams, typeAnn, value, pt.spanFrom(startSpan, endSpan), -1, nameTok.span())
     ) finally (
         c.popVariadicParams(pushed)
     )
@@ -947,7 +952,7 @@ def parsePrefix = fn volatile (c: mut Cursor, allowExprLevel: bool): shared ast.
             case tok.TokenKind.TK_AXIOM then (return pt.parseAxiomExpr(c, false, t.span()))
             case tok.TokenKind.TK_BREAK then (
                 c.advance()
-                if canStartExpression(c.curKind()) then (
+                if pb.canStartExpression(c.curKind()) then (
                     def val = parseExpr(c)
                     return ast.BreakExpr(val, pt.spanFrom(t.span(), val.span))
                 )
@@ -982,7 +987,7 @@ def parsePrefix = fn volatile (c: mut Cursor, allowExprLevel: bool): shared ast.
             )
             case tok.TokenKind.TK_RETURN then (
                 c.advance()
-                if canStartExpression(c.curKind()) then (
+                if pb.canStartExpression(c.curKind()) then (
                     def val = parseExpr(c)
                     return ast.ReturnExpr(val, pt.spanFrom(t.span(), val.span))
                 )
@@ -1006,62 +1011,6 @@ def parsePrefix = fn volatile (c: mut Cursor, allowExprLevel: bool): shared ast.
     parseNonOrPrefix(c)
 )
 
-def infixPrec = fn (c: Cursor): int -> (
-    def k = c.curKind()
-    if k == tok.TokenKind.TK_NL then (
-        def after = c.peekAfterNls().kind
-        if after == tok.TokenKind.TK_DOT or after == tok.TokenKind.TK_SAFE_DOT then (
-            return 19
-        )
-        if after == tok.TokenKind.TK_OTHERWISE then (
-            return 10
-        )
-        return -1
-    )
-    match k
-        case tok.TokenKind.TK_DOT or tok.TokenKind.TK_SAFE_DOT or tok.TokenKind.TK_BANG or tok.TokenKind.TK_OF or tok.TokenKind.TK_LPAREN then (19)
-        case tok.TokenKind.TK_AS then (17)
-        case tok.TokenKind.TK_MUL or tok.TokenKind.TK_DIV or tok.TokenKind.TK_FLOOR_DIV or tok.TokenKind.TK_REM then (16)
-        case tok.TokenKind.TK_PLUS or tok.TokenKind.TK_MINUS then (15)
-        case tok.TokenKind.TK_SHL or tok.TokenKind.TK_SHR or tok.TokenKind.TK_USHR then (14)
-        case tok.TokenKind.TK_AMP then (13)
-        case tok.TokenKind.TK_CARET then (12)
-        case tok.TokenKind.TK_PIPE then (11)
-        case tok.TokenKind.TK_OTHERWISE then (10)
-        case tok.TokenKind.TK_RANGE or tok.TokenKind.TK_RANGE_EXCL then (9)
-        case tok.TokenKind.TK_IS or tok.TokenKind.TK_IN or
-        tok.TokenKind.TK_LT or tok.TokenKind.TK_LTE or tok.TokenKind.TK_EQ or
-        tok.TokenKind.TK_NEQ or tok.TokenKind.TK_GTE or tok.TokenKind.TK_GT then (8)
-        case tok.TokenKind.TK_NOT then (if c.peek(1).kind == tok.TokenKind.TK_IN then (8) else (-1))
-        case tok.TokenKind.TK_AND then (6)
-        case tok.TokenKind.TK_OR then (3)
-        case tok.TokenKind.TK_ASSIGN or tok.TokenKind.TK_PLUS_ASSIGN or tok.TokenKind.TK_MINUS_ASSIGN or
-        tok.TokenKind.TK_MUL_ASSIGN or tok.TokenKind.TK_DIV_ASSIGN or tok.TokenKind.TK_FLOOR_DIV_ASSIGN or
-        tok.TokenKind.TK_REM_ASSIGN or tok.TokenKind.TK_AMP_ASSIGN or tok.TokenKind.TK_PIPE_ASSIGN or
-        tok.TokenKind.TK_CARET_ASSIGN or tok.TokenKind.TK_SHL_ASSIGN or tok.TokenKind.TK_SHR_ASSIGN or
-        tok.TokenKind.TK_USHR_ASSIGN then (2)
-        else (-1)
-)
-
-def failNonAssoc = fn (c: Cursor, kindLabel: string, firstOp: string, nextOp: string, helpText: string): void -> (
-    def t = c.cur()
-    def sp = t.span()
-    throw ParseBail(ParseError(
-        kindLabel + " operator '" + nextOp + "' cannot be chained with '" + firstOp + "'",
-        t.line,
-        t.col + 1,
-        false,
-        false,
-        "E0006",
-        sp.endLine,
-        sp.endCol,
-        "non-associative '" + nextOp + "' after '" + firstOp + "'",
-        null,
-        "",
-        list(helpText)
-    ))
-)
-
 def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool): shared ast.Expr -> (
     var left = parsePrefix(c, allowExprLevel)
     # Declaration and control-jump forms at expression level are complete unless
@@ -1070,7 +1019,7 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
         ast.TypeAliasExpr | ast.ReturnExpr | ast.BreakExpr |
         ast.ContinueExpr | ast.ThrowExpr
     while true do (
-        def prec = infixPrec(c)
+        def prec = ph.infixPrec(c)
         if prec < minPrec or prec < 0 then (
             break
         )
@@ -1084,9 +1033,15 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
             def k = c.curKind()
             if k == tok.TokenKind.TK_DOT or k == tok.TokenKind.TK_SAFE_DOT then (
                 def safe = k == tok.TokenKind.TK_SAFE_DOT
-                c.advance()
-                def memberTok = c.expectMemberName()
-                left = ast.MemberExpr(left, memberTok.text, safe, pt.spanFrom(left.span, memberTok.span()))
+                def dotTok = c.advance()
+                if c.resilient and not tok.isMemberName(c.curKind()) then (
+                    def t = c.cur()
+                    c.recordError(ParseError("Syntax error: expected member name after '" + dotTok.text + "'", t.line, t.col + 1, false, t.kind == tok.TokenKind.TK_EOF, "E0010", t.span().endLine, t.span().endCol, "expected member name"))
+                    left = ast.IncompleteSelectExpr(left, safe, "", dotTok.span(), pt.spanFrom(left.span, dotTok.span()))
+                ) else (
+                    def memberTok = c.expectMemberName()
+                    left = ast.MemberExpr(left, memberTok.text, safe, pt.spanFrom(left.span, memberTok.span()))
+                )
             ) else if k == tok.TokenKind.TK_BANG then (
                 def bangTok = c.advance()
                 left = ast.NonNullExpr(left, pt.spanFrom(left.span, bangTok.span()))
@@ -1122,8 +1077,8 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
             c.skipNls()
             def right = parsePratt(c, 10, false)
             left = ast.RangeExpr(left, right, opTok.kind == tok.TokenKind.TK_RANGE, pt.spanFrom(left.span, right.span))
-            if infixPrec(c) == 9 then (
-                failNonAssoc(c, "Range", opTok.text, c.cur().text, "parenthesize explicitly if a nested range was intended")
+            if ph.infixPrec(c) == 9 then (
+                ph.failNonAssoc(c, "Range", opTok.text, c.cur().text, "parenthesize explicitly if a nested range was intended")
             )
             continue
         )
@@ -1157,9 +1112,9 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
                     ast.binOpCode(opTok.text)
                 )
             )
-            if infixPrec(c) == 8 then (
+            if ph.infixPrec(c) == 8 then (
                 def nextOp = if c.curKind() == tok.TokenKind.TK_NOT then ("not in") else (c.cur().text)
-                failNonAssoc(
+                ph.failNonAssoc(
                     c,
                     "Comparison",
                     firstOp,
@@ -1217,57 +1172,11 @@ def parseNonOrExpr = fn volatile (c: mut Cursor): shared ast.Expr -> (
     parsePratt(c, 6, false)
 )
 
-def classifyLexCode = fn (lexErr: strs.LexError): string -> (
-    if lexErr.code.length() > 0 then (return lexErr.code)
-    def m = lexErr.message
-    if lexErr.atEnd or m.indexOf("unterminated") >= 0 or m.indexOf("Unterminated") >= 0 or m.indexOf("token recognition error at: '\"'") >= 0 or m.indexOf("token recognition error at: '\"\"") >= 0 or m.indexOf("token recognition error at: '\"") >= 0 then (
-        return "E0002"
-    )
-    if m.indexOf("escape") >= 0 or m.indexOf("Escape") >= 0 or m.indexOf("\\u") >= 0 then (
-        return "E0003"
-    )
-    "E0001"
-)
-
-def buildLexParseError = fn (lexErr: strs.LexError): ParseError -> (
-    def code = classifyLexCode(lexErr)
-    def label = match code
-        case "E0002" then (if lexErr.message.indexOf("comment") >= 0 then ("unterminated multiline comment") else ("unterminated string or character literal"))
-        case "E0003" then ("invalid escape sequence")
-        case "E0004" then ("malformed numeric literal")
-        case "E0005" then (lexErr.message.substring(0, 46))
-        else ("unexpected character")
-    def helps = list of string ()
-    if lexErr.help != null then (
-        helps.add(lexErr.help)
-    ) else if code == "E0002" then (
-        helps.add("close the literal with a matching delimiter")
-    ) else if code == "E0003" then (
-        helps.add("use a valid escape (\\n, \\t, \\r, \\\\, \\\", \\', \\uXXXX) or a raw string r\"...\"")
-    ) else if lexErr.message.indexOf("'{'") >= 0 or lexErr.message.indexOf("'}'") >= 0 then (
-        helps.add("Babble uses '( ... )' instead of '{ ... }' for blocks")
-    )
-    ParseError(
-        lexErr.formattedMessage(),
-        lexErr.line,
-        lexErr.col + 1,
-        true,
-        lexErr.atEnd,
-        code,
-        lexErr.line,
-        lexErr.col + 1,
-        label,
-        null,
-        "",
-        freeze(helps)
-    )
-)
-
 export def parseFile = fn volatile (source: string): ParseResult -> (
     def lexRes = lexMod.lex(source)
     def lexErr = lexRes.error
     if lexErr != null then (
-        return ParseResult(null, buildLexParseError(lexErr))
+        return ParseResult(null, ph.buildLexParseError(lexErr))
     )
     def toks = list of tok.Token ()
     for t in lexRes.tokens do (

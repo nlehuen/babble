@@ -2,9 +2,9 @@
 # for babblebabble (BIP035-I2/I3). Pure portable Babble (WASM_BARE-clean, zero java.* references).
 
 def text = import("std/text")
-def tok = import("token.ba")
-def ast = import("ast.ba")
-def diag = import("diagnostic.ba")
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def diag = import("babble/syntax/diagnostic.ba")
 
 # --- Value kind tags ---
 export def ValKind = enum (

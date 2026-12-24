@@ -33,7 +33,7 @@ public class FrontendJsHygieneTestCase {
             "/META-INF/resources/webjars/acorn/8.14.0/dist/acorn.mjs";
     private static final String LINTER_RESOURCE = "/js-hygiene-linter.mjs";
     private static final Set<String> IGNORED_DIRS =
-            Set.of(".git", "target", "node_modules", ".venv", ".mvn");
+            Set.of(".git", "target", "node_modules", ".venv", ".mvn", "dist", "vendor");
 
     @Test
     public void repositoryFrontendFilesAndGeneratedGluePassStaticHygiene(@TempDir Path tmp)
@@ -54,7 +54,7 @@ public class FrontendJsHygieneTestCase {
             String rel = RepoPaths.root().relativize(jsFile).toString().replace('\\', '/');
             String lower = rel.toLowerCase(Locale.ROOT);
             String env;
-            if (lower.endsWith("-worker.js")) {
+            if (lower.endsWith("-worker.js") || lower.endsWith("-worker.mjs")) {
                 env = "worker";
             } else if (lower.endsWith(".mjs")) {
                 env = "node";

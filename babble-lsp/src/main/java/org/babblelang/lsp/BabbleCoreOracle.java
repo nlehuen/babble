@@ -1,0 +1,376 @@
+package org.babblelang.lsp;
+
+import com.fasterxml.jackson.jr.ob.JSON;
+import java.io.IOException;
+import java.io.StringWriter;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import javax.script.ScriptException;
+import javax.script.SimpleScriptContext;
+import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.common.SourceSpan;
+import org.babblelang.diagnostics.Diagnostic;
+import org.babblelang.diagnostics.ExplainLoader;
+import org.babblelang.diagnostics.LabeledSpan;
+import org.babblelang.diagnostics.Severity;
+import org.babblelang.engine.BabbleScriptEngine;
+import org.babblelang.engine.BabbleScriptEngineFactory;
+import org.babblelang.engine.DiagnosticScriptException;
+import org.babblelang.engine.FileModuleSource;
+import org.babblelang.engine.ModuleId;
+import org.babblelang.engine.ModuleSource;
+import org.babblelang.engine.ModuleText;
+
+/**
+ * Authoritative JVM semantic oracle backed by {@code babble-core} ({@code BIP086-D5}).
+ *
+ * <p>Runs front-end analysis ({@link BabbleScriptEngine#analyzeForIde}) against an in-memory
+ * overlay {@link ModuleSource} merging dirty editor buffers over disk and embedded {@code std/},
+ * without ever compiling bytecode or executing user code.
+ */
+public final class BabbleCoreOracle {
+    private static final int CK_METHOD = 2;
+    private static final int CK_FIELD = 5;
+    private static final int CK_CLASS = 7;
+
+    private final Function<String, String> overlayReader;
+    private volatile WorkspaceDiscovery.WorkspaceLayout layout;
+    private volatile ClassLoader targetClassLoader;
+    private final boolean allowStdOverride;
+
+    private record CachedAnalysis(
+            String text, ScopeAnalysis analysis, TypedTreeOffsetIndex index) {}
+
+    private final Map<String, CachedAnalysis> cache = new ConcurrentHashMap<>();
+
+    public BabbleCoreOracle(
+            WorkspaceDiscovery.WorkspaceLayout layout,
+            Function<String, String> overlayReader,
+            boolean allowStdOverride) {
+        this.layout = layout;
+        this.overlayReader = overlayReader;
+        this.allowStdOverride = allowStdOverride;
+        this.targetClassLoader =
+                WorkspaceDiscovery.buildClassLoader(
+                        layout.classpathEntries(), BabbleCoreOracle.class.getClassLoader());
+    }
+
+    public void updateLayout(WorkspaceDiscovery.WorkspaceLayout nextLayout) {
+        this.layout = nextLayout;
+        this.targetClassLoader =
+                WorkspaceDiscovery.buildClassLoader(
+                        nextLayout.classpathEntries(), BabbleCoreOracle.class.getClassLoader());
+        cache.clear();
+    }
+
+    public void invalidate(String uri) {
+        if (uri != null) {
+            cache.remove(uri);
+        }
+    }
+
+    /** Analyzes {@code uri} and returns a JSON array of {@code OracleDiagnostic} objects. */
+    public String analyzeDocumentJson(String uri) {
+        try {
+            String text = readSource(uri);
+            if (text == null) {
+                return "[]";
+            }
+            List<Diagnostic> diags = new ArrayList<>();
+            CachedAnalysis cached = analyzeOrGet(uri, text, diags);
+            if (cached != null && cached.analysis() != null) {
+                diags.addAll(cached.analysis().structuredErrors());
+                diags.addAll(cached.analysis().structuredWarnings());
+            }
+            return serializeDiagnostics(uri, diags);
+        } catch (Exception e) {
+            return "[]";
+        }
+    }
+
+    /** Returns a JSON object {@code {type, effects, capability, detail}} or {@code null}. */
+    public String hoverAtJson(String uri, int line, int col) {
+        try {
+            String text = readSource(uri);
+            if (text == null) {
+                return null;
+            }
+            CachedAnalysis cached = analyzeOrGet(uri, text, new ArrayList<>());
+            if (cached == null || cached.index() == null) {
+                return null;
+            }
+            TypedTreeOffsetIndex.HoverHit hit = cached.index().hoverAt(line, col);
+            if (hit == null || hit.typeText().isEmpty()) {
+                return null;
+            }
+            Map<String, Object> obj = new LinkedHashMap<>();
+            obj.put("type", hit.typeText());
+            obj.put("effects", hit.effectText());
+            obj.put("capability", hit.capabilityText());
+            obj.put("detail", hit.detail());
+            return JSON.std.asString(obj);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Returns Java interop member completions as a JSON array of {@code {name, kind, detail, doc}}
+     * when {@code receiverChain} names an accessible Java class (e.g. {@code java.lang.Math}).
+     */
+    public String completionsAtJson(String uri, int line, int col, String receiverChain) {
+        if (receiverChain == null || receiverChain.isBlank()) {
+            return "[]";
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        try {
+            Class<?> cls = tryLoadJavaClass(receiverChain);
+            if (cls != null) {
+                addJavaMembers(cls, true, out);
+            }
+            return JSON.std.asString(out);
+        } catch (Exception e) {
+            return "[]";
+        }
+    }
+
+    /** Looks up {@code --explain <CODE>} Markdown documentation from {@link ExplainLoader}. */
+    public String explainCode(String code) {
+        return ExplainLoader.explain(code).orElse(null);
+    }
+
+    private CachedAnalysis analyzeOrGet(String uri, String text, List<Diagnostic> outErrors) {
+        CachedAnalysis prev = cache.get(uri);
+        if (prev != null && prev.text().equals(text)) {
+            return prev;
+        }
+        BabbleScriptEngine engine =
+                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+        engine.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.COMPILE);
+        engine.put(BabbleScriptEngine.ALLOW_STD_OVERRIDE, allowStdOverride);
+        if (!layout.searchRoots().isEmpty()) {
+            engine.put(BabbleScriptEngine.MODULE_PATH, layout.searchRoots());
+        }
+        if (targetClassLoader != null) {
+            engine.put(BabbleScriptEngine.CLASS_LOADER, targetClassLoader);
+        }
+        SimpleScriptContext ctx = new SimpleScriptContext();
+        ctx.setErrorWriter(new StringWriter());
+        String sourceName = uriToPathString(uri);
+        try {
+            engine.put(BabbleScriptEngine.MODULE_SOURCE, buildOverlaySource());
+            ScopeAnalysis analysis = engine.analyzeForIde(text, sourceName, ctx);
+            TypedTreeOffsetIndex idx = TypedTreeOffsetIndex.build(analysis);
+            CachedAnalysis next = new CachedAnalysis(text, analysis, idx);
+            cache.put(uri, next);
+            return next;
+        } catch (DiagnosticScriptException dse) {
+            outErrors.addAll(dse.diagnostics());
+            return null;
+        } catch (ScriptException | IOException se) {
+            return null;
+        }
+    }
+
+    private ModuleSource buildOverlaySource() throws IOException {
+        FileModuleSource disk = FileModuleSource.rooted(layout.root());
+        return new ModuleSource() {
+            @Override
+            public ModuleId resolve(String name, ModuleId importer) throws IOException {
+                try {
+                    return disk.resolve(name, importer);
+                } catch (IOException e) {
+                    // Check if an open unsaved overlay buffer matches
+                    Path p =
+                            importer != null
+                                    ? Path.of(importer.key()).getParent().resolve(name).normalize()
+                                    : layout.root().resolve(name).normalize();
+                    String uri = p.toUri().toString();
+                    if (overlayReader.apply(uri) != null) {
+                        return new ModuleId(p.toString(), p.toString());
+                    }
+                    throw e;
+                }
+            }
+
+            @Override
+            public ModuleText read(ModuleId module) throws IOException {
+                String uri = Path.of(module.key()).toUri().toString();
+                String dirty = overlayReader.apply(uri);
+                if (dirty != null) {
+                    return new ModuleText(
+                            dirty, "overlay:" + Integer.toHexString(dirty.hashCode()));
+                }
+                return disk.read(module);
+            }
+        };
+    }
+
+    private String readSource(String uri) {
+        String dirty = overlayReader.apply(uri);
+        if (dirty != null) {
+            return dirty;
+        }
+        try {
+            Path p = Path.of(uriToPathString(uri));
+            if (Files.isRegularFile(p)) {
+                return Files.readString(p);
+            }
+        } catch (Exception ignored) {
+            // Virtual or unreadable URI
+        }
+        return null;
+    }
+
+    private Class<?> tryLoadJavaClass(String name) {
+        try {
+            return Class.forName(name, false, targetClassLoader);
+        } catch (ClassNotFoundException | LinkageError e) {
+            return null;
+        }
+    }
+
+    private static void addJavaMembers(
+            Class<?> cls, boolean staticOnly, List<Map<String, Object>> out) {
+        Set<String> seen = new TreeSet<>();
+        for (Method m : cls.getMethods()) {
+            if (Modifier.isStatic(m.getModifiers()) != staticOnly) {
+                continue;
+            }
+            if (!seen.add(m.getName())) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", m.getName());
+            item.put("kind", CK_METHOD);
+            item.put("detail", formatJavaMethod(m));
+            item.put("doc", "Java method on `" + cls.getName() + "`");
+            out.add(item);
+        }
+        for (Field f : cls.getFields()) {
+            if (Modifier.isStatic(f.getModifiers()) != staticOnly) {
+                continue;
+            }
+            if (!seen.add(f.getName())) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", f.getName());
+            item.put("kind", CK_FIELD);
+            item.put("detail", f.getType().getSimpleName());
+            item.put("doc", "Java field on `" + cls.getName() + "`");
+            out.add(item);
+        }
+        if (staticOnly) {
+            for (Class<?> nested : cls.getClasses()) {
+                if (!seen.add(nested.getSimpleName())) {
+                    continue;
+                }
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("name", nested.getSimpleName());
+                item.put("kind", CK_CLASS);
+                item.put("detail", nested.getName());
+                item.put("doc", "Java nested type");
+                out.add(item);
+            }
+        }
+    }
+
+    private static String formatJavaMethod(Method m) {
+        StringBuilder sb = new StringBuilder("(");
+        Class<?>[] pts = m.getParameterTypes();
+        for (int i = 0; i < pts.length; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(pts[i].getSimpleName());
+        }
+        sb.append("): ").append(m.getReturnType().getSimpleName());
+        return sb.toString();
+    }
+
+    private static String serializeDiagnostics(String defaultUri, List<Diagnostic> diags)
+            throws IOException {
+        List<Map<String, Object>> list = new ArrayList<>(diags.size());
+        for (Diagnostic d : diags) {
+            SourceSpan sp = d.primarySpan();
+            Map<String, Object> obj = new LinkedHashMap<>();
+            obj.put("uri", defaultUri);
+            obj.put("code", d.code().code());
+            obj.put("severity", d.severity() == Severity.WARNING ? 2 : 1);
+            obj.put("message", d.message());
+            int sl = sp.hasLocation() ? sp.line() : 1;
+            int sc = sp.hasColumn() ? sp.column() : 1;
+            int el = sp.endLine() > 0 ? sp.endLine() : sl;
+            int ec = sp.endColumn() > 0 ? sp.endColumn() : sc + 1;
+            obj.put("startLine", sl);
+            obj.put("startCol", sc);
+            obj.put("endLine", el);
+            obj.put("endCol", ec);
+
+            List<Map<String, Object>> rel = new ArrayList<>();
+            for (LabeledSpan sec : d.secondary()) {
+                SourceSpan ssp = sec.span();
+                Map<String, Object> rm = new LinkedHashMap<>();
+                String rUri =
+                        ssp.sourceName() != null && !ssp.sourceName().isEmpty()
+                                ? pathToUri(ssp.sourceName(), defaultUri)
+                                : defaultUri;
+                rm.put("uri", rUri);
+                rm.put("startLine", ssp.hasLocation() ? ssp.line() : 1);
+                rm.put("startCol", ssp.hasColumn() ? ssp.column() : 1);
+                rm.put("endLine", ssp.endLine() > 0 ? ssp.endLine() : Math.max(1, ssp.line()));
+                rm.put(
+                        "endCol",
+                        ssp.endColumn() > 0 ? ssp.endColumn() : Math.max(2, ssp.column() + 1));
+                rm.put("message", sec.label());
+                rel.add(rm);
+            }
+            obj.put("related", rel);
+            obj.put("helps", d.helps());
+            list.add(obj);
+        }
+        return JSON.std.asString(list);
+    }
+
+    static String uriToPathString(String uri) {
+        if (uri == null) {
+            return "<input>";
+        }
+        if (uri.startsWith("file://")) {
+            try {
+                return Path.of(URI.create(uri)).toAbsolutePath().normalize().toString();
+            } catch (Exception ignored) {
+                return uri.substring("file://".length());
+            }
+        }
+        return uri;
+    }
+
+    private static String pathToUri(String pathOrName, String fallback) {
+        if (pathOrName.startsWith("file://") || pathOrName.startsWith("babble-std://")) {
+            return pathOrName;
+        }
+        try {
+            Path p = Path.of(pathOrName);
+            if (p.isAbsolute()) {
+                return p.normalize().toUri().toString();
+            }
+        } catch (Exception ignored) {
+            // Fall through
+        }
+        return fallback;
+    }
+}

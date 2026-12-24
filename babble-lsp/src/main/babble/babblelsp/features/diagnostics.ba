@@ -1,0 +1,109 @@
+# LSP diagnostics merging (resilient syntax + Tier-2 scope + HostSemanticOracle) (BIP086-P2).
+# Pure portable Babble (WASM_BARE-clean).
+
+def j = import("../json.ba")
+def pos = import("../positions.ba")
+def wsMod = import("../workspace.ba")
+
+def makeDiagJson = fn (
+    rng: pos.LspRange,
+    severity: int,
+    code: string,
+    message: string,
+    related: shared list of j.JsonVal
+): j.JsonVal -> (
+    def m = map of (string, j.JsonVal) ()
+    m.put("range", pos.rangeToJson(rng))
+    m.put("severity", j.JsonInt(long(severity)))
+    m.put("code", j.JsonStr(code))
+    m.put("source", j.JsonStr("babble"))
+    m.put("message", j.JsonStr(message))
+    if not related.isEmpty() then (
+        m.put("relatedInformation", j.JsonArr(related))
+    )
+    j.JsonObj(freeze(m))
+)
+
+export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared list of j.JsonVal -> (
+    def out = list of j.JsonVal ()
+    def seen = set of string ()
+
+    # 1. Resilient lexer & parser diagnostics
+    for pe in doc.parseRes.errors do (
+        def r = pos.oneBasedToRange(pe.line, pe.col, pe.endLine, pe.endCol)
+        def key = pe.code + ":" + string(r.start.line) + ":" + string(r.start.character)
+        if not seen.contains(key) then (
+            seen.add(key)
+            def rel = list of j.JsonVal ()
+            if pe.secondarySpan != null then (
+                def secR = pos.spanToRange(doc.lineIndex, pe.secondarySpan!, utf8)
+                def loc = map of (string, j.JsonVal) ()
+                loc.put("uri", j.JsonStr(doc.uri))
+                loc.put("range", pos.rangeToJson(secR))
+                def ri = map of (string, j.JsonVal) ()
+                ri.put("location", j.JsonObj(freeze(loc)))
+                ri.put("message", j.JsonStr(pe.secondaryLabel))
+                rel.add(j.JsonObj(freeze(ri)))
+            )
+            var msg = pe.message
+            if not pe.helps.isEmpty() then (
+                msg = msg + "\nhelp: " + pe.helps.get(0)
+            )
+            out.add(makeDiagJson(r, 1, pe.code, msg, freeze(rel)))
+        )
+    )
+
+    # 2. Authoritative HostSemanticOracle diagnostics (BabbleCoreOracle on JVM)
+    def hasOracle = not doc.oracleDiags.isEmpty()
+    for od in doc.oracleDiags do (
+        if od.uri != doc.uri and od.uri.length() > 0 then (
+            continue
+        )
+        def r = pos.oneBasedToRange(od.startLine, od.startCol, od.endLine, od.endCol)
+        def key = od.code + ":" + string(r.start.line) + ":" + string(r.start.character)
+        if not seen.contains(key) then (
+            seen.add(key)
+            def rel = list of j.JsonVal ()
+            for orel in od.related do (
+                def sr = pos.oneBasedToRange(orel.startLine, orel.startCol, orel.endLine, orel.endCol)
+                def loc = map of (string, j.JsonVal) ()
+                loc.put("uri", j.JsonStr(if orel.uri.length() > 0 then (orel.uri) else (doc.uri)))
+                loc.put("range", pos.rangeToJson(sr))
+                def ri = map of (string, j.JsonVal) ()
+                ri.put("location", j.JsonObj(freeze(loc)))
+                ri.put("message", j.JsonStr(orel.message))
+                rel.add(j.JsonObj(freeze(ri)))
+            )
+            var msg = od.message
+            if not od.helps.isEmpty() then (
+                msg = msg + "\nhelp: " + od.helps.get(0)
+            )
+            out.add(makeDiagJson(r, od.severity, od.code, msg, freeze(rel)))
+        )
+    )
+
+    # 3. Tier-2 pure-Babble scope diagnostics (always emitted on WasmGC or when oracle has no errors)
+    if not hasOracle then (
+        for sd in doc.index.diags do (
+            def r = pos.spanToRange(doc.lineIndex, sd.span, utf8)
+            def key = sd.code + ":" + string(r.start.line) + ":" + string(r.start.character)
+            if not seen.contains(key) then (
+                seen.add(key)
+                out.add(makeDiagJson(r, sd.severity, sd.code, sd.message, list()))
+            )
+        )
+    )
+    freeze(out)
+)
+
+export def publishDiagnosticsNotification = fn volatile (doc: wsMod.DocState, utf8: bool): string -> (
+    def params = map of (string, j.JsonVal) ()
+    params.put("uri", j.JsonStr(doc.uri))
+    params.put("version", j.JsonInt(long(doc.version)))
+    params.put("diagnostics", j.JsonArr(computeDiagnostics(doc, utf8)))
+    def msg = map of (string, j.JsonVal) ()
+    msg.put("jsonrpc", j.JsonStr("2.0"))
+    msg.put("method", j.JsonStr("textDocument/publishDiagnostics"))
+    msg.put("params", j.JsonObj(freeze(params)))
+    j.stringify(j.JsonObj(freeze(msg)))
+)

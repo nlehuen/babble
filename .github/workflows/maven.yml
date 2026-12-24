@@ -173,6 +173,7 @@ jobs:
           babble-core/target/
           babble-backend-jvm/target/
           babble-backend-wasm/target/
+          babble-lsp/target/
           babble-cli/target/
           babble-crib/target/
           babble-maven-plugin/target/
@@ -577,9 +578,35 @@ jobs:
           -Dtest=AxiomsTestCase,BytecodeEffectAnalyzerTestCase,CallableHandlesAndNamesTestCase \
           -Dsurefire.jvmArgs="$JDK27_ARGS"
 
+  vscode-and-wasm-lsp:
+    name: VS Code Extension & WasmGC LSP (Node 24)
+    needs: [changes, build]
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Set up Node.js 24
+      uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+    - name: Download compiled targets
+      uses: actions/download-artifact@v8
+      with:
+        name: maven-target
+        path: .
+    - name: Build, license-check, and test editors/vscode & babble-lsp.wasm
+      run: |
+        set -euo pipefail
+        cd editors/vscode
+        npm ci
+        npm run typecheck
+        npm run build
+        npm run check:licenses
+        npm test
+
   ci:
     name: CI Gate
-    needs: [changes, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, unit-coverage, batest-report, plugin-its, dogfood-examples, jdk27-canary]
+    needs: [changes, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, unit-coverage, batest-report, plugin-its, dogfood-examples, jdk27-canary, vscode-and-wasm-lsp]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -598,6 +625,7 @@ jobs:
         PLUGIN_ITS_RESULT: ${{ needs.plugin-its.result }}
         DOGFOOD_RESULT: ${{ needs.dogfood-examples.result }}
         JDK27_CANARY_RESULT: ${{ needs.jdk27-canary.result }}
+        VSCODE_WASM_LSP_RESULT: ${{ needs.vscode-and-wasm-lsp.result }}
       run: |
         echo "changes:          $CHANGES_RESULT (docs_only=$DOCS_ONLY)"
         echo "docs-only-check:  $DOCS_ONLY_CHECK_RESULT"
@@ -611,6 +639,7 @@ jobs:
         echo "plugin-its:       $PLUGIN_ITS_RESULT"
         echo "dogfood-examples: $DOGFOOD_RESULT"
         echo "jdk27-canary:     $JDK27_CANARY_RESULT"
+        echo "vscode-and-wasm-lsp: $VSCODE_WASM_LSP_RESULT"
         if [ "$CHANGES_RESULT" != "success" ]; then
           echo "::error::Change detection failed."
           exit 1
@@ -623,7 +652,7 @@ jobs:
           echo "Docs-only change detected — Spotless passed, skipping build, unit tests, and batest."
           exit 0
         fi
-        if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$BABBLEBABBLE_ENGINES_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ] || [ "$JDK27_CANARY_RESULT" != "success" ]; then
+        if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$BABBLEBABBLE_ENGINES_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ] || [ "$JDK27_CANARY_RESULT" != "success" ] || [ "$VSCODE_WASM_LSP_RESULT" != "success" ]; then
           echo "::error::One or more CI jobs failed."
           exit 1
         fi

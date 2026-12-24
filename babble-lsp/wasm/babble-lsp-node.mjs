@@ -1,0 +1,324 @@
+#!/usr/bin/env node
+// Node.js 24 zero-JVM WebAssembly 3.0 (WasmGC) runner for babble-lsp (BIP086-D1, BIP086-D9).
+// Runs either as an LSP 3.17 server (Content-Length stdio) or read-only MCP server (--mcp, NDJSON stdio).
+// Requires Node.js 24+ (WasmGC + js-string builtins + --experimental-wasm-exnref).
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const SKIP_DIRS = new Set([
+  ".git",
+  ".hg",
+  ".svn",
+  ".m2",
+  ".idea",
+  ".vscode",
+  "target",
+  "build",
+  "node_modules",
+  "dist",
+  "out",
+  ".babble",
+]);
+
+function walkBabbleFiles(rootDir) {
+  const out = [];
+  if (!rootDir || !fs.existsSync(rootDir)) return out;
+  const stack = [path.resolve(rootDir)];
+  while (stack.length > 0 && out.length < 5000) {
+    const cur = stack.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const ent of entries) {
+      if (ent.isDirectory()) {
+        if (!SKIP_DIRS.has(ent.name)) {
+          stack.push(path.join(cur, ent.name));
+        }
+      } else if (ent.isFile() && ent.name.endsWith(".ba")) {
+        out.push(path.join(cur, ent.name));
+      }
+    }
+  }
+  out.sort();
+  return out;
+}
+
+function resolveWasmDir(explicitDir) {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    explicitDir,
+    here,
+    path.resolve(here, "../target/wasm"),
+    path.resolve(here, "../wasm"),
+  ].filter(Boolean);
+  for (const dir of candidates) {
+    if (
+      fs.existsSync(path.join(dir, "babble-lsp.wasm")) &&
+      fs.existsSync(path.join(dir, "babble-lsp.mjs"))
+    ) {
+      return dir;
+    }
+  }
+  throw new Error(
+    "Could not locate babble-lsp.wasm and babble-lsp.mjs in: " + candidates.join(", ")
+  );
+}
+
+/**
+ * Instantiates the compiled WasmGC babble-lsp core for programmatic or CLI use.
+ */
+export async function createWasmLspRuntime(options = {}) {
+  const wasmDir = resolveWasmDir(options.wasmDir);
+  const wasmPath = path.join(wasmDir, "babble-lsp.wasm");
+  const mjsPath = path.join(wasmDir, "babble-lsp.mjs");
+  const stdBundlePath = path.join(wasmDir, "std-bundle.json");
+
+  const loader = await import(pathToFileURL(mjsPath).href);
+  const wasmBytes = fs.readFileSync(wasmPath);
+
+  let currentArgs = [];
+  let currentResult = "";
+  const notifications = [];
+  const onNotification = options.onNotification ?? null;
+
+  const lspHost = {
+    readFile: (filePath) => {
+      try {
+        const p = String(filePath);
+        if (fs.existsSync(p) && fs.statSync(p).isFile()) {
+          return fs.readFileSync(p, "utf8");
+        }
+      } catch {
+        // Unreadable or virtual path
+      }
+      return null;
+    },
+    listFiles: (rootPath) => {
+      try {
+        return walkBabbleFiles(String(rootPath)).join("\n");
+      } catch {
+        return "";
+      }
+    },
+    emitNotification: (rawJson) => {
+      const text = String(rawJson);
+      if (onNotification) {
+        onNotification(text);
+      } else {
+        notifications.push(text);
+      }
+    },
+    getArg: (idx) => String(currentArgs[idx | 0] ?? ""),
+    setResult: (text) => {
+      currentResult = String(text ?? "");
+    },
+  };
+
+  const instance = await loader.instantiateBabble(wasmBytes, {
+    imports: { lsp_host: lspHost },
+    onStdout: () => {},
+    onStderr: (s) => process.stderr.write(String(s)),
+  });
+
+  if (typeof instance.exports._babble_run === "function") {
+    const status = instance.exports._babble_run();
+    if (status !== 0) {
+      const err =
+        typeof instance.exports._babble_error_js === "function"
+          ? instance.exports._babble_error_js()
+          : "Wasm startup failed";
+      throw new Error("babble-lsp.wasm initialization failed: " + err);
+    }
+  } else if (typeof instance.exports._start === "function") {
+    instance.exports._start();
+  }
+
+  const callStr = (exportName, args = []) => {
+    currentArgs = args;
+    currentResult = "";
+    const rc = instance.exports[exportName]();
+    return { rc, result: currentResult };
+  };
+
+  // Mount embedded std/*.ba bundle
+  if (fs.existsSync(stdBundlePath)) {
+    const bundle = JSON.parse(fs.readFileSync(stdBundlePath, "utf8"));
+    for (const [key, content] of Object.entries(bundle)) {
+      callStr("lspRegisterStdFile", [key, String(content)]);
+    }
+  }
+
+  if (options.rootDir) {
+    callStr("lspSetWorkspaceRoot", [path.resolve(options.rootDir)]);
+  }
+  for (const sr of options.searchPaths ?? []) {
+    callStr("lspAddSearchRoot", [path.resolve(sr)]);
+  }
+
+  return {
+    setWorkspaceRoot(root) {
+      callStr("lspSetWorkspaceRoot", [path.resolve(root)]);
+    },
+    addSearchRoot(root) {
+      callStr("lspAddSearchRoot", [path.resolve(root)]);
+    },
+    registerStdFile(key, content) {
+      callStr("lspRegisterStdFile", [key, content]);
+    },
+    setFile(uri, version, content) {
+      currentArgs = [uri, content];
+      instance.exports.lspSetFile(version | 0);
+    },
+    handleLspMessage(rawJson) {
+      const { rc, result } = callStr("lspDispatch", [rawJson]);
+      return rc === 1 ? result : null;
+    },
+    handleMcpMessage(rawJson) {
+      const { rc, result } = callStr("mcpDispatch", [rawJson]);
+      return rc === 1 ? result : null;
+    },
+    formatSource(source) {
+      const { rc, result } = callStr("lspFormat", [source]);
+      return rc === 1 ? result : null;
+    },
+    drainNotifications() {
+      return notifications.splice(0);
+    },
+    getEarlyCutoffHits() {
+      return instance.exports.lspEarlyCutoffHits() | 0;
+    },
+  };
+}
+
+function writeLspFrame(stream, json) {
+  const body = Buffer.from(json, "utf8");
+  stream.write(`Content-Length: ${body.length}\r\n\r\n`);
+  stream.write(body);
+}
+
+async function runLspStdio(runtime) {
+  let buf = Buffer.alloc(0);
+  const processBuffer = () => {
+    while (true) {
+      const headerEnd = buf.indexOf("\r\n\r\n");
+      if (headerEnd < 0) return;
+      const headerStr = buf.subarray(0, headerEnd).toString("ascii");
+      let contentLen = -1;
+      for (const line of headerStr.split("\r\n")) {
+        const lower = line.toLowerCase();
+        if (lower.startsWith("content-length:")) {
+          contentLen = parseInt(line.slice("content-length:".length).trim(), 10);
+        }
+      }
+      if (!(contentLen >= 0)) {
+        buf = buf.subarray(headerEnd + 4);
+        continue;
+      }
+      const totalNeeded = headerEnd + 4 + contentLen;
+      if (buf.length < totalNeeded) return;
+      const bodyStr = buf.subarray(headerEnd + 4, totalNeeded).toString("utf8");
+      buf = buf.subarray(totalNeeded);
+      const resp = runtime.handleLspMessage(bodyStr);
+      if (resp !== null) {
+        writeLspFrame(process.stdout, resp);
+      }
+      try {
+        const parsed = JSON.parse(bodyStr);
+        if (parsed && parsed.method === "exit") {
+          process.exit(0);
+        }
+      } catch {
+        // Ignore parse error on exit check
+      }
+    }
+  };
+
+  process.stdin.on("data", (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    processBuffer();
+  });
+  process.stdin.on("end", () => process.exit(0));
+}
+
+async function runMcpStdio(runtime) {
+  let rem = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    rem += chunk;
+    while (true) {
+      const nl = rem.indexOf("\n");
+      if (nl < 0) break;
+      const line = rem.slice(0, nl).trim();
+      rem = rem.slice(nl + 1);
+      if (!line) continue;
+      const resp = runtime.handleMcpMessage(line);
+      if (resp !== null) {
+        process.stdout.write(resp + "\n");
+      }
+    }
+  });
+  process.stdin.on("end", () => {
+    const tail = rem.trim();
+    if (tail) {
+      const resp = runtime.handleMcpMessage(tail);
+      if (resp !== null) {
+        process.stdout.write(resp + "\n");
+      }
+    }
+    process.exit(0);
+  });
+}
+
+// CLI entrypoint (skip when loaded dynamically from `node -e`)
+if (
+  import.meta.url.startsWith("file:") &&
+  process.argv[1] &&
+  !process.execArgv.includes("-e") &&
+  !process.execArgv.includes("--eval")
+) {
+  const selfPath = fs.realpathSync(fileURLToPath(import.meta.url));
+  let entryPath;
+  try {
+    entryPath = fs.realpathSync(process.argv[1]);
+  } catch {
+    entryPath = path.resolve(process.argv[1]);
+  }
+  if (selfPath === entryPath) {
+    const args = process.argv.slice(2);
+    let mcpMode = false;
+    let rootDir = process.cwd();
+    let wasmDir = null;
+    const searchPaths = [];
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (a === "--mcp") {
+        mcpMode = true;
+      } else if ((a === "--root" || a === "-root") && i + 1 < args.length) {
+        rootDir = args[++i];
+      } else if (a === "--wasm-dir" && i + 1 < args.length) {
+        wasmDir = args[++i];
+      } else if ((a === "-I" || a === "--path") && i + 1 < args.length) {
+        searchPaths.push(args[++i]);
+      }
+    }
+
+    const runtime = await createWasmLspRuntime({
+      wasmDir,
+      rootDir,
+      searchPaths,
+      onNotification: mcpMode ? null : (json) => writeLspFrame(process.stdout, json),
+    });
+
+    if (mcpMode) {
+      await runMcpStdio(runtime);
+    } else {
+      await runLspStdio(runtime);
+    }
+  }
+}

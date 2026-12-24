@@ -1,0 +1,100 @@
+# WebAssembly 3.0 (WasmGC) entrypoint for babble-lsp (compiled with `babblec -target wasm-js -O2`) (BIP086-D1).
+# Runs inside both Node.js 24 (`babble-lsp-node.mjs`) and Browser Web Workers (`babble-lsp-worker.mjs`).
+#
+# All top-level `export def` functions use scalar signatures (`(): int` or `(int): int`) so
+# `WasmHostExports` exports them directly as Wasm functions, while string arguments/results cross
+# via `axiom wasm.lsp_host.*` using WasmGC JS-string builtins.
+
+axiom wasm.lsp_host.readFile: fn io (path: string): string?
+axiom wasm.lsp_host.listFiles: fn io (root: string): string
+axiom wasm.lsp_host.emitNotification: fn io (json: string): void
+axiom wasm.lsp_host.getArg: fn io (idx: int): string
+axiom wasm.lsp_host.setResult: fn io (text: string): void
+
+def orc = import("oracle.ba")
+def srv = import("server.ba")
+def fmtMod = import("features/formatter.ba")
+
+def WasmHostVfs = class () implements orc.HostVfs (
+    def readFile = fn io (path: string): string? -> (
+        wasm.lsp_host.readFile(path)
+    )
+
+    def listBabbleFiles = fn io (rootPath: string): list of string -> (
+        def raw = wasm.lsp_host.listFiles(rootPath)
+        def out = list of string ()
+        if raw.length() > 0 then (
+            for line in raw.split("\n") do (
+                if line.length() > 0 then (out.add(line))
+            )
+        )
+        freeze(out)
+    )
+)
+
+def INSTANCE: mut shared srv.LspServer = srv.createServer(WasmHostVfs(), orc.NoopOracle())
+
+def flushNotes = fn io (): void -> (
+    for n in INSTANCE.drainNotifications() do (
+        wasm.lsp_host.emitNotification(n)
+    )
+    null
+)
+
+export def lspSetWorkspaceRoot = fn io (): int -> (
+    INSTANCE.setWorkspaceRoot(wasm.lsp_host.getArg(0))
+    0
+)
+
+export def lspAddSearchRoot = fn io (): int -> (
+    INSTANCE.addSearchRoot(wasm.lsp_host.getArg(0))
+    0
+)
+
+export def lspRegisterStdFile = fn io (): int -> (
+    INSTANCE.registerStdFile(wasm.lsp_host.getArg(0), wasm.lsp_host.getArg(1))
+    0
+)
+
+export def lspSetFile = fn io (version: int): int -> (
+    INSTANCE.setOpenFile(wasm.lsp_host.getArg(0), version, wasm.lsp_host.getArg(1))
+    0
+)
+
+export def lspDispatch = fn io (): int -> (
+    def resp = INSTANCE.handleLspMessage(wasm.lsp_host.getArg(0))
+    flushNotes()
+    if resp != null then (
+        wasm.lsp_host.setResult(resp)
+        1
+    ) else (
+        wasm.lsp_host.setResult("")
+        0
+    )
+)
+
+export def mcpDispatch = fn io (): int -> (
+    def resp = INSTANCE.handleMcpMessage(wasm.lsp_host.getArg(0))
+    if resp != null then (
+        wasm.lsp_host.setResult(resp)
+        1
+    ) else (
+        wasm.lsp_host.setResult("")
+        0
+    )
+)
+
+export def lspFormat = fn io (): int -> (
+    def formatted = fmtMod.formatSource(wasm.lsp_host.getArg(0))
+    if formatted != null then (
+        wasm.lsp_host.setResult(formatted)
+        1
+    ) else (
+        wasm.lsp_host.setResult("")
+        0
+    )
+)
+
+export def lspEarlyCutoffHits = fn io (): int -> (
+    INSTANCE.getEarlyCutoffHits()
+)

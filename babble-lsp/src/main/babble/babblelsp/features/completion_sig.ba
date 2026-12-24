@@ -1,0 +1,336 @@
+# LSP completion and signatureHelp (scope, dot-member, import paths, keywords, and BabbleCoreOracle Java interop) (BIP086-P2).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def j = import("../json.ba")
+def pos = import("../positions.ba")
+def idxMod = import("../index.ba")
+def wsMod = import("../workspace.ba")
+def tl = import("../type_lite.ba")
+
+def symToCompletionKind = fn (k: idxMod.SymKind): int -> (
+    match k
+        case idxMod.SymKind.DEF or idxMod.SymKind.VAR or idxMod.SymKind.PARAM then (tl.CK_VARIABLE)
+        case idxMod.SymKind.FUNCTION then (tl.CK_FUNCTION)
+        case idxMod.SymKind.METHOD then (tl.CK_METHOD)
+        case idxMod.SymKind.FIELD then (tl.CK_FIELD)
+        case idxMod.SymKind.CLASS then (tl.CK_CLASS)
+        case idxMod.SymKind.RECORD then (tl.CK_STRUCT)
+        case idxMod.SymKind.INTERFACE then (tl.CK_INTERFACE)
+        case idxMod.SymKind.ENUM then (tl.CK_ENUM)
+        case idxMod.SymKind.ENUM_MEMBER then (tl.CK_ENUM_MEMBER)
+        case idxMod.SymKind.TYPE_ALIAS then (tl.CK_CLASS)
+        case idxMod.SymKind.IMPORT then (tl.CK_MODULE)
+)
+
+def makeCompletionItem = fn (
+    label: string,
+    kind: int,
+    detail: string?,
+    doc: string?,
+    sortPrefix: string
+): j.JsonVal -> (
+    def m = map of (string, j.JsonVal) ()
+    m.put("label", j.JsonStr(label))
+    m.put("kind", j.JsonInt(long(kind)))
+    m.put("sortText", j.JsonStr(sortPrefix + label))
+    if detail != null and detail!.length() > 0 then (
+        m.put("detail", j.JsonStr(detail!))
+    )
+    if doc != null and doc!.length() > 0 then (
+        def dm = map of (string, j.JsonVal) ()
+        dm.put("kind", j.JsonStr("markdown"))
+        dm.put("value", j.JsonStr(doc!))
+        m.put("documentation", j.JsonObj(freeze(dm)))
+    )
+    j.JsonObj(freeze(m))
+)
+
+def findEnclosingScope = fn (modIdx: idxMod.ModuleIndex, offset: int): int -> (
+    var bestId = 0
+    var bestSize = 2147483647
+    for sc in modIdx.scopes do (
+        if idxMod.spanContains(sc.span, offset) then (
+            def sz = sc.span.end - sc.span.start
+            if sz <= bestSize then (
+                bestSize = sz
+                bestId = sc.id
+            )
+        )
+    )
+    bestId
+)
+
+# Extracts dot-receiver chain immediately before offset (e.g. `foo.bar.` -> `foo.bar`, prefix `""`, or `foo.ba` -> `foo`, prefix `"ba"`).
+def DotContext = record (isDot: bool, receiverChain: string, prefix: string)
+
+def isIdentChar = fn (c: char): bool -> (
+    text.isAsciiAlnum(c) or c == '_'
+)
+
+def inspectDotBefore = fn (src: string, offset: int): DotContext -> (
+    def n = src.length()
+    def end = if offset > n then (n) else if offset < 0 then (0) else (offset)
+    var p = end
+    while p > 0 and isIdentChar(src.charAt(p - 1)) do (
+        p -= 1
+    )
+    def prefix = src.substring(p, end)
+    var dotPos = p - 1
+    if dotPos >= 0 and src.charAt(dotPos) == '.' then (
+        if dotPos > 0 and src.charAt(dotPos - 1) == '?' then (
+            dotPos -= 1
+        )
+        # Walk backwards over receiver identifier/dot chain
+        var rEnd = dotPos
+        var rStart = rEnd
+        while rStart > 0 and (isIdentChar(src.charAt(rStart - 1)) or src.charAt(rStart - 1) == '.') do (
+            rStart -= 1
+        )
+        def chain = src.substring(rStart, rEnd)
+        if chain.length() > 0 and not chain.startsWith(".") then (
+            return DotContext(true, chain, prefix)
+        )
+    )
+    DotContext(false, "", prefix)
+)
+
+# Checks if cursor is inside `import("...")` string argument.
+def inspectImportStringBefore = fn (src: string, offset: int): string? -> (
+    def n = src.length()
+    def end = if offset > n then (n) else if offset < 0 then (0) else (offset)
+    var q = end - 1
+    while q >= 0 do (
+        def c = src.charAt(q)
+        if c == '\n' or c == '\r' then (return null)
+        if c == '"' then (
+            def before = src.substring(0, q).trim()
+            if before.endsWith("import(") then (
+                return src.substring(q + 1, end)
+            )
+            return null
+        )
+        q -= 1
+    )
+    null
+)
+
+export def computeCompletion = fn io (
+    ws: mut wsMod.Workspace,
+    uri: string,
+    line: int,
+    character: int
+): j.JsonVal -> (
+    def doc = ws.getDoc(uri)
+    if doc == null then (return j.JsonArr(list()))
+    def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
+    def items = list of j.JsonVal ()
+    def seen = set of string ()
+
+    # 1. Import path completion inside import("...")
+    def impPrefix = inspectImportStringBefore(doc!.text, offset)
+    if impPrefix != null then (
+        def pref = impPrefix!
+        for stdMod in ws.vfs.listStdModules() do (
+            if stdMod.startsWith(pref) and not seen.contains(stdMod) then (
+                seen.add(stdMod)
+                items.add(makeCompletionItem(stdMod, tl.CK_MODULE, "standard library module", null, "0_"))
+            )
+        )
+        for wf in ws.vfs.listWorkspaceFiles() do (
+            if wf != uri and wf.endsWith(".ba") then (
+                def p = import("../vfs.ba").uriToPath(wf)
+                def slash = p.lastIndexOf("/")
+                def base = if slash >= 0 then (p.substring(slash + 1, p.length())) else (p)
+                if base.startsWith(pref) and not seen.contains(base) then (
+                    seen.add(base)
+                    items.add(makeCompletionItem(base, tl.CK_MODULE, "workspace module", null, "1_"))
+                )
+            )
+        )
+        return wrapCompletionList(freeze(items))
+    )
+
+    def scopeId = findEnclosingScope(doc!.index, offset)
+    def dotCtx = inspectDotBefore(doc!.text, offset)
+
+    # 2. Dot / safe-dot member completion
+    if dotCtx.isDot then (
+        var recType: string? = null
+        var recName: string? = dotCtx.receiverChain
+        # Check resilient IncompleteSelectSite right at this offset
+        for inc in doc!.index.incompleteSelects do (
+            if inc.dotSpan.end <= offset and offset - inc.dotSpan.end <= dotCtx.prefix.length() + 1 then (
+                if inc.receiverType != null then (recType = inc.receiverType)
+                if inc.receiverText.length() > 0 then (recName = inc.receiverText)
+            )
+        )
+        # Resolve simple receiver identifier in scope if still unknown
+        if recType == null and recName != null then (
+            def rn = recName!
+            if rn == "this" then (
+                var sc = scopeId
+                while sc >= 0 and sc < doc!.index.scopes.size() do (
+                    def oid = doc!.index.scopes.get(sc).ownerSymId
+                    if oid >= 0 then (
+                        def osym = doc!.index.symbolById(oid)
+                        if osym != null then (recType = osym!.name)
+                        break
+                    )
+                    sc = doc!.index.scopes.get(sc).parentId
+                )
+            ) else (
+                var sc = scopeId
+                while sc >= 0 and sc < doc!.index.scopes.size() do (
+                    def sid = doc!.index.scopes.get(sc).locals.get(rn)
+                    if sid != null then (
+                        def sym = doc!.index.symbolById(sid!)
+                        if sym != null then (recType = sym!.typeText)
+                        break
+                    )
+                    sc = doc!.index.scopes.get(sc).parentId
+                )
+            )
+        )
+        # Nominal / imported module members
+        for m in ws.listMembers(uri, recType, recName) do (
+            if m.name.startsWith(dotCtx.prefix) and not seen.contains(m.name) then (
+                if not m.isPrivate or recName == "this" then (
+                    seen.add(m.name)
+                    items.add(makeCompletionItem(m.name, symToCompletionKind(m.kind), m.sigText otherwise m.typeText, m.doc, "0_"))
+                )
+            )
+        )
+        # Core built-in members (string, list, map, array, slice, tensor, range, ...)
+        if recType != null then (
+            for bm in tl.builtinMembersOf(recType!) do (
+                if bm.name.startsWith(dotCtx.prefix) and not seen.contains(bm.name) then (
+                    seen.add(bm.name)
+                    items.add(makeCompletionItem(bm.name, bm.kind, bm.detail, bm.doc, "1_"))
+                )
+            )
+        )
+        # Authoritative JVM BabbleCoreOracle completions (Java interop + inferred types)
+        for om in ws.oracle.completionsAt(uri, line + 1, character + 1, dotCtx.receiverChain) do (
+            if om.name.startsWith(dotCtx.prefix) and not seen.contains(om.name) then (
+                seen.add(om.name)
+                items.add(makeCompletionItem(om.name, om.kind, om.detail, om.documentation, "0_"))
+            )
+        )
+        return wrapCompletionList(freeze(items))
+    )
+
+    # 3. Lexical scope symbols + keywords
+    def pref = dotCtx.prefix
+    var curSc = scopeId
+    var depth = 0
+    while curSc >= 0 and curSc < doc!.index.scopes.size() do (
+        def sc = doc!.index.scopes.get(curSc)
+        for e in sc.locals.entrySet() do (
+            def k = e.getKey()
+            if k.startsWith(pref) and not seen.contains(k) then (
+                seen.add(k)
+                def sym = doc!.index.symbolById(e.getValue())
+                if sym != null then (
+                    items.add(makeCompletionItem(
+                        sym!.name,
+                        symToCompletionKind(sym!.kind),
+                        sym!.sigText otherwise sym!.typeText,
+                        sym!.doc,
+                        if depth == 0 then ("0_") else ("1_")
+                    ))
+                )
+            )
+        )
+        curSc = sc.parentId
+        depth += 1
+    )
+    # Keywords & prelude built-ins
+    for kw in tl.ALL_KEYWORDS do (
+        if kw.startsWith(pref) and not seen.contains(kw) then (
+            seen.add(kw)
+            items.add(makeCompletionItem(kw, tl.CK_KEYWORD, "keyword", null, "3_"))
+        )
+    )
+    for builtin in list("print", "println", "assert", "import", "same", "classof", "freeze", "move") do (
+        if builtin.startsWith(pref) and not seen.contains(builtin) then (
+            seen.add(builtin)
+            items.add(makeCompletionItem(builtin, tl.CK_FUNCTION, "built-in", null, "2_"))
+        )
+    )
+    wrapCompletionList(freeze(items))
+)
+
+def wrapCompletionList = fn (items: shared list of j.JsonVal): j.JsonVal -> (
+    def m = map of (string, j.JsonVal) ()
+    m.put("isIncomplete", j.JsonBool(false))
+    m.put("items", j.JsonArr(items))
+    j.JsonObj(freeze(m))
+)
+
+export def computeSignatureHelp = fn io (
+    ws: mut wsMod.Workspace,
+    uri: string,
+    line: int,
+    character: int
+): j.JsonVal -> (
+    def doc = ws.getDoc(uri)
+    if doc == null then (return j.JNULL)
+    def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
+    var best: idxMod.CallSiteInfo? = null
+    for cs in doc!.index.callSites do (
+        if idxMod.spanContains(cs.span, offset) then (
+            if best == null or (cs.span.end - cs.span.start) <= (best!.span.end - best!.span.start) then (
+                best = cs
+            )
+        )
+    )
+    if best == null then (return j.JNULL)
+    def cs = best!
+    var targetSym: idxMod.Symbol? = null
+    if cs.receiverType != null or cs.receiverName != null then (
+        def resolved = ws.resolveMember(uri, cs.receiverType, cs.receiverName, cs.calleeName)
+        if resolved != null then (targetSym = resolved!.symbol)
+    ) else (
+        var sc = cs.scopeId
+        while sc >= 0 and sc < doc!.index.scopes.size() do (
+            def sid = doc!.index.scopes.get(sc).locals.get(cs.calleeName)
+            if sid != null then (
+                targetSym = doc!.index.symbolById(sid!)
+                break
+            )
+            sc = doc!.index.scopes.get(sc).parentId
+        )
+    )
+    if targetSym == null then (return j.JNULL)
+    def sym = targetSym!
+    var activeParam = 0
+    for asp in cs.argSpans do (
+        if offset > asp.end then (activeParam += 1)
+    )
+    if not sym.paramNames.isEmpty() and activeParam >= sym.paramNames.size() then (
+        activeParam = sym.paramNames.size() - 1
+    )
+    def paramsArr = list of j.JsonVal ()
+    var i = 0
+    while i < sym.paramNames.size() do (
+        def pm = map of (string, j.JsonVal) ()
+        def pLabel = sym.paramNames.get(i) + ": " + (if i < sym.paramTypes.size() then (sym.paramTypes.get(i)) else ("any"))
+        pm.put("label", j.JsonStr(pLabel))
+        paramsArr.add(j.JsonObj(freeze(pm)))
+        i += 1
+    )
+    def sigObj = map of (string, j.JsonVal) ()
+    sigObj.put("label", j.JsonStr(sym.sigText otherwise (sym.name + "(...)")))
+    if sym.doc != null then (
+        sigObj.put("documentation", j.JsonStr(sym.doc!))
+    )
+    sigObj.put("parameters", j.JsonArr(freeze(paramsArr)))
+    def sigs = list of j.JsonVal ()
+    sigs.add(j.JsonObj(freeze(sigObj)))
+    def res = map of (string, j.JsonVal) ()
+    res.put("signatures", j.JsonArr(freeze(sigs)))
+    res.put("activeSignature", j.JsonInt(0L))
+    res.put("activeParameter", j.JsonInt(long(activeParam)))
+    j.JsonObj(freeze(res))
+)

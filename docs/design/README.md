@@ -169,6 +169,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP083** | [Standard library ergonomics, new Layer-1 modules & dogfood lifting](04-implemented/bip083_stdlib-ergonomics-and-dogfood-lifting.md)                                          | 2026-12-23 | Implemented (`BIP083-I1`–`I4`)                                                                        | 100% pure-`.ba` standard library lifting and ergonomics surfaced across all five dogfood codebases (`45,894` LOC, ~1,800–2,300 LOC reduction, zero overlap with `BIP077`/`BIP078`/`BIP082`): three new Layer-1 pure portable modules (`std/binary` with `ByteBuf`/`BinaryReader`/FourCC/`ForwardBitReader`/`ForwardBitWriter`/`ByteRingBuffer`, `std/cli` declarative `ArgParser`, and `std/hash` `Xxh64`, extending `BIP051-D1` from 11 to 14 modules), targeted expansions across `std/text`, `std/math`, `std/collections` (`DaTrie.*At`, `IntBuf`/`ShortBuf`, `HandleTable`, `BitSet.of`, `retainIf`, `getOrPut`), `std/func`, `std/io` (binary-safe `io.rawStdout`/`rawStderr`, `MappedCursor`), `std/net` (`Url.resolve`, cross-host/auth-safe redirects), `std/time` (`Stopwatch`), and `std/sys` (`Random` interface, `Lcg32` parity, `homeDir`/`cacheDir`), plus immediate dogfood adoption of already-existing `std/` & `BIP056`/`BIP081` APIs.                                                                                                                                                                                                                                                                                                                                                                                      |
 | **BIP084** | [Formatter directives (`#@ keep-sorted` and `#@ formatter`)](04-implemented/bip084_formatter-directives.md)                                                                   | 2026-12-23 | Implemented (`BIP084-D1`–`D7`; `BIP084-I1`–`I4`)                                                      | Adds strict `#@` comment directives enforced by `Formatter` (`babble -format` / `babble:format-check`) with zero grammar or runtime changes: `#@ keep-sorted:on` / `#@ keep-sorted:off` (lexicographical token-stream sorting across all 20 homogeneous syntactic lists, bottom-up nesting, EOF auto-close at top level, lossless trivia/comma handling, permutation-aware `Formatter.check()`) and `#@ formatter:off` / `#@ formatter:on` (strictly verbatim line opt-out with live paren-stack tracking and orthogonal composition with `keep-sorted`), adopted in compatible curated axiom files.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **BIP085** | [Bit-exact e-graph tensor equivalence rules, two-stage saturation & fused kernels](04-implemented/bip085_egraph-tensor-equivalence-rules-and-fusion.md)                       | 2026-12-23 | Implemented (`BIP085-D1`–`D7`, `BIP085-I1`–`I6`)                                                      | Expands `-O2` `TensorOptPass` into a modular, Z3-verified (`formal/smt/verify_tensor_rules.py`), strictly bit-exact tensor e-graph optimizer with 2-stage saturation + backoff, a contiguity- and element-count-aware `TensorCostModel`, `nothrow`/`nonEmpty`/`contiguous` facts on `TensorInfo`, 4 compiler-only rule clusters (unified view/layout algebra & view–op/reduction commutation, exact elementwise/cast/`(A @ B)^T` identities, `einsum` & structural/factory canonicalization, and integral ring/matmul/reduction laws), and 4 targeted bit-exact fused runtime kernels across JVM and Wasm 3.0 (`addRmsNorm`/`addLayerNorm` single- and dual-output, `matmulNT`/`matmulTN`, `matmulBias`/`matmulScale`, and `logSoftmax`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **BIP086** | [Babble Language Server Protocol (LSP) & MCP over JVM and WebAssembly 3.0 (`WasmGC`)](04-implemented/bip086_babble-lsp-and-wasm.md)                                           | 2026-12-24 | Implemented (`BIP086-D1`–`D10`; `BIP086-I1`–`I6`)                                                     | Single pure-Babble (`WASM_BARE`-clean) LSP 3.17 and read-only MCP server in a 9th reactor module (`babble-lsp`), sharing one resilient LL(1)/LL(2)+Pratt parser (`babble/syntax/`) with `examples/babblebabble`, compiled via `babblec` to both precompiled `-O2` JVM bytecode (enriched asynchronously on JDK 25 virtual threads by `BabbleCoreOracle`) and WebAssembly 3.0 `WasmGC` (`-target wasm-js -O2`), powering `babble -lsp`/`-mcp`, zero-JVM Node.js 24 stdio runners, a strict-CSP MIT-attributed CodeMirror 6 browser playground, and a universal Desktop/Web VS Code extension (`editors/vscode/`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ### Reference / Informational (`05-reference/`)
 
@@ -293,6 +294,7 @@ flowchart BT
     BIP083["BIP083\nStdlib ergonomics & dogfood lifting"]
     BIP084["BIP084\nFormatter directives"]
     BIP085["BIP085\nE-graph tensor rules & fusion"]
+    BIP086["BIP086\nBabble LSP & MCP over JVM and WasmGC"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -427,9 +429,14 @@ flowchart BT
     BIP082 -.->|amends| BIP056
     BIP082 -.->|amends| BIP069
     BIP083 -.->|amends| BIP051
+<<<<<<< HEAD
     BIP085 -.->|amends| BIP033
     BIP085 -.->|amends| BIP046
     BIP085 -.->|amends| BIP076
+=======
+    BIP084 -.->|amends| BIP035
+    BIP084 -.->|amends| BIP055
+>>>>>>> b7e7e12d (BIP084: implement dual-target JVM and WasmGC Babble LSP 3.17, read-only MCP server, CodeMirror 6 playground, and universal VS Code extension)
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -582,6 +589,12 @@ flowchart BT
     BIP084 --> BIP069
     BIP085 --> BIP067
     BIP085 --> BIP076
+    BIP086 --> BIP015
+    BIP086 --> BIP025
+    BIP086 --> BIP035
+    BIP086 --> BIP055
+    BIP086 --> BIP062
+    BIP086 --> BIP069
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -590,7 +603,7 @@ flowchart BT
     classDef draft fill:#fdecef,stroke:#c62828,stroke-width:1.5px,stroke-dasharray:5 3,color:#6b111a
     classDef archived fill:#e2e3e5,stroke:#6c757d,stroke-width:1.5px,color:#383d41
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
-    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP080,BIP081,BIP083,BIP084,BIP085 implemented
+    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP080,BIP081,BIP083,BIP084,BIP085,BIP086 implemented
     class BIP018,BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
     class BIP079,BIP082 decided
     class BIP015,BIP050,BIP072 draft
@@ -683,6 +696,7 @@ flowchart BT
     click BIP083 "04-implemented/bip083_stdlib-ergonomics-and-dogfood-lifting.md"
     click BIP084 "04-implemented/bip084_formatter-directives.md"
     click BIP085 "04-implemented/bip085_egraph-tensor-equivalence-rules-and-fusion.md"
+    click BIP086 "04-implemented/bip086_babble-lsp-and-wasm.md"
 ```
 
 ## Milestones done

@@ -201,6 +201,9 @@ public class BabbleBabbleSelfHostTestCase {
         BabbleScriptEngine engine = newEngine(mode);
         if (moduleRoot != null) {
             engine.put(BabbleScriptEngine.MODULE_SOURCE, FileModuleSource.rooted(moduleRoot));
+            engine.put(
+                    BabbleScriptEngine.MODULE_PATH,
+                    java.util.List.of(BabbleBabblePaths.resolve("babble-lsp/src/main/babble")));
         }
         ScriptContext ctx = new SimpleScriptContext();
         ctx.setBindings(engine.createBindings(), ScriptContext.ENGINE_SCOPE);

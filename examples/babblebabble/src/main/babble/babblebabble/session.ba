@@ -1,14 +1,14 @@
 # Persistent REPL/script session and multi-line input classification for babblebabble (BIP035-I4).
 # Pure portable Babble (WASM_BARE-clean).
 
-def lexMod = import("lexer.ba")
-def parser = import("parser.ba")
-def pt = import("parser_types.ba")
+def lexMod = import("babble/syntax/lexer.ba")
+def parser = import("babble/syntax/parser.ba")
+def pt = import("babble/syntax/parser_types.ba")
 def vals = import("values.ba")
 def envMod = import("env.ba")
 def ops = import("operators.ba")
 def evalMod = import("eval.ba")
-def diag = import("diagnostic.ba")
+def diag = import("babble/syntax/diagnostic.ba")
 
 export def InputStatus = enum of int (
     def EMPTY = 0

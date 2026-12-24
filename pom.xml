@@ -20,6 +20,7 @@
         <module>babble-core</module>
         <module>babble-backend-jvm</module>
         <module>babble-backend-wasm</module>
+        <module>babble-lsp</module>
         <module>babble-cli</module>
         <module>babble-crib</module>
         <module>babble-maven-plugin</module>
@@ -148,6 +149,11 @@
             <dependency>
                 <groupId>org.babblelang</groupId>
                 <artifactId>babble-crib</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.babblelang</groupId>
+                <artifactId>babble-lsp</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -332,6 +338,8 @@
                             <exclude>**/target/**</exclude>
                             <exclude>.m2/**</exclude>
                             <exclude>**/.venv/**</exclude>
+                            <exclude>**/node_modules/**</exclude>
+                            <exclude>**/dist/**</exclude>
                         </excludes>
                         <flexmark>
                             <emulationProfile>GITHUB</emulationProfile>
@@ -349,6 +357,8 @@
                             <exclude>**/target/**</exclude>
                             <exclude>.m2/**</exclude>
                             <exclude>**/.venv/**</exclude>
+                            <exclude>**/node_modules/**</exclude>
+                            <exclude>**/dist/**</exclude>
                         </excludes>
                         <eclipseCdt>
                             <file>${project.basedir}/src/tools/eclipse-cdt-formatter.properties</file>

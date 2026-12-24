@@ -4,7 +4,7 @@
 
 def math = import("std/math")
 def text = import("std/text")
-def ast = import("ast.ba")
+def ast = import("babble/syntax/ast.ba")
 def vals = import("values.ba")
 
 def Val = vals.Val

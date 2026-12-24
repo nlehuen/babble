@@ -3,7 +3,7 @@
 # Covers full Babble.g4 including BIP048 (literally/forever) and BIP051 (bitwise ops).
 # Pure portable Babble (WASM_BARE-clean).
 
-def tok = import("token.ba")
+def tok = import("babble/syntax/token.ba")
 def Span = tok.Span
 
 export def Expr = interface (
@@ -378,7 +378,8 @@ export def DefExpr = record (
     typeAnn: TypeAst?,
     value: Expr?,
     span: Span,
-    defSlot: int = -1
+    defSlot: int = -1,
+    nameSpan: Span? = null
 ) implements Expr
 
 export def InitExpr = record (
@@ -664,5 +665,33 @@ export def BreakExpr = record (value: Expr?, span: Span) implements Expr
 export def ContinueExpr = record (span: Span) implements Expr
 
 export def ThrowExpr = record (value: Expr, span: Span) implements Expr
+
+# Resilient error-recovery sentinel nodes (BIP086-D3 / BIP015 Option 6)
+export def ErrorExpr = record (
+    message: string,
+    code: string,
+    partial: Expr?,
+    span: Span
+) implements Expr
+
+export def ErrorType = record (
+    message: string,
+    code: string,
+    span: Span
+) implements TypeAst
+
+export def ErrorPattern = record (
+    message: string,
+    code: string,
+    span: Span
+) implements PatternAst
+
+export def IncompleteSelectExpr = record (
+    receiver: Expr,
+    safe: bool,
+    memberPrefix: string,
+    dotSpan: Span,
+    span: Span
+) implements Expr
 
 export def FileAst = record (exprs: list of Expr, source: string)
