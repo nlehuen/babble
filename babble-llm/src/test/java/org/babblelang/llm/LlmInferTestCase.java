@@ -411,6 +411,56 @@ final class LlmInferTestCase {
         return String.valueOf(res);
     }
 
+    @Test
+    void ggufLoadsPadded4DTensorsIdenticallyToUnpadded() throws Exception {
+        Path ggufPath = tempDir.resolve("padded-4d.gguf");
+        Map<String, Object> kv = new LinkedHashMap<>();
+        kv.put("general.architecture", "nemochonk");
+        kv.put("general.alignment", 32);
+        List<TensorSpec> tensors =
+                List.of(
+                        f32Tensor("p1", new long[] {32, 1, 1, 1}, 11),
+                        f32Tensor("u1", new long[] {32}, 11),
+                        q80Tensor("p2", new long[] {32, 4, 1, 1}, 22),
+                        q80Tensor("u2", new long[] {32, 4}, 22),
+                        mxfp4Tensor("p3", new long[] {32, 2, 3, 1}, 33),
+                        mxfp4Tensor("u3", new long[] {32, 2, 3}, 33));
+        writeGguf(ggufPath, kv, tensors);
+
+        String driver =
+                """
+                def gguf = import("gguf.ba")
+                def io = import("std/io")
+                io.using(io.fs.mmapRead("%s"), fn io (mf: mut io.MappedFile): string -> (
+                    def m = gguf.parseHeader(mf)
+                    def p1 = gguf.load1D(mf, m, "p1").contiguous()
+                    def u1 = gguf.load1D(mf, m, "u1").contiguous()
+                    def p2 = gguf.load2D(mf, m, "p2").contiguous()
+                    def u2 = gguf.load2D(mf, m, "u2").contiguous()
+                    def p3 = gguf.load3D(mf, m, "p3").contiguous()
+                    def u3 = gguf.load3D(mf, m, "u3").contiguous()
+                    assert(p1.dim(0) == 32 and u1.dim(0) == 32)
+                    assert(p2.dim(0) == 4 and p2.dim(1) == 32)
+                    assert(p3.dim(0) == 3 and p3.dim(1) == 2 and p3.dim(2) == 32)
+                    for i in 0..<32 do (assert(p1.get(i) == u1.get(i)))
+                    for r in 0..<4 do (
+                        for c in 0..<32 do (assert(p2.get(r, c) == u2.get(r, c)))
+                    )
+                    for e in 0..<3 do (
+                        for r in 0..<2 do (
+                            for c in 0..<32 do (assert(p3.get(e, r, c) == u3.get(e, r, c)))
+                        )
+                    )
+                    "ok:" + string(p1.dim(0)) + ":" + string(p2.dim(0)) + "x" + string(p2.dim(1)) +
+                        ":" + string(p3.dim(0)) + "x" + string(p3.dim(1)) + "x" + string(p3.dim(2))
+                ))
+                """
+                        .formatted(ggufPath.toString().replace("\\", "\\\\"));
+
+        Assertions.assertEquals("ok:32:4x32:3x2x32", evalMode("interpret", 0, driver));
+        Assertions.assertEquals("ok:32:4x32:3x2x32", evalMode("compile", 2, driver));
+    }
+
     // ---- Synthetic GGUF v3 binary writer ----
 
     private record TensorSpec(String name, long[] ggufDims, int ggmlType, byte[] data) {}

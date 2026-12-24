@@ -221,7 +221,8 @@ export def metaString = fn (m: GgufMeta, key: string, fallback: string): string 
 export def load1D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn) -> (
     def info = m.tensors.get(name)!
     def fmt = ggmlTypeToFormat(info.ggmlType)
-    def len = info.dims.get(0)
+    def n = info.dims.size()
+    def len = info.dims.get(n - 1)
     (tensor of (float, dyn)).fromMmap(region, info.byteOffset, fmt, len)
 )
 
@@ -236,16 +237,18 @@ export def load1DOpt = fn io (
 export def load2D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn, dyn) -> (
     def info = m.tensors.get(name)!
     def fmt = ggmlTypeToFormat(info.ggmlType)
-    def rows = info.dims.get(0)
-    def cols = info.dims.get(1)
+    def n = info.dims.size()
+    def rows = info.dims.get(n - 2)
+    def cols = info.dims.get(n - 1)
     (tensor of (float, dyn, dyn)).fromMmap(region, info.byteOffset, fmt, rows, cols)
 )
 
 export def load3D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn, dyn, dyn) -> (
     def info = m.tensors.get(name)!
     def fmt = ggmlTypeToFormat(info.ggmlType)
-    def d0 = info.dims.get(0)
-    def d1 = info.dims.get(1)
-    def d2 = info.dims.get(2)
+    def n = info.dims.size()
+    def d0 = info.dims.get(n - 3)
+    def d1 = info.dims.get(n - 2)
+    def d2 = info.dims.get(n - 1)
     (tensor of (float, dyn, dyn, dyn)).fromMmap(region, info.byteOffset, fmt, d0, d1, d2)
 )
