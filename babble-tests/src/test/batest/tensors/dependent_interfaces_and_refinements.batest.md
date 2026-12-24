@@ -4,15 +4,11 @@ Covers dependent interfaces with `where` constraints, interface conformance chec
 `of (D = ...)` refinements combined with type arguments and tensors, and runtime `is`/`as`
 narrowing.
 
-```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
-```
-
 ## Dependent interface with where constraint and conforming record
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def AttnCfg = interface where H == Hkv * G (def H: dim; def Hkv: dim; def G: dim; def K: dim)
 def LlamaCfg = record (H: dim, Hkv: dim, G: dim, K: dim) implements AttnCfg where H == Hkv * G
 def kvCount = fn (c: AttnCfg): int -> (
@@ -28,6 +24,8 @@ print(kvCount(LlamaCfg(8, 2, 4, 16)))
 ## Record failing to satisfy interface where constraint is rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def AttnCfg = interface where H == Hkv * G (def H: dim; def Hkv: dim; def G: dim)
 def BadCfg = record (H: dim, Hkv: dim, G: dim) implements AttnCfg
 ```
@@ -43,6 +41,8 @@ error[E0243]: Dimension constraint failed: BadCfg does not satisfy AttnCfg const
 ## Combined type argument and named dim refinement with automatic constructor synthesis
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Box of T = record (D: dim, item: T, vec: shared tensor of (float, D))
 def b = Box(4, "hi", (tensor of (float, 4)).ones())
 def exact: Box of (string, D = 4) = b
@@ -58,6 +58,8 @@ hi,4
 ## Runtime is narrowing refines record dim field for downstream tensor operations
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def use4 = fn (x: shared tensor of (float, 4)): int -> (x.dim(0))
 def run = fn (c: Cfg): int -> (
@@ -74,6 +76,8 @@ print("" + run(Cfg(4)) + "," + run(Cfg(8)))
 
 ```babble
 # babble large="tests interface inheritance of parent where constraints and named-arg record construction"
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def BaseCfg = interface where H == Hkv * G (def H: dim; def Hkv: dim; def G: dim)
 def SubCfg = interface extends BaseCfg where D == H * K (def K: dim; def D: dim)
 def FullCfg = record (H: dim, Hkv: dim, G: dim, K: dim, D: dim) implements SubCfg where (H == Hkv * G, D == H * K)
@@ -91,6 +95,7 @@ print(use(c))
 ## Runtime as cast failure on mismatched named dim refinement
 
 ```babble
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def c: Cfg = Cfg(8)
 def anyVal: any = "not-a-cfg"
@@ -110,6 +115,8 @@ false,caught
 ## Duplicate dim refinement field rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def f = fn (c: Cfg of (D = 4, D = 4)): int -> (c.D)
 ```
@@ -125,6 +132,8 @@ error[E0102]: Duplicate dim refinement for field: D
 ## Unknown dim refinement field rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def f = fn (c: Cfg of (NoSuch = 4)): int -> (c.D)
 ```
@@ -140,6 +149,8 @@ error[E0244]: No such field for dim refinement on Cfg: NoSuch
 ## Mutable var field rejected in named dim refinement
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def MutCfg = class (var D: dim)
 def f = fn (c: MutCfg of (D = 4)): int -> (c.D)
 ```
@@ -155,6 +166,8 @@ error[E0244]: Dim refinement requires an immutable def field of type dim: D
 ## Non-dim field rejected in named dim refinement
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def BadCfg = record (D: int)
 def f = fn (c: BadCfg of (D = 4)): int -> (c.D)
 ```
@@ -170,6 +183,8 @@ error[E0244]: Dim refinement field 'D' must have dim (int(>= 0)) type, got int
 ## Positional type argument after named dim refinement rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Box of T = record (D: dim, item: T)
 def f = fn (b: Box of (D = 4, string)): int -> (b.D)
 ```
@@ -185,6 +200,8 @@ error[E0244]: Positional type arguments must come before named dim refinements
 ## Wrong positional type argument count with named dim refinement rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Box of T = record (D: dim, item: T)
 def f = fn (b: Box of (string, int, D = 4)): int -> (b.D)
 ```
@@ -200,6 +217,8 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Named dim refinement mismatch rejected in subtyping
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def a: Cfg of (D = 4) = Cfg(4)
 def b: Cfg of (D = 8) = a
@@ -241,6 +260,8 @@ print("" + pick(true) + "," + pick(false))
 
 ```babble
 # babble large="exercises TypeWalk.mapDimRefinements, PathDimTransforms.widenRec, and closure capture of local dim"
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg2 = record (A: dim, B: dim)
 def Box of T = record (D: dim, item: T)
 def readBox of (M: dim) = fn (b: Box of (string, D = M)): int -> (b.D)
@@ -267,6 +288,8 @@ print("" + readBox(Box(7, "hi")) + "," + escapeBoxes(array.of(1, 2, 3)))
 ## Record implementing refined interface satisfies parent where constraint
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def BaseCfg = interface where H == 8 (def H: dim)
 def Fixed8 = record (H: dim) implements BaseCfg of (H = 8)
 def run = fn (c: BaseCfg, x: shared tensor of (float, c.H)): int -> (x.dim(0))
@@ -281,6 +304,7 @@ print(run(x: (tensor of (float, f.H)).ones(), c: f))
 ## Closure capturing record for runtime dim refinement is check
 
 ```babble
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def makeCheck = fn (d: dim): fn (any): bool -> (
     def c = Cfg(d)
@@ -297,6 +321,8 @@ true,false
 ## Type parameter upper bound violation with named dim refinement rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Plain = record (v: int)
 def OrdBox of (T: java.lang.Comparable of T) = record (D: dim, item: T)
 def bad = fn (x: OrdBox of (Plain, D = 4)): int -> (x.D)
@@ -313,6 +339,8 @@ error[E0205]: Type error: type argument Plain does not satisfy bound java.lang.C
 ## Dependent function returning generic record with type arg and path refinement
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def Box of T = record (D: dim, item: T, v: shared tensor of (float, D))
 def wrap = fn (c: Cfg, s: string): Box of (string, D = c.D) -> (
@@ -331,6 +359,7 @@ ok,5
 ## Generic record is check with pure dim refinement and invariant list refinement equality
 
 ```babble
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def Box of T = record (D: dim, item: T)
 def b: any = Box(4, "hi")
@@ -346,6 +375,8 @@ true,false,1
 ## Generic record is check with erased type arg plus dim refinement rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Box of T = record (D: dim, item: T)
 def check = fn (x: any): bool -> (x is Box of (string, D = 4))
 ```
@@ -361,6 +392,8 @@ error[E0230]: Cannot test erased type arguments with 'is': use 'is Box'
 ## Invariant mut list rejects differing dim refinements
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def a: mut list of (Cfg of (D = 4)) = list of (Cfg of (D = 4)) ()
 def b: mut list of (Cfg of (D = 8)) = a
@@ -378,6 +411,8 @@ error[E0201]: Type error: expected list(Cfg of (D = 8)), got list(Cfg of (D = 4)
 ## Unknown dim or type in named dim refinement rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Box of T = record (D: dim, item: T)
 def bad1 = fn (x: Box of (string, D = NoSuch)): int -> (x.D)
 def bad2 = fn (x: Box of (NoSuchType, D = 4)): int -> (x.D)
@@ -400,6 +435,8 @@ error[E0203]: Unknown type: NoSuchType
 ## Generic dim inference mismatch on refined records rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def same of (N: dim) = fn (a: Cfg of (D = N), b: Cfg of (D = N)): int -> (a.D)
 same(Cfg(4), Cfg(5))
@@ -416,6 +453,7 @@ error[E0201]: Type error: expected Cfg of (D = 4), got Cfg of (D = 5)
 ## Joining unrefined records and differing type arguments with refinements
 
 ```babble
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def Box of T = record (D: dim, item: T)
 def run = fn (flag: bool, a: Cfg, b: Cfg): int -> (
@@ -434,6 +472,8 @@ print("" + run(true, Cfg(3), Cfg(5)) + "," + run(false, Cfg(3), Cfg(5)))
 
 ```babble
 # babble large="exercises PathDimTransforms.widenRec across union, tuple, function, JavaInstance, and mixed static+local shapes"
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Box of T = record (item: T)
 def run = fn (xs: array of int, flag: bool): int -> (
     def u = (
@@ -467,6 +507,8 @@ print("" + run(array.of(1, 2, 3), true) + "," + run(array.of(1, 2, 3), false))
 ## Escaping local dim inside mutable Java container is rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def bad = fn (xs: array of int): int -> (
     def jl = (
         def n: dim = xs.size()
@@ -494,6 +536,8 @@ error[E0245]: Local dimension cannot escape inside invariant type: tensor of (fl
 ## Generic array element error with named dim refinement rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def ArrBox of T = record (D: dim, arr: array of T)
 def bad = fn (x: ArrBox of (int, D = 4)): int -> (x.D)
 ```
@@ -509,6 +553,8 @@ error[E0220]: Type error: type argument int cannot be a primitive in array of T
 ## Safe navigation, negative literal, and dynamic tensor dim do not form static dims
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def Wrap = record (x: int)
 def run = fn (flag: bool, t: shared tensor of (float, dyn)): int -> (
@@ -527,6 +573,8 @@ print("" + run(true, t3) + "," + run(false, t3))
 ## Unknown named argument in dependent function and dependent constructor calls rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim) where D == D
 def f = fn (c: Cfg, x: shared tensor of (float, c.D)): int -> (x.dim(0))
 def bad1 = Cfg(bogus: 4)
@@ -556,6 +604,8 @@ error[E0245]: Dependent argument 'c' must be an immutable def path because param
 ## Dynamic tensor dim passed to record where constraint is checked at runtime
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Pair = record (A: dim, B: dim) where A == B
 def make = fn (x: shared tensor of (float, dyn), y: shared tensor of (float, dyn)): string -> (
     try ("ok:" + string(Pair(x.dim(0), y.dim(0)).A)) catch _: exception ("fail")
@@ -570,6 +620,8 @@ ok:3,fail
 ## Nested this.cfg.D path inside class method
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def Layer = class (c: Cfg) (
     def cfg: Cfg = c

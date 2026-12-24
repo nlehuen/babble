@@ -650,7 +650,7 @@ fn stepLoop (x0:obj, r:obj, w:obj, eps:float) -> float {pure unique}
       (def norm
         (block
           (def sq (tensor-op OP_REDUCE:MEAN (tensor-op OP_BINARY:MUL var(x) var(x)) 0:int true:bool))
-          (def inv (tensor-fused float steps=2 var(sq) var(eps)))
+          (def inv (tensor-fused float :reuse steps=2 var(sq) var(eps)))
           (tensor-fused float steps=2 var(x) (tensor-op VIEW_BROADCAST var(inv) (tensor-op META_DIM var(x)) (tensor-op META_DIM var(x))) (tensor-op VIEW_BROADCAST (tensor-op VIEW_UNSQUEEZE var(w) 1:int) (tensor-op META_DIM var(x)) (tensor-op META_DIM var(x))))))
       (set acc (+:float (+:float var(acc) (tensor-op OP_GET var(norm) 1:int 0:int)) (tensor-op OP_GET var(x) 0:int 1:int)))))
   var(acc)

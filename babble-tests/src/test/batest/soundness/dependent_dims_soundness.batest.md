@@ -5,14 +5,13 @@ non-dim fields, invariant container escapes, non-path dependent arguments, disti
 and nothrow enforcement on dynamic `where` constructors.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+lean: unsupported: tensor
 ```
 
 ## Mutable var root rejected in tensor shape (E0244)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 var n: dim = 4
 def x: shared tensor of (float, n) = (tensor of (float, 4)).ones()
 ```
@@ -28,6 +27,7 @@ error[E0244]: Path-dependent dimension requires immutable def binding, got var: 
 ## Mutable var field rejected in tensor shape (E0244)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def MutCfg = class (var D: dim)
 def c = MutCfg(4)
 def x: shared tensor of (float, c.D) = (tensor of (float, 4)).ones()
@@ -44,6 +44,7 @@ error[E0244]: Path-dependent dimension cannot traverse mutable var field: D
 ## Nullable receiver rejected in dimension path (E0244)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim)
 def f = fn (c: Cfg?): int -> (
     def x: shared tensor of (float, c.D) = (tensor of (float, 4)).ones()
@@ -62,6 +63,7 @@ error[E0244]: Path-dependent dimension cannot traverse nullable receiver: c
 ## Non-dim int field rejected in dimension path (E0244)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def BadCfg = record (D: int)
 def c = BadCfg(4)
 def x: shared tensor of (float, c.D) = (tensor of (float, 4)).ones()
@@ -78,6 +80,7 @@ error[E0244]: Dimension path 'c.D' must have dim (int(>= 0)) type, got int
 ## Non-path argument rejected when later parameter depends on it (E0245)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim)
 def makeCfg = fn (): Cfg -> (Cfg(4))
 def run = fn (c: Cfg, x: shared tensor of (float, c.D)): int -> (x.dim(0))
@@ -101,6 +104,7 @@ error[E0240]: Dimension mismatch: expected c.D, got 4
 ## Local dim cannot escape inside invariant mut list (E0245)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def bad = fn (ys: array of int): mut list of (shared tensor of (float, dyn)) -> (
     def xs = (
         def n: dim = ys.size()
@@ -134,6 +138,7 @@ error[E0201]: Type error: expected list(tensor of (float, dyn)), got list(tensor
 ## Distinct instances of the same record do not unify paths
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim)
 def mix = fn (a: Cfg, b: Cfg, x: shared tensor of (float, a.D)): shared tensor of (float, b.D) -> (
     x
@@ -151,6 +156,7 @@ error[E0240]: Dimension mismatch: expected b.D, got a.D
 ## Dynamic where constructor cannot be called inside nothrow function (E0307)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (H: dim, Hkv: dim, G: dim) where H == Hkv * G
 def bad = fn nothrow (h: dim, hkv: dim, g: dim): Cfg -> (Cfg(h, hkv, g))
 ```
@@ -166,6 +172,7 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 ## Forward parameter reference in dependent function rejected (E0245)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim)
 def bad = fn (x: shared tensor of (float, c.D), c: Cfg): int -> (x.dim(0))
 ```
@@ -201,6 +208,7 @@ caught
 ## Unknown field in dimension path rejected (E0244)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim)
 def c = Cfg(4)
 def x: shared tensor of (float, c.nope) = (tensor of (float, 4)).ones()
@@ -217,6 +225,7 @@ error[E0244]: No such dimension field 'nope' on Cfg
 ## Method member rejected in dimension path (E0244)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim) (def getD = fn (): dim -> (this.D))
 def c = Cfg(4)
 def x: shared tensor of (float, c.getD) = (tensor of (float, 4)).ones()
@@ -233,6 +242,7 @@ error[E0244]: Path-dependent dimension cannot reference method: getD
 ## Non-nominal receiver rejected in dimension path (E0244)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def n: int = 4
 def x: shared tensor of (float, n.D) = (tensor of (float, 4)).ones()
 ```
@@ -248,6 +258,7 @@ error[E0244]: Cannot select dimension field 'D' on non-record type int
 ## Local dim cannot escape in contravariant function parameter (E0245)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def bad = fn (ys: array of int): fn (shared tensor of (float, dyn)): int -> (
     def f = (
         def n: dim = ys.size()
@@ -277,6 +288,7 @@ error[E0312]: Type error: expected (p0: shared tensor of (float, dyn)): int, got
 ## Local dim cannot escape inside mutable array or invariant record refinement (E0245)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim)
 def bad = fn (ys: array of int): mut array of Cfg -> (
     def a = (
@@ -304,6 +316,7 @@ error[E0245]: Local dimension cannot escape inside invariant type: Cfg of (D = n
 
 ```babble
 # babble large="covers this-outside-class, private field, and non-dim param/header/local path errors"
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def x1: shared tensor of (float, this.D) = (tensor of (float, 4)).ones()
 def Secret = class (private def D: dim)
 def s = Secret(4)
@@ -349,6 +362,7 @@ error[E0244]: Dimension path 'm' must have dim (int(>= 0)) type, got int
 ## Bare this in dimension path rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def BareThis = record (D: dim, v: shared tensor of (float, this))
 ```
 
@@ -363,6 +377,7 @@ error[E0010]: Syntax error: unexpected 'of'
 ## Invariant generic class escape rejected
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Inv of T = class (var item: T)
 def bad = fn (ys: array of int): Inv of (shared tensor of (float, dyn)) -> (
     def box = (

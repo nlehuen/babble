@@ -750,12 +750,12 @@ def resolveExpr = fn io (
         )
         def nBody = resolveBlockRaw(e.body, icCounter)
         def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody, icCounter)) else (null)
-        return ast.ClassExpr(e.isRecord, freeze(nCParams), e.kwOnlyStart, e.implementsList, nBody, nStatic, e.span)
+        return ast.ClassExpr(e.isRecord, freeze(nCParams), e.kwOnlyStart, e.implementsList, nBody, nStatic, e.span, e.whereConstraints)
     )
     if e is ast.InterfaceExpr then (
         def nBody = resolveBlockRaw(e.body, icCounter)
         def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody, icCounter)) else (null)
-        return ast.InterfaceExpr(e.extendsList, nBody, nStatic, e.span)
+        return ast.InterfaceExpr(e.extendsList, nBody, nStatic, e.span, e.whereConstraints)
     )
     if e is ast.EnumExpr then (
         def nBody = resolveBlockRaw(e.body, icCounter)
