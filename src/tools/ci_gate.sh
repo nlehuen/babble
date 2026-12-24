@@ -1382,16 +1382,6 @@ run_job_cmd() {
                     zstd_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
                 fi
                 "${zstd_mvn[@]}" verify
-                if [[ "${SKIP_WASM}" -eq 0 ]]; then
-                    local node_args=()
-                    if node --experimental-wasm-exnref -e "" >/dev/null 2>&1; then
-                        node_args+=(--experimental-wasm-exnref)
-                    fi
-                    if [[ "${NODE_MAJOR}" -gt 0 && "${NODE_MAJOR}" -lt 24 ]]; then
-                        node_args+=(--no-wasm-opt)
-                    fi
-                    node "${node_args[@]}" babble-zstd/target/zstd-selftest.mjs
-                fi
             ) >"${log}" 2>&1 || rc=$?
             ;;
         *)

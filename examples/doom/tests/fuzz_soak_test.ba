@@ -1,5 +1,6 @@
-# Seeded byte-mutation fuzzing (WAD, patches, BDM2 saves) & 400-tic replay-determinism soak (BIP080).
+# Seeded byte-mutation fuzzing (WAD, patches, BDM2 saves) & 400-tic replay-determinism soak (BIP080, BIP088).
 
+def test = import("std/test")
 def math = import("std/math")
 def tables = import("../math/tables.ba")
 def wad = import("../wad/wad.ba")
@@ -13,7 +14,6 @@ def h = import("harness.ba")
 def mutateBytes = fn (src: array of byte, rng: mut tables.DoomRng, mode: int): shared array of byte -> (
     def n = src.size()
     if mode == 0 then (
-        # Truncate to random length in [0..n-1]
         def cut = rng.nextRange(n)
         def out = array of byte (cut)
         var i = 0
@@ -29,7 +29,6 @@ def mutateBytes = fn (src: array of byte, rng: mut tables.DoomRng, mode: int): s
         out.set(i, src.get(i))
         i += 1
     )
-    # Flip 1..4 random bytes
     def flips = 1 + rng.nextRange(4)
     var f = 0
     while f < flips do (
@@ -49,7 +48,7 @@ def SoakResult = record (
     y: double
 )
 
-def runSeededSoak = fn io (wadBytes: shared array of byte, seed: int, tics: int): SoakResult -> (
+def runSeededSoak = fn io (t: mut test.Context, wadBytes: shared array of byte, seed: int, tics: int): SoakResult -> (
     def archive = wad.WadArchive.parse(wadBytes)
     def res = assets.Assets.load(archive)
     def host = h.RecordingPlatform()
@@ -64,7 +63,6 @@ def runSeededSoak = fn io (wadBytes: shared array of byte, seed: int, tics: int)
 
     var k = 0
     while k < tics do (
-        # Scripted + deterministic pseudo-random player actions
         def r = rng.nextByte()
         g.handleKey(game.KEY_UP, (r & 1) != 0)
         g.handleKey(game.KEY_DOWN, (r & 3) == 2)
@@ -87,13 +85,12 @@ def runSeededSoak = fn io (wadBytes: shared array of byte, seed: int, tics: int)
         )
         g.tickOne()
 
-        # Every-tic invariants: finite coords, valid sector, bounded health/armor/ammo
         def p = g.player
         def lv = g.level!
-        h.assertFalse(math.isNaN(p.x) or math.isNaN(p.y) or math.isNaN(p.z), "player coords finite at tic " + k)
-        h.assertTrue(p.sectorId >= 0 and p.sectorId < lv.sectors.size(), "valid sectorId at tic " + k)
-        h.assertTrue(p.health >= -1000 and p.health <= 200, "bounded health at tic " + k)
-        h.assertTrue(p.armor >= 0 and p.armor <= 200, "bounded armor at tic " + k)
+        t.assertFalse(math.isNaN(p.x) or math.isNaN(p.y) or math.isNaN(p.z), "player coords finite at tic " + k)
+        t.assertTrue(p.sectorId >= 0 and p.sectorId < lv.sectors.size(), "valid sectorId at tic " + k)
+        t.assertTrue(p.health >= -1000 and p.health <= 200, "bounded health at tic " + k)
+        t.assertTrue(p.armor >= 0 and p.armor <= 200, "bounded armor at tic " + k)
         if k % 50 == 0 then (
             g.renderAndPresent()
         )
@@ -104,10 +101,8 @@ def runSeededSoak = fn io (wadBytes: shared array of byte, seed: int, tics: int)
     SoakResult(hash, g.player.health, g.player.x, g.player.y)
 )
 
-export def register = fn io (r: mut shared h.TestRunner): void -> (
-    r.beginSuite("fuzz_soak")
-
-    r.run("wad_and_patch_byte_mutation_fuzzer_50_seeds", fn io (): void -> (
+export def suite = test.suite("fuzz_soak", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("wad_and_patch_byte_mutation_fuzzer_50_seeds", fn (t: mut test.Context): void -> (
         def baseWad = freeze(testWad.buildSyntheticIwad())
         def basePatch = mb.makeSolidPatch(16, 16, 0, 0, 77)
         def rng = tables.DoomRng()
@@ -118,18 +113,18 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             def mutWad = mutateBytes(baseWad, rng, i % 3)
             try (
                 def arch = wad.WadArchive.parse(mutWad)
-                h.assertTrue(arch.lumpCount() >= 0, "parsed lumpCount >= 0")
+                t.assertTrue(arch.lumpCount() >= 0, "parsed lumpCount >= 0")
             ) catch _: exception (
                 # Expected rejection on corrupted WAD
             )
             def mutPatch = mutateBytes(basePatch, rng, i % 2)
             def p = assets.decodePatch(mutPatch, 0, mutPatch.size())
-            h.assertTrue(p.width >= 1 and p.height >= 1, "decodePatch always yields valid dimensions on seed " + i)
+            t.assertTrue(p.width >= 1 and p.height >= 1, "decodePatch always yields valid dimensions on seed " + i)
             i += 1
         )
     ))
 
-    r.run("bdm2_save_byte_mutation_fuzzer_50_seeds_atomic", fn io (): void -> (
+    s.test("bdm2_save_byte_mutation_fuzzer_50_seeds_atomic", fn io (t: mut test.Context): void -> (
         def baseWad = freeze(testWad.buildSyntheticIwad())
         def archive = wad.WadArchive.parse(baseWad)
         def res = assets.Assets.load(archive)
@@ -154,11 +149,10 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             host.setRawSlot(3, mutSave)
             def ok = g.quickload(3)
             if not ok then (
-                h.assertNear(beforeX, g.player.x, 0.0001, "failed fuzz quickload kept player.x intact (seed " + i + ")")
-                h.assertEqInt(beforeHp, g.player.health, "failed fuzz quickload kept health intact (seed " + i + ")")
+                t.assertNear(g.player.x, beforeX, 0.0001, "failed fuzz quickload kept player.x intact (seed " + i + ")")
+                t.assertEq(g.player.health, beforeHp, "failed fuzz quickload kept health intact (seed " + i + ")")
             ) else (
-                h.assertFalse(math.isNaN(g.player.x) or math.isNaN(g.player.y), "accepted fuzz quickload has finite coords")
-                # Reset back to known clean baseline before next mutation
+                t.assertFalse(math.isNaN(g.player.x) or math.isNaN(g.player.y), "accepted fuzz quickload has finite coords")
                 host.setRawSlot(0, baseSave)
                 def _ = g.quickload(0)
             )
@@ -166,13 +160,13 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         )
     ))
 
-    r.run("deterministic_400_tic_gameplay_soak_and_replay_parity", fn io (): void -> (
+    s.test("deterministic_400_tic_gameplay_soak_and_replay_parity", fn io (t: mut test.Context): void -> (
         def baseWad = freeze(testWad.buildSyntheticIwad())
-        def resA = runSeededSoak(baseWad, 1337, 400)
-        def resB = runSeededSoak(baseWad, 1337, 400)
-        h.assertEqInt(resA.hp, resB.hp, "400-tic soak replay produces identical final health")
-        h.assertNear(resA.x, resB.x, 0.0, "400-tic soak replay produces identical final x")
-        h.assertNear(resA.y, resB.y, 0.0, "400-tic soak replay produces identical final y")
-        h.assertEqInt(resA.hash, resB.hash, "400-tic soak replay produces byte-identical final framebuffer")
+        def resA = runSeededSoak(t, baseWad, 1337, 400)
+        def resB = runSeededSoak(t, baseWad, 1337, 400)
+        t.assertEq(resB.hp, resA.hp, "400-tic soak replay produces identical final health")
+        t.assertNear(resB.x, resA.x, 0.0, "400-tic soak replay produces identical final x")
+        t.assertNear(resB.y, resA.y, 0.0, "400-tic soak replay produces identical final y")
+        t.assertEq(resB.hash, resA.hash, "400-tic soak replay produces byte-identical final framebuffer")
     ))
-)
+))

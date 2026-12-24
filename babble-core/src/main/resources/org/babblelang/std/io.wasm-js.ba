@@ -74,7 +74,7 @@ def JsFileWriter = class (
     private def pathStr: string,
     private def append: bool
 ) implements core.FileWriter (
-    private def buf: mut core.BytesWriter = core.BytesWriter(64)
+    private var buf: mut core.BytesWriter = core.BytesWriter(64)
     private var flushedOnce: bool = false
 
     def write = fn mut io (src: array of byte, offset: int = 0, len: int = -1): int -> (
@@ -83,9 +83,11 @@ def JsFileWriter = class (
 
     def flush = fn mut io (): void -> (
         def bytes = this.buf.toBytes()
+        if this.flushedOnce and bytes.size() == 0 then (return null)
         def mode = if this.append or this.flushedOnce then (1) else (0)
         def res = wasm.babble_io.fs_write_bytes(this.pathStr, bytes, mode)
         if res.length() > 0 then (throw parseHostError(res, this.pathStr))
+        this.buf = core.BytesWriter(64)
         this.flushedOnce = true
         null
     )

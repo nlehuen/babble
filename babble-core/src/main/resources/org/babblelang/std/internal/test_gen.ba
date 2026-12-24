@@ -1,0 +1,378 @@
+# Internal Layer 1: Deterministic PRNG, Gen combinators & Hypothesis-style choice-stream shrinker (BIP088-D4).
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+def text = import("std/text")
+
+# Pure SplitMix64 deterministic PRNG (zero std/sys dependency).
+export def TestRng = class (
+    initialSeed: long = 0x9E37_79B9_7F4A_7C15L
+) (
+    private var state: long = initialSeed
+    private def startSeed: long = initialSeed
+
+    def seed = fn nothrow (): long -> (this.startSeed)
+
+    def nextLong = fn mut nothrow (): long -> (
+        this.state += 0x9E37_79B9_7F4A_7C15L
+        var z = this.state
+        z = (z ^ (z >>> 30)) * 0xBF58_476D_1CE4_E5B9L
+        z = (z ^ (z >>> 27)) * 0x94D0_49BB_1331_11EBL
+        z ^ (z >>> 31)
+    )
+
+    def nextInt = fn mut nothrow (): int -> (
+        int.wrap(this.nextLong() >>> 32)
+    )
+
+    def nextBounded = fn mut (bound: int): int -> (
+        if bound <= 0 then (
+            throw exception("TestRng.nextBounded requires bound > 0, got " + bound)
+        )
+        def u = this.nextLong() >>> 1
+        int(u % long(bound))
+    )
+
+    def nextIntRange = fn mut (lo: int, hi: int): int -> (
+        if hi < lo then (
+            throw exception("TestRng.nextIntRange invalid range: " + lo + ".." + hi)
+        )
+        def span = long(hi) - long(lo) + 1L
+        if span <= 0L then (return this.nextInt())
+        def u = this.nextLong() >>> 1
+        int(long(lo) + (u % span))
+    )
+
+    def nextLongRange = fn mut (lo: long, hi: long): long -> (
+        if hi < lo then (
+            throw exception("TestRng.nextLongRange invalid range: " + lo + ".." + hi)
+        )
+        if lo == hi then (return lo)
+        def span = hi - lo + 1L
+        if span <= 0L then (return this.nextLong())
+        def u = this.nextLong() >>> 1
+        lo + (u % span)
+    )
+
+    def nextDouble = fn mut nothrow (): double -> (
+        double(this.nextLong() >>> 11) * (1.0 / 9007199254740992.0)
+    )
+
+    def nextByte = fn mut nothrow (): byte -> (
+        byte.wrap(int.wrap(this.nextLong() & 255L))
+    )
+
+    def nextBool = fn mut nothrow (): bool -> (
+        (this.nextLong() & 1L) != 0L
+    )
+)
+
+# Internal marker thrown when a replay tape is exhausted or a filter predicate rejects during shrinking.
+export def TapeRejected = record (reason: string)
+
+# Choice-stream tape for Hypothesis-style integrated shrinking (BIP088-D4).
+# In record mode (replaying == false), draws from rng and appends unsigned 64-bit choices to `choices`.
+# In replay mode (replaying == true), reads from `replayData` and clamps to each draw's bound.
+export def ChoiceTape = class (
+    private def rng: mut shared TestRng,
+    private def replayData: shared list of long,
+    private def replaying: bool
+) (
+    private def recorded: mut list of long = list()
+    private var cursor: int = 0
+
+    def drawU64 = fn mut (maxVal: long): long -> (
+        if maxVal <= 0L then (
+            this.recorded.add(0L)
+            return 0L
+        )
+        if this.replaying then (
+            if this.cursor >= this.replayData.size() then (
+                throw TapeRejected("exhausted")
+            )
+            def raw = this.replayData.get(this.cursor)
+            this.cursor += 1
+            def v = if raw < 0L then (0L) else if raw > maxVal then (raw % (maxVal + 1L)) else (raw)
+            this.recorded.add(v)
+            return v
+        )
+        def raw = this.rng.nextLong() >>> 1
+        def v = if maxVal == 9223372036854775807L then (raw) else (raw % (maxVal + 1L))
+        this.recorded.add(v)
+        v
+    )
+
+    def drawInt = fn mut (lo: int, hi: int): int -> (
+        if hi <= lo then (return lo)
+        def span = long(hi) - long(lo)
+        int(long(lo) + this.drawU64(span))
+    )
+
+    def drawLong = fn mut (lo: long, hi: long): long -> (
+        if hi <= lo then (return lo)
+        def span = hi - lo
+        if span < 0L then (
+            def hiBits = this.drawU64(2147483647L)
+            def loBits = this.drawU64(4294967295L)
+            return (hiBits << 32) | loBits
+        )
+        lo + this.drawU64(span)
+    )
+
+    def drawBool = fn mut (): bool -> (
+        this.drawU64(1L) != 0L
+    )
+
+    def snapshot = fn (): mut unique list of long -> (
+        def out = list of long ()
+        var i = 0
+        while i < this.recorded.size() do (
+            out.add(this.recorded.get(i))
+            i += 1
+        )
+        out
+    )
+
+    def reject = fn (reason: string): void -> (
+        throw TapeRejected(reason)
+    )
+)
+
+# Composable value generator backed by ChoiceTape (automatically shrinkable across map/flatMap/filter).
+export def Gen of T = class (
+    private def drawFn: shared fn (tape: mut ChoiceTape): shared T
+) (
+    def draw = fn (tape: mut ChoiceTape): shared T -> (
+        this.drawFn(tape)
+    )
+
+    def map of U = fn (f: shared fn (T): shared U): Gen of U -> (
+        def selfFn = this.drawFn
+        Gen of U (fn (tape: mut ChoiceTape): shared U -> (f(selfFn(tape))))
+    )
+
+    def flatMap of U = fn (f: shared fn (T): shared Gen of U): Gen of U -> (
+        def selfFn = this.drawFn
+        Gen of U (fn (tape: mut ChoiceTape): shared U -> (
+            def a = selfFn(tape)
+            f(a).draw(tape)
+        ))
+    )
+
+    def filter = fn (pred: shared fn (T): bool, maxAttempts: int = 64): Gen of T -> (
+        def selfFn = this.drawFn
+        Gen of T (fn (tape: mut ChoiceTape): shared T -> (
+            var attempt = 0
+            while attempt < maxAttempts do (
+                def v = selfFn(tape)
+                if pred(v) then (return v)
+                attempt += 1
+            )
+            tape.reject("filter")
+            selfFn(tape)
+        ))
+    )
+
+    def zip of U = fn (other: shared Gen of U): Gen of (tuple of (T, U)) -> (
+        def f1 = this.drawFn
+        Gen of (tuple of (T, U)) (fn (tape: mut ChoiceTape): shared tuple of (T, U) -> (
+            def a = f1(tape)
+            def b = other.draw(tape)
+            tuple(a, b)
+        ))
+    )
+)
+
+export def genInt = fn (lo: int, hi: int): Gen of int -> (
+    Gen of int (fn (tape: mut ChoiceTape): int -> (tape.drawInt(lo, hi)))
+)
+
+export def genLong = fn (lo: long, hi: long): Gen of long -> (
+    Gen of long (fn (tape: mut ChoiceTape): long -> (tape.drawLong(lo, hi)))
+)
+
+export def genBool = fn (): Gen of bool -> (
+    Gen of bool (fn (tape: mut ChoiceTape): bool -> (tape.drawBool()))
+)
+
+export def genDouble = fn (lo: double, hi: double): Gen of double -> (
+    Gen of double (fn (tape: mut ChoiceTape): double -> (
+        def ticks = tape.drawU64(1000000L)
+        lo + (hi - lo) * (double(ticks) / 1000000.0)
+    ))
+)
+
+export def genChar = fn (lo: char, hi: char): Gen of char -> (
+    Gen of char (fn (tape: mut ChoiceTape): char -> (
+        char(tape.drawInt(int(lo), int(hi)))
+    ))
+)
+
+export def genBytes = fn (minLen: int, maxLen: int): Gen of (shared array of byte) -> (
+    Gen of (shared array of byte) (fn (tape: mut ChoiceTape): shared array of byte -> (
+        def n = tape.drawInt(minLen, maxLen)
+        def out = array of byte (n)
+        var i = 0
+        while i < n do (
+            out.set(i, byte.wrap(tape.drawInt(0, 255)))
+            i += 1
+        )
+        freeze(out)
+    ))
+)
+
+export def genAsciiString = fn (minLen: int, maxLen: int): Gen of string -> (
+    Gen of string (fn (tape: mut ChoiceTape): string -> (
+        def n = tape.drawInt(minLen, maxLen)
+        def sb = text.StringBuilder()
+        var i = 0
+        while i < n do (
+            sb.appendChar(char(tape.drawInt(32, 126)))
+            i += 1
+        )
+        sb.toString()
+    ))
+)
+
+export def genListOf of E = fn (elem: shared Gen of E, minLen: int, maxLen: int): Gen of (shared list of E) -> (
+    Gen of (shared list of E) (fn (tape: mut ChoiceTape): shared list of E -> (
+        def n = tape.drawInt(minLen, maxLen)
+        def out = list of E ()
+        var i = 0
+        while i < n do (
+            out.add(elem.draw(tape))
+            i += 1
+        )
+        freeze(out)
+    ))
+)
+
+export def genOneOf of E = fn (choices: shared list of E): Gen of E -> (
+    if choices.size() == 0 then (
+        throw exception("genOneOf requires at least one choice")
+    )
+    Gen of E (fn (tape: mut ChoiceTape): shared E -> (
+        def idx = tape.drawInt(0, choices.size() - 1)
+        choices.get(idx)
+    ))
+)
+
+export def genConstant of E = fn (value: shared E): Gen of E -> (
+    Gen of E (fn (tape: mut ChoiceTape): shared E -> (value))
+)
+
+# Result of integrated choice-stream shrinking.
+export def ShrinkResult = record (
+    shrunkInput: string,
+    steps: int
+)
+
+def sliceWithout = fn (src: list of long, start: int, end: int): mut unique list of long -> (
+    def out = list of long ()
+    var i = 0
+    while i < src.size() do (
+        if i < start or i >= end then (out.add(src.get(i)))
+        i += 1
+    )
+    out
+)
+
+def withIndexSet = fn (src: list of long, idx: int, val: long): mut unique list of long -> (
+    def out = list of long ()
+    var i = 0
+    while i < src.size() do (
+        out.add(if i == idx then (val) else (src.get(i)))
+        i += 1
+    )
+    out
+)
+
+# Replays a candidate choice tape through `gen` and tests whether `stillFails(val)` holds.
+# Returns the shrunk tape snapshot if it fails, or null if the candidate passes or is rejected.
+def tryCandidate of T = fn io (
+    gen: shared Gen of T,
+    candidate: shared list of long,
+    stillFails: fn io (T): bool
+): shared list? of long -> (
+    def dummyRng: mut shared TestRng = TestRng(0L)
+    def tape = ChoiceTape(dummyRng, candidate, true)
+    try (
+        def val = gen.draw(tape)
+        if stillFails(val) then (freeze(tape.snapshot())) else (null)
+    ) catch _: TapeRejected (
+        null
+    )
+)
+
+# Hypothesis-style choice-stream shrinker:
+# Pass 1 deletes contiguous spans (rapidly collapsing list/byte/string lengths).
+# Pass 2 binary-searches individual draws toward 0.
+export def shrinkTape of T = fn io (
+    gen: shared Gen of T,
+    initialValue: T,
+    initialTape: shared list of long,
+    stillFails: fn io (T): bool,
+    maxShrinks: int = 200
+): ShrinkResult -> (
+    var bestTape: shared list of long = initialTape
+    var steps = 0
+    var budget = maxShrinks
+
+    # Pass 1: chunk deletion
+    var chunk = bestTape.size() // 2
+    while chunk >= 1 and budget > 0 do (
+        var i = 0
+        while i + chunk <= bestTape.size() and budget > 0 do (
+            def cand = freeze(sliceWithout(bestTape, i, i + chunk))
+            budget -= 1
+            def res = tryCandidate(gen, cand, stillFails)
+            if res != null then (
+                bestTape = res
+                steps += 1
+            ) else (
+                i += chunk
+            )
+        )
+        chunk = chunk // 2
+    )
+
+    # Pass 2: binary search each draw toward 0
+    var idx = 0
+    while idx < bestTape.size() and budget > 0 do (
+        def cur = bestTape.get(idx)
+        if cur > 0L then (
+            # First try 0 directly
+            budget -= 1
+            def zRes = tryCandidate(gen, freeze(withIndexSet(bestTape, idx, 0L)), stillFails)
+            if zRes != null then (
+                bestTape = zRes
+                steps += 1
+            ) else (
+                var lo = 0L
+                var hi = cur
+                while lo + 1L < hi and budget > 0 do (
+                    def mid = lo + (hi - lo) // 2L
+                    budget -= 1
+                    def mRes = tryCandidate(gen, freeze(withIndexSet(bestTape, idx, mid)), stillFails)
+                    if mRes != null then (
+                        bestTape = mRes
+                        hi = mid
+                        steps += 1
+                    ) else (
+                        lo = mid
+                    )
+                )
+            )
+        )
+        idx += 1
+    )
+
+    if steps == 0 then (return ShrinkResult(string(initialValue), 0))
+    def finalRng: mut shared TestRng = TestRng(0L)
+    def finalTape = ChoiceTape(finalRng, bestTape, true)
+    def finalStr = try (
+        string(gen.draw(finalTape))
+    ) catch _: TapeRejected (
+        string(initialValue)
+    )
+    ShrinkResult(finalStr, steps)
+)

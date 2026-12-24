@@ -406,7 +406,8 @@ public final class HirEGraphSimplifyPass implements HirPass {
             if (bound instanceof HirExpr.Const c
                     && v.meta().checkedType() == null
                     && (!v.var().mayBeUndefined() || v.var().definitelyDefined())
-                    && c.meta().kind() == v.var().primitiveKind()) {
+                    && c.meta().kind() == v.var().primitiveKind()
+                    && c.meta().kind() == v.meta().kind()) {
                 HirExpr.Const folded =
                         HirConstFolder.applyWidening(c.value(), c.meta().kind(), v.meta());
                 if (folded != null) {

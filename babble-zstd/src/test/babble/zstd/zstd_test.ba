@@ -1,0 +1,173 @@
+# Unit, table-driven, property, and streaming test suite for babble-zstd (BIP060, BIP088).
+# Portable across interpret, JVM (-O0/-O1/-O2), and WebAssembly 3.0 (wasm-O1/wasm-O2).
+
+def test = import("std/test")
+def zstd = import("zstd/zstd.ba")
+
+def makePattern = fn (n: int): mut unique array of byte -> (
+    array of byte (n, fn (i: int): byte -> (
+        def v = if (i & 31) < 16 then (65 + (i & 7)) else (97 + ((i * 7 + (i >>> 3)) & 15))
+        byte.wrap(v)
+    ))
+)
+
+def makeRle = fn (n: int, b: byte): mut unique array of byte -> (
+    array of byte (n, init: b)
+)
+
+export def suite = test.suite("zstd", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("empty 0-byte input parity and frame inspection", fn (t: mut test.Context): void -> (
+        def empty = array of byte (0)
+        t.assertEq(zstd.decompress(empty).size(), 0)
+        def compEmpty = zstd.compress(empty, 3, true)
+        t.assertEq(zstd.decompress(compEmpty).size(), 0)
+        def emptyInfo = zstd.inspectFrame(compEmpty)
+        t.assertEq(emptyInfo.kind, zstd.FrameKind.STANDARD)
+        t.assertTrue(emptyInfo.hasChecksum, "checksum flag set")
+        t.assertEq(emptyInfo.contentSize, 0L)
+    ))
+
+    s.test("RLE block round-trip and checksum", fn (t: mut test.Context): void -> (
+        def rleData = makeRle(4096, byte(42))
+        def rleComp = zstd.compress(rleData, 3, true)
+        t.assertTrue(rleComp.size() < 64, "RLE frame should be compact")
+        t.assertBytesEq(zstd.decompress(rleComp), rleData)
+    ))
+
+    s.each(
+        "compression level round-trip",
+        list(1, 3, 5, 9, 15, 19),
+        fn (t: mut test.Context, lvl: int): void -> (
+            def payload = makePattern(8192)
+            def c = zstd.compress(payload, lvl, true)
+            t.assertTrue(c.size() < payload.size(), "compressed output smaller than input")
+            def d = zstd.decompress(c)
+            t.assertBytesEq(d, payload)
+        )
+    )
+
+    s.test("concatenated frames and skippable frames", fn (t: mut test.Context): void -> (
+        def p1 = makePattern(300)
+        def p2 = makeRle(500, byte(90))
+        def f1 = zstd.compress(p1, 3, true)
+        def skip = zstd.writeSkippableFrame(
+            (array of byte).of(byte(1), byte(2), byte(3), byte(4)), 7
+        )
+        def f2 = zstd.compress(p2, 5, true)
+        def skipInfo = zstd.inspectFrame(skip)
+        t.assertEq(skipInfo.kind, zstd.FrameKind.SKIPPABLE)
+        t.assertEq(skipInfo.skippableSize, 4L)
+
+        def combined = array of byte (f1.size() + skip.size() + f2.size())
+        f1.copyTo(combined, 0)
+        skip.copyTo(combined, f1.size())
+        f2.copyTo(combined, f1.size() + skip.size())
+        def decCombined = zstd.decompress(combined)
+        t.assertEq(decCombined.size(), p1.size() + p2.size())
+    ))
+
+    s.test("raw dictionary round-trip", fn (t: mut test.Context): void -> (
+        def dictData = makePattern(2048)
+        def rawDict = zstd.rawDictionary(dictData)
+        def smallMsg = makePattern(256)
+        def dictComp = zstd.compress(smallMsg, 5, true, rawDict)
+        t.assertBytesEq(zstd.decompress(dictComp, rawDict), smallMsg)
+    ))
+
+    s.test("zero-alloc streaming step backpressure", fn (t: mut test.Context): void -> (
+        def payload = makePattern(8192)
+        def enc = zstd.encoder(3, true, null, long(payload.size()))
+        def streamComp = list of byte ()
+        def tinyDst = array of byte (13)
+        var sp = 0
+        while sp < payload.size() or enc.hasPendingOutput() do (
+            def stepLen = if payload.size() - sp < 37 then (payload.size() - sp) else (37)
+            def r = enc.step(payload, sp, stepLen, tinyDst, 0, tinyDst.size())
+            var k = 0
+            while k < r.produced do (
+                streamComp.add(tinyDst.get(k))
+                k += 1
+            )
+            sp += r.consumed
+        )
+        while true do (
+            def r = enc.finishStep(tinyDst, 0, tinyDst.size())
+            var k = 0
+            while k < r.produced do (
+                streamComp.add(tinyDst.get(k))
+                k += 1
+            )
+            if r.done then (break)
+        )
+        def compArr = array of byte (streamComp.size())
+        var qi = 0
+        while qi < streamComp.size() do (
+            compArr.set(qi, streamComp.get(qi))
+            qi += 1
+        )
+
+        def dec = zstd.decoder()
+        def outBytes = array of byte (payload.size())
+        var outPos = 0
+        var inPos = 0
+        def tinyOut = array of byte (7)
+        while inPos < compArr.size() or dec.hasPendingOutput() do (
+            def inChunk = if compArr.size() - inPos < 1 then (0) else (1)
+            def r = dec.step(compArr, inPos, inChunk, tinyOut, 0, tinyOut.size())
+            var k = 0
+            while k < r.produced do (
+                outBytes.set(outPos, tinyOut.get(k))
+                outPos += 1
+                k += 1
+            )
+            inPos += r.consumed
+        )
+        t.assertTrue(dec.isAtFrameBoundary(), "decoder stopped at frame boundary")
+        t.assertEq(outPos, payload.size())
+        t.assertBytesEq(outBytes, payload)
+    ))
+
+    s.test("error detection for checksum, truncation, and limit", fn (t: mut test.Context): void -> (
+        def rleData = makeRle(4096, byte(42))
+        def rleComp = zstd.compress(rleData, 3, true)
+        def badCsum = rleComp.copyOf()
+        badCsum.set(
+            badCsum.size() - 1,
+            byte.wrap(int(badCsum.get(badCsum.size() - 1)) ^ 1)
+        )
+        var sawChecksumErr = false
+        try (
+            zstd.decompress(badCsum)
+        ) catch e: zstd.ZstdError (
+            sawChecksumErr = e.kind == zstd.ZstdErrorKind.CHECKSUM_MISMATCH
+        )
+        t.assertTrue(sawChecksumErr, "expected CHECKSUM_MISMATCH")
+
+        var sawTruncErr = false
+        try (
+            zstd.inspectFrame(array of byte (0))
+        ) catch e: zstd.ZstdError (
+            sawTruncErr = e.kind == zstd.ZstdErrorKind.TRUNCATED
+        )
+        t.assertTrue(sawTruncErr, "expected TRUNCATED")
+
+        var sawLimitErr = false
+        try (
+            zstd.decompress(rleComp, null, 100)
+        ) catch e: zstd.ZstdError (
+            sawLimitErr = e.kind == zstd.ZstdErrorKind.LIMIT_EXCEEDED
+        )
+        t.assertTrue(sawLimitErr, "expected LIMIT_EXCEEDED")
+    ))
+
+    s.property(
+        "random payload compress-decompress round-trip",
+        test.genBytes(0, 512),
+        fn (t: mut test.Context, input: array of byte): void -> (
+            def comp = zstd.compress(input, 3, true)
+            def dec = zstd.decompress(comp)
+            t.assertBytesEq(dec, input)
+        ),
+        trials: 25
+    )
+))

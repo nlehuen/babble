@@ -1,6 +1,5 @@
-# Reusable pure-Babble unit/integration test harness for examples/doom (BIP080).
-# Supports suite grouping, --filter, --list, --verbose, --dump-ppm, typed assertions,
-# deterministic FNV-1a framebuffer checksums, and a recording HostPlatform mock.
+# Reusable Doom-specific test helpers for examples/doom/tests/*_test.ba (BIP080, BIP088).
+# Assertions and suite orchestration are provided by std/test and std/test/host.
 
 def collections = import("std/collections")
 def io = import("std/io")
@@ -27,7 +26,12 @@ export def RecordingPlatform = class () implements game.HostPlatform (
     def played: mut list of PlayedSfxRecord = list()
     private def slots: mut map of (int, array of byte) = map()
 
-    def presentFrame = fn mut shared io (pixels: array of byte, palette: array of byte, width: int, height: int): void -> (
+    def presentFrame = fn mut shared io (
+        pixels: array of byte,
+        palette: array of byte,
+        width: int,
+        height: int
+    ): void -> (
         this.presentedFrames += 1
         this.lastWidth = width
         this.lastHeight = height
@@ -61,54 +65,6 @@ export def RecordingPlatform = class () implements game.HostPlatform (
     )
 )
 
-export def assertTrue = fn (cond: bool, msg: string): void -> (
-    if not cond then (
-        throw exception(msg)
-    )
-)
-
-export def assertFalse = fn (cond: bool, msg: string): void -> (
-    if cond then (
-        throw exception(msg)
-    )
-)
-
-export def assertEqInt = fn (expected: int, actual: int, msg: string): void -> (
-    if expected != actual then (
-        throw exception(msg + " (expected " + expected + ", got " + actual + ")")
-    )
-)
-
-export def assertEqBool = fn (expected: bool, actual: bool, msg: string): void -> (
-    if expected != actual then (
-        throw exception(msg + " (expected " + expected + ", got " + actual + ")")
-    )
-)
-
-export def assertEqStr = fn (expected: string, actual: string, msg: string): void -> (
-    if expected != actual then (
-        throw exception(msg + " (expected '" + expected + "', got '" + actual + "')")
-    )
-)
-
-export def assertNear = fn (expected: double, actual: double, eps: double, msg: string): void -> (
-    if math.isNaN(actual) or math.abs(expected - actual) > eps then (
-        throw exception(msg + " (expected " + expected + " +/- " + eps + ", got " + actual + ")")
-    )
-)
-
-export def assertThrows = fn (body: fn (): void, msg: string): void -> (
-    var threw = false
-    try (
-        body()
-    ) catch _: exception (
-        threw = true
-    )
-    if not threw then (
-        throw exception(msg + " (expected exception, none thrown)")
-    )
-)
-
 export def countDistinctColors = fn (pixels: array of byte): int -> (
     def seen = collections.BitSet(256)
     for i in 0..<pixels.size() do (
@@ -133,7 +89,7 @@ export def frameDiffPixels = fn (a: array of byte, b: array of byte, len: int): 
 
 # Deterministic 32-bit FNV-1a checksum over raw bytes (masked to 31-bit non-negative int for readable logs)
 export def fnv1a32 = fn (data: array of byte, len: int): int -> (
-    var h = -2128831035  # 0x811c9dc5
+    var h = -2128831035
     var i = 0
     while i < len do (
         h = (h ^ (data.getU8(i))) * 16777619
@@ -182,81 +138,5 @@ export def maybeDumpPpm = fn io (
     if dumpDir.length() > 0 then (
         io.fs.mkdirs(dumpDir)
         writePpm(dumpDir + "/" + name + ".ppm", pixels, palette, width, height)
-    )
-)
-
-export def TestRunner = class (
-    def filter: string = "",
-    def listOnly: bool = false,
-    def verbose: bool = false,
-    def dumpPpmDir: string = ""
-) (
-    var suiteName: string = ""
-    var suiteCount: int = 0
-    var passed: int = 0
-    var failed: int = 0
-    var skipped: int = 0
-    def failures: mut list of string = list()
-
-    def beginSuite = fn mut (name: string): void -> (
-        this.suiteName = name
-        this.suiteCount += 1
-    )
-
-    def run = fn mut io (name: string, body: fn io (): void): void -> (
-        def fullName = this.suiteName + "::" + name
-        if this.filter.length() > 0 and fullName.indexOf(this.filter) < 0 then (
-            this.skipped += 1
-            return
-        )
-        if this.listOnly then (
-            println(fullName)
-            this.passed += 1
-            return
-        )
-        try (
-            body()
-            this.passed += 1
-            if this.verbose then (
-                println("  PASS " + fullName)
-            )
-        ) catch err: exception (
-            this.failed += 1
-            def line = "  FAIL " + fullName + ": " + err
-            this.failures.add(line)
-            println(line)
-        )
-    )
-
-    def maybeDumpPpm = fn io (
-        name: string,
-        pixels: array of byte,
-        palette: array of byte,
-        width: int,
-        height: int
-    ): void -> (
-        if this.dumpPpmDir.length() > 0 then (
-            io.fs.mkdirs(this.dumpPpmDir)
-            writePpm(this.dumpPpmDir + "/" + name + ".ppm", pixels, palette, width, height)
-        )
-    )
-
-    def finish = fn io (): void -> (
-        if this.listOnly then (
-            println("Listed " + this.passed + " tests across " + this.suiteCount + " suites")
-            return
-        )
-        if this.failed > 0 then (
-            println(
-                "FAIL doom-tests: " + this.passed + " passed, " + this.failed + " failed, " +
-                    this.skipped + " filtered out across " + this.suiteCount + " suites"
-            )
-            throw exception("DOOM TEST SUITE FAILED (" + this.failed + " failures)")
-        )
-        println(
-            "PASS doom-tests: " + this.passed + " passed, 0 failed" +
-                (if this.skipped > 0 then (" (" + this.skipped + " filtered out)") else ("")) +
-                " across " + this.suiteCount + " suites"
-        )
     )
 )

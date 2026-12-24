@@ -20,6 +20,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import org.babblelang.testrunner.LiveTestServer;
+import org.babblelang.testrunner.TestConfig;
 
 /**
  * Lightweight loopback HTTP server serving {@code POST /crib?<options>}, {@code GET /health}, and
@@ -41,6 +43,7 @@ public final class CribServer implements Closeable {
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final CribProbeResolver probeResolver = new CribProbeResolver();
     private final CribProbeBaseline probeBaseline;
+    private final LiveTestServer liveTestServer;
 
     public CribServer(CribConfig config) throws IOException {
         this.config = config;
@@ -63,6 +66,17 @@ public final class CribServer implements Closeable {
             this.httpServer.createContext("/crib", this::handleCrib);
             this.httpServer.createContext("/health", this::handleHealth);
             this.httpServer.createContext("/recycle", this::handleRecycle);
+            if (config.watchDir() != null) {
+                TestConfig testCfg = TestConfig.loadDefaults(config.watchDir()).build();
+                this.liveTestServer =
+                        new LiveTestServer(
+                                testCfg,
+                                this.httpServer,
+                                config.host(),
+                                this.httpServer.getAddress().getPort());
+            } else {
+                this.liveTestServer = null;
+            }
         } catch (IOException e) {
             pool.close();
             httpExecutor.shutdownNow();
@@ -72,6 +86,13 @@ public final class CribServer implements Closeable {
 
     public void start() {
         httpServer.start();
+        if (liveTestServer != null) {
+            liveTestServer.start();
+        }
+    }
+
+    public LiveTestServer liveTestServer() {
+        return liveTestServer;
     }
 
     public String host() {
@@ -217,6 +238,12 @@ public final class CribServer implements Closeable {
             json.put("trialsServed", stats.trialsServed());
             json.put("workersRecycled", stats.workersRecycled());
             json.put("uptimeMs", stats.uptimeMs());
+            if (liveTestServer != null) {
+                json.put("watchedDir", liveTestServer.watchedDir().toString());
+                json.put("watchedDirs", liveTestServer.watchedDirectoryCount());
+                json.put("runId", liveTestServer.latestSnapshot().runId());
+                json.put("watchState", liveTestServer.latestSnapshot().state());
+            }
             sendBody(exchange, 200, "application/json; charset=utf-8", CribProtocol.toJson(json));
         } finally {
             exchange.close();
@@ -673,6 +700,9 @@ public final class CribServer implements Closeable {
     public void close() {
         if (!closed.compareAndSet(false, true)) {
             return;
+        }
+        if (liveTestServer != null) {
+            liveTestServer.close();
         }
         httpServer.stop(0);
         httpExecutor.shutdownNow();

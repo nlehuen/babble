@@ -1,0 +1,20 @@
+import java.io.File;
+import java.nio.file.Files;
+
+File json = new File(basedir, "target/babble-test-results.json");
+if (!json.isFile()) {
+    throw new RuntimeException("Missing JSON test report: " + json);
+}
+String jsonText = new String(Files.readAllBytes(json.toPath()), "UTF-8");
+if (!jsonText.contains("\"ok\":true") || !jsonText.contains("\"passed\":2")) {
+    throw new RuntimeException("Unexpected JSON report: " + jsonText);
+}
+
+File xml = new File(basedir, "target/surefire-reports/TEST-src.test.babble.calc_test.ba.xml");
+if (!xml.isFile()) {
+    throw new RuntimeException("Missing Surefire XML report: " + xml);
+}
+String xmlText = new String(Files.readAllBytes(xml.toPath()), "UTF-8");
+if (!xmlText.contains("tests=\"2\"") || !xmlText.contains("failures=\"0\"")) {
+    throw new RuntimeException("Unexpected XML report: " + xmlText);
+}

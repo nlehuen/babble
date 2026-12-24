@@ -23,7 +23,8 @@ public record CribConfig(
         boolean probesEnabled,
         int maxProbes,
         int probeEventBudget,
-        Path root) {
+        Path root,
+        Path watchDir) {
 
     public static final String DEFAULT_HOST = "127.0.0.1";
     public static final int DEFAULT_PORT = 7331;
@@ -90,6 +91,49 @@ public record CribConfig(
         if (!Files.isDirectory(root)) {
             throw new IllegalArgumentException("root must be an existing directory: " + root);
         }
+        if (watchDir != null) {
+            watchDir = watchDir.toAbsolutePath().normalize();
+            if (!Files.isDirectory(watchDir)) {
+                throw new IllegalArgumentException(
+                        "watchDir must be an existing directory: " + watchDir);
+            }
+        }
+    }
+
+    /** A configuration without {@code --watch} enabled. */
+    public CribConfig(
+            String host,
+            int port,
+            int workers,
+            long defaultTimeoutMs,
+            long maxTimeoutMs,
+            int maxRequestsPerWorker,
+            int maxBodyBytes,
+            String workerXmx,
+            String workerMetaspace,
+            boolean wasmEnabled,
+            int maxPendingRequests,
+            boolean probesEnabled,
+            int maxProbes,
+            int probeEventBudget,
+            Path root) {
+        this(
+                host,
+                port,
+                workers,
+                defaultTimeoutMs,
+                maxTimeoutMs,
+                maxRequestsPerWorker,
+                maxBodyBytes,
+                workerXmx,
+                workerMetaspace,
+                wasmEnabled,
+                maxPendingRequests,
+                probesEnabled,
+                maxProbes,
+                probeEventBudget,
+                root,
+                null);
     }
 
     /** A configuration with the default working directory as {@code --root}. */

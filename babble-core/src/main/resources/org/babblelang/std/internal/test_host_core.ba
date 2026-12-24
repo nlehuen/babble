@@ -1,0 +1,266 @@
+# Internal Layer 3: Host-backed testing utilities (tempDir, snapshots, CLI runner) (BIP088-D1, D4).
+# Parameterized over io.Fs and time.Clock so std/test/host.ba stays portable while
+# .jvm.ba and .wasm-js.ba supply ambient host defaults.
+
+def test = import("std/test")
+def cli = import("std/cli")
+def io = import("std/io")
+def time = import("std/time")
+def text = import("std/text")
+
+var _tempSeq: int = 0
+
+def sanitizeName = fn (raw: string): string -> (
+    def sb = text.StringBuilder()
+    var i = 0
+    while i < raw.length() do (
+        def c = raw.charAt(i)
+        if text.isAsciiAlpha(c) or text.isAsciiDigit(c) or c == '_' or c == '-' then (
+            sb.appendChar(c)
+        ) else (
+            sb.appendChar('_')
+        )
+        i += 1
+    )
+    def out = sb.toString()
+    if out.length() == 0 then ("snapshot") else (out)
+)
+
+export def removeRecursive = fn io (fs: io.Fs, path: string): void -> (
+    if not fs.exists(path) then (return)
+    if fs.isDir(path) then (
+        def entries = fs.listDir(path)
+        var i = 0
+        while i < entries.size() do (
+            removeRecursive(fs, path + "/" + entries.get(i))
+            i += 1
+        )
+    )
+    def _ = fs.remove(path)
+)
+
+export def createTempDir = fn io (
+    fs: io.Fs,
+    clk: time.Clock,
+    baseDir: string = "/tmp"
+): string -> (
+    _tempSeq += 1
+    def stamp = clk.now().monotonicNanos
+    def dir = baseDir + "/babble-test-" + stamp + "-" + _tempSeq
+    fs.mkdirs(dir)
+    dir
+)
+
+export def tempDirWith = fn io (
+    t: mut test.Context,
+    fs: shared io.Fs,
+    clk: time.Clock,
+    baseDir: string = "/tmp"
+): string -> (
+    def dir = createTempDir(fs, clk, baseDir)
+    t.cleanup(fn io (): void -> (
+        removeRecursive(fs, dir)
+    ))
+    dir
+)
+
+def resolveSnapshotPath = fn (t: test.Context, snapName: string, ext: string, fallbackBaseDir: string): string -> (
+    def base = if t.snapshotDir().length() > 0 then (t.snapshotDir()) else (fallbackBaseDir)
+    def stem = if t.fileStem().length() > 0 then (sanitizeName(t.fileStem())) else ("suite")
+    def safe = sanitizeName(snapName)
+    base + "/__snapshots__/" + stem + "/" + safe + ext
+)
+
+export def expectSnapshotTextWith = fn io (
+    t: mut test.Context,
+    name: string,
+    actual: string,
+    fs: io.Fs,
+    fallbackBaseDir: string = "."
+): bool -> (
+    def snapPath = resolveSnapshotPath(t, name, ".snap", fallbackBaseDir)
+    def normActual = text.normalizeNewlines(actual)
+    if not fs.exists(snapPath) then (
+        if t.isUpdateSnapshots() then (
+            def parentDir = io.Path(snapPath).parent()
+            if parentDir != null then (fs.mkdirs(parentDir.toString()))
+            fs.writeText(snapPath, normActual)
+            t.recordPass()
+            return true
+        )
+        t.recordFailure(
+            test.FailureKind.SNAPSHOT_MISSING,
+            "Snapshot missing: " + snapPath + " (re-run with --update-snapshots to create)",
+            "<missing snapshot>",
+            normActual,
+            test.diffStrings("", normActual),
+            snapPath
+        )
+        return false
+    )
+    def expected = text.normalizeNewlines(fs.readText(snapPath))
+    if expected == normActual then (
+        t.recordPass()
+        return true
+    )
+    if t.isUpdateSnapshots() then (
+        fs.writeText(snapPath, normActual)
+        t.recordPass()
+        return true
+    )
+    t.recordFailure(
+        test.FailureKind.SNAPSHOT_MISMATCH,
+        "Snapshot mismatch: " + snapPath,
+        expected,
+        normActual,
+        test.diffStrings(expected, normActual),
+        snapPath
+    )
+    false
+)
+
+export def assertSnapshotTextWith = fn io (
+    t: mut test.Context,
+    name: string,
+    actual: string,
+    fs: io.Fs,
+    fallbackBaseDir: string = "."
+): void -> (
+    if not expectSnapshotTextWith(t, name, actual, fs, fallbackBaseDir) then (
+        t.abort("Snapshot check failed: " + name)
+    )
+)
+
+export def expectSnapshotBytesWith = fn io (
+    t: mut test.Context,
+    name: string,
+    actual: array of byte,
+    fs: io.Fs,
+    fallbackBaseDir: string = "."
+): bool -> (
+    def snapPath = resolveSnapshotPath(t, name, ".bin", fallbackBaseDir)
+    if not fs.exists(snapPath) then (
+        if t.isUpdateSnapshots() then (
+            def parentDir = io.Path(snapPath).parent()
+            if parentDir != null then (fs.mkdirs(parentDir.toString()))
+            fs.writeBytes(snapPath, actual)
+            t.recordPass()
+            return true
+        )
+        t.recordFailure(
+            test.FailureKind.SNAPSHOT_MISSING,
+            "Binary snapshot missing: " + snapPath + " (re-run with --update-snapshots to create)",
+            "<missing snapshot>",
+            "bytes[" + actual.size() + "]",
+            "",
+            snapPath
+        )
+        return false
+    )
+    def expected = freeze(fs.readBytes(snapPath))
+    if expected.equals(actual) then (
+        t.recordPass()
+        return true
+    )
+    if t.isUpdateSnapshots() then (
+        fs.writeBytes(snapPath, actual)
+        t.recordPass()
+        return true
+    )
+    t.recordFailure(
+        test.FailureKind.SNAPSHOT_MISMATCH,
+        "Binary snapshot mismatch: " + snapPath,
+        "bytes[" + expected.size() + "]",
+        "bytes[" + actual.size() + "]",
+        test.diffBytes(expected, actual),
+        snapPath
+    )
+    false
+)
+
+export def assertSnapshotBytesWith = fn io (
+    t: mut test.Context,
+    name: string,
+    actual: array of byte,
+    fs: io.Fs,
+    fallbackBaseDir: string = "."
+): void -> (
+    if not expectSnapshotBytesWith(t, name, actual, fs, fallbackBaseDir) then (
+        t.abort("Binary snapshot check failed: " + name)
+    )
+)
+
+export def ClockRunnerHooks = class (
+    private def clk: mut shared time.Clock,
+    private def verbose: bool = false,
+    private def listOnly: bool = false
+) implements test.RunnerHooks (
+    def nowNanos = fn io (): long -> (this.clk.now().monotonicNanos)
+
+    def onTestStart = fn mut io (id: string, name: string): void -> ()
+
+    def onTestEnd = fn mut io (res: test.TestResult): void -> (
+        if this.listOnly then (
+            println(res.id)
+        ) else if res.status == test.TestStatus.FAILED or res.status == test.TestStatus.ERRORED then (
+            def msg = if res.failures.size() > 0 then (res.failures.get(0).message) else (res.errorMessage)
+            println("  FAIL " + res.id + ": " + msg)
+        ) else if this.verbose then (
+            def label = if res.status == test.TestStatus.SKIPPED then ("SKIP") else ("PASS")
+            println("  " + label + " " + res.id + " (" + (res.durationNanos // 1000000L) + "ms)")
+        )
+    )
+)
+
+export def runMainWith = fn io (
+    suites: shared list of test.Suite,
+    argv: list of string,
+    clk: mut shared time.Clock
+): test.RunReport -> (
+    def parser = cli.ArgParser()
+    parser.option("filter", shortName: "f", defaultVal: "", help: "Filter tests by substring")
+    parser.option("tag", defaultVal: "", help: "Run only tests carrying tag")
+    parser.option("exclude-tag", defaultVal: "", help: "Skip tests carrying tag")
+    parser.option("seed", defaultVal: "0", help: "Deterministic PRNG base seed")
+    parser.option("snapshot-dir", defaultVal: ".", help: "Base directory for __snapshots__")
+    parser.flag("list", shortName: "l", help: "List matching test IDs")
+    parser.flag("verbose", shortName: "v", help: "Print every passing test")
+    parser.flag("json", help: "Emit structured JSON report")
+    parser.flag("update-snapshots", shortName: "u", help: "Create or overwrite snapshots")
+
+    def parsed = parser.parse(argv)
+    if parsed.helpRequested() then (
+        println(parser.usage("babble-test"))
+        return test.RunReport(true, test.RunSummary(0, 0, 0, 0, 0, 0, 0, 0, 0L), list())
+    )
+    def listOnly = parsed.has("list")
+    def verbose = parsed.has("verbose")
+    def jsonOut = parsed.has("json")
+    def opts = test.RunOptions(
+        filter: parsed.getString("filter", ""),
+        tag: parsed.getString("tag", ""),
+        excludeTag: parsed.getString("exclude-tag", ""),
+        listOnly: listOnly,
+        verbose: verbose,
+        seed: parsed.getLong("seed", 0L),
+        updateSnapshots: parsed.has("update-snapshots"),
+        snapshotBaseDir: parsed.getString("snapshot-dir", ".")
+    )
+    def hooks: mut shared test.RunnerHooks? = if jsonOut then (null) else (ClockRunnerHooks(clk, verbose, listOnly))
+    def report = test.runAll(suites, opts, hooks)
+    if jsonOut then (
+        println(test.reportToJson(report))
+    ) else if listOnly then (
+        println("Listed " + report.summary.tests + " tests across " + report.summary.suites + " suites")
+    ) else (
+        def sm = report.summary
+        def prefix = if report.ok then ("PASS") else ("FAIL")
+        def totalFailed = sm.failed + sm.errored
+        def elapsedMs = sm.durationNanos // 1000000L
+        println(prefix + ": " + sm.passed + " passed, " + totalFailed + " failed, " + sm.skipped + " skipped (" + sm.suites + " suites, " + elapsedMs + "ms)")
+    )
+    if not report.ok then (
+        throw exception("TEST SUITE FAILED (" + (report.summary.failed + report.summary.errored) + " failures)")
+    )
+    report
+)

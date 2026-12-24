@@ -76,6 +76,18 @@
                             <wasmTarget>wasm-js</wasmTarget>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>babble-tests</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <testSourceDirectory>${project.basedir}/tests</testSourceDirectory>
+                            <modes>O2,wasm-O2</modes>
+                            <parity>true</parity>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>

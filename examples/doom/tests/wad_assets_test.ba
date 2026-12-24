@@ -1,15 +1,13 @@
-# Unit tests for examples/doom/wad/wad.ba and examples/doom/wad/assets.ba (BIP080).
+# Unit tests for examples/doom/wad/wad.ba and examples/doom/wad/assets.ba (BIP080, BIP088).
 
+def test = import("std/test")
 def bin = import("std/binary")
 def wad = import("../wad/wad.ba")
 def assets = import("../wad/assets.ba")
 def mb = import("map_builder.ba")
-def h = import("harness.ba")
 
-export def register = fn io (r: mut shared h.TestRunner): void -> (
-    r.beginSuite("wad_assets")
-
-    r.run("le_binary_readers_and_name_normalization", fn io (): void -> (
+export def suite = test.suite("wad_assets", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("le_binary_readers_and_name_normalization", fn (t: mut test.Context): void -> (
         def b = bin.ByteBuf(64)
         b.writeByte(200)
         b.writeI16LE(-1234)
@@ -17,15 +15,15 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         b.writeI32LE(0x1234_5678)
         b.writeFixedAscii("e1m1", 8)
         def bytes = freeze(b.toBytes())
-        h.assertEqInt(200, bytes.getU8(0), "readU8")
-        h.assertEqInt(-1234, bytes.getI16LE(1), "readI16 negative")
-        h.assertEqInt(40000, bytes.getU16LE(3), "readU16 > 32767")
-        h.assertEqInt(0x1234_5678, bytes.getI32LE(5), "readI32")
-        h.assertEqStr("E1M1", wad.readName8(bytes, 9), "readName8 uppercase")
-        h.assertEqStr("LONGNAME", wad.normalizeName("longname_extra"), "normalizeName truncates at 8")
+        t.assertEq(bytes.getU8(0), 200, "readU8")
+        t.assertEq(bytes.getI16LE(1), -1234, "readI16 negative")
+        t.assertEq(bytes.getU16LE(3), 40000, "readU16 > 32767")
+        t.assertEq(bytes.getI32LE(5), 0x1234_5678, "readI32")
+        t.assertEq(wad.readName8(bytes, 9), "E1M1", "readName8 uppercase")
+        t.assertEq(wad.normalizeName("longname_extra"), "LONGNAME", "normalizeName truncates at 8")
     ))
 
-    r.run("iwad_pwad_parse_and_override_convention", fn io (): void -> (
+    s.test("iwad_pwad_parse_and_override_convention", fn (t: mut test.Context): void -> (
         def lumps = list of mb.LumpEntry ()
         def d1 = array of byte (4)
         d1.set(0, byte(11))
@@ -34,46 +32,41 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         lumps.add(mb.LumpEntry("FOO", freeze(d1)))
         lumps.add(mb.LumpEntry("FOO", freeze(d2)))
         def pwad = wad.WadArchive.parse(freeze(mb.assembleWad(false, lumps)))
-        h.assertFalse(pwad.isIwad, "PWAD flag")
-        h.assertEqInt(2, pwad.lumpCount(), "lump count")
+        t.assertFalse(pwad.isIwad, "PWAD flag")
+        t.assertEq(pwad.lumpCount(), 2, "lump count")
         def found = pwad.find("foo")!
-        h.assertEqInt(1, found.index, "last lump wins")
-        h.assertEqInt(22, pwad.copyLumpBytes(found).getU8(0), "override lump contents")
+        t.assertEq(found.index, 1, "last lump wins")
+        t.assertEq(pwad.copyLumpBytes(found).getU8(0), 22, "override lump contents")
     ))
 
-    r.run("malformed_wad_rejection_matrix", fn io (): void -> (
-        # Too small
-        h.assertThrows(fn (): void -> (
+    s.test("malformed_wad_rejection_matrix", fn io (t: mut test.Context): void -> (
+        t.assertThrows(fn (): void -> (
             def _ = wad.WadArchive.parse(freeze(array of byte (8)))
-        ), "reject < 12 bytes")
+        ), msg: "reject < 12 bytes")
 
-        # Bad magic
-        h.assertThrows(fn (): void -> (
+        t.assertThrows(fn (): void -> (
             def a = array of byte (12)
             a.set(0, byte(88))
             def _ = wad.WadArchive.parse(freeze(a))
-        ), "reject bad magic")
+        ), msg: "reject bad magic")
 
-        # 32-bit overflow numLumps * 16
-        h.assertThrows(fn (): void -> (
+        t.assertThrows(fn (): void -> (
             def b = bin.ByteBuf(64)
             b.writeByte(73); b.writeByte(87); b.writeByte(65); b.writeByte(68)
             b.writeI32LE(0x1000_0000)
             b.writeI32LE(12)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
-        ), "reject numLumps * 16 int overflow")
+        ), msg: "reject numLumps * 16 int overflow")
 
-        # Negative dirOffset
-        h.assertThrows(fn (): void -> (
+        t.assertThrows(fn (): void -> (
             def b = bin.ByteBuf(64)
             b.writeByte(73); b.writeByte(87); b.writeByte(65); b.writeByte(68)
             b.writeI32LE(0)
             b.writeI32LE(-4)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
-        ), "reject negative dirOffset")
+        ), msg: "reject negative dirOffset")
 
-        # Negative lump size
-        h.assertThrows(fn (): void -> (
+        t.assertThrows(fn (): void -> (
             def b = bin.ByteBuf(64)
             b.writeByte(73); b.writeByte(87); b.writeByte(65); b.writeByte(68)
             b.writeI32LE(1)
@@ -82,10 +75,9 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             b.writeI32LE(-1)
             b.writeFixedAscii("BAD", 8)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
-        ), "reject negative lump size")
+        ), msg: "reject negative lump size")
 
-        # Lump pos + size overflow
-        h.assertThrows(fn (): void -> (
+        t.assertThrows(fn (): void -> (
             def b = bin.ByteBuf(64)
             b.writeByte(73); b.writeByte(87); b.writeByte(65); b.writeByte(68)
             b.writeI32LE(1)
@@ -94,43 +86,36 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             b.writeI32LE(64)
             b.writeFixedAscii("OVF", 8)
             def _ = wad.WadArchive.parse(freeze(b.toBytes()))
-        ), "reject lump pos+size overflow")
-        null
+        ), msg: "reject lump pos+size overflow")
     ))
 
-    r.run("decode_patch_standard_tall_and_malformed_fallback", fn io (): void -> (
-        # Standard solid patch
+    s.test("decode_patch_standard_tall_and_malformed_fallback", fn (t: mut test.Context): void -> (
         def sp = mb.makeSolidPatch(8, 12, -3, -4, 77)
         def p = assets.decodePatch(sp, 0, sp.size())
-        h.assertEqInt(8, p.width, "patch width")
-        h.assertEqInt(12, p.height, "patch height")
-        h.assertEqInt(-3, p.leftOffset, "leftOffset")
-        h.assertEqInt(-4, p.topOffset, "topOffset")
-        h.assertEqInt(77, int(p.pixels.get(0)), "pixel color")
+        t.assertEq(p.width, 8, "patch width")
+        t.assertEq(p.height, 12, "patch height")
+        t.assertEq(p.leftOffset, -3, "leftOffset")
+        t.assertEq(p.topOffset, -4, "topOffset")
+        t.assertEq(int(p.pixels.get(0)), 77, "pixel color")
 
-        # DeePsea tall patch (>254 px tall, column-major pixels[x * h + y])
         def tpBytes = mb.makeTallPatch(4, 300, 55, 99)
         def tp = assets.decodePatch(tpBytes, 0, tpBytes.size())
-        h.assertEqInt(300, tp.height, "tall patch height")
-        h.assertEqInt(-1, int(tp.pixels.get(10)), "transparent top")
-        h.assertEqInt(55, int(tp.pixels.get(160)), "first post pixel")
-        h.assertEqInt(99, int(tp.pixels.get(270)), "DeePsea tall post pixel at y=270")
+        t.assertEq(tp.height, 300, "tall patch height")
+        t.assertEq(int(tp.pixels.get(10)), -1, "transparent top")
+        t.assertEq(int(tp.pixels.get(160)), 55, "first post pixel")
+        t.assertEq(int(tp.pixels.get(270)), 99, "DeePsea tall post pixel at y=270")
 
-        # Malformed truncated patch must return transparent (-1), never opaque black (0)
         def bad = assets.decodePatch(freeze(array of byte (4)), 0, 4)
-        h.assertEqInt(-1, int(bad.pixels.get(0)), "malformed patch transparent fallback")
-        null
+        t.assertEq(int(bad.pixels.get(0)), -1, "malformed patch transparent fallback")
     ))
 
-    r.run("pnames_p_start_namespace_precedence_over_flat", fn io (): void -> (
+    s.test("pnames_p_start_namespace_precedence_over_flat", fn (t: mut test.Context): void -> (
         def lumps = list of mb.LumpEntry ()
         lumps.add(mb.LumpEntry("PLAYPAL", mb.makePlaypal()))
         lumps.add(mb.LumpEntry("COLORMAP", mb.makeColormap()))
-        # Wall patch STEP99 inside P_START..P_END has color 42
         lumps.add(mb.LumpEntry("P_START", mb.emptyBytes()))
         lumps.add(mb.LumpEntry("STEP99", mb.makeSolidPatch(16, 16, 0, 0, 42)))
         lumps.add(mb.LumpEntry("P_END", mb.emptyBytes()))
-        # Later flat with the SAME name STEP99 has color 99 (raw 4096-byte flat, not a patch!)
         lumps.add(mb.LumpEntry("F_START", mb.emptyBytes()))
         lumps.add(mb.LumpEntry("STEP99", mb.makeFlat(99, 99)))
         lumps.add(mb.LumpEntry("F_END", mb.emptyBytes()))
@@ -148,15 +133,14 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def archive = wad.WadArchive.parse(freeze(mb.assembleWad(true, lumps)))
         def res = assets.Assets.load(archive)
         def texId = res.findTextureId("STEP99")
-        h.assertTrue(texId >= 0, "STEP99 texture found")
+        t.assertTrue(texId >= 0, "STEP99 texture found")
         def wt = res.getWallTexture(texId)!
-        h.assertEqInt(42, int(wt.pixels.get(0)), "wall texture resolves from P_START..P_END, not shadowed by flat")
+        t.assertEq(int(wt.pixels.get(0)), 42, "wall texture resolves from P_START..P_END, not shadowed by flat")
     ))
 
-    r.run("sprites_8angle_mirrored_and_switch_pairs_and_animations", fn io (): void -> (
+    s.test("sprites_8angle_mirrored_and_switch_pairs_and_animations", fn (t: mut test.Context): void -> (
         def lumps = list of mb.LumpEntry ()
         mb.addBaseAssets(lumps)
-        # Add mirrored 8-angle sprite TESTA1, TESTA2A8, TESTA3A7, TESTA4A6, TESTA5 inside S_START..S_END
         lumps.add(mb.LumpEntry("S_START", mb.emptyBytes()))
         lumps.add(mb.LumpEntry("TESTA1", mb.makeSolidPatch(8, 8, 4, 8, 10)))
         lumps.add(mb.LumpEntry("TESTA2A8", mb.makeSolidPatch(8, 8, 4, 8, 20)))
@@ -164,7 +148,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         lumps.add(mb.LumpEntry("TESTA4A6", mb.makeSolidPatch(8, 8, 4, 8, 40)))
         lumps.add(mb.LumpEntry("TESTA5", mb.makeSolidPatch(8, 8, 4, 8, 50)))
         lumps.add(mb.LumpEntry("S_END", mb.emptyBytes()))
-        # Also test TEXTURE2 loading
         def t2Names = list of string ()
         t2Names.add("TEX2ONLY")
         def t2W = list of int ()
@@ -178,47 +161,42 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def archive = wad.WadArchive.parse(freeze(mb.assembleWad(true, lumps)))
         def res = assets.Assets.load(archive)
 
-        # Sprite 8-angle mirroring: rot 1 (angle 2) not flipped, rot 7 (angle 8) flipped!
-        h.assertTrue(res.getSpritePatch("TEST", 'A', 1) != null, "rot 1 exists")
-        h.assertFalse(res.isSpriteFlipped("TEST", 'A', 1), "angle 2 not flipped")
-        h.assertTrue(res.isSpriteFlipped("TEST", 'A', 7), "angle 8 is mirrored")
-        h.assertTrue(res.isSpriteFlipped("TEST", 'A', 5), "angle 6 is mirrored")
-        h.assertFalse(res.isSpriteFlipped("TEST", 'A', 4), "angle 5 not flipped")
+        t.assertTrue(res.getSpritePatch("TEST", 'A', 1) != null, "rot 1 exists")
+        t.assertFalse(res.isSpriteFlipped("TEST", 'A', 1), "angle 2 not flipped")
+        t.assertTrue(res.isSpriteFlipped("TEST", 'A', 7), "angle 8 is mirrored")
+        t.assertTrue(res.isSpriteFlipped("TEST", 'A', 5), "angle 6 is mirrored")
+        t.assertFalse(res.isSpriteFlipped("TEST", 'A', 4), "angle 5 not flipped")
 
-        # TEXTURE2 loaded
-        h.assertTrue(res.findTextureId("TEX2ONLY") >= 0, "TEXTURE2 loaded")
+        t.assertTrue(res.findTextureId("TEX2ONLY") >= 0, "TEXTURE2 loaded")
 
-        # Switch pair SW1COMP <-> SW2COMP
         def sw1 = res.findTextureId("SW1COMP")
         def sw2 = res.findTextureId("SW2COMP")
-        h.assertEqInt(sw2, res.toggleSwitch(sw1), "SW1 -> SW2")
-        h.assertEqInt(sw1, res.toggleSwitch(sw2), "SW2 -> SW1")
+        t.assertEq(res.toggleSwitch(sw1), sw2, "SW1 -> SW2")
+        t.assertEq(res.toggleSwitch(sw2), sw1, "SW2 -> SW1")
 
-        # Animated textures & flats cycle every 8 tics
         def rr1 = res.findTextureId("ROCKRED1")
         def rr2 = res.findTextureId("ROCKRED2")
-        h.assertEqInt(rr1, res.animatedTextureId(rr1, 0), "ROCKRED tick 0")
-        h.assertEqInt(rr2, res.animatedTextureId(rr1, 8), "ROCKRED tick 8")
+        t.assertEq(res.animatedTextureId(rr1, 0), rr1, "ROCKRED tick 0")
+        t.assertEq(res.animatedTextureId(rr1, 8), rr2, "ROCKRED tick 8")
         def bd1 = res.findTextureId("BLODRIP1")
         def bd2 = res.findTextureId("BLODRIP2")
-        h.assertEqInt(bd2, res.animatedTextureId(bd1, 8), "BLODRIP tick 8")
+        t.assertEq(res.animatedTextureId(bd1, 8), bd2, "BLODRIP tick 8")
         def db1 = res.findTextureId("DBRAIN1")
         def db2 = res.findTextureId("DBRAIN2")
-        h.assertEqInt(db2, res.animatedTextureId(db1, 8), "DBRAIN tick 8")
+        t.assertEq(res.animatedTextureId(db1, 8), db2, "DBRAIN tick 8")
         def swf1 = res.findFlatId("SWATER1")
         def swf2 = res.findFlatId("SWATER2")
-        h.assertEqInt(swf2, res.animatedFlatId(swf1, 8), "SWATER tick 8")
+        t.assertEq(res.animatedFlatId(swf1, 8), swf2, "SWATER tick 8")
         def rrk5 = res.findFlatId("RROCK05")
         def rrk6 = res.findFlatId("RROCK06")
-        h.assertEqInt(rrk6, res.animatedFlatId(rrk5, 8), "RROCK05 tick 8")
+        t.assertEq(res.animatedFlatId(rrk5, 8), rrk6, "RROCK05 tick 8")
     ))
 
-    r.run("dmx_sfx_header_and_padding_stripping", fn io (): void -> (
+    s.test("dmx_sfx_header_and_padding_stripping", fn (t: mut test.Context): void -> (
         def lumps = list of mb.LumpEntry ()
         lumps.add(mb.LumpEntry("PLAYPAL", mb.makePlaypal()))
         lumps.add(mb.LumpEntry("COLORMAP", mb.makeColormap()))
         lumps.add(mb.LumpEntry("DSVALID", mb.makeSfx(11025, 200)))
-        # Bad format != 3
         def badFmt = bin.ByteBuf(64)
         badFmt.writeI16LE(9)
         badFmt.writeI16LE(11025)
@@ -233,10 +211,9 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def archive = wad.WadArchive.parse(freeze(mb.assembleWad(true, lumps)))
         def res = assets.Assets.load(archive)
         def sfx = res.getSfx("DSVALID")!
-        h.assertEqInt(11025, sfx.sampleRate, "DMX sample rate")
-        # 200 samples minus 32 bytes (16 lead + 16 trail DMX pad) = 168
-        h.assertEqInt(168, sfx.pcm.size(), "DMX pad stripped")
-        h.assertTrue(res.getSfx("DSBAD") == null, "non-DMX format rejected")
-        h.assertTrue(res.getSfx("DSMISSING") == null, "missing SFX returns null")
+        t.assertEq(sfx.sampleRate, 11025, "DMX sample rate")
+        t.assertEq(sfx.pcm.size(), 168, "DMX pad stripped")
+        t.assertTrue(res.getSfx("DSBAD") == null, "non-DMX format rejected")
+        t.assertTrue(res.getSfx("DSMISSING") == null, "missing SFX returns null")
     ))
-)
+))

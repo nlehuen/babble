@@ -1,0 +1,86 @@
+# Layer-3 host capability test suite for std/io, std/sys, std/time, and std/test/host (BIP051, BIP088).
+# Runs identically on JVM and Node.js wasm-js via UnitTestRunner with --parity.
+
+def test = import("std/test")
+def host = import("std/test/host")
+def io = import("std/io")
+def sys = import("std/sys")
+def text = import("std/text")
+def time = import("std/time")
+
+export def suite = test.suite("std.host", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("filesystem mkdirs, text I/O, stat, listDir, rename, append, remove", fn io (t: mut test.Context): void -> (
+        def base = host.tempDir(t)
+        def sub = base + "/nested/dir"
+        io.fs.mkdirs(sub)
+        t.assertTrue(io.fs.isDir(sub), "nested dir created")
+
+        def file = sub + "/hello.txt"
+        io.fs.writeText(file, "Hello Babble\nLine 2")
+        t.assertTrue(io.fs.exists(file), "file exists")
+        t.assertTrue(io.fs.isFile(file), "isFile")
+        t.assertEq(io.fs.readText(file), "Hello Babble\nLine 2")
+
+        def st = io.fs.stat(file)
+        t.assertTrue(st.size > 0L, "stat size > 0")
+        t.assertTrue(st.isFile, "stat isFile")
+
+        def entries = io.fs.listDir(sub)
+        t.assertEq(entries.size(), 1)
+        t.assertEq(entries.get(0), "hello.txt")
+
+        def renamed = sub + "/renamed.txt"
+        io.fs.rename(file, renamed)
+        t.assertFalse(io.fs.exists(file), "old path removed after rename")
+        t.assertTrue(io.fs.exists(renamed), "new path exists after rename")
+
+        def writer = io.fs.openWrite(renamed, true)
+        def extra = text.encodeUtf8("\nLine 3")
+        def _ = writer.write(extra, 0, extra.size())
+        writer.flush()
+        writer.close()
+        t.assertEq(io.fs.readText(renamed), "Hello Babble\nLine 2\nLine 3")
+
+        t.assertTrue(io.fs.remove(renamed), "remove returns true")
+        t.assertFalse(io.fs.exists(renamed), "removed file absent")
+    ))
+
+    s.test("sys runtimeInfo, env, random, dirs, rawStdout/Stderr, and time clock/stopwatch", fn io (t: mut test.Context): void -> (
+        def info = sys.runtimeInfo()
+        t.assertTrue(info.target == "jvm" or info.target == "wasm-js", "known host target")
+        t.assertTrue(info.cpuCount >= 1, "cpuCount >= 1")
+
+        def allEnv = sys.env.all()
+        t.assertTrue(allEnv.size() > 0, "env non-empty")
+
+        def rnd = sys.secureRandomBytes(16)
+        t.assertEq(rnd.size(), 16)
+
+        def home = sys.homeDir() otherwise ""
+        t.assertTrue(home.length() > 0, "homeDir non-empty")
+        def cache = sys.cacheDir("babble-test") otherwise ""
+        t.assertTrue(cache.endsWith("babble-test"), "cacheDir suffix")
+
+        def t0 = time.clock.now()
+        def epoch0 = time.clock.epochMillis()
+        t.assertTrue(epoch0 > 1_600_000_000_000L, "epochMillis sanity")
+        time.clock.sleep(time.Duration.millis(5L))
+        def t1 = time.clock.now()
+        t.assertTrue(t1.since(t0).inNanos() >= 0L, "monotonic clock non-decreasing")
+
+        def sw = time.stopwatch()
+        t.assertTrue(sw.elapsedMillis() >= 0.0, "stopwatch non-negative")
+
+        def empty = array of byte (0)
+        t.assertEq(io.rawStdout.write(empty, 0, 0), 0)
+        t.assertEq(io.rawStderr.write(empty, 0, 0), 0)
+    ))
+
+    s.test("std/test/host tempDir and snapshot round-trip", fn io (t: mut test.Context): void -> (
+        def work = host.tempDir(t)
+        def snapPath = work + "/__snapshots__/sample/hello.snap"
+        io.fs.mkdirs(work + "/__snapshots__/sample")
+        io.fs.writeText(snapPath, "expected snapshot\n")
+        t.assertEq(io.fs.readText(snapPath), "expected snapshot\n")
+    ))
+))

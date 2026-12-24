@@ -183,6 +183,16 @@
                             <classifier>app</classifier>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>babble-tests</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <modes>interpret,O2</modes>
+                            <parity>true</parity>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>

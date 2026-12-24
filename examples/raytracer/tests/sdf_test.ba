@@ -1,0 +1,155 @@
+# Unit tests for raytracer SDF primitives, CSG combinators, and RaymarchedSdf (BIP088).
+
+def test = import("std/test")
+def math = import("std/math")
+def core = import("../core/core.ba")
+def Vec3 = core.Vec3
+def Ray = core.Ray
+
+def SplitYMaterialField = record (upper: core.Metal, lower: core.Lambertian) implements core.MaterialField (
+    def sample = fn (p: Vec3, normal: Vec3): shared core.Material -> (
+        if p.y > 0.0 then (this.upper) else (this.lower)
+    )
+)
+
+export def suite = test.suite("raytracer.sdf", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("SDF primitives distance fields", fn (t: mut test.Context): void -> (
+        def sdfSph = core.SdfSphere(Vec3.zero, 1.0)
+        t.assertNear(sdfSph.distance(Vec3(2.0, 0.0, 0.0)), 1.0, 0.0000001)
+        t.assertNear(sdfSph.distance(Vec3.zero), -1.0, 0.0000001)
+
+        def sdfBox = core.SdfBox(Vec3(1.0, 1.0, 1.0))
+        t.assertNear(sdfBox.distance(Vec3(2.0, 0.0, 0.0)), 1.0, 0.0000001)
+        t.assertNear(sdfBox.distance(Vec3(1.0, 0.5, 0.0)), 0.0, 0.0000001)
+        t.assertTrue(sdfBox.distance(Vec3.zero) < 0.0, "SdfBox inside")
+
+        def sdfRoundBox = core.SdfRoundBox.fromOuter(Vec3(1.0, 1.0, 1.0), 0.2)
+        t.assertNear(sdfRoundBox.distance(Vec3(1.0, 0.0, 0.0)), 0.0, 0.0000001)
+        t.assertTrue(sdfRoundBox.distance(Vec3(1.0, 1.0, 1.0)) > 0.0, "SdfRoundBox corner")
+
+        def sdfFrame = core.SdfBoxFrame(Vec3(1.0, 1.0, 1.0), 0.1)
+        t.assertTrue(sdfFrame.distance(Vec3.zero) > 0.5, "SdfBoxFrame hollow")
+        t.assertNear(sdfFrame.distance(Vec3(1.0, 1.0, 0.0)), 0.0, 0.0000001)
+
+        def sdfTorus = core.SdfTorus(1.0, 0.25)
+        t.assertNear(sdfTorus.distance(Vec3(1.0, 0.0, 0.0)), -0.25, 0.0000001)
+        t.assertNear(sdfTorus.distance(Vec3(1.25, 0.0, 0.0)), 0.0, 0.0000001)
+
+        def sdfCap = core.SdfCapsule(Vec3(0.0, -1.0, 0.0), Vec3(0.0, 1.0, 0.0), 0.5)
+        t.assertNear(sdfCap.distance(Vec3(0.5, 0.0, 0.0)), 0.0, 0.0000001)
+        t.assertNear(sdfCap.distance(Vec3(0.0, 1.5, 0.0)), 0.0, 0.0000001)
+
+        def sdfCyl = core.SdfCylinder(0.5, 1.0)
+        t.assertNear(sdfCyl.distance(Vec3(0.5, 0.0, 0.0)), 0.0, 0.0000001)
+        t.assertNear(sdfCyl.distance(Vec3(0.0, 1.0, 0.0)), 0.0, 0.0000001)
+
+        def sdfOct = core.SdfOctahedron(1.0)
+        t.assertNear(sdfOct.distance(Vec3(1.0, 0.0, 0.0)), 0.0, 0.0000001)
+        t.assertTrue(sdfOct.distance(Vec3.zero) < 0.0, "SdfOctahedron inside")
+
+        def sdfEll = core.SdfEllipsoid(Vec3(2.0, 1.0, 0.5))
+        t.assertNear(sdfEll.distance(Vec3(2.0, 0.0, 0.0)), 0.0, 0.0000001)
+        t.assertNear(sdfEll.distance(Vec3(0.0, 1.0, 0.0)), 0.0, 0.0000001)
+        t.assertNear(sdfEll.distance(Vec3(0.0, 0.0, 0.5)), 0.0, 0.0000001)
+        t.assertTrue(sdfEll.distance(Vec3.zero) < 0.0, "SdfEllipsoid inside")
+        t.assertTrue(sdfEll.distance(Vec3(3.0, 0.0, 0.0)) > 0.5, "SdfEllipsoid outside")
+
+        def sdfRC = core.SdfRoundCone(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 2.0, 0.0), 0.5, 0.25)
+        t.assertNear(sdfRC.distance(Vec3(0.0, -0.5, 0.0)), 0.0, 0.0000001)
+        t.assertNear(sdfRC.distance(Vec3(0.0, 2.25, 0.0)), 0.0, 0.0000001)
+        t.assertTrue(sdfRC.distance(Vec3(0.0, 1.0, 0.0)) < -0.3, "SdfRoundCone inside")
+        t.assertTrue(sdfRC.distance(Vec3(1.0, 0.0, 0.0)) > 0.4, "SdfRoundCone outside")
+    ))
+
+    s.test("CSG combinators and transforms", fn (t: mut test.Context): void -> (
+        def sdfBox = core.SdfBox(Vec3(1.0, 1.0, 1.0))
+        def carved = core.SdfSubtraction(sdfBox, core.SdfSphere(Vec3.zero, 0.6))
+        t.assertTrue(carved.distance(Vec3.zero) > 0.5, "SdfSubtraction hollow center")
+        t.assertTrue(carved.distance(Vec3(0.85, 0.85, 0.85)) < 0.0, "SdfSubtraction solid corner")
+
+        def blended = core.SdfSmoothUnion(
+            core.SdfSphere(Vec3(-0.5, 0.0, 0.0), 0.5),
+            core.SdfSphere(Vec3(0.5, 0.0, 0.0), 0.5),
+            0.4
+        )
+        t.assertTrue(blended.distance(Vec3.zero) < 0.0, "SdfSmoothUnion bridge")
+
+        def rotBox = core.SdfRotateY(core.SdfBox(Vec3(1.0, 0.5, 0.5)), 90.0)
+        t.assertNear(rotBox.distance(Vec3(0.0, 0.0, 1.0)), 0.0, 0.0000001)
+    ))
+
+    s.test("RaymarchedSdf exterior, interior, MaterialField, and outline", fn (t: mut test.Context): void -> (
+        def sdfLamMat = core.Lambertian(Vec3(0.8, 0.3, 0.3))
+        def sdfMetalMat = core.Metal(Vec3(0.7, 0.6, 0.5), 0.1)
+        def marchedSphere: core.RaymarchedSdf = core.RaymarchedSdf(
+            core.SdfSphere(Vec3(0.0, 0.0, -3.0), 1.0),
+            sdfLamMat,
+            materialField: SplitYMaterialField(sdfMetalMat, sdfLamMat)
+        )
+        literally (
+            t.assertTrue(
+                marchedSphere is core.Hittable and marchedSphere is core.Describable,
+                "RaymarchedSdf interfaces"
+            )
+        )
+
+        def mHit: core.HitRecord? = marchedSphere.hit(
+            Ray(Vec3(0.0, 0.25, 0.0), Vec3(0.0, 0.0, -2.0)), 0.001, math.INFINITY
+        )
+        t.assertNotNull(mHit)
+        if mHit != null then (
+            t.assertTrue(mHit.frontFace, "exterior frontFace")
+            t.assertTrue(mHit.mat is core.Metal, "MaterialField dispatch")
+            def expectedZ: double = -3.0 + math.sqrt(1.0 - 0.25 * 0.25)
+            t.assertNear(mHit.p.z, expectedZ, 0.002)
+            t.assertTrue(mHit.normal.z > 0.95 and mHit.normal.y > 0.20, "tetrahedral normal")
+        )
+
+        def exitHit: core.HitRecord? = marchedSphere.hit(
+            Ray(Vec3(0.0, 0.0, -3.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY
+        )
+        t.assertNotNull(exitHit)
+        if exitHit != null then (
+            t.assertFalse(exitHit.frontFace, "interior exit frontFace false")
+            t.assertNear(exitHit.t, 1.0, 0.002)
+            t.assertTrue(exitHit.normal.z > 0.99, "interior exit flipped normal")
+        )
+
+        t.assertNull(
+            marchedSphere.hit(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
+        )
+
+        def outlineInk = core.Emissive(Vec3(0.1, 0.05, 0.2))
+        def outlinedSphere: core.RaymarchedSdf = core.RaymarchedSdf(
+            core.SdfSphere(Vec3(0.0, 0.0, -3.0), 1.0),
+            sdfLamMat,
+            outlineMat: outlineInk,
+            outlineWidth: 0.05
+        )
+        def directHit: core.HitRecord? = outlinedSphere.hit(
+            Ray(Vec3.zero, Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY
+        )
+        t.assertNotNull(directHit)
+        if directHit != null then (
+            t.assertTrue(directHit.mat is core.Lambertian, "direct hit uses primary material")
+        )
+        def grazeHit: core.HitRecord? = outlinedSphere.hit(
+            Ray(Vec3(1.025, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY
+        )
+        t.assertNotNull(grazeHit)
+        if grazeHit != null then (
+            t.assertTrue(grazeHit.mat is core.Emissive, "grazing silhouette hit uses outline")
+            t.assertNear(grazeHit.t, 3.0, 0.1)
+        )
+        t.assertNull(
+            outlinedSphere.hit(
+                Ray(Vec3(1.20, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY
+            )
+        )
+        t.assertNull(
+            outlinedSphere.hit(
+                Ray(Vec3(0.0, 0.0, -1.999), Vec3(0.0, 1.0, 0.0)), 0.001, math.INFINITY
+            )
+        )
+    ))
+))

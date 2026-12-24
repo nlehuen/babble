@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="babble-test-token" content="__BABBLE_TEST_TOKEN__">
+  <title>Babble Live Test Runner</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="conn-dot"></span>
+      <h1>Babble Test Runner</h1>
+      <span class="badge" id="run-badge">Run #0</span>
+      <span class="muted" id="conn-label">Connecting...</span>
+    </div>
+    <div class="actions">
+      <button id="btn-run-all" class="btn primary" title="Run all tests (hotkey: a)">Run All</button>
+      <button id="btn-run-failed" class="btn" title="Run failed files (hotkey: f)">Run Failed</button>
+      <button id="btn-theme" class="btn" title="Toggle dark/light theme">Theme</button>
+      <a class="btn link" href="/api/results" target="_blank" rel="noopener">JSON</a>
+    </div>
+  </header>
+
+  <section class="summary-bar">
+    <div class="stat pass"><span class="num" id="stat-passed">0</span><span class="lbl">Passed</span></div>
+    <div class="stat fail"><span class="num" id="stat-failed">0</span><span class="lbl">Failed</span></div>
+    <div class="stat skip"><span class="num" id="stat-skipped">0</span><span class="lbl">Skipped</span></div>
+    <div class="stat err"><span class="num" id="stat-errored">0</span><span class="lbl">Errored</span></div>
+    <div class="stat meta">
+      <span class="num" id="stat-duration">0 ms</span>
+      <span class="lbl" id="stat-modes">modes: O1</span>
+    </div>
+  </section>
+
+  <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+
+  <section class="toolbar">
+    <input id="search-input" type="search" placeholder="Filter suites/tests (hotkey: /)..." autocomplete="off">
+    <div class="filter-pills">
+      <button class="pill active" data-status="ALL">All</button>
+      <button class="pill" data-status="FAILED">Failed</button>
+      <button class="pill" data-status="PASSED">Passed</button>
+      <button class="pill" data-status="SKIPPED">Skipped</button>
+    </div>
+    <span class="muted" id="trigger-info"></span>
+  </section>
+
+  <main class="layout">
+    <section class="tree-pane" id="tree-pane"></section>
+    <aside class="detail-pane" id="detail-pane">
+      <div class="empty-detail">Select a test case to inspect failures, diffs, stack traces, and logs.</div>
+    </aside>
+  </main>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

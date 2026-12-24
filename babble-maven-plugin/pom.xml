@@ -33,6 +33,10 @@
             <groupId>org.babblelang</groupId>
             <artifactId>babble-backend-wasm</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.babblelang</groupId>
+            <artifactId>babble-crib</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.apache.maven</groupId>

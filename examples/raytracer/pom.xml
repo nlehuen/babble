@@ -88,6 +88,7 @@
                             <mainScript>raytracer_ppm.ba</mainScript>
                             <excludes>
                                 <exclude>target/**</exclude>
+                                <exclude>tests/**</exclude>
                                 <exclude>raytracer_wasm.ba</exclude>
                                 <exclude>raytracer_link.ba</exclude>
                                 <exclude>io/wasm/**</exclude>
@@ -125,6 +126,17 @@
                             <mainScript>raytracer_wasm.ba</mainScript>
                             <outputFile>${project.build.directory}/raytracer-wasm.wasm</outputFile>
                             <wasmTarget>wasm-js</wasmTarget>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>babble-tests</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <testSourceDirectory>${project.basedir}/tests</testSourceDirectory>
+                            <modes>O2,wasm-O2</modes>
+                            <parity>true</parity>
                         </configuration>
                     </execution>
                 </executions>

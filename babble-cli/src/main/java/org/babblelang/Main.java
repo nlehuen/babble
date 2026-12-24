@@ -75,6 +75,8 @@ public final class Main {
               Prints what Babble assumes (curated or inferred) about a Java class or package.
             Or: java -jar babble.jar -dev-server [options] [directory]
               Starts a simple HTTP dev server (.html, .js, .mjs, .wasm, ...): see java -jar babble.jar -dev-server -help.
+            Or: java -jar babble.jar -test [options] [paths...]
+              Discovers and runs *_test.ba suites (std/test) with optional live --watch dashboard (BIP088).
             Or: java -jar babble.jar -lsp [--stdio|--tcp PORT] [--root DIR] [-I DIR]... [--classpath CP]
               Starts the Babble Language Server Protocol (LSP 3.17) server (BIP086).
             Or: java -jar babble.jar -mcp [--root DIR] [-I DIR]... [--classpath CP]
@@ -132,6 +134,10 @@ public final class Main {
         if (args.length > 0 && (args[0].equals("-dev-server") || args[0].equals("--dev-server"))) {
             return org.babblelang.devserver.DevServerCli.run(
                     Arrays.copyOfRange(args, 1, args.length), out, err);
+        }
+        if (args.length > 0 && (args[0].equals("-test") || args[0].equals("--test"))) {
+            return org.babblelang.testrunner.TestCli.run(
+                    Arrays.copyOfRange(args, 1, args.length), out, err, console);
         }
         if (args.length > 0 && (args[0].equals("-lsp") || args[0].equals("--lsp"))) {
             return org.babblelang.lsp.LspMain.run(
