@@ -98,7 +98,7 @@ Since every instance runs the same module, a closure crosses as the index of its
 
 ### 4.3 `BIP072-D3` (proposed): A Linear-Memory Transfer Buffer
 
-Serializers write into a small linear memory that the linker adds only to modules with an offloadable call site, so programs that never use `parallel` keep `BIP025-D8`'s zero linear memory. The glue moves the bytes between instances with `postMessage`, transferring the `ArrayBuffer`, or through a `SharedArrayBuffer` where one is available. The alternative, GC byte arrays read by exported accessors, avoids the memory but costs one call per element (`BIP072-Q1`).
+Serializers write into an opt-in shared linear memory (`$mem_shared`, `memory 1`, backed by `SharedArrayBuffer`) provided by [BIP089](../02-decided/bip089_wasm-hybrid-linear-memory-and-simd.md) (`BIP089-D2`, `BIP089-D9`, `BIP089-P6`), which the linker adds only to modules with an offloadable call site so programs that never use `parallel` keep `BIP025-D8`'s zero linear memory. The glue shares `$mem_shared` across workers for `Atomics` counters, transfer rings, and zero-copy read-only numeric slabs (frozen tensors and primitive arrays), falling back to `postMessage` buffer transfer where `SharedArrayBuffer` is unavailable. The alternative, GC byte arrays read by exported accessors, avoids the memory but costs one call per element (`BIP072-Q1`, settled by `BIP089-D9`).
 
 ### 4.4 `BIP072-D4` (proposed): Installing Module Globals in Workers
 
@@ -142,7 +142,7 @@ Once shared-everything threads ship in Node.js and in stable browsers, the linke
 
 ## 7. Open Questions
 
-- **`BIP072-Q1`:** Transfer buffer: a linear memory added only when needed (`BIP072-D3`), or GC byte arrays and accessor exports to keep `BIP025-D8`'s zero linear memory everywhere?
+- **`BIP072-Q1` (settled by `BIP089-D2` / `BIP089-D9`):** Transfer buffer uses `BIP089`'s opt-in `$mem_shared` (`SharedArrayBuffer`) linear memory added only to modules with offloadable parallel call sites, preserving `BIP025-D8`'s zero linear memory for pure-GC modules.
 - **`BIP072-Q2`:** Browsers: should the playground and `wasm_canvas.html` be served cross-origin isolated (headers, or a service worker that adds them), and should a browser main thread wait with JSPI instead of falling back?
 - **`BIP072-Q3`:** Globals: compute the reachable set per entry point (`BIP072-D4`), or send every initialized immutable global once per worker, which is simpler but larger?
 - **`BIP072-Q4`:** Should records be deduplicated in a message, and should immutable captures be cached in workers across calls?
@@ -178,4 +178,5 @@ Replace copying with `shared` GC types once the proposal is stable on Node.js an
 - **`BIP043`:** amends `BIP043-D8` (sequential Wasm lowering becomes the fallback for `wasm-js`) and reuses its static guarantees unchanged.
 - **`BIP025`:** amends §10 (no Wasm threads in initial phases) and `BIP025-D8` (a transfer memory in modules that offload, pending `BIP072-Q1`).
 - **`BIP070`:** independent. `BIP070` makes `babblebabble` evaluate guest branches with host `parallel (...)`; `BIP072-P2` makes host `parallel (...)` use workers on WebAssembly, so together they bring real threads to the playground.
+- **`BIP089`:** [BIP089](../02-decided/bip089_wasm-hybrid-linear-memory-and-simd.md) owns the opt-in multi-memory (`$mem_local` / `$mem_shared`) and `Atomics` (`0xFE`) substrate (`BIP089-D2`, `BIP089-D9`, `BIP089-P6`), settling `BIP072-Q1` and enabling workers to share frozen numeric slabs in place alongside `BIP072`'s transfer ring.
 - **`BIP046`:** `ParallelProtocol.lean` models the chunk protocol both backends share (`BIP072-D7`).
