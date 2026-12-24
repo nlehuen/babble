@@ -1,7 +1,7 @@
 # BIP038 pattern matching and destructuring engine for babblebabble (BIP035-I2/I3).
 # Pure portable Babble (WASM_BARE-clean).
 
-def ast = import("ast.ba")
+def ast = import("babble/syntax/ast.ba")
 def vals = import("values.ba")
 def envMod = import("env.ba")
 def scopes = import("scopes.ba")

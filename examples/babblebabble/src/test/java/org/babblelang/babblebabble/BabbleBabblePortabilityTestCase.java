@@ -68,14 +68,18 @@ public class BabbleBabblePortabilityTestCase {
 
     @Test
     public void coreEntryIsWasmBarePortable() throws Exception {
-        String entry = Files.exists(CORE_DIR.resolve("api.ba")) ? "api.ba" : "parser.ba";
+        String entry =
+                Files.exists(CORE_DIR.resolve("api.ba"))
+                        ? "babblebabble/api.ba"
+                        : "babble/syntax/parser.ba";
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.put(BabbleScriptEngine.MODE, "compile");
-        engine.put(
-                BabbleScriptEngine.MODULE_SOURCE,
+        ClassPathModuleSource cpSource =
                 new ClassPathModuleSource(
-                        BabbleBabblePortabilityTestCase.class.getClassLoader(), "babblebabble"));
+                        BabbleBabblePortabilityTestCase.class.getClassLoader(), "");
+        engine.put(BabbleScriptEngine.MODULE_SOURCE, cpSource);
+        engine.put(BabbleScriptEngine.MODULE_PATH, List.of(cpSource));
 
         String driver = "def m = import(\"" + entry + "\")\n0";
         List<BabbleScriptEngine.HirProgramModule> mods =

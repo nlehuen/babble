@@ -1,10 +1,10 @@
 # Token cursor, parse errors, and type/effect/axiom parsing for babblebabble (BIP035-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
-def text = import("std/text")
-def tok = import("token.ba")
-def ast = import("ast.ba")
-def strs = import("strings.ba")
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def strs = import("babble/syntax/strings.ba")
+def pb = import("babble/syntax/parser_bounds.ba")
 
 def Span = tok.Span
 def Token = tok.Token
@@ -77,10 +77,68 @@ export def NameSpan = record (name: string, endSpan: Span)
 export def TypeArgsSpan = record (args: list of ast.TypeAst, endSpan: Span)
 export def FnTypeParamsResult = record (params: list of ast.FnTypeParamAst, kwOnlyStart: int, endSpan: Span)
 
-export def Cursor = class (def tokens: list of Token, def source: string) (
+export def Cursor = class (
+    def tokens: list of Token,
+    def source: string,
+    def resilient: bool = false
+) (
     def count: int = this.tokens.size()
     var pos: int = 0
     def variadicParams: mut list of string = list()
+    def errors: mut list of ParseError = list()
+
+    def recordError = fn mut (err: ParseError): void -> (
+        if this.errors.size() < 200 then (
+            this.errors.add(err)
+        )
+        null
+    )
+
+    def syncAfterError = fn mut (startPos: int, stopAtRparen: bool): void -> (
+        if this.pos <= startPos and this.curKind() != tok.TokenKind.TK_EOF then (
+            this.advance()
+        )
+        while this.curKind() != tok.TokenKind.TK_EOF do (
+            def k = this.curKind()
+            if k == tok.TokenKind.TK_NL or k == tok.TokenKind.TK_SEMICOLON then (
+                break
+            )
+            if stopAtRparen and k == tok.TokenKind.TK_RPAREN then (
+                break
+            )
+            if isTopLevelStarter(k) or k == tok.TokenKind.TK_DEF or k == tok.TokenKind.TK_VAR or k == tok.TokenKind.TK_PRIVATE then (
+                break
+            )
+            this.advance()
+        )
+        null
+    )
+
+    def expectRparenResilient = fn mut (openSpan: Span): Token -> (
+        def t = this.cur()
+        if t.kind == tok.TokenKind.TK_RPAREN then (
+            return this.advance()
+        )
+        if not this.resilient then (
+            this.failWithExpected(t, "')'")
+        )
+        def sp = t.span()
+        this.recordError(ParseError(
+            "Syntax error: expected ')' before " + tokenDisplay(t),
+            t.line,
+            t.col + 1,
+            false,
+            t.kind == tok.TokenKind.TK_EOF,
+            "E0011",
+            sp.endLine,
+            sp.endCol,
+            "expected ')'",
+            openSpan,
+            "'(' opened here",
+            list()
+        ))
+        Token(tok.TokenKind.TK_RPAREN, ")", t.line, t.col, t.start, t.start, t.line, t.col + 1)
+    )
 
     def pushVariadicParams = fn mut (tps: list of ast.TypeParamAst): int -> (
         var pushed = 0
@@ -466,7 +524,7 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
     def nameRes = parseTypeName(c)
     var endSpan = nameRes.endSpan
     var bounds: ast.ScalarBoundsAst? = null
-    if isCoreScalarName(nameRes.name) and startsScalarBounds(c) then (
+    if pb.isCoreScalarName(nameRes.name) and startsScalarBounds(c) then (
         def parsed = parseScalarBounds(c, nameRes.name)
         bounds = parsed.bounds
         endSpan = parsed.endSpan
@@ -501,54 +559,17 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
 
 # --- Layer 2 scalar bounds (BIP047-I7): int(> 0, != 5), char('a'..'z'), long(0L..<10L) ---
 
-# Babble.g4 accepts bounds after every core scalar keyword; only discrete ones type-check.
-def isCoreScalarName = fn (n: string): bool -> (
-    n == "byte" or n == "short" or n == "char" or n == "int" or n == "long" or n == "float16" or
-        n == "bfloat16" or n == "float" or n == "double" or n == "bool" or n == "string"
-)
-
-def isScalarLitKind = fn (k: tok.TokenKind): bool -> (
-    k == tok.TokenKind.TK_INT or k == tok.TokenKind.TK_LONG or k == tok.TokenKind.TK_CHAR
-)
-
-def isRangeOpKind = fn (k: tok.TokenKind): bool -> (
-    k == tok.TokenKind.TK_RANGE or k == tok.TokenKind.TK_RANGE_EXCL
-)
-
-def isRelOpKind = fn (k: tok.TokenKind): bool -> (
-    k == tok.TokenKind.TK_LT or k == tok.TokenKind.TK_LTE or k == tok.TokenKind.TK_GT or
-        k == tok.TokenKind.TK_GTE or k == tok.TokenKind.TK_EQ or k == tok.TokenKind.TK_NEQ
-)
-
 # `int (10)` and `array of byte (len)` stay constructor calls: only a relational operator or a
 # literal range opens a bound list.
 def startsScalarBounds = fn (c: Cursor): bool -> (
     if c.curKind() != tok.TokenKind.TK_LPAREN then (return false)
     def k1 = c.peek(1).kind
-    if isRelOpKind(k1) then (return true)
-    if isScalarLitKind(k1) then (return isRangeOpKind(c.peek(2).kind))
-    k1 == tok.TokenKind.TK_MINUS and isScalarLitKind(c.peek(2).kind) and isRangeOpKind(c.peek(3).kind)
+    if pb.isRelOpKind(k1) then (return true)
+    if pb.isScalarLitKind(k1) then (return pb.isRangeOpKind(c.peek(2).kind))
+    k1 == tok.TokenKind.TK_MINUS and pb.isScalarLitKind(c.peek(2).kind) and pb.isRangeOpKind(c.peek(3).kind)
 )
 
 def ParsedBounds = record (bounds: ast.ScalarBoundsAst, endSpan: Span)
-
-def kindMin = fn (n: string): long -> (
-    match n
-        case "byte" then (-128L)
-        case "short" then (-32768L)
-        case "char" then (0L)
-        case "int" then (-2147483648L)
-        else (-9223372036854775807L - 1L)
-)
-
-def kindMax = fn (n: string): long -> (
-    match n
-        case "byte" then (127L)
-        case "short" then (32767L)
-        case "char" then (65535L)
-        case "int" then (2147483647L)
-        else (9223372036854775807L)
-)
 
 def scalarLit = fn (c: mut Cursor): long -> (
     var neg = false
@@ -561,54 +582,12 @@ def scalarLit = fn (c: mut Cursor): long -> (
         return long(int(strs.decodeChar(t.text)))
     )
     if t.kind != tok.TokenKind.TK_INT and t.kind != tok.TokenKind.TK_LONG then (c.failAt(t))
-    def raw = if t.kind == tok.TokenKind.TK_LONG then (t.text.substring(0, t.text.length() - 1)) else (t.text)
-    var rdx = 10
-    var start = 0
-    if raw.length() > 2 and raw.charAt(0) == '0' then (
-        def p = raw.charAt(1)
-        if p == 'x' or p == 'X' then (rdx = 16; start = 2) else if p == 'b' or p == 'B' then (rdx = 2; start = 2) else if p == 'o' or p == 'O' then (rdx = 8; start = 2)
-    )
-    var acc = 0L
-    var i = start
-    while i < raw.length() do (
-        def ch = raw.charAt(i)
-        if ch != '_' then (
-            acc = acc * long(rdx) + long(text.digitValue(ch, 16))
-        )
-        i += 1
-    )
-    if rdx != 10 and t.kind == tok.TokenKind.TK_INT then (
-        def iv = int(acc)
-        return if neg then (-long(iv)) else (long(iv))
-    )
-    if neg then (-acc) else (acc)
-)
-
-# Intersection of two sorted disjoint interval lists.
-def meetIntervals = fn (a: list of long, b: list of long): mut unique list of long -> (
-    def out = list of long ()
-    var i = 0
-    var j = 0
-    while i < a.size() and j < b.size() do (
-        def lo = if a.get(i) > b.get(j) then (a.get(i)) else (b.get(j))
-        def hi = if a.get(i + 1) < b.get(j + 1) then (a.get(i + 1)) else (b.get(j + 1))
-        if lo <= hi then (out.add(lo); out.add(hi))
-        if a.get(i + 1) < b.get(j + 1) then (i += 2) else (j += 2)
-    )
-    out
-)
-
-# [kMin, kMax] minus the closed range [lo, hi].
-def excludedRange = fn (lo: long, hi: long, kMin: long, kMax: long): mut unique list of long -> (
-    def out = list of long ()
-    if lo > kMin then (out.add(kMin); out.add(lo - 1L))
-    if hi < kMax then (out.add(hi + 1L); out.add(kMax))
-    out
+    pb.parseIntOrLongDigits(t.kind, t.text, neg)
 )
 
 def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
-    def kMin = kindMin(name)
-    def kMax = kindMax(name)
+    def kMin = pb.kindMin(name)
+    def kMax = pb.kindMax(name)
     var cur: mut unique list of long = list of long (kMin, kMax)
     c.expect(tok.TokenKind.TK_LPAREN)
     c.skipNls()
@@ -619,14 +598,14 @@ def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
         if k == tok.TokenKind.TK_NEQ then (
             c.advance()
             def lo = scalarLit(c)
-            if isRangeOpKind(c.curKind()) then (
+            if pb.isRangeOpKind(c.curKind()) then (
                 def incl = c.advance().kind == tok.TokenKind.TK_RANGE
                 def hi = scalarLit(c)
-                clause = excludedRange(lo, if incl then (hi) else (hi - 1L), kMin, kMax)
+                clause = pb.excludedRange(lo, if incl then (hi) else (hi - 1L), kMin, kMax)
             ) else (
-                clause = excludedRange(lo, lo, kMin, kMax)
+                clause = pb.excludedRange(lo, lo, kMin, kMax)
             )
-        ) else if isRelOpKind(k) then (
+        ) else if pb.isRelOpKind(k) then (
             c.advance()
             def b = scalarLit(c)
             clause = match k
@@ -642,7 +621,7 @@ def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
             def effHi = if incl then (hi) else (hi - 1L)
             if lo <= effHi then (clause = list of long (lo, effHi))
         )
-        cur = meetIntervals(cur, meetIntervals(clause, list of long (kMin, kMax)))
+        cur = pb.meetIntervals(cur, pb.meetIntervals(clause, list of long (kMin, kMax)))
         c.skipNls()
         if c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()

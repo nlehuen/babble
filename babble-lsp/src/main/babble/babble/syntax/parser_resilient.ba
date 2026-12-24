@@ -1,0 +1,35 @@
+# Resilient parser entrypoint & lex-error classification for babble/syntax (BIP086-P1).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def lexMod = import("babble/syntax/lexer.ba")
+def ast = import("babble/syntax/ast.ba")
+def pt = import("babble/syntax/parser_types.ba")
+def ph = import("babble/syntax/parser_helpers.ba")
+def trivia = import("babble/syntax/trivia.ba")
+def coreParser = import("babble/syntax/parser.ba")
+
+export def ResilientParseResult = record (
+    file: ast.FileAst,
+    errors: list of pt.ParseError,
+    tokens: list of tok.Token,
+    comments: list of trivia.CommentTrivia
+)
+
+export def parseResilient = fn volatile (source: string): ResilientParseResult -> (
+    def lexRes = lexMod.lexResilient(source)
+    def allErrors = list of pt.ParseError ()
+    for le in lexRes.errors do (
+        allErrors.add(ph.buildLexParseError(le))
+    )
+    def toks = list of tok.Token ()
+    for t in lexRes.tokens do (
+        toks.add(t)
+    )
+    def cursor = pt.Cursor(move(toks), source, true)
+    def file = coreParser.parseFileAst(cursor)
+    for pe in cursor.errors do (
+        allErrors.add(pe)
+    )
+    ResilientParseResult(file, freeze(allErrors), lexRes.tokens, lexRes.comments)
+)

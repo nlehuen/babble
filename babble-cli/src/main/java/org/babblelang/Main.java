@@ -74,7 +74,11 @@ public final class Main {
             Or: java -jar babble.jar -axioms [-O0|-O1|-O2] <class-or-package>
               Prints what Babble assumes (curated or inferred) about a Java class or package.
             Or: java -jar babble.jar -dev-server [options] [directory]
-              Starts a simple HTTP dev server (.html, .js, .mjs, .wasm, ...): see java -jar babble.jar -dev-server -help.\
+              Starts a simple HTTP dev server (.html, .js, .mjs, .wasm, ...): see java -jar babble.jar -dev-server -help.
+            Or: java -jar babble.jar -lsp [--stdio|--tcp PORT] [--root DIR] [-I DIR]... [--classpath CP]
+              Starts the Babble Language Server Protocol (LSP 3.17) server (BIP086).
+            Or: java -jar babble.jar -mcp [--root DIR] [-I DIR]... [--classpath CP]
+              Starts the read-only Babble Model Context Protocol (MCP) server over stdio (BIP086).\
             """;
 
     /** The exit statuses: a script that failed, and a command line that can't be used. */
@@ -128,6 +132,22 @@ public final class Main {
         if (args.length > 0 && (args[0].equals("-dev-server") || args[0].equals("--dev-server"))) {
             return org.babblelang.devserver.DevServerCli.run(
                     Arrays.copyOfRange(args, 1, args.length), out, err);
+        }
+        if (args.length > 0 && (args[0].equals("-lsp") || args[0].equals("--lsp"))) {
+            return org.babblelang.lsp.LspMain.run(
+                    Arrays.copyOfRange(args, 1, args.length),
+                    System.in,
+                    System.out,
+                    System.err,
+                    false);
+        }
+        if (args.length > 0 && (args[0].equals("-mcp") || args[0].equals("--mcp"))) {
+            return org.babblelang.lsp.LspMain.run(
+                    Arrays.copyOfRange(args, 1, args.length),
+                    System.in,
+                    System.out,
+                    System.err,
+                    true);
         }
         boolean keepAlive = false;
         Integer optLevel = null;

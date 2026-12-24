@@ -24,6 +24,10 @@
             <artifactId>babble-backend-wasm</artifactId>
         </dependency>
         <dependency>
+            <groupId>org.babblelang</groupId>
+            <artifactId>babble-lsp</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.jline</groupId>
             <artifactId>jline-reader</artifactId>
         </dependency>

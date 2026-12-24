@@ -1,8 +1,8 @@
 # Pre-evaluation hoisting, BIP024 tail-call marking, and structural checks for babblebabble (BIP035-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
-def tok = import("token.ba")
-def ast = import("ast.ba")
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
 def vals = import("values.ba")
 def ops = import("operators.ba")
 def envMod = import("env.ba")

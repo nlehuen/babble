@@ -52,7 +52,7 @@ public class BabbleBabbleWasmTestCase {
                             new SimpleScriptContext(),
                             opt,
                             false,
-                            List.of(),
+                            List.of(BabbleBabblePaths.resolve("babble-lsp/src/main/babble")),
                             null);
             Assertions.assertTrue(modules >= 20, "Expected >=20 modules compiled to Wasm");
             Assertions.assertTrue(Files.exists(outWasm), "Missing .wasm output");
@@ -325,7 +325,7 @@ public class BabbleBabbleWasmTestCase {
                 new SimpleScriptContext(),
                 2,
                 false,
-                List.of(),
+                List.of(BabbleBabblePaths.resolve("babble-lsp/src/main/babble")),
                 null);
         Assertions.assertTrue(Files.exists(outWasm), "Missing " + outWasm);
         return outWasm;

@@ -1,0 +1,128 @@
+{
+  "name": "babble-lang",
+  "displayName": "Babble Language Support",
+  "description": "Official Babble language support (LSP 3.17 via JVM or zero-JVM WebAssembly 3.0 WasmGC, desktop + vscode.dev)",
+  "version": "0.1.0",
+  "publisher": "babblelang",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nlehuen/babble"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onLanguage:babble"
+  ],
+  "main": "./dist/desktop.js",
+  "browser": "./dist/web.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "babble",
+        "aliases": [
+          "Babble",
+          "babble"
+        ],
+        "extensions": [
+          ".ba"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "babble",
+        "scopeName": "source.babble",
+        "path": "./syntaxes/babble.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "babble.restartServer",
+        "title": "Babble: Restart Language Server"
+      },
+      {
+        "command": "babble.reloadClasspath",
+        "title": "Babble: Reload Maven Classpath"
+      },
+      {
+        "command": "babble.explainDiagnostic",
+        "title": "Babble: Explain Diagnostic Code"
+      }
+    ],
+    "configuration": {
+      "title": "Babble",
+      "properties": {
+        "babble.lsp.mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "jvm",
+            "wasm"
+          ],
+          "default": "auto",
+          "description": "Backend mode for the Babble language server: 'auto' uses JVM when Java 25+ and babble-cli are available and falls back to bundled WasmGC; 'jvm' requires babble-cli; 'wasm' runs zero-JVM WasmGC on Node 24+."
+        },
+        "babble.lsp.javaPath": {
+          "type": "string",
+          "default": "java",
+          "description": "Path to the Java 25+ executable used in JVM mode."
+        },
+        "babble.lsp.cliJarPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional explicit path to babble-cli-1.0-SNAPSHOT.jar. Auto-detected from the workspace when empty."
+        },
+        "babble.lsp.nodePath": {
+          "type": "string",
+          "default": "node",
+          "description": "Path to Node.js 24+ executable used in WasmGC fallback mode."
+        },
+        "babble.lsp.extraSearchPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Additional Babble module search roots passed via -I."
+        },
+        "babble.lsp.debounceMs": {
+          "type": "integer",
+          "default": 80,
+          "minimum": 0,
+          "description": "Debounce delay in milliseconds for background babble-core oracle analysis."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:playground": "node scripts/build.mjs --playground",
+    "check:licenses": "node scripts/build.mjs --check-licenses",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/grammar.test.mjs && node --experimental-wasm-exnref --test test/wasm-lsp.test.mjs"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.18.6",
+    "@codemirror/commands": "^6.8.1",
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/lint": "^6.8.5",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.36.5",
+    "@lezer/highlight": "^1.2.1",
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.3"
+  }
+}

@@ -2,13 +2,19 @@
 # Pure portable Babble (WASM_BARE-clean, dogfoods std/text).
 
 def text = import("std/text")
-def tok = import("token.ba")
-def strs = import("strings.ba")
+def tok = import("babble/syntax/token.ba")
+def strs = import("babble/syntax/strings.ba")
+def trivia = import("babble/syntax/trivia.ba")
 
 def Token = tok.Token
 def LexError = strs.LexError
 
 export def LexResult = record (tokens: list of Token, error: LexError?)
+export def ResilientLexResult = record (
+    tokens: list of Token,
+    comments: list of trivia.CommentTrivia,
+    errors: list of LexError
+)
 
 def isIdentStart = fn (c: char): bool -> (
     text.isAsciiAlpha(c) or c == '_'
@@ -28,11 +34,37 @@ def isRadixDigit = fn (c: char, radix: int): bool -> (
     text.digitValue(c, radix) >= 0
 )
 
-def Lexer = class (private def source: string) (
+def Lexer = class (private def source: string, private def resilient: bool = false) (
     private def len: int = this.source.length()
     private var pos: int = 0
     private var line: int = 1
     private var col: int = 0
+    def comments: mut list of trivia.CommentTrivia = list()
+    def errors: mut list of LexError = list()
+
+    private def recordLexError = fn mut (
+        tokens: mut list of Token,
+        err: LexError,
+        startPos: int,
+        startLine: int,
+        startCol: int
+    ): void -> (
+        this.errors.add(err)
+        if this.pos <= startPos and this.pos < this.len then (
+            this.advance()
+        )
+        tokens.add(Token(
+            tok.TokenKind.TK_ERROR,
+            this.source.substring(startPos, this.pos),
+            startLine,
+            startCol,
+            startPos,
+            this.pos,
+            this.line,
+            this.col
+        ))
+        null
+    )
 
     private def peekAt = fn (offset: int): int -> (
         def idx = this.pos + offset
@@ -377,7 +409,17 @@ def Lexer = class (private def source: string) (
                     tokens.add(Token(tok.TokenKind.TK_NL, "\r\n", startLine, startCol, startPos, this.pos, startLine, startCol + 1))
                     continue
                 )
-                return LexResult(list(), LexError("token recognition error at: '\r'", startLine, startCol, false))
+                if not this.resilient then (
+                    return LexResult(list(), LexError("token recognition error at: '\r'", startLine, startCol, false))
+                )
+                this.recordLexError(
+                    tokens,
+                    LexError("token recognition error at: '\r'", startLine, startCol, false),
+                    startPos,
+                    startLine,
+                    startCol
+                )
+                continue
             )
             if c == '\n' then (
                 this.advance()
@@ -400,18 +442,31 @@ def Lexer = class (private def source: string) (
                         )
                         this.advance()
                     )
+                    if this.resilient then (
+                        this.comments.add(trivia.CommentTrivia(
+                            this.source.substring(startPos, this.pos),
+                            true,
+                            startLine,
+                            startCol,
+                            startPos,
+                            this.pos,
+                            this.line,
+                            this.col
+                        ))
+                    )
                     if not closed then (
-                        return LexResult(
-                            list(),
-                            LexError(
-                                "unterminated multiline comment",
-                                startLine,
-                                startCol,
-                                true,
-                                "E0002",
-                                "close the multiline comment with '#)'"
-                            )
+                        def err = LexError(
+                            "unterminated multiline comment",
+                            startLine,
+                            startCol,
+                            true,
+                            "E0002",
+                            "close the multiline comment with '#)'"
                         )
+                        if not this.resilient then (
+                            return LexResult(list(), err)
+                        )
+                        this.errors.add(err)
                     )
                     continue
                 )
@@ -424,6 +479,18 @@ def Lexer = class (private def source: string) (
                     )
                     this.advance()
                 )
+                if this.resilient then (
+                    this.comments.add(trivia.CommentTrivia(
+                        this.source.substring(startPos, this.pos),
+                        false,
+                        startLine,
+                        startCol,
+                        startPos,
+                        this.pos,
+                        this.line,
+                        this.col
+                    ))
+                )
                 continue
             )
             # Raw strings: r""" or r"
@@ -431,14 +498,18 @@ def Lexer = class (private def source: string) (
                 if this.peekAt(2) == int('"') and this.peekAt(3) == int('"') then (
                     def res = this.scanMultilineString(true, startPos, startLine, startCol)
                     if res is LexError then (
-                        return LexResult(list(), res)
+                        if not this.resilient then (return LexResult(list(), res))
+                        this.recordLexError(tokens, res, startPos, startLine, startCol)
+                        continue
                     )
                     tokens.add(res)
                     continue
                 )
                 def res = this.scanRawString(startPos, startLine, startCol)
                 if res is LexError then (
-                    return LexResult(list(), res)
+                    if not this.resilient then (return LexResult(list(), res))
+                    this.recordLexError(tokens, res, startPos, startLine, startCol)
+                    continue
                 )
                 tokens.add(res)
                 continue
@@ -448,14 +519,18 @@ def Lexer = class (private def source: string) (
                 if this.peekAt(1) == int('"') and this.peekAt(2) == int('"') then (
                     def res = this.scanMultilineString(false, startPos, startLine, startCol)
                     if res is LexError then (
-                        return LexResult(list(), res)
+                        if not this.resilient then (return LexResult(list(), res))
+                        this.recordLexError(tokens, res, startPos, startLine, startCol)
+                        continue
                     )
                     tokens.add(res)
                     continue
                 )
                 def res = this.scanString(startPos, startLine, startCol)
                 if res is LexError then (
-                    return LexResult(list(), res)
+                    if not this.resilient then (return LexResult(list(), res))
+                    this.recordLexError(tokens, res, startPos, startLine, startCol)
+                    continue
                 )
                 tokens.add(res)
                 continue
@@ -464,7 +539,9 @@ def Lexer = class (private def source: string) (
             if c == '\'' then (
                 def res = this.scanChar(startPos, startLine, startCol)
                 if res is LexError then (
-                    return LexResult(list(), res)
+                    if not this.resilient then (return LexResult(list(), res))
+                    this.recordLexError(tokens, res, startPos, startLine, startCol)
+                    continue
                 )
                 tokens.add(res)
                 continue
@@ -473,7 +550,9 @@ def Lexer = class (private def source: string) (
             if text.isAsciiDigit(c) then (
                 def numRes = this.scanNumber(startPos, startLine, startCol)
                 if numRes is LexError then (
-                    return LexResult(list(), numRes)
+                    if not this.resilient then (return LexResult(list(), numRes))
+                    this.recordLexError(tokens, numRes, startPos, startLine, startCol)
+                    continue
                 )
                 tokens.add(numRes)
                 continue
@@ -573,7 +652,16 @@ def Lexer = class (private def source: string) (
                 tokens.add(Token(matchedKind, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos, this.line, this.col))
                 continue
             )
-            return LexResult(list(), LexError("token recognition error at: '" + string(c) + "'", startLine, startCol, false))
+            if not this.resilient then (
+                return LexResult(list(), LexError("token recognition error at: '" + string(c) + "'", startLine, startCol, false))
+            )
+            this.recordLexError(
+                tokens,
+                LexError("token recognition error at: '" + string(c) + "'", startLine, startCol, false),
+                startPos,
+                startLine,
+                startCol
+            )
         )
         tokens.add(Token(tok.TokenKind.TK_EOF, "", this.line, this.col, this.pos, this.pos, this.line, this.col + 1))
         LexResult(freeze(tokens), null)
@@ -627,7 +715,21 @@ export def lex = fn (source: string): unique LexResult -> (
     if bidiErr != null then (
         return LexResult(list(), bidiErr)
     )
-    Lexer(source).scanAll()
+    Lexer(source, false).scanAll()
+)
+
+export def lexResilient = fn (source: string): ResilientLexResult -> (
+    def l = Lexer(source, true)
+    def bidiErr = checkBidiControl(source)
+    if bidiErr != null then (
+        l.errors.add(bidiErr)
+    )
+    def res = l.scanAll()
+    def comCopy = list of trivia.CommentTrivia ()
+    for c in l.comments do (comCopy.add(c))
+    def errCopy = list of LexError ()
+    for e in l.errors do (errCopy.add(e))
+    ResilientLexResult(res.tokens, freeze(comCopy), freeze(errCopy))
 )
 
 export def hasNonTrivialTokens = fn (source: string): bool -> (

@@ -4,8 +4,8 @@
 
 def math = import("std/math")
 def text = import("std/text")
-def ast = import("ast.ba")
-def tok = import("token.ba")
+def ast = import("babble/syntax/ast.ba")
+def tok = import("babble/syntax/token.ba")
 def vals = import("values.ba")
 def envMod = import("env.ba")
 def ops = import("operators.ba")

@@ -1,0 +1,392 @@
+# RFC 8259 compliant pure-Babble JSON parser & serializer (BIP086-P2).
+# Deeply immutable single-record JsonVal (ModalKind.ALWAYS, Send & Sync); WASM_BARE-clean.
+
+def text = import("std/text")
+
+export def JsonKind = enum (
+    def J_NULL
+    def J_BOOL
+    def J_INT
+    def J_FLOAT
+    def J_STR
+    def J_ARR
+    def J_OBJ
+)
+
+export def JsonVal = record (
+    kind: JsonKind,
+    boolVal: bool = false,
+    intVal: long = 0L,
+    floatVal: double = 0.0,
+    strVal: string = "",
+    arrVal: list of JsonVal = list(),
+    objVal: map of (string, JsonVal) = map()
+)
+
+export def JNULL: JsonVal = JsonVal(JsonKind.J_NULL)
+
+export def JsonNull = fn (): JsonVal -> (JNULL)
+export def JsonBool = fn (v: bool): JsonVal -> (JsonVal(JsonKind.J_BOOL, v))
+export def JsonInt = fn (v: long): JsonVal -> (JsonVal(JsonKind.J_INT, false, v))
+export def JsonFloat = fn (v: double): JsonVal -> (JsonVal(JsonKind.J_FLOAT, false, 0L, v))
+export def JsonStr = fn (v: string): JsonVal -> (JsonVal(JsonKind.J_STR, false, 0L, 0.0, v))
+export def JsonArr = fn (items: shared list of JsonVal): JsonVal -> (JsonVal(JsonKind.J_ARR, false, 0L, 0.0, "", items))
+export def JsonObj = fn (fields: shared map of (string, JsonVal)): JsonVal -> (JsonVal(JsonKind.J_OBJ, false, 0L, 0.0, "", list(), fields))
+
+export def isObj = fn (v: JsonVal?): bool -> (
+    v != null and v.kind == JsonKind.J_OBJ
+)
+
+# --- Accessor helpers ---
+
+export def asObj = fn (v: JsonVal?): map? of (string, JsonVal) -> (
+    if v != null and v.kind == JsonKind.J_OBJ then (v.objVal) else (null)
+)
+
+export def asArr = fn (v: JsonVal?): list? of JsonVal -> (
+    if v != null and v.kind == JsonKind.J_ARR then (v.arrVal) else (null)
+)
+
+export def asStr = fn (v: JsonVal?): string? -> (
+    if v != null and v.kind == JsonKind.J_STR then (v.strVal) else (null)
+)
+
+export def asLong = fn (v: JsonVal?): long? -> (
+    if v == null then (null) else if v.kind == JsonKind.J_INT then (v.intVal) else if v.kind == JsonKind.J_FLOAT then (long(v.floatVal)) else (null)
+)
+
+export def asInt = fn (v: JsonVal?): int? -> (
+    def lv = asLong(v)
+    if lv != null then (int(lv)) else (null)
+)
+
+export def asBool = fn (v: JsonVal?): bool? -> (
+    if v != null and v.kind == JsonKind.J_BOOL then (v.boolVal) else (null)
+)
+
+export def getField = fn (v: JsonVal?, key: string): JsonVal? -> (
+    if v != null and v.kind == JsonKind.J_OBJ then (v.objVal.get(key)) else (null)
+)
+
+export def getStr = fn (v: JsonVal?, key: string): string? -> (
+    asStr(getField(v, key))
+)
+
+export def getInt = fn (v: JsonVal?, key: string): int? -> (
+    asInt(getField(v, key))
+)
+
+export def getObj = fn (v: JsonVal?, key: string): JsonVal? -> (
+    def f = getField(v, key)
+    if f != null and f.kind == JsonKind.J_OBJ then (f) else (null)
+)
+
+export def getArr = fn (v: JsonVal?, key: string): list? of JsonVal -> (
+    asArr(getField(v, key))
+)
+
+# --- Serializer ---
+
+def hexDigit = fn (n: int): char -> (
+    def d = n & 15
+    if d < 10 then (char(int('0') + d)) else (char(int('a') + d - 10))
+)
+
+export def appendEscaped = fn (sb: mut text.StringBuilder, s: string): void -> (
+    sb.append("\"")
+    def n = s.length()
+    var i = 0
+    while i < n do (
+        def c = s.charAt(i)
+        def cp = int(c)
+        match c
+            case '"' then (sb.append("\\\""))
+            case '\\' then (sb.append("\\\\"))
+            case '\b' then (sb.append("\\b"))
+            case '\f' then (sb.append("\\f"))
+            case '\n' then (sb.append("\\n"))
+            case '\r' then (sb.append("\\r"))
+            case '\t' then (sb.append("\\t"))
+            else (
+                if cp < 32 then (
+                    sb.append("\\u00")
+                    sb.appendChar(hexDigit((cp >> 4) & 15))
+                    sb.appendChar(hexDigit(cp & 15))
+                ) else (
+                    sb.appendChar(c)
+                )
+            )
+        i += 1
+    )
+    sb.append("\"")
+    null
+)
+
+def writeVal = fn volatile (sb: mut text.StringBuilder, v: JsonVal): void -> (
+    match v.kind
+        case JsonKind.J_NULL then (sb.append("null"))
+        case JsonKind.J_BOOL then (sb.append(if v.boolVal then ("true") else ("false")))
+        case JsonKind.J_INT then (sb.append(string(v.intVal)))
+        case JsonKind.J_FLOAT then (sb.append(string(v.floatVal)))
+        case JsonKind.J_STR then (appendEscaped(sb, v.strVal))
+        case JsonKind.J_ARR then (
+            sb.append("[")
+            var first = true
+            for el in v.arrVal do (
+                if not first then (sb.append(","))
+                first = false
+                writeVal(sb, el)
+            )
+            sb.append("]")
+        )
+        case JsonKind.J_OBJ then (
+            sb.append("{")
+            var first = true
+            for e in v.objVal.entrySet() do (
+                if not first then (sb.append(","))
+                first = false
+                appendEscaped(sb, e.getKey())
+                sb.append(":")
+                writeVal(sb, e.getValue())
+            )
+            sb.append("}")
+        )
+    null
+)
+
+export def stringify = fn volatile (v: JsonVal): string -> (
+    def sb = text.StringBuilder()
+    writeVal(sb, v)
+    sb.toString()
+)
+
+export def escapeString = fn (s: string): string -> (
+    def sb = text.StringBuilder()
+    appendEscaped(sb, s)
+    sb.toString()
+)
+
+# --- Parser ---
+
+def hexValLocal = fn (c: char): int -> (
+    if c >= '0' and c <= '9' then (int(c) - int('0')) else if c >= 'a' and c <= 'f' then (int(c) - int('a') + 10) else if c >= 'A' and c <= 'F' then (int(c) - int('A') + 10) else (-1)
+)
+
+def JsonParser = class (private def src: string) (
+    private def len: int = this.src.length()
+    private var pos: int = 0
+    var failed: bool = false
+
+    private def skipWs = fn mut (): void -> (
+        while this.pos < this.len do (
+            def c = this.src.charAt(this.pos)
+            if c == ' ' or c == '\t' or c == '\n' or c == '\r' then (
+                this.pos += 1
+            ) else (
+                break
+            )
+        )
+        null
+    )
+
+    private def parseHex4 = fn mut (): int -> (
+        if this.pos + 4 > this.len then (
+            this.failed = true
+            return 0
+        )
+        var acc = 0
+        var k = 0
+        while k < 4 do (
+            def c = this.src.charAt(this.pos)
+            this.pos += 1
+            def d = hexValLocal(c)
+            if d < 0 then (
+                this.failed = true
+                return 0
+            )
+            acc = (acc << 4) | d
+            k += 1
+        )
+        acc
+    )
+
+    private def parseStr = fn mut (): string -> (
+        this.pos += 1
+        def sb = text.StringBuilder()
+        while this.pos < this.len do (
+            def c = this.src.charAt(this.pos)
+            this.pos += 1
+            if c == '"' then (
+                return sb.toString()
+            )
+            if c == '\\' then (
+                if this.pos >= this.len then (
+                    this.failed = true
+                    return ""
+                )
+                def esc = this.src.charAt(this.pos)
+                this.pos += 1
+                match esc
+                    case '"' then (sb.appendChar('"'))
+                    case '\\' then (sb.appendChar('\\'))
+                    case '/' then (sb.appendChar('/'))
+                    case 'b' then (sb.appendChar('\b'))
+                    case 'f' then (sb.appendChar('\f'))
+                    case 'n' then (sb.appendChar('\n'))
+                    case 'r' then (sb.appendChar('\r'))
+                    case 't' then (sb.appendChar('\t'))
+                    case 'u' then (sb.appendChar(char(this.parseHex4())))
+                    else (this.failed = true; return "")
+            ) else (
+                sb.appendChar(c)
+            )
+        )
+        this.failed = true
+        ""
+    )
+
+    private def parseNum = fn mut (): JsonVal -> (
+        def start = this.pos
+        var isFloat = false
+        if this.pos < this.len and this.src.charAt(this.pos) == '-' then (
+            this.pos += 1
+        )
+        var digits = 0
+        while this.pos < this.len and text.isAsciiDigit(this.src.charAt(this.pos)) do (
+            this.pos += 1
+            digits += 1
+        )
+        if digits == 0 then (
+            this.failed = true
+            return JNULL
+        )
+        if this.pos < this.len and this.src.charAt(this.pos) == '.' then (
+            isFloat = true
+            this.pos += 1
+            while this.pos < this.len and text.isAsciiDigit(this.src.charAt(this.pos)) do (
+                this.pos += 1
+            )
+        )
+        if this.pos < this.len and (this.src.charAt(this.pos) == 'e' or this.src.charAt(this.pos) == 'E') then (
+            isFloat = true
+            this.pos += 1
+            if this.pos < this.len and (this.src.charAt(this.pos) == '+' or this.src.charAt(this.pos) == '-') then (
+                this.pos += 1
+            )
+            while this.pos < this.len and text.isAsciiDigit(this.src.charAt(this.pos)) do (
+                this.pos += 1
+            )
+        )
+        def raw = this.src.substring(start, this.pos)
+        if isFloat then (
+            def d = text.parseDouble(raw)
+            if d == null then (this.failed = true; JNULL) else (JsonFloat(d))
+        ) else (
+            def l = text.parseLong(raw)
+            if l == null then (this.failed = true; JNULL) else (JsonInt(l))
+        )
+    )
+
+    def parseVal = fn mut volatile (): JsonVal -> (
+        this.skipWs()
+        if this.pos >= this.len then (
+            this.failed = true
+            return JNULL
+        )
+        def c = this.src.charAt(this.pos)
+        if c == '"' then (
+            return JsonStr(this.parseStr())
+        )
+        if c == '{' then (
+            this.pos += 1
+            this.skipWs()
+            def obj = map of (string, JsonVal) ()
+            if this.pos < this.len and this.src.charAt(this.pos) == '}' then (
+                this.pos += 1
+                return JsonObj(freeze(obj))
+            )
+            while this.pos < this.len and not this.failed do (
+                this.skipWs()
+                if this.pos >= this.len or this.src.charAt(this.pos) != '"' then (
+                    this.failed = true
+                    return JNULL
+                )
+                def key = this.parseStr()
+                this.skipWs()
+                if this.pos >= this.len or this.src.charAt(this.pos) != ':' then (
+                    this.failed = true
+                    return JNULL
+                )
+                this.pos += 1
+                def v = this.parseVal()
+                obj.put(key, v)
+                this.skipWs()
+                if this.pos < this.len and this.src.charAt(this.pos) == ',' then (
+                    this.pos += 1
+                    continue
+                )
+                if this.pos < this.len and this.src.charAt(this.pos) == '}' then (
+                    this.pos += 1
+                    return JsonObj(freeze(obj))
+                )
+                this.failed = true
+                return JNULL
+            )
+            this.failed = true
+            return JNULL
+        )
+        if c == '[' then (
+            this.pos += 1
+            this.skipWs()
+            def arr = list of JsonVal ()
+            if this.pos < this.len and this.src.charAt(this.pos) == ']' then (
+                this.pos += 1
+                return JsonArr(freeze(arr))
+            )
+            while this.pos < this.len and not this.failed do (
+                arr.add(this.parseVal())
+                this.skipWs()
+                if this.pos < this.len and this.src.charAt(this.pos) == ',' then (
+                    this.pos += 1
+                    continue
+                )
+                if this.pos < this.len and this.src.charAt(this.pos) == ']' then (
+                    this.pos += 1
+                    return JsonArr(freeze(arr))
+                )
+                this.failed = true
+                return JNULL
+            )
+            this.failed = true
+            return JNULL
+        )
+        if c == 't' and this.pos + 4 <= this.len and this.src.substring(this.pos, this.pos + 4) == "true" then (
+            this.pos += 4
+            return JsonBool(true)
+        )
+        if c == 'f' and this.pos + 5 <= this.len and this.src.substring(this.pos, this.pos + 5) == "false" then (
+            this.pos += 5
+            return JsonBool(false)
+        )
+        if c == 'n' and this.pos + 4 <= this.len and this.src.substring(this.pos, this.pos + 4) == "null" then (
+            this.pos += 4
+            return JNULL
+        )
+        if c == '-' or text.isAsciiDigit(c) then (
+            return this.parseNum()
+        )
+        this.failed = true
+        JNULL
+    )
+
+    def atEnd = fn mut (): bool -> (
+        this.skipWs()
+        this.pos >= this.len
+    )
+)
+
+export def parse = fn volatile (src: string): JsonVal? -> (
+    def p = JsonParser(src)
+    def v = p.parseVal()
+    if p.failed or not p.atEnd() then (null) else (v)
+)

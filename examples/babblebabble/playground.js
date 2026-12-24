@@ -167,6 +167,7 @@ const output = document.getElementById('output');
 const status = document.getElementById('status');
 const runBtn = document.getElementById('runBtn');
 const stopBtn = document.getElementById('stopBtn');
+const formatBtn = document.getElementById('formatBtn');
 const wadBtn = document.getElementById('wadBtn');
 const wadFile = document.getElementById('wadFile');
 const preset = document.getElementById('preset');
@@ -210,7 +211,15 @@ const state = {
   wheelTimer: null,
   runSeq: 0,
   activeRunId: 0,
+  cmEditor: null,
 };
+
+function setEditorValue(text) {
+  editor.value = text;
+  if (state.cmEditor) {
+    state.cmEditor.setDoc(text);
+  }
+}
 
 function clearWheelTimer() {
   if (state.wheelTimer !== null) {
@@ -533,7 +542,7 @@ async function loadPreset(name, onlyIfEmpty = false) {
     wadBtn.hidden = name !== 'doom' && !state.doomActive && !state.doomPendingWad;
   }
   if (PRESETS[name] !== undefined) {
-    if (!onlyIfEmpty || editor.value === '') editor.value = PRESETS[name];
+    if (!onlyIfEmpty || editor.value === '') setEditorValue(PRESETS[name]);
     return;
   }
   const scene = SCENE_PRESETS[name];
@@ -541,13 +550,13 @@ async function loadPreset(name, onlyIfEmpty = false) {
   try {
     const text = await fetchSceneSource(scene);
     if (preset.value === name && (!onlyIfEmpty || editor.value === '')) {
-      editor.value = text;
+      setEditorValue(text);
     }
   } catch (err) {
     if (preset.value === name) {
       if (onlyIfEmpty && editor.value === '') {
         preset.value = 'hello';
-        editor.value = PRESETS.hello;
+        setEditorValue(PRESETS.hello);
       } else {
         output.textContent = String(err);
       }
@@ -1053,7 +1062,13 @@ function wireEvents() {
     window.addEventListener('keydown', (e) => {
       if (!state.doomActive || !state.worker) return;
       const active = document.activeElement;
-      if (active === editor || (active && (active.tagName === 'SELECT' || active.tagName === 'INPUT'))) {
+      if (
+        active === editor ||
+        (active &&
+          (active.tagName === 'SELECT' ||
+            active.tagName === 'INPUT' ||
+            (typeof active.closest === 'function' && active.closest('#cm-host'))))
+      ) {
         return;
       }
       const code = DOOM_KEY_MAP[e.code];
@@ -1068,7 +1083,13 @@ function wireEvents() {
     window.addEventListener('keyup', (e) => {
       if (!state.doomActive || !state.worker) return;
       const active = document.activeElement;
-      if (active === editor || (active && (active.tagName === 'SELECT' || active.tagName === 'INPUT'))) {
+      if (
+        active === editor ||
+        (active &&
+          (active.tagName === 'SELECT' ||
+            active.tagName === 'INPUT' ||
+            (typeof active.closest === 'function' && active.closest('#cm-host'))))
+      ) {
         return;
       }
       const code = DOOM_KEY_MAP[e.code];
@@ -1186,6 +1207,20 @@ function wireEvents() {
 async function init() {
   wireEvents();
   const initialPreset = loadPreset(preset.value, true);
+  // Mount self-hosted CodeMirror 6 + WasmGC babble-lsp asynchronously in real browsers.
+  if (typeof HTMLElement !== 'undefined' && editor instanceof HTMLElement) {
+    import('./lsp-client.js')
+      .then(({ mountPlaygroundEditor }) =>
+        mountPlaygroundEditor({ editor, formatBtn, onRun: runCode }),
+      )
+      .then((cmEd) => {
+        if (cmEd) {
+          state.cmEditor = cmEd;
+          if (editor.value) cmEd.setDoc(editor.value);
+        }
+      })
+      .catch(() => {});
+  }
   const candidates = [
     { mjs: './babblebabble.mjs', wasm: './babblebabble.wasm' },
     {

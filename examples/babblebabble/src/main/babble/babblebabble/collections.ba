@@ -2,7 +2,7 @@
 # rest-slicing, and in/not-in membership for babblebabble (BIP035-I3).
 # Pure portable Babble (WASM_BARE-clean).
 
-def ast = import("ast.ba")
+def ast = import("babble/syntax/ast.ba")
 def vals = import("values.ba")
 def ops = import("operators.ba")
 def rs = import("ranges_strings.ba")

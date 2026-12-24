@@ -324,12 +324,26 @@ public class BabbleBabblePlaygroundIT {
         Path stagedDir = tmp.resolve("public/babble");
         Files.createDirectories(stagedDir.resolve("guest"));
         Files.createDirectories(stagedDir.resolve("scenes"));
+        Files.createDirectories(stagedDir.resolve("vendor"));
+        Files.createDirectories(stagedDir.resolve("lsp"));
 
         Files.copy(htmlDir.resolve("playground.html"), stagedDir.resolve("index.html"));
         Files.copy(htmlDir.resolve("playground.css"), stagedDir.resolve("playground.css"));
         Files.copy(htmlDir.resolve("playground.js"), stagedDir.resolve("playground.js"));
+        Files.copy(htmlDir.resolve("lsp-client.js"), stagedDir.resolve("lsp-client.js"));
         Files.copy(
                 htmlDir.resolve("playground-worker.js"), stagedDir.resolve("playground-worker.js"));
+        if (Files.isRegularFile(htmlDir.resolve("vendor/cm6.mjs"))) {
+            Files.copy(
+                    htmlDir.resolve("vendor/cm6.mjs"), stagedDir.resolve("vendor/cm6.mjs"));
+        }
+        if (Files.isDirectory(targetDir.resolve("lsp"))) {
+            try (Stream<Path> lspFiles = Files.list(targetDir.resolve("lsp"))) {
+                for (Path f : lspFiles.filter(Files::isRegularFile).toList()) {
+                    Files.copy(f, stagedDir.resolve("lsp").resolve(f.getFileName()));
+                }
+            }
+        }
         Files.copy(
                 targetDir.resolve("babblebabble-playground.mjs"),
                 stagedDir.resolve("babblebabble.mjs"));

@@ -1,0 +1,91 @@
+# Comment trivia and doc-comment extraction for the shared Babble syntax package (BIP086-P1).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def tok = import("babble/syntax/token.ba")
+
+export def CommentTrivia = record (
+    text: string,
+    isBlock: bool,
+    line: int,
+    col: int,
+    start: int,
+    end: int,
+    endLine: int,
+    endCol: int
+) (
+    def span = fn (): tok.Span -> (
+        tok.Span(this.line, this.col, this.start, this.end, this.endLine, this.endCol)
+    )
+)
+
+# Strips leading `#` and at most one space from a single-line comment.
+def cleanLineComment = fn (raw: string): string -> (
+    if raw.startsWith("# ") then (
+        raw.substring(2, raw.length())
+    ) else if raw.startsWith("#") then (
+        raw.substring(1, raw.length())
+    ) else (
+        raw
+    )
+)
+
+# Strips `#(` ... `#)` from a multiline block comment.
+def cleanBlockComment = fn (raw: string): string -> (
+    var s = raw
+    if s.startsWith("#(") then (
+        s = s.substring(2, s.length())
+    )
+    if s.endsWith("#)") then (
+        s = s.substring(0, s.length() - 2)
+    )
+    s.trim()
+)
+
+# Builds a map from comment end-line (1-based) to its CommentTrivia (last comment on that line).
+export def indexByEndLine = fn (comments: shared list of CommentTrivia): shared map of (int, CommentTrivia) -> (
+    def idx = map of (int, CommentTrivia) ()
+    for c in comments do (
+        idx.put(c.endLine, c)
+    )
+    freeze(idx)
+)
+
+# Extracts contiguous doc comments immediately preceding `declLine` (no blank line gap).
+# Returns null when no comment directly precedes `declLine`.
+export def extractDocComment = fn (
+    byEndLine: map of (int, CommentTrivia),
+    declLine: int
+): string? -> (
+    if declLine <= 1 then (
+        return null
+    )
+    def lines = list of string ()
+    var probe = declLine - 1
+    while probe >= 1 do (
+        def c = byEndLine.get(probe)
+        if c == null then (
+            break
+        )
+        if c.isBlock then (
+            lines.add(cleanBlockComment(c.text))
+            probe = c.line - 1
+        ) else (
+            lines.add(cleanLineComment(c.text))
+            probe -= 1
+        )
+    )
+    if lines.isEmpty() then (
+        return null
+    )
+    def sb = text.StringBuilder()
+    var i = lines.size() - 1
+    while i >= 0 do (
+        if sb.length() > 0 then (
+            sb.append("\n")
+        )
+        sb.append(lines.get(i))
+        i -= 1
+    )
+    sb.toString()
+)

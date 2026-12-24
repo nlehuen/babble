@@ -1,0 +1,250 @@
+# Overlay Virtual File System (VFS) and URI/import resolution (BIP086-P2).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def orc = import("oracle.ba")
+
+export def uriToPath = fn (uri: string): string -> (
+    if uri.startsWith("file:///") then (
+        def rest = uri.substring(7, uri.length())
+        # Windows drive letter: /C:/... -> C:/...
+        if rest.length() >= 3 and rest.charAt(0) == '/' and rest.charAt(2) == ':' then (
+            return decodeUriPercent(rest.substring(1, rest.length()))
+        )
+        return decodeUriPercent(rest)
+    )
+    if uri.startsWith("file://") then (
+        return decodeUriPercent(uri.substring(7, uri.length()))
+    )
+    uri
+)
+
+export def pathToUri = fn (path: string): string -> (
+    if path.startsWith("file://") or path.startsWith("babble-std://") or path.startsWith("untitled:") then (
+        return path
+    )
+    def norm = path.replace("\\", "/")
+    if norm.startsWith("/") then (
+        "file://" + encodeUriPath(norm)
+    ) else (
+        "file:///" + encodeUriPath(norm)
+    )
+)
+
+def hexValLocal = fn (c: char): int -> (
+    if c >= '0' and c <= '9' then (int(c) - int('0')) else if c >= 'a' and c <= 'f' then (int(c) - int('a') + 10) else if c >= 'A' and c <= 'F' then (int(c) - int('A') + 10) else (-1)
+)
+
+def decodeUriPercent = fn (s: string): string -> (
+    if s.indexOf("%") < 0 then (return s)
+    def sb = text.StringBuilder()
+    def n = s.length()
+    var i = 0
+    while i < n do (
+        if s.charAt(i) == '%' and i + 2 < n then (
+            def h1 = hexValLocal(s.charAt(i + 1))
+            def h2 = hexValLocal(s.charAt(i + 2))
+            if h1 >= 0 and h2 >= 0 then (
+                sb.appendChar(char((h1 << 4) | h2))
+                i += 3
+                continue
+            )
+        )
+        sb.appendChar(s.charAt(i))
+        i += 1
+    )
+    sb.toString()
+)
+
+def encodeUriPath = fn (s: string): string -> (
+    if s.indexOf(" ") < 0 then (return s)
+    s.replace(" ", "%20")
+)
+
+export def normalizePath = fn (raw: string): string -> (
+    def norm = raw.replace("\\", "/")
+    def abs = norm.startsWith("/")
+    def parts = norm.split("/")
+    def stack = list of string ()
+    for p in parts do (
+        if p.length() == 0 or p == "." then (
+            continue
+        )
+        if p == ".." then (
+            if not stack.isEmpty() and stack.get(stack.size() - 1) != ".." then (
+                stack.remove(stack.size() - 1)
+            ) else if not abs then (
+                stack.add("..")
+            )
+        ) else (
+            stack.add(p)
+        )
+    )
+    def sb = text.StringBuilder()
+    if abs then (sb.append("/"))
+    var i = 0
+    while i < stack.size() do (
+        if i > 0 then (sb.append("/"))
+        sb.append(stack.get(i))
+        i += 1
+    )
+    sb.toString()
+)
+
+export def dirName = fn (path: string): string -> (
+    def norm = path.replace("\\", "/")
+    def slash = norm.lastIndexOf("/")
+    if slash < 0 then ("") else if slash == 0 then ("/") else (norm.substring(0, slash))
+)
+
+export def joinPath = fn (dir: string, rel: string): string -> (
+    if rel.startsWith("/") then (return normalizePath(rel))
+    if dir.length() == 0 then (return normalizePath(rel))
+    normalizePath(dir + "/" + rel)
+)
+
+export def OverlayVfs = class (
+    private def host: orc.HostVfs
+) (
+    def openDocs: mut map of (string, string) = map()
+    def openVersions: mut map of (string, int) = map()
+    def stdFiles: mut map of (string, string) = map()
+    def searchRoots: mut list of string = list()
+    var workspaceRoot: string = ""
+
+    def setWorkspaceRoot = fn mut (root: string): void -> (
+        this.workspaceRoot = normalizePath(root)
+        null
+    )
+
+    def addSearchRoot = fn mut (root: string): void -> (
+        def n = normalizePath(root)
+        for existing in this.searchRoots do (
+            if existing == n then (return)
+        )
+        this.searchRoots.add(n)
+        null
+    )
+
+    def registerStdFile = fn mut (stdKey: string, content: string): void -> (
+        # Accepts either "std/text" or "std/text.ba" or "text.ba"
+        var key = stdKey.replace("\\", "/")
+        if key.startsWith("/") then (key = key.substring(1, key.length()))
+        if not key.startsWith("std/") then (key = "std/" + key)
+        if not key.endsWith(".ba") then (key = key + ".ba")
+        this.stdFiles.put(key, content)
+        null
+    )
+
+    def openDocument = fn mut (uri: string, version: int, content: string): void -> (
+        this.openDocs.put(uri, content)
+        this.openVersions.put(uri, version)
+        null
+    )
+
+    def updateDocument = fn mut (uri: string, version: int, content: string): void -> (
+        this.openDocs.put(uri, content)
+        this.openVersions.put(uri, version)
+        null
+    )
+
+    def closeDocument = fn mut (uri: string): void -> (
+        this.openDocs.remove(uri)
+        this.openVersions.remove(uri)
+        null
+    )
+
+    def isOpen = fn (uri: string): bool -> (
+        this.openDocs.containsKey(uri)
+    )
+
+    def versionOf = fn (uri: string): int -> (
+        def v = this.openVersions.get(uri)
+        if v != null then (v!) else (0)
+    )
+
+    def readUri = fn io (uri: string): string? -> (
+        def openText = this.openDocs.get(uri)
+        if openText != null then (return openText)
+        if uri.startsWith("babble-std://") then (
+            def stdKey = uri.substring(13, uri.length())
+            return this.stdFiles.get(stdKey)
+        )
+        def path = uriToPath(uri)
+        this.host.readFile(path)
+    )
+
+    def listStdModules = fn (): list of string -> (
+        def out = list of string ()
+        for k in this.stdFiles.keySet() do (
+            if k.endsWith(".ba") and k.indexOf("/internal/") < 0 and k.indexOf(".jvm.") < 0 and k.indexOf(".wasm-") < 0 then (
+                out.add(k.substring(0, k.length() - 3))
+            )
+        )
+        freeze(out)
+    )
+
+    def listWorkspaceFiles = fn io (): list of string -> (
+        def seen = set of string ()
+        def out = list of string ()
+        for u in this.openDocs.keySet() do (
+            if not seen.contains(u) then (seen.add(u); out.add(u))
+        )
+        if this.workspaceRoot.length() > 0 then (
+            for p in this.host.listBabbleFiles(this.workspaceRoot) do (
+                def u = pathToUri(p)
+                if not seen.contains(u) then (seen.add(u); out.add(u))
+            )
+        )
+        freeze(out)
+    )
+
+    # Resolves an import("...") string from `importerUri` to a target URI, or null if not found.
+    def resolveImport = fn io (importerUri: string, spec: string): string? -> (
+        if spec.startsWith("std/") then (
+            def key = if spec.endsWith(".ba") then (spec) else (spec + ".ba")
+            if this.stdFiles.containsKey(key) then (
+                return "babble-std://" + key
+            )
+            # Check search roots for std overrides
+            for r in this.searchRoots do (
+                def cand = joinPath(r, key)
+                def u = pathToUri(cand)
+                if this.readUri(u) != null then (return u)
+            )
+            return null
+        )
+        if not spec.endsWith(".ba") then (
+            return null
+        )
+        if importerUri.startsWith("babble-std://") then (
+            def impKey = importerUri.substring(13, importerUri.length())
+            def relKey = joinPath(dirName(impKey), spec)
+            if this.stdFiles.containsKey(relKey) then (
+                return "babble-std://" + relKey
+            )
+            return null
+        )
+        # Try relative to importer directory first
+        def impPath = uriToPath(importerUri)
+        def relPath = joinPath(dirName(impPath), spec)
+        def relUri = pathToUri(relPath)
+        if this.readUri(relUri) != null then (
+            return relUri
+        )
+        # Non-relative fallback: searchRoots and workspaceRoot
+        if not spec.startsWith("./") and not spec.startsWith("../") and not spec.startsWith("/") then (
+            for r in this.searchRoots do (
+                def cand = joinPath(r, spec)
+                def u = pathToUri(cand)
+                if this.readUri(u) != null then (return u)
+            )
+            if this.workspaceRoot.length() > 0 then (
+                def cand = joinPath(this.workspaceRoot, spec)
+                def u = pathToUri(cand)
+                if this.readUri(u) != null then (return u)
+            )
+        )
+        null
+    )
+)

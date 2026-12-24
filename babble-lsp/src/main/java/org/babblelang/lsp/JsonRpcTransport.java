@@ -1,0 +1,265 @@
+package org.babblelang.lsp;
+
+import com.fasterxml.jackson.jr.ob.JSON;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Zero-new-dependency JSON-RPC 2.0 transport for LSP 3.17 ({@code Content-Length} framing) and
+ * read-only MCP (newline-delimited JSON) ({@code BIP086-D2}, {@code BIP086-D8}).
+ *
+ * <p>Schedules debounced async {@link BabbleCoreOracle} runs on JDK 25 virtual threads with
+ * document-version staleness cancellation and {@code $/cancelRequest} tracking.
+ */
+public final class JsonRpcTransport {
+    private static final long DEFAULT_DEBOUNCE_MS = 80L;
+
+    private final BabbleLspHost host;
+    private final Path workspaceRoot;
+    private final long debounceMs;
+    private final Object writeLock = new Object();
+    private final Set<String> cancelledIds = ConcurrentHashMap.newKeySet();
+    private final Map<String, ScheduledFuture<?>> pendingOracle = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService debouncer =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "babble-lsp-debounce");
+                t.setDaemon(true);
+                return t;
+            });
+    private final ExecutorService oraclePool = Executors.newVirtualThreadPerTaskExecutor();
+
+    public JsonRpcTransport(BabbleLspHost host, Path workspaceRoot, boolean noDebounce) {
+        this.host = host;
+        this.workspaceRoot = workspaceRoot;
+        this.debounceMs = noDebounce ? 0L : DEFAULT_DEBOUNCE_MS;
+    }
+
+    /** Serves LSP 3.17 Content-Length framed messages until EOF or {@code exit}. */
+    public void serveLsp(InputStream rawIn, OutputStream rawOut) throws IOException {
+        BufferedInputStream in = new BufferedInputStream(rawIn);
+        BufferedOutputStream out = new BufferedOutputStream(rawOut);
+        try {
+            while (true) {
+                String payload = readLspFrame(in);
+                if (payload == null) {
+                    break;
+                }
+                Map<String, Object> msg = parseQuietly(payload);
+                String method = msg != null && msg.get("method") instanceof String s ? s : null;
+                Object idObj = msg != null ? msg.get("id") : null;
+                if ("$/cancelRequest".equals(method) && msg.get("params") instanceof Map<?, ?> p) {
+                    Object cid = p.get("id");
+                    if (cid != null) {
+                        cancelledIds.add(String.valueOf(cid));
+                    }
+                    continue;
+                }
+                if ("exit".equals(method)) {
+                    break;
+                }
+                // Opt-in custom command: babble/reloadClasspath
+                if ("babble/reloadClasspath".equals(method) && idObj != null) {
+                    Map<String, Object> result = host.reloadMavenClasspath(workspaceRoot);
+                    String resp =
+                            JSON.std.asString(
+                                    Map.of("jsonrpc", "2.0", "id", idObj, "result", result));
+                    writeLspFrame(out, resp);
+                    continue;
+                }
+
+                // Track URI on document changes for async BabbleCoreOracle enrichment
+                String changedUri = extractChangedUri(method, msg);
+                if (changedUri != null && host.isOracleEnabled()) {
+                    host.oracle().invalidate(changedUri);
+                }
+
+                String response = host.handleLspMessage(payload);
+                List<String> notifications = host.drainNotifications();
+                for (String n : notifications) {
+                    writeLspFrame(out, n);
+                }
+                if (response != null
+                        && (idObj == null || !cancelledIds.remove(String.valueOf(idObj)))) {
+                    writeLspFrame(out, response);
+                }
+
+                if (changedUri != null && host.isOracleEnabled()) {
+                    scheduleOracleAnalysis(changedUri, out);
+                }
+            }
+        } finally {
+            shutdown();
+        }
+    }
+
+    /** Serves read-only MCP newline-delimited JSON-RPC 2.0 messages until EOF. */
+    public void serveMcp(InputStream rawIn, OutputStream rawOut) throws IOException {
+        BufferedReader reader =
+                new BufferedReader(new InputStreamReader(rawIn, StandardCharsets.UTF_8));
+        BufferedOutputStream out = new BufferedOutputStream(rawOut);
+        try {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                String response = host.handleMcpMessage(trimmed);
+                if (response != null) {
+                    synchronized (writeLock) {
+                        out.write(response.getBytes(StandardCharsets.UTF_8));
+                        out.write('\n');
+                        out.flush();
+                    }
+                }
+            }
+        } finally {
+            shutdown();
+        }
+    }
+
+    private void scheduleOracleAnalysis(String uri, BufferedOutputStream out) {
+        int targetVersion = host.getDocumentVersion(uri);
+        if (debounceMs <= 0L) {
+            runOracleNow(uri, targetVersion, out);
+            return;
+        }
+        ScheduledFuture<?> prev = pendingOracle.remove(uri);
+        if (prev != null) {
+            prev.cancel(false);
+        }
+        ScheduledFuture<?> next =
+                debouncer.schedule(
+                        () -> oraclePool.execute(() -> runOracleNow(uri, targetVersion, out)),
+                        debounceMs,
+                        TimeUnit.MILLISECONDS);
+        pendingOracle.put(uri, next);
+    }
+
+    private void runOracleNow(String uri, int expectedVersion, BufferedOutputStream out) {
+        if (!host.isOracleEnabled() || host.getDocumentVersion(uri) != expectedVersion) {
+            return;
+        }
+        String diagsJson = host.oracle().analyzeDocumentJson(uri);
+        boolean merged = host.mergeOracleDiagnosticsJson(uri, expectedVersion, diagsJson);
+        if (!merged) {
+            return;
+        }
+        List<String> notes = host.drainNotifications();
+        for (String n : notes) {
+            try {
+                writeLspFrame(out, n);
+            } catch (IOException ignored) {
+                // Client closed stream
+            }
+        }
+    }
+
+    private void shutdown() {
+        debouncer.shutdownNow();
+        oraclePool.shutdownNow();
+    }
+
+    private void writeLspFrame(OutputStream out, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        String header = "Content-Length: " + body.length + "\r\n\r\n";
+        synchronized (writeLock) {
+            out.write(header.getBytes(StandardCharsets.US_ASCII));
+            out.write(body);
+            out.flush();
+        }
+    }
+
+    /** Reads one {@code Content-Length}-framed JSON-RPC payload, or {@code null} on EOF. */
+    public static String readLspFrame(InputStream in) throws IOException {
+        int contentLength = -1;
+        while (true) {
+            String headerLine = readHeaderLine(in);
+            if (headerLine == null) {
+                return null;
+            }
+            if (headerLine.isEmpty()) {
+                break;
+            }
+            int colon = headerLine.indexOf(':');
+            if (colon > 0) {
+                String name = headerLine.substring(0, colon).trim();
+                if (name.equalsIgnoreCase("Content-Length")) {
+                    contentLength = Integer.parseInt(headerLine.substring(colon + 1).trim());
+                }
+            }
+        }
+        if (contentLength < 0) {
+            return null;
+        }
+        byte[] buf = in.readNBytes(contentLength);
+        if (buf.length < contentLength) {
+            return null;
+        }
+        return new String(buf, StandardCharsets.UTF_8);
+    }
+
+    private static String readHeaderLine(InputStream in) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(64);
+        int prev = -1;
+        while (true) {
+            int b = in.read();
+            if (b < 0) {
+                return baos.size() == 0 ? null : baos.toString(StandardCharsets.US_ASCII);
+            }
+            if (b == '\n') {
+                byte[] arr = baos.toByteArray();
+                int len = arr.length;
+                if (prev == '\r' && len > 0) {
+                    len--;
+                }
+                return new String(arr, 0, len, StandardCharsets.US_ASCII);
+            }
+            baos.write(b);
+            prev = b;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> parseQuietly(String json) {
+        try {
+            return JSON.std.mapFrom(json);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static String extractChangedUri(String method, Map<String, Object> msg) {
+        if (method == null || msg == null) {
+            return null;
+        }
+        if (!method.equals("textDocument/didOpen")
+                && !method.equals("textDocument/didChange")
+                && !method.equals("textDocument/didSave")) {
+            return null;
+        }
+        if (msg.get("params") instanceof Map<?, ?> params
+                && params.get("textDocument") instanceof Map<?, ?> td
+                && td.get("uri") instanceof String uri) {
+            return uri;
+        }
+        return null;
+    }
+}

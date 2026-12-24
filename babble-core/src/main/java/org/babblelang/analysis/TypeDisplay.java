@@ -9,10 +9,10 @@ import org.babblelang.analysis.model.Type;
  * {@code fn io (n: int): string}, {@code list? of int}. What {@code :type} shows in the interactive
  * mode (BIP004 §9). Diagnostics keep {@code Type.toString()}, which their wording relies on.
  */
-final class TypeDisplay {
+public final class TypeDisplay {
     private TypeDisplay() {}
 
-    static String display(Type type) {
+    public static String display(Type type) {
         return switch (type) {
             case Type.Union union -> union(union);
             case Type.Intersection intersection ->

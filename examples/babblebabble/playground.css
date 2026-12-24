@@ -84,6 +84,21 @@ button.stop-btn {
   color: #ffffff;
 }
 
+button.secondary-btn {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+#cm-host {
+  width: 100%;
+}
+
+#cm-host[hidden],
+textarea[hidden] {
+  display: none;
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;

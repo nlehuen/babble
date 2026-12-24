@@ -94,6 +94,13 @@
                     <include>babblebabble/**/*.ba</include>
                 </includes>
             </resource>
+            <!-- Package shared babble/syntax/*.ba sources from babble-lsp (BIP086-D3). -->
+            <resource>
+                <directory>${project.basedir}/../../babble-lsp/src/main/babble</directory>
+                <includes>
+                    <include>babble/syntax/**/*.ba</include>
+                </includes>
+            </resource>
         </resources>
         <plugins>
             <plugin>
@@ -101,6 +108,33 @@
                 <artifactId>maven-resources-plugin</artifactId>
                 <version>3.5.0</version>
                 <executions>
+                    <!-- Copy the WasmGC babble-lsp bundle into target/lsp/ for the live playground editor (BIP086-D10). -->
+                    <execution>
+                        <id>copy-babble-lsp-wasm</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/lsp</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../../babble-lsp/target/wasm</directory>
+                                    <includes>
+                                        <include>babble-lsp.wasm</include>
+                                        <include>babble-lsp.mjs</include>
+                                        <include>std-bundle.json</include>
+                                    </includes>
+                                </resource>
+                                <resource>
+                                    <directory>${project.basedir}/../../babble-lsp/wasm</directory>
+                                    <includes>
+                                        <include>babble-lsp-worker.mjs</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
                     <!-- Copy the shared raytracer scenes into target/scenes/ so `-dev-server -d examples/babblebabble` serves them. -->
                     <execution>
                         <id>copy-raytracer-scenes</id>
@@ -182,6 +216,9 @@
                 <version>${babble.version}</version>
                 <configuration>
                     <optLevel>2</optLevel>
+                    <searchPaths>
+                        <searchPath>${project.basedir}/../../babble-lsp/src/main/babble</searchPath>
+                    </searchPaths>
                 </configuration>
                 <executions>
                     <execution>

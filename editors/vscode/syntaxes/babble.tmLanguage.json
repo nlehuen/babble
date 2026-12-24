@@ -1,0 +1,191 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Babble",
+  "scopeName": "source.babble",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#operators" },
+    { "include": "#functions" },
+    { "include": "#identifiers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.babble",
+          "begin": "#\\(",
+          "end": "#\\)",
+          "patterns": [
+            { "include": "#comments" }
+          ]
+        },
+        {
+          "name": "comment.line.number-sign.babble",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.raw.babble",
+          "begin": "r\"\"\"",
+          "end": "\"\"\""
+        },
+        {
+          "name": "string.quoted.triple.babble",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            { "include": "#escapes" }
+          ]
+        },
+        {
+          "name": "string.quoted.double.raw.babble",
+          "begin": "r\"",
+          "end": "\""
+        },
+        {
+          "name": "string.quoted.double.babble",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "include": "#escapes" }
+          ]
+        },
+        {
+          "name": "string.quoted.single.babble",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            { "include": "#escapes" }
+          ]
+        }
+      ]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.babble",
+          "match": "\\\\([btnfr\"'\\\\]|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.babble",
+          "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*[lL]?\\b"
+        },
+        {
+          "name": "constant.numeric.binary.babble",
+          "match": "\\b0[bB][01][01_]*[lL]?\\b"
+        },
+        {
+          "name": "constant.numeric.octal.babble",
+          "match": "\\b0[oO][0-7][0-7_]*[lL]?\\b"
+        },
+        {
+          "name": "constant.numeric.float.babble",
+          "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?(bf16|f16|[fFdD])?\\b"
+        },
+        {
+          "name": "constant.numeric.float.exp.babble",
+          "match": "\\b[0-9][0-9_]*[eE][+-]?[0-9][0-9_]*(bf16|f16|[fFdD])?\\b"
+        },
+        {
+          "name": "constant.numeric.float.suffix.babble",
+          "match": "\\b[0-9][0-9_]*(bf16|f16|[fFdD])\\b"
+        },
+        {
+          "name": "constant.numeric.integer.babble",
+          "match": "\\b[0-9][0-9_]*[lL]?\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.babble",
+          "match": "\\b(if|then|else|match|case|while|for|in|do|try|catch|finally|return|break|continue|throw|recurse|parallel|forever|literally|otherwise)\\b"
+        },
+        {
+          "name": "keyword.declaration.babble",
+          "match": "\\b(def|var|fn|class|record|interface|enum|type|overload|init|axiom|export|private|extends|implements|of)\\b"
+        },
+        {
+          "name": "storage.modifier.babble",
+          "match": "\\b(const|mut|unique|borrowed|shared|io|volatile|nothrow|threadsafe|foldable|idempotent|Send|Sync)\\b"
+        },
+        {
+          "name": "keyword.operator.word.babble",
+          "match": "\\b(and|or|not|is|as)\\b"
+        },
+        {
+          "name": "constant.language.babble",
+          "match": "\\b(true|false|null)\\b"
+        },
+        {
+          "name": "variable.language.babble",
+          "match": "\\b(this|super)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.babble",
+          "match": "\\b(void|bool|byte|short|char|int|long|float16|bfloat16|float|double|string|any|never|exception)\\b"
+        },
+        {
+          "name": "support.type.collection.babble",
+          "match": "\\b(list|set|map|array|slice|range|tuple|tensor)\\b"
+        },
+        {
+          "name": "entity.name.type.babble",
+          "match": "\\b[A-Z][a-zA-Z0-9_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.babble",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.range.babble",
+          "match": "\\.\\.<|\\.\\.\\.|\\.\\."
+        },
+        {
+          "name": "keyword.operator.babble",
+          "match": "\\?\\.|==|!=|<=|>=|//|<<|>>>|>>|\\+=|-=|\\*=|/=|//=|%=|&=|\\|=|\\^=|<<=|>>=|>>>=|[+\\-*/%&|^~<>!=?]"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.babble",
+          "match": "\\b(print|println|import|freeze|move|assert|typeof|entry)\\b"
+        },
+        {
+          "name": "entity.name.function.babble",
+          "match": "\\b([a-z_][a-zA-Z0-9_]*)\\s*(?=\\()"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "variable.other.babble",
+          "match": "\\b[a-z_][a-zA-Z0-9_]*\\b"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,247 @@
+# Read-only Model Context Protocol (MCP 2025-03-26) JSON-RPC 2.0 dispatcher (BIP086-D9).
+# Exposes 9 strictly read-only semantic & pure-transform tools; never mutates disk or executes user code.
+# Pure portable Babble (WASM_BARE-clean).
+
+def j = import("json.ba")
+def orc = import("oracle.ba")
+def vfsMod = import("vfs.ba")
+def wsMod = import("workspace.ba")
+def proto = import("protocol.ba")
+def diagsMod = import("features/diagnostics.ba")
+def navMod = import("features/nav_hover.ba")
+def compMod = import("features/completion_sig.ba")
+def symMod = import("features/symbols_tokens.ba")
+def fmtMod = import("features/formatter.ba")
+
+def propStr = fn (desc: string): j.JsonVal -> (
+    def m = map of (string, j.JsonVal) ()
+    m.put("type", j.JsonStr("string"))
+    m.put("description", j.JsonStr(desc))
+    j.JsonObj(freeze(m))
+)
+
+def propInt = fn (desc: string): j.JsonVal -> (
+    def m = map of (string, j.JsonVal) ()
+    m.put("type", j.JsonStr("integer"))
+    m.put("description", j.JsonStr(desc))
+    j.JsonObj(freeze(m))
+)
+
+def makeToolDef = fn (
+    name: string,
+    description: string,
+    props: shared map of (string, j.JsonVal),
+    required: list of string
+): j.JsonVal -> (
+    def schema = map of (string, j.JsonVal) ()
+    schema.put("type", j.JsonStr("object"))
+    schema.put("properties", j.JsonObj(props))
+    def reqArr = list of j.JsonVal ()
+    for r in required do (reqArr.add(j.JsonStr(r)))
+    schema.put("required", j.JsonArr(freeze(reqArr)))
+
+    def ann = map of (string, j.JsonVal) ()
+    ann.put("readOnlyHint", j.JsonBool(true))
+    ann.put("destructiveHint", j.JsonBool(false))
+    ann.put("idempotentHint", j.JsonBool(true))
+
+    def tool = map of (string, j.JsonVal) ()
+    tool.put("name", j.JsonStr(name))
+    tool.put("description", j.JsonStr(description))
+    tool.put("inputSchema", j.JsonObj(freeze(schema)))
+    tool.put("annotations", j.JsonObj(freeze(ann)))
+    j.JsonObj(freeze(tool))
+)
+
+def buildToolList = fn (): j.JsonVal -> (
+    def tools = list of j.JsonVal ()
+
+    def pDiag = map of (string, j.JsonVal) ()
+    pDiag.put("uri", propStr("File URI or workspace-relative path to inspect"))
+    pDiag.put("source", propStr("Optional in-memory Babble source snippet (overrides disk read)"))
+    tools.add(makeToolDef("babble_diagnostics", "Check a Babble file or snippet and return structured diagnostics.", freeze(pDiag), list()))
+
+    def pPos = map of (string, j.JsonVal) ()
+    pPos.put("uri", propStr("File URI or path"))
+    pPos.put("line", propInt("0-based line number"))
+    pPos.put("character", propInt("0-based UTF-16 column"))
+    def posProps = freeze(pPos)
+    def posReq = list("uri", "line", "character")
+
+    tools.add(makeToolDef("babble_hover", "Query inferred type, signature, effects, capabilities, and doc comment at a position.", posProps, posReq))
+    tools.add(makeToolDef("babble_definition", "Resolve symbol definition location(s) at a position.", posProps, posReq))
+    tools.add(makeToolDef("babble_references", "Find all workspace references to the symbol at a position.", posProps, posReq))
+    tools.add(makeToolDef("babble_completions", "List valid completions (scope, dot-members, imports, Java interop) at a position.", posProps, posReq))
+
+    def pSym = map of (string, j.JsonVal) ()
+    pSym.put("uri", propStr("Optional file URI for document outline; omit to search workspace symbols"))
+    pSym.put("query", propStr("Optional substring filter for workspace symbol search"))
+    tools.add(makeToolDef("babble_symbols", "List document symbol outline or search workspace symbols.", freeze(pSym), list()))
+
+    def pExp = map of (string, j.JsonVal) ()
+    pExp.put("code", propStr("Babble diagnostic code (e.g. E0001, E0201, W0007)"))
+    tools.add(makeToolDef("babble_explain", "Look up detailed documentation for a Babble diagnostic code.", freeze(pExp), list("code")))
+
+    def pFmt = map of (string, j.JsonVal) ()
+    pFmt.put("source", propStr("Babble source text to format (pure return, never writes disk)"))
+    pFmt.put("uri", propStr("Optional file URI to read and return formatted text"))
+    tools.add(makeToolDef("babble_format", "Format Babble source code and return the formatted text without modifying disk.", freeze(pFmt), list()))
+
+    def pRen = map of (string, j.JsonVal) ()
+    pRen.put("uri", propStr("File URI or path"))
+    pRen.put("line", propInt("0-based line number"))
+    pRen.put("character", propInt("0-based UTF-16 column"))
+    pRen.put("newName", propStr("Proposed new identifier name"))
+    tools.add(makeToolDef("babble_rename_preview", "Preview a workspace rename as a JSON WorkspaceEdit without modifying disk.", freeze(pRen), list("uri", "line", "character", "newName")))
+
+    def res = map of (string, j.JsonVal) ()
+    res.put("tools", j.JsonArr(freeze(tools)))
+    j.JsonObj(freeze(res))
+)
+
+def toolTextResult = fn (textOut: string, isError: bool = false): j.JsonVal -> (
+    def block = map of (string, j.JsonVal) ()
+    block.put("type", j.JsonStr("text"))
+    block.put("text", j.JsonStr(textOut))
+    def content = list of j.JsonVal (j.JsonObj(freeze(block)))
+    def res = map of (string, j.JsonVal) ()
+    res.put("content", j.JsonArr(freeze(content)))
+    res.put("isError", j.JsonBool(isError))
+    j.JsonObj(freeze(res))
+)
+
+def normalizeUriArg = fn (raw: string?): string? -> (
+    if raw == null or raw!.length() == 0 then (return null)
+    vfsMod.pathToUri(raw!)
+)
+
+export def dispatchMcp = fn io (
+    ws: mut wsMod.Workspace,
+    msgObj: j.JsonVal
+): string? -> (
+    def method = j.getStr(msgObj, "method")
+    def idVal = j.getField(msgObj, "id")
+    def params = j.getField(msgObj, "params")
+    if method == null then (return null)
+    def m = method!
+
+    if m == "notifications/initialized" or m == "notifications/cancelled" then (
+        return null
+    )
+    if idVal == null then (return null)
+
+    if m == "initialize" then (
+        def toolsCap = map of (string, j.JsonVal) ()
+        def caps = map of (string, j.JsonVal) ()
+        caps.put("tools", j.JsonObj(freeze(toolsCap)))
+        def sInfo = map of (string, j.JsonVal) ()
+        sInfo.put("name", j.JsonStr("babble-mcp"))
+        sInfo.put("version", j.JsonStr("1.0.0"))
+        def res = map of (string, j.JsonVal) ()
+        res.put("protocolVersion", j.JsonStr("2025-03-26"))
+        res.put("capabilities", j.JsonObj(freeze(caps)))
+        res.put("serverInfo", j.JsonObj(freeze(sInfo)))
+        return proto.jsonRpcResponse(idVal!, j.JsonObj(freeze(res)))
+    )
+    if m == "ping" then (
+        return proto.jsonRpcResponse(idVal!, j.JsonObj(map()))
+    )
+    if m == "tools/list" then (
+        return proto.jsonRpcResponse(idVal!, buildToolList())
+    )
+    if m == "tools/call" then (
+        def name = j.getStr(params, "name") otherwise ""
+        def args = j.getField(params, "arguments")
+        if name == "babble_diagnostics" then (
+            def srcArg = j.getStr(args, "source")
+            var uri = normalizeUriArg(j.getStr(args, "uri")) otherwise "untitled:snippet.ba"
+            if srcArg != null then (
+                ws.vfs.openDocument(uri, ws.vfs.versionOf(uri) + 1, srcArg!)
+                ws.analyzeUri(uri)
+            )
+            def doc = ws.getDoc(uri)
+            if doc == null then (
+                return proto.jsonRpcResponse(idVal!, toolTextResult("File not found: " + uri, true))
+            )
+            if ws.oracle.isAvailable() then (
+                def od = ws.oracle.analyzeDocument(uri)
+                def odCopy = list of orc.OracleDiagnostic ()
+                for d in od do (odCopy.add(d))
+                ws.setOracleDiagnostics(uri, doc.version, freeze(odCopy))
+            )
+            def refreshed = ws.docs.get(uri)!
+            def diags = diagsMod.computeDiagnostics(refreshed, false)
+            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(j.JsonArr(diags))))
+        )
+        if name == "babble_hover" then (
+            def uri = normalizeUriArg(j.getStr(args, "uri"))
+            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
+            def ln = j.getInt(args, "line") otherwise 0
+            def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
+            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(navMod.computeHover(ws, uri!, ln, ch))))
+        )
+        if name == "babble_definition" then (
+            def uri = normalizeUriArg(j.getStr(args, "uri"))
+            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
+            def ln = j.getInt(args, "line") otherwise 0
+            def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
+            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(navMod.computeDefinition(ws, uri!, ln, ch))))
+        )
+        if name == "babble_references" then (
+            def uri = normalizeUriArg(j.getStr(args, "uri"))
+            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
+            def ln = j.getInt(args, "line") otherwise 0
+            def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
+            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(navMod.computeReferences(ws, uri!, ln, ch, true))))
+        )
+        if name == "babble_completions" then (
+            def uri = normalizeUriArg(j.getStr(args, "uri"))
+            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
+            def ln = j.getInt(args, "line") otherwise 0
+            def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
+            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(compMod.computeCompletion(ws, uri!, ln, ch))))
+        )
+        if name == "babble_symbols" then (
+            def uri = normalizeUriArg(j.getStr(args, "uri"))
+            if uri != null then (
+                def doc = ws.getDoc(uri!)
+                def out = if doc != null then (symMod.computeDocumentSymbols(doc!, false)) else (j.JsonArr(list()))
+                return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(out)))
+            )
+            def q = j.getStr(args, "query") otherwise ""
+            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(symMod.computeWorkspaceSymbols(ws, q))))
+        )
+        if name == "babble_explain" then (
+            def code = j.getStr(args, "code") otherwise ""
+            def docText = ws.oracle.explainCode(code)
+            if docText != null then (
+                return proto.jsonRpcResponse(idVal!, toolTextResult(docText!))
+            )
+            return proto.jsonRpcResponse(idVal!, toolTextResult("Diagnostic code: " + code + " (run on JVM babble -mcp for full --explain documentation)"))
+        )
+        if name == "babble_format" then (
+            var src = j.getStr(args, "source")
+            if src == null then (
+                def uri = normalizeUriArg(j.getStr(args, "uri"))
+                if uri != null then (src = ws.vfs.readUri(uri!))
+            )
+            if src == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing source or uri", true)))
+            def formatted = fmtMod.formatSource(src!)
+            if formatted == null then (
+                return proto.jsonRpcResponse(idVal!, toolTextResult("Cannot format: source has syntax errors", true))
+            )
+            return proto.jsonRpcResponse(idVal!, toolTextResult(formatted!))
+        )
+        if name == "babble_rename_preview" then (
+            def uri = normalizeUriArg(j.getStr(args, "uri"))
+            def newName = j.getStr(args, "newName") otherwise ""
+            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
+            def ln = j.getInt(args, "line") otherwise 0
+            def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
+            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(navMod.computeRename(ws, uri!, ln, ch, newName))))
+        )
+        return proto.jsonRpcResponse(idVal!, toolTextResult("Unknown tool: " + name, true))
+    )
+
+    proto.jsonRpcError(idVal!, -32601, "Method not found: " + m)
+)

@@ -1428,6 +1428,55 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /**
+     * Runs front-end analysis for IDE/LSP enrichment without throwing on type or effect
+     * diagnostics, returning the full {@link ScopeAnalysis} (including structured diagnostics and
+     * {@code typedTree()}) ({@code BIP086-D5}).
+     */
+    public ScopeAnalysis analyzeForIde(String sourceText, String sourceName, ScriptContext context)
+            throws ScriptException {
+        BabbleParser.FileContext file = parseSource(sourceText, sourceName);
+        ModuleSource source;
+        ClassLoader targetClassLoader;
+        try {
+            source =
+                    getEffectiveModuleSource(
+                            getModuleSource(), org.babblelang.analysis.CompilationTarget.JVM);
+            targetClassLoader = getTargetClassLoader();
+        } catch (BabbleException e) {
+            throw new ScriptException(e);
+        }
+        HostEffects effectiveHostEffects =
+                hostEffects()
+                        .withHostBindings(engineBindingNames(context))
+                        .withVerify(false)
+                        .withClassLoader(targetClassLoader);
+        try {
+            return BlockScopes.analyze(
+                    file,
+                    null,
+                    new Loader(sourceName, context, source, null, null),
+                    effectiveHostEffects,
+                    org.babblelang.analysis.typed.LoweringSink.NOOP);
+        } catch (AnalysisException e) {
+            org.babblelang.common.SourceSpan span =
+                    e.getLine() > 0
+                            ? org.babblelang.common.SourceSpan.lineOnly(sourceName, e.getLine())
+                            : new org.babblelang.common.SourceSpan(sourceName, 0, 0, 0, 0, -1, -1);
+            org.babblelang.diagnostics.DiagnosticCode code =
+                    org.babblelang.analysis.DiagnosticHints.classify(
+                            e.getMessage(), org.babblelang.diagnostics.Severity.ERROR);
+            org.babblelang.diagnostics.Diagnostic diag =
+                    org.babblelang.diagnostics.Diagnostic.error(code, e.getMessage(), span).build();
+            throw new DiagnosticScriptException(
+                    new BabbleException(e.getMessage()).toString(),
+                    sourceName,
+                    e.getLine(),
+                    List.of(diag),
+                    List.of());
+        }
+    }
+
+    /**
      * Runs the analysis, and reports its warnings and the type checker's diagnostics.
      *
      * @param session the interactive session the file is an input of, or null

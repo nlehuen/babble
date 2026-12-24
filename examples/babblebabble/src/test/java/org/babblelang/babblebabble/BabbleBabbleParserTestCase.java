@@ -33,11 +33,11 @@ public class BabbleBabbleParserTestCase {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.put(BabbleScriptEngine.MODE, "compile");
-        engine.put(
-                BabbleScriptEngine.MODULE_SOURCE,
-                new ClassPathModuleSource(
-                        BabbleBabbleParserTestCase.class.getClassLoader(), "babblebabble"));
-        Object modObj = engine.eval("import(\"parser.ba\")");
+        ClassPathModuleSource cpSource =
+                new ClassPathModuleSource(BabbleBabbleParserTestCase.class.getClassLoader(), "");
+        engine.put(BabbleScriptEngine.MODULE_SOURCE, cpSource);
+        engine.put(BabbleScriptEngine.MODULE_PATH, List.of(cpSource));
+        Object modObj = engine.eval("import(\"babble/syntax/parser.ba\")");
         parseFileFn = (BabbleFunction) Members.select(modObj, "parseFile", "parser");
         hostRuntime = engine.createRuntime(engine.getContext());
     }

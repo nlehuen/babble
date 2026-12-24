@@ -1,0 +1,68 @@
+# Pluggable host VFS and semantic oracle interfaces (BIP086-D2, BIP086-D5).
+# Pure portable Babble (WASM_BARE-clean).
+#
+# On WasmGC (browser / Node.js 24), `NoopOracle` runs 100% self-contained.
+# On JVM, `BabbleCoreOracle` enriches diagnostics, hover, completions, and --explain
+# with authoritative babble-core analysis and Java interop.
+
+export def OracleRelated = record (
+    uri: string,
+    startLine: int,
+    startCol: int,
+    endLine: int,
+    endCol: int,
+    message: string
+)
+
+export def OracleDiagnostic = record (
+    uri: string,
+    code: string,
+    severity: int,
+    message: string,
+    startLine: int,
+    startCol: int,
+    endLine: int,
+    endCol: int,
+    related: list of OracleRelated = list(),
+    helps: list of string = list()
+)
+
+export def OracleHover = record (
+    typeText: string,
+    effectText: string,
+    capabilityText: string,
+    detail: string
+)
+
+export def OracleMember = record (
+    name: string,
+    kind: int,
+    detail: string,
+    documentation: string
+)
+
+export def HostVfs = interface (
+    def readFile = fn io (path: string): string? -> (null)
+    def listBabbleFiles = fn io (rootPath: string): list of string -> (list())
+)
+
+export def EmptyHostVfs = class () implements HostVfs (
+    def readFile = fn io (path: string): string? -> (null)
+    def listBabbleFiles = fn io (rootPath: string): list of string -> (list())
+)
+
+export def HostSemanticOracle = interface (
+    def isAvailable = fn (): bool -> (false)
+    def analyzeDocument = fn io (uri: string): list of OracleDiagnostic -> (list())
+    def hoverAt = fn io (uri: string, line: int, col: int): OracleHover? -> (null)
+    def completionsAt = fn io (uri: string, line: int, col: int, receiverChain: string): list of OracleMember -> (list())
+    def explainCode = fn io (code: string): string? -> (null)
+)
+
+export def NoopOracle = class () implements HostSemanticOracle (
+    def isAvailable = fn (): bool -> (false)
+    def analyzeDocument = fn io (uri: string): list of OracleDiagnostic -> (list())
+    def hoverAt = fn io (uri: string, line: int, col: int): OracleHover? -> (null)
+    def completionsAt = fn io (uri: string, line: int, col: int, receiverChain: string): list of OracleMember -> (list())
+    def explainCode = fn io (code: string): string? -> (null)
+)

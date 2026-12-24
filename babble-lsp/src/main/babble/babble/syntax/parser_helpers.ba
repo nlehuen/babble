@@ -1,0 +1,177 @@
+# Pratt operator precedence, non-associativity errors, and lex-error bridging for babble/syntax.
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def strs = import("babble/syntax/strings.ba")
+def ast = import("babble/syntax/ast.ba")
+def pt = import("babble/syntax/parser_types.ba")
+def pb = import("babble/syntax/parser_bounds.ba")
+
+export def infixPrec = fn (c: pt.Cursor): int -> (
+    def k = c.curKind()
+    if k == tok.TokenKind.TK_NL then (
+        def after = c.peekAfterNls().kind
+        if after == tok.TokenKind.TK_DOT or after == tok.TokenKind.TK_SAFE_DOT then (
+            return 19
+        )
+        if after == tok.TokenKind.TK_OTHERWISE then (
+            return 10
+        )
+        return -1
+    )
+    match k
+        case tok.TokenKind.TK_DOT or tok.TokenKind.TK_SAFE_DOT or tok.TokenKind.TK_BANG or tok.TokenKind.TK_OF or tok.TokenKind.TK_LPAREN then (19)
+        case tok.TokenKind.TK_AS then (17)
+        case tok.TokenKind.TK_MUL or tok.TokenKind.TK_DIV or tok.TokenKind.TK_FLOOR_DIV or tok.TokenKind.TK_REM then (16)
+        case tok.TokenKind.TK_PLUS or tok.TokenKind.TK_MINUS then (15)
+        case tok.TokenKind.TK_SHL or tok.TokenKind.TK_SHR or tok.TokenKind.TK_USHR then (14)
+        case tok.TokenKind.TK_AMP then (13)
+        case tok.TokenKind.TK_CARET then (12)
+        case tok.TokenKind.TK_PIPE then (11)
+        case tok.TokenKind.TK_OTHERWISE then (10)
+        case tok.TokenKind.TK_RANGE or tok.TokenKind.TK_RANGE_EXCL then (9)
+        case tok.TokenKind.TK_IS or tok.TokenKind.TK_IN or
+        tok.TokenKind.TK_LT or tok.TokenKind.TK_LTE or tok.TokenKind.TK_EQ or
+        tok.TokenKind.TK_NEQ or tok.TokenKind.TK_GTE or tok.TokenKind.TK_GT then (8)
+        case tok.TokenKind.TK_NOT then (if c.peek(1).kind == tok.TokenKind.TK_IN then (8) else (-1))
+        case tok.TokenKind.TK_AND then (6)
+        case tok.TokenKind.TK_OR then (3)
+        case tok.TokenKind.TK_ASSIGN or tok.TokenKind.TK_PLUS_ASSIGN or tok.TokenKind.TK_MINUS_ASSIGN or
+        tok.TokenKind.TK_MUL_ASSIGN or tok.TokenKind.TK_DIV_ASSIGN or tok.TokenKind.TK_FLOOR_DIV_ASSIGN or
+        tok.TokenKind.TK_REM_ASSIGN or tok.TokenKind.TK_AMP_ASSIGN or tok.TokenKind.TK_PIPE_ASSIGN or
+        tok.TokenKind.TK_CARET_ASSIGN or tok.TokenKind.TK_SHL_ASSIGN or tok.TokenKind.TK_SHR_ASSIGN or
+        tok.TokenKind.TK_USHR_ASSIGN then (2)
+        else (-1)
+)
+
+export def failNonAssoc = fn (c: pt.Cursor, kindLabel: string, firstOp: string, nextOp: string, helpText: string): void -> (
+    def t = c.cur()
+    def sp = t.span()
+    throw pt.ParseBail(pt.ParseError(
+        kindLabel + " operator '" + nextOp + "' cannot be chained with '" + firstOp + "'",
+        t.line,
+        t.col + 1,
+        false,
+        false,
+        "E0006",
+        sp.endLine,
+        sp.endCol,
+        "non-associative '" + nextOp + "' after '" + firstOp + "'",
+        null,
+        "",
+        list(helpText)
+    ))
+)
+
+export def buildLexParseError = fn (lexErr: strs.LexError): pt.ParseError -> (
+    def code = pb.classifyLexCode(lexErr)
+    def label = match code
+        case "E0002" then (if lexErr.message.indexOf("comment") >= 0 then ("unterminated multiline comment") else ("unterminated string or character literal"))
+        case "E0003" then ("invalid escape sequence")
+        case "E0004" then ("malformed numeric literal")
+        case "E0005" then (lexErr.message.substring(0, 46))
+        else ("unexpected character")
+    def helps = list of string ()
+    if lexErr.help != null then (
+        helps.add(lexErr.help)
+    ) else if code == "E0002" then (
+        helps.add("close the literal with a matching delimiter")
+    ) else if code == "E0003" then (
+        helps.add("use a valid escape (\\n, \\t, \\r, \\\\, \\\", \\', \\uXXXX) or a raw string r\"...\"")
+    ) else if lexErr.message.indexOf("'{'") >= 0 or lexErr.message.indexOf("'}'") >= 0 then (
+        helps.add("Babble uses '( ... )' instead of '{ ... }' for blocks")
+    )
+    pt.ParseError(
+        lexErr.formattedMessage(),
+        lexErr.line,
+        lexErr.col + 1,
+        true,
+        lexErr.atEnd,
+        code,
+        lexErr.line,
+        lexErr.col + 1,
+        label,
+        null,
+        "",
+        freeze(helps)
+    )
+)
+
+export def parseDefDestrPat = fn volatile (c: mut pt.Cursor): shared ast.DefDestrPat -> (
+    def startSpan = c.cur().span()
+    if c.curKind() == tok.TokenKind.TK_LPAREN then (
+        c.advance()
+        c.skipNls()
+        def elems = list of ast.DefDestrPat ()
+        while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF do (
+            def elem = if c.curKind() == tok.TokenKind.TK_LPAREN or (tok.isIdent(c.curKind()) and (c.peek(1).kind == tok.TokenKind.TK_LPAREN or c.peek(1).kind == tok.TokenKind.TK_DOT)) then (
+                parseDefDestrPat(c)
+            ) else (
+                def nm = c.expectIdent()
+                var ta: shared ast.TypeAst? = null
+                var eSpan = nm.span()
+                if c.curKind() == tok.TokenKind.TK_COLON then (
+                    c.advance()
+                    def ann = pt.parseType(c)
+                    ta = ann
+                    eSpan = ann.span
+                )
+                ast.DefDestrBind(nm.text, ta, pt.spanFrom(nm.span(), eSpan))
+            )
+            elems.add(elem)
+            c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_COMMA then (
+                c.advance()
+                c.skipNls()
+            ) else (
+                break
+            )
+        )
+        def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
+        return ast.DefDestrTuple(freeze(elems), pt.spanFrom(startSpan, closeTok.span()))
+    )
+    # Record destructure: ident ('.' memberName)* '(' args... ')'
+    c.expectIdent()
+    while c.curKind() == tok.TokenKind.TK_DOT do (
+        c.advance()
+        if tok.isMemberName(c.curKind()) then (c.advance()) else (c.failAt(c.cur()))
+    )
+    c.expect(tok.TokenKind.TK_LPAREN)
+    c.skipNls()
+    def fnames = list of string? ()
+    def elems = list of ast.DefDestrPat ()
+    while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF do (
+        if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
+            c.advance()
+            c.skipNls()
+            if c.curKind() == tok.TokenKind.TK_COMMA then (
+                c.advance()
+                c.skipNls()
+            )
+            break
+        )
+        var fname: string? = null
+        if tok.isMemberName(c.curKind()) and c.peek(1).kind == tok.TokenKind.TK_COLON then (
+            fname = c.advance().text
+            c.advance()
+            c.skipNls()
+        )
+        def elem = if c.curKind() == tok.TokenKind.TK_LPAREN or (tok.isIdent(c.curKind()) and (c.peek(1).kind == tok.TokenKind.TK_LPAREN or c.peek(1).kind == tok.TokenKind.TK_DOT)) then (
+            parseDefDestrPat(c)
+        ) else (
+            def nm = c.expectIdent()
+            ast.DefDestrBind(nm.text, null, nm.span())
+        )
+        fnames.add(fname)
+        elems.add(elem)
+        c.skipNls()
+        if c.curKind() == tok.TokenKind.TK_COMMA then (
+            c.advance()
+            c.skipNls()
+        ) else (
+            break
+        )
+    )
+    def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
+    ast.DefDestrRecord(freeze(fnames), freeze(elems), pt.spanFrom(startSpan, closeTok.span()))
+)

@@ -867,6 +867,9 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
                     RUN_DOOM=1
                     RUN_BABBLEBABBLE=1
                     ;;
+                babble-lsp/*)
+                    RUN_BABBLEBABBLE=1
+                    ;;
                 examples/babblebabble/*)
                     RUN_BABBLEBABBLE=1
                     ;;
@@ -1134,7 +1137,7 @@ if [[ "${REPORT_ONLY}" -eq 0 && "${SKIP_BUILD}" -eq 0 ]]; then
     "${P1_MVN[@]}" install -DskipTests
 
     if [[ "${SKIP_SPOTLESS}" -eq 0 && -z "${BUILD_MODULES}" ]]; then
-        java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std
+        java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std babble-lsp/src/main/babble
     fi
     P1_END="$(now_s)"
     echo "${C_GREEN}✓${C_RESET} Build$( (( SKIP_SPOTLESS == 0 )) && printf ' + Spotless' ) passed ($(fmt_duration $((P1_END - P1_START))))"
@@ -1185,7 +1188,7 @@ fi
 
 SUREFIRE_PLUGIN="org.apache.maven.plugins:maven-surefire-plugin"
 JACOCO_PLUGIN="org.jacoco:jacoco-maven-plugin"
-SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-crib"
+SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-lsp,babble-crib"
 UNIT_COV_SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm"
 FAST_SINGLE_MODE_MODULES="${SINGLE_MODE_MODULES},babble-maven-plugin"
 MULTI_MODE_MODULES="babble-cli,babble-tests"

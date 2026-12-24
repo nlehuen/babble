@@ -1,0 +1,356 @@
+# Salsa-style incremental workspace cache with exported-interface early cutoff (BIP086-D5, BIP086-D8).
+# Pure portable Babble (WASM_BARE-clean).
+
+def pr = import("babble/syntax/parser_resilient.ba")
+def pos = import("positions.ba")
+def vfsMod = import("vfs.ba")
+def idxMod = import("index.ba")
+def orc = import("oracle.ba")
+
+export def DocState = record (
+    uri: string,
+    version: int,
+    text: string,
+    lineIndex: pos.LineIndex,
+    parseRes: pr.ResilientParseResult,
+    index: idxMod.ModuleIndex,
+    exportFingerprint: string,
+    deps: list of string,
+    oracleDiags: list of orc.OracleDiagnostic,
+    oracleVersion: int
+)
+
+export def ResolvedSymbol = record (
+    uri: string,
+    symbol: idxMod.Symbol
+)
+
+export def Workspace = class (
+    def vfs: mut vfsMod.OverlayVfs,
+    def oracle: orc.HostSemanticOracle
+) (
+    def docs: mut map of (string, DocState) = map()
+    def revDeps: mut map of (string, mut set of string) = map()
+    var utf8Positions: bool = false
+    var earlyCutoffHits: int = 0
+    var invalidationCount: int = 0
+
+    def setPositionEncoding = fn mut (utf8: bool): void -> (
+        this.utf8Positions = utf8
+        null
+    )
+
+    private def registerDeps = fn mut (uri: string, oldDeps: list of string, newDeps: list of string): void -> (
+        for d in oldDeps do (
+            def s = this.revDeps.get(d)
+            if s != null then (s!.remove(uri))
+        )
+        for d in newDeps do (
+            var s = this.revDeps.get(d)
+            if s == null then (
+                def fresh = set of string ()
+                fresh.add(uri)
+                this.revDeps.put(d, fresh)
+            ) else (
+                s!.add(uri)
+            )
+        )
+        null
+    )
+
+    # Re-parses and re-indexes `uri`. Returns list of affected URIs whose diagnostics should refresh.
+    # Implements Salsa-style early cutoff: if `exportFingerprint` is unchanged, dependents are NOT invalidated.
+    def analyzeUri = fn mut io (uri: string): list of string -> (
+        def text = this.vfs.readUri(uri)
+        if text == null then (
+            this.docs.remove(uri)
+            return list()
+        )
+        def ver = this.vfs.versionOf(uri)
+        def prev = this.docs.get(uri)
+        if prev != null and prev!.text == text! and prev!.version == ver then (
+            return list()
+        )
+        def oldFp = if prev != null then (prev!.exportFingerprint) else ("")
+        def oldDeps: list of string = if prev != null then (prev!.deps) else (list of string ())
+        def li = pos.buildLineIndex(text!)
+        def parseRes = pr.parseResilient(text!)
+        def modIdx = idxMod.indexFile(uri, text!, parseRes.file, parseRes.comments)
+        def newDeps = list of string ()
+        for imp in modIdx.imports do (
+            def target = this.vfs.resolveImport(uri, imp.spec)
+            if target != null then (newDeps.add(target!))
+        )
+        def frozenDeps = freeze(newDeps)
+        this.registerDeps(uri, oldDeps, frozenDeps)
+        def state = DocState(
+            uri,
+            ver,
+            text!,
+            li,
+            parseRes,
+            modIdx,
+            modIdx.exportFingerprint,
+            frozenDeps,
+            list(),
+            -1
+        )
+        this.docs.put(uri, state)
+        def affected = list of string ()
+        affected.add(uri)
+        if prev != null then (
+            if oldFp == modIdx.exportFingerprint then (
+                this.earlyCutoffHits += 1
+            ) else (
+                def rdeps = this.revDeps.get(uri)
+                if rdeps != null then (
+                    for depUri in rdeps! do (
+                        if depUri != uri then (
+                            this.invalidationCount += 1
+                            affected.add(depUri)
+                        )
+                    )
+                )
+            )
+        )
+        freeze(affected)
+    )
+
+    def getDoc = fn mut io (uri: string): DocState? -> (
+        def existing = this.docs.get(uri)
+        if existing != null then (return existing)
+        this.analyzeUri(uri)
+        this.docs.get(uri)
+    )
+
+    def setOracleDiagnostics = fn mut (uri: string, version: int, diags: shared list of orc.OracleDiagnostic): bool -> (
+        def st = this.docs.get(uri)
+        if st == null or st!.version != version then (
+            return false
+        )
+        def cur = st!
+        this.docs.put(uri, DocState(
+            cur.uri,
+            cur.version,
+            cur.text,
+            cur.lineIndex,
+            cur.parseRes,
+            cur.index,
+            cur.exportFingerprint,
+            cur.deps,
+            diags,
+            version
+        ))
+        true
+    )
+
+    def ensureAllIndexed = fn mut io (): void -> (
+        for u in this.vfs.listWorkspaceFiles() do (
+            this.getDoc(u)
+        )
+        null
+    )
+
+    # Resolves an import spec from `importerUri` and returns its DocState.
+    def resolveImportedDoc = fn mut io (importerUri: string, spec: string): DocState? -> (
+        def target = this.vfs.resolveImport(importerUri, spec)
+        if target == null then (return null)
+        this.getDoc(target!)
+    )
+
+    # Resolves a member on a type or imported module across modules (walking implements/extends parents).
+    def resolveMember = fn mut io (
+        fromUri: string,
+        receiverType: string?,
+        receiverName: string?,
+        memberName: string
+    ): ResolvedSymbol? -> (
+        def doc = this.getDoc(fromUri)
+        if doc == null then (return null)
+        # Case 1: module(...) receiver
+        if receiverType != null and receiverType!.startsWith("module(") and receiverType!.endsWith(")") then (
+            def spec = receiverType!.substring(7, receiverType!.length() - 1)
+            def targetDoc = this.resolveImportedDoc(fromUri, spec)
+            if targetDoc != null then (
+                def expId = targetDoc!.index.exportsByName.get(memberName)
+                if expId != null then (
+                    def sym = targetDoc!.index.symbolById(expId!)
+                    if sym != null then (return ResolvedSymbol(targetDoc!.uri, sym!))
+                )
+            )
+            return null
+        )
+        # Case 2: direct module binding name (e.g. `foo.bar` where `foo = import(...)`)
+        if receiverName != null then (
+            for imp in doc!.index.imports do (
+                if imp.bindingSymId >= 0 then (
+                    def bsym = doc!.index.symbolById(imp.bindingSymId)
+                    if bsym != null and bsym!.name == receiverName! then (
+                        def targetDoc = this.resolveImportedDoc(fromUri, imp.spec)
+                        if targetDoc != null then (
+                            def expId = targetDoc!.index.exportsByName.get(memberName)
+                            if expId != null then (
+                                def sym = targetDoc!.index.symbolById(expId!)
+                                if sym != null then (return ResolvedSymbol(targetDoc!.uri, sym!))
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        # Case 3: nominal type defined in current doc or imported docs (including parent walk)
+        if receiverType != null then (
+            def typeName = import("type_lite.ba").baseTypeName(receiverType!)
+            def hit = this.findMemberInType(fromUri, typeName, memberName, 0)
+            if hit != null then (return hit)
+        )
+        null
+    )
+
+    private def findMemberInType = fn mut io (
+        uri: string,
+        typeName: string,
+        memberName: string,
+        depth: int
+    ): ResolvedSymbol? -> (
+        if depth > 8 then (return null)
+        def doc = this.getDoc(uri)
+        if doc == null then (return null)
+        # Check qualified `mod.TypeName`
+        def dot = typeName.indexOf(".")
+        if dot > 0 then (
+            def modAlias = typeName.substring(0, dot)
+            def shortName = typeName.substring(dot + 1, typeName.length())
+            for imp in doc!.index.imports do (
+                if imp.bindingSymId >= 0 then (
+                    def bsym = doc!.index.symbolById(imp.bindingSymId)
+                    if bsym != null and bsym!.name == modAlias then (
+                        def targetDoc = this.resolveImportedDoc(uri, imp.spec)
+                        if targetDoc != null then (
+                            return this.findMemberInType(targetDoc!.uri, shortName, memberName, depth + 1)
+                        )
+                    )
+                )
+            )
+            return null
+        )
+        for sym in doc!.index.symbols do (
+            if sym.name == typeName and (sym.kind == idxMod.SymKind.CLASS or sym.kind == idxMod.SymKind.RECORD or sym.kind == idxMod.SymKind.INTERFACE or sym.kind == idxMod.SymKind.ENUM) then (
+                def mems = doc!.index.membersByOwner.get(sym.id)
+                if mems != null then (
+                    for mid in mems! do (
+                        def m = doc!.index.symbolById(mid)
+                        if m != null and m!.name == memberName then (
+                            return ResolvedSymbol(doc!.uri, m!)
+                        )
+                    )
+                )
+                for parent in sym.parents do (
+                    def ph = this.findMemberInType(uri, parent, memberName, depth + 1)
+                    if ph != null then (return ph)
+                )
+            )
+        )
+        null
+    )
+
+    # Lists all accessible members of a nominal type or imported module for completion.
+    def listMembers = fn mut io (
+        fromUri: string,
+        receiverType: string?,
+        receiverName: string?
+    ): list of idxMod.Symbol -> (
+        def out = list of idxMod.Symbol ()
+        def seen = set of string ()
+        def doc = this.getDoc(fromUri)
+        if doc == null then (return freeze(out))
+        if receiverType != null and receiverType!.startsWith("module(") and receiverType!.endsWith(")") then (
+            def spec = receiverType!.substring(7, receiverType!.length() - 1)
+            def targetDoc = this.resolveImportedDoc(fromUri, spec)
+            if targetDoc != null then (
+                for e in targetDoc!.index.exportsByName.entrySet() do (
+                    def sym = targetDoc!.index.symbolById(e.getValue())
+                    if sym != null and not seen.contains(sym!.name) then (
+                        seen.add(sym!.name)
+                        out.add(sym!)
+                    )
+                )
+            )
+            return freeze(out)
+        )
+        if receiverName != null then (
+            for imp in doc!.index.imports do (
+                if imp.bindingSymId >= 0 then (
+                    def bsym = doc!.index.symbolById(imp.bindingSymId)
+                    if bsym != null and bsym!.name == receiverName! then (
+                        def targetDoc = this.resolveImportedDoc(fromUri, imp.spec)
+                        if targetDoc != null then (
+                            for e in targetDoc!.index.exportsByName.entrySet() do (
+                                def sym = targetDoc!.index.symbolById(e.getValue())
+                                if sym != null and not seen.contains(sym!.name) then (
+                                    seen.add(sym!.name)
+                                    out.add(sym!)
+                                )
+                            )
+                        )
+                        return freeze(out)
+                    )
+                )
+            )
+        )
+        if receiverType != null then (
+            def typeName = import("type_lite.ba").baseTypeName(receiverType!)
+            this.collectTypeMembers(fromUri, typeName, seen, out, 0)
+        )
+        def frozenOut = list of idxMod.Symbol ()
+        for s in out do (frozenOut.add(s))
+        freeze(frozenOut)
+    )
+
+    private def collectTypeMembers = fn mut io (
+        uri: string,
+        typeName: string,
+        seen: mut set of string,
+        out: mut list of idxMod.Symbol,
+        depth: int
+    ): void -> (
+        if depth > 8 then (return)
+        def doc = this.getDoc(uri)
+        if doc == null then (return)
+        def dot = typeName.indexOf(".")
+        if dot > 0 then (
+            def modAlias = typeName.substring(0, dot)
+            def shortName = typeName.substring(dot + 1, typeName.length())
+            for imp in doc!.index.imports do (
+                if imp.bindingSymId >= 0 then (
+                    def bsym = doc!.index.symbolById(imp.bindingSymId)
+                    if bsym != null and bsym!.name == modAlias then (
+                        def targetDoc = this.resolveImportedDoc(uri, imp.spec)
+                        if targetDoc != null then (
+                            this.collectTypeMembers(targetDoc!.uri, shortName, seen, out, depth + 1)
+                        )
+                    )
+                )
+            )
+            return
+        )
+        for sym in doc!.index.symbols do (
+            if sym.name == typeName and (sym.kind == idxMod.SymKind.CLASS or sym.kind == idxMod.SymKind.RECORD or sym.kind == idxMod.SymKind.INTERFACE or sym.kind == idxMod.SymKind.ENUM) then (
+                def mems = doc!.index.membersByOwner.get(sym.id)
+                if mems != null then (
+                    for mid in mems! do (
+                        def m = doc!.index.symbolById(mid)
+                        if m != null and not seen.contains(m!.name) then (
+                            seen.add(m!.name)
+                            out.add(m!)
+                        )
+                    )
+                )
+                for parent in sym.parents do (
+                    this.collectTypeMembers(uri, parent, seen, out, depth + 1)
+                )
+            )
+        )
+        null
+    )
+)
