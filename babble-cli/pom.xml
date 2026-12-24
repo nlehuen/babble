@@ -28,6 +28,10 @@
             <artifactId>babble-lsp</artifactId>
         </dependency>
         <dependency>
+            <groupId>org.babblelang</groupId>
+            <artifactId>babble-crib</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.jline</groupId>
             <artifactId>jline-reader</artifactId>
         </dependency>

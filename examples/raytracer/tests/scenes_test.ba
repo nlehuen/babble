@@ -1,0 +1,185 @@
+# Unit tests for raytracer scene registry, adaptive sampling, and fractal terrain (BIP088).
+
+def test = import("std/test")
+def Rng = import("std/sys").Lcg32
+def func = import("std/func")
+def core = import("../core/core.ba")
+def color = core.color
+def Vec3 = core.Vec3
+def registry = import("../scenes/registry.ba")
+def fractalTerrain = import("../scenes/fractal_terrain.ba")
+
+export def suite = test.suite("raytracer.scenes", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("SceneId parsing and aliases", fn (t: mut test.Context): void -> (
+        t.assertEq(registry.SceneId.values().size(), 7)
+        t.assertEq(registry.SceneId.parse("cover"), registry.SceneId.COVER)
+        t.assertEq(registry.SceneId.parse("weekend"), registry.SceneId.COVER)
+        t.assertEq(registry.SceneId.parse("spheres"), registry.SceneId.THREE_SPHERES)
+        t.assertEq(registry.SceneId.parse("cornell"), registry.SceneId.CORNELL_BOX)
+        t.assertEq(registry.SceneId.parse("cube"), registry.SceneId.SDF_CUBE)
+        t.assertEq(registry.SceneId.parse("sculpture"), registry.SceneId.SDF_SCULPTURE)
+        t.assertEq(registry.SceneId.parse("fractal-terrain"), registry.SceneId.FRACTAL_TERRAIN)
+        t.assertEq(registry.SceneId.parse("terrain"), registry.SceneId.FRACTAL_TERRAIN)
+        t.assertEq(registry.SceneId.parse("fractal"), registry.SceneId.FRACTAL_TERRAIN)
+        t.assertEq(registry.SceneId.fromValue("three-spheres"), registry.SceneId.THREE_SPHERES)
+        t.assertNull(registry.SceneId.parse("unknown"))
+    ))
+
+    s.test("scanline rendering across demo scenes", fn (t: mut test.Context): void -> (
+        def coverScene: core.Scene = registry.buildScene(
+            registry.SceneId.COVER, imageWidth: 16, samplesPerPixel: 2, maxDepth: 6, gridRadius: 2
+        )
+        t.assertEq(coverScene.camera.imageHeight, 9)
+        var coverPixels: int = 0
+        var coverOk: bool = true
+        coverScene.camera.renderRow(4, coverScene.world, coverScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+            if cr < 0 or cr > 255 or cg < 0 or cg > 255 or cb < 0 or cb > 255 then (coverOk = false)
+            coverPixels += 1
+        ))
+        t.assertTrue(coverOk, "cover RGB range")
+        t.assertEq(coverPixels, 16)
+
+        def triScene: core.Scene = registry.buildScene(
+            registry.SceneId.TRICERATOPS, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4
+        )
+        t.assertEq(triScene.camera.imageHeight, 16)
+        var triPixels: int = 0
+        var triOk: bool = true
+        triScene.camera.renderRow(8, triScene.world, triScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+            if cr < 0 or cr > 255 or cg < 0 or cg > 255 or cb < 0 or cb > 255 then (triOk = false)
+            triPixels += 1
+        ))
+        t.assertTrue(triOk, "triceratops RGB range")
+        t.assertEq(triPixels, 16)
+
+        def cornellScene: core.Scene = registry.buildScene(
+            registry.SceneId.CORNELL_BOX, imageWidth: 16, samplesPerPixel: 2, maxDepth: 6
+        )
+        t.assertEq(cornellScene.camera.imageHeight, 16)
+        var cornellPixels: int = 0
+        var cornellLit: int = 0
+        var cornellOk: bool = true
+        cornellScene.camera.renderRow(8, cornellScene.world, cornellScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+            if cr < 0 or cr > 255 or cg < 0 or cg > 255 or cb < 0 or cb > 255 then (cornellOk = false)
+            if cr > 0 or cg > 0 or cb > 0 then (cornellLit += 1)
+            cornellPixels += 1
+        ))
+        t.assertTrue(cornellOk, "cornell RGB range")
+        t.assertEq(cornellPixels, 16)
+        t.assertTrue(cornellLit > 0, "cornell box has lit pixels")
+
+        def sdfScene: core.Scene = registry.buildScene(
+            registry.SceneId.SDF_CUBE, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4
+        )
+        t.assertEq(sdfScene.camera.imageHeight, 9)
+        var sdfPixels: int = 0
+        var sdfOk: bool = true
+        sdfScene.camera.renderRow(4, sdfScene.world, sdfScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+            if cr < 0 or cr > 255 or cg < 0 or cg > 255 or cb < 0 or cb > 255 then (sdfOk = false)
+            sdfPixels += 1
+        ))
+        t.assertTrue(sdfOk, "sdf-cube RGB range")
+        t.assertEq(sdfPixels, 16)
+
+        def sculpScene: core.Scene = registry.buildScene(
+            registry.SceneId.SDF_SCULPTURE, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4
+        )
+        t.assertEq(sculpScene.camera.imageHeight, 9)
+        var sculpPixels: int = 0
+        var sculpOk: bool = true
+        sculpScene.camera.renderRow(4, sculpScene.world, sculpScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+            if cr < 0 or cr > 255 or cg < 0 or cg > 255 or cb < 0 or cb > 255 then (sculpOk = false)
+            sculpPixels += 1
+        ))
+        t.assertTrue(sculpOk, "sdf-sculpture RGB range")
+        t.assertEq(sculpPixels, 16)
+    ))
+
+    s.test("adaptive sampling convergence and renderer parity", fn (t: mut test.Context): void -> (
+        def cornellScene: core.Scene = registry.buildScene(
+            registry.SceneId.CORNELL_BOX, imageWidth: 16, samplesPerPixel: 2, maxDepth: 6
+        )
+        def fixedCounts = freeze(
+            cornellScene.camera.rowSampleCounts(8, cornellScene.world, cornellScene.defaultSeed)
+        )
+        t.assertTrue(
+            func.seqArray(fixedCounts).all(fn (n: int): bool -> (n == 2)),
+            "fixed rowSampleCounts"
+        )
+        def flatCam: core.Camera = core.Camera(
+            imageWidth: 16,
+            samplesPerPixel: 64,
+            background: core.SolidBackground(Vec3(0.2, 0.4, 0.6)),
+            adaptiveTolerance: 0.01,
+            adaptiveMinSamples: 8
+        )
+        def flatCounts = freeze(flatCam.rowSampleCounts(3, core.emptyHittable, 7))
+        t.assertTrue(
+            func.seqArray(flatCounts).all(fn (n: int): bool -> (n == 8)),
+            "flat row stops at adaptiveMinSamples"
+        )
+        def adaptiveScene: core.Scene = registry.buildScene(
+            registry.SceneId.CORNELL_BOX,
+            imageWidth: 16,
+            samplesPerPixel: 64,
+            maxDepth: 6,
+            adaptiveTolerance: 0.01,
+            adaptiveMinSamples: 8
+        )
+        def adaptiveCam = adaptiveScene.camera
+        t.assertEq(adaptiveCam.adaptiveTolerance, 0.01)
+        t.assertEq(adaptiveCam.adaptiveMinSamples, 8)
+        def adaptiveCounts = freeze(
+            adaptiveCam.rowSampleCounts(8, adaptiveScene.world, adaptiveScene.defaultSeed)
+        )
+        t.assertTrue(
+            func.seqArray(adaptiveCounts).all(fn (n: int): bool -> (n >= 8 and n <= 64)),
+            "adaptive sample counts in bounds"
+        )
+        t.assertTrue(
+            func.seqArray(adaptiveCounts).any(fn (n: int): bool -> (n > 8)),
+            "noisy row takes more than minimum samples"
+        )
+        def adaptiveRgb = freeze(
+            adaptiveCam.renderRowRgb(8, adaptiveScene.world, adaptiveScene.defaultSeed)
+        )
+        var adaptivePixels: int = 0
+        var adaptiveMatch: bool = true
+        adaptiveCam.renderRow(8, adaptiveScene.world, adaptiveScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+            if adaptiveRgb.get(x) != color.packRgb(cr, cg, cb) then (adaptiveMatch = false)
+            adaptivePixels += 1
+        ))
+        t.assertTrue(adaptiveMatch, "adaptive renderRow and renderRowRgb agree")
+        t.assertEq(adaptivePixels, 16)
+    ))
+
+    s.test("fractal terrain FBM, hydraulic erosion, and scanline render", fn (t: mut test.Context): void -> (
+        t.assertTrue(fractalTerrain.ridgeFbm(6, 0.4, -0.3, 1.0, 1.0, 0.0, 2026) > 0.0, "ridgeFbm")
+        def testGridStride: int = 10
+        def testHeights = array of double (testGridStride * testGridStride)
+        for tz in 0..<testGridStride do (
+            for tx in 0..<testGridStride do (
+                def dx: double = tx - 4.5
+                def dz: double = tz - 4.5
+                testHeights.set(tz * testGridStride + tx, 1.5 - 0.08 * (dx * dx + dz * dz))
+            )
+        )
+        def erosionDone: int = fractalTerrain.erodeDroplets(
+            testHeights, testGridStride, Rng(77), 5000, 28, 4.5, 4.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0
+        )
+        t.assertEq(erosionDone, 5000)
+
+        def terrainScene: core.Scene = registry.buildScene(
+            registry.SceneId.FRACTAL_TERRAIN, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4
+        )
+        t.assertEq(terrainScene.camera.imageHeight, 9)
+        var terrainPixels: int = 0
+        var terrainOk: bool = true
+        terrainScene.camera.renderRow(4, terrainScene.world, terrainScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+            if cr < 0 or cr > 255 or cg < 0 or cg > 255 or cb < 0 or cb > 255 then (terrainOk = false)
+            terrainPixels += 1
+        ))
+        t.assertTrue(terrainOk, "fractal-terrain RGB range")
+        t.assertEq(terrainPixels, 16)
+    ))
+))

@@ -29,6 +29,7 @@ public final class CribCli {
               --max-probes <n>                 maximum probe= locations per request (default: 64)
               --probe-event-budget <n>         events per branch probe and window (default: 10000)
               --root <dir>                     base directory for probeBaseline=<glob> (default: .)
+              --watch <dir>                    watch <dir> for *_test.ba changes and serve live JSON + HTML UI (BIP088)
               -help                            this text\
             """;
 
@@ -56,6 +57,7 @@ public final class CribCli {
         int maxProbes = CribConfig.DEFAULT_MAX_PROBES;
         int probeEventBudget = CribConfig.DEFAULT_PROBE_EVENT_BUDGET;
         Path root = CribConfig.defaultRoot();
+        Path watchDir = null;
 
         for (int i = 0; i < args.length; i++) {
             String opt = args[i];
@@ -71,6 +73,9 @@ public final class CribCli {
                         probeEventBudget = parseInt(requireValue(args, ++i, opt), opt);
                 case "--root", "-root" ->
                         root = Path.of(requireValue(args, ++i, opt)).toAbsolutePath().normalize();
+                case "--watch", "-watch" ->
+                        watchDir =
+                                Path.of(requireValue(args, ++i, opt)).toAbsolutePath().normalize();
                 case "--host", "-host" -> host = requireValue(args, ++i, opt);
                 case "--port", "-port" -> port = parseInt(requireValue(args, ++i, opt), opt);
                 case "--workers", "-workers" ->
@@ -104,7 +109,8 @@ public final class CribCli {
                 probesEnabled,
                 maxProbes,
                 probeEventBudget,
-                root);
+                root,
+                watchDir);
     }
 
     public static int run(String[] args, PrintWriter out, PrintWriter err) {

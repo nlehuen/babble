@@ -1,9 +1,6 @@
-# Comprehensive WebAssembly 3.0 test runner for examples/doom (BIP080).
-# Invokes all 9 pure-Babble unit, subsystem, fuzz, and soak suites under examples/doom/tests/
-# and supports CLI flags:
-#   --filter <substr>    Run only tests whose `suite::name` contains <substr>
-#   --list               List all registered `suite::name` tests
-#   --verbose            Print every passing test name
+# WebAssembly 3.0 / CLI test entrypoint for examples/doom (BIP080, BIP088).
+# Runs all 9 std/test suites via std/test/host.runMain and preserves helper CLI flags:
+#   --filter <substr>    Run only tests whose full name contains <substr>
 #   --dump-ppm <dir>     Write canonical renderer frames as binary P6 PPM images to <dir>
 #   --write-wad <path>   Dump the synthetic test IWAD for offline browser smoke tests
 #   --check-wad <path>   Run multi-map real-WAD soak & determinism verification (e.g. freedoom1.wad)
@@ -11,6 +8,8 @@
 def io = import("std/io")
 def math = import("std/math")
 def sys = import("std/sys")
+def test = import("std/test")
+def testHost = import("std/test/host")
 def wad = import("wad/wad.ba")
 def assets = import("wad/assets.ba")
 def testWad = import("wad/test_wad.ba")
@@ -27,83 +26,88 @@ def gameUiTest = import("tests/game_ui_test.ba")
 def fuzzSoakTest = import("tests/fuzz_soak_test.ba")
 
 def runExternalWadCheck = fn io (wadPath: string): void -> (
-    def bytes = io.fs.readBytes(wadPath)
-    def archive = wad.WadArchive.parse(freeze(bytes))
-    def res = assets.Assets.load(archive)
-    var checkedMaps = 0
+    def s = test.suite("external_wad_soak", fn (sb: mut test.SuiteBuilder): void -> (
+        sb.test("multi_map_soak_" + wadPath, fn io (t: mut test.Context): void -> (
+            def bytes = io.fs.readBytes(wadPath)
+            def archive = wad.WadArchive.parse(freeze(bytes))
+            def res = assets.Assets.load(archive)
+            var checkedMaps = 0
 
-    var ep = 1
-    while ep <= 4 do (
-        var mapNum = 1
-        while mapNum <= 9 do (
-            def mapName = "E" + ep + "M" + mapNum
-            if archive.findIndex(mapName) >= 0 then (
-                def host = h.RecordingPlatform()
-                def cfg = game.LaunchConfig()
-                cfg.episode = ep
-                cfg.mapNum = mapNum
-                cfg.width = 320
-                cfg.height = 200
-                cfg.startImmediately = true
-                def g: mut shared game.DoomGame = game.DoomGame(archive, res, host, cfg)
-                g.start()
+            var ep = 1
+            while ep <= 4 do (
+                var mapNum = 1
+                while mapNum <= 9 do (
+                    def mapName = "E" + ep + "M" + mapNum
+                    if archive.findIndex(mapName) >= 0 then (
+                        def host = h.RecordingPlatform()
+                        def cfg = game.LaunchConfig()
+                        cfg.episode = ep
+                        cfg.mapNum = mapNum
+                        cfg.width = 320
+                        cfg.height = 200
+                        cfg.startImmediately = true
+                        def g: mut shared game.DoomGame = game.DoomGame(archive, res, host, cfg)
+                        g.start()
 
-                # 70-tic soak with movement, turning, firing, and Use inputs
-                var k = 0
-                while k < 70 do (
-                    g.handleKey(game.KEY_UP, k < 25)
-                    g.handleKey(game.KEY_RIGHT, k >= 25 and k < 35)
-                    g.handleKey(game.KEY_FIRE, k >= 35 and k < 50)
-                    g.handleKey(game.KEY_USE, k == 55)
-                    g.tickOne()
-                    h.assertFalse(
-                        math.isNaN(g.player.x) or math.isNaN(g.player.y) or math.isNaN(g.player.z),
-                        mapName + " finite player coords at tic " + k
+                        var k = 0
+                        while k < 70 do (
+                            g.handleKey(game.KEY_UP, k < 25)
+                            g.handleKey(game.KEY_RIGHT, k >= 25 and k < 35)
+                            g.handleKey(game.KEY_FIRE, k >= 35 and k < 50)
+                            g.handleKey(game.KEY_USE, k == 55)
+                            g.tickOne()
+                            t.assertFalse(
+                                math.isNaN(g.player.x) or math.isNaN(g.player.y) or math.isNaN(g.player.z),
+                                mapName + " finite player coords at tic " + k
+                            )
+                            k += 1
+                        )
+                        g.clearInput()
+                        g.renderAndPresent()
+                        def c320 = h.countDistinctColors(g.frame.pixels)
+                        t.assertTrue(c320 >= 8, "Expected rich 320x200 render on " + mapName)
+
+                        def savedX = g.player.x
+                        def savedY = g.player.y
+                        def savedAng = g.player.angle
+                        def savedHp = g.player.health
+                        t.assertTrue(g.quicksave(0), mapName + " quicksave succeeded")
+                        g.player.x += 10.0
+                        g.player.health = 1
+                        t.assertTrue(g.quickload(0), mapName + " quickload succeeded")
+                        t.assertNear(g.player.x, savedX, 0.001, mapName + " quickload restored x")
+                        t.assertNear(g.player.y, savedY, 0.001, mapName + " quickload restored y")
+                        t.assertNear(g.player.angle, savedAng, 0.001, mapName + " quickload restored angle")
+                        t.assertEq(g.player.health, savedHp, mapName + " quickload restored health")
+                        g.renderAndPresent()
+                        def hashA = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+                        g.renderAndPresent()
+                        def hashB = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+                        t.assertEq(hashB, hashA, mapName + " deterministic re-render")
+
+                        if mapNum == 1 then (
+                            g.applyResolution(640, 400)
+                            g.renderAndPresent()
+                            def c640 = h.countDistinctColors(g.frame.pixels)
+                            t.assertTrue(c640 >= 8, "Expected rich 640x400 render on " + mapName)
+                        )
+                        checkedMaps += 1
                     )
-                    k += 1
+                    mapNum += 1
                 )
-                g.clearInput()
-                g.renderAndPresent()
-                def c320 = h.countDistinctColors(g.frame.pixels)
-                h.assertTrue(c320 >= 8, "Expected rich 320x200 render on " + mapName + ", got " + c320 + " colors")
-
-                # Quicksave -> move -> quickload state restoration & deterministic re-render check
-                def savedX = g.player.x
-                def savedY = g.player.y
-                def savedAng = g.player.angle
-                def savedHp = g.player.health
-                h.assertTrue(g.quicksave(0), mapName + " quicksave succeeded")
-                g.player.x += 10.0
-                g.player.health = 1
-                h.assertTrue(g.quickload(0), mapName + " quickload succeeded")
-                h.assertNear(savedX, g.player.x, 0.001, mapName + " quickload restored x")
-                h.assertNear(savedY, g.player.y, 0.001, mapName + " quickload restored y")
-                h.assertNear(savedAng, g.player.angle, 0.001, mapName + " quickload restored angle")
-                h.assertEqInt(savedHp, g.player.health, mapName + " quickload restored health")
-                g.renderAndPresent()
-                def hashA = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
-                g.renderAndPresent()
-                def hashB = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
-                h.assertEqInt(hashA, hashB, mapName + " byte-identical deterministic re-render")
-
-                # Also verify 640x400 hi-res on first map of each episode
-                if mapNum == 1 then (
-                    g.applyResolution(640, 400)
-                    g.renderAndPresent()
-                    def c640 = h.countDistinctColors(g.frame.pixels)
-                    h.assertTrue(c640 >= 8, "Expected rich 640x400 render on " + mapName + ", got " + c640 + " colors")
-                )
-                checkedMaps += 1
+                ep += 1
             )
-            mapNum += 1
-        )
-        ep += 1
-    )
-    h.assertTrue(checkedMaps >= 9, "Expected >= 9 maps checked in " + wadPath + ", got " + checkedMaps)
-    println(
-        "PASS external WAD soak (" + wadPath + "): " + checkedMaps +
-            " maps loaded, soaked 70 tics, save/loaded, and rendered deterministically (" +
-            archive.lumpCount() + " lumps)"
+            t.assertTrue(checkedMaps >= 9, "Expected >= 9 maps checked in " + wadPath)
+            println(
+                "PASS external WAD soak (" + wadPath + "): " + checkedMaps +
+                    " maps loaded, soaked 70 tics, save/loaded, and rendered deterministically (" +
+                    archive.lumpCount() + " lumps)"
+            )
+        ))
+    ))
+    def rep = test.run(s, test.RunOptions())
+    if not rep.ok then (
+        throw exception(test.formatReport(rep))
     )
 )
 
@@ -116,35 +120,29 @@ if cliArgs.size() >= 2 and cliArgs.get(0) == "--write-wad" then (
 ) else if cliArgs.size() >= 2 and cliArgs.get(0) == "--check-wad" then (
     runExternalWadCheck(cliArgs.get(1))
 ) else (
-    var filter = ""
-    var listOnly = false
-    var verbose = false
     var dumpPpmDir = ""
+    def forwardArgs = list of string ()
     var ai = 0
     while ai < cliArgs.size() do (
         def arg = cliArgs.get(ai)
-        if arg == "--list" then (
-            listOnly = true
-        ) else if arg == "--verbose" then (
-            verbose = true
-        ) else if arg == "--filter" and ai + 1 < cliArgs.size() then (
-            ai += 1
-            filter = cliArgs.get(ai)
-        ) else if arg == "--dump-ppm" and ai + 1 < cliArgs.size() then (
+        if arg == "--dump-ppm" and ai + 1 < cliArgs.size() then (
             ai += 1
             dumpPpmDir = cliArgs.get(ai)
+        ) else (
+            forwardArgs.add(arg)
         )
         ai += 1
     )
-    def runner: mut shared h.TestRunner = h.TestRunner(filter, listOnly, verbose, dumpPpmDir)
-    mathTest.register(runner)
-    wadAssetsTest.register(runner)
-    renderTest.register(runner)
-    physicsTest.register(runner)
-    combatTest.register(runner)
-    specialsTest.register(runner)
-    saveTest.register(runner)
-    gameUiTest.register(runner)
-    fuzzSoakTest.register(runner)
-    runner.finish()
+    def suites = list of test.Suite (
+        mathTest.suite,
+        wadAssetsTest.suite,
+        renderTest.buildSuite(dumpPpmDir),
+        physicsTest.suite,
+        combatTest.suite,
+        specialsTest.suite,
+        saveTest.suite,
+        gameUiTest.suite,
+        fuzzSoakTest.suite
+    )
+    testHost.runMain(freeze(suites), freeze(forwardArgs))
 )

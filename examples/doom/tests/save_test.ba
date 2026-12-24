@@ -1,10 +1,11 @@
-# Unit & adversarial tests for examples/doom/play/save.ba & atomic DoomGame.quickload (BIP080).
+# Unit & adversarial tests for examples/doom/play/save.ba & atomic DoomGame.quickload (BIP080, BIP088).
 
+def test = import("std/test")
 def tables = import("../math/tables.ba")
 def wad = import("../wad/wad.ba")
 def assets = import("../wad/assets.ba")
 def testWad = import("../wad/test_wad.ba")
-def t = import("../play/types.ba")
+def types = import("../play/types.ba")
 def save = import("../play/save.ba")
 def game = import("../ui/game.ba")
 def h = import("harness.ba")
@@ -37,13 +38,10 @@ def makeLiveGame = fn io (): mut shared LiveGame -> (
     LiveGame(g, host)
 )
 
-export def register = fn io (r: mut shared h.TestRunner): void -> (
-    r.beginSuite("save")
-
-    r.run("full_bdm2_roundtrip_thinkers_corpses_rng_and_flags", fn io (): void -> (
+export def suite = test.suite("save", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("full_bdm2_roundtrip_thinkers_corpses_rng_and_flags", fn io (t: mut test.Context): void -> (
         def lg = makeLiveGame()
         def g = lg.g
-        # Kill Zombieman so we have a corpse on frame 'L' + dynamic dropped ammo clip
         g.handleKey(game.KEY_FIRE, true)
         var k = 0
         while k < 90 and g.player.kills == 0 do (
@@ -57,7 +55,6 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             k += 1
         )
 
-        # Open manual door mid-flight so an active SectorThinker is saved!
         def lv = g.level!
         g.player.x = 228.0
         g.player.y = 128.0
@@ -71,10 +68,9 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             k += 1
         )
         def midDoorH = lv.sectors.get(1).ceilH
-        h.assertTrue(midDoorH > 10.0 and midDoorH < 120.0, "Door is mid-opening at save time: " + midDoorH)
-        h.assertEqInt(1, g.specials.thinkerCount(), "Active door thinker present before save")
+        t.assertTrue(midDoorH > 10.0 and midDoorH < 120.0, "Door is mid-opening at save time: " + midDoorH)
+        t.assertEq(g.specials.thinkerCount(), 1, "Active door thinker present before save")
 
-        # Set flags, flats, lights, and transient state
         g.player.computerMap = true
         g.player.noClip = true
         g.player.damageFlash = 18
@@ -85,55 +81,52 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def savedX = g.player.x
         def savedMobjs = lv.mobjs.size()
         def savedRngState = g.rng.getState()
-        h.assertTrue(g.quicksave(0), "quicksave succeeds")
+        t.assertTrue(g.quicksave(0), "quicksave succeeds")
 
-        # Expected next 5 RNG values from saved state
         def refRng = tables.DoomRng()
         refRng.reset(savedRngState)
         def r0 = refRng.nextByte()
         def r1 = refRng.nextByte()
 
-        # Mutate live state heavily, then quickload
         g.player.x = 40.0
         g.player.kills = 0
         g.player.computerMap = false
         g.player.noClip = false
         g.rng.reset(9999)
-        h.assertTrue(g.quickload(0), "quickload succeeds")
+        t.assertTrue(g.quickload(0), "quickload succeeds")
 
         def lvAfter = g.level!
-        h.assertNear(savedX, g.player.x, 0.001, "player.x restored")
-        h.assertEqInt(1, g.player.kills, "kills restored")
-        h.assertTrue(g.player.computerMap and g.player.noClip, "computerMap & noClip restored")
-        h.assertEqInt(0, g.player.damageFlash, "transient damageFlash cleared on load")
-        h.assertTrue(lvAfter.bossSpecialTriggered, "bossSpecialTriggered restored")
-        h.assertEqInt(112, lvAfter.sectors.get(0).light, "sector light restored")
-        h.assertEqInt(112, lvAfter.sectors.get(0).baseLight, "sector baseLight restored")
-        h.assertEqInt(savedMobjs, lvAfter.mobjs.size(), "dynamic dropped mobjs preserved")
-        h.assertEqInt(1, g.specials.thinkerCount(), "active door thinker restored")
-        h.assertEqInt(r0, g.rng.nextByte(), "DoomRng sequence restored (byte 0)")
-        h.assertEqInt(r1, g.rng.nextByte(), "DoomRng sequence restored (byte 1)")
+        t.assertNear(g.player.x, savedX, 0.001, "player.x restored")
+        t.assertEq(g.player.kills, 1, "kills restored")
+        t.assertTrue(g.player.computerMap and g.player.noClip, "computerMap & noClip restored")
+        t.assertEq(g.player.damageFlash, 0, "transient damageFlash cleared on load")
+        t.assertTrue(lvAfter.bossSpecialTriggered, "bossSpecialTriggered restored")
+        t.assertEq(lvAfter.sectors.get(0).light, 112, "sector light restored")
+        t.assertEq(lvAfter.sectors.get(0).baseLight, 112, "sector baseLight restored")
+        t.assertEq(lvAfter.mobjs.size(), savedMobjs, "dynamic dropped mobjs preserved")
+        t.assertEq(g.specials.thinkerCount(), 1, "active door thinker restored")
+        t.assertEq(g.rng.nextByte(), r0, "DoomRng sequence restored (byte 0)")
+        t.assertEq(g.rng.nextByte(), r1, "DoomRng sequence restored (byte 1)")
 
-        # Verify corpse stays on frame 'L' and active door finishes opening after load!
         var zIdx = -1
         var i = 0
         while i < lvAfter.mobjs.size() do (
-            if lvAfter.mobjs.get(i).kind == t.MobjKind.ZOMBIEMAN then (
+            if lvAfter.mobjs.get(i).kind == types.MobjKind.ZOMBIEMAN then (
                 zIdx = i
                 break
             )
             i += 1
         )
-        h.assertTrue(zIdx >= 0 and lvAfter.mobjs.get(zIdx).frameChar == 'L', "Corpse stays on frame 'L'")
+        t.assertTrue(zIdx >= 0 and lvAfter.mobjs.get(zIdx).frameChar == 'L', "Corpse stays on frame 'L'")
         k = 0
         while k < 50 do (
             g.tickOne()
             k += 1
         )
-        h.assertTrue(lvAfter.sectors.get(1).ceilH >= 120.0, "Restored door thinker completes opening")
+        t.assertTrue(lvAfter.sectors.get(1).ceilH >= 120.0, "Restored door thinker completes opening")
     ))
 
-    r.run("corrupt_and_adversarial_saves_fail_atomically", fn io (): void -> (
+    s.test("corrupt_and_adversarial_saves_fail_atomically", fn io (t: mut test.Context): void -> (
         def lg = makeLiveGame()
         def g = lg.g
         def host = lg.host
@@ -143,33 +136,28 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def origX = g.player.x
         def origHp = g.player.health
 
-        # 1. Empty / short buffer
         host.setRawSlot(1, freeze(array of byte (4)))
-        h.assertFalse(g.quickload(1), "reject < 16 bytes")
-        h.assertEqInt(origHp, g.player.health, "live HP intact after short save")
+        t.assertFalse(g.quickload(1), "reject < 16 bytes")
+        t.assertEq(g.player.health, origHp, "live HP intact after short save")
 
-        # 2. Bad magic
         def badMagic = copyBytes(liveBytes, liveBytes.size())
         badMagic.set(0, byte(88))
         host.setRawSlot(1, freeze(badMagic))
-        h.assertFalse(g.quickload(1), "reject bad magic")
+        t.assertFalse(g.quickload(1), "reject bad magic")
 
-        # 3. Map absent in current WAD (episode 3 map 7)
         def missingMap = copyBytes(liveBytes, liveBytes.size())
         missingMap.set(4, byte(3))
         missingMap.set(8, byte(7))
         host.setRawSlot(1, freeze(missingMap))
-        h.assertFalse(g.quickload(1), "reject absent map in WAD")
-        h.assertEqInt(1, g.currentEpisode, "episode intact after absent-map rejection")
+        t.assertFalse(g.quickload(1), "reject absent map in WAD")
+        t.assertEq(g.currentEpisode, 1, "episode intact after absent-map rejection")
 
-        # 4. Valid 16-byte header + truncated body
         def trunc = copyBytes(liveBytes, 24)
         host.setRawSlot(1, freeze(trunc))
-        h.assertFalse(g.quickload(1), "reject valid header + truncated body")
-        h.assertNear(origX, g.player.x, 0.001, "live player.x intact after truncated quickload")
-        h.assertEqInt(origHp, g.player.health, "live HP intact after truncated quickload")
+        t.assertFalse(g.quickload(1), "reject valid header + truncated body")
+        t.assertNear(g.player.x, origX, 0.001, "live player.x intact after truncated quickload")
+        t.assertEq(g.player.health, origHp, "live HP intact after truncated quickload")
 
-        # 5. Trailing garbage byte appended
         def extra = array of byte (liveBytes.size() + 4)
         var i = 0
         while i < liveBytes.size() do (
@@ -177,54 +165,49 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
             i += 1
         )
         host.setRawSlot(1, freeze(extra))
-        h.assertFalse(g.quickload(1), "reject trailing extra bytes")
+        t.assertFalse(g.quickload(1), "reject trailing extra bytes")
 
-        # 6. NaN injected into player.x (offset 32..39)
         def nanPlayer = copyBytes(liveBytes, liveBytes.size())
         nanPlayer.set(38, byte(-8))
         nanPlayer.set(39, byte(0x7F))
         host.setRawSlot(1, freeze(nanPlayer))
-        h.assertFalse(g.quickload(1), "reject NaN player.x")
+        t.assertFalse(g.quickload(1), "reject NaN player.x")
 
-        # 7. NaN injected into first sector floorH (offset 192..199)
         def nanSec = copyBytes(liveBytes, liveBytes.size())
         nanSec.set(198, byte(-8))
         nanSec.set(199, byte(0x7F))
         host.setRawSlot(1, freeze(nanSec))
-        h.assertFalse(g.quickload(1), "reject NaN sector floorH")
-        h.assertNear(origX, g.player.x, 0.001, "live player.x intact after NaN sector")
-        h.assertEqInt(origHp, g.player.health, "live HP intact after NaN sector")
+        t.assertFalse(g.quickload(1), "reject NaN sector floorH")
+        t.assertNear(g.player.x, origX, 0.001, "live player.x intact after NaN sector")
+        t.assertEq(g.player.health, origHp, "live HP intact after NaN sector")
 
-        # 8. +Inf injected into first sector ceilH (offset 200..207: 0x7FF0000000000000)
         def infSec = copyBytes(liveBytes, liveBytes.size())
         var z = 200
         while z < 206 do (
             infSec.set(z, byte(0))
             z += 1
         )
-        infSec.set(206, byte(-16))  # 0xF0
+        infSec.set(206, byte(-16))
         infSec.set(207, byte(0x7F))
         host.setRawSlot(1, freeze(infSec))
-        h.assertFalse(g.quickload(1), "reject +Inf sector ceilH")
-        h.assertEqInt(origHp, g.player.health, "live HP intact after +Inf sector")
+        t.assertFalse(g.quickload(1), "reject +Inf sector ceilH")
+        t.assertEq(g.player.health, origHp, "live HP intact after +Inf sector")
 
-        # 9. Mismatched sector count (offset 188)
         def badSecCnt = copyBytes(liveBytes, liveBytes.size())
         badSecCnt.set(188, byte(99))
         host.setRawSlot(1, freeze(badSecCnt))
-        h.assertFalse(g.quickload(1), "reject mismatched sector count")
+        t.assertFalse(g.quickload(1), "reject mismatched sector count")
     ))
 
-    r.run("trailing_mobj_trimming_on_load", fn io (): void -> (
+    s.test("trailing_mobj_trimming_on_load", fn io (t: mut test.Context): void -> (
         def lg = makeLiveGame()
         def g = lg.g
         def baseSave = freeze(save.encodeSave(g.level!, g.player, g.specials, g.rng, g.skill))
         def origCount = g.level!.mobjs.size()
-        # Spawn 2 extra dynamic mobjs live, then applySave directly to the SAME level -> must trim back to origCount!
-        def _ = g.level!.spawnMobj(t.MobjKind.PICKUP, -1, 100.0, 100.0, 0.0, 0.0, 12.0, 16.0, 1, "STIM", 'A')
-        def _ = g.level!.spawnMobj(t.MobjKind.PICKUP, -1, 110.0, 100.0, 0.0, 0.0, 12.0, 16.0, 1, "STIM", 'A')
-        h.assertEqInt(origCount + 2, g.level!.mobjs.size(), "2 extra mobjs spawned")
-        h.assertTrue(save.applySave(baseSave, g.level!, g.player, g.specials, g.rng), "applySave succeeds")
-        h.assertEqInt(origCount, g.level!.mobjs.size(), "trailing mobjs trimmed back to saved mobjCnt")
+        def _ = g.level!.spawnMobj(types.MobjKind.PICKUP, -1, 100.0, 100.0, 0.0, 0.0, 12.0, 16.0, 1, "STIM", 'A')
+        def _ = g.level!.spawnMobj(types.MobjKind.PICKUP, -1, 110.0, 100.0, 0.0, 0.0, 12.0, 16.0, 1, "STIM", 'A')
+        t.assertEq(g.level!.mobjs.size(), origCount + 2, "2 extra mobjs spawned")
+        t.assertTrue(save.applySave(baseSave, g.level!, g.player, g.specials, g.rng), "applySave succeeds")
+        t.assertEq(g.level!.mobjs.size(), origCount, "trailing mobjs trimmed back to saved mobjCnt")
     ))
-)
+))

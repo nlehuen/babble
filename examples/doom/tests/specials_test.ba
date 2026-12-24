@@ -1,26 +1,26 @@
-# Unit & scenario tests for examples/doom/play/specials.ba (BIP080).
+# Unit & scenario tests for examples/doom/play/specials.ba (BIP080, BIP088).
 
+def test = import("std/test")
 def tables = import("../math/tables.ba")
 def wad = import("../wad/wad.ba")
 def assets = import("../wad/assets.ba")
-def t = import("../play/types.ba")
+def types = import("../play/types.ba")
 def m = import("../play/map.ba")
 def spec = import("../play/specials.ba")
 def combat = import("../play/combat.ba")
 def mb = import("map_builder.ba")
-def h = import("harness.ba")
 
 def SpecCtx = class (
     def level: mut shared m.DoomMap,
     def res: mut shared assets.Assets,
-    def player: mut shared t.Player
+    def player: mut shared types.Player
 )
 
 def loadThree = fn (cfg: mb.ThreeSectorCfg, things: list of mb.ThingSpec): mut shared SpecCtx -> (
     def archive = wad.WadArchive.parse(mb.buildThreeSectorIwad(cfg, things))
     def res = assets.Assets.load(archive)
-    def level = m.loadMap(archive, res, 1, 1, t.Skill.HURT_ME_PLENTY, false)
-    def player = t.Player()
+    def level = m.loadMap(archive, res, 1, 1, types.Skill.HURT_ME_PLENTY, false)
+    def player = types.Player()
     player.resetForNewGame(false, false)
     player.x = level.startX
     player.y = level.startY
@@ -30,13 +30,13 @@ def loadThree = fn (cfg: mb.ThreeSectorCfg, things: list of mb.ThingSpec): mut s
 
 def stepSpecials = fn (
     level: mut shared m.DoomMap,
-    player: mut shared t.Player,
+    player: mut shared types.Player,
     specials: mut shared spec.SpecialsEngine,
     tics: int
 ): void -> (
     def rng = tables.DoomRng()
-    def sfx = t.NullSoundSink()
-    def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+    def sfx = types.NullSoundSink()
+    def dmg = combat.CombatDamageHandler(types.Skill.HURT_ME_PLENTY)
     var i = 0
     while i < tics do (
         level.levelTics += 1
@@ -49,43 +49,38 @@ def triggerCross = fn (
     specials: mut spec.SpecialsEngine,
     level: mut m.DoomMap,
     res: assets.Assets,
-    player: mut t.Player,
+    player: mut types.Player,
     lineId: int
 ): void -> (
     def rng = tables.DoomRng()
-    def sfx = t.NullSoundSink()
-    def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+    def sfx = types.NullSoundSink()
+    def dmg = combat.CombatDamageHandler(types.Skill.HURT_ME_PLENTY)
     def _ = specials.crossLine(level, res, player, lineId, true, dmg, rng, sfx)
 )
 
-export def register = fn io (r: mut shared h.TestRunner): void -> (
-    r.beginSuite("specials")
+export def suite = test.suite("specials", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("doors_manual_locked_monster_no_reverse_and_blocked_close_pause", fn io (t: mut test.Context): void -> (
+        def sfx = types.NullSoundSink()
 
-    r.run("doors_manual_locked_monster_no_reverse_and_blocked_close_pause", fn io (): void -> (
-        def sfx = t.NullSoundSink()
-
-        # 1. Locked blue door (sp=26) rejects without key, opens with blue key, manual Use reverses, monster does NOT reverse
         def cfg = mb.ThreeSectorCfg()
         cfg.s1Floor = 0; cfg.s1Ceil = 0
-        cfg.lineASpecial = 26  # DR Blue Locked Door
+        cfg.lineASpecial = 26
         def ctx = loadThree(cfg, list())
         def level = ctx.level
         def res = ctx.res
         def player = ctx.player
         def specials = spec.SpecialsEngine()
         def _ = specials.useLine(level, res, player, 1, true, sfx)
-        h.assertEqInt(0, specials.thinkerCount(), "Blue door stays locked without key")
-        player.keys = t.KEY_BLUE_CARD
-        h.assertTrue(specials.useLine(level, res, player, 1, true, sfx), "Blue door opens with blue key")
-        h.assertEqInt(1, specials.thinkerCount(), "Blue door spawns thinker with blue key")
-        # Monster pushing active opening door must NOT reverse it shut
-        def _ = level.spawnMobj(t.MobjKind.ZOMBIEMAN, 3004, 160.0, 128.0, 0.0, 0.0, 20.0, 56.0, 20, "POSS", 'A')
+        t.assertEq(specials.thinkerCount(), 0, "Blue door stays locked without key")
+        player.keys = types.KEY_BLUE_CARD
+        t.assertTrue(specials.useLine(level, res, player, 1, true, sfx), "Blue door opens with blue key")
+        t.assertEq(specials.thinkerCount(), 1, "Blue door spawns thinker with blue key")
+        def _ = level.spawnMobj(types.MobjKind.ZOMBIEMAN, 3004, 160.0, 128.0, 0.0, 0.0, 20.0, 56.0, 20, "POSS", 'A')
         level.linedefs.get(1).special = 1
         specials.monsterCrossLine(level, player, 0, 1, true, sfx)
         stepSpecials(level, player, specials, 20)
-        h.assertTrue(level.sectors.get(1).ceilH > 20.0, "Monster push must not reverse opening door: ceilH=" + level.sectors.get(1).ceilH)
+        t.assertTrue(level.sectors.get(1).ceilH > 20.0, "Monster push must not reverse opening door: ceilH=" + level.sectors.get(1).ceilH)
 
-        # 2. Blocked close-only door (sp=42 SR close, stayOpen=true) must PAUSE when player stands underneath, NOT slam shut!
         def cfgClose = mb.ThreeSectorCfg()
         cfgClose.s1Floor = 0; cfgClose.s1Ceil = 80; cfgClose.s1Tag = 1
         cfgClose.switchSpecial = 42; cfgClose.switchTag = 1
@@ -94,26 +89,25 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def resC = ctxC.res
         def pC = ctxC.player
         def spC = spec.SpecialsEngine()
-        pC.x = 256.0  # Standing inside S1!
+        pC.x = 256.0
         pC.y = 128.0
         pC.z = 0.0
         pC.sectorId = 1
-        h.assertTrue(spC.useLine(lvlC, resC, pC, 0, true, sfx), "Close-only door triggered")
+        t.assertTrue(spC.useLine(lvlC, resC, pC, 0, true, sfx), "Close-only door triggered")
         stepSpecials(lvlC, pC, spC, 40)
-        h.assertTrue(lvlC.sectors.get(1).ceilH >= 56.0, "Blocked close-only door pauses above player head, ceilH=" + lvlC.sectors.get(1).ceilH)
-        h.assertTrue(spC.thinkerCount() == 1, "Paused close-only door thinker remains active")
-        # Move player out of doorway -> door finishes closing and prunes thinker
+        t.assertTrue(lvlC.sectors.get(1).ceilH >= 56.0, "Blocked close-only door pauses above player head, ceilH=" + lvlC.sectors.get(1).ceilH)
+        t.assertEq(spC.thinkerCount(), 1, "Paused close-only door thinker remains active")
         pC.x = 64.0
         pC.sectorId = 0
         stepSpecials(lvlC, pC, spC, 60)
-        h.assertNear(0.0, lvlC.sectors.get(1).ceilH, 0.5, "Close-only door finishes closing once clear")
-        h.assertEqInt(0, spC.thinkerCount(), "Completed door thinker is pruned")
+        t.assertNear(lvlC.sectors.get(1).ceilH, 0.0, 0.5, "Close-only door finishes closing once clear")
+        t.assertEq(spC.thinkerCount(), 0, "Completed door thinker is pruned")
     ))
 
-    r.run("close_30s_reopen_door_special_16", fn io (): void -> (
+    s.test("close_30s_reopen_door_special_16", fn io (t: mut test.Context): void -> (
         def cfg = mb.ThreeSectorCfg()
         cfg.s1Floor = 0; cfg.s1Ceil = 124; cfg.s1Tag = 1
-        cfg.lineASpecial = 16; cfg.lineATag = 1  # W1 Close door, reopen after 30s (1050 tics)
+        cfg.lineASpecial = 16; cfg.lineATag = 1
         def ctx = loadThree(cfg, list())
         def level = ctx.level
         def res = ctx.res
@@ -121,18 +115,16 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def specials = spec.SpecialsEngine()
         triggerCross(specials, level, res, player, 1)
         stepSpecials(level, player, specials, 100)
-        h.assertNear(0.0, level.sectors.get(1).ceilH, 0.5, "Special 16 door closed")
+        t.assertNear(level.sectors.get(1).ceilH, 0.0, 0.5, "Special 16 door closed")
         stepSpecials(level, player, specials, 1150)
-        h.assertTrue(level.sectors.get(1).ceilH >= 120.0, "Special 16 door reopened after 30s, ceilH=" + level.sectors.get(1).ceilH)
+        t.assertTrue(level.sectors.get(1).ceilH >= 120.0, "Special 16 door reopened after 30s, ceilH=" + level.sectors.get(1).ceilH)
     ))
 
-    r.run("perpetual_lift_53_cycles_smoothly_without_teleport", fn io (): void -> (
-        # S1 starts at bottom (0) next to S0 (64) and S2 (0): highH must use highestNeighborFloor (64),
-        # and cycling must never jump more than speed (1.0) per tic!
-        def sfx = t.NullSoundSink()
+    s.test("perpetual_lift_53_cycles_smoothly_without_teleport", fn io (t: mut test.Context): void -> (
+        def sfx = types.NullSoundSink()
         def cfg = mb.ThreeSectorCfg()
         cfg.s0Floor = 64; cfg.s1Floor = 0; cfg.s2Floor = 0; cfg.s1Tag = 1
-        cfg.lineASpecial = 53; cfg.lineATag = 1  # W1 Perpetual Lift
+        cfg.lineASpecial = 53; cfg.lineATag = 1
         def ctx = loadThree(cfg, list())
         def level = ctx.level
         def res = ctx.res
@@ -143,24 +135,22 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         var sawLowAfterHigh = false
         var prevH = level.sectors.get(1).floorH
         def rng = tables.DoomRng()
-        def dmg = combat.CombatDamageHandler(t.Skill.HURT_ME_PLENTY)
+        def dmg = combat.CombatDamageHandler(types.Skill.HURT_ME_PLENTY)
         var k = 0
         while k < 450 do (
             specials.tick(level, player, rng, dmg, sfx)
             def curH = level.sectors.get(1).floorH
             def step = if curH > prevH then (curH - prevH) else (prevH - curH)
-            h.assertTrue(step <= 4.1, "Perpetual lift never teleports (step=" + step + " at tic " + k + ")")
+            t.assertTrue(step <= 4.1, "Perpetual lift never teleports (step=" + step + " at tic " + k + ")")
             if curH >= 63.5 then (sawHigh = true)
             if sawHigh and curH <= 0.5 then (sawLowAfterHigh = true)
             prevH = curH
             k += 1
         )
-        h.assertTrue(sawHigh and sawLowAfterHigh, "Perpetual lift rose to 64 and cycled back down to 0")
-        null
+        t.assertTrue(sawHigh and sawLowAfterHigh, "Perpetual lift rose to 64 and cycled back down to 0")
     ))
 
-    r.run("floors_shortest_lower_30_special_clear_59_and_ceiling_40", fn io (): void -> (
-        # Special 30: raise floor by shortest lower texture height (SHORT32 = 32, NOT hardcoded 24!)
+    s.test("floors_shortest_lower_30_special_clear_59_and_ceiling_40", fn io (t: mut test.Context): void -> (
         def cfg30 = mb.ThreeSectorCfg()
         cfg30.s1Floor = 0; cfg30.s1Tag = 1
         cfg30.lineALowerTex = "SHORT32"
@@ -173,9 +163,8 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def sp30 = spec.SpecialsEngine()
         triggerCross(sp30, lvl30, res30, p30, 1)
         stepSpecials(lvl30, p30, sp30, 60)
-        h.assertNear(32.0, lvl30.sectors.get(1).floorH, 0.5, "Special 30 raised floor by SHORT32 height (32)")
+        t.assertNear(lvl30.sectors.get(1).floorH, 32.0, 0.5, "Special 30 raised floor by SHORT32 height (32)")
 
-        # Special 59: raise floor by 24 & clear damaging special (7 -> 0)
         def cfg59 = mb.ThreeSectorCfg()
         cfg59.s1Floor = 0; cfg59.s1Spec = 7; cfg59.s1Tag = 1
         cfg59.lineASpecial = 59; cfg59.lineATag = 1
@@ -186,10 +175,9 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def sp59 = spec.SpecialsEngine()
         triggerCross(sp59, lvl59, res59, p59, 1)
         stepSpecials(lvl59, p59, sp59, 40)
-        h.assertNear(24.0, lvl59.sectors.get(1).floorH, 0.5, "Special 59 raised floor by 24")
-        h.assertEqInt(0, lvl59.sectors.get(1).special, "Special 59 cleared damaging sector special")
+        t.assertNear(lvl59.sectors.get(1).floorH, 24.0, 0.5, "Special 59 raised floor by 24")
+        t.assertEq(lvl59.sectors.get(1).special, 0, "Special 59 cleared damaging sector special")
 
-        # Special 40: raise ceiling to highest neighbor (256) without snapping back down!
         def cfg40 = mb.ThreeSectorCfg()
         cfg40.s0Ceil = 256; cfg40.s1Ceil = 96; cfg40.s2Ceil = 128; cfg40.s1Tag = 1
         cfg40.lineASpecial = 40; cfg40.lineATag = 1
@@ -200,14 +188,12 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def sp40 = spec.SpecialsEngine()
         triggerCross(sp40, lvl40, res40, p40, 1)
         stepSpecials(lvl40, p40, sp40, 200)
-        h.assertNear(256.0, lvl40.sectors.get(1).ceilH, 0.5, "Special 40 raised ceiling to highest neighbor 256")
-        null
+        t.assertNear(lvl40.sectors.get(1).ceilH, 256.0, 0.5, "Special 40 raised ceiling to highest neighbor 256")
     ))
 
-    r.run("special_9_donut_and_stairs_build", fn io (): void -> (
-        def sfx = t.NullSoundSink()
+    s.test("special_9_donut_and_stairs_build", fn io (t: mut test.Context): void -> (
+        def sfx = types.NullSoundSink()
 
-        # Special 9 Donut on 3-sector chain: S0 (tag 1, floor 64, pillar) <-> S1 (floor 0, moat, spec 7) <-> S2 (floor 32, FLOOR2 outer model)
         def cfgD = mb.ThreeSectorCfg()
         cfgD.s0Floor = 64; cfgD.s0Tag = 1
         cfgD.s1Floor = 0; cfgD.s1Spec = 7; cfgD.s1Tag = 0
@@ -218,90 +204,85 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def resD = ctxD.res
         def pD = ctxD.player
         def spD = spec.SpecialsEngine()
-        h.assertTrue(spD.useLine(lvlD, resD, pD, 0, true, sfx), "Donut special 9 triggered")
+        t.assertTrue(spD.useLine(lvlD, resD, pD, 0, true, sfx), "Donut special 9 triggered")
         stepSpecials(lvlD, pD, spD, 160)
-        h.assertNear(32.0, lvlD.sectors.get(0).floorH, 0.5, "Donut pillar S0 lowered to 32")
-        h.assertNear(32.0, lvlD.sectors.get(1).floorH, 0.5, "Donut moat S1 raised to 32")
-        h.assertEqInt(0, lvlD.sectors.get(1).special, "Donut moat S1 cleared damaging special")
-        h.assertEqInt(lvlD.sectors.get(2).floorFlat, lvlD.sectors.get(1).floorFlat, "Donut moat S1 adopted outer flat FLOOR2")
+        t.assertNear(lvlD.sectors.get(0).floorH, 32.0, 0.5, "Donut pillar S0 lowered to 32")
+        t.assertNear(lvlD.sectors.get(1).floorH, 32.0, 0.5, "Donut moat S1 raised to 32")
+        t.assertEq(lvlD.sectors.get(1).special, 0, "Donut moat S1 cleared damaging special")
+        t.assertEq(lvlD.sectors.get(1).floorFlat, lvlD.sectors.get(2).floorFlat, "Donut moat S1 adopted outer flat FLOOR2")
 
-        # Stairs (special 8, step 8): S1 -> S2 -> S3 all sharing FLOOR1 rise to 8, 16, 24!
         def lumpsS = list of mb.LumpEntry ()
         mb.addBaseAssets(lumpsS)
         mb.addFourSectorChainMap(lumpsS, "E1M1", 0, 0, 0, 0, 1, "FLOOR1", "FLOOR1", "FLOOR1", 0, 0, 0, 8, 1)
         def archS = wad.WadArchive.parse(freeze(mb.assembleWad(true, lumpsS)))
         def resS = assets.Assets.load(archS)
-        def lvlS = m.loadMap(archS, resS, 1, 1, t.Skill.HURT_ME_PLENTY, false)
+        def lvlS = m.loadMap(archS, resS, 1, 1, types.Skill.HURT_ME_PLENTY, false)
         def spS = spec.SpecialsEngine()
         triggerCross(spS, lvlS, resS, pD, 1)
         stepSpecials(lvlS, pD, spS, 140)
-        h.assertNear(8.0, lvlS.sectors.get(1).floorH, 0.5, "Stair step 1 at +8")
-        h.assertNear(16.0, lvlS.sectors.get(2).floorH, 0.5, "Stair step 2 at +16")
-        h.assertNear(24.0, lvlS.sectors.get(3).floorH, 0.5, "Stair step 3 at +24")
+        t.assertNear(lvlS.sectors.get(1).floorH, 8.0, 0.5, "Stair step 1 at +8")
+        t.assertNear(lvlS.sectors.get(2).floorH, 16.0, 0.5, "Stair step 2 at +16")
+        t.assertNear(lvlS.sectors.get(3).floorH, 24.0, 0.5, "Stair step 3 at +24")
     ))
 
-    r.run("crusher_damage_handler_and_circle_overlap", fn io (): void -> (
+    s.test("crusher_damage_handler_and_circle_overlap", fn io (t: mut test.Context): void -> (
         def cfg = mb.ThreeSectorCfg()
         cfg.s1Floor = 0; cfg.s1Ceil = 72; cfg.s1Tag = 1
-        cfg.lineASpecial = 25; cfg.lineATag = 1  # W1 Start Crusher
+        cfg.lineASpecial = 25; cfg.lineATag = 1
         def things = list of mb.ThingSpec ()
-        things.add(mb.ThingSpec(256, 128, 180, 3004, 7))  # Zombieman inside crusher sector
+        things.add(mb.ThingSpec(256, 128, 180, 3004, 7))
         def ctx = loadThree(cfg, things)
         def level = ctx.level
         def res = ctx.res
         def player = ctx.player
         def specials = spec.SpecialsEngine()
-        # Put player with center slightly OUTSIDE S1 (x=184, 8 units outside S1 x=192) so 16-unit radius overlaps S1!
         player.x = 184.0
         player.y = 128.0
         player.sectorId = 0
         player.health = 100
         triggerCross(specials, level, res, player, 1)
         stepSpecials(level, player, specials, 40)
-        h.assertTrue(player.health < 100, "Crusher damages player whose circle overlaps crushing sector")
-        h.assertFalse(level.mobjs.get(0).alive, "Crusher kills Zombieman inside crushing sector")
+        t.assertTrue(player.health < 100, "Crusher damages player whose circle overlaps crushing sector")
+        t.assertFalse(level.mobjs.get(0).alive, "Crusher kills Zombieman inside crushing sector")
     ))
 
-    r.run("teleporter_telefrag_and_monster_occupancy_check", fn io (): void -> (
+    s.test("teleporter_telefrag_and_monster_occupancy_check", fn io (t: mut test.Context): void -> (
         def cfg = mb.ThreeSectorCfg()
         cfg.lineASpecial = 97; cfg.lineATag = 2
         cfg.s2Tag = 2
         def things = list of mb.ThingSpec ()
-        things.add(mb.ThingSpec(400, 128, 0, 14, 7))      # Teleport dest in S2
-        things.add(mb.ThingSpec(400, 128, 180, 3004, 7))  # Zombieman standing ON teleport dest
+        things.add(mb.ThingSpec(400, 128, 0, 14, 7))
+        things.add(mb.ThingSpec(400, 128, 180, 3004, 7))
         def ctx = loadThree(cfg, things)
         def level = ctx.level
         def res = ctx.res
         def player = ctx.player
         def specials = spec.SpecialsEngine()
-        # Player teleport telefrags occupying Zombieman (index 1; index 0 is TELEPORT_DEST)!
         triggerCross(specials, level, res, player, 1)
-        h.assertNear(400.0, player.x, 1.0, "Player teleported onto occupied destination")
-        h.assertFalse(level.mobjs.get(1).alive, "Player telefragged occupying Zombieman")
+        t.assertNear(player.x, 400.0, 1.0, "Player teleported onto occupied destination")
+        t.assertFalse(level.mobjs.get(1).alive, "Player telefragged occupying Zombieman")
     ))
 
-    r.run("light_specials_dynamic_neighbor_and_switch_debounce", fn io (): void -> (
-        def sfx = t.NullSoundSink()
+    s.test("light_specials_dynamic_neighbor_and_switch_debounce", fn io (t: mut test.Context): void -> (
+        def sfx = types.NullSoundSink()
         def cfg = mb.ThreeSectorCfg()
         cfg.s0Light = 200; cfg.s1Light = 160; cfg.s2Light = 96; cfg.s1Tag = 1
-        cfg.switchSpecial = 138; cfg.switchTag = 1  # SR Light to 255
-        cfg.lineASpecial = 17; cfg.lineATag = 1     # W1 Start strobing on S1 (tag 1)
+        cfg.switchSpecial = 138; cfg.switchTag = 1
+        cfg.lineASpecial = 17; cfg.lineATag = 1
         def ctx = loadThree(cfg, list())
         def level = ctx.level
         def res = ctx.res
         def player = ctx.player
         def specials = spec.SpecialsEngine()
 
-        # Trigger SR light 255 on switch line 0; rapid second press while switchTimer > 0 must be debounced!
-        h.assertTrue(specials.useLine(level, res, player, 0, true, sfx), "SR light 255 triggers")
-        h.assertEqInt(255, level.sectors.get(1).light, "S1 light set to 255")
-        h.assertEqInt(255, level.sectors.get(1).baseLight, "S1 baseLight updated to 255")
-        h.assertTrue(level.linedefs.get(0).switchTimer > 0, "Repeatable switch starts revert timer")
-        h.assertFalse(specials.useLine(level, res, player, 0, true, sfx), "Switch debounced while switchTimer > 0")
+        t.assertTrue(specials.useLine(level, res, player, 0, true, sfx), "SR light 255 triggers")
+        t.assertEq(level.sectors.get(1).light, 255, "S1 light set to 255")
+        t.assertEq(level.sectors.get(1).baseLight, 255, "S1 baseLight updated to 255")
+        t.assertTrue(level.linedefs.get(0).switchTimer > 0, "Repeatable switch starts revert timer")
+        t.assertFalse(specials.useLine(level, res, player, 0, true, sfx), "Switch debounced while switchTimer > 0")
         stepSpecials(level, player, specials, 40)
-        h.assertEqInt(0, level.linedefs.get(0).switchTimer, "Repeatable switch reverted after 35 tics")
+        t.assertEq(level.linedefs.get(0).switchTimer, 0, "Repeatable switch reverted after 35 tics")
 
-        # Lower S2 light dynamically to 48, then trigger Special 17 (start strobing) -> refreshes minNeighborLight to 48!
         def ctx17 = loadThree(cfg, list())
         def lvl17 = ctx17.level
         def res17 = ctx17.res
@@ -309,7 +290,7 @@ export def register = fn io (r: mut shared h.TestRunner): void -> (
         def sp17 = spec.SpecialsEngine()
         lvl17.sectors.get(2).light = 48
         triggerCross(sp17, lvl17, res17, p17, 1)
-        h.assertEqInt(3, lvl17.sectors.get(1).special, "Special 17 activates strobing special 3")
-        h.assertEqInt(48, lvl17.sectors.get(1).minNeighborLight, "Special 17 refreshes dynamic minNeighborLight to 48")
+        t.assertEq(lvl17.sectors.get(1).special, 3, "Special 17 activates strobing special 3")
+        t.assertEq(lvl17.sectors.get(1).minNeighborLight, 48, "Special 17 refreshes dynamic minNeighborLight to 48")
     ))
-)
+))

@@ -1,0 +1,11 @@
+def test = import("std/test")
+def calc = import("calc.ba")
+
+export def suite = test.suite("calc", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("multiplies positive numbers", fn (t: mut test.Context): void -> (
+        t.assertEq(calc.mul(6, 7), 42)
+    ))
+    s.test("multiplies by zero", fn (t: mut test.Context): void -> (
+        t.assertEq(calc.mul(99, 0), 0)
+    ))
+))

@@ -76,6 +76,12 @@
             <version>${babble.version}</version>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>org.babblelang</groupId>
+            <artifactId>babble-crib</artifactId>
+            <version>${babble.version}</version>
+            <scope>test</scope>
+        </dependency>
 
         <!-- Reference C libzstd oracle for continuous bidirectional differential fuzzing (BIP060-D10). -->
         <dependency>
@@ -289,11 +295,6 @@
                         <goals>
                             <goal>compile</goal>
                         </goals>
-                        <configuration>
-                            <excludes>
-                                <exclude>zstd/wasm_selftest.ba</exclude>
-                            </excludes>
-                        </configuration>
                     </execution>
                     <execution>
                         <id>package-cli-jar</id>
@@ -320,15 +321,13 @@
                         </configuration>
                     </execution>
                     <execution>
-                        <id>compile-wasm-selftest</id>
-                        <phase>process-classes</phase>
+                        <id>babble-tests</id>
                         <goals>
-                            <goal>compile-wasm</goal>
+                            <goal>test</goal>
                         </goals>
                         <configuration>
-                            <mainScript>zstd/wasm_selftest.ba</mainScript>
-                            <outputFile>${project.build.directory}/zstd-selftest.wasm</outputFile>
-                            <wasmTarget>wasm-js</wasmTarget>
+                            <modes>O2,wasm-O2</modes>
+                            <parity>true</parity>
                         </configuration>
                     </execution>
                 </executions>

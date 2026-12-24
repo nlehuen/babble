@@ -163,6 +163,30 @@ public final class StdModuleSource implements ModuleSource {
         if (stdImporterRel != null) {
             return resolveStdInternalFile(name, stdImporterRel);
         }
+        // If the importing module itself came from a babble.path search root (including across a
+        // fresh runtime StdModuleSource), resolve its relative and sibling imports against that
+        // search root first so multi-file libraries under -I resolve internal modules cleanly.
+        ModuleSource importerRoot = importer != null ? pathBacked.get(importer.key()) : null;
+        if (importerRoot == null && importer != null && !searchPath.isEmpty()) {
+            String impName =
+                    importer.displayName() != null ? importer.displayName() : importer.key();
+            if (safeResolve(primary, impName, null) == null) {
+                for (ModuleSource root : searchPath) {
+                    if (safeResolve(root, impName, null) != null) {
+                        importerRoot = root;
+                        pathBacked.put(importer.key(), root);
+                        break;
+                    }
+                }
+            }
+        }
+        if (importerRoot != null) {
+            ModuleId inSameRoot = safeResolve(importerRoot, name, importer);
+            if (inSameRoot != null) {
+                pathBacked.put(inSameRoot.key(), importerRoot);
+                return inSameRoot;
+            }
+        }
         // User .ba module: probe primary first, then babble.path for non-relative paths
         // (BIP051-D14).
         NoSuchFileException primaryMissing = null;

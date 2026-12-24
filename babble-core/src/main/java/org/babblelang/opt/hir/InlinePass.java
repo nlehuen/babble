@@ -958,6 +958,9 @@ public final class InlinePass implements HirPass {
             if (p.var() != null
                     && !assignedInCallee.contains(p.var().id())
                     && !readInLiterally.contains(p.var().id())
+                    && (p.kind().isPrimitive()
+                            || !InlineSubstHelper.hasFlowNarrowedPrimitiveRead(
+                                    calleeFn.body(), p.var().id()))
                     && noOpParamWiden
                     && noOpArgWiden
                     && arg.meta().kind() == p.kind()) {

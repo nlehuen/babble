@@ -548,9 +548,7 @@ jobs:
         mvn -B -f babble-llm/pom.xml verify
     - name: Build and verify standalone babble-zstd via babble-maven-plugin (JVM, CLI, Wasm & libzstd oracle)
       run: |
-        set -euo pipefail
         mvn -B -f babble-zstd/pom.xml verify
-        node --no-wasm-opt babble-zstd/target/zstd-selftest.mjs
 
   jdk27-canary:
     name: JDK 27 Canary (JEP 500 & Axioms)

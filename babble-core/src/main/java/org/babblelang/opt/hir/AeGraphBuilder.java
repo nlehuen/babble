@@ -348,7 +348,7 @@ final class AeGraphBuilder {
                                 rewrites,
                                 false,
                                 false);
-                if (better != null) {
+                if (better != null && better.expr().meta().kind() == v.meta().kind()) {
                     return Res.pure(better.expr(), id, better.cost(), better.maxLeafId());
                 }
             }

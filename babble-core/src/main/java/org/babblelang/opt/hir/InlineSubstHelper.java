@@ -24,6 +24,35 @@ import org.babblelang.opt.HirRewriter;
 final class InlineSubstHelper {
     private InlineSubstHelper() {}
 
+    static boolean hasFlowNarrowedPrimitiveRead(List<HirExpr> stmts, int varId) {
+        boolean[] found = {false};
+        for (HirExpr s : stmts) {
+            findFlowNarrowedPrimitiveRead(s, varId, found);
+            if (found[0]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void findFlowNarrowedPrimitiveRead(HirExpr expr, int varId, boolean[] found) {
+        if (expr == null || found[0]) {
+            return;
+        }
+        if (expr instanceof HirExpr.VarRead vr
+                && vr.var().id() == varId
+                && vr.meta().kind().isPrimitive()) {
+            found[0] = true;
+            return;
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    findFlowNarrowedPrimitiveRead(child, varId, found);
+                    return child;
+                });
+    }
+
     static boolean isNoOpWidening(PrimitiveKind kind, int rank) {
         return rank >= 0 && kind.numericRank() == rank;
     }

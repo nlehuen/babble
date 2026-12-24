@@ -1,0 +1,661 @@
+# Internal Layer 1: Context-only assertions, soft expectations & structured diffs (BIP088-D3).
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+def math = import("std/math")
+def text = import("std/text")
+def hash = import("std/hash")
+def gen = import("./test_gen.ba")
+
+export def FailureKind = enum (
+    def ASSERT_TRUE
+    def ASSERT_FALSE
+    def ASSERT_EQ
+    def ASSERT_NEQ
+    def ASSERT_SAME
+    def ASSERT_NOT_SAME
+    def ASSERT_NULL
+    def ASSERT_NOT_NULL
+    def ASSERT_NEAR
+    def ASSERT_BYTES_EQ
+    def ASSERT_ARRAY_EQ
+    def ASSERT_CONTAINS
+    def ASSERT_EMPTY
+    def ASSERT_SIZE
+    def ASSERT_THROWS
+    def SNAPSHOT_MISSING
+    def SNAPSHOT_MISMATCH
+    def PROPERTY_FAILED
+    def FAIL
+    def ERROR
+)
+
+export def PropertyFailureInfo = record (
+    seed: long,
+    trial: int,
+    shrinkSteps: int,
+    shrunkInput: string
+)
+
+export def Failure = record (
+    kind: FailureKind,
+    message: string,
+    expected: string,
+    actual: string,
+    diff: string,
+    snapshotPath: string? = null,
+    property: PropertyFailureInfo? = null
+)
+
+# Internal control-flow abort raised by fatal t.assert* AFTER recording the Failure on Context.
+export def TestAbort = record (message: string)
+
+# Internal control-flow marker raised by t.skip(reason).
+export def TestSkip = record (reason: string)
+
+export def SubtestHook = interface (
+    def runSubtest: fn mut io (name: string, body: fn io (sub: mut Context): void): void
+)
+
+export def formatVal = fn (v: any?): string -> (
+    match v
+        case null then ("null")
+        case is string then (v)
+        case is int or is long or is double or is float or is char then ("" + v)
+        case is bool then (if v then ("true") else ("false"))
+        case is byte then ("" + int(v))
+        case is short then ("" + int(v))
+        else ("<value>")
+)
+
+# Formats a unified line diff for multiline strings or a compact two-line diff for single-line values.
+export def diffStrings = fn (expected: string, actual: string): string -> (
+    def expLines = text.splitLines(expected)
+    def actLines = text.splitLines(actual)
+    if expLines.size() <= 1 and actLines.size() <= 1 then (
+        return "- " + expected + "\n+ " + actual
+    )
+    def sb = text.StringBuilder()
+    def maxLines = if expLines.size() > actLines.size() then (expLines.size()) else (actLines.size())
+    var shown = 0
+    var i = 0
+    while i < maxLines do (
+        def hasE = i < expLines.size()
+        def hasA = i < actLines.size()
+        def e = if hasE then (expLines.get(i)) else ("")
+        def a = if hasA then (actLines.get(i)) else ("")
+        if hasE and hasA and e == a then (
+            if shown < 40 then (
+                sb.append("  ")
+                sb.append(e)
+                sb.append("\n")
+                shown += 1
+            )
+        ) else (
+            if hasE and shown < 40 then (
+                sb.append("- ")
+                sb.append(e)
+                sb.append("\n")
+                shown += 1
+            )
+            if hasA and shown < 40 then (
+                sb.append("+ ")
+                sb.append(a)
+                sb.append("\n")
+                shown += 1
+            )
+        )
+        i += 1
+    )
+    if shown >= 40 then (sb.append("... (diff truncated)"))
+    sb.toString()
+)
+
+def hexByte = fn (b: byte): string -> (
+    text.formatHex(b.toUnsignedInt(), width: 2, upper: false)
+)
+
+def formatByteWindow = fn (arr: array of byte, start: int, count: int): string -> (
+    def sb = text.StringBuilder()
+    var i = 0
+    while i < count and start + i < arr.size() do (
+        if i > 0 then (sb.append(" "))
+        sb.append(hexByte(arr.get(start + i)))
+        i += 1
+    )
+    sb.toString()
+)
+
+# Formats a byte-offset hex diff + XXH64 checksums for array of byte mismatches.
+export def diffBytes = fn (expected: array of byte, actual: array of byte): string -> (
+    def idx = expected.mismatch(actual)
+    def expHash = text.formatHex(hash.xxh64(expected), width: 16, upper: false)
+    def actHash = text.formatHex(hash.xxh64(actual), width: 16, upper: false)
+    def sb = text.StringBuilder()
+    sb.append("len expected=")
+    sb.appendInt(expected.size())
+    sb.append(" actual=")
+    sb.appendInt(actual.size())
+    sb.append(" (xxh64 expected=")
+    sb.append(expHash)
+    sb.append(" actual=")
+    sb.append(actHash)
+    sb.append(")\n")
+    if idx >= 0 then (
+        def winStart = if idx > 8 then (idx - 8) else (0)
+        sb.append("first mismatch at byte offset ")
+        sb.appendInt(idx)
+        sb.append(":\n- [")
+        sb.appendInt(winStart)
+        sb.append("..] ")
+        sb.append(formatByteWindow(expected, winStart, 16))
+        sb.append("\n+ [")
+        sb.appendInt(winStart)
+        sb.append("..] ")
+        sb.append(formatByteWindow(actual, winStart, 16))
+    )
+    sb.toString()
+)
+
+export def deriveSeed = fn (name: string, baseSeed: long): long -> (
+    def bytes = text.encodeUtf8(name)
+    def h = hash.xxh64(bytes, seed: baseSeed)
+    if h == 0L then (0x9E37_79B9_7F4A_7C15L) else (h)
+)
+
+# Test execution context carrying all assertions, expectations, logs, cleanups, and subtests (BIP088-D3).
+export def Context = class (
+    private def fullName: string,
+    private def runSeed: long = 0L,
+    private def subtestHook: mut shared SubtestHook? = null,
+    private def updateSnapshotsFlag: bool = false,
+    private def snapshotBaseDir: string = "",
+    private def testFileStem: string = ""
+) (
+    private var passedCount: int = 0
+    private var failedCount: int = 0
+    private def failures: mut list of Failure = list()
+    private def logs: mut list of string = list()
+    private def cleanups: mut list of (fn io (): void) = list()
+    private var skippedFlag: bool = false
+    private var skipReasonStr: string = ""
+    private var activeSeed: long = 0L
+    private var hasSeed: bool = false
+
+    def name = fn nothrow (): string -> (this.fullName)
+    def failed = fn nothrow (): bool -> (this.failedCount > 0)
+    def assertionsPassed = fn nothrow (): int -> (this.passedCount)
+    def assertionsFailed = fn nothrow (): int -> (this.failedCount)
+    def isSkipped = fn nothrow (): bool -> (this.skippedFlag)
+    def skipReason = fn nothrow (): string -> (this.skipReasonStr)
+    def isUpdateSnapshots = fn nothrow (): bool -> (this.updateSnapshotsFlag)
+    def snapshotDir = fn nothrow (): string -> (this.snapshotBaseDir)
+    def fileStem = fn nothrow (): string -> (this.testFileStem)
+
+    def getFailures = fn (): mut unique list of Failure -> (
+        def out = list of Failure ()
+        var i = 0
+        while i < this.failures.size() do (
+            out.add(this.failures.get(i))
+            i += 1
+        )
+        out
+    )
+
+    def getLogs = fn (): mut unique list of string -> (
+        def out = list of string ()
+        var i = 0
+        while i < this.logs.size() do (
+            out.add(this.logs.get(i))
+            i += 1
+        )
+        out
+    )
+
+    def log = fn mut (msg: string): void -> (
+        this.logs.add(msg)
+    )
+
+    def cleanup = fn mut (action: shared fn io (): void): void -> (
+        this.cleanups.add(action)
+    )
+
+    def runCleanups = fn mut io (): void -> (
+        var i = this.cleanups.size() - 1
+        while i >= 0 do (
+            def fnAction = this.cleanups.get(i)
+            try (
+                fnAction()
+            ) catch e: exception (
+                this.recordFailure(FailureKind.ERROR, "cleanup failed: " + string(e), "", string(e), "")
+            )
+            i -= 1
+        )
+        this.cleanups.clear()
+    )
+
+    def rng = fn mut (seed: long = 0L): mut unique gen.TestRng -> (
+        def chosen = if seed != 0L then (seed) else (deriveSeed(this.fullName, this.runSeed))
+        this.activeSeed = chosen
+        this.hasSeed = true
+        gen.TestRng(chosen)
+    )
+
+    def usedSeed = fn nothrow (): long -> (this.activeSeed)
+    def hasUsedSeed = fn nothrow (): bool -> (this.hasSeed)
+
+    def skip = fn mut (reason: string = ""): void -> (
+        this.skippedFlag = true
+        this.skipReasonStr = reason
+        throw TestSkip(reason)
+    )
+
+    def run = fn mut io (subName: string, body: fn io (sub: mut Context): void): void -> (
+        def hook = this.subtestHook
+        if hook != null then (
+            hook.runSubtest(subName, body)
+            return
+        )
+        def subCtx = Context(
+            this.fullName + "::" + subName,
+            this.runSeed,
+            null,
+            this.updateSnapshotsFlag,
+            this.snapshotBaseDir,
+            this.testFileStem
+        )
+        try (
+            body(subCtx)
+        ) catch _: TestAbort (
+            # Recorded on subCtx already
+        ) catch _: TestSkip (
+            # Subtest skipped
+        ) finally (
+            subCtx.runCleanups()
+        )
+        this.passedCount += subCtx.assertionsPassed()
+        def subFails = subCtx.getFailures()
+        var i = 0
+        while i < subFails.size() do (
+            def f = subFails.get(i)
+            this.failedCount += 1
+            this.failures.add(
+                Failure(
+                    f.kind,
+                    "[" + subName + "] " + f.message,
+                    f.expected,
+                    f.actual,
+                    f.diff,
+                    f.snapshotPath,
+                    f.property
+                )
+            )
+            i += 1
+        )
+    )
+
+    def recordPass = fn mut nothrow (): void -> (
+        this.passedCount += 1
+    )
+
+    def recordFailure = fn mut (
+        kind: FailureKind,
+        message: string,
+        expected: string = "",
+        actual: string = "",
+        diff: string = "",
+        snapshotPath: string? = null,
+        property: PropertyFailureInfo? = null
+    ): void -> (
+        this.failedCount += 1
+        def fullMsg = if this.hasSeed and property == null then (
+            message + " [seed=" + this.activeSeed + "]"
+        ) else (
+            message
+        )
+        this.failures.add(Failure(kind, fullMsg, expected, actual, diff, snapshotPath, property))
+    )
+
+    def abort = fn (message: string): void -> (
+        throw TestAbort(message)
+    )
+
+    # --- Boolean assertions ---
+
+    def expectTrue = fn mut (cond: bool, msg: string = "expected true"): bool -> (
+        if cond then (
+            this.passedCount += 1
+            return true
+        )
+        this.recordFailure(FailureKind.ASSERT_TRUE, msg, "true", "false", "- true\n+ false")
+        false
+    )
+
+    def assertTrue = fn mut (cond: bool, msg: string = "expected true"): void -> (
+        if not this.expectTrue(cond, msg) then (throw TestAbort(msg))
+    )
+
+    def expectFalse = fn mut (cond: bool, msg: string = "expected false"): bool -> (
+        if not cond then (
+            this.passedCount += 1
+            return true
+        )
+        this.recordFailure(FailureKind.ASSERT_FALSE, msg, "false", "true", "- false\n+ true")
+        false
+    )
+
+    def assertFalse = fn mut (cond: bool, msg: string = "expected false"): void -> (
+        if not this.expectFalse(cond, msg) then (throw TestAbort(msg))
+    )
+
+    # --- Structural & identity equality ---
+
+    def expectEq of T = fn mut (expected: T, actual: T, msg: string = "values not equal"): bool -> (
+        if expected == actual then (
+            this.passedCount += 1
+            return true
+        )
+        def expStr = formatVal(expected)
+        def actStr = formatVal(actual)
+        this.recordFailure(FailureKind.ASSERT_EQ, msg, expStr, actStr, diffStrings(expStr, actStr))
+        false
+    )
+
+    def assertEq of T = fn mut (expected: T, actual: T, msg: string = "values not equal"): void -> (
+        if not this.expectEq(expected, actual, msg) then (throw TestAbort(msg))
+    )
+
+    def expectNotEq of T = fn mut (unexpected: T, actual: T, msg: string = "values should differ"): bool -> (
+        if unexpected != actual then (
+            this.passedCount += 1
+            return true
+        )
+        def s = formatVal(actual)
+        this.recordFailure(FailureKind.ASSERT_NEQ, msg, "!= " + s, s, "")
+        false
+    )
+
+    def assertNotEq of T = fn mut (unexpected: T, actual: T, msg: string = "values should differ"): void -> (
+        if not this.expectNotEq(unexpected, actual, msg) then (throw TestAbort(msg))
+    )
+
+    def expectSame = fn mut (expected: any?, actual: any?, msg: string = "references not identical"): bool -> (
+        if same(expected, actual) then (
+            this.passedCount += 1
+            return true
+        )
+        def expStr = formatVal(expected)
+        def actStr = formatVal(actual)
+        this.recordFailure(FailureKind.ASSERT_SAME, msg, expStr, actStr, diffStrings(expStr, actStr))
+        false
+    )
+
+    def assertSame = fn mut (expected: any?, actual: any?, msg: string = "references not identical"): void -> (
+        if not this.expectSame(expected, actual, msg) then (throw TestAbort(msg))
+    )
+
+    def expectNotSame = fn mut (unexpected: any?, actual: any?, msg: string = "references should not be identical"): bool -> (
+        if not same(unexpected, actual) then (
+            this.passedCount += 1
+            return true
+        )
+        def s = formatVal(actual)
+        this.recordFailure(FailureKind.ASSERT_NOT_SAME, msg, "not same(" + s + ")", s, "")
+        false
+    )
+
+    def assertNotSame = fn mut (unexpected: any?, actual: any?, msg: string = "references should not be identical"): void -> (
+        if not this.expectNotSame(unexpected, actual, msg) then (throw TestAbort(msg))
+    )
+
+    # --- Nullability ---
+
+    def expectNull = fn mut (actual: any?, msg: string = "expected null"): bool -> (
+        if actual == null then (
+            this.passedCount += 1
+            return true
+        )
+        def actStr = formatVal(actual)
+        this.recordFailure(FailureKind.ASSERT_NULL, msg, "null", actStr, "- null\n+ " + actStr)
+        false
+    )
+
+    def assertNull = fn mut (actual: any?, msg: string = "expected null"): void -> (
+        if not this.expectNull(actual, msg) then (throw TestAbort(msg))
+    )
+
+    def expectNotNull = fn mut (actual: any?, msg: string = "expected non-null value"): bool -> (
+        if actual != null then (
+            this.passedCount += 1
+            return true
+        )
+        this.recordFailure(FailureKind.ASSERT_NOT_NULL, msg, "non-null", "null", "- non-null\n+ null")
+        false
+    )
+
+    def assertNotNull = fn mut (actual: any?, msg: string = "expected non-null value"): void -> (
+        if not this.expectNotNull(actual, msg) then (throw TestAbort(msg))
+    )
+
+    # --- Floating-point nearness (NaN-safe, abs + optional rel tolerance) ---
+
+    def expectNear = fn mut (
+        expected: double,
+        actual: double,
+        eps: double = 0.000000001,
+        msg: string = "floating-point mismatch",
+        relEps: double = 0.0
+    ): bool -> (
+        if math.isNaN(expected) or math.isNaN(actual) then (
+            def expStr = string(expected)
+            def actStr = string(actual)
+            this.recordFailure(FailureKind.ASSERT_NEAR, msg, expStr + " +/- " + eps, actStr, "- " + expStr + "\n+ " + actStr)
+            return false
+        )
+        def maxMag = math.max(math.abs(expected), math.abs(actual))
+        def tol = math.max(eps, relEps * maxMag)
+        if math.abs(expected - actual) <= tol then (
+            this.passedCount += 1
+            return true
+        )
+        def expStr = string(expected) + " +/- " + tol
+        def actStr = string(actual)
+        this.recordFailure(FailureKind.ASSERT_NEAR, msg, expStr, actStr, "- " + expStr + "\n+ " + actStr)
+        false
+    )
+
+    def assertNear = fn mut (
+        expected: double,
+        actual: double,
+        eps: double = 0.000000001,
+        msg: string = "floating-point mismatch",
+        relEps: double = 0.0
+    ): void -> (
+        if not this.expectNear(expected, actual, eps, msg, relEps) then (throw TestAbort(msg))
+    )
+
+    def expectNearFloat = fn mut (
+        expected: float,
+        actual: float,
+        eps: float = 0.0001f,
+        msg: string = "float mismatch",
+        relEps: float = 0.0f
+    ): bool -> (
+        this.expectNear(double(expected), double(actual), double(eps), msg, double(relEps))
+    )
+
+    def assertNearFloat = fn mut (
+        expected: float,
+        actual: float,
+        eps: float = 0.0001f,
+        msg: string = "float mismatch",
+        relEps: float = 0.0f
+    ): void -> (
+        if not this.expectNearFloat(expected, actual, eps, msg, relEps) then (throw TestAbort(msg))
+    )
+
+    # --- Binary & array equality ---
+
+    def expectBytesEq = fn mut (
+        expected: array of byte,
+        actual: array of byte,
+        msg: string = "byte arrays differ"
+    ): bool -> (
+        if expected.equals(actual) then (
+            this.passedCount += 1
+            return true
+        )
+        def d = diffBytes(expected, actual)
+        this.recordFailure(
+            FailureKind.ASSERT_BYTES_EQ,
+            msg,
+            "bytes[" + expected.size() + "]",
+            "bytes[" + actual.size() + "]",
+            d
+        )
+        false
+    )
+
+    def assertBytesEq = fn mut (
+        expected: array of byte,
+        actual: array of byte,
+        msg: string = "byte arrays differ"
+    ): void -> (
+        if not this.expectBytesEq(expected, actual, msg) then (throw TestAbort(msg))
+    )
+
+    def expectIntsEq = fn mut (
+        expected: array of int,
+        actual: array of int,
+        msg: string = "int arrays differ"
+    ): bool -> (
+        if expected.equals(actual) then (
+            this.passedCount += 1
+            return true
+        )
+        def idx = expected.mismatch(actual)
+        def detail = "len expected=" + expected.size() + " actual=" + actual.size() + ", first mismatch at index " + idx
+        this.recordFailure(FailureKind.ASSERT_ARRAY_EQ, msg, "int[" + expected.size() + "]", "int[" + actual.size() + "]", detail)
+        false
+    )
+
+    def assertIntsEq = fn mut (
+        expected: array of int,
+        actual: array of int,
+        msg: string = "int arrays differ"
+    ): void -> (
+        if not this.expectIntsEq(expected, actual, msg) then (throw TestAbort(msg))
+    )
+
+    def expectArrayEq of T = fn mut (
+        expected: array of T,
+        actual: array of T,
+        msg: string = "arrays differ"
+    ): bool -> (
+        if expected.size() != actual.size() then (
+            def detail = "len expected=" + expected.size() + " actual=" + actual.size()
+            this.recordFailure(FailureKind.ASSERT_ARRAY_EQ, msg, "array[" + expected.size() + "]", "array[" + actual.size() + "]", detail)
+            return false
+        )
+        var i = 0
+        while i < expected.size() do (
+            def e = expected.get(i)
+            def a = actual.get(i)
+            if e != a then (
+                def es = formatVal(e)
+                def as_ = formatVal(a)
+                def detail = "mismatch at index " + i + "\n- " + es + "\n+ " + as_
+                this.recordFailure(FailureKind.ASSERT_ARRAY_EQ, msg, es, as_, detail)
+                return false
+            )
+            i += 1
+        )
+        this.passedCount += 1
+        true
+    )
+
+    def assertArrayEq of T = fn mut (
+        expected: array of T,
+        actual: array of T,
+        msg: string = "arrays differ"
+    ): void -> (
+        if not this.expectArrayEq(expected, actual, msg) then (throw TestAbort(msg))
+    )
+
+    # --- String / collection helpers ---
+
+    def expectContains = fn mut (
+        haystack: string,
+        needle: string,
+        msg: string = "substring not found"
+    ): bool -> (
+        if haystack.indexOf(needle) >= 0 then (
+            this.passedCount += 1
+            return true
+        )
+        this.recordFailure(FailureKind.ASSERT_CONTAINS, msg, "contains '" + needle + "'", haystack, "")
+        false
+    )
+
+    def assertContains = fn mut (
+        haystack: string,
+        needle: string,
+        msg: string = "substring not found"
+    ): void -> (
+        if not this.expectContains(haystack, needle, msg) then (throw TestAbort(msg))
+    )
+
+    def expectSize = fn mut (expected: int, actual: int, msg: string = "unexpected size"): bool -> (
+        if expected == actual then (
+            this.passedCount += 1
+            return true
+        )
+        this.recordFailure(FailureKind.ASSERT_SIZE, msg, string(expected), string(actual), "- " + expected + "\n+ " + actual)
+        false
+    )
+
+    def assertSize = fn mut (expected: int, actual: int, msg: string = "unexpected size"): void -> (
+        if not this.expectSize(expected, actual, msg) then (throw TestAbort(msg))
+    )
+
+    # --- Exception assertion ---
+
+    def assertThrows = fn mut io (
+        body: fn io (): void,
+        expectedSubstring: string = "",
+        msg: string = "expected exception"
+    ): exception -> (
+        var caught: exception? = null
+        try (
+            body()
+        ) catch e: exception (
+            caught = e
+        )
+        if caught == null then (
+            this.recordFailure(FailureKind.ASSERT_THROWS, msg, "exception thrown", "none thrown", "")
+            throw TestAbort(msg)
+        )
+        def err = caught
+        if expectedSubstring.length() > 0 then (
+            def errText = string(err)
+            if errText.indexOf(expectedSubstring) < 0 then (
+                this.recordFailure(
+                    FailureKind.ASSERT_THROWS,
+                    msg + " (wrong exception message)",
+                    "contains '" + expectedSubstring + "'",
+                    errText,
+                    diffStrings(expectedSubstring, errText)
+                )
+                throw TestAbort(msg)
+            )
+        )
+        this.passedCount += 1
+        err
+    )
+
+    # --- Unconditional failure ---
+
+    def fail = fn mut (msg: string = "test failed"): void -> (
+        this.recordFailure(FailureKind.FAIL, msg, "", "", "")
+        throw TestAbort(msg)
+    )
+)

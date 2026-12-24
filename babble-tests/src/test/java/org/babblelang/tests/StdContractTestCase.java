@@ -52,6 +52,25 @@ public class StdContractTestCase {
                     Map.entry("std/binary", Set.of("std/atoms", "std/text")),
                     Map.entry("std/hash", Set.of("std/atoms")),
                     Map.entry("std/cli", Set.of("std/atoms", "std/text", "std/collections")),
+                    Map.entry(
+                            "std/test",
+                            Set.of(
+                                    "std/atoms",
+                                    "std/math",
+                                    "std/text",
+                                    "std/collections",
+                                    "std/hash",
+                                    "std/cli")),
+                    Map.entry(
+                            "std/test/host",
+                            Set.of(
+                                    "std/atoms",
+                                    "std/test",
+                                    "std/text",
+                                    "std/cli",
+                                    "std/time",
+                                    "std/sys",
+                                    "std/io")),
                     Map.entry("std/ffi", Set.of("std/atoms", "std/text")),
                     Map.entry("std/ffi/c", Set.of("std/atoms", "std/text", "std/ffi")),
                     Map.entry("std/ffi/jvm", Set.of("std/atoms", "std/text", "std/ffi")),
@@ -91,7 +110,8 @@ public class StdContractTestCase {
                     "std/func",
                     "std/binary",
                     "std/hash",
-                    "std/cli");
+                    "std/cli",
+                    "std/test");
 
     private static final Pattern STD_IMPORT_PATTERN =
             Pattern.compile("import\\s*\\(\\s*\"(std/[a-zA-Z0-9_/-]+)\"\\s*\\)");

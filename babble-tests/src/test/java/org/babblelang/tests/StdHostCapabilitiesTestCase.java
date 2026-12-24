@@ -8,11 +8,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import javax.script.ScriptContext;
 import javax.script.SimpleScriptContext;
 import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.compiler.Babblec;
+import org.babblelang.crib.CribMode;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.FileModuleSource;
@@ -20,15 +21,20 @@ import org.babblelang.runtime.jvm.Callable;
 import org.babblelang.runtime.jvm.Members;
 import org.babblelang.runtime.jvm.Module;
 import org.babblelang.runtime.jvm.ScriptRuntime;
+import org.babblelang.runtime.wasm.WasmExecWorker;
+import org.babblelang.testrunner.TestConfig;
+import org.babblelang.testrunner.TestResultModel;
+import org.babblelang.testrunner.TestResultModel.RunSnapshot;
+import org.babblelang.testrunner.UnitTestRunner;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Layer 3 host capability harness ({@code BIP051-I5}, {@code BIP051-D7}, {@code BIP051-D24}): tests
- * real {@code @TempDir} filesystem I/O, {@code std/sys}, {@code std/time}, loopback TCP/UDP, and
- * loopback HTTP across JVM and Node.js {@code wasm-js}.
+ * Layer 3 host capability harness ({@code BIP051-I5}, {@code BIP051-D7}, {@code BIP051-D24}, {@code
+ * BIP088-I6}): runs {@code std/host_capabilities_test.ba} via {@link UnitTestRunner} across JVM and
+ * Node.js {@code wasm-js} with parity, plus loopback TCP/UDP/HTTP and target-gating checks.
  */
 public class StdHostCapabilitiesTestCase {
     private static Object invoke(ScriptRuntime rt, Object recv, String method, Object... a) {
@@ -87,93 +93,30 @@ public class StdHostCapabilitiesTestCase {
     }
 
     @Test
-    public void testJvmFilesystemCapabilities(@TempDir Path tempDir) throws Exception {
-        BabbleScriptEngine engine =
-                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
-        Module io = (Module) engine.eval("import(\"std/io\")");
-        ScriptRuntime rt = engine.createRuntime(engine.getContext());
-        Object fs = io.getMember("fs", false);
+    public void testHostCapabilitiesSuiteAcrossJvmAndWasmJs() throws Exception {
+        Path root = Path.of("src/test/babble").toAbsolutePath().normalize();
+        TestConfig.Builder b = new TestConfig.Builder(root);
+        b.targetPaths.add(root.resolve("std/host_capabilities_test.ba"));
+        b.modes =
+                WasmExecWorker.isNodeAvailable() && hasNode24()
+                        ? List.of(CribMode.O1, CribMode.WASM_O1)
+                        : List.of(CribMode.O1);
+        b.parity = true;
+        TestConfig cfg = b.build();
 
-        Path sub = tempDir.resolve("nested/dir");
-        invoke(rt, fs, "mkdirs", sub.toString());
-        Assertions.assertTrue((Boolean) invoke(rt, fs, "isDir", sub.toString()));
-
-        Path file = sub.resolve("hello.txt");
-        invoke(rt, fs, "writeText", file.toString(), "Hello Babble\nLine 2");
-        Assertions.assertTrue((Boolean) invoke(rt, fs, "exists", file.toString()));
-        Assertions.assertTrue((Boolean) invoke(rt, fs, "isFile", file.toString()));
-        Assertions.assertEquals(
-                "Hello Babble\nLine 2", invoke(rt, fs, "readText", file.toString()));
-
-        Object stat = invoke(rt, fs, "stat", file.toString());
-        Assertions.assertTrue(((Number) Members.select(stat, "size", "size")).longValue() > 0L);
-        Assertions.assertTrue((Boolean) Members.select(stat, "isFile", "isFile"));
-
-        @SuppressWarnings("unchecked")
-        List<String> entries = (List<String>) invoke(rt, fs, "listDir", sub.toString());
-        Assertions.assertEquals(List.of("hello.txt"), entries);
-
-        Path renamed = sub.resolve("renamed.txt");
-        invoke(rt, fs, "rename", file.toString(), renamed.toString());
-        Assertions.assertFalse((Boolean) invoke(rt, fs, "exists", file.toString()));
-        Assertions.assertTrue((Boolean) invoke(rt, fs, "exists", renamed.toString()));
-
-        // Streamed openWrite (append) + openRead + close
-        Object writer = invoke(rt, fs, "openWrite", renamed.toString(), true);
-        byte[] extra = "\nLine 3".getBytes(StandardCharsets.UTF_8);
-        invoke(rt, writer, "write", extra, 0, extra.length);
-        invoke(rt, writer, "flush");
-        invoke(rt, writer, "close");
-        Assertions.assertEquals(
-                "Hello Babble\nLine 2\nLine 3", invoke(rt, fs, "readText", renamed.toString()));
-
-        Assertions.assertTrue((Boolean) invoke(rt, fs, "remove", renamed.toString()));
-        Assertions.assertFalse((Boolean) invoke(rt, fs, "exists", renamed.toString()));
-    }
-
-    @Test
-    public void testJvmSysAndTimeCapabilities() throws Exception {
-        BabbleScriptEngine engine =
-                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
-        Module sys = (Module) engine.eval("import(\"std/sys\")");
-        Module time = (Module) engine.eval("import(\"std/time\")");
-        ScriptRuntime rt = engine.createRuntime(engine.getContext());
-
-        Object info = invoke(rt, sys, "runtimeInfo");
-        Assertions.assertEquals("jvm", Members.select(info, "target", "target"));
-        Assertions.assertTrue(
-                ((Number) Members.select(info, "cpuCount", "cpuCount")).intValue() >= 1);
-
-        Object env = sys.getMember("env", false);
-        @SuppressWarnings("unchecked")
-        Map<String, String> allEnv = (Map<String, String>) invoke(rt, env, "all");
-        Assertions.assertFalse(allEnv.isEmpty());
-        String firstKey = allEnv.keySet().iterator().next();
-        Assertions.assertEquals(allEnv.get(firstKey), invoke(rt, env, "get", firstKey));
-
-        byte[] rand = (byte[]) invoke(rt, sys, "secureRandomBytes", 16);
-        Assertions.assertEquals(16, rand.length);
-
-        Object clock = time.getMember("clock", false);
-        Object t0 = invoke(rt, clock, "now");
-        long epoch0 = ((Number) invoke(rt, clock, "epochMillis")).longValue();
-        Assertions.assertTrue(epoch0 > 1_600_000_000_000L);
-        Object durCls = time.getMember("Duration", false);
-        Object d5ms = invoke(rt, durCls, "millis", 5L);
-        invoke(rt, clock, "sleep", d5ms);
-        Object t1 = invoke(rt, clock, "now");
-        Object elapsed = invoke(rt, t1, "since", t0);
-        Assertions.assertTrue(((Number) invoke(rt, elapsed, "inNanos")).longValue() >= 0L);
-
-        // BIP083-D6: homeDir, cacheDir, and stopwatch
-        String home = (String) invoke(rt, sys, "homeDir");
-        Assertions.assertNotNull(home);
-        Assertions.assertFalse(home.isEmpty());
-        String cache = (String) invoke(rt, sys, "cacheDir", "babble-test");
-        Assertions.assertNotNull(cache);
-        Assertions.assertTrue(cache.endsWith("babble-test"));
-        Object sw = invoke(rt, time, "stopwatch", clock);
-        Assertions.assertTrue(((Number) invoke(rt, sw, "elapsedMillis")).doubleValue() >= 0.0);
+        try (UnitTestRunner runner = new UnitTestRunner()) {
+            RunSnapshot snap =
+                    runner.run(
+                            cfg,
+                            List.of("junit:std-host"),
+                            Set.of(),
+                            null,
+                            UnitTestRunner.NOOP_LISTENER,
+                            () -> false);
+            Assertions.assertTrue(snap.ok(), () -> TestResultModel.formatTerminal(snap, false));
+            Assertions.assertEquals(3, snap.summary().passed());
+            Assertions.assertEquals(0, snap.summary().parityDivergences());
+        }
     }
 
     @Test
@@ -275,7 +218,7 @@ public class StdHostCapabilitiesTestCase {
     }
 
     @Test
-    public void testWasmJsHostFsSysTimeAndLoopbackHttp(@TempDir Path tempDir) throws Exception {
+    public void testWasmJsLoopbackHttpViaStdTest(@TempDir Path tempDir) throws Exception {
         Assumptions.assumeTrue(hasNode24(), "Node 24+ required for wasm-js host tests");
         HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         http.createContext(
@@ -290,30 +233,24 @@ public class StdHostCapabilitiesTestCase {
         http.start();
         try {
             String url = "http://127.0.0.1:" + http.getAddress().getPort() + "/wasm";
-            Path f = tempDir.resolve("wasm_io.txt");
             String script =
                     """
                     def sys = import("std/sys")
-                    def time = import("std/time")
-                    def io = import("std/io")
                     def net = import("std/net")
-                    def p = sys.args.get(0)
-                    def u = sys.args.get(1)
-                    io.writeText(p, "from-wasm")
-                    def txt = io.readText(p)
-                    def st = io.fs.stat(p)
-                    def resp = net.http.get(u)
-                    def t0 = time.clock.now()
-                    def sw = time.stopwatch()
-                    def rnd = sys.secureRandomBytes(8)
-                    def home = sys.homeDir() otherwise ""
-                    def cache = sys.cacheDir("babble-test") otherwise ""
-                    def rawOk = io.rawStdout.write((array of byte)(0), 0, 0) == 0 and io.rawStderr.write((array of byte)(0), 0, 0) == 0
-                    print(txt, "|", st.size, "|", resp.status, "|", resp.text(), "|", rnd.size(), "|", t0.monotonicNanos >= 0L, "|", sw.elapsedMillis() >= 0.0, "|", home.length() > 0, "|", cache.endsWith("babble-test"), "|", rawOk)
+                    def test = import("std/test")
+                    def host = import("std/test/host")
+                    def u = sys.args.get(0)
+                    def s = test.suite("wasm.http", fn (sb: mut test.SuiteBuilder): void -> (
+                        sb.test("GET loopback returns 201", fn io (t: mut test.Context): void -> (
+                            def resp = net.http.get(u)
+                            t.assertEq(resp.status, 201)
+                            t.assertEq(resp.text(), "wasm-fetch-ok")
+                        ))
+                    ))
+                    host.runMain(freeze(list of test.Suite (s)), list of string ())
                     """;
-            String out = runWasmJs(tempDir, script, f.toString(), url);
-            Assertions.assertEquals(
-                    "from-wasm|9|201|wasm-fetch-ok|8|true|true|true|true|true", out);
+            String out = runWasmJs(tempDir, script, url);
+            Assertions.assertTrue(out.contains("PASS") && out.contains("1 passed"), out);
         } finally {
             http.stop(0);
         }
@@ -344,7 +281,6 @@ public class StdHostCapabilitiesTestCase {
 
     @Test
     public void testFfiTargetSubmodulesAndGating(@TempDir Path tempDir) throws Exception {
-        // 1. std/ffi/jvm on JVM
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         Module ffiJvm = (Module) engine.eval("import(\"std/ffi/jvm\")");
@@ -354,7 +290,6 @@ public class StdHostCapabilitiesTestCase {
         Assertions.assertEquals(
                 "java.lang.String", invoke(rt, ffiJvm, "requireClassName", "java.lang.String"));
 
-        // 2. std/ffi/c on JDK 21: typed surface present, Library.open throws FfiError(UNSUPPORTED)
         Module ffiC = (Module) engine.eval("import(\"std/ffi/c\")");
         Object ptrNull = Members.select(ffiC.getMember("Ptr", false), "NULL", "NULL");
         Assertions.assertEquals(true, invoke(rt, ptrNull, "isNull"));
@@ -366,7 +301,6 @@ public class StdHostCapabilitiesTestCase {
                 thrown.toString().contains("UNSUPPORTED"),
                 "Expected FfiError(UNSUPPORTED) on JDK 21, got: " + thrown);
 
-        // 3. Target gating: std/ffi/js is rejected on JVM, std/ffi/jvm is rejected on wasm-js
         Assertions.assertThrows(Exception.class, () -> engine.eval("import(\"std/ffi/js\")"));
         Path jvmOnWasm = tempDir.resolve("jvm_on_wasm.ba");
         Files.writeString(jvmOnWasm, "def j = import(\"std/ffi/jvm\")\n");
@@ -378,15 +312,23 @@ public class StdHostCapabilitiesTestCase {
                                 jvmOnWasm.toString(),
                                 CompilationTarget.WASM_JS));
 
-        // 4. std/ffi/js on Node 24 wasm-js
         if (hasNode24()) {
             String jsScript =
                     """
                     def js = import("std/ffi/js")
-                    print(js.hasGlobal("Object"), "|", js.typeofGlobal("Object"), "|", js.jsonQuote("hi"))
+                    def test = import("std/test")
+                    def host = import("std/test/host")
+                    def s = test.suite("wasm.ffi.js", fn (sb: mut test.SuiteBuilder): void -> (
+                        sb.test("js globals and jsonQuote", fn io (t: mut test.Context): void -> (
+                            t.assertTrue(js.hasGlobal("Object"))
+                            t.assertEq(js.typeofGlobal("Object"), "function")
+                            t.assertEq(js.jsonQuote("hi"), "\\"hi\\"")
+                        ))
+                    ))
+                    host.runMain(freeze(list of test.Suite (s)), list of string ())
                     """;
             String out = runWasmJs(tempDir, jsScript);
-            Assertions.assertEquals("true|function|\"hi\"", out);
+            Assertions.assertTrue(out.contains("PASS") && out.contains("1 passed"), out);
         }
     }
 }

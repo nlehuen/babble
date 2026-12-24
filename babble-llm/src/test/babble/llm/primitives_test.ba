@@ -1,0 +1,108 @@
+# Pure-Babble unit tests for babble-llm primitives: sampler, tokenizer, kvcache, and nn (BIP033, BIP075, BIP088).
+
+def test = import("std/test")
+def math = import("std/math")
+def sys = import("std/sys")
+def sampler = import("llm/sampler.ba")
+def tokenizer = import("llm/tokenizer.ba")
+def kvcache = import("llm/kvcache.ba")
+def nn = import("llm/nn.ba")
+
+export def suite = test.suite("llm.primitives", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("sampler greedy argmax and top-k/top-p determinism", fn (t: mut test.Context): void -> (
+        def logits = (tensor of (float, 4)).of(0.1f, 3.5f, -0.5f, 1.2f)
+        def rng1 = sys.Lcg32(42)
+        def rng2 = sys.Lcg32(42)
+        t.assertEq(sampler.sampleToken(logits, 0.0f, 0, 1.0f, rng1), 1, "temperature=0 selects argmax")
+        t.assertEq(sampler.sampleToken(logits, 1.0f, 1, 1.0f, rng1), 1, "topK=1 selects argmax")
+
+        def tokA = sampler.sampleToken(logits, 0.8f, 2, 0.9f, rng1)
+        def tokB = sampler.sampleToken(logits, 0.8f, 2, 0.9f, rng2)
+        t.assertEq(tokA, tokB, "same seed produces identical top-k sample")
+        t.assertTrue(tokA == 1 or tokA == 3, "topK=2 restricts sample to top 2 indices")
+
+        def fullA = sampler.sampleToken(logits, 1.0f, 0, 0.95f, rng1)
+        def fullB = sampler.sampleToken(logits, 1.0f, 0, 0.95f, rng2)
+        t.assertEq(fullA, fullB, "full-vocab top-p is deterministic")
+        t.assertTrue(fullA >= 0 and fullA < 4, "sampled token within vocab bounds")
+    ))
+
+    s.test("Llama-3 pre-tokenizer splits contractions, words, digits, and punctuation", fn (t: mut test.Context): void -> (
+        def pieces = tokenizer.pretokenizeLlama3("Hello, I'm 12345!")
+        t.assertEq(pieces.size(), 8)
+        t.assertEq(pieces.get(0), "Hello")
+        t.assertEq(pieces.get(1), ",")
+        t.assertEq(pieces.get(2), " I")
+        t.assertEq(pieces.get(3), "'m")
+        t.assertEq(pieces.get(4), " ")
+        t.assertEq(pieces.get(5), "123")
+        t.assertEq(pieces.get(6), "45")
+        t.assertEq(pieces.get(7), "!")
+    ))
+
+    s.test("nn rmsNorm, rmsNormLlama, softmax1D, and sgdUpdate", fn (t: mut test.Context): void -> (
+        def x = (tensor of (float, 4)).of(1.0f, 2.0f, 3.0f, 4.0f)
+        def zeroW = (tensor of (float, 4)).zeros()
+        def oneW = (tensor of (float, 4)).ones()
+        def gemma = nn.rmsNorm(x, zeroW, 1.0e-6f)
+        def llama = nn.rmsNormLlama(x, oneW, 1.0e-6f)
+        for i in 0..<4 do (
+            t.assertNear(double(gemma.get(i)), double(llama.get(i)), 0.0001)
+        )
+
+        def sm = nn.softmax1D((tensor of (float, 3)).of(1.0f, 2.0f, 3.0f))
+        t.assertNear(double(sm.sum().item()), 1.0, 0.0001, "softmax sums to 1")
+        t.assertTrue(sm.get(2) > sm.get(1) and sm.get(1) > sm.get(0), "softmax preserves order")
+
+        def w = (tensor of (float, 3)).of(10.0f, 20.0f, 30.0f)
+        def g = (tensor of (float, 3)).of(2.0f, 4.0f, 6.0f)
+        def updated = nn.sgdUpdate(w, g, 0.5f)
+        t.assertNear(double(updated.get(0)), 9.0, 0.0001)
+        t.assertNear(double(updated.get(1)), 18.0, 0.0001)
+        t.assertNear(double(updated.get(2)), 27.0, 0.0001)
+    ))
+
+    s.test("nn RoPE preserves vector norms and GQA decode step matches attention", fn (t: mut test.Context): void -> (
+        def x = (tensor of (float, 2, 4)).of(1.0f, 2.0f, 3.0f, 4.0f, -1.0f, 0.5f, 2.0f, -0.5f)
+        def rot0 = nn.applyRoPE(x, 0, 10000.0)
+        def rot5 = nn.applyRoPE(x, 5, 10000.0)
+        for h in 0..<2 do (
+            var normBefore = 0.0
+            var normAfter = 0.0
+            for d in 0..<4 do (
+                t.assertNear(double(rot0.get(h, d)), double(x.get(h, d)), 0.0001, "pos=0 is identity")
+                normBefore = normBefore + double(x.get(h, d)) * double(x.get(h, d))
+                normAfter = normAfter + double(rot5.get(h, d)) * double(rot5.get(h, d))
+            )
+            t.assertNear(math.sqrt(normAfter), math.sqrt(normBefore), 0.0001, "RoPE preserves L2 norm")
+        )
+
+        # Static H == Hkv * G (4 == 2 * 2) GQA decode over 2 cached positions
+        def q = (tensor of (float, 4, 2)).ones()
+        def k0 = (tensor of (float, 1, 2, 2)).of(1.0f, 0.0f, 0.0f, 1.0f)
+        def v0 = (tensor of (float, 1, 2, 2)).of(2.0f, 4.0f, 6.0f, 8.0f)
+        def kCache = nn.kvCacheUpdate((tensor of (float, 4, 2, 2)).zeros(), k0, 0)
+        def vCache = nn.kvCacheUpdate((tensor of (float, 4, 2, 2)).zeros(), v0, 0)
+        def out = nn.gqaDecodeStep of (4, 2, 2, 2, 4) (q, kCache, vCache, 0, 0)
+        t.assertNear(double(out.get(0, 0)), 2.0, 0.0001)
+        t.assertNear(double(out.get(1, 1)), 4.0, 0.0001)
+        t.assertNear(double(out.get(2, 0)), 6.0, 0.0001)
+        t.assertNear(double(out.get(3, 1)), 8.0, 0.0001)
+    ))
+
+    s.test("LayerKvCache page commit and reset", fn (t: mut test.Context): void -> (
+        def caches = kvcache.allocateKvCaches(2, 2, 4)
+        t.assertEq(caches.size(), 2)
+        def c = caches.at(0)
+        c.kTails.at(0).set(0, 1.25f)
+        c.vTails.at(1).set(3, -2.5f)
+        c.commitFullPage()
+        c.count = kvcache.KV_PAGE_SIZE
+        t.assertEq(c.kPages.at(0).size(), 1)
+        t.assertNear(double(c.kPages.at(0).get(0).get(0)), 1.25, 0.0001)
+        t.assertNear(double(c.vPages.at(1).get(0).get(3)), -2.5, 0.0001)
+        c.reset()
+        t.assertEq(c.count, 0)
+        t.assertEq(c.kPages.at(0).size(), 0)
+    ))
+))

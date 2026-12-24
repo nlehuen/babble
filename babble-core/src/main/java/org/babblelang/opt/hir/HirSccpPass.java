@@ -349,7 +349,10 @@ public final class HirSccpPass implements HirPass {
         private Eval evalVarRead(HirExpr.VarRead v, Flow flow, boolean rewriting) {
             if (v.meta().checkedType() == null && HirSccpBounds.isTrackable(v.var())) {
                 Lat lat = flow.env.get(v.var().id());
-                if (lat != null && lat.isConst() && lat.kind() == v.var().primitiveKind()) {
+                if (lat != null
+                        && lat.isConst()
+                        && lat.kind() == v.var().primitiveKind()
+                        && lat.kind() == v.meta().kind()) {
                     HirExpr.Const folded =
                             HirConstFolder.applyWidening(lat.value(), lat.kind(), v.meta());
                     if (folded != null) {

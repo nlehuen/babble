@@ -1,0 +1,45 @@
+# Layer 1: Pure Portable Unit Test Framework (BIP088-D1, D2, D3, D4).
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+def gen = import("./internal/test_gen.ba")
+def ta = import("./internal/test_assert.ba")
+def runner = import("./internal/test_runner.ba")
+
+export def FailureKind = ta.FailureKind
+export def PropertyFailureInfo = ta.PropertyFailureInfo
+export def Failure = ta.Failure
+export def Context = ta.Context
+export def SubtestHook = ta.SubtestHook
+export def diffStrings = ta.diffStrings
+export def diffBytes = ta.diffBytes
+
+export def TestRng = gen.TestRng
+export def ChoiceTape = gen.ChoiceTape
+export def Gen = gen.Gen
+export def genInt = gen.genInt
+export def genLong = gen.genLong
+export def genBool = gen.genBool
+export def genDouble = gen.genDouble
+export def genChar = gen.genChar
+export def genBytes = gen.genBytes
+export def genAsciiString = gen.genAsciiString
+export def genListOf = gen.genListOf
+export def genOneOf = gen.genOneOf
+export def genConstant = gen.genConstant
+
+export def TestStatus = runner.TestStatus
+export def TestResult = runner.TestResult
+export def SuiteReport = runner.SuiteReport
+export def RunSummary = runner.RunSummary
+export def RunReport = runner.RunReport
+export def RunOptions = runner.RunOptions
+export def RunnerHooks = runner.RunnerHooks
+export def ParallelSuite = runner.ParallelSuite
+export def SuiteBuilder = runner.SuiteBuilder
+export def Suite = runner.Suite
+export def TestCaseEntry = runner.TestCaseEntry
+export def suite = runner.suite
+export def run = runner.run
+export def runAll = runner.runAll
+export def formatReport = runner.formatReport
+export def reportToJson = runner.reportToJson

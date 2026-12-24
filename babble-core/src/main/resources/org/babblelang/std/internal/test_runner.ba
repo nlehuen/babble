@@ -1,0 +1,936 @@
+# Internal Layer 1: Pure portable Suite DSL, hooks, runner, text & JSON reporters (BIP088-D1, D2, D4, D5).
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+def text = import("std/text")
+def gen = import("./test_gen.ba")
+def ta = import("./test_assert.ba")
+
+export def TestStatus = enum (
+    def PASSED
+    def FAILED
+    def SKIPPED
+    def ERRORED
+)
+
+export def TestResult = record (
+    id: string,
+    name: string,
+    suitePath: list of string,
+    tags: list of string,
+    status: TestStatus,
+    durationNanos: long,
+    assertionsPassed: int,
+    assertionsFailed: int,
+    failures: list of ta.Failure,
+    logs: list of string,
+    skipReason: string,
+    errorMessage: string
+)
+
+export def SuiteReport = record (
+    name: string,
+    status: TestStatus,
+    durationNanos: long,
+    tests: list of TestResult
+)
+
+export def RunSummary = record (
+    suites: int,
+    tests: int,
+    passed: int,
+    failed: int,
+    skipped: int,
+    errored: int,
+    assertionsPassed: int,
+    assertionsFailed: int,
+    durationNanos: long
+)
+
+export def RunReport = record (
+    ok: bool,
+    summary: RunSummary,
+    suites: list of SuiteReport
+)
+
+export def RunOptions = record (
+    filter: string = "",
+    tag: string = "",
+    excludeTag: string = "",
+    listOnly: bool = false,
+    verbose: bool = false,
+    seed: long = 0L,
+    updateSnapshots: bool = false,
+    snapshotBaseDir: string = "",
+    testFileStem: string = ""
+)
+
+export def RunnerHooks = interface (
+    def nowNanos: fn io (): long
+    def onTestStart: fn mut io (id: string, name: string): void
+    def onTestEnd: fn mut io (res: TestResult): void
+)
+
+def HookFn = type fn io (t: mut ta.Context): void
+
+export def TestCaseEntry = record (
+    name: string,
+    tags: list of string,
+    skipReason: string?,
+    isParallel: bool,
+    body: HookFn
+)
+
+# Immutable compiled test suite value (const-safe across exports, lists, and parallel workers).
+export def Suite = class (
+    def name: string,
+    private def entries: list of TestCaseEntry,
+    private def children: list of Suite,
+    private def beforeAllHooks: list of HookFn,
+    private def afterAllHooks: list of HookFn,
+    private def beforeEachHooks: list of HookFn,
+    private def afterEachHooks: list of HookFn,
+    private def suiteTags: list of string
+) (
+    def entryCount = fn (): int -> (this.entries.size())
+    def entryAt = fn (i: int): shared TestCaseEntry -> (this.entries.get(i))
+    def childCount = fn (): int -> (this.children.size())
+    def childAt = fn (i: int): shared Suite -> (this.children.get(i))
+    def beforeAllCount = fn (): int -> (this.beforeAllHooks.size())
+    def beforeAllAt = fn (i: int): shared HookFn -> (this.beforeAllHooks.get(i))
+    def afterAllCount = fn (): int -> (this.afterAllHooks.size())
+    def afterAllAt = fn (i: int): shared HookFn -> (this.afterAllHooks.get(i))
+    def beforeEachCount = fn (): int -> (this.beforeEachHooks.size())
+    def beforeEachAt = fn (i: int): shared HookFn -> (this.beforeEachHooks.get(i))
+    def afterEachCount = fn (): int -> (this.afterEachHooks.size())
+    def afterEachAt = fn (i: int): shared HookFn -> (this.afterEachHooks.get(i))
+    def tagCount = fn (): int -> (this.suiteTags.size())
+    def tagAt = fn (i: int): string -> (this.suiteTags.get(i))
+)
+
+# Opt-in BIP043 threadsafe parallel test group builder (BIP088-D5).
+export def ParallelSuite = class () (
+    private def pending: mut list of TestCaseEntry = list()
+
+    def test = fn mut (name: string, body: shared fn threadsafe (t: mut ta.Context): void): void -> (
+        this.pending.add(TestCaseEntry(name, list(), null, true, fn io (t: mut ta.Context): void -> (body(t))))
+    )
+
+    def build = fn (groupName: string): Suite -> (
+        def out = list of TestCaseEntry ()
+        var i = 0
+        while i < this.pending.size() do (
+            out.add(this.pending.get(i))
+            i += 1
+        )
+        Suite(groupName, freeze(out), list(), list(), list(), list(), list(), list())
+    )
+)
+
+# Hierarchical suite builder (BIP088-D2): describe, test, parallel, each, property, hooks, tags, skip.
+export def SuiteBuilder = class (
+    def name: string
+) (
+    private def entries: mut list of TestCaseEntry = list()
+    private def children: mut list of Suite = list()
+    private def beforeAllHooks: mut list of HookFn = list()
+    private def afterAllHooks: mut list of HookFn = list()
+    private def beforeEachHooks: mut list of HookFn = list()
+    private def afterEachHooks: mut list of HookFn = list()
+    private def suiteTags: mut list of string = list()
+
+    def tag = fn mut (tags: string...): void -> (
+        for tg in tags do (
+            this.suiteTags.add(tg)
+        )
+    )
+
+    def beforeAll = fn mut (hook: shared HookFn): void -> (
+        this.beforeAllHooks.add(hook)
+    )
+
+    def afterAll = fn mut (hook: shared HookFn): void -> (
+        this.afterAllHooks.add(hook)
+    )
+
+    def beforeEach = fn mut (hook: shared HookFn): void -> (
+        this.beforeEachHooks.add(hook)
+    )
+
+    def afterEach = fn mut (hook: shared HookFn): void -> (
+        this.afterEachHooks.add(hook)
+    )
+
+    def test = fn mut (name: string, body: shared HookFn): void -> (
+        this.entries.add(TestCaseEntry(name, list(), null, false, body))
+    )
+
+    def skip = fn mut (reason: string, name: string, body: shared HookFn): void -> (
+        this.entries.add(TestCaseEntry(name, list(), reason, false, body))
+    )
+
+    def describe = fn mut (childName: string, buildFn: fn (s: mut SuiteBuilder): void): void -> (
+        def child = SuiteBuilder(childName)
+        buildFn(child)
+        this.children.add(child.build())
+    )
+
+    def parallel = fn mut (groupName: string, buildFn: fn (p: mut ParallelSuite): void): void -> (
+        def p = ParallelSuite()
+        buildFn(p)
+        this.children.add(p.build(groupName))
+    )
+
+    def each of R = fn mut (
+        baseName: string,
+        rows: shared Iterable of R,
+        body: shared fn io (t: mut ta.Context, row: R): void
+    ): void -> (
+        var idx = 0
+        for row in rows do (
+            def capturedRow = row
+            def caseName = baseName + "[#" + idx + "]"
+            this.entries.add(
+                TestCaseEntry(
+                    caseName,
+                    list(),
+                    null,
+                    false,
+                    fn io (t: mut ta.Context): void -> (body(t, capturedRow))
+                )
+            )
+            idx += 1
+        )
+    )
+
+    def property of A = fn mut (
+        name: string,
+        generator: shared gen.Gen of A,
+        body: shared fn io (t: mut ta.Context, value: A): void,
+        trials: int = 100,
+        seed: long = 0L,
+        maxShrinks: int = 200
+    ): void -> (
+        def capturedGen = generator
+        def capturedBody = body
+        def capturedTrials = trials
+        def capturedSeed = seed
+        def capturedMaxShrinks = maxShrinks
+        this.entries.add(
+            TestCaseEntry(
+                name,
+                list("property"),
+                null,
+                false,
+                fn io (t: mut ta.Context): void -> (
+                    def baseRng: mut shared gen.TestRng = t.rng(capturedSeed)
+                    def activeSeed = t.usedSeed()
+                    var trial = 0
+                    while trial < capturedTrials do (
+                        def tape = gen.ChoiceTape(baseRng, list(), false)
+                        var drewOk = true
+                        var sampleVal: A? = null
+                        try (
+                            sampleVal = capturedGen.draw(tape)
+                        ) catch _: gen.TapeRejected (
+                            drewOk = false
+                        )
+                        if drewOk and sampleVal != null then (
+                            def sample = sampleVal
+                            def subCtx = ta.Context(
+                                t.name() + "[trial=" + trial + "]",
+                                activeSeed,
+                                null,
+                                t.isUpdateSnapshots(),
+                                t.snapshotDir(),
+                                t.fileStem()
+                            )
+                            var failedTrial = false
+                            var errDetail = ""
+                            try (
+                                capturedBody(subCtx, sample)
+                            ) catch _: ta.TestAbort (
+                                failedTrial = true
+                            ) catch _: ta.TestSkip (
+                                # Skipped trial
+                            ) catch e: exception (
+                                failedTrial = true
+                                errDetail = string(e)
+                            ) finally (
+                                subCtx.runCleanups()
+                            )
+                            if subCtx.failed() then (failedTrial = true)
+                            if failedTrial then (
+                                def shrunk = gen.shrinkTape(
+                                    capturedGen,
+                                    sample,
+                                    freeze(tape.snapshot()),
+                                    fn io (cand: A): bool -> (
+                                        def probeCtx = ta.Context(t.name() + "[shrink]", activeSeed)
+                                        var pFail = false
+                                        try (
+                                            capturedBody(probeCtx, cand)
+                                        ) catch _: ta.TestAbort (
+                                            pFail = true
+                                        ) catch _: ta.TestSkip (
+                                            pFail = false
+                                        ) catch _: exception (
+                                            pFail = true
+                                        ) finally (
+                                            probeCtx.runCleanups()
+                                        )
+                                        pFail or probeCtx.failed()
+                                    ),
+                                    capturedMaxShrinks
+                                )
+                                def propInfo = ta.PropertyFailureInfo(
+                                    activeSeed,
+                                    trial,
+                                    shrunk.steps,
+                                    shrunk.shrunkInput
+                                )
+                                def firstFail = if subCtx.getFailures().size() > 0 then (
+                                    subCtx.getFailures().get(0).message
+                                ) else if errDetail.length() > 0 then (
+                                    errDetail
+                                ) else (
+                                    "property falsified"
+                                )
+                                def msg = firstFail + " (seed=" + activeSeed + ", trial=" + trial + ", shrinks=" + shrunk.steps + ")"
+                                t.recordFailure(
+                                    ta.FailureKind.PROPERTY_FAILED,
+                                    msg,
+                                    "property holds",
+                                    shrunk.shrunkInput,
+                                    "",
+                                    null,
+                                    propInfo
+                                )
+                                t.abort(msg)
+                            ) else (
+                                t.recordPass()
+                            )
+                        )
+                        trial += 1
+                    )
+                )
+            )
+        )
+    )
+
+    def build = fn (): Suite -> (
+        def es = list of TestCaseEntry ()
+        var i = 0
+        while i < this.entries.size() do (
+            es.add(this.entries.get(i))
+            i += 1
+        )
+        def cs = list of Suite ()
+        i = 0
+        while i < this.children.size() do (
+            cs.add(this.children.get(i))
+            i += 1
+        )
+        def ba = list of HookFn ()
+        i = 0
+        while i < this.beforeAllHooks.size() do (
+            ba.add(this.beforeAllHooks.get(i))
+            i += 1
+        )
+        def aa = list of HookFn ()
+        i = 0
+        while i < this.afterAllHooks.size() do (
+            aa.add(this.afterAllHooks.get(i))
+            i += 1
+        )
+        def be = list of HookFn ()
+        i = 0
+        while i < this.beforeEachHooks.size() do (
+            be.add(this.beforeEachHooks.get(i))
+            i += 1
+        )
+        def ae = list of HookFn ()
+        i = 0
+        while i < this.afterEachHooks.size() do (
+            ae.add(this.afterEachHooks.get(i))
+            i += 1
+        )
+        def ts = list of string ()
+        i = 0
+        while i < this.suiteTags.size() do (
+            ts.add(this.suiteTags.get(i))
+            i += 1
+        )
+        Suite(this.name, freeze(es), freeze(cs), freeze(ba), freeze(aa), freeze(be), freeze(ae), freeze(ts))
+    )
+)
+
+export def suite = fn (name: string, buildFn: fn (s: mut SuiteBuilder): void): Suite -> (
+    def sb = SuiteBuilder(name)
+    buildFn(sb)
+    sb.build()
+)
+
+def joinPath = fn (parts: list of string): string -> (
+    def sb = text.StringBuilder()
+    var i = 0
+    while i < parts.size() do (
+        if i > 0 then (sb.append("::"))
+        sb.append(parts.get(i))
+        i += 1
+    )
+    sb.toString()
+)
+
+def containsTag = fn (tags: list of string, target: string): bool -> (
+    var i = 0
+    while i < tags.size() do (
+        if tags.get(i) == target then (return true)
+        i += 1
+    )
+    false
+)
+
+def matchesOptions = fn (fullId: string, tags: list of string, opts: RunOptions): bool -> (
+    if opts.filter.length() > 0 and fullId.indexOf(opts.filter) < 0 then (return false)
+    if opts.tag.length() > 0 and not containsTag(tags, opts.tag) then (return false)
+    if opts.excludeTag.length() > 0 and containsTag(tags, opts.excludeTag) then (return false)
+    true
+)
+
+def appendStrings = fn (a: list of string, b: list of string): mut unique list of string -> (
+    def out = list of string ()
+    var i = 0
+    while i < a.size() do (
+        out.add(a.get(i))
+        i += 1
+    )
+    var j = 0
+    while j < b.size() do (
+        out.add(b.get(j))
+        j += 1
+    )
+    out
+)
+
+def appendSuiteTags = fn (parent: list of string, s: Suite): mut unique list of string -> (
+    def out = list of string ()
+    var i = 0
+    while i < parent.size() do (
+        out.add(parent.get(i))
+        i += 1
+    )
+    var j = 0
+    while j < s.tagCount() do (
+        out.add(s.tagAt(j))
+        j += 1
+    )
+    out
+)
+
+def appendBeforeEach = fn (parent: shared list of HookFn, s: shared Suite): shared list of HookFn -> (
+    def out = list of HookFn ()
+    var i = 0
+    while i < parent.size() do (
+        out.add(parent.get(i))
+        i += 1
+    )
+    var j = 0
+    while j < s.beforeEachCount() do (
+        out.add(s.beforeEachAt(j))
+        j += 1
+    )
+    freeze(out)
+)
+
+def appendAfterEach = fn (parent: shared list of HookFn, s: shared Suite): shared list of HookFn -> (
+    def out = list of HookFn ()
+    var i = 0
+    while i < parent.size() do (
+        out.add(parent.get(i))
+        i += 1
+    )
+    var j = 0
+    while j < s.afterEachCount() do (
+        out.add(s.afterEachAt(j))
+        j += 1
+    )
+    freeze(out)
+)
+
+def runSingleCase = fn io (
+    tc: TestCaseEntry,
+    suitePath: shared list of string,
+    allTags: shared list of string,
+    beforeEach: list of HookFn,
+    afterEach: list of HookFn,
+    opts: RunOptions,
+    hooks: mut shared RunnerHooks?
+): TestResult -> (
+    def fullId = joinPath(suitePath) + "::" + tc.name
+    if opts.listOnly then (
+        return TestResult(fullId, tc.name, suitePath, allTags, TestStatus.PASSED, 0L, 0, 0, list(), list(), "", "")
+    )
+    if tc.skipReason != null then (
+        def res = TestResult(fullId, tc.name, suitePath, allTags, TestStatus.SKIPPED, 0L, 0, 0, list(), list(), tc.skipReason, "")
+        if hooks != null then (hooks.onTestEnd(res))
+        return res
+    )
+    if hooks != null then (hooks.onTestStart(fullId, tc.name))
+    def t0 = if hooks != null then (hooks.nowNanos()) else (0L)
+    def ctx = ta.Context(
+        fullId,
+        opts.seed,
+        null,
+        opts.updateSnapshots,
+        opts.snapshotBaseDir,
+        opts.testFileStem
+    )
+    var uncaughtMsg = ""
+    var aborted = false
+    var skipped = false
+    try (
+        var bi = 0
+        while bi < beforeEach.size() do (
+            def bh = beforeEach.get(bi)
+            bh(ctx)
+            bi += 1
+        )
+        def bodyFn = tc.body
+        bodyFn(ctx)
+    ) catch _: ta.TestAbort (
+        aborted = true
+    ) catch _: ta.TestSkip (
+        skipped = true
+    ) catch e: exception (
+        uncaughtMsg = string(e)
+        ctx.recordFailure(ta.FailureKind.ERROR, uncaughtMsg, "", uncaughtMsg, "")
+    ) finally (
+        var ai = afterEach.size() - 1
+        while ai >= 0 do (
+            def ah = afterEach.get(ai)
+            try (
+                ah(ctx)
+            ) catch e: exception (
+                def m = "afterEach failed: " + string(e)
+                if uncaughtMsg.length() == 0 then (uncaughtMsg = m)
+                ctx.recordFailure(ta.FailureKind.ERROR, m, "", string(e), "")
+            )
+            ai -= 1
+        )
+        ctx.runCleanups()
+    )
+    def t1 = if hooks != null then (hooks.nowNanos()) else (0L)
+    def elapsed = if t1 >= t0 then (t1 - t0) else (0L)
+    def status = if ctx.failed() or aborted then (
+        if uncaughtMsg.length() > 0 then (TestStatus.ERRORED) else (TestStatus.FAILED)
+    ) else if skipped or ctx.isSkipped() then (
+        TestStatus.SKIPPED
+    ) else (
+        TestStatus.PASSED
+    )
+    def res = TestResult(
+        fullId,
+        tc.name,
+        suitePath,
+        allTags,
+        status,
+        elapsed,
+        ctx.assertionsPassed(),
+        ctx.assertionsFailed(),
+        freeze(ctx.getFailures()),
+        freeze(ctx.getLogs()),
+        ctx.skipReason(),
+        uncaughtMsg
+    )
+    if hooks != null then (hooks.onTestEnd(res))
+    res
+)
+
+def collectSuiteResults = fn io (
+    s: shared Suite,
+    parentPath: list of string,
+    parentTags: list of string,
+    parentBeforeEach: shared list of HookFn,
+    parentAfterEach: shared list of HookFn,
+    opts: RunOptions,
+    hooks: mut shared RunnerHooks?,
+    outTests: mut shared list of TestResult
+): void -> (
+    def path = freeze(appendStrings(parentPath, list(s.name)))
+    def tags = freeze(appendSuiteTags(parentTags, s))
+    def beforeEach = appendBeforeEach(parentBeforeEach, s)
+    def afterEach = appendAfterEach(parentAfterEach, s)
+
+    def suiteCtx = ta.Context(joinPath(path) + "::beforeAll", opts.seed)
+    var beforeAllFailed = false
+    var beforeAllErr = ""
+    if not opts.listOnly and s.beforeAllCount() > 0 then (
+        try (
+            var i = 0
+            while i < s.beforeAllCount() do (
+                def h = s.beforeAllAt(i)
+                h(suiteCtx)
+                i += 1
+            )
+        ) catch _: ta.TestAbort (
+            beforeAllFailed = true
+        ) catch e: exception (
+            beforeAllFailed = true
+            beforeAllErr = string(e)
+            suiteCtx.recordFailure(ta.FailureKind.ERROR, "beforeAll failed: " + beforeAllErr, "", beforeAllErr, "")
+        )
+    )
+
+    try (
+        var ei = 0
+        while ei < s.entryCount() do (
+            def tc = s.entryAt(ei)
+            def entryTags = freeze(appendStrings(tags, tc.tags))
+            def fullId = joinPath(path) + "::" + tc.name
+            if matchesOptions(fullId, entryTags, opts) then (
+                if beforeAllFailed or suiteCtx.failed() then (
+                    def failRes = TestResult(
+                        fullId,
+                        tc.name,
+                        path,
+                        entryTags,
+                        TestStatus.ERRORED,
+                        0L,
+                        0,
+                        suiteCtx.assertionsFailed(),
+                        freeze(suiteCtx.getFailures()),
+                        freeze(suiteCtx.getLogs()),
+                        "",
+                        if beforeAllErr.length() > 0 then ("beforeAll failed: " + beforeAllErr) else ("beforeAll failed")
+                    )
+                    outTests.add(failRes)
+                    if hooks != null then (hooks.onTestEnd(failRes))
+                ) else (
+                    outTests.add(runSingleCase(tc, path, entryTags, beforeEach, afterEach, opts, hooks))
+                )
+            )
+            ei += 1
+        )
+
+        var ci = 0
+        while ci < s.childCount() do (
+            collectSuiteResults(s.childAt(ci), path, tags, beforeEach, afterEach, opts, hooks, outTests)
+            ci += 1
+        )
+    ) finally (
+        if not opts.listOnly and s.afterAllCount() > 0 then (
+            var ai = s.afterAllCount() - 1
+            while ai >= 0 do (
+                def ah = s.afterAllAt(ai)
+                def aCtx = ta.Context(joinPath(path) + "::afterAll", opts.seed)
+                try (
+                    ah(aCtx)
+                ) catch _: exception (
+                    # Best-effort teardown; individual test failures already recorded.
+                )
+                ai -= 1
+            )
+        )
+        suiteCtx.runCleanups()
+    )
+)
+
+export def runAll = fn io (
+    suites: shared list of Suite,
+    opts: RunOptions = RunOptions(),
+    hooks: mut shared RunnerHooks? = null
+): RunReport -> (
+    def startNs = if hooks != null then (hooks.nowNanos()) else (0L)
+    def suiteReports = list of SuiteReport ()
+    var totalTests = 0
+    var totalPassed = 0
+    var totalFailed = 0
+    var totalSkipped = 0
+    var totalErrored = 0
+    var totalAssertPassed = 0
+    var totalAssertFailed = 0
+
+    var si = 0
+    while si < suites.size() do (
+        def s = suites.get(si)
+        def sStart = if hooks != null then (hooks.nowNanos()) else (0L)
+        def tests: mut shared list of TestResult = list()
+        collectSuiteResults(s, list(), list(), list(), list(), opts, hooks, tests)
+        def sEnd = if hooks != null then (hooks.nowNanos()) else (0L)
+        var sFailed = false
+        var sErrored = false
+        var sPassed = 0
+        var sSkipped = 0
+        var ti = 0
+        while ti < tests.size() do (
+            def r = tests.get(ti)
+            totalTests += 1
+            totalAssertPassed += r.assertionsPassed
+            totalAssertFailed += r.assertionsFailed
+            match r.status
+                case TestStatus.PASSED then (
+                    totalPassed += 1
+                    sPassed += 1
+                )
+                case TestStatus.FAILED then (
+                    totalFailed += 1
+                    sFailed = true
+                )
+                case TestStatus.SKIPPED then (
+                    totalSkipped += 1
+                    sSkipped += 1
+                )
+                case TestStatus.ERRORED then (
+                    totalErrored += 1
+                    sErrored = true
+                )
+            ti += 1
+        )
+        def sStatus = if sErrored then (
+            TestStatus.ERRORED
+        ) else if sFailed then (
+            TestStatus.FAILED
+        ) else if sPassed == 0 and sSkipped > 0 then (
+            TestStatus.SKIPPED
+        ) else (
+            TestStatus.PASSED
+        )
+        def frozenTests = list of TestResult ()
+        var fi2 = 0
+        while fi2 < tests.size() do (
+            frozenTests.add(tests.get(fi2))
+            fi2 += 1
+        )
+        suiteReports.add(SuiteReport(s.name, sStatus, if sEnd >= sStart then (sEnd - sStart) else (0L), freeze(frozenTests)))
+        si += 1
+    )
+
+    def endNs = if hooks != null then (hooks.nowNanos()) else (0L)
+    def totalDur = if endNs >= startNs then (endNs - startNs) else (0L)
+    def summary = RunSummary(
+        suiteReports.size(),
+        totalTests,
+        totalPassed,
+        totalFailed,
+        totalSkipped,
+        totalErrored,
+        totalAssertPassed,
+        totalAssertFailed,
+        totalDur
+    )
+    RunReport(totalFailed == 0 and totalErrored == 0, summary, freeze(suiteReports))
+)
+
+export def run = fn io (
+    s: shared Suite,
+    opts: RunOptions = RunOptions(),
+    hooks: mut shared RunnerHooks? = null
+): RunReport -> (
+    runAll(list(s), opts, hooks)
+)
+
+# --- Pure Layer-1 Human-Readable Formatter ---
+
+export def formatReport = fn (report: RunReport, verbose: bool = false): string -> (
+    def sb = text.StringBuilder()
+    var si = 0
+    while si < report.suites.size() do (
+        def sr = report.suites.get(si)
+        var ti = 0
+        while ti < sr.tests.size() do (
+            def r = sr.tests.get(ti)
+            if r.status == TestStatus.FAILED or r.status == TestStatus.ERRORED then (
+                sb.append("  FAIL ")
+                sb.append(r.id)
+                if r.failures.size() > 0 then (
+                    sb.append(": ")
+                    sb.append(r.failures.get(0).message)
+                ) else if r.errorMessage.length() > 0 then (
+                    sb.append(": ")
+                    sb.append(r.errorMessage)
+                )
+                sb.append("\n")
+                var fi = 0
+                while fi < r.failures.size() do (
+                    def f = r.failures.get(fi)
+                    if f.diff.length() > 0 then (
+                        sb.append("    ")
+                        sb.append(f.diff)
+                        sb.append("\n")
+                    )
+                    fi += 1
+                )
+            ) else if verbose then (
+                def tagStr = if r.status == TestStatus.SKIPPED then ("SKIP") else ("PASS")
+                sb.append("  ")
+                sb.append(tagStr)
+                sb.append(" ")
+                sb.append(r.id)
+                sb.append("\n")
+            )
+            ti += 1
+        )
+        si += 1
+    )
+    def sm = report.summary
+    sb.append(if report.ok then ("PASS") else ("FAIL"))
+    sb.append(": ")
+    sb.appendInt(sm.passed)
+    sb.append(" passed, ")
+    sb.appendInt(sm.failed + sm.errored)
+    sb.append(" failed, ")
+    sb.appendInt(sm.skipped)
+    sb.append(" skipped (")
+    sb.appendInt(sm.suites)
+    sb.append(" suites, ")
+    sb.appendInt(sm.assertionsPassed)
+    sb.append(" assertions)")
+    sb.toString()
+)
+
+# --- Pure Layer-1 RFC 8259 JSON Serializer ---
+
+def appendJsonStr = fn (sb: mut text.StringBuilder, s: string): void -> (
+    sb.append("\"")
+    var i = 0
+    while i < s.length() do (
+        def c = s.charAt(i)
+        if c == '"' then (sb.append("\\\"")) else if c == '\\' then (sb.append("\\\\")) else if c == '\n' then (sb.append("\\n")) else if c == '\r' then (sb.append("\\r")) else if c == '\t' then (sb.append("\\t")) else if int(c) < 32 then (
+            sb.append("\\u")
+            sb.append(text.formatHex(int(c), width: 4, upper: false))
+        ) else (
+            sb.appendChar(c)
+        )
+        i += 1
+    )
+    sb.append("\"")
+)
+
+def appendFailureJson = fn (sb: mut text.StringBuilder, f: ta.Failure): void -> (
+    sb.append("{\"kind\":")
+    appendJsonStr(sb, f.kind.name)
+    sb.append(",\"message\":")
+    appendJsonStr(sb, f.message)
+    sb.append(",\"expected\":")
+    appendJsonStr(sb, f.expected)
+    sb.append(",\"actual\":")
+    appendJsonStr(sb, f.actual)
+    sb.append(",\"diff\":")
+    appendJsonStr(sb, f.diff)
+    sb.append(",\"snapshotPath\":")
+    if f.snapshotPath == null then (sb.append("null")) else (appendJsonStr(sb, f.snapshotPath))
+    sb.append(",\"property\":")
+    if f.property == null then (
+        sb.append("null")
+    ) else (
+        def p = f.property
+        sb.append("{\"seed\":")
+        sb.appendLong(p.seed)
+        sb.append(",\"trial\":")
+        sb.appendInt(p.trial)
+        sb.append(",\"shrinkSteps\":")
+        sb.appendInt(p.shrinkSteps)
+        sb.append(",\"shrunkInput\":")
+        appendJsonStr(sb, p.shrunkInput)
+        sb.append("}")
+    )
+    sb.append("}")
+)
+
+def appendTestJson = fn (sb: mut text.StringBuilder, r: TestResult): void -> (
+    sb.append("{\"id\":")
+    appendJsonStr(sb, r.id)
+    sb.append(",\"name\":")
+    appendJsonStr(sb, r.name)
+    sb.append(",\"suitePath\":[")
+    var pi = 0
+    while pi < r.suitePath.size() do (
+        if pi > 0 then (sb.append(","))
+        appendJsonStr(sb, r.suitePath.get(pi))
+        pi += 1
+    )
+    sb.append("],\"tags\":[")
+    var gi = 0
+    while gi < r.tags.size() do (
+        if gi > 0 then (sb.append(","))
+        appendJsonStr(sb, r.tags.get(gi))
+        gi += 1
+    )
+    sb.append("],\"status\":")
+    appendJsonStr(sb, r.status.name)
+    sb.append(",\"durationMs\":")
+    sb.appendLong(r.durationNanos // 1000000L)
+    sb.append(",\"durationNanos\":")
+    sb.appendLong(r.durationNanos)
+    sb.append(",\"assertionsPassed\":")
+    sb.appendInt(r.assertionsPassed)
+    sb.append(",\"assertionsFailed\":")
+    sb.appendInt(r.assertionsFailed)
+    sb.append(",\"skipReason\":")
+    appendJsonStr(sb, r.skipReason)
+    sb.append(",\"errorMessage\":")
+    appendJsonStr(sb, r.errorMessage)
+    sb.append(",\"failures\":[")
+    var fi = 0
+    while fi < r.failures.size() do (
+        if fi > 0 then (sb.append(","))
+        appendFailureJson(sb, r.failures.get(fi))
+        fi += 1
+    )
+    sb.append("],\"logs\":[")
+    var li = 0
+    while li < r.logs.size() do (
+        if li > 0 then (sb.append(","))
+        appendJsonStr(sb, r.logs.get(li))
+        li += 1
+    )
+    sb.append("]}")
+)
+
+export def reportToJson = fn (report: RunReport): string -> (
+    def sb = text.StringBuilder()
+    def sm = report.summary
+    sb.append("{\"ok\":")
+    sb.appendBool(report.ok)
+    sb.append(",\"summary\":{\"suites\":")
+    sb.appendInt(sm.suites)
+    sb.append(",\"tests\":")
+    sb.appendInt(sm.tests)
+    sb.append(",\"passed\":")
+    sb.appendInt(sm.passed)
+    sb.append(",\"failed\":")
+    sb.appendInt(sm.failed)
+    sb.append(",\"skipped\":")
+    sb.appendInt(sm.skipped)
+    sb.append(",\"errored\":")
+    sb.appendInt(sm.errored)
+    sb.append(",\"assertionsPassed\":")
+    sb.appendInt(sm.assertionsPassed)
+    sb.append(",\"assertionsFailed\":")
+    sb.appendInt(sm.assertionsFailed)
+    sb.append(",\"durationMs\":")
+    sb.appendLong(sm.durationNanos // 1000000L)
+    sb.append("},\"suites\":[")
+    var si = 0
+    while si < report.suites.size() do (
+        if si > 0 then (sb.append(","))
+        def sr = report.suites.get(si)
+        sb.append("{\"name\":")
+        appendJsonStr(sb, sr.name)
+        sb.append(",\"status\":")
+        appendJsonStr(sb, sr.status.name)
+        sb.append(",\"durationMs\":")
+        sb.appendLong(sr.durationNanos // 1000000L)
+        sb.append(",\"tests\":[")
+        var ti = 0
+        while ti < sr.tests.size() do (
+            if ti > 0 then (sb.append(","))
+            appendTestJson(sb, sr.tests.get(ti))
+            ti += 1
+        )
+        sb.append("]}")
+        si += 1
+    )
+    sb.append("]}")
+    sb.toString()
+)

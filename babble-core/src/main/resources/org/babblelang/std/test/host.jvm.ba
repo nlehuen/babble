@@ -1,0 +1,49 @@
+# Layer 3: JVM overlay for std/test/host (BIP088-D1, D4).
+# Provides ambient io.fs, time.clock, and sys.args defaults over test_host_core.ba.
+
+def core = import("../internal/test_host_core.ba")
+def test = import("std/test")
+def io = import("std/io")
+def time = import("std/time")
+def sys = import("std/sys")
+
+export def tempDirWith = core.tempDirWith
+export def expectSnapshotTextWith = core.expectSnapshotTextWith
+export def assertSnapshotTextWith = core.assertSnapshotTextWith
+export def expectSnapshotBytesWith = core.expectSnapshotBytesWith
+export def assertSnapshotBytesWith = core.assertSnapshotBytesWith
+export def ClockRunnerHooks = core.ClockRunnerHooks
+export def runMainWith = core.runMainWith
+
+def defaultTmpRoot = fn io (): string -> (
+    def fromProp = java.lang.System.getProperty("java.io.tmpdir")
+    if fromProp != null and fromProp.length() > 0 then (fromProp) else ("/tmp")
+)
+
+export def tempDir = fn io (t: mut test.Context): string -> (
+    def dir = core.createTempDir(io.fs, time.clock, defaultTmpRoot())
+    t.cleanup(fn io (): void -> (core.removeRecursive(io.fs, dir)))
+    dir
+)
+
+export def expectSnapshot = overload (
+    fn io (t: mut test.Context, name: string, actual: string): bool -> (
+        core.expectSnapshotTextWith(t, name, actual, io.fs, ".")
+    ),
+    fn io (t: mut test.Context, name: string, actual: array of byte): bool -> (
+        core.expectSnapshotBytesWith(t, name, actual, io.fs, ".")
+    )
+)
+
+export def assertSnapshot = overload (
+    fn io (t: mut test.Context, name: string, actual: string): void -> (
+        core.assertSnapshotTextWith(t, name, actual, io.fs, ".")
+    ),
+    fn io (t: mut test.Context, name: string, actual: array of byte): void -> (
+        core.assertSnapshotBytesWith(t, name, actual, io.fs, ".")
+    )
+)
+
+export def runMain = fn io (suites: shared list of test.Suite, argv: list of string = sys.args): test.RunReport -> (
+    core.runMainWith(suites, argv, time.clock)
+)

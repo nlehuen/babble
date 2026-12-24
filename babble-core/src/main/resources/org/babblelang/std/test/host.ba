@@ -1,0 +1,12 @@
+# Layer 3: Portable / wasm-bare fallback for std/test/host (BIP088-D1, D4).
+# Requires explicit io.Fs and time.Clock capabilities; ambient host defaults live in .jvm.ba and .wasm-js.ba.
+
+def core = import("../internal/test_host_core.ba")
+
+export def tempDirWith = core.tempDirWith
+export def expectSnapshotTextWith = core.expectSnapshotTextWith
+export def assertSnapshotTextWith = core.assertSnapshotTextWith
+export def expectSnapshotBytesWith = core.expectSnapshotBytesWith
+export def assertSnapshotBytesWith = core.assertSnapshotBytesWith
+export def ClockRunnerHooks = core.ClockRunnerHooks
+export def runMainWith = core.runMainWith

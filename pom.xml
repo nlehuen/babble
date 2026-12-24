@@ -21,8 +21,8 @@
         <module>babble-backend-jvm</module>
         <module>babble-backend-wasm</module>
         <module>babble-lsp</module>
-        <module>babble-cli</module>
         <module>babble-crib</module>
+        <module>babble-cli</module>
         <module>babble-maven-plugin</module>
         <module>babble-tests</module>
     </modules>

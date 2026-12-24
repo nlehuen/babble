@@ -1,13 +1,14 @@
-# Software renderer, framebuffer, HUD, and automap tests (BIP080).
-# Combines structural pixel invariants (exact root-cause diagnostics) with deterministic
-# FNV-1a canonical synthetic-view checksums and optional --dump-ppm output.
+# Software renderer, framebuffer, HUD, and automap tests (BIP080, BIP088).
+# Combines structural pixel invariants with deterministic FNV-1a canonical synthetic-view
+# checksums and optional --dump-ppm output.
 
+def test = import("std/test")
 def wad = import("../wad/wad.ba")
 def assets = import("../wad/assets.ba")
 def testWad = import("../wad/test_wad.ba")
 def fb = import("../render/framebuffer.ba")
 def bsp = import("../render/bsp.ba")
-def t = import("../play/types.ba")
+def types = import("../play/types.ba")
 def m = import("../play/map.ba")
 def hud = import("../ui/hud.ba")
 def automap = import("../ui/automap.ba")
@@ -15,7 +16,6 @@ def game = import("../ui/game.ba")
 def mb = import("map_builder.ba")
 def h = import("harness.ba")
 
-# Canonical FNV-1a checksums for deterministic synthetic E1M1 views (verified on both 320x200 & 640x400)
 def GOLDEN_E1M1_320_HASH: int = 2092971449
 def GOLDEN_E1M1_640_HASH: int = 906188138
 def GOLDEN_AUTOMAP_320_HASH: int = 798544012
@@ -44,370 +44,348 @@ def countColorRange = fn (
     hits
 )
 
-def countNonZeroColor = fn (pixels: array of byte, x0: int, y0: int, x1: int, y1: int, w: int, color: int): int -> (
+def countNonZeroColor = fn (
+    pixels: array of byte,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+    w: int,
+    color: int
+): int -> (
     countColorRange(pixels, x0, y0, x1, y1, w, color, color)
 )
 
-export def register = fn io (r: mut shared h.TestRunner): void -> (
-    r.beginSuite("render")
+export def buildSuite = fn (dumpDir: string): test.Suite -> (
+    test.suite("render", fn (s: mut test.SuiteBuilder): void -> (
+        s.test("light_colormap_and_palette_priority", fn io (t: mut test.Context): void -> (
+            t.assertEq(fb.lightColormap(128, 100.0, 0, false, true), 32, "invuln uses colormap 32")
+            t.assertEq(fb.lightColormap(64, 500.0, 0, true, false), 0, "fullBright uses colormap 0")
+            def nearCm = fb.lightColormap(160, 10.0, 0, false, false)
+            def farCm = fb.lightColormap(160, 500.0, 0, false, false)
+            t.assertTrue(farCm > nearCm, "farther distance maps to darker colormap")
+            def flashCm = fb.lightColormap(128, 100.0, 2, false, false)
+            def plainCm = fb.lightColormap(128, 100.0, 0, false, false)
+            t.assertTrue(flashCm < plainCm, "extraLight brightens colormap")
 
-    r.run("light_colormap_and_palette_priority", fn io (): void -> (
-        h.assertEqInt(32, fb.lightColormap(128, 100.0, 0, false, true), "invuln uses colormap 32")
-        h.assertEqInt(0, fb.lightColormap(64, 500.0, 0, true, false), "fullBright uses colormap 0")
-        def nearCm = fb.lightColormap(160, 10.0, 0, false, false)
-        def farCm = fb.lightColormap(160, 500.0, 0, false, false)
-        h.assertTrue(farCm > nearCm, "farther distance maps to darker colormap")
-        def flashCm = fb.lightColormap(128, 100.0, 2, false, false)
-        def plainCm = fb.lightColormap(128, 100.0, 0, false, false)
-        h.assertTrue(flashCm < plainCm, "extraLight brightens colormap")
-
-        def p = t.Player()
-        h.assertEqInt(0, hud.selectPaletteIndex(p, 14), "neutral palette 0")
-        p.radSuitTics = 200
-        h.assertEqInt(13, hud.selectPaletteIndex(p, 14), "radsuit green palette 13")
-        p.bonusFlash = 10
-        h.assertTrue(hud.selectPaletteIndex(p, 14) >= 9 and hud.selectPaletteIndex(p, 14) <= 12, "bonus overrides radsuit")
-        p.damageFlash = 24
-        h.assertTrue(hud.selectPaletteIndex(p, 14) >= 1 and hud.selectPaletteIndex(p, 14) <= 8, "damage overrides bonus")
-    ))
-
-    r.run("framebuffer_liang_barsky_clipping_and_fallback_font", fn io (): void -> (
-        def frame = fb.Framebuffer(320, 200)
-        # Long zoomed line starting far off-screen on both ends must still draw across center
-        frame.clear(0)
-        frame.drawLine(-5000, 80, 5000, 80, 168, 176)
-        h.assertEqInt(176, frame.pixels.getU8(80 * 320 + 160), "horizontal clipped line crosses center")
-        frame.clear(0)
-        frame.drawLine(-1000, -1000, 1000, 1000, 168, 180)
-        h.assertEqInt(180, frame.pixels.getU8(100 * 320 + 100), "diagonal clipped line crosses (100,100)")
-        # Completely outside viewport draws nothing
-        frame.clear(0)
-        frame.drawLine(-500, -500, -100, -100, 168, 176)
-        h.assertEqInt(1, h.countDistinctColors(frame.pixels), "outside line draws 0 pixels")
-
-        # Fallback 5x5 font renders '>' and '\'' non-blank
-        def archive = wad.WadArchive.parse(mb.buildSingleBoxIwad(256, 0, 128, 192, 0, list()))
-        def res = assets.Assets.load(archive)
-        frame.clear(0)
-        frame.drawText320(res, ">'09AZ", 4, 4, 176)
-        def lit = countNonZeroColor(frame.pixels, 4, 4, 60, 12, 320, 176)
-        h.assertTrue(lit >= 30, "fallback 5x5 font lights >= 30 pixels for >'09AZ, got " + lit)
-    ))
-
-    r.run("open_sky_ceiling_does_not_clip_taller_outdoor_wall", fn io (): void -> (
-        # Front sector ceiling=96 F_SKY1, back sector ceiling=192 F_SKY1, back far wall WALL2 (color 52)
-        def cfg = mb.TwoRoomCfg()
-        cfg.fFloor = 0
-        cfg.fCeil = 96
-        cfg.bFloor = 0
-        cfg.bCeil = 192
-        cfg.fCeilFlat = "F_SKY1"
-        cfg.bCeilFlat = "F_SKY1"
-        cfg.fLight = 255
-        cfg.bLight = 255
-        cfg.backWallTex = "WALL2"
-        def archive = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfg, list()))
-        def res = assets.Assets.load(archive)
-        def level = m.loadMap(archive, res, 1, 1, t.Skill.HURT_ME_PLENTY, false)
-        def player = t.Player()
-        player.x = 128.0
-        player.y = 128.0
-        player.z = 0.0
-        player.viewZ = 41.0
-        player.angle = 0.0
-        player.sectorId = 0
-
-        def frame = fb.Framebuffer(320, 200)
-        def renderer = bsp.BspRenderer(320, frame.viewHeight3D())
-        renderer.renderScene(frame, res, level, player, 0)
-        # At center column x=160, world height 120 (above front ceil 96, below back ceil 192) is above horizon (y < 84)
-        # Verify WALL2 (red color group 32..63 after distance shading) is drawn above the front ceilH=96 projection!
-        def wallAboveFrontCeil = countColorRange(frame.pixels, 150, 32, 170, 58, 320, 32, 63)
-        h.assertTrue(
-            wallAboveFrontCeil >= 100,
-            "Open sky ceiling should not clip taller outdoor WALL2 above front ceilH=96 (hits=" + wallAboveFrontCeil + ")"
-        )
-        null
-    ))
-
-    r.run("silhouette_sprite_clipping_flat_portal_vs_step_ledge", fn io (): void -> (
-        # Case A: flat 2-sided sector boundary (fFloor == bFloor == 0) must NOT slice 4px overhanging sprite feet
-        def cfgFlat = mb.TwoRoomCfg()
-        cfgFlat.splitX = 160
-        cfgFlat.fFloor = 0
-        cfgFlat.bFloor = 0
-        cfgFlat.fLight = 255
-        cfgFlat.bLight = 255
-        def thingsA = list of mb.ThingSpec ()
-        thingsA.add(mb.ThingSpec(196, 128, 180, 3004, 7))  # Zombieman with 4px foot overhang (topOff=52, h=56, color=82)
-        def archA = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfgFlat, thingsA))
-        def resA = assets.Assets.load(archA)
-        def lvlA = m.loadMap(archA, resA, 1, 1, t.Skill.HURT_ME_PLENTY, false)
-
-        def cfgBox = mb.TwoRoomCfg()
-        cfgBox.splitX = 480  # Portal behind monster so monster has NO portal in front of it
-        cfgBox.fLight = 255
-        cfgBox.bLight = 255
-        def archRef = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfgBox, thingsA))
-        def resRef = assets.Assets.load(archRef)
-        def lvlRef = m.loadMap(archRef, resRef, 1, 1, t.Skill.HURT_ME_PLENTY, false)
-
-        def player = t.Player()
-        player.x = 80.0
-        player.y = 128.0
-        player.z = 0.0
-        player.viewZ = 41.0
-        player.angle = 0.0
-        player.sectorId = 0
-
-        def fFlat = fb.Framebuffer(320, 200)
-        def fRef = fb.Framebuffer(320, 200)
-        def rFlat = bsp.BspRenderer(320, fFlat.viewHeight3D())
-        def rRef = bsp.BspRenderer(320, fRef.viewHeight3D())
-        rFlat.renderScene(fFlat, resA, lvlA, player, 0)
-        rRef.renderScene(fRef, resRef, lvlRef, player, 0)
-
-        def feetFlat = countNonZeroColor(fFlat.pixels, 140, 100, 180, 150, 320, 82)
-        def feetRef = countNonZeroColor(fRef.pixels, 140, 100, 180, 150, 320, 82)
-        h.assertTrue(feetRef > 50, "Reference sprite feet visible (" + feetRef + ")")
-        h.assertEqInt(feetRef, feetFlat, "Flat 2-sided sector portal must not chop overhanging sprite feet")
-
-        # Case B: raised front ledge (bFloor = 24 higher? Wait: front sector floor=24, back sector floor=0, monster in back)
-        def cfgLedge = mb.TwoRoomCfg()
-        cfgLedge.splitX = 160
-        cfgLedge.fFloor = 28
-        cfgLedge.bFloor = 0
-        cfgLedge.fLight = 255
-        cfgLedge.bLight = 255
-        def archL = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfgLedge, thingsA))
-        def resL = assets.Assets.load(archL)
-        def lvlL = m.loadMap(archL, resL, 1, 1, t.Skill.HURT_ME_PLENTY, false)
-        player.z = 28.0
-        player.viewZ = 69.0
-        def fLedge = fb.Framebuffer(320, 200)
-        def rLedge = bsp.BspRenderer(320, fLedge.viewHeight3D())
-        rLedge.renderScene(fLedge, resL, lvlL, player, 0)
-        # Lower part of sprite behind 28-unit step-down must be clipped (fewer sprite pixels than unclipped!)
-        def totalLedge = countNonZeroColor(fLedge.pixels, 120, 40, 200, 165, 320, 82)
-        def totalRef = countNonZeroColor(fRef.pixels, 120, 40, 200, 165, 320, 82)
-        h.assertTrue(totalLedge < totalRef, "Step ledge silhouette must clip lower portion of sprite behind it")
-        null
-    ))
-
-    r.run("flat_horizon_and_eye_crossing_plane_no_hom", fn io (): void -> (
-        def archive = wad.WadArchive.parse(mb.buildSingleBoxIwad(256, 0, 128, 192, 0, list()))
-        def res = assets.Assets.load(archive)
-        def level = m.loadMap(archive, res, 1, 1, t.Skill.HURT_ME_PLENTY, false)
-        def player = t.Player()
-        player.x = 64.0
-        player.y = 128.0
-        player.angle = 0.0
-        player.sectorId = 0
-
-        # Place eye at exact floor plane (relH = 0.0) and slightly below floor (-2.0) — must not crash or leave HOM sentinel
-        def frame = fb.Framebuffer(320, 200)
-        def renderer = bsp.BspRenderer(320, frame.viewHeight3D())
-        frame.clear(251)  # Bright sentinel color unused by room
-        player.z = 0.0
-        player.viewZ = 0.005
-        renderer.renderScene(frame, res, level, player, 0)
-        def homNear = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 251)
-        h.assertEqInt(0, homNear, "Zero HOM sentinel pixels when eye is 0.005 above floor")
-
-        # Below floor (e.g. closing crusher / noclip): ceiling still fills upper half without inverting floor over ceiling
-        frame.clear(0)
-        player.viewZ = -4.0
-        renderer.renderScene(frame, res, level, player, 0)
-        h.assertTrue(h.countDistinctColors(frame.pixels) >= 2, "Renders cleanly even when eye dips below floorH")
-    ))
-
-    r.run("masked_wall_non_wrap_and_spectre_interleaving", fn io (): void -> (
-        # Two-room with masked mid-texture GRATE1 (height 64, color 180) in 128-tall portal + Spectre behind it
-        def cfg = mb.TwoRoomCfg()
-        cfg.splitX = 180
-        cfg.fLight = 255
-        cfg.bLight = 255
-        cfg.portalFlags = t.ML_TWOSIDED | t.ML_DONTPEGBOTTOM
-        cfg.portalMidTex = "GRATE1"
-        def things = list of mb.ThingSpec ()
-        things.add(mb.ThingSpec(260, 128, 180, 58, 7))  # Spectre (fuzzy=true) behind grate
-        def archive = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfg, things))
-        def res = assets.Assets.load(archive)
-        def level = m.loadMap(archive, res, 1, 1, t.Skill.HURT_ME_PLENTY, false)
-        def player = t.Player()
-        player.x = 80.0
-        player.y = 128.0
-        player.z = 0.0
-        player.viewZ = 41.0
-        player.angle = 0.0
-        player.sectorId = 0
-
-        def frame = fb.Framebuffer(320, 200)
-        def renderer = bsp.BspRenderer(320, frame.viewHeight3D())
-        renderer.renderScene(frame, res, level, player, 0)
-        # Grate bars (gold color group 160..191 after distance shading) must appear in lower 64 units and NOT wrap above texH=64!
-        def lowerBars = countColorRange(frame.pixels, 100, 60, 220, 150, 320, 160, 191)
-        def upperWrap = countColorRange(frame.pixels, 100, 10, 220, 42, 320, 160, 191)
-        h.assertTrue(lowerBars >= 20, "Masked grate bars drawn in valid vertical span (hits=" + lowerBars + ")")
-        h.assertEqInt(0, upperWrap, "Masked mid-texture must not wrap above texH=64")
-        null
-    ))
-
-    r.run("hud_dead_weapon_zero_offsets_lightamp_blink_and_automap", fn io (): void -> (
-        def archive = wad.WadArchive.parse(mb.buildSingleBoxIwad(256, 0, 128, 64, 0, list()))
-        def res = assets.Assets.load(archive)
-        def level = m.loadMap(archive, res, 1, 1, t.Skill.HURT_ME_PLENTY, false)
-        def player = t.Player()
-        player.x = 64.0
-        player.y = 128.0
-        player.z = 0.0
-        player.viewZ = 41.0
-        player.sectorId = 0
-        player.curWeapon = t.WeaponKind.SHOTGUN
-        player.weaponState = 3
-        player.weaponTotalTics = 37
-        player.weaponTics = 36  # elapsed = 1 -> SHTFA0 (which has 0,0 offsets!)
-
-        def frame = fb.Framebuffer(320, 200)
-        frame.clear(0)
-        hud.renderWeapon(frame, res, level, player, 10)
-        # SHTFA0 has leftOffset=0, topOffset=0 -> <= 0 draws at screen-space (0, 0), NOT shifted +160/+168!
-        def flashAtTopLeft = countColorRange(frame.pixels, 0, 0, 24, 24, 320, 224, 255)
-        h.assertTrue(flashAtTopLeft > 100, "Zero-offset flash patch draws at screen origin (0,0), hits=" + flashAtTopLeft)
-
-        # When dead, muzzle flash must be suppressed and weapon bobbing must be 0 regardless of vx/vy
-        player.dead = true
-        player.vx = 10.0
-        player.vy = 10.0
-        player.weaponY = 0.0
-        frame.clear(0)
-        hud.renderWeapon(frame, res, level, player, 10)
-        def deadFlash = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 250)
-        h.assertEqInt(0, deadFlash, "Dead player must not draw muzzle flash")
-        def snapDead1 = h.snapshotPixels(frame.pixels, 320 * 168)
-        frame.clear(0)
-        hud.renderWeapon(frame, res, level, player, 25)
-        h.assertEqInt(0, h.frameDiffPixels(snapDead1, frame.pixels, 320 * 168), "Dead weapon must not bob across ticks")
-
-        # Light Amp Visor expiry blink on weapon: tics=64 -> (64 & 8) == 0 (dark), tics=72 -> (72 & 8) != 0 (bright)
-        player.dead = false
-        player.weaponState = 0
-        player.vx = 0.0
-        player.vy = 0.0
-        player.curWeapon = t.WeaponKind.PISTOL
-        player.lightAmpTics = 64
-        frame.clear(0)
-        hud.renderWeapon(frame, res, level, player, 0)
-        def darkVisor = h.snapshotPixels(frame.pixels, 320 * 168)
-        player.lightAmpTics = 72
-        frame.clear(0)
-        hud.renderWeapon(frame, res, level, player, 0)
-        h.assertTrue(h.frameDiffPixels(darkVisor, frame.pixels, 320 * 168) > 0, "Light Amp Visor must blink during expiry")
-
-        # Automap: unvisited linedefs hidden until computerMap=true (grey 96), without mutating ld.mapped
-        def ld0 = level.linedefs.get(0)
-        ld0.mapped = false
-        frame.clear(0)
-        automap.renderAutomap(frame, res, level, player, 0.4)
-        def beforeCm = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 96)
-        h.assertEqInt(0, beforeCm, "Unvisited walls hidden without Computer Map")
-        player.computerMap = true
-        frame.clear(0)
-        automap.renderAutomap(frame, res, level, player, 0.4)
-        def withCm = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 96)
-        h.assertTrue(withCm > 20, "Computer Area Map renders unvisited lines grey (96)")
-        h.assertFalse(ld0.mapped, "Computer Map rendering must not mutate ld.mapped")
-    ))
-
-    def dumpDir = r.dumpPpmDir
-    r.run("canonical_synthetic_views_determinism_and_checksums", fn io (): void -> (
-        def wadBytes = freeze(testWad.buildSyntheticIwad())
-        def archive = wad.WadArchive.parse(wadBytes)
-        def res = assets.Assets.load(archive)
-        def host = h.RecordingPlatform()
-        def cfg = game.LaunchConfig()
-        cfg.width = 320
-        cfg.height = 200
-        cfg.startImmediately = true
-        def g: mut shared game.DoomGame = game.DoomGame(archive, res, host, cfg)
-        g.start()
-        g.renderAndPresent()
-
-        # Verify Doomguy face centered via WAD patch offsets
-        def faceBorderPx = g.frame.pixels.getU8(170 * 320 + 148)
-        def faceLeftMarginPx = g.frame.pixels.getU8(170 * 320 + 144)
-        h.assertTrue(faceBorderPx == 100 and faceLeftMarginPx != 100, "Doomguy face centered via offsets")
-
-        def hash320A = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
-        h.maybeDumpPpm(dumpDir, "e1m1_320", g.frame.pixels, res.getPalette(0), 320, 200)
-        # Re-render identically -> must be byte-for-byte deterministic
-        g.renderAndPresent()
-        def hash320B = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
-        h.assertEqInt(hash320A, hash320B, "320x200 render determinism")
-        h.assertTrue(h.countDistinctColors(g.frame.pixels) >= 6, "320x200 multi-color output")
-        if GOLDEN_E1M1_320_HASH >= 0 then (
-            h.assertEqInt(GOLDEN_E1M1_320_HASH, hash320A, "canonical 320x200 E1M1 checksum")
-        ) else (
-            println("  [GOLDEN] E1M1_320=" + hash320A)
-        )
-
-        # 640x400 hi-res view
-        g.applyResolution(640, 400)
-        g.renderAndPresent()
-        def hash640A = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
-        h.maybeDumpPpm(dumpDir, "e1m1_640", g.frame.pixels, res.getPalette(0), 640, 400)
-        g.renderAndPresent()
-        h.assertEqInt(hash640A, h.fnv1a32(g.frame.pixels, g.frame.pixels.size()), "640x400 render determinism")
-        h.assertTrue(h.countDistinctColors(g.frame.pixels) >= 6, "640x400 multi-color output")
-        if GOLDEN_E1M1_640_HASH >= 0 then (
-            h.assertEqInt(GOLDEN_E1M1_640_HASH, hash640A, "canonical 640x400 E1M1 checksum")
-        ) else (
-            println("  [GOLDEN] E1M1_640=" + hash640A)
-        )
-
-        # Sloped wall & off-screen-clipped wall sprite occlusion
-        g.applyResolution(320, 200)
-        var impIdx = -1
-        var ii = 0
-        while ii < g.level!.mobjs.size() do (
-            if g.level!.mobjs.get(ii).kind == t.MobjKind.IMP then (
-                impIdx = ii
-                break
+            def p = types.Player()
+            t.assertEq(hud.selectPaletteIndex(p, 14), 0, "neutral palette 0")
+            p.radSuitTics = 200
+            t.assertEq(hud.selectPaletteIndex(p, 14), 13, "radsuit green palette 13")
+            p.bonusFlash = 10
+            t.assertTrue(
+                hud.selectPaletteIndex(p, 14) >= 9 and hud.selectPaletteIndex(p, 14) <= 12,
+                "bonus overrides radsuit"
             )
-            ii += 1
-        )
-        h.assertTrue(impIdx >= 0, "Imp exists in synthetic E1M1")
-        def impObj = g.level!.mobjs.get(impIdx)
-        g.player.x = 200.0
-        g.player.y = 140.0
-        g.player.angle = -1.2
-        impObj.x = 295.0
-        impObj.y = 50.0
-        g.renderAndPresent()
-        def snapSloped = h.snapshotPixels(g.frame.pixels, 320 * 168)
-        impObj.removed = true
-        g.renderAndPresent()
-        h.assertEqInt(0, h.frameDiffPixels(snapSloped, g.frame.pixels, 320 * 168), "sloped wall occludes sprite")
+            p.damageFlash = 24
+            t.assertTrue(
+                hud.selectPaletteIndex(p, 14) >= 1 and hud.selectPaletteIndex(p, 14) <= 8,
+                "damage overrides bonus"
+            )
+        ))
 
-        impObj.removed = false
-        g.player.angle = -0.75
-        impObj.x = 295.0
-        impObj.y = 80.0
-        g.renderAndPresent()
-        def snapClip = h.snapshotPixels(g.frame.pixels, 320 * 168)
-        impObj.removed = true
-        g.renderAndPresent()
-        h.assertEqInt(0, h.frameDiffPixels(snapClip, g.frame.pixels, 320 * 168), "off-screen wall occludes sprite")
+        s.test("framebuffer_liang_barsky_clipping_and_fallback_font", fn io (t: mut test.Context): void -> (
+            def frame = fb.Framebuffer(320, 200)
+            frame.clear(0)
+            frame.drawLine(-5000, 80, 5000, 80, 168, 176)
+            t.assertEq(frame.pixels.getU8(80 * 320 + 160), 176, "horizontal clipped line crosses center")
+            frame.clear(0)
+            frame.drawLine(-1000, -1000, 1000, 1000, 168, 180)
+            t.assertEq(frame.pixels.getU8(100 * 320 + 100), 180, "diagonal clipped line crosses (100,100)")
+            frame.clear(0)
+            frame.drawLine(-500, -500, -100, -100, 168, 176)
+            t.assertEq(h.countDistinctColors(frame.pixels), 1, "outside line draws 0 pixels")
 
-        # Automap canonical view
-        g.automapOpen = true
-        g.renderAndPresent()
-        def hashMap = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
-        h.maybeDumpPpm(dumpDir, "e1m1_automap", g.frame.pixels, res.getPalette(0), 320, 200)
-        if GOLDEN_AUTOMAP_320_HASH >= 0 then (
-            h.assertEqInt(GOLDEN_AUTOMAP_320_HASH, hashMap, "canonical 320x200 automap checksum")
-        ) else (
-            println("  [GOLDEN] AUTOMAP_320=" + hashMap)
-        )
+            def archive = wad.WadArchive.parse(mb.buildSingleBoxIwad(256, 0, 128, 192, 0, list()))
+            def res = assets.Assets.load(archive)
+            frame.clear(0)
+            frame.drawText320(res, ">'09AZ", 4, 4, 176)
+            def lit = countNonZeroColor(frame.pixels, 4, 4, 60, 12, 320, 176)
+            t.assertTrue(lit >= 30, "fallback 5x5 font lights >= 30 pixels for >'09AZ, got " + lit)
+        ))
+
+        s.test("open_sky_ceiling_does_not_clip_taller_outdoor_wall", fn io (t: mut test.Context): void -> (
+            def cfg = mb.TwoRoomCfg()
+            cfg.fFloor = 0
+            cfg.fCeil = 96
+            cfg.bFloor = 0
+            cfg.bCeil = 192
+            cfg.fCeilFlat = "F_SKY1"
+            cfg.bCeilFlat = "F_SKY1"
+            cfg.fLight = 255
+            cfg.bLight = 255
+            cfg.backWallTex = "WALL2"
+            def archive = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfg, list()))
+            def res = assets.Assets.load(archive)
+            def level = m.loadMap(archive, res, 1, 1, types.Skill.HURT_ME_PLENTY, false)
+            def player = types.Player()
+            player.x = 128.0
+            player.y = 128.0
+            player.z = 0.0
+            player.viewZ = 41.0
+            player.angle = 0.0
+            player.sectorId = 0
+
+            def frame = fb.Framebuffer(320, 200)
+            def renderer = bsp.BspRenderer(320, frame.viewHeight3D())
+            renderer.renderScene(frame, res, level, player, 0)
+            def wallAboveFrontCeil = countColorRange(frame.pixels, 150, 32, 170, 58, 320, 32, 63)
+            t.assertTrue(
+                wallAboveFrontCeil >= 100,
+                "Open sky ceiling should not clip taller outdoor WALL2 (hits=" + wallAboveFrontCeil + ")"
+            )
+        ))
+
+        s.test("silhouette_sprite_clipping_flat_portal_vs_step_ledge", fn io (t: mut test.Context): void -> (
+            def cfgFlat = mb.TwoRoomCfg()
+            cfgFlat.splitX = 160
+            cfgFlat.fFloor = 0
+            cfgFlat.bFloor = 0
+            cfgFlat.fLight = 255
+            cfgFlat.bLight = 255
+            def thingsA = list of mb.ThingSpec ()
+            thingsA.add(mb.ThingSpec(196, 128, 180, 3004, 7))
+            def archA = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfgFlat, thingsA))
+            def resA = assets.Assets.load(archA)
+            def lvlA = m.loadMap(archA, resA, 1, 1, types.Skill.HURT_ME_PLENTY, false)
+
+            def cfgBox = mb.TwoRoomCfg()
+            cfgBox.splitX = 480
+            cfgBox.fLight = 255
+            cfgBox.bLight = 255
+            def archRef = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfgBox, thingsA))
+            def resRef = assets.Assets.load(archRef)
+            def lvlRef = m.loadMap(archRef, resRef, 1, 1, types.Skill.HURT_ME_PLENTY, false)
+
+            def player = types.Player()
+            player.x = 80.0
+            player.y = 128.0
+            player.z = 0.0
+            player.viewZ = 41.0
+            player.angle = 0.0
+            player.sectorId = 0
+
+            def fFlat = fb.Framebuffer(320, 200)
+            def fRef = fb.Framebuffer(320, 200)
+            def rFlat = bsp.BspRenderer(320, fFlat.viewHeight3D())
+            def rRef = bsp.BspRenderer(320, fRef.viewHeight3D())
+            rFlat.renderScene(fFlat, resA, lvlA, player, 0)
+            rRef.renderScene(fRef, resRef, lvlRef, player, 0)
+
+            def feetFlat = countNonZeroColor(fFlat.pixels, 140, 100, 180, 150, 320, 82)
+            def feetRef = countNonZeroColor(fRef.pixels, 140, 100, 180, 150, 320, 82)
+            t.assertTrue(feetRef > 50, "Reference sprite feet visible (" + feetRef + ")")
+            t.assertEq(feetFlat, feetRef, "Flat 2-sided sector portal must not chop overhanging sprite feet")
+
+            def cfgLedge = mb.TwoRoomCfg()
+            cfgLedge.splitX = 160
+            cfgLedge.fFloor = 28
+            cfgLedge.bFloor = 0
+            cfgLedge.fLight = 255
+            cfgLedge.bLight = 255
+            def archL = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfgLedge, thingsA))
+            def resL = assets.Assets.load(archL)
+            def lvlL = m.loadMap(archL, resL, 1, 1, types.Skill.HURT_ME_PLENTY, false)
+            player.z = 28.0
+            player.viewZ = 69.0
+            def fLedge = fb.Framebuffer(320, 200)
+            def rLedge = bsp.BspRenderer(320, fLedge.viewHeight3D())
+            rLedge.renderScene(fLedge, resL, lvlL, player, 0)
+            def totalLedge = countNonZeroColor(fLedge.pixels, 120, 40, 200, 165, 320, 82)
+            def totalRef = countNonZeroColor(fRef.pixels, 120, 40, 200, 165, 320, 82)
+            t.assertTrue(totalLedge < totalRef, "Step ledge silhouette must clip lower portion of sprite behind it")
+        ))
+
+        s.test("flat_horizon_and_eye_crossing_plane_no_hom", fn io (t: mut test.Context): void -> (
+            def archive = wad.WadArchive.parse(mb.buildSingleBoxIwad(256, 0, 128, 192, 0, list()))
+            def res = assets.Assets.load(archive)
+            def level = m.loadMap(archive, res, 1, 1, types.Skill.HURT_ME_PLENTY, false)
+            def player = types.Player()
+            player.x = 64.0
+            player.y = 128.0
+            player.angle = 0.0
+            player.sectorId = 0
+
+            def frame = fb.Framebuffer(320, 200)
+            def renderer = bsp.BspRenderer(320, frame.viewHeight3D())
+            frame.clear(251)
+            player.z = 0.0
+            player.viewZ = 0.005
+            renderer.renderScene(frame, res, level, player, 0)
+            def homNear = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 251)
+            t.assertEq(homNear, 0, "Zero HOM sentinel pixels when eye is 0.005 above floor")
+
+            frame.clear(0)
+            player.viewZ = -4.0
+            renderer.renderScene(frame, res, level, player, 0)
+            t.assertTrue(h.countDistinctColors(frame.pixels) >= 2, "Renders cleanly even when eye dips below floorH")
+        ))
+
+        s.test("masked_wall_non_wrap_and_spectre_interleaving", fn io (t: mut test.Context): void -> (
+            def cfg = mb.TwoRoomCfg()
+            cfg.splitX = 180
+            cfg.fLight = 255
+            cfg.bLight = 255
+            cfg.portalFlags = types.ML_TWOSIDED | types.ML_DONTPEGBOTTOM
+            cfg.portalMidTex = "GRATE1"
+            def things = list of mb.ThingSpec ()
+            things.add(mb.ThingSpec(260, 128, 180, 58, 7))
+            def archive = wad.WadArchive.parse(mb.buildTwoRoomIwad(cfg, things))
+            def res = assets.Assets.load(archive)
+            def level = m.loadMap(archive, res, 1, 1, types.Skill.HURT_ME_PLENTY, false)
+            def player = types.Player()
+            player.x = 80.0
+            player.y = 128.0
+            player.z = 0.0
+            player.viewZ = 41.0
+            player.angle = 0.0
+            player.sectorId = 0
+
+            def frame = fb.Framebuffer(320, 200)
+            def renderer = bsp.BspRenderer(320, frame.viewHeight3D())
+            renderer.renderScene(frame, res, level, player, 0)
+            def lowerBars = countColorRange(frame.pixels, 100, 60, 220, 150, 320, 160, 191)
+            def upperWrap = countColorRange(frame.pixels, 100, 10, 220, 42, 320, 160, 191)
+            t.assertTrue(lowerBars >= 20, "Masked grate bars drawn in valid vertical span (hits=" + lowerBars + ")")
+            t.assertEq(upperWrap, 0, "Masked mid-texture must not wrap above texH=64")
+        ))
+
+        s.test("hud_dead_weapon_zero_offsets_lightamp_blink_and_automap", fn io (t: mut test.Context): void -> (
+            def archive = wad.WadArchive.parse(mb.buildSingleBoxIwad(256, 0, 128, 64, 0, list()))
+            def res = assets.Assets.load(archive)
+            def level = m.loadMap(archive, res, 1, 1, types.Skill.HURT_ME_PLENTY, false)
+            def player = types.Player()
+            player.x = 64.0
+            player.y = 128.0
+            player.z = 0.0
+            player.viewZ = 41.0
+            player.sectorId = 0
+            player.curWeapon = types.WeaponKind.SHOTGUN
+            player.weaponState = 3
+            player.weaponTotalTics = 37
+            player.weaponTics = 36
+
+            def frame = fb.Framebuffer(320, 200)
+            frame.clear(0)
+            hud.renderWeapon(frame, res, level, player, 10)
+            def flashAtTopLeft = countColorRange(frame.pixels, 0, 0, 24, 24, 320, 224, 255)
+            t.assertTrue(flashAtTopLeft > 100, "Zero-offset flash patch draws at screen origin (0,0), hits=" + flashAtTopLeft)
+
+            player.dead = true
+            player.vx = 10.0
+            player.vy = 10.0
+            player.weaponY = 0.0
+            frame.clear(0)
+            hud.renderWeapon(frame, res, level, player, 10)
+            def deadFlash = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 250)
+            t.assertEq(deadFlash, 0, "Dead player must not draw muzzle flash")
+            def snapDead1 = h.snapshotPixels(frame.pixels, 320 * 168)
+            frame.clear(0)
+            hud.renderWeapon(frame, res, level, player, 25)
+            t.assertEq(h.frameDiffPixels(snapDead1, frame.pixels, 320 * 168), 0, "Dead weapon must not bob across ticks")
+
+            player.dead = false
+            player.weaponState = 0
+            player.vx = 0.0
+            player.vy = 0.0
+            player.curWeapon = types.WeaponKind.PISTOL
+            player.lightAmpTics = 64
+            frame.clear(0)
+            hud.renderWeapon(frame, res, level, player, 0)
+            def darkVisor = h.snapshotPixels(frame.pixels, 320 * 168)
+            player.lightAmpTics = 72
+            frame.clear(0)
+            hud.renderWeapon(frame, res, level, player, 0)
+            t.assertTrue(h.frameDiffPixels(darkVisor, frame.pixels, 320 * 168) > 0, "Light Amp Visor must blink during expiry")
+
+            def ld0 = level.linedefs.get(0)
+            ld0.mapped = false
+            frame.clear(0)
+            automap.renderAutomap(frame, res, level, player, 0.4)
+            def beforeCm = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 96)
+            t.assertEq(beforeCm, 0, "Unvisited walls hidden without Computer Map")
+            player.computerMap = true
+            frame.clear(0)
+            automap.renderAutomap(frame, res, level, player, 0.4)
+            def withCm = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 96)
+            t.assertTrue(withCm > 20, "Computer Area Map renders unvisited lines grey (96)")
+            t.assertFalse(ld0.mapped, "Computer Map rendering must not mutate ld.mapped")
+        ))
+
+        s.test("canonical_synthetic_views_determinism_and_checksums", fn io (t: mut test.Context): void -> (
+            def wadBytes = freeze(testWad.buildSyntheticIwad())
+            def archive = wad.WadArchive.parse(wadBytes)
+            def res = assets.Assets.load(archive)
+            def host = h.RecordingPlatform()
+            def cfg = game.LaunchConfig()
+            cfg.width = 320
+            cfg.height = 200
+            cfg.startImmediately = true
+            def g: mut shared game.DoomGame = game.DoomGame(archive, res, host, cfg)
+            g.start()
+            g.renderAndPresent()
+
+            def faceBorderPx = g.frame.pixels.getU8(170 * 320 + 148)
+            def faceLeftMarginPx = g.frame.pixels.getU8(170 * 320 + 144)
+            t.assertTrue(faceBorderPx == 100 and faceLeftMarginPx != 100, "Doomguy face centered via offsets")
+
+            def hash320A = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+            h.maybeDumpPpm(dumpDir, "e1m1_320", g.frame.pixels, res.getPalette(0), 320, 200)
+            g.renderAndPresent()
+            def hash320B = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+            t.assertEq(hash320B, hash320A, "320x200 render determinism")
+            t.assertTrue(h.countDistinctColors(g.frame.pixels) >= 6, "320x200 multi-color output")
+            t.assertEq(hash320A, GOLDEN_E1M1_320_HASH, "canonical 320x200 E1M1 checksum")
+
+            g.applyResolution(640, 400)
+            g.renderAndPresent()
+            def hash640A = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+            h.maybeDumpPpm(dumpDir, "e1m1_640", g.frame.pixels, res.getPalette(0), 640, 400)
+            g.renderAndPresent()
+            t.assertEq(h.fnv1a32(g.frame.pixels, g.frame.pixels.size()), hash640A, "640x400 render determinism")
+            t.assertTrue(h.countDistinctColors(g.frame.pixels) >= 6, "640x400 multi-color output")
+            t.assertEq(hash640A, GOLDEN_E1M1_640_HASH, "canonical 640x400 E1M1 checksum")
+
+            g.applyResolution(320, 200)
+            var impIdx = -1
+            var ii = 0
+            while ii < g.level!.mobjs.size() do (
+                if g.level!.mobjs.get(ii).kind == types.MobjKind.IMP then (
+                    impIdx = ii
+                    break
+                )
+                ii += 1
+            )
+            t.assertTrue(impIdx >= 0, "Imp exists in synthetic E1M1")
+            def impObj = g.level!.mobjs.get(impIdx)
+            g.player.x = 200.0
+            g.player.y = 140.0
+            g.player.angle = -1.2
+            impObj.x = 295.0
+            impObj.y = 50.0
+            g.renderAndPresent()
+            def snapSloped = h.snapshotPixels(g.frame.pixels, 320 * 168)
+            impObj.removed = true
+            g.renderAndPresent()
+            t.assertEq(h.frameDiffPixels(snapSloped, g.frame.pixels, 320 * 168), 0, "sloped wall occludes sprite")
+
+            impObj.removed = false
+            g.player.angle = -0.75
+            impObj.x = 295.0
+            impObj.y = 80.0
+            g.renderAndPresent()
+            def snapClip = h.snapshotPixels(g.frame.pixels, 320 * 168)
+            impObj.removed = true
+            g.renderAndPresent()
+            t.assertEq(h.frameDiffPixels(snapClip, g.frame.pixels, 320 * 168), 0, "off-screen wall occludes sprite")
+
+            g.automapOpen = true
+            g.renderAndPresent()
+            def hashMap = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+            h.maybeDumpPpm(dumpDir, "e1m1_automap", g.frame.pixels, res.getPalette(0), 320, 200)
+            t.assertEq(hashMap, GOLDEN_AUTOMAP_320_HASH, "canonical 320x200 automap checksum")
+        ))
     ))
 )
+
+export def suite = buildSuite("")
