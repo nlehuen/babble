@@ -224,7 +224,7 @@ def tyOfName (name : String) : P Ty :=
   | "string" => pure .string
   | "exception" => pure .exception
   | "void" => pure (.other "null")
-  | "byte" | "short" | "float16" | "bfloat16" | "float" | "char" | "tensor" =>
+  | "byte" | "short" | "float16" | "bfloat16" | "float" | "char" | "tensor" | "dim" =>
     unsupported s!"type {name}"
   | n => pure (.other n)
 
@@ -862,7 +862,7 @@ def parseStatics : Nat → P (List Member)
       pure (← parseBody f false true).1
     else pure []
 
-/-- `(class | record) (params) (implements types)? ( body ) (static ( statics ))?`. -/
+/-- `(class | record) (params) (implements types)? (where ...)? ( body ) (static ( statics ))?`. -/
 def parseClass : Nat → P Expr
   | 0 => fail "expression nested too deeply"
   | f + 1 => do
@@ -871,14 +871,16 @@ def parseClass : Nat → P Expr
     expectOp "("; skipNL
     let params ← if ← atOp ")" then pure [] else parseClassParams f []
     skipNL; expectOp ")"
+    if (← peekPastNL).text == "where" then unsupported "'where'"
     let parents ← if ← atKw "implements" then do
         discard advance; skipNL; parseTypeList f []
       else pure []
+    if (← peekPastNL).text == "where" then unsupported "'where'"
     let (members, init) ← if ← atOp "(" then parseBody f true true else pure ([], none)
     let statics ← parseStatics f
     pure (.classE { kind, name := "", params, parents, members, init, statics })
 
-/-- `interface (extends types)? ( body ) (static ...)?`. -/
+/-- `interface (extends types)? (where ...)? ( body ) (static ...)?`. -/
 def parseInterface : Nat → P Expr
   | 0 => fail "expression nested too deeply"
   | f + 1 => do
@@ -887,6 +889,7 @@ def parseInterface : Nat → P Expr
         discard advance; skipNL; parseTypeList f []
       else pure []
     skipNL
+    if (← peek).text == "where" then unsupported "'where'"
     let (members, init) ← parseBody f false false
     let statics ← parseStatics f
     pure (.classE { kind := .iface, name := "", params := [], parents, members, init, statics })

@@ -5,8 +5,7 @@ Non-tensor dependent records, `dim` (`int(>= 0)`), post-header `where` constrain
 `babblebabble`.
 
 ```skip
-interpreter-lean: unsupported: BIP079 dim and where clauses
-verifier-lean: unsupported: BIP079 dim and where clauses
+lean: unsupported: BIP079 dim and where clauses
 ```
 
 ## dim is a built-in synonym for int(>= 0)
@@ -28,6 +27,7 @@ print("" + acceptDim(n) + "," + acceptDim(z) + "," + acceptDim(pos) + "," + okCa
 ## Negative literal rejected for dim
 
 ```babble
+# skip babblebabble: expects a front-end error
 def bad: dim = -1
 ```
 
@@ -61,6 +61,7 @@ true,false,12,12
 ## Statically disproved where constraint is a compile-time error
 
 ```babble
+# skip babblebabble: expects a front-end error
 def Cfg = record (H: dim, Hkv: dim, G: dim) where H == Hkv * G
 Cfg(7, 2, 4)
 ```
@@ -118,6 +119,7 @@ ok:8,mismatch
 ## Passing unrefined record where refined type is required is rejected
 
 ```babble
+# skip babblebabble: expects a front-end error
 def Cfg = record (D: dim)
 def take4 = fn (c: Cfg of (D = 4)): int -> (c.D)
 def f = fn (c: Cfg): int -> (take4(c))
@@ -134,7 +136,7 @@ error[E0201]: Type error: expected Cfg of (D = 4), got Cfg
 ## Uncaught dynamic where constraint failure reports runtime error
 
 ```babble
-def Shape = record (rows: dim, cols: dim, total: dim) where total == rows * cols
+def Shape = record (rows: dim, cols: dim, total: dim) where total == cols * rows
 def make = fn (r: dim, c: dim, t: dim): Shape -> (Shape(r, c, t))
 make(3, 4, 11)
 ```
