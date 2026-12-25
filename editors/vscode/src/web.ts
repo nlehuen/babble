@@ -74,6 +74,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   };
   context.subscriptions.push(
+    vscode.workspace.registerTextDocumentContentProvider("babble-std", {
+      async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+        if (!client) return "";
+        try {
+          const res = await client.sendRequest<{ content?: string | null }>(
+            "babble/readVirtualFile",
+            { uri: uri.toString() }
+          );
+          return res?.content ?? "";
+        } catch {
+          return "";
+        }
+      },
+    }),
     watcher,
     watcher.onDidChange(pushUri),
     watcher.onDidCreate(pushUri),

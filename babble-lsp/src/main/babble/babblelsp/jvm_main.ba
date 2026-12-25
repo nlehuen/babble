@@ -200,6 +200,13 @@ export def drainNotificationsJson = fn volatile (s: mut shared srv.LspServer): s
     j.stringify(j.JsonArr(freeze(arr)))
 )
 
+export def drainAffectedUrisJson = fn volatile (s: mut shared srv.LspServer): string -> (
+    def uris = s.drainAffectedUris()
+    def arr = list of j.JsonVal ()
+    for u in uris do (arr.add(j.JsonStr(u)))
+    j.stringify(j.JsonArr(freeze(arr)))
+)
+
 export def getOpenFileText = fn (s: srv.LspServer, uri: string): string? -> (
     s.getOpenFileText(uri)
 )

@@ -52,6 +52,7 @@ def buildCapabilities = fn volatile (utf8: bool): j.JsonVal -> (
     caps.put("foldingRangeProvider", j.JsonBool(true))
     caps.put("selectionRangeProvider", j.JsonBool(true))
     caps.put("documentFormattingProvider", j.JsonBool(true))
+    caps.put("documentRangeFormattingProvider", j.JsonBool(true))
     caps.put("codeActionProvider", j.JsonBool(true))
     caps.put("inlayHintProvider", j.JsonBool(true))
 
@@ -227,6 +228,27 @@ export def dispatchLsp = fn io (
         )
         return null
     )
+    if m == "workspace/didChangeWatchedFiles" then (
+        def changes = j.getArr(params, "changes")
+        if changes != null then (
+            for ch in changes! do (
+                def cu = j.getStr(ch, "uri")
+                def ct = j.getInt(ch, "type") otherwise 2
+                if cu != null then (
+                    def affected = ws.handleWatchedFileChange(cu!, ct)
+                    for au in affected do (
+                        if ws.vfs.isOpen(au) then (
+                            def st = ws.docs.get(au)
+                            if st != null then (
+                                notifications.add(diagsMod.publishDiagnosticsNotification(st!, ws.utf8Positions))
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        return null
+    )
     if m == "textDocument/didClose" then (
         def uri = extractTextDocUri(params)
         if uri != null then (
@@ -343,6 +365,24 @@ export def dispatchLsp = fn io (
         def edits = list of j.JsonVal (j.JsonObj(freeze(edit)))
         return jsonRpcResponse(idVal!, j.JsonArr(freeze(edits)))
     )
+    if m == "textDocument/rangeFormatting" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        if doc == null then (return jsonRpcResponse(idVal!, j.JsonArr(list())))
+        def rObj = j.getField(params, "range")
+        def sl = j.getInt(j.getField(rObj, "start"), "line") otherwise 0
+        def el = j.getInt(j.getField(rObj, "end"), "line") otherwise 999999
+        def formatted = fmtMod.formatRange(doc!.text, sl, el)
+        if formatted == null or formatted! == doc!.text then (
+            return jsonRpcResponse(idVal!, j.JsonArr(list()))
+        )
+        def endPos = pos.offsetToLspPos(doc!.lineIndex, doc!.text.length(), ws.utf8Positions)
+        def fullRange = pos.LspRange(pos.LspPos(0, 0), endPos)
+        def edit = map of (string, j.JsonVal) ()
+        edit.put("range", pos.rangeToJson(fullRange))
+        edit.put("newText", j.JsonStr(formatted!))
+        def edits = list of j.JsonVal (j.JsonObj(freeze(edit)))
+        return jsonRpcResponse(idVal!, j.JsonArr(freeze(edits)))
+    )
     if m == "textDocument/diagnostic" and uri != null then (
         def doc = ws.getDoc(uri!)
         def report = map of (string, j.JsonVal) ()
@@ -350,6 +390,14 @@ export def dispatchLsp = fn io (
         def items: shared list of j.JsonVal = if doc != null then (diagsMod.computeDiagnostics(doc, ws.utf8Positions)) else (freeze(list of j.JsonVal ()))
         report.put("items", j.JsonArr(items))
         return jsonRpcResponse(idVal!, j.JsonObj(freeze(report)))
+    )
+
+    if m == "babble/readVirtualFile" then (
+        def vUri = j.getStr(params, "uri")
+        def content = if vUri != null then (ws.vfs.readUri(vUri!)) else (null)
+        def res = map of (string, j.JsonVal) ()
+        res.put("content", if content != null then (j.JsonStr(content!)) else (j.JNULL))
+        return jsonRpcResponse(idVal!, j.JsonObj(freeze(res)))
     )
 
     jsonRpcError(idVal!, -32601, "Method not found: " + m)

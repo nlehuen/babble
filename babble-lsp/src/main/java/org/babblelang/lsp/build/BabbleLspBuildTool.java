@@ -6,6 +6,9 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -18,18 +21,15 @@ import org.babblelang.compiler.AotRequest;
 import org.babblelang.compiler.AotResult;
 
 /**
- * Build-time driver executed during {@code babble-lsp} {@code process-classes} ({@code BIP086-D4}):
- *
- * <ol>
- *   <li>Compiles {@code babblelsp/jvm_main.ba} (and all imported pure-Babble modules) at {@code
- *       -O2} into loose JVM {@code .class} files + {@code babble/modules.index}.
- *   <li>Compiles {@code babblelsp/wasm_main.ba} at {@code -O2} ({@code -target wasm-js}) into
- *       {@code babble-lsp.wasm} + {@code babble-lsp.mjs}.
- *   <li>Generates {@code std-bundle.json} containing the embedded standard library {@code .ba}
- *       sources for out-of-band Wasm VFS mounting ({@code BIP086-D10}).
- * </ol>
+ * Build-time driver executed during {@code babble-lsp} {@code process-classes} ({@code BIP086-D4},
+ * {@code BIP086-P7}): compiles {@code babblelsp/jvm_main.ba} (-O2 JVM), {@code
+ * babblelsp/wasm_main.ba} (-O2 WasmGC), and {@code std-bundle.json}, skipping unchanged steps via
+ * SHA-256 input fingerprints.
  */
 public final class BabbleLspBuildTool {
+    private static final String JVM_STAMP = ".babble-lsp-jvm.sha256";
+    private static final String WASM_STAMP = ".babble-lsp-wasm.sha256";
+
     private BabbleLspBuildTool() {}
 
     public static void main(String[] args) throws Exception {
@@ -47,58 +47,82 @@ public final class BabbleLspBuildTool {
         Files.createDirectories(classesDir);
         Files.createDirectories(wasmOutDir);
 
+        Path syntaxSrcDir =
+                babbleSrcDir.resolve("../../../../babble-syntax/src/main/babble").normalize();
+        String inputHash = hashDirs(babbleSrcDir, syntaxSrcDir);
+
         SimpleScriptContext ctx = new SimpleScriptContext();
         StringWriter err = new StringWriter();
         ctx.setErrorWriter(err);
 
         try {
             // 1. Precompile JVM entrypoint + transitive pure-Babble modules at -O2
-            AotRequest jvmReq =
-                    AotRequest.classDirectory(
-                            babbleSrcDir,
-                            classesDir,
-                            List.of("babblelsp/jvm_main.ba"),
-                            "babblelsp/jvm_main.ba",
-                            ctx,
-                            2,
-                            false,
-                            false,
-                            List.of(babbleSrcDir),
-                            true,
-                            BabbleLspBuildTool.class.getClassLoader(),
-                            null);
-            AotResult jvmRes = JvmAotCompiler.compileDirectory(jvmReq);
-            System.out.println(
-                    "[babble-lsp] Precompiled "
-                            + jvmRes.moduleCount()
-                            + " pure-Babble JVM modules (-O2) -> "
-                            + classesDir);
+            Path jvmStamp = classesDir.resolve(JVM_STAMP);
+            Path jvmIndex = classesDir.resolve("babble/modules.index");
+            if (Files.isRegularFile(jvmIndex)
+                    && Files.isRegularFile(jvmStamp)
+                    && inputHash.equals(
+                            Files.readString(jvmStamp, StandardCharsets.UTF_8).trim())) {
+                System.out.println(
+                        "[babble-lsp] Pure-Babble JVM classes up-to-date (SHA-256 skip)");
+            } else {
+                AotRequest jvmReq =
+                        AotRequest.classDirectory(
+                                babbleSrcDir,
+                                classesDir,
+                                List.of("babblelsp/jvm_main.ba"),
+                                "babblelsp/jvm_main.ba",
+                                ctx,
+                                2,
+                                false,
+                                false,
+                                List.of(babbleSrcDir),
+                                true,
+                                BabbleLspBuildTool.class.getClassLoader(),
+                                null);
+                AotResult jvmRes = JvmAotCompiler.compileDirectory(jvmReq);
+                Files.writeString(jvmStamp, inputHash + "\n", StandardCharsets.UTF_8);
+                System.out.println(
+                        "[babble-lsp] Precompiled "
+                                + jvmRes.moduleCount()
+                                + " pure-Babble JVM modules (-O2) -> "
+                                + classesDir);
+            }
 
             // 2. Compile WebAssembly 3.0 (WasmGC) bundle at -O2
             if (!skipWasm) {
                 Path wasmOut = wasmOutDir.resolve("babble-lsp.wasm");
-                int wasmMods =
-                        WasmAotCompiler.compile(
-                                babbleSrcDir.resolve("babblelsp/wasm_main.ba"),
-                                babbleSrcDir,
-                                wasmOut,
-                                CompilationTarget.WASM_JS,
-                                ctx,
-                                2,
-                                false,
-                                true,
-                                false,
-                                List.of(babbleSrcDir),
-                                true,
-                                BabbleLspBuildTool.class.getClassLoader());
-                System.out.println(
-                        "[babble-lsp] Compiled "
-                                + wasmMods
-                                + " pure-Babble WasmGC modules (-O2) -> "
-                                + wasmOut
-                                + " ("
-                                + Files.size(wasmOut)
-                                + " bytes)");
+                Path wasmStamp = wasmOutDir.resolve(WASM_STAMP);
+                if (Files.isRegularFile(wasmOut)
+                        && Files.isRegularFile(wasmStamp)
+                        && inputHash.equals(
+                                Files.readString(wasmStamp, StandardCharsets.UTF_8).trim())) {
+                    System.out.println("[babble-lsp] WasmGC bundle up-to-date (SHA-256 skip)");
+                } else {
+                    int wasmMods =
+                            WasmAotCompiler.compile(
+                                    babbleSrcDir.resolve("babblelsp/wasm_main.ba"),
+                                    babbleSrcDir,
+                                    wasmOut,
+                                    CompilationTarget.WASM_JS,
+                                    ctx,
+                                    2,
+                                    false,
+                                    true,
+                                    false,
+                                    List.of(babbleSrcDir),
+                                    true,
+                                    BabbleLspBuildTool.class.getClassLoader());
+                    Files.writeString(wasmStamp, inputHash + "\n", StandardCharsets.UTF_8);
+                    System.out.println(
+                            "[babble-lsp] Compiled "
+                                    + wasmMods
+                                    + " pure-Babble WasmGC modules (-O2) -> "
+                                    + wasmOut
+                                    + " ("
+                                    + Files.size(wasmOut)
+                                    + " bytes)");
+                }
             }
         } catch (Exception e) {
             String diagOut = err.toString();
@@ -108,11 +132,43 @@ public final class BabbleLspBuildTool {
             throw e;
         }
 
-        // 3. Generate out-of-band std-bundle.json for Wasm VFS
-        writeStdBundle(stdDir, wasmOutDir.resolve("std-bundle.json"));
+        // 3. Generate out-of-band std-bundle.json for Wasm VFS & JVM resource classpath
+        Path wasmStdBundle = wasmOutDir.resolve("std-bundle.json");
+        Path clsStdBundle = classesDir.resolve("babble-lsp/std-bundle.json");
+        writeStdBundle(stdDir, wasmStdBundle, clsStdBundle);
     }
 
-    private static void writeStdBundle(Path stdDir, Path outJson) throws IOException {
+    private static String hashDirs(Path... dirs) throws IOException {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            md.update("babble-lsp-v1\n".getBytes(StandardCharsets.UTF_8));
+            for (Path dir : dirs) {
+                if (dir == null || !Files.isDirectory(dir)) {
+                    continue;
+                }
+                try (Stream<Path> walk = Files.walk(dir)) {
+                    List<Path> files =
+                            walk.filter(Files::isRegularFile)
+                                    .filter(p -> p.toString().endsWith(".ba"))
+                                    .sorted()
+                                    .toList();
+                    for (Path f : files) {
+                        String rel = dir.relativize(f).toString().replace('\\', '/');
+                        md.update(rel.getBytes(StandardCharsets.UTF_8));
+                        md.update((byte) 0);
+                        md.update(Files.readAllBytes(f));
+                        md.update((byte) 0);
+                    }
+                }
+            }
+            return HexFormat.of().formatHex(md.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private static void writeStdBundle(Path stdDir, Path outJson, Path clsOutJson)
+            throws IOException {
         Map<String, String> entries = new TreeMap<>();
         if (Files.isDirectory(stdDir)) {
             try (Stream<Path> walk = Files.walk(stdDir)) {
@@ -131,6 +187,8 @@ public final class BabbleLspBuildTool {
         }
         String json = JSON.std.asString(entries);
         Files.writeString(outJson, json, StandardCharsets.UTF_8);
+        Files.createDirectories(clsOutJson.getParent());
+        Files.writeString(clsOutJson, json, StandardCharsets.UTF_8);
         System.out.println(
                 "[babble-lsp] Generated std-bundle.json ("
                         + entries.size()

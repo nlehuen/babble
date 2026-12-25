@@ -34,6 +34,26 @@ export def Workspace = class (
     var utf8Positions: bool = false
     var earlyCutoffHits: int = 0
     var invalidationCount: int = 0
+    def pendingAffectedUris: mut list of string = list()
+
+    def recordAffected = fn mut (uris: list of string): void -> (
+        for u in uris do (
+            var exists = false
+            for cur in this.pendingAffectedUris do (
+                if cur == u then (exists = true; break)
+            )
+            if not exists then (this.pendingAffectedUris.add(u))
+        )
+        null
+    )
+
+    def drainAffectedUris = fn mut (): list of string -> (
+        if this.pendingAffectedUris.isEmpty() then (return list())
+        def out = list of string ()
+        for u in this.pendingAffectedUris do (out.add(u))
+        this.pendingAffectedUris.clear()
+        freeze(out)
+    )
 
     def setPositionEncoding = fn mut (utf8: bool): void -> (
         this.utf8Positions = utf8
@@ -95,18 +115,136 @@ export def Workspace = class (
             if oldFp == modIdx.exportFingerprint then (
                 this.earlyCutoffHits += 1
             ) else (
-                def rdeps = this.revDeps.get(uri)
-                if rdeps != null then (
-                    for depUri in rdeps! do (
-                        if depUri != uri then (
-                            this.invalidationCount += 1
-                            affected.add(depUri)
+                for u in this.reanalyzeReverseDependents(uri) do (affected.add(u))
+            )
+        ) else (
+            for u in this.reanalyzeReverseDependents(uri) do (affected.add(u))
+        )
+        def out = freeze(affected)
+        this.recordAffected(out)
+        out
+    )
+
+    private def reanalyzeReverseDependents = fn mut io (
+        changedUri: string
+    ): list of string -> (
+        def out = list of string ()
+        def visited = set of string ()
+        visited.add(changedUri)
+        def queue = list of string ()
+        queue.add(changedUri)
+        var head = 0
+        while head < queue.size() do (
+            def cur = queue.get(head)
+            head += 1
+            def rdeps = this.revDeps.get(cur)
+            if rdeps != null then (
+                def snap = list of string ()
+                for depUri in rdeps do (snap.add(depUri))
+                for depUri in snap do (
+                    if not visited.contains(depUri) then (
+                        visited.add(depUri)
+                        this.invalidationCount += 1
+                        def depText = this.vfs.readUri(depUri)
+                        if depText != null then (
+                            def depVer = this.vfs.versionOf(depUri)
+                            def depPrev = this.docs.get(depUri)
+                            def depOldFp = if depPrev != null then (depPrev.exportFingerprint) else ("")
+                            def depOldDeps: list of string = if depPrev != null then (depPrev.deps) else (list of string ())
+                            def depLi = pos.buildLineIndex(depText)
+                            def depParse = pr.parseResilient(depText)
+                            def depIdx = idxMod.indexFile(depUri, depText, depParse.file, depParse.comments)
+                            def depNewDeps = list of string ()
+                            for imp in depIdx.imports do (
+                                def target = this.vfs.resolveImport(depUri, imp.spec)
+                                if target != null then (depNewDeps.add(target))
+                            )
+                            def depFrozenDeps = freeze(depNewDeps)
+                            this.registerDeps(depUri, depOldDeps, depFrozenDeps)
+                            this.docs.put(depUri, DocState(
+                                depUri,
+                                depVer,
+                                depText,
+                                depLi,
+                                depParse,
+                                depIdx,
+                                depIdx.exportFingerprint,
+                                depFrozenDeps,
+                                list(),
+                                -1
+                            ))
+                            out.add(depUri)
+                            if depPrev == null or depOldFp != depIdx.exportFingerprint then (
+                                queue.add(depUri)
+                            )
                         )
                     )
                 )
             )
         )
-        freeze(affected)
+        freeze(out)
+    )
+
+    # Handles external filesystem change notifications (workspace/didChangeWatchedFiles).
+    # For open documents, skips overwriting dirty buffer; for closed documents, re-reads or drops
+    # the cached DocState and transitively refreshes open reverse dependents.
+    def handleWatchedFileChange = fn mut io (uri: string, changeType: int): list of string -> (
+        if this.vfs.isOpen(uri) then (
+            return list()
+        )
+        if changeType == 3 then (
+            def prev = this.docs.get(uri)
+            if prev != null then (
+                this.registerDeps(uri, prev.deps, list())
+                this.docs.remove(uri)
+            )
+            def out = this.reanalyzeReverseDependents(uri)
+            this.recordAffected(out)
+            return out
+        )
+        def text = this.vfs.readUri(uri)
+        if text == null then (
+            this.docs.remove(uri)
+            def out = this.reanalyzeReverseDependents(uri)
+            this.recordAffected(out)
+            return out
+        )
+        def prev = this.docs.get(uri)
+        if prev != null and prev.text == text then (
+            return list()
+        )
+        def oldFp = if prev != null then (prev.exportFingerprint) else ("")
+        def oldDeps: list of string = if prev != null then (prev.deps) else (list of string ())
+        def li = pos.buildLineIndex(text)
+        def parseRes = pr.parseResilient(text)
+        def modIdx = idxMod.indexFile(uri, text, parseRes.file, parseRes.comments)
+        def newDeps = list of string ()
+        for imp in modIdx.imports do (
+            def target = this.vfs.resolveImport(uri, imp.spec)
+            if target != null then (newDeps.add(target))
+        )
+        def frozenDeps = freeze(newDeps)
+        this.registerDeps(uri, oldDeps, frozenDeps)
+        this.docs.put(uri, DocState(
+            uri,
+            0,
+            text,
+            li,
+            parseRes,
+            modIdx,
+            modIdx.exportFingerprint,
+            frozenDeps,
+            list(),
+            -1
+        ))
+        if prev == null or oldFp != modIdx.exportFingerprint then (
+            def out = this.reanalyzeReverseDependents(uri)
+            this.recordAffected(out)
+            return out
+        ) else (
+            this.earlyCutoffHits += 1
+            return list()
+        )
     )
 
     def getDoc = fn mut io (uri: string): DocState? -> (

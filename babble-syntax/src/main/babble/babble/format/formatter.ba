@@ -1147,3 +1147,46 @@ export def formatSourceDetailed = fn io (source: string, sourceName: string = "<
 export def formatSource = fn io (source: string): string? -> (
     formatSourceDetailed(source, "<input>").formatted
 )
+
+def splitLinesRaw = fn (s: string): list of string -> (
+    def lines = list of string ()
+    var start = 0
+    var i = 0
+    def n = s.length()
+    while i < n do (
+        if s.charAt(i) == '\n' then (
+            def end = if i > start and s.charAt(i - 1) == '\r' then (i - 1) else (i)
+            lines.add(s.substring(start, end))
+            start = i + 1
+        )
+        i += 1
+    )
+    lines.add(s.substring(start, n))
+    freeze(lines)
+)
+
+# Formats only lines [startLine..endLine] (0-based inclusive) while preserving the rest of the file,
+# for LSP textDocument/rangeFormatting (BIP086-P8). Returns full updated document text or null.
+export def formatRange = fn io (source: string, startLine: int, endLine: int): string? -> (
+    def formatted = formatSource(source)
+    if formatted == null then (return null)
+    def origLines = splitLinesRaw(source)
+    def fmtLines = splitLinesRaw(formatted)
+    if origLines.size() != fmtLines.size() then (
+        return formatted
+    )
+    def lo = if startLine < 0 then (0) else (startLine)
+    def hi = if endLine >= origLines.size() then (origLines.size() - 1) else (endLine)
+    def sb = text.StringBuilder()
+    var i = 0
+    while i < origLines.size() do (
+        if i > 0 then (sb.appendChar('\n'))
+        if i >= lo and i <= hi then (
+            sb.append(fmtLines.get(i))
+        ) else (
+            sb.append(origLines.get(i))
+        )
+        i += 1
+    )
+    sb.toString()
+)
