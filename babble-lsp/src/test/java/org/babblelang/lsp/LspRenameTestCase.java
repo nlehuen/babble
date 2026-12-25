@@ -1,0 +1,433 @@
+package org.babblelang.lsp;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.jr.ob.JSON;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Tests {@code textDocument/rename} ({@code BIP086-I14}). A fixture wraps each occurrence of the
+ * renamed declaration in guillemets: renaming from any of them must edit exactly all of them, and
+ * the Babble compiler must accept the program before and after.
+ */
+class LspRenameTestCase {
+
+    private static final char OPEN = '«';
+    private static final char CLOSE = '»';
+
+    @TempDir Path tmp;
+
+    @Test
+    void parametersAndTheirLabels() throws Exception {
+        assertRenames(
+                Map.of(
+                        "area.ba",
+                        """
+                        export def area = fn («width»: int, height: int = «width»): int -> («width» * height)
+                        def same = area
+                        def width = 7
+                        println(area(«width»: 3, height: width))
+                        println(same(«width»: 3))
+                        def other = fn (width: int): int -> (width)
+                        println(other(width: 1))
+                        def apply = fn calling f (f: fn (width: int): int): int -> (f(2))
+                        println(apply(fn (width: int) -> (width + 1)))
+                        """,
+                        "use.ba",
+                        """
+                        def a = import("area.ba")
+                        println(a.area(«width»: 5))
+                        """));
+    }
+
+    @Test
+    void localBindings() throws Exception {
+        assertRenames(
+                Map.of(
+                        "for.ba",
+                        """
+                        def item = 0
+                        for «item» in list(1, 2) do (println(«item»))
+                        println(item)
+                        """));
+        assertRenames(
+                Map.of(
+                        "catch.ba",
+                        """
+                        try (println("x")) catch «failed»: exception (println(«failed»))
+                        """));
+        assertRenames(
+                Map.of(
+                        "match.ba",
+                        """
+                        def P = record (x: int, y: int)
+                        def f = fn (v: any): int -> (
+                            match v
+                                case is P(x: def «got», y: 1) then («got»)
+                                case is int then (0)
+                                else (1)
+                        )
+                        println(f(P(1, 1)))
+                        """));
+        assertRenames(
+                Map.of(
+                        "destructure.ba",
+                        """
+                        def P = record (x: int, y: int)
+                        def P(x: «left», y: right) = P(1, 2)
+                        println(«left» + right)
+                        """));
+    }
+
+    @Test
+    void classesInTypesPatternsAndOtherModules() throws Exception {
+        assertRenames(
+                Map.of(
+                        "shape.ba",
+                        """
+                        export def «Shape» = class (def name: string) (
+                            def twin = fn (): «Shape» -> («Shape»(this.name))
+                        )
+                        def names = fn (all: list of «Shape»): list of string -> (
+                            def out = list of string ()
+                            for s in all do (out.add(s.name))
+                            out
+                        )
+                        def isShape = fn (x: any): bool -> (x is «Shape»)
+                        def asShape = fn (x: any): «Shape»? -> (
+                            match x
+                                case is «Shape» then (x as «Shape»)
+                                else (null)
+                        )
+                        println(names(list of «Shape» («Shape»("a"))).size())
+                        println(isShape(1))
+                        println(asShape(1) == null)
+                        """,
+                        "sub/use.ba",
+                        """
+                        def s = import("../shape.ba")
+                        def label = fn (x: s.«Shape»): string -> (x.twin().name)
+                        println(label(s.«Shape»("Shape")))
+                        """));
+    }
+
+    @Test
+    void interfaceMembersAndTheirImplementations() throws Exception {
+        assertRenames(
+                Map.of(
+                        "sized.ba",
+                        """
+                        export def Sized = interface (
+                            def «measure»: fn (): int
+                        )
+                        """,
+                        "box.ba",
+                        """
+                        def m = import("sized.ba")
+                        export def Box = class (def n: int) implements m.Sized (
+                            def «measure» = fn (): int -> (this.n)
+                        )
+                        export def Ruler = class () (
+                            def measure = fn (): int -> (1)
+                        )
+                        """,
+                        "main.ba",
+                        """
+                        def m = import("sized.ba")
+                        def b = import("box.ba")
+                        def total = fn (s: m.Sized): int -> (s.«measure»())
+                        println(total(b.Box(2)) + b.Box(3).«measure»() + b.Ruler().measure())
+                        """));
+    }
+
+    @Test
+    void recordFields() throws Exception {
+        assertRenames(
+                Map.of(
+                        "point.ba",
+                        """
+                        export def Point = record («x»: int, y: int) (
+                            def sum = fn (): int -> (this.«x» + this.y)
+                        )
+                        export def Other = record (x: int)
+                        """,
+                        "use.ba",
+                        """
+                        def p = import("point.ba")
+                        def a = p.Point(«x»: 1, y: 2)
+                        def o = p.Other(x: 3)
+                        println(a.«x» + o.x)
+                        def f = fn (v: any): int -> (
+                            match v
+                                case is p.Point(«x»: 1) then (1)
+                                case is p.Other(x: 1) then (2)
+                                else (0)
+                        )
+                        println(f(a))
+                        """));
+    }
+
+    @Test
+    void typeParametersEnumMembersAndImports() throws Exception {
+        assertRenames(
+                Map.of(
+                        "generic.ba",
+                        """
+                        def first = fn of «T» (xs: list of «T»): «T» -> (
+                            def x: «T» = xs.get(0)
+                            x
+                        )
+                        def last = fn of T (xs: list of T): T -> (xs.get(xs.size() - 1))
+                        println(first(list(1)) + last(list(2)))
+                        """));
+        assertRenames(
+                Map.of(
+                        "color.ba",
+                        """
+                        def Color = enum (
+                            def «Red»
+                            def Blue
+                        )
+                        def code = fn (c: Color): int -> (
+                            match c
+                                case Color.«Red» then (1)
+                                case Color.Blue then (2)
+                        )
+                        println(code(Color.«Red»))
+                        """));
+        assertRenames(
+                Map.of(
+                        "lib.ba",
+                        "export def Lib = class (def n: int)\n",
+                        "main.ba",
+                        """
+                        def «lib» = import("lib.ba")
+                        def f = fn (x: «lib».Lib): int -> (x.n)
+                        println(f(«lib».Lib(1)))
+                        """));
+    }
+
+    @Test
+    void methodLocalsAreNotMembers() throws Exception {
+        assertRenames(
+                Map.of(
+                        "local.ba",
+                        """
+                        def C = class (def size: int) (
+                            def grown = fn (): int -> (
+                                def «next» = this.size + 1
+                                «next»
+                            )
+                            def next = fn (): int -> (0)
+                        )
+                        println(C(1).grown() + C(1).next())
+                        """));
+    }
+
+    @Test
+    void refusesWithAReason() throws Exception {
+        String shapes =
+                """
+                def «a» = 1
+                def b = 2
+                def f = fn (c: int): int -> (a + b + c)
+                println(f(3))
+                """;
+        assertRefuses(shapes, "1x", "'1x' is not a valid name");
+        assertRefuses(shapes, "a b", "'a b' is not a valid name");
+        assertRefuses(shapes, "while", "'while' is not a valid name");
+        assertRefuses(shapes, "", "'' is not a valid name");
+        assertRefuses(shapes, "b", "'b' is already defined in the same scope");
+        assertRefuses(shapes, "c", "would refer to another 'c'");
+        assertRefuses(
+                """
+                def a = 1
+                def f = fn («c»: int): int -> (a + c)
+                println(f(3))
+                """,
+                "a",
+                "would refer to the renamed declaration");
+        assertRefuses(
+                """
+                def t = import("std/text")
+                println(t.«StringBuilder»().toString())
+                """,
+                "Builder",
+                "the standard library declares it");
+        assertRefuses(
+                """
+                def SelfIter = class (var v: int = 0) implements Iterator of int (
+                    def «hasNext» = fn (): bool -> (this.v < 3)
+                    def next = fn mut (): int -> (this.v += 1; this.v)
+                )
+                for x in SelfIter() do (println(x))
+                """,
+                "more",
+                "outside of this workspace");
+        assertRefuses(
+                """
+                def P = record («x»: int, y: int)
+                println(P(1, 2).y)
+                """,
+                "y",
+                "already");
+    }
+
+    private void assertRenames(Map<String, String> marked) throws Exception {
+        Map<String, String> before = new TreeMap<>();
+        Map<String, String> after = new TreeMap<>();
+        marked.forEach(
+                (name, text) -> {
+                    before.put(name, text.replace("«", "").replace("»", ""));
+                    after.put(name, text.replaceAll("«[^»]*»", "renamed"));
+                });
+        assertCompiles(before);
+        assertCompiles(after);
+        write(before);
+        try (BabbleLspHost host = host(false)) {
+            for (Map.Entry<String, String> file : new TreeMap<>(marked).entrySet()) {
+                for (int offset : markers(file.getValue())) {
+                    String at = file.getKey() + "@" + offset;
+                    String text = before.get(file.getKey());
+                    Map<String, Object> response =
+                            rename(host, uri(file.getKey()), text, offset, "renamed");
+                    assertNotNull(response.get("result"), () -> at + ": " + response);
+                    assertEquals(after, applied(before, response), at);
+                }
+            }
+        }
+    }
+
+    private void assertRefuses(String marked, String newName, String reason) throws Exception {
+        String text = marked.replace("«", "").replace("»", "");
+        Map<String, String> program = Map.of("refused.ba", text);
+        assertCompiles(program);
+        write(program);
+        try (BabbleLspHost host = host(false)) {
+            Map<String, Object> response =
+                    rename(host, uri("refused.ba"), text, markers(marked).getFirst(), newName);
+            assertTrue(
+                    response.get("error") instanceof Map<?, ?> error
+                            && String.valueOf(error.get("message")).contains(reason),
+                    () -> "Expected a refusal with \"" + reason + "\", got " + response);
+        }
+    }
+
+    /** Offsets of the marked names in the text without its markers. */
+    private static List<Integer> markers(String marked) {
+        List<Integer> offsets = new ArrayList<>();
+        int offset = 0;
+        for (char c : marked.toCharArray()) {
+            if (c == OPEN) {
+                offsets.add(offset);
+            } else if (c != CLOSE) {
+                offset++;
+            }
+        }
+        return offsets;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, String> applied(Map<String, String> before, Map<String, Object> response) {
+        Map<String, Object> changes =
+                (Map<String, Object>) ((Map<String, Object>) response.get("result")).get("changes");
+        Map<String, String> out = new TreeMap<>(before);
+        for (String name : before.keySet()) {
+            StringBuilder text = new StringBuilder(before.get(name));
+            Object edits = changes.getOrDefault(uri(name), List.of());
+            // A program without astral characters: UTF-16 columns are `String` indices.
+            TreeMap<Integer, Map<String, Object>> byStart = new TreeMap<>();
+            for (Map<String, Object> edit : (List<Map<String, Object>>) edits) {
+                Map<String, Object> range = (Map<String, Object>) edit.get("range");
+                byStart.put(offsetOf(before.get(name), range.get("start")), edit);
+            }
+            for (Map.Entry<Integer, Map<String, Object>> e : byStart.descendingMap().entrySet()) {
+                Map<String, Object> range = (Map<String, Object>) e.getValue().get("range");
+                text.replace(
+                        e.getKey(),
+                        offsetOf(before.get(name), range.get("end")),
+                        (String) e.getValue().get("newText"));
+            }
+            out.put(name, text.toString());
+        }
+        return out;
+    }
+
+    private static int offsetOf(String text, Object position) {
+        Map<?, ?> pos = (Map<?, ?>) position;
+        int at = 0;
+        for (int line = ((Number) pos.get("line")).intValue(); line > 0; line--) {
+            at = text.indexOf('\n', at) + 1;
+        }
+        return at + ((Number) pos.get("character")).intValue();
+    }
+
+    private static Map<String, Object> rename(
+            BabbleLspHost host, String uri, String text, int offset, String newName)
+            throws Exception {
+        String head = text.substring(0, offset);
+        int line = (int) head.chars().filter(c -> c == '\n').count();
+        int character = offset - (head.lastIndexOf('\n') + 1);
+        String request =
+                JSON.std.asString(
+                        Map.of(
+                                "jsonrpc",
+                                "2.0",
+                                "id",
+                                1,
+                                "method",
+                                "textDocument/rename",
+                                "params",
+                                Map.of(
+                                        "textDocument",
+                                        Map.of("uri", uri),
+                                        "position",
+                                        Map.of("line", line, "character", character),
+                                        "newName",
+                                        newName)));
+        return JSON.std.mapFrom(host.handleLspMessage(request));
+    }
+
+    /** Checks each module with the compiler's own front end. */
+    private void assertCompiles(Map<String, String> program) throws Exception {
+        write(program);
+        try (BabbleLspHost host = host(true)) {
+            for (Map.Entry<String, String> file : program.entrySet()) {
+                String diagnostics = host.oracle().analyzeDocumentJson(uri(file.getKey()));
+                assertNotNull(diagnostics, file.getKey());
+                for (Object d : JSON.std.listFrom(diagnostics)) {
+                    assertTrue(
+                            ((Number) ((Map<?, ?>) d).get("severity")).intValue() != 1,
+                            () -> file.getKey() + ": " + d + "\n" + file.getValue());
+                }
+            }
+        }
+    }
+
+    private BabbleLspHost host(boolean oracle) {
+        return new BabbleLspHost(
+                WorkspaceDiscovery.discover(tmp, List.of(), List.of()), oracle, false);
+    }
+
+    private String uri(String name) {
+        return "file://" + tmp.resolve(name);
+    }
+
+    private void write(Map<String, String> files) throws Exception {
+        for (Map.Entry<String, String> f : files.entrySet()) {
+            Path path = tmp.resolve(f.getKey());
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, f.getValue(), StandardCharsets.UTF_8);
+        }
+    }
+}
