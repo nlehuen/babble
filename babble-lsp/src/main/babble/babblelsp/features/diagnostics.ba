@@ -19,6 +19,11 @@ def makeDiagJson = fn volatile (
     m.put("range", pos.rangeToJson(rng))
     m.put("severity", j.JsonInt(long(severity)))
     m.put("code", j.JsonStr(code))
+    if code.length() >= 2 and (code.startsWith("E") or code.startsWith("W")) then (
+        def cd = map of (string, j.JsonVal) ()
+        cd.put("href", j.JsonStr("babble-explain://" + code))
+        m.put("codeDescription", j.JsonObj(freeze(cd)))
+    )
     m.put("source", j.JsonStr(sourceName))
     m.put("message", j.JsonStr(message))
     if not related.isEmpty() then (

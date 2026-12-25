@@ -4,6 +4,21 @@
 def text = import("std/text")
 def orc = import("oracle.ba")
 
+export def asciiUpper = fn (s: string): string -> (
+    def sb = text.StringBuilder()
+    var i = 0
+    while i < s.length() do (
+        def c = s.charAt(i)
+        if c >= 'a' and c <= 'z' then (
+            sb.appendChar(char(int(c) - 32))
+        ) else (
+            sb.appendChar(c)
+        )
+        i += 1
+    )
+    sb.toString()
+)
+
 export def uriToPath = fn (uri: string): string -> (
     if uri.startsWith("file:///") then (
         def rest = uri.substring(7, uri.length())
@@ -109,6 +124,7 @@ export def OverlayVfs = class (
     def openDocs: mut map of (string, string) = map()
     def openVersions: mut map of (string, int) = map()
     def stdFiles: mut map of (string, string) = map()
+    def explainDocs: mut map of (string, string) = map()
     def searchRoots: mut list of string = list()
     var workspaceRoot: string = ""
 
@@ -124,6 +140,33 @@ export def OverlayVfs = class (
         )
         this.searchRoots.add(n)
         null
+    )
+
+    def removeSearchRoot = fn mut (root: string): void -> (
+        def n = normalizePath(root)
+        var i = 0
+        while i < this.searchRoots.size() do (
+            if this.searchRoots.get(i) == n then (
+                this.searchRoots.remove(i)
+                return
+            )
+            i += 1
+        )
+        null
+    )
+
+    def registerExplainDoc = fn mut (code: string, markdown: string): void -> (
+        def k = asciiUpper(code.trim())
+        if k.length() > 0 then (
+            this.explainDocs.put(k, markdown)
+        )
+        null
+    )
+
+    def lookupExplainDoc = fn (code: string): string? -> (
+        def k = asciiUpper(code.trim())
+        if k.length() == 0 then (return null)
+        this.explainDocs.get(k)
     )
 
     def registerStdFile = fn mut (stdKey: string, content: string): void -> (
@@ -193,6 +236,14 @@ export def OverlayVfs = class (
             for p in this.host.listBabbleFiles(this.workspaceRoot) do (
                 def u = pathToUri(p)
                 if not seen.contains(u) then (seen.add(u); out.add(u))
+            )
+        )
+        for sr in this.searchRoots do (
+            if sr.length() > 0 and sr != this.workspaceRoot then (
+                for p in this.host.listBabbleFiles(sr) do (
+                    def u = pathToUri(p)
+                    if not seen.contains(u) then (seen.add(u); out.add(u))
+                )
             )
         )
         freeze(out)

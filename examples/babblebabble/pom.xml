@@ -122,6 +122,7 @@
                                         <include>babble-lsp.wasm</include>
                                         <include>babble-lsp.mjs</include>
                                         <include>std-bundle.json</include>
+                                        <include>explain-bundle.json</include>
                                     </includes>
                                 </resource>
                                 <resource>

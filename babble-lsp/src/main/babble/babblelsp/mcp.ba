@@ -1,9 +1,11 @@
-# Read-only Model Context Protocol (MCP 2025-03-26) JSON-RPC 2.0 dispatcher (BIP086-D9).
-# Exposes 9 strictly read-only semantic & pure-transform tools; never mutates disk or executes user code.
-# Pure portable Babble (WASM_BARE-clean).
+# Read-only Model Context Protocol (MCP 2025-03-26) JSON-RPC 2.0 dispatcher (BIP086-D9, BIP086-P12).
+# Exposes 9 strictly read-only semantic & pure-transform tools; never mutates disk, never pollutes openDocs,
+# and never executes user code. Pure portable Babble (WASM_BARE-clean).
 
 def j = import("json.ba")
 def orc = import("oracle.ba")
+def pos = import("positions.ba")
+def idxMod = import("index.ba")
 def vfsMod = import("vfs.ba")
 def wsMod = import("workspace.ba")
 def proto = import("protocol.ba")
@@ -27,7 +29,14 @@ def propInt = fn (desc: string): shared j.JsonVal -> (
     j.JsonObj(freeze(m))
 )
 
-def makeToolDef = fn (
+def propBool = fn (desc: string): shared j.JsonVal -> (
+    def m = map of (string, j.JsonVal) ()
+    m.put("type", j.JsonStr("boolean"))
+    m.put("description", j.JsonStr(desc))
+    j.JsonObj(freeze(m))
+)
+
+def makeToolDef = fn volatile (
     name: string,
     description: string,
     props: shared map of (string, j.JsonVal),
@@ -48,25 +57,26 @@ def makeToolDef = fn (
     def tool = map of (string, j.JsonVal) ()
     tool.put("name", j.JsonStr(name))
     tool.put("description", j.JsonStr(description))
-    tool.put("inputSchema", j.JsonObj(freeze(schema)))
+    tool.put("inputSchema", j.JsonObjFromMap(schema))
     tool.put("annotations", j.JsonObj(freeze(ann)))
-    j.JsonObj(freeze(tool))
+    j.JsonObjFromMap(tool)
 )
 
-def buildToolList = fn (): shared j.JsonVal -> (
+def buildToolList = fn volatile (): shared j.JsonVal -> (
     def tools = list of j.JsonVal ()
 
     def pDiag = map of (string, j.JsonVal) ()
-    pDiag.put("uri", propStr("File URI or workspace-relative path to inspect"))
-    pDiag.put("source", propStr("Optional in-memory Babble source snippet (overrides disk read)"))
-    tools.add(makeToolDef("babble_diagnostics", "Check a Babble file or snippet and return structured diagnostics.", freeze(pDiag), list()))
+    pDiag.put("uri", propStr("File URI or workspace-relative path to inspect; omit with source to check entire workspace"))
+    pDiag.put("source", propStr("Optional in-memory Babble source snippet evaluated ephemerally without mutating openDocs"))
+    tools.add(makeToolDef("babble_diagnostics", "Check a Babble file, ephemeral snippet, or entire workspace and return structured diagnostics.", freeze(pDiag), list()))
 
     def pPos = map of (string, j.JsonVal) ()
-    pPos.put("uri", propStr("File URI or path"))
+    pPos.put("uri", propStr("File URI or path (optional when inline source is supplied)"))
+    pPos.put("source", propStr("Optional in-memory Babble source snippet evaluated ephemerally"))
     pPos.put("line", propInt("0-based line number"))
     pPos.put("character", propInt("0-based UTF-16 column"))
     def posProps = freeze(pPos)
-    def posReq = list("uri", "line", "character")
+    def posReq = list("line", "character")
 
     tools.add(makeToolDef("babble_hover", "Query inferred type, signature, effects, capabilities, and doc comment at a position.", posProps, posReq))
     tools.add(makeToolDef("babble_definition", "Resolve symbol definition location(s) at a position.", posProps, posReq))
@@ -75,12 +85,15 @@ def buildToolList = fn (): shared j.JsonVal -> (
 
     def pSym = map of (string, j.JsonVal) ()
     pSym.put("uri", propStr("Optional file URI for document outline; omit to search workspace symbols"))
-    pSym.put("query", propStr("Optional substring filter for workspace symbol search"))
-    tools.add(makeToolDef("babble_symbols", "List document symbol outline or search workspace symbols.", freeze(pSym), list()))
+    pSym.put("source", propStr("Optional in-memory Babble source snippet evaluated ephemerally"))
+    pSym.put("query", propStr("Optional substring filter for symbol search"))
+    pSym.put("kind", propStr("Optional symbol kind filter (function, method, class, record, interface, enum, field, def, var)"))
+    pSym.put("exportedOnly", propBool("When true, return only exported symbols"))
+    tools.add(makeToolDef("babble_symbols", "List document symbol outline or search workspace symbols with optional kind and export filters.", freeze(pSym), list()))
 
     def pExp = map of (string, j.JsonVal) ()
     pExp.put("code", propStr("Babble diagnostic code (e.g. E0001, E0201, W0007)"))
-    tools.add(makeToolDef("babble_explain", "Look up detailed documentation for a Babble diagnostic code.", freeze(pExp), list("code")))
+    tools.add(makeToolDef("babble_explain", "Look up detailed offline documentation for a Babble diagnostic code.", freeze(pExp), list("code")))
 
     def pFmt = map of (string, j.JsonVal) ()
     pFmt.put("source", propStr("Babble source text to format (pure return, never writes disk)"))
@@ -95,11 +108,11 @@ def buildToolList = fn (): shared j.JsonVal -> (
     tools.add(makeToolDef("babble_rename_preview", "Preview a workspace rename as a JSON WorkspaceEdit without modifying disk.", freeze(pRen), list("uri", "line", "character", "newName")))
 
     def res = map of (string, j.JsonVal) ()
-    res.put("tools", j.JsonArr(freeze(tools)))
-    j.JsonObj(freeze(res))
+    res.put("tools", j.JsonArrFromList(tools))
+    j.JsonObjFromMap(res)
 )
 
-def toolTextResult = fn (textOut: string, isError: bool = false): shared j.JsonVal -> (
+def toolTextResult = fn volatile (textOut: string, isError: bool = false): shared j.JsonVal -> (
     def block = map of (string, j.JsonVal) ()
     block.put("type", j.JsonStr("text"))
     block.put("text", j.JsonStr(textOut))
@@ -107,12 +120,117 @@ def toolTextResult = fn (textOut: string, isError: bool = false): shared j.JsonV
     def res = map of (string, j.JsonVal) ()
     res.put("content", j.JsonArr(freeze(content)))
     res.put("isError", j.JsonBool(isError))
-    j.JsonObj(freeze(res))
+    j.JsonObjFromMap(res)
 )
 
 def normalizeUriArg = fn (raw: string?): string? -> (
-    if raw == null or raw!.length() == 0 then (return null)
-    vfsMod.pathToUri(raw!)
+    if raw == null or raw.length() == 0 then (return null)
+    vfsMod.pathToUri(raw)
+)
+
+# Snapshot of pre-existing state for a URI so inline `source` never mutates `ws.vfs.openDocs` (BIP086-P12).
+def EphemeralSnapshot = record (
+    uri: string,
+    active: bool,
+    wasOpen: bool,
+    prevOpenText: string?,
+    prevOpenVersion: int,
+    prevDoc: wsMod.DocState?
+)
+
+def mountEphemeralSource = fn io (
+    ws: mut wsMod.Workspace,
+    uriArg: string?,
+    srcArg: string?
+): EphemeralSnapshot -> (
+    if srcArg == null then (
+        return EphemeralSnapshot(uriArg otherwise "", false, false, null, 0, null)
+    )
+    def uri = uriArg otherwise "untitled:mcp_ephemeral.ba"
+    def wasOpen = ws.vfs.isOpen(uri)
+    def prevText = ws.vfs.openDocs.get(uri)
+    def prevVer = ws.vfs.versionOf(uri)
+    def prevDoc = ws.docs.get(uri)
+    ws.vfs.openDocument(uri, prevVer + 1, srcArg)
+    ws.analyzeUri(uri)
+    EphemeralSnapshot(uri, true, wasOpen, prevText, prevVer, prevDoc)
+)
+
+def restoreEphemeralSource = fn (ws: mut wsMod.Workspace, snap: EphemeralSnapshot): void -> (
+    if not snap.active then (return)
+    if snap.wasOpen and snap.prevOpenText != null then (
+        ws.vfs.openDocument(snap.uri, snap.prevOpenVersion, snap.prevOpenText)
+    ) else (
+        ws.vfs.closeDocument(snap.uri)
+    )
+    if snap.prevDoc != null then (
+        ws.docs.put(snap.uri, snap.prevDoc)
+    ) else (
+        ws.docs.remove(snap.uri)
+    )
+    null
+)
+
+def symKindName = fn (k: idxMod.SymKind): string -> (
+    match k
+        case idxMod.SymKind.DEF then ("def")
+        case idxMod.SymKind.VAR then ("var")
+        case idxMod.SymKind.FUNCTION then ("function")
+        case idxMod.SymKind.METHOD then ("method")
+        case idxMod.SymKind.FIELD then ("field")
+        case idxMod.SymKind.PARAM then ("param")
+        case idxMod.SymKind.CLASS then ("class")
+        case idxMod.SymKind.RECORD then ("record")
+        case idxMod.SymKind.INTERFACE then ("interface")
+        case idxMod.SymKind.ENUM then ("enum")
+        case idxMod.SymKind.ENUM_MEMBER then ("enum_member")
+        case idxMod.SymKind.TYPE_ALIAS then ("type_alias")
+        case idxMod.SymKind.IMPORT then ("import")
+)
+
+def symMatchesFilter = fn volatile (sym: idxMod.Symbol, qLower: string, kindLower: string, exportedOnly: bool): bool -> (
+    if sym.kind == idxMod.SymKind.PARAM or sym.name == "_" then (return false)
+    if exportedOnly and not sym.isExport then (return false)
+    if kindLower.length() > 0 then (
+        def kn = symKindName(sym.kind)
+        if kn != kindLower and not (kindLower == "fn" and kn == "function") then (
+            return false
+        )
+    )
+    if qLower.length() > 0 and sym.name.toLowerCase().indexOf(qLower) < 0 then (
+        return false
+    )
+    true
+)
+
+def buildFilteredSymbols = fn volatile (
+    d: wsMod.DocState,
+    qLower: string,
+    kindLower: string,
+    exportedOnly: bool,
+    utf8: bool,
+    out: mut list of j.JsonVal
+): void -> (
+    for sym in d.index.symbols do (
+        if symMatchesFilter(sym, qLower, kindLower, exportedOnly) then (
+            def loc = map of (string, j.JsonVal) ()
+            loc.put("uri", j.JsonStr(d.uri))
+            loc.put("range", pos.rangeToJson(pos.spanToRange(d.lineIndex, sym.nameSpan, utf8)))
+            def si = map of (string, j.JsonVal) ()
+            si.put("name", j.JsonStr(sym.name))
+            si.put("kind", j.JsonStr(symKindName(sym.kind)))
+            si.put("exported", j.JsonBool(sym.isExport))
+            if sym.sigText != null then (
+                si.put("detail", j.JsonStr(sym.sigText))
+            ) else if sym.typeText != null then (
+                si.put("detail", j.JsonStr(sym.typeText))
+            )
+            si.put("location", j.JsonObjFromMap(loc))
+            out.add(j.JsonObjFromMap(si))
+            if out.size() >= 200 then (return)
+        )
+    )
+    null
 )
 
 export def dispatchMcp = fn io (
@@ -123,7 +241,7 @@ export def dispatchMcp = fn io (
     def idVal = j.getField(msgObj, "id")
     def params = j.getField(msgObj, "params")
     if method == null then (return null)
-    def m = method!
+    def m = method
 
     if m == "notifications/initialized" or m == "notifications/cancelled" then (
         return null
@@ -141,120 +259,164 @@ export def dispatchMcp = fn io (
         res.put("protocolVersion", j.JsonStr("2025-03-26"))
         res.put("capabilities", j.JsonObj(freeze(caps)))
         res.put("serverInfo", j.JsonObj(freeze(sInfo)))
-        return proto.jsonRpcResponse(idVal!, j.JsonObj(freeze(res)))
+        return proto.jsonRpcResponse(idVal, j.JsonObjFromMap(res))
     )
     if m == "ping" then (
-        return proto.jsonRpcResponse(idVal!, j.JsonObj(map()))
+        return proto.jsonRpcResponse(idVal, j.JsonObj(map()))
     )
     if m == "tools/list" then (
-        return proto.jsonRpcResponse(idVal!, buildToolList())
+        return proto.jsonRpcResponse(idVal, buildToolList())
     )
     if m == "tools/call" then (
         def name = j.getStr(params, "name") otherwise ""
         def args = j.getField(params, "arguments")
+
         if name == "babble_diagnostics" then (
             def srcArg = j.getStr(args, "source")
-            var uri = normalizeUriArg(j.getStr(args, "uri")) otherwise "untitled:snippet.ba"
-            if srcArg != null then (
-                ws.vfs.openDocument(uri, ws.vfs.versionOf(uri) + 1, srcArg!)
-                ws.analyzeUri(uri)
+            def uriArg = normalizeUriArg(j.getStr(args, "uri"))
+            # Workspace-wide diagnostics when both uri and source are omitted (BIP086-P12)
+            if uriArg == null and srcArg == null then (
+                ws.ensureAllIndexed()
+                def allEntries = list of j.JsonVal ()
+                for d in ws.docs.values() do (
+                    if d.uri.startsWith("babble-std://") then (continue)
+                    def diags = diagsMod.computeDiagnostics(d, false)
+                    def docEntry = map of (string, j.JsonVal) ()
+                    docEntry.put("uri", j.JsonStr(d.uri))
+                    docEntry.put("diagnostics", j.JsonArr(diags))
+                    allEntries.add(j.JsonObjFromMap(docEntry))
+                )
+                return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(j.JsonArrFromList(allEntries))))
             )
-            def doc = ws.getDoc(uri)
+            def snap = mountEphemeralSource(ws, uriArg, srcArg)
+            def targetUri = if snap.active then (snap.uri) else (uriArg otherwise "untitled:mcp_ephemeral.ba")
+            def doc = ws.getDoc(targetUri)
             if doc == null then (
-                return proto.jsonRpcResponse(idVal!, toolTextResult("File not found: " + uri, true))
+                restoreEphemeralSource(ws, snap)
+                return proto.jsonRpcResponse(idVal, toolTextResult("File not found: " + targetUri, true))
             )
-            if ws.oracle.isAvailable() then (
-                def od = ws.oracle.analyzeDocument(uri)
+            if ws.oracle.isAvailable() and not snap.active then (
+                def od = ws.oracle.analyzeDocument(targetUri)
                 def odCopy = list of orc.OracleDiagnostic ()
                 for d in od do (odCopy.add(d))
-                ws.setOracleDiagnostics(uri, doc.version, freeze(odCopy))
+                ws.setOracleDiagnostics(targetUri, doc.version, freeze(odCopy))
             )
-            def refreshed = ws.docs.get(uri)!
-            def diags = diagsMod.computeDiagnostics(refreshed, false)
-            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(j.JsonArr(diags))))
+            def refreshed = ws.docs.get(targetUri)
+            def diags: shared list of j.JsonVal = if refreshed != null then (diagsMod.computeDiagnostics(refreshed, false)) else (freeze(list of j.JsonVal ()))
+            restoreEphemeralSource(ws, snap)
+            return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(j.JsonArr(diags))))
         )
-        if name == "babble_hover" then (
-            def uri = normalizeUriArg(j.getStr(args, "uri"))
-            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
+
+        if name == "babble_hover" or name == "babble_definition" or name == "babble_references" or name == "babble_completions" then (
+            def srcArg = j.getStr(args, "source")
+            def uriArg = normalizeUriArg(j.getStr(args, "uri"))
+            if uriArg == null and srcArg == null then (
+                return proto.jsonRpcResponse(idVal, toolTextResult("Missing uri or source", true))
+            )
             def ln = j.getInt(args, "line") otherwise 0
             def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
-            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(navMod.computeHover(ws, uri!, ln, ch))))
+            def snap = mountEphemeralSource(ws, uriArg, srcArg)
+            def targetUri = if snap.active then (snap.uri) else (uriArg!)
+            def resultVal = if name == "babble_hover" then (
+                navMod.computeHover(ws, targetUri, ln, ch)
+            ) else if name == "babble_definition" then (
+                navMod.computeDefinition(ws, targetUri, ln, ch)
+            ) else if name == "babble_references" then (
+                navMod.computeReferences(ws, targetUri, ln, ch, true)
+            ) else (
+                compMod.computeCompletion(ws, targetUri, ln, ch)
+            )
+            restoreEphemeralSource(ws, snap)
+            return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(resultVal)))
         )
-        if name == "babble_definition" then (
-            def uri = normalizeUriArg(j.getStr(args, "uri"))
-            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
-            def ln = j.getInt(args, "line") otherwise 0
-            def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
-            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(navMod.computeDefinition(ws, uri!, ln, ch))))
-        )
-        if name == "babble_references" then (
-            def uri = normalizeUriArg(j.getStr(args, "uri"))
-            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
-            def ln = j.getInt(args, "line") otherwise 0
-            def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
-            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(navMod.computeReferences(ws, uri!, ln, ch, true))))
-        )
-        if name == "babble_completions" then (
-            def uri = normalizeUriArg(j.getStr(args, "uri"))
-            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
-            def ln = j.getInt(args, "line") otherwise 0
-            def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
-            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(compMod.computeCompletion(ws, uri!, ln, ch))))
-        )
+
         if name == "babble_symbols" then (
-            def uri = normalizeUriArg(j.getStr(args, "uri"))
-            if uri != null then (
-                def doc = ws.getDoc(uri!)
-                def out = if doc != null then (symMod.computeDocumentSymbols(doc!, false)) else (j.JsonArr(list()))
-                return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(out)))
-            )
+            def srcArg = j.getStr(args, "source")
+            def uriArg = normalizeUriArg(j.getStr(args, "uri"))
             def q = j.getStr(args, "query") otherwise ""
-            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(symMod.computeWorkspaceSymbols(ws, q))))
-        )
-        if name == "babble_explain" then (
-            def code = j.getStr(args, "code") otherwise ""
-            def docText = ws.oracle.explainCode(code)
-            if docText != null then (
-                return proto.jsonRpcResponse(idVal!, toolTextResult(docText!))
+            def kindFilter = (j.getStr(args, "kind") otherwise "").trim().toLowerCase()
+            def exportedOnly = j.asBool(j.getField(args, "exportedOnly")) otherwise false
+            def hasFilter = kindFilter.length() > 0 or exportedOnly or q.length() > 0
+
+            if uriArg != null or srcArg != null then (
+                def snap = mountEphemeralSource(ws, uriArg, srcArg)
+                def targetUri = if snap.active then (snap.uri) else (uriArg!)
+                def doc = ws.getDoc(targetUri)
+                var outVal: shared j.JsonVal = j.JsonArr(list())
+                if doc != null then (
+                    if hasFilter then (
+                        def filtered = list of j.JsonVal ()
+                        buildFilteredSymbols(doc, q.toLowerCase(), kindFilter, exportedOnly, false, filtered)
+                        outVal = j.JsonArrFromList(filtered)
+                    ) else (
+                        outVal = symMod.computeDocumentSymbols(doc, false)
+                    )
+                )
+                restoreEphemeralSource(ws, snap)
+                return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(outVal)))
             )
-            return proto.jsonRpcResponse(idVal!, toolTextResult("Diagnostic code: " + code + " (run on JVM babble -mcp for full --explain documentation)"))
+            if kindFilter.length() > 0 or exportedOnly then (
+                ws.ensureAllIndexed()
+                def out = list of j.JsonVal ()
+                for d in ws.docs.values() do (
+                    if d.uri.startsWith("babble-std://") then (continue)
+                    buildFilteredSymbols(d, q.toLowerCase(), kindFilter, exportedOnly, ws.utf8Positions, out)
+                    if out.size() >= 200 then (break)
+                )
+                return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(j.JsonArrFromList(out))))
+            )
+            return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(symMod.computeWorkspaceSymbols(ws, q))))
         )
+
+        if name == "babble_explain" then (
+            def code = (j.getStr(args, "code") otherwise "").trim().toUpperCase()
+            var docText = ws.oracle.explainCode(code)
+            if docText == null then (
+                docText = ws.vfs.lookupExplainDoc(code)
+            )
+            if docText != null then (
+                return proto.jsonRpcResponse(idVal, toolTextResult(docText))
+            )
+            return proto.jsonRpcResponse(idVal, toolTextResult("Unknown diagnostic code: " + code, true))
+        )
+
         if name == "babble_format" then (
             var src = j.getStr(args, "source")
             var srcName = "<input>"
             if src == null then (
                 def uri = normalizeUriArg(j.getStr(args, "uri"))
                 if uri != null then (
-                    src = ws.vfs.readUri(uri!)
-                    srcName = uri!
+                    src = ws.vfs.readUri(uri)
+                    srcName = uri
                 )
             )
-            if src == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing source or uri", true)))
-            def res = fmtMod.formatSourceDetailed(src!, srcName)
+            if src == null then (return proto.jsonRpcResponse(idVal, toolTextResult("Missing source or uri", true)))
+            def res = fmtMod.formatSourceDetailed(src, srcName)
             if res.formatted == null then (
                 def errText = if res.errorMessage != null then (
                     if res.errorLine > 0 then (
-                        res.errorMessage! + " (line " + string(res.errorLine) + ", col " + string(res.errorCol) + ")"
+                        res.errorMessage + " (line " + string(res.errorLine) + ", col " + string(res.errorCol) + ")"
                     ) else (
-                        res.errorMessage!
+                        res.errorMessage
                     )
                 ) else (
                     "Cannot format: source has syntax errors"
                 )
-                return proto.jsonRpcResponse(idVal!, toolTextResult(errText, true))
+                return proto.jsonRpcResponse(idVal, toolTextResult(errText, true))
             )
-            return proto.jsonRpcResponse(idVal!, toolTextResult(res.formatted!))
+            return proto.jsonRpcResponse(idVal, toolTextResult(res.formatted))
         )
+
         if name == "babble_rename_preview" then (
             def uri = normalizeUriArg(j.getStr(args, "uri"))
             def newName = j.getStr(args, "newName") otherwise ""
-            if uri == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing uri", true)))
+            if uri == null then (return proto.jsonRpcResponse(idVal, toolTextResult("Missing uri", true)))
             def ln = j.getInt(args, "line") otherwise 0
             def ch = (j.getInt(args, "character") otherwise (j.getInt(args, "col") otherwise 0))
-            return proto.jsonRpcResponse(idVal!, toolTextResult(j.stringify(navMod.computeRename(ws, uri!, ln, ch, newName))))
+            return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(navMod.computeRename(ws, uri, ln, ch, newName))))
         )
-        return proto.jsonRpcResponse(idVal!, toolTextResult("Unknown tool: " + name, true))
+        return proto.jsonRpcResponse(idVal, toolTextResult("Unknown tool: " + name, true))
     )
 
-    proto.jsonRpcError(idVal!, -32601, "Method not found: " + m)
+    proto.jsonRpcError(idVal, -32601, "Method not found: " + m)
 )

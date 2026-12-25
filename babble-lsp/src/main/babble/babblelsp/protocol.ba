@@ -9,6 +9,7 @@ def diagsMod = import("features/diagnostics.ba")
 def navMod = import("features/nav_hover.ba")
 def compMod = import("features/completion_sig.ba")
 def symMod = import("features/symbols_tokens.ba")
+def ideExtra = import("features/ide_extra.ba")
 def fmtMod = import("babble/format/formatter.ba")
 
 export def jsonRpcResponse = fn volatile (idVal: shared j.JsonVal, result: shared j.JsonVal): string -> (
@@ -55,6 +56,19 @@ def buildCapabilities = fn volatile (utf8: bool): shared j.JsonVal -> (
     caps.put("documentRangeFormattingProvider", j.JsonBool(true))
     caps.put("codeActionProvider", j.JsonBool(true))
     caps.put("inlayHintProvider", j.JsonBool(true))
+    caps.put("callHierarchyProvider", j.JsonBool(true))
+    caps.put("typeHierarchyProvider", j.JsonBool(true))
+
+    def cl = map of (string, j.JsonVal) ()
+    cl.put("resolveProvider", j.JsonBool(false))
+    caps.put("codeLensProvider", j.JsonObj(freeze(cl)))
+
+    def wfCap = map of (string, j.JsonVal) ()
+    wfCap.put("supported", j.JsonBool(true))
+    wfCap.put("changeNotifications", j.JsonBool(true))
+    def wsCap = map of (string, j.JsonVal) ()
+    wsCap.put("workspaceFolders", j.JsonObj(freeze(wfCap)))
+    caps.put("workspace", j.JsonObj(freeze(wsCap)))
 
     def ren = map of (string, j.JsonVal) ()
     ren.put("prepareProvider", j.JsonBool(true))
@@ -145,6 +159,21 @@ export def dispatchLsp = fn io (
                 ws.vfs.setWorkspaceRoot(rootPath!)
             )
         )
+        def folders = j.getArr(params, "workspaceFolders")
+        if folders != null then (
+            var isFirst = true
+            for f in folders! do (
+                def fUri = j.getStr(f, "uri")
+                if fUri != null and fUri!.length() > 0 then (
+                    def fPath = vfsMod.uriToPath(fUri!)
+                    if isFirst and ws.vfs.workspaceRoot.length() == 0 then (
+                        ws.vfs.setWorkspaceRoot(fPath)
+                    )
+                    ws.vfs.addSearchRoot(fPath)
+                    isFirst = false
+                )
+            )
+        )
         def info = map of (string, j.JsonVal) ()
         info.put("name", j.JsonStr("babble-lsp"))
         info.put("version", j.JsonStr("1.0.0"))
@@ -226,6 +255,28 @@ export def dispatchLsp = fn io (
                 def st = ws.docs.get(au)
                 if st != null then (
                     notifications.add(diagsMod.publishDiagnosticsNotification(st!, ws.utf8Positions))
+                )
+            )
+        )
+        return null
+    )
+    if m == "workspace/didChangeWorkspaceFolders" then (
+        def evt = j.getField(params, "event")
+        def added = j.getArr(evt, "added")
+        if added != null then (
+            for af in added! do (
+                def au = j.getStr(af, "uri")
+                if au != null and au!.length() > 0 then (
+                    ws.vfs.addSearchRoot(vfsMod.uriToPath(au!))
+                )
+            )
+        )
+        def removed = j.getArr(evt, "removed")
+        if removed != null then (
+            for rf in removed! do (
+                def ru = j.getStr(rf, "uri")
+                if ru != null and ru!.length() > 0 then (
+                    ws.vfs.removeSearchRoot(vfsMod.uriToPath(ru!))
                 )
             )
         )
@@ -350,8 +401,31 @@ export def dispatchLsp = fn io (
         def doc = ws.getDoc(uri!)
         def ctx = j.getField(params, "context")
         def diags = j.getArr(ctx, "diagnostics")
-        def res = if doc != null then (symMod.computeCodeActions(doc!, j.getField(params, "range"), diags)) else (j.JsonArr(list()))
+        def res = if doc != null then (ideExtra.computeCodeActions(ws, doc!, j.getField(params, "range"), diags)) else (j.JsonArr(list()))
         return jsonRpcResponse(idVal!, res)
+    )
+    if m == "textDocument/codeLens" and uri != null then (
+        def doc = ws.getDoc(uri!)
+        def res = if doc != null then (ideExtra.computeCodeLenses(doc!, ws.utf8Positions)) else (j.JsonArr(list()))
+        return jsonRpcResponse(idVal!, res)
+    )
+    if m == "textDocument/prepareCallHierarchy" and uri != null then (
+        return jsonRpcResponse(idVal!, ideExtra.prepareCallHierarchy(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if m == "callHierarchy/incomingCalls" then (
+        return jsonRpcResponse(idVal!, ideExtra.computeIncomingCalls(ws, j.getField(params, "item")))
+    )
+    if m == "callHierarchy/outgoingCalls" then (
+        return jsonRpcResponse(idVal!, ideExtra.computeOutgoingCalls(ws, j.getField(params, "item")))
+    )
+    if m == "textDocument/prepareTypeHierarchy" and uri != null then (
+        return jsonRpcResponse(idVal!, ideExtra.prepareTypeHierarchy(ws, uri!, extractPosLine(params), extractPosChar(params)))
+    )
+    if m == "typeHierarchy/supertypes" then (
+        return jsonRpcResponse(idVal!, ideExtra.computeSupertypes(ws, j.getField(params, "item")))
+    )
+    if m == "typeHierarchy/subtypes" then (
+        return jsonRpcResponse(idVal!, ideExtra.computeSubtypes(ws, j.getField(params, "item")))
     )
     if m == "textDocument/formatting" and uri != null then (
         def doc = ws.getDoc(uri!)
@@ -412,6 +486,17 @@ export def dispatchLsp = fn io (
         def res = map of (string, j.JsonVal) ()
         res.put("content", if content != null then (j.JsonStr(content!)) else (j.JNULL))
         return jsonRpcResponse(idVal!, j.JsonObj(freeze(res)))
+    )
+    if m == "babble/explain" then (
+        def code = (j.getStr(params, "code") otherwise "").trim().toUpperCase()
+        var md = ws.oracle.explainCode(code)
+        if md == null then (
+            md = ws.vfs.lookupExplainDoc(code)
+        )
+        def res = map of (string, j.JsonVal) ()
+        res.put("code", j.JsonStr(code))
+        res.put("markdown", if md != null then (j.JsonStr(md!)) else (j.JNULL))
+        return jsonRpcResponse(idVal!, j.JsonObjFromMap(res))
     )
 
     jsonRpcError(idVal!, -32601, "Method not found: " + m)

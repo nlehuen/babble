@@ -33,6 +33,11 @@ export def LspServer = class (
         null
     )
 
+    def registerExplainDoc = fn mut (code: string, markdown: string): void -> (
+        this.vfs.registerExplainDoc(code, markdown)
+        null
+    )
+
     def setOpenFile = fn mut io (uri: string, version: int, content: string): void -> (
         this.vfs.openDocument(uri, version, content)
         this.workspace.analyzeUri(uri)

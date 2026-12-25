@@ -1,0 +1,622 @@
+# LSP rich Code Actions, BIP088 Test CodeLens, Call Hierarchy, and Type Hierarchy (BIP086-P12).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def ast = import("babble/syntax/ast.ba")
+def tok = import("babble/syntax/token.ba")
+def j = import("../json.ba")
+def pos = import("../positions.ba")
+def idxMod = import("../index.ba")
+def vfsMod = import("../vfs.ba")
+def wsMod = import("../workspace.ba")
+def navMod = import("nav_hover.ba")
+
+def SK_CLASS: int = 5
+def SK_METHOD: int = 6
+def SK_ENUM: int = 10
+def SK_INTERFACE: int = 11
+def SK_FUNCTION: int = 12
+def SK_STRUCT: int = 23
+
+def symKindCode = fn (k: idxMod.SymKind): int -> (
+    match k
+        case idxMod.SymKind.CLASS then (SK_CLASS)
+        case idxMod.SymKind.RECORD then (SK_STRUCT)
+        case idxMod.SymKind.INTERFACE then (SK_INTERFACE)
+        case idxMod.SymKind.ENUM then (SK_ENUM)
+        case idxMod.SymKind.METHOD then (SK_METHOD)
+        else (SK_FUNCTION)
+)
+
+def makeSingleEditAction = fn volatile (
+    title: string,
+    uri: string,
+    rngJson: shared j.JsonVal,
+    newText: string
+): shared j.JsonVal -> (
+    def edit = map of (string, j.JsonVal) ()
+    edit.put("range", rngJson)
+    edit.put("newText", j.JsonStr(newText))
+    def edits = list of j.JsonVal (j.JsonObjFromMap(edit))
+    def changes = map of (string, j.JsonVal) ()
+    changes.put(uri, j.JsonArrFromList(edits))
+    def we = map of (string, j.JsonVal) ()
+    we.put("changes", j.JsonObjFromMap(changes))
+    def act = map of (string, j.JsonVal) ()
+    act.put("title", j.JsonStr(title))
+    act.put("kind", j.JsonStr("quickfix"))
+    act.put("edit", j.JsonObjFromMap(we))
+    j.JsonObjFromMap(act)
+)
+
+def pointRangeJson = fn (line: int, col: int): shared j.JsonVal -> (
+    def p = pos.LspPos(line, col)
+    pos.rangeToJson(pos.LspRange(p, p))
+)
+
+def extractIdentFromMsg = fn (msg: string): string? -> (
+    # Extract identifier from messages like "Undefined variable: foo", "Cannot assign to immutable variable 'x'", etc.
+    def sq1 = msg.indexOf("'")
+    if sq1 >= 0 then (
+        def sq2 = msg.indexOf("'", sq1 + 1)
+        if sq2 > sq1 + 1 then (
+            return msg.substring(sq1 + 1, sq2)
+        )
+    )
+    def colon = msg.indexOf(":")
+    if colon >= 0 and colon + 1 < msg.length() then (
+        def tail = msg.substring(colon + 1, msg.length()).trim()
+        def sb = text.StringBuilder()
+        var i = 0
+        while i < tail.length() do (
+            def c = tail.charAt(i)
+            if text.isAsciiAlnum(c) or c == '_' then (
+                sb.appendChar(c)
+                i += 1
+            ) else (
+                break
+            )
+        )
+        if sb.length() > 0 then (return sb.toString())
+    )
+    null
+)
+
+def importInsertLine = fn (doc: wsMod.DocState): int -> (
+    var insertLine = 0
+    for imp in doc.index.imports do (
+        def p = pos.offsetToLspPos(doc.lineIndex, imp.callSpan.end, false)
+        if p.line + 1 > insertLine then (
+            insertLine = p.line + 1
+        )
+    )
+    insertLine
+)
+
+def findEnclosingFnHeaderToken = fn (doc: wsMod.DocState, offset: int): tok.Token? -> (
+    var bestFn: tok.Token? = null
+    for t in doc.parseRes.tokens do (
+        if t.kind == tok.TokenKind.TK_FN and t.start <= offset then (
+            bestFn = t
+        )
+    )
+    bestFn
+)
+
+# --- 1. Rich Code Actions (BIP086-P12) ---
+
+export def computeCodeActions = fn io (
+    ws: mut wsMod.Workspace,
+    doc: wsMod.DocState,
+    rangeVal: shared j.JsonVal?,
+    diagsVal: list? of j.JsonVal
+): shared j.JsonVal -> (
+    def actions = list of j.JsonVal ()
+    if diagsVal == null then (return j.JsonArr(list()))
+    def utf8 = ws.utf8Positions
+    def seenTitles = set of string ()
+
+    for d in diagsVal do (
+        def code = j.getStr(d, "code") otherwise ""
+        def msg = j.getStr(d, "message") otherwise ""
+        def dRange = j.getField(d, "range")
+        if dRange == null then (continue)
+
+        # (a) Unused local/param warnings (W0001, W0007, W0016, W0019): prefix with `_`
+        if code == "W0001" or code == "W0007" or code == "W0016" or code == "W0019" or msg.indexOf("Unused") >= 0 then (
+            def startObj = j.getObj(dRange, "start")
+            if startObj != null then (
+                def ptRange = map of (string, j.JsonVal) ()
+                ptRange.put("start", startObj)
+                ptRange.put("end", startObj)
+                def title = "Prefix unused binding with '_'"
+                if not seenTitles.contains(title) then (
+                    seenTitles.add(title)
+                    actions.add(makeSingleEditAction(title, doc.uri, j.JsonObjFromMap(ptRange), "_"))
+                )
+            )
+        )
+
+        # (b) E0010 syntax hints: `==` -> `=` and `{` -> `(`
+        if code == "E0010" then (
+            if msg.indexOf("use '=' for definitions") >= 0 then (
+                def title = "Replace '==' with '='"
+                if not seenTitles.contains(title) then (
+                    seenTitles.add(title)
+                    actions.add(makeSingleEditAction(title, doc.uri, dRange, "="))
+                )
+            ) else if msg.indexOf("use '('") >= 0 or msg.indexOf("braces") >= 0 then (
+                def title = "Replace '{' with '('"
+                if not seenTitles.contains(title) then (
+                    seenTitles.add(title)
+                    actions.add(makeSingleEditAction(title, doc.uri, dRange, "("))
+                )
+            )
+        )
+
+        # (c) E0103 immutable `def` reassignment -> flip `def` to `var`
+        if code == "E0103" or msg.indexOf("Cannot assign to immutable") >= 0 or msg.indexOf("immutable") >= 0 then (
+            def varName = extractIdentFromMsg(msg)
+            if varName != null then (
+                for sym in doc.index.symbols do (
+                    if sym.name == varName and not sym.isVar and sym.span.start >= 0 then (
+                        def endOff = if sym.span.start + 3 <= doc.text.length() then (sym.span.start + 3) else (doc.text.length())
+                        if doc.text.substring(sym.span.start, endOff) == "def" then (
+                            def defSpan = tok.Span(sym.span.line, sym.span.col, sym.span.start, sym.span.start + 3, sym.span.line, sym.span.col + 3)
+                            def defRng = pos.rangeToJson(pos.spanToRange(doc.lineIndex, defSpan, utf8))
+                            def title = "Change 'def " + varName + "' to 'var " + varName + "'"
+                            if not seenTitles.contains(title) then (
+                                seenTitles.add(title)
+                                actions.add(makeSingleEditAction(title, doc.uri, defRng, "var"))
+                            )
+                            break
+                        )
+                    )
+                )
+            )
+        )
+
+        # (d) E0101 undefined identifier -> suggest std/... or workspace import
+        if code == "E0101" or msg.indexOf("Undefined") >= 0 then (
+            def ident = extractIdentFromMsg(msg)
+            if ident != null then (
+                def insLine = importInsertLine(doc)
+                def insRng = pointRangeJson(insLine, 0)
+                # Check std modules matching `ident` (e.g. `math` -> `std/math`)
+                for stdMod in ws.vfs.listStdModules() do (
+                    def slash = stdMod.lastIndexOf("/")
+                    def shortName = if slash >= 0 then (stdMod.substring(slash + 1, stdMod.length())) else (stdMod)
+                    if shortName == ident then (
+                        def title = "Add import: def " + ident + " = import(\"" + stdMod + "\")"
+                        if not seenTitles.contains(title) then (
+                            seenTitles.add(title)
+                            actions.add(makeSingleEditAction(title, doc.uri, insRng, "def " + ident + " = import(\"" + stdMod + "\")\n"))
+                        )
+                    )
+                )
+                # Check workspace files exporting `ident` or whose basename matches `ident`
+                for wf in ws.vfs.listWorkspaceFiles() do (
+                    if wf == doc.uri or wf.startsWith("babble-std://") then (continue)
+                    def p = vfsMod.uriToPath(wf)
+                    def slash = p.lastIndexOf("/")
+                    def fileName = if slash >= 0 then (p.substring(slash + 1, p.length())) else (p)
+                    def base = if fileName.endsWith(".ba") then (fileName.substring(0, fileName.length() - 3)) else (fileName)
+                    if base == ident then (
+                        def title = "Add import: def " + ident + " = import(\"" + fileName + "\")"
+                        if not seenTitles.contains(title) then (
+                            seenTitles.add(title)
+                            actions.add(makeSingleEditAction(title, doc.uri, insRng, "def " + ident + " = import(\"" + fileName + "\")\n"))
+                        )
+                    )
+                )
+            )
+        )
+
+        # (e) Effect / mutability modifier quick fixes (E0237, E0301, E0302, E0303)
+        if code == "E0237" or code == "E0301" or code == "E0302" or code == "E0303" then (
+            var neededMod: string? = null
+            if msg.indexOf("io") >= 0 or code == "E0301" then (
+                neededMod = "io"
+            ) else if msg.indexOf("volatile") >= 0 or code == "E0302" then (
+                neededMod = "volatile"
+            ) else if msg.indexOf("mut") >= 0 or code == "E0237" or code == "E0303" then (
+                neededMod = "mut"
+            )
+            if neededMod != null then (
+                def sl = j.getInt(j.getObj(dRange, "start"), "line") otherwise 0
+                def sc = j.getInt(j.getObj(dRange, "start"), "character") otherwise 0
+                def errOff = pos.lspPosToOffset(doc.lineIndex, sl, sc, utf8)
+                def fnTok = findEnclosingFnHeaderToken(doc, errOff)
+                if fnTok != null then (
+                    def insPos = pos.offsetToLspPos(doc.lineIndex, fnTok.end, utf8)
+                    def insRng = pos.rangeToJson(pos.LspRange(insPos, insPos))
+                    def title = "Add '" + neededMod + "' modifier to enclosing fn"
+                    if not seenTitles.contains(title) then (
+                        seenTitles.add(title)
+                        actions.add(makeSingleEditAction(title, doc.uri, insRng, " " + neededMod))
+                    )
+                )
+            )
+        )
+
+        # (f) E0410 non-exhaustive match on enum -> insert missing case arms
+        if code == "E0410" or msg.indexOf("Non-exhaustive match") >= 0 then (
+            def missing = list of string ()
+            # Extract enum name and missing members from local enums referenced in message
+            for sym in doc.index.symbols do (
+                if sym.kind == idxMod.SymKind.ENUM then (
+                    def mems = doc.index.membersByOwner.get(sym.id)
+                    if mems != null then (
+                        for mid in mems do (
+                            def msym = doc.index.symbolById(mid)
+                            if msym != null and msg.indexOf(msym.name) >= 0 then (
+                                missing.add(sym.name + "." + msym.name)
+                            )
+                        )
+                    )
+                )
+            )
+            if not missing.isEmpty() then (
+                def el = j.getInt(j.getObj(dRange, "end"), "line") otherwise 0
+                def ec = j.getInt(j.getObj(dRange, "end"), "character") otherwise 0
+                def insRng = pointRangeJson(el, ec)
+                def sb = text.StringBuilder()
+                for arm in missing do (
+                    sb.append("\n        case ")
+                    sb.append(arm)
+                    sb.append(" then (throw \"TODO\")")
+                )
+                def title = "Add missing match case arm(s)"
+                if not seenTitles.contains(title) then (
+                    seenTitles.add(title)
+                    actions.add(makeSingleEditAction(title, doc.uri, insRng, sb.toString()))
+                )
+            )
+        )
+    )
+    j.JsonArrFromList(actions)
+)
+
+# --- 2. BIP088 Test Suite CodeLens (BIP086-P12) ---
+
+def makeCodeLensJson = fn volatile (
+    rng: pos.LspRange,
+    title: string,
+    commandId: string,
+    cmdArgs: list of string
+): shared j.JsonVal -> (
+    def argsJson = list of j.JsonVal ()
+    for a in cmdArgs do (argsJson.add(j.JsonStr(a)))
+    def cmd = map of (string, j.JsonVal) ()
+    cmd.put("title", j.JsonStr(title))
+    cmd.put("command", j.JsonStr(commandId))
+    cmd.put("arguments", j.JsonArrFromList(argsJson))
+    def lens = map of (string, j.JsonVal) ()
+    lens.put("range", pos.rangeToJson(rng))
+    lens.put("command", j.JsonObjFromMap(cmd))
+    j.JsonObjFromMap(lens)
+)
+
+def collectTestLensesExpr = fn volatile (
+    doc: wsMod.DocState,
+    e: ast.Expr,
+    utf8: bool,
+    out: mut list of j.JsonVal
+): void -> (
+    if e is ast.DefExpr then (
+        if e.value != null then (
+            collectTestLensesExpr(doc, e.value, utf8, out)
+        )
+    ) else if e is ast.CallExpr then (
+        if e.callee is ast.MemberExpr then (
+            def mName = e.callee.member
+            if mName == "suite" then (
+                var suiteName = ""
+                if not e.args.isEmpty() and e.args.get(0).value is ast.StringLit then (
+                    suiteName = (e.args.get(0).value as ast.StringLit).value
+                )
+                def rng = pos.spanToRange(doc.lineIndex, e.span, utf8)
+                def title = if suiteName.length() > 0 then ("Run Test Suite: " + suiteName) else ("Run Test Suite")
+                out.add(makeCodeLensJson(rng, title, "babble.runTestSuite", list(doc.uri, suiteName)))
+            ) else if mName == "test" and not e.args.isEmpty() then (
+                def a0 = e.args.get(0).value
+                if a0 is ast.StringLit then (
+                    def rng = pos.spanToRange(doc.lineIndex, e.span, utf8)
+                    out.add(makeCodeLensJson(rng, "Run Test: " + a0.value, "babble.runTest", list(doc.uri, a0.value)))
+                )
+            )
+        )
+        for arg in e.args do (
+            collectTestLensesExpr(doc, arg.value, utf8, out)
+        )
+    ) else if e is ast.FnExpr then (
+        collectTestLensesExpr(doc, e.body, utf8, out)
+    ) else if e is ast.BlockExpr then (
+        for st in e.exprs do (
+            collectTestLensesExpr(doc, st, utf8, out)
+        )
+    ) else if e is ast.IfExpr then (
+        collectTestLensesExpr(doc, e.thenBlock, utf8, out)
+        if e.elseBranch != null then (
+            collectTestLensesExpr(doc, e.elseBranch, utf8, out)
+        )
+    )
+    null
+)
+
+export def computeCodeLenses = fn volatile (doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
+    def isTestFile = doc.uri.endsWith("_test.ba") or doc.text.indexOf(".suite(") >= 0
+    if not isTestFile then (return j.JsonArr(list()))
+    def out = list of j.JsonVal ()
+    for ex in doc.parseRes.file.exprs do (
+        collectTestLensesExpr(doc, ex, utf8, out)
+    )
+    j.JsonArrFromList(out)
+)
+
+# --- 3. Call Hierarchy (BIP086-P12) ---
+
+def makeHierarchyItem = fn volatile (
+    doc: wsMod.DocState,
+    sym: idxMod.Symbol,
+    utf8: bool
+): shared j.JsonVal -> (
+    def data = map of (string, j.JsonVal) ()
+    data.put("uri", j.JsonStr(doc.uri))
+    data.put("name", j.JsonStr(sym.name))
+    data.put("symId", j.JsonInt(long(sym.id)))
+
+    def item = map of (string, j.JsonVal) ()
+    item.put("name", j.JsonStr(sym.name))
+    item.put("kind", j.JsonInt(long(symKindCode(sym.kind))))
+    if sym.sigText != null then (
+        item.put("detail", j.JsonStr(sym.sigText))
+    )
+    item.put("uri", j.JsonStr(doc.uri))
+    item.put("range", pos.rangeToJson(pos.spanToRange(doc.lineIndex, sym.span, utf8)))
+    item.put("selectionRange", pos.rangeToJson(pos.spanToRange(doc.lineIndex, sym.nameSpan, utf8)))
+    item.put("data", j.JsonObjFromMap(data))
+    j.JsonObjFromMap(item)
+)
+
+def isCallableSym = fn (sym: idxMod.Symbol): bool -> (
+    sym.kind == idxMod.SymKind.FUNCTION or sym.kind == idxMod.SymKind.METHOD
+)
+
+def findEnclosingCallable = fn (doc: wsMod.DocState, offset: int): idxMod.Symbol? -> (
+    var best: idxMod.Symbol? = null
+    var bestSize = 2147483647
+    for sym in doc.index.symbols do (
+        if isCallableSym(sym) and idxMod.spanContains(sym.span, offset) then (
+            def sz = sym.span.end - sym.span.start
+            if sz <= bestSize then (
+                bestSize = sz
+                best = sym
+            )
+        )
+    )
+    best
+)
+
+export def prepareCallHierarchy = fn io (
+    ws: mut wsMod.Workspace,
+    uri: string,
+    line: int,
+    character: int
+): shared j.JsonVal -> (
+    def doc = ws.getDoc(uri)
+    if doc == null then (return j.JsonArr(list()))
+    def offset = pos.lspPosToOffset(doc.lineIndex, line, character, ws.utf8Positions)
+    def target = navMod.resolveTargetAt(ws, uri, offset)
+    if target == null then (return j.JsonArr(list()))
+    if not isCallableSym(target.symbol) then (return j.JsonArr(list()))
+    def targetDoc = ws.getDoc(target.uri)
+    if targetDoc == null then (return j.JsonArr(list()))
+    def out = list of j.JsonVal (makeHierarchyItem(targetDoc, target.symbol, ws.utf8Positions))
+    j.JsonArrFromList(out)
+)
+
+export def computeIncomingCalls = fn io (
+    ws: mut wsMod.Workspace,
+    itemVal: shared j.JsonVal?
+): shared j.JsonVal -> (
+    if itemVal == null then (return j.JsonArr(list()))
+    def data = j.getField(itemVal, "data")
+    def targetName = (j.getStr(data, "name") otherwise (j.getStr(itemVal, "name") otherwise ""))
+    if targetName.length() == 0 then (return j.JsonArr(list()))
+    ws.ensureAllIndexed()
+    def out = list of j.JsonVal ()
+    def utf8 = ws.utf8Positions
+
+    for d in ws.docs.values() do (
+        if d.uri.startsWith("babble-std://") then (continue)
+        # Group incoming call ranges by enclosing caller symbol id
+        def byCaller = map of (int, mut list of j.JsonVal) ()
+        def callerSyms = map of (int, idxMod.Symbol) ()
+        for cs in d.index.callSites do (
+            if cs.calleeName == targetName then (
+                def caller = findEnclosingCallable(d, cs.span.start)
+                if caller != null then (
+                    def rng = pos.rangeToJson(pos.spanToRange(d.lineIndex, cs.span, utf8))
+                    byCaller.getOrFill(caller.id, fn () -> (list of j.JsonVal ())).add(rng)
+                    callerSyms.put(caller.id, caller)
+                )
+            )
+        )
+        for e in byCaller.entrySet() do (
+            def callerSym = callerSyms.get(e.getKey())
+            if callerSym != null then (
+                def inc = map of (string, j.JsonVal) ()
+                inc.put("from", makeHierarchyItem(d, callerSym, utf8))
+                inc.put("fromRanges", j.JsonArrFromList(e.getValue()))
+                out.add(j.JsonObjFromMap(inc))
+            )
+        )
+    )
+    j.JsonArrFromList(out)
+)
+
+export def computeOutgoingCalls = fn io (
+    ws: mut wsMod.Workspace,
+    itemVal: shared j.JsonVal?
+): shared j.JsonVal -> (
+    if itemVal == null then (return j.JsonArr(list()))
+    def data = j.getField(itemVal, "data")
+    def itemUri = (j.getStr(data, "uri") otherwise (j.getStr(itemVal, "uri") otherwise ""))
+    def itemName = (j.getStr(data, "name") otherwise (j.getStr(itemVal, "name") otherwise ""))
+    def symId = j.getInt(data, "symId") otherwise -1
+    if itemUri.length() == 0 then (return j.JsonArr(list()))
+    def doc = ws.getDoc(itemUri)
+    if doc == null then (return j.JsonArr(list()))
+    var ownerSym: idxMod.Symbol? = if symId >= 0 then (doc.index.symbolById(symId)) else (null)
+    if ownerSym == null then (
+        for s in doc.index.symbols do (
+            if s.name == itemName and isCallableSym(s) then (ownerSym = s; break)
+        )
+    )
+    if ownerSym == null then (return j.JsonArr(list()))
+    def utf8 = ws.utf8Positions
+    def out = list of j.JsonVal ()
+    def byTargetKey = map of (string, mut list of j.JsonVal) ()
+    def targetItems = map of (string, shared j.JsonVal) ()
+
+    for cs in doc.index.callSites do (
+        if idxMod.spanContains(ownerSym.span, cs.span.start) then (
+            var resolved: wsMod.ResolvedSymbol? = null
+            if cs.receiverType != null or cs.receiverName != null then (
+                resolved = ws.resolveMember(itemUri, cs.receiverType, cs.receiverName, cs.calleeName)
+            ) else (
+                var sc = cs.scopeId
+                while sc >= 0 and sc < doc.index.scopes.size() do (
+                    def sid = doc.index.scopes.get(sc).locals.get(cs.calleeName)
+                    if sid != null then (
+                        def s = doc.index.symbolById(sid)
+                        if s != null then (
+                            resolved = wsMod.ResolvedSymbol(itemUri, s)
+                            break
+                        )
+                    )
+                    sc = doc.index.scopes.get(sc).parentId
+                )
+            )
+            if resolved != null and isCallableSym(resolved.symbol) then (
+                def tDoc = ws.getDoc(resolved.uri)
+                if tDoc != null then (
+                    def key = resolved.uri + "#" + string(resolved.symbol.id)
+                    def rng = pos.rangeToJson(pos.spanToRange(doc.lineIndex, cs.span, utf8))
+                    byTargetKey.getOrFill(key, fn () -> (list of j.JsonVal ())).add(rng)
+                    if not targetItems.containsKey(key) then (
+                        targetItems.put(key, makeHierarchyItem(tDoc, resolved.symbol, utf8))
+                    )
+                )
+            )
+        )
+    )
+    for e in byTargetKey.entrySet() do (
+        def ti = targetItems.get(e.getKey())
+        if ti != null then (
+            def outCall = map of (string, j.JsonVal) ()
+            outCall.put("to", ti)
+            outCall.put("fromRanges", j.JsonArrFromList(e.getValue()))
+            out.add(j.JsonObjFromMap(outCall))
+        )
+    )
+    j.JsonArrFromList(out)
+)
+
+# --- 4. Type Hierarchy (BIP086-P12) ---
+
+def isTypeSym = fn (sym: idxMod.Symbol): bool -> (
+    sym.kind == idxMod.SymKind.CLASS or sym.kind == idxMod.SymKind.RECORD or
+        sym.kind == idxMod.SymKind.INTERFACE or sym.kind == idxMod.SymKind.ENUM
+)
+
+def stripModulePrefix = fn (raw: string): string -> (
+    def dot = raw.lastIndexOf(".")
+    if dot >= 0 then (raw.substring(dot + 1, raw.length())) else (raw)
+)
+
+export def prepareTypeHierarchy = fn io (
+    ws: mut wsMod.Workspace,
+    uri: string,
+    line: int,
+    character: int
+): shared j.JsonVal -> (
+    def doc = ws.getDoc(uri)
+    if doc == null then (return j.JsonArr(list()))
+    def offset = pos.lspPosToOffset(doc.lineIndex, line, character, ws.utf8Positions)
+    def target = navMod.resolveTargetAt(ws, uri, offset)
+    if target == null then (return j.JsonArr(list()))
+    if not isTypeSym(target.symbol) then (return j.JsonArr(list()))
+    def targetDoc = ws.getDoc(target.uri)
+    if targetDoc == null then (return j.JsonArr(list()))
+    def out = list of j.JsonVal (makeHierarchyItem(targetDoc, target.symbol, ws.utf8Positions))
+    j.JsonArrFromList(out)
+)
+
+export def computeSupertypes = fn io (
+    ws: mut wsMod.Workspace,
+    itemVal: shared j.JsonVal?
+): shared j.JsonVal -> (
+    if itemVal == null then (return j.JsonArr(list()))
+    def data = j.getField(itemVal, "data")
+    def itemUri = (j.getStr(data, "uri") otherwise (j.getStr(itemVal, "uri") otherwise ""))
+    def itemName = (j.getStr(data, "name") otherwise (j.getStr(itemVal, "name") otherwise ""))
+    if itemUri.length() == 0 then (return j.JsonArr(list()))
+    def doc = ws.getDoc(itemUri)
+    if doc == null then (return j.JsonArr(list()))
+    var targetSym: idxMod.Symbol? = null
+    for s in doc.index.symbols do (
+        if s.name == itemName and isTypeSym(s) then (targetSym = s; break)
+    )
+    if targetSym == null or targetSym.parents.isEmpty() then (return j.JsonArr(list()))
+    ws.ensureAllIndexed()
+    def out = list of j.JsonVal ()
+    def seen = set of string ()
+    for parentRaw in targetSym.parents do (
+        def pShort = stripModulePrefix(parentRaw)
+        for d in ws.docs.values() do (
+            for s in d.index.symbols do (
+                if isTypeSym(s) and s.name == pShort then (
+                    def key = d.uri + "#" + string(s.id)
+                    if not seen.contains(key) then (
+                        seen.add(key)
+                        out.add(makeHierarchyItem(d, s, ws.utf8Positions))
+                    )
+                )
+            )
+        )
+    )
+    j.JsonArrFromList(out)
+)
+
+export def computeSubtypes = fn io (
+    ws: mut wsMod.Workspace,
+    itemVal: shared j.JsonVal?
+): shared j.JsonVal -> (
+    if itemVal == null then (return j.JsonArr(list()))
+    def data = j.getField(itemVal, "data")
+    def targetName = (j.getStr(data, "name") otherwise (j.getStr(itemVal, "name") otherwise ""))
+    if targetName.length() == 0 then (return j.JsonArr(list()))
+    ws.ensureAllIndexed()
+    def out = list of j.JsonVal ()
+    def seen = set of string ()
+    for d in ws.docs.values() do (
+        if d.uri.startsWith("babble-std://") then (continue)
+        for s in d.index.symbols do (
+            if isTypeSym(s) then (
+                for p in s.parents do (
+                    if stripModulePrefix(p) == targetName then (
+                        def key = d.uri + "#" + string(s.id)
+                        if not seen.contains(key) then (
+                            seen.add(key)
+                            out.add(makeHierarchyItem(d, s, ws.utf8Positions))
+                        )
+                        break
+                    )
+                )
+            )
+        )
+    )
+    j.JsonArrFromList(out)
+)

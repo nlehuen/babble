@@ -56,6 +56,11 @@ export def lspRegisterStdFile = fn io (): int -> (
     0
 )
 
+export def lspRegisterExplainDoc = fn io (): int -> (
+    INSTANCE.registerExplainDoc(wasm.lsp_host.getArg(0), wasm.lsp_host.getArg(1))
+    0
+)
+
 export def lspSetFile = fn io (version: int): int -> (
     INSTANCE.setOpenFile(wasm.lsp_host.getArg(0), version, wasm.lsp_host.getArg(1))
     0
