@@ -1,0 +1,454 @@
+---
+name: babble-language
+description: >-
+  Progressive guide to writing readable, efficient, and compact Babble code
+  (.ba and .batest.md), covering syntax, types, control flow, nominal data
+  modeling, bounded scalars, slices, tensors, ownership and mutability
+  capabilities, function effects, structured parallelism, stdlib portability,
+  compiler optimizations, testing, and tooling. Use whenever writing, editing,
+  reviewing, optimizing, or testing Babble source files (.ba) or specification
+  tests (.batest.md).
+---
+
+# Babble Language Guide for Coding Agents
+
+Ground-truth guide synchronized with [`Babble.g4`](../../../babble-core/src/main/antlr4/org/babblelang/parser/Babble.g4), [`BIP044`](../../../docs/design/05-reference/bip044_babble-hierarchies.md), [`BIP045`](../../../docs/design/05-reference/bip045_the-optimization-zoo.md), all implemented BIPs, and `std/`.
+
+## Progressive Reference Map
+
+Read this file once per Babble session for core syntax, control flow, functions, modules, and nominal types. Load the focused reference below only when your task touches that area:
+
+|                                              Topic                                              |                                            Reference File                                            |
+|-------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------|
+| Bounded integers, collections, arrays, borrowed slices, BLAS-1, tensors & dimension constraints | [references/bounds-collections-slices-tensors.md](./references/bounds-collections-slices-tensors.md) |
+| Type system (mutability & ownership capabilities), function effects, parallelism & Java interop | [references/capabilities-effects-parallelism.md](./references/capabilities-effects-parallelism.md)   |
+| Standard library modules (`std/*`) & JVM / WebAssembly portability                              | [references/stdlib-and-portability.md](./references/stdlib-and-portability.md)                       |
+| Compiler optimizations, zero-cost abstractions & performance tips                               | [references/performance-and-optimizer.md](./references/performance-and-optimizer.md)                 |
+| Testing (pure-Babble & `.batest.md` specs), static checks, formatter & CLI/MCP tooling          | [references/testing-hygiene-and-tooling.md](./references/testing-hygiene-and-tooling.md)             |
+
+---
+
+## 0. The 60-Second Mental Model
+
+Babble is a statically typed, expression-oriented, garbage-collected language compiling to **JDK 25 JVM bytecode** and **WebAssembly 3.0 (`WasmGC`)**, with a thread-safe reference **Interpreter** that every optimization must match bit-for-bit.
+
+1. **One bracket pair (`()`), mandatory blocks:** Blocks, calls, parameter lists, tuples, and grouping all use parentheses—there are **no `{}` braces or `[]` brackets** anywhere in Babble syntax. Every body after `->`, `then`, `else` (except `else if`), `do`, `try`, `catch`, `finally`, `forever`, `literally`, and `parallel` **must** be wrapped in `(...)`, even for a single expression (`fn (x: int): int -> (x + 1)`, `if c then (a) else (b)`).
+2. **Three orthogonal static axes (`BIP044`):** Every static judgment sits at `(Data Type, Reference Capability, Function Effect)`.
+3. **Safe, compact defaults:** Bindings default to immutable (`def`), parameters/returns default to `const borrowed`, stored fields/elements default to `const shared` (deeply immutable), and functions default to `pure` and `threadsafe`. Write keywords only to opt out (`var`, `mut`, `shared`, `volatile`, `io`) or request stronger guarantees (`unique`, `nothrow`, algebraic laws).
+4. **Exceptions are strictly exceptional:** All backends optimize for zero-overhead non-throwing paths. Use `T?` + `otherwise` for expected absence or parse failures, and `hasNext()`/`next()` iterators—never exceptions for control flow.
+
+```mermaid
+flowchart LR
+    DT["1. Data Types\nscalars, record, class, enum,\ninterface, tuple, array, slice,\nrange, tensor, A | B, A & B,\nT?, int(> 0), Send, Sync"]
+    RC["2. Reference Capabilities\n{const, mut} x {unique, borrowed, shared}\nDefault: const borrowed (slots)\nconst shared (stored heap)"]
+    FE["3. Function Effects\nnothrow <: pure <: volatile <: io\n+ threadsafe, @TERMINATING,\nalgebraic laws, calling f"]
+    DT --- RC --- FE
+```
+
+---
+
+## Stage 1: Core Syntax, Bindings, Literals & Expressions
+
+### 1.1 Structure, Comments & Identifiers
+
+- **Statements** are separated by newlines or `;`. Newlines are ignored after continuation tokens (operators, commas, `=`, `->`, `then`, `do`, `else`, `otherwise`, etc.) and before `.` / `?.` (for multi-line chains) or `otherwise`. A newline before `(` is **not** ignored—it ends the statement (`foo\n(bar)` is two statements, not a call `foo(bar)`).
+- **Comments:** `# single-line` and `#( multi-line #)`. Line 1 may start with `#!/usr/bin/env babble`.
+- **Trailing commas:** Allowed in every comma-separated `(...)` list (except directly after a bare `...` keyword-only separator). Keep trailing commas on multi-line lists.
+- **Contextual names:** `io`, `slice`, `dim`, `shape`, `dyn`, `Send`, and `Sync` work as ordinary names where expected (`def io = import("std/io")`). After `.` / `?.`, in named arguments (`from: xs`), and on `export def` / class members, **any** keyword is a valid `memberName` (e.g., `tensor.where(...)`).
+
+### 1.2 `def` vs. `var` & Discard Bindings (`BIP034`, `BIP066`)
+
+- **`def`** declares a non-reassignable binding; **`var`** declares a reassignable binding. Both require an initializer outside `interface` and `init`-initialized class fields.
+- **Default to `def` everywhere** (`W0018` warns on never-reassigned `var`):
+  - Definitely-initialized `def` locals captured by closures are **value-captured** (zero heap `Cell`).
+  - Top-level `def` constants at the top of a module fold into raw constants intra- and cross-module.
+  - `def` fields become `ACC_FINAL` (JVM) / immutable struct fields (WasmGC) and support flow-sensitive field-chain narrowing.
+  - Flow narrowing on a `def` survives closure capture; narrowing on a `var` is invalidated across closures and loops.
+- **Strictly `def`-only positions:** `export def`, `interface` members, `record` fields, public `static` members (only `private var` is allowed in `static`), generic `def f of T`, `type` aliases, `for` variables, `catch` variables, and `match` pattern variables.
+- **Discard unused bindings semantically:** use unnamed `_` (never collides with other `_` in the same scope) or `_name` across `def _ = expr`, `for _ in 0..<n do (...)`, `fn (_, x) -> (...)`, `catch _: Ex (...)`, and `else def _ (...)`.
+
+### 1.3 Core Scalars & Literals
+
+Babble has **11 non-nullable core scalars** (all unboxed on JVM and WasmGC except `string`, which is `@NotNull java.lang.String`):
+
+|          Family          |                  Types                   |                                                                                                                    Literal Forms & Notes                                                                                                                     |
+|--------------------------|------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Integral (discrete)**  | `byte`, `short`, `int`, `long`           | `42`, `1_000_000`, `0xFD2F_B528`, `0b1010_0101`, `0o755`; `long` requires uppercase `L` (`42L`, `0xFFL`); leading-zero decimals are rejected. Un-suffixed ints adapt contextually to `byte`/`short`/`long`/`float*`/`double` with compile-time range checks. |
+| **Character (discrete)** | `char`                                   | `'a'`, `'\n'`, `'\x42'`, `'\u0041'`. **Strictly non-numeric** (no arithmetic or implicit widening to `int`; convert via `int(c)` and `char(n)`).                                                                                                             |
+| **Floating-point**       | `float16`, `bfloat16`, `float`, `double` | `1.5f16`, `1.5bf16`, `1.5f`, `1.5` / `1.5d`, hex-floats `0x1.8p1f`.                                                                                                                                                                                          |
+| **Boolean & String**     | `bool`, `string`                         | `true`, `false`; `"..."`, `r"..."`, `"""..."""`, `r"""..."""`.                                                                                                                                                                                               |
+
+**Implicit widening DAG (narrowing is never implicit):**
+- `byte -> short -> int -> long -> float -> double`
+- `float16 -> float -> double` and `bfloat16 -> float -> double` (never implicitly between `float16` and `bfloat16`).
+
+**Arithmetic & conversions:**
+- `+`, `-`, `*` on `byte`/`short`/`int` wrap modulo $2^{32}$ as `int`; on `long` wrap modulo $2^{64}$.
+- **`/` is always floating-point** (`7 / 2 == 3.5`; `/ 0` yields `Infinity`/`NaN`, never throws).
+- **`//` and `%` are floored integer division and modulo** (`-7 // 2 == -4`, `-1 % 5 == 4`, invariant `a == b * (a // b) + a % b`, integral types only; throws on divisor `0`).
+- **Checked vs. wrapping conversions:** `byte(x)`..`double(x)`, `float16(x)`, `bfloat16(x)`, `char(x)`, `bool(x)`, `string(x)` are range-checked (throwing on overflow or bad parse; `byte(200)` throws). For `nothrow` bit truncation, use **`byte.wrap(v)`**, **`short.wrap(v)`**, **`int.wrap(v)`**; for unsigned widening into bounded integers, use **`b.toUnsignedInt(): int(0..255)`**, **`s.toUnsignedInt(): int(0..65535)`**, **`i.toUnsignedLong(): long(0..4294967295L)`** (`BIP077`).
+
+**Strings (`BIP026`):**
+- `"..."` and raw `r"..."` are single-line. Raw `r"..."` treats `\` literally (so `r"C:\Users\ada\"` needs no escaping, and raw strings cannot contain `"`); `"..."` supports `\xHH`, `\uXXXX`, and `\u{1..10FFFF}`.
+- `"""..."""` and `r"""..."""` require a newline after the opening delimiter and strip incidental indentation anchored on the closing `"""` (`"""..."""` also supports `\s` and `\<newline>`).
+
+```babble
+def path = r"C:\Users\ada\"
+def emoji = "\u{1F680}"
+def sql = """
+    SELECT id, name
+    FROM users
+    WHERE active = 1
+    """
+```
+
+### 1.4 Operator Precedence & Assignments
+
+From **tightest** to **loosest** (exact [`Babble.g4`](../../../babble-core/src/main/antlr4/org/babblelang/parser/Babble.g4) order):
+
+| Level |                                                                               Operators                                                                               |                                                                         Associativity / Notes                                                                         |
+|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1     | Primary atoms, `( ... )`, `if`, `match`, `while`, `for`, `forever (...)`, `literally (...)`, `parallel`, `try`, `class`/`record`/`interface`/`enum`, `fn`, `overload` | —                                                                                                                                                                     |
+| 2     | `.m`, `?.m` > `!` (non-null) > `of TypeArgs` > `(args)`                                                                                                               | `.` binds tighter than `of` → write `(array of int).of(1, 2)` and `(tensor of (float, 3, 4)).zeros()`, while `list of int ()` and `array of int (10)` need no parens. |
+| 3     | Unary `-x`, `~x`                                                                                                                                                      | Prefix                                                                                                                                                                |
+| 4     | `x as T`                                                                                                                                                              | Left                                                                                                                                                                  |
+| 5     | `*`, `/`, `//`, `%`                                                                                                                                                   | Left                                                                                                                                                                  |
+| 6     | `+`, `-`                                                                                                                                                              | Left                                                                                                                                                                  |
+| 7     | `<<`, `>>`, `>>>`                                                                                                                                                     | Left (shift amounts checked `0..31` / `0..63`, `E0237`)                                                                                                               |
+| 8     | `&` > `^` > `\|`                                                                                                                                                      | Left (above comparisons; parenthesize mixed bitwise+arithmetic for `W0012`)                                                                                           |
+| 9     | `otherwise`                                                                                                                                                           | **Right** (`a otherwise b otherwise c`). Below arithmetic (`1 + (opt otherwise 0)`), above ranges (`0..<opt otherwise 0`).                                            |
+| 10    | `..`, `..<`                                                                                                                                                           | **Non-associative** (`0..<n - 1` needs no parens; `(0..<10).step(2)` needs parens for `.`).                                                                           |
+| 11    | `is` > `in`, `not in` > `<`, `<=`, `==`, `!=`, `>=`, `>`                                                                                                              | **Non-associative** (`a < b < c` is `E0006`; write `a < b and b < c`).                                                                                                |
+| 12    | `not` > `and` > `or`                                                                                                                                                  | Left (`W0012` warns on unparenthesized mixed `and`/`or`).                                                                                                             |
+| 13    | `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `%=`, `&=`, `\|=`, `^=`, `<<=`, `>>=`, `>>>=`                                                                                     | Right. Receiver & index evaluated once; works on `.at(i)` l-values (`array`, `slice`, `list`).                                                                        |
+| 14    | `return [e]`, `break [e]`, `continue`, `throw e`                                                                                                                      | Prefix (no newline before operand).                                                                                                                                   |
+
+### 1.5 Everyday Essentials (Quick Bridge Before Stage 2)
+
+- **Functions & everyday effects at a glance:** `def add = fn (a: int, b: int): int -> (a + b)` (no shorthand `x -> x + 1` lambdas). Functions are **pure by default** and class methods default to read-only `this`—write **`fn io`** if the function calls `println` or performs I/O, **`fn mut`** on a class method that mutates `this`, and **`fn nothrow`** to guarantee no exceptions. Parameters default to immutable `def` (opt in to reassigning a parameter locally with `fn (var n: int)`).
+- **Coming from Java / Python / Rust / TS:**
+  - **No `new` keyword:** construct Babble and Java objects by calling the type (`Point(1, 2)`, `text.StringBuilder()`).
+  - **No `[]` indexing:** use `.at(i)` on `array`, `slice`, and `list` (read, assign, and compound-assign `xs.at(i) += 1`), `.get(k)` / `.put(k, v)` on `map`, and `.length()`, `.charAt(i)`, `.substring(start, end)`, `.indexOf(...)`, `.startsWith(...)`/`.endsWith(...)` on `string` (all portable across JVM and Wasm).
+  - **No string interpolation:** concatenate with `+` (when either side is `string`, `+` coerces the other operand to `string`) or use `std/text.StringBuilder`. `print`/`println` concatenate multiple arguments directly with **no automatic spaces**.
+  - **Top-level execution:** `.ba` scripts run top-level statements directly (no `main()` required); read CLI arguments via `import("std/sys").args`.
+  - **Named args vs. defaults:** call sites pass named arguments with `:` (`join("a", sep: "/")`), while definitions give default values with `=` (`sep: string = ", "`).
+  - **Reserved variable names:** `list`, `set`, `map`, `sortedset`, `sortedmap`, `entry`, `array`, `tuple`, `tensor`, `range`, `type`, `string`, `exception`, `in`, `is`, `as`, `of`, `mut`, `pure`, and `volatile` are lexer keywords and **cannot** be local variable or parameter names (though they are legal after `.` and in named arguments).
+- **Prelude built-ins & core types (always in scope via `std/atoms`):**
+  - Built-ins: `print`, `println`, `assert`, `classof`, `discard`, `exception`, `move`, `freeze`, `Iterable`, `Iterator`, `Comparable`, `Comparator`, and `same(a, b)` (value equality with total FP ordering on scalars/strings/ranges/records; reference identity on mutable classes/collections/arrays/modules).
+  - Special types: `any` (non-null top), `any?` (nullable top), `null`, `void` (procedural return), `nothing` (diverging `return`/`throw`).
+- **Basic collections at a glance:** `def xs = list(1, 2, 3)` (`xs.add(4)`, `xs.at(0)`, `xs.size()`, `xs.isEmpty()`), `def m = map(entry("a", 1))` (`m.get("a")` returns `int?`, `m.getOrDefault("a", 0)`, `m.getOrBuild(k, fn () -> (...))`, `m.getOrFill(k, fn () -> (...))` for single-lookup lazy insert, `m.put("b", 2)`, `m.containsKey("a")`; entries from `m.entrySet()` use `.getKey()`/`.getValue()`), `def s = set("x", "y")` (`s.add("z")`, `s.contains("x")`), `def a = array of int (10)` (`a.at(0) = 5`, `a.size()`). See [references/bounds-collections-slices-tensors.md](./references/bounds-collections-slices-tensors.md) for full APIs.
+
+---
+
+## Stage 2: Control Flow, Ranges, Pattern Matching & Exceptions
+
+### 2.1 Expression-Oriented Control Flow
+
+Blocks, `if`, `while`, `for`, `match`, `try`, and `parallel` are all expressions:
+- A block evaluates to its last expression (`()` is `null`).
+- `if c then (a) else if d then (b) else (e)` joins branch types; `if c then (a)` without `else` has type `T?` (and emits void in statement position).
+- `while cond do (...)` and `for x in xs do (...)` evaluate to the last iteration's value (or `break expr`), or `null` if zero iterations run—so a loop expression's static type is **always nullable `T?`** (even `while true do (break 42)`; unwrap with `otherwise` if needed).
+- **`for` iterables:** works on `range`, `array of T`, `slice of T`, `tensor` (slices axis 0), `Iterable of T`, one-shot `Iterator of T` (requires `mut`), and duck-typed Babble iterables (`iterator()` → `hasNext(): bool`, `next(): T`). `string` and `map` are not directly iterable—use `0..<s.length()` / `s.toCharArray()` and `m.entrySet()` / `m.keySet()` / `m.values()`.
+
+### 2.2 Ranges (`BIP031`) & Membership (`in` / `not in`)
+
+`lo..hi` (inclusive) and `lo..<hi` (half-open) create immutable covariant `range of T` values (`.contains(x)`, `.start()`, `.end()`, `.inclusive()`, `.isEmpty()`). Discrete ranges (`byte`, `short`, `int`, `long`, `char`, and Babble `enum`s) also support `.step(k)` (`k > 0`) and `.reversed()`.
+
+- **Prefer `for i in 0..<n do (...)` over manual `while` loops:** inline `lo..hi`, `lo..<hi`, `.step(k)`, and `.reversed()` compile to **allocation-free counted primitive loops** on JVM and WasmGC (with bounds-check elision on `arr.at(i)`), and are statically `@TERMINATING`.
+- **`x in c` / `x not in c`** tests membership on ranges, collections, maps (keys), and arrays with static type compatibility (`3L in 2..5` is a compile error).
+
+```babble
+var sum = 0
+for i in 0..<arr.size() do (
+    sum += arr.at(i)
+)
+for i in (0..<10).step(2).reversed() do (
+    println(i)
+)
+def isLetter = c in 'a'..'z' or c in 'A'..'Z'
+```
+
+### 2.3 Exhaustive Pattern Matching (`BIP038`, `BIP069`)
+
+`match` is exhaustive by default (missing cases are compile errors; redundant `else` triggers `W0002`). Contiguous unguarded constant cases (`int`/`byte`/`short`/`char`/`enum`/`string`) compile to $O(1)$ JVM `TABLESWITCH`/`LOOKUPSWITCH` and Wasm `br_table`.
+
+```babble
+def classify = fn (v: int | string | Point?): string -> (
+    match v
+        case null then ("missing")
+        case 0 or 1 then ("bit")
+        case 2..<10 then ("digit")                         # zero-alloc range check
+        case < 0 then ("negative")
+        case is Point(0, def y) if y > 0 then ("+y:" + y)  # record destructuring + pure guard
+        case is Point(x: def px, ...) then ("x:" + px)     # partial named destructuring
+        case is string then ("str:" + v.length())          # v narrowed to string
+        else def other ("other:" + other)                  # no `then` on `else def`
+)
+```
+
+- Use `or` for pattern disjunction (`case 1 or 2`) and `|` inside `is` for union types (`case is int | long`).
+- **All pattern expressions and `if` guards must be pure** (no `io`, no outer mutation, no `move`). Guarded arms do not count toward exhaustiveness.
+- Use `else (...)` or `else def x (...)` for catch-all arms (never bare `case _` or unguarded `case def x`).
+- Sequence & tuple destructuring (`case is list()`, `case is list(def head, ...def tail)`, `case is array(...)`, `case is tuple(def a, def b)`, `case is tuple(def a, ...def tail)`) checks lengths exhaustively; trailing `...def tail` allocates a fresh slice (unlike `def (a, b) = t`, `match` always requires `case is tuple(...)` with inner `def`). Record destructuring works on Babble and Java `record`s (including generic records via raw constructor + typed inner bindings, e.g., `case is Box(def v: int)`) and is scalar-replaced (zero heap allocation) on local records. To bind the matched value itself (e.g., when matching a non-variable expression), write `case def p: Point` or `case def p: Point(def x, def y)`.
+
+### 2.4 Null Safety, `otherwise` & Field-Chain Narrowing (`BIP077`, `BIP081`)
+
+Plain types (`T`, including `any`) are **non-nullable**. Append `?` (`T?`) for nullable types, and `T!` in a type position to strip nullability (`(T?)! == T`). On generics, `?` attaches to the exact token it touches: **`list? of int`** is a nullable list of non-null `int`s, while **`list of int?`** is a non-null list of nullable `int`s.
+
+```babble
+def renderTitle = fn (cfg: AppConfig?): string -> (
+    def title = cfg?.ui?.title otherwise "Untitled"
+    def theme = cfg?.theme otherwise (return title)   # block parens around return/break/throw!
+    title + " [" + theme.name + "]"
+)
+```
+
+- `lhs otherwise rhs` evaluates `lhs` once, short-circuits `rhs`, and narrows `lhs` to non-null after diverging fallbacks (`otherwise (return)` / `otherwise (throw ...)`).
+- `?.` and `otherwise` are compile errors on provably non-null receivers (`W0004` warns when `lhs` is statically `null`).
+- **Immutable `def` field-chain narrowing (`BIP077`):** `if obj.a.b != null` or `obj.a.b otherwise (return)` narrows `obj.a.b` whenever the root is non-reassigned and every step is a Babble `def` field (not `var` fields, interface getters, or Java fields).
+- Use postfix `e!` only when an invariant guarantees non-null (throws `E0602` on `null`).
+
+### 2.5 Self Tail Calls & `forever (...)` (`BIP024`, `BIP048`)
+
+Self-recursive calls (`recurse(...)`, self-call by `def` name, or `this.m(...)` in a class/record method) in strict tail position compile to **$O(1)$ stack loops** on Interpreter, JVM, and Wasm (`return_call`)—no annotation needed:
+
+```babble
+def sumTo = fn (n: int, acc: int = 0): int -> (
+    if n <= 0 then (acc) else (recurse(n - 1, acc + n))
+)
+```
+
+- Tail calls do not trigger across `try` (with `catch`/`finally`), rest parameters (`T...`), spread calls (`...xs`), interface defaults, mutual recursion, or implicit widening/casts on return. Inside an `overload` arm, `recurse(...)` calls that arm itself (call the overload set by name to dispatch across arms); `recurse` is forbidden in `init`.
+- Because `nothrow` is inferred automatically, any non-throwing function (even unannotated) or `while true do (...)` loop with no exit fails with `E0308` unless **`forever (...)`** directly wraps that single recursive call or `while true` expression (`def spin = fn (): int -> (forever (recurse()))`; a multi-statement `forever (a; while true do (...))` still fails `E0308`).
+
+### 2.6 Exception Handling (`BIP028`)
+
+`try`, `catch`, `finally`, and `throw` are expressions (`throw` has type `nothing`, so `if ok then (v) else (throw err)` types as `T`). Throw any `java.lang.Throwable`, core `exception("msg")` / `exception("msg", cause)`, or **any Babble `record`/`class`/`interface` instance**:
+
+```babble
+def ConfigError = record (path: string, reason: string)
+
+def loadOrDefault = fn io (path: string): AppConfig -> (
+    try (
+        loadConfig(path)          # may throw ConfigError or core exception on I/O/format failure
+    ) catch e: ConfigError (
+        println("config error in ", e.path, ": ", e.reason)
+        defaultConfig()
+    ) catch: exception (
+        defaultConfig()
+    ) catch (
+        # catch-all catches non-Error Throwables + unwrapped Babble throws
+        defaultConfig()
+    )
+)
+```
+
+*(For expected absence or malformed user input like parsing an integer, prefer `nothrow` nullable returns such as `import("std/text").parseInt(s) otherwise 8080` instead of `try`/`catch`.)*
+
+- Bare `try (...)` without `catch`/`finally` is invalid; `return`/`break`/`continue` cannot escape `finally`; `finally` attaches secondary throws via `addSuppressed`; never catch/throw `null`, `T?`, scalars, `string`, `array`, or erased generic args (`catch e: Box`, not `Box of int`). Moving a `unique` local inside `try` conservatively marks it moved in `catch`/`finally`, and narrowing on any `var` assigned inside `try` is evicted on entry to `catch`/`finally`. Keep `finally` `nothrow` to avoid extra Wasm `try_table` overhead.
+
+---
+
+## Stage 3: Functions, Overloads, Generics, Tuples & Modules
+
+### 3.1 Functions, Type Inference & `: void`
+
+- **Optional annotations:** Non-exported, non-escaping, non-interface, called functions/methods/constructors infer parameter types from call sites (or defaults/expected function types); return types infer from the body (including self-recursion).
+- **Required annotations:** `export`ed APIs, escaping lambdas, `interface` methods, inline `fn` alternatives inside `overload (...)` (both parameter and return types), uncalled functions, and mutual recursion cycles.
+- **Procedural `: void` (`BIP077`):** Functions returning `: void` implicitly discard their trailing expression and allow bare `return` (omit any trailing `null`).
+- **Factory return capabilities:** Bare `: T` in a return type means `const borrowed` (read-only, non-storable). Deeply immutable types (scalars, `enum`, `def`-only `record`/`class`) cross freely, but functions returning freshly created heap objects (`list`, `map`, `array`, `tensor`, mutable `class`) for callers to store should annotate `: shared T`, `: unique T`, or `: mut unique T` (or omit the return type on non-exported helpers to infer it). See [references/capabilities-effects-parallelism.md](./references/capabilities-effects-parallelism.md).
+
+### 3.2 Optional, Named, Keyword-Only, Variadic & Spread Arguments (`BIP021`)
+
+```babble
+def text = import("std/text")
+
+def join = fn (
+    parts: string...,                  # rest param: borrowed Iterable of string
+    sep: string = ", ",                # keyword-only automatically (follows rest param)
+    prefix: string = "",
+): string -> (
+    def sb = text.StringBuilder()
+    sb.append(prefix)
+    var first = true
+    for p in parts do (
+        if not first then (sb.append(sep))
+        sb.append(p)
+        first = false
+    )
+    sb.toString()
+)
+
+# Without a rest param, a bare `...` separator introduces keyword-only parameters:
+def scale = fn (k: double, ..., centerX: double = 0.0, centerY: double = 0.0): double -> (
+    k + centerX + centerY
+)
+
+join("a", "b", "c", sep: " / ")
+join(...list("x", "y"), prefix: "[")
+scale(2.0, centerX: 1.0)
+```
+
+- Never put a required positional parameter after an optional parameter (place required keyword-only params after `...`). Defaults evaluate per call in callee scope.
+- Function types mark optionals with `= ...` and keyword-only sections with `...`: `fn (k: double, ..., around: Point = ...): Shape`. Nullable rest elements use `xs: int?...`.
+- Named arguments bind statically at zero runtime cost (not available on Java methods); positional args may follow named args only while every preceding named arg is in its own positional slot.
+- Spread `...seq` passes an `Iterable`, `array`, or `tuple` into a sequence parameter (`T...`, `Iterable`, `list`, `array`, Java varargs), or unpacks a `tuple` across multiple positional parameters.
+
+### 3.3 Closed Overload Sets (`overload (...)`, `BIP021`)
+
+```babble
+def show = overload (
+    fn (n: int): string -> ("int:" + n),
+    fn (s: string): string -> ("str:" + s),
+)
+def showAny = fn (x: int | string): string -> (show(x))  # auto-splits union at runtime
+```
+
+- Ambiguity is rejected at `overload (...)` construction: overlapping pairs require a strictly more specific meet alternative (e.g., `(int, int)` for `(int, double)` + `(double, int)`; `Shape & Named` for `Shape` + `Named`).
+- Union splitting requires runtime-distinguishable alternatives (not erased generic unions like `list of int | list of string`). Extend cleanly via `overload (show, fn (b: bool): string -> ("" + b))`.
+
+### 3.4 Generics (`of`), Type Aliases (`BIP023`) & Intersections (`BIP022`)
+
+- **Named generic `def` (functions, records, classes, interfaces):** For named generic declarations, put `of` on `def` (never on `record`, `class`, or `interface`). Use bare `of T` for a single unbounded type argument, and parenthesized `of (A, B)` / `of (T: Bound)` for multiple arguments, bounds, dims, or packs:
+
+  ```babble
+  export def Box of T = record (value: T) (
+      def map of U = fn (f: fn (T): shared U): Box of U -> (Box(f(this.value)))
+  )
+
+  def biggest of (T: Comparable of T) = fn (a: T, b: T): T -> (
+      if a.compareTo(b) > 0 then (a) else (b)
+  )
+  ```
+- **First-class polymorphic functions:** Use `fn of T (...)` only when you need a first-class polymorphic function value (e.g., callbacks passed to `withDims` or higher-rank parameters): `def id = fn of T (t: T): T -> (t)` has type `fn of T (t: T): T` and instantiates at each call site.
+- **Upper bounds, erasure & variance:** Bounds use `of (T: Bound)` or `of (T: A & B)`; unconstrained `T` may bind nullable types (add `: any` or use `T!` when non-null is needed). Type arguments are erased at runtime (`x is Box of int` / `x as T` are compile errors; test raw `x is Box`). Immutable `record`s are covariant in their type parameters (`Box of int <: Box of any`), whereas mutable `class`es are invariant (unless viewed through `const borrowed`).
+- **Type aliases (`BIP023`):** `export def Pair of (A, B) = type entry of (A, B)`. Transparent in types (`is`, `as`, `T?`), not a runtime value.
+- **Intersections (`BIP022`):** `A & B` over **interfaces only** (`&` binds tighter than `|`, so `(A & B)?` needs parens). `if s is Named` narrows `s: Shape` to `s: Shape & Named`.
+
+### 3.5 Tuples, `def` Destructuring & Variadic Type Packs (`BIP059`, `BIP077`)
+
+- **Tuples** (`tuple()`, `tuple(1, "a")`, `tuple(a, ...rest)`): `.size()`, literal-narrowed `.get(0)` (dynamic `int` index returns element union), structural `==`/`Comparable`/`Iterable`, reified `x is tuple of (int, string)`.
+- **Irrefutable `def` destructuring (`BIP077`):** Unpacks `tuple`s (not `entry of (K, V)`) and `record`s inline—without inner `def` keywords—and composes with `otherwise (return)`. Record destructuring may use all-positional or all-named fields (never mixed):
+
+  ```babble
+  def (lo, hi) = bounds
+  def (k, v) = maybePair otherwise (return)
+  def Config(hiddenDim: dModel, numHeads: nHeads, ...) = model.config
+  ```
+- **Variadic type packs (`Args...`):** Always parenthesize pack expansions inside `of (...)` (`tuple of (Args...)`), with at most one trailing pack in `fn` parameters. Inside the body, `args: Args...` has type `tuple of (Args...)` (unlike homogeneous `T...` which is `Iterable of T`), and explicit pack instantiation passes a tuple type (`tap of (tuple of (int, string), int)`):
+
+  ```babble
+  def tap of (Args..., R) = fn (f: fn (Args...): R, args: Args...): R -> (
+      f(...args)
+  )
+  ```
+
+### 3.6 Modules (`BIP005`, `BIP006`)
+
+Every `.ba` file is a module executed **once per evaluation** (`same(import("a.ba"), import("a.ba"))`).
+
+- Mark public APIs with top-level `export def` (never `export var`; `E0125` forbids exposing non-exported nominal types in exported signatures).
+- **Static imports (always prefer string literals):** `import("vec3.ba")` (relative to calling file), `import("std/math")` (stdlib, no `.ba`), `import("org")` (Java root package; `java`/`javax` are pre-bound). Re-export via `export def Vec3 = import("vec3.ba").Vec3`.
+- Avoid dynamic `import(expr)` (untyped, rejected on Wasm, disables JVM AOT tree-shaking). Cyclic module imports work only when cross-module export reads occur inside explicitly-typed function bodies (reading a cyclic peer's export during top-level initialization fails with `E0120`), and `implements`/`extends` cannot cross an import cycle—keep shared interfaces in an acyclic file.
+
+---
+
+## Stage 4: Nominal Data Modeling — `record`, `class`, `interface`, `enum`
+
+### 4.1 Choosing the Right Construct
+
+|    Construct    |                                       Choose When                                        |                                    Equality / `same()`                                    |                                                                      Mutability & Performance                                                                       |
+|-----------------|------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`record`**    | Immutable value data (`Vec3`, `Ray`, `Config`, error payloads)                           | Structural `==` & `hashCode` (incl. `private` fields); `same()` by value; auto `toString` | All fields `def`. Unlocks scalar replacement (SROA), unboxed `$u0` interface bridges (`<= 6` primitive fields), payload-only JVM classes, immutable WasmGC structs. |
+| **`class`**     | Mutable state, buffers, handles, caches, identity-bearing entities, Java interface impls | Reference identity (`==` ignores custom `equals`!)                                        | Supports `var` fields, `mut` methods, multiple `init` constructors. Non-escaping classes also get scalar replacement (`BIP077`).                                    |
+| **`interface`** | Polymorphism, traits/reuse (no class inheritance), Java interface facades                | Nominal (`implements`/`extends`)                                                          | Stateless: required `def` members + default methods (`super` / `super(I)`). Cheap `i64` bitmask `is` on Wasm; single-impl devirtualizes.                            |
+| **`enum`**      | Closed finite nominal set or wire-tag mapping (`enum of T`)                              | Singleton identity; `<`..`>` by declaration order                                         | Deeply immutable (`const shared`, `Send & Sync`), exhaustive `match` (`TABLESWITCH`/`br_table`), `EnumRange` progressions.                                          |
+| **`tuple`**     | Unnamed multi-value return or `Args...` pack                                             | Structural `==`, `Comparable`                                                             | Minimal surface (`.get(i)`, `def (a, b) = t`, `...t`). Use `record` once fields deserve names.                                                                      |
+
+### 4.2 `record` & Operator Overloading (`BIP002`)
+
+Omit empty `()` bodies on data-only records (`export def Point = record (x: double, y: double)`). Define operator methods on `record`/`class` (left operand dispatches; compound assignments `+=`, `*=`, etc. dispatch automatically):
+- Arithmetic: `+` `plus`, `-` `minus`, `*` `times`, `/` `div`, `//` `floorDiv`, `%` `mod`, unary `-` `neg`
+- Bitwise: `&` `bitAnd`, `|` `bitOr`, `^` `bitXor`, `<<` `shl`, `>>` `shr`, `>>>` `ushr`, unary `~` `bitNot`
+- Ordering operators (`<`, `<=`, `>`, `>=`) are **not** overloadable on Babble `record`/`class` types (even when implementing `Comparable`); call `a.compareTo(b) < 0` explicitly.
+
+```babble
+export def Vec3 = record (x: double, y: double, z: double) (
+    def plus = fn (o: Vec3): Vec3 -> (Vec3(this.x + o.x, this.y + o.y, this.z + o.z))
+    def neg = fn (): Vec3 -> (Vec3(-this.x, -this.y, -this.z))
+    def times = overload (
+        fn (k: double): Vec3 -> (Vec3(this.x * k, this.y * k, this.z * k)),
+        fn (o: Vec3): Vec3 -> (Vec3(this.x * o.x, this.y * o.y, this.z * o.z)),
+    )
+    def dot = fn (o: Vec3): double -> (this.x * o.x + this.y * o.y + this.z * o.z)
+)
+static (
+    # `static (...)` follows the body; inside `static`, `this` is the enclosing class/record constructor
+    def zero = this(0.0, 0.0, 0.0)
+)
+```
+
+### 4.3 `class`, `init` Constructors & `private` (`BIP002`, `BIP040`)
+
+- **Always use explicit `this.field` / `this.method()`**—bare names are strictly lexical.
+- **Header parameters:** Every `record` param is a public `def` field. In `class (x: int, def id: int, var count: int = 0)`, bare `x` is constructor-only while `def`/`var` declares a field.
+- **`private` is object-private:** reachable only syntactically via `this.secret` inside the class's own body/methods/closures (never `other.secret`).
+- **Declarative bodies & `init` (`BIP040`):** Bodies allow only fields, methods, and `init` clauses—put construction logic and temporaries inside `init` so temporaries stay on the stack:
+  - Primary initializer: `[private] init [effects] ( ... )` (cannot be mixed with parameterized `init (params) -> (...)` on `class ()`; on `class ()` with overloaded constructors, write the 0-arg overload as `init () -> (...)`).
+  - Explicit / secondary constructors: `[private] init [effects] (params) -> ( ... )` (on `class ()`, root or delegating via `this(...)`; on `class (params)`/`record (params)`, every path delegates via `this(...)`). Do not reference `this` before `this(...)` or place `this(...)` inside loops, closures, or partial branches.
+  - `mut` is forbidden on `init` (initializing `this` is always allowed); `record` `init` cannot be `io` or `volatile`.
+- **Definite single-assignment:** Initialize all `def` and `var` fields before reading them or escaping/calling methods on `this` to unlock `ACC_FINAL`, immutable WasmGC fields, nominal JVM descriptors, and zero uninitialized-field (TDZ) runtime guards.
+
+```babble
+export def Ring = class (def cap: int(> 0)) (
+    private def buf: mut array of int
+    private var head: int = 0
+    private var len: int = 0
+
+    init (
+        this.buf = array of int (this.cap)
+    )
+
+    def push = fn mut (v: int): void -> (
+        def idx = (this.head + this.len) % this.cap
+        this.buf.at(idx) = v
+        if this.len < this.cap then (this.len += 1) else (this.head = (this.head + 1) % this.cap)
+    )
+)
+```
+
+### 4.4 `interface` & `super`
+
+Reuse behavior via `interface` defaults (`extends` / `implements`); disambiguate conflicting defaults with `super(InterfaceName).m()` (`InterfaceName` must be a **directly** `implements`/`extends` parent, not a grandparent, and `super` must be called directly—never used as a value). Interface default methods (including arms inside `overload (...)`) must be inline `fn` literals (not references to existing function variables). For one-off anonymous instances, invoke an anonymous class/record inline: `def origin = (record () (def x = 0; def y = 0))()`.
+
+```babble
+export def Shape = interface (
+    def area: fn (): double
+    def describe = fn (): string -> ("area=" + this.area())
+)
+
+export def Circle = record (r: double) implements Shape (
+    def area = fn (): double -> (3.141592653589793 * this.r * this.r)
+    def describe = fn (): string -> ("circle(" + super.describe() + ")")
+)
+```
+
+### 4.5 Enumerations (`enum` & `enum of T`, `BIP056`)
+
+Use `enum` (symbolic) or `enum of T` (value-backed for any exact-equality `const shared` type, including unions like `int | string` or `record`s—excluding all floating scalars `float16`/`bfloat16`/`float`/`double`) for closed state machines and wire tags:
+
+```babble
+export def BlockType = enum of int (
+    def RAW = 0
+    def RLE = 1
+    def COMPRESSED = 2
+    def RESERVED = 3
+    def UNCOMPRESSED = RAW       # alias: same singleton, excluded from values(), accepted by valueOf()
+
+    def isLiteral = fn (): bool -> (this == BlockType.RAW or this == BlockType.RLE)
+)
+```
+
+- **Built-ins:** `.name`, `.ordinal` (`int`, `0..<N`; range-tracked by `-O2` SCCP), `.value` (value-backed), `.compareTo(other)`, `E.values(): shared list of E`, `E.valueOf(name): E?`, `E.fromValue(v): E?` (`nothrow`, injective: `E.fromValue(e.value) == e`).
+- **Nominal isolation:** `BlockType` is not an `int`; bridge explicitly via `.value` / `.fromValue(v)`.
+- **Ranges & `match`:** Always qualify cases (`case BlockType.RAW`), use declaration-order ranges (`BlockType.RAW..BlockType.COMPRESSED`), and omit `else` when all canonical constants are covered.

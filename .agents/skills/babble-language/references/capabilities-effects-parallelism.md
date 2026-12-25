@@ -1,0 +1,122 @@
+# Reference Capabilities, Effects, Parallelism & Java Axioms
+
+Back to [Babble Language Guide](../SKILL.md).
+
+## 1. The 2×3 Reference Capability Grid (`BIP053`, `BIP044`)
+
+Capabilities live **on types only** (`x: mut shared T`, never `mut shared x: T`) and are orthogonal to Data Types:
+
+|                           Position                           |           Bare `T`            |         `mut T`          |           `shared T`            | `mut shared T` |   `unique T`   | `mut unique T` |
+|--------------------------------------------------------------|-------------------------------|--------------------------|---------------------------------|----------------|----------------|----------------|
+| **Param / Return / Annotated local**                         | `const borrowed`              | `mut borrowed`           | `const shared`                  | `mut shared`   | `const unique` | `mut unique`   |
+| **Stored heap** (fields, globals, collection/array elements) | **`const shared`**            | **`mut shared`**         | `const shared`                  | `mut shared`   | ❌              | ❌              |
+| **Read-only view type arg** (e.g. `xs: list of T`)           | `const borrowed` (covariant!) | `mut shared` (invariant) | `const shared` (storable reads) | `mut shared`   | ❌              | ❌              |
+
+*(Unannotated `def x = e` infers capability directly from `e`: `Box()` → `mut unique`; `freeze(x)` → `const unique`.)*
+
+**Return-type & storing-parameter rules of thumb:**
+- **Returns:** Bare `: T` in return position means `const borrowed` (non-storable). Deeply immutable types (scalars, `enum`, `def`-only `record`/`class`) cross freely with bare `: T`, while factories returning heap objects (`list`, `map`, `array`, `tensor`, mutable `class`) or getters returning stored generic elements for callers to store should annotate `: shared T`, `: unique T`, `: mut unique T`, or `: mut shared T` (or omit the return type on non-exported helpers to infer it).
+- **Stored parameters:** Bare `T` in parameter position is also `const borrowed` and cannot be stored in a field or collection (`const shared`). Annotate generic or heap parameters (and callback return types) that will be stored as `shared T` (e.g., `def push = fn mut (v: shared T): void`, `def map of U = fn (f: fn (T): shared U): Box of U`).
+
+**The 6 rules that make capabilities effortless:**
+
+1. **Mode crossing:** Deeply immutable types (all 11 scalars, `null`, `range`, `enum`, non-capturing `record`s with no `mut` fields, `def`-only `class`es with no `var`/`mut` fields, `immutable` Java classes) cross all 6 cells automatically—never write capability keywords on them.
+2. **Transferring sole ownership with `move(x)`:** `move(x)` consumes a named `unique` local binding (`mut unique` or `const unique`) to transfer sole ownership into a `unique` parameter, return, or in-place reuse call (e.g., `list(from: move(xs))`, `fromUnique(move(buf))`, `buildBvh(move(leftItems))`). Reading `x` after `move(x)` is a compile error; fields and globals are never `unique`. (`freeze(x)` already consumes `x`, so write `freeze(x)`—never `freeze(move(x))`, which triggers `W0004`.)
+3. **Build mutably, then `freeze` to share:** **`mut shared ⇒ const shared` is forbidden** (mutable aliases could still mutate it). Construct a fresh `mut unique` graph inside a pure function, then call `freeze(x)` (implicit on temporaries) to turn `mut unique` into `const unique` → `const shared` (deeply immutable, zero-cost runtime no-op).
+4. **`const borrowed` unlocks covariance:** A `const borrowed` parameter `xs: list of Animal` accepts `list of Dog` and `list of mut Dog` safely; `mut list of mut Animal` is invariant to prevent heap pollution.
+5. **Exclusivity & borrow liveness:** Passing two aliasing arguments to a call where one is `mut` is rejected (`a.addFrom(a)`). While a returned `borrowed` reference or in-flight operand points into `u`, `u` cannot be moved or frozen—no lifetime annotations needed.
+6. **Closures & local classes derive capability from captures:** Capturing only `def` bindings of `const shared`/deeply immutable values yields a `const shared` pure closure. Capturing any `mut` ref or **any `var` (even read-only)** makes the closure `mut`:
+   - **Frame-local closures** passed directly to a `calling`/borrowed callback stay **pure** even when reading or writing a `var` in the enclosing frame (`forEach(xs, fn (x: int) -> (total += x))`).
+   - **Escaping closures** (returned, stored in fields/collections, or capturing a module-level `var`) require `volatile` to read a reassigned/module `var` and `io` to write it, and have capability `mut shared`—so a factory returning one for storage must annotate `: mut shared fn ...`.
+   - Capturing a `borrowed` binding keeps a closure or local class frame-local (`borrowed`), enabling zero-copy `Iterable.iterator()` classes.
+
+```babble
+def buildIndex = fn (): unique map of (string, int) -> (
+    def m = map of (string, int) ()   # inferred `mut unique`; hermetic mutation allowed in pure fn!
+    m.put("ok", 200)
+    freeze(m)                         # deep-uniqueness check proves sole ownership -> `const unique`
+)
+def index: shared map of (string, int) = buildIndex()  # deeply immutable, freely shared & Sync
+```
+
+---
+
+## 2. Function Effects, Algebraic Laws & `calling` (`BIP017`, `BIP052`)
+
+**Exact grammar order for `fn`/`init` modifiers (`Babble.g4`—out-of-order modifiers fail parse):**
+
+```text
+fn [of TypeParams] [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe]
+   [idempotent|commutative|associative|monotone|injective]*
+   [calling f | calling (f, g)] (params): Ret -> (body)
+```
+
+- **Pure-by-default & `fn axiom`:** Omit `pure` on normal functions (`fn pure` without `axiom` is a compile error). Add **`volatile`** for non-deterministic read-only work (clocks, reading outer `var`/mutable globals), **`io`** for I/O or external writes, **`fn mut`** for mutating `this`, and **`nothrow`** / **`threadsafe`** when required by a contract. When trusting an unverified law with **`fn axiom`**, default `pure` and `threadsafe` inference is disabled (and `fn axiom io` is forbidden)—spell every effect you need explicitly (e.g., `fn axiom pure threadsafe associative (a: float, b: float): float -> (a + b)` for `par.reduce` over floats).
+- **Inferred & verified automatically on Babble bodies:** `nothrow`, `@TERMINATING`, `threadsafe` (on pure-by-default functions with `Sync` captures and `threadsafe`/local-`mut` callees), and algebraic traits (`idempotent`, `commutative`, `associative`, `monotone`, `injective`). Writing an algebraic modifier explicitly triggers static verification (`E0309` on unprovable bodies, such as wrapping `int` arithmetic for `monotone` or IEEE-754 `float`/`double` `+` for `associative`).
+- **Effect-polymorphic higher-order functions (`BIP017`):** Use `calling f` on borrowed callbacks so one function works for pure, `io`, `nothrow`, `threadsafe`, and frame-mutating callers alike:
+
+  ```babble
+  def forEach of T = fn calling f (xs: Iterable of T, f: fn (T): any?): void -> (
+      for x in xs do (f(x))
+  )
+  ```
+
+  For returned effect-polymorphic wrappers (`compose`), keep callbacks bare (`const borrowed`—`shared` fails `E0306`), **omit** `calling` on the outer function, and place `calling (f, g)` on the **returned closure** and its return type (the returned closure is `const borrowed`, callable/forwardable but not storable):
+
+  ```babble
+  def compose of (A, B, C) = fn (f: fn (A): B, g: fn (B): C): fn calling (f, g) (A): C -> (
+      fn calling (f, g) (a: A) -> (g(f(a)))
+  )
+  ```
+
+  *(To return a **storable** closure for fields or collections, take `shared fn ...`, omit `calling`, and return `: shared fn ...` or `: mut shared fn ...`.)*
+
+---
+
+## 3. Verified Structured Parallelism (`BIP043`, `BIP078`)
+
+Babble delivers Lean-4-verified data-race-free parallelism with zero locks or `async`/`await` (runs on threads on JVM & Interpreter, deterministic sequential lowering on Wasm):
+
+- **`Send` & `Sync`** are pre-bound, erased, auto-derived marker interfaces (`T: Send`, `interface Hittable extends Sync`, `any & Sync`). Any `const shared T` (with `T: Send`) is automatically `Sync`. Pure Babble `record`s and `def`-only `class`es of `Send` fields are `Send & Sync`; mutable collections are `Send` but not `Sync` until frozen.
+- **Fork-join `parallel (...) [then (...)]`:** Each top-level statement inside `parallel (...)` runs as an independent concurrent branch (`def` bindings are visible only inside the optional `then (...)` join block; omitting `then (...)` evaluates to `null`). Every branch must be `threadsafe`, every `def` result must be `Send`, and siblings may share `Sync` bindings, scoped-borrow caller-owned `mut unique` `Send` bindings read-only, or `move(...)` disjoint `mut unique` `Send` locals:
+
+  ```babble
+  parallel (
+      def left = buildBvh(move(leftItems))
+      def right = buildBvh(move(rightItems))
+  ) then (
+      BvhNode(freeze(left), freeze(right))
+  )
+  ```
+- **Implicit scoped `const borrowed` parallel captures (`BIP078`):** Any `borrowed fn threadsafe` callback (such as `std/parallel` combinators) automatically demotes read-only captured local `mut` bindings to `const borrowed` (`Sync`) for the call's duration and restores `mut` on return—no defensive `.copy()` or `freeze()` needed.
+- **`std/parallel` combinators (`def par = import("std/parallel")`):**
+  - Pure order-preserving: `par.map`, `par.mapLong`, `par.filter`, `par.reduce(xs, seed, [mapper,] combine)` (requires `associative` `combine`, no identity needed).
+  - Zero-alloc disjoint in-place writes: `par.fill(dst, fn threadsafe (i: int) -> (...))`, `par.mapInPlace`, `def xs2 = par.forEachMut(move(xs), ...)` (takes `mut unique` list/array of mutable `mut T` elements, consumes `xs`, and returns `mut shared`), **`par.forEachChunkMut(dst, chunkSize, fn threadsafe (chunkIdx: int, out: mut slice of T): void -> (...))`** (primitive arrays or `mut array of shared T`; `chunkIdx` is the 0-based chunk index so element start offset is `chunkIdx * chunkSize`), and `par.forEachChunkMutUnique` for `mut unique array of mut T`.
+  - Concurrent side effects: `par.forEach(xs, fn io threadsafe (...) -> (...))` (e.g., with `AtomicInteger`/`ConcurrentHashMap`).
+
+---
+
+## 4. Java Interop & `axiom` Declarations (`BIP019`, `BIP030`)
+
+Java classes under `java.*` and `javax.*` are directly reachable; other root packages use `import("org")`. Babble functions convert automatically to Java SAM functional interfaces (`LambdaMetafactory`), and Babble classes can `implements` Java interfaces. Unannotated Java reflection returns default conservatively to `T?`; curated axioms and JSpecify/`@NotNull` annotations tighten them.
+
+Declare trusted contracts on Java classes/methods or host bindings with `axiom`:
+
+```babble
+axiom java.lang.Math.sqrt: fn nothrow foldable (a: double): double
+
+axiom java.util.concurrent.atomic.AtomicInteger: class notnull send sync (
+    def get: fn volatile nothrow threadsafe (): int
+    def incrementAndGet: fn mut nothrow threadsafe (): int
+) static (
+    def new: fn nothrow fresh (initialValue: int)
+)
+
+# Keep bytecode-inferred effects (`...`) while stating explicit nullability (`!` / `?`):
+axiom java.io.StringWriter: class (
+    def getBuffer: fn ...: java.lang.StringBuffer!
+)
+```
+
+- **Axiom modifiers:** `notnull` (unannotated reference types in the class default to non-null), `immutable` (deeply immutable, crosses modes & `Send`/`Sync`), `send`/`sync` (thread-safety markers), `fresh` (returns a freshly allocated `mut unique` object), `foldable` (eligible for compile-time constant folding), and `def new:` (constructor contracts inside `static (...)`).
+- In Java axioms, every concrete reference type must be marked `!` or `?` unless `class notnull` sets the non-null default. Inspect effective curated/inferred axioms with `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -axioms java.util.ArrayList`.
