@@ -271,6 +271,7 @@ final class NumericAndBitwiseBugChecker {
     private static boolean hasEnclosingIntegralBinaryOp(ParserRuleContext ctx) {
         ParserRuleContext p = ctx.getParent();
         while (p instanceof BabbleParser.ValueExpressionContext
+                || p instanceof BabbleParser.PlainNonOrExprContext
                 || (p instanceof BabbleParser.BlockExpressionContext b
                         && b.block().expression().size() == 1)
                 || (p instanceof BabbleParser.BlockContext blk
@@ -1075,11 +1076,7 @@ final class NumericAndBitwiseBugChecker {
     }
 
     private static ParserRuleContext unwrapValueOnly(ParserRuleContext expr) {
-        ParserRuleContext cur = expr;
-        while (cur instanceof BabbleParser.ValueExpressionContext v) {
-            cur = v.nonOrExpr();
-        }
-        return cur;
+        return ScopeAnalysis.unwrap(expr);
     }
 
     private static ParserRuleContext unwrapParensAndValue(ParserRuleContext expr) {

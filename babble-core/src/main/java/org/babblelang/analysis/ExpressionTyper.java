@@ -54,6 +54,8 @@ final class ExpressionTyper {
     Type typeOf(ParserRuleContext ctx, Type expected, TypeChecker.Role role) {
         return switch (ctx) {
             case BabbleParser.ValueExpressionContext c ->
+                    checker.type(c.assignOrExpr(), expected, role);
+            case BabbleParser.PlainNonOrExprContext c ->
                     checker.type(c.nonOrExpr(), expected, role);
             case BabbleParser.IfExpressionContext c -> checker.type(c.ifExpr(), expected, role);
             case BabbleParser.IfExprContext c -> visitIfExpr(c, expected, role);

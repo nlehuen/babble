@@ -51,8 +51,11 @@ final class AstScopeLoweringSink implements LoweringSink {
     private static <V> void mirrorValueExpr(
             ParserRuleContext ctx, V val, BiConsumer<ParserRuleContext, V> action) {
         action.accept(ctx, val);
-        if (ctx.getParent() instanceof BabbleParser.ValueExpressionContext ve) {
-            action.accept(ve, val);
+        ParserRuleContext cur = ctx;
+        while (cur.getParent() instanceof BabbleParser.PlainNonOrExprContext
+                || cur.getParent() instanceof BabbleParser.ValueExpressionContext) {
+            cur = cur.getParent();
+            action.accept(cur, val);
         }
     }
 

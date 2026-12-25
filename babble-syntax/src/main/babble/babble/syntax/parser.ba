@@ -868,13 +868,13 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
         case tok.TokenKind.TK_MATCH then (parseMatchExpr(c))
         case tok.TokenKind.TK_MINUS then (
             c.advance()
-            def operand = parsePratt(c, 18, false)
+            def operand = parsePratt(c, 18)
             ast.NegateExpr(operand, pt.spanFrom(t.span(), operand.span))
         )
         case tok.TokenKind.TK_MULTILINE_STRING then (c.advance(); ast.StringLit(strs.decodeMultiline(t.text, false), t.span()))
         case tok.TokenKind.TK_NOT then (
             c.advance()
-            def operand = parsePratt(c, 7, false)
+            def operand = parsePratt(c, 7)
             ast.NotExpr(operand, pt.spanFrom(t.span(), operand.span))
         )
         case tok.TokenKind.TK_NULL then (c.advance(); ast.NullLit(t.span()))
@@ -915,7 +915,7 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
         case tok.TokenKind.TK_THIS then (c.advance(); ast.ThisExpr(t.span()))
         case tok.TokenKind.TK_TILDE then (
             c.advance()
-            def operand = parsePratt(c, 18, false)
+            def operand = parsePratt(c, 18)
             ast.BitNotExpr(operand, pt.spanFrom(t.span(), operand.span))
         )
         case tok.TokenKind.TK_TRY then (parseTryExpr(c))
@@ -942,86 +942,11 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
         )
 )
 
-def parsePrefix = fn volatile (c: mut Cursor, allowExprLevel: bool): shared ast.Expr -> (
-    if allowExprLevel then (
-        def t = c.cur()
-        match t.kind
-            #@ keep-sorted:on
-            case tok.TokenKind.TK_AXIOM then (return pt.parseAxiomExpr(c, false, t.span()))
-            case tok.TokenKind.TK_BREAK then (
-                c.advance()
-                if pb.canStartExpression(c.curKind()) then (
-                    def val = parseExpr(c)
-                    return ast.BreakExpr(val, pt.spanFrom(t.span(), val.span))
-                )
-                return ast.BreakExpr(null, t.span())
-            )
-            case tok.TokenKind.TK_CONTINUE then (
-                c.advance()
-                return ast.ContinueExpr(t.span())
-            )
-            case tok.TokenKind.TK_DEF then (
-                def n1 = c.peek(1).kind
-                def n2 = c.peek(2).kind
-                if n1 == tok.TokenKind.TK_LPAREN or (tok.isIdent(n1) and (n2 == tok.TokenKind.TK_LPAREN or n2 == tok.TokenKind.TK_DOT)) then (
-                    return parseDefDestrExpr(c, t.span())
-                )
-                return parseDefExpr(c, ast.Visibility.LOCAL, t.span())
-            )
-            case tok.TokenKind.TK_EXPORT then (
-                c.advance()
-                if c.curKind() == tok.TokenKind.TK_AXIOM then (
-                    return pt.parseAxiomExpr(c, true, t.span())
-                )
-                return parseDefExpr(c, ast.Visibility.EXPORT, t.span())
-            )
-            case tok.TokenKind.TK_INIT then (return parseInitExpr(c, false, t.span()))
-            case tok.TokenKind.TK_PRIVATE then (
-                c.advance()
-                if c.curKind() == tok.TokenKind.TK_INIT then (
-                    return parseInitExpr(c, true, t.span())
-                )
-                return parseDefExpr(c, ast.Visibility.PRIVATE, t.span())
-            )
-            case tok.TokenKind.TK_RETURN then (
-                c.advance()
-                if pb.canStartExpression(c.curKind()) then (
-                    def val = parseExpr(c)
-                    return ast.ReturnExpr(val, pt.spanFrom(t.span(), val.span))
-                )
-                return ast.ReturnExpr(null, t.span())
-            )
-            case tok.TokenKind.TK_THROW then (
-                c.advance()
-                def val = parseExpr(c)
-                return ast.ThrowExpr(val, pt.spanFrom(t.span(), val.span))
-            )
-            case tok.TokenKind.TK_TYPE then (
-                c.advance()
-                c.skipNls()
-                def aliased = pt.parseTypeResilient(c, t.span())
-                return ast.TypeAliasExpr(aliased, pt.spanFrom(t.span(), aliased.span))
-            )
-            case tok.TokenKind.TK_VAR then (return parseDefExpr(c, ast.Visibility.LOCAL, t.span()))
-            #@ keep-sorted:off
-            else (null)
-    )
-    parseNonOrPrefix(c)
-)
-
-def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool): shared ast.Expr -> (
-    var left = parsePrefix(c, allowExprLevel)
-    # Declaration and control-jump forms at expression level are complete unless
-    # followed by expression-level operators ('or' at 3 or assignment at 2).
-    var isStmtPrefix = left is ast.DefExpr | ast.InitExpr | ast.AxiomExpr |
-        ast.TypeAliasExpr | ast.ReturnExpr | ast.BreakExpr |
-        ast.ContinueExpr | ast.ThrowExpr
+def parsePratt = fn volatile (c: mut Cursor, minPrec: int): shared ast.Expr -> (
+    var left = parseNonOrPrefix(c)
     while true do (
         def prec = ph.infixPrec(c)
         if prec < minPrec or prec < 0 then (
-            break
-        )
-        if isStmtPrefix and prec > 3 then (
             break
         )
         if prec == 19 then (
@@ -1066,8 +991,8 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
             )
             def owTok = c.advance()
             c.skipNls()
-            def right = if not c.resilient then (parsePratt(c, 10, false)) else (
-                try (parsePratt(c, 10, false)) catch e: ParseBail (
+            def right = if not c.resilient then (parsePratt(c, 10)) else (
+                try (parsePratt(c, 10)) catch e: ParseBail (
                     c.recordError(e.error)
                     ast.ErrorExpr(e.error.message, e.error.code, null, owTok.span())
                 )
@@ -1078,7 +1003,7 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
         if prec == 9 then (
             def opTok = c.advance()
             c.skipNls()
-            def right = parsePratt(c, 10, false)
+            def right = parsePratt(c, 10)
             left = ast.RangeExpr(left, right, opTok.kind == tok.TokenKind.TK_RANGE, pt.spanFrom(left.span, right.span))
             if ph.infixPrec(c) == 9 then (
                 ph.failNonAssoc(c, "Range", opTok.text, c.cur().text, "parenthesize explicitly if a nested range was intended")
@@ -1101,12 +1026,12 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
                 )
                 c.expect(tok.TokenKind.TK_IN)
                 c.skipNls()
-                def right = parsePratt(c, 9, false)
+                def right = parsePratt(c, 9)
                 left = ast.InExpr(left, right, negated, pt.spanFrom(left.span, right.span))
             ) else (
                 def opTok = c.advance()
                 c.skipNls()
-                def right = parsePratt(c, 9, false)
+                def right = parsePratt(c, 9)
                 left = ast.BinaryExpr(
                     opTok.text,
                     left,
@@ -1130,7 +1055,7 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
         if prec == 2 then (
             def opTok = c.advance()
             c.skipNls()
-            def right = parsePratt(c, 2, true)
+            def right = parsePratt(c, 2)
             left = ast.AssignExpr(
                 opTok.text,
                 left,
@@ -1138,14 +1063,12 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
                 pt.spanFrom(left.span, right.span),
                 ast.assignBaseOpCode(opTok.text)
             )
-            isStmtPrefix = false
             continue
         )
         def opTok = c.advance()
         c.skipNls()
-        def rhsExprLevel = prec <= 3
-        def right = if not c.resilient then (parsePratt(c, prec + 1, rhsExprLevel)) else (
-            try (parsePratt(c, prec + 1, rhsExprLevel)) catch e: ParseBail (
+        def right = if not c.resilient then (parsePratt(c, prec + 1)) else (
+            try (parsePratt(c, prec + 1)) catch e: ParseBail (
                 c.recordError(e.error)
                 ast.ErrorExpr(e.error.message, e.error.code, null, opTok.span())
             )
@@ -1167,17 +1090,78 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
                 ast.BinOp.fromValue(opTok.text) otherwise ast.BinOp.NONE
             )
         )
-        isStmtPrefix = false
     )
     left
 )
 
 def parseExpr = fn volatile (c: mut Cursor): shared ast.Expr -> (
-    parsePratt(c, 0, true)
+    # Declaration and control-jump forms are statement-level only (cannot serve as
+    # operands of 'or' or assignment, matching Babble.g4's expression / assignOrExpr split).
+    def t = c.cur()
+    match t.kind
+        #@ keep-sorted:on
+        case tok.TokenKind.TK_AXIOM then (return pt.parseAxiomExpr(c, false, t.span()))
+        case tok.TokenKind.TK_BREAK then (
+            c.advance()
+            if pb.canStartExpression(c.curKind()) then (
+                def val = parseExpr(c)
+                return ast.BreakExpr(val, pt.spanFrom(t.span(), val.span))
+            )
+            return ast.BreakExpr(null, t.span())
+        )
+        case tok.TokenKind.TK_CONTINUE then (
+            c.advance()
+            return ast.ContinueExpr(t.span())
+        )
+        case tok.TokenKind.TK_DEF then (
+            def n1 = c.peek(1).kind
+            def n2 = c.peek(2).kind
+            if n1 == tok.TokenKind.TK_LPAREN or (tok.isIdent(n1) and (n2 == tok.TokenKind.TK_LPAREN or n2 == tok.TokenKind.TK_DOT)) then (
+                return parseDefDestrExpr(c, t.span())
+            )
+            return parseDefExpr(c, ast.Visibility.LOCAL, t.span())
+        )
+        case tok.TokenKind.TK_EXPORT then (
+            c.advance()
+            if c.curKind() == tok.TokenKind.TK_AXIOM then (
+                return pt.parseAxiomExpr(c, true, t.span())
+            )
+            return parseDefExpr(c, ast.Visibility.EXPORT, t.span())
+        )
+        case tok.TokenKind.TK_INIT then (return parseInitExpr(c, false, t.span()))
+        case tok.TokenKind.TK_PRIVATE then (
+            c.advance()
+            if c.curKind() == tok.TokenKind.TK_INIT then (
+                return parseInitExpr(c, true, t.span())
+            )
+            return parseDefExpr(c, ast.Visibility.PRIVATE, t.span())
+        )
+        case tok.TokenKind.TK_RETURN then (
+            c.advance()
+            if pb.canStartExpression(c.curKind()) then (
+                def val = parseExpr(c)
+                return ast.ReturnExpr(val, pt.spanFrom(t.span(), val.span))
+            )
+            return ast.ReturnExpr(null, t.span())
+        )
+        case tok.TokenKind.TK_THROW then (
+            c.advance()
+            def val = parseExpr(c)
+            return ast.ThrowExpr(val, pt.spanFrom(t.span(), val.span))
+        )
+        case tok.TokenKind.TK_TYPE then (
+            c.advance()
+            c.skipNls()
+            def aliased = pt.parseTypeResilient(c, t.span())
+            return ast.TypeAliasExpr(aliased, pt.spanFrom(t.span(), aliased.span))
+        )
+        case tok.TokenKind.TK_VAR then (return parseDefExpr(c, ast.Visibility.LOCAL, t.span()))
+        #@ keep-sorted:off
+        else (parsePratt(c, 0))
 )
 
 def parseNonOrExpr = fn volatile (c: mut Cursor): shared ast.Expr -> (
-    parsePratt(c, 6, false)
+    parsePratt(c, 6)
 )
 
 export def parseFile = fn volatile (source: string): ParseResult -> (

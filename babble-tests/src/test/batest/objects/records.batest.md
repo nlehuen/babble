@@ -143,7 +143,7 @@ error[E0010]: Syntax error: unexpected 'class'
   --> <input>:11:17
    |
 11 | def Bad = final class (x: int) ()
-   |                 ^^^^^ unexpected 'class'
+   |                 ^^^^^ expected end of input, ';', or newline
 ```
 
 ## Record with all 8 primitives, private hidden field, and toString

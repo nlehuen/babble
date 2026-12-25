@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.Type;
@@ -814,17 +815,16 @@ final class CollectionCallChecker {
     }
 
     private static BabbleParser.NonOrExprContext unwrapNonOr(BabbleParser.ExpressionContext expr) {
-        BabbleParser.ExpressionContext cur = expr;
-        while (cur instanceof BabbleParser.ValueExpressionContext ve) {
-            BabbleParser.NonOrExprContext inner = ve.nonOrExpr();
-            if (inner instanceof BabbleParser.BlockExpressionContext be
+        ParserRuleContext cur = expr;
+        while (true) {
+            ParserRuleContext unwrapped = ScopeAnalysis.unwrap(cur);
+            if (unwrapped instanceof BabbleParser.BlockExpressionContext be
                     && be.block().expression().size() == 1) {
                 cur = be.block().expression(0);
                 continue;
             }
-            return inner;
+            return unwrapped instanceof BabbleParser.NonOrExprContext nonOr ? nonOr : null;
         }
-        return null;
     }
 
     private static boolean isLambdaListInitCandidate(

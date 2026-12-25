@@ -80,20 +80,24 @@ expression:
           | PRIVATE? INIT effectPrefix? (fnParameters '->')? NL* initBlock=block   # initExpression
           | EXPORT? AXIOM target=axiomTarget (OF typeParameters)? ':' axiomType   # axiomExpression
           | TYPE NL* aliased=type                                               # typeAliasExpression
-          | nonOrExpr                                                           # valueExpression
-          | left=expression op=OR NL* right=expression                          # booleanOrOp
-          // Compound assignment: "x += v" is "x = x + v" (and -=, *=, /=, //=, %=, &=, |=, ^=, <<=, >>=, >>>=),
-          // with the target's receiver evaluated once.
-          | <assoc=right> lhs=expression op=('=' | '+=' | '-=' | '*=' | '/=' | FLOOR_DIV_ASSIGN
-                         | REM_ASSIGN | AMP_ASSIGN | PIPE_ASSIGN | CARET_ASSIGN
-                         | SHL_ASSIGN | SHR_ASSIGN | USHR_ASSIGN) NL* value=expression # assignExpression
-          // "return" and "break" are prefix alternatives, so their operands are parsed at this
-          // alternative's precedence. They must therefore come last, or "return a + b" / "break a + b"
-          // would parse as "(return a) + b".
           | RETURN expression?                                                  # returnExpression
           | BREAK expression?                                                   # breakExpression
           | CONTINUE                                                            # continueExpression
           | THROW expression                                                    # throwExpression
+          | assignOrExpr                                                        # valueExpression
+          ;
+
+// Value, boolean-or, and assignment expressions separated from declarations/control statements
+// so defExpression's optional ('=' value=expression)? cannot conflict with assignExpression
+// or booleanOrOp in ANTLR4's left-recursion transform.
+assignOrExpr:
+          nonOrExpr                                                             # plainNonOrExpr
+          | left=assignOrExpr op=OR NL* right=assignOrExpr                      # booleanOrOp
+          // Compound assignment: "x += v" is "x = x + v" (and -=, *=, /=, //=, %=, &=, |=, ^=, <<=, >>=, >>>=),
+          // with the target's receiver evaluated once.
+          | <assoc=right> lhs=assignOrExpr op=('=' | '+=' | '-=' | '*=' | '/=' | FLOOR_DIV_ASSIGN
+                         | REM_ASSIGN | AMP_ASSIGN | PIPE_ASSIGN | CARET_ASSIGN
+                         | SHL_ASSIGN | SHR_ASSIGN | USHR_ASSIGN) NL* value=assignOrExpr # assignExpression
           ;
 
 // Expressions that cannot contain an unparenthesized boolean 'or', so match OR-patterns
