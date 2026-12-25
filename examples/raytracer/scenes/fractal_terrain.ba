@@ -7,6 +7,7 @@
 
 def rt = import("raytracer.ba")
 def Rng = rt.Rng
+def Color = rt.Color
 def Vec3 = rt.Vec3
 
 def WORLD_HALF: double = 4.5
@@ -224,7 +225,7 @@ export def erodeDroplets = fn (
 export def sunLight: rt.SphereLight = rt.SphereLight(
     Vec3(-17.7, 11.4, 3.3),
     2.3,
-    Vec3(92.0, 68.0, 38.0)
+    Color(92.0f, 68.0f, 38.0f)
 )
 
 def addFacet = fn (
@@ -306,13 +307,13 @@ export def buildList = fn (
 
     # 3. Emit watertight `Triangle` mesh shaded by elevation and facet slope, plus lake and sun.
     def world = rt.HittableList()
-    def matSnow = rt.CosineLambertian(Vec3(0.96, 0.97, 1.00))
-    def matRock = rt.CosineLambertian(Vec3(0.42, 0.38, 0.35))
-    def matCliff = rt.CosineLambertian(Vec3(0.24, 0.26, 0.31))
-    def matMeadow = rt.CosineLambertian(Vec3(0.30, 0.46, 0.19))
-    def matForest = rt.CosineLambertian(Vec3(0.09, 0.25, 0.12))
-    def matShore = rt.CosineLambertian(Vec3(0.76, 0.66, 0.48))
-    def matLake = rt.Metal(Vec3(0.36, 0.52, 0.68), 0.015)
+    def matSnow = rt.CosineLambertian(Color(0.96f, 0.97f, 1.00f))
+    def matRock = rt.CosineLambertian(Color(0.42f, 0.38f, 0.35f))
+    def matCliff = rt.CosineLambertian(Color(0.24f, 0.26f, 0.31f))
+    def matMeadow = rt.CosineLambertian(Color(0.30f, 0.46f, 0.19f))
+    def matForest = rt.CosineLambertian(Color(0.09f, 0.25f, 0.12f))
+    def matShore = rt.CosineLambertian(Color(0.76f, 0.66f, 0.48f))
+    def matLake = rt.Metal(Color(0.36f, 0.52f, 0.68f), 0.015)
 
     for iz in 0..<res do (
         def z0: double = -WORLD_HALF + iz * step
@@ -371,8 +372,8 @@ export def build = fn (
         defocusAngle: 0.0,
         focusDist: 9.6,
         background: rt.SkyBackground(
-            bottom: Vec3(0.96, 0.72, 0.48),
-            top: Vec3(0.14, 0.36, 0.74)
+            bottom: Color(0.96f, 0.72f, 0.48f),
+            top: Color(0.14f, 0.36f, 0.74f)
         ),
         lights: freeze(lights)
     )

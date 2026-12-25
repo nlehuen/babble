@@ -8,31 +8,32 @@
 #   - Directional two-band `Toon` cel shading over a crisp white studio backdrop
 
 def rt = import("raytracer.ba")
+def Color = rt.Color
 def Vec3 = rt.Vec3
-def srgb = Vec3.srgb
+def srgb = Color.srgb
 
 # ---------------------------------------------------------------- Palette (sRGB -> gamma-2 linear)
 
-def colOutline: Vec3 = srgb(56, 16, 78)
-def colBody: Vec3 = srgb(164, 68, 136)
-def colBodyShadow: Vec3 = srgb(122, 42, 108)
-def colFrill: Vec3 = srgb(212, 142, 228)
-def colFrillShadow: Vec3 = srgb(184, 112, 204)
-def colFrillRim: Vec3 = srgb(240, 194, 252)
-def colBelly: Vec3 = srgb(230, 178, 246)
-def colBellyShadow: Vec3 = srgb(188, 130, 208)
-def colHorn: Vec3 = srgb(255, 234, 178)
-def colHornShadow: Vec3 = srgb(234, 184, 108)
-def colCream: Vec3 = srgb(246, 224, 214)
-def colCreamShadow: Vec3 = srgb(218, 188, 180)
-def colCheek: Vec3 = srgb(236, 102, 112)
-def colPacifier: Vec3 = srgb(180, 248, 56)
-def colPacifierShadow: Vec3 = srgb(138, 210, 40)
-def colPacifierDark: Vec3 = srgb(98, 174, 22)
-def colWhite: Vec3 = Vec3.one
-def colEyeWhite: Vec3 = srgb(244, 240, 248)
-def colEyeDark: Vec3 = srgb(46, 18, 82)
-def colSoftCrease: Vec3 = srgb(124, 52, 144)
+def colOutline: Color = srgb(56, 16, 78)
+def colBody: Color = srgb(164, 68, 136)
+def colBodyShadow: Color = srgb(122, 42, 108)
+def colFrill: Color = srgb(212, 142, 228)
+def colFrillShadow: Color = srgb(184, 112, 204)
+def colFrillRim: Color = srgb(240, 194, 252)
+def colBelly: Color = srgb(230, 178, 246)
+def colBellyShadow: Color = srgb(188, 130, 208)
+def colHorn: Color = srgb(255, 234, 178)
+def colHornShadow: Color = srgb(234, 184, 108)
+def colCream: Color = srgb(246, 224, 214)
+def colCreamShadow: Color = srgb(218, 188, 180)
+def colCheek: Color = srgb(236, 102, 112)
+def colPacifier: Color = srgb(180, 248, 56)
+def colPacifierShadow: Color = srgb(138, 210, 40)
+def colPacifierDark: Color = srgb(98, 174, 22)
+def colWhite: Color = Color.white
+def colEyeWhite: Color = srgb(244, 240, 248)
+def colEyeDark: Color = srgb(46, 18, 82)
+def colSoftCrease: Color = srgb(124, 52, 144)
 
 # Head local frame (+Z snout, +Y up, +X dino's left): 3/4 body pose with playful head turn & tilt.
 def headFrame = rt.LocalFrame(Vec3(0.350, 0.068, 0.165), 29.0, 2.0, 7.5)

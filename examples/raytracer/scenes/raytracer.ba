@@ -10,6 +10,7 @@ export def BVHNode = core.BVHNode
 export def Background = core.Background
 export def Box = core.Box
 export def Camera = core.Camera
+export def Color = core.Color
 export def CosineLambertian = core.CosineLambertian
 export def Dielectric = core.Dielectric
 export def DirectSample = core.DirectSample

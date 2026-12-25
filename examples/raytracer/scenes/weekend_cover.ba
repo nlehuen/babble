@@ -2,12 +2,13 @@
 
 def rt = import("raytracer.ba")
 def Rng = rt.Rng
+def Color = rt.Color
 def Vec3 = rt.Vec3
 
 export def buildList = fn (rng: mut Rng = Rng(2026), gridRadius: int = 11): mut unique rt.HittableList -> (
     def world = rt.HittableList()
 
-    world.add(rt.Sphere(Vec3(0.0, -1000.0, 0.0), 1000.0, rt.Lambertian(Vec3(0.5, 0.5, 0.5))))
+    world.add(rt.Sphere(Vec3(0.0, -1000.0, 0.0), 1000.0, rt.Lambertian(Color(0.5f, 0.5f, 0.5f))))
 
     for a in -gridRadius..<gridRadius do (
         for b in -gridRadius..<gridRadius do (
@@ -23,10 +24,10 @@ export def buildList = fn (rng: mut Rng = Rng(2026), gridRadius: int = 11): mut 
             )
 
             if chooseMat < 0.8 then (
-                def albedo: Vec3 = Vec3.random(rng) * Vec3.random(rng)
+                def albedo: Color = Color.random(rng) * Color.random(rng)
                 world.add(rt.Sphere(center, 0.2, rt.Lambertian(albedo)))
             ) else if chooseMat < 0.95 then (
-                def albedo: Vec3 = Vec3.randomRange(rng, 0.5, 1.0)
+                def albedo: Color = Color.randomRange(rng, 0.5f, 1.0f)
                 def fuzz: double = rng.nextRange(0.0, 0.5)
                 world.add(rt.Sphere(center, 0.2, rt.Metal(albedo, fuzz)))
             ) else (
@@ -36,8 +37,8 @@ export def buildList = fn (rng: mut Rng = Rng(2026), gridRadius: int = 11): mut 
     )
 
     world.add(rt.Sphere(Vec3(0.0, 1.0, 0.0), 1.0, rt.Dielectric(1.5)))
-    world.add(rt.Sphere(Vec3(-4.0, 1.0, 0.0), 1.0, rt.Lambertian(Vec3(0.4, 0.2, 0.1))))
-    world.add(rt.Sphere(Vec3(4.0, 1.0, 0.0), 1.0, rt.Metal(Vec3(0.7, 0.6, 0.5), 0.0)))
+    world.add(rt.Sphere(Vec3(-4.0, 1.0, 0.0), 1.0, rt.Lambertian(Color(0.4f, 0.2f, 0.1f))))
+    world.add(rt.Sphere(Vec3(4.0, 1.0, 0.0), 1.0, rt.Metal(Color(0.7f, 0.6f, 0.5f), 0.0)))
 
     world
 )

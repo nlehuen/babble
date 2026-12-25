@@ -15,7 +15,7 @@ export def PpmSink = class (out: mut shared io.Writer = io.stdout) implements Pi
         this.writer.writeLine("255")
     )
 
-    def setPixel = fn mut io (x: int, y: int, r: int, g: int, b: int): void -> (
+    def setPixel = fn mut io (x: int, y: int, r: int(0..255), g: int(0..255), b: int(0..255)): void -> (
         this.rowBuf.appendInt(r)
         this.rowBuf.appendChar(' ')
         this.rowBuf.appendInt(g)

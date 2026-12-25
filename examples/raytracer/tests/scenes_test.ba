@@ -5,7 +5,7 @@ def Rng = import("std/sys").Lcg32
 def func = import("std/func")
 def core = import("../core/core.ba")
 def color = core.color
-def Vec3 = core.Vec3
+def Color = core.Color
 def registry = import("../scenes/registry.ba")
 def fractalTerrain = import("../scenes/fractal_terrain.ba")
 
@@ -109,7 +109,7 @@ export def suite = test.suite("raytracer.scenes", fn (s: mut test.SuiteBuilder):
         def flatCam: core.Camera = core.Camera(
             imageWidth: 16,
             samplesPerPixel: 64,
-            background: core.SolidBackground(Vec3(0.2, 0.4, 0.6)),
+            background: core.SolidBackground(Color(0.2f, 0.4f, 0.6f)),
             adaptiveTolerance: 0.01,
             adaptiveMinSamples: 8
         )
@@ -145,7 +145,7 @@ export def suite = test.suite("raytracer.scenes", fn (s: mut test.SuiteBuilder):
         )
         var adaptivePixels: int = 0
         var adaptiveMatch: bool = true
-        adaptiveCam.renderRow(8, adaptiveScene.world, adaptiveScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
+        adaptiveCam.renderRow(8, adaptiveScene.world, adaptiveScene.defaultSeed, fn (x: int, y: int, cr: int(0..255), cg: int(0..255), cb: int(0..255)) -> (
             if adaptiveRgb.get(x) != color.packRgb(cr, cg, cb) then (adaptiveMatch = false)
             adaptivePixels += 1
         ))

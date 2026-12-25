@@ -28,6 +28,7 @@ def math = import("std/math")
 def core = import("core/core.ba")
 def sink = import("io/sink.ba")
 
+def Color = core.Color
 def Vec3 = core.Vec3
 def Material = core.Material
 def MaterialField = core.MaterialField
@@ -40,7 +41,7 @@ def ImageSink = class () implements sink.PixelSink (
         wasm.image.begin(width, height)
     )
 
-    def setPixel = fn mut io (x: int, y: int, r: int, g: int, b: int): void -> (
+    def setPixel = fn mut io (x: int, y: int, r: int(0..255), g: int(0..255), b: int(0..255)): void -> (
         wasm.image.setPixel(x, y, r, g, b)
     )
 
@@ -129,33 +130,33 @@ export def reset = fn io (): int -> (
 
 # --- Materials ---
 
-export def lambertian = fn io (r: double, g: double, b: double): int -> (
-    addMaterial(core.Lambertian(Vec3(r, g, b)))
+export def lambertian = fn io (r: float, g: float, b: float): int -> (
+    addMaterial(core.Lambertian(Color(r, g, b)))
 )
 
-export def cosineLambertian = fn io (r: double, g: double, b: double): int -> (
-    addMaterial(core.CosineLambertian(Vec3(r, g, b)))
+export def cosineLambertian = fn io (r: float, g: float, b: float): int -> (
+    addMaterial(core.CosineLambertian(Color(r, g, b)))
 )
 
-export def metal = fn io (r: double, g: double, b: double, fuzz: double): int -> (
-    addMaterial(core.Metal(Vec3(r, g, b), fuzz))
+export def metal = fn io (r: float, g: float, b: float, fuzz: double): int -> (
+    addMaterial(core.Metal(Color(r, g, b), fuzz))
 )
 
 export def dielectric = fn io (refractionIndex: double): int -> (
     addMaterial(core.Dielectric(refractionIndex))
 )
 
-export def emissive = fn io (r: double, g: double, b: double, oneSided: int): int -> (
-    addMaterial(core.Emissive(Vec3(r, g, b), oneSided != 0))
+export def emissive = fn io (r: float, g: float, b: float, oneSided: int): int -> (
+    addMaterial(core.Emissive(Color(r, g, b), oneSided != 0))
 )
 
 export def toon = fn io (
-    r: double,
-    g: double,
-    b: double,
-    sr: double,
-    sg: double,
-    sb: double,
+    r: float,
+    g: float,
+    b: float,
+    sr: float,
+    sg: float,
+    sb: float,
     lx: double,
     ly: double,
     lz: double,
@@ -163,7 +164,7 @@ export def toon = fn io (
     rampLow: double,
     rampHigh: double
 ): int -> (
-    addMaterial(core.Toon(Vec3(r, g, b), Vec3(sr, sg, sb), Vec3(lx, ly, lz), aoProb, rampLow, rampHigh))
+    addMaterial(core.Toon(Color(r, g, b), Color(sr, sg, sb), Vec3(lx, ly, lz), aoProb, rampLow, rampHigh))
 )
 
 # --- Coordinate frames ---
@@ -231,11 +232,11 @@ export def quadLight = fn io (
     vx: double,
     vy: double,
     vz: double,
-    r: double,
-    g: double,
-    b: double
+    r: float,
+    g: float,
+    b: float
 ): int -> (
-    def light = core.AreaLight(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), Vec3(r, g, b))
+    def light = core.AreaLight(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), Color(r, g, b))
     def handle = addShape(core.Quad.fromLight(light, oneSided: true))
     lightOf.put(handle, light)
     handle
@@ -640,11 +641,11 @@ export def addAreaLight = fn io (
     vx: double,
     vy: double,
     vz: double,
-    r: double,
-    g: double,
-    b: double
+    r: float,
+    g: float,
+    b: float
 ): int -> (
-    lights.add(core.AreaLight(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), Vec3(r, g, b)))
+    lights.add(core.AreaLight(Vec3(qx, qy, qz), Vec3(ux, uy, uz), Vec3(vx, vy, vz), Color(r, g, b)))
     lights.size()
 )
 
@@ -653,12 +654,12 @@ export def addSphereLight = fn io (
     cy: double,
     cz: double,
     radius: double,
-    r: double,
-    g: double,
-    b: double
+    r: float,
+    g: float,
+    b: float
 ): int -> (
     if radius <= 0.0 then (return -1)
-    lights.add(core.SphereLight(Vec3(cx, cy, cz), radius, Vec3(r, g, b)))
+    lights.add(core.SphereLight(Vec3(cx, cy, cz), radius, Color(r, g, b)))
     lights.size()
 )
 
@@ -670,19 +671,19 @@ export def clearWorld = fn io (): int -> (
 )
 
 export def skyBackground = fn io (
-    br: double,
-    bg: double,
-    bb: double,
-    tr: double,
-    tg: double,
-    tb: double
+    br: float,
+    bg: float,
+    bb: float,
+    tr: float,
+    tg: float,
+    tb: float
 ): int -> (
-    background = core.SkyBackground(Vec3(br, bg, bb), Vec3(tr, tg, tb))
+    background = core.SkyBackground(Color(br, bg, bb), Color(tr, tg, tb))
     0
 )
 
-export def solidBackground = fn io (r: double, g: double, b: double): int -> (
-    background = core.SolidBackground(Vec3(r, g, b))
+export def solidBackground = fn io (r: float, g: float, b: float): int -> (
+    background = core.SolidBackground(Color(r, g, b))
     0
 )
 

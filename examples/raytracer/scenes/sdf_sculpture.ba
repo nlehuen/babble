@@ -2,6 +2,7 @@
 # twisted pillar, tilted glass torus, and chrome companion sphere.
 
 def rt = import("raytracer.ba")
+def Color = rt.Color
 def Vec3 = rt.Vec3
 
 export def buildList = fn (): mut unique rt.HittableList -> (
@@ -20,11 +21,11 @@ export def buildList = fn (): mut unique rt.HittableList -> (
     def ring = rt.SdfTranslate(tilted, Vec3(-1.6, -0.3, 0.3))
 
     def world = rt.HittableList()
-    world.add(rt.Sphere(Vec3(0.0, -1000.9, 0.0), 1000.0, rt.Lambertian(Vec3(0.3, 0.32, 0.36))))
-    world.add(rt.RaymarchedSdf(sculpture, rt.Metal(Vec3(0.9, 0.72, 0.4), 0.05)))
-    world.add(rt.RaymarchedSdf(pillar, rt.Lambertian(Vec3(0.75, 0.2, 0.2))))
+    world.add(rt.Sphere(Vec3(0.0, -1000.9, 0.0), 1000.0, rt.Lambertian(Color(0.3f, 0.32f, 0.36f))))
+    world.add(rt.RaymarchedSdf(sculpture, rt.Metal(Color(0.9f, 0.72f, 0.4f), 0.05)))
+    world.add(rt.RaymarchedSdf(pillar, rt.Lambertian(Color(0.75f, 0.2f, 0.2f))))
     world.add(rt.RaymarchedSdf(ring, rt.Dielectric(1.5)))
-    world.add(rt.Sphere(Vec3(-0.6, -0.6, 1.3), 0.3, rt.Metal(Vec3(0.7, 0.75, 0.8), 0.0)))
+    world.add(rt.Sphere(Vec3(-0.6, -0.6, 1.3), 0.3, rt.Metal(Color(0.7f, 0.75f, 0.8f), 0.0)))
     world
 )
 

@@ -1,28 +1,98 @@
-# Color conversion helpers (gamma-2 encoding, 8-bit RGB packing, PPM formatting).
+# RGB color record (32-bit float channels) and display conversion helpers
+# (gamma-2 encoding, 8-bit RGB packing, PPM formatting).
 
 def math = import("std/math")
-def Vec3 = import("vec3.ba").Vec3
+def Rng = import("std/sys").Lcg32
 
-export def linearToGamma = fn (linearComponent: double): double -> (
-    if linearComponent > 0.0 then (
+export def linearToGamma = fn (linearComponent: float): float -> (
+    if linearComponent > 0.0f then (
         math.sqrt(linearComponent)
     ) else (
-        0.0
+        0.0f
     )
 )
 
-export def toByte = fn (linearComponent: double): int -> (
-    def g: double = linearToGamma(linearComponent)
-    int(math.clamp(256.0 * math.clamp(g, 0.0, 0.999), 0.0, 255.999))
+export def toByte = fn (linearComponent: float): int(0..255) -> (
+    def g: float = linearToGamma(linearComponent)
+    def raw: int = int(256.0f * math.clamp(g, 0.0f, 0.999f))
+    if raw < 0 then (0) else if raw > 255 then (255) else (raw)
 )
 
-export def packRgb = fn (r: int, g: int, b: int): int -> (
+export def packRgb = fn (r: int(0..255), g: int(0..255), b: int(0..255)): int -> (
     (r << 16) | (g << 8) | b
 )
 
-export def formatPpm = fn (pixelColor: Vec3): string -> (
-    def ir: int = toByte(pixelColor.x)
-    def ig: int = toByte(pixelColor.y)
-    def ib: int = toByte(pixelColor.z)
-    "" + ir + " " + ig + " " + ib
+export def Color = record (r: float, g: float, b: float) (
+    def plus = fn (c: Color): Color -> (
+        Color(this.r + c.r, this.g + c.g, this.b + c.b)
+    )
+
+    def minus = fn (c: Color): Color -> (
+        Color(this.r - c.r, this.g - c.g, this.b - c.b)
+    )
+
+    def times = overload (
+        fn (t: float): Color -> (
+            Color(this.r * t, this.g * t, this.b * t)
+        ),
+        fn (c: Color): Color -> (
+            Color(this.r * c.r, this.g * c.g, this.b * c.b)
+        )
+    )
+
+    def div = fn (t: float): Color -> (
+        this * (1.0f / t)
+    )
+
+    def abs = fn (): Color -> (
+        Color(math.abs(this.r), math.abs(this.g), math.abs(this.b))
+    )
+
+    def maxComp = fn (): float -> (
+        math.max(this.r, math.max(this.g, this.b))
+    )
+
+    def minComp = fn (): float -> (
+        math.min(this.r, math.min(this.g, this.b))
+    )
+
+    def lerp = fn (c: Color, t: float): Color -> (
+        Color(math.lerp(this.r, c.r, t), math.lerp(this.g, c.g, t), math.lerp(this.b, c.b, t))
+    )
+
+    def packRgb = fn (): int -> (
+        packRgb(toByte(this.r), toByte(this.g), toByte(this.b))
+    )
+
+    def toPpm = fn (): string -> (
+        def ir: int = toByte(this.r)
+        def ig: int = toByte(this.g)
+        def ib: int = toByte(this.b)
+        "" + ir + " " + ig + " " + ib
+    )
+) static (
+    def black: Color = this(0.0f, 0.0f, 0.0f)
+    def white: Color = this(1.0f, 1.0f, 1.0f)
+
+    def random = fn (rng: mut Rng): Color -> (
+        this(rng.nextFloat(), rng.nextFloat(), rng.nextFloat())
+    )
+
+    def randomRange = fn (rng: mut Rng, minVal: float, maxVal: float): Color -> (
+        def span: float = maxVal - minVal
+        this(
+            minVal + span * rng.nextFloat(),
+            minVal + span * rng.nextFloat(),
+            minVal + span * rng.nextFloat()
+        )
+    )
+
+    # Converts 8-bit sRGB channels [0, 255] into gamma-2 linear color space
+    # (matching linearToGamma's sqrt encoding).
+    def srgb = fn (r: int(0..255), g: int(0..255), b: int(0..255)): Color -> (
+        def rf: float = r / 255.0f
+        def gf: float = g / 255.0f
+        def bf: float = b / 255.0f
+        this(rf * rf, gf * gf, bf * bf)
+    )
 )

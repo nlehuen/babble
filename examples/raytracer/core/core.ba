@@ -8,6 +8,7 @@ export def BVHNode = import("geometry/bvh.ba").BVHNode
 export def Background = import("background.ba").Background
 export def Box = import("geometry/quad.ba").Box
 export def Camera = import("camera.ba").Camera
+export def Color = import("color.ba").Color
 export def CosineLambertian = import("materials.ba").CosineLambertian
 export def Describable = import("interfaces.ba").Describable
 export def Dielectric = import("materials.ba").Dielectric

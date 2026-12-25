@@ -9,7 +9,7 @@ def PixelSink = import("../sink.ba").PixelSink
 export def CanvasSink = class () implements PixelSink (
     def begin = fn mut io (width: int, height: int): void -> (null)
 
-    def setPixel = fn mut io (x: int, y: int, r: int, g: int, b: int): void -> (
+    def setPixel = fn mut io (x: int, y: int, r: int(0..255), g: int(0..255), b: int(0..255)): void -> (
         wasm.canvas.setPixel(x, y, r, g, b)
     )
 

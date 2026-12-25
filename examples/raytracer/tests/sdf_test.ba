@@ -3,6 +3,7 @@
 def test = import("std/test")
 def math = import("std/math")
 def core = import("../core/core.ba")
+def Color = core.Color
 def Vec3 = core.Vec3
 def Ray = core.Ray
 
@@ -79,8 +80,8 @@ export def suite = test.suite("raytracer.sdf", fn (s: mut test.SuiteBuilder): vo
     ))
 
     s.test("RaymarchedSdf exterior, interior, MaterialField, and outline", fn (t: mut test.Context): void -> (
-        def sdfLamMat = core.Lambertian(Vec3(0.8, 0.3, 0.3))
-        def sdfMetalMat = core.Metal(Vec3(0.7, 0.6, 0.5), 0.1)
+        def sdfLamMat = core.Lambertian(Color(0.8f, 0.3f, 0.3f))
+        def sdfMetalMat = core.Metal(Color(0.7f, 0.6f, 0.5f), 0.1)
         def marchedSphere: core.RaymarchedSdf = core.RaymarchedSdf(
             core.SdfSphere(Vec3(0.0, 0.0, -3.0), 1.0),
             sdfLamMat,
@@ -119,7 +120,7 @@ export def suite = test.suite("raytracer.sdf", fn (s: mut test.SuiteBuilder): vo
             marchedSphere.hit(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY)
         )
 
-        def outlineInk = core.Emissive(Vec3(0.1, 0.05, 0.2))
+        def outlineInk = core.Emissive(Color(0.1f, 0.05f, 0.2f))
         def outlinedSphere: core.RaymarchedSdf = core.RaymarchedSdf(
             core.SdfSphere(Vec3(0.0, 0.0, -3.0), 1.0),
             sdfLamMat,
