@@ -148,7 +148,7 @@ error[E0010]: Syntax error: unexpected '->'
   --> <input>:1:22
    |
  1 | def f = (def x: int) -> ( x )
-   |                      ^^ unexpected '->'
+   |                      ^^ expected end of input, ';', or newline
 ```
 
 ## Error: Syntax error: unexpected 'x'

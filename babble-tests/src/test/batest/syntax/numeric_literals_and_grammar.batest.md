@@ -482,7 +482,7 @@ error[E0004]: Syntax error: unexpected 'foo'
   --> <input>:1:14
    |
  1 | def bad = 10Lfoo
-   |              ^^^ unexpected 'foo'
+   |              ^^^ expected end of input, ';', or newline
 ```
 
 ## Invalid identifier suffix on float literal fails with E0004
@@ -497,7 +497,7 @@ error[E0004]: Syntax error: unexpected 'foo'
   --> <input>:1:15
    |
  1 | def bad = 1.5ffoo
-   |               ^^^ unexpected 'foo'
+   |               ^^^ expected end of input, ';', or newline
 ```
 
 ## Unclosed parenthesis before top-level def declaration fails with E0011

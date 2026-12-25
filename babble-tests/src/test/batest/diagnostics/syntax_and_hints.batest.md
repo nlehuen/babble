@@ -120,7 +120,7 @@ error[E0004]: Syntax error: unexpected 'x'
   --> <input>:1:10
    |
  1 | def n = 0x
-   |          ^ unexpected 'x'
+   |          ^ expected end of input, ';', or newline
 ```
 
 ## Expected expression after assignment
@@ -517,7 +517,7 @@ error[E0004]: Syntax error: unexpected 'abc'
   --> <input>:1:12
    |
  1 | def f = 1.5abc
-   |            ^^^ unexpected 'abc'
+   |            ^^^ expected end of input, ';', or newline
 ```
 
 ## Pure function io violation shows enclosing callable header
@@ -612,7 +612,7 @@ error[E0010]: Syntax error: unexpected ')'
   --> <input>:1:12
    |
  1 | def x = (1)) +
-   |            ^ unexpected ')'
+   |            ^ expected end of input, ';', or newline
 ```
 
 ## Missing arrow in function literal shows friendly expected token

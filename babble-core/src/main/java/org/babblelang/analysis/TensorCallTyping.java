@@ -1081,19 +1081,12 @@ final class TensorCallTyping {
     }
 
     static ParserRuleContext unwrapParens(ParserRuleContext ctx) {
-        ParserRuleContext cur = ctx;
-        while (true) {
-            if (cur instanceof BabbleParser.ExpressionContext e
-                    && e.getChildCount() == 1
-                    && e.getChild(0) instanceof ParserRuleContext inner) {
-                cur = inner;
-            } else if (cur instanceof BabbleParser.BlockExpressionContext be
-                    && be.block().expression().size() == 1) {
-                cur = be.block().expression(0);
-            } else {
-                return cur;
-            }
+        ParserRuleContext cur = ScopeAnalysis.unwrap(ctx);
+        while (cur instanceof BabbleParser.BlockExpressionContext be
+                && be.block().expression().size() == 1) {
+            cur = ScopeAnalysis.unwrap(be.block().expression(0));
         }
+        return cur;
     }
 
     static OptionalLong staticElementCount(TensorShape shape) {

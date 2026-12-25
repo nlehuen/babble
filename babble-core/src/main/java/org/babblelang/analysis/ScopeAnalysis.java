@@ -258,22 +258,34 @@ public final class ScopeAnalysis {
     }
 
     /**
-     * Unwraps transparent {@link BabbleParser.ValueExpressionContext} wrappers introduced by the
-     * {@code nonOrExpr} grammar split ({@code BIP051-D21}).
+     * Unwraps transparent {@link BabbleParser.ValueExpressionContext} and {@link
+     * BabbleParser.PlainNonOrExprContext} wrappers introduced by the {@code assignOrExpr} / {@code
+     * nonOrExpr} grammar split ({@code BIP051-D21}).
      */
     public static ParserRuleContext unwrap(ParserRuleContext ctx) {
-        return ctx instanceof BabbleParser.ValueExpressionContext v ? v.nonOrExpr() : ctx;
+        ParserRuleContext cur = ctx;
+        while (true) {
+            if (cur instanceof BabbleParser.ValueExpressionContext v) {
+                cur = v.assignOrExpr();
+            } else if (cur instanceof BabbleParser.PlainNonOrExprContext p) {
+                cur = p.nonOrExpr();
+            } else {
+                return cur;
+            }
+        }
     }
 
     /**
-     * Semantic parent, skipping transparent {@link BabbleParser.ValueExpressionContext} wrappers.
+     * Semantic parent, skipping transparent {@link BabbleParser.ValueExpressionContext} and {@link
+     * BabbleParser.PlainNonOrExprContext} wrappers.
      */
     public static ParserRuleContext parent(ParserRuleContext ctx) {
         if (ctx == null) {
             return null;
         }
         ParserRuleContext p = ctx.getParent();
-        while (p instanceof BabbleParser.ValueExpressionContext) {
+        while (p instanceof BabbleParser.ValueExpressionContext
+                || p instanceof BabbleParser.PlainNonOrExprContext) {
             p = p.getParent();
         }
         return p;

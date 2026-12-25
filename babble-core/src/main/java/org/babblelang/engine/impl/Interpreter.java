@@ -952,6 +952,11 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
 
     @Override
     public Object visitValueExpression(BabbleParser.ValueExpressionContext ctx) {
+        return Types.check(visit(ctx.assignOrExpr()), scopes.lowering().checkedType(ctx));
+    }
+
+    @Override
+    public Object visitPlainNonOrExpr(BabbleParser.PlainNonOrExprContext ctx) {
         return Types.check(visit(ctx.nonOrExpr()), scopes.lowering().checkedType(ctx));
     }
 

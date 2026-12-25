@@ -194,7 +194,7 @@ error[E0004]: Syntax error: unexpected 'l'
   --> <input>:1:11
    |
  1 | def a = 23l
-   |           ^ unexpected 'l'
+   |           ^ expected end of input, ';', or newline
 ```
 
 ## Float and double literals losing precision emit W0009

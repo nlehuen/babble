@@ -77,7 +77,8 @@ final class StaticRefs {
         ParserRuleContext cur = typeExpr;
         while (cur != null) {
             ParserRuleContext parent = cur.getParent();
-            if (parent instanceof BabbleParser.ValueExpressionContext) {
+            if (parent instanceof BabbleParser.ValueExpressionContext
+                    || parent instanceof BabbleParser.PlainNonOrExprContext) {
                 cur = parent;
                 continue;
             }
