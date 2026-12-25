@@ -32,6 +32,7 @@ def kindLabel = fn (k: idxMod.SymKind): string -> (
         case idxMod.SymKind.ENUM_MEMBER then ("enum member")
         case idxMod.SymKind.TYPE_ALIAS then ("type")
         case idxMod.SymKind.IMPORT then ("import")
+        case idxMod.SymKind.TYPE_PARAM then ("type param")
 )
 
 def formatSymbolHover = fn (sym: idxMod.Symbol): string -> (

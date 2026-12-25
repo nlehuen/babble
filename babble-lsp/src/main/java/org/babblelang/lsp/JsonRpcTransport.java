@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 
 /**
  * Zero-new-dependency JSON-RPC 2.0 transport for LSP 3.17 ({@code Content-Length} framing) and
@@ -30,6 +31,8 @@ import java.util.concurrent.TimeUnit;
  */
 public final class JsonRpcTransport {
     static final long DEFAULT_DEBOUNCE_MS = 80L;
+    private static final int INTERNAL_ERROR = -32603;
+    private static final int MAX_LOGGED_FRAMES = 20;
 
     private final BabbleLspHost host;
     private final Path workspaceRoot;
@@ -98,7 +101,7 @@ public final class JsonRpcTransport {
                     }
                 }
 
-                String response = host.handleLspMessage(payload);
+                String response = handleOrReportError(payload, idObj, host::handleLspMessage);
                 List<String> notifications = host.drainNotifications();
                 for (String n : notifications) {
                     writeLspFrame(out, n);
@@ -142,7 +145,12 @@ public final class JsonRpcTransport {
                 if (trimmed.isEmpty()) {
                     continue;
                 }
-                String response = host.handleMcpMessage(trimmed);
+                Map<String, Object> msg = parseQuietly(trimmed);
+                String response =
+                        handleOrReportError(
+                                trimmed,
+                                msg != null ? msg.get("id") : null,
+                                host::handleMcpMessage);
                 if (response != null) {
                     synchronized (writeLock) {
                         out.write(response.getBytes(StandardCharsets.UTF_8));
@@ -153,6 +161,38 @@ public final class JsonRpcTransport {
             }
         } finally {
             shutdown();
+        }
+    }
+
+    /**
+     * Runs one request, answering a failure of the server core with a JSON-RPC internal error: a
+     * bug in one feature, or source nested deeper than the stack allows, must not end the session.
+     */
+    private static String handleOrReportError(
+            String payload, Object id, UnaryOperator<String> handler) throws IOException {
+        try {
+            return handler.apply(payload);
+        } catch (RuntimeException | StackOverflowError e) {
+            logFailure("handling a request", e);
+            if (id == null) {
+                return null;
+            }
+            return JSON.std.asString(
+                    Map.of(
+                            "jsonrpc",
+                            "2.0",
+                            "id",
+                            id,
+                            "error",
+                            Map.of("code", INTERNAL_ERROR, "message", "Internal error: " + e)));
+        }
+    }
+
+    private static void logFailure(String action, Throwable e) {
+        System.err.println("[babble-lsp] Error while " + action + ": " + e);
+        StackTraceElement[] trace = e.getStackTrace();
+        for (int i = 0; i < Math.min(trace.length, MAX_LOGGED_FRAMES); i++) {
+            System.err.println("    at " + trace[i]);
         }
     }
 
@@ -178,7 +218,17 @@ public final class JsonRpcTransport {
         if (!host.isOracleEnabled() || host.getDocumentVersion(uri) != expectedVersion) {
             return;
         }
-        String diagsJson = host.oracle().analyzeDocumentJson(uri);
+        String diagsJson;
+        try {
+            diagsJson = host.oracle().analyzeDocumentJson(uri);
+        } catch (RuntimeException | StackOverflowError e) {
+            logFailure("analyzing " + uri, e);
+            return;
+        }
+        if (diagsJson == null) {
+            // The oracle could not analyze the document: keep the portable checker's diagnostics.
+            return;
+        }
         boolean merged = host.mergeOracleDiagnosticsJson(uri, expectedVersion, diagsJson);
         if (!merged) {
             return;

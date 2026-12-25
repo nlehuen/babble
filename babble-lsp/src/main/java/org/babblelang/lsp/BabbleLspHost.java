@@ -113,7 +113,7 @@ public final class BabbleLspHost implements AutoCloseable {
         // Lock-free snapshot reader so BabbleCoreOracle never re-enters synchronized host methods
         // (BIP086-D8, BIP086-I11).
         BabbleCoreOracle[] oracleBox = new BabbleCoreOracle[1];
-        Function<String, String> overlayReader = openDocsSnapshot::get;
+        Function<String, String> overlayReader = uri -> openDocsSnapshot.get(overlayKey(uri));
 
         this.oracle =
                 oracleEnabled
@@ -202,6 +202,11 @@ public final class BabbleLspHost implements AutoCloseable {
         return res != null ? res.toString() : null;
     }
 
+    /** Clients and {@link Path#toUri} escape file URIs differently: compare them as paths. */
+    private static String overlayKey(String uri) {
+        return BabbleCoreOracle.uriToPathString(uri);
+    }
+
     @SuppressWarnings("unchecked")
     private void syncOpenDocSnapshot(String rawJson) {
         if (rawJson == null
@@ -222,15 +227,15 @@ public final class BabbleLspHost implements AutoCloseable {
                 return;
             }
             if ("textDocument/didClose".equals(method)) {
-                openDocsSnapshot.remove(uri);
+                openDocsSnapshot.remove(overlayKey(uri));
             } else if ("textDocument/didOpen".equals(method)
                     || "textDocument/didChange".equals(method)
                     || "textDocument/didSave".equals(method)) {
                 String text = getOpenFileTextInternal(serverHandle, uri);
                 if (text != null) {
-                    openDocsSnapshot.put(uri, text);
+                    openDocsSnapshot.put(overlayKey(uri), text);
                 } else {
-                    openDocsSnapshot.remove(uri);
+                    openDocsSnapshot.remove(overlayKey(uri));
                 }
             }
         } catch (IOException ignored) {
@@ -303,7 +308,7 @@ public final class BabbleLspHost implements AutoCloseable {
     }
 
     public boolean isDocumentOpen(String uri) {
-        return uri != null && openDocsSnapshot.containsKey(uri);
+        return uri != null && openDocsSnapshot.containsKey(overlayKey(uri));
     }
 
     public synchronized int getDocumentVersion(String uri) {

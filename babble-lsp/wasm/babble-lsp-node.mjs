@@ -298,6 +298,30 @@ function writeLspFrame(stream, json) {
   stream.write(body);
 }
 
+/**
+ * Runs one request, answering a failure of the Wasm core (such as source nested deeper than the
+ * stack allows) with a JSON-RPC internal error instead of ending the session.
+ */
+function handleOrReportError(rawJson, handler) {
+  try {
+    return handler(rawJson);
+  } catch (err) {
+    process.stderr.write(`[babble-lsp] Error while handling a request: ${err?.stack ?? err}\n`);
+    let id;
+    try {
+      id = JSON.parse(rawJson)?.id;
+    } catch {
+      id = null;
+    }
+    if (id === undefined) return null;
+    return JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32603, message: `Internal error: ${err?.message ?? err}` },
+    });
+  }
+}
+
 async function runLspStdio(runtime) {
   let buf = Buffer.alloc(0);
   const processBuffer = () => {
@@ -320,7 +344,7 @@ async function runLspStdio(runtime) {
       if (buf.length < totalNeeded) return;
       const bodyStr = buf.subarray(headerEnd + 4, totalNeeded).toString("utf8");
       buf = buf.subarray(totalNeeded);
-      const resp = runtime.handleLspMessage(bodyStr);
+      const resp = handleOrReportError(bodyStr, runtime.handleLspMessage);
       if (resp !== null) {
         writeLspFrame(process.stdout, resp);
       }
@@ -353,7 +377,7 @@ async function runMcpStdio(runtime) {
       const line = rem.slice(0, nl).trim();
       rem = rem.slice(nl + 1);
       if (!line) continue;
-      const resp = runtime.handleMcpMessage(line);
+      const resp = handleOrReportError(line, runtime.handleMcpMessage);
       if (resp !== null) {
         process.stdout.write(resp + "\n");
       }
@@ -362,7 +386,7 @@ async function runMcpStdio(runtime) {
   process.stdin.on("end", () => {
     const tail = rem.trim();
     if (tail) {
-      const resp = runtime.handleMcpMessage(tail);
+      const resp = handleOrReportError(tail, runtime.handleMcpMessage);
       if (resp !== null) {
         process.stdout.write(resp + "\n");
       }

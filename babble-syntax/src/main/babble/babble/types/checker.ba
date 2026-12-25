@@ -20,6 +20,8 @@ export def Checker = class (
 ) (
     def diags: mut shared list of env.TypeDiag = list()
     def exprTypes: mut map of (int, shared m.TType) = map()
+    # Receiver type of each member access, by the end offset of the member name.
+    def receiverTypes: mut map of (int, shared m.TType) = map()
     def exports: mut map of (string, shared m.TType) = map()
     def exportedTypes: mut map of (string, shared m.TType) = map()
     def hierarchy: mut shared sub.NominalHierarchy = sub.NominalHierarchy()
@@ -52,7 +54,7 @@ export def Checker = class (
         if this.emitWarnings then (
             hyg.checkScopeExitWarnings(rootScope, true, this.diags)
         )
-        env.snapshotCheckResult(this.diags, this.exprTypes, this.exports, this.exportedTypes, this.hierarchy.byId)
+        env.snapshotCheckResult(this.diags, this.exprTypes, this.receiverTypes, this.exports, this.exportedTypes, this.hierarchy.byId)
     )
 
     private def hoistDeclarations = fn mut shared io (
@@ -271,8 +273,8 @@ export def Checker = class (
             if tp != null then (
                 return this.recordExprType(expr.span, m.TTypeValue(tp))
             )
-            # Java package root identifiers (java, javax, org, com)
-            if expr.name == "java" or expr.name == "javax" or expr.name == "org" or expr.name == "com" then (
+            # Java package roots (java, javax, org, com) and the root of `axiom wasm.*` host imports
+            if expr.name == "java" or expr.name == "javax" or expr.name == "org" or expr.name == "com" or expr.name == "wasm" then (
                 return this.recordExprType(expr.span, m.T_UNKNOWN)
             )
             this.addErr("E0101", "Undefined variable: " + expr.name, expr.span, "not found in this scope")
@@ -772,6 +774,7 @@ export def Checker = class (
 
     private def checkMemberExpr = fn mut shared io (e: ast.MemberExpr, scope: mut shared env.TypeScope): shared m.TType -> (
         def recT = this.checkExpr(e.target, scope, null)
+        this.receiverTypes.put(e.span.end, recT)
         if m.isUnknown(recT) then (return this.recordExprType(e.span, m.T_UNKNOWN))
         if m.isNullable(recT) and not e.safe then (
             this.addErr(
@@ -920,9 +923,10 @@ export def Checker = class (
             this.addErr("E0112", "Unknown standard library module: " + spec, a0.span, "unknown std module")
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
-        def cached = this.moduleCache.get(spec)
+        def key = env.moduleKey(spec, this.sourcePath)
+        def cached = this.moduleCache.get(key)
         if cached != null then (return this.recordExprType(e.span, cached))
-        if this.loadingModules.contains(spec) then (
+        if this.loadingModules.contains(key) then (
             this.addErr("E0120", "Cyclic module import: " + spec, a0.span, "cyclic import")
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
@@ -932,19 +936,19 @@ export def Checker = class (
             this.addErr("E0110", "Module not found: " + spec, a0.span, "module not found")
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
-        this.loadingModules.add(spec)
+        this.loadingModules.add(key)
         def subChecker = Checker(loaded.path, this.resolver, true, false)
         for lm in this.loadingModules do (subChecker.loadingModules.add(lm))
         for mc in this.moduleCache.entrySet() do (subChecker.moduleCache.put(mc.getKey(), mc.getValue()))
         def subRoot = env.TypeScope(null)
         def subRes = subChecker.checkFileInScope(loaded.file, subRoot)
-        this.loadingModules.remove(spec)
+        this.loadingModules.remove(key)
         for mc in subChecker.moduleCache.entrySet() do (this.moduleCache.put(mc.getKey(), mc.getValue()))
         for ent in subRes.nominals.entrySet() do (
             this.hierarchy.register(ent.getValue())
         )
         def modT = m.TModule(spec, subRes.exports)
-        this.moduleCache.put(spec, modT)
+        this.moduleCache.put(key, modT)
         this.recordExprType(e.span, modT)
     )
 

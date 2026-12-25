@@ -186,10 +186,11 @@ def symKindName = fn (k: idxMod.SymKind): string -> (
         case idxMod.SymKind.ENUM_MEMBER then ("enum_member")
         case idxMod.SymKind.TYPE_ALIAS then ("type_alias")
         case idxMod.SymKind.IMPORT then ("import")
+        case idxMod.SymKind.TYPE_PARAM then ("type_param")
 )
 
 def symMatchesFilter = fn volatile (sym: idxMod.Symbol, qLower: string, kindLower: string, exportedOnly: bool): bool -> (
-    if sym.kind == idxMod.SymKind.PARAM or sym.name == "_" then (return false)
+    if sym.kind == idxMod.SymKind.PARAM or sym.kind == idxMod.SymKind.TYPE_PARAM or sym.name == "_" then (return false)
     if exportedOnly and not sym.isExport then (return false)
     if kindLower.length() > 0 then (
         def kn = symKindName(sym.kind)

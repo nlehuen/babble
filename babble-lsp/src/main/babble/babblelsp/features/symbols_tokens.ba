@@ -20,6 +20,7 @@ def SK_VARIABLE: int = 13
 def SK_CONSTANT: int = 14
 def SK_ENUM_MEMBER: int = 22
 def SK_STRUCT: int = 23
+def SK_TYPE_PARAMETER: int = 26
 
 def toLspSymbolKind = fn (k: idxMod.SymKind): int -> (
     match k
@@ -35,6 +36,7 @@ def toLspSymbolKind = fn (k: idxMod.SymKind): int -> (
         case idxMod.SymKind.ENUM_MEMBER then (SK_ENUM_MEMBER)
         case idxMod.SymKind.TYPE_ALIAS then (SK_CLASS)
         case idxMod.SymKind.IMPORT then (SK_MODULE)
+        case idxMod.SymKind.TYPE_PARAM then (SK_TYPE_PARAMETER)
 )
 
 def buildDocSymNode = fn volatile (doc: wsMod.DocState, sym: idxMod.Symbol, utf8: bool): shared j.JsonVal -> (
@@ -79,7 +81,7 @@ export def computeWorkspaceSymbols = fn io (ws: mut wsMod.Workspace, query: stri
     for d in ws.docs.values() do (
         if d.uri.startsWith("babble-std://") then (continue)
         for sym in d.index.symbols do (
-            if sym.kind == idxMod.SymKind.PARAM or sym.name == "_" then (continue)
+            if sym.kind == idxMod.SymKind.PARAM or sym.kind == idxMod.SymKind.TYPE_PARAM or sym.name == "_" then (continue)
             if qLower.length() == 0 or sym.name.toLowerCase().indexOf(qLower) >= 0 then (
                 def loc = map of (string, j.JsonVal) ()
                 loc.put("uri", j.JsonStr(d.uri))
@@ -181,6 +183,7 @@ def TT_CLASS: int = 2
 def TT_INTERFACE: int = 3
 def TT_ENUM: int = 4
 def TT_ENUM_MEMBER: int = 5
+def TT_TYPE_PARAMETER: int = 6
 def TT_FUNCTION: int = 7
 def TT_METHOD: int = 8
 def TT_PARAMETER: int = 9
@@ -203,6 +206,7 @@ def classifySymTokenType = fn (sym: idxMod.Symbol): int -> (
         case idxMod.SymKind.ENUM then (TT_ENUM)
         case idxMod.SymKind.ENUM_MEMBER then (TT_ENUM_MEMBER)
         case idxMod.SymKind.TYPE_ALIAS then (TT_TYPE)
+        case idxMod.SymKind.TYPE_PARAM then (TT_TYPE_PARAMETER)
         case idxMod.SymKind.FUNCTION then (TT_FUNCTION)
         case idxMod.SymKind.METHOD then (TT_METHOD)
         case idxMod.SymKind.PARAM then (TT_PARAMETER)
