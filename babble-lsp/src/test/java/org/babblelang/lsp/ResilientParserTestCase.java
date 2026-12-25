@@ -96,6 +96,20 @@ class ResilientParserTestCase {
     }
 
     @Test
+    void destructurePatternWithNestedDefParsesCleanly() {
+        String valid =
+                """
+                def Point = record (x: int, y: int)
+                def p = Point(3, 4)
+                def tag = match p
+                    case is Point(3, def y) then ("y=" + y)
+                    else ("other")
+                """;
+        String summary = BabbleLspHost.parseResilientSummary(valid);
+        assertEquals("3:0:0", summary, "Expected 0 parse errors on destructuring pattern with def");
+    }
+
+    @Test
     void incompleteCallProvidesLiveSignatureHelpWithoutClosingParen(@TempDir Path dir) {
         String uri = dir.resolve("sig.ba").toUri().toString();
         String src =

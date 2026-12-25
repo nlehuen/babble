@@ -197,6 +197,34 @@ export { tags } from "@lezer/highlight";
     },
   };
 
+  // Under strict CSP (`img-src 'self'` without `data:`), `@codemirror/lint` and `@codemirror/view`
+  // inject `background-image: url('data:image/svg+xml,...')` rules. Strip them at bundle time and
+  // render lint underlines/markers via pure CSS in `examples/babblebabble/lsp-client.js`.
+  const cspSafeLintPlugin = {
+    name: "csp-safe-lint",
+    setup(build) {
+      build.onLoad({ filter: /@codemirror[\\/]lint[\\/]dist[\\/]index\.js$/ }, (args) => {
+        const src = fs.readFileSync(args.path, "utf8");
+        const needle =
+          "function svg(content, attrs = `viewBox=\"0 0 40 40\"`) {\n" +
+          "    return `url('data:image/svg+xml,<svg xmlns=\"http://www.w3.org/2000/svg\" ${attrs}>${encodeURIComponent(content)}</svg>')`;\n" +
+          "}";
+        if (!src.includes(needle)) {
+          throw new Error(
+            `Expected @codemirror/lint svg() helper not found in ${args.path}; update cspSafeLintPlugin`
+          );
+        }
+        const patched = src.replace(needle, "function svg() {\n    return \"none\";\n}");
+        return { contents: patched, loader: "js" };
+      });
+      build.onLoad({ filter: /@codemirror[\\/]view[\\/]dist[\\/]index\.js$/ }, (args) => {
+        const src = fs.readFileSync(args.path, "utf8");
+        const patched = src.replace(/backgroundImage:\s*`url\('data:image\/svg\+xml,[^`]*`/, 'backgroundImage: "none"');
+        return { contents: patched, loader: "js" };
+      });
+    },
+  };
+
   const result = await esbuild.build({
     stdin: {
       contents: entrySource,
@@ -204,7 +232,7 @@ export { tags } from "@lezer/highlight";
       sourcefile: "cm6-entry.mjs",
       loader: "js",
     },
-    plugins: [cspSafeStyleModPlugin],
+    plugins: [cspSafeStyleModPlugin, cspSafeLintPlugin],
     bundle: true,
     format: "esm",
     platform: "browser",
