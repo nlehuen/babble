@@ -395,11 +395,10 @@ class LspRenameTestCase {
     private void assertRenames(Map<String, String> marked) throws Exception {
         Map<String, String> before = new TreeMap<>();
         Map<String, String> after = new TreeMap<>();
-        marked.forEach(
-                (name, text) -> {
-                    before.put(name, text.replace("«", "").replace("»", ""));
-                    after.put(name, text.replaceAll("«[^»]*»", "renamed"));
-                });
+        marked.forEach((name, text) -> {
+            before.put(name, text.replace("«", "").replace("»", ""));
+            after.put(name, text.replaceAll("«[^»]*»", "renamed"));
+        });
         assertCompiles(before);
         assertCompiles(after);
         write(before);
