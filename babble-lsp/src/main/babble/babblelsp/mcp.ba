@@ -11,7 +11,7 @@ def diagsMod = import("features/diagnostics.ba")
 def navMod = import("features/nav_hover.ba")
 def compMod = import("features/completion_sig.ba")
 def symMod = import("features/symbols_tokens.ba")
-def fmtMod = import("features/formatter.ba")
+def fmtMod = import("babble/format/formatter.ba")
 
 def propStr = fn (desc: string): j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
@@ -221,16 +221,29 @@ export def dispatchMcp = fn io (
         )
         if name == "babble_format" then (
             var src = j.getStr(args, "source")
+            var srcName = "<input>"
             if src == null then (
                 def uri = normalizeUriArg(j.getStr(args, "uri"))
-                if uri != null then (src = ws.vfs.readUri(uri!))
+                if uri != null then (
+                    src = ws.vfs.readUri(uri!)
+                    srcName = uri!
+                )
             )
             if src == null then (return proto.jsonRpcResponse(idVal!, toolTextResult("Missing source or uri", true)))
-            def formatted = fmtMod.formatSource(src!)
-            if formatted == null then (
-                return proto.jsonRpcResponse(idVal!, toolTextResult("Cannot format: source has syntax errors", true))
+            def res = fmtMod.formatSourceDetailed(src!, srcName)
+            if res.formatted == null then (
+                def errText = if res.errorMessage != null then (
+                    if res.errorLine > 0 then (
+                        res.errorMessage! + " (line " + string(res.errorLine) + ", col " + string(res.errorCol) + ")"
+                    ) else (
+                        res.errorMessage!
+                    )
+                ) else (
+                    "Cannot format: source has syntax errors"
+                )
+                return proto.jsonRpcResponse(idVal!, toolTextResult(errText, true))
             )
-            return proto.jsonRpcResponse(idVal!, toolTextResult(formatted!))
+            return proto.jsonRpcResponse(idVal!, toolTextResult(res.formatted!))
         )
         if name == "babble_rename_preview" then (
             def uri = normalizeUriArg(j.getStr(args, "uri"))

@@ -5,7 +5,7 @@ def j = import("json.ba")
 def orc = import("oracle.ba")
 def srv = import("server.ba")
 def pr = import("babble/syntax/parser_resilient.ba")
-def fmtMod = import("features/formatter.ba")
+def fmtMod = import("babble/format/formatter.ba")
 
 def fnHeap = map of (int, mut (java.util.function.Function of (string, string?))) ()
 var nextFnId: int = 1

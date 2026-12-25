@@ -8,6 +8,8 @@
 | **Depends on** | Grammar consistency ([bip069_grammar-consistency-and-readability.md](bip069_grammar-consistency-and-readability.md)), curated axioms ([bip019_refactoring-axioms.md](bip019_refactoring-axioms.md)), multi-module Maven plugin ([bip055_multi-module-maven-and-babble-plugin.md](bip055_multi-module-maven-and-babble-plugin.md))                                               |
 | **Scope**      | Add `#@` comment directives enforced by `org.babblelang.format.Formatter` (`babble -format`, `babble:format`, `babble:format-check`): `#@ keep-sorted:on` / `#@ keep-sorted:off` (lexicographical token-stream sorting across homogeneous syntactic lists) and `#@ formatter:off` / `#@ formatter:on` (strictly verbatim layout opt-out), with zero grammar or runtime changes. |
 
+> **Follow-up (pure-Babble formatter migration):** The original Java formatter in `babble-core` (`Formatter.java`, `FormatDirectives.java`, `KeepSorted.java`) has been retired and replaced by a single `WASM_BARE`-clean pure-Babble implementation in the `babble-syntax` module (`babble/format/{tokens,directives,keep_sorted,check,formatter}.ba`), exposed to Java callers through a thin `org.babblelang.format.Formatter` facade (`BabbleFormatHost` + `Launcher.open(...)`) and shared identically by `babble -format`, `babble-maven-plugin`, `babble -lsp` (including live `BIP084` diagnostics), `babble -mcp`, and `babble-lsp.wasm`.
+
 ---
 
 ## 1. Motivation

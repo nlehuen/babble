@@ -521,7 +521,9 @@ public class FormatterTestCase {
                 List.of(
                         RepoPaths.resolve("examples"),
                         RepoPaths.resolve("babble-core/src/main/java/org/babblelang/axioms"),
-                        stdRoot)) {
+                        stdRoot,
+                        RepoPaths.resolve("babble-syntax/src/main/babble"),
+                        RepoPaths.resolve("babble-lsp/src/main/babble"))) {
             if (!Files.exists(root)) {
                 continue;
             }

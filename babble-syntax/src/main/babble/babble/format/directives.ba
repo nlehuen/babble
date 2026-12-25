@@ -1,0 +1,1039 @@
+# Parser and validator for Babble's #@ formatter directives (BIP084-D1..D3, D6).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def ft = import("babble/format/tokens.ba")
+
+export def KEEP_SORTED_ON_TEXT: string = "#@ keep-sorted:on"
+export def KEEP_SORTED_OFF_TEXT: string = "#@ keep-sorted:off"
+export def FORMATTER_ON_TEXT: string = "#@ formatter:on"
+export def FORMATTER_OFF_TEXT: string = "#@ formatter:off"
+
+export def DIR_KEEP_SORTED_ON: int = 0
+export def DIR_KEEP_SORTED_OFF: int = 1
+export def DIR_FORMATTER_ON: int = 2
+export def DIR_FORMATTER_OFF: int = 3
+
+export def LIST_SEP: int = 0
+export def LIST_COMMA: int = 1
+export def LIST_CLAUSE: int = 2
+
+export def DirectiveToken = record (kind: int, tokIdx: int, token: ft.FTok)
+
+export def DisabledSpan = record (openTokenIdx: int, closeTokenIdx: int, closedByEof: bool)
+
+export def SortableList = record (
+    id: int,
+    kind: int,
+    isTopLevelFile: bool,
+    hasOpenTail: bool,
+    rangeStartTok: int,
+    rangeEndTok: int,
+    itemStarts: list of int,
+    itemStops: list of int,
+    commaTokens: list of int
+) (
+    def strictEndTok = fn (): int -> (
+        if not this.hasOpenTail or this.itemStops.isEmpty() then (
+            this.rangeEndTok
+        ) else (
+            this.itemStops.get(this.itemStops.size() - 1) + 1
+        )
+    )
+
+    def straddlesAnyItem = fn (tokIdx: int): bool -> (
+        var i = 0
+        while i < this.itemStarts.size() do (
+            if this.itemStarts.get(i) < tokIdx and tokIdx < this.itemStops.get(i) then (
+                return true
+            )
+            i += 1
+        )
+        false
+    )
+)
+
+export def KeepSortedSlice = record (
+    listObj: SortableList,
+    openTokenIdx: int,
+    closeTokenIdx: int,
+    closedByEof: bool,
+    fromItem: int,
+    toItem: int,
+    depth: int,
+    enclosedByFormatterOff: bool
+)
+
+export def DirectiveError = record (message: string, line: int, col: int)
+
+export def DirectivePlan = record (
+    disabledSpans: list of DisabledSpan,
+    slices: list of KeepSortedSlice,
+    error: DirectiveError? = null
+) (
+    def hasKeepSorted = fn (): bool -> (not this.slices.isEmpty())
+)
+
+export def EMPTY_PLAN: DirectivePlan = DirectivePlan(list(), list(), null)
+
+export def hasAnyDirectiveComment = fn (tokens: list of ft.FTok): bool -> (
+    for t in tokens do (
+        if ft.isLineCommentTok(t) and t.text.startsWith("#@") then (return true)
+    )
+    false
+)
+
+def makeErr = fn (msg: string, t: ft.FTok): DirectivePlan -> (
+    DirectivePlan(list(), list(), DirectiveError(msg, t.line, t.col + 1))
+)
+
+def isStandaloneLine = fn (tokens: list of ft.FTok, idx: int): bool -> (
+    if idx == 0 then (return true)
+    tokens.get(idx - 1).kind == tok.TokenKind.TK_NL
+)
+
+def ScanResult = record (directives: list of DirectiveToken, error: DirectiveError?)
+
+def scanDirectives = fn (tokens: list of ft.FTok): ScanResult -> (
+    def result = list of DirectiveToken ()
+    var i = 0
+    while i < tokens.size() do (
+        def t = tokens.get(i)
+        if not ft.isLineCommentTok(t) then (
+            i += 1
+            continue
+        )
+        def txt = ft.stripTrailingHoriz(t.text)
+        if not txt.startsWith("#@") then (
+            i += 1
+            continue
+        )
+        var kind = -1
+        if txt == KEEP_SORTED_ON_TEXT then (
+            kind = DIR_KEEP_SORTED_ON
+        ) else if txt == KEEP_SORTED_OFF_TEXT then (
+            kind = DIR_KEEP_SORTED_OFF
+        ) else if txt == FORMATTER_ON_TEXT then (
+            kind = DIR_FORMATTER_ON
+        ) else if txt == FORMATTER_OFF_TEXT then (
+            kind = DIR_FORMATTER_OFF
+        ) else (
+            return ScanResult(list(), DirectiveError("Unknown or invalid formatter directive: " + txt, t.line, t.col + 1))
+        )
+        if not isStandaloneLine(tokens, i) then (
+            return ScanResult(list(), DirectiveError("Formatter directive must be on its own line: " + txt, t.line, t.col + 1))
+        )
+        result.add(DirectiveToken(kind, i, t))
+        i += 1
+    )
+    ScanResult(freeze(result), null)
+)
+
+def DisabledResult = record (spans: list of DisabledSpan, error: DirectiveError?)
+
+def buildDisabledSpans = fn (directives: list of DirectiveToken, eofIdx: int): DisabledResult -> (
+    def spans = list of DisabledSpan ()
+    var open: DirectiveToken? = null
+    for d in directives do (
+        if d.kind == DIR_FORMATTER_OFF then (
+            if open != null then (
+                return DisabledResult(list(), DirectiveError("Redundant '" + FORMATTER_OFF_TEXT + "' directive", d.token.line, d.token.col + 1))
+            )
+            open = d
+        ) else if d.kind == DIR_FORMATTER_ON then (
+            if open == null then (
+                return DisabledResult(list(), DirectiveError("Redundant '" + FORMATTER_ON_TEXT + "' directive", d.token.line, d.token.col + 1))
+            )
+            spans.add(DisabledSpan(open.tokIdx, d.tokIdx, false))
+            open = null
+        )
+    )
+    if open != null then (
+        spans.add(DisabledSpan(open.tokIdx, eofIdx, true))
+    )
+    DisabledResult(freeze(spans), null)
+)
+
+def validateCommentOnlyKeepSorted = fn (directives: list of DirectiveToken): DirectiveError? -> (
+    var on = false
+    for d in directives do (
+        if d.kind == DIR_KEEP_SORTED_ON then (
+            if on then (
+                return DirectiveError("Redundant '" + KEEP_SORTED_ON_TEXT + "' directive", d.token.line, d.token.col + 1)
+            )
+            on = true
+        ) else if d.kind == DIR_KEEP_SORTED_OFF then (
+            if not on then (
+                return DirectiveError("Unmatched '" + KEEP_SORTED_OFF_TEXT + "' directive", d.token.line, d.token.col + 1)
+            )
+            on = false
+        )
+    )
+    null
+)
+
+# ---- Homogeneous syntactic list discovery (BIP084-D3)
+
+def ListCollector = class (
+    private def tokens: shared list of ft.FTok,
+    private def eofIdx: int
+) (
+    private def count: int = this.tokens.size()
+    private def startToIdx: mut map of (int, int) = map()
+    private def matchParen: mut array of int = array of int (this.count)
+    def out: mut list of SortableList = list()
+    private var nextId: int = 0
+
+    def init = fn mut (): void -> (
+        def stack = list of int ()
+        var i = 0
+        while i < this.count do (
+            this.matchParen.set(i, -1)
+            def t = this.tokens.get(i)
+            if t.kind != tok.TokenKind.TK_COMMENT and t.kind != tok.TokenKind.TK_EOF then (
+                if not this.startToIdx.containsKey(t.start) then (
+                    this.startToIdx.put(t.start, i)
+                )
+            )
+            if t.kind == tok.TokenKind.TK_LPAREN then (
+                stack.add(i)
+            ) else if t.kind == tok.TokenKind.TK_RPAREN and not stack.isEmpty() then (
+                def oi = stack.remove(stack.size() - 1)
+                this.matchParen.set(oi, i)
+                this.matchParen.set(i, oi)
+            )
+            i += 1
+        )
+        null
+    )
+
+    private def idxAt = fn (offset: int): int -> (
+        def v = this.startToIdx.get(offset)
+        if v != null then (v) else (-1)
+    )
+
+    private def startTokOf = fn (sp: tok.Span): int -> (
+        def exact = this.idxAt(sp.start)
+        if exact >= 0 then (return exact)
+        var lo = 0
+        var hi = this.count
+        while lo < hi do (
+            def mid = (lo + hi) // 2
+            if this.tokens.get(mid).start < sp.start then (lo = mid + 1) else (hi = mid)
+        )
+        while lo < this.count and (this.tokens.get(lo).kind == tok.TokenKind.TK_COMMENT or this.tokens.get(lo).kind == tok.TokenKind.TK_NL) do (
+            lo += 1
+        )
+        if lo < this.count then (lo) else (-1)
+    )
+
+    private def stopTokOf = fn (sp: tok.Span): int -> (
+        var lo = 0
+        var hi = this.count
+        while lo < hi do (
+            def mid = (lo + hi) // 2
+            if this.tokens.get(mid).start < sp.end then (lo = mid + 1) else (hi = mid)
+        )
+        var i = lo - 1
+        while i >= 0 do (
+            def t = this.tokens.get(i)
+            if t.kind != tok.TokenKind.TK_COMMENT and t.kind != tok.TokenKind.TK_NL and t.kind != tok.TokenKind.TK_EOF and t.end <= sp.end then (
+                return i
+            )
+            i -= 1
+        )
+        -1
+    )
+
+    private def findFirstAfterOffset = fn (offset: int, target: tok.TokenKind, maxEnd: int): int -> (
+        var lo = 0
+        var hi = this.count
+        while lo < hi do (
+            def mid = (lo + hi) // 2
+            if this.tokens.get(mid).start < offset then (lo = mid + 1) else (hi = mid)
+        )
+        var i = lo
+        while i < this.count do (
+            def t = this.tokens.get(i)
+            if maxEnd >= 0 and t.start > maxEnd then (return -1)
+            if t.kind == target then (return i)
+            i += 1
+        )
+        -1
+    )
+
+    private def findPrecedingKind = fn (beforeIdx: int, target: tok.TokenKind): int -> (
+        var i = beforeIdx - 1
+        while i >= 0 do (
+            def k = this.tokens.get(i).kind
+            if k == target then (return i)
+            if k != tok.TokenKind.TK_NL and k != tok.TokenKind.TK_COMMENT then (return -1)
+            i -= 1
+        )
+        -1
+    )
+
+    private def nextCodeTokAfter = fn (afterIdx: int): int -> (
+        var i = afterIdx + 1
+        while i < this.count do (
+            def t = this.tokens.get(i)
+            if t.kind == tok.TokenKind.TK_EOF then (return i)
+            if t.kind != tok.TokenKind.TK_COMMENT and t.kind != tok.TokenKind.TK_NL then (return i)
+            i += 1
+        )
+        this.eofIdx
+    )
+
+    private def findCommas = fn (itemStarts: list of int, itemStops: list of int, rangeEndTok: int): shared list of int -> (
+        def commas = list of int ()
+        var i = 0
+        while i < itemStops.size() do (
+            def searchStart = itemStops.get(i) + 1
+            def searchEnd = if i + 1 < itemStarts.size() then (itemStarts.get(i + 1)) else (rangeEndTok)
+            var found = -1
+            var t = searchStart
+            while t < searchEnd and t < this.count do (
+                if this.tokens.get(t).kind == tok.TokenKind.TK_COMMA then (
+                    found = t
+                    break
+                )
+                t += 1
+            )
+            commas.add(found)
+            i += 1
+        )
+        freeze(commas)
+    )
+
+    private def addList = fn mut (
+        kind: int,
+        isTop: bool,
+        openTail: bool,
+        rangeStart: int,
+        rangeEnd: int,
+        starts: shared list of int,
+        stops: shared list of int
+    ): void -> (
+        def commas: shared list of int = if kind == LIST_COMMA then (this.findCommas(starts, stops, rangeEnd)) else (freeze(list of int ()))
+        def id = this.nextId
+        this.nextId += 1
+        this.out.add(SortableList(id, kind, isTop, openTail, rangeStart, rangeEnd, starts, stops, commas))
+        null
+    )
+
+    private def spansToLists = fn mut (
+        kind: int,
+        isTop: bool,
+        openTail: bool,
+        rangeStart: int,
+        rangeEnd: int,
+        itemSpans: list of tok.Span
+    ): void -> (
+        def starts = list of int ()
+        def stops = list of int ()
+        for sp in itemSpans do (
+            def st = this.startTokOf(sp)
+            def en = this.stopTokOf(sp)
+            if st >= 0 and en >= st then (
+                starts.add(st)
+                stops.add(en)
+            )
+        )
+        this.addList(kind, isTop, openTail, rangeStart, rangeEnd, freeze(starts), freeze(stops))
+    )
+
+    private def addSplitParamLists = fn mut (
+        openIdx: int,
+        closeIdx: int,
+        kwOnlyStart: int,
+        kwSepIdx: int,
+        itemSpans: list of tok.Span
+    ): void -> (
+        if openIdx < 0 or closeIdx <= openIdx then (return)
+        if kwOnlyStart < 0 or kwSepIdx < 0 then (
+            this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, itemSpans)
+            return
+        )
+        def posStarts = list of int ()
+        def posStops = list of int ()
+        def kwStarts = list of int ()
+        def kwStops = list of int ()
+        var i = 0
+        while i < itemSpans.size() do (
+            def sp = itemSpans.get(i)
+            def st = this.startTokOf(sp)
+            def en = this.stopTokOf(sp)
+            if st >= 0 and en >= st then (
+                if st < kwSepIdx then (
+                    posStarts.add(st)
+                    posStops.add(en)
+                ) else (
+                    kwStarts.add(st)
+                    kwStops.add(en)
+                )
+            )
+            i += 1
+        )
+        this.addList(LIST_COMMA, false, false, openIdx + 1, kwSepIdx, freeze(posStarts), freeze(posStops))
+        var kwStart = kwSepIdx + 1
+        if not kwStarts.isEmpty() then (
+            def firstKw = kwStarts.get(0)
+            var t = kwSepIdx + 1
+            while t < firstKw do (
+                if this.tokens.get(t).kind == tok.TokenKind.TK_COMMA then (
+                    kwStart = t + 1
+                    break
+                )
+                t += 1
+            )
+        )
+        this.addList(LIST_COMMA, false, false, kwStart, closeIdx, freeze(kwStarts), freeze(kwStops))
+    )
+
+    private def findKwSepInRange = fn (openIdx: int, closeIdx: int, kwOnlyStart: int, itemSpans: list of tok.Span): int -> (
+        if kwOnlyStart < 0 or openIdx < 0 or closeIdx <= openIdx then (return -1)
+        def searchStart = if kwOnlyStart > 0 and kwOnlyStart <= itemSpans.size() then (
+            def prevStop = this.stopTokOf(itemSpans.get(kwOnlyStart - 1))
+            if prevStop >= 0 then (prevStop + 1) else (openIdx + 1)
+        ) else (
+            openIdx + 1
+        )
+        def searchEnd = if kwOnlyStart < itemSpans.size() then (
+            def nextStart = this.startTokOf(itemSpans.get(kwOnlyStart))
+            if nextStart >= 0 then (nextStart) else (closeIdx)
+        ) else (
+            closeIdx
+        )
+        var t = searchStart
+        while t < searchEnd and t < this.count do (
+            if this.tokens.get(t).kind == tok.TokenKind.TK_ELLIPSIS then (return t)
+            t += 1
+        )
+        -1
+    )
+
+    private def collectTypeParams = fn mut (tparams: list of ast.TypeParamAst): void -> (
+        if tparams.isEmpty() then (return)
+        def firstIdx = this.startTokOf(tparams.get(0).span)
+        def openIdx = if firstIdx > 0 then (this.findPrecedingKind(firstIdx, tok.TokenKind.TK_LPAREN)) else (-1)
+        if openIdx >= 0 then (
+            def closeIdx = this.matchParen.get(openIdx)
+            if closeIdx > openIdx then (
+                def spans = list of tok.Span ()
+                for tp in tparams do (spans.add(tp.span))
+                this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+            )
+        )
+        for tp in tparams do (
+            if tp.bound != null then (this.walkType(tp.bound))
+        )
+        null
+    )
+
+    private def collectEffectPrefix = fn mut (eff: ast.EffectPrefixAst?): void -> (
+        if eff == null then (return)
+        if eff.callingOpenSpan != null and eff.callingCloseSpan != null then (
+            def openIdx = this.startTokOf(eff.callingOpenSpan!)
+            def closeIdx = this.startTokOf(eff.callingCloseSpan!)
+            if openIdx >= 0 and closeIdx > openIdx then (
+                this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, eff.callingArgSpans)
+            )
+        )
+        null
+    )
+
+    private def collectTypeList = fn mut (types: list of ast.TypeAst, kwKind: tok.TokenKind): void -> (
+        if types.isEmpty() then (return)
+        def firstIdx = this.startTokOf(types.get(0).span)
+        def kwIdx = if firstIdx > 0 then (this.findPrecedingKind(firstIdx, kwKind)) else (-1)
+        def lastStop = this.stopTokOf(types.get(types.size() - 1).span)
+        if kwIdx >= 0 and lastStop >= 0 then (
+            def endTok = this.nextCodeTokAfter(lastStop)
+            def spans = list of tok.Span ()
+            for ty in types do (spans.add(ty.span))
+            this.spansToLists(LIST_COMMA, false, true, kwIdx + 1, endTok, freeze(spans))
+        )
+        for ty in types do (this.walkType(ty))
+        null
+    )
+
+    private def walkType = fn mut (t: ast.TypeAst): void -> (
+        if t is ast.SimpleTypeAst then (
+            if t.bounds != null then (
+                def b = t.bounds
+                if b.openSpan != null and b.closeSpan != null then (
+                    def oi = this.startTokOf(b.openSpan)
+                    def ci = this.startTokOf(b.closeSpan)
+                    if oi >= 0 and ci > oi then (
+                        this.spansToLists(LIST_COMMA, false, false, oi + 1, ci, b.constraintSpans)
+                    )
+                )
+            )
+            if t.typeArgsOpenSpan != null and t.typeArgsCloseSpan != null then (
+                def oi = this.startTokOf(t.typeArgsOpenSpan)
+                def ci = this.startTokOf(t.typeArgsCloseSpan)
+                if oi >= 0 and ci > oi then (
+                    this.spansToLists(LIST_COMMA, false, false, oi + 1, ci, t.typeArgSpans)
+                )
+            )
+            for a in t.typeArgs do (this.walkType(a))
+            return
+        )
+        if t is ast.ParenTypeAst then (this.walkType(t.inner); return)
+        if t is ast.UnionTypeAst then (for m in t.members do (this.walkType(m)); return)
+        if t is ast.IntersectionTypeAst then (for m in t.members do (this.walkType(m)); return)
+        if t is ast.FnTypeAst then (
+            this.collectTypeParams(t.typeParams)
+            this.collectEffectPrefix(t.effects)
+            def searchFrom = if t.effects != null then (t.effects.span.end) else (t.span.start + 2)
+            def openIdx = this.findFirstAfterOffset(searchFrom, tok.TokenKind.TK_LPAREN, t.span.end)
+            if openIdx >= 0 then (
+                def closeIdx = this.matchParen.get(openIdx)
+                def spans = list of tok.Span ()
+                for fp in t.params do (spans.add(fp.span))
+                def frozenSpans = freeze(spans)
+                def kwSepIdx = this.findKwSepInRange(openIdx, closeIdx, t.kwOnlyStart, frozenSpans)
+                this.addSplitParamLists(openIdx, closeIdx, t.kwOnlyStart, kwSepIdx, frozenSpans)
+            )
+            for fp in t.params do (this.walkType(fp.paramType))
+            if t.returnType != null then (this.walkType(t.returnType))
+            return
+        )
+        if t is ast.OverloadTypeAst then (
+            def openIdx = this.findFirstAfterOffset(t.span.start + 8, tok.TokenKind.TK_LPAREN, t.span.end)
+            if openIdx >= 0 then (
+                def closeIdx = this.matchParen.get(openIdx)
+                if closeIdx > openIdx then (
+                    def spans = list of tok.Span ()
+                    for alt in t.alts do (spans.add(alt.span))
+                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+                )
+            )
+            for alt in t.alts do (this.walkType(alt))
+            return
+        )
+        null
+    )
+
+    private def walkPatternArgs = fn mut (pa: ast.PatternArgsAst): void -> (
+        def openIdx = this.startTokOf(pa.span)
+        if openIdx >= 0 and this.tokens.get(openIdx).kind == tok.TokenKind.TK_LPAREN then (
+            def closeIdx = this.matchParen.get(openIdx)
+            def endIdx = if pa.rest != null then (this.startTokOf(pa.rest.span)) else (closeIdx)
+            if endIdx > openIdx then (
+                def spans = list of tok.Span ()
+                for a in pa.args do (spans.add(a.span))
+                this.spansToLists(LIST_COMMA, false, false, openIdx + 1, endIdx, freeze(spans))
+            )
+        )
+        for a in pa.args do (this.walkPattern(a.pattern))
+        null
+    )
+
+    private def walkPattern = fn mut (p: ast.PatternAst): void -> (
+        if p is ast.OrPattern then (for a in p.alternatives do (this.walkPattern(a)); return)
+        if p is ast.BindingPattern then (
+            if p.bindingType != null then (this.walkType(p.bindingType))
+            if p.args != null then (this.walkPatternArgs(p.args))
+            return
+        )
+        if p is ast.TypeOrDestructurePattern then (
+            this.walkType(p.targetType)
+            if p.args != null then (this.walkPatternArgs(p.args))
+            return
+        )
+        if p is ast.RelationalPattern then (this.walkExpr(p.rhs); return)
+        if p is ast.MembershipPattern then (this.walkExpr(p.container); return)
+        if p is ast.ValuePattern then (this.walkExpr(p.expr); return)
+        null
+    )
+
+    private def walkDestr = fn mut (pat: ast.DefDestrPat): void -> (
+        if pat is ast.DefDestrBind then (
+            if pat.typeAnn != null then (this.walkType(pat.typeAnn))
+            return
+        )
+        if pat is ast.DefDestrTuple then (
+            def openIdx = this.startTokOf(pat.span)
+            if openIdx >= 0 and this.tokens.get(openIdx).kind == tok.TokenKind.TK_LPAREN then (
+                def closeIdx = this.matchParen.get(openIdx)
+                if closeIdx > openIdx then (
+                    def spans = list of tok.Span ()
+                    for el in pat.elems do (
+                        if el is ast.DefDestrBind then (spans.add(el.span)) else if el is ast.DefDestrTuple then (spans.add(el.span)) else if el is ast.DefDestrRecord then (spans.add(el.span))
+                    )
+                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+                )
+            )
+            for el in pat.elems do (this.walkDestr(el))
+            return
+        )
+        if pat is ast.DefDestrRecord then (
+            def openIdx = this.findFirstAfterOffset(pat.span.start, tok.TokenKind.TK_LPAREN, pat.span.end)
+            if openIdx >= 0 then (
+                def closeIdx = this.matchParen.get(openIdx)
+                def endIdx = if pat.restSpan != null then (this.startTokOf(pat.restSpan)) else (closeIdx)
+                if endIdx > openIdx then (
+                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, endIdx, pat.argSpans)
+                )
+            )
+            for el in pat.elems do (this.walkDestr(el))
+            return
+        )
+        null
+    )
+
+    private def walkBlock = fn mut (blk: ast.BlockExpr): void -> (
+        def openIdx = this.startTokOf(blk.span)
+        if openIdx >= 0 and this.tokens.get(openIdx).kind == tok.TokenKind.TK_LPAREN then (
+            def closeIdx = this.matchParen.get(openIdx)
+            if closeIdx > openIdx then (
+                def spans = list of tok.Span ()
+                for ex in blk.exprs do (spans.add(ex.span))
+                this.spansToLists(LIST_SEP, false, false, openIdx + 1, closeIdx, freeze(spans))
+            )
+        )
+        for ex in blk.exprs do (this.walkExpr(ex))
+        null
+    )
+
+    private def walkExpr = fn mut (e: ast.Expr): void -> (
+        if e is ast.BlockExpr then (this.walkBlock(e); return)
+        if e is ast.DefExpr then (
+            this.collectTypeParams(e.typeParams)
+            if e.typeAnn != null then (this.walkType(e.typeAnn))
+            if e.value != null then (this.walkExpr(e.value))
+            return
+        )
+        if e is ast.DefDestrExpr then (
+            this.walkDestr(e.pat)
+            this.walkExpr(e.value)
+            return
+        )
+        if e is ast.TypeAliasExpr then (this.walkType(e.aliased); return)
+        if e is ast.InitExpr then (
+            this.collectEffectPrefix(e.effects)
+            if e.params != null then (
+                def pSearch = if e.effects != null then (e.effects.span.end) else (e.span.start)
+                def openIdx = this.findFirstAfterOffset(pSearch, tok.TokenKind.TK_LPAREN, e.body.span.start)
+                if openIdx >= 0 and this.tokens.get(openIdx).start < e.body.span.start then (
+                    def closeIdx = this.matchParen.get(openIdx)
+                    def spans = list of tok.Span ()
+                    for p in e.params do (spans.add(p.span))
+                    def frozenSpans = freeze(spans)
+                    def kwSepIdx = this.findKwSepInRange(openIdx, closeIdx, e.kwOnlyStart, frozenSpans)
+                    this.addSplitParamLists(openIdx, closeIdx, e.kwOnlyStart, kwSepIdx, frozenSpans)
+                )
+                for p in e.params do (
+                    if p.paramType != null then (this.walkType(p.paramType))
+                    if p.defaultValue != null then (this.walkExpr(p.defaultValue))
+                )
+            )
+            this.walkBlock(e.body)
+            return
+        )
+        if e is ast.AxiomExpr then (
+            this.collectTypeParams(e.typeParams)
+            for sl in e.axiomLists do (
+                def oi = this.startTokOf(sl.openSpan)
+                def ci = this.startTokOf(sl.closeSpan)
+                if oi >= 0 and ci > oi then (
+                    if sl.kwSepSpan != null then (
+                        def sepIdx = this.startTokOf(sl.kwSepSpan)
+                        this.addSplitParamLists(oi, ci, 0, sepIdx, sl.itemSpans)
+                    ) else (
+                        this.spansToLists(sl.kind, false, false, oi + 1, ci, sl.itemSpans)
+                    )
+                )
+            )
+            for ty in e.axiomTypes do (this.walkType(ty))
+            return
+        )
+        if e is ast.FnExpr then (
+            this.collectTypeParams(e.typeParams)
+            this.collectEffectPrefix(e.effects)
+            def arrowIdx = this.findFirstAfterOffset(e.span.start, tok.TokenKind.TK_ARROW, e.body.span.start)
+            def pSearchEnd = if arrowIdx >= 0 then (this.tokens.get(arrowIdx).start) else (e.body.span.start)
+            def paramStart = if e.effects != null then (e.effects.span.end) else (e.span.start + 2)
+            def openIdx = this.findFirstAfterOffset(paramStart, tok.TokenKind.TK_LPAREN, pSearchEnd)
+            if openIdx >= 0 then (
+                def closeIdx = this.matchParen.get(openIdx)
+                def spans = list of tok.Span ()
+                for p in e.params do (spans.add(p.span))
+                def frozenSpans = freeze(spans)
+                def kwSepIdx = this.findKwSepInRange(openIdx, closeIdx, e.kwOnlyStart, frozenSpans)
+                this.addSplitParamLists(openIdx, closeIdx, e.kwOnlyStart, kwSepIdx, frozenSpans)
+            )
+            for p in e.params do (
+                if p.paramType != null then (this.walkType(p.paramType))
+                if p.defaultValue != null then (this.walkExpr(p.defaultValue))
+            )
+            if e.returnType != null then (this.walkType(e.returnType))
+            this.walkBlock(e.body)
+            return
+        )
+        if e is ast.OverloadExpr then (
+            def openIdx = this.findFirstAfterOffset(e.span.start + 8, tok.TokenKind.TK_LPAREN, e.span.end)
+            if openIdx >= 0 then (
+                def closeIdx = this.matchParen.get(openIdx)
+                if closeIdx > openIdx then (
+                    def spans = list of tok.Span ()
+                    for alt in e.alts do (spans.add(alt.span))
+                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+                )
+            )
+            for alt in e.alts do (this.walkExpr(alt))
+            return
+        )
+        if e is ast.ClassExpr then (
+            def paramOpen = this.findFirstAfterOffset(e.span.start, tok.TokenKind.TK_LPAREN, e.body.span.start)
+            if paramOpen >= 0 and this.tokens.get(paramOpen).start < e.body.span.start then (
+                def closeIdx = this.matchParen.get(paramOpen)
+                def spans = list of tok.Span ()
+                for p in e.params do (spans.add(p.span))
+                def frozenSpans = freeze(spans)
+                def kwSepIdx = this.findKwSepInRange(paramOpen, closeIdx, e.kwOnlyStart, frozenSpans)
+                this.addSplitParamLists(paramOpen, closeIdx, e.kwOnlyStart, kwSepIdx, frozenSpans)
+            )
+            for p in e.params do (
+                if p.paramType != null then (this.walkType(p.paramType))
+                if p.defaultValue != null then (this.walkExpr(p.defaultValue))
+            )
+            this.collectTypeList(e.implementsList, tok.TokenKind.TK_IMPLEMENTS)
+            this.walkBlock(e.body)
+            if e.staticBody != null then (this.walkBlock(e.staticBody))
+            return
+        )
+        if e is ast.InterfaceExpr then (
+            this.collectTypeList(e.extendsList, tok.TokenKind.TK_EXTENDS)
+            this.walkBlock(e.body)
+            if e.staticBody != null then (this.walkBlock(e.staticBody))
+            return
+        )
+        if e is ast.EnumExpr then (
+            if e.valueType != null then (this.walkType(e.valueType))
+            this.collectTypeList(e.implementsList, tok.TokenKind.TK_IMPLEMENTS)
+            this.walkBlock(e.body)
+            if e.staticBody != null then (this.walkBlock(e.staticBody))
+            return
+        )
+        if e is ast.IfExpr then (
+            this.walkExpr(e.test)
+            this.walkBlock(e.thenBlock)
+            if e.elseBranch != null then (this.walkExpr(e.elseBranch))
+            return
+        )
+        if e is ast.MatchExpr then (
+            this.walkExpr(e.scrutinee)
+            def scrutStop = this.stopTokOf(e.scrutinee.span)
+            def hasElse = e.elseClause != null
+            def endTok = if hasElse then (
+                this.startTokOf(e.elseClause!.span)
+            ) else (
+                this.nextCodeTokAfter(this.stopTokOf(e.span))
+            )
+            if scrutStop >= 0 and endTok > scrutStop then (
+                def spans = list of tok.Span ()
+                for cc in e.cases do (spans.add(cc.span))
+                this.spansToLists(LIST_CLAUSE, false, not hasElse, scrutStop + 1, endTok, freeze(spans))
+            )
+            for cc in e.cases do (
+                this.walkPattern(cc.pattern)
+                if cc.guard != null then (this.walkExpr(cc.guard))
+                this.walkBlock(cc.body)
+            )
+            if e.elseClause != null then (this.walkBlock(e.elseClause.body))
+            return
+        )
+        if e is ast.WhileExpr then (this.walkExpr(e.test); this.walkBlock(e.body); return)
+        if e is ast.ForExpr then (
+            if e.varType != null then (this.walkType(e.varType))
+            this.walkExpr(e.iterable)
+            this.walkBlock(e.body)
+            return
+        )
+        if e is ast.ForeverExpr then (this.walkBlock(e.body); return)
+        if e is ast.LiterallyExpr then (this.walkBlock(e.body); return)
+        if e is ast.ParallelExpr then (
+            this.walkBlock(e.parallelBlock)
+            if e.joinBlock != null then (this.walkBlock(e.joinBlock))
+            return
+        )
+        if e is ast.TryExpr then (
+            this.walkBlock(e.tryBlock)
+            if not e.catches.isEmpty() then (
+                def tryStop = this.stopTokOf(e.tryBlock.span)
+                def hasFin = e.finallyBlock != null
+                def endTok = if hasFin then (
+                    def finBlkIdx = this.startTokOf(e.finallyBlock!.span)
+                    def finKw = if finBlkIdx > 0 then (this.findPrecedingKind(finBlkIdx, tok.TokenKind.TK_FINALLY)) else (-1)
+                    if finKw >= 0 then (finKw) else (finBlkIdx)
+                ) else (
+                    this.nextCodeTokAfter(this.stopTokOf(e.span))
+                )
+                if tryStop >= 0 and endTok > tryStop then (
+                    def spans = list of tok.Span ()
+                    for cc in e.catches do (spans.add(cc.span))
+                    this.spansToLists(LIST_CLAUSE, false, not hasFin, tryStop + 1, endTok, freeze(spans))
+                )
+            )
+            for cc in e.catches do (
+                if cc.catchType != null then (this.walkType(cc.catchType))
+                this.walkBlock(cc.body)
+            )
+            if e.finallyBlock != null then (this.walkBlock(e.finallyBlock))
+            return
+        )
+        if e is ast.CallExpr then (
+            this.walkExpr(e.callee)
+            def openIdx = this.findFirstAfterOffset(e.callee.span.end, tok.TokenKind.TK_LPAREN, e.span.end)
+            if openIdx >= 0 then (
+                def closeIdx = this.matchParen.get(openIdx)
+                if closeIdx > openIdx then (
+                    def spans = list of tok.Span ()
+                    for arg in e.args do (spans.add(arg.span))
+                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+                )
+            )
+            for arg in e.args do (this.walkExpr(arg.value))
+            return
+        )
+        if e is ast.SuperExpr then (
+            if e.qualifier != null then (this.walkType(e.qualifier))
+            return
+        )
+        if e is ast.TypeApplyExpr then (
+            this.walkExpr(e.target)
+            if e.typeArgsOpenSpan != null and e.typeArgsCloseSpan != null then (
+                def oi = this.startTokOf(e.typeArgsOpenSpan)
+                def ci = this.startTokOf(e.typeArgsCloseSpan)
+                if oi >= 0 and ci > oi then (
+                    this.spansToLists(LIST_COMMA, false, false, oi + 1, ci, e.typeArgSpans)
+                )
+            )
+            for a in e.typeArgs do (this.walkType(a))
+            return
+        )
+        if e is ast.MemberExpr then (this.walkExpr(e.target); return)
+        if e is ast.NonNullExpr then (this.walkExpr(e.target); return)
+        if e is ast.NegateExpr then (this.walkExpr(e.operand); return)
+        if e is ast.BitNotExpr then (this.walkExpr(e.operand); return)
+        if e is ast.AsExpr then (this.walkExpr(e.expr); this.walkType(e.targetType); return)
+        if e is ast.RangeExpr then (this.walkExpr(e.lo); this.walkExpr(e.hi); return)
+        if e is ast.NullCoalesceExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.BinaryExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.IsExpr then (this.walkExpr(e.expr); this.walkType(e.targetType); return)
+        if e is ast.InExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.NotExpr then (this.walkExpr(e.operand); return)
+        if e is ast.BoolOpExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.AssignExpr then (this.walkExpr(e.lhs); this.walkExpr(e.value); return)
+        if e is ast.ReturnExpr and e.value != null then (this.walkExpr(e.value); return)
+        if e is ast.BreakExpr and e.value != null then (this.walkExpr(e.value); return)
+        if e is ast.ThrowExpr then (this.walkExpr(e.value); return)
+        null
+    )
+
+    def collect = fn mut (file: ast.FileAst): shared list of SortableList -> (
+        this.init()
+        def spans = list of tok.Span ()
+        for ex in file.exprs do (spans.add(ex.span))
+        this.spansToLists(LIST_SEP, true, false, 0, this.eofIdx, freeze(spans))
+        for ex in file.exprs do (this.walkExpr(ex))
+        def res = list of SortableList ()
+        for s in this.out do (res.add(s))
+        freeze(res)
+    )
+)
+
+# ---- Per-list keep-sorted binding, validation, and orthogonality checks
+
+def RawSlice = record (listObj: SortableList, openTok: DirectiveToken, closeTokenIdx: int, closedByEof: bool)
+
+def findOwnerForOn = fn (lists: list of SortableList, tokIdx: int): SortableList? -> (
+    var best: SortableList? = null
+    var bestSpan = 2147483647
+    for l in lists do (
+        def end = l.strictEndTok()
+        if tokIdx >= l.rangeStartTok and tokIdx < end then (
+            def span = l.rangeEndTok - l.rangeStartTok
+            if span < bestSpan then (
+                best = l
+                bestSpan = span
+            )
+        )
+    )
+    best
+)
+
+def findOwnerForOff = fn (lists: list of SortableList, openById: map of (int, DirectiveToken), tokIdx: int): SortableList? -> (
+    var best: SortableList? = null
+    var bestSpan = 2147483647
+    for l in lists do (
+        if openById.containsKey(l.id) and tokIdx >= l.rangeStartTok and tokIdx < l.rangeEndTok then (
+            def span = l.rangeEndTok - l.rangeStartTok
+            if span < bestSpan then (
+                best = l
+                bestSpan = span
+            )
+        )
+    )
+    best
+)
+
+def validateCommaBeforeOpen = fn (owner: SortableList, openIdx: int, openTok: ft.FTok): DirectiveError? -> (
+    if owner.kind != LIST_COMMA then (return null)
+    var i = 0
+    while i < owner.itemStops.size() do (
+        if owner.itemStops.get(i) < openIdx and owner.commaTokens.get(i) > openIdx then (
+            return DirectiveError("'" + KEEP_SORTED_ON_TEXT + "' cannot appear between an item and its comma", openTok.line, openTok.col + 1)
+        )
+        i += 1
+    )
+    null
+)
+
+def OrthoResult = record (enclosed: bool, error: DirectiveError?)
+
+def validateDisabledOrthogonality = fn (
+    raw: RawSlice,
+    fromItem: int,
+    toItem: int,
+    disabledSpans: list of DisabledSpan,
+    tokens: list of ft.FTok
+): OrthoResult -> (
+    def sliceOpen = raw.openTok.tokIdx
+    def sliceClose = raw.closeTokenIdx
+    var enclosed = false
+    for ds in disabledSpans do (
+        def dOpen = ds.openTokenIdx
+        def dClose = ds.closeTokenIdx
+        if dClose <= sliceOpen or dOpen >= sliceClose then (continue)
+        def coversStart = dOpen < sliceOpen
+        def coversEnd = if ds.closedByEof then (raw.closedByEof or dClose >= sliceClose) else (dClose > sliceClose)
+        if coversStart and coversEnd then (
+            enclosed = true
+            continue
+        )
+        var insideSingleItem = false
+        var i = fromItem
+        while i < toItem do (
+            def itemStart = raw.listObj.itemStarts.get(i)
+            def itemStop = raw.listObj.itemStops.get(i)
+            if itemStart < dOpen and not ds.closedByEof and dClose < itemStop then (
+                insideSingleItem = true
+                break
+            )
+            i += 1
+        )
+        if not insideSingleItem then (
+            def culprit = if dOpen > sliceOpen and dOpen < tokens.size() then (tokens.get(dOpen)) else (raw.openTok.token)
+            return OrthoResult(false, DirectiveError("'" + FORMATTER_OFF_TEXT + "' cannot partially overlap a '" + KEEP_SORTED_ON_TEXT + "' region across item boundaries", culprit.line, culprit.col + 1))
+        )
+    )
+    OrthoResult(enclosed, null)
+)
+
+export def plan = fn (tokens: shared list of ft.FTok, file: ast.FileAst?): DirectivePlan -> (
+    def scanned = scanDirectives(tokens)
+    if scanned.error != null then (
+        return DirectivePlan(list(), list(), scanned.error)
+    )
+    def directives = scanned.directives
+    if directives.isEmpty() then (
+        return EMPTY_PLAN
+    )
+    def eofIdx = ft.findEofIndex(tokens)
+    def disabledRes = buildDisabledSpans(directives, eofIdx)
+    if disabledRes.error != null then (
+        return DirectivePlan(list(), list(), disabledRes.error)
+    )
+    if file == null then (
+        def coErr = validateCommentOnlyKeepSorted(directives)
+        if coErr != null then (return DirectivePlan(list(), list(), coErr))
+        return DirectivePlan(disabledRes.spans, list(), null)
+    )
+
+    def lists = ListCollector(tokens, eofIdx).collect(file)
+    def openById = map of (int, DirectiveToken) ()
+    def rawSlices = list of RawSlice ()
+
+    for d in directives do (
+        if d.kind != DIR_KEEP_SORTED_ON and d.kind != DIR_KEEP_SORTED_OFF then (continue)
+        def tokIdx = d.tokIdx
+        if d.kind == DIR_KEEP_SORTED_ON then (
+            def owner = findOwnerForOn(lists, tokIdx)
+            if owner == null or owner.straddlesAnyItem(tokIdx) then (
+                return makeErr("'" + KEEP_SORTED_ON_TEXT + "' must appear between items of a homogeneous list", d.token)
+            )
+            if openById.containsKey(owner.id) then (
+                return makeErr("Redundant '" + KEEP_SORTED_ON_TEXT + "' directive", d.token)
+            )
+            def cErr = validateCommaBeforeOpen(owner, tokIdx, d.token)
+            if cErr != null then (return DirectivePlan(list(), list(), cErr))
+            openById.put(owner.id, d)
+        ) else (
+            def owner = findOwnerForOff(lists, openById, tokIdx)
+            if owner == null or owner.straddlesAnyItem(tokIdx) then (
+                return makeErr("Unmatched '" + KEEP_SORTED_OFF_TEXT + "' directive", d.token)
+            )
+            def open = openById.remove(owner.id)
+            if open == null then (
+                return makeErr("Unmatched '" + KEEP_SORTED_OFF_TEXT + "' directive", d.token)
+            )
+            rawSlices.add(RawSlice(owner, open, tokIdx, false))
+        )
+    )
+
+    # Check remaining unclosed directives (allowed only on top-level file for EOF auto-close).
+    for l in lists do (
+        def open = openById.get(l.id)
+        if open != null then (
+            if l.isTopLevelFile then (
+                rawSlices.add(RawSlice(l, open, eofIdx, true))
+            ) else (
+                return makeErr("Unclosed '" + KEEP_SORTED_ON_TEXT + "' directive", open.token)
+            )
+        )
+    )
+
+    def slices = list of KeepSortedSlice ()
+    for raw in rawSlices do (
+        def openIdx = raw.openTok.tokIdx
+        def closeIdx = raw.closeTokenIdx
+        var depth = 0
+        for other in rawSlices do (
+            def oOpen = other.openTok.tokIdx
+            def oClose = other.closeTokenIdx
+            if oOpen < openIdx and closeIdx < oClose then (
+                depth += 1
+            )
+        )
+        def nItems = raw.listObj.itemStarts.size()
+        var fromItem = nItems
+        var toItem = nItems
+        var i = 0
+        while i < nItems do (
+            if raw.listObj.itemStarts.get(i) > openIdx then (
+                fromItem = i
+                break
+            )
+            i += 1
+        )
+        i = fromItem
+        while i < nItems do (
+            if raw.listObj.itemStops.get(i) >= closeIdx then (
+                toItem = i
+                break
+            )
+            i += 1
+        )
+        def ortho = validateDisabledOrthogonality(raw, fromItem, toItem, disabledRes.spans, tokens)
+        if ortho.error != null then (
+            return DirectivePlan(list(), list(), ortho.error)
+        )
+        slices.add(KeepSortedSlice(raw.listObj, openIdx, closeIdx, raw.closedByEof, fromItem, toItem, depth, ortho.enclosed))
+    )
+
+    DirectivePlan(disabledRes.spans, freeze(slices), null)
+)

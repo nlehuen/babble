@@ -188,14 +188,32 @@ export def FnTypeParamAst = record (
     span: Span
 )
 
+# Lightweight syntactic list span for formatter directives & axiom structure (BIP084-D3).
+# kind: 0 = SEP, 1 = COMMA, 2 = CLAUSE
+export def SyntaxListSpan = record (
+    kind: int,
+    openSpan: Span,
+    closeSpan: Span,
+    itemSpans: list of Span,
+    kwSepSpan: Span? = null
+)
+
 export def EffectPrefixAst = record (
     words: list of string,
     callingNames: list of string,
-    span: Span
+    span: Span,
+    callingOpenSpan: Span? = null,
+    callingCloseSpan: Span? = null,
+    callingArgSpans: list of Span = list()
 )
 
 # Layer 2 scalar bounds (BIP047-I7): sorted disjoint closed intervals [lo0, hi0, lo1, hi1, ...].
-export def ScalarBoundsAst = record (intervals: list of long)
+export def ScalarBoundsAst = record (
+    intervals: list of long,
+    openSpan: Span? = null,
+    closeSpan: Span? = null,
+    constraintSpans: list of Span = list()
+)
 
 # Path-dependent dimension expressions and constraints (BIP079).
 export def DimExprAst = interface ()
@@ -213,7 +231,10 @@ export def SimpleTypeAst = record (
     hasTypeArgs: bool = false,
     bounds: ScalarBoundsAst? = null,
     builtinKind: int = -1,
-    dimRefinements: list of DimRefinementAst = list()
+    dimRefinements: list of DimRefinementAst = list(),
+    typeArgsOpenSpan: Span? = null,
+    typeArgsCloseSpan: Span? = null,
+    typeArgSpans: list of Span = list()
 ) implements TypeAst
 
 export def simpleBuiltinKind = fn (t: SimpleTypeAst): int -> (
@@ -405,7 +426,10 @@ export def AxiomExpr = record (
     isExport: bool,
     target: string,
     typeParams: list of TypeParamAst,
-    span: Span
+    span: Span,
+    axiomLists: list of SyntaxListSpan = list(),
+    memberBlockSpans: list of Span = list(),
+    axiomTypes: list of TypeAst = list()
 ) implements Expr
 
 export def TypeAliasExpr = record (
@@ -529,7 +553,10 @@ export def CoreExceptionRef = record (span: Span) implements Expr
 export def TypeApplyExpr = record (
     target: Expr,
     typeArgs: list of TypeAst,
-    span: Span
+    span: Span,
+    typeArgsOpenSpan: Span? = null,
+    typeArgsCloseSpan: Span? = null,
+    typeArgSpans: list of Span = list()
 ) implements Expr
 
 export def CallExpr = record (
@@ -593,7 +620,9 @@ export def AssignExpr = record (
     baseOpCode: int = -1
 ) implements Expr
 
-export def DefDestrPat = interface ()
+export def DefDestrPat = interface (
+    def span: Span
+)
 
 export def DefDestrBind = record (
     name: string,
@@ -609,7 +638,9 @@ export def DefDestrTuple = record (
 export def DefDestrRecord = record (
     fieldNames: shared list of string?,
     elems: shared list of DefDestrPat,
-    span: Span
+    span: Span,
+    argSpans: list of Span = list(),
+    restSpan: Span? = null
 ) implements DefDestrPat
 
 export def DefDestrExpr = record (

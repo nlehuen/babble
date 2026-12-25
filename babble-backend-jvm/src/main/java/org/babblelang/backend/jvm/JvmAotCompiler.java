@@ -30,6 +30,7 @@ import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.compiler.CompiledJvmScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
+import org.babblelang.engine.ClassPathModuleSource;
 import org.babblelang.engine.FileModuleSource;
 import org.babblelang.runtime.jvm.Launcher;
 import org.babblelang.runtime.jvm.ProgramIndex;
@@ -116,8 +117,12 @@ public final class JvmAotCompiler {
         if (request.verify() != null) {
             engine.put(BabbleCompiler.VERIFY, request.verify());
         }
-        if (!request.searchPaths().isEmpty()) {
-            engine.put(BabbleScriptEngine.MODULE_PATH, request.searchPaths());
+        if (!request.searchPaths().isEmpty() || request.targetClassLoader() != null) {
+            List<Object> modulePath = new java.util.ArrayList<>(request.searchPaths());
+            if (request.targetClassLoader() != null) {
+                modulePath.add(new ClassPathModuleSource(request.targetClassLoader(), ""));
+            }
+            engine.put(BabbleScriptEngine.MODULE_PATH, modulePath);
         }
         if (request.allowStdOverride() != null) {
             engine.put(BabbleScriptEngine.ALLOW_STD_OVERRIDE, request.allowStdOverride());
@@ -320,13 +325,15 @@ public final class JvmAotCompiler {
         for (BabbleScriptEngine.ProgramModule module : modules) {
             String key = module.id().key();
             CompiledJvmScript script = module.script();
+            String holderClassName = script.getScriptClass().getName();
+            if (isProvidedByUpstreamClasspath(
+                    key, holderClassName, request.targetClassLoader(), outputDir)) {
+                continue;
+            }
             entries.put(
                     key,
                     new ProgramIndex.Entry(
-                            key,
-                            module.id().displayName(),
-                            script.getScriptClass().getName(),
-                            module.exports()));
+                            key, module.id().displayName(), holderClassName, module.exports()));
             moduleDeps.put(key, module.dependencyKeys());
             Set<String> classPaths = new TreeSet<>();
             boolean shouldEmit = modulesToEmit == null || modulesToEmit.contains(key);
@@ -341,8 +348,7 @@ public final class JvmAotCompiler {
             }
             if (request.debug() && !script.debugIndex().isEmpty()) {
                 String debugStem =
-                        org.babblelang.common.DebugIndex.scriptInternalNameOf(
-                                script.getScriptClass().getName());
+                        org.babblelang.common.DebugIndex.scriptInternalNameOf(holderClassName);
                 if (debugStem != null) {
                     String relDebugPath = debugStem + org.babblelang.common.DebugIndex.EXTENSION;
                     classPaths.add(relDebugPath);
@@ -382,6 +388,44 @@ public final class JvmAotCompiler {
             }
         }
         return new AotResult(index, modules.size(), moduleDeps, emittedClasses);
+    }
+
+    /**
+     * Returns true when a non-local (scheme-prefixed {@code classpath:}, {@code std:}, {@code
+     * std-file:}) dependency module is already shipped as compiled {@code .class} files on an
+     * upstream classpath entry outside {@code outputDir}, so directory compilation avoids
+     * re-emitting duplicate/split packages.
+     */
+    private static boolean isProvidedByUpstreamClasspath(
+            String moduleKey, String holderClassName, ClassLoader loader, Path outputDir) {
+        if (loader == null || moduleKey.indexOf(':') < 0) {
+            return false;
+        }
+        String resource = holderClassName.replace('.', '/') + ".class";
+        try {
+            Enumeration<java.net.URL> urls = loader.getResources(resource);
+            while (urls.hasMoreElements()) {
+                java.net.URL url = urls.nextElement();
+                if (!isUnderOutputDir(url, outputDir)) {
+                    return true;
+                }
+            }
+        } catch (IOException ignored) {
+            return false;
+        }
+        return false;
+    }
+
+    private static boolean isUnderOutputDir(java.net.URL url, Path outputDir) {
+        if (!"file".equals(url.getProtocol())) {
+            return false;
+        }
+        try {
+            Path p = Path.of(url.toURI()).toAbsolutePath().normalize();
+            return p.startsWith(outputDir);
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static List<String> discoverSources(Path sourceRoot) throws IOException {

@@ -1,218 +1,34 @@
-# Pure-Babble Babble code formatter matching org.babblelang.format.Formatter (BIP086-D6).
+# Pure-Babble Babble code formatter with full BIP084 directives and BIP084-D7 self-verification.
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")
 def tok = import("babble/syntax/token.ba")
-def strs = import("babble/syntax/strings.ba")
 def lexMod = import("babble/syntax/lexer.ba")
-def trivia = import("babble/syntax/trivia.ba")
 def parser = import("babble/syntax/parser.ba")
 def ast = import("babble/syntax/ast.ba")
-
-def INDENT: int = 4
-def BEFORE_COMMENT: int = 2
+def ft = import("babble/format/tokens.ba")
+def dir = import("babble/format/directives.ba")
+def ks = import("babble/format/keep_sorted.ba")
+def chk = import("babble/format/check.ba")
 
 def NL_SEPARATES: int = 0
 def NL_CONTINUES: int = 1
 def NL_IN_LIST: int = 2
 def NL_JOINS: int = 3
 
-def FTok = record (
-    kind: tok.TokenKind,
-    text: string,
-    start: int,
-    end: int,
-    line: int,
-    col: int,
-    isBlockComment: bool
-)
-
-def isCommentTok = fn (t: FTok): bool -> (
-    t.kind == tok.TokenKind.TK_COMMENT
-)
-
-def stripTrailingHoriz = fn (s: string): string -> (
-    var end = s.length()
-    while end > 0 do (
-        def c = s.charAt(end - 1)
-        if c == ' ' or c == '\t' then (end -= 1) else (break)
-    )
-    s.substring(0, end)
-)
-
-def repeatSpaces = fn (n: int): string -> (
-    if n <= 0 then (return "")
-    def sb = text.StringBuilder()
-    var i = 0
-    while i < n do (sb.appendChar(' '); i += 1)
-    sb.toString()
-)
-
-def normalizeNewlinesLocal = fn (s: string): string -> (
-    s.replace("\r\n", "\n").replace("\r", "\n")
-)
-
-def splitLinesRaw = fn (s: string): shared list of string -> (
-    def norm = normalizeNewlinesLocal(s)
-    def out = list of string ()
-    var start = 0
-    var i = 0
-    while i < norm.length() do (
-        if norm.charAt(i) == '\n' then (
-            out.add(norm.substring(start, i))
-            start = i + 1
-        )
-        i += 1
-    )
-    out.add(norm.substring(start))
-    freeze(out)
-)
-
-def leadingSpaces = fn (line: string): int -> (
-    var n = 0
-    while n < line.length() and line.charAt(n) == ' ' do (n += 1)
-    n
-)
-
-def strippedBlockLines = fn (lines: list of string, cut: int): string -> (
-    def sb = text.StringBuilder()
-    var i = 0
-    while i < lines.size() do (
-        if i > 0 then (sb.appendChar('\n'))
-        def raw = stripTrailingHoriz(lines.get(i))
-        if i == 0 or raw.length() == 0 then (
-            sb.append(raw)
-        ) else if cut >= 0 then (
-            def drop = if cut < raw.length() then (cut) else (raw.length())
-            sb.append(raw.substring(drop))
-        ) else (
-            sb.append(repeatSpaces(-cut))
-            sb.append(raw)
-        )
-        i += 1
-    )
-    sb.toString()
-)
-
-def formatMultilineComment = fn (source: string, t: FTok, column: int, atLineStart: bool): string -> (
-    def lines = splitLinesRaw(t.text)
-    if not atLineStart or lines.size() <= 1 then (
-        return strippedBlockLines(lines, 0)
-    )
-    var inLine = t.col
-    var beforeSpaces = true
-    var p = t.start - 1
-    while p >= t.start - inLine and p >= 0 do (
-        if source.charAt(p) != ' ' then (beforeSpaces = false; break)
-        p -= 1
-    )
-    var cut = if beforeSpaces then (inLine - column) else (0)
-    var i = 1
-    while i < lines.size() do (
-        def raw = stripTrailingHoriz(lines.get(i))
-        if raw.length() > 0 then (
-            def ls = leadingSpaces(raw)
-            if ls < cut then (cut = ls)
-        )
-        i += 1
-    )
-    strippedBlockLines(lines, cut)
-)
-
-def formatMultilineString = fn (t: FTok, targetIndent: int): string -> (
-    def isRaw = t.kind == tok.TokenKind.TK_RAW_MULTILINE_STRING
-    def openDelim = if isRaw then ("r\"\"\"") else ("\"\"\"")
-    def inner = t.text.substring(openDelim.length(), t.text.length() - 3)
-    def norm = normalizeNewlinesLocal(inner)
-    def body = if norm.length() > 0 and norm.charAt(0) == '\n' then (norm.substring(1)) else (norm)
-    def lines = splitLinesRaw(body)
-    def n = lines.size()
-    def blank = array of bool (n)
-    var minIndent = 2147483647
-    var i = 0
-    while i < n do (
-        def ln = lines.get(i)
-        def isClosing = i == n - 1
-        def isBlk = not isClosing and strs.isHorizontalWhitespaceOnly(ln, 0, ln.length())
-        blank.set(i, isBlk)
-        if not isBlk then (
-            var ind = 0
-            while ind < ln.length() and (ln.charAt(ind) == ' ' or ln.charAt(ind) == '\t') do (ind += 1)
-            if ind < minIndent then (minIndent = ind)
-        )
-        i += 1
-    )
-    if minIndent == 2147483647 then (minIndent = 0)
-    def lastLine = lines.get(n - 1)
-    var hasTabs = false
-    var k = 0
-    while k < minIndent and k < lastLine.length() do (
-        if lastLine.charAt(k) == '\t' then (hasTabs = true; break)
-        k += 1
-    )
-    def indentPrefix = if hasTabs then (lastLine.substring(0, minIndent)) else (repeatSpaces(targetIndent))
-    def out = text.StringBuilder()
-    out.append(openDelim)
-    i = 0
-    while i < n do (
-        out.appendChar('\n')
-        if not blank.get(i) then (
-            def tail = lines.get(i).substring(minIndent)
-            out.append(indentPrefix)
-            out.append(stripTrailingHoriz(tail))
-        )
-        if i == n - 1 then (
-            out.append("\"\"\"")
-        )
-        i += 1
-    )
-    out.toString()
-)
-
-def mergeTokensAndComments = fn (
-    tokens: list of tok.Token,
-    comments: list of trivia.CommentTrivia
-): shared list of FTok -> (
-    def out = list of FTok ()
-    var ti = 0
-    var ci = 0
-    while ti < tokens.size() or ci < comments.size() do (
-        if ci >= comments.size() then (
-            def t = tokens.get(ti)
-            out.add(FTok(t.kind, t.text, t.start, t.end, t.line, t.col, false))
-            ti += 1
-        ) else if ti >= tokens.size() then (
-            def c = comments.get(ci)
-            out.add(FTok(tok.TokenKind.TK_COMMENT, c.text, c.start, c.end, c.line, c.col, c.isBlock))
-            ci += 1
-        ) else (
-            def t = tokens.get(ti)
-            def c = comments.get(ci)
-            if t.kind != tok.TokenKind.TK_EOF and t.start <= c.start then (
-                out.add(FTok(t.kind, t.text, t.start, t.end, t.line, t.col, false))
-                ti += 1
-            ) else (
-                out.add(FTok(tok.TokenKind.TK_COMMENT, c.text, c.start, c.end, c.line, c.col, c.isBlock))
-                ci += 1
-            )
-        )
-    )
-    freeze(out)
-)
-
-def Line = class (def continuation: bool) (
-    def items: mut list of FTok = list()
+def Line = class (def continuation: bool, def rawText: string? = null) (
+    def items: mut list of ft.FTok = list()
     def indices: mut list of int = list()
     var indent: int = 0
 
-    def blank = fn (): bool -> (this.items.isEmpty())
+    def verbatim = fn (): bool -> (this.rawText != null)
 
-    def trailingComment = fn (): FTok? -> (
-        if this.items.size() > 1 then (
+    def blank = fn (): bool -> (this.rawText == null and this.items.isEmpty())
+
+    def trailingComment = fn (): ft.FTok? -> (
+        if not this.verbatim() and this.items.size() > 1 then (
             def last = this.items.get(this.items.size() - 1)
-            if last.kind == tok.TokenKind.TK_COMMENT and not last.isBlockComment then (
-                return last
-            )
+            if ft.isLineCommentTok(last) then (return last)
         )
         null
     )
@@ -220,7 +36,8 @@ def Line = class (def continuation: bool) (
 
 def BabbleFormatter = class (
     private def source: string,
-    private def tokens: shared list of FTok
+    private def tokens: shared list of ft.FTok,
+    private def disabledSpans: shared list of dir.DisabledSpan
 ) (
     private def count: int = this.tokens.size()
     private def nlKinds: mut array of int = array of int (this.count)
@@ -270,6 +87,16 @@ def BabbleFormatter = class (
         if v != null then (v) else (-1)
     )
 
+    private def firstIdxAtOrAfter = fn (offset: int): int -> (
+        var lo = 0
+        var hi = this.count
+        while lo < hi do (
+            def mid = (lo + hi) // 2
+            if this.tokens.get(mid).start < offset then (lo = mid + 1) else (hi = mid)
+        )
+        lo
+    )
+
     private def findNextOfKind = fn (fromIdx: int, target: tok.TokenKind, maxEndOffset: int): int -> (
         var i = fromIdx
         while i >= 0 and i < this.count do (
@@ -282,24 +109,12 @@ def BabbleFormatter = class (
     )
 
     private def findFirstAfterOffset = fn (offset: int, target: tok.TokenKind, maxEndOffset: int): int -> (
-        var lo = 0
-        var hi = this.count
-        while lo < hi do (
-            def mid = (lo + hi) // 2
-            if this.tokens.get(mid).start < offset then (lo = mid + 1) else (hi = mid)
-        )
-        this.findNextOfKind(lo, target, maxEndOffset)
+        this.findNextOfKind(this.firstIdxAtOrAfter(offset), target, maxEndOffset)
     )
 
     private def findLastInRange = fn (startOff: int, endOff: int, target: tok.TokenKind): int -> (
         var res = -1
-        var lo = 0
-        var hi = this.count
-        while lo < hi do (
-            def mid = (lo + hi) // 2
-            if this.tokens.get(mid).start < startOff then (lo = mid + 1) else (hi = mid)
-        )
-        var i = lo
+        var i = this.firstIdxAtOrAfter(startOff)
         while i < this.count and this.tokens.get(i).start < endOff do (
             if this.tokens.get(i).kind == target then (res = i)
             i += 1
@@ -310,7 +125,7 @@ def BabbleFormatter = class (
     private def hasCommentInRange = fn (fromIdx: int, toIdx: int): bool -> (
         var i = if fromIdx < 0 then (0) else (fromIdx)
         while i <= toIdx and i < this.count do (
-            if isCommentTok(this.tokens.get(i)) then (return true)
+            if ft.isCommentTok(this.tokens.get(i)) then (return true)
             i += 1
         )
         false
@@ -334,12 +149,7 @@ def BabbleFormatter = class (
         null
     )
 
-    private def markListParen = fn mut (openIdx: int): void -> (
-        if openIdx < 0 then (return)
-        def closeIdx = this.matchParen.get(openIdx)
-        if closeIdx <= openIdx then (return)
-        this.markNlsInRange(openIdx + 1, closeIdx - 1, NL_IN_LIST)
-        # Mark trailing comma directly before closeIdx (ignoring NL/comments)
+    private def markTrailingComma = fn mut (openIdx: int, closeIdx: int): void -> (
         var p = closeIdx - 1
         while p > openIdx do (
             def pk = this.tokens.get(p).kind
@@ -356,47 +166,40 @@ def BabbleFormatter = class (
         null
     )
 
-    private def markSeparatorsForExprList = fn mut (fromIdx: int, toIdx: int, exprs: list of ast.Expr): void -> (
-        if fromIdx < 0 or toIdx < 0 or fromIdx > toIdx then (return)
-        if exprs.isEmpty() then (
-            this.markSeparatorsGap(fromIdx, toIdx, false, false)
-            return
-        )
-        # Gap before first expression
-        def firstStart = exprs.get(0).span.start
-        def firstIdx = this.idxAt(firstStart)
-        if firstIdx > fromIdx then (
-            this.markSeparatorsGap(fromIdx, firstIdx - 1, false, true)
-        )
-        # Gaps between consecutive expressions
-        var ei = 0
-        while ei + 1 < exprs.size() do (
-            def gapStartOff = exprs.get(ei).span.end
-            def gapEndOff = exprs.get(ei + 1).span.start
-            def gLo = this.firstIdxAtOrAfter(gapStartOff)
-            def gHi = this.idxAt(gapEndOff) - 1
-            if gLo >= fromIdx and gHi >= gLo and gHi <= toIdx then (
-                this.markSeparatorsGap(gLo, gHi, true, true)
-            )
-            ei += 1
-        )
-        # Gap after last expression
-        def lastEnd = exprs.get(exprs.size() - 1).span.end
-        def afterLast = this.firstIdxAtOrAfter(lastEnd)
-        if afterLast >= fromIdx and afterLast <= toIdx then (
-            this.markSeparatorsGap(afterLast, toIdx, true, false)
-        )
-        null
+    private def markListParen = fn mut (openIdx: int): void -> (
+        if openIdx < 0 then (return)
+        def closeIdx = this.matchParen.get(openIdx)
+        if closeIdx <= openIdx then (return)
+        this.markNlsInRange(openIdx + 1, closeIdx - 1, NL_IN_LIST)
+        this.markTrailingComma(openIdx, closeIdx)
     )
 
-    private def firstIdxAtOrAfter = fn (offset: int): int -> (
-        var lo = 0
-        var hi = this.count
-        while lo < hi do (
-            def mid = (lo + hi) // 2
-            if this.tokens.get(mid).start < offset then (lo = mid + 1) else (hi = mid)
+    private def markListParenSpans = fn mut (openIdx: int, itemSpans: list of tok.Span): void -> (
+        if openIdx < 0 then (return)
+        def closeIdx = this.matchParen.get(openIdx)
+        if closeIdx <= openIdx then (return)
+        if itemSpans.isEmpty() then (
+            this.markNlsInRange(openIdx + 1, closeIdx - 1, NL_IN_LIST)
+        ) else (
+            def firstIdx = this.idxAt(itemSpans.get(0).start)
+            if firstIdx > openIdx + 1 then (
+                this.markNlsInRange(openIdx + 1, firstIdx - 1, NL_IN_LIST)
+            )
+            var i = 0
+            while i + 1 < itemSpans.size() do (
+                def gLo = this.firstIdxAtOrAfter(itemSpans.get(i).end)
+                def gHi = this.idxAt(itemSpans.get(i + 1).start) - 1
+                if gLo > openIdx and gHi >= gLo and gHi < closeIdx then (
+                    this.markNlsInRange(gLo, gHi, NL_IN_LIST)
+                )
+                i += 1
+            )
+            def afterLast = this.firstIdxAtOrAfter(itemSpans.get(itemSpans.size() - 1).end)
+            if afterLast > openIdx and afterLast < closeIdx then (
+                this.markNlsInRange(afterLast, closeIdx - 1, NL_IN_LIST)
+            )
         )
-        lo
+        this.markTrailingComma(openIdx, closeIdx)
     )
 
     private def markSeparatorsGap = fn mut (fromIdx: int, toIdx: int, hasBefore: bool, hasAfter: bool): void -> (
@@ -419,53 +222,36 @@ def BabbleFormatter = class (
         null
     )
 
-    private def markSeparatorsBetween = fn mut (fromIdx: int, toIdx: int, isBlock: bool): void -> (
+    private def markSeparatorsForSpans = fn mut (fromIdx: int, toIdx: int, spans: list of tok.Span): void -> (
         if fromIdx < 0 or toIdx < 0 or fromIdx > toIdx then (return)
-        # Used for axiom member blocks where member ASTs are not individually preserved
-        var depth = 0
-        var i = fromIdx
-        var sawCodeBefore = false
-        while i <= toIdx and i < this.count do (
-            def k = this.tokens.get(i).kind
-            if k == tok.TokenKind.TK_LPAREN then (
-                depth += 1
-                sawCodeBefore = true
-            ) else if k == tok.TokenKind.TK_RPAREN then (
-                depth -= 1
-                sawCodeBefore = true
-            ) else if depth == 0 then (
-                if k == tok.TokenKind.TK_NL then (
-                    this.nlKinds.set(i, NL_SEPARATES)
-                ) else if k == tok.TokenKind.TK_SEMICOLON then (
-                    var hasNlInSep = false
-                    var j = i - 1
-                    while j >= fromIdx do (
-                        def jk = this.tokens.get(j).kind
-                        if jk == tok.TokenKind.TK_NL then (hasNlInSep = true; break)
-                        if jk != tok.TokenKind.TK_SEMICOLON and jk != tok.TokenKind.TK_COMMENT then (break)
-                        j -= 1
-                    )
-                    var hasCodeAfter = false
-                    j = i + 1
-                    while j <= toIdx do (
-                        def jk = this.tokens.get(j).kind
-                        if jk == tok.TokenKind.TK_NL then (hasNlInSep = true)
-                        if jk != tok.TokenKind.TK_SEMICOLON and jk != tok.TokenKind.TK_NL and jk != tok.TokenKind.TK_COMMENT and jk != tok.TokenKind.TK_EOF then (
-                            hasCodeAfter = true
-                            break
-                        )
-                        j += 1
-                    )
-                    if sawCodeBefore and hasCodeAfter and not hasNlInSep then (
-                        this.keptSemi.set(i, true)
-                    )
-                ) else if k != tok.TokenKind.TK_COMMENT and k != tok.TokenKind.TK_EOF then (
-                    sawCodeBefore = true
-                )
+        if spans.isEmpty() then (
+            this.markSeparatorsGap(fromIdx, toIdx, false, false)
+            return
+        )
+        def firstIdx = this.idxAt(spans.get(0).start)
+        if firstIdx > fromIdx then (
+            this.markSeparatorsGap(fromIdx, firstIdx - 1, false, true)
+        )
+        var ei = 0
+        while ei + 1 < spans.size() do (
+            def gLo = this.firstIdxAtOrAfter(spans.get(ei).end)
+            def gHi = this.idxAt(spans.get(ei + 1).start) - 1
+            if gLo >= fromIdx and gHi >= gLo and gHi <= toIdx then (
+                this.markSeparatorsGap(gLo, gHi, true, true)
             )
-            i += 1
+            ei += 1
+        )
+        def afterLast = this.firstIdxAtOrAfter(spans.get(spans.size() - 1).end)
+        if afterLast >= fromIdx and afterLast <= toIdx then (
+            this.markSeparatorsGap(afterLast, toIdx, true, false)
         )
         null
+    )
+
+    private def markSeparatorsForExprList = fn mut (fromIdx: int, toIdx: int, exprs: list of ast.Expr): void -> (
+        def spans = list of tok.Span ()
+        for ex in exprs do (spans.add(ex.span))
+        this.markSeparatorsForSpans(fromIdx, toIdx, freeze(spans))
     )
 
     private def markJoinNlsBefore = fn mut (idx: int): void -> (
@@ -496,18 +282,34 @@ def BabbleFormatter = class (
         if closeIdx > openIdx then (
             this.markSeparatorsForExprList(openIdx + 1, closeIdx - 1, blk.exprs)
         )
-        for e in blk.exprs do (
-            this.walkExpr(e)
+        for e in blk.exprs do (this.walkExpr(e))
+        null
+    )
+
+    private def markStaticBlock = fn mut (staticBlk: ast.BlockExpr?, anchorStartOffset: int): void -> (
+        if staticBlk == null then (return)
+        def stOpen = this.idxAt(staticBlk.span.start)
+        if stOpen >= 0 then (
+            var j = stOpen - 1
+            while j >= 0 and this.tokens.get(j).kind != tok.TokenKind.TK_STATIC do (j -= 1)
+            if j >= 0 then (this.markJoinNlsBefore(j))
+        )
+        this.markBlock(staticBlk, anchorStartOffset, true)
+    )
+
+    private def walkEffectPrefix = fn mut (eff: ast.EffectPrefixAst?): void -> (
+        if eff == null then (return)
+        if eff.callingOpenSpan != null then (
+            def openIdx = this.idxAt(eff.callingOpenSpan!.start)
+            if openIdx >= 0 then (this.markListParen(openIdx))
         )
         null
     )
 
     private def walkTypeParams = fn mut (tparams: list of ast.TypeParamAst): void -> (
         if tparams.isEmpty() then (return)
-        def first = tparams.get(0)
-        def pIdx = this.idxAt(first.span.start)
+        def pIdx = this.idxAt(tparams.get(0).span.start)
         if pIdx > 0 then (
-            # Check if wrapped in `of (...)`
             var j = pIdx - 1
             while j >= 0 and (this.tokens.get(j).kind == tok.TokenKind.TK_NL or this.tokens.get(j).kind == tok.TokenKind.TK_COMMENT) do (j -= 1)
             if j >= 0 and this.tokens.get(j).kind == tok.TokenKind.TK_LPAREN then (
@@ -519,9 +321,7 @@ def BabbleFormatter = class (
                 def ei = this.findLastInRange(tp.span.start, tp.span.end, tok.TokenKind.TK_ELLIPSIS)
                 if ei >= 0 then (this.restEllipsis.set(ei, true))
             )
-            if tp.bound != null then (
-                this.walkType(tp.bound)
-            )
+            if tp.bound != null then (this.walkType(tp.bound))
         )
         null
     )
@@ -529,11 +329,14 @@ def BabbleFormatter = class (
     private def walkType = fn mut (t: ast.TypeAst): void -> (
         if t is ast.SimpleTypeAst then (
             if t.bounds != null then (
-                def openIdx = this.findFirstAfterOffset(t.span.start, tok.TokenKind.TK_LPAREN, t.span.end)
+                def openIdx = if t.bounds.openSpan != null then (
+                    this.idxAt(t.bounds.openSpan!.start)
+                ) else (
+                    this.findFirstAfterOffset(t.span.start, tok.TokenKind.TK_LPAREN, t.span.end)
+                )
                 if openIdx >= 0 then (
                     this.callParen.set(openIdx, true)
                     this.markListParen(openIdx)
-                    # Mark negative scalar bound literals as unary minus
                     def closeIdx = this.matchParen.get(openIdx)
                     var j = openIdx + 1
                     while j < closeIdx and j < this.count do (
@@ -544,22 +347,15 @@ def BabbleFormatter = class (
                     )
                 )
             )
-            if t.hasTypeArgs and not t.typeArgs.isEmpty() then (
-                def firstArgIdx = this.idxAt(t.typeArgs.get(0).span.start)
-                if firstArgIdx > 0 then (
-                    var j = firstArgIdx - 1
-                    while j >= 0 and (this.tokens.get(j).kind == tok.TokenKind.TK_NL or this.tokens.get(j).kind == tok.TokenKind.TK_COMMENT) do (j -= 1)
-                    if j >= 0 and this.tokens.get(j).kind == tok.TokenKind.TK_LPAREN then (
-                        this.markListParen(j)
-                    )
-                )
-                for a in t.typeArgs do (
-                    this.walkType(a)
-                    # Check pack expansion `T...` right after arg
-                    def afterIdx = this.findFirstAfterOffset(a.span.end, tok.TokenKind.TK_ELLIPSIS, a.span.end + 4)
-                    if afterIdx >= 0 and this.tokens.get(afterIdx).start == a.span.end then (
-                        this.restEllipsis.set(afterIdx, true)
-                    )
+            if t.typeArgsOpenSpan != null then (
+                def openIdx = this.idxAt(t.typeArgsOpenSpan.start)
+                if openIdx >= 0 then (this.markListParen(openIdx))
+            )
+            for a in t.typeArgs do (
+                this.walkType(a)
+                def afterIdx = this.findFirstAfterOffset(a.span.end, tok.TokenKind.TK_ELLIPSIS, a.span.end + 4)
+                if afterIdx >= 0 and this.tokens.get(afterIdx).start == a.span.end then (
+                    this.restEllipsis.set(afterIdx, true)
                 )
             )
             return
@@ -570,20 +366,18 @@ def BabbleFormatter = class (
             this.walkType(t.inner)
             return
         )
-        if t is ast.UnionTypeAst then (
-            for m in t.members do (this.walkType(m))
-            return
-        )
-        if t is ast.IntersectionTypeAst then (
-            for m in t.members do (this.walkType(m))
-            return
-        )
+        if t is ast.UnionTypeAst then (for m in t.members do (this.walkType(m)); return)
+        if t is ast.IntersectionTypeAst then (for m in t.members do (this.walkType(m)); return)
         if t is ast.FnTypeAst then (
             this.walkTypeParams(t.typeParams)
-            # Find parameter list '(' after fn / typeParams / effects
+            this.walkEffectPrefix(t.effects)
             def searchFrom = if t.effects != null then (t.effects.span.end) else (t.span.start + 2)
             def openIdx = this.findFirstAfterOffset(searchFrom, tok.TokenKind.TK_LPAREN, t.span.end)
-            if openIdx >= 0 then (this.markListParen(openIdx))
+            if openIdx >= 0 then (
+                def fpSpans = list of tok.Span ()
+                for fp in t.params do (fpSpans.add(fp.span))
+                this.markListParenSpans(openIdx, freeze(fpSpans))
+            )
             for fp in t.params do (
                 this.walkType(fp.paramType)
                 if fp.restKind != ast.RestKind.NONE then (
@@ -609,36 +403,6 @@ def BabbleFormatter = class (
         null
     )
 
-    private def walkPattern = fn mut (p: ast.PatternAst): void -> (
-        if p is ast.OrPattern then (
-            for a in p.alternatives do (this.walkPattern(a))
-            return
-        )
-        if p is ast.BindingPattern then (
-            if p.bindingType != null then (this.walkType(p.bindingType))
-            if p.args != null then (this.walkPatternArgs(p.args))
-            return
-        )
-        if p is ast.TypeOrDestructurePattern then (
-            this.walkType(p.targetType)
-            if p.args != null then (this.walkPatternArgs(p.args))
-            return
-        )
-        if p is ast.RelationalPattern then (
-            this.walkExpr(p.rhs)
-            return
-        )
-        if p is ast.MembershipPattern then (
-            this.walkExpr(p.container)
-            return
-        )
-        if p is ast.ValuePattern then (
-            this.walkExpr(p.expr)
-            return
-        )
-        null
-    )
-
     private def walkPatternArgs = fn mut (pa: ast.PatternArgsAst): void -> (
         def openIdx = this.idxAt(pa.span.start)
         if openIdx >= 0 then (
@@ -650,6 +414,24 @@ def BabbleFormatter = class (
             def ri = this.idxAt(pa.rest.span.start)
             if ri >= 0 then (this.spreadEllipsis.set(ri, true))
         )
+        null
+    )
+
+    private def walkPattern = fn mut (p: ast.PatternAst): void -> (
+        if p is ast.OrPattern then (for a in p.alternatives do (this.walkPattern(a)); return)
+        if p is ast.BindingPattern then (
+            if p.bindingType != null then (this.walkType(p.bindingType))
+            if p.args != null then (this.walkPatternArgs(p.args))
+            return
+        )
+        if p is ast.TypeOrDestructurePattern then (
+            this.walkType(p.targetType)
+            if p.args != null then (this.walkPatternArgs(p.args))
+            return
+        )
+        if p is ast.RelationalPattern then (this.walkExpr(p.rhs); return)
+        if p is ast.MembershipPattern then (this.walkExpr(p.container); return)
+        if p is ast.ValuePattern then (this.walkExpr(p.expr); return)
         null
     )
 
@@ -676,11 +458,20 @@ def BabbleFormatter = class (
         null
     )
 
-    private def walkExpr = fn mut (e: ast.Expr): void -> (
-        if e is ast.BlockExpr then (
-            this.markBlock(e, -1, false)
-            return
+    private def markWhereClause = fn mut (afterOffset: int, beforeOffset: int): void -> (
+        def wIdx = this.findFirstAfterOffset(afterOffset, tok.TokenKind.TK_WHERE, beforeOffset)
+        if wIdx >= 0 then (
+            var j = wIdx + 1
+            while j < this.count and (this.tokens.get(j).kind == tok.TokenKind.TK_NL or this.tokens.get(j).kind == tok.TokenKind.TK_COMMENT) do (j += 1)
+            if j < this.count and this.tokens.get(j).kind == tok.TokenKind.TK_LPAREN then (
+                this.markListParen(j)
+            )
         )
+        null
+    )
+
+    private def walkExpr = fn mut (e: ast.Expr): void -> (
+        if e is ast.BlockExpr then (this.markBlock(e, -1, false); return)
         if e is ast.DefExpr then (
             this.walkTypeParams(e.typeParams)
             if e.typeAnn != null then (this.walkType(e.typeAnn))
@@ -692,14 +483,17 @@ def BabbleFormatter = class (
             this.walkExpr(e.value)
             return
         )
-        if e is ast.TypeAliasExpr then (
-            this.walkType(e.aliased)
-            return
-        )
+        if e is ast.TypeAliasExpr then (this.walkType(e.aliased); return)
         if e is ast.InitExpr then (
+            this.walkEffectPrefix(e.effects)
             if e.params != null then (
-                def openIdx = this.findFirstAfterOffset(e.span.start, tok.TokenKind.TK_LPAREN, e.body.span.start)
-                if openIdx >= 0 then (this.markListParen(openIdx))
+                def pStart = if e.effects != null then (e.effects.span.end) else (e.span.start)
+                def openIdx = this.findFirstAfterOffset(pStart, tok.TokenKind.TK_LPAREN, e.body.span.start)
+                if openIdx >= 0 then (
+                    def pSpans = list of tok.Span ()
+                    for p in e.params do (pSpans.add(p.span))
+                    this.markListParenSpans(openIdx, freeze(pSpans))
+                )
                 for p in e.params do (
                     if p.paramType != null then (this.walkType(p.paramType))
                     if p.defaultValue != null then (this.walkExpr(p.defaultValue))
@@ -709,49 +503,31 @@ def BabbleFormatter = class (
             return
         )
         if e is ast.AxiomExpr then (
-            # Mark axiom header params/types and any block '(' anchored to axiom
+            this.walkTypeParams(e.typeParams)
             def aIdx = this.idxAt(e.span.start)
-            def endIdx = this.findFirstAfterOffset(e.span.end, tok.TokenKind.TK_EOF, -1)
-            # Scan tokens inside axiom span for '(' blocks and `...` rest ellipses
-            var lo = aIdx
-            if lo < 0 then (return)
-            var i = lo
+            for sl in e.axiomLists do (
+                def oi = this.idxAt(sl.openSpan.start)
+                def ci = this.idxAt(sl.closeSpan.start)
+                if oi >= 0 and ci > oi then (
+                    if sl.kind == 0 then (
+                        if aIdx >= 0 then (this.anchors.set(oi, aIdx))
+                        this.markJoinNlsBefore(oi)
+                        this.markSeparatorsForSpans(oi + 1, ci - 1, sl.itemSpans)
+                    ) else (
+                        this.markListParen(oi)
+                    )
+                )
+            )
+            # Mark rest ellipses inside axiom fn parameter lists and static keyword joins
+            var i = if aIdx >= 0 then (aIdx) else (0)
             while i < this.count and this.tokens.get(i).start < e.span.end do (
                 def ti = this.tokens.get(i)
-                if ti.kind == tok.TokenKind.TK_LPAREN then (
-                    def ci = this.matchParen.get(i)
-                    # Determine whether this '(' is an axiom member block or a parameter/type list
-                    var prev = i - 1
-                    while prev >= lo and (this.tokens.get(prev).kind == tok.TokenKind.TK_NL or this.tokens.get(prev).kind == tok.TokenKind.TK_COMMENT) do (prev -= 1)
-                    def prevK = if prev >= lo then (this.tokens.get(prev).kind) else (tok.TokenKind.TK_EOF)
-                    def prevTxt = if prev >= lo then (this.tokens.get(prev).text) else ("")
-                    def isMemberBlock = prevK == tok.TokenKind.TK_CLASS or prevK == tok.TokenKind.TK_INTERFACE or prevK == tok.TokenKind.TK_RECORD or prevTxt == "notnull" or prevTxt == "immutable" or prevTxt == "send" or prevTxt == "sync" or prevTxt == "unordered" or prevTxt == "threadsafe"
-                    if isMemberBlock then (
-                        this.anchors.set(i, aIdx)
-                        this.markJoinNlsBefore(i)
-                        if ci > i then (this.markSeparatorsBetween(i + 1, ci - 1, true))
-                    ) else (
-                        if prevK == tok.TokenKind.TK_OVERLOAD then (this.anchors.set(i, prev))
-                        if tok.isCoreScalarKeyword(prevK) and i + 1 < this.count then (
-                            def nk = this.tokens.get(i + 1).kind
-                            if nk == tok.TokenKind.TK_LT or nk == tok.TokenKind.TK_LTE or nk == tok.TokenKind.TK_GT or nk == tok.TokenKind.TK_GTE or nk == tok.TokenKind.TK_EQ or nk == tok.TokenKind.TK_NEQ or nk == tok.TokenKind.TK_INT or nk == tok.TokenKind.TK_LONG or nk == tok.TokenKind.TK_CHAR or nk == tok.TokenKind.TK_MINUS then (
-                                this.callParen.set(i, true)
-                                var j = i + 1
-                                while j < ci and j < this.count do (
-                                    if this.tokens.get(j).kind == tok.TokenKind.TK_MINUS then (
-                                        this.unaryMinus.set(j, true)
-                                    )
-                                    j += 1
-                                )
-                            )
-                        )
-                        this.markListParen(i)
-                    )
+                if ti.kind == tok.TokenKind.TK_STATIC then (
+                    this.markJoinNlsBefore(i)
                 ) else if ti.kind == tok.TokenKind.TK_ELLIPSIS or ti.kind == tok.TokenKind.TK_Q_ELLIPSIS then (
-                    # In axioms, `T...` / `T?...` is restEllipsis when NOT preceded by `=`/`fn`/`(`/`,` AND NOT followed by `(`
                     var prev = i - 1
-                    while prev >= lo and (this.tokens.get(prev).kind == tok.TokenKind.TK_NL or this.tokens.get(prev).kind == tok.TokenKind.TK_COMMENT) do (prev -= 1)
-                    def prevK = if prev >= lo then (this.tokens.get(prev).kind) else (tok.TokenKind.TK_EOF)
+                    while prev >= aIdx and (this.tokens.get(prev).kind == tok.TokenKind.TK_NL or this.tokens.get(prev).kind == tok.TokenKind.TK_COMMENT) do (prev -= 1)
+                    def prevK = if prev >= aIdx then (this.tokens.get(prev).kind) else (tok.TokenKind.TK_EOF)
                     var nxt = i + 1
                     while nxt < this.count and (this.tokens.get(nxt).kind == tok.TokenKind.TK_NL or this.tokens.get(nxt).kind == tok.TokenKind.TK_COMMENT) do (nxt += 1)
                     def nxtK = if nxt < this.count then (this.tokens.get(nxt).kind) else (tok.TokenKind.TK_EOF)
@@ -761,16 +537,21 @@ def BabbleFormatter = class (
                 )
                 i += 1
             )
+            for ty in e.axiomTypes do (this.walkType(ty))
             return
         )
         if e is ast.FnExpr then (
             this.walkTypeParams(e.typeParams)
-            # Mark parameter list '(' before '->'
+            this.walkEffectPrefix(e.effects)
             def arrowIdx = this.findFirstAfterOffset(e.span.start, tok.TokenKind.TK_ARROW, e.body.span.start)
             def pSearchEnd = if arrowIdx >= 0 then (this.tokens.get(arrowIdx).start) else (e.body.span.start)
             def paramStart = if e.effects != null then (e.effects.span.end) else (e.span.start + 2)
             def openIdx = this.findFirstAfterOffset(paramStart, tok.TokenKind.TK_LPAREN, pSearchEnd)
-            if openIdx >= 0 then (this.markListParen(openIdx))
+            if openIdx >= 0 then (
+                def pSpans = list of tok.Span ()
+                for p in e.params do (pSpans.add(p.span))
+                this.markListParenSpans(openIdx, freeze(pSpans))
+            )
             for p in e.params do (
                 if p.paramType != null then (this.walkType(p.paramType))
                 if p.restKind != ast.RestKind.NONE then (
@@ -790,7 +571,9 @@ def BabbleFormatter = class (
             def openIdx = this.findFirstAfterOffset(e.span.start + 8, tok.TokenKind.TK_LPAREN, e.span.end)
             if openIdx >= 0 then (
                 if aIdx >= 0 then (this.anchors.set(openIdx, aIdx))
-                this.markListParen(openIdx)
+                def altSpans = list of tok.Span ()
+                for alt in e.alts do (altSpans.add(alt.span))
+                this.markListParenSpans(openIdx, freeze(altSpans))
             )
             for alt in e.alts do (this.walkExpr(alt))
             return
@@ -798,14 +581,22 @@ def BabbleFormatter = class (
         if e is ast.ClassExpr then (
             def paramOpen = this.findFirstAfterOffset(e.span.start, tok.TokenKind.TK_LPAREN, e.body.span.start)
             if paramOpen >= 0 and this.tokens.get(paramOpen).start < e.body.span.start then (
-                this.markListParen(paramOpen)
+                def pSpans = list of tok.Span ()
+                for p in e.params do (pSpans.add(p.span))
+                this.markListParenSpans(paramOpen, freeze(pSpans))
             )
             for p in e.params do (
                 if p.paramType != null then (this.walkType(p.paramType))
                 if p.defaultValue != null then (this.walkExpr(p.defaultValue))
             )
-            for impl in e.implementsList do (this.walkType(impl))
-            # Check empty class/record body omission (D2) — only if body actually has a '(' token!
+            if not e.implementsList.isEmpty() then (
+                def firstImpl = this.idxAt(e.implementsList.get(0).span.start)
+                if firstImpl >= 0 then (this.markJoinNlsBefore(firstImpl))
+                for impl in e.implementsList do (this.walkType(impl))
+            )
+            if not e.whereConstraints.isEmpty() then (
+                this.markWhereClause(e.span.start, e.body.span.start)
+            )
             def bOpen = this.idxAt(e.body.span.start)
             def hasBodyParen = bOpen >= 0 and this.tokens.get(bOpen).kind == tok.TokenKind.TK_LPAREN
             def bClose = if hasBodyParen then (this.matchParen.get(bOpen)) else (-1)
@@ -815,32 +606,37 @@ def BabbleFormatter = class (
             ) else if hasBodyParen then (
                 this.markBlock(e.body, e.span.start, true)
             )
-            if e.staticBody != null then (
-                def stOpen = this.idxAt(e.staticBody.span.start)
-                if stOpen >= 0 then (
-                    # Join newline before `static` keyword
-                    var j = stOpen - 1
-                    while j >= 0 and this.tokens.get(j).kind != tok.TokenKind.TK_STATIC do (j -= 1)
-                    if j >= 0 then (this.markJoinNlsBefore(j))
-                )
-                this.markBlock(e.staticBody, e.span.start, true)
-            )
+            this.markStaticBlock(e.staticBody, e.span.start)
             return
         )
         if e is ast.InterfaceExpr then (
-            for ext in e.extendsList do (this.walkType(ext))
+            if not e.extendsList.isEmpty() then (
+                def firstExt = this.idxAt(e.extendsList.get(0).span.start)
+                if firstExt >= 0 then (this.markJoinNlsBefore(firstExt))
+                for ext in e.extendsList do (this.walkType(ext))
+            )
+            if not e.whereConstraints.isEmpty() then (
+                this.markWhereClause(e.span.start, e.body.span.start)
+            )
             this.markBlock(e.body, e.span.start, true)
+            this.markStaticBlock(e.staticBody, e.span.start)
             return
         )
         if e is ast.EnumExpr then (
+            if e.valueType != null then (this.walkType(e.valueType))
+            if not e.implementsList.isEmpty() then (
+                def firstImpl = this.idxAt(e.implementsList.get(0).span.start)
+                if firstImpl >= 0 then (this.markJoinNlsBefore(firstImpl))
+                for impl in e.implementsList do (this.walkType(impl))
+            )
             this.markBlock(e.body, e.span.start, true)
+            this.markStaticBlock(e.staticBody, e.span.start)
             return
         )
         if e is ast.IfExpr then (
             this.walkExpr(e.test)
             this.markBlock(e.thenBlock, e.span.start, true)
             if e.elseBranch != null then (
-                # Join newline before `else` keyword
                 def ebIdx = this.idxAt(e.elseBranch.span.start)
                 if ebIdx > 0 then (
                     var j = ebIdx - 1
@@ -850,6 +646,7 @@ def BabbleFormatter = class (
                 if e.elseBranch is ast.BlockExpr then (
                     this.markBlock(e.elseBranch, e.span.start, true)
                 ) else (
+                    if ebIdx >= 0 then (this.markJoinNlsBefore(ebIdx))
                     this.walkExpr(e.elseBranch)
                 )
             )
@@ -867,29 +664,18 @@ def BabbleFormatter = class (
             )
             return
         )
-        if e is ast.WhileExpr then (
-            this.walkExpr(e.test)
-            this.markBlock(e.body, e.span.start, true)
-            return
-        )
+        if e is ast.WhileExpr then (this.walkExpr(e.test); this.markBlock(e.body, e.span.start, true); return)
         if e is ast.ForExpr then (
+            if e.varType != null then (this.walkType(e.varType))
             this.walkExpr(e.iterable)
             this.markBlock(e.body, e.span.start, true)
             return
         )
-        if e is ast.ForeverExpr then (
-            this.markBlock(e.body, e.span.start, true)
-            return
-        )
-        if e is ast.LiterallyExpr then (
-            this.markBlock(e.body, e.span.start, true)
-            return
-        )
+        if e is ast.ForeverExpr then (this.markBlock(e.body, e.span.start, true); return)
+        if e is ast.LiterallyExpr then (this.markBlock(e.body, e.span.start, true); return)
         if e is ast.ParallelExpr then (
             this.markBlock(e.parallelBlock, e.span.start, true)
-            if e.joinBlock != null then (
-                this.markBlock(e.joinBlock, e.span.start, true)
-            )
+            if e.joinBlock != null then (this.markBlock(e.joinBlock, e.span.start, true))
             return
         )
         if e is ast.TryExpr then (
@@ -912,7 +698,6 @@ def BabbleFormatter = class (
             return
         )
         if e is ast.CallExpr then (
-            # Protect `class (...) () (...)` call from omitting empty class body
             this.walkExpr(e.callee)
             if e.callee is ast.ClassExpr and e.callee.staticBody == null and e.callee.body.exprs.isEmpty() then (
                 def bOpen = this.idxAt(e.callee.body.span.start)
@@ -928,7 +713,9 @@ def BabbleFormatter = class (
                 if not (e.callee is ast.TypeApplyExpr) then (
                     this.callParen.set(openIdx, true)
                 )
-                this.markListParen(openIdx)
+                def argSpans = list of tok.Span ()
+                for arg in e.args do (argSpans.add(arg.span))
+                this.markListParenSpans(openIdx, freeze(argSpans))
             )
             for arg in e.args do (
                 if arg.spread then (
@@ -952,93 +739,34 @@ def BabbleFormatter = class (
         )
         if e is ast.TypeApplyExpr then (
             this.walkExpr(e.target)
-            if not e.typeArgs.isEmpty() then (
-                def firstArgIdx = this.idxAt(e.typeArgs.get(0).span.start)
-                if firstArgIdx > 0 then (
-                    var j = firstArgIdx - 1
-                    while j >= 0 and (this.tokens.get(j).kind == tok.TokenKind.TK_NL or this.tokens.get(j).kind == tok.TokenKind.TK_COMMENT) do (j -= 1)
-                    if j >= 0 and this.tokens.get(j).kind == tok.TokenKind.TK_LPAREN then (
-                        this.markListParen(j)
-                    )
-                )
-                for a in e.typeArgs do (this.walkType(a))
+            if e.typeArgsOpenSpan != null then (
+                def openIdx = this.idxAt(e.typeArgsOpenSpan.start)
+                if openIdx >= 0 then (this.markListParen(openIdx))
             )
+            for a in e.typeArgs do (this.walkType(a))
             return
         )
-        if e is ast.MemberExpr then (
-            this.walkExpr(e.target)
-            return
-        )
-        if e is ast.NonNullExpr then (
-            this.walkExpr(e.target)
-            return
-        )
+        if e is ast.MemberExpr then (this.walkExpr(e.target); return)
+        if e is ast.NonNullExpr then (this.walkExpr(e.target); return)
         if e is ast.NegateExpr then (
             def mi = this.idxAt(e.span.start)
             if mi >= 0 then (this.unaryMinus.set(mi, true))
             this.walkExpr(e.operand)
             return
         )
-        if e is ast.BitNotExpr then (
-            this.walkExpr(e.operand)
-            return
-        )
-        if e is ast.AsExpr then (
-            this.walkExpr(e.expr)
-            this.walkType(e.targetType)
-            return
-        )
-        if e is ast.RangeExpr then (
-            this.walkExpr(e.lo)
-            this.walkExpr(e.hi)
-            return
-        )
-        if e is ast.NullCoalesceExpr then (
-            this.walkExpr(e.left)
-            this.walkExpr(e.right)
-            return
-        )
-        if e is ast.BinaryExpr then (
-            this.walkExpr(e.left)
-            this.walkExpr(e.right)
-            return
-        )
-        if e is ast.IsExpr then (
-            this.walkExpr(e.expr)
-            this.walkType(e.targetType)
-            return
-        )
-        if e is ast.InExpr then (
-            this.walkExpr(e.left)
-            this.walkExpr(e.right)
-            return
-        )
-        if e is ast.NotExpr then (
-            this.walkExpr(e.operand)
-            return
-        )
-        if e is ast.BoolOpExpr then (
-            this.walkExpr(e.left)
-            this.walkExpr(e.right)
-            return
-        )
-        if e is ast.AssignExpr then (
-            this.walkExpr(e.lhs)
-            this.walkExpr(e.value)
-            return
-        )
-        if e is ast.ReturnExpr and e.value != null then (
-            this.walkExpr(e.value)
-            return
-        )
-        if e is ast.BreakExpr and e.value != null then (
-            this.walkExpr(e.value)
-            return
-        )
-        if e is ast.ThrowExpr then (
-            this.walkExpr(e.value)
-            return
-        )
+        if e is ast.BitNotExpr then (this.walkExpr(e.operand); return)
+        if e is ast.AsExpr then (this.walkExpr(e.expr); this.walkType(e.targetType); return)
+        if e is ast.RangeExpr then (this.walkExpr(e.lo); this.walkExpr(e.hi); return)
+        if e is ast.NullCoalesceExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.BinaryExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.IsExpr then (this.walkExpr(e.expr); this.walkType(e.targetType); return)
+        if e is ast.InExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.NotExpr then (this.walkExpr(e.operand); return)
+        if e is ast.BoolOpExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.AssignExpr then (this.walkExpr(e.lhs); this.walkExpr(e.value); return)
+        if e is ast.ReturnExpr and e.value != null then (this.walkExpr(e.value); return)
+        if e is ast.BreakExpr and e.value != null then (this.walkExpr(e.value); return)
+        if e is ast.ThrowExpr then (this.walkExpr(e.value); return)
         null
     )
 
@@ -1066,7 +794,7 @@ def BabbleFormatter = class (
         for ti in line.indices do (
             this.lineIdxOf.set(ti, lineIdx)
         )
-        if line.blank() then (return)
+        if line.items.isEmpty() then (return)
         var next = 0
         while next < line.items.size() and line.items.get(next).kind == tok.TokenKind.TK_RPAREN do (
             if not this.openIndentStack.isEmpty() then (
@@ -1096,8 +824,59 @@ def BabbleFormatter = class (
         null
     )
 
-    private def needSpace = fn (before: FTok, beforeIdx: int, cur: FTok, curIdx: int): bool -> (
-        if isCommentTok(before) or isCommentTok(cur) then (return true)
+    private def emitDisabledSpan = fn mut shared (span: dir.DisabledSpan, startTokIdx: int, bodyStartChar: int): int -> (
+        def endTokIdx = span.closeTokenIdx
+        var bodyEndChar = this.source.length()
+        if not span.closedByEof then (
+            bodyEndChar = this.tokens.get(endTokIdx).start
+            while bodyEndChar > bodyStartChar and
+                this.source.charAt(bodyEndChar - 1) != '\n' and
+                this.source.charAt(bodyEndChar - 1) != '\r' do (
+                bodyEndChar -= 1
+            )
+        )
+        var chunkStartChar = bodyStartChar
+        var tokIdx = startTokIdx
+        def lineTokens = list of ft.FTok ()
+        def lineIndices = list of int ()
+        while tokIdx < endTokIdx and tokIdx < this.count do (
+            def t = this.tokens.get(tokIdx)
+            if t.kind == tok.TokenKind.TK_EOF then (break)
+            if t.kind == tok.TokenKind.TK_NL then (
+                def raw = ft.normalizeNewlines(this.source.substring(chunkStartChar, t.start))
+                def disabledLine: mut shared Line = Line(false, raw)
+                var k = 0
+                while k < lineTokens.size() do (
+                    disabledLine.items.add(lineTokens.get(k))
+                    disabledLine.indices.add(lineIndices.get(k))
+                    k += 1
+                )
+                this.pushFinishedLine(disabledLine)
+                lineTokens.clear()
+                lineIndices.clear()
+                chunkStartChar = t.end
+            ) else if not this.omitted.get(tokIdx) then (
+                lineTokens.add(t)
+                lineIndices.add(tokIdx)
+            )
+            tokIdx += 1
+        )
+        if chunkStartChar < bodyEndChar then (
+            def raw = ft.normalizeNewlines(this.source.substring(chunkStartChar, bodyEndChar))
+            def disabledLine: mut shared Line = Line(false, raw)
+            var k = 0
+            while k < lineTokens.size() do (
+                disabledLine.items.add(lineTokens.get(k))
+                disabledLine.indices.add(lineIndices.get(k))
+                k += 1
+            )
+            this.pushFinishedLine(disabledLine)
+        )
+        endTokIdx
+    )
+
+    private def needSpace = fn (before: ft.FTok, beforeIdx: int, cur: ft.FTok, curIdx: int): bool -> (
+        if ft.isCommentTok(before) or ft.isCommentTok(cur) then (return true)
         def bk = before.kind
         def ck = cur.kind
         if bk == tok.TokenKind.TK_LPAREN or
@@ -1122,7 +901,7 @@ def BabbleFormatter = class (
 
     private def renderCode = fn (line: Line): string -> (
         def sb = text.StringBuilder()
-        sb.append(repeatSpaces(line.indent * INDENT))
+        sb.append(ft.repeatSpaces(line.indent * ft.INDENT))
         def n = if line.trailingComment() != null then (line.items.size() - 1) else (line.items.size())
         var i = 0
         while i < n do (
@@ -1133,12 +912,12 @@ def BabbleFormatter = class (
             )
             if t.kind == tok.TokenKind.TK_COMMENT then (
                 if t.isBlockComment then (
-                    sb.append(formatMultilineComment(this.source, t, line.indent * INDENT, i == 0))
+                    sb.append(ft.formatMultilineComment(this.source, t, line.indent * ft.INDENT, i == 0))
                 ) else (
-                    sb.append(stripTrailingHoriz(t.text))
+                    sb.append(ft.stripTrailingHoriz(t.text))
                 )
             ) else if t.kind == tok.TokenKind.TK_MULTILINE_STRING or t.kind == tok.TokenKind.TK_RAW_MULTILINE_STRING then (
-                sb.append(formatMultilineString(t, (line.indent + 1) * INDENT))
+                sb.append(ft.formatMultilineString(t, (line.indent + 1) * ft.INDENT))
             ) else (
                 sb.append(t.text)
             )
@@ -1150,14 +929,14 @@ def BabbleFormatter = class (
     private def keepsBlank = fn (kept: list of (mut shared Line), idx: int): bool -> (
         if kept.isEmpty() then (return false)
         def prev = kept.get(kept.size() - 1)
-        if prev.blank() or prev.items.get(prev.items.size() - 1).kind == tok.TokenKind.TK_LPAREN then (
+        if prev.blank() or (not prev.items.isEmpty() and prev.items.get(prev.items.size() - 1).kind == tok.TokenKind.TK_LPAREN) then (
             return false
         )
         var i = idx + 1
         while i < this.lines.size() do (
             def nxt = this.lines.get(i)
             if not nxt.blank() then (
-                return nxt.items.get(0).kind != tok.TokenKind.TK_RPAREN
+                return nxt.items.isEmpty() or nxt.items.get(0).kind != tok.TokenKind.TK_RPAREN
             )
             i += 1
         )
@@ -1168,16 +947,35 @@ def BabbleFormatter = class (
         this.initMaps()
         if file != null then (
             this.markSeparatorsForExprList(0, this.count - 1, file.exprs)
-            for e in file.exprs do (
-                this.walkExpr(e)
-            )
+            for e in file.exprs do (this.walkExpr(e))
         ) else (
             this.markNlsInRange(0, this.count - 1, NL_SEPARATES)
         )
+        def spanByOpen = map of (int, dir.DisabledSpan) ()
+        for sp in this.disabledSpans do (
+            spanByOpen.put(sp.openTokenIdx, sp)
+        )
+
         var current: mut shared Line = Line(false)
         var i = 0
         while i < this.count do (
             def t = this.tokens.get(i)
+            def startingSpan = spanByOpen.get(i)
+            if startingSpan != null then (
+                current.items.add(t)
+                current.indices.add(i)
+                def afterOpen = i + 1
+                if afterOpen < this.count and this.tokens.get(afterOpen).kind == tok.TokenKind.TK_NL then (
+                    def finished: mut shared Line = current
+                    current = Line(false)
+                    this.pushFinishedLine(finished)
+                    def bodyStartChar = this.tokens.get(afterOpen).end
+                    i = this.emitDisabledSpan(startingSpan, afterOpen + 1, bodyStartChar)
+                    continue
+                )
+                i += 1
+                continue
+            )
             if t.kind == tok.TokenKind.TK_EOF then (
                 i += 1
                 continue
@@ -1207,8 +1005,10 @@ def BabbleFormatter = class (
         )
         def lastLine: mut shared Line = current
         this.pushFinishedLine(lastLine)
-        # Strip single-line trailing commas
+
+        # Strip single-line trailing commas outside verbatim spans
         for ln in this.lines do (
+            if ln.verbatim() then (continue)
             var k = ln.items.size() - 1
             while k >= 0 do (
                 def idx = ln.indices.get(k)
@@ -1221,24 +1021,33 @@ def BabbleFormatter = class (
                 k -= 1
             )
         )
+
         # Filter blank lines
         def kept = list of (mut shared Line) ()
         var li = 0
         while li < this.lines.size() do (
             def ln = this.lines.get(li)
-            if not ln.blank() or this.keepsBlank(kept, li) then (
+            if ln.verbatim() or not ln.blank() or this.keepsBlank(kept, li) then (
                 kept.add(ln)
             )
             li += 1
         )
+
         # Render with consecutive trailing-comment alignment
         def out = text.StringBuilder()
         var ri = 0
         while ri < kept.size() do (
+            def firstLn = kept.get(ri)
+            if firstLn.verbatim() then (
+                out.append(firstLn.rawText!)
+                out.appendChar('\n')
+                ri += 1
+                continue
+            )
             var end = ri
             var maxW = 0
             def codes = list of string ()
-            while end < kept.size() and not kept.get(end).blank() and kept.get(end).trailingComment() != null do (
+            while end < kept.size() and not kept.get(end).verbatim() and not kept.get(end).blank() and kept.get(end).trailingComment() != null do (
                 def cStr = this.renderCode(kept.get(end))
                 if cStr.indexOf("\n") >= 0 then (break)
                 codes.add(cStr)
@@ -1251,11 +1060,11 @@ def BabbleFormatter = class (
                     out.append(this.renderCode(ln))
                     def tc = ln.trailingComment()
                     if tc != null then (
-                        out.append(repeatSpaces(BEFORE_COMMENT))
-                        out.append(stripTrailingHoriz(tc.text))
+                        out.append(ft.repeatSpaces(ft.BEFORE_COMMENT))
+                        out.append(ft.stripTrailingHoriz(tc.text))
                     )
                 )
-                out.append("\n")
+                out.appendChar('\n')
                 ri += 1
             ) else (
                 var ci2 = 0
@@ -1263,9 +1072,9 @@ def BabbleFormatter = class (
                     def cStr = codes.get(ci2)
                     def tc = kept.get(ri).trailingComment()!
                     out.append(cStr)
-                    out.append(repeatSpaces(maxW - cStr.length() + BEFORE_COMMENT))
-                    out.append(stripTrailingHoriz(tc.text))
-                    out.append("\n")
+                    out.append(ft.repeatSpaces(maxW - cStr.length() + ft.BEFORE_COMMENT))
+                    out.append(ft.stripTrailingHoriz(tc.text))
+                    out.appendChar('\n')
                     ri += 1
                     ci2 += 1
                 )
@@ -1275,29 +1084,66 @@ def BabbleFormatter = class (
     )
 )
 
-# Formats Babble source. Returns null if the source has syntax/lexical errors.
-export def formatSource = fn io (source: string): string? -> (
+# Formats Babble source with full BIP084 directives and BIP084-D7 self-verification,
+# returning structured error location on failure.
+export def formatSourceDetailed = fn io (source: string, sourceName: string = "<input>"): ft.FormatResult -> (
     def lexRes = lexMod.lexResilient(source)
     if not lexRes.errors.isEmpty() then (
-        return null
+        def firstErr = lexRes.errors.get(0)
+        return ft.errResult(firstErr.formattedMessage(), firstErr.line, firstErr.col + 1)
     )
-    def hasCode = lexMod.hasNonTrivialTokens(source)
+    def merged = ft.mergeTokensAndComments(lexRes.tokens, lexRes.comments)
+    def hasCode = ft.hasCodeTokens(merged)
     var file: ast.FileAst? = null
     if hasCode then (
         def parsed = parser.parseFile(source)
         if parsed.error != null then (
-            return null
+            def pe = parsed.error
+            return ft.errResult(pe.message, pe.line, pe.col)
         )
         file = parsed.file
     )
-    def merged = mergeTokensAndComments(lexRes.tokens, lexRes.comments)
-    def formatted = BabbleFormatter(source, merged).format(file)
-    # Safety check: formatted output must re-parse cleanly when input had code
-    if hasCode then (
-        def reparsed = parser.parseFile(formatted)
-        if reparsed.error != null then (
-            return null
+
+    if not dir.hasAnyDirectiveComment(merged) then (
+        def result = BabbleFormatter(source, merged, list()).format(file)
+        if not chk.verify(merged, file, dir.EMPTY_PLAN, result) then (
+            return ft.bugResult(sourceName)
         )
+        return ft.okResult(result)
     )
-    formatted
+
+    def sourcePlan = dir.plan(merged, file)
+    if sourcePlan.error != null then (
+        def de = sourcePlan.error
+        return ft.errResult(de.message, de.line, de.col)
+    )
+
+    def pass1 = BabbleFormatter(source, merged, sourcePlan.disabledSpans).format(file)
+    var result = pass1
+    if file != null and sourcePlan.hasKeepSorted() then (
+        def sorted = ks.sort(pass1)
+        def sLex = lexMod.lexResilient(sorted)
+        if not sLex.errors.isEmpty() then (
+            return ft.bugResult(sourceName)
+        )
+        def sMerged = ft.mergeTokensAndComments(sLex.tokens, sLex.comments)
+        def sParsed = parser.parseFile(sorted)
+        if sParsed.error != null or sParsed.file == null then (
+            return ft.bugResult(sourceName)
+        )
+        def sPlan = dir.plan(sMerged, sParsed.file)
+        if sPlan.error != null then (
+            return ft.bugResult(sourceName)
+        )
+        result = BabbleFormatter(sorted, sMerged, sPlan.disabledSpans).format(sParsed.file)
+    )
+    if not chk.verify(merged, file, sourcePlan, result) then (
+        return ft.bugResult(sourceName)
+    )
+    ft.okResult(result)
+)
+
+# Formats Babble source, returning null on any lexical, syntax, directive, or self-check error.
+export def formatSource = fn io (source: string): string? -> (
+    formatSourceDetailed(source, "<input>").formatted
 )

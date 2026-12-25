@@ -33,6 +33,10 @@
             <artifactId>babble-backend-wasm</artifactId>
         </dependency>
         <dependency>
+            <groupId>org.babblelang</groupId>
+            <artifactId>babble-syntax</artifactId>
+        </dependency>
+        <dependency>
             <groupId>com.fasterxml.jackson.jr</groupId>
             <artifactId>jackson-jr-objects</artifactId>
         </dependency>
@@ -45,12 +49,10 @@
 
     <build>
         <resources>
-            <!-- Package shared pure-Babble syntax and LSP sources so examples/babblebabble and
-                 classpath hosts can resolve babble/syntax/*.ba directly (BIP086-D3, BIP086-D4). -->
+            <!-- Package pure-Babble LSP sources so classpath hosts can resolve babblelsp/*.ba. -->
             <resource>
                 <directory>src/main/babble</directory>
                 <includes>
-                    <include>babble/syntax/**/*.ba</include>
                     <include>babblelsp/**/*.ba</include>
                 </includes>
             </resource>

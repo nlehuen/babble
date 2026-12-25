@@ -1,12 +1,10 @@
 package org.babblelang.parser;
 
-import java.util.Arrays;
-import java.util.List;
 import org.antlr.v4.runtime.Token;
 
 /**
- * Compile-time validation, JEP 378 dedenting, escape translation, and formatter layout helper for
- * Babble string and character literals ({@code BIP026-D1}–{@code D3}).
+ * Compile-time validation, JEP 378 dedenting, and escape translation for Babble string and
+ * character literals ({@code BIP026-D1}–{@code D3}).
  */
 public final class StringLiterals {
     private StringLiterals() {}
@@ -29,14 +27,6 @@ public final class StringLiterals {
             return "Lexical error at line " + line + ":" + charPositionInLine + ": " + message;
         }
     }
-
-    /** Parsed line structure of a valid multiline string literal for {@code Formatter}. */
-    public record MultilineLayout(
-            String openingDelimiter,
-            List<String> lines,
-            boolean[] blank,
-            int minIndent,
-            boolean extraIndentHasTabs) {}
 
     public static String decode(BabbleParser.StringContext ctx) {
         return decode(ctx.getStart());
@@ -217,39 +207,6 @@ public final class StringLiterals {
                 token.getLine(),
                 token.getCharPositionInLine(),
                 true);
-    }
-
-    /**
-     * Computes the indentation layout of a valid {@code MULTILINE_STRING} or {@code
-     * RAW_MULTILINE_STRING} token for {@code Formatter}.
-     */
-    public static MultilineLayout layout(Token token) {
-        boolean raw = token.getType() == BabbleLexer.RAW_MULTILINE_STRING;
-        String openingDelimiter = raw ? "r\"\"\"" : "\"\"\"";
-        String text = normalizeNewlines(token.getText());
-        int firstNl = text.indexOf('\n', openingDelimiter.length());
-        if (firstNl < 0 || !isHorizontalWhitespaceOnly(text, openingDelimiter.length(), firstNl)) {
-            throw new IllegalArgumentException("Invalid multiline string opening: " + text);
-        }
-        String body = text.substring(firstNl + 1, text.length() - 3);
-        String[] lines = body.split("\n", -1);
-        boolean[] blank = new boolean[lines.length];
-        int minIndent = computeMinIndent(lines, blank);
-        if (minIndent < 0) {
-            throw new IllegalArgumentException(
-                    "Mixed tabs and spaces in multiline string indentation");
-        }
-        boolean extraIndentHasTabs = false;
-        for (int i = 0; i < lines.length; i++) {
-            if (!isHorizontalWhitespaceOnly(lines[i], 0, lines[i].length())
-                    && lines[i].length() > minIndent
-                    && lines[i].charAt(minIndent) == '\t') {
-                extraIndentHasTabs = true;
-                break;
-            }
-        }
-        return new MultilineLayout(
-                openingDelimiter, Arrays.asList(lines), blank, minIndent, extraIndentHasTabs);
     }
 
     private static boolean endsWithOddBackslashes(String s) {

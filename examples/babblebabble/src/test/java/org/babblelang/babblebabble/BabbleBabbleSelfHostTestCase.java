@@ -203,7 +203,7 @@ public class BabbleBabbleSelfHostTestCase {
             engine.put(BabbleScriptEngine.MODULE_SOURCE, FileModuleSource.rooted(moduleRoot));
             engine.put(
                     BabbleScriptEngine.MODULE_PATH,
-                    java.util.List.of(BabbleBabblePaths.resolve("babble-lsp/src/main/babble")));
+                    java.util.List.of(BabbleBabblePaths.resolve("babble-syntax/src/main/babble")));
         }
         ScriptContext ctx = new SimpleScriptContext();
         ctx.setBindings(engine.createBindings(), ScriptContext.ENGINE_SCOPE);

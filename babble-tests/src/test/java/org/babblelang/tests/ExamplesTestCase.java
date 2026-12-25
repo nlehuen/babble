@@ -41,7 +41,7 @@ public class ExamplesTestCase {
         SharedRoot(Path root) throws IOException {
             engine.put(
                     BabbleScriptEngine.MODULE_PATH,
-                    List.of(RepoPaths.resolve("babble-lsp/src/main/babble")));
+                    List.of(RepoPaths.resolve("babble-syntax/src/main/babble")));
             this.source =
                     engine.getEffectiveModuleSource(
                             FileModuleSource.rooted(root), CompilationTarget.JVM);

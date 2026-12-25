@@ -1,0 +1,521 @@
+# Bottom-up lexicographical token-stream sorter for #@ keep-sorted:on regions (BIP084-D4).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def cols = import("std/collections")
+def tok = import("babble/syntax/token.ba")
+def lexMod = import("babble/syntax/lexer.ba")
+def parser = import("babble/syntax/parser.ba")
+def ft = import("babble/format/tokens.ba")
+def dir = import("babble/format/directives.ba")
+
+def Replacement = record (startChar: int, endChar: int, replacementText: string)
+
+def SlotItem = record (
+    originalIndex: int,
+    key: list of string,
+    leadingComments: string,
+    firstLineIndent: string,
+    startedOwnLine: bool,
+    coreText: string,
+    inlinePreSepComment: string,
+    trailingPrefix: string,
+    trailingComment: string?,
+    trailingIsLineComment: bool
+)
+
+def SlotSeparator = record (
+    sameLine: bool,
+    sameLineText: string,
+    newlineCount: int,
+    nextLineOriginalIndent: string
+)
+
+def GapSplit = record (
+    prefix: string,
+    leadingComments: string,
+    separator: SlotSeparator?
+)
+
+# Marks every trailing comma token immediately before ')' (ignoring NL and comments).
+export def collectTrailingCommas = fn (tokens: list of ft.FTok): shared set of int -> (
+    def trailing = set of int ()
+    var i = 0
+    while i < tokens.size() do (
+        if tokens.get(i).kind == tok.TokenKind.TK_RPAREN then (
+            var p = i - 1
+            while p >= 0 do (
+                def pk = tokens.get(p).kind
+                if pk == tok.TokenKind.TK_NL or pk == tok.TokenKind.TK_COMMENT then (
+                    p -= 1
+                ) else (
+                    if pk == tok.TokenKind.TK_COMMA then (
+                        trailing.add(p)
+                    )
+                    break
+                )
+            )
+        )
+        i += 1
+    )
+    freeze(trailing)
+)
+
+export def sortKey = fn (
+    startTok: int,
+    stopTok: int,
+    tokens: list of ft.FTok,
+    trailingCommas: set of int
+): shared list of string -> (
+    def key = list of string ()
+    var i = startTok
+    while i <= stopTok and i < tokens.size() do (
+        def t = tokens.get(i)
+        if t.kind != tok.TokenKind.TK_COMMENT and t.kind != tok.TokenKind.TK_NL and
+            t.kind != tok.TokenKind.TK_SEMICOLON and t.kind != tok.TokenKind.TK_EOF then (
+            if t.kind != tok.TokenKind.TK_COMMA or not trailingCommas.contains(i) then (
+                key.add(t.text)
+            )
+        )
+        i += 1
+    )
+    freeze(key)
+)
+
+export def compareKeys = fn (a: list of string, b: list of string): int -> (
+    def n = if a.size() < b.size() then (a.size()) else (b.size())
+    var i = 0
+    while i < n do (
+        def cmp = a.get(i).compareTo(b.get(i))
+        if cmp != 0 then (return cmp)
+        i += 1
+    )
+    if a.size() < b.size() then (-1) else if a.size() > b.size() then (1) else (0)
+)
+
+export def isSorted = fn (tokens: list of ft.FTok, plan: dir.DirectivePlan): bool -> (
+    if not plan.hasKeepSorted() then (return true)
+    def trailingCommas = collectTrailingCommas(tokens)
+    for slice in plan.slices do (
+        var prevKey: list? of string = null
+        var i = slice.fromItem
+        while i < slice.toItem do (
+            def key = sortKey(slice.listObj.itemStarts.get(i), slice.listObj.itemStops.get(i), tokens, trailingCommas)
+            if prevKey != null and compareKeys(prevKey, key) > 0 then (
+                return false
+            )
+            prevKey = key
+            i += 1
+        )
+    )
+    true
+)
+
+def isSameLineSeparator = fn (tokens: list of ft.FTok, semiIdx: int, nextBoundary: int): bool -> (
+    var i = semiIdx + 1
+    while i < nextBoundary and i < tokens.size() do (
+        if tokens.get(i).kind == tok.TokenKind.TK_NL then (return false)
+        i += 1
+    )
+    nextBoundary < tokens.size() and tokens.get(nextBoundary).line == tokens.get(semiIdx).line
+)
+
+def hasItemOnSameLine = fn (tokens: list of ft.FTok, tokIdx: int, nextBoundary: int): bool -> (
+    nextBoundary < tokens.size() and tokens.get(nextBoundary).line == tokens.get(tokIdx).line
+)
+
+def appendTrailing = fn (existing: string?, addition: string): string -> (
+    if existing == null then (addition) else (existing + " " + addition)
+)
+
+def splitHeaderGap = fn (
+    source: string,
+    tokens: list of ft.FTok,
+    regionStartTok: int,
+    regionStartChar: int,
+    firstItemStartTok: int
+): GapSplit -> (
+    var lastBlankEndChar = regionStartChar
+    var consecutiveNls = 0
+    var t = regionStartTok
+    while t < firstItemStartTok do (
+        def tk = tokens.get(t)
+        if tk.kind == tok.TokenKind.TK_NL then (
+            consecutiveNls += 1
+            if consecutiveNls >= 2 or t == regionStartTok then (
+                lastBlankEndChar = tk.end
+            )
+        ) else (
+            consecutiveNls = 0
+        )
+        t += 1
+    )
+    def firstItemStartChar = tokens.get(firstItemStartTok).start
+    def firstItemLineStart = ft.lineStartOffset(source, firstItemStartChar)
+    def header = if lastBlankEndChar > regionStartChar then (source.substring(regionStartChar, lastBlankEndChar)) else ("")
+    def leadingEndChar = if ft.isHorizontalWhitespace(source, firstItemLineStart, firstItemStartChar) then (firstItemLineStart) else (firstItemStartChar)
+    def leading = if leadingEndChar > lastBlankEndChar then (source.substring(lastBlankEndChar, leadingEndChar)) else ("")
+    GapSplit(header, leading, null)
+)
+
+def splitBetweenGap = fn (
+    source: string,
+    tokens: list of ft.FTok,
+    afterItemTok: int,
+    afterItemChar: int,
+    nextItemStartTok: int,
+    listKind: int
+): GapSplit -> (
+    def nextItemStartChar = tokens.get(nextItemStartTok).start
+    def nextItemLineStart = ft.lineStartOffset(source, nextItemStartChar)
+    def nextIndent = if ft.isHorizontalWhitespace(source, nextItemLineStart, nextItemStartChar) then (source.substring(nextItemLineStart, nextItemStartChar)) else ("")
+    var t = afterItemTok
+    var nlCount = 0
+    var sepEndChar = afterItemChar
+    while t < nextItemStartTok and tokens.get(t).kind == tok.TokenKind.TK_NL do (
+        nlCount += 1
+        sepEndChar = tokens.get(t).end
+        t += 1
+    )
+    if nlCount == 0 then (
+        var sepTokEndChar = afterItemChar
+        if listKind == dir.LIST_SEP and t < nextItemStartTok and tokens.get(t).kind == tok.TokenKind.TK_SEMICOLON then (
+            sepTokEndChar = tokens.get(t).end
+            t += 1
+        )
+        var wsEnd = sepTokEndChar
+        while wsEnd < nextItemStartChar and (source.charAt(wsEnd) == ' ' or source.charAt(wsEnd) == '\t') do (
+            wsEnd += 1
+        )
+        def sameLineSep = if listKind == dir.LIST_COMMA then (
+            source.substring(afterItemChar, wsEnd)
+        ) else if wsEnd > afterItemChar then (
+            source.substring(afterItemChar, wsEnd)
+        ) else if listKind == dir.LIST_SEP then (
+            "; "
+        ) else (
+            " "
+        )
+        def leading = if nextItemStartChar > wsEnd then (source.substring(wsEnd, nextItemStartChar)) else ("")
+        return GapSplit("", leading, SlotSeparator(true, sameLineSep, 0, nextIndent))
+    )
+    def leadingEndChar = if ft.isHorizontalWhitespace(source, nextItemLineStart, nextItemStartChar) then (nextItemLineStart) else (nextItemStartChar)
+    def leading = if leadingEndChar > sepEndChar then (source.substring(sepEndChar, leadingEndChar)) else ("")
+    GapSplit("", leading, SlotSeparator(false, "", nlCount, nextIndent))
+)
+
+def sortSlice = fn (
+    source: string,
+    tokens: list of ft.FTok,
+    trailingCommas: set of int,
+    slice: dir.KeepSortedSlice,
+    allSlices: list of dir.KeepSortedSlice
+): Replacement? -> (
+    def listObj = slice.listObj
+    def from = slice.fromItem
+    def to = slice.toItem
+    def count = to - from
+    if count < 2 then (return null)
+
+    def openTok = tokens.get(slice.openTokenIdx)
+    var regionStartTok = slice.openTokenIdx + 1
+    var regionStartChar = openTok.end
+    if regionStartTok < tokens.size() and tokens.get(regionStartTok).kind == tok.TokenKind.TK_NL then (
+        regionStartChar = tokens.get(regionStartTok).end
+        regionStartTok += 1
+    )
+
+    def regionEndTok = slice.closeTokenIdx
+    def regionEndChar = if slice.closedByEof then (
+        source.length()
+    ) else (
+        ft.lineStartOffset(source, tokens.get(slice.closeTokenIdx).start)
+    )
+
+    def isComma = listObj.kind == dir.LIST_COMMA
+    def commas = listObj.commaTokens
+    def sliceEndsWithComma = isComma and commas.get(to - 1) >= 0 and commas.get(to - 1) < slice.closeTokenIdx
+
+    def itemStopTok = array of int (count)
+    var i = 0
+    while i < count do (
+        def startTok = listObj.itemStarts.get(from + i)
+        var stopTok = listObj.itemStops.get(from + i)
+        for inner in allSlices do (
+            if inner.closedByEof or inner.openTokenIdx == slice.openTokenIdx then (continue)
+            if inner.openTokenIdx > startTok and inner.openTokenIdx < stopTok and
+                inner.closeTokenIdx > stopTok and inner.closeTokenIdx < slice.closeTokenIdx then (
+                if inner.closeTokenIdx > stopTok then (stopTok = inner.closeTokenIdx)
+            )
+        )
+        itemStopTok.set(i, stopTok)
+        i += 1
+    )
+
+    def inlinePreSep = array of string (count, fn (_: int): string -> (""))
+    def trailingPrefix = array of string? (count)
+    def trailingText = array of string? (count)
+    def trailingLineComment = array of bool (count)
+    def afterItemTok = array of int (count)
+    def afterItemChar = array of int (count)
+
+    i = 0
+    while i < count do (
+        def stopTok = itemStopTok.get(i)
+        def commaIdx = if isComma and commas.get(from + i) >= 0 and commas.get(from + i) < slice.closeTokenIdx then (
+            commas.get(from + i)
+        ) else (-1)
+        def nextBoundaryTok = if i + 1 < count then (listObj.itemStarts.get(from + i + 1)) else (regionEndTok)
+
+        def preSep = text.StringBuilder()
+        var scanFrom = stopTok + 1
+        if commaIdx >= 0 then (
+            var t = stopTok + 1
+            while t < commaIdx do (
+                def tk = tokens.get(t)
+                if ft.isBlockCommentTok(tk) then (
+                    preSep.appendChar(' ')
+                    preSep.append(tk.text)
+                ) else if ft.isLineCommentTok(tk) then (
+                    trailingText.set(i, appendTrailing(trailingText.get(i), ft.stripTrailingHoriz(tk.text)))
+                    trailingLineComment.set(i, true)
+                )
+                t += 1
+            )
+            scanFrom = commaIdx + 1
+        )
+        inlinePreSep.set(i, preSep.toString())
+
+        var t = scanFrom
+        var trailingEndChar = if commaIdx >= 0 then (tokens.get(commaIdx).end) else (tokens.get(stopTok).end)
+        while t < nextBoundaryTok and t < tokens.size() do (
+            def tk = tokens.get(t)
+            if tk.kind == tok.TokenKind.TK_NL then (break)
+            if tk.kind == tok.TokenKind.TK_SEMICOLON then (
+                if isSameLineSeparator(tokens, t, nextBoundaryTok) then (break)
+                if slice.enclosedByFormatterOff then (
+                    preSep.appendChar(';')
+                    inlinePreSep.set(i, preSep.toString())
+                )
+                trailingEndChar = tk.end
+                t += 1
+                continue
+            )
+            if ft.isLineCommentTok(tk) then (
+                if trailingPrefix.get(i) == null then (
+                    trailingPrefix.set(i, if tk.start > trailingEndChar then (source.substring(trailingEndChar, tk.start)) else ("  "))
+                )
+                trailingText.set(i, appendTrailing(trailingText.get(i), ft.stripTrailingHoriz(tk.text)))
+                trailingLineComment.set(i, true)
+                trailingEndChar = tk.end
+                t += 1
+                break
+            )
+            if ft.isBlockCommentTok(tk) then (
+                if isComma and commaIdx >= 0 and hasItemOnSameLine(tokens, t, nextBoundaryTok) then (break)
+                if trailingPrefix.get(i) == null then (
+                    trailingPrefix.set(i, if tk.start > trailingEndChar then (source.substring(trailingEndChar, tk.start)) else ("  "))
+                )
+                trailingText.set(i, appendTrailing(trailingText.get(i), tk.text))
+                trailingEndChar = tk.end
+                t += 1
+                continue
+            )
+            break
+        )
+        afterItemTok.set(i, t)
+        afterItemChar.set(i, trailingEndChar)
+        i += 1
+    )
+
+    def firstStartTok = listObj.itemStarts.get(from)
+    def headerAndFirst = splitHeaderGap(source, tokens, regionStartTok, regionStartChar, firstStartTok)
+    def headerTrivia = headerAndFirst.prefix
+
+    def leadingComments = array of string (count, fn (_: int): string -> (""))
+    leadingComments.set(0, headerAndFirst.leadingComments)
+
+    def separators = list of SlotSeparator ()
+    i = 0
+    while i < count - 1 do (
+        def nextStartTok = listObj.itemStarts.get(from + i + 1)
+        def between = splitBetweenGap(source, tokens, afterItemTok.get(i), afterItemChar.get(i), nextStartTok, listObj.kind)
+        leadingComments.set(i + 1, between.leadingComments)
+        separators.add(between.separator!)
+        i += 1
+    )
+
+    def footerStartTok = afterItemTok.get(count - 1)
+    var footerStartChar = afterItemChar.get(count - 1)
+    var lastItemEndedWithNl = false
+    if footerStartTok < regionEndTok and tokens.get(footerStartTok).kind == tok.TokenKind.TK_NL then (
+        footerStartChar = tokens.get(footerStartTok).end
+        lastItemEndedWithNl = true
+    )
+    def footerTrivia = if footerStartChar < regionEndChar then (source.substring(footerStartChar, regionEndChar)) else ("")
+
+    def items = list of SlotItem ()
+    i = 0
+    while i < count do (
+        def startTok = listObj.itemStarts.get(from + i)
+        def itemStartChar = tokens.get(startTok).start
+        def itemStopChar = tokens.get(itemStopTok.get(i)).end
+        def coreText = source.substring(itemStartChar, itemStopChar)
+        def lineStart = ft.lineStartOffset(source, itemStartChar)
+        def startedOwnLine = ft.isHorizontalWhitespace(source, lineStart, itemStartChar)
+        def indent = if startedOwnLine then (source.substring(lineStart, itemStartChar)) else ("")
+        def key = sortKey(startTok, listObj.itemStops.get(from + i), tokens, trailingCommas)
+        def tp = trailingPrefix.get(i)
+        items.add(SlotItem(
+            i,
+            key,
+            leadingComments.get(i),
+            indent,
+            startedOwnLine,
+            coreText,
+            inlinePreSep.get(i),
+            if tp != null then (tp) else ("  "),
+            trailingText.get(i),
+            trailingLineComment.get(i)
+        ))
+        i += 1
+    )
+
+    def sorted = list of SlotItem ()
+    for it in items do (sorted.add(it))
+    cols.sortBy(sorted, fn (a: SlotItem, b: SlotItem): int -> (compareKeys(a.key, b.key)))
+
+    var changed = false
+    i = 0
+    while i < count do (
+        if sorted.get(i).originalIndex != i then (
+            changed = true
+            break
+        )
+        i += 1
+    )
+    if not changed then (return null)
+
+    def out = text.StringBuilder()
+    out.append(headerTrivia)
+    def slot0Indent = items.get(0).firstLineIndent
+    var atLineStart = true
+
+    var slot = 0
+    while slot < count do (
+        def placed = sorted.get(slot)
+        if placed.leadingComments.length() > 0 then (
+            if not atLineStart then (
+                out.appendChar('\n')
+                atLineStart = true
+            )
+            out.append(placed.leadingComments)
+            atLineStart = placed.leadingComments.endsWith("\n")
+        )
+        if atLineStart then (
+            def indent = if placed.startedOwnLine then (
+                placed.firstLineIndent
+            ) else if slot == 0 then (
+                slot0Indent
+            ) else (
+                separators.get(slot - 1).nextLineOriginalIndent
+            )
+            out.append(indent)
+        )
+        out.append(placed.coreText)
+        out.append(placed.inlinePreSepComment)
+        if isComma and (slot < count - 1 or sliceEndsWithComma) then (
+            out.appendChar(',')
+        )
+        if placed.trailingComment != null then (
+            out.append(placed.trailingPrefix)
+            out.append(placed.trailingComment)
+        )
+        if slot < count - 1 then (
+            def sep = separators.get(slot)
+            def nextPlaced = sorted.get(slot + 1)
+            def nextHasLineComment = nextPlaced.leadingComments.length() > 0 and nextPlaced.leadingComments.endsWith("\n")
+            if sep.sameLine and not placed.trailingIsLineComment and not nextHasLineComment then (
+                out.append(sep.sameLineText)
+                atLineStart = false
+            ) else (
+                def nls = if sep.sameLine then (1) else if sep.newlineCount > 1 then (sep.newlineCount) else (1)
+                out.append(ft.repeatNewlines(nls))
+                atLineStart = true
+            )
+        )
+        slot += 1
+    )
+
+    if lastItemEndedWithNl or footerTrivia.length() > 0 or not slice.closedByEof then (
+        out.appendChar('\n')
+    )
+    out.append(footerTrivia)
+    Replacement(regionStartChar, regionEndChar, out.toString())
+)
+
+def applyLevel = fn (
+    source: string,
+    tokens: list of ft.FTok,
+    levelSlices: list of dir.KeepSortedSlice,
+    allSlices: list of dir.KeepSortedSlice
+): string -> (
+    def trailingCommas = collectTrailingCommas(tokens)
+    def replacements = list of Replacement ()
+    for slice in levelSlices do (
+        def rep = sortSlice(source, tokens, trailingCommas, slice, allSlices)
+        if rep != null then (replacements.add(rep))
+    )
+    if replacements.isEmpty() then (return source)
+    cols.sortBy(replacements, fn (a: Replacement, b: Replacement): int -> (
+        if a.startChar < b.startChar then (-1) else if a.startChar > b.startChar then (1) else (0)
+    ))
+    def out = text.StringBuilder(source.length())
+    var cursor = 0
+    for rep in replacements do (
+        out.append(source.substring(cursor, rep.startChar))
+        out.append(rep.replacementText)
+        cursor = rep.endChar
+    )
+    out.append(source.substring(cursor))
+    out.toString()
+)
+
+# Sorts every keep-sorted slice bottom-up (deepest nesting level first).
+export def sort = fn volatile (source: string): string -> (
+    var current = source
+    def lex0 = lexMod.lexResilient(current)
+    def tokens0 = ft.mergeTokensAndComments(lex0.tokens, lex0.comments)
+    def parsed0 = parser.parseFile(current)
+    if parsed0.file == null then (return current)
+    var plan = dir.plan(tokens0, parsed0.file)
+    if not plan.hasKeepSorted() then (return current)
+
+    var maxDepth = 0
+    for s in plan.slices do (
+        if s.depth > maxDepth then (maxDepth = s.depth)
+    )
+
+    var tokens = tokens0
+    var depth = maxDepth
+    while depth >= 0 do (
+        if depth < maxDepth then (
+            def lx = lexMod.lexResilient(current)
+            tokens = ft.mergeTokensAndComments(lx.tokens, lx.comments)
+            def pr = parser.parseFile(current)
+            if pr.file == null then (return current)
+            plan = dir.plan(tokens, pr.file)
+        )
+        def levelSlices = list of dir.KeepSortedSlice ()
+        for s in plan.slices do (
+            if s.depth == depth and s.toItem - s.fromItem >= 2 then (
+                levelSlices.add(s)
+            )
+        )
+        if not levelSlices.isEmpty() then (
+            current = applyLevel(current, tokens, freeze(levelSlices), plan.slices)
+        )
+        depth -= 1
+    )
+    current
+)

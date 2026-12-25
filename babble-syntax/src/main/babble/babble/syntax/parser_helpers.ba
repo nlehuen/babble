@@ -140,9 +140,11 @@ export def parseDefDestrPat = fn volatile (c: mut pt.Cursor): shared ast.DefDest
     c.skipNls()
     def fnames = list of string? ()
     def elems = list of ast.DefDestrPat ()
+    def argSpans = list of tok.Span ()
+    var restSpan: tok.Span? = null
     while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF do (
         if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
-            c.advance()
+            restSpan = c.advance().span()
             c.skipNls()
             if c.curKind() == tok.TokenKind.TK_COMMA then (
                 c.advance()
@@ -150,6 +152,7 @@ export def parseDefDestrPat = fn volatile (c: mut pt.Cursor): shared ast.DefDest
             )
             break
         )
+        def argStart = c.cur().span()
         var fname: string? = null
         if tok.isMemberName(c.curKind()) and c.peek(1).kind == tok.TokenKind.TK_COLON then (
             fname = c.advance().text
@@ -164,6 +167,7 @@ export def parseDefDestrPat = fn volatile (c: mut pt.Cursor): shared ast.DefDest
         )
         fnames.add(fname)
         elems.add(elem)
+        argSpans.add(pt.spanFrom(argStart, elem.span))
         c.skipNls()
         if c.curKind() == tok.TokenKind.TK_COMMA then (
             c.advance()
@@ -173,5 +177,5 @@ export def parseDefDestrPat = fn volatile (c: mut pt.Cursor): shared ast.DefDest
         )
     )
     def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
-    ast.DefDestrRecord(freeze(fnames), freeze(elems), pt.spanFrom(startSpan, closeTok.span()))
+    ast.DefDestrRecord(freeze(fnames), freeze(elems), pt.spanFrom(startSpan, closeTok.span()), freeze(argSpans), restSpan)
 )

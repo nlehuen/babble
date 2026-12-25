@@ -13,7 +13,7 @@ axiom wasm.lsp_host.setResult: fn io (text: string): void
 
 def orc = import("oracle.ba")
 def srv = import("server.ba")
-def fmtMod = import("features/formatter.ba")
+def fmtMod = import("babble/format/formatter.ba")
 
 def WasmHostVfs = class () implements orc.HostVfs (
     def readFile = fn io (path: string): string? -> (

@@ -1,0 +1,281 @@
+# Permutation-aware parse-tree & token-stream equivalence self-check (BIP084-D7).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def cols = import("std/collections")
+def tok = import("babble/syntax/token.ba")
+def strs = import("babble/syntax/strings.ba")
+def lexMod = import("babble/syntax/lexer.ba")
+def parser = import("babble/syntax/parser.ba")
+def ast = import("babble/syntax/ast.ba")
+def ft = import("babble/format/tokens.ba")
+def dir = import("babble/format/directives.ba")
+def ks = import("babble/format/keep_sorted.ba")
+
+# Collects empty record/class `()` body token indices that the formatter may omit (BIP069-D2).
+def EmptyClassCollector = class (private def tokens: shared list of ft.FTok) (
+    private def count: int = this.tokens.size()
+    private def startToIdx: mut map of (int, int) = map()
+    private def matchParen: mut array of int = array of int (this.count)
+    def omitted: mut array of bool = array of bool (this.count)
+
+    def init = fn mut (): void -> (
+        def stack = list of int ()
+        var i = 0
+        while i < this.count do (
+            this.matchParen.set(i, -1)
+            def t = this.tokens.get(i)
+            if t.kind != tok.TokenKind.TK_COMMENT and t.kind != tok.TokenKind.TK_EOF then (
+                if not this.startToIdx.containsKey(t.start) then (
+                    this.startToIdx.put(t.start, i)
+                )
+            )
+            if t.kind == tok.TokenKind.TK_LPAREN then (
+                stack.add(i)
+            ) else if t.kind == tok.TokenKind.TK_RPAREN and not stack.isEmpty() then (
+                def oi = stack.remove(stack.size() - 1)
+                this.matchParen.set(oi, i)
+                this.matchParen.set(i, oi)
+            )
+            i += 1
+        )
+        null
+    )
+
+    private def idxAt = fn (offset: int): int -> (
+        def v = this.startToIdx.get(offset)
+        if v != null then (v) else (-1)
+    )
+
+    private def walkExpr = fn mut (e: ast.Expr): void -> (
+        if e is ast.BlockExpr then (for ex in e.exprs do (this.walkExpr(ex)); return)
+        if e is ast.DefExpr then (if e.value != null then (this.walkExpr(e.value)); return)
+        if e is ast.DefDestrExpr then (this.walkExpr(e.value); return)
+        if e is ast.InitExpr then (
+            if e.params != null then (
+                for p in e.params do (if p.defaultValue != null then (this.walkExpr(p.defaultValue)))
+            )
+            this.walkExpr(e.body)
+            return
+        )
+        if e is ast.FnExpr then (
+            for p in e.params do (if p.defaultValue != null then (this.walkExpr(p.defaultValue)))
+            this.walkExpr(e.body)
+            return
+        )
+        if e is ast.OverloadExpr then (for a in e.alts do (this.walkExpr(a)); return)
+        if e is ast.ClassExpr then (
+            for p in e.params do (if p.defaultValue != null then (this.walkExpr(p.defaultValue)))
+            def bOpen = this.idxAt(e.body.span.start)
+            if bOpen >= 0 and this.tokens.get(bOpen).kind == tok.TokenKind.TK_LPAREN and e.body.exprs.isEmpty() then (
+                def bClose = this.matchParen.get(bOpen)
+                if bClose > bOpen then (
+                    this.omitted.set(bOpen, true)
+                    this.omitted.set(bClose, true)
+                )
+            ) else (
+                this.walkExpr(e.body)
+            )
+            if e.staticBody != null then (this.walkExpr(e.staticBody))
+            return
+        )
+        if e is ast.InterfaceExpr then (
+            this.walkExpr(e.body)
+            if e.staticBody != null then (this.walkExpr(e.staticBody))
+            return
+        )
+        if e is ast.EnumExpr then (
+            this.walkExpr(e.body)
+            if e.staticBody != null then (this.walkExpr(e.staticBody))
+            return
+        )
+        if e is ast.IfExpr then (
+            this.walkExpr(e.test)
+            this.walkExpr(e.thenBlock)
+            if e.elseBranch != null then (this.walkExpr(e.elseBranch))
+            return
+        )
+        if e is ast.MatchExpr then (
+            this.walkExpr(e.scrutinee)
+            for cc in e.cases do (
+                if cc.guard != null then (this.walkExpr(cc.guard))
+                this.walkExpr(cc.body)
+            )
+            if e.elseClause != null then (this.walkExpr(e.elseClause.body))
+            return
+        )
+        if e is ast.WhileExpr then (this.walkExpr(e.test); this.walkExpr(e.body); return)
+        if e is ast.ForExpr then (this.walkExpr(e.iterable); this.walkExpr(e.body); return)
+        if e is ast.ForeverExpr then (this.walkExpr(e.body); return)
+        if e is ast.LiterallyExpr then (this.walkExpr(e.body); return)
+        if e is ast.ParallelExpr then (
+            this.walkExpr(e.parallelBlock)
+            if e.joinBlock != null then (this.walkExpr(e.joinBlock))
+            return
+        )
+        if e is ast.TryExpr then (
+            this.walkExpr(e.tryBlock)
+            for cc in e.catches do (this.walkExpr(cc.body))
+            if e.finallyBlock != null then (this.walkExpr(e.finallyBlock))
+            return
+        )
+        if e is ast.CallExpr then (
+            this.walkExpr(e.callee)
+            if e.callee is ast.ClassExpr and e.callee.staticBody == null and e.callee.body.exprs.isEmpty() then (
+                def bOpen = this.idxAt(e.callee.body.span.start)
+                if bOpen >= 0 then (
+                    def bClose = this.matchParen.get(bOpen)
+                    if bClose > bOpen then (
+                        this.omitted.set(bOpen, false)
+                        this.omitted.set(bClose, false)
+                    )
+                )
+            )
+            for arg in e.args do (this.walkExpr(arg.value))
+            return
+        )
+        if e is ast.TypeApplyExpr then (this.walkExpr(e.target); return)
+        if e is ast.MemberExpr then (this.walkExpr(e.target); return)
+        if e is ast.NonNullExpr then (this.walkExpr(e.target); return)
+        if e is ast.NegateExpr then (this.walkExpr(e.operand); return)
+        if e is ast.BitNotExpr then (this.walkExpr(e.operand); return)
+        if e is ast.AsExpr then (this.walkExpr(e.expr); return)
+        if e is ast.RangeExpr then (this.walkExpr(e.lo); this.walkExpr(e.hi); return)
+        if e is ast.NullCoalesceExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.BinaryExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.IsExpr then (this.walkExpr(e.expr); return)
+        if e is ast.InExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.NotExpr then (this.walkExpr(e.operand); return)
+        if e is ast.BoolOpExpr then (this.walkExpr(e.left); this.walkExpr(e.right); return)
+        if e is ast.AssignExpr then (this.walkExpr(e.lhs); this.walkExpr(e.value); return)
+        if e is ast.ReturnExpr and e.value != null then (this.walkExpr(e.value); return)
+        if e is ast.BreakExpr and e.value != null then (this.walkExpr(e.value); return)
+        if e is ast.ThrowExpr then (this.walkExpr(e.value); return)
+        null
+    )
+
+    def collect = fn mut (file: ast.FileAst): array of bool -> (
+        this.init()
+        for ex in file.exprs do (this.walkExpr(ex))
+        this.omitted
+    )
+)
+
+def findStartingSlice = fn (
+    slices: list of dir.KeepSortedSlice,
+    tokIdx: int,
+    activeDepth: int,
+    maxEndTok: int
+): dir.KeepSortedSlice? -> (
+    var best: dir.KeepSortedSlice? = null
+    for s in slices do (
+        if s.toItem - s.fromItem < 2 then (continue)
+        if s.depth <= activeDepth then (continue)
+        if s.listObj.itemStarts.get(s.fromItem) == tokIdx and
+            s.listObj.itemStops.get(s.toItem - 1) <= maxEndTok then (
+            if best == null or s.depth < best.depth then (best = s)
+        )
+    )
+    best
+)
+
+def shapeRange = fn (
+    tokens: list of ft.FTok,
+    fromTok: int,
+    toTok: int,
+    trailingCommas: set of int,
+    omitted: array of bool,
+    slices: list of dir.KeepSortedSlice,
+    activeDepth: int,
+    out: mut text.StringBuilder
+): void -> (
+    var i = fromTok
+    while i <= toTok and i < tokens.size() do (
+        def sl = findStartingSlice(slices, i, activeDepth, toTok)
+        if sl != null then (
+            def s = sl
+            def itemShapes = list of string ()
+            var k = s.fromItem
+            while k < s.toItem do (
+                def buf = text.StringBuilder()
+                shapeRange(
+                    tokens,
+                    s.listObj.itemStarts.get(k),
+                    s.listObj.itemStops.get(k),
+                    trailingCommas,
+                    omitted,
+                    slices,
+                    s.depth,
+                    buf
+                )
+                itemShapes.add(buf.toString())
+                k += 1
+            )
+            cols.sort(itemShapes)
+            out.append("[sorted\u0000")
+            for ishp in itemShapes do (
+                out.append(ishp)
+                out.appendChar('\u0001')
+            )
+            out.appendChar(']')
+            i = s.listObj.itemStops.get(s.toItem - 1) + 1
+            continue
+        )
+        def t = tokens.get(i)
+        if t.kind != tok.TokenKind.TK_COMMENT and t.kind != tok.TokenKind.TK_NL and
+            t.kind != tok.TokenKind.TK_SEMICOLON and t.kind != tok.TokenKind.TK_EOF and
+            not omitted.get(i) and (t.kind != tok.TokenKind.TK_COMMA or not trailingCommas.contains(i)) then (
+            def txt = if t.kind == tok.TokenKind.TK_MULTILINE_STRING then (
+                strs.decodeMultiline(t.text, false)
+            ) else if t.kind == tok.TokenKind.TK_RAW_MULTILINE_STRING then (
+                strs.decodeMultiline(t.text, true)
+            ) else (
+                t.text
+            )
+            out.append(string(t.kind.ordinal))
+            out.appendChar(':')
+            out.append(txt)
+            out.appendChar('\u0000')
+        )
+        i += 1
+    )
+    null
+)
+
+def computeShape = fn (
+    tokens: shared list of ft.FTok,
+    file: ast.FileAst,
+    plan: dir.DirectivePlan
+): string -> (
+    def trailingCommas = ks.collectTrailingCommas(tokens)
+    def omitted = EmptyClassCollector(tokens).collect(file)
+    def out = text.StringBuilder()
+    shapeRange(tokens, 0, ft.findEofIndex(tokens) - 1, trailingCommas, omitted, plan.slices, -1, out)
+    out.toString()
+)
+
+# Verifies formatted output preserves lexical validity, exact comment count, sortedness, and
+# permutation-aware token/AST shape (BIP084-D7).
+export def verify = fn volatile (
+    sourceTokens: shared list of ft.FTok,
+    sourceFile: ast.FileAst?,
+    sourcePlan: dir.DirectivePlan,
+    result: string
+): bool -> (
+    def lexRes = lexMod.lexResilient(result)
+    if not lexRes.errors.isEmpty() then (return false)
+    def resultTokens = ft.mergeTokensAndComments(lexRes.tokens, lexRes.comments)
+    if ft.countComments(resultTokens) != ft.countComments(sourceTokens) then (return false)
+    if sourceFile == null then (
+        return not ft.hasCodeTokens(resultTokens)
+    )
+    def parsed = parser.parseFile(result)
+    if parsed.error != null or parsed.file == null then (return false)
+    if sourcePlan.hasKeepSorted() then (
+        def resultPlan = dir.plan(resultTokens, parsed.file)
+        if resultPlan.error != null then (return false)
+        if not ks.isSorted(resultTokens, resultPlan) then (return false)
+        return computeShape(resultTokens, parsed.file, resultPlan) == computeShape(sourceTokens, sourceFile, sourcePlan)
+    )
+    computeShape(resultTokens, parsed.file, dir.EMPTY_PLAN) == computeShape(sourceTokens, sourceFile, dir.EMPTY_PLAN)
+)

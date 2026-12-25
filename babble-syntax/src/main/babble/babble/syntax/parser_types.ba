@@ -77,11 +77,20 @@ export def NameSpan = record (name: string, endSpan: Span)
 export def TypeArgsSpan = record (
     args: list of ast.TypeAst,
     endSpan: Span,
-    dimRefinements: list of ast.DimRefinementAst = list()
+    dimRefinements: list of ast.DimRefinementAst = list(),
+    openSpan: Span? = null,
+    closeSpan: Span? = null,
+    argSpans: list of Span = list()
 )
 export def WhereClauseResult = record (constraints: list of ast.DimConstraintAst, endSpan: Span)
 def DimExprSpan = record (dim: ast.DimExprAst, endSpan: Span)
-export def FnTypeParamsResult = record (params: list of ast.FnTypeParamAst, kwOnlyStart: int, endSpan: Span)
+export def FnTypeParamsResult = record (
+    params: list of ast.FnTypeParamAst,
+    kwOnlyStart: int,
+    endSpan: Span,
+    openSpan: Span? = null,
+    kwSepSpan: Span? = null
+)
 
 export def Cursor = class (
     def tokens: list of Token,
@@ -545,6 +554,9 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
     )
     var args: shared list of ast.TypeAst = list()
     var dimRefs: shared list of ast.DimRefinementAst = list()
+    var taOpen: Span? = null
+    var taClose: Span? = null
+    var taSpans: shared list of Span = list()
     var hasTypeArgs = false
     if c.curKind() == tok.TokenKind.TK_OF then (
         hasTypeArgs = true
@@ -552,6 +564,9 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
         def ta = parseTypeArguments(c)
         args = ta.args
         dimRefs = ta.dimRefinements
+        taOpen = ta.openSpan
+        taClose = ta.closeSpan
+        taSpans = ta.argSpans
         endSpan = ta.endSpan
     )
     ast.SimpleTypeAst(
@@ -562,7 +577,10 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
         hasTypeArgs,
         bounds,
         ast.classifyBuiltinType(nameRes.name),
-        dimRefs
+        dimRefs,
+        taOpen,
+        taClose,
+        taSpans
     )
 )
 
@@ -572,10 +590,13 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
 # literal range opens a bound list.
 def startsScalarBounds = fn (c: Cursor): bool -> (
     if c.curKind() != tok.TokenKind.TK_LPAREN then (return false)
-    def k1 = c.peek(1).kind
+    var i = c.pos + 1
+    while i < c.count and c.tokens.get(i).kind == tok.TokenKind.TK_NL do (i += 1)
+    if i >= c.count then (return false)
+    def k1 = c.tokens.get(i).kind
     if pb.isRelOpKind(k1) then (return true)
-    if pb.isScalarLitKind(k1) then (return pb.isRangeOpKind(c.peek(2).kind))
-    k1 == tok.TokenKind.TK_MINUS and pb.isScalarLitKind(c.peek(2).kind) and pb.isRangeOpKind(c.peek(3).kind)
+    if pb.isScalarLitKind(k1) then (return i + 1 < c.count and pb.isRangeOpKind(c.tokens.get(i + 1).kind))
+    k1 == tok.TokenKind.TK_MINUS and i + 2 < c.count and pb.isScalarLitKind(c.tokens.get(i + 1).kind) and pb.isRangeOpKind(c.tokens.get(i + 2).kind)
 )
 
 def ParsedBounds = record (bounds: ast.ScalarBoundsAst, endSpan: Span)
@@ -598,10 +619,12 @@ def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
     def kMin = pb.kindMin(name)
     def kMax = pb.kindMax(name)
     var cur: mut unique list of long = list of long (kMin, kMax)
-    c.expect(tok.TokenKind.TK_LPAREN)
+    def openTok = c.expect(tok.TokenKind.TK_LPAREN)
     c.skipNls()
+    def cSpans = list of Span ()
     var more = true
     while more do (
+        def itemStart = c.cur().span()
         var clause: list of long = list of long ()
         def k = c.curKind()
         if k == tok.TokenKind.TK_NEQ then (
@@ -630,6 +653,8 @@ def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
             def effHi = if incl then (hi) else (hi - 1L)
             if lo <= effHi then (clause = list of long (lo, effHi))
         )
+        def itemEndTok = c.prevNonTrivial(c.pos)
+        cSpans.add(spanFrom(itemStart, if itemEndTok != null then (itemEndTok.span()) else (itemStart)))
         cur = pb.meetIntervals(cur, pb.meetIntervals(clause, list of long (kMin, kMax)))
         c.skipNls()
         if c.curKind() == tok.TokenKind.TK_COMMA then (
@@ -644,7 +669,7 @@ def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
     )
     # Empty bounds still parse, as in Babble.g4; the host type checker reports them (E0239).
     def endTok = c.expect(tok.TokenKind.TK_RPAREN)
-    ParsedBounds(ast.ScalarBoundsAst(freeze(cur)), endTok.span())
+    ParsedBounds(ast.ScalarBoundsAst(freeze(cur), openTok.span(), endTok.span(), freeze(cSpans)), endTok.span())
 )
 
 def parseTypeName = fn (c: mut Cursor): NameSpan -> (
@@ -938,18 +963,24 @@ def parseTypeArg = fn (c: mut Cursor): shared ast.TypeAst -> (
 export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
     def args = list of ast.TypeAst ()
     def dimRefs = list of ast.DimRefinementAst ()
+    def argSpans = list of Span ()
     if c.curKind() == tok.TokenKind.TK_LPAREN then (
-        c.advance()
+        def openTok = c.advance()
         c.skipNls()
         if c.curKind() != tok.TokenKind.TK_RPAREN then (
+            def s0 = c.cur().span()
             if c.curKind() == tok.TokenKind.TK_ID and c.peek(1).kind == tok.TokenKind.TK_ASSIGN then (
                 def fTok = c.advance()
                 c.advance()
                 c.skipNls()
                 def ds = parseDimExprFull(c)
                 dimRefs.add(ast.DimRefinementAst(fTok.text, ds.dim))
+                argSpans.add(spanFrom(fTok.span(), ds.endSpan))
             ) else (
-                args.add(parseTypeArg(c))
+                def a = parseTypeArg(c)
+                args.add(a)
+                def prevT = c.prevNonTrivial(c.pos)
+                argSpans.add(spanFrom(s0, if prevT != null then (prevT.span()) else (a.span)))
             )
             c.skipNls()
             while c.curKind() == tok.TokenKind.TK_COMMA do (
@@ -958,20 +989,25 @@ export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
                 if c.curKind() == tok.TokenKind.TK_RPAREN then (
                     break
                 )
+                def si = c.cur().span()
                 if c.curKind() == tok.TokenKind.TK_ID and c.peek(1).kind == tok.TokenKind.TK_ASSIGN then (
                     def fTok = c.advance()
                     c.advance()
                     c.skipNls()
                     def ds = parseDimExprFull(c)
                     dimRefs.add(ast.DimRefinementAst(fTok.text, ds.dim))
+                    argSpans.add(spanFrom(fTok.span(), ds.endSpan))
                 ) else (
-                    args.add(parseTypeArg(c))
+                    def a = parseTypeArg(c)
+                    args.add(a)
+                    def prevT = c.prevNonTrivial(c.pos)
+                    argSpans.add(spanFrom(si, if prevT != null then (prevT.span()) else (a.span)))
                 )
                 c.skipNls()
             )
         )
         def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
-        TypeArgsSpan(freeze(args), closeTok.span(), freeze(dimRefs))
+        TypeArgsSpan(freeze(args), closeTok.span(), freeze(dimRefs), openTok.span(), closeTok.span(), freeze(argSpans))
     ) else if c.curKind() == tok.TokenKind.TK_INT then (
         def intTok = c.advance()
         args.add(makeDimTypeAst(intTok.text, intTok.span()))
@@ -1044,12 +1080,17 @@ export def tryParseEffectPrefix = fn (c: mut Cursor): unique ast.EffectPrefixAst
         endSpan = w.span()
     )
     def callingNames = list of string ()
+    var callOpen: Span? = null
+    var callClose: Span? = null
+    def callArgSpans = list of Span ()
     if c.curKind() == tok.TokenKind.TK_CALLING then (
         c.expect(tok.TokenKind.TK_CALLING)
         if c.curKind() == tok.TokenKind.TK_LPAREN then (
-            c.advance()
+            callOpen = c.advance().span()
             c.skipNls()
-            callingNames.add(c.expectIdent().text)
+            def firstId = c.expectIdent()
+            callingNames.add(firstId.text)
+            callArgSpans.add(firstId.span())
             c.skipNls()
             while c.curKind() == tok.TokenKind.TK_COMMA do (
                 c.advance()
@@ -1057,17 +1098,21 @@ export def tryParseEffectPrefix = fn (c: mut Cursor): unique ast.EffectPrefixAst
                 if c.curKind() == tok.TokenKind.TK_RPAREN then (
                     break
                 )
-                callingNames.add(c.expectIdent().text)
+                def nextId = c.expectIdent()
+                callingNames.add(nextId.text)
+                callArgSpans.add(nextId.span())
                 c.skipNls()
             )
-            endSpan = c.expect(tok.TokenKind.TK_RPAREN).span()
+            def closeSpan = c.expect(tok.TokenKind.TK_RPAREN).span()
+            callClose = closeSpan
+            endSpan = closeSpan
         ) else (
             def idTok = c.expectIdent()
             callingNames.add(idTok.text)
             endSpan = idTok.span()
         )
     )
-    ast.EffectPrefixAst(freeze(words), freeze(callingNames), spanFrom(startSpan, endSpan))
+    ast.EffectPrefixAst(freeze(words), freeze(callingNames), spanFrom(startSpan, endSpan), callOpen, callClose, freeze(callArgSpans))
 )
 
 export def parseAxiomExpr = fn (c: mut Cursor, isExport: bool, startSpan: Span): unique ast.AxiomExpr -> (
@@ -1090,16 +1135,26 @@ export def parseAxiomExpr = fn (c: mut Cursor, isExport: bool, startSpan: Span):
         list of ast.TypeParamAst ()
     )
     c.expect(tok.TokenKind.TK_COLON)
-    def endSpan = parseAxiomType(c)
-    ast.AxiomExpr(isExport, target, freeze(tparams), spanFrom(startSpan, endSpan))
+    def axiomLists = list of ast.SyntaxListSpan ()
+    def memberBlocks = list of Span ()
+    def axiomTypes = list of ast.TypeAst ()
+    def endSpan = parseAxiomType(c, axiomLists, memberBlocks, axiomTypes)
+    def outLists = list of ast.SyntaxListSpan ()
+    for x in axiomLists do (outLists.add(x))
+    def outBlocks = list of Span ()
+    for x in memberBlocks do (outBlocks.add(x))
+    def outTypes = list of ast.TypeAst ()
+    for x in axiomTypes do (outTypes.add(x))
+    ast.AxiomExpr(isExport, target, freeze(tparams), spanFrom(startSpan, endSpan), freeze(outLists), freeze(outBlocks), freeze(outTypes))
 )
 
-def skipCallingClause = fn (c: mut Cursor): Span -> (
+def skipCallingClause = fn (c: mut Cursor, axiomLists: mut borrowed list of ast.SyntaxListSpan): Span -> (
     c.expect(tok.TokenKind.TK_CALLING)
     if c.curKind() == tok.TokenKind.TK_LPAREN then (
-        c.advance()
+        def openSpan = c.advance().span()
         c.skipNls()
-        c.expectIdent()
+        def argSpans = list of Span ()
+        argSpans.add(c.expectIdent().span())
         c.skipNls()
         while c.curKind() == tok.TokenKind.TK_COMMA do (
             c.advance()
@@ -1107,35 +1162,64 @@ def skipCallingClause = fn (c: mut Cursor): Span -> (
             if c.curKind() == tok.TokenKind.TK_RPAREN then (
                 break
             )
-            c.expectIdent()
+            argSpans.add(c.expectIdent().span())
             c.skipNls()
         )
-        return c.expect(tok.TokenKind.TK_RPAREN).span()
+        def closeSpan = c.expect(tok.TokenKind.TK_RPAREN).span()
+        axiomLists.add(ast.SyntaxListSpan(1, openSpan, closeSpan, freeze(argSpans)))
+        return closeSpan
     )
     c.expectIdent().span()
 )
 
-def parseAxiomType = fn (c: mut Cursor): Span -> (
+def parseAxiomType = fn (
+    c: mut Cursor,
+    axiomLists: mut borrowed list of ast.SyntaxListSpan,
+    memberBlocks: mut borrowed list of Span,
+    axiomTypes: mut borrowed list of ast.TypeAst
+): Span -> (
     def k = c.curKind()
     if k == tok.TokenKind.TK_FN then (
         var endSpan = c.advance().span()
         if c.curKind() == tok.TokenKind.TK_OF then (
             c.advance()
+            def hasParen = c.curKind() == tok.TokenKind.TK_LPAREN
+            def openSp = if hasParen then (c.cur().span()) else (endSpan)
             def tps = parseTypeParameters(c)
-            endSpan = tps.get(tps.size() - 1).span
+            def prevT = c.prevNonTrivial(c.pos)
+            endSpan = if prevT != null then (prevT.span()) else (tps.get(tps.size() - 1).span)
+            if hasParen then (
+                def tpSpans = list of Span ()
+                for tp in tps do (
+                    tpSpans.add(tp.span)
+                    if tp.bound != null then (axiomTypes.add(tp.bound))
+                )
+                axiomLists.add(ast.SyntaxListSpan(1, openSp, endSpan, freeze(tpSpans)))
+            )
         )
         while tok.isAxiomEffectWord(c.curKind()) do (
             endSpan = c.advance().span()
         )
         if c.curKind() == tok.TokenKind.TK_CALLING then (
-            endSpan = skipCallingClause(c)
+            endSpan = skipCallingClause(c, axiomLists)
         )
         if c.curKind() == tok.TokenKind.TK_LPAREN then (
-            endSpan = parseFnTypeParameters(c).endSpan
+            def fpRes = parseFnTypeParameters(c)
+            endSpan = fpRes.endSpan
+            def pSpans = list of Span ()
+            for fp in fpRes.params do (
+                pSpans.add(fp.span)
+                axiomTypes.add(fp.paramType)
+            )
+            if fpRes.openSpan != null then (
+                axiomLists.add(ast.SyntaxListSpan(1, fpRes.openSpan, fpRes.endSpan, freeze(pSpans), fpRes.kwSepSpan))
+            )
         )
         if c.curKind() == tok.TokenKind.TK_COLON then (
             c.advance()
-            endSpan = parseType(c).span
+            def rt = parseType(c)
+            axiomTypes.add(rt)
+            endSpan = rt.span
         )
         return endSpan
     )
@@ -1148,77 +1232,101 @@ def parseAxiomType = fn (c: mut Cursor): Span -> (
             c.skipNls()
             c.advance()
             c.skipNls()
-            return parseAxiomMembersBlock(c)
+            return parseAxiomMembersBlock(c, axiomLists, memberBlocks, axiomTypes)
         )
         c.skipNls()
-        var endSpan = parseAxiomMembersBlock(c)
+        var endSpan = parseAxiomMembersBlock(c, axiomLists, memberBlocks, axiomTypes)
         if c.peekAfterNls().kind == tok.TokenKind.TK_STATIC then (
             c.skipNls()
             c.advance()
             c.skipNls()
-            endSpan = parseAxiomMembersBlock(c)
+            endSpan = parseAxiomMembersBlock(c, axiomLists, memberBlocks, axiomTypes)
         )
         return endSpan
     )
     skipCapPrefix(c)
-    var endSpan = parseAxiomValueHead(c)
+    var endSpan = parseAxiomValueHead(c, axiomTypes)
     while c.curKind() == tok.TokenKind.TK_PIPE or c.curKind() == tok.TokenKind.TK_AMP do (
         c.advance()
         c.skipNls()
         skipCapPrefix(c)
-        endSpan = parseNullableType(c).span
+        def nt = parseNullableType(c)
+        axiomTypes.add(nt)
+        endSpan = nt.span
     )
     endSpan
 )
 
-def parseAxiomValueHead = fn (c: mut Cursor): Span -> (
+def parseAxiomValueHead = fn (c: mut Cursor, axiomTypes: mut borrowed list of ast.TypeAst): Span -> (
     def k = c.curKind()
     if k == tok.TokenKind.TK_LPAREN then (
-        return parseParenType(c).span
+        def pt = parseParenType(c)
+        axiomTypes.add(pt)
+        return pt.span
     )
     if k == tok.TokenKind.TK_OVERLOAD then (
-        return parseOverloadType(c).span
+        def ot = parseOverloadType(c)
+        axiomTypes.add(ot)
+        return ot.span
     )
     if k == tok.TokenKind.TK_NULL then (
         return c.advance().span()
     )
-    parseSimpleType(c).span
+    def st = parseSimpleType(c)
+    axiomTypes.add(st)
+    st.span
 )
 
-def parseAxiomMembersBlock = fn (c: mut Cursor): Span -> (
-    c.expect(tok.TokenKind.TK_LPAREN)
+def parseAxiomMembersBlock = fn (
+    c: mut Cursor,
+    axiomLists: mut borrowed list of ast.SyntaxListSpan,
+    memberBlocks: mut borrowed list of Span,
+    axiomTypes: mut borrowed list of ast.TypeAst
+): Span -> (
+    def openSpan = c.expect(tok.TokenKind.TK_LPAREN).span()
     c.skipSeps()
+    def mSpans = list of Span ()
     if c.curKind() != tok.TokenKind.TK_RPAREN then (
-        parseAxiomMember(c)
+        mSpans.add(parseAxiomMember(c, axiomLists, memberBlocks, axiomTypes))
         while c.isSep(c.curKind()) do (
             c.skipSeps()
             if c.curKind() == tok.TokenKind.TK_RPAREN then (
                 break
             )
-            parseAxiomMember(c)
+            mSpans.add(parseAxiomMember(c, axiomLists, memberBlocks, axiomTypes))
         )
     )
-    c.expect(tok.TokenKind.TK_RPAREN).span()
+    def closeSpan = c.expect(tok.TokenKind.TK_RPAREN).span()
+    memberBlocks.add(spanFrom(openSpan, closeSpan))
+    axiomLists.add(ast.SyntaxListSpan(0, openSpan, closeSpan, freeze(mSpans)))
+    closeSpan
 )
 
-def parseAxiomMember = fn (c: mut Cursor): void -> (
-    c.expect(tok.TokenKind.TK_DEF)
+def parseAxiomMember = fn (
+    c: mut Cursor,
+    axiomLists: mut borrowed list of ast.SyntaxListSpan,
+    memberBlocks: mut borrowed list of Span,
+    axiomTypes: mut borrowed list of ast.TypeAst
+): Span -> (
+    def defSpan = c.expect(tok.TokenKind.TK_DEF).span()
     if c.curKind() == tok.TokenKind.TK_MUL then (
         c.advance()
     ) else (
         c.expectMemberName()
     )
     c.expect(tok.TokenKind.TK_COLON)
-    parseAxiomType(c)
+    def endSpan = parseAxiomType(c, axiomLists, memberBlocks, axiomTypes)
+    spanFrom(defSpan, endSpan)
 )
 
 def parseFnTypeParameters = fn (c: mut Cursor): FnTypeParamsResult -> (
-    c.expect(tok.TokenKind.TK_LPAREN)
+    def openSpan = c.expect(tok.TokenKind.TK_LPAREN).span()
     c.skipNls()
     def params = list of ast.FnTypeParamAst ()
     var kwOnlyStart = -1
+    var kwSepSpan: Span? = null
     if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
-        c.advance()
+        kwSepSpan = c.advance().span()
         kwOnlyStart = 0
         while c.peekAfterNls().kind == tok.TokenKind.TK_COMMA do (
             c.skipNls()
@@ -1243,7 +1351,7 @@ def parseFnTypeParameters = fn (c: mut Cursor): FnTypeParamsResult -> (
                 if kwOnlyStart >= 0 then (
                     c.failAt(c.cur())
                 )
-                c.advance()
+                kwSepSpan = c.advance().span()
                 kwOnlyStart = params.size()
                 c.skipNls()
                 continue
@@ -1253,7 +1361,7 @@ def parseFnTypeParameters = fn (c: mut Cursor): FnTypeParamsResult -> (
         )
     )
     def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
-    FnTypeParamsResult(freeze(params), kwOnlyStart, closeTok.span())
+    FnTypeParamsResult(freeze(params), kwOnlyStart, closeTok.span(), openSpan, kwSepSpan)
 )
 
 def parseFnTypeParam = fn (c: mut Cursor): ast.FnTypeParamAst -> (

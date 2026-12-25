@@ -66,7 +66,7 @@ public class BabbleBabbleWasmEngineTestCase {
                 new SimpleScriptContext(),
                 2,
                 false,
-                List.of(BabbleBabblePaths.resolve("babble-lsp/src/main/babble")),
+                List.of(BabbleBabblePaths.resolve("babble-syntax/src/main/babble")),
                 null);
         Path mjs = tmp.resolve("playground.mjs");
         Path driver = tmp.resolve("babblebabble-batest-driver.mjs");

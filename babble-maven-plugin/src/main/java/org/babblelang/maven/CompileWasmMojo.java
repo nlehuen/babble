@@ -3,16 +3,19 @@ package org.babblelang.maven;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
+import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
+import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.compiler.AotRequest;
 import org.babblelang.compiler.AotResult;
@@ -22,7 +25,11 @@ import org.babblelang.compiler.Babblec;
  * Compiles {@code mainScript} into a WebAssembly 3.0 {@code .wasm} module (plus sibling {@code
  * .mjs} loader for {@code wasm-js}) ({@code BIP055} §4.2).
  */
-@Mojo(name = "compile-wasm", defaultPhase = LifecyclePhase.PACKAGE, threadSafe = true)
+@Mojo(
+        name = "compile-wasm",
+        defaultPhase = LifecyclePhase.PACKAGE,
+        requiresDependencyResolution = ResolutionScope.COMPILE_PLUS_RUNTIME,
+        threadSafe = true)
 public final class CompileWasmMojo extends AbstractBabbleMojo {
 
     /** Root directory for main {@code .ba} modules. */
@@ -70,26 +77,41 @@ public final class CompileWasmMojo extends AbstractBabbleMojo {
             throw new MojoFailureException("Babble mainScript not found: " + mainPath);
         }
         Path outWasm = outputFile.toPath().toAbsolutePath().normalize();
+        List<Path> classpath;
+        try {
+            classpath = toPaths(project.getCompileClasspathElements());
+            for (Path p : toPaths(project.getRuntimeClasspathElements())) {
+                if (!classpath.contains(p)) {
+                    classpath.add(p);
+                }
+            }
+        } catch (DependencyResolutionRequiredException e) {
+            throw new MojoExecutionException("Failed to resolve project classpath", e);
+        }
         StringWriter errorBuffer = new StringWriter();
         java.util.List<org.babblelang.diagnostics.Diagnostic> captured =
                 new java.util.ArrayList<>();
         ScriptContext context = newDiagnosticContext(errorBuffer, captured, sourceRoot);
         try {
             Files.createDirectories(outWasm.getParent());
-            AotRequest request =
-                    AotRequest.wasmModule(
-                            target,
-                            mainPath,
-                            sourceRoot,
-                            outWasm,
-                            context,
-                            optLevel,
-                            debug,
-                            embedSourcesContent,
-                            wasmOpt,
-                            resolvedSearchPaths(List.of()),
-                            allowStdOverride);
-            AotResult result = Babblec.compile(request);
+            AotResult result;
+            try (URLClassLoader projectLoader = ProjectClassLoaderFactory.create(classpath)) {
+                AotRequest request =
+                        AotRequest.wasmModule(
+                                target,
+                                mainPath,
+                                sourceRoot,
+                                outWasm,
+                                context,
+                                optLevel,
+                                debug,
+                                embedSourcesContent,
+                                wasmOpt,
+                                resolvedSearchPaths(List.of()),
+                                allowStdOverride,
+                                projectLoader);
+                result = Babblec.compile(request);
+            }
             logCapturedDiagnostics(errorBuffer, captured, sourceRoot, false);
             getLog().info(
                             "Compiled Babble WebAssembly module ("

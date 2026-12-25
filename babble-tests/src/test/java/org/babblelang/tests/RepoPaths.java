@@ -15,6 +15,7 @@ public final class RepoPaths {
                     "babble-core",
                     "babble-backend-jvm",
                     "babble-backend-wasm",
+                    "babble-syntax",
                     "babble-cli",
                     "babble-crib",
                     "babble-lsp",

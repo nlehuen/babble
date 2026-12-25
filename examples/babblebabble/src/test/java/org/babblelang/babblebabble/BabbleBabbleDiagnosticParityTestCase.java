@@ -28,7 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 public class BabbleBabbleDiagnosticParityTestCase {
     private static final Path BB_ROOT =
-            BabbleBabblePaths.resolve("babble-lsp/src/main/babble/babble/syntax");
+            BabbleBabblePaths.resolve("babble-syntax/src/main/babble/babble/syntax");
 
     private static Object evalInBabbleCore(String script) throws Exception {
         BabbleScriptEngine engine =

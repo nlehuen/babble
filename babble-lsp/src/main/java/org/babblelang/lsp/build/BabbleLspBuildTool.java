@@ -86,8 +86,11 @@ public final class BabbleLspBuildTool {
                                 ctx,
                                 2,
                                 false,
+                                true,
+                                false,
                                 List.of(babbleSrcDir),
-                                true);
+                                true,
+                                BabbleLspBuildTool.class.getClassLoader());
                 System.out.println(
                         "[babble-lsp] Compiled "
                                 + wasmMods

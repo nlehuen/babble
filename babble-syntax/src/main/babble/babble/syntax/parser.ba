@@ -1068,7 +1068,7 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
             ) else if k == tok.TokenKind.TK_OF then (
                 c.advance()
                 def ta = pt.parseTypeArguments(c)
-                left = ast.TypeApplyExpr(left, ta.args, pt.spanFrom(left.span, ta.endSpan))
+                left = ast.TypeApplyExpr(left, ta.args, pt.spanFrom(left.span, ta.endSpan), ta.openSpan, ta.closeSpan, ta.argSpans)
             ) else (
                 def cp = parseCallParameters(c)
                 left = ast.CallExpr(left, cp.args, pt.spanFrom(left.span, cp.endSpan))

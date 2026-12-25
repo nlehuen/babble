@@ -466,6 +466,17 @@ public final class Launcher {
             } else {
                 String importerKey = importer != null ? keysByName.get(importer) : null;
                 key = LogicalPaths.resolve(name, importerKey);
+                if (key == null || !index.modules().containsKey(key)) {
+                    String direct = LogicalPaths.normalize(name);
+                    if (direct != null) {
+                        String byName = keysByName.get(direct);
+                        if (byName != null) {
+                            key = byName;
+                        } else if (index.modules().containsKey(direct)) {
+                            key = direct;
+                        }
+                    }
+                }
             }
             if (key == null) {
                 throw new BabbleException("Cannot import " + name + ": no such module");

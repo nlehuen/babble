@@ -4,19 +4,22 @@
 def j = import("../json.ba")
 def pos = import("../positions.ba")
 def wsMod = import("../workspace.ba")
+def ft = import("babble/format/tokens.ba")
+def dir = import("babble/format/directives.ba")
 
 def makeDiagJson = fn (
     rng: pos.LspRange,
     severity: int,
     code: string,
     message: string,
-    related: shared list of j.JsonVal
+    related: shared list of j.JsonVal,
+    sourceName: string = "babble"
 ): j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("range", pos.rangeToJson(rng))
     m.put("severity", j.JsonInt(long(severity)))
     m.put("code", j.JsonStr(code))
-    m.put("source", j.JsonStr("babble"))
+    m.put("source", j.JsonStr(sourceName))
     m.put("message", j.JsonStr(message))
     if not related.isEmpty() then (
         m.put("relatedInformation", j.JsonArr(related))
@@ -90,6 +93,23 @@ export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared lis
             if not seen.contains(key) then (
                 seen.add(key)
                 out.add(makeDiagJson(r, sd.severity, sd.code, sd.message, list()))
+            )
+        )
+    )
+    # 4. BIP084 #@ formatter-directive validation when the file parses cleanly
+    if doc.parseRes.errors.isEmpty() then (
+        def merged = ft.mergeTokensAndComments(doc.parseRes.tokens, doc.parseRes.comments)
+        if dir.hasAnyDirectiveComment(merged) then (
+            def fileOpt = if ft.hasCodeTokens(merged) then (doc.parseRes.file) else (null)
+            def dPlan = dir.plan(merged, fileOpt)
+            if dPlan.error != null then (
+                def de = dPlan.error!
+                def r = pos.oneBasedToRange(de.line, de.col, de.line, de.col + 2)
+                def key = "BIP084:" + string(r.start.line) + ":" + string(r.start.character)
+                if not seen.contains(key) then (
+                    seen.add(key)
+                    out.add(makeDiagJson(r, 1, "BIP084", de.message, list(), "babble-fmt"))
+                )
             )
         )
     )

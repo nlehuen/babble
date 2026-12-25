@@ -1771,7 +1771,7 @@ public class TypeCheckerTestCase {
                             ExamplesTestCase.projectRoot(file)));
             scriptEngine.put(
                     BabbleScriptEngine.MODULE_PATH,
-                    List.of(RepoPaths.resolve("babble-lsp/src/main/babble")));
+                    List.of(RepoPaths.resolve("babble-syntax/src/main/babble")));
             scriptEngine.getContext().setErrorWriter(errors);
             scriptEngine.getContext().setWriter(new StringWriter());
             scriptEngine
