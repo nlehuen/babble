@@ -7,6 +7,7 @@ def vfsMod = import("vfs.ba")
 def wsMod = import("workspace.ba")
 def diagsMod = import("features/diagnostics.ba")
 def navMod = import("features/nav_hover.ba")
+def renMod = import("features/rename.ba")
 def compMod = import("features/completion_sig.ba")
 def symMod = import("features/symbols_tokens.ba")
 def ideExtra = import("features/ide_extra.ba")
@@ -346,11 +347,14 @@ export def dispatchLsp = fn io (
         return jsonRpcResponse(idVal!, navMod.computeDocumentHighlight(ws, uri!, extractPosLine(params), extractPosChar(params)))
     )
     if m == "textDocument/prepareRename" and uri != null then (
-        return jsonRpcResponse(idVal!, navMod.computePrepareRename(ws, uri!, extractPosLine(params), extractPosChar(params)))
+        return jsonRpcResponse(idVal!, renMod.computePrepareRename(ws, uri!, extractPosLine(params), extractPosChar(params)))
     )
     if m == "textDocument/rename" and uri != null then (
         def newName = j.getStr(params, "newName") otherwise ""
-        return jsonRpcResponse(idVal!, navMod.computeRename(ws, uri!, extractPosLine(params), extractPosChar(params), newName))
+        def renamed = renMod.computeRename(ws, uri, extractPosLine(params), extractPosChar(params), newName)
+        # LSP `RequestFailed`: the editor shows the message.
+        if renamed.error != null then (return jsonRpcError(idVal, -32803, renamed.error))
+        return jsonRpcResponse(idVal, renamed.edit)
     )
     if m == "textDocument/completion" and uri != null then (
         return jsonRpcResponse(idVal!, compMod.computeCompletion(ws, uri!, extractPosLine(params), extractPosChar(params)))

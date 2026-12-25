@@ -1,14 +1,14 @@
-# LSP hover, definition, declaration, typeDefinition, implementation, references, highlight, and rename (BIP086-I2).
+# LSP hover, definition, declaration, typeDefinition, implementation, references, and highlight (BIP086-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")
-def tok = import("babble/syntax/token.ba")
 def j = import("../json.ba")
 def pos = import("../positions.ba")
 def idxMod = import("../index.ba")
 def wsMod = import("../workspace.ba")
 def tl = import("../type_lite.ba")
 def tm = import("babble/types/model.ba")
+def occ = import("occurrences.ba")
 
 def makeLocation = fn (uri: string, rng: pos.LspRange): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
@@ -61,42 +61,6 @@ def formatSymbolHover = fn (sym: idxMod.Symbol): string -> (
     sb.toString()
 )
 
-# Finds symbol or ref under cursor offset and resolves it across modules.
-export def resolveTargetAt = fn io (
-    ws: mut wsMod.Workspace,
-    uri: string,
-    offset: int
-): wsMod.ResolvedSymbol? -> (
-    def doc = ws.getDoc(uri)
-    if doc == null then (return null)
-    # 1. Direct symbol declaration nameSpan
-    for sym in doc!.index.symbols do (
-        if idxMod.spanContains(sym.nameSpan, offset) then (
-            return wsMod.ResolvedSymbol(uri, sym)
-        )
-    )
-    # 2. Narrowest reference site containing offset
-    var bestRef: idxMod.RefSite? = null
-    for r in doc!.index.refs do (
-        if idxMod.spanContains(r.span, offset) then (
-            if bestRef == null or (r.span.end - r.span.start) <= (bestRef!.span.end - bestRef!.span.start) then (
-                bestRef = r
-            )
-        )
-    )
-    if bestRef != null then (
-        def br = bestRef!
-        if br.isMember then (
-            return ws.resolveMember(uri, br.receiverType, br.receiverName, br.name)
-        )
-        if br.targetSymId >= 0 then (
-            def sym = doc!.index.symbolById(br.targetSymId)
-            if sym != null then (return wsMod.ResolvedSymbol(uri, sym!))
-        )
-    )
-    null
-)
-
 export def computeHover = fn io (
     ws: mut wsMod.Workspace,
     uri: string,
@@ -106,7 +70,7 @@ export def computeHover = fn io (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JNULL)
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
-    def target = resolveTargetAt(ws, uri, offset)
+    def target = occ.resolveTargetAt(ws, uri, offset)
 
     # Query authoritative BabbleCoreOracle on JVM for enriched type/effects/capabilities
     def oracleHover = ws.oracle.hoverAt(uri, line + 1, character + 1)
@@ -218,7 +182,7 @@ export def computeDefinition = fn io (
         )
     )
     # 2. Symbol / member definition
-    def target = resolveTargetAt(ws, uri, offset)
+    def target = occ.resolveTargetAt(ws, uri, offset)
     if target == null then (return j.JNULL)
     def tdoc = ws.getDoc(target!.uri)
     if tdoc == null then (return j.JNULL)
@@ -236,7 +200,7 @@ export def computeTypeDefinition = fn io (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JNULL)
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
-    def target = resolveTargetAt(ws, uri, offset)
+    def target = occ.resolveTargetAt(ws, uri, offset)
     if target == null or target!.symbol.typeText == null then (return j.JNULL)
     def base = tl.baseTypeName(target!.symbol.typeText!)
     ws.ensureAllIndexed()
@@ -259,7 +223,7 @@ export def computeImplementation = fn io (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
-    def target = resolveTargetAt(ws, uri, offset)
+    def target = occ.resolveTargetAt(ws, uri, offset)
     if target == null then (return j.JsonArr(list()))
     def ifaceName = target!.symbol.name
     ws.ensureAllIndexed()
@@ -287,34 +251,16 @@ export def computeReferences = fn io (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
-    def target = resolveTargetAt(ws, uri, offset)
+    def target = occ.resolveTargetAt(ws, uri, offset)
     if target == null then (return j.JsonArr(list()))
-    def tUri = target!.uri
-    def tSym = target!.symbol
-    ws.ensureAllIndexed()
     def locs = list of j.JsonVal ()
-    if includeDecl then (
-        def tdoc = ws.getDoc(tUri)
-        if tdoc != null then (
-            locs.add(makeLocation(tUri, pos.spanToRange(tdoc!.lineIndex, tSym.nameSpan, ws.utf8Positions)))
-        )
-    )
-    # Scan all indexed documents for matching references
-    def docUris = list of string ()
-    for k in ws.docs.keySet() do (docUris.add(k))
-    for dUri in docUris do (
-        def d = ws.docs.get(dUri)
+    def keys = freeze(set of string (occ.declKey(target.uri, target.symbol)))
+    for u in occ.candidateUris(ws, target.uri, target.symbol) do (
+        def d = ws.getDoc(u)
         if d == null then (continue)
-        for r in d!.index.refs do (
-            if r.name != tSym.name then (continue)
-            if not r.isMember and dUri == tUri and r.targetSymId == tSym.id then (
-                locs.add(makeLocation(dUri, pos.spanToRange(d!.lineIndex, r.span, ws.utf8Positions)))
-            ) else if r.isMember then (
-                def resolved = ws.resolveMember(dUri, r.receiverType, r.receiverName, r.name)
-                if resolved != null and resolved!.uri == tUri and resolved!.symbol.id == tSym.id then (
-                    locs.add(makeLocation(dUri, pos.spanToRange(d!.lineIndex, r.span, ws.utf8Positions)))
-                )
-            )
+        for o in occ.scanDoc(ws, d, target.symbol.name, keys).occurrences do (
+            if o.isDecl and not includeDecl then (continue)
+            locs.add(makeLocation(u, pos.spanToRange(d.lineIndex, o.span, ws.utf8Positions)))
         )
     )
     j.JsonArr(freeze(locs))
@@ -329,102 +275,15 @@ export def computeDocumentHighlight = fn io (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
-    def target = resolveTargetAt(ws, uri, offset)
+    def target = occ.resolveTargetAt(ws, uri, offset)
     if target == null then (return j.JsonArr(list()))
     def out = list of j.JsonVal ()
-    if target!.uri == uri then (
+    def keys = freeze(set of string (occ.declKey(target.uri, target.symbol)))
+    for o in occ.scanDoc(ws, doc, target.symbol.name, keys).occurrences do (
         def h = map of (string, j.JsonVal) ()
-        h.put("range", pos.rangeToJson(pos.spanToRange(doc!.lineIndex, target!.symbol.nameSpan, ws.utf8Positions)))
-        h.put("kind", j.JsonInt(3L))
+        h.put("range", pos.rangeToJson(pos.spanToRange(doc.lineIndex, o.span, ws.utf8Positions)))
+        h.put("kind", j.JsonInt(if o.isWrite then (3L) else (2L)))
         out.add(j.JsonObj(freeze(h)))
     )
-    for r in doc!.index.refs do (
-        if r.name != target!.symbol.name then (continue)
-        def matchLocal = not r.isMember and target!.uri == uri and r.targetSymId == target!.symbol.id
-        var matchMem = false
-        if r.isMember then (
-            def res = ws.resolveMember(uri, r.receiverType, r.receiverName, r.name)
-            matchMem = res != null and res!.uri == target!.uri and res!.symbol.id == target!.symbol.id
-        )
-        if matchLocal or matchMem then (
-            def h = map of (string, j.JsonVal) ()
-            h.put("range", pos.rangeToJson(pos.spanToRange(doc!.lineIndex, r.span, ws.utf8Positions)))
-            h.put("kind", j.JsonInt(if r.isWrite then (3L) else (2L)))
-            out.add(j.JsonObj(freeze(h)))
-        )
-    )
     j.JsonArr(freeze(out))
-)
-
-export def computePrepareRename = fn io (
-    ws: mut wsMod.Workspace,
-    uri: string,
-    line: int,
-    character: int
-): shared j.JsonVal -> (
-    def doc = ws.getDoc(uri)
-    if doc == null then (return j.JNULL)
-    def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
-    def target = resolveTargetAt(ws, uri, offset)
-    if target == null or target!.uri.startsWith("babble-std://") then (return j.JNULL)
-    var span: tok.Span = target!.symbol.nameSpan
-    if target!.uri != uri or not idxMod.spanContains(span, offset) then (
-        for r in doc!.index.refs do (
-            if idxMod.spanContains(r.span, offset) then (
-                span = r.span
-                break
-            )
-        )
-    )
-    def res = map of (string, j.JsonVal) ()
-    res.put("range", pos.rangeToJson(pos.spanToRange(doc!.lineIndex, span, ws.utf8Positions)))
-    res.put("placeholder", j.JsonStr(target!.symbol.name))
-    j.JsonObj(freeze(res))
-)
-
-export def computeRename = fn io (
-    ws: mut wsMod.Workspace,
-    uri: string,
-    line: int,
-    character: int,
-    newName: string
-): shared j.JsonVal -> (
-    if newName.length() == 0 or tok.lookupKeyword(newName) != tok.TokenKind.TK_ID then (
-        return j.JNULL
-    )
-    def doc = ws.getDoc(uri)
-    if doc == null then (return j.JNULL)
-    def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
-    def target = resolveTargetAt(ws, uri, offset)
-    if target == null or target!.uri.startsWith("babble-std://") then (return j.JNULL)
-    def refsVal = computeReferences(ws, uri, line, character, true)
-    def refsArr = j.asArr(refsVal)
-    if refsArr == null then (return j.JNULL)
-    def byUri = map of (string, mut list of j.JsonVal) ()
-    for locVal in refsArr! do (
-        def lUri = j.getStr(locVal, "uri")
-        def lRange = j.getField(locVal, "range")
-        if lUri != null and lRange != null and not lUri!.startsWith("babble-std://") then (
-            def edit = map of (string, j.JsonVal) ()
-            edit.put("range", lRange!)
-            edit.put("newText", j.JsonStr(newName))
-            var lst = byUri.get(lUri!)
-            if lst == null then (
-                def fresh = list of j.JsonVal ()
-                fresh.add(j.JsonObj(freeze(edit)))
-                byUri.put(lUri!, fresh)
-            ) else (
-                lst!.add(j.JsonObj(freeze(edit)))
-            )
-        )
-    )
-    def changes = map of (string, j.JsonVal) ()
-    for e in byUri.entrySet() do (
-        def ec = list of j.JsonVal ()
-        for item in e.getValue() do (ec.add(item))
-        changes.put(e.getKey(), j.JsonArr(freeze(ec)))
-    )
-    def editRes = map of (string, j.JsonVal) ()
-    editRes.put("changes", j.JsonObj(freeze(changes)))
-    j.JsonObj(freeze(editRes))
 )

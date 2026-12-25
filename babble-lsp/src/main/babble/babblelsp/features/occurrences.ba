@@ -1,0 +1,250 @@
+# Exact occurrences of a declaration: its name, its references, and the labels that name it (BIP086-I14).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def tm = import("babble/types/model.ba")
+def idxMod = import("../index.ba")
+def wsMod = import("../workspace.ba")
+
+# What a name refers to. When `certain` is false, `hit` is a guess, or the name may refer to something unknown.
+export def Resolution = record (
+    hit: wsMod.ResolvedSymbol?,
+    certain: bool
+)
+
+export def Occurrence = record (
+    uri: string,
+    span: tok.Span,
+    isDecl: bool,
+    isWrite: bool
+)
+
+# `doubts` are the places that spell the name and may or may not refer to the declaration.
+export def Scan = record (
+    occurrences: list of Occurrence,
+    doubts: list of Occurrence
+)
+
+# Identifies a declaration by where it is named: a record parameter and its field are one declaration.
+export def declKey = fn (uri: string, sym: idxMod.Symbol): string -> (
+    uri + "@" + string(sym.nameSpan.start)
+)
+
+export def isTypeKind = fn (k: idxMod.SymKind): bool -> (
+    k == idxMod.SymKind.CLASS or k == idxMod.SymKind.RECORD or k == idxMod.SymKind.INTERFACE or k == idxMod.SymKind.ENUM
+)
+
+# Splits the checker's nominal id `<uri>#<name>#<sequence>` at its last two `#`. Returns `<uri>#<name>`.
+export def nominalKey = fn (id: string): string -> (
+    def cut = id.lastIndexOf("#")
+    if cut < 0 then (id) else (id.substring(0, cut))
+)
+
+export def keyUri = fn (key: string): string -> (
+    def cut = key.lastIndexOf("#")
+    if cut < 0 then ("") else (key.substring(0, cut))
+)
+
+export def keyName = fn (key: string): string -> (
+    key.substring(key.lastIndexOf("#") + 1, key.length())
+)
+
+export def typeSymbolsNamed = fn (doc: wsMod.DocState, name: string): list of idxMod.Symbol -> (
+    def out = list of idxMod.Symbol ()
+    for sym in doc.index.symbols do (
+        if sym.name == name and isTypeKind(sym.kind) then (out.add(sym))
+    )
+    freeze(out)
+)
+
+def resolveOnType = fn io (ws: mut wsMod.Workspace, t: shared tm.TType, member: string): Resolution -> (
+    def core = tm.stripNullable(t)
+    if core is tm.TTypeValue then (return resolveOnType(ws, core.target, member))
+    if core is tm.TNominal then (
+        def key = nominalKey(core.id)
+        def hit = ws.findMemberInType(keyUri(key), keyName(key), member, 0)
+        def doc = ws.getDoc(keyUri(key))
+        # Two nested types of one module may share a name.
+        return Resolution(hit, doc != null and typeSymbolsNamed(doc, keyName(key)).size() == 1)
+    )
+    if core is tm.TTypeVar and core.bound != null then (return resolveOnType(ws, core.bound, member))
+    if core is tm.TUnion then (
+        var first: wsMod.ResolvedSymbol? = null
+        for alt in core.members do (
+            if first == null then (first = resolveOnType(ws, alt, member).hit)
+        )
+        return Resolution(first, false)
+    )
+    def isBuiltin = core is tm.TGeneric or core is tm.TFn or core is tm.TOverload or (core is tm.TPrim and not tm.isAnyType(core))
+    Resolution(null, isBuiltin)
+)
+
+export def resolveRef = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, r: idxMod.RefSite): Resolution -> (
+    if not r.isMember then (
+        def sym = doc.index.symbolById(r.targetSymId)
+        return Resolution(if sym != null then (wsMod.ResolvedSymbol(doc.uri, sym)) else (null), true)
+    )
+    def recT = doc.typeRes.receiverTypes.get(r.span.end)
+    def isModule = recT != null and tm.stripNullable(recT) is tm.TModule
+    if recT != null and not isModule then (
+        def res = resolveOnType(ws, recT, r.name)
+        if res.certain or res.hit != null then (return res)
+    )
+    def hit = ws.resolveMember(doc.uri, r.receiverType, r.receiverName, r.name)
+    Resolution(hit, hit != null or isModule)
+)
+
+# The parameter `name` that `sym` itself declares, when `sym` is a function or a type.
+def paramOf = fn (doc: wsMod.DocState, sym: idxMod.Symbol, name: string): idxMod.Symbol? -> (
+    var best: idxMod.Symbol? = null
+    for p in doc.index.symbols do (
+        if p.kind == idxMod.SymKind.PARAM and p.name == name and p.span.start >= sym.span.start and p.span.end <= sym.span.end then (
+            # Scopes are numbered from the outside in.
+            if best == null or p.scopeId < best.scopeId then (best = p)
+        )
+    )
+    best
+)
+
+# Whether a label may name a parameter of an `init` rather than of the class header.
+def hasInitParam = fn (doc: wsMod.DocState, sym: idxMod.Symbol, name: string): bool -> (
+    var named = 0
+    for p in doc.index.symbols do (
+        if p.kind == idxMod.SymKind.PARAM and p.name == name and p.span.start >= sym.span.start and p.span.end <= sym.span.end then (named += 1)
+    )
+    if named == 0 then (return false)
+    for t in doc.parseRes.tokens do (
+        if t.start >= sym.span.end then (break)
+        if t.start >= sym.span.start and t.text == "init" then (return true)
+    )
+    false
+)
+
+def resolveLabel = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, lb: idxMod.LabelSite, depth: int = 0): Resolution -> (
+    if lb.calleeOffset < 0 or depth > 8 then (return Resolution(null, false))
+    var callee: idxMod.RefSite? = null
+    for r in doc.index.refs do (
+        if r.span.start == lb.calleeOffset then (callee = r)
+    )
+    if callee == null then (return Resolution(null, false))
+    def target = resolveRef(ws, doc, callee)
+    # An unknown plain name is a built-in; an unknown member may be anything.
+    if target.hit == null then (return Resolution(null, target.certain and not callee.isMember))
+    def sym = target.hit.symbol
+    def tdoc = ws.getDoc(target.hit.uri)
+    if tdoc == null then (return Resolution(null, false))
+    if sym.aliasOffset >= 0 then (
+        return resolveLabel(ws, tdoc, idxMod.LabelSite(lb.name, lb.span, sym.aliasOffset), depth + 1)
+    )
+    if sym.kind == idxMod.SymKind.FUNCTION or sym.kind == idxMod.SymKind.METHOD or isTypeKind(sym.kind) then (
+        def param = paramOf(tdoc, sym, lb.name)
+        def hit = if param != null then (wsMod.ResolvedSymbol(tdoc.uri, param)) else (null)
+        return Resolution(hit, target.certain and not (isTypeKind(sym.kind) and hasInitParam(tdoc, sym, lb.name)))
+    )
+    # The labels of a function-typed parameter or field come from that type, which declares no symbol.
+    def isTyped = (sym.kind == idxMod.SymKind.PARAM or sym.kind == idxMod.SymKind.FIELD) and sym.typeText != null
+    Resolution(null, isTyped)
+)
+
+# Span of the name under `offset`, and what it refers to.
+export def NameAt = record (span: tok.Span, resolution: Resolution)
+
+export def nameAt = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, offset: int): NameAt? -> (
+    for sym in doc.index.symbols do (
+        if idxMod.spanContains(sym.nameSpan, offset) then (
+            return NameAt(sym.nameSpan, Resolution(wsMod.ResolvedSymbol(doc.uri, sym), true))
+        )
+    )
+    for lb in doc.index.labels do (
+        if idxMod.spanContains(lb.span, offset) then (return NameAt(lb.span, resolveLabel(ws, doc, lb)))
+    )
+    var best: idxMod.RefSite? = null
+    for r in doc.index.refs do (
+        if idxMod.spanContains(r.span, offset) then (
+            if best == null or r.span.end - r.span.start <= best.span.end - best.span.start then (best = r)
+        )
+    )
+    if best == null then (null) else (NameAt(best.span, resolveRef(ws, doc, best)))
+)
+
+# Finds the declaration that the name under `offset` refers to, in any module.
+export def resolveTargetAt = fn io (ws: mut wsMod.Workspace, uri: string, offset: int): wsMod.ResolvedSymbol? -> (
+    def doc = ws.getDoc(uri)
+    if doc == null then (return null)
+    def found = nameAt(ws, doc, offset)
+    if found == null then (null) else (found.resolution.hit)
+)
+
+def ScanBuilder = class (
+    private def uri: string,
+    private def keys: set of string
+) (
+    private def found: mut list of Occurrence = list()
+    private def doubts: mut list of Occurrence = list()
+    private def classified: mut set of int = set()
+
+    def addDecl = fn mut (sym: idxMod.Symbol): void -> (
+        if this.classified.contains(sym.nameSpan.start) then (return)
+        this.classified.add(sym.nameSpan.start)
+        if this.keys.contains(declKey(this.uri, sym)) then (this.found.add(Occurrence(this.uri, sym.nameSpan, true, true)))
+        null
+    )
+
+    def addUse = fn mut (span: tok.Span, res: Resolution, isWrite: bool): void -> (
+        if this.classified.contains(span.start) then (return)
+        this.classified.add(span.start)
+        def at = Occurrence(this.uri, span, false, isWrite)
+        if res.hit != null and this.keys.contains(declKey(res.hit.uri, res.hit.symbol)) then (this.found.add(at))
+        if not res.certain then (this.doubts.add(at))
+        null
+    )
+
+    # The index covers every name of a well-formed program; one it missed is a doubt, not an omission.
+    def addMissed = fn mut (t: tok.Token): void -> (
+        if not this.classified.contains(t.start) then (this.doubts.add(Occurrence(this.uri, t.span(), false, false)))
+        null
+    )
+
+    def build = fn (): Scan -> (
+        def f = list of Occurrence ()
+        for o in this.found do (f.add(o))
+        def d = list of Occurrence ()
+        for o in this.doubts do (d.add(o))
+        Scan(freeze(f), freeze(d))
+    )
+)
+
+# Finds where `doc` names one of the declarations `keys`, which are all called `name`.
+export def scanDoc = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, name: string, keys: shared set of string): Scan -> (
+    def scan = ScanBuilder(doc.uri, keys)
+    for sym in doc.index.symbols do (
+        if sym.name == name then (scan.addDecl(sym))
+    )
+    for r in doc.index.refs do (
+        if r.name == name then (scan.addUse(r.span, resolveRef(ws, doc, r), r.isWrite))
+    )
+    for lb in doc.index.labels do (
+        if lb.name == name then (scan.addUse(lb.span, resolveLabel(ws, doc, lb), false))
+    )
+    for t in doc.parseRes.tokens do (
+        if t.text == name and tok.isMemberName(t.kind) and not doc.index.inertNames.contains(t.start) then (scan.addMissed(t))
+    )
+    scan.build()
+)
+
+# Whether only the module of `sym` can name it.
+export def isModuleLocal = fn (sym: idxMod.Symbol): bool -> (
+    if sym.ownerId >= 0 or sym.kind == idxMod.SymKind.PARAM then (return false)
+    sym.scopeId != 0 or not sym.isExport
+)
+
+# Modules that may name a declaration of `uri` called `name`.
+export def candidateUris = fn io (ws: mut wsMod.Workspace, uri: string, sym: idxMod.Symbol): list of string -> (
+    if isModuleLocal(sym) then (return list(uri))
+    def out = list of string ()
+    for u in ws.importersOf(uri) do (
+        def src = ws.vfs.readUri(u)
+        if src != null and src.indexOf(sym.name) >= 0 then (out.add(u))
+    )
+    freeze(out)
+)

@@ -9,7 +9,7 @@ def pos = import("../positions.ba")
 def idxMod = import("../index.ba")
 def vfsMod = import("../vfs.ba")
 def wsMod = import("../workspace.ba")
-def navMod = import("nav_hover.ba")
+def occ = import("occurrences.ba")
 
 def SK_CLASS: int = 5
 def SK_METHOD: int = 6
@@ -407,7 +407,7 @@ export def prepareCallHierarchy = fn io (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
     def offset = pos.lspPosToOffset(doc.lineIndex, line, character, ws.utf8Positions)
-    def target = navMod.resolveTargetAt(ws, uri, offset)
+    def target = occ.resolveTargetAt(ws, uri, offset)
     if target == null then (return j.JsonArr(list()))
     if not isCallableSym(target.symbol) then (return j.JsonArr(list()))
     def targetDoc = ws.getDoc(target.uri)
@@ -545,7 +545,7 @@ export def prepareTypeHierarchy = fn io (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
     def offset = pos.lspPosToOffset(doc.lineIndex, line, character, ws.utf8Positions)
-    def target = navMod.resolveTargetAt(ws, uri, offset)
+    def target = occ.resolveTargetAt(ws, uri, offset)
     if target == null then (return j.JsonArr(list()))
     if not isTypeSym(target.symbol) then (return j.JsonArr(list()))
     def targetDoc = ws.getDoc(target.uri)
