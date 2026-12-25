@@ -338,7 +338,6 @@ fn inRange (p:obj) -> bool {nothrow unique}
 ## Enum equality and inequality lower to Wasm `ref.eq`
 
 ```babble
-# skip interpreter-lean: unsupported: nullable type
 def Op = enum ( def NONE; def ADD; def SUB )
 def isAdd = fn (op: Op): bool -> ( op == Op.ADD )
 def notNone = fn (op: Op?): bool -> ( op != Op.NONE )
@@ -387,7 +386,6 @@ fn isAdd (op:obj) -> bool {nothrow unique}
 ## Enum ordering lowers to ordinal `i32` compare and `any?` equality stays sound
 
 ```babble
-# skip interpreter-lean: unsupported: nullable type
 def Op = enum ( def ADD; def LT; def LE; def GT; def GE )
 def isRel = fn (o: Op): bool -> ( o >= Op.LT and o <= Op.GE )
 def eqAny = fn (o: Op?, x: any?): bool -> ( o == x )
