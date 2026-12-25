@@ -156,7 +156,7 @@ export def checkBinaryHygiene = fn volatile (
         if e.right is ast.IntLit then (
             def sv = parseIntLit(e.right.text)
             if sv != null then (
-                def maxBits = if lt is m.TPrim and lt.name == "long" then (64L) else (32L)
+                def maxBits = if m.isUnknown(lt) or (lt is m.TPrim and lt.name == "long") then (64L) else (32L)
                 if sv < 0L or sv >= maxBits then (
                     diags.add(env.TypeDiag(
                         "E0237",

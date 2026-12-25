@@ -7,6 +7,13 @@ def orc = import("oracle.ba")
 # URI prefix of the mounted standard library modules.
 export def STD_SCHEME: string = "babble-std://"
 
+# The key under which the std module `key` (`std/io.ba`) is mounted, or null. The JVM overlay of a module exports
+# everything that its portable and Wasm variants do.
+export def mountedStdKey = fn (stdFiles: map of (string, string), key: string): string? -> (
+    def overlay = key.substring(0, key.length() - 3) + ".jvm.ba"
+    if stdFiles.containsKey(overlay) then (overlay) else if stdFiles.containsKey(key) then (key) else (null)
+)
+
 export def asciiUpper = fn (s: string): string -> (
     def sb = text.StringBuilder()
     var i = 0
@@ -256,9 +263,8 @@ export def OverlayVfs = class (
     def resolveImport = fn io (importerUri: string, spec: string): string? -> (
         if spec.startsWith("std/") then (
             def key = if spec.endsWith(".ba") then (spec) else (spec + ".ba")
-            if this.stdFiles.containsKey(key) then (
-                return "babble-std://" + key
-            )
+            def mounted = mountedStdKey(this.stdFiles, key)
+            if mounted != null then (return STD_SCHEME + mounted)
             # Check search roots for std overrides
             for r in this.searchRoots do (
                 def cand = joinPath(r, key)
@@ -273,10 +279,8 @@ export def OverlayVfs = class (
         if importerUri.startsWith("babble-std://") then (
             def impKey = importerUri.substring(13, importerUri.length())
             def relKey = joinPath(dirName(impKey), spec)
-            if this.stdFiles.containsKey(relKey) then (
-                return "babble-std://" + relKey
-            )
-            return null
+            def mounted = mountedStdKey(this.stdFiles, relKey)
+            return if mounted != null then (STD_SCHEME + mounted) else (null)
         )
         # Try relative to importer directory first
         def impPath = uriToPath(importerUri)

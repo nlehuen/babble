@@ -62,14 +62,22 @@ def memberNamed = fn (doc: wsMod.DocState, ownerId: int, name: string): idxMod.S
 )
 
 def scopeDeclares = fn (doc: wsMod.DocState, scopeId: int, name: string): bool -> (
-    def sc = doc.index.scopes.get(scopeId)
-    sc.locals.containsKey(name) or memberNamed(doc, sc.membersOf, name) != null
+    doc.index.scopes.get(scopeId).locals.containsKey(name)
 )
 
 # Explains why `decl` cannot take the name `newName` in its own module, or returns null when it can.
 def scopeConflict = fn (decl: Decl, newName: string): string? -> (
     def doc = decl.doc
     def home = decl.sym.scopeId
+    if decl.sym.kind == idxMod.SymKind.PARAM then (
+        for p in doc.index.symbols do (
+            if p.kind == idxMod.SymKind.PARAM and p.scopeId == home and p.name == newName then (
+                return "'" + newName + "' is already a parameter (" + place(doc, p.nameSpan) + ")"
+            )
+        )
+    )
+    # A member binds no unqualified name, so it neither takes over nor loses any.
+    if doc.index.scopes.get(home).locals.get(decl.sym.name) != decl.sym.id then (return null)
     if scopeDeclares(doc, home, newName) then (
         return "'" + newName + "' is already defined in the same scope (" + place(doc, decl.sym.nameSpan) + ")"
     )
@@ -120,6 +128,9 @@ def familyOf = fn io (ws: mut wsMod.Workspace, start: Decl, member: idxMod.Symbo
     def name = member.name
     def owner = start.doc.index.symbolById(member.ownerId)
     if owner == null then (return Family(list(), "its type is unknown"))
+    if memberNamed(start.doc, member.ownerId, newName) != null then (
+        return Family(list(), "'" + owner.name + "' already has a member '" + newName + "'")
+    )
     if member.isStatic or member.kind == idxMod.SymKind.ENUM_MEMBER then (return Family(list(start)))
     def family = set of string (start.doc.uri + "#" + owner.name)
     def supers = map of (string, set of string) ()

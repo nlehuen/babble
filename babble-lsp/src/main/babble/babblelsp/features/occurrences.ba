@@ -161,7 +161,7 @@ export def nameAt = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, offset:
     var best: idxMod.RefSite? = null
     for r in doc.index.refs do (
         if idxMod.spanContains(r.span, offset) then (
-            if best == null or r.span.end - r.span.start <= best.span.end - best.span.start then (best = r)
+            if best == null or r.span.end - r.span.start < best.span.end - best.span.start then (best = r)
         )
     )
     if best == null then (null) else (NameAt(best.span, resolveRef(ws, doc, best)))
