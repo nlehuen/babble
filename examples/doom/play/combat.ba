@@ -47,7 +47,7 @@ def alertMonsters = fn (level: mut m.DoomMap, player: t.Player): void -> (
                         def openTop = math.min(s1.ceilH, s2.ceilH)
                         def openBot = math.max(s1.floorH, s2.floorH)
                         if openTop > openBot then (
-                            def nb = blocks + (if (ld.flags & t.ML_SOUNDBLOCK) != 0 then (1) else (0))
+                            def nb = blocks + (if t.LineFlag.SOUNDBLOCK in ld.flags then (1) else (0))
                             if nb < 2 then (
                                 def prevBest = bestBlocks.get(other)
                                 if prevBest == null or nb < prevBest then (
@@ -525,12 +525,12 @@ def hasAmmoFor = fn (player: t.Player, w: t.WeaponKind): bool -> (
 )
 
 def pickBestAvailableWeapon = fn (player: t.Player): t.WeaponKind -> (
-    if player.weapons.get(5) and hasAmmoFor(player, t.WeaponKind.PLASMA) then (return t.WeaponKind.PLASMA)
-    if player.weapons.get(3) and hasAmmoFor(player, t.WeaponKind.CHAINGUN) then (return t.WeaponKind.CHAINGUN)
-    if player.weapons.get(2) and hasAmmoFor(player, t.WeaponKind.SHOTGUN) then (return t.WeaponKind.SHOTGUN)
-    if player.weapons.get(1) and hasAmmoFor(player, t.WeaponKind.PISTOL) then (return t.WeaponKind.PISTOL)
-    if player.weapons.get(7) then (return t.WeaponKind.CHAINSAW)
-    if player.weapons.get(4) and hasAmmoFor(player, t.WeaponKind.ROCKET) then (return t.WeaponKind.ROCKET)
+    if t.WeaponKind.PLASMA in player.weapons and hasAmmoFor(player, t.WeaponKind.PLASMA) then (return t.WeaponKind.PLASMA)
+    if t.WeaponKind.CHAINGUN in player.weapons and hasAmmoFor(player, t.WeaponKind.CHAINGUN) then (return t.WeaponKind.CHAINGUN)
+    if t.WeaponKind.SHOTGUN in player.weapons and hasAmmoFor(player, t.WeaponKind.SHOTGUN) then (return t.WeaponKind.SHOTGUN)
+    if t.WeaponKind.PISTOL in player.weapons and hasAmmoFor(player, t.WeaponKind.PISTOL) then (return t.WeaponKind.PISTOL)
+    if t.WeaponKind.CHAINSAW in player.weapons then (return t.WeaponKind.CHAINSAW)
+    if t.WeaponKind.ROCKET in player.weapons and hasAmmoFor(player, t.WeaponKind.ROCKET) then (return t.WeaponKind.ROCKET)
     t.WeaponKind.FIST
 )
 
@@ -698,26 +698,26 @@ export def tickWeapons = fn (
         def req = input.weaponRequest
         var desired: t.WeaponKind? = null
         if req == 1 then (
-            desired = if player.curWeapon == t.WeaponKind.FIST and player.weapons.get(7) then (
+            desired = if player.curWeapon == t.WeaponKind.FIST and t.WeaponKind.CHAINSAW in player.weapons then (
                 t.WeaponKind.CHAINSAW
             ) else if player.curWeapon == t.WeaponKind.CHAINSAW then (
                 t.WeaponKind.FIST
-            ) else if player.weapons.get(7) then (
+            ) else if t.WeaponKind.CHAINSAW in player.weapons then (
                 t.WeaponKind.CHAINSAW
             ) else (
                 t.WeaponKind.FIST
             )
-        ) else if req == 2 and player.weapons.get(1) then (
+        ) else if req == 2 and t.WeaponKind.PISTOL in player.weapons then (
             desired = t.WeaponKind.PISTOL
-        ) else if req == 3 and player.weapons.get(2) then (
+        ) else if req == 3 and t.WeaponKind.SHOTGUN in player.weapons then (
             desired = t.WeaponKind.SHOTGUN
-        ) else if req == 4 and player.weapons.get(3) then (
+        ) else if req == 4 and t.WeaponKind.CHAINGUN in player.weapons then (
             desired = t.WeaponKind.CHAINGUN
-        ) else if req == 5 and player.weapons.get(4) then (
+        ) else if req == 5 and t.WeaponKind.ROCKET in player.weapons then (
             desired = t.WeaponKind.ROCKET
-        ) else if req == 6 and player.weapons.get(5) then (
+        ) else if req == 6 and t.WeaponKind.PLASMA in player.weapons then (
             desired = t.WeaponKind.PLASMA
-        ) else if req == 7 and player.weapons.get(6) then (
+        ) else if req == 7 and t.WeaponKind.BFG in player.weapons then (
             desired = t.WeaponKind.BFG
         )
         if desired != null and desired != player.curWeapon and hasAmmoFor(player, desired) then (

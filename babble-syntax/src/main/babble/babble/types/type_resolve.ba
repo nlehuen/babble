@@ -72,7 +72,7 @@ def applyNullMod = fn volatile (t: shared m.TType, nm: ast.NullMod): shared m.TT
 
 def expectedGenericArity = fn (base: string): int -> (
     match base
-        case "list" or "set" or "sortedset" or "array" or "slice" or "range" or "Iterable" or "Iterator" then (1)
+        case "list" or "set" or "sortedset" or "array" or "slice" or "flagset" or "range" or "Iterable" or "Iterator" then (1)
         case "map" or "sortedmap" or "entry" then (2)
         else (-1)
 )
@@ -106,7 +106,7 @@ def resolveSimpleType = fn volatile (
     )
     # Generic built-in container / structural types
     if nm == "list" or nm == "set" or nm == "sortedset" or nm == "map" or nm == "sortedmap" or
-        nm == "entry" or nm == "array" or nm == "slice" or nm == "range" or nm == "tuple" or
+        nm == "entry" or nm == "array" or nm == "slice" or nm == "flagset" or nm == "range" or nm == "tuple" or
         nm == "tensor" or nm == "Iterable" or nm == "Iterator" then (
         def args = list of m.TType ()
         if nm == "tensor" then (
@@ -265,6 +265,20 @@ export def lookupMember = fn volatile (
             )
             if tgt.base == "tensor" then (
                 return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("args", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, m.TGeneric("tensor", list(elem))), true)
+            )
+            if tgt.base == "flagset" then (
+                if memberName == "empty" or memberName == "all" then (
+                    return m.MemberSig(memberName, tgt, false)
+                )
+                if memberName == "of" then (
+                    return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("elems", elem, false, ast.RestKind.VARIADIC)), -1, tgt), true)
+                )
+                if memberName == "fromBits" then (
+                    return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("raw", m.makeUnion(list(m.T_INT, m.T_LONG)))), -1, m.makeNullable(tgt)), true)
+                )
+                if memberName == "fromBitsTruncating" then (
+                    return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("raw", m.makeUnion(list(m.T_INT, m.T_LONG)))), -1, tgt), true)
+                )
             )
             if memberName == "of" or memberName == "empty" then (
                 return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("elems", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, tgt), true)
@@ -600,7 +614,7 @@ def inferTypeVars = fn io (
     )
     if paramT is m.TGeneric and argT is m.TGeneric then (
         def sameOrIter = paramT.base == argT.base or
-            (paramT.base == "Iterable" and (argT.base == "list" or argT.base == "set" or argT.base == "sortedset" or argT.base == "array" or argT.base == "slice" or argT.base == "range")) or
+            (paramT.base == "Iterable" and (argT.base == "list" or argT.base == "set" or argT.base == "sortedset" or argT.base == "array" or argT.base == "slice" or argT.base == "flagset" or argT.base == "range")) or
             (paramT.base == "set" and argT.base == "sortedset") or
             (paramT.base == "map" and argT.base == "sortedmap")
         if sameOrIter then (
@@ -1085,6 +1099,10 @@ export def resolveBinaryResult = fn volatile (
     )
     if (op == "&" or op == "|" or op == "^") and lt is m.TPrim and lt.name == "bool" and rt is m.TPrim and rt.name == "bool" then (
         return m.T_BOOL
+    )
+    if op == "&" or op == "|" or op == "^" then (
+        if lt is m.TGeneric and lt.base == "flagset" then (return lt)
+        if rt is m.TGeneric and rt.base == "flagset" then (return rt)
     )
     if m.isUnknown(lt) or m.isUnknown(rt) then (return m.T_UNKNOWN)
     def wid = sub.widenNumeric(lt, rt)

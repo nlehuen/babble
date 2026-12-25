@@ -106,6 +106,24 @@ final class WasmControlAndTypeEmitter {
                 c.else_().i32Const(0).end();
             }
             case "tensor" -> emitTensorDescCheck(c, valLocal, desc);
+            case "flagset" -> {
+                if (desc.payload() == null || desc.payload().isEmpty()) {
+                    c.localGet(valLocal).refTest(ts.boxFlagSetType);
+                } else {
+                    WasmEnumSystem.EnumInfo ei = fn.linker().enums().byTypeId(desc.payload());
+                    if (ei == null) {
+                        c.i32Const(0);
+                    } else {
+                        c.localGet(valLocal).refTest(ts.boxFlagSetType).if_(WasmValType.I32);
+                        c.localGet(valLocal)
+                                .refCast(ts.boxFlagSetType)
+                                .structGet(ts.boxFlagSetType, 0)
+                                .i32Const(ei.ci.classId)
+                                .op(WasmInstr.SimpleOp.I32_EQ);
+                        c.else_().i32Const(0).end();
+                    }
+                }
+            }
             case "bounded" -> emitBoundedDescCheck(c, valLocal, desc, forAsCast);
             case "fn" -> c.localGet(valLocal).refTest(ts.fnBaseType);
             case "babble" -> {
@@ -555,6 +573,13 @@ final class WasmControlAndTypeEmitter {
         // Direct unbox when the result feeds a primitive stack kind: emitDescCheck already
         // validated the type (and numeric widening rank), so skip intermediate fnWidenNumeric
         // box allocation (BIP073-D7).
+        if (a.meta().flagSet() != null) {
+            c.localGet(tmp);
+            fn.linker().flagSets().emitUnboxOnStack(c, a.meta().flagSet(), a.meta().line());
+            ctx.stackKind = a.meta().kind();
+            ctx.stackFlagSet = a.meta().flagSet();
+            return;
+        }
         if (a.meta().kind().isPrimitive()) {
             c.localGet(tmp).i32Const(a.meta().line()).call(rt.unboxFuncFor(a.meta().kind()));
             ctx.stackKind = a.meta().kind();
@@ -996,7 +1021,7 @@ final class WasmControlAndTypeEmitter {
         if (r.value() != null) {
             fn.emitAndWiden(r.value());
             fn.widenStackRank(r.meta().wideningRank(), r.meta().line());
-            fn.convertStack(ctx.stackKind, ctx.fnReturnKind, r.meta().line());
+            fn.convertStack(ctx.stackKind, ctx.fnReturnKind, r.meta().line(), ctx.fnReturnFlagSet);
         } else {
             ts.emitDefaultValue(c, ts.valTypeFor(ctx.fnReturnKind));
         }
@@ -1378,6 +1403,8 @@ final class WasmControlAndTypeEmitter {
             case WasmRuntimeOpsGen.BUILTIN_DOUBLE -> c.localGet(valLocal).refTest(ts.boxDoubleType);
             case WasmRuntimeOpsGen.BUILTIN_BOOL -> c.localGet(valLocal).refTest(ts.boxBoolType);
             case WasmRuntimeOpsGen.BUILTIN_CHAR -> c.localGet(valLocal).refTest(ts.boxCharType);
+            case WasmRuntimeOpsGen.BUILTIN_FLAGSET ->
+                    c.localGet(valLocal).refTest(ts.boxFlagSetType);
             case WasmRuntimeOpsGen.BUILTIN_STRING -> c.localGet(valLocal).refTest(ts.stringType);
             case WasmRuntimeOpsGen.BUILTIN_LIST -> c.localGet(valLocal).refTest(ts.listType);
             case WasmRuntimeOpsGen.BUILTIN_SET -> c.localGet(valLocal).refTest(ts.setType);

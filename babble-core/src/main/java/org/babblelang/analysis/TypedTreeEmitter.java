@@ -1147,6 +1147,9 @@ final class TypedTreeEmitter {
                             origin(ctx));
                 }
             }
+            if (typeOf(ctx) instanceof Type.CoreFlagSet) {
+                return coreRef(ctx, TypedExpr.CoreRefKind.FLAGSET, "flagset");
+            }
             BindingId binding = bindings.resolveRefBinding(ctx, name);
             boolean isFrame = binding != null && bindings.isFrameBinding(binding);
             TypedExpr.VarRefKind refKind = bindings.classifyVarRef(ctx, name, binding);
@@ -1173,6 +1176,34 @@ final class TypedTreeEmitter {
                     origin(ctx));
         }
         TypedExpr recv = buildExpr(ctx.nonOrExpr());
+        if (recv.type() instanceof Type.CoreFlagSet cf && cf.enumType() != null) {
+            if ("empty".equals(name) || "all".equals(name)) {
+                return new TypedExpr.FlagSetOp(
+                        nextNodeId++,
+                        "empty".equals(name)
+                                ? LoweringTargets.FlagSetOpKind.EMPTY
+                                : LoweringTargets.FlagSetOpKind.ALL,
+                        new Type.FlagSet(cf.enumType()),
+                        null,
+                        List.of(),
+                        false,
+                        typeOf(ctx),
+                        span(ctx),
+                        origin(ctx));
+            }
+        }
+        if (Type.withoutNull(recv.type()) instanceof Type.FlagSet fs && "bits".equals(name)) {
+            return new TypedExpr.FlagSetOp(
+                    nextNodeId++,
+                    LoweringTargets.FlagSetOpKind.BITS,
+                    fs,
+                    recv,
+                    List.of(),
+                    ctx.safe != null,
+                    typeOf(ctx),
+                    span(ctx),
+                    origin(ctx));
+        }
         boolean safe = ctx.safe != null;
         SourceSpan recvSpan = span(ctx.nonOrExpr());
         if (!safe) {
@@ -1547,7 +1578,7 @@ final class TypedTreeEmitter {
         return switch (info.kind()) {
             case COUNTED_RANGE -> TypedExpr.ForProtocol.RANGE;
             case ARRAY, SLICE -> TypedExpr.ForProtocol.ARRAY;
-            case JAVA_ITERABLE, BABBLE_TO_JAVA_ITERABLE, BABBLE_ITERABLE ->
+            case JAVA_ITERABLE, BABBLE_TO_JAVA_ITERABLE, BABBLE_ITERABLE, FLAGSET ->
                     TypedExpr.ForProtocol.ITERABLE;
             case JAVA_ITERATOR, BABBLE_ITERATOR -> TypedExpr.ForProtocol.ITERATOR;
             case DYNAMIC_UNION -> TypedExpr.ForProtocol.DYNAMIC;

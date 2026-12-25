@@ -197,7 +197,10 @@ final class FrameVarEmitter {
             mv.aload(ctx.capturedLocal);
             ConstantPool.pushInt(mv, idx);
             mv.aaload();
-            if (vk.isPrimitive()) {
+            if (variable.flagSet() != null) {
+                JvmFlagSetEmitter.emitUnboxOnStack(mv, variable.flagSet());
+                ctx.stackFlagSet = variable.flagSet();
+            } else if (vk.isPrimitive()) {
                 unboxOn(mv, vk);
             }
             ctx.stackKind = vk;
@@ -639,14 +642,18 @@ final class FrameVarEmitter {
         PrimitiveKind vk = variable.primitiveKind();
         if (variable.ownerMethodId() == ctx.methodOwnerId) {
             loadKindOn(mv, vk, ctx.slots.get(variable.id()));
-            if (vk.isPrimitive()) {
+            if (variable.flagSet() != null) {
+                JvmFlagSetEmitter.emitBoxOnStack(emitter, variable.flagSet());
+            } else if (vk.isPrimitive()) {
                 boxOn(mv, vk);
             }
         } else if (ctx.methodClass != null
                 && variable.ownerMethodId() == ctx.methodClass.cls.id()) {
             mv.aload(0);
             mv.getfield(ctx.methodClass.name, variable.hiddenFieldName(), jvmDescriptor(vk));
-            if (vk.isPrimitive()) {
+            if (variable.flagSet() != null) {
+                JvmFlagSetEmitter.emitBoxOnStack(emitter, variable.flagSet());
+            } else if (vk.isPrimitive()) {
                 boxOn(mv, vk);
             }
         } else {

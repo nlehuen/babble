@@ -24,6 +24,7 @@ public sealed interface HirIntrinsic
                 HirIntrinsic.SliceOp,
                 HirIntrinsic.TensorOp,
                 HirIntrinsic.EnumOp,
+                HirIntrinsic.FlagSetOp,
                 HirIntrinsic.Range {
 
     /**
@@ -515,6 +516,42 @@ public sealed interface HirIntrinsic
                 Predicate<HirExpr> isNonNullReceiver,
                 Predicate<HirExpr> isNonNegativeInt) {
             return elemKind.isPrimitive() ? IrEffect.PURE_NOTHROW : IrEffect.PURE_MAY_THROW;
+        }
+    }
+
+    /** Kind of {@link FlagSetOp} intrinsic operation ({@code BIP082}). */
+    enum FlagSetIntrinsicKind {
+        ENUM_BIT,
+        BITS,
+        SIZE,
+        FROM_BITS,
+        FROM_BITS_TRUNCATING,
+        TO_STRING,
+        HASH_CODE
+    }
+
+    /** Unboxed {@code flagset of E} intrinsic operation ({@code BIP082-D2}, {@code BIP082-D3}). */
+    record FlagSetOp(FlagSetIntrinsicKind kind, HirFlagSetMeta flagSet) implements HirIntrinsic {
+        @Override
+        public boolean alwaysNonNull() {
+            return kind != FlagSetIntrinsicKind.FROM_BITS;
+        }
+
+        @Override
+        public boolean isPureNothrowSelf() {
+            return true;
+        }
+
+        @Override
+        public IrEffect shallowEffect(
+                HirExpr receiver,
+                List<HirExpr> args,
+                boolean hasCheck,
+                Function<HirExpr, IrEffect.AliasClass> aliasOf,
+                Predicate<HirExpr> isNonNull,
+                Predicate<HirExpr> isNonNullReceiver,
+                Predicate<HirExpr> isNonNegativeInt) {
+            return hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
         }
     }
 }

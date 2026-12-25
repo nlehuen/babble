@@ -685,6 +685,9 @@ final class ExpressionTyper {
                     return wasmNs;
                 }
             }
+            if ("flagset".equals(name)) {
+                return Type.CoreFlagSet.BARE;
+            }
             Type implicit = checker.operators.implicitType(name);
             if (implicit != null) {
                 return implicit;
@@ -1018,6 +1021,9 @@ final class ExpressionTyper {
         Type operand = checker.synth(ctx.operand);
         if (operand == Type.NOTHING) {
             return Type.NOTHING;
+        }
+        if (operand instanceof Type.FlagSet fs) {
+            return fs;
         }
         if (operand instanceof Type.Instance) {
             return checker.operators.operatorCall(

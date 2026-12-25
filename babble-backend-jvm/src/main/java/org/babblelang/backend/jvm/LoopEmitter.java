@@ -108,6 +108,12 @@ final class LoopEmitter {
                     end);
             return;
         }
+        if (kind == LoweringTargets.ForKind.FLAGSET
+                && f.iterable() != null
+                && f.iterable().meta().flagSet() != null) {
+            JvmFlagSetEmitter.emitForLoop(emitter, this, f, result, head, end);
+            return;
+        }
         if (kind == LoweringTargets.ForKind.JAVA_ITERABLE
                 || kind == LoweringTargets.ForKind.JAVA_ITERATOR
                 || kind == LoweringTargets.ForKind.BABBLE_TO_JAVA_ITERABLE) {
@@ -744,7 +750,7 @@ final class LoopEmitter {
         c.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitForIterationBody(
+    void emitForIterationBody(
             HirExpr.For f,
             int resultSlot,
             JvmLabel breakLabel,
@@ -767,7 +773,9 @@ final class LoopEmitter {
         }
         emitter.widenStackRank(f.meta().wideningRank());
         PrimitiveKind varKind = target != null ? target.elemKind() : PrimitiveKind.NONE;
-        emitter.convertStack(c.stackKind, varKind);
+        org.babblelang.ir.hir.HirFlagSetMeta loopFs =
+                f.loopVar() != null ? f.loopVar().flagSet() : null;
+        emitter.convertStack(c.stackKind, varKind, loopFs);
         int elemTmp = c.newLocal(varKind);
         storeKindOn(mv, varKind, elemTmp);
 

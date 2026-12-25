@@ -163,4 +163,6 @@ public interface LoweringSink {
     default void onMatchExhaustive(Object astOrigin) {}
 
     default void onRelationalScrutineeKind(Object astOrigin, PrimitiveKind kind) {}
+
+    default void onFlagSetTarget(Object astOrigin, LoweringTargets.FlagSetTarget target) {}
 }

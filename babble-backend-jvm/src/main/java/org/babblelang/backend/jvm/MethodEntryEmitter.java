@@ -211,6 +211,7 @@ final class MethodEntryEmitter {
                 nsSlot,
                 fn.capturedVars());
         emitter.ctx.methodReturnKind = fn.returnKind();
+        emitter.ctx.methodReturnFlagSet = fn.returnFlagSet();
         emitter.ctx.methodReturnRefDesc = emitter.nominalTypes.resolvedReturnDesc(fn);
         if (captureFree) {
             emitter.ctx.selfLocal = -1;
@@ -277,6 +278,7 @@ final class MethodEntryEmitter {
                 nsSlot,
                 fn.capturedVars());
         emitter.ctx.methodReturnKind = fn.returnKind();
+        emitter.ctx.methodReturnFlagSet = fn.returnFlagSet();
         emitter.ctx.methodReturnRefDesc = emitter.nominalTypes.resolvedReturnDesc(fn);
         emitter.ctx.selfLocal = -1;
         emitter.ctx.thizLocal = 0;
@@ -306,6 +308,7 @@ final class MethodEntryEmitter {
         emitter.beginMethod(
                 ifaceGen.writer, fn.id(), ACC_PUBLIC, method, desc, nextParam, -1, List.of());
         emitter.ctx.methodReturnKind = fn.returnKind();
+        emitter.ctx.methodReturnFlagSet = fn.returnFlagSet();
         emitter.ctx.methodReturnRefDesc = emitter.nominalTypes.resolvedReturnDesc(fn);
         emitter.ctx.selfLocal = -1;
         emitter.ctx.thizLocal = 0;
@@ -604,7 +607,11 @@ final class MethodEntryEmitter {
                 mv.aload(ctx.frameNs);
                 mv.ldc(param.name());
                 loadKindOn(mv, pk, paramSlots[i]);
-                boxOn(mv, pk);
+                if (param.flagSet() != null) {
+                    JvmFlagSetEmitter.emitBoxOnStack(emitter, param.flagSet());
+                } else {
+                    boxOn(mv, pk);
+                }
                 mv.insn(param.mutable() ? Opcode.ICONST_0 : Opcode.ICONST_1);
                 mv.invokevirtual(
                         NAMESPACE, "defineParameter", "(Ljava/lang/String;Ljava/lang/Object;Z)V");
@@ -615,7 +622,7 @@ final class MethodEntryEmitter {
         }
         emitter.statements(fn.body());
         emitter.widenStackRank(fn.bodyWideningRank());
-        emitter.convertStack(ctx.stackKind, ctx.methodReturnKind);
+        emitter.convertStack(ctx.stackKind, ctx.methodReturnKind, ctx.methodReturnFlagSet);
         if (!ctx.methodReturnKind.isPrimitive()) {
             emitter.ensureRefDescriptor(ctx.methodReturnRefDesc);
         }
@@ -828,7 +835,11 @@ final class MethodEntryEmitter {
                 mv.aload(ctx.frameNs);
                 mv.ldc(param.name());
                 loadKindOn(mv, param.kind(), paramSlots[i]);
-                boxOn(mv, param.kind());
+                if (param.flagSet() != null) {
+                    JvmFlagSetEmitter.emitBoxOnStack(emitter, param.flagSet());
+                } else {
+                    boxOn(mv, param.kind());
+                }
                 mv.insn(param.mutable() ? Opcode.ICONST_0 : Opcode.ICONST_1);
                 mv.invokevirtual(
                         NAMESPACE, "defineParameter", "(Ljava/lang/String;Ljava/lang/Object;Z)V");
@@ -1196,7 +1207,7 @@ final class MethodEntryEmitter {
                 PrimitiveKind pk = param.kind();
                 mv.aload(value);
                 ctx.stackKind = PrimitiveKind.NONE;
-                emitter.convertStack(PrimitiveKind.NONE, pk);
+                emitter.convertStack(PrimitiveKind.NONE, pk, param.flagSet());
                 int slot = ctx.newLocal(pk);
                 storeKindOn(mv, pk, slot);
                 outParamSlots[i] = slot;
@@ -1205,7 +1216,8 @@ final class MethodEntryEmitter {
                     PrimitiveKind vk = variable.primitiveKind();
                     loadKindOn(mv, pk, slot);
                     ctx.stackKind = pk;
-                    emitter.convertStack(pk, vk);
+                    ctx.stackFlagSet = param.flagSet();
+                    emitter.convertStack(pk, vk, variable.flagSet());
                     if (variable.cell()) {
                         emitter.storeVariable(variable, true, vk, param.line());
                         popOn(mv, vk);
@@ -1214,37 +1226,42 @@ final class MethodEntryEmitter {
                     }
                 }
                 ctx.stackKind = PrimitiveKind.NONE;
+                ctx.stackFlagSet = null;
                 continue;
             }
             int member = shape != null ? param.memberIndex() : -1;
             if (member >= 0 && ctx.constructorClass != null) {
                 PrimitiveKind mk = ctx.constructorClass.memberKinds[member];
+                org.babblelang.ir.hir.HirFlagSetMeta mfs =
+                        ctx.constructorClass.cls.memberFlagSet(member);
                 if (deferredMembers != null) {
                     mv.aload(value);
                     ctx.stackKind = PrimitiveKind.NONE;
-                    emitter.convertStack(PrimitiveKind.NONE, mk);
+                    emitter.convertStack(PrimitiveKind.NONE, mk, mfs);
                     int mSlot = ctx.newLocal(mk);
                     storeKindOn(mv, mk, mSlot);
                     deferredMembers.put(member, mSlot);
                     ctx.stackKind = PrimitiveKind.NONE;
+                    ctx.stackFlagSet = null;
                 } else {
                     String fDesc = ctx.constructorClass.fieldDescriptor(member);
                     mv.aload(ctx.typedThisLocal);
                     mv.aload(value);
                     ctx.stackKind = PrimitiveKind.NONE;
-                    emitter.convertStack(PrimitiveKind.NONE, mk);
+                    emitter.convertStack(PrimitiveKind.NONE, mk, mfs);
                     if (!mk.isPrimitive()) {
                         emitter.ensureRefDescriptor(fDesc);
                     }
                     mv.putfield(ctx.constructorClass.name, shape.member(member), fDesc);
                     ctx.stackKind = PrimitiveKind.NONE;
+                    ctx.stackFlagSet = null;
                 }
             } else if (param.var() != null) {
                 HirVar variable = param.var();
                 PrimitiveKind vk = variable.primitiveKind();
                 mv.aload(value);
                 ctx.stackKind = PrimitiveKind.NONE;
-                emitter.convertStack(PrimitiveKind.NONE, vk);
+                emitter.convertStack(PrimitiveKind.NONE, vk, variable.flagSet());
                 if (variable.cell()) {
                     emitter.storeVariable(variable, true, vk, param.line());
                     popOn(mv, vk);

@@ -23,7 +23,8 @@ public record HirVar(
         boolean definitelyDefined,
         boolean mutable,
         boolean capturedByValue,
-        String refInternalName) {
+        String refInternalName,
+        HirFlagSetMeta flagSet) {
     /**
      * Name prefix of the temporaries {@code HirAeGraphPass} hoists for common subexpressions.
      * Babble identifiers cannot contain {@code $}, so no user variable carries it.
@@ -32,6 +33,35 @@ public record HirVar(
 
     public HirVar {
         primitiveKind = primitiveKind != null ? primitiveKind : PrimitiveKind.NONE;
+    }
+
+    public HirVar(
+            int id,
+            String name,
+            VariableKind kind,
+            int ownerMethodId,
+            PrimitiveKind primitiveKind,
+            boolean cell,
+            boolean used,
+            boolean mayBeUndefined,
+            boolean definitelyDefined,
+            boolean mutable,
+            boolean capturedByValue,
+            String refInternalName) {
+        this(
+                id,
+                name,
+                kind,
+                ownerMethodId,
+                primitiveKind,
+                cell,
+                used,
+                mayBeUndefined,
+                definitelyDefined,
+                mutable,
+                capturedByValue,
+                refInternalName,
+                null);
     }
 
     public HirVar(
@@ -58,6 +88,7 @@ public record HirVar(
                 definitelyDefined,
                 mutable,
                 capturedByValue,
+                null,
                 null);
     }
 
@@ -141,7 +172,28 @@ public record HirVar(
                 definitelyDefined,
                 mutable,
                 capturedByValue,
-                refInternalName);
+                refInternalName,
+                flagSet);
+    }
+
+    public HirVar withFlagSet(HirFlagSetMeta newFlagSet) {
+        if (newFlagSet == this.flagSet) {
+            return this;
+        }
+        return new HirVar(
+                id,
+                name,
+                kind,
+                ownerMethodId,
+                primitiveKind,
+                cell,
+                used,
+                mayBeUndefined,
+                definitelyDefined,
+                mutable,
+                capturedByValue,
+                refInternalName,
+                newFlagSet);
     }
 
     @Override

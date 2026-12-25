@@ -70,6 +70,9 @@ public final class Values {
         if (a instanceof Tuple ta && b instanceof Tuple tb) {
             return ta.sameTuple(tb);
         }
+        if (a instanceof BabbleFlagSet fa && b instanceof BabbleFlagSet fb) {
+            return fa.equals(fb);
+        }
         return BabbleObjects.sameRecord(a, b);
     }
 
@@ -107,6 +110,7 @@ public final class Values {
             case "tuple" -> value instanceof Tuple;
             case "range" -> value instanceof Range;
             case "tensor" -> value instanceof org.babblelang.runtime.tensor.Tensor;
+            case "flagset" -> value instanceof BabbleFlagSet;
             case "exception" -> value instanceof BabbleException;
             default -> throw new BabbleException("Not a type: " + type);
         };

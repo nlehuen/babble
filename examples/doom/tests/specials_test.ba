@@ -72,7 +72,7 @@ export def suite = test.suite("specials", fn (s: mut test.SuiteBuilder): void ->
         def specials = spec.SpecialsEngine()
         def _ = specials.useLine(level, res, player, 1, true, sfx)
         t.assertEq(specials.thinkerCount(), 0, "Blue door stays locked without key")
-        player.keys = types.KEY_BLUE_CARD
+        player.keys = flagset(types.KeyFlag.BLUE_CARD)
         t.assertTrue(specials.useLine(level, res, player, 1, true, sfx), "Blue door opens with blue key")
         t.assertEq(specials.thinkerCount(), 1, "Blue door spawns thinker with blue key")
         def _ = level.spawnMobj(types.MobjKind.ZOMBIEMAN, 3004, 160.0, 128.0, 0.0, 0.0, 20.0, 56.0, 20, "POSS", 'A')

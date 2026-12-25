@@ -187,6 +187,73 @@ final class TypedCallAndPatternEmitter {
                     b.span(ctx),
                     b.origin(ctx));
         }
+        if (calleeType instanceof Type.CoreFlagSet && callType instanceof Type.FlagSet fs) {
+            return new TypedExpr.FlagSetOp(
+                    b.nextNodeId++,
+                    LoweringTargets.FlagSetOpKind.OF,
+                    fs,
+                    null,
+                    args,
+                    false,
+                    callType,
+                    b.span(ctx),
+                    b.origin(ctx));
+        }
+        if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() != null) {
+            String memberName = ScopeAnalysis.selectorName(sel);
+            Type recvType = b.typeOf(sel.nonOrExpr());
+            if (recvType instanceof Type.CoreFlagSet cf && cf.enumType() != null) {
+                LoweringTargets.FlagSetOpKind fsKind =
+                        switch (memberName) {
+                            case "of" -> LoweringTargets.FlagSetOpKind.OF;
+                            case "fromBits" -> LoweringTargets.FlagSetOpKind.FROM_BITS;
+                            case "fromBitsTruncating" ->
+                                    LoweringTargets.FlagSetOpKind.FROM_BITS_TRUNCATING;
+                            default -> null;
+                        };
+                if (fsKind != null) {
+                    return new TypedExpr.FlagSetOp(
+                            b.nextNodeId++,
+                            fsKind,
+                            new Type.FlagSet(cf.enumType()),
+                            null,
+                            args,
+                            false,
+                            callType,
+                            b.span(ctx),
+                            b.origin(ctx));
+                }
+            }
+            if (Type.withoutNull(recvType) instanceof Type.FlagSet fs) {
+                LoweringTargets.FlagSetOpKind fsKind =
+                        switch (memberName) {
+                            case "has" -> LoweringTargets.FlagSetOpKind.HAS;
+                            case "hasAll" -> LoweringTargets.FlagSetOpKind.HAS_ALL;
+                            case "hasAny" -> LoweringTargets.FlagSetOpKind.HAS_ANY;
+                            case "with" -> LoweringTargets.FlagSetOpKind.WITH;
+                            case "without" -> LoweringTargets.FlagSetOpKind.WITHOUT;
+                            case "isEmpty" -> LoweringTargets.FlagSetOpKind.IS_EMPTY;
+                            case "size" -> LoweringTargets.FlagSetOpKind.SIZE;
+                            case "toString" -> LoweringTargets.FlagSetOpKind.TO_STRING;
+                            case "hashCode" -> LoweringTargets.FlagSetOpKind.HASH_CODE;
+                            case "equals" -> LoweringTargets.FlagSetOpKind.EQUALS;
+                            default -> null;
+                        };
+                if (fsKind != null) {
+                    return new TypedExpr.FlagSetOp(
+                            b.nextNodeId++,
+                            fsKind,
+                            fs,
+                            b.buildExpr(sel.nonOrExpr()),
+                            args,
+                            sel.safe != null,
+                            callType,
+                            b.span(ctx),
+                            b.origin(ctx));
+                }
+            }
+        }
         if (calleeType instanceof Type.TensorMethod) {
             org.babblelang.analysis.model.TensorCallPlan plan = b.results.tensorPlans.get(ctx);
             TypedExpr recv = null;

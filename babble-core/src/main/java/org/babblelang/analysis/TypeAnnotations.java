@@ -413,6 +413,7 @@ final class TypeAnnotations {
                     outerPrefix);
         }
         TensorTypeAnnotations.checkTensorCapability(this, outerPrefix, resolvedData);
+        FlagSetTypeAnnotations.checkFlagSetCapability(this, outerPrefix, resolvedData);
         Capability sliceCap =
                 SliceTypeAnnotations.resolveSliceCapability(
                         this, outerPrefix, resolvedData, pos, type);
@@ -1258,6 +1259,8 @@ final class TypeAnnotations {
                     switch (path.get(0)) {
                         case "array" -> instantiateArrayOrSliceType(type, scope, false);
                         case "slice" -> instantiateArrayOrSliceType(type, scope, true);
+                        case "flagset" ->
+                                FlagSetTypeAnnotations.instantiateFlagSetType(this, type, scope);
                         case "tuple" ->
                                 TupleTypeAnnotations.instantiateTupleType(
                                         this, type, scope, allowRaw);

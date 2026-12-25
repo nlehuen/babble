@@ -29,6 +29,7 @@ inductive Axis where
 inductive ModalTy where
   | scalar
   | enumTy
+  | flagSetTy
   | nominal (id : Nat)
   | collection (elem : ModalTy)
   | mapTy (key val : ModalTy)
@@ -65,6 +66,7 @@ abbrev CrossEnv := Nat → Bool
 def evalSend (env : CrossEnv) : ModalTy → Bool
   | .scalar                    => true
   | .enumTy                    => true
+  | .flagSetTy                 => true
   | .nominal id                => env id
   | .collection elem           => evalSend env elem
   | .mapTy k v                 => evalSend env k && evalSend env v
@@ -86,6 +88,7 @@ where
 def evalSync (sendEnv syncEnv : CrossEnv) : ModalTy → Bool
   | .scalar                    => true
   | .enumTy                    => true
+  | .flagSetTy                 => true
   | .nominal id                => syncEnv id
   | .collection _              => false
   | .mapTy _ _                 => false
@@ -153,6 +156,7 @@ theorem evalSend_mono {e1 e2 : CrossEnv} (hle : envLe e1 e2) :
     ∀ t : ModalTy, evalSend e1 t = true → evalSend e2 t = true
   | .scalar, _ => by simp [evalSend]
   | .enumTy, _ => by simp [evalSend]
+  | .flagSetTy, _ => by simp [evalSend]
   | .openIface _ _, h => by simpa [evalSend] using h
   | .fnTy _, h => by simpa [evalSend] using h
   | .anyTy, h => by simp [evalSend] at h
@@ -211,6 +215,7 @@ theorem evalSync_implies_evalSend {sendEnv syncEnv : CrossEnv}
     ∀ t : ModalTy, evalSync sendEnv syncEnv t = true → evalSend sendEnv t = true
   | .scalar, _ => by simp [evalSend]
   | .enumTy, _ => by simp [evalSend]
+  | .flagSetTy, _ => by simp [evalSend]
   | .anyTy, h => by simp [evalSync] at h
   | .nominal id, h => by simp only [evalSync, evalSend] at h ⊢; exact hle id h
   | .collection _, h => by simp [evalSync] at h
@@ -352,6 +357,7 @@ def dfsTy (stepNom : MemoCache → Nat → Option (Bool × Bool × MemoCache)) :
     MemoCache → ModalTy → Option (Bool × Bool × MemoCache)
   | cache, .scalar          => some (true, false, cache)
   | cache, .enumTy          => some (true, false, cache)
+  | cache, .flagSetTy       => some (true, false, cache)
   | cache, .openIface s sy  => some (s || sy, false, cache)
   | cache, .fnTy eff        => some (eff.threadsafe, false, cache)
   | cache, .anyTy           => some (false, false, cache)
@@ -588,6 +594,11 @@ private theorem dfsTy_sound {table : Nat → Option NominalDecl} {stk : List Nat
     refine ⟨hcs, ?_, fun h => Bool.noConfusion h⟩
     exact fun _ => ⟨fun _ => false, rfl, fun _ h => Bool.noConfusion h⟩
   | .enumTy, cache, v, a, cache', hcs, hcall => by
+    simp only [dfsTy, Option.some.injEq, Prod.mk.injEq] at hcall
+    rcases hcall with ⟨rfl, rfl, rfl⟩
+    refine ⟨hcs, ?_, fun h => Bool.noConfusion h⟩
+    exact fun _ => ⟨fun _ => false, rfl, fun _ h => Bool.noConfusion h⟩
+  | .flagSetTy, cache, v, a, cache', hcs, hcall => by
     simp only [dfsTy, Option.some.injEq, Prod.mk.injEq] at hcall
     rcases hcall with ⟨rfl, rfl, rfl⟩
     refine ⟨hcs, ?_, fun h => Bool.noConfusion h⟩

@@ -88,6 +88,20 @@ public final class InterpretedEnumConstant
     }
 
     @Override
+    public long enumFlagBit() {
+        if (!hasValue) {
+            return 1L << ordinal;
+        }
+        if (value instanceof Integer iv) {
+            return Integer.toUnsignedLong(iv);
+        }
+        if (value instanceof Long lv) {
+            return lv;
+        }
+        return 1L << ordinal;
+    }
+
+    @Override
     public BabbleClass babbleClass() {
         return babbleClass;
     }

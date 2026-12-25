@@ -186,6 +186,12 @@ public final class HirEffectAnalysis {
                                 c.operand().meta().kind().isPrimitive()
                                         ? IrEffect.PURE_NOTHROW
                                         : IrEffect.PURE_MAY_THROW;
+                        case CoerceOp.BoxFlagSet ignored ->
+                                hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
+                        case CoerceOp.UnboxFlagSet ignored ->
+                                c.operand().meta().nonNull() && !hasCheck
+                                        ? IrEffect.PURE_NOTHROW
+                                        : IrEffect.PURE_MAY_THROW;
                         case CoerceOp.SpreadAdapt ignored -> IrEffect.PURE_MAY_THROW;
                         case CoerceOp.JavaSamAdapt ignored -> IrEffect.PURE_MAY_THROW;
                     };
@@ -885,6 +891,12 @@ public final class HirEffectAnalysis {
                                 isPureNothrowTerminating(c.operand(), module, visitingFns);
                         case CoerceOp.Widen ignored ->
                                 c.operand().meta().kind().isPrimitive()
+                                        && isPureNothrowTerminating(
+                                                c.operand(), module, visitingFns);
+                        case CoerceOp.BoxFlagSet ignored ->
+                                isPureNothrowTerminating(c.operand(), module, visitingFns);
+                        case CoerceOp.UnboxFlagSet ignored ->
+                                c.operand().meta().nonNull()
                                         && isPureNothrowTerminating(
                                                 c.operand(), module, visitingFns);
                         case CoerceOp.NonNull ignored -> false;

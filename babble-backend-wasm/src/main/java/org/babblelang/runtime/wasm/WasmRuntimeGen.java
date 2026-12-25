@@ -131,6 +131,10 @@ public final class WasmRuntimeGen {
     public final int fnCompare;
     public final int fnIeeeRel;
     public final int fnFormat;
+    public final int fnFormatFlagSet;
+    public final int fnUnboxFlagSet32;
+    public final int fnUnboxFlagSet64;
+    public final int fnFlagSetContains;
 
     public final int fnMakeExn;
     public final int fnThrowMsg;
@@ -760,6 +764,35 @@ public final class WasmRuntimeGen {
                                 List.of()),
                         List.of("vals", "to", "nl", "line"));
 
+        WasmModule.FuncDef dFormatFlagSet =
+                mod.addFunction(
+                        "format_flagset",
+                        ts.internFuncType(
+                                List.of(WasmValType.I64, WasmValType.refNull(ts.anyArrType)),
+                                List.of(refStr)),
+                        List.of("bits", "bitTable"));
+        WasmModule.FuncDef dUnboxFlagSet32 =
+                mod.addFunction(
+                        "unbox_flagset32",
+                        ts.internFuncType(
+                                List.of(refAnyNull, WasmValType.I32, refStr, WasmValType.I32),
+                                List.of(WasmValType.I32)),
+                        List.of("v", "enumClassId", "display", "line"));
+        WasmModule.FuncDef dUnboxFlagSet64 =
+                mod.addFunction(
+                        "unbox_flagset64",
+                        ts.internFuncType(
+                                List.of(refAnyNull, WasmValType.I32, refStr, WasmValType.I32),
+                                List.of(WasmValType.I64)),
+                        List.of("v", "enumClassId", "display", "line"));
+        WasmModule.FuncDef dFlagSetContains =
+                mod.addFunction(
+                        "flagset_contains",
+                        ts.internFuncType(
+                                List.of(WasmValType.ref(ts.boxFlagSetType), refAnyNull),
+                                List.of(WasmValType.I32)),
+                        List.of("fs", "elem"));
+
         this.fnStrEq = dStrEq.funcIndex();
         this.fnStrCmp = dStrCmp.funcIndex();
         this.fnStrConcat = dStrConcat.funcIndex();
@@ -816,6 +849,10 @@ public final class WasmRuntimeGen {
         this.fnCompare = dCompare.funcIndex();
         this.fnIeeeRel = dIeeeRel.funcIndex();
         this.fnFormat = dFormat.funcIndex();
+        this.fnFormatFlagSet = dFormatFlagSet.funcIndex();
+        this.fnUnboxFlagSet32 = dUnboxFlagSet32.funcIndex();
+        this.fnUnboxFlagSet64 = dUnboxFlagSet64.funcIndex();
+        this.fnFlagSetContains = dFlagSetContains.funcIndex();
 
         this.fnMakeExn = dMakeExn.funcIndex();
         this.fnThrowMsg = dThrowMsg.funcIndex();
@@ -836,6 +873,12 @@ public final class WasmRuntimeGen {
         numericGen.emitFloatToStr(dFloatToStr);
         numericGen.emitCharToStr(dCharToStr);
         numericGen.emitParseLong(dParseLong);
+
+        WasmFlagSetRuntimeGen flagSetGen = new WasmFlagSetRuntimeGen(this, ts);
+        flagSetGen.emitFormatFlagSet(dFormatFlagSet);
+        flagSetGen.emitUnboxFlagSet(dUnboxFlagSet32, false);
+        flagSetGen.emitUnboxFlagSet(dUnboxFlagSet64, true);
+        flagSetGen.emitFlagSetContains(dFlagSetContains);
 
         WasmHalfFloatRuntimeGen halfGen = new WasmHalfFloatRuntimeGen(this, ts);
         halfGen.emitF16ToF32(dF16ToF32);

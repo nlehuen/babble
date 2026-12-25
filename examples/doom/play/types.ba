@@ -10,15 +10,15 @@ export def Skill = enum of int (
     def NIGHTMARE = 5
 )
 
-export def WeaponKind = enum of int (
-    def FIST = 0
-    def PISTOL = 1
-    def SHOTGUN = 2
-    def CHAINGUN = 3
-    def ROCKET = 4
-    def PLASMA = 5
-    def BFG = 6
-    def CHAINSAW = 7
+export def WeaponKind = enum (
+    def FIST
+    def PISTOL
+    def SHOTGUN
+    def CHAINGUN
+    def ROCKET
+    def PLASMA
+    def BFG
+    def CHAINSAW
 )
 
 export def AmmoKind = enum of int (
@@ -69,24 +69,28 @@ export def GameScreen = enum (
     def VICTORY
 )
 
-# Linedef flags
-export def ML_BLOCKING: int = 1
-export def ML_BLOCKMONSTERS: int = 2
-export def ML_TWOSIDED: int = 4
-export def ML_DONTPEGTOP: int = 8
-export def ML_DONTPEGBOTTOM: int = 16
-export def ML_SECRET: int = 32
-export def ML_SOUNDBLOCK: int = 64
-export def ML_DONTDRAW: int = 128
-export def ML_MAPPED: int = 256
+# Linedef flags (BIP082)
+export def LineFlag = enum of int (
+    def BLOCKING = 1
+    def BLOCKMONSTERS = 2
+    def TWOSIDED = 4
+    def DONTPEGTOP = 8
+    def DONTPEGBOTTOM = 16
+    def SECRET = 32
+    def SOUNDBLOCK = 64
+    def DONTDRAW = 128
+    def MAPPED = 256
+)
 
-# Key bitmasks
-export def KEY_BLUE_CARD: int = 1
-export def KEY_YELLOW_CARD: int = 2
-export def KEY_RED_CARD: int = 4
-export def KEY_BLUE_SKULL: int = 8
-export def KEY_YELLOW_SKULL: int = 16
-export def KEY_RED_SKULL: int = 32
+# Key flags (BIP082)
+export def KeyFlag = enum of int (
+    def BLUE_CARD = 1
+    def YELLOW_CARD = 2
+    def RED_CARD = 4
+    def BLUE_SKULL = 8
+    def YELLOW_SKULL = 16
+    def RED_SKULL = 32
+)
 
 # Player physics constants (Doom units, 35 Hz tic rate)
 export def PLAYER_RADIUS: double = 16.0
@@ -144,7 +148,7 @@ export def LineDef = class (
     def id: int,
     def v1: int,
     def v2: int,
-    def flags: int,
+    def flags: flagset of LineFlag,
     var special: int,
     def tag: int,
     def rightSide: int,
@@ -161,7 +165,7 @@ export def LineDef = class (
     def maxX: double = math.max(this.x1, this.x2)
     def minY: double = math.min(this.y1, this.y2)
     def maxY: double = math.max(this.y1, this.y2)
-    var mapped: bool = (this.flags & ML_MAPPED) != 0
+    var mapped: bool = LineFlag.MAPPED in this.flags
     var switchTimer: int = 0
     var switchOrigTex: int = -1
     var switchSide: int = -1
@@ -255,13 +259,6 @@ export def Mobj = class (
     var ttlTotal: int = 0
 )
 
-def defaultWeapons = fn (): mut unique array of bool -> (
-    def w = array of bool (8)
-    w.set(0, true)
-    w.set(1, true)
-    w
-)
-
 def defaultAmmo = fn (): mut unique array of int -> (
     def a = array of int (4)
     a.set(0, 50)
@@ -295,7 +292,7 @@ export def Player = class () (
     var health: int = 100
     var armor: int = 0
     var armorType: int = 0
-    def weapons: mut array of bool = defaultWeapons()
+    var weapons: flagset of WeaponKind = flagset(WeaponKind.FIST, WeaponKind.PISTOL)
     def ammo: mut array of int = defaultAmmo()
     def maxAmmo: mut array of int = defaultMaxAmmo()
     var backpack: bool = false
@@ -308,7 +305,7 @@ export def Player = class () (
     var refire: int = 0
     var muzzleFlashTics: int = 0
 
-    var keys: int = 0
+    var keys: flagset of KeyFlag = flagset of KeyFlag ()
     var damageFlash: int = 0
     var bonusFlash: int = 0
     var radSuitTics: int = 0
@@ -339,17 +336,15 @@ export def Player = class () (
         this.health = 100
         this.armor = if allWeps then (200) else (0)
         this.armorType = if allWeps then (2) else (0)
-        var i = 0
-        while i < 8 do (
-            this.weapons.set(i, allWeps)
-            i += 1
+        this.weapons = if allWeps then (
+            (flagset of WeaponKind).all
+        ) else (
+            flagset(WeaponKind.FIST, WeaponKind.PISTOL)
         )
-        this.weapons.set(0, true)  # FIST
-        this.weapons.set(1, true)  # PISTOL
-        this.maxAmmo.set(0, 200)   # BULLETS
-        this.maxAmmo.set(1, 50)    # SHELLS
-        this.maxAmmo.set(2, 50)    # ROCKETS
-        this.maxAmmo.set(3, 300)   # CELLS
+        this.maxAmmo.set(0, 200)  # BULLETS
+        this.maxAmmo.set(1, 50)   # SHELLS
+        this.maxAmmo.set(2, 50)   # ROCKETS
+        this.maxAmmo.set(3, 300)  # CELLS
         this.ammo.set(0, if allWeps then (200) else (50))
         this.ammo.set(1, if allWeps then (50) else (0))
         this.ammo.set(2, if allWeps then (50) else (0))
@@ -363,7 +358,7 @@ export def Player = class () (
         this.weaponY = 0.0
         this.refire = 0
         this.muzzleFlashTics = 0
-        this.keys = if allWeps then (63) else (0)
+        this.keys = if allWeps then ((flagset of KeyFlag).all) else (flagset of KeyFlag ())
         this.damageFlash = 0
         this.bonusFlash = 0
         this.radSuitTics = 0
@@ -397,7 +392,7 @@ export def Player = class () (
             this.resetForNewGame(this.godMode, false)
             return
         )
-        this.keys = 0
+        this.keys = flagset of KeyFlag ()
         this.radSuitTics = 0
         this.invulnTics = 0
         this.invisTics = 0

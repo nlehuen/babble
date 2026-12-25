@@ -27,6 +27,7 @@ Discrete scalars (`byte`, `short`, `char`, `int`, `long`) accept parenthesized c
   - `map` / `sortedmap`: `m.get(k): V?`, `m.getOrDefault(k, defaultVal): V`, `m.getOrBuild(k, fn () -> (...))` / `fn (k) -> (...)` (read-only lazy default), `m.getOrFill(k, fn () -> (...))` / `fn (k) -> (...)` (`mut`, single-lookup lazy insert when non-null), `m.put(k, v)`, `m.containsKey(k)`, `m.remove(k)`, `m.size()`, `m.entrySet()` (`entry of (K, V)` with `.getKey()`/`.getValue()`) / `m.keySet()` / `m.values()`, `m.copy()`.
   - `set` / `sortedset`: `s.add(v)`, `s.contains(v)`, `s.remove(v)`, `s.size()`, `s.copy()`.
 - **Variance:** Mutable collections are invariant; `const borrowed` views (`xs: list of Animal`) are covariant.
+- **Choosing a set type:** Use **`flagset of E`** (`BIP082`, see [SKILL.md §4.6](../SKILL.md)) for zero-allocation immutable subsets of a Babble `enum` (`<= 64` flags—compiles to a single unboxed `int`/`long`, with `fs.size(): int(0..N)`), **`std/collections.BitSet`** for arbitrary/dynamic non-enum integer bit sets (`> 64` bits), and **`set of T`** for general hash sets.
 
 ### `array of T`
 

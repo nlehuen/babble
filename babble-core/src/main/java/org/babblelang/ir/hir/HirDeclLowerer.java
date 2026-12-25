@@ -834,6 +834,8 @@ final class HirDeclLowerer {
                             : -1;
             String effMemberName =
                     memberName != null ? memberName : (isInterfaceDefault ? fn.memberName() : null);
+            HirFlagSetMeta retFlagSet =
+                    retKind.isPrimitive() ? FlagSetHirBuilder.metaFor(builder, retType) : null;
             return new HirFunction(
                     id,
                     fn.displayName(),
@@ -859,7 +861,8 @@ final class HirDeclLowerer {
                     isInterfaceDefault,
                     ownerIfaceId,
                     functionLambdaOwnerJvmNames.get(cid),
-                    functionLambdaOwnerInterfaces.contains(cid));
+                    functionLambdaOwnerInterfaces.contains(cid),
+                    retFlagSet);
         } finally {
             builder.popVarScope();
             builder.currentCallableId = savedFn;
@@ -891,6 +894,7 @@ final class HirDeclLowerer {
 
             int count = shape.memberCount();
             PrimitiveKind[] memberKinds = new PrimitiveKind[count];
+            HirFlagSetMeta[] memberFlagSets = new HirFlagSetMeta[count];
             int[] primDefBits = new int[count];
             Arrays.fill(memberKinds, PrimitiveKind.NONE);
             Arrays.fill(primDefBits, -1);
@@ -898,8 +902,11 @@ final class HirDeclLowerer {
                 for (int p = 0; p < shape.parameters().length && p < rawPrimaryParams.size(); p++) {
                     int idx = shape.parameterMember(p);
                     if (idx >= 0 && !shape.isMethod(idx)) {
-                        memberKinds[idx] =
-                                builder.lowering.bindingKind(rawPrimaryParams.get(p).binding());
+                        TypedParam tp = rawPrimaryParams.get(p);
+                        memberKinds[idx] = builder.lowering.bindingKind(tp.binding());
+                        if (memberKinds[idx].isPrimitive()) {
+                            memberFlagSets[idx] = FlagSetHirBuilder.metaFor(builder, tp.type());
+                        }
                     }
                 }
             }
@@ -913,6 +920,7 @@ final class HirDeclLowerer {
                         memberKinds[idx] = pk;
                         if (pk.isPrimitive()) {
                             primDefBits[idx] = bits++;
+                            memberFlagSets[idx] = FlagSetHirBuilder.metaFor(builder, def.type());
                         }
                     }
                 }
@@ -1106,7 +1114,8 @@ final class HirDeclLowerer {
                     memberNominalDescs,
                     java.util.Map.of(),
                     directJvmInitMask,
-                    singletonBabbleClass);
+                    singletonBabbleClass,
+                    memberFlagSets);
         } finally {
             builder.currentCallableId = savedFn;
         }
@@ -1335,7 +1344,7 @@ final class HirDeclLowerer {
                     || field.isOverload()
                     || field.isStatic()
                     || field.type() == null
-                    || PrimitiveKind.of(field.type()).isPrimitive()) {
+                    || PrimitiveKind.storageOf(field.type()).isPrimitive()) {
                 continue;
             }
             String desc = NominalRefTypes.encodeRefDescriptor(field.type());

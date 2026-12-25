@@ -260,7 +260,8 @@ final class ModalKindTable {
                 || type == Type.ERROR
                 || type == Type.NOTHING
                 || Type.isCoreScalar(type)
-                || type == Type.NULL) {
+                || type == Type.NULL
+                || type instanceof Type.FlagSet) {
             return ModalKind.ALWAYS;
         }
         if (type instanceof Type.TypeVar tv) {
@@ -498,7 +499,7 @@ final class ModalKindTable {
         if (type == null || type == Type.ERROR || type == Type.NOTHING) {
             return ModalKind.NEVER;
         }
-        if (Type.isCoreScalar(type) || type == Type.NULL) {
+        if (Type.isCoreScalar(type) || type == Type.NULL || type instanceof Type.FlagSet) {
             return ModalKind.ALWAYS;
         }
         if (type instanceof Type.TypeVar tv) {
@@ -742,7 +743,7 @@ final class ModalKindTable {
         if (type instanceof Type.Slice sl) {
             return sendKindOf(sl.element());
         }
-        if (type instanceof Type.Tensor) {
+        if (type instanceof Type.Tensor || type instanceof Type.FlagSet) {
             return ModalKind.ALWAYS;
         }
         if (type instanceof Type.Union u) {
@@ -912,7 +913,7 @@ final class ModalKindTable {
         if (type instanceof Type.Array || type instanceof Type.Slice) {
             return ModalKind.NEVER;
         }
-        if (type instanceof Type.Tensor) {
+        if (type instanceof Type.Tensor || type instanceof Type.FlagSet) {
             return ModalKind.ALWAYS;
         }
         if (type instanceof Type.Union u) {

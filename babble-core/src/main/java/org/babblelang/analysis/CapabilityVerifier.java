@@ -683,6 +683,12 @@ final class CapabilityVerifier {
                 }
                 verifyCallArgs(to.args(), owner, inCtor, requireCap);
             }
+            case TypedExpr.FlagSetOp fs -> {
+                if (fs.receiver() != null) {
+                    verifyExpr(fs.receiver(), owner, inCtor, requireCap);
+                }
+                verifyCallArgs(fs.args(), owner, inCtor, requireCap);
+            }
             case TypedExpr.UnaryOp u -> verifyExpr(u.operand(), owner, inCtor, requireCap);
             case TypedExpr.BinaryOp b -> {
                 verifyExpr(b.left(), owner, inCtor, requireCap);
@@ -942,6 +948,7 @@ final class CapabilityVerifier {
                 || t instanceof Type.ClassValue
                 || t instanceof Type.Module
                 || t instanceof Type.CoreCollection
+                || t instanceof Type.CoreFlagSet
                 || t instanceof Type.ArrayOfFactory;
     }
 

@@ -44,6 +44,8 @@ export def ValKind = enum (
     def VK_ITERATOR
     def VK_TYPE_VAL
     def VK_ADAPTED
+    def VK_FLAGSET
+    def VK_FLAGSET_CTOR
 )
 
 # --- Flow signal tags (zero-exception return/break/continue/tail-call) ---
@@ -796,6 +798,28 @@ export def IteratorVal = class (
     def iter: GuestIterator
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_ITERATOR)
+)
+
+export def FlagSetSchema = class (
+    def enumCls: ClassVal,
+    def wide: bool,
+    def sparse: bool,
+    def allMask: long,
+    def bitTable: list of Val?,
+    def bitNames: list of string?
+)
+
+export def FlagSetVal = class (
+    def schema: FlagSetSchema?,
+    def bits: long
+) implements Val (
+    def kind = fn (): ValKind -> (ValKind.VK_FLAGSET)
+)
+
+export def FlagSetCtorVal = class (
+    def schema: FlagSetSchema?
+) implements Val (
+    def kind = fn (): ValKind -> (ValKind.VK_FLAGSET_CTOR)
 )
 
 export def EvalState = class () (

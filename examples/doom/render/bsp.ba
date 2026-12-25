@@ -600,7 +600,7 @@ export def BspRenderer = class (
                     def mTexOpt = res.getWallTexture(midTexId)
                     if mTexOpt != null then (
                         def mTex = mTexOpt
-                        def pegBottom = (ld.flags & t.ML_DONTPEGBOTTOM) != 0
+                        def pegBottom = t.LineFlag.DONTPEGBOTTOM in ld.flags
                         def mTop = if pegBottom then (openBot + mTex.height + sd.texOffsetY) else (openTop + sd.texOffsetY)
                         def mBot = mTop - mTex.height
                         ds.maskedTexId = midTexId
@@ -623,8 +623,8 @@ export def BspRenderer = class (
         )
 
         # Wall texture vertical pegging bases
-        def pegTop = (ld.flags & t.ML_DONTPEGTOP) != 0
-        def pegBottom = (ld.flags & t.ML_DONTPEGBOTTOM) != 0
+        def pegTop = t.LineFlag.DONTPEGTOP in ld.flags
+        def pegBottom = t.LineFlag.DONTPEGBOTTOM in ld.flags
         def midH = if midTex != null then (1.0 * midTex.height) else (128.0)
         def midYBase = if pegBottom then (
             (fSec.floorH + midH) - fSec.ceilH + sd.texOffsetY

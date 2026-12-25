@@ -200,6 +200,8 @@ final class AeGraphBuilder {
                             switch (in.op()) {
                                 case org.babblelang.ir.hir.HirIntrinsic.EnumOp eo ->
                                         visitEnumOp(in, eo, state);
+                                case org.babblelang.ir.hir.HirIntrinsic.FlagSetOp fo ->
+                                        visitFlagSetOp(in, fo, state);
                                 case org.babblelang.ir.hir.HirIntrinsic.ArrayOp ao ->
                                         memAndCalls.visitArrayOp(in, ao, state);
                                 default -> visitGeneric(in, state);
@@ -331,6 +333,37 @@ final class AeGraphBuilder {
                 cur.meta().kind(),
                 eo.nothrowOp() && fx.effectOf(cur).isRemovableIfUnused(),
                 state);
+    }
+
+    private Res visitFlagSetOp(
+            HirExpr.Intrinsic in,
+            org.babblelang.ir.hir.HirIntrinsic.FlagSetOp fo,
+            AeGraphState state) {
+        Res recv = in.receiver() != null ? visit(in.receiver(), state) : null;
+        boolean changed = recv != null && recv.expr() != in.receiver();
+        List<HirExpr> newArgs = in.args();
+        if (!in.args().isEmpty()) {
+            List<HirExpr> rebuilt = new ArrayList<>(in.args().size());
+            for (HirExpr a : in.args()) {
+                Res r = visit(a, state);
+                if (r.expr() != a) {
+                    changed = true;
+                }
+                rebuilt.add(r.expr());
+            }
+            if (changed) {
+                newArgs = rebuilt;
+            }
+        }
+        HirExpr.Intrinsic cur =
+                changed ? in.withReceiverAndArgs(recv != null ? recv.expr() : null, newArgs) : in;
+        HirExpr folded = HirIntrinsicFolder.tryFoldFlagSetOp(cur, fo, module);
+        if (folded != null) {
+            rewrites[0]++;
+            return visit(folded, state);
+        }
+        return freshOpaqueRes(
+                cur, cur.meta().kind(), fx.effectOf(cur).isRemovableIfUnused(), state);
     }
 
     private Res visitVarRead(HirExpr.VarRead v, AeGraphState state, boolean trustMeta) {

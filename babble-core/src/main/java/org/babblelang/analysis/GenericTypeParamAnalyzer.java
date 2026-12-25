@@ -292,6 +292,7 @@ public final class GenericTypeParamAnalyzer {
             case TypedExpr.ArrayNew an -> collectMatchingTypeVars(an.elementType(), targets, out);
             case TypedExpr.CollectionNew cn -> collectTypeList(cn.typeArgs(), targets, out);
             case TypedExpr.TensorOp to -> collectMatchingTypeVars(to.type(), targets, out);
+            case TypedExpr.FlagSetOp fs -> collectMatchingTypeVars(fs.type(), targets, out);
             case TypedExpr.TypeApplyExpr ta -> collectTypeList(ta.typeArgs(), targets, out);
             case TypedExpr.TypeTest tt -> collectMatchingTypeVars(tt.targetType(), targets, out);
             case TypedExpr.TypeCast tc -> collectMatchingTypeVars(tc.targetType(), targets, out);

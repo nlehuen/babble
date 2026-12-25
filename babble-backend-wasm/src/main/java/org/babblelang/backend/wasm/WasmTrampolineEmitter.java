@@ -95,14 +95,18 @@ final class WasmTrampolineEmitter {
                 ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
                 c.else_();
                 c.localGet(pLocals[p]);
-                if (hp.kind().isPrimitive()) {
+                if (hp.flagSet() != null) {
+                    linker.flagSets().emitUnboxOnStack(c, hp.flagSet(), hf.line());
+                } else if (hp.kind().isPrimitive()) {
                     c.i32Const(hf.line()).call(rt.unboxFuncFor(hp.kind()));
                 }
                 c.end();
                 optBit++;
             } else {
                 c.localGet(pLocals[p]);
-                if (hp.kind().isPrimitive()) {
+                if (hp.flagSet() != null) {
+                    linker.flagSets().emitUnboxOnStack(c, hp.flagSet(), hf.line());
+                } else if (hp.kind().isPrimitive()) {
                     c.i32Const(hf.line()).call(rt.unboxFuncFor(hp.kind()));
                 } else {
                     fi.castArg(c, p);
@@ -113,7 +117,9 @@ final class WasmTrampolineEmitter {
             c.localGet(optMask);
         }
         c.call(fi.directFuncIdx);
-        if (hf.returnKind().isPrimitive()) {
+        if (hf.returnFlagSet() != null) {
+            linker.flagSets().emitBoxOnStackInFunc(c, fn, 3, hf.returnFlagSet());
+        } else if (hf.returnKind().isPrimitive()) {
             c.call(rt.boxFuncFor(hf.returnKind()));
         }
     }

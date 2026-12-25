@@ -484,6 +484,7 @@ export def createGlobalEnv = fn io (
     )
     def sp0 = tok.Span(0, 0, 0, 0)
     env.defineLocal("array", vals.ArrayCtorVal(ast.SimpleTypeAst("any", list(), ast.NullMod.NONE, sp0), "any", null, 0, true), true, false)
+    env.defineLocal("flagset", vals.FlagSetCtorVal(null), true, false)
 
     # Wasm-portable java.* intrinsic namespace
     def javaNs = buildJavaNamespace(state, env)

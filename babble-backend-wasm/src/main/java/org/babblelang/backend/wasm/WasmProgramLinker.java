@@ -162,7 +162,10 @@ public final class WasmProgramLinker {
 
     /** Unboxed primitive Wasm global backing an immutable top-level primitive {@code def}. */
     public record PrimitiveGlobal(
-            int ownerModIndex, int globalIdx, org.babblelang.analysis.model.PrimitiveKind kind) {}
+            int ownerModIndex,
+            int globalIdx,
+            org.babblelang.analysis.model.PrimitiveKind kind,
+            org.babblelang.ir.hir.HirFlagSetMeta flagSet) {}
 
     /** Per-module linked state: top-level globals, ModuleVal, init function, and function table. */
     public static final class ModuleLinkInfo {
@@ -244,6 +247,7 @@ public final class WasmProgramLinker {
     private final org.babblelang.runtime.wasm.WasmTensorOpsGen tensorOps;
     private final WasmObjectSystem objects;
     private final WasmEnumSystem enums;
+    private final WasmFlagSetSystem flagSets;
     private final List<ModuleLinkInfo> linkedModules = new ArrayList<>();
     private final Map<String, ModuleLinkInfo> modulesByKey = new LinkedHashMap<>();
     private final WasmModule.FuncDef fnInitSingletonsDef;
@@ -287,6 +291,7 @@ public final class WasmProgramLinker {
         this.ops.setTuples(tupleOps);
         this.objects = new WasmObjectSystem(this);
         this.enums = new WasmEnumSystem(this);
+        this.flagSets = new WasmFlagSetSystem(this);
         this.arrOps.emitTdSubtypeBody(objects);
         this.ops.emitClassofWithTable(objects.gClassVals);
         this.fnInitSingletonsDef =
@@ -486,6 +491,10 @@ public final class WasmProgramLinker {
 
     public WasmEnumSystem enums() {
         return enums;
+    }
+
+    public WasmFlagSetSystem flagSets() {
+        return flagSets;
     }
 
     public CompilationTarget target() {
@@ -812,7 +821,8 @@ public final class WasmProgramLinker {
                     }
                 } else if (val instanceof HirExpr.Const cst
                         && isFoldableConst(cst.value())
-                        && d.meta().wideningRank() < 0) {
+                        && d.meta().wideningRank() < 0
+                        && d.value().meta().flagSet() == null) {
                     info.immutableTopLevelConsts.put(d.name(), cst.value());
                 } else if (d.value().meta().kind().isPrimitive() && d.meta().wideningRank() < 0) {
                     org.babblelang.analysis.model.PrimitiveKind pk = d.value().meta().kind();
@@ -823,7 +833,8 @@ public final class WasmProgramLinker {
                                     true,
                                     ts.defaultConstExpr(ts.valTypeFor(pk)));
                     info.immutableTopLevelPrimGlobals.put(
-                            d.name(), new PrimitiveGlobal(info.index, pg, pk));
+                            d.name(),
+                            new PrimitiveGlobal(info.index, pg, pk, d.value().meta().flagSet()));
                 }
             }
         }

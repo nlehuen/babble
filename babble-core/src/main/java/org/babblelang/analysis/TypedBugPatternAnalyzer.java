@@ -337,6 +337,12 @@ public final class TypedBugPatternAnalyzer {
                 }
                 visitArgs(to.args());
             }
+            case TypedExpr.FlagSetOp fs -> {
+                if (fs.receiver() != null) {
+                    visitExpr(fs.receiver(), false);
+                }
+                visitArgs(fs.args());
+            }
             case TypedExpr.FieldRead fr -> {
                 if (fr.receiver() != null) {
                     visitExpr(fr.receiver(), false);

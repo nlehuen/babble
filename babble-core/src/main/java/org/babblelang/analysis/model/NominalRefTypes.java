@@ -37,6 +37,9 @@ public final class NominalRefTypes {
         if (base instanceof Type.Slice) {
             return "Lorg/babblelang/runtime/jvm/Slice;";
         }
+        if (base instanceof Type.FlagSet) {
+            return "Lorg/babblelang/runtime/jvm/BabbleFlagSet;";
+        }
         if (base instanceof Type.Instance inst) {
             TypeDescriptor desc = inst.descriptor();
             if (desc != null) {

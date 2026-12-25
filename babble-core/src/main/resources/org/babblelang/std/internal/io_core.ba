@@ -23,6 +23,31 @@ export def IoError = record (
     path: string? = null
 )
 
+export def OpenFlag = enum (
+    def READ
+    def WRITE
+    def CREATE
+    def TRUNCATE
+    def APPEND
+    def CREATE_NEW
+)
+
+export def validateWriteFlags = fn (flags: flagset of OpenFlag, exists: bool, ps: string): bool -> (
+    if OpenFlag.WRITE not in flags then (
+        throw IoError(IoErrorKind.INVALID_DATA, "openWriteWithFlags requires OpenFlag.WRITE", ps)
+    )
+    if OpenFlag.APPEND in flags and OpenFlag.TRUNCATE in flags then (
+        throw IoError(IoErrorKind.INVALID_DATA, "OpenFlag.APPEND and OpenFlag.TRUNCATE cannot be combined", ps)
+    )
+    if OpenFlag.CREATE_NEW in flags and exists then (
+        throw IoError(IoErrorKind.ALREADY_EXISTS, "File already exists", ps)
+    )
+    if OpenFlag.CREATE not in flags and OpenFlag.CREATE_NEW not in flags and not exists then (
+        throw IoError(IoErrorKind.NOT_FOUND, "File not found", ps)
+    )
+    OpenFlag.APPEND in flags
+)
+
 export def Metadata = record (
     size: long,
     isFile: bool,
@@ -631,6 +656,7 @@ export def MappedCursor = class (
 export def Fs = interface (
     def openRead: fn io (p: Path | string): mut unique FileReader
     def openWrite: fn io (p: Path | string, append: bool = ...): mut unique FileWriter
+    def openWriteWithFlags: fn io (p: Path | string, flags: flagset of OpenFlag): mut unique FileWriter
     def mmapRead: fn io (p: Path | string): mut unique MappedFile
     def readBytes: fn io (p: Path | string): mut unique array of byte
     def readText: fn io (p: Path | string): string

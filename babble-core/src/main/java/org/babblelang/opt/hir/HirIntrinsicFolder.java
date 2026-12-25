@@ -38,8 +38,23 @@ final class HirIntrinsicFolder {
             case CoerceOp.Widen w -> tryFoldWiden(c, w);
             case CoerceOp.Convert cv -> tryFoldConvert(c, cv);
             case CoerceOp.ProvenConvert pv -> tryFoldProvenConvert(c, pv);
+            case CoerceOp.UnboxFlagSet u -> tryFoldUnboxFlagSet(c, u);
             default -> null;
         };
+    }
+
+    private static HirExpr tryFoldUnboxFlagSet(HirExpr.Coerce c, CoerceOp.UnboxFlagSet u) {
+        if (c.meta().wideningRank() >= 0 || c.meta().checkedType() != null) {
+            return null;
+        }
+        HirExpr op = HirRewriter.unwrapTransparent(c.operand());
+        if (op instanceof HirExpr.Coerce inner
+                && inner.op() instanceof CoerceOp.BoxFlagSet b
+                && b.flagSet().enumTypeId().equals(u.flagSet().enumTypeId())
+                && inner.operand().meta().kind() == u.flagSet().storageKind()) {
+            return inner.operand().withMeta(inner.operand().meta().withFlagSet(u.flagSet()));
+        }
+        return null;
     }
 
     /** Folds explicit {@link CoerceOp.Widen} on constants and lossless widening chains. */
@@ -707,6 +722,102 @@ final class HirIntrinsicFolder {
         if (in.op() instanceof HirIntrinsic.EnumOp eo) {
             return HirEnumOpt.tryFoldEnumOp(in, eo, module);
         }
+        if (in.op() instanceof HirIntrinsic.FlagSetOp fo) {
+            return tryFoldFlagSetOp(in, fo, module);
+        }
         return null;
+    }
+
+    static HirExpr tryFoldFlagSetOp(
+            HirExpr.Intrinsic in, HirIntrinsic.FlagSetOp fo, HirModule module) {
+        if (in.meta().wideningRank() >= 0 || in.meta().checkedType() != null) {
+            return null;
+        }
+        org.babblelang.ir.hir.HirFlagSetMeta fs = fo.flagSet();
+        boolean wide = fs.isWide();
+        return switch (fo.kind()) {
+            case ENUM_BIT -> {
+                HirExpr r =
+                        in.receiver() != null ? HirRewriter.unwrapTransparent(in.receiver()) : null;
+                if (r instanceof HirExpr.EnumConstRef ecr
+                        && HirEnumOpt.isPureEnumRef(ecr, module)) {
+                    int ord = ecr.ordinal();
+                    if (ord >= 0 && ord < fs.constantCount()) {
+                        long bit = fs.bitOfOrdinal(ord);
+                        Object v = wide ? Long.valueOf(bit) : (Object) Integer.valueOf((int) bit);
+                        yield new HirExpr.Const(v, in.meta().withFlagSet(fs));
+                    }
+                }
+                yield null;
+            }
+            case BITS -> {
+                HirExpr r =
+                        in.receiver() != null ? HirRewriter.unwrapTransparent(in.receiver()) : null;
+                if (r instanceof HirExpr.Const cst && cst.value() instanceof Number n) {
+                    Object v =
+                            wide
+                                    ? Long.valueOf(n.longValue())
+                                    : (Object) Integer.valueOf(n.intValue());
+                    yield new HirExpr.Const(v, in.meta().withFlagSet(null));
+                }
+                yield null;
+            }
+            case SIZE -> {
+                HirExpr r =
+                        in.receiver() != null ? HirRewriter.unwrapTransparent(in.receiver()) : null;
+                if (r instanceof HirExpr.Const cst && cst.value() instanceof Number n) {
+                    int cnt = wide ? Long.bitCount(n.longValue()) : Integer.bitCount(n.intValue());
+                    yield new HirExpr.Const(cnt, in.meta());
+                }
+                yield null;
+            }
+            case FROM_BITS_TRUNCATING -> {
+                if (in.args().size() == 1
+                        && HirRewriter.unwrapTransparent(in.args().get(0))
+                                instanceof HirExpr.Const cst
+                        && cst.value() instanceof Number n) {
+                    if (wide) {
+                        yield new HirExpr.Const(
+                                n.longValue() & fs.allMask(), in.meta().withFlagSet(fs));
+                    }
+                    yield new HirExpr.Const(
+                            n.intValue() & fs.intAllMask(), in.meta().withFlagSet(fs));
+                }
+                yield null;
+            }
+            case FROM_BITS -> {
+                if (in.args().size() == 1
+                        && HirRewriter.unwrapTransparent(in.args().get(0))
+                                instanceof HirExpr.Const cst
+                        && cst.value() instanceof Number n) {
+                    long masked =
+                            wide
+                                    ? (n.longValue() & ~fs.allMask())
+                                    : ((n.intValue() & 0xFFFF_FFFFL) & ~fs.allMask());
+                    if (masked != 0L) {
+                        yield new HirExpr.Const(null, in.meta());
+                    }
+                }
+                yield null;
+            }
+            case TO_STRING -> {
+                HirExpr r =
+                        in.receiver() != null ? HirRewriter.unwrapTransparent(in.receiver()) : null;
+                if (r instanceof HirExpr.Const cst && cst.value() instanceof Number n) {
+                    long raw = wide ? n.longValue() : (n.intValue() & 0xFFFF_FFFFL);
+                    yield new HirExpr.Const(fs.formatBits(raw), in.meta());
+                }
+                yield null;
+            }
+            case HASH_CODE -> {
+                HirExpr r =
+                        in.receiver() != null ? HirRewriter.unwrapTransparent(in.receiver()) : null;
+                if (r instanceof HirExpr.Const cst && cst.value() instanceof Number n) {
+                    int h = wide ? Long.hashCode(n.longValue()) : Integer.hashCode(n.intValue());
+                    yield new HirExpr.Const(h, in.meta());
+                }
+                yield null;
+            }
+        };
     }
 }

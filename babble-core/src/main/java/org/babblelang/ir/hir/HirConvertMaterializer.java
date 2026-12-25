@@ -11,10 +11,13 @@ import org.babblelang.analysis.model.PrimitiveKind;
  */
 final class HirConvertMaterializer {
     private final Map<Integer, HirFunction> functions;
+    private final Map<Integer, HirClass> classes;
     private HirFunction currentFn;
 
-    private HirConvertMaterializer(Map<Integer, HirFunction> functions) {
+    private HirConvertMaterializer(
+            Map<Integer, HirFunction> functions, Map<Integer, HirClass> classes) {
         this.functions = functions;
+        this.classes = classes;
     }
 
     static void materialize(
@@ -22,14 +25,15 @@ final class HirConvertMaterializer {
             Map<Integer, HirFunction> functions,
             Map<Integer, HirClass> classes,
             Map<Integer, HirInterface> interfaces) {
-        HirConvertMaterializer m = new HirConvertMaterializer(functions);
+        HirConvertMaterializer m = new HirConvertMaterializer(functions, classes);
         m.materializeListInPlace(topLevel);
         for (Map.Entry<Integer, HirFunction> entry : functions.entrySet()) {
             HirFunction fn = entry.getValue();
             m.currentFn = fn;
             List<HirParam> newParams = m.materializeParams(fn.params());
             List<HirExpr> newBody =
-                    m.materializeStmtList(fn.body(), fn.bodyWideningRank(), fn.returnKind());
+                    m.materializeStmtList(
+                            fn.body(), fn.bodyWideningRank(), fn.returnKind(), fn.returnFlagSet());
             int newBodyWiden = newBody.isEmpty() ? fn.bodyWideningRank() : -1;
             if (newParams != fn.params()
                     || newBody != fn.body()
@@ -74,6 +78,9 @@ final class HirConvertMaterializer {
             HirParam p = params.get(i);
             if (p.defaultValue() != null) {
                 HirExpr nd = materializeExpr(p.defaultValue());
+                if ((p.flagSet() != null || nd.meta().flagSet() != null) && !alwaysExits(nd)) {
+                    nd = wrapConvert(nd, p.kind(), p.flagSet());
+                }
                 if (nd != p.defaultValue()) {
                     if (copy == null) {
                         copy = new ArrayList<>(params);
@@ -161,7 +168,10 @@ final class HirConvertMaterializer {
     }
 
     private List<HirExpr> materializeStmtList(
-            List<HirExpr> stmts, int trailingWidenRank, PrimitiveKind trailingTargetKind) {
+            List<HirExpr> stmts,
+            int trailingWidenRank,
+            PrimitiveKind trailingTargetKind,
+            HirFlagSetMeta trailingFlagSet) {
         List<HirExpr> list = materializeList(stmts, true);
         if (list.isEmpty()) {
             return list;
@@ -173,7 +183,7 @@ final class HirConvertMaterializer {
             updatedTail = wrapWiden(updatedTail, trailingWidenRank);
         }
         if (trailingTargetKind != null && !alwaysExits(updatedTail)) {
-            updatedTail = wrapConvert(updatedTail, trailingTargetKind);
+            updatedTail = wrapConvert(updatedTail, trailingTargetKind, trailingFlagSet);
         }
         if (updatedTail != tail) {
             List<HirExpr> copy = list == stmts ? new ArrayList<>(stmts) : list;
@@ -233,7 +243,20 @@ final class HirConvertMaterializer {
                     meta = meta.withWideningRank(-1);
                 }
                 if (nv != null && d.var() != null && !alwaysExits(nv)) {
-                    nv = wrapConvert(nv, d.var().primitiveKind());
+                    nv = wrapConvert(nv, d.var().primitiveKind(), d.var().flagSet());
+                } else if (nv != null
+                        && d.var() == null
+                        && d.target() != null
+                        && d.target().kind()
+                                == org.babblelang.analysis.model.LoweringTargets.DefKind.MEMBER
+                        && d.meta().flagSet() != null
+                        && !alwaysExits(nv)) {
+                    nv = wrapConvert(nv, d.meta().kind(), d.meta().flagSet());
+                } else if (nv != null
+                        && d.var() == null
+                        && nv.meta().flagSet() != null
+                        && !alwaysExits(nv)) {
+                    nv = wrapConvert(nv, PrimitiveKind.NONE, null);
                 }
                 yield (nv == d.value() && meta == d.meta())
                         ? d
@@ -248,7 +271,7 @@ final class HirConvertMaterializer {
                         meta = meta.withWideningRank(-1);
                     }
                     if (!alwaysExits(nv)) {
-                        nv = wrapConvert(nv, a.var().primitiveKind());
+                        nv = wrapConvert(nv, a.var().primitiveKind(), a.var().flagSet());
                     }
                 }
                 yield (nv == a.value() && meta == a.meta())
@@ -263,6 +286,9 @@ final class HirConvertMaterializer {
                     nv = wrapWiden(nv, meta.wideningRank());
                     meta = meta.withWideningRank(-1);
                 }
+                if (nv.meta().flagSet() != null && !alwaysExits(nv)) {
+                    nv = wrapConvert(nv, PrimitiveKind.NONE, null);
+                }
                 yield (nv == a.value() && meta == a.meta())
                         ? a
                         : new HirExpr.NameAssign(
@@ -275,6 +301,35 @@ final class HirConvertMaterializer {
                 if (s.operator() == null && meta.wideningRank() >= 0) {
                     nv = wrapWiden(nv, meta.wideningRank());
                     meta = meta.withWideningRank(-1);
+                }
+                if (!alwaysExits(nv)) {
+                    if (s.target() instanceof HirFieldTarget.ThisFieldInit tfi) {
+                        HirClass cls = classes.get(tfi.classId());
+                        HirFlagSetMeta fieldFs =
+                                cls != null ? cls.memberFlagSet(tfi.memberIndex()) : null;
+                        PrimitiveKind fieldKind =
+                                cls != null
+                                                && tfi.memberIndex() >= 0
+                                                && tfi.memberIndex() < cls.memberKinds().length
+                                        ? cls.memberKinds()[tfi.memberIndex()]
+                                        : PrimitiveKind.NONE;
+                        if (fieldFs != null || nv.meta().flagSet() != null) {
+                            nv = wrapConvert(nv, fieldKind, fieldFs);
+                        }
+                    } else if (s.target() instanceof HirFieldTarget.ThisField tf
+                            && s.operator() == null) {
+                        HirClass cls = tf.classId() >= 0 ? classes.get(tf.classId()) : null;
+                        HirFlagSetMeta fieldFs =
+                                cls != null ? cls.memberFlagSet(tf.memberIndex()) : null;
+                        if (fieldFs == null && tf.fieldKind().isPrimitive()) {
+                            fieldFs = meta.flagSet();
+                        }
+                        if (fieldFs != null || nv.meta().flagSet() != null) {
+                            nv = wrapConvert(nv, tf.fieldKind(), fieldFs);
+                        }
+                    } else if (nv.meta().flagSet() != null && s.operator() == null) {
+                        nv = wrapConvert(nv, PrimitiveKind.NONE, null);
+                    }
                 }
                 yield (nr == s.receiver() && nv == s.value() && meta == s.meta())
                         ? s
@@ -325,7 +380,8 @@ final class HirConvertMaterializer {
                         : new HirExpr.Binary(b.op(), nl, nr, b.leftText(), b.rightText(), b.meta());
             }
             case HirExpr.Block b -> {
-                List<HirExpr> ns = materializeStmtList(b.statements(), b.innerWideningRank(), null);
+                List<HirExpr> ns =
+                        materializeStmtList(b.statements(), b.innerWideningRank(), null, null);
                 int newInner = ns.isEmpty() ? b.innerWideningRank() : -1;
                 yield (ns == b.statements() && newInner == b.innerWideningRank())
                         ? b
@@ -342,11 +398,12 @@ final class HirConvertMaterializer {
                 HirExpr nt = materializeExpr(i.thenBranch());
                 HirExpr ne = i.elseBranch() != null ? materializeExpr(i.elseBranch()) : null;
                 PrimitiveKind target = i.meta().kind();
+                HirFlagSetMeta targetFs = i.meta().flagSet();
                 if (!alwaysExits(nt)) {
-                    nt = wrapConvert(nt, target);
+                    nt = wrapConvert(nt, target, targetFs);
                 }
                 if (ne != null && !alwaysExits(ne)) {
-                    ne = wrapConvert(ne, target);
+                    ne = wrapConvert(ne, target, targetFs);
                 }
                 yield (nc == i.cond() && nt == i.thenBranch() && ne == i.elseBranch())
                         ? i
@@ -388,7 +445,7 @@ final class HirConvertMaterializer {
                     HirExpr.ParallelBranch br = p.branches().get(idx);
                     HirExpr nv = materializeExpr(br.value());
                     if (br.target() != null && !alwaysExits(nv)) {
-                        nv = wrapConvert(nv, br.target().primitiveKind());
+                        nv = wrapConvert(nv, br.target().primitiveKind(), br.target().flagSet());
                     }
                     if (nv != br.value()) {
                         if (nbrs == null) {
@@ -418,7 +475,7 @@ final class HirConvertMaterializer {
                     meta = meta.withWideningRank(-1);
                 }
                 if (currentFn != null && !alwaysExits(nv)) {
-                    nv = wrapConvert(nv, currentFn.returnKind());
+                    nv = wrapConvert(nv, currentFn.returnKind(), currentFn.returnFlagSet());
                 }
                 yield (nv == r.value() && meta == r.meta()) ? r : new HirExpr.Return(nv, meta);
             }
@@ -467,7 +524,7 @@ final class HirConvertMaterializer {
                 List<HirExpr> na = materializeList(r.args(), false);
                 if ((r.binding() == null || r.binding().isIdentityPositional())
                         && na.size() == r.paramKinds().length) {
-                    na = convertArgsToKinds(na, r.paramKinds());
+                    na = convertArgsToCtor(na, r.paramKinds(), r.classId(), r.ctorIndex());
                 }
                 yield (nc == r.classRef() && na == r.args()) ? r : r.withRefAndArgs(nc, na);
             }
@@ -475,7 +532,7 @@ final class HirConvertMaterializer {
                 HirExpr nt = materializeExpr(r.target());
                 List<HirExpr> na = materializeList(r.args(), false);
                 if (na.size() == r.paramKinds().length) {
-                    na = convertArgsToKinds(na, r.paramKinds());
+                    na = convertArgsToCtor(na, r.paramKinds(), r.classId(), 0);
                 }
                 yield (nt == r.target() && na == r.args())
                         ? r
@@ -494,6 +551,8 @@ final class HirConvertMaterializer {
 
     private HirExpr materializeMatch(HirExpr.Match m) {
         HirExpr ns = materializeExpr(m.scrutinee());
+        PrimitiveKind matchKind = m.meta().kind();
+        HirFlagSetMeta matchFs = m.meta().flagSet();
         List<HirExpr.MatchArm> narms = null;
         for (int idx = 0; idx < m.arms().size(); idx++) {
             HirExpr.MatchArm arm = m.arms().get(idx);
@@ -504,6 +563,9 @@ final class HirConvertMaterializer {
             if (bw >= 0 && !alwaysExits(nb)) {
                 nb = wrapWiden(nb, bw);
                 bw = -1;
+            }
+            if ((matchFs != null || nb.meta().flagSet() != null) && !alwaysExits(nb)) {
+                nb = wrapConvert(nb, matchKind, matchFs);
             }
             if (np != arm.pattern()
                     || ng != arm.guard()
@@ -523,6 +585,9 @@ final class HirConvertMaterializer {
                 neb = wrapWiden(neb, bw);
                 bw = -1;
             }
+            if ((matchFs != null || neb.meta().flagSet() != null) && !alwaysExits(neb)) {
+                neb = wrapConvert(neb, matchKind, matchFs);
+            }
             if (neb != ne.body() || bw != ne.bodyWideningRank()) {
                 ne = new HirExpr.MatchElse(ne.var(), neb, bw, ne.line());
             }
@@ -539,12 +604,14 @@ final class HirConvertMaterializer {
     }
 
     private HirExpr materializeTry(HirExpr.Try t) {
-        List<HirExpr> ntb = materializeStmtList(t.tryBody(), t.tryWideningRank(), null);
+        PrimitiveKind tryTarget = t.meta().flagSet() != null ? t.meta().kind() : null;
+        HirFlagSetMeta tryFs = t.meta().flagSet();
+        List<HirExpr> ntb = materializeStmtList(t.tryBody(), t.tryWideningRank(), tryTarget, tryFs);
         int newTryWiden = ntb.isEmpty() ? t.tryWideningRank() : -1;
         List<HirExpr.HirCatch> ncs = null;
         for (int idx = 0; idx < t.catches().size(); idx++) {
             HirExpr.HirCatch cc = t.catches().get(idx);
-            List<HirExpr> ncb = materializeStmtList(cc.body(), cc.wideningRank(), null);
+            List<HirExpr> ncb = materializeStmtList(cc.body(), cc.wideningRank(), tryTarget, tryFs);
             int newCatchWiden = ncb.isEmpty() ? cc.wideningRank() : -1;
             if (ncb != cc.body() || newCatchWiden != cc.wideningRank()) {
                 if (ncs == null) {
@@ -590,7 +657,7 @@ final class HirConvertMaterializer {
         for (int i = 0; i < args.size(); i++) {
             HirExpr arg = args.get(i);
             if (!alwaysExits(arg)) {
-                HirExpr conv = wrapConvert(arg, params.get(i).kind());
+                HirExpr conv = wrapConvert(arg, params.get(i).kind(), params.get(i).flagSet());
                 if (conv != arg) {
                     if (copy == null) {
                         copy = new ArrayList<>(args);
@@ -602,12 +669,26 @@ final class HirConvertMaterializer {
         return copy != null ? copy : args;
     }
 
-    private static List<HirExpr> convertArgsToKinds(List<HirExpr> args, PrimitiveKind[] kinds) {
+    private List<HirExpr> convertArgsToCtor(
+            List<HirExpr> args, PrimitiveKind[] kinds, int classId, int ctorIndex) {
+        HirClass cls = classId >= 0 ? classes.get(classId) : null;
+        List<HirParam> ctorParams = null;
+        if (cls != null) {
+            if (ctorIndex >= 0 && ctorIndex < cls.constructors().size()) {
+                ctorParams = cls.constructors().get(ctorIndex).params();
+            } else {
+                ctorParams = cls.params();
+            }
+        }
         List<HirExpr> copy = null;
         for (int i = 0; i < args.size(); i++) {
             HirExpr arg = args.get(i);
             if (!alwaysExits(arg)) {
-                HirExpr conv = wrapConvert(arg, kinds[i]);
+                HirFlagSetMeta targetFs =
+                        ctorParams != null && i < ctorParams.size()
+                                ? ctorParams.get(i).flagSet()
+                                : null;
+                HirExpr conv = wrapConvert(arg, kinds[i], targetFs);
                 if (conv != arg) {
                     if (copy == null) {
                         copy = new ArrayList<>(args);
@@ -635,8 +716,33 @@ final class HirConvertMaterializer {
     }
 
     private static HirExpr wrapConvert(HirExpr operand, PrimitiveKind targetKind) {
+        return wrapConvert(operand, targetKind, null);
+    }
+
+    private static HirExpr wrapConvert(
+            HirExpr operand, PrimitiveKind targetKind, HirFlagSetMeta targetFlagSet) {
         if (operand == null || operand.meta().kind() == targetKind) {
             return operand;
+        }
+        if (targetKind == PrimitiveKind.NONE && operand.meta().flagSet() != null) {
+            ExprMeta meta =
+                    operand.meta()
+                            .withKind(PrimitiveKind.NONE)
+                            .withFlagSet(null)
+                            .withWideningRank(-1)
+                            .withCheckedType(null);
+            return HirExpr.Coerce.boxFlagSet(operand, operand.meta().flagSet(), meta);
+        }
+        if (operand.meta().kind() == PrimitiveKind.NONE
+                && targetFlagSet != null
+                && targetKind == targetFlagSet.storageKind()) {
+            ExprMeta meta =
+                    operand.meta()
+                            .withKind(targetKind)
+                            .withFlagSet(targetFlagSet)
+                            .withWideningRank(-1)
+                            .withCheckedType(null);
+            return HirExpr.Coerce.unboxFlagSet(operand, targetFlagSet, meta);
         }
         ExprMeta meta =
                 operand.meta().withKind(targetKind).withWideningRank(-1).withCheckedType(null);

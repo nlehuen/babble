@@ -175,6 +175,12 @@ public final class TypedTreeWalk {
                     acceptIfNonNull(arg.expr(), visitor);
                 }
             }
+            case TypedExpr.FlagSetOp fs -> {
+                acceptIfNonNull(fs.receiver(), visitor);
+                for (TypedExpr.CallArg arg : fs.args()) {
+                    acceptIfNonNull(arg.expr(), visitor);
+                }
+            }
             case TypedExpr.UnaryOp u -> acceptIfNonNull(u.operand(), visitor);
             case TypedExpr.BinaryOp b -> {
                 acceptIfNonNull(b.left(), visitor);

@@ -21,4 +21,12 @@ public interface Modules {
     default BabbleClass compiledClass(Class<?> jvmClass) {
         return null;
     }
+
+    /** Records an interpreted Babble enum's canonical values for flagset lookups (BIP082). */
+    default void registerInterpretedEnum(String enumTypeId, java.util.List<?> values) {}
+
+    /** Resolves an interpreted Babble enum's canonical values by type id (BIP082). */
+    default java.util.List<?> interpretedEnum(String enumTypeId) {
+        return null;
+    }
 }

@@ -186,6 +186,40 @@ final class EnumChecker {
     }
 
     /**
+     * Ensures compile-time backing type and constant initializers are populated on a local {@code
+     * enum} descriptor before full {@link #checkEnum} runs (e.g. forward-referenced {@code flagset
+     * of E}, {@code BIP082-D1}).
+     */
+    static void ensureEnumChecked(TypeChecker checker, TypeDescriptor desc) {
+        if (desc == null || !desc.isEnum() || desc.detached) {
+            return;
+        }
+        TypeNode node = checker.pass.typeNode(desc);
+        if (node == null
+                || !(node.ctx instanceof BabbleParser.EnumExpressionContext ctx)
+                || !checker.isLocal(ctx)
+                || ctx.valueType == null) {
+            return;
+        }
+        Type backingType = ensureBackingTypeResolved(checker, desc);
+        if (backingType == null || backingType == Type.ERROR) {
+            return;
+        }
+        for (int i = 0; i < node.enumConstAsts.size(); i++) {
+            TypeNode.EnumConstAst c = node.enumConstAsts.get(i);
+            if (c.initExpr != null && !desc.enumConstants.get(i).hasConstValue()) {
+                ConstEval ev = evaluateConstInit(c.initExpr, backingType, desc);
+                if (ev != null) {
+                    desc.enumConstants.set(
+                            i,
+                            new TypeDescriptor.EnumConstant(
+                                    c.name, c.ordinal, ev.value, ev.kind, ev.isNull));
+                }
+            }
+        }
+    }
+
+    /**
      * Validates an {@code enum} declaration's backing type, constant initializers, compile-time
      * distinctness, and {@link TypeDescriptor.ValueOrder}.
      */
@@ -400,6 +434,7 @@ final class EnumChecker {
                 || t instanceof Type.Module
                 || t instanceof Type.JavaPackage
                 || t instanceof Type.CoreCollection
+                || t instanceof Type.CoreFlagSet
                 || t instanceof Type.ArrayOfFactory) {
             return true;
         }
@@ -448,7 +483,11 @@ final class EnumChecker {
     }
 
     static boolean isNothrowEqualityType(Type t) {
-        if (t == null || t == Type.ERROR || t == Type.NULL || Type.isCoreScalar(t)) {
+        if (t == null
+                || t == Type.ERROR
+                || t == Type.NULL
+                || Type.isCoreScalar(t)
+                || t instanceof Type.FlagSet) {
             return true;
         }
         if (t instanceof Type.Union u) {
@@ -466,7 +505,7 @@ final class EnumChecker {
     private record ConstEval(Object value, PrimitiveKind kind, boolean isNull) {}
 
     private static ConstEval evaluateConstInit(
-            BabbleParser.ExpressionContext expr, Type backingType, TypeDescriptor selfDesc) {
+            ParserRuleContext expr, Type backingType, TypeDescriptor selfDesc) {
         ParserRuleContext unwrapped = ScopeAnalysis.unwrap(expr);
         if (unwrapped instanceof BabbleParser.NullContext) {
             return new ConstEval(null, PrimitiveKind.NONE, true);
@@ -545,6 +584,27 @@ final class EnumChecker {
                             earlier.constScalarValue(),
                             earlier.constScalarKind(),
                             earlier.hasConstNull());
+                }
+            }
+        }
+        if (unwrapped instanceof BabbleParser.BinaryOpContext bin
+                && bin.op != null
+                && bin.op.getType() == org.babblelang.parser.BabbleLexer.SHL) {
+            ConstEval lv = evaluateConstInit(bin.left, backingType, selfDesc);
+            ConstEval rv = evaluateConstInit(bin.right, Type.INT, selfDesc);
+            if (lv != null
+                    && rv != null
+                    && !lv.isNull()
+                    && !rv.isNull()
+                    && lv.value() instanceof Number ln
+                    && rv.value() instanceof Number rn) {
+                int shift = rn.intValue();
+                if (lv.kind() == PrimitiveKind.LONG && shift >= 0 && shift < 64) {
+                    return new ConstEval(ln.longValue() << shift, PrimitiveKind.LONG, false);
+                }
+                if (lv.kind() == PrimitiveKind.INT && shift >= 0 && shift < 32) {
+                    return widenIntegralConst(
+                            ln.intValue() << shift, PrimitiveKind.INT, backingType);
                 }
             }
         }

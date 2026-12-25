@@ -227,6 +227,7 @@ final class WasmVarAndDefEmitter {
             if (pg != null) {
                 c.globalGet(pg.globalIdx());
                 ctx.stackKind = pg.kind();
+                ctx.stackFlagSet = pg.flagSet();
                 return;
             }
         }
@@ -475,7 +476,13 @@ final class WasmVarAndDefEmitter {
             } else if (d.value() != null) {
                 fn.emitAndWiden(d.value());
                 fn.widenStackRank(d.meta().wideningRank(), d.meta().line());
-                fn.convertStack(ctx.stackKind, slot.kind(), d.meta().line());
+                org.babblelang.ir.hir.HirFlagSetMeta targetFs =
+                        slot.kind().isPrimitive()
+                                ? (d.var().flagSet() != null
+                                        ? d.var().flagSet()
+                                        : d.value().meta().flagSet())
+                                : null;
+                fn.convertStack(ctx.stackKind, slot.kind(), d.meta().line(), targetFs);
             } else {
                 if (slot.kind() == PrimitiveKind.NONE) {
                     c.refNull(ts.anyType);
@@ -496,6 +503,7 @@ final class WasmVarAndDefEmitter {
                 }
             }
             ctx.stackKind = slot.kind();
+            ctx.stackFlagSet = d.var().flagSet();
             return;
         }
         // Namespace-scoped def (top-level global or nested namespace block local)
@@ -508,10 +516,17 @@ final class WasmVarAndDefEmitter {
                 c.localTee(pTmp).globalSet(pg.globalIdx());
                 Integer g = ctx.modInfo.topLevelGlobals.get(d.name());
                 if (g != null) {
-                    c.localGet(pTmp).call(rt.boxFuncFor(pg.kind())).globalSet(g);
+                    c.localGet(pTmp);
+                    if (pg.flagSet() != null) {
+                        fn.linker().flagSets().emitBoxOnStack(c, ctx, pg.flagSet());
+                    } else {
+                        c.call(rt.boxFuncFor(pg.kind()));
+                    }
+                    c.globalSet(g);
                 }
                 c.localGet(pTmp);
                 ctx.stackKind = pg.kind();
+                ctx.stackFlagSet = pg.flagSet();
                 return;
             }
         }
@@ -721,10 +736,11 @@ final class WasmVarAndDefEmitter {
         if (a.operator() == null || "=".equals(a.operator())) {
             fn.emitAndWiden(a.value());
             fn.widenStackRank(a.meta().wideningRank(), a.meta().line());
-            fn.convertStack(ctx.stackKind, slot.kind(), a.meta().line());
+            fn.convertStack(ctx.stackKind, slot.kind(), a.meta().line(), a.var().flagSet());
             emitCheckSlotDefinedForAssign(a.var(), slot, a.meta().line());
             storeVarSlotAndKeep(slot, false);
             ctx.stackKind = slot.kind();
+            ctx.stackFlagSet = a.var().flagSet();
             return;
         }
         // Compound assignment: +, -, *, / (or +=, -=, *=, /=)
@@ -737,9 +753,10 @@ final class WasmVarAndDefEmitter {
                 a.valueText(),
                 a.meta().line());
         fn.widenStackRank(a.meta().wideningRank(), a.meta().line());
-        fn.convertStack(ctx.stackKind, slot.kind(), a.meta().line());
+        fn.convertStack(ctx.stackKind, slot.kind(), a.meta().line(), a.var().flagSet());
         storeVarSlotAndKeep(slot, false);
         ctx.stackKind = slot.kind();
+        ctx.stackFlagSet = a.var().flagSet();
     }
 
     void emitNameAssign(HirExpr.NameAssign a) {
@@ -749,6 +766,25 @@ final class WasmVarAndDefEmitter {
             fn.emitAndWiden(a.value());
             fn.widenStackRank(a.meta().wideningRank(), a.meta().line());
             fn.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line());
+        } else if (a.meta().flagSet() != null) {
+            org.babblelang.ir.hir.HirFlagSetMeta fs = a.meta().flagSet();
+            emitNameRead(a.name(), false, a.meta().line());
+            fn.convertStack(ctx.stackKind, fs.storageKind(), a.meta().line(), fs);
+            fn.emitAndWiden(a.value());
+            fn.convertStack(ctx.stackKind, fs.storageKind(), a.meta().line(), fs);
+            boolean wide = fs.isWide();
+            WasmInstr.SimpleOp bitOp =
+                    switch (a.operator()) {
+                        case "|", "|=" ->
+                                wide ? WasmInstr.SimpleOp.I64_OR : WasmInstr.SimpleOp.I32_OR;
+                        case "&", "&=" ->
+                                wide ? WasmInstr.SimpleOp.I64_AND : WasmInstr.SimpleOp.I32_AND;
+                        default -> wide ? WasmInstr.SimpleOp.I64_XOR : WasmInstr.SimpleOp.I32_XOR;
+                    };
+            c.op(bitOp);
+            fn.linker().flagSets().emitBoxOnStack(c, ctx, fs);
+            ctx.stackKind = PrimitiveKind.NONE;
+            ctx.stackFlagSet = null;
         } else {
             fn.emitCompoundValue(
                     PrimitiveKind.NONE,

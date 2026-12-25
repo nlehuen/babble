@@ -1259,14 +1259,18 @@ public final class WasmConstructorEmitter {
                 ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
                 c.else_();
                 c.localGet(pLocals[p]);
-                if (hp.kind().isPrimitive()) {
+                if (hp.flagSet() != null) {
+                    linker.flagSets().emitUnboxOnStack(c, hp.flagSet(), ci.hir.line());
+                } else if (hp.kind().isPrimitive()) {
                     c.i32Const(ci.hir.line()).call(rt.unboxFuncFor(hp.kind()));
                 }
                 c.end();
                 optBit++;
             } else {
                 c.localGet(pLocals[p]);
-                if (hp.kind().isPrimitive()) {
+                if (hp.flagSet() != null) {
+                    linker.flagSets().emitUnboxOnStack(c, hp.flagSet(), ci.hir.line());
+                } else if (hp.kind().isPrimitive()) {
                     c.i32Const(ci.hir.line()).call(rt.unboxFuncFor(hp.kind()));
                 }
             }
@@ -1331,7 +1335,8 @@ public final class WasmConstructorEmitter {
                 bindCtorParam(cctx, p, pLocal);
                 fe.emitAndWiden(p.defaultValue());
                 fe.widenStackRank(p.wideningRank(), line);
-                fe.convertStack(cctx.stackKind, p.kind(), line);
+                fe.convertStack(
+                        cctx.stackKind, p.kind(), line, p.var() != null ? p.var().flagSet() : null);
                 c.localSet(pLocal);
                 cctx.popBlock();
                 c.end();

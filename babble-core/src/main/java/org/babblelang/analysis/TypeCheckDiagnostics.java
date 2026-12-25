@@ -456,6 +456,7 @@ final class TypeCheckDiagnostics {
             if (simple.OF() != null
                     && !"array".equals(simpleName)
                     && !"slice".equals(simpleName)
+                    && !"flagset".equals(simpleName)
                     && !"tuple".equals(simpleName)
                     && !"tensor".equals(simpleName)
                     && !DimRefinementAlgebra.isPureDimRefinement(simple)

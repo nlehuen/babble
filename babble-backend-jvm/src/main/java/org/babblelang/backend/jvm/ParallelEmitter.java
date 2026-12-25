@@ -219,7 +219,10 @@ final class ParallelEmitter {
                     ConstantPool.pushInt(mv, i);
                     mv.aaload();
                     PrimitiveKind vk = br.target().primitiveKind();
-                    if (vk.isPrimitive()) {
+                    if (br.target().flagSet() != null) {
+                        JvmFlagSetEmitter.emitUnboxOnStack(mv, br.target().flagSet());
+                        outer.stackFlagSet = br.target().flagSet();
+                    } else if (vk.isPrimitive()) {
                         unboxOn(mv, vk);
                     }
                     outer.stackKind = vk;

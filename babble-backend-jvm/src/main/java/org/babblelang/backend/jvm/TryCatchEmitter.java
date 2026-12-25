@@ -35,7 +35,7 @@ final class TryCatchEmitter {
         emitter.emitAndWiden(r.value());
         c.line(ln);
         emitter.widenStackRank(r.meta().wideningRank());
-        emitter.convertStack(c.stackKind, c.methodReturnKind);
+        emitter.convertStack(c.stackKind, c.methodReturnKind, c.methodReturnFlagSet);
         if (c.methodReturnKind == PrimitiveKind.NONE) {
             emitter.ensureRefDescriptor(c.methodReturnRefDesc);
         }

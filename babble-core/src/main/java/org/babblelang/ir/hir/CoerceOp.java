@@ -13,7 +13,9 @@ public sealed interface CoerceOp
                 CoerceOp.Widen,
                 CoerceOp.NonNull,
                 CoerceOp.SpreadAdapt,
-                CoerceOp.JavaSamAdapt {
+                CoerceOp.JavaSamAdapt,
+                CoerceOp.BoxFlagSet,
+                CoerceOp.UnboxFlagSet {
 
     /**
      * Explicit boxing, unboxing, primitive widening, or range-checked scalar conversion ({@code
@@ -53,4 +55,16 @@ public sealed interface CoerceOp
 
     /** Java-interop SAM / SAM+markers adapter conversion ({@code BIP022-D7}). */
     record JavaSamAdapt(LoweringTargets.JavaSamTarget target) implements CoerceOp {}
+
+    /**
+     * Boxes an unboxed {@code int}/{@code long} flagset bitmask to {@code BabbleFlagSet} ({@code
+     * BIP082}).
+     */
+    record BoxFlagSet(HirFlagSetMeta flagSet) implements CoerceOp {}
+
+    /**
+     * Unboxes a {@code BabbleFlagSet} reference to an unboxed {@code int}/{@code long} bitmask
+     * ({@code BIP082}).
+     */
+    record UnboxFlagSet(HirFlagSetMeta flagSet) implements CoerceOp {}
 }

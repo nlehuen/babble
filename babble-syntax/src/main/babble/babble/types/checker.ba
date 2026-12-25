@@ -366,6 +366,9 @@ export def Checker = class (
         )
         if expr is ast.BitNotExpr then (
             def ot = this.checkExpr(expr.operand, scope, null)
+            if ot is m.TGeneric and ot.base == "flagset" then (
+                return this.recordExprType(expr.span, ot)
+            )
             if not m.isUnknown(ot) and not m.isIntegral(ot) and not (ot is m.TNominal) and not (ot is m.TUnion) and not (ot is m.TTypeVar) then (
                 this.addErr("E0208", "Bitwise '~' requires an integral operand, got '" + m.formatType(ot) + "'", expr.span, "invalid operand type")
             )
@@ -850,8 +853,21 @@ export def Checker = class (
             this.addErr("E0212", "Cannot call nullable value of type '" + m.formatType(calleeT) + "'", e.span, "callee may be null")
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
-        # Constructor call on class/record type value
+        # Constructor call on class/record/flagset type value
         if calleeT is m.TTypeValue then (
+            if calleeT.target is m.TGeneric and calleeT.target.base == "flagset" then (
+                def elemT: shared m.TType = if not calleeT.target.args.isEmpty() then (
+                    calleeT.target.args.get(0)
+                ) else if not argList.isEmpty() then (
+                    argList.get(0)
+                ) else if expected != null and expected is m.TGeneric and expected.base == "flagset" and not expected.args.isEmpty() then (
+                    expected.args.get(0)
+                ) else (
+                    m.T_UNKNOWN
+                )
+                def resFs = m.TGeneric("flagset", list(elemT))
+                return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(resFs)) else (resFs))
+            )
             def res = tr.resolveCtorCall(calleeT.target, e.args, argList, e.span, this.hierarchy, this.diags)
             return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(res)) else (res))
         )

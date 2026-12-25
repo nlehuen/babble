@@ -95,6 +95,52 @@ try (
 ) finally (io.fs.remove(f); io.fs.remove(d))
 ```
 
+## `std/io` JVM `openWriteWithFlags` validation errors
+
+```babble
+def io = import("std/io"); def F = io.OpenFlag; def fs = io.fs
+def d = tmpDir("bb-wf1-"); def f = d + "/f"
+def bad = fn io (fl: flagset of F): bool -> (throws(fn io (): any? -> (fs.openWriteWithFlags(f, fl))))
+try (
+    assert(bad(flagset(F.READ)) and bad(flagset(F.WRITE, F.APPEND, F.TRUNCATE)) and bad(flagset(F.WRITE)))
+) finally (fs.remove(d))
+```
+
+## `std/io` JVM `openWriteWithFlags` create-new
+
+```babble
+def io = import("std/io"); def F = io.OpenFlag; def fs = io.fs
+def d = tmpDir("bb-wf2-"); def f = d + "/f"; def cn = flagset(F.WRITE, F.CREATE_NEW)
+try (
+    def w = fs.openWriteWithFlags(f, cn); io.writeText(w, "a"); w.close()
+    assert(throws(fn io (): any? -> (fs.openWriteWithFlags(f, cn))) and fs.readText(f) == "a")
+) finally (fs.remove(f); fs.remove(d))
+```
+
+## `std/io` JVM `openWriteWithFlags` append
+
+```babble
+def io = import("std/io"); def F = io.OpenFlag; def fs = io.fs
+def d = tmpDir("bb-wf3-"); def f = d + "/f"
+try (
+    io.writeText(f, "a")
+    def w = fs.openWriteWithFlags(f, flagset(F.WRITE, F.APPEND)); io.writeText(w, "b"); w.close()
+    assert(fs.readText(f) == "ab")
+) finally (fs.remove(f); fs.remove(d))
+```
+
+## `std/io` JVM `openWriteWithFlags` create and missing parent
+
+```babble
+def io = import("std/io"); def F = io.OpenFlag; def fs = io.fs
+def d = tmpDir("wf4-"); def f = d + "/f"
+try (
+    def w = fs.openWriteWithFlags(f, flagset(F.WRITE, F.CREATE))
+    io.writeText(w, "x"); w.close(); assert(fs.readText(f) == "x")
+    assert(throws(fn io (): any? -> (fs.openWriteWithFlags(d + "/x/f", flagset(F.WRITE, F.CREATE_NEW)))))
+) finally (fs.remove(f); fs.remove(d))
+```
+
 ## `std/io` JVM `openRead` handle and closed-stream guard
 
 ```babble

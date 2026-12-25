@@ -84,7 +84,7 @@ def isKnownBuiltinTypeName = fn (name: string): bool -> (
 
 def isCallableVal = fn (v: Val): bool -> (
     v is vals.FnVal or v is vals.BoundMethodVal or v is vals.OverloadVal or v is vals.NativeVal or
-        v is vals.AdaptedFnVal or (v is vals.ClassVal and not v.isEnum) or v is vals.CoreCtorVal or v is vals.ArrayCtorVal
+        v is vals.AdaptedFnVal or (v is vals.ClassVal and not v.isEnum) or v is vals.CoreCtorVal or v is vals.ArrayCtorVal or v is vals.FlagSetCtorVal
 )
 
 export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> (
@@ -146,6 +146,20 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             case "double" then (return v is vals.DoubleVal)
             case "entry" then (return v is vals.EntryVal)
             case "exception" then (return v is vals.ExceptionVal)
+            case "flagset" then (
+                if not (v is vals.FlagSetVal) then (return false)
+                if t.typeArgs.isEmpty() then (return true)
+                def vs = v.schema
+                if vs == null then (return true)
+                def arg0 = t.typeArgs.get(0)
+                if arg0 is ast.SimpleTypeAst then (
+                    def resolved = resolveNamedType(arg0.name, env)
+                    if resolved is vals.ClassVal and resolved.isEnum then (
+                        return vs.enumCls.id == resolved.id
+                    )
+                )
+                return false
+            )
             case "float" then (return v is vals.FloatVal)
             case "float16" then (return v is vals.Float16Val)
             case "int" then (return v is vals.IntVal)
@@ -313,6 +327,9 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
     if t is ast.SimpleTypeAst then (
         if t.name == "void" and t.nullMod == ast.NullMod.NONE then (return "null")
         var s = t.name
+        if t.name == "flagset" and t.typeArgs.size() == 1 then (
+            s = "flagset of " + typeDisplayName(t.typeArgs.get(0))
+        )
         def bounds = t.bounds
         if bounds != null then (s = formatScalarBounds(t.name, bounds))
         if t.nullMod == ast.NullMod.NULLABLE then (s = s + "?")

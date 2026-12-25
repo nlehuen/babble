@@ -33,7 +33,8 @@ public record HirFunction(
         boolean isInterfaceDefault,
         int ownerInterfaceId,
         String lambdaOwnerJvmName,
-        boolean lambdaOwnerIsInterface) {
+        boolean lambdaOwnerIsInterface,
+        HirFlagSetMeta returnFlagSet) {
     /** Maximum spread arity for untyped {@code Bootstrap.call} {@code invokedynamic} sites. */
     public static final int MAX_SPREAD = 8;
 
@@ -87,6 +88,61 @@ public record HirFunction(
             int line,
             String sourceModule,
             String returnNominalDescriptor,
+            boolean isInterfaceDefault,
+            int ownerInterfaceId,
+            String lambdaOwnerJvmName,
+            boolean lambdaOwnerIsInterface) {
+        this(
+                id,
+                name,
+                jvmMethodName,
+                ownerClassId,
+                memberName,
+                namespaceScope,
+                declaredNames,
+                declaredVars,
+                capturedVars,
+                params,
+                requiredParams,
+                keywordOnlyStart,
+                restIndex,
+                packRestIndex,
+                returnKind,
+                bodyWideningRank,
+                effects,
+                body,
+                line,
+                sourceModule,
+                returnNominalDescriptor,
+                isInterfaceDefault,
+                ownerInterfaceId,
+                lambdaOwnerJvmName,
+                lambdaOwnerIsInterface,
+                null);
+    }
+
+    public HirFunction(
+            int id,
+            String name,
+            String jvmMethodName,
+            int ownerClassId,
+            String memberName,
+            boolean namespaceScope,
+            String[] declaredNames,
+            List<HirVar> declaredVars,
+            List<HirVar> capturedVars,
+            List<HirParam> params,
+            int requiredParams,
+            int keywordOnlyStart,
+            int restIndex,
+            int packRestIndex,
+            PrimitiveKind returnKind,
+            int bodyWideningRank,
+            EffectSet effects,
+            List<HirExpr> body,
+            int line,
+            String sourceModule,
+            String returnNominalDescriptor,
             boolean isInterfaceDefault) {
         this(
                 id,
@@ -113,7 +169,8 @@ public record HirFunction(
                 isInterfaceDefault,
                 -1,
                 null,
-                false);
+                false,
+                null);
     }
 
     public boolean isCompiledClassMethod() {
@@ -227,7 +284,8 @@ public record HirFunction(
                 isInterfaceDefault,
                 ownerInterfaceId,
                 lambdaOwnerJvmName,
-                lambdaOwnerIsInterface);
+                lambdaOwnerIsInterface,
+                returnFlagSet);
     }
 
     public HirFunction withSourceIdentity(String newName, String newSourceModule) {
@@ -256,7 +314,8 @@ public record HirFunction(
                 isInterfaceDefault,
                 ownerInterfaceId,
                 lambdaOwnerJvmName,
-                lambdaOwnerIsInterface);
+                lambdaOwnerIsInterface,
+                returnFlagSet);
     }
 
     public HirFunction withBodyAndDeclaredVars(
@@ -286,7 +345,8 @@ public record HirFunction(
                 isInterfaceDefault,
                 ownerInterfaceId,
                 lambdaOwnerJvmName,
-                lambdaOwnerIsInterface);
+                lambdaOwnerIsInterface,
+                returnFlagSet);
     }
 
     public HirFunction withParamsAndBody(List<HirParam> newParams, List<HirExpr> newBody) {
@@ -320,6 +380,7 @@ public record HirFunction(
                 isInterfaceDefault,
                 ownerInterfaceId,
                 lambdaOwnerJvmName,
-                lambdaOwnerIsInterface);
+                lambdaOwnerIsInterface,
+                returnFlagSet);
     }
 }

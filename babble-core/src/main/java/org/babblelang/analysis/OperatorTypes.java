@@ -67,7 +67,12 @@ final class OperatorTypes {
             return Type.NOTHING;
         }
         String method = Operators.method(operator);
-        if (method != null && left instanceof Type.Instance) {
+        boolean enumOpFlagSet =
+                right instanceof Type.FlagSet
+                        && (op == BabbleLexer.AMP
+                                || op == BabbleLexer.PIPE
+                                || op == BabbleLexer.CARET);
+        if (method != null && left instanceof Type.Instance && !enumOpFlagSet) {
             return operatorCall(left, method, rightAt, right, ctx, leftText);
         }
         if (method != null
@@ -172,6 +177,10 @@ final class OperatorTypes {
             case BabbleLexer.CARET:
                 if (left == Type.ERROR) {
                     return Type.ERROR;
+                }
+                Type fsBit = FlagSetMemberTypes.binaryBitwiseResult(checker, op, left, right, ctx);
+                if (fsBit != null) {
+                    return fsBit;
                 }
                 if (isBool(left) && isBool(right)) {
                     return Type.BOOL;

@@ -205,7 +205,7 @@ export def suite = test.suite("combat", fn (s: mut test.SuiteBuilder): void -> (
         def inp = types.InputState()
 
         player.curWeapon = types.WeaponKind.PISTOL
-        player.weapons.set(2, true)
+        player.weapons |= types.WeaponKind.SHOTGUN
         player.ammo.set(1, 0)
         inp.weaponRequest = 3
         combat.tickWeapons(level, res, player, inp, specials, types.Skill.HURT_ME_PLENTY, rng, sfx)
@@ -230,8 +230,8 @@ export def suite = test.suite("combat", fn (s: mut test.SuiteBuilder): void -> (
 
     s.test("soundblock_01_bfs_and_ambush_permanent_latch", fn io (t: mut test.Context): void -> (
         def cfg = mb.ThreeSectorCfg()
-        cfg.lineAFlags = types.ML_TWOSIDED | types.ML_SOUNDBLOCK
-        cfg.lineBFlags = types.ML_TWOSIDED | types.ML_SOUNDBLOCK
+        cfg.lineAFlags = flagset(types.LineFlag.TWOSIDED, types.LineFlag.SOUNDBLOCK).bits
+        cfg.lineBFlags = flagset(types.LineFlag.TWOSIDED, types.LineFlag.SOUNDBLOCK).bits
         def things = list of mb.ThingSpec ()
         things.add(mb.ThingSpec(256, 128, 0, 3004, 7))
         things.add(mb.ThingSpec(400, 128, 0, 3004, 7))

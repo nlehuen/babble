@@ -57,7 +57,12 @@ export def CompressionStrategy = enum (
     def LAZY2
 )
 
-# Internal RFC 8878 wire tags & state machine enums (BIP060-D8)
+# Internal RFC 8878 wire tags & state machine enums (BIP060-D8, BIP082)
+export def FrameHeaderFlag = enum of int (
+    def CONTENT_CHECKSUM = 0x04
+    def SINGLE_SEGMENT = 0x20
+)
+
 export def BlockType = enum of int (
     def RAW = 0
     def RLE = 1

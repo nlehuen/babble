@@ -31,13 +31,13 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
         throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame header descriptor", offset + 4)
     )
     def fhd = view.getU8(4)
-    if fhd & 0x08 != 0 or fhd & 0x10 != 0 then (
+    def flags = (flagset of common.FrameHeaderFlag).fromBits(fhd & 0x3C) otherwise (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved or unused frame header bit is set", offset + 4)
     )
     def dictIdFlag = fhd & 0x03
     def dictIdBytes = if dictIdFlag == 0 then (0) else if dictIdFlag == 1 then (1) else if dictIdFlag == 2 then (2) else (4)
-    def hasChecksum = fhd & 0x04 != 0
-    def singleSegment = fhd & 0x20 != 0
+    def hasChecksum = common.FrameHeaderFlag.CONTENT_CHECKSUM in flags
+    def singleSegment = common.FrameHeaderFlag.SINGLE_SEGMENT in flags
     def fcsFlag = (fhd >>> 6) & 0x03
     def fcsBytes = if fcsFlag == 0 then (if singleSegment then (1) else (0)) else if fcsFlag == 1 then (2) else if fcsFlag == 2 then (4) else (8)
     def winBytes = if singleSegment then (0) else (1)
@@ -88,10 +88,10 @@ export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -
 )
 
 # Compute how many total header bytes are required given the first 5 bytes of a standard frame.
-def standardHeaderLength = fn (fhd: int): int -> (
+def standardHeaderLength = fn (fhd: int, flags: flagset of common.FrameHeaderFlag): int -> (
     def dictIdFlag = fhd & 0x03
     def dictIdBytes = if dictIdFlag == 0 then (0) else if dictIdFlag == 1 then (1) else if dictIdFlag == 2 then (2) else (4)
-    def singleSegment = fhd & 0x20 != 0
+    def singleSegment = common.FrameHeaderFlag.SINGLE_SEGMENT in flags
     def fcsFlag = (fhd >>> 6) & 0x03
     def fcsBytes = if fcsFlag == 0 then (if singleSegment then (1) else (0)) else if fcsFlag == 1 then (2) else if fcsFlag == 2 then (4) else (8)
     def winBytes = if singleSegment then (0) else (1)
@@ -393,10 +393,10 @@ export def Decoder = class (
                         )
                     ) else if this.hdrLen == 5 and this.hdrBuf.getI32LE(0) == common.ZSTD_MAGIC then (
                         def fhd = this.hdrBuf.getU8(4)
-                        if (fhd & 8) != 0 or (fhd & 16) != 0 then (
+                        def flags = (flagset of common.FrameHeaderFlag).fromBits(fhd & 0x3C) otherwise (
                             throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved or unused frame header bit is set")
                         )
-                        def totalHdr = standardHeaderLength(fhd)
+                        def totalHdr = standardHeaderLength(fhd, flags)
                         if totalHdr > 5 then (
                             this.hdrNeeded = totalHdr
                         ) else (

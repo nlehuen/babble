@@ -5,6 +5,7 @@ def core = import("./internal/io_core.ba")
 
 export def IoErrorKind = core.IoErrorKind
 export def IoError = core.IoError
+export def OpenFlag = core.OpenFlag
 export def Metadata = core.Metadata
 export def Reader = core.Reader
 export def Writer = core.Writer

@@ -36,6 +36,9 @@ public final class MatchSupport {
         if (rawContainer instanceof Range<?> range) {
             return range.contains(value);
         }
+        if (rawContainer instanceof BabbleFlagSet flagSet) {
+            return flagSet.has(value);
+        }
         if (rawContainer instanceof Collection<?> col) {
             try {
                 return col.contains(value);

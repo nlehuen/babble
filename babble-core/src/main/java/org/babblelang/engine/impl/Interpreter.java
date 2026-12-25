@@ -966,6 +966,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         String name = ScopeAnalysis.selectorName(ctx);
         BabbleParser.NonOrExprContext expression = ctx.nonOrExpr();
         if (expression == null) {
+            Object fs = InterpreterFlagSetOps.resolveBareSelector(this, ctx, name);
+            if (fs != null) return fs;
             return Types.check(namespace().lookup(name), scopes.lowering().checkedType(ctx));
         }
         if (ctx.safe != null) {
@@ -1014,7 +1016,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         }
 
         String method = Operators.method(ctx.op.getText());
-        if (method != null && BabbleObjects.isInstance(a)) {
+        if (method != null
+                && BabbleObjects.isInstance(a)
+                && !(b instanceof org.babblelang.runtime.jvm.BabbleFlagSet)) {
             // An operator method: a + b is a.plus(b).
             b = widen(ctx.right, b);
             return operatorCall(a, method, ctx.left.getText(), ctx.right.getText(), b, ctx);
@@ -1543,7 +1547,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     @Override
     public Object visitTypeApply(BabbleParser.TypeApplyContext ctx) {
         setLast(ctx);
-        return visit(ctx.nonOrExpr());
+        return InterpreterFlagSetOps.applyType(this, ctx, visit(ctx.nonOrExpr()));
     }
 
     @Override
@@ -1738,6 +1742,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         Object callee = visit(ctx.nonOrExpr());
         setLast(ctx);
         CallSite site = callSite(ctx);
+        if (callee == org.babblelang.runtime.jvm.BabbleFlagSet.BARE_FACTORY) {
+            return InterpreterFlagSetOps.executeBareFactoryCall(this, ctx, arguments(ctx));
+        }
         if (callee instanceof BabbleClass bc && scopes.calls().constructorIndex(ctx) >= 0) {
             int ctorIdx = scopes.calls().constructorIndex(ctx);
             Object[] raw = arguments(ctx);

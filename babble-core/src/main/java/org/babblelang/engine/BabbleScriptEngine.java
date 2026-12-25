@@ -512,6 +512,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         private final Map<Class<?>, org.babblelang.runtime.jvm.BabbleClass> compiledClassInstances =
                 new java.util.concurrent.ConcurrentHashMap<>();
 
+        private final Map<String, java.util.List<?>> interpretedEnumValues =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
         EvalModules(ScriptContext context) {
             this.context = context;
         }
@@ -525,6 +528,16 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         @Override
         public org.babblelang.runtime.jvm.BabbleClass compiledClass(Class<?> jvmClass) {
             return compiledClassInstances.get(jvmClass);
+        }
+
+        @Override
+        public void registerInterpretedEnum(String enumTypeId, java.util.List<?> values) {
+            interpretedEnumValues.put(enumTypeId, values);
+        }
+
+        @Override
+        public java.util.List<?> interpretedEnum(String enumTypeId) {
+            return interpretedEnumValues.get(enumTypeId);
         }
 
         /**

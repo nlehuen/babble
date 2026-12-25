@@ -293,9 +293,10 @@ export def renderStatusBar = fn (
     drawBigNum(frame, res, player.armor, 221, 171, true)
 
     # 4. Arms panel (weapons 2..7)
+    def weaponKinds = t.WeaponKind.values()
     var wSlot = 2
     while wSlot <= 7 do (
-        def owned = player.weapons.get(wSlot - 1)
+        def owned = weaponKinds.at(wSlot - 1) in player.weapons
         def col = (wSlot - 2) % 3
         def row = (wSlot - 2) // 3
         def ax = 111 + col * 12
@@ -317,16 +318,16 @@ export def renderStatusBar = fn (
     )
 
     # 6. Keys (blue, yellow, red)
-    if (player.keys & (t.KEY_BLUE_CARD | t.KEY_BLUE_SKULL)) != 0 then (
-        def k = res.getPatch(if (player.keys & t.KEY_BLUE_SKULL) != 0 then ("STKEYS3") else ("STKEYS0"))
+    if player.keys.hasAny(flagset(t.KeyFlag.BLUE_CARD, t.KeyFlag.BLUE_SKULL)) then (
+        def k = res.getPatch(if t.KeyFlag.BLUE_SKULL in player.keys then ("STKEYS3") else ("STKEYS0"))
         if k != null then (frame.drawPatch320(k, 239, 171, true, null)) else (frame.fillRect320(239, 171, 7, 5, 148))
     )
-    if (player.keys & (t.KEY_YELLOW_CARD | t.KEY_YELLOW_SKULL)) != 0 then (
-        def k = res.getPatch(if (player.keys & t.KEY_YELLOW_SKULL) != 0 then ("STKEYS4") else ("STKEYS1"))
+    if player.keys.hasAny(flagset(t.KeyFlag.YELLOW_CARD, t.KeyFlag.YELLOW_SKULL)) then (
+        def k = res.getPatch(if t.KeyFlag.YELLOW_SKULL in player.keys then ("STKEYS4") else ("STKEYS1"))
         if k != null then (frame.drawPatch320(k, 239, 181, true, null)) else (frame.fillRect320(239, 181, 7, 5, 184))
     )
-    if (player.keys & (t.KEY_RED_CARD | t.KEY_RED_SKULL)) != 0 then (
-        def k = res.getPatch(if (player.keys & t.KEY_RED_SKULL) != 0 then ("STKEYS5") else ("STKEYS2"))
+    if player.keys.hasAny(flagset(t.KeyFlag.RED_CARD, t.KeyFlag.RED_SKULL)) then (
+        def k = res.getPatch(if t.KeyFlag.RED_SKULL in player.keys then ("STKEYS5") else ("STKEYS2"))
         if k != null then (frame.drawPatch320(k, 239, 191, true, null)) else (frame.fillRect320(239, 191, 7, 5, 52))
     )
 

@@ -197,7 +197,7 @@ final class TypeHierarchyIndex {
                                     ? tree.lowering().bindingKind(field.binding())
                                     : PrimitiveKind.NONE;
                     if (fk == PrimitiveKind.NONE && field.type() != null) {
-                        fk = PrimitiveKind.of(field.type());
+                        fk = PrimitiveKind.storageOf(field.type());
                     }
                     node.memberKinds.put(field.name(), fk);
                     if (field.isParamField() || allDefFinalSafe) {
@@ -406,7 +406,7 @@ final class TypeHierarchyIndex {
                             ? tree.lowering().bindingKind(p.binding())
                             : PrimitiveKind.NONE;
             if (pk == PrimitiveKind.NONE && p.type() != null) {
-                pk = PrimitiveKind.of(p.type());
+                pk = PrimitiveKind.storageOf(p.type());
             }
             paramKinds[i] = pk;
             if (isPlain && optBits == 0 && !isDelegating) {
@@ -907,7 +907,7 @@ final class TypeHierarchyIndex {
             PrimitiveKind pk =
                     (p.rest() || pt instanceof Type.TypeVar)
                             ? PrimitiveKind.NONE
-                            : PrimitiveKind.of(pt);
+                            : PrimitiveKind.storageOf(pt);
             paramKinds[i] = pk;
             paramDescs[i] =
                     (p.rest() || pt instanceof Type.TypeVar)
@@ -933,7 +933,8 @@ final class TypeHierarchyIndex {
             return null;
         }
         Type rt = fn.result();
-        PrimitiveKind rk = rt instanceof Type.TypeVar ? PrimitiveKind.NONE : PrimitiveKind.of(rt);
+        PrimitiveKind rk =
+                rt instanceof Type.TypeVar ? PrimitiveKind.NONE : PrimitiveKind.storageOf(rt);
         String retDesc =
                 rt instanceof Type.TypeVar
                         ? org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC

@@ -9,11 +9,11 @@ import org.babblelang.effects.Effect;
 
 /**
  * Per-expression static metadata carried on every {@link HirExpr} node ({@code BIP014-I1}, {@code
- * BIP061-I2}, {@code BIP062-D7}).
+ * BIP061-I2}, {@code BIP062-D7}, {@code BIP082-D1}).
  *
  * <p>Carries a full file-aware {@link SourceSpan} and optional {@link InlineSite} provenance chain
- * alongside type, effect, capability, and value-range metadata while preserving {@link #line()} for
- * concise downstream checks.
+ * alongside type, effect, capability, value-range, and unboxed flagset metadata while preserving
+ * {@link #line()} for concise downstream checks.
  */
 public record ExprMeta(
         SourceSpan span,
@@ -29,11 +29,45 @@ public record ExprMeta(
         IntBounds bounds,
         boolean valueIdentity,
         boolean nonNull,
-        boolean enumType) {
+        boolean enumType,
+        HirFlagSetMeta flagSet) {
     public ExprMeta {
         span = span != null ? span : SourceSpan.UNKNOWN;
         kind = kind != null ? kind : PrimitiveKind.NONE;
         effects = effects != null ? effects : EffectSet.EMPTY;
+    }
+
+    public ExprMeta(
+            SourceSpan span,
+            InlineSite inlineSite,
+            PrimitiveKind kind,
+            int wideningRank,
+            String checkedType,
+            EffectSet effects,
+            boolean deeplyImmutable,
+            boolean stringType,
+            boolean frozen,
+            boolean unique,
+            IntBounds bounds,
+            boolean valueIdentity,
+            boolean nonNull,
+            boolean enumType) {
+        this(
+                span,
+                inlineSite,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                bounds,
+                valueIdentity,
+                nonNull,
+                enumType,
+                null);
     }
 
     public ExprMeta(
@@ -64,7 +98,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                false);
+                false,
+                null);
     }
 
     public ExprMeta(
@@ -258,7 +293,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withSpan(SourceSpan newSpan) {
@@ -280,7 +316,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withInlineSite(InlineSite newInlineSite) {
@@ -301,7 +338,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withSpanAndInlineSite(SourceSpan newSpan, InlineSite newInlineSite) {
@@ -319,7 +357,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withKind(PrimitiveKind newKind) {
@@ -328,6 +367,7 @@ public record ExprMeta(
                         ? bounds
                         : null;
         boolean nextEnum = enumType && (newKind == null || !newKind.isPrimitive());
+        HirFlagSetMeta nextFs = (newKind == kind) ? flagSet : null;
         return new ExprMeta(
                 span,
                 inlineSite,
@@ -342,7 +382,8 @@ public record ExprMeta(
                 kept,
                 valueIdentity || (newKind != null && newKind.isPrimitive()),
                 nonNull || (newKind != null && newKind.isPrimitive()),
-                nextEnum);
+                nextEnum,
+                nextFs);
     }
 
     public ExprMeta withWideningRank(int newRank) {
@@ -360,7 +401,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withCheckedType(String newCheckedType) {
@@ -378,7 +420,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withEffects(EffectSet newEffects) {
@@ -400,7 +443,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withFrozen(boolean newFrozen) {
@@ -418,7 +462,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withUnique(boolean newUnique) {
@@ -436,7 +481,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withBounds(IntBounds newBounds) {
@@ -457,7 +503,8 @@ public record ExprMeta(
                 newBounds,
                 valueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withValueIdentity(boolean newValueIdentity) {
@@ -478,7 +525,8 @@ public record ExprMeta(
                 bounds,
                 newValueIdentity,
                 nonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withNonNull(boolean newNonNull) {
@@ -499,7 +547,8 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 newNonNull,
-                enumType);
+                enumType,
+                flagSet);
     }
 
     public ExprMeta withEnumType(boolean newEnumType) {
@@ -520,7 +569,30 @@ public record ExprMeta(
                 bounds,
                 valueIdentity,
                 nonNull,
-                newEnumType);
+                newEnumType,
+                flagSet);
+    }
+
+    public ExprMeta withFlagSet(HirFlagSetMeta newFlagSet) {
+        if (Objects.equals(flagSet, newFlagSet)) {
+            return this;
+        }
+        return new ExprMeta(
+                span,
+                inlineSite,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                bounds,
+                valueIdentity,
+                nonNull,
+                enumType,
+                newFlagSet);
     }
 
     public ExprMeta withoutBounds() {

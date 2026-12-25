@@ -700,6 +700,7 @@ final class MatchEffectAnalyzer {
                         contType instanceof Type.Array arr ? arr.element() : Type.NULLABLE_ANY;
                 w.applyEffects(w.ec.javaResolver.equalityProfile(valType, elemType));
             }
+            case FLAGSET -> {}
             case RANGE -> {
                 if (contType instanceof Type.JavaInstance ji
                         && org.babblelang.runtime.jvm.Range.class.isAssignableFrom(ji.type())

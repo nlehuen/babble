@@ -718,6 +718,12 @@ final class OverloadSolver {
         if (a instanceof Type.Slice || b instanceof Type.Slice) {
             return algebra.assignable(a, b) || algebra.assignable(b, a);
         }
+        if (a instanceof Type.FlagSet fa && b instanceof Type.FlagSet fb) {
+            return fa.enumDescriptor() == fb.enumDescriptor();
+        }
+        if (a instanceof Type.FlagSet || b instanceof Type.FlagSet) {
+            return algebra.assignable(a, b) || algebra.assignable(b, a);
+        }
         // Babble classes, records, and interfaces.
         if (a instanceof Type.Instance ia && b instanceof Type.Instance ib) {
             if (ia.descriptor() == ib.descriptor()) {

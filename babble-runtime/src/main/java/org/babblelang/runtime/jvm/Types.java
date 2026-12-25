@@ -39,6 +39,7 @@ public final class Types {
                     BabbleArrayType,
                     SliceType,
                     TensorType,
+                    FlagSetType,
                     NullType,
                     AnyType,
                     NullableAnyType,
@@ -440,6 +441,20 @@ public final class Types {
         }
     }
 
+    static final class FlagSetType extends Type {
+        private final String enumTypeId;
+
+        FlagSetType(String display, String enumTypeId) {
+            super(display);
+            this.enumTypeId = enumTypeId;
+        }
+
+        @Override
+        boolean accepts(Object value) {
+            return value instanceof BabbleFlagSet fs && fs.enumTypeId().equals(enumTypeId);
+        }
+    }
+
     /** Encodes a sub-descriptor so it contains neither {@code ','} nor {@code '|'}. */
     public static String encodeComponent(String component) {
         return component.replace("%", "%25").replace(",", "%2C").replace("|", "%7C");
@@ -551,6 +566,7 @@ public final class Types {
                     new SliceType(
                             display, payload.isEmpty() ? null : parse(decodeComponent(payload)));
             case "tensor" -> parseTensor(display, payload, descriptor);
+            case "flagset" -> new FlagSetType(display, payload);
             case "union" -> {
                 String[] encoded = payload.split(",", -1);
                 Type[] members = new Type[encoded.length];
@@ -735,6 +751,9 @@ public final class Types {
         if (value instanceof Slice sl) {
             return "slice of " + describeArrayComponent(sl.backing.getClass().getComponentType());
         }
+        if (value instanceof BabbleFlagSet fs) {
+            return "flagset of " + fs.schema().enumName();
+        }
         if (value.getClass().isArray()) {
             return describeArray(value.getClass());
         }
@@ -763,6 +782,7 @@ public final class Types {
                     Map.entry(Character.class, "char?"),
                     Map.entry(String.class, "string"),
                     Map.entry(Tensor.class, "tensor"),
+                    Map.entry(BabbleFlagSet.class, "flagset"),
                     Map.entry(Object.class, "any"),
                     Map.entry(DynamicInstance.class, "any"));
 
@@ -836,6 +856,9 @@ public final class Types {
                     Slice.class.isAssignableFrom(boxed) || boxed.isAssignableFrom(Slice.class);
             case TensorType ignored ->
                     Tensor.class.isAssignableFrom(boxed) || boxed.isAssignableFrom(Tensor.class);
+            case FlagSetType ignored ->
+                    BabbleFlagSet.class.isAssignableFrom(boxed)
+                            || boxed.isAssignableFrom(BabbleFlagSet.class);
             case JavaClassType j ->
                     j.javaClass.isAssignableFrom(boxed)
                             || boxed.isAssignableFrom(j.javaClass)

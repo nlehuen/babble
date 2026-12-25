@@ -183,4 +183,16 @@ public enum PrimitiveKind {
         }
         return NONE;
     }
+
+    /**
+     * Unboxed storage primitive kind for {@code type}: returns {@link #INT} or {@link #LONG} for
+     * {@link Type.FlagSet} ({@code BIP082-D1}), and {@link #of(Type)} for all other types.
+     */
+    public static PrimitiveKind storageOf(Type type) {
+        if (type instanceof Type.FlagSet fs) {
+            FlagSetLayout layout = fs.layout();
+            return layout != null ? layout.storageKind() : INT;
+        }
+        return of(type);
+    }
 }

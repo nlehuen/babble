@@ -309,6 +309,9 @@ final class RunChunkEmitter {
                 mv.aaload();
                 if (!vk.isPrimitive()) {
                     mv.astore(slot);
+                } else if (sv.flagSet() != null) {
+                    JvmFlagSetEmitter.emitUnboxOnStack(mv, sv.flagSet());
+                    storeKindOn(mv, vk, slot);
                 } else {
                     unboxOn(mv, vk);
                     storeKindOn(mv, vk, slot);
@@ -363,6 +366,9 @@ final class RunChunkEmitter {
             ConstantPool.pushInt(mv, s);
             if (!vk.isPrimitive()) {
                 mv.aload(slot);
+            } else if (sv.flagSet() != null) {
+                loadKindOn(mv, vk, slot);
+                JvmFlagSetEmitter.emitBoxOnStack(emitter, sv.flagSet());
             } else {
                 loadKindOn(mv, vk, slot);
                 boxOn(mv, vk);

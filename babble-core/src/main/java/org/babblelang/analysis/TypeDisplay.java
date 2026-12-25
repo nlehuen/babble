@@ -28,6 +28,9 @@ public final class TypeDisplay {
                     "array" + of(List.of(array.element()), List.of(array.elementCapability()));
             case Type.Slice slice ->
                     "slice" + of(List.of(slice.element()), List.of(slice.elementCapability()));
+            case Type.FlagSet fs -> "flagset of " + display(fs.enumType());
+            case Type.CoreFlagSet cf ->
+                    cf.enumType() == null ? "flagset" : "flagset of " + display(cf.enumType());
             case Type.Tuple tuple -> tuple(tuple);
             case Type.ArrayOfFactory af ->
                     af.element() == null
@@ -72,6 +75,7 @@ public final class TypeDisplay {
                         "array?" + of(List.of(array.element()), List.of(array.elementCapability()));
                 case Type.Slice slice ->
                         "slice?" + of(List.of(slice.element()), List.of(slice.elementCapability()));
+                case Type.FlagSet fs -> "flagset? of " + display(fs.enumType());
                 case Type.Tuple tuple -> "tuple?" + tuple(tuple).substring("tuple".length());
                 case Type.Instance instance when !instance.typeArguments().isEmpty() ->
                         instance.descriptor().name

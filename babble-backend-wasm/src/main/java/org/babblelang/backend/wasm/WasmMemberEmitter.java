@@ -462,6 +462,7 @@ public final class WasmMemberEmitter {
                 && ctx.stagedFieldLocals[tf.memberIndex()] >= 0) {
             c.localGet(ctx.stagedFieldLocals[tf.memberIndex()]);
             ctx.stackKind = ci.memberKinds[tf.memberIndex()];
+            ctx.stackFlagSet = ci.hir.memberFlagSet(tf.memberIndex());
             return;
         }
         if (directThis) {
@@ -501,6 +502,7 @@ public final class WasmMemberEmitter {
             c.structGet(ci.structTypeIdx, fi);
         }
         ctx.stackKind = mk;
+        ctx.stackFlagSet = ci.hir.memberFlagSet(tf.memberIndex());
     }
 
     public void emitThisFieldAssign(HirExpr.FieldSet a, HirFieldTarget.ThisField tf) {
@@ -525,6 +527,10 @@ public final class WasmMemberEmitter {
         }
         int fi = ci.memberToStructField[tf.memberIndex()];
         PrimitiveKind fk = ci.memberKinds[tf.memberIndex()];
+        org.babblelang.ir.hir.HirFlagSetMeta ffs =
+                ci.hir.memberFlagSet(tf.memberIndex()) != null
+                        ? ci.hir.memberFlagSet(tf.memberIndex())
+                        : a.meta().flagSet();
         if (org.babblelang.runtime.wasm.WasmLinearOwnerEmitter.tryEmitLinearFieldAssign(
                 fe, ci, a, tf)) {
             return;
@@ -538,13 +544,14 @@ public final class WasmMemberEmitter {
             if (a.operator() == null || "=".equals(a.operator())) {
                 fe.emitAndWiden(a.value());
                 fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
-                fe.convertStack(ctx.stackKind, fk, a.meta().line());
+                fe.convertStack(ctx.stackKind, fk, a.meta().line(), ffs);
             } else {
                 fe.emitCompoundValue(
                         fk,
                         () -> {
                             c.localGet(stagedLocal);
                             ctx.stackKind = fk;
+                            ctx.stackFlagSet = ffs;
                         },
                         a.operator(),
                         a.value(),
@@ -552,10 +559,11 @@ public final class WasmMemberEmitter {
                         tf.valueText(),
                         a.meta().line());
                 fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
-                fe.convertStack(ctx.stackKind, fk, a.meta().line());
+                fe.convertStack(ctx.stackKind, fk, a.meta().line(), ffs);
             }
             c.localTee(stagedLocal);
             ctx.stackKind = fk;
+            ctx.stackFlagSet = ffs;
             return;
         }
         if (!ci.fieldMutable[tf.memberIndex()]) {
@@ -569,6 +577,7 @@ public final class WasmMemberEmitter {
             rt.emitStringLit(c, msg);
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
             ctx.stackKind = fk;
+            ctx.stackFlagSet = ffs;
             return;
         }
         int recv;
@@ -613,13 +622,14 @@ public final class WasmMemberEmitter {
         if (a.operator() == null || "=".equals(a.operator())) {
             fe.emitAndWiden(a.value());
             fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
-            fe.convertStack(ctx.stackKind, fk, a.meta().line());
+            fe.convertStack(ctx.stackKind, fk, a.meta().line(), ffs);
         } else {
             fe.emitCompoundValue(
                     fk,
                     () -> {
                         c.localGet(recv).refAsNonNull().structGet(ci.structTypeIdx, fi);
                         ctx.stackKind = fk;
+                        ctx.stackFlagSet = ffs;
                     },
                     a.operator(),
                     a.value(),
@@ -627,7 +637,7 @@ public final class WasmMemberEmitter {
                     tf.valueText(),
                     a.meta().line());
             fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
-            fe.convertStack(ctx.stackKind, fk, a.meta().line());
+            fe.convertStack(ctx.stackKind, fk, a.meta().line(), ffs);
         }
         int valTmp = ctx.newLocal("$tfVal", ts.valTypeFor(fk));
         c.localTee(valTmp);
@@ -647,6 +657,7 @@ public final class WasmMemberEmitter {
                     .structSet(ci.structTypeIdx, ci.defMaskFieldIdx);
         }
         ctx.stackKind = fk;
+        ctx.stackFlagSet = ffs;
     }
 
     // ---------------------------------------------------------------- DirectThisMethod,
@@ -1187,7 +1198,11 @@ public final class WasmMemberEmitter {
                     fe.emitConstValue(
                             targetMod.immutableTopLevelConsts.get(exportName), g.meta().line());
                     if (g.meta().kind().isPrimitive() && ctx.stackKind != g.meta().kind()) {
-                        fe.convertStack(ctx.stackKind, g.meta().kind(), g.meta().line());
+                        fe.convertStack(
+                                ctx.stackKind,
+                                g.meta().kind(),
+                                g.meta().line(),
+                                g.meta().flagSet());
                     }
                     return;
                 }
@@ -1196,8 +1211,13 @@ public final class WasmMemberEmitter {
                 if (pg != null) {
                     c.globalGet(pg.globalIdx());
                     ctx.stackKind = pg.kind();
+                    ctx.stackFlagSet = pg.flagSet();
                     if (g.meta().kind().isPrimitive() && ctx.stackKind != g.meta().kind()) {
-                        fe.convertStack(ctx.stackKind, g.meta().kind(), g.meta().line());
+                        fe.convertStack(
+                                ctx.stackKind,
+                                g.meta().kind(),
+                                g.meta().line(),
+                                g.meta().flagSet());
                     }
                     return;
                 }
@@ -1207,7 +1227,13 @@ public final class WasmMemberEmitter {
                     if (tg != null) {
                         c.globalGet(tg);
                         ctx.stackKind = PrimitiveKind.NONE;
-                        if (g.meta().kind().isPrimitive()) {
+                        if (g.meta().flagSet() != null) {
+                            fe.linker()
+                                    .flagSets()
+                                    .emitUnboxOnStack(c, g.meta().flagSet(), g.meta().line());
+                            ctx.stackKind = g.meta().kind();
+                            ctx.stackFlagSet = g.meta().flagSet();
+                        } else if (g.meta().kind().isPrimitive()) {
                             fe.convertStack(PrimitiveKind.NONE, g.meta().kind(), g.meta().line());
                         }
                         return;
@@ -1222,7 +1248,8 @@ public final class WasmMemberEmitter {
                 .arrayGet(ts.anyArrType);
         ctx.stackKind = PrimitiveKind.NONE;
         if (g.meta().kind().isPrimitive()) {
-            fe.convertStack(PrimitiveKind.NONE, g.meta().kind(), g.meta().line());
+            fe.convertStack(
+                    PrimitiveKind.NONE, g.meta().kind(), g.meta().line(), g.meta().flagSet());
         }
     }
 
@@ -1236,7 +1263,11 @@ public final class WasmMemberEmitter {
                     fe.emitConstValue(
                             ci.immutableStaticConsts.get(dm.memberName()), s.meta().line());
                     if (s.meta().kind().isPrimitive() && ctx.stackKind != s.meta().kind()) {
-                        fe.convertStack(ctx.stackKind, s.meta().kind(), s.meta().line());
+                        fe.convertStack(
+                                ctx.stackKind,
+                                s.meta().kind(),
+                                s.meta().line(),
+                                s.meta().flagSet());
                     }
                     return;
                 }
@@ -1245,7 +1276,11 @@ public final class WasmMemberEmitter {
                     c.globalGet(ci.staticFieldGlobals[sIdx]);
                     ctx.stackKind = PrimitiveKind.NONE;
                     if (s.meta().kind().isPrimitive()) {
-                        fe.convertStack(PrimitiveKind.NONE, s.meta().kind(), s.meta().line());
+                        fe.convertStack(
+                                PrimitiveKind.NONE,
+                                s.meta().kind(),
+                                s.meta().line(),
+                                s.meta().flagSet());
                     }
                     return;
                 }
@@ -1279,8 +1314,9 @@ public final class WasmMemberEmitter {
             c.end();
         }
         ctx.stackKind = readKind;
+        ctx.stackFlagSet = readKind.isPrimitive() ? s.meta().flagSet() : null;
         if (!dm.safe() && s.meta().kind().isPrimitive() && readKind != s.meta().kind()) {
-            fe.convertStack(readKind, s.meta().kind(), s.meta().line());
+            fe.convertStack(readKind, s.meta().kind(), s.meta().line(), s.meta().flagSet());
         }
     }
 
@@ -1443,10 +1479,26 @@ public final class WasmMemberEmitter {
         int recv = ctx.newLocal("$dfRecv", ts.anyRef());
         c.localSet(recv);
 
+        org.babblelang.ir.hir.HirFlagSetMeta ffs = a.meta().flagSet();
         if (a.operator() == null || "=".equals(a.operator())) {
             fe.emitAndWiden(a.value());
             fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
-            fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line());
+            fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line(), ffs);
+        } else if (ffs != null) {
+            PrimitiveKind fsk = ffs.storageKind();
+            fe.emitCompoundValue(
+                    fsk,
+                    () -> {
+                        emitDynamicMemberRead(recv, dm.memberName(), a.meta().line());
+                        fe.convertStack(PrimitiveKind.NONE, fsk, a.meta().line(), ffs);
+                    },
+                    a.operator(),
+                    a.value(),
+                    dm.targetText(),
+                    dm.valueText(),
+                    a.meta().line());
+            fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
+            fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line(), ffs);
         } else {
             fe.emitCompoundValue(
                     PrimitiveKind.NONE,
