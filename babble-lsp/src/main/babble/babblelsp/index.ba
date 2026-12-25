@@ -807,8 +807,12 @@ def IndexBuilder = class (
         if expr is ast.AxiomExpr then (
             def at = this.tokenIndexAt(expr.span.start)
             var i = at
-            while i < this.tokens.size() and this.tokens.get(i).start < expr.span.end and this.tokens.get(i).kind != tok.TokenKind.TK_COLON do (
-                this.inertNames.add(this.tokens.get(i).start)
+            var isTarget = true
+            # The target names a Java or host member, and the parameters of its type name nothing outside of it.
+            while i + 1 < this.tokens.size() and this.tokens.get(i).start < expr.span.end do (
+                def isLabel = this.tokens.get(i + 1).kind == tok.TokenKind.TK_COLON
+                if isTarget or isLabel then (this.inertNames.add(this.tokens.get(i).start))
+                if isLabel then (isTarget = false)
                 i += 1
             )
             def aScope = this.pushTypeParams(expr.typeParams, scopeId, -1, expr.span)
