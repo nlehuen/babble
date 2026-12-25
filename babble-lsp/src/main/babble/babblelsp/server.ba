@@ -11,7 +11,8 @@ def diagsMod = import("features/diagnostics.ba")
 
 export def LspServer = class (
     private def hostVfs: shared orc.HostVfs,
-    private def hostOracle: shared orc.HostSemanticOracle
+    private def hostOracle: shared orc.HostSemanticOracle,
+    def serverId: int = 0
 ) (
     def vfs: mut vfsMod.OverlayVfs = vfsMod.OverlayVfs(this.hostVfs)
     def workspace: mut wsMod.Workspace = wsMod.Workspace(this.vfs, this.hostOracle)

@@ -128,18 +128,51 @@ export def oneBasedToRange = fn (startLine: int, startCol: int, endLine: int, en
     LspRange(LspPos(sl, sc), LspPos(el, if el == sl and ec <= sc then (sc + 1) else (ec)))
 )
 
-export def posToJson = fn (p: LspPos): j.JsonVal -> (
+export def posToJson = fn (p: LspPos): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("line", j.JsonInt(long(p.line)))
     m.put("character", j.JsonInt(long(p.character)))
     j.JsonObj(freeze(m))
 )
 
-export def rangeToJson = fn (r: LspRange): j.JsonVal -> (
+export def rangeToJson = fn (r: LspRange): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("start", posToJson(r.start))
     m.put("end", posToJson(r.end))
     j.JsonObj(freeze(m))
+)
+
+export def EditState = record (text: string, idx: LineIndex)
+
+export def applyIncrementalEditWithIndex = fn (
+    state: EditState,
+    startLine: int,
+    startChar: int,
+    endLine: int,
+    endChar: int,
+    newText: string,
+    utf8: bool = false
+): EditState -> (
+    def src = state.text
+    def s = lspPosToOffset(state.idx, startLine, startChar, utf8)
+    def e = lspPosToOffset(state.idx, endLine, endChar, utf8)
+    def lo = if s < 0 then (0) else if s > src.length() then (src.length()) else (s)
+    def hi = if e < lo then (lo) else if e > src.length() then (src.length()) else (e)
+    def updated = src.substring(0, lo) + newText + src.substring(hi, src.length())
+    def delta = newText.length() - (hi - lo)
+    # Fast path: single-line edit with no newline shifts only subsequent line starts (BIP086-P11)
+    if startLine == endLine and newText.indexOf("\n") < 0 then (
+        def oldStarts = state.idx.lineStarts
+        def nextStarts = list of int ()
+        var i = 0
+        while i < oldStarts.size() do (
+            def off = oldStarts.get(i)
+            nextStarts.add(if i > startLine then (off + delta) else (off))
+            i += 1
+        )
+        return EditState(updated, LineIndex(updated, freeze(nextStarts)))
+    )
+    EditState(updated, buildLineIndex(updated))
 )
 
 export def applyIncrementalEdit = fn (
@@ -151,10 +184,5 @@ export def applyIncrementalEdit = fn (
     newText: string,
     utf8: bool = false
 ): string -> (
-    def idx = buildLineIndex(src)
-    def s = lspPosToOffset(idx, startLine, startChar, utf8)
-    def e = lspPosToOffset(idx, endLine, endChar, utf8)
-    def lo = if s < 0 then (0) else if s > src.length() then (src.length()) else (s)
-    def hi = if e < lo then (lo) else if e > src.length() then (src.length()) else (e)
-    src.substring(0, lo) + newText + src.substring(hi, src.length())
+    applyIncrementalEditWithIndex(EditState(src, buildLineIndex(src)), startLine, startChar, endLine, endChar, newText, utf8).text
 )

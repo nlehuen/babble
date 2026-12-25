@@ -54,6 +54,7 @@ public final class BabbleCoreOracle {
             String text, ScopeAnalysis analysis, TypedTreeOffsetIndex index) {}
 
     private final Map<String, CachedAnalysis> cache = new ConcurrentHashMap<>();
+    private final Map<String, TypedTreeOffsetIndex> lastGoodIndexes = new ConcurrentHashMap<>();
 
     public BabbleCoreOracle(
             WorkspaceDiscovery.WorkspaceLayout layout,
@@ -73,6 +74,7 @@ public final class BabbleCoreOracle {
                 WorkspaceDiscovery.buildClassLoader(
                         nextLayout.classpathEntries(), BabbleCoreOracle.class.getClassLoader());
         cache.clear();
+        lastGoodIndexes.clear();
     }
 
     public void invalidate(String uri) {
@@ -108,10 +110,14 @@ public final class BabbleCoreOracle {
                 return null;
             }
             CachedAnalysis cached = analyzeOrGet(uri, text, new ArrayList<>());
-            if (cached == null || cached.index() == null) {
+            TypedTreeOffsetIndex idx =
+                    cached != null && cached.index() != null
+                            ? cached.index()
+                            : lastGoodIndexes.get(uri);
+            if (idx == null) {
                 return null;
             }
-            TypedTreeOffsetIndex.HoverHit hit = cached.index().hoverAt(line, col);
+            TypedTreeOffsetIndex.HoverHit hit = idx.hoverAt(line, col);
             if (hit == null || hit.typeText().isEmpty()) {
                 return null;
             }
@@ -128,17 +134,34 @@ public final class BabbleCoreOracle {
 
     /**
      * Returns Java interop member completions as a JSON array of {@code {name, kind, detail, doc}}
-     * when {@code receiverChain} names an accessible Java class (e.g. {@code java.lang.Math}).
+     * for both static Java classes (e.g. {@code java.lang.Math.}) and Java instances from the typed
+     * AST (e.g. {@code sb.}) ({@code BIP086-P11}).
      */
     public String completionsAtJson(String uri, int line, int col, String receiverChain) {
-        if (receiverChain == null || receiverChain.isBlank()) {
-            return "[]";
-        }
         List<Map<String, Object>> out = new ArrayList<>();
         try {
-            Class<?> cls = tryLoadJavaClass(receiverChain);
-            if (cls != null) {
-                addJavaMembers(cls, true, out);
+            if (receiverChain != null && !receiverChain.isBlank()) {
+                Class<?> cls = tryLoadJavaClass(receiverChain);
+                if (cls != null) {
+                    addJavaMembers(cls, true, out);
+                    return JSON.std.asString(out);
+                }
+            }
+            // Fall back to TypedTreeOffsetIndex (including last-good index on transient syntax
+            // error) for Java instance member completions.
+            String text = readSource(uri);
+            CachedAnalysis cached =
+                    text != null ? analyzeOrGet(uri, text, new ArrayList<>()) : null;
+            TypedTreeOffsetIndex idx =
+                    cached != null && cached.index() != null
+                            ? cached.index()
+                            : lastGoodIndexes.get(uri);
+            if (idx != null) {
+                TypedTreeOffsetIndex.JavaTypeHit hit =
+                        idx.javaTypeByBindingName(receiverChain, line, col);
+                if (hit != null && hit.javaClass() != null) {
+                    addJavaMembers(hit.javaClass(), hit.isStaticClass(), out);
+                }
             }
             return JSON.std.asString(out);
         } catch (Exception e) {
@@ -175,6 +198,7 @@ public final class BabbleCoreOracle {
             TypedTreeOffsetIndex idx = TypedTreeOffsetIndex.build(analysis);
             CachedAnalysis next = new CachedAnalysis(text, analysis, idx);
             cache.put(uri, next);
+            lastGoodIndexes.put(uri, idx);
             return next;
         } catch (DiagnosticScriptException dse) {
             outErrors.addAll(dse.diagnostics());
@@ -185,24 +209,53 @@ public final class BabbleCoreOracle {
     }
 
     private ModuleSource buildOverlaySource() throws IOException {
-        FileModuleSource disk = FileModuleSource.rooted(layout.root());
+        List<Path> roots = new ArrayList<>();
+        roots.add(layout.root());
+        for (Path sr : layout.searchRoots()) {
+            if (!roots.contains(sr)) {
+                roots.add(sr);
+            }
+        }
+        List<FileModuleSource> diskSources = new ArrayList<>(roots.size());
+        for (Path r : roots) {
+            if (Files.isDirectory(r)) {
+                diskSources.add(FileModuleSource.rooted(r));
+            }
+        }
+        FileModuleSource primaryDisk =
+                diskSources.isEmpty() ? FileModuleSource.rooted(layout.root()) : diskSources.get(0);
         return new ModuleSource() {
             @Override
             public ModuleId resolve(String name, ModuleId importer) throws IOException {
-                try {
-                    return disk.resolve(name, importer);
-                } catch (IOException e) {
-                    // Check if an open unsaved overlay buffer matches
-                    Path p =
-                            importer != null
-                                    ? Path.of(importer.key()).getParent().resolve(name).normalize()
-                                    : layout.root().resolve(name).normalize();
-                    String uri = p.toUri().toString();
-                    if (overlayReader.apply(uri) != null) {
-                        return new ModuleId(p.toString(), p.toString());
+                IOException lastErr = null;
+                for (FileModuleSource ds : diskSources) {
+                    try {
+                        return ds.resolve(name, importer);
+                    } catch (IOException e) {
+                        lastErr = e;
                     }
-                    throw e;
                 }
+                // Check if an open unsaved overlay buffer matches relative to importer or any
+                // search root (BIP086-P11).
+                if (importer != null) {
+                    Path parent = Path.of(importer.key()).getParent();
+                    if (parent != null) {
+                        Path rel = parent.resolve(name).normalize();
+                        if (overlayReader.apply(rel.toUri().toString()) != null) {
+                            return new ModuleId(rel.toString(), rel.toString());
+                        }
+                    }
+                }
+                for (Path r : roots) {
+                    Path candidate = r.resolve(name).normalize();
+                    if (overlayReader.apply(candidate.toUri().toString()) != null) {
+                        return new ModuleId(candidate.toString(), candidate.toString());
+                    }
+                }
+                if (lastErr != null) {
+                    throw lastErr;
+                }
+                throw new IOException("Module not found: " + name);
             }
 
             @Override
@@ -213,7 +266,12 @@ public final class BabbleCoreOracle {
                     return new ModuleText(
                             dirty, "overlay:" + Integer.toHexString(dirty.hashCode()));
                 }
-                return disk.read(module);
+                Path p = Path.of(module.key());
+                if (Files.isRegularFile(p)) {
+                    return new ModuleText(
+                            Files.readString(p), "file:" + Files.getLastModifiedTime(p).toMillis());
+                }
+                return primaryDisk.read(module);
             }
         };
     }

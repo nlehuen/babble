@@ -130,24 +130,37 @@ public final class LspMain {
         try {
             WorkspaceDiscovery.WorkspaceLayout layout =
                     WorkspaceDiscovery.discover(root, extraSearch, extraCp);
-            BabbleLspHost host = new BabbleLspHost(layout, oracleEnabled, allowStdOverride);
-            JsonRpcTransport transport = new JsonRpcTransport(host, layout.root(), debounceMs);
-
             if (tcpPort >= 0) {
                 try (ServerSocket serverSocket =
-                        new ServerSocket(tcpPort, 1, InetAddress.getLoopbackAddress())) {
+                        new ServerSocket(tcpPort, 4, InetAddress.getLoopbackAddress())) {
                     logErr.println(
                             "[babble-lsp] Listening on 127.0.0.1:" + serverSocket.getLocalPort());
-                    try (Socket client = serverSocket.accept()) {
-                        transport.serveLsp(client.getInputStream(), client.getOutputStream());
+                    while (!Thread.currentThread().isInterrupted() && !serverSocket.isClosed()) {
+                        try (Socket client = serverSocket.accept();
+                                BabbleLspHost sessionHost =
+                                        new BabbleLspHost(
+                                                layout, oracleEnabled, allowStdOverride)) {
+                            JsonRpcTransport sessionTransport =
+                                    new JsonRpcTransport(sessionHost, layout.root(), debounceMs);
+                            sessionTransport.serveLsp(
+                                    client.getInputStream(), client.getOutputStream());
+                        } catch (IOException e) {
+                            if (serverSocket.isClosed()) {
+                                break;
+                            }
+                            logErr.println("[babble-lsp] TCP session closed: " + e.getMessage());
+                        }
                     }
                 }
                 return 0;
             }
-            if (mcp) {
-                transport.serveMcp(in, protocolOut);
-            } else {
-                transport.serveLsp(in, protocolOut);
+            try (BabbleLspHost host = new BabbleLspHost(layout, oracleEnabled, allowStdOverride)) {
+                JsonRpcTransport transport = new JsonRpcTransport(host, layout.root(), debounceMs);
+                if (mcp) {
+                    transport.serveMcp(in, protocolOut);
+                } else {
+                    transport.serveLsp(in, protocolOut);
+                }
             }
             return 0;
         } finally {

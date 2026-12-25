@@ -1,6 +1,7 @@
 # LSP documentSymbol, workspace/symbol, foldingRange, selectionRange, semanticTokens, inlayHint, and codeAction (BIP086-P2).
 # Pure portable Babble (WASM_BARE-clean).
 
+def text = import("std/text")
 def tok = import("babble/syntax/token.ba")
 def j = import("../json.ba")
 def pos = import("../positions.ba")
@@ -36,7 +37,7 @@ def toLspSymbolKind = fn (k: idxMod.SymKind): int -> (
         case idxMod.SymKind.IMPORT then (SK_MODULE)
 )
 
-def buildDocSymNode = fn volatile (doc: wsMod.DocState, sym: idxMod.Symbol, utf8: bool): j.JsonVal -> (
+def buildDocSymNode = fn volatile (doc: wsMod.DocState, sym: idxMod.Symbol, utf8: bool): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("name", j.JsonStr(sym.name))
     if sym.sigText != null then (
@@ -56,12 +57,12 @@ def buildDocSymNode = fn volatile (doc: wsMod.DocState, sym: idxMod.Symbol, utf8
                 kids.add(buildDocSymNode(doc, child!, utf8))
             )
         )
-        m.put("children", j.JsonArr(freeze(kids)))
+        m.put("children", j.JsonArrFromList(kids))
     )
-    j.JsonObj(freeze(m))
+    j.JsonObjFromMap(m)
 )
 
-export def computeDocumentSymbols = fn volatile (doc: wsMod.DocState, utf8: bool): j.JsonVal -> (
+export def computeDocumentSymbols = fn volatile (doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
     def out = list of j.JsonVal ()
     for sym in doc.index.symbols do (
         if sym.ownerId < 0 and sym.scopeId == 0 and sym.kind != idxMod.SymKind.PARAM then (
@@ -71,7 +72,7 @@ export def computeDocumentSymbols = fn volatile (doc: wsMod.DocState, utf8: bool
     j.JsonArr(freeze(out))
 )
 
-export def computeWorkspaceSymbols = fn io (ws: mut wsMod.Workspace, query: string): j.JsonVal -> (
+export def computeWorkspaceSymbols = fn io (ws: mut wsMod.Workspace, query: string): shared j.JsonVal -> (
     ws.ensureAllIndexed()
     def qLower = query.toLowerCase()
     def out = list of j.JsonVal ()
@@ -95,7 +96,7 @@ export def computeWorkspaceSymbols = fn io (ws: mut wsMod.Workspace, query: stri
     j.JsonArr(freeze(out))
 )
 
-export def computeFoldingRanges = fn (doc: wsMod.DocState): j.JsonVal -> (
+export def computeFoldingRanges = fn (doc: wsMod.DocState): shared j.JsonVal -> (
     def out = list of j.JsonVal ()
     # Paren-matched multiline blocks
     def stack = list of int ()
@@ -126,7 +127,7 @@ export def computeFoldingRanges = fn (doc: wsMod.DocState): j.JsonVal -> (
     j.JsonArr(freeze(out))
 )
 
-export def computeSelectionRanges = fn (doc: wsMod.DocState, positions: list of pos.LspPos, utf8: bool): j.JsonVal -> (
+export def computeSelectionRanges = fn volatile (doc: wsMod.DocState, positions: list of pos.LspPos, utf8: bool): shared j.JsonVal -> (
     def out = list of j.JsonVal ()
     for p in positions do (
         def off = pos.lspPosToOffset(doc.lineIndex, p.line, p.character, utf8)
@@ -144,19 +145,19 @@ export def computeSelectionRanges = fn (doc: wsMod.DocState, positions: list of 
                 break
             )
         )
-        var cur: j.JsonVal? = null
+        var cur: shared j.JsonVal? = null
         var i = 0
         while i < chain.size() do (
             def sr = map of (string, j.JsonVal) ()
             sr.put("range", pos.rangeToJson(chain.get(i)))
             if cur != null then (sr.put("parent", cur!))
-            cur = j.JsonObj(freeze(sr))
+            cur = j.JsonObjFromMap(sr)
             i += 1
         )
         if cur == null then (
             def fallback = map of (string, j.JsonVal) ()
             fallback.put("range", pos.rangeToJson(pos.LspRange(p, p)))
-            cur = j.JsonObj(freeze(fallback))
+            cur = j.JsonObjFromMap(fallback)
         )
         out.add(cur!)
     )
@@ -209,7 +210,7 @@ def classifySymTokenType = fn (sym: idxMod.Symbol): int -> (
         else (TT_VARIABLE)
 )
 
-export def computeSemanticTokens = fn (doc: wsMod.DocState, utf8: bool): j.JsonVal -> (
+export def computeSemanticTokens = fn volatile (doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
     def raw = list of SemTok ()
     # Index symbol declarations by start offset for fast lookup
     def declByStart = map of (int, idxMod.Symbol) ()
@@ -300,27 +301,34 @@ export def computeSemanticTokens = fn (doc: wsMod.DocState, utf8: bool): j.JsonV
         raw.set(k + 1, cur)
         i += 1
     )
-    def data = list of j.JsonVal ()
+    def sb = text.StringBuilder()
+    sb.append("{\"data\":[")
     var prevLine = 0
     var prevCol = 0
+    var first = true
     for st in raw do (
         def dl = st.line - prevLine
         def dc = if dl == 0 then (st.col - prevCol) else (st.col)
         if dl < 0 or dc < 0 then (continue)
-        data.add(j.JsonInt(long(dl)))
-        data.add(j.JsonInt(long(dc)))
-        data.add(j.JsonInt(long(st.length)))
-        data.add(j.JsonInt(long(st.tokType)))
-        data.add(j.JsonInt(long(st.mods)))
+        if not first then (sb.appendChar(','))
+        first = false
+        sb.append(string(dl))
+        sb.appendChar(',')
+        sb.append(string(dc))
+        sb.appendChar(',')
+        sb.append(string(st.length))
+        sb.appendChar(',')
+        sb.append(string(st.tokType))
+        sb.appendChar(',')
+        sb.append(string(st.mods))
         prevLine = st.line
         prevCol = st.col
     )
-    def res = map of (string, j.JsonVal) ()
-    res.put("data", j.JsonArr(freeze(data)))
-    j.JsonObj(freeze(res))
+    sb.append("]}")
+    j.JsonRaw(sb.toString())
 )
 
-export def computeInlayHints = fn (doc: wsMod.DocState, startLine: int, endLine: int, utf8: bool): j.JsonVal -> (
+export def computeInlayHints = fn (doc: wsMod.DocState, startLine: int, endLine: int, utf8: bool): shared j.JsonVal -> (
     def out = list of j.JsonVal ()
     for sym in doc.index.symbols do (
         if (sym.kind == idxMod.SymKind.DEF or sym.kind == idxMod.SymKind.VAR) and sym.typeText != null and sym.name != "_" then (
@@ -348,9 +356,9 @@ export def computeInlayHints = fn (doc: wsMod.DocState, startLine: int, endLine:
 
 export def computeCodeActions = fn (
     doc: wsMod.DocState,
-    rangeVal: j.JsonVal?,
+    rangeVal: shared j.JsonVal?,
     diagsVal: list? of j.JsonVal
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def actions = list of j.JsonVal ()
     if diagsVal != null then (
         for d in diagsVal! do (

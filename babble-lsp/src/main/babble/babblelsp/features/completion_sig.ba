@@ -23,13 +23,13 @@ def symToCompletionKind = fn (k: idxMod.SymKind): int -> (
         case idxMod.SymKind.IMPORT then (tl.CK_MODULE)
 )
 
-def makeCompletionItem = fn (
+def makeCompletionItem = fn volatile (
     label: string,
     kind: int,
     detail: string?,
     doc: string?,
     sortPrefix: string
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("label", j.JsonStr(label))
     m.put("kind", j.JsonInt(long(kind)))
@@ -43,7 +43,7 @@ def makeCompletionItem = fn (
         dm.put("value", j.JsonStr(doc!))
         m.put("documentation", j.JsonObj(freeze(dm)))
     )
-    j.JsonObj(freeze(m))
+    j.JsonObjFromMap(m)
 )
 
 def findEnclosingScope = fn (modIdx: idxMod.ModuleIndex, offset: int): int -> (
@@ -120,7 +120,7 @@ export def computeCompletion = fn io (
     uri: string,
     line: int,
     character: int
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
@@ -261,7 +261,7 @@ export def computeCompletion = fn io (
     wrapCompletionList(freeze(items))
 )
 
-def wrapCompletionList = fn (items: shared list of j.JsonVal): j.JsonVal -> (
+def wrapCompletionList = fn (items: shared list of j.JsonVal): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("isIncomplete", j.JsonBool(false))
     m.put("items", j.JsonArr(items))
@@ -273,7 +273,7 @@ export def computeSignatureHelp = fn io (
     uri: string,
     line: int,
     character: int
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JNULL)
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
@@ -327,10 +327,10 @@ export def computeSignatureHelp = fn io (
     )
     sigObj.put("parameters", j.JsonArr(freeze(paramsArr)))
     def sigs = list of j.JsonVal ()
-    sigs.add(j.JsonObj(freeze(sigObj)))
+    sigs.add(j.JsonObjFromMap(sigObj))
     def res = map of (string, j.JsonVal) ()
     res.put("signatures", j.JsonArr(freeze(sigs)))
     res.put("activeSignature", j.JsonInt(0L))
     res.put("activeParameter", j.JsonInt(long(activeParam)))
-    j.JsonObj(freeze(res))
+    j.JsonObjFromMap(res)
 )

@@ -7,14 +7,14 @@ def wsMod = import("../workspace.ba")
 def ft = import("babble/format/tokens.ba")
 def dir = import("babble/format/directives.ba")
 
-def makeDiagJson = fn (
+def makeDiagJson = fn volatile (
     rng: pos.LspRange,
     severity: int,
     code: string,
     message: string,
     related: shared list of j.JsonVal,
     sourceName: string = "babble"
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("range", pos.rangeToJson(rng))
     m.put("severity", j.JsonInt(long(severity)))
@@ -24,10 +24,10 @@ def makeDiagJson = fn (
     if not related.isEmpty() then (
         m.put("relatedInformation", j.JsonArr(related))
     )
-    j.JsonObj(freeze(m))
+    j.JsonObjFromMap(m)
 )
 
-export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared list of j.JsonVal -> (
+export def computeDiagnostics = fn volatile (doc: wsMod.DocState, utf8: bool): shared list of j.JsonVal -> (
     def out = list of j.JsonVal ()
     def seen = set of string ()
 

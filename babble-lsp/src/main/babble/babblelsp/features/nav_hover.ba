@@ -10,7 +10,7 @@ def wsMod = import("../workspace.ba")
 def tl = import("../type_lite.ba")
 def tm = import("babble/types/model.ba")
 
-def makeLocation = fn (uri: string, rng: pos.LspRange): j.JsonVal -> (
+def makeLocation = fn (uri: string, rng: pos.LspRange): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("uri", j.JsonStr(uri))
     m.put("range", pos.rangeToJson(rng))
@@ -101,7 +101,7 @@ export def computeHover = fn io (
     uri: string,
     line: int,
     character: int
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JNULL)
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
@@ -202,7 +202,7 @@ export def computeDefinition = fn io (
     uri: string,
     line: int,
     character: int
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JNULL)
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
@@ -231,7 +231,7 @@ export def computeTypeDefinition = fn io (
     uri: string,
     line: int,
     character: int
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JNULL)
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
@@ -254,7 +254,7 @@ export def computeImplementation = fn io (
     uri: string,
     line: int,
     character: int
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
@@ -282,7 +282,7 @@ export def computeReferences = fn io (
     line: int,
     character: int,
     includeDecl: bool
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
@@ -324,7 +324,7 @@ export def computeDocumentHighlight = fn io (
     uri: string,
     line: int,
     character: int
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
@@ -360,7 +360,7 @@ export def computePrepareRename = fn io (
     uri: string,
     line: int,
     character: int
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JNULL)
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
@@ -387,7 +387,7 @@ export def computeRename = fn io (
     line: int,
     character: int,
     newName: string
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     if newName.length() == 0 or tok.lookupKeyword(newName) != tok.TokenKind.TK_ID then (
         return j.JNULL
     )
