@@ -267,10 +267,7 @@ class LspReliabilityTestCase {
                                 uri)) {
                     errors.add(sources.relativize(file) + ": " + e);
                 }
-                notify(
-                        host,
-                        "textDocument/didClose",
-                        Map.of("textDocument", Map.of("uri", uri)));
+                notify(host, "textDocument/didClose", Map.of("textDocument", Map.of("uri", uri)));
             }
         }
         assertEquals(List.of(), errors);
