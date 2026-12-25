@@ -8,6 +8,7 @@ def vfsMod = import("vfs.ba")
 def idxMod = import("index.ba")
 def orc = import("oracle.ba")
 def tl = import("type_lite.ba")
+def text = import("std/text")
 
 def VfsModuleResolver = record (
     host: shared orc.HostVfs,
@@ -78,6 +79,60 @@ export def DocState = record (
     oracleVersion: int
 )
 
+def appendMembers = fn volatile (sb: mut text.StringBuilder, members: map of (string, types.MemberSig)): void -> (
+    for sig in members.values() do (
+        if sig.isPrivate then (continue)
+        sb.append(if sig.isVar then ("{var ") else ("{"))
+        sb.append(sig.name)
+        sb.append(": ")
+        sb.append(types.formatType(sig.ty))
+        sb.append("}")
+    )
+    null
+)
+
+# Everything a module that imports `uri` can depend on: the exports as they are written, the types inferred for them,
+# and the types the module declares, which an export can lead to without naming them.
+def fingerprintOf = fn volatile (uri: string, index: idxMod.ModuleIndex, res: types.CheckResult): string -> (
+    def sb = text.StringBuilder()
+    sb.append(index.exportFingerprint)
+    for imp in index.imports do (
+        sb.append(imp.spec)
+        sb.append("\n")
+    )
+    for ent in res.exports.entrySet() do (
+        sb.append(ent.getKey())
+        sb.append("=")
+        sb.append(types.formatType(ent.getValue()))
+        sb.append("\n")
+    )
+    for info in res.nominals.values() do (
+        if not info.id.startsWith(uri + "#") then (continue)
+        sb.append(info.name)
+        for tp in info.typeParams do (
+            sb.append(" of ")
+            sb.append(tp.name)
+            def bound = tp.bound
+            if bound != null then (sb.append(": "); sb.append(types.formatType(bound)))
+        )
+        for sup in info.supers do (
+            sb.append(" is ")
+            sb.append(types.formatType(sup))
+        )
+        def ctor = info.ctor
+        if ctor != null then (sb.append(types.formatType(ctor)))
+        for variant in info.enumVariants do (
+            sb.append("|")
+            sb.append(variant)
+        )
+        appendMembers(sb, info.members)
+        sb.append("static")
+        appendMembers(sb, info.staticMembers)
+        sb.append("\n")
+    )
+    sb.toString()
+)
+
 export def ResolvedSymbol = record (
     uri: string,
     symbol: idxMod.Symbol
@@ -89,6 +144,10 @@ export def Workspace = class (
 ) (
     def docs: mut map of (string, DocState) = map()
     def revDeps: mut map of (string, mut set of string) = map()
+    # Modules whose cached state predates a change of something they import.
+    private def stale: mut set of string = set()
+    # Modules with an import that names no file, which a new file may satisfy.
+    private def unresolved: mut set of string = set()
     var utf8Positions: bool = false
     var earlyCutoffHits: int = 0
     var invalidationCount: int = 0
@@ -129,193 +188,168 @@ export def Workspace = class (
         null
     )
 
-    # Re-parses and re-indexes `uri`. Returns list of affected URIs whose diagnostics should refresh.
-    # Implements Salsa-style early cutoff: if `exportFingerprint` is unchanged, dependents are NOT invalidated.
-    def analyzeUri = fn mut io (uri: string): list of string -> (
-        def text = this.vfs.readUri(uri)
-        if text == null then (
-            this.docs.remove(uri)
-            return list()
-        )
-        def ver = this.vfs.versionOf(uri)
+    # Parses, indexes and checks `uri`. Returns whether what it exports changed.
+    private def rebuild = fn mut io (uri: string, text: string): bool -> (
         def prev = this.docs.get(uri)
-        if prev != null and prev!.text == text! and prev!.version == ver then (
-            return list()
-        )
-        def oldFp = if prev != null then (prev!.exportFingerprint) else ("")
-        def oldDeps: list of string = if prev != null then (prev!.deps) else (list of string ())
-        def li = pos.buildLineIndex(text!)
-        def parseRes = pr.parseResilient(text!)
-        def modIdx = idxMod.indexFile(uri, text!, parseRes.file, parseRes.tokens, parseRes.comments)
-        def typeRes = types.checkFile(parseRes.file, uri, makeResolver(this.vfs), true, true)
-        def newDeps = list of string ()
+        def parseRes = pr.parseResilient(text)
+        def modIdx = idxMod.indexFile(uri, text, parseRes.file, parseRes.tokens, parseRes.comments)
+        def direct = list of string ()
+        this.unresolved.remove(uri)
         for imp in modIdx.imports do (
             def target = this.vfs.resolveImport(uri, imp.spec)
-            if target != null then (newDeps.add(target!))
+            if target != null then (direct.add(target)) else (this.unresolved.add(uri))
         )
-        def frozenDeps = freeze(newDeps)
-        this.registerDeps(uri, oldDeps, frozenDeps)
-        def state = DocState(
+        def frozenDeps = this.reachableFrom(uri, direct)
+        def typeRes = types.checkFile(parseRes.file, uri, makeResolver(this.vfs), true, true)
+        def fingerprint = fingerprintOf(uri, modIdx, typeRes)
+        this.registerDeps(uri, if prev != null then (prev.deps) else (list of string ()), frozenDeps)
+        this.stale.remove(uri)
+        this.docs.put(uri, DocState(
             uri,
-            ver,
-            text!,
-            li,
+            this.vfs.versionOf(uri),
+            text,
+            pos.buildLineIndex(text),
             parseRes,
             modIdx,
             typeRes,
-            modIdx.exportFingerprint,
+            fingerprint,
             frozenDeps,
             list(),
             -1
-        )
-        this.docs.put(uri, state)
-        def affected = list of string ()
-        affected.add(uri)
-        if prev != null then (
-            if oldFp == modIdx.exportFingerprint then (
-                this.earlyCutoffHits += 1
+        ))
+        prev == null or prev.exportFingerprint != fingerprint
+    )
+
+    # `direct` and the modules that they import, directly or not. A module that re-exports a type passes its changes on
+    # without changing itself, and may not be cached, so each module depends on everything that it can reach.
+    private def reachableFrom = fn io (uri: string, direct: list of string): shared list of string -> (
+        def out = list of string ()
+        def seen = set of string (uri)
+        for d in direct do (if not seen.contains(d) then (seen.add(d); out.add(d)))
+        var head = 0
+        while head < out.size() do (
+            def u = out.get(head)
+            head += 1
+            def doc = this.docs.get(u)
+            def next = if doc != null and not this.stale.contains(u) then (
+                doc.deps
             ) else (
-                for u in this.reanalyzeReverseDependents(uri) do (affected.add(u))
+                this.scanImports(u, this.vfs.readUri(u) otherwise "")
             )
-        ) else if this.vfs.isOpen(uri) then (
-            # Dependents were checked against the file on disk, which an editor buffer may differ from.
-            for u in this.reanalyzeReverseDependents(uri) do (affected.add(u))
+            for d in next do (if not seen.contains(d) then (seen.add(d); out.add(d)))
+        )
+        freeze(out)
+    )
+
+    # Invalidates every module that `changedUri` can affect. Open documents are checked again now, and returned; the
+    # others when next read.
+    private def invalidateDependents = fn mut io (changedUri: string, isNew: bool): list of string -> (
+        def dependents = set of string ()
+        def importers = this.revDeps.get(changedUri)
+        if importers != null then (for u in importers do (dependents.add(u)))
+        if isNew then (for u in this.unresolved do (dependents.add(u)))
+        dependents.remove(changedUri)
+        for dep in dependents do (
+            if this.docs.containsKey(dep) then (
+                this.invalidationCount += 1
+                this.stale.add(dep)
+            )
+        )
+        def refreshed = list of string ()
+        for dep in dependents do (
+            if this.stale.contains(dep) and this.vfs.isOpen(dep) then (
+                this.refreshIfStale(dep)
+                refreshed.add(dep)
+            )
+        )
+        freeze(refreshed)
+    )
+
+    private def refreshIfStale = fn mut io (uri: string): void -> (
+        if not this.stale.contains(uri) then (return)
+        def text = this.vfs.readUri(uri)
+        if text != null then (
+            this.rebuild(uri, text)
+        ) else (
+            this.forget(uri)
+        )
+        null
+    )
+
+    private def forget = fn mut (uri: string): void -> (
+        def prev = this.docs.get(uri)
+        if prev != null then (this.registerDeps(uri, prev.deps, list()))
+        this.docs.remove(uri)
+        this.stale.remove(uri)
+        this.unresolved.remove(uri)
+        null
+    )
+
+    # Puts back the state `uri` had before its text was replaced for the time of one request.
+    def restoreDoc = fn mut io (uri: string, doc: DocState?): void -> (
+        def cur = this.docs.get(uri)
+        if doc == null then (
+            this.forget(uri)
+        ) else (
+            this.registerDeps(uri, if cur != null then (cur.deps) else (list of string ()), doc.deps)
+            this.docs.put(uri, doc)
+        )
+        if cur == null or doc == null or cur.exportFingerprint != doc.exportFingerprint then (
+            this.invalidateDependents(uri, false)
+        )
+        null
+    )
+
+    # Analyzes `uri` when its text changed. Returns the URIs whose diagnostics should refresh. When what the module
+    # exports is unchanged, its dependents are not invalidated (early cutoff).
+    def analyzeUri = fn mut io (uri: string): list of string -> (
+        def text = this.vfs.readUri(uri)
+        if text == null then (
+            this.forget(uri)
+            return list()
+        )
+        def prev = this.docs.get(uri)
+        if prev != null and prev.text == text and prev.version == this.vfs.versionOf(uri) then (
+            this.refreshIfStale(uri)
+            return list()
+        )
+        def isChanged = this.rebuild(uri, text)
+        def affected = list of string (uri)
+        if prev != null and not isChanged then (
+            this.earlyCutoffHits += 1
+        ) else if prev != null or this.vfs.isOpen(uri) then (
+            # Dependents may have been checked against the file on disk, which an editor buffer may differ from.
+            for u in this.invalidateDependents(uri, prev == null) do (affected.add(u))
         )
         def out = freeze(affected)
         this.recordAffected(out)
         out
     )
 
-    private def reanalyzeReverseDependents = fn mut io (
-        changedUri: string
-    ): list of string -> (
-        def out = list of string ()
-        def visited = set of string ()
-        visited.add(changedUri)
-        def queue = list of string ()
-        queue.add(changedUri)
-        var head = 0
-        while head < queue.size() do (
-            def cur = queue.get(head)
-            head += 1
-            def rdeps = this.revDeps.get(cur)
-            if rdeps != null then (
-                def snap = list of string ()
-                for depUri in rdeps do (snap.add(depUri))
-                for depUri in snap do (
-                    if not visited.contains(depUri) then (
-                        visited.add(depUri)
-                        this.invalidationCount += 1
-                        def depText = this.vfs.readUri(depUri)
-                        if depText != null then (
-                            def depVer = this.vfs.versionOf(depUri)
-                            def depPrev = this.docs.get(depUri)
-                            def depOldFp = if depPrev != null then (depPrev.exportFingerprint) else ("")
-                            def depOldDeps: list of string = if depPrev != null then (depPrev.deps) else (list of string ())
-                            def depLi = pos.buildLineIndex(depText)
-                            def depParse = pr.parseResilient(depText)
-                            def depIdx = idxMod.indexFile(depUri, depText, depParse.file, depParse.tokens, depParse.comments)
-                            def depType = types.checkFile(depParse.file, depUri, makeResolver(this.vfs), true, true)
-                            def depNewDeps = list of string ()
-                            for imp in depIdx.imports do (
-                                def target = this.vfs.resolveImport(depUri, imp.spec)
-                                if target != null then (depNewDeps.add(target))
-                            )
-                            def depFrozenDeps = freeze(depNewDeps)
-                            this.registerDeps(depUri, depOldDeps, depFrozenDeps)
-                            this.docs.put(depUri, DocState(
-                                depUri,
-                                depVer,
-                                depText,
-                                depLi,
-                                depParse,
-                                depIdx,
-                                depType,
-                                depIdx.exportFingerprint,
-                                depFrozenDeps,
-                                list(),
-                                -1
-                            ))
-                            out.add(depUri)
-                            if depPrev == null or depOldFp != depIdx.exportFingerprint then (
-                                queue.add(depUri)
-                            )
-                        )
-                    )
-                )
-            )
-        )
-        freeze(out)
-    )
-
-    # Handles external filesystem change notifications (workspace/didChangeWatchedFiles).
-    # For open documents, skips overwriting dirty buffer; for closed documents, re-reads or drops
-    # the cached DocState and transitively refreshes open reverse dependents.
+    # Handles a change of a file on disk, or of an open document that was closed. The buffer of a document that is
+    # still open takes precedence over its file.
     def handleWatchedFileChange = fn mut io (uri: string, changeType: int): list of string -> (
-        if this.vfs.isOpen(uri) then (
-            return list()
-        )
-        if changeType == 3 then (
-            def prev = this.docs.get(uri)
-            if prev != null then (
-                this.registerDeps(uri, prev.deps, list())
-                this.docs.remove(uri)
-            )
-            def out = this.reanalyzeReverseDependents(uri)
-            this.recordAffected(out)
-            return out
-        )
-        def text = this.vfs.readUri(uri)
-        if text == null then (
-            this.docs.remove(uri)
-            def out = this.reanalyzeReverseDependents(uri)
-            this.recordAffected(out)
-            return out
-        )
+        if this.vfs.isOpen(uri) then (return list())
+        def text = if changeType == 3 then (null) else (this.vfs.readUri(uri))
         def prev = this.docs.get(uri)
-        if prev != null and prev.text == text then (
-            return list()
-        )
-        def oldFp = if prev != null then (prev.exportFingerprint) else ("")
-        def oldDeps: list of string = if prev != null then (prev.deps) else (list of string ())
-        def li = pos.buildLineIndex(text)
-        def parseRes = pr.parseResilient(text)
-        def modIdx = idxMod.indexFile(uri, text, parseRes.file, parseRes.tokens, parseRes.comments)
-        def typeRes = types.checkFile(parseRes.file, uri, makeResolver(this.vfs), true, true)
-        def newDeps = list of string ()
-        for imp in modIdx.imports do (
-            def target = this.vfs.resolveImport(uri, imp.spec)
-            if target != null then (newDeps.add(target))
-        )
-        def frozenDeps = freeze(newDeps)
-        this.registerDeps(uri, oldDeps, frozenDeps)
-        this.docs.put(uri, DocState(
-            uri,
-            0,
-            text,
-            li,
-            parseRes,
-            modIdx,
-            typeRes,
-            modIdx.exportFingerprint,
-            frozenDeps,
-            list(),
-            -1
-        ))
-        if prev == null or oldFp != modIdx.exportFingerprint then (
-            def out = this.reanalyzeReverseDependents(uri)
-            this.recordAffected(out)
-            return out
-        ) else (
+        if text != null and prev != null and prev.text == text then (return list())
+        if text == null then (
+            this.forget(uri)
+        ) else if prev != null and not this.rebuild(uri, text) then (
             this.earlyCutoffHits += 1
             return list()
         )
+        def out = this.invalidateDependents(uri, prev == null)
+        this.recordAffected(out)
+        out
     )
 
     def getDoc = fn mut io (uri: string): DocState? -> (
-        def existing = this.docs.get(uri)
-        if existing != null then (return existing)
-        this.analyzeUri(uri)
+        if this.docs.containsKey(uri) then (
+            this.refreshIfStale(uri)
+        ) else (
+            this.analyzeUri(uri)
+        )
         this.docs.get(uri)
     )
 
@@ -370,8 +404,15 @@ export def Workspace = class (
     private def importsOf = fn mut io (uri: string): list of string -> (
         def src = this.vfs.readUri(uri)
         if src == null then (return list())
+        # Not every client reports changes on disk.
+        def cached = this.docs.get(uri)
+        if cached != null and cached.text != src then (this.handleWatchedFileChange(uri, 2))
         def doc = this.docs.get(uri)
-        if doc != null and doc.text == src then (return doc.deps)
+        if doc != null then (return doc.deps)
+        this.scanImports(uri, src)
+    )
+
+    private def scanImports = fn io (uri: string, src: string): list of string -> (
         def out = list of string ()
         def marker = "import(\""
         var at = src.indexOf(marker)
