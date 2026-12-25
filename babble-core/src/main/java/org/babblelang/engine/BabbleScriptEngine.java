@@ -110,6 +110,13 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     public static final String ALLOW_STD_OVERRIDE = "babble.std.allowOverride";
 
     /**
+     * Engine attribute (or system property {@code -Dbabble.std.cache}) controlling whether
+     * immutable embedded {@code std/...} modules may be shared across engines via {@link
+     * EmbeddedStdCache} ({@code true} by default).
+     */
+    public static final String STD_CACHE = "babble.std.cache";
+
+    /**
      * Engine attribute holding an optional target {@link ClassLoader} for resolving Java classes
      * and bytecode effects during analysis and compilation ({@code BIP055}).
      */
@@ -597,6 +604,50 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         return source.identify(sourceName);
     }
 
+    /** Whether shared process-wide caching of immutable embedded {@code std/...} modules is on. */
+    boolean isStdCacheEnabled() {
+        Object attr = get(STD_CACHE);
+        if (attr instanceof Boolean b) {
+            return b;
+        }
+        if (attr instanceof String s) {
+            return !"false".equalsIgnoreCase(s.trim());
+        }
+        return !"false".equalsIgnoreCase(System.getProperty(STD_CACHE));
+    }
+
+    private boolean canUseSharedStdCache(ModuleSource source, ModuleId id) {
+        if (!isStdCacheEnabled()) {
+            return false;
+        }
+        if (!(source instanceof StdModuleSource sms)
+                || !sms.usesDefaultEmbeddedStd()
+                || !sms.hasNoStdOverrides()
+                || sms.embeddedStdPathOf(id) == null) {
+            return false;
+        }
+        if (get(BabbleCompiler.IR_OBSERVER) != null || BabbleCompiler.resolveDumpIr(this) != null) {
+            return false;
+        }
+        String dumpAxioms = System.getProperty("babble.dumpAxioms");
+        if (dumpAxioms != null && !dumpAxioms.isBlank()) {
+            return false;
+        }
+        String dumpClasses = System.getProperty("babble.dumpClasses");
+        if (dumpClasses != null && !dumpClasses.isBlank()) {
+            return false;
+        }
+        if (Boolean.getBoolean("babble.trace")) {
+            return false;
+        }
+        synchronized (moduleLock) {
+            return hostRegistrations.isEmpty()
+                    && bytecodeEffectAnalysis
+                    && builtinAxioms == org.babblelang.analysis.BuiltinAxioms.standard()
+                    && getTargetClassLoader() == null;
+        }
+    }
+
     /**
      * The compiled module, from the cache when nothing it was compiled from changed. Compiling it
      * analyses the modules it imports statically, through this cache.
@@ -614,6 +665,28 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     && cached.optLevel() == optLevel
                     && isFresh(cached)) {
                 return cached;
+            }
+            if ((mode == Mode.COMPILE || mode == Mode.INTERPRET)
+                    && canUseSharedStdCache(source, id)) {
+                StdModuleSource sms = (StdModuleSource) source;
+                boolean verify = BabbleCompiler.resolveVerify(this);
+                boolean debug = mode == Mode.COMPILE && BabbleCompiler.resolveDebug(this);
+                EmbeddedStdCache.StdCompiledEntry shared =
+                        EmbeddedStdCache.getOrCompileModule(
+                                mode, sms.forcePortable(), optLevel, verify, debug, name, id);
+                for (EmbeddedStdCache.StdCompiledNode dep : shared.closure()) {
+                    compiledAs.put(dep.id().displayName(), dep.id());
+                    moduleCache.put(
+                            dep.id().key(),
+                            new CompiledModule(
+                                    source,
+                                    mode,
+                                    optLevel,
+                                    dep.versions(),
+                                    dep.script(),
+                                    dep.moduleInterface()));
+                }
+                return moduleCache.get(id.key());
             }
             ModuleText text;
             try {
@@ -847,20 +920,114 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throw new ScriptException("Cannot compile " + mainName + ": not a module of " + source);
         }
         Map<String, HirProgramModule> built = new LinkedHashMap<>();
+        compileHirGraph(
+                effective, mainName, main, target, getContext(), built, null, null, null, null);
+        List<HirProgramModule> result = new ArrayList<>();
+        HirProgramModule mainMod = built.get(main.key());
+        if (mainMod != null) {
+            result.add(mainMod);
+        }
+        built.entrySet().stream()
+                .filter(e -> !e.getKey().equals(main.key()))
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(e -> result.add(e.getValue()));
+        return result;
+    }
+
+    void buildEmbeddedStdHir(
+            StdModuleSource canonicalSource,
+            String reqName,
+            ModuleId rootId,
+            org.babblelang.analysis.CompilationTarget target,
+            Map<String, EmbeddedStdCache.StdHirNode> existingNodes,
+            Map<String, List<String>> existingDeps,
+            Map<String, EmbeddedStdCache.StdHirNode> newlyBuilt,
+            Map<String, List<String>> newDeps)
+            throws ScriptException {
+        ScriptContext ctx = new SimpleScriptContext();
+        ctx.setBindings(createBindings(), ScriptContext.ENGINE_SCOPE);
+        compileHirGraph(
+                canonicalSource,
+                reqName,
+                rootId,
+                target,
+                ctx,
+                new LinkedHashMap<>(),
+                existingNodes,
+                existingDeps,
+                newlyBuilt,
+                newDeps);
+    }
+
+    private void compileHirGraph(
+            ModuleSource effective,
+            String rootName,
+            ModuleId rootId,
+            org.babblelang.analysis.CompilationTarget target,
+            ScriptContext ctx,
+            Map<String, HirProgramModule> built,
+            Map<String, EmbeddedStdCache.StdHirNode> existingNodes,
+            Map<String, List<String>> existingDeps,
+            Map<String, EmbeddedStdCache.StdHirNode> newlyBuilt,
+            Map<String, List<String>> newDeps)
+            throws ScriptException {
         Map<String, ModuleInterface> interfaces = new LinkedHashMap<>();
         Map<String, ModuleInterface> inProg = new HashMap<>();
         Map<String, String> knownIfaces = new LinkedHashMap<>();
         Map<String, String> knownClasses = new LinkedHashMap<>();
         Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlines = new LinkedHashMap<>();
-        ScriptContext ctx = getContext();
 
         class HirProgramBuilder {
+            void seedExisting(String key, Set<String> seeded) {
+                if (!seeded.add(key)) {
+                    return;
+                }
+                List<String> deps = existingDeps != null ? existingDeps.get(key) : null;
+                if (deps != null) {
+                    for (String dep : deps) {
+                        seedExisting(dep, seeded);
+                    }
+                }
+                EmbeddedStdCache.StdHirNode node =
+                        existingNodes != null ? existingNodes.get(key) : null;
+                if (node != null) {
+                    interfaces.put(key, node.moduleInterface());
+                    knownIfaces.putAll(node.hirProgramModule().hir().ownInterfaceJvmNames());
+                    knownClasses.putAll(node.hirProgramModule().hir().ownClassJvmNames());
+                    crossModuleInlines.putAll(node.crossModuleInlines());
+                }
+            }
+
             ModuleInterface buildModule(String reqName, ModuleId id) throws ScriptException {
                 if (interfaces.containsKey(id.key())) {
                     return interfaces.get(id.key());
                 }
+                if (existingNodes != null && existingNodes.containsKey(id.key())) {
+                    seedExisting(id.key(), new java.util.HashSet<>());
+                    return interfaces.get(id.key());
+                }
                 if (inProg.containsKey(id.key())) {
                     return inProg.get(id.key());
+                }
+                if (newlyBuilt == null && canUseSharedStdCache(effective, id)) {
+                    StdModuleSource sms = (StdModuleSource) effective;
+                    EmbeddedStdCache.StdHirEntry shared =
+                            EmbeddedStdCache.getOrCompileHir(
+                                    sms.target(),
+                                    sms.forcePortable(),
+                                    BabbleCompiler.resolveOptLevel(BabbleScriptEngine.this),
+                                    BabbleCompiler.resolveVerify(BabbleScriptEngine.this),
+                                    reqName,
+                                    id);
+                    for (EmbeddedStdCache.StdHirNode dep : shared.closure()) {
+                        String depKey = dep.id().key();
+                        interfaces.put(depKey, dep.moduleInterface());
+                        built.put(depKey, dep.hirProgramModule());
+                        knownIfaces.putAll(dep.hirProgramModule().hir().ownInterfaceJvmNames());
+                        knownClasses.putAll(dep.hirProgramModule().hir().ownClassJvmNames());
+                        crossModuleInlines.putAll(dep.crossModuleInlines());
+                    }
+                    return shared.self().moduleInterface();
                 }
                 ModuleText text;
                 try {
@@ -876,6 +1043,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     throw e.toScriptException(srcName);
                 }
                 Map<String, String> staticImports = new LinkedHashMap<>();
+                List<String> depKeys = newDeps != null ? new ArrayList<>() : null;
                 ModuleLoader loader =
                         new ModuleLoader() {
                             @Override
@@ -894,6 +1062,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                 try {
                                     ModuleId dep = resolve(effective, importName, id);
                                     staticImports.put(importName, dep.key());
+                                    if (depKeys != null) {
+                                        depKeys.add(dep.key());
+                                    }
                                     ModuleInterface pending = inProg.get(dep.key());
                                     if (pending != null) {
                                         return pending;
@@ -942,8 +1113,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                 target);
                 knownIfaces.putAll(hir.ownInterfaceJvmNames());
                 knownClasses.putAll(hir.ownClassJvmNames());
-                crossModuleInlines.putAll(
-                        org.babblelang.opt.hir.InlinePass.collectCrossModuleExports(hir, id.key()));
+                Map<String, org.babblelang.ir.hir.HirFunction> ownInlines =
+                        org.babblelang.opt.hir.InlinePass.collectCrossModuleExports(hir, id.key());
+                crossModuleInlines.putAll(ownInlines);
                 ModuleInterface mi = scopes.moduleInterface();
                 if (mi != null) {
                     Map<String, Object> ownConstExports =
@@ -959,27 +1131,54 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                             ownConstExports);
                 }
                 interfaces.put(id.key(), mi);
-                built.put(id.key(), new HirProgramModule(id, hir.exports(), hir, staticImports));
+                HirProgramModule hpm = new HirProgramModule(id, hir.exports(), hir, staticImports);
+                built.put(id.key(), hpm);
+                if (newlyBuilt != null) {
+                    newlyBuilt.put(
+                            id.key(), new EmbeddedStdCache.StdHirNode(id, mi, hpm, ownInlines));
+                }
+                if (newDeps != null) {
+                    newDeps.put(id.key(), List.copyOf(depKeys));
+                }
                 return mi;
             }
         }
 
         try {
-            new HirProgramBuilder().buildModule(mainName, main);
+            new HirProgramBuilder().buildModule(rootName, rootId);
         } catch (BabbleException e) {
             throw new ScriptException(e.getMessage());
         }
+    }
 
-        List<HirProgramModule> result = new ArrayList<>();
-        HirProgramModule mainMod = built.get(main.key());
-        if (mainMod != null) {
-            result.add(mainMod);
+    /**
+     * Compiles an embedded {@code std/*} module (and any uncached transitive {@code std/*}
+     * dependencies) on a dedicated canonical engine for {@link EmbeddedStdCache}.
+     */
+    Map<String, EmbeddedStdCache.StdCompiledNode> compileEmbeddedStdModule(
+            StdModuleSource canonicalSource, String name, ModuleId id, ScriptContext context)
+            throws ScriptException {
+        synchronized (moduleLock) {
+            compiledModule(canonicalSource, name, id, context);
+            Map<String, EmbeddedStdCache.StdCompiledNode> snapshot = new LinkedHashMap<>();
+            for (Map.Entry<String, CompiledModule> e : moduleCache.entrySet()) {
+                CompiledModule cm = e.getValue();
+                ModuleId modId = null;
+                for (ModuleId vid : cm.versions().keySet()) {
+                    if (vid.key().equals(e.getKey())) {
+                        modId = vid;
+                        break;
+                    }
+                }
+                if (modId != null) {
+                    snapshot.put(
+                            e.getKey(),
+                            new EmbeddedStdCache.StdCompiledNode(
+                                    modId, cm.script(), cm.moduleInterface(), cm.versions()));
+                }
+            }
+            return snapshot;
         }
-        built.entrySet().stream()
-                .filter(e -> !e.getKey().equals(main.key()))
-                .sorted(Map.Entry.comparingByKey())
-                .forEach(e -> result.add(e.getValue()));
-        return result;
     }
 
     private static boolean isFresh(CompiledModule module) {

@@ -227,6 +227,139 @@ public class WasmDebugMetadataTestCase {
                 "Expected demangled outer frame in Wasm stderr:\n" + stderr);
     }
 
+    @Test
+    public void staticLoaderOverridesDemangleFramesInNodeAndExecWorker() throws Exception {
+        Assumptions.assumeTrue(
+                WasmExecWorker.isNodeAvailable(), "Node.js required for live Wasm execution test");
+        String src =
+                """
+                def boom = fn (x: int): int! -> (
+                    100 % x
+                )
+                def outer = fn (k: int): int! -> (
+                    if k > 0 then ( outer(k - 1) ) else ( boom(0) )
+                )
+                outer(2)
+                """;
+        BabbleScriptEngine engine =
+                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+        engine.put(BabbleScriptEngine.MODE, "compile");
+        engine.put(BabbleCompiler.OPT_LEVEL, 1);
+        List<BabbleScriptEngine.HirProgramModule> hirMods =
+                engine.compileSourceToHir(src, "override.ba", CompilationTarget.WASM_JS);
+        List<WasmProgramLinker.ModuleInput> inputs =
+                hirMods.stream()
+                        .map(m ->
+                                new WasmProgramLinker.ModuleInput(
+                                        m.id().key(),
+                                        m.id().displayName(),
+                                        m.hir(),
+                                        m.staticImportKeys()))
+                        .toList();
+        WasmCompiler.CompileResult compiled =
+                WasmCompiler.compile(
+                        inputs,
+                        new WasmCompiler.Options(
+                                        CompilationTarget.WASM_JS,
+                                        true,
+                                        false,
+                                        false,
+                                        false,
+                                        true,
+                                        true,
+                                        1)
+                                .withEmitJsGlue(false)
+                                .withVerifyUserOnly(true),
+                        "override.wasm");
+        Assertions.assertTrue(compiled.ok(), compiled.portabilityErrors().toString());
+        Assertions.assertNull(compiled.jsGlue(), "Expected skipped JS glue when emitJsGlue=false");
+
+        NodeWasmRunner.RunOutcome nodeOut =
+                NodeWasmRunner.runJs(
+                        compiled.wasmBytes(),
+                        compiled.debugMetadata(),
+                        List.of(),
+                        null,
+                        compiled.sourceMapJson());
+        Assertions.assertFalse(nodeOut.ok());
+        Assertions.assertTrue(
+                nodeOut.frames().stream()
+                        .anyMatch(f ->
+                                "override.ba".equals(f.moduleName())
+                                        && "boom".equals(f.symbolName())),
+                "Expected demangled boom frame via staticLoader options: " + nodeOut.frames());
+
+        try (WasmExecWorker worker = new WasmExecWorker()) {
+            WasmExecWorker.RunOutcome execOut =
+                    worker.runJs(compiled.wasmBytes(), compiled.debugMetadata(), List.of(), 5000);
+            Assertions.assertFalse(execOut.ok());
+            Assertions.assertEquals("E0601", execOut.errorCode());
+            Assertions.assertTrue(
+                    execOut.frames().stream()
+                            .anyMatch(f ->
+                                    "override.ba".equals(f.moduleName())
+                                            && "boom".equals(f.symbolName())),
+                    "Expected demangled boom frame via WasmExecWorker staticLoader: "
+                            + execOut.frames());
+        }
+    }
+
+    @Test
+    public void omitNameSectionAndSkipRuntimePreludeStillVerifyUserFunctions() throws Exception {
+        String src = "def f = fn (x: int): int -> ( x + 1 ); f(41)";
+        BabbleScriptEngine engine =
+                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+        engine.put(BabbleScriptEngine.MODE, "compile");
+        engine.put(BabbleCompiler.OPT_LEVEL, 1);
+        List<BabbleScriptEngine.HirProgramModule> hirMods =
+                engine.compileSourceToHir(src, "fast.ba", CompilationTarget.WASM_JS);
+        List<WasmProgramLinker.ModuleInput> inputs =
+                hirMods.stream()
+                        .map(m ->
+                                new WasmProgramLinker.ModuleInput(
+                                        m.id().key(),
+                                        m.id().displayName(),
+                                        m.hir(),
+                                        m.staticImportKeys()))
+                        .toList();
+        WasmCompiler.CompileResult compiled =
+                WasmCompiler.compile(
+                        inputs,
+                        new WasmCompiler.Options(
+                                        CompilationTarget.WASM_JS,
+                                        true,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        true,
+                                        1)
+                                .withEmitJsGlue(false)
+                                .withOmitNameSection(true)
+                                .withVerifyUserOnly(true),
+                        "fast.wasm");
+        Assertions.assertTrue(compiled.ok(), compiled.portabilityErrors().toString());
+        Assertions.assertTrue(
+                readNameSubsections(compiled.wasmBytes()).isEmpty(),
+                "Expected no name section when omitNameSection=true");
+
+        // Verify WasmVerifier.verify(mod, true) still catches broken user functions.
+        org.babblelang.backend.wasm.WasmModule broken =
+                new org.babblelang.backend.wasm.WasmModule();
+        int fnType = broken.addFuncType("t", List.of(), List.of());
+        broken.addFunction("rt_ok", fnType);
+        broken.markProgramStart();
+        org.babblelang.backend.wasm.WasmModule.FuncDef badUser =
+                broken.addFunction("user_bad", fnType);
+        badUser.code()
+                .add(
+                        new org.babblelang.backend.wasm.WasmInstr.Idx(
+                                org.babblelang.backend.wasm.WasmInstr.IdxOp.LOCAL_GET, 99));
+        Assertions.assertThrows(
+                IllegalStateException.class,
+                () -> org.babblelang.backend.wasm.WasmVerifier.verify(broken, true));
+    }
+
     private static boolean supportsExnrefFlag() {
         try {
             Process p =

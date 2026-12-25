@@ -110,6 +110,24 @@ public final class StdModuleSource implements ModuleSource {
         return forcePortable;
     }
 
+    boolean usesDefaultEmbeddedStd() {
+        return EMBEDDED_STD.equals(embeddedStd);
+    }
+
+    boolean hasNoStdOverrides() {
+        return searchPath.isEmpty() || !allowStdOverride;
+    }
+
+    static StdModuleSource canonicalEmbedded(CompilationTarget target, boolean forcePortable) {
+        return new StdModuleSource(
+                new MapModuleSource(Map.of()),
+                List.of(),
+                EMBEDDED_STD,
+                target,
+                false,
+                forcePortable);
+    }
+
     /**
      * Parses a {@code File.pathSeparator}-delimited {@code babble.path} string into search roots.
      */

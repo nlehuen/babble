@@ -42,7 +42,8 @@ public class WasmCompilerTestCase {
         boolean dumpWat = WasmCompiler.Options.defaults(target).dumpWat();
         WasmCompiler.Options opts =
                 new WasmCompiler.Options(
-                        target, true, debugNames, dumpWat, false, false, true, optLevel);
+                                target, true, debugNames, dumpWat, false, false, true, optLevel)
+                        .withEmitJsGlue(false);
         return WasmCompiler.compile(inputs, opts, "test.wasm");
     }
 
@@ -60,7 +61,7 @@ public class WasmCompilerTestCase {
         if (target == CompilationTarget.WASM_BARE) {
             return NodeWasmRunner.runBabbleBare(res.wasmBytes());
         }
-        return NodeWasmRunner.runJs(res.wasmBytes(), res.jsGlue(), List.of(), null);
+        return NodeWasmRunner.runJs(res.wasmBytes(), res.debugMetadata(), List.of(), null, null);
     }
 
     @Test
@@ -1074,7 +1075,8 @@ public class WasmCompilerTestCase {
                 }
                 """;
         NodeWasmRunner.RunOutcome out =
-                NodeWasmRunner.runJs(compiled.wasmBytes(), compiled.jsGlue(), List.of(), hostJs);
+                NodeWasmRunner.runJs(
+                        compiled.wasmBytes(), compiled.debugMetadata(), List.of(), hostJs, null);
         Assertions.assertTrue(out.ok(), "Host import execution failed: " + out.error());
         Assertions.assertEquals("[LOG]Hello Wasm=42\n", out.stdout());
         Assertions.assertEquals("\"Hello Wasm:42\"", out.resultJson());

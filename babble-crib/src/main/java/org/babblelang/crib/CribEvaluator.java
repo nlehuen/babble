@@ -893,14 +893,17 @@ public final class CribEvaluator {
                             .toList();
             WasmCompiler.Options opts =
                     new WasmCompiler.Options(
-                            CompilationTarget.WASM_JS,
-                            req.verify(),
-                            false,
-                            false,
-                            false,
-                            false,
-                            true,
-                            mode.optLevel());
+                                    CompilationTarget.WASM_JS,
+                                    req.verify(),
+                                    false,
+                                    false,
+                                    false,
+                                    false,
+                                    true,
+                                    mode.optLevel())
+                            .withEmitJsGlue(false)
+                            .withOmitNameSection(true)
+                            .withVerifyUserOnly(true);
             WasmCompiler.CompileResult compiled = WasmCompiler.compile(inputs, opts, "case.wasm");
             if (!compiled.ok()) {
                 boolean expectsWat =
@@ -942,7 +945,10 @@ public final class CribEvaluator {
 
             WasmExecWorker.RunOutcome run =
                     wasmWorker.runJs(
-                            compiled.wasmBytes(), compiled.jsGlue(), List.of(), req.timeoutMs());
+                            compiled.wasmBytes(),
+                            compiled.debugMetadata(),
+                            List.of(),
+                            req.timeoutMs());
             if (run.timedOut()) {
                 long ms = nanosToMs(System.nanoTime() - startNanos);
                 return new ModeExecution(

@@ -312,21 +312,26 @@ public final class WasmWriter {
 
     private static byte[] encodeCodeSection(
             WasmModule module, List<WasmSourceMapBuilder.CodeMapping> relMappings) {
-        ByteArrayOutputStream sec = new ByteArrayOutputStream();
         List<WasmModule.FuncDef> funcs = module.definedFuncs();
+        ByteArrayOutputStream sec = new ByteArrayOutputStream(Math.max(256, funcs.size() * 64));
         WasmLeb128.writeU32(sec, funcs.size());
+        ByteArrayOutputStream body = new ByteArrayOutputStream(256);
         for (WasmModule.FuncDef fn : funcs) {
-            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            body.reset();
             encodeLocals(body, fn.locals());
             List<WasmCodeBuilder.SourceMark> marks = fn.code().sourceMarks();
             List<WasmSourceMapBuilder.CodeMapping> bodyMappings =
                     marks.isEmpty() ? null : new ArrayList<>(marks.size());
-            encodeInstructions(body, fn.code().build(), marks, bodyMappings);
+            encodeInstructions(body, fn.code().instructionsView(), marks, bodyMappings);
             body.write(0x0B); // end func
-            byte[] bytes = body.toByteArray();
-            int bodyStartInSec = sec.size() + uleb128Length(bytes.length);
-            WasmLeb128.writeU32(sec, bytes.length);
-            sec.write(bytes, 0, bytes.length);
+            int bodySize = body.size();
+            int bodyStartInSec = sec.size() + uleb128Length(bodySize);
+            WasmLeb128.writeU32(sec, bodySize);
+            try {
+                body.writeTo(sec);
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException(e);
+            }
             if (bodyMappings != null) {
                 for (WasmSourceMapBuilder.CodeMapping m : bodyMappings) {
                     relMappings.add(

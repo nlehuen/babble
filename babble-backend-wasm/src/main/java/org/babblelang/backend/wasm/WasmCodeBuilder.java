@@ -62,6 +62,11 @@ public final class WasmCodeBuilder {
         return List.copyOf(instructions);
     }
 
+    /** Zero-copy unmodifiable view of the recorded instructions for read-only backend passes. */
+    List<WasmInstr> instructionsView() {
+        return Collections.unmodifiableList(instructions);
+    }
+
     public int size() {
         return instructions.size();
     }

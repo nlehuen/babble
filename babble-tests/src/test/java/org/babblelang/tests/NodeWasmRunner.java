@@ -1,14 +1,13 @@
 package org.babblelang.tests;
 
 import com.fasterxml.jackson.jr.ob.JSON;
+import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +16,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.babblelang.common.BabbleFrame;
+import org.babblelang.runtime.wasm.WasmJsGlueGen;
 
 /**
  * Persistent Node.js (V8) worker for fast WebAssembly 3.0 test execution ({@code BIP025-D10}).
@@ -43,26 +43,40 @@ public final class NodeWasmRunner {
         }
     }
 
+    private static final byte[] STATIC_LOADER_BYTES =
+            WasmJsGlueGen.staticLoader().getBytes(StandardCharsets.UTF_8);
+
     private static final String WORKER_JS =
             """
-            const readline = require('readline');
-            const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-            const textDecoder = new TextDecoder('utf-16le');
             const mjsCache = new Map();
+            const MAX_MJS_CACHE = 64;
+            let staticMod = null;
 
-            async function handleRequest(req) {
-              const bytes = Buffer.from(req.wasmBase64, 'base64');
+            async function handleRequest(req, payloadBytes) {
+              if (req.initLoader) {
+                const b64 = payloadBytes.toString('base64');
+                staticMod = await import('data:text/javascript;base64,' + b64);
+                return { ok: true, stdout: '', stderr: '', error: null, resultJson: 'null' };
+              }
+              const bytes = payloadBytes;
               const stdoutChunks = [];
               const stderrChunks = [];
               const args = Array.isArray(req.args) ? req.args : [];
               try {
-                if (req.mjsSource) {
-                  // Execute generated app.mjs loader via cached dynamic data URL import
-                  let mod = mjsCache.get(req.mjsSource);
-                  if (!mod) {
-                    const b64 = Buffer.from(req.mjsSource, 'utf8').toString('base64');
-                    mod = await import('data:text/javascript;base64,' + b64);
-                    mjsCache.set(req.mjsSource, mod);
+                if (req.useStaticLoader || req.mjsSource) {
+                  let mod;
+                  if (req.useStaticLoader) {
+                    mod = staticMod;
+                  } else {
+                    mod = mjsCache.get(req.mjsSource);
+                    if (!mod) {
+                      if (mjsCache.size >= MAX_MJS_CACHE) {
+                        mjsCache.delete(mjsCache.keys().next().value);
+                      }
+                      const b64 = Buffer.from(req.mjsSource, 'utf8').toString('base64');
+                      mod = await import('data:text/javascript;base64,' + b64);
+                      mjsCache.set(req.mjsSource, mod);
+                    }
                   }
                   const res = await mod.runWasmBytes(bytes, {
                     args,
@@ -70,6 +84,8 @@ public final class NodeWasmRunner {
                     stderr: (s) => stderrChunks.push(String(s)),
                     host: req.hostEval ? eval('(' + req.hostEval + ')') : undefined,
                     sourceMap: req.sourceMap || undefined,
+                    siteTable: req.siteTable || undefined,
+                    funcSymbols: req.funcSymbols || undefined,
                   });
                   return {
                     ok: true,
@@ -146,16 +162,51 @@ public final class NodeWasmRunner {
             }
 
             (async () => {
-              for await (const line of rl) {
-                if (!line.trim()) continue;
-                let resp;
-                try {
-                  const req = JSON.parse(line);
-                  resp = await handleRequest(req);
-                } catch (e) {
-                  resp = { ok: false, stdout: '', stderr: '', error: String(e), resultJson: 'null' };
+              let chunks = [];
+              let bufferedLen = 0;
+              function peekHeader() {
+                if (chunks.length > 1 && chunks[0].length < 8) {
+                  chunks = [Buffer.concat(chunks, bufferedLen)];
                 }
-                process.stdout.write(JSON.stringify(resp) + '\\n');
+                return [chunks[0].readUInt32BE(0), chunks[0].readUInt32BE(4)];
+              }
+              function takeBytes(n) {
+                if (chunks.length === 1 && chunks[0].length === n) {
+                  const buf = chunks[0];
+                  chunks = [];
+                  bufferedLen = 0;
+                  return buf;
+                }
+                const full = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, bufferedLen);
+                const out = full.subarray(0, n);
+                if (full.length === n) {
+                  chunks = [];
+                  bufferedLen = 0;
+                } else {
+                  chunks = [full.subarray(n)];
+                  bufferedLen = full.length - n;
+                }
+                return out;
+              }
+              for await (const chunk of process.stdin) {
+                chunks.push(chunk);
+                bufferedLen += chunk.length;
+                while (bufferedLen >= 8) {
+                  const [headerLen, payloadLen] = peekHeader();
+                  const totalLen = 8 + headerLen + payloadLen;
+                  if (bufferedLen < totalLen) break;
+                  const frame = takeBytes(totalLen);
+                  const headerStr = frame.subarray(8, 8 + headerLen).toString('utf8');
+                  const payloadBytes = payloadLen > 0 ? frame.subarray(8 + headerLen, totalLen) : Buffer.alloc(0);
+                  let resp;
+                  try {
+                    const req = JSON.parse(headerStr);
+                    resp = await handleRequest(req, payloadBytes);
+                  } catch (e) {
+                    resp = { ok: false, stdout: '', stderr: '', error: String(e), resultJson: 'null' };
+                  }
+                  process.stdout.write(JSON.stringify(resp) + '\\n');
+                }
               }
             })();
             """;
@@ -250,22 +301,33 @@ public final class NodeWasmRunner {
 
     private static final class Worker {
         final Process process;
-        final BufferedWriter in;
+        final BufferedOutputStream in;
         final BufferedReader out;
+        boolean staticLoaderInitialized;
 
         Worker() throws IOException {
             ProcessBuilder pb = nodeProcess("-e", WORKER_JS);
             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             this.process = pb.start();
             LIVE_PROCESSES.add(this.process);
-            this.in =
-                    new BufferedWriter(
-                            new OutputStreamWriter(
-                                    process.getOutputStream(), StandardCharsets.UTF_8));
+            this.in = new BufferedOutputStream(process.getOutputStream(), 65536);
             this.out =
                     new BufferedReader(
                             new InputStreamReader(
                                     process.getInputStream(), StandardCharsets.UTF_8));
+        }
+
+        void ensureStaticLoader() throws IOException {
+            if (staticLoaderInitialized) {
+                return;
+            }
+            writeFrame(in, "{\"initLoader\":true}", STATIC_LOADER_BYTES);
+            String line = out.readLine();
+            if (line == null) {
+                throw new IllegalStateException(
+                        "NodeWasmRunner worker terminated during static loader init");
+            }
+            staticLoaderInitialized = true;
         }
 
         boolean isAlive() {
@@ -319,11 +381,10 @@ public final class NodeWasmRunner {
             }
         }
         Map<String, Object> request = new LinkedHashMap<>();
-        request.put("wasmBase64", Base64.getEncoder().encodeToString(wasmBytes));
         request.put("exportName", exportName);
         request.put("jsStringBuiltins", jsStringBuiltins);
         request.put("callArgs", args);
-        return send(toJson(request));
+        return send(toJson(request), wasmBytes, false);
     }
 
     /**
@@ -331,9 +392,8 @@ public final class NodeWasmRunner {
      */
     public static RunOutcome runBabbleBare(byte[] wasmBytes) {
         Map<String, Object> request = new LinkedHashMap<>();
-        request.put("wasmBase64", Base64.getEncoder().encodeToString(wasmBytes));
         request.put("babbleBare", true);
-        return send(toJson(request));
+        return send(toJson(request), wasmBytes, false);
     }
 
     public static RunOutcome runJs(
@@ -348,8 +408,12 @@ public final class NodeWasmRunner {
             String hostEvalJs,
             String sourceMapJson) {
         Map<String, Object> request = new LinkedHashMap<>();
-        request.put("wasmBase64", Base64.getEncoder().encodeToString(wasmBytes));
-        request.put("mjsSource", mjsSource);
+        boolean useStatic = mjsSource == null || mjsSource.isEmpty();
+        if (useStatic) {
+            request.put("useStaticLoader", true);
+        } else {
+            request.put("mjsSource", mjsSource);
+        }
         if (hostEvalJs != null) {
             request.put("hostEval", hostEvalJs);
         }
@@ -357,7 +421,39 @@ public final class NodeWasmRunner {
             request.put("sourceMap", sourceMapJson);
         }
         request.put("args", args != null ? args : List.of());
-        return send(toJson(request));
+        return send(toJson(request), wasmBytes, useStatic);
+    }
+
+    /**
+     * Executes a Babble {@code wasm-js} module using the worker's single cached static JS loader,
+     * passing only per-program {@code siteTable}/{@code funcSymbols} debug metadata overrides.
+     */
+    public static RunOutcome runJs(
+            byte[] wasmBytes,
+            WasmJsGlueGen.DebugMetadata debugMetadata,
+            List<String> args,
+            String hostEvalJs,
+            String sourceMapJson) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("useStaticLoader", true);
+        if (debugMetadata != null) {
+            String siteTable = debugMetadata.siteTableJson();
+            if (siteTable != null && !siteTable.isEmpty() && !"[]".equals(siteTable)) {
+                request.put("siteTable", siteTable);
+            }
+            String funcSymbols = debugMetadata.funcSymbolsJson();
+            if (funcSymbols != null && !funcSymbols.isEmpty() && !"{}".equals(funcSymbols)) {
+                request.put("funcSymbols", funcSymbols);
+            }
+        }
+        if (hostEvalJs != null) {
+            request.put("hostEval", hostEvalJs);
+        }
+        if (sourceMapJson != null && !sourceMapJson.isEmpty()) {
+            request.put("sourceMap", sourceMapJson);
+        }
+        request.put("args", args != null ? args : List.of());
+        return send(toJson(request), wasmBytes, true);
     }
 
     private static Worker borrowWorker() throws IOException {
@@ -396,14 +492,36 @@ public final class NodeWasmRunner {
         }
     }
 
-    private static RunOutcome send(String requestJson) {
+    private static void writeFrame(OutputStream out, String headerJson, byte[] payload)
+            throws IOException {
+        byte[] headerBytes = headerJson.getBytes(StandardCharsets.UTF_8);
+        int payloadLen = payload != null ? payload.length : 0;
+        writeIntBE(out, headerBytes.length);
+        writeIntBE(out, payloadLen);
+        out.write(headerBytes);
+        if (payloadLen > 0) {
+            out.write(payload);
+        }
+        out.flush();
+    }
+
+    private static void writeIntBE(OutputStream out, int v) throws IOException {
+        out.write((v >>> 24) & 0xFF);
+        out.write((v >>> 16) & 0xFF);
+        out.write((v >>> 8) & 0xFF);
+        out.write(v & 0xFF);
+    }
+
+    private static RunOutcome send(
+            String requestJson, byte[] wasmBytes, boolean needsStaticLoader) {
         Worker w = null;
         boolean healthy = false;
         try {
             w = borrowWorker();
-            w.in.write(requestJson);
-            w.in.write('\n');
-            w.in.flush();
+            if (needsStaticLoader) {
+                w.ensureStaticLoader();
+            }
+            writeFrame(w.in, requestJson, wasmBytes);
             String line = w.out.readLine();
             if (line == null) {
                 throw new IllegalStateException("NodeWasmRunner worker terminated unexpectedly");

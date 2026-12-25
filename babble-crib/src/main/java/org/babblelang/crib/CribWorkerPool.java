@@ -136,8 +136,10 @@ public final class CribWorkerPool implements Closeable {
                     cmd.add(resolveJavaBinary());
                     if (listener != null) {
                         // The worker's JDWP agent connects out to this single-use listener
-                        // (BIP041-D10).
+                        // (BIP041-D10). Disable shared std/* caching on probed workers so each
+                        // trial compiles and prepares fresh stdlib classes for JDWP breakpoints.
                         cmd.add(listener.agentOption());
+                        cmd.add("-Dbabble.std.cache=false");
                     }
                     cmd.add("-Xmx" + config.workerXmx());
                     cmd.add("-XX:MaxMetaspaceSize=" + config.workerMetaspace());

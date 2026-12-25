@@ -394,14 +394,17 @@ public final class UnitTestEvaluator {
                     WasmCompiler.compile(
                             inputs,
                             new WasmCompiler.Options(
-                                    CompilationTarget.WASM_JS,
-                                    true,
-                                    false,
-                                    false,
-                                    false,
-                                    false,
-                                    true,
-                                    mode.optLevel()),
+                                            CompilationTarget.WASM_JS,
+                                            true,
+                                            false,
+                                            false,
+                                            false,
+                                            false,
+                                            true,
+                                            mode.optLevel())
+                                    .withEmitJsGlue(false)
+                                    .withOmitNameSection(true)
+                                    .withVerifyUserOnly(true),
                             "$babble_test_harness.wasm");
             if (!compiled.ok()) {
                 return new SingleModeRun(
@@ -417,7 +420,10 @@ public final class UnitTestEvaluator {
             }
             WasmExecWorker.RunOutcome res =
                     wasmWorker.runJs(
-                            compiled.wasmBytes(), compiled.jsGlue(), List.of(), config.timeoutMs());
+                            compiled.wasmBytes(),
+                            compiled.debugMetadata(),
+                            List.of(),
+                            config.timeoutMs());
             if (res.timedOut()) {
                 return new SingleModeRun(
                         mode.label(),

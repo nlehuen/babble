@@ -736,7 +736,7 @@ public final class WasmModule {
             collectFuncRefs(g.init(), refs);
         }
         for (FuncDef fn : definedFuncs) {
-            collectFuncRefs(fn.code().build(), refs);
+            collectFuncRefs(fn.code().instructionsView(), refs);
         }
         return refs;
     }

@@ -19,6 +19,15 @@ public final class WasmVerifier {
     private WasmVerifier() {}
 
     public static void verify(WasmModule module) {
+        verify(module, false);
+    }
+
+    /**
+     * Verifies {@code module}; when {@code skipRuntimePrelude} is {@code true}, skips re-checking
+     * instruction bodies of immutable runtime prelude functions ({@code 0 .. programFuncStart - 1})
+     * while still verifying all types, sections, globals, exports, and user/program functions.
+     */
+    public static void verify(WasmModule module, boolean skipRuntimePrelude) {
         int typeCount = module.flatTypes().size();
         // Verify recGroups covers flatTypes 1:1 in exact index order 0..typeCount-1
         int expectedTypeIdx = 0;
@@ -207,14 +216,21 @@ public final class WasmVerifier {
         }
 
         // Defined functions
-        for (WasmModule.FuncDef fn : module.definedFuncs()) {
+        List<WasmModule.FuncDef> defined = module.definedFuncs();
+        int startFuncIdx =
+                skipRuntimePrelude
+                        ? Math.max(0, Math.min(module.programFuncStart(), defined.size()))
+                        : 0;
+        for (int i = startFuncIdx; i < defined.size(); i++) {
+            WasmModule.FuncDef fn = defined.get(i);
             WasmTypeDef.FuncType ft = requireFuncType(module, fn.typeIndex(), "func " + fn.name());
             for (int l = 0; l < fn.locals().size(); l++) {
                 verifyValType(
                         typeCount, "func " + fn.name() + " local " + l, fn.locals().get(l).type());
             }
             int totalLocals = ft.params().size() + fn.locals().size();
-            verifyInstructions(module, "func " + fn.name(), totalLocals, fn.code().build());
+            verifyInstructions(
+                    module, "func " + fn.name(), totalLocals, fn.code().instructionsView());
         }
     }
 
