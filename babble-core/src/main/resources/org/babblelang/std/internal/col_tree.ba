@@ -262,6 +262,36 @@ export def TreeMap of (K, V) = class (
         if idx < 0 then (defaultValue) else (this.vals.get(idx)!.value)
     )
 
+    def getOrBuild = overload (
+        fn calling builder (key: borrowed K, builder: fn (): V): V -> (
+            def existing = this.get(key)
+            if existing != null then (return existing)
+            builder()
+        ),
+        fn calling builder (key: borrowed K, builder: fn (borrowed K): V): V -> (
+            def existing = this.get(key)
+            if existing != null then (return existing)
+            builder(key)
+        )
+    )
+
+    def getOrFill = overload (
+        fn mut calling builder (key: K, builder: fn (): shared V): V -> (
+            def existing = this.get(key)
+            if existing != null then (return existing)
+            def built = builder()
+            if built != null then (this.put(key, built))
+            built
+        ),
+        fn mut calling builder (key: K, builder: fn (K): shared V): V -> (
+            def existing = this.get(key)
+            if existing != null then (return existing)
+            def built = builder(key)
+            if built != null then (this.put(key, built))
+            built
+        )
+    )
+
     def put = fn mut (key: K, value: V): V? -> (
         this.lastReplaced = null
         this.inserted = false

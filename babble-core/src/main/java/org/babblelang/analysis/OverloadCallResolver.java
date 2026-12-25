@@ -693,7 +693,7 @@ final class OverloadCallResolver {
                 return null;
             }
             Type.Parameter param = params.get(pIdx);
-            Type paramType = param.type();
+            Type paramType = relaxForCalling(alt, pIdx, param.type());
             if (untypedLambda[i]) {
                 if (!(paramType instanceof Type.Function pf)
                         || !untypedLambdaMatchesShape(
@@ -748,7 +748,7 @@ final class OverloadCallResolver {
                 return null;
             }
             Type.Parameter param = params.get(pIdx);
-            Type pattern = param.type();
+            Type pattern = relaxForCalling(alt, pIdx, param.type());
             if (untypedLambda[i]) {
                 if (!(pattern instanceof Type.Function pf)
                         || !untypedLambdaMatchesShape(
@@ -784,8 +784,10 @@ final class OverloadCallResolver {
             if (untypedLambda[i]) {
                 continue;
             }
-            Type.Parameter param = params.get(paramIndexForArg(bind, i));
-            Type instParam = checker.algebra.substitute(param.type(), solved);
+            int pIdx = paramIndexForArg(bind, i);
+            Type.Parameter param = params.get(pIdx);
+            Type instParam =
+                    relaxForCalling(alt, pIdx, checker.algebra.substitute(param.type(), solved));
             ConcreteArgOutcome outcome =
                     verifyConcreteArg(
                             param, instParam, arguments.get(i), argTypes[i], frozenBorrowSafe);
@@ -802,6 +804,13 @@ final class OverloadCallResolver {
         }
         return new OverloadCandidate(
                 index, alt, bind, effectiveParams, maxSpreadRank, solved, adapts);
+    }
+
+    private static Type relaxForCalling(Type.Function alt, int pIdx, Type paramType) {
+        if (alt.forwardedEffectParams().contains(pIdx) && paramType instanceof Type.Function cb) {
+            return cb.withEffects(cb.effects().relaxedForForwardedCallback());
+        }
+        return paramType;
     }
 
     private int collectGenericArgConstraint(

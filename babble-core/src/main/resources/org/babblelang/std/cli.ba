@@ -35,12 +35,12 @@ export def ParsedArgs = class (
     def helpRequested = fn nothrow (): bool -> (this.helpFlag)
 
     def has = fn (name: string): bool -> (
-        if (this.flagValues.get(name) otherwise false) then (return true)
+        if this.flagValues.getOrDefault(name, false) then (return true)
         this.optValues.containsKey(name)
     )
 
     def getString = fn (name: string, fallback: string = ""): string -> (
-        this.optValues.get(name) otherwise fallback
+        this.optValues.getOrDefault(name, fallback)
     )
 
     def getInt = fn (name: string, fallback: int = 0): int -> (

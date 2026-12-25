@@ -112,6 +112,16 @@ final class HirCallLowerer {
 
         SelectorView sel = selectorView(call);
 
+        // 0d. Synthetic map.getOrBuild / map.getOrFill (both . and ?.)
+        if (sel != null && !hasSpread(args)) {
+            HirExpr mapLookup =
+                    HirMapCallLowerer.tryLowerMapLookup(
+                            builder, nodeId, sel, args, callSite(line, calleeText, args), meta);
+            if (mapLookup != null) {
+                return mapLookup;
+            }
+        }
+
         // 1. Safe call recv?.m(args)
         if (sel != null && sel.safeNull()) {
             return new HirExpr.SafeCall(

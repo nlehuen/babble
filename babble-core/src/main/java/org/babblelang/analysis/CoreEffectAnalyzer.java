@@ -911,11 +911,25 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             if (stmt instanceof TypedExpr.NoOp noOp && noOp.initCallableId() > 0) {
                 continue;
             }
-            if (stmt instanceof TypedExpr.LocalDecl def && def.init() instanceof TypedExpr.Lambda) {
+            if (stmt instanceof TypedExpr.LocalDecl def
+                    && (def.init() instanceof TypedExpr.Lambda
+                            || isPureLambdaOverload(def.init()))) {
                 continue;
             }
             evalDiscarded(stmt);
         }
+    }
+
+    private static boolean isPureLambdaOverload(TypedExpr expr) {
+        if (!(expr instanceof TypedExpr.OverloadLiteral ov) || ov.alternatives().isEmpty()) {
+            return false;
+        }
+        for (TypedExpr alt : ov.alternatives()) {
+            if (!(alt instanceof TypedExpr.Lambda)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     EvalResult eval(TypedExpr expr) {

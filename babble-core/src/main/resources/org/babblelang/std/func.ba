@@ -869,12 +869,7 @@ export def Memo of (Args..., R) = class (
 ) (
     private def cache: mut map of (tuple of (Args...), Box of R) = map of (tuple of (Args...), Box of R) ()
     def apply = fn mut (args: shared Args...): shared R -> (
-        def hit = this.cache.get(args)
-        if hit != null then (hit.value) else (
-            def v = this.f(...args)
-            this.cache.put(args, Box(v))
-            v
-        )
+        this.cache.getOrFill(args, fn () -> (Box(this.f(...args)))).value
     )
 )
 

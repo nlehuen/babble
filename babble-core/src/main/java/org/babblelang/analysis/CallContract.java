@@ -599,8 +599,7 @@ record CallContract(
         if (b.isEmpty()) {
             return a;
         }
-        Set<Object> out = Collections.newSetFromMap(new IdentityHashMap<>());
-        out.addAll(a);
+        Set<Object> out = new java.util.HashSet<>(a);
         out.addAll(b);
         return out;
     }

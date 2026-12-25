@@ -47,11 +47,7 @@ export def getOrPut of (K, V) = fn calling factory (
     key: shared K,
     factory: fn (): shared V
 ): shared V -> (
-    def existing = m.get(key)
-    if existing != null then (return existing)
-    def created = factory()
-    m.put(key, created)
-    created
+    m.getOrFill(key, factory)
 )
 
 export def copyMap of (K, V) = fn (m: map of (shared K, shared V)): mut unique map of (K, V) -> (

@@ -87,6 +87,8 @@ public final class PortabilityChecker {
                     "put",
                     "putAll",
                     "getOrDefault",
+                    "getOrBuild",
+                    "getOrFill",
                     "keySet",
                     "values",
                     "entrySet",
