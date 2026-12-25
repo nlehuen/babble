@@ -1,5 +1,6 @@
 package org.babblelang.lsp;
 
+import com.fasterxml.jackson.jr.ob.JSON;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -9,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -28,6 +30,7 @@ public final class WorkspaceDiscovery {
             Pattern.compile("<sourceDirectory>\\s*([^<]+?)\\s*</sourceDirectory>");
     private static final Pattern SEARCH_PATH_TAG =
             Pattern.compile("<searchPath>\\s*([^<]+?)\\s*</searchPath>");
+    private static final Pattern MODULE_TAG = Pattern.compile("<module>\\s*([^<]+?)\\s*</module>");
 
     public record WorkspaceLayout(Path root, List<Path> searchRoots, List<Path> classpathEntries) {}
 
@@ -55,21 +58,29 @@ public final class WorkspaceDiscovery {
             }
         }
 
-        // Standard Babble / Maven source roots
-        addIfDir(search, normRoot.resolve("src/main/babble"));
-        addIfDir(search, normRoot.resolve("src/test/babble"));
-        addIfDir(search, normRoot);
+        // Standard Babble / Maven source roots, multi-module pom.xml, and babble-test.json
+        // (BIP086-D7, BIP086-P12)
+        discoverDirectory(normRoot, search, cp, 0);
 
-        // Parse pom.xml statically (no mvn subprocess)
-        Path pom = normRoot.resolve("pom.xml");
-        if (Files.isRegularFile(pom)) {
-            parsePomStatic(normRoot, pom, search);
+        return new WorkspaceLayout(normRoot, List.copyOf(search), List.copyOf(cp));
+    }
+
+    private static void discoverDirectory(Path dir, Set<Path> search, Set<Path> cp, int depth) {
+        if (depth > 2 || !Files.isDirectory(dir)) {
+            return;
+        }
+        addIfDir(search, dir.resolve("src/main/babble"));
+        addIfDir(search, dir.resolve("src/test/babble"));
+        addIfDir(search, dir);
+
+        Path testCfg = dir.resolve("babble-test.json");
+        if (Files.isRegularFile(testCfg)) {
+            parseBabbleTestConfig(dir, testCfg, search);
         }
 
-        // Already-built target classes and copied dependency libs
-        addIfDir(cp, normRoot.resolve("target/classes"));
-        addIfDir(cp, normRoot.resolve("target/test-classes"));
-        Path targetLib = normRoot.resolve("target/lib");
+        addIfDir(cp, dir.resolve("target/classes"));
+        addIfDir(cp, dir.resolve("target/test-classes"));
+        Path targetLib = dir.resolve("target/lib");
         if (Files.isDirectory(targetLib)) {
             try (Stream<Path> s = Files.list(targetLib)) {
                 s.filter(p -> p.toString().endsWith(".jar")).sorted().forEach(cp::add);
@@ -78,7 +89,10 @@ public final class WorkspaceDiscovery {
             }
         }
 
-        return new WorkspaceLayout(normRoot, List.copyOf(search), List.copyOf(cp));
+        Path pom = dir.resolve("pom.xml");
+        if (Files.isRegularFile(pom)) {
+            parsePomStatic(dir, pom, search, cp, depth);
+        }
     }
 
     /** Creates an isolated {@link URLClassLoader} over discovered classpath entries. */
@@ -170,13 +184,49 @@ public final class WorkspaceDiscovery {
         }
     }
 
-    private static void parsePomStatic(Path root, Path pom, Set<Path> search) {
+    private static void parsePomStatic(
+            Path root, Path pom, Set<Path> search, Set<Path> cp, int depth) {
         try {
             String xml = Files.readString(pom, StandardCharsets.UTF_8);
             extractPaths(root, xml, SOURCE_DIR_TAG, search);
             extractPaths(root, xml, SEARCH_PATH_TAG, search);
+            if (depth < 2) {
+                Matcher mm = MODULE_TAG.matcher(xml);
+                while (mm.find()) {
+                    String modRel = mm.group(1).trim();
+                    if (!modRel.isEmpty() && !modRel.contains("${")) {
+                        Path modDir = root.resolve(modRel).toAbsolutePath().normalize();
+                        if (Files.isDirectory(modDir) && !modDir.equals(root)) {
+                            discoverDirectory(modDir, search, cp, depth + 1);
+                        }
+                    }
+                }
+            }
         } catch (IOException ignored) {
             // Best-effort static POM inspection
+        }
+    }
+
+    private static void parseBabbleTestConfig(Path root, Path cfgPath, Set<Path> search) {
+        try {
+            Map<String, Object> obj =
+                    JSON.std.mapFrom(Files.readString(cfgPath, StandardCharsets.UTF_8));
+            for (String key : List.of("roots", "searchPaths", "includePaths")) {
+                Object val = obj.get(key);
+                if (val instanceof List<?> items) {
+                    for (Object item : items) {
+                        if (item instanceof String s && !s.isBlank()) {
+                            Path p = Path.of(s.trim());
+                            if (!p.isAbsolute()) {
+                                p = root.resolve(p);
+                            }
+                            addIfDir(search, p.toAbsolutePath().normalize());
+                        }
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+            // Best-effort babble-test.json inspection
         }
     }
 

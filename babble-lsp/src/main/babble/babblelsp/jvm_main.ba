@@ -204,6 +204,10 @@ export def registerStdFile = fn (s: mut shared srv.LspServer, key: string, conte
     s.registerStdFile(key, content)
 )
 
+export def registerExplainDoc = fn (s: mut shared srv.LspServer, code: string, markdown: string): void -> (
+    s.registerExplainDoc(code, markdown)
+)
+
 export def handleLspMessage = fn io (s: mut shared srv.LspServer, rawJson: string): string? -> (
     s.handleLspMessage(rawJson)
 )

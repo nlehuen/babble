@@ -91,11 +91,17 @@ async function initRuntime() {
     instance.exports._start();
   }
 
-  // Mount std/*.ba bundle alongside the worker
+  // Mount std/*.ba and explain-bundle.json alongside the worker (BIP086-P12)
   const bundle = await fetchJsonOptional("std-bundle.json");
   if (bundle && typeof bundle === "object") {
     for (const [key, content] of Object.entries(bundle)) {
       callStr("lspRegisterStdFile", [key, String(content)]);
+    }
+  }
+  const explainBundle = await fetchJsonOptional("explain-bundle.json");
+  if (explainBundle && typeof explainBundle === "object") {
+    for (const [code, markdown] of Object.entries(explainBundle)) {
+      callStr("lspRegisterExplainDoc", [code, String(markdown)]);
     }
   }
   callStr("lspSetWorkspaceRoot", ["/workspace"]);

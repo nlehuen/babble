@@ -2,27 +2,30 @@
 // Self-hosted (./vendor/cm6.mjs, MIT) and strict-CSP compliant (zero CDN, zero eval, zero innerHTML).
 // In mocked-DOM Node tests, degrades gracefully to the underlying <textarea id="editor">.
 
+// Kept in sync with babble-syntax/src/main/babble/babble/syntax/token.ba (enforced by PlaygroundKeywordDriftTestCase).
 const BABBLE_KEYWORDS = new Set([
   "def", "var", "fn", "class", "record", "interface", "enum", "type", "overload", "init",
-  "axiom", "export", "private", "extends", "implements", "of",
+  "axiom", "export", "private", "static", "extends", "implements", "of", "where", "calling",
   "if", "then", "else", "match", "case", "while", "for", "in", "do",
   "try", "catch", "finally", "return", "break", "continue", "throw", "recurse",
   "parallel", "forever", "literally", "otherwise", "and", "or", "not", "is", "as",
 ]);
 
 const BABBLE_MODIFIERS = new Set([
-  "const", "mut", "unique", "borrowed", "shared",
-  "io", "volatile", "nothrow", "threadsafe", "foldable", "idempotent", "Send", "Sync",
+  "pure", "const", "mut", "unique", "borrowed", "shared",
+  "io", "volatile", "nothrow", "threadsafe", "idempotent",
+  "commutative", "associative", "monotone", "injective",
+  "Send", "Sync",
 ]);
 
 const BABBLE_TYPES = new Set([
   "void", "bool", "byte", "short", "char", "int", "long", "float16", "bfloat16",
   "float", "double", "string", "any", "never", "exception",
-  "list", "set", "map", "array", "slice", "range", "tuple", "tensor",
+  "list", "set", "sortedset", "map", "sortedmap", "entry", "array", "slice", "range", "tuple", "tensor",
 ]);
 
 const BABBLE_ATOMS = new Set(["true", "false", "null", "this", "super"]);
-const BABBLE_BUILTINS = new Set(["print", "println", "import", "freeze", "move", "assert", "typeof", "entry"]);
+const BABBLE_BUILTINS = new Set(["print", "println", "import", "freeze", "move", "assert", "same", "classof"]);
 
 function createBabbleStreamMode() {
   return {
@@ -285,9 +288,39 @@ class PlaygroundLspBridge {
     });
   }
 
-  async format(source) {
-    const reply = await this.sendControl("format", { source });
-    return reply && reply.ok && typeof reply.formatted === "string" ? reply.formatted : null;
+  async definition(line, character) {
+    if (!this.initialized) return null;
+    return this.sendRequest("textDocument/definition", {
+      textDocument: { uri: this.docUri },
+      position: { line, character },
+    });
+  }
+
+  async signatureHelp(line, character) {
+    if (!this.initialized) return null;
+    return this.sendRequest("textDocument/signatureHelp", {
+      textDocument: { uri: this.docUri },
+      position: { line, character },
+    });
+  }
+
+  async semanticTokens() {
+    if (!this.initialized) return null;
+    return this.sendRequest("textDocument/semanticTokens/full", {
+      textDocument: { uri: this.docUri },
+    });
+  }
+
+  async format() {
+    if (!this.initialized) return null;
+    const edits = await this.sendRequest("textDocument/formatting", {
+      textDocument: { uri: this.docUri },
+      options: { tabSize: 4, insertSpaces: true },
+    });
+    if (Array.isArray(edits) && edits.length > 0 && typeof edits[0]?.newText === "string") {
+      return edits[0].newText;
+    }
+    return null;
   }
 
   async setVirtualFile(filePath, content) {
@@ -390,15 +423,63 @@ export async function mountPlaygroundEditor({
         backgroundColor: "#1b202b",
         border: "1px solid #30384b",
       },
+      ".cm-babble-sem-function": { color: "#d2a8ff" },
+      ".cm-babble-sem-method": { color: "#d2a8ff" },
+      ".cm-babble-sem-class": { color: "#ffa657" },
+      ".cm-babble-sem-interface": { color: "#ffa657" },
+      ".cm-babble-sem-enum": { color: "#ffa657" },
+      ".cm-babble-sem-enumMember": { color: "#79c0ff" },
+      ".cm-babble-sem-type": { color: "#79c0ff" },
+      ".cm-babble-sem-parameter": { color: "#ffa657", fontStyle: "italic" },
+      ".cm-babble-sem-property": { color: "#79c0ff" },
+      ".cm-babble-sem-namespace": { color: "#ff7b72" },
     },
     { dark: true }
   );
+
+  const SEMANTIC_TYPE_CLASSES = [
+    "cm-babble-sem-namespace",
+    "cm-babble-sem-type",
+    "cm-babble-sem-class",
+    "cm-babble-sem-interface",
+    "cm-babble-sem-enum",
+    "cm-babble-sem-enumMember",
+    null,
+    "cm-babble-sem-function",
+    "cm-babble-sem-method",
+    "cm-babble-sem-parameter",
+    null,
+    "cm-babble-sem-property",
+  ];
+  const setSemanticDecos = cm.StateEffect.define();
+  const semanticTokensField = cm.StateField.define({
+    create() {
+      return cm.Decoration.none;
+    },
+    update(decos, tr) {
+      let next = tr.docChanged ? decos.map(tr.changes) : decos;
+      for (const eff of tr.effects) {
+        if (eff.is(setSemanticDecos)) {
+          next = eff.value;
+        }
+      }
+      return next;
+    },
+    provide: (f) => cm.EditorView.decorations.from(f),
+  });
 
   const lspHover = cm.hoverTooltip(async (view, pos) => {
     if (!bridge || !bridge.initialized) return null;
     const lspPos = offsetToLspPos(view.state.doc, pos);
     const res = await bridge.hover(lspPos.line, lspPos.character);
-    const text = res?.contents?.value;
+    let text = res?.contents?.value;
+    if (!text) {
+      const sig = await bridge.signatureHelp(lspPos.line, lspPos.character);
+      const active = sig?.signatures?.[sig?.activeSignature ?? 0];
+      if (active?.label) {
+        text = String(active.label);
+      }
+    }
     if (!text) return null;
     return {
       pos,
@@ -447,6 +528,7 @@ export async function mountPlaygroundEditor({
         cm.lintGutter(),
         cm.StreamLanguage.define(createBabbleStreamMode()),
         cm.syntaxHighlighting(babbleHighlight),
+        semanticTokensField,
         darkTheme,
         lspHover,
         cm.autocompletion({ override: [lspCompletion] }),
@@ -455,6 +537,24 @@ export async function mountPlaygroundEditor({
             key: "Mod-Enter",
             run: () => {
               if (onRun) onRun();
+              return true;
+            },
+          },
+          {
+            key: "F12",
+            run: (v) => {
+              if (!bridge || !bridge.initialized) return false;
+              const p = offsetToLspPos(v.state.doc, v.state.selection.main.head);
+              bridge.definition(p.line, p.character).then((locs) => {
+                const loc = Array.isArray(locs) ? locs[0] : locs;
+                if (loc && loc.uri === bridge.docUri && loc.range?.start) {
+                  const targetOff = lspPosToOffset(v.state.doc, loc.range.start);
+                  v.dispatch({
+                    selection: { anchor: targetOff },
+                    scrollIntoView: true,
+                  });
+                }
+              });
               return true;
             },
           },
@@ -538,6 +638,32 @@ export async function mountPlaygroundEditor({
     }
   };
 
+  const refreshSemanticTokens = async () => {
+    if (!bridge || !bridge.initialized) return;
+    const tokRes = await bridge.semanticTokens();
+    const data = tokRes?.data;
+    if (!Array.isArray(data) || data.length === 0) return;
+    const ranges = [];
+    let line = 0;
+    let col = 0;
+    for (let i = 0; i + 4 < data.length; i += 5) {
+      const dl = data[i];
+      const dc = data[i + 1];
+      const len = data[i + 2];
+      const tt = data[i + 3];
+      line += dl;
+      col = dl === 0 ? col + dc : dc;
+      const cls = SEMANTIC_TYPE_CLASSES[tt];
+      if (!cls || len <= 0) continue;
+      const from = lspPosToOffset(view.state.doc, { line, character: col });
+      const to = Math.min(view.state.doc.length, from + len);
+      if (to > from) {
+        ranges.push(cm.Decoration.mark({ class: cls }).range(from, to));
+      }
+    }
+    view.dispatch({ effects: setSemanticDecos.of(cm.Decoration.set(ranges, true)) });
+  };
+
   // Start WasmGC babble-lsp worker asynchronously so editor stays immediately interactive
   const workerUrl = await resolveLspWorkerUrl();
   if (workerUrl) {
@@ -553,6 +679,7 @@ export async function mountPlaygroundEditor({
           message: (d.code ? `[${d.code}] ` : "") + String(d.message ?? ""),
         }));
         view.dispatch(cm.setDiagnostics(view.state, cmDiags));
+        refreshSemanticTokens();
       });
       // Pre-register guest stubs (raytracer.ba, doom.ba) and current workspace snapshot
       const snapshot = getWorkspaceSnapshot ? getWorkspaceSnapshot() : null;
@@ -572,10 +699,11 @@ export async function mountPlaygroundEditor({
       const initialPath =
         snapshot && snapshot.activePath ? snapshot.activePath : "examples/weekend_cover.ba";
       await bridge.initialize(initialPath, view.state.doc.toString(), filesMap);
+      refreshSemanticTokens();
       if (formatBtn) {
         formatBtn.disabled = false;
         formatBtn.addEventListener("click", async () => {
-          const formatted = await bridge.format(view.state.doc.toString());
+          const formatted = await bridge.format();
           if (formatted !== null) {
             setDoc(formatted);
             editor.value = formatted;

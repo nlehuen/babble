@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import javax.script.ScriptException;
+import org.babblelang.diagnostics.ExplainLoader;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.ClassPathModuleSource;
@@ -55,6 +56,7 @@ public final class BabbleLspHost implements AutoCloseable {
             Callable setWorkspaceRoot,
             Callable addSearchRoot,
             Callable registerStdFile,
+            Callable registerExplainDoc,
             Callable handleLspMessage,
             Callable handleMcpMessage,
             Callable mergeOracleDiagnosticsJson,
@@ -167,6 +169,7 @@ public final class BabbleLspHost implements AutoCloseable {
             addSearchRoot(sr.toString());
         }
         mountEmbeddedStd();
+        mountExplainBundle();
     }
 
     public boolean isOracleEnabled() {
@@ -187,6 +190,10 @@ public final class BabbleLspHost implements AutoCloseable {
 
     public synchronized void registerStdFile(String key, String content) {
         call(mod.registerStdFile, serverHandle, key, content);
+    }
+
+    public synchronized void registerExplainDoc(String code, String markdown) {
+        call(mod.registerExplainDoc, serverHandle, code, markdown);
     }
 
     public synchronized String handleLspMessage(String rawJson) {
@@ -352,6 +359,27 @@ public final class BabbleLspHost implements AutoCloseable {
         }
     }
 
+    private void mountExplainBundle() {
+        ClassLoader cl = BabbleLspHost.class.getClassLoader();
+        try (InputStream bundleIn = cl.getResourceAsStream("babble-lsp/explain-bundle.json")) {
+            if (bundleIn != null) {
+                String json = new String(bundleIn.readAllBytes(), StandardCharsets.UTF_8);
+                Map<String, Object> entries = JSON.std.mapFrom(json);
+                for (Map.Entry<String, Object> e : entries.entrySet()) {
+                    if (e.getValue() != null) {
+                        registerExplainDoc(e.getKey(), e.getValue().toString());
+                    }
+                }
+                return;
+            }
+        } catch (IOException ignored) {
+            // Fall back to ExplainLoader directly below
+        }
+        for (Map.Entry<String, String> e : ExplainLoader.allExplanations().entrySet()) {
+            registerExplainDoc(e.getKey(), e.getValue());
+        }
+    }
+
     private Object call(Callable fn, Object... args) {
         return fn.call(mod.runtime, args, NO_NAMES, null);
     }
@@ -412,6 +440,7 @@ public final class BabbleLspHost implements AutoCloseable {
                 select(module, "setWorkspaceRoot"),
                 select(module, "addSearchRoot"),
                 select(module, "registerStdFile"),
+                select(module, "registerExplainDoc"),
                 select(module, "handleLspMessage"),
                 select(module, "handleMcpMessage"),
                 select(module, "mergeOracleDiagnosticsJson"),

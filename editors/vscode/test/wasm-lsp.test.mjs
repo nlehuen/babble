@@ -101,6 +101,39 @@ test("WasmGC babble-lsp-node.mjs runs full multi-file LSP 3.17 and MCP suite", a
     );
     assert.ok(mcpSyms.result.content[0].text.includes("Point"));
     assert.ok(mcpSyms.result.content[0].text.includes("add"));
+
+    // Offline explain-bundle.json parity on WasmGC (both LSP babble/explain and MCP babble_explain)
+    const expLsp = JSON.parse(
+      rt.handleLspMessage(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 12,
+          method: "babble/explain",
+          params: { code: "E0201" },
+        })
+      )
+    );
+    assert.equal(expLsp.result.code, "E0201");
+    assert.ok(
+      typeof expLsp.result.markdown === "string" && expLsp.result.markdown.includes("E0201"),
+      "Expected offline explain Markdown on WasmGC"
+    );
+
+    const expMcp = JSON.parse(
+      rt.handleMcpMessage(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 13,
+          method: "tools/call",
+          params: { name: "babble_explain", arguments: { code: "E0101" } },
+        })
+      )
+    );
+    assert.ok(
+      expMcp.result.content[0].text.includes("E0101") &&
+        !expMcp.result.content[0].text.includes("run on JVM"),
+      "Expected offline MCP babble_explain on WasmGC"
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

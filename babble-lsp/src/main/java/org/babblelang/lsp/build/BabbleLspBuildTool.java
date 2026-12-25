@@ -19,6 +19,7 @@ import org.babblelang.backend.jvm.JvmAotCompiler;
 import org.babblelang.backend.wasm.WasmAotCompiler;
 import org.babblelang.compiler.AotRequest;
 import org.babblelang.compiler.AotResult;
+import org.babblelang.diagnostics.ExplainLoader;
 
 /**
  * Build-time driver executed during {@code babble-lsp} {@code process-classes} ({@code BIP086-D4},
@@ -132,10 +133,15 @@ public final class BabbleLspBuildTool {
             throw e;
         }
 
-        // 3. Generate out-of-band std-bundle.json for Wasm VFS & JVM resource classpath
+        // 3. Generate out-of-band std-bundle.json and explain-bundle.json for Wasm VFS & JVM
+        // resource classpath (BIP086-P12)
         Path wasmStdBundle = wasmOutDir.resolve("std-bundle.json");
         Path clsStdBundle = classesDir.resolve("babble-lsp/std-bundle.json");
         writeStdBundle(stdDir, wasmStdBundle, clsStdBundle);
+
+        Path wasmExplainBundle = wasmOutDir.resolve("explain-bundle.json");
+        Path clsExplainBundle = classesDir.resolve("babble-lsp/explain-bundle.json");
+        writeExplainBundle(wasmExplainBundle, clsExplainBundle);
     }
 
     private static String hashDirs(Path... dirs) throws IOException {
@@ -193,6 +199,20 @@ public final class BabbleLspBuildTool {
                 "[babble-lsp] Generated std-bundle.json ("
                         + entries.size()
                         + " modules, "
+                        + json.length()
+                        + " chars)");
+    }
+
+    private static void writeExplainBundle(Path outJson, Path clsOutJson) throws IOException {
+        Map<String, String> entries = new TreeMap<>(ExplainLoader.allExplanations());
+        String json = JSON.std.asString(entries);
+        Files.writeString(outJson, json, StandardCharsets.UTF_8);
+        Files.createDirectories(clsOutJson.getParent());
+        Files.writeString(clsOutJson, json, StandardCharsets.UTF_8);
+        System.out.println(
+                "[babble-lsp] Generated explain-bundle.json ("
+                        + entries.size()
+                        + " codes, "
                         + json.length()
                         + " chars)");
     }

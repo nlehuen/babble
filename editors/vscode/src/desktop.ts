@@ -217,6 +217,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
       },
     }),
+    vscode.workspace.registerTextDocumentContentProvider("babble-explain", {
+      async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+        if (!client) return "";
+        const code = (uri.authority || uri.path.replace(/^\/+/, "")).trim().toUpperCase();
+        try {
+          const res = await client.sendRequest<{ markdown?: string | null }>("babble/explain", {
+            code,
+          });
+          return res?.markdown ?? `No documentation found for diagnostic code ${code}.`;
+        } catch {
+          return `No documentation found for diagnostic code ${code}.`;
+        }
+      },
+    }),
     vscode.commands.registerCommand("babble.restartServer", async () => {
       try {
         await startClient(context, outputChannel);
@@ -246,18 +260,72 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.window.showErrorMessage(`Reload classpath failed: ${String(err)}`);
       }
     }),
-    vscode.commands.registerCommand("babble.explainDiagnostic", async () => {
-      const code = await vscode.window.showInputBox({
-        prompt: "Enter a Babble diagnostic code (e.g. E0201, W0003)",
-        placeHolder: "E0201",
-      });
-      if (!code) return;
+    vscode.commands.registerCommand("babble.explainDiagnostic", async (argCode?: string) => {
+      const rawCode =
+        typeof argCode === "string" && argCode.trim().length > 0
+          ? argCode
+          : await vscode.window.showInputBox({
+              prompt: "Enter a Babble diagnostic code (e.g. E0201, W0003)",
+              placeHolder: "E0201",
+            });
+      if (!rawCode) return;
+      const code = rawCode.trim().toUpperCase();
+      if (client) {
+        try {
+          const res = await client.sendRequest<{ markdown?: string | null }>("babble/explain", {
+            code,
+          });
+          if (res?.markdown) {
+            const doc = await vscode.workspace.openTextDocument({
+              language: "markdown",
+              content: res.markdown,
+            });
+            await vscode.window.showTextDocument(doc, { preview: true });
+            return;
+          }
+        } catch {
+          // Fall through to output channel hint
+        }
+      }
       outputChannel.show(true);
-      outputChannel.appendLine(`--- Explain ${code.trim().toUpperCase()} ---`);
-      outputChannel.appendLine(
-        `Run 'babble --explain ${code.trim().toUpperCase()}' or hover over the diagnostic in the editor.`
-      );
-    })
+      outputChannel.appendLine(`--- Explain ${code} ---`);
+      outputChannel.appendLine(`No offline explanation found for ${code}.`);
+    }),
+    vscode.commands.registerCommand(
+      "babble.runTestSuite",
+      async (fileUri?: string, _suiteName?: string) => {
+        const cfg = vscode.workspace.getConfiguration("babble.lsp");
+        const javaPath = cfg.get<string>("javaPath", "java");
+        const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        const cliJar = findCliJar(cfg.get<string>("cliJarPath", ""), workspaceRoot);
+        if (!cliJar) {
+          vscode.window.showWarningMessage("babble-cli JAR not found; build the project first.");
+          return;
+        }
+        const filePath = fileUri ? vscode.Uri.parse(fileUri).fsPath : "";
+        const term = vscode.window.createTerminal("Babble Tests");
+        term.show(true);
+        term.sendText(`"${javaPath}" -jar "${cliJar}" -test "${filePath}"`);
+      }
+    ),
+    vscode.commands.registerCommand(
+      "babble.runTest",
+      async (fileUri?: string, testName?: string) => {
+        const cfg = vscode.workspace.getConfiguration("babble.lsp");
+        const javaPath = cfg.get<string>("javaPath", "java");
+        const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        const cliJar = findCliJar(cfg.get<string>("cliJarPath", ""), workspaceRoot);
+        if (!cliJar) {
+          vscode.window.showWarningMessage("babble-cli JAR not found; build the project first.");
+          return;
+        }
+        const filePath = fileUri ? vscode.Uri.parse(fileUri).fsPath : "";
+        const filterArg = testName ? ` --filter "${testName}"` : "";
+        const term = vscode.window.createTerminal("Babble Tests");
+        term.show(true);
+        term.sendText(`"${javaPath}" -jar "${cliJar}" -test${filterArg} "${filePath}"`);
+      }
+    )
   );
 
   try {

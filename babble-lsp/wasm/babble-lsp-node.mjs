@@ -49,6 +49,82 @@ function walkBabbleFiles(rootDir) {
   return out;
 }
 
+function discoverWorkspaceSearchRoots(rootDir, depth = 0, out = new Set()) {
+  if (!rootDir || depth > 2) return Array.from(out);
+  const absRoot = path.resolve(rootDir);
+  if (!fs.existsSync(absRoot) || !fs.statSync(absRoot).isDirectory()) {
+    return Array.from(out);
+  }
+  const addIfDir = (p) => {
+    try {
+      const resolved = path.resolve(p);
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+        out.add(resolved);
+      }
+    } catch {
+      // Ignore unreadable path
+    }
+  };
+  addIfDir(path.join(absRoot, "src", "main", "babble"));
+  addIfDir(path.join(absRoot, "src", "test", "babble"));
+  addIfDir(absRoot);
+
+  // Parse babble-test.json (BIP088)
+  const testCfgPath = path.join(absRoot, "babble-test.json");
+  if (fs.existsSync(testCfgPath)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(testCfgPath, "utf8"));
+      for (const key of ["roots", "searchPaths", "includePaths"]) {
+        if (Array.isArray(cfg?.[key])) {
+          for (const item of cfg[key]) {
+            if (typeof item === "string" && item.trim().length > 0) {
+              addIfDir(path.isAbsolute(item) ? item : path.join(absRoot, item));
+            }
+          }
+        }
+      }
+    } catch {
+      // Best-effort babble-test.json parsing
+    }
+  }
+
+  // Static pom.xml inspection (sourceDirectory, searchPath, multi-module <module>)
+  const pomPath = path.join(absRoot, "pom.xml");
+  if (fs.existsSync(pomPath)) {
+    try {
+      const xml = fs.readFileSync(pomPath, "utf8");
+      for (const re of [
+        /<sourceDirectory>\s*([^<]+?)\s*<\/sourceDirectory>/g,
+        /<searchPath>\s*([^<]+?)\s*<\/searchPath>/g,
+      ]) {
+        let m;
+        while ((m = re.exec(xml)) !== null) {
+          const raw = m[1].replace(/\$\{project\.basedir\}/g, absRoot).trim();
+          if (raw && !raw.includes("${")) {
+            addIfDir(path.isAbsolute(raw) ? raw : path.join(absRoot, raw));
+          }
+        }
+      }
+      if (depth < 2) {
+        const modRe = /<module>\s*([^<]+?)\s*<\/module>/g;
+        let mm;
+        while ((mm = modRe.exec(xml)) !== null) {
+          const modRel = mm[1].trim();
+          if (modRel && !modRel.includes("${")) {
+            const modDir = path.resolve(absRoot, modRel);
+            if (modDir !== absRoot && fs.existsSync(modDir) && fs.statSync(modDir).isDirectory()) {
+              discoverWorkspaceSearchRoots(modDir, depth + 1, out);
+            }
+          }
+        }
+      }
+    } catch {
+      // Best-effort static pom.xml inspection
+    }
+  }
+  return Array.from(out);
+}
+
 function resolveWasmDir(explicitDir) {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
@@ -78,6 +154,7 @@ export async function createWasmLspRuntime(options = {}) {
   const wasmPath = path.join(wasmDir, "babble-lsp.wasm");
   const mjsPath = path.join(wasmDir, "babble-lsp.mjs");
   const stdBundlePath = path.join(wasmDir, "std-bundle.json");
+  const explainBundlePath = path.join(wasmDir, "explain-bundle.json");
 
   const loader = await import(pathToFileURL(mjsPath).href);
   const wasmBytes = fs.readFileSync(wasmPath);
@@ -154,8 +231,20 @@ export async function createWasmLspRuntime(options = {}) {
     }
   }
 
+  // Mount embedded explain-bundle.json (BIP086-P12 offline WasmGC parity)
+  if (fs.existsSync(explainBundlePath)) {
+    const explainBundle = JSON.parse(fs.readFileSync(explainBundlePath, "utf8"));
+    for (const [code, markdown] of Object.entries(explainBundle)) {
+      callStr("lspRegisterExplainDoc", [code, String(markdown)]);
+    }
+  }
+
   if (options.rootDir) {
-    callStr("lspSetWorkspaceRoot", [path.resolve(options.rootDir)]);
+    const resolvedRoot = path.resolve(options.rootDir);
+    callStr("lspSetWorkspaceRoot", [resolvedRoot]);
+    for (const sr of discoverWorkspaceSearchRoots(resolvedRoot)) {
+      callStr("lspAddSearchRoot", [sr]);
+    }
   }
   for (const sr of options.searchPaths ?? []) {
     callStr("lspAddSearchRoot", [path.resolve(sr)]);
@@ -163,13 +252,20 @@ export async function createWasmLspRuntime(options = {}) {
 
   return {
     setWorkspaceRoot(root) {
-      callStr("lspSetWorkspaceRoot", [path.resolve(root)]);
+      const resolvedRoot = path.resolve(root);
+      callStr("lspSetWorkspaceRoot", [resolvedRoot]);
+      for (const sr of discoverWorkspaceSearchRoots(resolvedRoot)) {
+        callStr("lspAddSearchRoot", [sr]);
+      }
     },
     addSearchRoot(root) {
       callStr("lspAddSearchRoot", [path.resolve(root)]);
     },
     registerStdFile(key, content) {
       callStr("lspRegisterStdFile", [key, content]);
+    },
+    registerExplainDoc(code, markdown) {
+      callStr("lspRegisterExplainDoc", [code, markdown]);
     },
     setFile(uri, version, content) {
       currentArgs = [uri, content];

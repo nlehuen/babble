@@ -239,8 +239,10 @@ final class ConstantPool {
     }
 
     void emitOpSite(JvmCodeWriter mv, String left, String right) {
-        if (left.length() <= MAX_STRING_CONSTANT && right.length() <= MAX_STRING_CONSTANT) {
-            mv.ldc(condy("L" + OP_SITE + ";", OP_SITE_BSM, left, right));
+        String l = left != null ? left : "";
+        String r = right != null ? right : "";
+        if (l.length() <= MAX_STRING_CONSTANT && r.length() <= MAX_STRING_CONSTANT) {
+            mv.ldc(condy("L" + OP_SITE + ";", OP_SITE_BSM, l, r));
             return;
         }
         String field =
@@ -251,8 +253,8 @@ final class ConstantPool {
                         m -> {
                             m.new_(OP_SITE);
                             m.dup();
-                            pushString(m, left);
-                            pushString(m, right);
+                            pushString(m, l);
+                            pushString(m, r);
                             m.invokespecial(
                                     OP_SITE, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
                         });

@@ -34,6 +34,7 @@ function copyWasmArtifacts() {
     [path.join(targetWasm, "babble-lsp.wasm"), path.join(distWasmDir, "babble-lsp.wasm")],
     [path.join(targetWasm, "babble-lsp.mjs"), path.join(distWasmDir, "babble-lsp.mjs")],
     [path.join(targetWasm, "std-bundle.json"), path.join(distWasmDir, "std-bundle.json")],
+    [path.join(targetWasm, "explain-bundle.json"), path.join(distWasmDir, "explain-bundle.json")],
     [path.join(srcWasm, "babble-lsp-node.mjs"), path.join(distWasmDir, "babble-lsp-node.mjs")],
     [path.join(srcWasm, "babble-lsp-worker.mjs"), path.join(distWasmDir, "babble-lsp-worker.mjs")],
   ];

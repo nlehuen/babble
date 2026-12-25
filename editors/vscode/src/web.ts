@@ -88,6 +88,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
       },
     }),
+    vscode.workspace.registerTextDocumentContentProvider("babble-explain", {
+      async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+        if (!client) return "";
+        const code = (uri.authority || uri.path.replace(/^\/+/, "")).trim().toUpperCase();
+        try {
+          const res = await client.sendRequest<{ markdown?: string | null }>("babble/explain", {
+            code,
+          });
+          return res?.markdown ?? `No documentation found for diagnostic code ${code}.`;
+        } catch {
+          return `No documentation found for diagnostic code ${code}.`;
+        }
+      },
+    }),
     watcher,
     watcher.onDidChange(pushUri),
     watcher.onDidCreate(pushUri),
@@ -97,6 +111,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         path: uri.path,
         content: null,
       });
+    }),
+    vscode.commands.registerCommand("babble.explainDiagnostic", async (argCode?: string) => {
+      const rawCode =
+        typeof argCode === "string" && argCode.trim().length > 0
+          ? argCode
+          : await vscode.window.showInputBox({
+              prompt: "Enter a Babble diagnostic code (e.g. E0201, W0003)",
+              placeHolder: "E0201",
+            });
+      if (!rawCode || !client) return;
+      const code = rawCode.trim().toUpperCase();
+      try {
+        const res = await client.sendRequest<{ markdown?: string | null }>("babble/explain", {
+          code,
+        });
+        if (res?.markdown) {
+          const doc = await vscode.workspace.openTextDocument({
+            language: "markdown",
+            content: res.markdown,
+          });
+          await vscode.window.showTextDocument(doc, { preview: true });
+        }
+      } catch {
+        // Ignore
+      }
     }),
     vscode.commands.registerCommand("babble.restartServer", async () => {
       await deactivate();
