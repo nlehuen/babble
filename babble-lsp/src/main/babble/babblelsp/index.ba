@@ -104,6 +104,8 @@ export def ScopeEntry = record (
     parentId: int,
     ownerSymId: int,
     span: Span,
+    # Type symbol whose members are in scope unqualified, or -1.
+    membersOf: int,
     locals: map of (string, int)
 )
 
@@ -165,8 +167,6 @@ def IndexBuilder = class (
     def symbols: mut list of Symbol = list()
     def scopes: mut list of ScopeEntry = list()
     def scopeLocals: mut list of (mut map of (string, int)) = list()
-    # Type symbol whose members are in scope unqualified, or -1, by scope id.
-    def scopeMembersOf: mut list of int = list()
     def refs: mut list of RefSite = list()
     def labels: mut list of LabelSite = list()
     def inertNames: mut set of int = set()
@@ -179,10 +179,9 @@ def IndexBuilder = class (
 
     private def pushScope = fn mut (parentId: int, ownerSymId: int, span: Span, membersOf: int = -1): int -> (
         def id = this.scopes.size()
-        this.scopeMembersOf.add(membersOf)
         def locals = map of (string, int) ()
         this.scopeLocals.add(locals)
-        this.scopes.add(ScopeEntry(id, parentId, ownerSymId, span, map()))
+        this.scopes.add(ScopeEntry(id, parentId, ownerSymId, span, membersOf, map()))
         id
     )
 
@@ -191,7 +190,7 @@ def IndexBuilder = class (
         while cur >= 0 and cur < this.scopes.size() do (
             def hit = this.scopeLocals.get(cur).get(name)
             if hit != null then (return hit)
-            def member = this.memberIdOf(this.scopeMembersOf.get(cur), name)
+            def member = this.memberIdOf(this.scopes.get(cur).membersOf, name)
             if member >= 0 then (return member)
             cur = this.scopes.get(cur).parentId
         )
@@ -1180,7 +1179,7 @@ def IndexBuilder = class (
             for le in this.scopeLocals.get(i).entrySet() do (
                 locCopy.put(le.getKey(), le.getValue())
             )
-            frozenScopes.add(ScopeEntry(sc.id, sc.parentId, sc.ownerSymId, sc.span, freeze(locCopy)))
+            frozenScopes.add(ScopeEntry(sc.id, sc.parentId, sc.ownerSymId, sc.span, sc.membersOf, freeze(locCopy)))
             i += 1
         )
         def frozenMembers = map of (int, list of int) ()

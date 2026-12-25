@@ -176,7 +176,8 @@ export def Workspace = class (
             ) else (
                 for u in this.reanalyzeReverseDependents(uri) do (affected.add(u))
             )
-        ) else (
+        ) else if this.vfs.isOpen(uri) then (
+            # Dependents were checked against the file on disk, which an editor buffer may differ from.
             for u in this.reanalyzeReverseDependents(uri) do (affected.add(u))
         )
         def out = freeze(affected)
@@ -339,6 +340,51 @@ export def Workspace = class (
         true
     )
 
+    # Modules that import `uri`, directly or not, and `uri` itself. Reads import strings without analysing modules.
+    def importersOf = fn mut io (uri: string): list of string -> (
+        def importers = map of (string, mut list of string) ()
+        def known = set of string ()
+        for u in this.vfs.listWorkspaceFiles() do (known.add(u))
+        for u in this.docs.keySet() do (known.add(u))
+        for u in known do (
+            for dep in this.importsOf(u) do (
+                importers.getOrFill(dep, fn () -> (list of string ())).add(u)
+            )
+        )
+        def out = list of string (uri)
+        def seen = set of string (uri)
+        var head = 0
+        while head < out.size() do (
+            def direct = importers.get(out.get(head))
+            head += 1
+            if direct != null then (
+                for u in direct do (
+                    if not seen.contains(u) then (seen.add(u); out.add(u))
+                )
+            )
+        )
+        freeze(out)
+    )
+
+    private def importsOf = fn mut io (uri: string): list of string -> (
+        def src = this.vfs.readUri(uri)
+        if src == null then (return list())
+        def doc = this.docs.get(uri)
+        if doc != null and doc.text == src then (return doc.deps)
+        def out = list of string ()
+        def marker = "import(\""
+        var at = src.indexOf(marker)
+        while at >= 0 do (
+            def from = at + marker.length()
+            def close = src.indexOf("\"", from)
+            if close < 0 then (break)
+            def dep = this.vfs.resolveImport(uri, src.substring(from, close))
+            if dep != null then (out.add(dep))
+            at = src.indexOf(marker, close)
+        )
+        freeze(out)
+    )
+
     def ensureAllIndexed = fn mut io (): void -> (
         for u in this.vfs.listWorkspaceFiles() do (
             this.getDoc(u)
@@ -402,7 +448,7 @@ export def Workspace = class (
         null
     )
 
-    private def findMemberInType = fn mut io (
+    def findMemberInType = fn mut io (
         uri: string,
         typeName: string,
         memberName: string,

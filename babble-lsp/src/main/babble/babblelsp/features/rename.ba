@@ -1,0 +1,287 @@
+# Rename that edits every occurrence of a declaration, or refuses and says why (BIP086-I14).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def pr = import("babble/syntax/parser_resilient.ba")
+def types = import("babble/types/api.ba")
+def tm = import("babble/types/model.ba")
+def j = import("../json.ba")
+def pos = import("../positions.ba")
+def idxMod = import("../index.ba")
+def vfsMod = import("../vfs.ba")
+def wsMod = import("../workspace.ba")
+def occ = import("occurrences.ba")
+
+# A workspace edit (JSON null when there is nothing to rename), or the reason why renaming is refused.
+export def RenameResult = record (
+    edit: j.JsonVal,
+    error: string? = null
+)
+
+# A declaration to rename, with the module that holds it.
+def Decl = record (doc: wsMod.DocState, sym: idxMod.Symbol)
+
+# The declarations to rename together, or the reason why they cannot be.
+def Family = record (decls: list of Decl, error: string? = null)
+
+def refuse = fn (why: string): RenameResult -> (RenameResult(j.JNULL, why))
+
+def isStd = fn (uri: string): bool -> (uri.startsWith(vfsMod.STD_SCHEME))
+
+def isIdentifier = fn volatile (name: string): bool -> (
+    def toks = pr.parseResilient(name).tokens
+    if toks.isEmpty() or name == "_" then (return false)
+    def first = toks.get(0)
+    first.kind == tok.TokenKind.TK_ID and first.start == 0 and first.end == name.length()
+)
+
+def place = fn (doc: wsMod.DocState, span: tok.Span): string -> (
+    def p = pos.offsetToLspPos(doc.lineIndex, span.start, false)
+    def path = vfsMod.uriToPath(doc.uri)
+    path.substring(path.lastIndexOf("/") + 1, path.length()) + ":" + string(p.line + 1)
+)
+
+def isWithin = fn (doc: wsMod.DocState, scopeId: int, outer: int): bool -> (
+    var cur = scopeId
+    while cur >= 0 do (
+        if cur == outer then (return true)
+        cur = doc.index.scopes.get(cur).parentId
+    )
+    false
+)
+
+def memberNamed = fn (doc: wsMod.DocState, ownerId: int, name: string): idxMod.Symbol? -> (
+    def mems = doc.index.membersByOwner.get(ownerId)
+    if mems != null then (
+        for id in mems do (
+            def sym = doc.index.symbolById(id)
+            if sym != null and sym.name == name then (return sym)
+        )
+    )
+    null
+)
+
+def scopeDeclares = fn (doc: wsMod.DocState, scopeId: int, name: string): bool -> (
+    def sc = doc.index.scopes.get(scopeId)
+    sc.locals.containsKey(name) or memberNamed(doc, sc.membersOf, name) != null
+)
+
+# Explains why `decl` cannot take the name `newName` in its own module, or returns null when it can.
+def scopeConflict = fn (decl: Decl, newName: string): string? -> (
+    def doc = decl.doc
+    def home = decl.sym.scopeId
+    if scopeDeclares(doc, home, newName) then (
+        return "'" + newName + "' is already defined in the same scope (" + place(doc, decl.sym.nameSpan) + ")"
+    )
+    for r in doc.index.refs do (
+        if r.isMember then (continue)
+        def isOld = r.targetSymId == decl.sym.id
+        if not isOld and r.name != newName then (continue)
+        if not isWithin(doc, r.scopeId, home) then (continue)
+        # Between the reference and the declaration, a scope that declares `newName` takes the reference over.
+        var cur = r.scopeId
+        var isShadowed = false
+        while cur != home do (
+            if scopeDeclares(doc, cur, newName) then (isShadowed = true; break)
+            cur = doc.index.scopes.get(cur).parentId
+        )
+        if isOld and isShadowed then (
+            return "the reference at " + place(doc, r.span) + " would refer to another '" + newName + "'"
+        )
+        if not isOld and not isShadowed then (
+            return "'" + newName + "' at " + place(doc, r.span) + " would refer to the renamed declaration"
+        )
+    )
+    null
+)
+
+# The member that `decl` declares: a record parameter is also a field.
+def memberOf = fn (decl: Decl): idxMod.Symbol? -> (
+    if decl.sym.ownerId >= 0 then (return decl.sym)
+    for sym in decl.doc.index.symbols do (
+        if sym.ownerId >= 0 and sym.nameSpan.start == decl.sym.nameSpan.start then (return sym)
+    )
+    null
+)
+
+# Collects the supertypes of `key`, itself included.
+def addAncestors = fn (key: string, supers: map of (string, set of string), out: mut set of string): void -> (
+    if out.contains(key) then (return)
+    out.add(key)
+    def direct = supers.get(key)
+    if direct != null then (
+        for s in direct do (addAncestors(s, supers, out))
+    )
+    null
+)
+
+# Finds the members that override or implement one another with `member`; they keep one name.
+def familyOf = fn io (ws: mut wsMod.Workspace, start: Decl, member: idxMod.Symbol, newName: string): Family -> (
+    def name = member.name
+    def owner = start.doc.index.symbolById(member.ownerId)
+    if owner == null then (return Family(list(), "its type is unknown"))
+    if member.isStatic or member.kind == idxMod.SymKind.ENUM_MEMBER then (return Family(list(start)))
+    def family = set of string (start.doc.uri + "#" + owner.name)
+    def supers = map of (string, set of string) ()
+    def declared = map of (string, set of string) ()
+    # Supertypes that are not Babble declarations, by type.
+    def foreign = map of (string, tm.TType) ()
+    def seenUris = set of string ()
+    var grew = true
+    while grew do (
+        grew = false
+        def uris = set of string ()
+        for key in family do (
+            for u in ws.importersOf(occ.keyUri(key)) do (uris.add(u))
+        )
+        for u in uris do (
+            if seenUris.contains(u) then (continue)
+            seenUris.add(u)
+            def src = ws.vfs.readUri(u)
+            if src == null or src.indexOf(name) < 0 then (continue)
+            def doc = ws.getDoc(u)
+            if doc == null then (continue)
+            for info in doc.typeRes.nominals.values() do (
+                def key = occ.nominalKey(info.id)
+                def up = set of string ()
+                for s in info.supers do (
+                    if s is tm.TNominal then (up.add(occ.nominalKey(s.id))) else (foreign.put(key, s))
+                )
+                supers.put(key, freeze(up))
+                def names = set of string ()
+                for m in info.members.keySet() do (names.add(m))
+                declared.put(key, freeze(names))
+            )
+        )
+        for key in supers.keySet() do (
+            def line = set of string ()
+            addAncestors(key, supers, line)
+            var isRelated = false
+            for k in line do (
+                if family.contains(k) then (isRelated = true)
+            )
+            if not isRelated then (continue)
+            for k in line do (
+                def names = declared.get(k)
+                if names != null and names.contains(newName) then (
+                    return Family(list(), "'" + occ.keyName(k) + "' already has a member '" + newName + "'")
+                )
+                def ext = foreign.get(k)
+                if ext != null then (
+                    var isDeclared = tm.isUnknown(ext)
+                    for bm in types.builtinMembers(ext) do (
+                        if bm.name == name or bm.name == newName then (isDeclared = true)
+                    )
+                    if isDeclared then (
+                        return Family(list(), "'" + occ.keyName(k) + "' may inherit it from a type outside of this workspace")
+                    )
+                )
+                if names != null and names.contains(name) and not family.contains(k) then (
+                    family.add(k)
+                    grew = true
+                )
+            )
+        )
+    )
+    def decls = list of Decl ()
+    for key in family do (
+        def uri = occ.keyUri(key)
+        if isStd(uri) then (return Family(list(), "'" + occ.keyName(key) + "' in the standard library declares it"))
+        def doc = ws.getDoc(uri)
+        def owners = if doc != null then (occ.typeSymbolsNamed(doc, occ.keyName(key))) else (list of idxMod.Symbol ())
+        if doc == null or owners.size() != 1 then (return Family(list(), "several types are called '" + occ.keyName(key) + "'"))
+        def sym = memberNamed(doc, owners.get(0).id, name)
+        if sym == null then (return Family(list(), "'" + occ.keyName(key) + "' declares it implicitly"))
+        decls.add(Decl(doc, sym))
+    )
+    Family(freeze(decls))
+)
+
+def editJson = fn (doc: wsMod.DocState, span: tok.Span, newName: string, utf8: bool): shared j.JsonVal -> (
+    def edit = map of (string, j.JsonVal) ()
+    edit.put("range", pos.rangeToJson(pos.spanToRange(doc.lineIndex, span, utf8)))
+    edit.put("newText", j.JsonStr(newName))
+    j.JsonObj(freeze(edit))
+)
+
+export def computeRename = fn io (
+    ws: mut wsMod.Workspace,
+    uri: string,
+    line: int,
+    character: int,
+    newName: string
+): RenameResult -> (
+    if not isIdentifier(newName) then (return refuse("'" + newName + "' is not a valid name"))
+    def doc = ws.getDoc(uri)
+    if doc == null then (return RenameResult(j.JNULL))
+    def at = occ.nameAt(ws, doc, pos.lspPosToOffset(doc.lineIndex, line, character, ws.utf8Positions))
+    if at == null then (return RenameResult(j.JNULL))
+    def target = at.resolution.hit
+    if target == null then (return RenameResult(j.JNULL))
+    def name = target.symbol.name
+    def prefix = "Cannot rename '" + name + "': "
+    if isStd(target.uri) then (return refuse(prefix + "the standard library declares it"))
+    if not at.resolution.certain then (return refuse(prefix + "its type is not known at " + place(doc, at.span)))
+    def tdoc = ws.getDoc(target.uri)
+    if tdoc == null then (return RenameResult(j.JNULL))
+    def changes = map of (string, j.JsonVal) ()
+    if newName != name then (
+        def start = Decl(tdoc, target.symbol)
+        def member = memberOf(start)
+        def family = if member != null then (familyOf(ws, start, member, newName)) else (Family(list(start)))
+        if family.error != null then (return refuse(prefix + family.error))
+        def keys = set of string ()
+        def uris = set of string ()
+        for d in family.decls do (
+            def conflict = scopeConflict(d, newName)
+            if conflict != null then (return refuse(prefix + conflict))
+            keys.add(occ.declKey(d.doc.uri, d.sym))
+            for u in occ.candidateUris(ws, d.doc.uri, d.sym) do (uris.add(u))
+        )
+        def targets = freeze(keys)
+        # A header parameter is referenced as a parameter in the class body, and as a field elsewhere.
+        def startConflict = scopeConflict(start, newName)
+        if startConflict != null then (return refuse(prefix + startConflict))
+        def isLocal = occ.isModuleLocal(target.symbol) and target.symbol.scopeId != 0
+        def home = tdoc.index.scopes.get(target.symbol.scopeId).span
+        for u in uris do (
+            def d = ws.getDoc(u)
+            if d == null then (continue)
+            def scan = occ.scanDoc(ws, d, name, targets)
+            for q in scan.doubts do (
+                if not isLocal or (q.span.start >= home.start and q.span.end <= home.end) then (
+                    return refuse(prefix + "cannot tell whether '" + name + "' at " + place(d, q.span) + " refers to it")
+                )
+            )
+            def edits = list of j.JsonVal ()
+            for o in scan.occurrences do (
+                if d.text.substring(o.span.start, o.span.end) != name then (
+                    return refuse(prefix + "unexpected text at " + place(d, o.span))
+                )
+                edits.add(editJson(d, o.span, newName, ws.utf8Positions))
+            )
+            if not edits.isEmpty() then (changes.put(u, j.JsonArr(freeze(edits))))
+        )
+    )
+    def res = map of (string, j.JsonVal) ()
+    res.put("changes", j.JsonObjFromMap(changes))
+    RenameResult(j.JsonObj(freeze(res)))
+)
+
+export def computePrepareRename = fn io (
+    ws: mut wsMod.Workspace,
+    uri: string,
+    line: int,
+    character: int
+): shared j.JsonVal -> (
+    def doc = ws.getDoc(uri)
+    if doc == null then (return j.JNULL)
+    def at = occ.nameAt(ws, doc, pos.lspPosToOffset(doc.lineIndex, line, character, ws.utf8Positions))
+    if at == null then (return j.JNULL)
+    def target = at.resolution.hit
+    if target == null or isStd(target.uri) then (return j.JNULL)
+    def res = map of (string, j.JsonVal) ()
+    res.put("range", pos.rangeToJson(pos.spanToRange(doc.lineIndex, at.span, ws.utf8Positions)))
+    res.put("placeholder", j.JsonStr(target.symbol.name))
+    j.JsonObj(freeze(res))
+)
