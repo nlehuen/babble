@@ -7,6 +7,7 @@ import java.util.Map;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirPattern;
 import org.junit.jupiter.api.Test;
@@ -49,8 +50,8 @@ class HirEnumOptTestCase {
         HirExpr.EnumConstRef refB = new HirExpr.EnumConstRef(null, 2, "T_B", "B", "Y", 0, OBJ_META);
 
         // checkedType guard on EnumOp and Binary
-        HirExpr.EnumOp checkedOp =
-                new HirExpr.EnumOp(
+        HirExpr.Intrinsic checkedOp =
+                HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.ORDINAL,
                         refA,
                         null,
@@ -60,7 +61,7 @@ class HirEnumOptTestCase {
                         "I",
                         true,
                         CHECKED_META);
-        assertNull(HirEnumOpt.tryFoldEnumOp(checkedOp, mod));
+        assertNull(HirEnumOpt.tryFoldEnumOp(checkedOp, (HirIntrinsic.EnumOp) checkedOp.op(), mod));
 
         HirExpr.Binary checkedBin =
                 new HirExpr.Binary(HirExpr.BinaryOp.EQ, refA, refA, "a", "a", CHECKED_META);
@@ -73,8 +74,8 @@ class HirEnumOptTestCase {
         HirExpr.Binary crossEq =
                 new HirExpr.Binary(HirExpr.BinaryOp.EQ, refA, refB, "a", "b", BOOL_META);
         assertNull(HirEnumOpt.tryFoldEnumBinary(crossEq, mod));
-        HirExpr.EnumOp crossCmp =
-                new HirExpr.EnumOp(
+        HirExpr.Intrinsic crossCmp =
+                HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.COMPARE_TO,
                         refA,
                         refB,
@@ -84,11 +85,11 @@ class HirEnumOptTestCase {
                         "I",
                         true,
                         ExprMeta.of(1, PrimitiveKind.INT));
-        assertNull(HirEnumOpt.tryFoldEnumOp(crossCmp, mod));
+        assertNull(HirEnumOpt.tryFoldEnumOp(crossCmp, (HirIntrinsic.EnumOp) crossCmp.op(), mod));
 
         // Missing enum class in module (e.g. cross-module enum)
-        HirExpr.EnumOp valOp =
-                new HirExpr.EnumOp(
+        HirExpr.Intrinsic valOp =
+                HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.VALUE,
                         refA,
                         null,
@@ -98,9 +99,9 @@ class HirEnumOptTestCase {
                         "I",
                         true,
                         ExprMeta.of(1, PrimitiveKind.INT));
-        assertNull(HirEnumOpt.tryFoldEnumOp(valOp, mod));
-        HirExpr.EnumOp valOfOp =
-                new HirExpr.EnumOp(
+        assertNull(HirEnumOpt.tryFoldEnumOp(valOp, (HirIntrinsic.EnumOp) valOp.op(), mod));
+        HirExpr.Intrinsic valOfOp =
+                HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.VALUE_OF,
                         new HirExpr.Const("cls", OBJ_META),
                         new HirExpr.Const(123, ExprMeta.of(1, PrimitiveKind.INT)),
@@ -110,11 +111,11 @@ class HirEnumOptTestCase {
                         "Ljava/lang/Object;",
                         true,
                         OBJ_META);
-        assertNull(HirEnumOpt.tryFoldEnumOp(valOfOp, mod));
+        assertNull(HirEnumOpt.tryFoldEnumOp(valOfOp, (HirIntrinsic.EnumOp) valOfOp.op(), mod));
 
         // Cross-enum VALUE binary ops and checked VALUE ops
-        HirExpr.EnumOp valOpB =
-                new HirExpr.EnumOp(
+        HirExpr.Intrinsic valOpB =
+                HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.VALUE,
                         refB,
                         null,

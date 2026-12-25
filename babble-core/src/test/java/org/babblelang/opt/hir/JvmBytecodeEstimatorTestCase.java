@@ -315,8 +315,8 @@ class JvmBytecodeEstimatorTestCase {
                         env));
 
         HirExpr.ThisRef this0 = new HirExpr.ThisRef(null, 0, NONNULL_OBJ);
-        HirExpr.ThisFieldGet thisGet =
-                new HirExpr.ThisFieldGet(
+        HirExpr.FieldGet thisGet =
+                HirExpr.FieldGet.thisField(
                         this0, "this", 0, null, 0, "x", PrimitiveKind.INT, true, true, INT_META);
         assertEquals(
                 1,
@@ -327,8 +327,8 @@ class JvmBytecodeEstimatorTestCase {
 
         HirVar pv = localVar(7, "p", PrimitiveKind.NONE, false);
         HirExpr.VarRead pvr = new HirExpr.VarRead(pv, NONNULL_OBJ);
-        HirExpr.ThisFieldGet varGet =
-                new HirExpr.ThisFieldGet(
+        HirExpr.FieldGet varGet =
+                HirExpr.FieldGet.thisField(
                         pvr, "p", 0, null, 0, "x", PrimitiveKind.INT, true, true, INT_META);
         assertEquals(
                 1,
@@ -411,21 +411,21 @@ class JvmBytecodeEstimatorTestCase {
         assertEquals(
                 4,
                 JvmBytecodeEstimator.estimateExpr(
-                        new HirExpr.DirectStaticMethodCall(
+                        HirExpr.Call.directStaticMethod(
                                 pureRecv, "mk", -1, -1, cfExt, List.of(arg1), null, INT_META),
                         false,
                         env));
         assertEquals(
                 11,
                 JvmBytecodeEstimator.estimateExpr(
-                        new HirExpr.DirectStaticMethodCall(
+                        HirExpr.Call.directStaticMethod(
                                 impureRecv, "mk", -1, -1, cfExt, List.of(arg1), null, INT_META),
                         false,
                         env));
         assertEquals(
                 23,
                 JvmBytecodeEstimator.estimateExpr(
-                        new HirExpr.DirectStaticMethodCall(
+                        HirExpr.Call.directStaticMethod(
                                 impureRecv, "mk", -1, -1, nonCfExt, List.of(arg1), null, INT_META),
                         false,
                         env));
@@ -444,7 +444,7 @@ class JvmBytecodeEstimatorTestCase {
         assertEquals(
                 6,
                 JvmBytecodeEstimator.estimateExpr(
-                        new HirExpr.IntParseFallback("999", OBJ_META), false, env));
+                        HirExpr.Intrinsic.intParseFallback("999", OBJ_META), false, env));
         assertEquals(
                 14,
                 JvmBytecodeEstimator.estimateExpr(
@@ -453,8 +453,8 @@ class JvmBytecodeEstimatorTestCase {
                         env));
 
         java.lang.reflect.Field maxValField = Integer.class.getField("MAX_VALUE");
-        HirExpr.JavaFieldAssign staticAssign =
-                new HirExpr.JavaFieldAssign(
+        HirExpr.FieldSet staticAssign =
+                HirExpr.FieldSet.javaField(
                         null,
                         "Integer",
                         true,
@@ -496,7 +496,7 @@ class JvmBytecodeEstimatorTestCase {
         assertEquals(
                 1,
                 JvmBytecodeEstimator.estimateExpr(
-                        new HirExpr.ProvenConvert(
+                        HirExpr.Coerce.provenConvert(
                                 new HirExpr.Const((byte) 1, BYTE_META),
                                 PrimitiveKind.INT,
                                 INT_META),
@@ -505,7 +505,7 @@ class JvmBytecodeEstimatorTestCase {
         assertEquals(
                 2,
                 JvmBytecodeEstimator.estimateExpr(
-                        new HirExpr.ProvenConvert(
+                        HirExpr.Coerce.provenConvert(
                                 new HirExpr.Const(1, INT_META), PrimitiveKind.LONG, LONG_META),
                         false,
                         env));
@@ -545,8 +545,8 @@ class JvmBytecodeEstimatorTestCase {
                                         new HirExpr.Const(10, INT_META),
                                         new HirExpr.Const(20, INT_META),
                                         INT_META)));
-        HirExpr.InterfaceCall ifaceCall =
-                new HirExpr.InterfaceCall(
+        HirExpr.Call ifaceCall =
+                HirExpr.Call.interfaceCall(
                         new HirExpr.Const("r", OBJ_META), // nullable receiver -> +5 B
                         "r",
                         1,
@@ -614,8 +614,8 @@ class JvmBytecodeEstimatorTestCase {
                                                 "1",
                                                 INT_META),
                                         INT_META)));
-        HirExpr.DirectBabbleCall call =
-                new HirExpr.DirectBabbleCall(
+        HirExpr.Call call =
+                HirExpr.Call.directBabble(
                         new HirExpr.FunctionRef(1, NONNULL_OBJ),
                         1,
                         null,

@@ -11,6 +11,8 @@ import org.babblelang.backend.wasm.WasmObjectSystem;
 import org.babblelang.backend.wasm.WasmProgramLinker;
 import org.babblelang.backend.wasm.WasmValType;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot;
 
 /**
@@ -21,27 +23,33 @@ import org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot;
 public final class WasmLinearOwnerEmitter {
     private WasmLinearOwnerEmitter() {}
 
-    /** Intercepts {@link HirExpr.ThisFieldAssign} targeting a linear field on an active owner. */
+    /** Intercepts {@link HirExpr.FieldSet} targeting a linear field on an active owner. */
     public static boolean tryEmitLinearFieldAssign(
-            WasmFuncEmitter fe, WasmObjectSystem.ClassInfo ci, HirExpr.ThisFieldAssign a) {
+            WasmFuncEmitter fe,
+            WasmObjectSystem.ClassInfo ci,
+            HirExpr.FieldSet a,
+            HirFieldTarget.ThisField tf) {
         var spec =
                 org.babblelang.backend.wasm.WasmLinearSpecializer.resolveLinearOwnerExpr(
                         fe.ctx(), a.receiver());
         if (spec == null || spec.ci() != ci) {
             return false;
         }
-        var lf = spec.linearField(a.memberIndex());
+        var lf = spec.linearField(tf.memberIndex());
         if (lf == null) {
             return false;
         }
-        if (a.value() instanceof HirExpr.ArrayCreate ac) {
-            emitLinearFieldAlloc(fe, a.receiver(), spec, lf, ac, false);
-            return true;
-        }
-        if (a.value() instanceof HirExpr.ArrayOp ao
-                && ao.kind() == org.babblelang.analysis.model.LoweringTargets.ArrayOpKind.COPY_OF) {
-            emitLinearFieldRealloc(fe, a.receiver(), spec, lf, ao);
-            return true;
+        if (a.value() instanceof HirExpr.Intrinsic in) {
+            if (in.op() instanceof HirIntrinsic.ArrayCreate) {
+                emitLinearFieldAlloc(fe, a.receiver(), spec, lf, in, false);
+                return true;
+            }
+            if (in.op() instanceof HirIntrinsic.ArrayOp ao
+                    && ao.kind()
+                            == org.babblelang.analysis.model.LoweringTargets.ArrayOpKind.COPY_OF) {
+                emitLinearFieldRealloc(fe, a.receiver(), spec, lf, in);
+                return true;
+            }
         }
         return false;
     }
@@ -56,7 +64,7 @@ public final class WasmLinearOwnerEmitter {
             HirExpr recvExpr,
             OwnerClassSpec ownerSpec,
             LinearFieldSpec lf,
-            HirExpr.ArrayCreate ac,
+            HirExpr.Intrinsic ac,
             boolean isInit) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
@@ -111,7 +119,7 @@ public final class WasmLinearOwnerEmitter {
             HirExpr recvExpr,
             OwnerClassSpec ownerSpec,
             LinearFieldSpec lf,
-            HirExpr.ArrayOp copyOfOp) {
+            HirExpr.Intrinsic copyOfOp) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmProgramLinker linker = fe.linker();
@@ -168,7 +176,7 @@ public final class WasmLinearOwnerEmitter {
      */
     public static void emitCopyOfToGc(
             WasmFuncEmitter fe,
-            HirExpr.ArrayOp op,
+            HirExpr.Intrinsic op,
             LinearArraySlot srcSlot,
             WasmArrayOpsGen arrOps) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();

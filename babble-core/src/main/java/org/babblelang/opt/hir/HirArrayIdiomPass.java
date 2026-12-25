@@ -13,6 +13,8 @@ import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirExpr.BinaryOp;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirIntrinsic;
+import org.babblelang.ir.hir.HirMatchers;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirPass;
@@ -145,7 +147,7 @@ public final class HirArrayIdiomPass implements HirPass {
                     && nb.innerWideningRank() < 0
                     && nb.meta().wideningRank() < 0
                     && nb.meta().checkedType() == null
-                    && nb.statements().get(0) instanceof HirExpr.ArrayOp) {
+                    && HirMatchers.asArrayOp(nb.statements().get(0)) != null) {
                 return nb.statements().get(0);
             }
             return nb;
@@ -423,47 +425,52 @@ public final class HirArrayIdiomPass implements HirPass {
             return null;
         }
         HirExpr mainStmt = substituteVars(bodyStmts.get(endIdx - 1), bodyPureDefs);
-        if (!(mainStmt instanceof HirExpr.ArrayOp setOp)
+        HirExpr.Intrinsic setIn = HirMatchers.asArrayOp(mainStmt);
+        HirIntrinsic.ArrayOp setOp = setIn != null ? HirMatchers.arrayOp(setIn) : null;
+        if (setOp == null
                 || setOp.kind() != ArrayOpKind.SET
-                || setOp.args().size() != 2
-                || setOp.meta().checkedType() != null
+                || setIn.args().size() != 2
+                || setIn.meta().checkedType() != null
                 || (setOp.componentClass() != null && setOp.componentClass().isInterface())) {
             return null;
         }
-        HirExpr dstExpr = setOp.receiver();
+        HirExpr dstExpr = setIn.receiver();
         if (!dstExpr.meta().nonNull() || !isLoopInvariantPure(dstExpr, idxVar.id())) {
             return null;
         }
-        HirExpr dstOffExpr = extractLoopIndexOffset(setOp.args().get(0), idxVar.id());
+        HirExpr dstOffExpr = extractLoopIndexOffset(setIn.args().get(0), idxVar.id());
         if (dstOffExpr == null) {
             return null;
         }
 
         PrimitiveKind elemKind = setOp.elemKind();
-        HirExpr rhs = unwrapTransparent(setOp.args().get(1));
+        HirExpr rhs = unwrapTransparent(setIn.args().get(1));
 
         // Case A: COPY — dst.set(dstOff + i, src.get(srcOff + i))
-        if (rhs instanceof HirExpr.ArrayOp getOp
-                && getOp.kind() == ArrayOpKind.GET
-                && getOp.args().size() == 1
-                && getOp.elemKind() == elemKind
-                && getOp.elementType().equals(setOp.elementType())
-                && getOp.meta().checkedType() == null
-                && getOp.receiver().meta().nonNull()
-                && isLoopInvariantPure(getOp.receiver(), idxVar.id())) {
-            HirExpr srcOffExpr = extractLoopIndexOffset(getOp.args().get(0), idxVar.id());
-            if (srcOffExpr != null) {
-                return new HirExpr.ArrayOp(
-                        ArrayOpKind.COPY,
-                        dstExpr,
-                        setOp.receiverText(),
-                        elemKind,
-                        setOp.elementType(),
-                        setOp.arrayClass(),
-                        setOp.componentClass(),
-                        List.of(dstOffExpr, getOp.receiver(), srcOffExpr, lenExpr),
-                        false,
-                        setOp.meta());
+        HirExpr.Intrinsic getIn = HirMatchers.asArrayOp(rhs);
+        if (getIn != null) {
+            HirIntrinsic.ArrayOp getOp = HirMatchers.arrayOp(getIn);
+            if (getOp.kind() == ArrayOpKind.GET
+                    && getIn.args().size() == 1
+                    && getOp.elemKind() == elemKind
+                    && getOp.elementType().equals(setOp.elementType())
+                    && getIn.meta().checkedType() == null
+                    && getIn.receiver().meta().nonNull()
+                    && isLoopInvariantPure(getIn.receiver(), idxVar.id())) {
+                HirExpr srcOffExpr = extractLoopIndexOffset(getIn.args().get(0), idxVar.id());
+                if (srcOffExpr != null) {
+                    return HirExpr.Intrinsic.arrayOp(
+                            ArrayOpKind.COPY,
+                            dstExpr,
+                            setOp.receiverText(),
+                            elemKind,
+                            setOp.elementType(),
+                            setOp.arrayClass(),
+                            setOp.componentClass(),
+                            List.of(dstOffExpr, getIn.receiver(), srcOffExpr, lenExpr),
+                            false,
+                            setIn.meta());
+                }
             }
         }
 
@@ -480,7 +487,7 @@ public final class HirArrayIdiomPass implements HirPass {
                     && (elemKind == PrimitiveKind.FLOAT || elemKind == PrimitiveKind.DOUBLE)) {
                 return null;
             }
-            return new HirExpr.ArrayOp(
+            return HirExpr.Intrinsic.arrayOp(
                     ArrayOpKind.FILL,
                     dstExpr,
                     setOp.receiverText(),
@@ -490,7 +497,7 @@ public final class HirArrayIdiomPass implements HirPass {
                     setOp.componentClass(),
                     List.of(dstOffExpr, lenExpr, rhs),
                     false,
-                    setOp.meta());
+                    setIn.meta());
         }
         return null;
     }
@@ -564,6 +571,18 @@ public final class HirArrayIdiomPass implements HirPass {
         if (u.meta().checkedType() != null || u.meta().wideningRank() >= 0) {
             return false;
         }
+        HirExpr.FieldGet fg = HirMatchers.asThisFieldGet(u);
+        if (fg != null) {
+            return HirMatchers.thisField(fg).definitelyDefined()
+                    && fg.receiver().meta().nonNull()
+                    && isLoopInvariantPure(fg.receiver(), forbiddenVarId);
+        }
+        HirExpr.Intrinsic arrIn = HirMatchers.asArrayOp(u);
+        if (arrIn != null) {
+            return HirMatchers.arrayOp(arrIn).kind() == ArrayOpKind.SIZE
+                    && arrIn.receiver().meta().nonNull()
+                    && isLoopInvariantPure(arrIn.receiver(), forbiddenVarId);
+        }
         return switch (u) {
             case HirExpr.Const ignored -> true;
             case HirExpr.ThisRef ignored -> true;
@@ -573,14 +592,6 @@ public final class HirArrayIdiomPass implements HirPass {
                     vr.var().id() != forbiddenVarId
                             && !vr.var().cell()
                             && (!vr.var().mayBeUndefined() || vr.var().definitelyDefined());
-            case HirExpr.ThisFieldGet fg ->
-                    fg.definitelyDefined()
-                            && fg.receiver().meta().nonNull()
-                            && isLoopInvariantPure(fg.receiver(), forbiddenVarId);
-            case HirExpr.ArrayOp op ->
-                    op.kind() == ArrayOpKind.SIZE
-                            && op.receiver().meta().nonNull()
-                            && isLoopInvariantPure(op.receiver(), forbiddenVarId);
             case HirExpr.Unary un ->
                     un.meta().kind().isPrimitive()
                             && isLoopInvariantPure(un.operand(), forbiddenVarId);
@@ -588,8 +599,9 @@ public final class HirArrayIdiomPass implements HirPass {
                     isPureNothrowScalarBinary(b)
                             && isLoopInvariantPure(b.left(), forbiddenVarId)
                             && isLoopInvariantPure(b.right(), forbiddenVarId);
-            case HirExpr.ProvenConvert pc -> isLoopInvariantPure(pc.operand(), forbiddenVarId);
-            case HirExpr.Widen w -> isLoopInvariantPure(w.operand(), forbiddenVarId);
+            case HirExpr.Coerce c ->
+                    HirMatchers.isProvenConvertOrWiden(c)
+                            && isLoopInvariantPure(c.operand(), forbiddenVarId);
             default -> false;
         };
     }
@@ -670,28 +682,23 @@ public final class HirArrayIdiomPass implements HirPass {
             return false;
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    if (!found[0] && isVarReferencedInExpr(varId, child)) {
-                        found[0] = true;
-                    }
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            if (!found[0] && isVarReferencedInExpr(varId, child)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
     static HirExpr unwrapTransparent(HirExpr expr) {
         HirExpr cur = expr;
         while (cur != null) {
+            HirExpr.Annotation a;
             if (cur instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
                 cur = b.statements().get(0);
-            } else if (cur instanceof HirExpr.Narrow n && n.meta().checkedType() == null) {
-                cur = n.operand();
-            } else if (cur instanceof HirExpr.Move m && m.meta().checkedType() == null) {
-                cur = m.operand();
-            } else if (cur instanceof HirExpr.Freeze f && f.meta().checkedType() == null) {
-                cur = f.operand();
+            } else if ((a = HirMatchers.asValueAnnotation(cur)) != null
+                    && a.meta().checkedType() == null) {
+                cur = a.operand();
             } else {
                 break;
             }
@@ -725,7 +732,8 @@ public final class HirArrayIdiomPass implements HirPass {
         return v != null && v == expected;
     }
 
-    static org.babblelang.analysis.model.IntBounds sliceOpBounds(HirExpr.SliceOp op) {
+    static org.babblelang.analysis.model.IntBounds sliceOpBounds(
+            org.babblelang.ir.hir.HirIntrinsic.SliceOp op) {
         return switch (op.kind()) {
             case SIZE -> org.babblelang.analysis.model.IntBounds.NON_NEGATIVE_INT;
             case GET_U8 -> org.babblelang.analysis.model.IntBounds.of(0, 255);

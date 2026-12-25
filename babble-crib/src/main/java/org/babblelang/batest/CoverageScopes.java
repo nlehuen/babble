@@ -16,7 +16,7 @@ public final class CoverageScopes {
     /** A coverage scope of the {@code -Pbatest} gate. */
     public enum Scope {
         INTERPRETER("Interpreter (impl.*)", List.of("interpret")),
-        COMPILER("Compiler (-O0)", List.of("O0")),
+        COMPILER("Compiler (-O0..-O2)", List.of("O0", "O1", "O2")),
         OPTIMIZER("Optimizer (-O1)", List.of("O1")),
         OPTIMIZER_O2("Optimizer (-O2)", List.of("O2")),
         FRONT_END("Shared Front-End (analysis)", List.of("O1")),
@@ -71,6 +71,7 @@ public final class CoverageScopes {
                     "org.babblelang.ir.IrTarget",
                     "org.babblelang.ir.IrTier",
                     "org.babblelang.ir.PortabilityChecker",
+                    "org.babblelang.ir.hir.HirFormatEngine",
                     "org.babblelang.ir.hir.HirPrinter",
                     "org.babblelang.ir.hir.HirCanonicalPrinter",
                     "org.babblelang.runtime.jvm.Launcher",
@@ -103,7 +104,11 @@ public final class CoverageScopes {
                     "org.babblelang.analysis.model.IntBounds",
                     "org.babblelang.analysis.model.IntBoundsArithmetic",
                     "org.babblelang.opt.hir.HirSccpPass",
-                    "org.babblelang.opt.hir.HirSccpBounds",
+                    "org.babblelang.opt.hir.SccpLattice",
+                    "org.babblelang.opt.hir.SccpFlowState",
+                    "org.babblelang.opt.hir.SccpConditionRefiner",
+                    "org.babblelang.opt.hir.SccpPatternRefiner",
+                    "org.babblelang.opt.hir.HirBoundsTransfer",
                     "org.babblelang.opt.hir.HirRangeBounds",
                     "org.babblelang.opt.hir.HirAeGraphPass",
                     "org.babblelang.opt.hir.AeGraphState",
@@ -146,9 +151,9 @@ public final class CoverageScopes {
     private CoverageScopes() {}
 
     /**
-     * The scope of a class, given its dotted binary name ({@code org.babblelang.opt.HirPurity},
-     * nested classes with {@code $}). JaCoCo reports per source file, so a nested class belongs to
-     * its top-level class's scope.
+     * The scope of a class, given its dotted binary name ({@code
+     * org.babblelang.opt.HirEffectAnalysis}, nested classes with {@code $}). JaCoCo reports per
+     * source file, so a nested class belongs to its top-level class's scope.
      */
     public static Scope scopeOf(String qualifiedClass) {
         int dollar = qualifiedClass.indexOf('$');

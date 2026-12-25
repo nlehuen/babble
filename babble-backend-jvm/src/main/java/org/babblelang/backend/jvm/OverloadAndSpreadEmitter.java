@@ -11,14 +11,16 @@ import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
- * Bytecode emission for spread/SAM adaptation ({@link HirExpr.SpreadAdapt}) and {@code BIP021}
- * overload sets, overload selection, and union-split overload dispatch ({@link
- * HirExpr.MakeOverloadSet}, {@link HirExpr.OverloadSelect}, {@link HirExpr.OverloadDispatch}).
+ * Bytecode emission for spread/SAM adaptation ({@link org.babblelang.ir.hir.CoerceOp.SpreadAdapt})
+ * and {@code BIP021} overload sets, overload selection, and union-split overload dispatch ({@link
+ * HirExpr.MakeOverloadSet}, {@link HirExpr.OverloadSelect}, {@link
+ * HirCallTarget.OverloadDispatch}).
  */
 final class OverloadAndSpreadEmitter {
     private final HirEmitter emitter;
@@ -35,10 +37,10 @@ final class OverloadAndSpreadEmitter {
 
     // ---------------------------------------------------------------- spreads & SAM adaptation
 
-    void emitSpreadAdapt(HirExpr.SpreadAdapt expr) {
+    void emitSpreadAdapt(HirExpr.Coerce expr, org.babblelang.ir.hir.CoerceOp.SpreadAdapt op) {
         MethodEmitContext mc = ctx();
-        emitter.emitBoxed(expr.value());
-        emitSpreadAdaptOnStack(expr.adapt());
+        emitter.emitBoxed(expr.operand());
+        emitSpreadAdaptOnStack(op.adapt());
         mc.stackKind = PrimitiveKind.NONE;
     }
 
@@ -316,16 +318,16 @@ final class OverloadAndSpreadEmitter {
     // ---------------------------------------------------------------- union-split overload
     // dispatch
 
-    void emitOverloadDispatch(HirExpr.OverloadDispatch d) {
+    void emitOverloadDispatch(HirExpr.Call d, HirCallTarget.OverloadDispatch t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
         int savedNextLocal = mc.nextLocal;
         int ln = d.meta().line();
         int calleeLocal = mc.newLocal();
-        emitter.emitBoxed(d.callee());
+        emitter.emitBoxed(d.receiver());
         mv.astore(calleeLocal);
 
-        List<HirExpr> args = d.args();
+        List<HirExpr> args = d.argExprs();
         int[] argLocals = new int[args.size()];
         PrimitiveKind[] argKinds = new PrimitiveKind[args.size()];
         for (int i = 0; i < args.size(); i++) {
@@ -338,7 +340,7 @@ final class OverloadAndSpreadEmitter {
         PrimitiveKind joinKind = d.meta().kind();
         JvmLabel endLabel = new JvmLabel();
 
-        for (HirExpr.OverloadBranch branch : d.branches()) {
+        for (HirExpr.OverloadBranch branch : t.branches()) {
             JvmLabel nextBranch = new JvmLabel();
             for (LoweringTargets.OverloadSplitCheck chk : branch.checks()) {
                 int slot = argLocals[chk.argIndex()];
@@ -409,7 +411,7 @@ final class OverloadAndSpreadEmitter {
                         branch.altIndex(), branch.signatureKey(), branch.exactSet());
                 calls.emitBoundArgsArrayFromTemps(binding, argLocals, argKinds, true);
                 mv.aconst_null();
-                emitter.constantPool.emitCallSite(mv, d.callSite(), false);
+                emitter.constantPool.emitCallSite(mv, t.callSite(), false);
                 mc.line(ln);
                 mv.invokeinterface(CALLABLE, "call", CallEmitter.CALLABLE_CALL_DESC);
                 emitter.convertStack(PrimitiveKind.NONE, joinKind);
@@ -421,7 +423,7 @@ final class OverloadAndSpreadEmitter {
         // Unreachable when static split is exhaustive; keeps JVM stack frames valid.
         mv.new_(BABBLE_EXCEPTION);
         mv.dup();
-        mv.ldc("No applicable overload of " + d.calleeText());
+        mv.ldc("No applicable overload of " + t.calleeText());
         mv.invokespecial(BABBLE_EXCEPTION, "<init>", "(Ljava/lang/String;)V");
         mv.athrow();
 

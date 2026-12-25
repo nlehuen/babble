@@ -11,15 +11,17 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirLiterally;
 import org.babblelang.opt.HirPass;
-import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
 
@@ -38,7 +40,7 @@ import org.babblelang.opt.PassContext;
  *   <li><b>Flattened {@code $unboxed} entry points</b> ({@link UnboxedBorrowSpecializer}): for
  *       non-method, capture-free functions taking {@code borrow} {@code record} parameters accessed
  *       solely via field projection, synthesizes a companion {@code HirFunction} accepting the
- *       record's fields directly and rewrites qualifying {@link HirExpr.DirectBabbleCall} sites.
+ *       record's fields directly and rewrites qualifying {@link HirCallTarget.DirectBabble} sites.
  *   <li><b>Non-escaping local scalarization</b> (this class): replaces non-escaping local {@code
  *       record} variables (including loop-carried variables reassigned to fresh {@code RecordNew}s)
  *       with per-field primitive/reference locals across all 8 {@code PrimitiveKind}s.
@@ -57,7 +59,8 @@ public final class ScalarReplacePass implements HirPass {
         int[] rewrites = {0};
 
         Map<String, RecordLayout> layoutsByTypeId = RecordLayout.collectRecordLayouts(module);
-        Set<String> initBindings = HirPurity.findDefinitelyInitializedTopLevelBindings(module);
+        Set<String> initBindings =
+                HirEffectAnalysis.findDefinitelyInitializedTopLevelBindings(module);
 
         // Sub-pass 1: Projection beta-reduction everywhere in module.
         HirModule cur =
@@ -248,12 +251,7 @@ public final class ScalarReplacePass implements HirPass {
             }
             addEligibleVars(t.finallyDeclaredVars(), null, out);
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    collectBlockLocalVars(c, out);
-                    return c;
-                });
+        expr.forEachChild(c -> collectBlockLocalVars(c, out));
     }
 
     private static void discoverInitialCandidates(
@@ -326,13 +324,9 @@ public final class ScalarReplacePass implements HirPass {
                         vid, a.value(), localLayouts, module, candidates, disqualified);
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    scanCandidateAssignments(
-                            c, localVars, localLayouts, module, candidates, disqualified);
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            scanCandidateAssignments(c, localVars, localLayouts, module, candidates, disqualified);
+        });
     }
 
     private static RecordLayout inferRecordLayout(
@@ -346,11 +340,10 @@ public final class ScalarReplacePass implements HirPass {
                     ? RecordLayout.layoutOf(r, localLayouts, module)
                     : null;
         }
-        if (expr instanceof HirExpr.Move m) {
-            return inferRecordLayout(m.operand(), candidates, localLayouts, module);
-        }
-        if (expr instanceof HirExpr.Freeze f) {
-            return inferRecordLayout(f.operand(), candidates, localLayouts, module);
+        if (expr instanceof HirExpr.Annotation a
+                && (a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move
+                        || a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Freeze)) {
+            return inferRecordLayout(a.operand(), candidates, localLayouts, module);
         }
         if (expr instanceof HirExpr.VarRead vr) {
             return candidates.get(vr.var().id());
@@ -477,7 +470,7 @@ public final class ScalarReplacePass implements HirPass {
                         module,
                         bad);
             }
-            case HirExpr.ThisFieldGet g -> {
+            case HirExpr.FieldGet g when g.target() instanceof HirFieldTarget.ThisField -> {
                 if (g.receiver() instanceof HirExpr.VarRead vr
                         && candidates.containsKey(vr.var().id())) {
                     RecordLayout layout = candidates.get(vr.var().id());
@@ -750,19 +743,16 @@ public final class ScalarReplacePass implements HirPass {
                 }
             }
             default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            c -> {
-                                verifyExpr(
-                                        c,
-                                        true,
-                                        candidates,
-                                        forwardableClassRefs,
-                                        localLayouts,
-                                        module,
-                                        bad);
-                                return c;
-                            });
+                    expr.forEachChild(c -> {
+                        verifyExpr(
+                                c,
+                                true,
+                                candidates,
+                                forwardableClassRefs,
+                                localLayouts,
+                                module,
+                                bad);
+                    });
         }
     }
 
@@ -807,19 +797,11 @@ public final class ScalarReplacePass implements HirPass {
             }
             return true;
         }
-        if (rhs instanceof HirExpr.Move m) {
+        if (rhs instanceof HirExpr.Annotation a
+                && (a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move
+                        || a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Freeze)) {
             return verifyDestructuredRhs(
-                    m.operand(),
-                    expected,
-                    candidates,
-                    forwardableClassRefs,
-                    localLayouts,
-                    module,
-                    bad);
-        }
-        if (rhs instanceof HirExpr.Freeze f) {
-            return verifyDestructuredRhs(
-                    f.operand(),
+                    a.operand(),
                     expected,
                     candidates,
                     forwardableClassRefs,
@@ -1018,7 +1000,9 @@ public final class ScalarReplacePass implements HirPass {
         if (expr instanceof HirExpr.Literally) {
             return expr; // BIP048-D5: no candidate is touched inside (see verifyExpr)
         }
-        if (expr instanceof HirExpr.ThisFieldGet g && g.receiver() instanceof HirExpr.VarRead vr) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField
+                && g.receiver() instanceof HirExpr.VarRead vr) {
             HirVar[] scalars = rc.scalarVars().get(vr.var().id());
             if (scalars != null) {
                 RecordLayout layout = rc.candidates().get(vr.var().id());
@@ -1208,11 +1192,10 @@ public final class ScalarReplacePass implements HirPass {
             boolean isDef,
             int line,
             RewriteCtx rc) {
-        if (rhs instanceof HirExpr.Move m) {
-            return emitDestructuredStore(m.operand(), targetScalars, layout, isDef, line, rc);
-        }
-        if (rhs instanceof HirExpr.Freeze f) {
-            return emitDestructuredStore(f.operand(), targetScalars, layout, isDef, line, rc);
+        if (rhs instanceof HirExpr.Annotation a
+                && (a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move
+                        || a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Freeze)) {
+            return emitDestructuredStore(a.operand(), targetScalars, layout, isDef, line, rc);
         }
         ExprMeta voidMeta =
                 new ExprMeta(line, PrimitiveKind.NONE, -1, null, EffectSet.EMPTY, true, false);

@@ -1,28 +1,24 @@
 package org.babblelang.opt.hir;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
-import org.babblelang.analysis.BuiltinAxioms;
-import org.babblelang.analysis.model.EffectSet;
-import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.egraph.ENodeConstFolder;
 import org.babblelang.ir.hir.ExprMeta;
-import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.runtime.jvm.Truth;
 
 /**
- * Shared deterministic constant folding, zero-divisor throw folding, range deforestation, and
- * scalar constant coercion helpers for HIR optimization passes ({@link HirEGraphSimplifyPass} and
- * future {@code -O2} SCCP/AEGraph passes; {@code BIP039-I0}).
+ * Shared deterministic operator constant folding, zero-divisor throw folding, scalar coercion, and
+ * control-flow ({@code if}/{@code match}) folding helpers for HIR optimization passes ({@link
+ * HirEGraphSimplifyPass}, {@link HirSccpPass}, {@link HirAeGraphPass}; {@code BIP039-I0}, {@code
+ * BIP091-D5}).
  */
 final class HirConstFolder {
     private static final LoweringTargets.JavaConstructorTarget ARITH_EXN_CTOR = arithExnCtor();
@@ -153,7 +149,7 @@ final class HirConstFolder {
             return l;
         }
         if (r instanceof HirExpr.Throw) {
-            return HirPurity.isPureNothrowTerminating(b.left(), module)
+            return HirEffectAnalysis.isPureNothrowTerminating(b.left(), module)
                     ? r
                     : new HirExpr.Block(
                             List.of(b.left(), r), false, new String[0], List.of(), -1, r.meta());
@@ -162,8 +158,8 @@ final class HirConstFolder {
         // ArithmeticException("/ by zero"))
         if ((b.op() == HirExpr.BinaryOp.MOD || b.op() == HirExpr.BinaryOp.FLOOR_DIV)
                 && (b.meta().kind() == PrimitiveKind.INT || b.meta().kind() == PrimitiveKind.LONG)
-                && HirPurity.isNumericKind(b.left().meta().kind())
-                && HirPurity.isNumericKind(b.right().meta().kind())
+                && HirEffectAnalysis.isNumericKind(b.left().meta().kind())
+                && HirEffectAnalysis.isNumericKind(b.right().meta().kind())
                 && r instanceof HirExpr.Const rc0
                 && rc0.value() instanceof Number rn0
                 && rn0.longValue() == 0L) {
@@ -180,7 +176,7 @@ final class HirConstFolder {
                             .withSpanAndInlineSite(b.meta().span(), b.meta().inlineSite());
             HirExpr msg = new HirExpr.Const("/ by zero", strMeta);
             HirExpr ctorCall =
-                    new HirExpr.JavaConstructorCall(
+                    HirExpr.Call.javaConstructor(
                             null,
                             "java.lang.ArithmeticException",
                             true,
@@ -188,7 +184,7 @@ final class HirConstFolder {
                             List.of(msg),
                             throwMeta);
             HirExpr throwExpr = new HirExpr.Throw(ctorCall, true, throwMeta);
-            if (HirPurity.isPureNothrowTerminating(b.left(), module)) {
+            if (HirEffectAnalysis.isPureNothrowTerminating(b.left(), module)) {
                 return throwExpr;
             }
             return new HirExpr.Block(
@@ -204,7 +200,7 @@ final class HirConstFolder {
                 || b.meta().checkedType() != null) {
             return null;
         }
-        if (b.op().isComparison() && HirPurity.canLowerComparison(b)) {
+        if (b.op().isComparison() && HirEffectAnalysis.canLowerComparison(b)) {
             PrimitiveKind lk = b.left().meta().kind();
             PrimitiveKind rk = b.right().meta().kind();
             int cmp;
@@ -327,8 +323,8 @@ final class HirConstFolder {
         if (!rk.isPrimitive()
                 || !(lc.value() instanceof Number ln)
                 || !(rc.value() instanceof Number rn)
-                || !HirPurity.isNumericKind(b.left().meta().kind())
-                || !HirPurity.isNumericKind(b.right().meta().kind())) {
+                || !HirEffectAnalysis.isNumericKind(b.left().meta().kind())
+                || !HirEffectAnalysis.isNumericKind(b.right().meta().kind())) {
             return null;
         }
         Object result =
@@ -474,302 +470,6 @@ final class HirConstFolder {
                 : null;
     }
 
-    static HirExpr tryFoldJavaCall(HirExpr.JavaMethodCall c, HirModule module) {
-        HirExpr rangeFolded = tryFoldRangeCall(c, module);
-        if (rangeFolded != null) {
-            return rangeFolded;
-        }
-        Method m = c.target().method();
-        if (c.target().isStatic()
-                && c.pureStaticReceiver()
-                && BuiltinAxioms.current().isFoldable(m)) {
-            if (c.meta().checkedType() != null) {
-                return null;
-            }
-            Class<?>[] pts = m.getParameterTypes();
-            if (pts.length != c.args().size()) {
-                return null;
-            }
-            Object[] jArgs = new Object[pts.length];
-            for (int i = 0; i < pts.length; i++) {
-                HirExpr arg = HirRewriter.unwrapTransparent(c.args().get(i));
-                if (!(arg instanceof HirExpr.Const ac) || !(ac.value() instanceof Number n)) {
-                    return null;
-                }
-                if (pts[i] == double.class) jArgs[i] = n.doubleValue();
-                else if (pts[i] == float.class) jArgs[i] = n.floatValue();
-                else if (pts[i] == int.class) jArgs[i] = n.intValue();
-                else if (pts[i] == long.class) jArgs[i] = n.longValue();
-                else return null;
-            }
-            try {
-                Object res = m.invoke(null, jArgs);
-                PrimitiveKind rk = PrimitiveKind.ofJavaClass(m.getReturnType());
-                if (rk != PrimitiveKind.NONE && res != null) {
-                    return applyWidening(res, rk, c.meta());
-                }
-            } catch (Exception ignored) {
-                return null;
-            }
-        }
-        if (!c.target().isStatic()
-                && BuiltinAxioms.current().isFoldable(m)
-                && HirPurity.isStringCheckedType(c.meta().checkedType())
-                && c.args().isEmpty()) {
-            HirExpr recv = HirRewriter.unwrapTransparent(c.receiver());
-            if (!(recv instanceof HirExpr.Const rc) || !(rc.value() instanceof String s)) {
-                return null;
-            }
-            try {
-                Object res = m.invoke(s);
-                if (res instanceof Integer iVal) {
-                    return applyWidening(iVal, PrimitiveKind.INT, c.meta());
-                }
-                if (res instanceof Boolean bVal) {
-                    return new HirExpr.Const(
-                            bVal, c.meta().withKind(PrimitiveKind.BOOL).withWideningRank(-1));
-                }
-                if (res instanceof String sVal) {
-                    return new HirExpr.Const(
-                            sVal,
-                            new ExprMeta(
-                                    c.meta().line(),
-                                    PrimitiveKind.NONE,
-                                    -1,
-                                    null,
-                                    c.meta().effects(),
-                                    true,
-                                    true));
-                }
-            } catch (Exception ignored) {
-                return null;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Deforests {@code .contains*}, {@code .start*}, {@code .end*}, {@code .inclusive}, and {@code
-     * .isEmpty} on inline {@link HirExpr.Range} expressions (including {@code .step(constPos)} and
-     * {@code .reversed()}).
-     */
-    private static HirExpr tryFoldRangeCall(HirExpr.JavaMethodCall c, HirModule module) {
-        if (c.target().isStatic()
-                || c.meta().checkedType() != null
-                || c.meta().wideningRank() >= 0) {
-            return null;
-        }
-        Class<?> owner = c.target().method().getDeclaringClass();
-        org.babblelang.analysis.CoreRuntimeTypes.Kind ownerKind =
-                org.babblelang.analysis.CoreRuntimeTypes.ofClass(owner);
-        if (ownerKind == null
-                || !ownerKind.isRange()
-                || ownerKind == org.babblelang.analysis.CoreRuntimeTypes.Kind.COMPARABLE_RANGE) {
-            return null;
-        }
-        // Unwrap .reversed() and at most one .step(constPos) to reach the underlying HirExpr.Range.
-        long stepVal = 1L;
-        boolean sawStep = false;
-        HirExpr cur = HirRewriter.unwrapTransparent(c.receiver());
-        while (cur instanceof HirExpr.JavaMethodCall inner && !inner.target().isStatic()) {
-            String iname = inner.target().method().getName();
-            if ("reversed".equals(iname) && inner.args().isEmpty()) {
-                cur = HirRewriter.unwrapTransparent(inner.receiver());
-                continue;
-            }
-            if ("step".equals(iname) && inner.args().size() == 1 && !sawStep) {
-                HirExpr sArg = HirRewriter.unwrapTransparent(inner.args().get(0));
-                if (!(sArg instanceof HirExpr.Const sc)
-                        || !(sc.value() instanceof Number sn)
-                        || sn.longValue() <= 0L) {
-                    return null;
-                }
-                stepVal = sn.longValue();
-                sawStep = true;
-                cur = HirRewriter.unwrapTransparent(inner.receiver());
-                continue;
-            }
-            break;
-        }
-        if (!(cur instanceof HirExpr.Range rng)) {
-            return null;
-        }
-        PrimitiveKind ek = rng.elemKind();
-        if (!ek.isPrimitive()) {
-            return null;
-        }
-        HirExpr lo = HirRewriter.unwrapTransparent(rng.start());
-        HirExpr hi = HirRewriter.unwrapTransparent(rng.end());
-        if (!HirPurity.isPureNothrowTerminating(lo, module)
-                || !HirPurity.isPureNothrowTerminating(hi, module)) {
-            return null;
-        }
-        String name = c.target().method().getName();
-        int ln = c.meta().line();
-        ExprMeta boolMeta = ExprMeta.of(ln, PrimitiveKind.BOOL);
-        if (c.args().isEmpty()) {
-            if ("inclusive".equals(name)) {
-                return new HirExpr.Const(rng.inclusive(), boolMeta);
-            }
-            if (("startInt".equals(name)
-                            || "startLong".equals(name)
-                            || "startChar".equals(name)
-                            || "startDouble".equals(name))
-                    && lo.meta().kind() == c.meta().kind()
-                    && lo.meta().wideningRank() < 0) {
-                return lo;
-            }
-            if (("endInt".equals(name)
-                            || "endLong".equals(name)
-                            || "endChar".equals(name)
-                            || "endDouble".equals(name))
-                    && hi.meta().kind() == c.meta().kind()
-                    && hi.meta().wideningRank() < 0) {
-                return hi;
-            }
-            if ("isEmpty".equals(name)
-                    && lo instanceof HirExpr.Const lc
-                    && hi instanceof HirExpr.Const hc) {
-                boolean empty =
-                        switch (ek) {
-                            case BYTE, SHORT, INT ->
-                                    rng.inclusive()
-                                            ? ((Number) lc.value()).intValue()
-                                                    > ((Number) hc.value()).intValue()
-                                            : ((Number) lc.value()).intValue()
-                                                    >= ((Number) hc.value()).intValue();
-                            case LONG ->
-                                    rng.inclusive()
-                                            ? ((Number) lc.value()).longValue()
-                                                    > ((Number) hc.value()).longValue()
-                                            : ((Number) lc.value()).longValue()
-                                                    >= ((Number) hc.value()).longValue();
-                            case CHAR ->
-                                    rng.inclusive()
-                                            ? (Character) lc.value() > (Character) hc.value()
-                                            : (Character) lc.value() >= (Character) hc.value();
-                            case FLOAT16, BFLOAT16, FLOAT, DOUBLE -> {
-                                double a = ((Number) lc.value()).doubleValue();
-                                double b = ((Number) hc.value()).doubleValue();
-                                yield rng.inclusive() ? !(a <= b) : !(a < b);
-                            }
-                            default -> false;
-                        };
-                return new HirExpr.Const(empty, boolMeta);
-            }
-            return null;
-        }
-        if (c.args().size() == 1
-                && ("containsInt".equals(name)
-                        || "containsLong".equals(name)
-                        || "containsChar".equals(name))) {
-            HirExpr x = HirRewriter.unwrapTransparent(c.args().get(0));
-            if (x.meta().kind() != ek
-                    || x.meta().wideningRank() >= 0
-                    || lo.meta().kind() != ek
-                    || lo.meta().wideningRank() >= 0
-                    || hi.meta().kind() != ek
-                    || hi.meta().wideningRank() >= 0) {
-                return null;
-            }
-            // Only duplicate x/lo if cheap pure leaf (Const or VarRead) so no expression is
-            // duplicated!
-            if (!isCheapPureLeaf(x, module)
-                    || !isCheapPureLeaf(lo, module)
-                    || !isCheapPureLeaf(hi, module)) {
-                return null;
-            }
-            HirExpr loCheck = new HirExpr.Binary(HirExpr.BinaryOp.LTE, lo, x, "", "", boolMeta);
-            HirExpr hiCheck =
-                    new HirExpr.Binary(
-                            rng.inclusive() ? HirExpr.BinaryOp.LTE : HirExpr.BinaryOp.LT,
-                            x,
-                            hi,
-                            "",
-                            "",
-                            boolMeta);
-            HirExpr boundsCheck =
-                    new HirExpr.Logic(HirExpr.LogicOp.AND, loCheck, hiCheck, boolMeta);
-            if (stepVal == 1L) {
-                return boundsCheck;
-            }
-            // Stepped contains deforestation: lo <= x and x < hi and (x - lo) mod step == 0 (when x
-            // - lo cannot overflow)
-            if (ek == PrimitiveKind.INT
-                    && lo instanceof HirExpr.Const lc
-                    && hi instanceof HirExpr.Const hc
-                    && lc.value() instanceof Number lNum
-                    && hc.value() instanceof Number hNum) {
-                long span = (long) hNum.intValue() - (long) lNum.intValue();
-                if (span >= 0L && span <= Integer.MAX_VALUE) {
-                    ExprMeta intMeta = ExprMeta.of(ln, PrimitiveKind.INT);
-                    HirExpr diff = new HirExpr.Binary(HirExpr.BinaryOp.SUB, x, lo, "", "", intMeta);
-                    HirExpr stepC = new HirExpr.Const((int) stepVal, intMeta);
-                    HirExpr rem =
-                            new HirExpr.Binary(HirExpr.BinaryOp.MOD, diff, stepC, "", "", intMeta);
-                    HirExpr zero = new HirExpr.Const(0, intMeta);
-                    HirExpr stepCheck =
-                            new HirExpr.Binary(HirExpr.BinaryOp.EQ, rem, zero, "", "", boolMeta);
-                    return new HirExpr.Logic(HirExpr.LogicOp.AND, boundsCheck, stepCheck, boolMeta);
-                }
-            }
-            if (ek == PrimitiveKind.LONG
-                    && lo instanceof HirExpr.Const lc
-                    && hi instanceof HirExpr.Const hc
-                    && lc.value() instanceof Number lNum
-                    && hc.value() instanceof Number hNum
-                    && lNum.longValue() >= 0L
-                    && hNum.longValue() >= lNum.longValue()) {
-                ExprMeta longMeta = ExprMeta.of(ln, PrimitiveKind.LONG);
-                HirExpr diff = new HirExpr.Binary(HirExpr.BinaryOp.SUB, x, lo, "", "", longMeta);
-                HirExpr stepC = new HirExpr.Const(stepVal, longMeta);
-                HirExpr rem =
-                        new HirExpr.Binary(HirExpr.BinaryOp.MOD, diff, stepC, "", "", longMeta);
-                HirExpr zero = new HirExpr.Const(0L, longMeta);
-                HirExpr stepCheck =
-                        new HirExpr.Binary(HirExpr.BinaryOp.EQ, rem, zero, "", "", boolMeta);
-                return new HirExpr.Logic(HirExpr.LogicOp.AND, boundsCheck, stepCheck, boolMeta);
-            }
-        }
-        return null;
-    }
-
-    private static boolean isCheapPureLeaf(HirExpr expr, HirModule module) {
-        if (expr instanceof HirExpr.Const) {
-            return true;
-        }
-        return expr instanceof HirExpr.VarRead v && HirPurity.isPureNothrowTerminating(v, module);
-    }
-
-    private static HirExpr unwrapBounds(HirExpr expr) {
-        HirExpr cur = HirRewriter.unwrapTransparent(expr);
-        while (cur instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
-            cur = HirRewriter.unwrapTransparent(n.operand());
-        }
-        return cur;
-    }
-
-    static boolean samePureScalarLeaf(HirExpr a, HirExpr b, HirModule module) {
-        HirExpr ua = unwrapBounds(a);
-        HirExpr ub = unwrapBounds(b);
-        if (ua instanceof HirExpr.Const ca && ub instanceof HirExpr.Const cb) {
-            return java.util.Objects.equals(ca.value(), cb.value())
-                    && ca.meta().kind() == cb.meta().kind();
-        }
-        return ua instanceof HirExpr.VarRead va
-                && ub instanceof HirExpr.VarRead vb
-                && va.var().id() == vb.var().id()
-                && HirPurity.isPureNothrowTerminating(va, module);
-    }
-
-    static Long asIntegral(HirExpr expr) {
-        if (expr instanceof HirExpr.Const c && c.value() instanceof Number n) {
-            if (c.meta().kind() == PrimitiveKind.INT) return (long) n.intValue();
-            if (c.meta().kind() == PrimitiveKind.LONG) return n.longValue();
-        }
-        return null;
-    }
-
     static HirExpr.Const coerceConstForVar(HirExpr.Const c, HirVar var, int defWideningRank) {
         PrimitiveKind vk = var.primitiveKind();
         Object val = c.value();
@@ -812,13 +512,13 @@ final class HirConstFolder {
         if (to == PrimitiveKind.NONE && (val == null || val instanceof String)) {
             return new HirExpr.Const(val, meta.withKind(PrimitiveKind.NONE).withWideningRank(-1));
         }
-        if (val instanceof Number n && HirPurity.isNumericKind(to)) {
+        if (val instanceof Number n && HirEffectAnalysis.isNumericKind(to)) {
             return applyWidening(convertNumber(n, to), to, meta);
         }
         return null;
     }
 
-    private static Number convertNumber(Number n, PrimitiveKind to) {
+    static Number convertNumber(Number n, PrimitiveKind to) {
         return switch (to) {
             case BYTE -> n.byteValue();
             case SHORT -> n.shortValue();
@@ -841,336 +541,6 @@ final class HirConstFolder {
             case FLOAT -> n.floatValue();
             default -> n.doubleValue();
         };
-    }
-
-    /** Folds explicit {@link HirExpr.Widen} on constants and lossless widening chains. */
-    static HirExpr tryFoldWiden(HirExpr.Widen w) {
-        HirExpr op = HirRewriter.unwrapTransparent(w.operand());
-        int rank = w.wideningRank();
-        if (op instanceof HirExpr.Const c && c.value() instanceof Number) {
-            return applyWidening(c.value(), c.meta().kind(), w.meta().withWideningRank(rank));
-        }
-        PrimitiveKind target = PrimitiveKind.ofNumericRank(rank);
-        if (target != PrimitiveKind.NONE
-                && op.meta().kind() == target
-                && hasExactPrimitiveStack(op)) {
-            return op;
-        }
-        if (op instanceof HirExpr.Widen inner && inner.operand().meta().kind().isPrimitive()) {
-            int r1 = inner.wideningRank();
-            if (r1 == rank || (r1 <= 3 && rank <= 3 && r1 < rank) || (r1 <= 2 && rank == 5)) {
-                return new HirExpr.Widen(
-                        inner.operand(), Math.max(r1, rank), w.meta().withWideningRank(-1));
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Folds explicit {@link HirExpr.Convert} on constants, identity, bounds, and box/unbox chains.
-     */
-    static HirExpr tryFoldConvert(HirExpr.Convert cv) {
-        if (cv.meta().wideningRank() >= 0 || cv.meta().checkedType() != null) {
-            return null;
-        }
-        if (cv.isChecked()) {
-            return tryFoldCheckedConvert(cv);
-        }
-        HirExpr op = HirRewriter.unwrapTransparent(cv.operand());
-        PrimitiveKind to = cv.targetKind();
-        PrimitiveKind from = op.meta().kind();
-        if (from == to && hasExactPrimitiveStack(op)) {
-            return op;
-        }
-        if (op instanceof HirExpr.Const c) {
-            Object folded = tryEvalProvenConstConvert(c.value(), to);
-            if (folded != null) {
-                return new HirExpr.Const(folded, cv.meta().withKind(to).withWideningRank(-1));
-            }
-        }
-        // unbox[T](box(a)) -> a when a already has exact stack kind T
-        if (op instanceof HirExpr.Convert inner
-                && !inner.isChecked()
-                && inner.targetKind() == PrimitiveKind.NONE
-                && to.isPrimitive()
-                && inner.operand().meta().kind() == to
-                && hasExactPrimitiveStack(inner.operand())) {
-            return inner.operand();
-        }
-        return null;
-    }
-
-    private static HirExpr tryFoldCheckedConvert(HirExpr.Convert cv) {
-        HirExpr op = HirRewriter.unwrapTransparent(cv.operand());
-        if (op.meta().wideningRank() >= 0 || op.meta().checkedType() != null) {
-            return null;
-        }
-        PrimitiveKind to = cv.targetKind();
-        PrimitiveKind from = op.meta().kind();
-        if (op instanceof HirExpr.Const c) {
-            Object foldedVal = tryEvalCheckedConstConvert(c.value(), to);
-            if (foldedVal != null) {
-                return new HirExpr.Const(
-                        foldedVal,
-                        cv.meta().withKind(to).withEffects(EffectSet.EMPTY).withWideningRank(-1));
-            }
-            return null;
-        }
-        if (IntBounds.isDiscreteIntegral(from) && IntBounds.isDiscreteIntegral(to)) {
-            IntBounds ob = localIntBounds(op, 0);
-            if (ob != null
-                    && ob.min() >= IntBounds.minValue(to)
-                    && ob.max() <= IntBounds.maxValue(to)) {
-                HirExpr.ProvenConvert pv =
-                        new HirExpr.ProvenConvert(
-                                cv.operand(),
-                                to,
-                                cv.meta()
-                                        .withKind(to)
-                                        .withEffects(EffectSet.EMPTY)
-                                        .withWideningRank(-1));
-                HirExpr simplified = tryFoldProvenConvert(pv);
-                return simplified != null ? simplified : pv;
-            }
-        }
-        return null;
-    }
-
-    private static Object tryEvalCheckedConstConvert(Object val, PrimitiveKind to) {
-        if (!IntBounds.isDiscreteIntegral(to)) {
-            return null;
-        }
-        if (val instanceof Float || val instanceof Double) {
-            if (to == PrimitiveKind.CHAR) {
-                return null;
-            }
-            double d = ((Number) val).doubleValue();
-            if (Double.isNaN(d)) {
-                return null;
-            }
-            if (to == PrimitiveKind.LONG) {
-                return (!Double.isInfinite(d) && d >= -0x1p63 && d < 0x1p63) ? (long) d : null;
-            }
-            double minExclusive = IntBounds.minValue(to) - 1.0;
-            double maxExclusive = IntBounds.maxValue(to) + 1.0;
-            return (d > minExclusive && d < maxExclusive) ? boxIntegral((long) d, to) : null;
-        }
-        if (val instanceof Number || val instanceof Character) {
-            long l = val instanceof Character c ? c.charValue() : ((Number) val).longValue();
-            return (l >= IntBounds.minValue(to) && l <= IntBounds.maxValue(to))
-                    ? boxIntegral(l, to)
-                    : null;
-        }
-        return null;
-    }
-
-    private static Object boxIntegral(long l, PrimitiveKind to) {
-        return switch (to) {
-            case BYTE -> (byte) l;
-            case SHORT -> (short) l;
-            case INT -> (int) l;
-            case LONG -> l;
-            case CHAR -> (char) l;
-            default -> null;
-        };
-    }
-
-    private static Object tryEvalProvenConstConvert(Object val, PrimitiveKind to) {
-        if (val instanceof Number n) {
-            if (HirPurity.isNumericKind(to)) {
-                return convertNumber(n, to);
-            }
-            if (to == PrimitiveKind.CHAR) {
-                return (char) n.intValue();
-            }
-        } else if (val instanceof Character ch) {
-            if (HirPurity.isNumericKind(to)) {
-                return convertNumber((int) ch.charValue(), to);
-            }
-            if (to == PrimitiveKind.CHAR) {
-                return ch;
-            }
-        } else if (val instanceof Boolean b && to == PrimitiveKind.BOOL) {
-            return b;
-        }
-        return null;
-    }
-
-    /**
-     * Folds {@link HirExpr.ProvenConvert} on constants, identity, sign-extension shift pairs
-     * ({@code ((x << 24) >> 24) -> byte}), and lossless widening prefixes ({@code BIP064-I2}).
-     */
-    static HirExpr tryFoldProvenConvert(HirExpr.ProvenConvert pv) {
-        if (pv.meta().wideningRank() >= 0 || pv.meta().checkedType() != null) {
-            return null;
-        }
-        HirExpr op = HirRewriter.unwrapTransparent(pv.operand());
-        if (op.meta().wideningRank() >= 0 || op.meta().checkedType() != null) {
-            return null;
-        }
-        PrimitiveKind to = pv.targetKind();
-        PrimitiveKind from = op.meta().kind();
-        if (from == to && hasExactPrimitiveStack(op)) {
-            return op;
-        }
-        if (op instanceof HirExpr.Const c) {
-            Object folded = tryEvalProvenConstConvert(c.value(), to);
-            if (folded != null) {
-                return new HirExpr.Const(folded, pv.meta().withKind(to).withWideningRank(-1));
-            }
-        }
-        // Sign-extension shift-pair elision: ProvenConvert[byte]((x << 24) >> 24) ->
-        // ProvenConvert[byte](x),
-        // ProvenConvert[int]((v << 32) >> 32) -> ProvenConvert[int](v), etc.
-        if ((to == PrimitiveKind.BYTE || to == PrimitiveKind.SHORT || to == PrimitiveKind.INT)
-                && (from == PrimitiveKind.INT || from == PrimitiveKind.LONG)
-                && op instanceof HirExpr.Binary shr
-                && shr.op() == HirExpr.BinaryOp.SHR) {
-            int srcBits = from == PrimitiveKind.LONG ? 64 : 32;
-            int dstBits = to == PrimitiveKind.BYTE ? 8 : (to == PrimitiveKind.SHORT ? 16 : 32);
-            int needed = srcBits - dstBits;
-            if (needed > 0 && constShiftCount(shr.right(), srcBits) == needed) {
-                HirExpr innerLeft = HirRewriter.unwrapTransparent(shr.left());
-                if (innerLeft instanceof HirExpr.Binary shl
-                        && shl.op() == HirExpr.BinaryOp.SHL
-                        && shl.meta().kind() == from
-                        && shl.meta().wideningRank() < 0
-                        && shl.meta().checkedType() == null
-                        && constShiftCount(shl.right(), srcBits) == needed) {
-                    HirExpr raw = shl.left();
-                    if (raw.meta().kind() == from
-                            && raw.meta().wideningRank() < 0
-                            && raw.meta().checkedType() == null) {
-                        return new HirExpr.ProvenConvert(raw, to, pv.meta().withWideningRank(-1));
-                    }
-                }
-            }
-        }
-        // Lossless intermediate integral widening: ProvenConvert[to](ProvenConvert[k1](x: k0))
-        if (op instanceof HirExpr.ProvenConvert inner
-                && inner.meta().wideningRank() < 0
-                && inner.meta().checkedType() == null) {
-            PrimitiveKind k0 = inner.operand().meta().kind();
-            PrimitiveKind k1 = inner.targetKind();
-            boolean losslessIntegral =
-                    (k0 == PrimitiveKind.BYTE
-                                    && (k1 == PrimitiveKind.SHORT
-                                            || k1 == PrimitiveKind.INT
-                                            || k1 == PrimitiveKind.LONG))
-                            || ((k0 == PrimitiveKind.SHORT || k0 == PrimitiveKind.CHAR)
-                                    && (k1 == PrimitiveKind.INT || k1 == PrimitiveKind.LONG))
-                            || (k0 == PrimitiveKind.INT && k1 == PrimitiveKind.LONG);
-            if (losslessIntegral) {
-                if (k0 == to && hasExactPrimitiveStack(inner.operand())) {
-                    return inner.operand();
-                }
-                return new HirExpr.ProvenConvert(
-                        inner.operand(), to, pv.meta().withWideningRank(-1));
-            }
-        }
-        return null;
-    }
-
-    private static int constShiftCount(HirExpr expr, int width) {
-        HirExpr u = HirRewriter.unwrapTransparent(expr);
-        if (u instanceof HirExpr.Const c && c.value() instanceof Number n) {
-            return width == 64 ? (int) (n.longValue() & 63L) : (n.intValue() & 31);
-        }
-        return -1;
-    }
-
-    static IntBounds localIntBounds(HirExpr expr, int depth) {
-        if (expr == null) {
-            return null;
-        }
-        HirExpr u = HirRewriter.unwrapTransparent(expr);
-        PrimitiveKind kind = u.meta().kind();
-        if (!IntBounds.isDiscreteIntegral(kind)) {
-            return null;
-        }
-        if (u.meta().bounds() != null) {
-            return u.meta().bounds();
-        }
-        if (depth > 8) {
-            return IntBounds.full(kind);
-        }
-        if (u instanceof HirExpr.Const c) {
-            if (c.value() instanceof Number n) {
-                return IntBounds.exact(n.longValue());
-            }
-            if (c.value() instanceof Character ch) {
-                return IntBounds.exact(ch.charValue());
-            }
-        }
-        if (u instanceof HirExpr.ProvenConvert pv && pv.meta().wideningRank() < 0) {
-            PrimitiveKind sk = pv.operand().meta().kind();
-            if (IntBounds.isDiscreteIntegral(sk)) {
-                IntBounds ob = localIntBounds(pv.operand(), depth + 1);
-                if (ob != null) {
-                    return IntBounds.convert(ob, sk, kind);
-                }
-            }
-        }
-        if (u instanceof HirExpr.Convert cv && cv.meta().wideningRank() < 0) {
-            if (cv.isChecked()) {
-                return IntBounds.full(kind);
-            }
-            PrimitiveKind sk = cv.operand().meta().kind();
-            if (IntBounds.isDiscreteIntegral(sk)) {
-                IntBounds ob = localIntBounds(cv.operand(), depth + 1);
-                if (ob != null) {
-                    return IntBounds.convert(ob, sk, kind);
-                }
-            }
-        }
-        if (u instanceof HirExpr.Widen w && w.meta().wideningRank() < 0) {
-            PrimitiveKind sk = w.operand().meta().kind();
-            if (IntBounds.isDiscreteIntegral(sk)) {
-                IntBounds ob = localIntBounds(w.operand(), depth + 1);
-                if (ob != null) {
-                    return IntBounds.convert(ob, sk, kind);
-                }
-            }
-        }
-        if (u instanceof HirExpr.Binary b
-                && b.meta().checkedType() == null
-                && b.meta().wideningRank() < 0
-                && (kind == PrimitiveKind.INT || kind == PrimitiveKind.LONG)
-                && b.left().meta().kind() == kind
-                && IntBounds.isDiscreteIntegral(b.right().meta().kind())) {
-            IntBounds lb = localIntBounds(b.left(), depth + 1);
-            IntBounds rb = localIntBounds(b.right(), depth + 1);
-            if (lb != null && rb != null) {
-                IntBounds res =
-                        switch (b.op()) {
-                            case BIT_AND -> IntBounds.bitAnd(lb, rb, kind);
-                            case BIT_OR -> IntBounds.bitOr(lb, rb, kind);
-                            case BIT_XOR -> IntBounds.bitXor(lb, rb, kind);
-                            case SHL -> IntBounds.shl(lb, rb, kind);
-                            case SHR -> IntBounds.shr(lb, rb, kind);
-                            case USHR -> IntBounds.ushr(lb, rb, kind);
-                            case ADD -> IntBounds.add(lb, rb, kind);
-                            case SUB -> IntBounds.sub(lb, rb, kind);
-                            case MOD -> IntBounds.floorMod(lb, rb, kind);
-                            default -> IntBounds.full(kind);
-                        };
-                if (res != null) {
-                    return res;
-                }
-            }
-        }
-        return IntBounds.full(kind);
-    }
-
-    private static boolean hasExactPrimitiveStack(HirExpr expr) {
-        return expr instanceof HirExpr.Const
-                || expr instanceof HirExpr.VarRead
-                || expr instanceof HirExpr.Binary
-                || expr instanceof HirExpr.Unary
-                || expr instanceof HirExpr.Convert
-                || expr instanceof HirExpr.ProvenConvert
-                || expr instanceof HirExpr.Widen
-                || expr instanceof HirExpr.If;
     }
 
     /** Prunes an {@link HirExpr.If} whose condition is a constant. */
@@ -1237,7 +607,7 @@ final class HirConstFolder {
             HirExpr.MatchArm arm = arms.get(i);
             ConstMatch res = matchConstPattern(arm.pattern(), sc.value());
             if (res == ConstMatch.NO) {
-                if (HirPurity.isPatternPureNothrowTerminating(arm.pattern(), module)) {
+                if (HirEffectAnalysis.isPatternPureNothrowTerminating(arm.pattern(), module)) {
                     firstSurviving = i + 1;
                     continue;
                 }
@@ -1245,7 +615,7 @@ final class HirConstFolder {
             }
             if (res == ConstMatch.YES
                     && arm.guard() == null
-                    && HirPurity.isPatternPureNothrowTerminating(arm.pattern(), module)) {
+                    && HirEffectAnalysis.isPatternPureNothrowTerminating(arm.pattern(), module)) {
                 if (arm.boundVars().isEmpty()) {
                     return adaptMatchArmBody(arm.body(), arm.bodyWideningRank(), m.meta());
                 }
@@ -1445,57 +815,5 @@ final class HirConstFolder {
 
     private static boolean isFloatOrDouble(Object v) {
         return v instanceof Double || v instanceof Float;
-    }
-
-    /**
-     * Folds {@code tuple(...).size()} and {@code tuple(...).get(k)} on pure tuple literals ({@code
-     * BIP059}).
-     */
-    static HirExpr tryFoldCoreMethodCall(HirExpr.CoreMethodCall cm, HirModule module) {
-        if (!"tuple".equals(cm.coreKind())
-                || cm.meta().checkedType() != null
-                || cm.meta().wideningRank() >= 0) {
-            return null;
-        }
-        HirExpr recv = HirRewriter.unwrapTransparent(cm.receiver());
-        if (!(recv instanceof HirExpr.CoreCollectionCall cc)
-                || !"tuple".equals(cc.collectionKind())) {
-            return null;
-        }
-        List<HirCallArg> elems = cc.args();
-        for (HirCallArg a : elems) {
-            if (a.spread()) {
-                return null;
-            }
-        }
-        if ("size".equals(cm.memberName()) && cm.args().isEmpty()) {
-            for (HirCallArg a : elems) {
-                if (!HirPurity.isPureNothrowTerminating(a.value(), module)) {
-                    return null;
-                }
-            }
-            return new HirExpr.Const(elems.size(), cm.meta().withKind(PrimitiveKind.INT));
-        }
-        if ("get".equals(cm.memberName()) && cm.args().size() == 1) {
-            Long idx = asIntegral(HirRewriter.unwrapTransparent(cm.args().get(0)));
-            if (idx == null || idx < 0 || idx >= elems.size()) {
-                return null;
-            }
-            int k = idx.intValue();
-            for (int i = 0; i < elems.size(); i++) {
-                if (i != k && !HirPurity.isPureNothrowTerminating(elems.get(i).value(), module)) {
-                    return null;
-                }
-            }
-            HirExpr chosen = elems.get(k).value();
-            PrimitiveKind targetKind = cm.meta().kind();
-            if (chosen.meta().kind() == targetKind && chosen.meta().wideningRank() < 0) {
-                return chosen;
-            }
-            if (targetKind == PrimitiveKind.NONE || chosen.meta().kind() == PrimitiveKind.NONE) {
-                return new HirExpr.Convert(chosen, targetKind, cm.meta());
-            }
-        }
-        return null;
     }
 }

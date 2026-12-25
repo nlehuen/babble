@@ -124,7 +124,7 @@ final class DependentDimLowering {
         for (int i = 0; i < p.fields().size(); i++) {
             boolean last = i == p.fields().size() - 1;
             cur =
-                    new HirExpr.DynamicSelect(
+                    HirExpr.FieldGet.dynamicSelect(
                             cur,
                             p.format(),
                             p.fields().get(i),
@@ -238,7 +238,7 @@ final class DependentDimLowering {
                 continue;
             }
             HirExpr actualField =
-                    new HirExpr.DynamicSelect(
+                    HirExpr.FieldGet.dynamicSelect(
                             new HirExpr.VarRead(tmp, objMeta),
                             tmp.name(),
                             e.getKey(),
@@ -319,7 +319,7 @@ final class DependentDimLowering {
                 continue;
             }
             HirExpr actualField =
-                    new HirExpr.DynamicSelect(
+                    HirExpr.FieldGet.dynamicSelect(
                             new HirExpr.VarRead(tmp, objMeta),
                             tmp.name(),
                             e.getKey(),
@@ -384,7 +384,7 @@ final class DependentDimLowering {
                         false,
                         false,
                         false);
-        return new HirExpr.TensorOp(
+        return HirExpr.Intrinsic.tensorOp(
                 plan, new HirExpr.VarRead(tmp, objMeta), List.of(), List.of(), false, intMeta);
     }
 
@@ -532,7 +532,7 @@ final class DependentDimLowering {
     private static HirExpr throwBabbleException(String message, int line) {
         ExprMeta objMeta = ExprMeta.of(line, PrimitiveKind.NONE);
         HirExpr exn =
-                new HirExpr.JavaConstructorCall(
+                HirExpr.Call.javaConstructor(
                         null,
                         "exception",
                         true,

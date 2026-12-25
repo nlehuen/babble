@@ -4,8 +4,9 @@ import java.util.List;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
-import org.babblelang.opt.HirRewriter;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.opt.hir.HirLinearEscapePass;
 import org.babblelang.runtime.wasm.WasmLinearCompareAndSliceEmitter;
 
@@ -40,9 +41,10 @@ final class WasmLinearCallResolver {
             case HirExpr.Def d -> {
                 if (d.var() != null
                         && sliceVars.contains(d.var().id())
-                        && d.value() instanceof HirExpr.SliceOp so
+                        && d.value() instanceof HirExpr.Intrinsic in
+                        && in.op() instanceof HirIntrinsic.SliceOp so
                         && WasmLinearCompareAndSliceEmitter.isSliceCreationKind(so.kind())) {
-                    for (HirExpr arg : so.args()) {
+                    for (HirExpr arg : in.args()) {
                         scanUses(
                                 linker,
                                 spec,
@@ -67,10 +69,10 @@ final class WasmLinearCallResolver {
                         ownedLocalPhase,
                         disqualified);
             }
-            case HirExpr.ArrayOp ao -> {
+            case HirExpr.Intrinsic in when in.op() instanceof HirIntrinsic.ArrayOp ao -> {
                 boolean allowedRecv =
                         isSupportedLinearArrayOp(ao.kind())
-                                && ao.receiver() instanceof HirExpr.VarRead vr
+                                && in.receiver() instanceof HirExpr.VarRead vr
                                 && vr.var() != null
                                 && !sliceVars.contains(vr.var().id());
                 if (!allowedRecv) {
@@ -79,14 +81,14 @@ final class WasmLinearCallResolver {
                             spec,
                             modInfo,
                             currentFn,
-                            ao.receiver(),
+                            in.receiver(),
                             tracked,
                             sliceVars,
                             ownedLocalPhase,
                             disqualified);
                 }
-                for (int i = 0; i < ao.args().size(); i++) {
-                    HirExpr arg = ao.args().get(i);
+                for (int i = 0; i < in.args().size(); i++) {
+                    HirExpr arg = in.args().get(i);
                     boolean allowedArg =
                             i == 0
                                     && (ao.kind() == LoweringTargets.ArrayOpKind.COPY_TO
@@ -109,12 +111,12 @@ final class WasmLinearCallResolver {
                     }
                 }
             }
-            case HirExpr.SliceOp so -> {
+            case HirExpr.Intrinsic in when in.op() instanceof HirIntrinsic.SliceOp so -> {
                 if (so.kind() == LoweringTargets.SliceOpKind.DOT_RAW
                         || so.kind() == LoweringTargets.SliceOpKind.SCALE_RAW
                         || so.kind() == LoweringTargets.SliceOpKind.AXPY_RAW) {
                     boolean allowedRecv =
-                            so.receiver() instanceof HirExpr.VarRead vr
+                            in.receiver() instanceof HirExpr.VarRead vr
                                     && vr.var() != null
                                     && !sliceVars.contains(vr.var().id());
                     if (!allowedRecv) {
@@ -123,14 +125,14 @@ final class WasmLinearCallResolver {
                                 spec,
                                 modInfo,
                                 currentFn,
-                                so.receiver(),
+                                in.receiver(),
                                 tracked,
                                 sliceVars,
                                 ownedLocalPhase,
                                 disqualified);
                     }
-                    for (int i = 0; i < so.args().size(); i++) {
-                        HirExpr arg = so.args().get(i);
+                    for (int i = 0; i < in.args().size(); i++) {
+                        HirExpr arg = in.args().get(i);
                         boolean allowedArg =
                                 ((so.kind() == LoweringTargets.SliceOpKind.DOT_RAW && i == 2)
                                                 || (so.kind()
@@ -162,13 +164,13 @@ final class WasmLinearCallResolver {
                             spec,
                             modInfo,
                             currentFn,
-                            so.receiver(),
+                            in.receiver(),
                             tracked,
                             sliceVars,
                             ownedLocalPhase,
                             disqualified);
-                    for (int i = 0; i < so.args().size(); i++) {
-                        HirExpr arg = so.args().get(i);
+                    for (int i = 0; i < in.args().size(); i++) {
+                        HirExpr arg = in.args().get(i);
                         if (i == 0
                                 && (so.kind() == LoweringTargets.SliceOpKind.MISMATCH
                                         || so.kind() == LoweringTargets.SliceOpKind.EQUALS)) {
@@ -206,12 +208,12 @@ final class WasmLinearCallResolver {
                         spec,
                         modInfo,
                         currentFn,
-                        so.receiver(),
+                        in.receiver(),
                         tracked,
                         sliceVars,
                         ownedLocalPhase,
                         disqualified);
-                for (HirExpr arg : so.args()) {
+                for (HirExpr arg : in.args()) {
                     scanUses(
                             linker,
                             spec,
@@ -224,14 +226,14 @@ final class WasmLinearCallResolver {
                             disqualified);
                 }
             }
-            case HirExpr.DirectBabbleCall call -> {
-                WasmProgramLinker.FuncInfo callee = resolveDirectBabbleCall(linker, modInfo, call);
+            case HirExpr.Call call when call.target() instanceof HirCallTarget.DirectBabble db -> {
+                WasmProgramLinker.FuncInfo callee = resolveDirectBabbleCall(linker, modInfo, db);
                 scanUses(
                         linker,
                         spec,
                         modInfo,
                         currentFn,
-                        call.callee(),
+                        call.receiver(),
                         tracked,
                         sliceVars,
                         ownedLocalPhase,
@@ -242,18 +244,19 @@ final class WasmLinearCallResolver {
                         modInfo,
                         currentFn,
                         callee,
-                        call.args(),
                         null,
-                        call.binding(),
+                        call.args(),
+                        db.binding(),
                         tracked,
                         sliceVars,
                         ownedLocalPhase,
                         false,
                         disqualified);
             }
-            case HirExpr.DirectStaticMethodCall call -> {
+            case HirExpr.Call call
+                    when call.target() instanceof HirCallTarget.DirectStaticMethod dsm -> {
                 WasmProgramLinker.FuncInfo callee =
-                        resolveDirectStaticMethodCall(linker, modInfo, call);
+                        resolveDirectStaticMethodCall(linker, modInfo, dsm);
                 scanUses(
                         linker,
                         spec,
@@ -270,18 +273,19 @@ final class WasmLinearCallResolver {
                         modInfo,
                         currentFn,
                         callee,
-                        call.args(),
                         null,
-                        call.binding(),
+                        call.args(),
+                        dsm.binding(),
                         tracked,
                         sliceVars,
                         ownedLocalPhase,
                         false,
                         disqualified);
             }
-            case HirExpr.DirectThisMethodCall call -> {
+            case HirExpr.Call call
+                    when call.target() instanceof HirCallTarget.DirectThisMethod dtm -> {
                 WasmProgramLinker.FuncInfo callee =
-                        resolveDirectThisMethodCall(linker, modInfo, call);
+                        resolveDirectThisMethodCall(linker, modInfo, dtm);
                 scanUses(
                         linker,
                         spec,
@@ -300,15 +304,15 @@ final class WasmLinearCallResolver {
                         callee,
                         null,
                         call.args(),
-                        call.binding(),
+                        dtm.binding(),
                         tracked,
                         sliceVars,
                         ownedLocalPhase,
                         false,
                         disqualified);
             }
-            case HirExpr.InterfaceCall call -> {
-                WasmProgramLinker.FuncInfo callee = resolveSingleImplInterfaceCall(linker, call);
+            case HirExpr.Call call when call.target() instanceof HirCallTarget.Interface ic -> {
+                WasmProgramLinker.FuncInfo callee = resolveSingleImplInterfaceCall(linker, ic);
                 scanUses(
                         linker,
                         spec,
@@ -325,26 +329,26 @@ final class WasmLinearCallResolver {
                         modInfo,
                         currentFn,
                         callee,
-                        call.args(),
                         null,
-                        call.binding(),
+                        call.args(),
+                        ic.binding(),
                         tracked,
                         sliceVars,
                         ownedLocalPhase,
                         false,
                         disqualified);
             }
-            case HirExpr.SelfRecurseCall call -> {
-                WasmProgramLinker.FuncInfo callee = modInfo.functions.get(call.functionId());
+            case HirExpr.Call call when call.target() instanceof HirCallTarget.SelfRecurse sr -> {
+                WasmProgramLinker.FuncInfo callee = modInfo.functions.get(sr.functionId());
                 scanCallArgs(
                         linker,
                         spec,
                         modInfo,
                         currentFn,
                         callee,
-                        call.args(),
                         null,
-                        call.binding(),
+                        call.args(),
+                        sr.binding(),
                         tracked,
                         sliceVars,
                         ownedLocalPhase,
@@ -369,21 +373,18 @@ final class WasmLinearCallResolver {
                         disqualified);
             }
             default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                scanUses(
-                                        linker,
-                                        spec,
-                                        modInfo,
-                                        currentFn,
-                                        child,
-                                        tracked,
-                                        sliceVars,
-                                        ownedLocalPhase,
-                                        disqualified);
-                                return child;
-                            });
+                    expr.forEachChild(child -> {
+                        scanUses(
+                                linker,
+                                spec,
+                                modInfo,
+                                currentFn,
+                                child,
+                                tracked,
+                                sliceVars,
+                                ownedLocalPhase,
+                                disqualified);
+                    });
         }
     }
 
@@ -402,11 +403,12 @@ final class WasmLinearCallResolver {
                 && sliceVars.contains(vr.var().id())) {
             return;
         }
-        if (expr instanceof HirExpr.SliceOp inner
+        if (expr instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.SliceOp inner
                 && WasmLinearCompareAndSliceEmitter.isSliceCreationKind(inner.kind())
                 && HirLinearEscapePass.isSupportedPrimitive(inner.elemKind())
-                && inner.receiver() instanceof HirExpr.VarRead) {
-            for (HirExpr a : inner.args()) {
+                && in.receiver() instanceof HirExpr.VarRead) {
+            for (HirExpr a : in.args()) {
                 scanUses(
                         linker,
                         spec,
@@ -481,12 +483,7 @@ final class WasmLinearCallResolver {
                 && tracked.contains(vr.var().id())) {
             disqualified.add(vr.var().id());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanDisqualifyAll(child, tracked, disqualified);
-                    return child;
-                });
+        expr.forEachChild(child -> scanDisqualifyAll(child, tracked, disqualified));
     }
 
     static boolean isSupportedLinearArrayOp(LoweringTargets.ArrayOpKind kind) {
@@ -531,7 +528,7 @@ final class WasmLinearCallResolver {
     static WasmProgramLinker.FuncInfo resolveDirectBabbleCall(
             WasmProgramLinker linker,
             WasmProgramLinker.ModuleLinkInfo modInfo,
-            HirExpr.DirectBabbleCall call) {
+            HirCallTarget.DirectBabble call) {
         if (call.externalTarget() != null) {
             LoweringTargets.ExportedFunctionTarget ext = call.externalTarget();
             WasmProgramLinker.ModuleLinkInfo extMod =
@@ -554,7 +551,7 @@ final class WasmLinearCallResolver {
     static WasmProgramLinker.FuncInfo resolveDirectStaticMethodCall(
             WasmProgramLinker linker,
             WasmProgramLinker.ModuleLinkInfo modInfo,
-            HirExpr.DirectStaticMethodCall call) {
+            HirCallTarget.DirectStaticMethod call) {
         WasmProgramLinker.FuncInfo fi = null;
         if (call.externalTarget() != null) {
             LoweringTargets.ExportedFunctionTarget ext = call.externalTarget();
@@ -584,7 +581,7 @@ final class WasmLinearCallResolver {
     static WasmProgramLinker.FuncInfo resolveDirectThisMethodCall(
             WasmProgramLinker linker,
             WasmProgramLinker.ModuleLinkInfo modInfo,
-            HirExpr.DirectThisMethodCall call) {
+            HirCallTarget.DirectThisMethod call) {
         WasmObjectSystem.ClassInfo ci =
                 linker.objects()
                         .resolveClass(
@@ -612,7 +609,7 @@ final class WasmLinearCallResolver {
     }
 
     static WasmProgramLinker.FuncInfo resolveSingleImplInterfaceCall(
-            WasmProgramLinker linker, HirExpr.InterfaceCall call) {
+            WasmProgramLinker linker, HirCallTarget.Interface call) {
         WasmObjectSystem.IfaceInfo ii = linker.objects().ifaceByTypeId(call.interfaceTypeId());
         if (ii == null) return null;
         WasmObjectSystem.ITableSlot slot = ii.slotByName.get(call.memberName());

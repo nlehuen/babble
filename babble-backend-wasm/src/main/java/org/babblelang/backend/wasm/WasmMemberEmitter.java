@@ -4,7 +4,9 @@ import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirStaticBlock;
 import org.babblelang.ir.hir.HirVar;
@@ -13,9 +15,9 @@ import org.babblelang.runtime.wasm.WasmRuntimeGen;
 /**
  * Emits HIR object-model expressions into WebAssembly 3.0 WasmGC: constructors, {@code ClassExpr},
  * {@code InterfaceExpr}, {@code ThisFieldGet}/{@code Assign}, {@code RecordNew}, {@code
- * DirectThisMethodCall}, {@code InterfaceCall} (with single-implementer devirtualization), {@code
- * SuperCall}, {@code ModuleExportGet}, {@code DynamicSelect}/{@code FieldAssign}, and {@code
- * SafeCall} ({@code BIP025-I2}, {@code BIP025-D7}, {@code BIP025-D11}).
+ * DirectThisMethod}, {@code Interface} (with single-implementer devirtualization), {@code Super},
+ * {@code ModuleExportGet}, {@code DynamicSelect}/{@code FieldAssign}, and {@code Safe} calls
+ * ({@code BIP025-I2}, {@code BIP025-D7}, {@code BIP025-D11}).
  */
 public final class WasmMemberEmitter {
     private final WasmProgramLinker linker;
@@ -426,27 +428,28 @@ public final class WasmMemberEmitter {
                 || (!slot.isCell() && !slot.isCapturedField() && slot.localIdx() == ctx.thisLocal);
     }
 
-    public void emitThisFieldGet(HirExpr.ThisFieldGet g) {
+    public void emitThisFieldGet(HirExpr.FieldGet g, HirFieldTarget.ThisField tf) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci =
                 objects.resolveClass(
-                        ctx.modInfo.index, g.classId(), null, g.externalClassJvmName());
+                        ctx.modInfo.index, tf.classId(), null, tf.externalClassJvmName());
         if (ci == null) {
-            emitDynamicSelect(
-                    new HirExpr.DynamicSelect(
-                            g.receiver(), g.receiverText(), g.memberName(), false, g.meta()));
+            HirExpr.FieldGet dyn =
+                    HirExpr.FieldGet.dynamicSelect(
+                            g.receiver(), tf.receiverText(), tf.memberName(), false, g.meta());
+            emitDynamicSelect(dyn, (HirFieldTarget.DynamicMember) dyn.target());
             return;
         }
         int fi =
-                g.memberIndex() >= 0 && g.memberIndex() < ci.memberToStructField.length
-                        ? ci.memberToStructField[g.memberIndex()]
+                tf.memberIndex() >= 0 && tf.memberIndex() < ci.memberToStructField.length
+                        ? ci.memberToStructField[tf.memberIndex()]
                         : -1;
         if (fi < 0) {
             // Method selected as value
             fe.emitBoxed(g.receiver());
             c.refCast(ts.objectType);
-            rt.emitStringLit(c, g.memberName());
+            rt.emitStringLit(c, tf.memberName());
             c.call(ci.getMemberDef.funcIndex());
             ctx.stackKind = PrimitiveKind.NONE;
             return;
@@ -454,11 +457,11 @@ public final class WasmMemberEmitter {
         boolean directThis = isDirectOwnerThis(g.receiver(), ci);
         if (directThis
                 && ctx.stagedFieldLocals != null
-                && g.memberIndex() >= 0
-                && g.memberIndex() < ctx.stagedFieldLocals.length
-                && ctx.stagedFieldLocals[g.memberIndex()] >= 0) {
-            c.localGet(ctx.stagedFieldLocals[g.memberIndex()]);
-            ctx.stackKind = ci.memberKinds[g.memberIndex()];
+                && tf.memberIndex() >= 0
+                && tf.memberIndex() < ctx.stagedFieldLocals.length
+                && ctx.stagedFieldLocals[tf.memberIndex()] >= 0) {
+            c.localGet(ctx.stagedFieldLocals[tf.memberIndex()]);
+            ctx.stackKind = ci.memberKinds[tf.memberIndex()];
             return;
         }
         if (directThis) {
@@ -467,31 +470,31 @@ public final class WasmMemberEmitter {
             fe.emitBoxed(g.receiver());
             c.refCast(ci.structTypeIdx);
         }
-        PrimitiveKind mk = ci.memberKinds[g.memberIndex()];
+        PrimitiveKind mk = ci.memberKinds[tf.memberIndex()];
         boolean inOwnCtor = ctx.funcInfo == null && ctx.ownerClass == ci;
         boolean needsCheck =
-                !g.definitelyDefined()
-                        && ci.fieldMutable[g.memberIndex()]
-                        && (inOwnCtor || !ci.guaranteedDefinedAfterCtor[g.memberIndex()]);
+                !tf.definitelyDefined()
+                        && ci.fieldMutable[tf.memberIndex()]
+                        && (inOwnCtor || !ci.guaranteedDefinedAfterCtor[tf.memberIndex()]);
         if (needsCheck
                 && ci.defMaskFieldIdx >= 0
-                && g.memberIndex() < ci.hir.primDefBits().length
-                && ci.hir.primDefBits()[g.memberIndex()] >= 0) {
+                && tf.memberIndex() < ci.hir.primDefBits().length
+                && ci.hir.primDefBits()[tf.memberIndex()] >= 0) {
             int recv = ctx.newLocal("$tfGetR", WasmValType.refNull(ci.structTypeIdx));
-            int bit = 1 << ci.hir.primDefBits()[g.memberIndex()];
+            int bit = 1 << ci.hir.primDefBits()[tf.memberIndex()];
             c.localTee(recv)
                     .structGet(ci.structTypeIdx, ci.defMaskFieldIdx)
                     .i32Const(bit)
                     .op(WasmInstr.SimpleOp.I32_AND)
                     .op(WasmInstr.SimpleOp.I32_EQZ)
                     .if_();
-            rt.emitStringLit(c, "Member used before definition: " + g.memberName());
+            rt.emitStringLit(c, "Member used before definition: " + tf.memberName());
             c.i32Const(g.meta().line()).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(recv).refAsNonNull().structGet(ci.structTypeIdx, fi);
         } else if (needsCheck && mk == PrimitiveKind.NONE) {
             int tmp = ctx.newLocal("$tfGetV", ts.anyRef());
             c.structGet(ci.structTypeIdx, fi).localTee(tmp).globalGet(rt.gUndefined).refEq().if_();
-            rt.emitStringLit(c, "Member used before definition: " + g.memberName());
+            rt.emitStringLit(c, "Member used before definition: " + tf.memberName());
             c.i32Const(g.meta().line()).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(tmp);
         } else {
@@ -500,37 +503,38 @@ public final class WasmMemberEmitter {
         ctx.stackKind = mk;
     }
 
-    public void emitThisFieldAssign(HirExpr.ThisFieldAssign a) {
+    public void emitThisFieldAssign(HirExpr.FieldSet a, HirFieldTarget.ThisField tf) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci =
                 objects.resolveClass(
-                        ctx.modInfo.index, a.classId(), null, a.externalClassJvmName());
+                        ctx.modInfo.index, tf.classId(), null, tf.externalClassJvmName());
         if (ci == null) {
-            emitDynamicFieldAssign(
-                    new HirExpr.DynamicFieldAssign(
+            HirExpr.FieldSet dyn =
+                    HirExpr.FieldSet.dynamic(
                             a.receiver(),
                             null,
-                            a.memberName(),
+                            tf.memberName(),
                             a.operator(),
                             a.value(),
-                            a.targetText(),
-                            a.valueText(),
-                            a.meta()));
+                            tf.targetText(),
+                            tf.valueText(),
+                            a.meta());
+            emitDynamicFieldAssign(dyn, (HirFieldTarget.DynamicMember) dyn.target());
             return;
         }
-        int fi = ci.memberToStructField[a.memberIndex()];
-        PrimitiveKind fk = ci.memberKinds[a.memberIndex()];
+        int fi = ci.memberToStructField[tf.memberIndex()];
+        PrimitiveKind fk = ci.memberKinds[tf.memberIndex()];
         if (org.babblelang.runtime.wasm.WasmLinearOwnerEmitter.tryEmitLinearFieldAssign(
-                fe, ci, a)) {
+                fe, ci, a, tf)) {
             return;
         }
         if (ctx.stagedFieldLocals != null
                 && isDirectOwnerThis(a.receiver(), ci)
-                && a.memberIndex() >= 0
-                && a.memberIndex() < ctx.stagedFieldLocals.length
-                && ctx.stagedFieldLocals[a.memberIndex()] >= 0) {
-            int stagedLocal = ctx.stagedFieldLocals[a.memberIndex()];
+                && tf.memberIndex() >= 0
+                && tf.memberIndex() < ctx.stagedFieldLocals.length
+                && ctx.stagedFieldLocals[tf.memberIndex()] >= 0) {
+            int stagedLocal = ctx.stagedFieldLocals[tf.memberIndex()];
             if (a.operator() == null || "=".equals(a.operator())) {
                 fe.emitAndWiden(a.value());
                 fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
@@ -544,8 +548,8 @@ public final class WasmMemberEmitter {
                         },
                         a.operator(),
                         a.value(),
-                        a.targetText(),
-                        a.valueText(),
+                        tf.targetText(),
+                        tf.valueText(),
                         a.meta().line());
                 fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
                 fe.convertStack(ctx.stackKind, fk, a.meta().line());
@@ -554,14 +558,14 @@ public final class WasmMemberEmitter {
             ctx.stackKind = fk;
             return;
         }
-        if (!ci.fieldMutable[a.memberIndex()]) {
+        if (!ci.fieldMutable[tf.memberIndex()]) {
             String msg =
                     ci.shape.isValue()
                             ? "Cannot reassign field of record "
                                     + ci.shape.name()
                                     + ": "
-                                    + a.memberName()
-                            : "Cannot assign to def member: " + a.memberName();
+                                    + tf.memberName()
+                            : "Cannot assign to def member: " + tf.memberName();
             rt.emitStringLit(c, msg);
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
             ctx.stackKind = fk;
@@ -579,13 +583,13 @@ public final class WasmMemberEmitter {
         // Reject assignment to a field before its `def` has run during construction
         boolean inOwnCtor = ctx.funcInfo == null && ctx.ownerClass == ci;
         boolean needsCheck =
-                !a.definitelyDefined()
-                        && (inOwnCtor || !ci.guaranteedDefinedAfterCtor[a.memberIndex()]);
+                !tf.definitelyDefined()
+                        && (inOwnCtor || !ci.guaranteedDefinedAfterCtor[tf.memberIndex()]);
         if (needsCheck
                 && ci.defMaskFieldIdx >= 0
-                && a.memberIndex() < ci.hir.primDefBits().length
-                && ci.hir.primDefBits()[a.memberIndex()] >= 0) {
-            int bit = 1 << ci.hir.primDefBits()[a.memberIndex()];
+                && tf.memberIndex() < ci.hir.primDefBits().length
+                && ci.hir.primDefBits()[tf.memberIndex()] >= 0) {
+            int bit = 1 << ci.hir.primDefBits()[tf.memberIndex()];
             c.localGet(recv)
                     .refAsNonNull()
                     .structGet(ci.structTypeIdx, ci.defMaskFieldIdx)
@@ -593,7 +597,7 @@ public final class WasmMemberEmitter {
                     .op(WasmInstr.SimpleOp.I32_AND)
                     .op(WasmInstr.SimpleOp.I32_EQZ)
                     .if_();
-            rt.emitStringLit(c, "Member used before definition: " + a.memberName());
+            rt.emitStringLit(c, "Member used before definition: " + tf.memberName());
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
         } else if (needsCheck && fk == PrimitiveKind.NONE) {
             c.localGet(recv)
@@ -602,7 +606,7 @@ public final class WasmMemberEmitter {
                     .globalGet(rt.gUndefined)
                     .refEq()
                     .if_();
-            rt.emitStringLit(c, "Member used before definition: " + a.memberName());
+            rt.emitStringLit(c, "Member used before definition: " + tf.memberName());
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
         }
 
@@ -619,8 +623,8 @@ public final class WasmMemberEmitter {
                     },
                     a.operator(),
                     a.value(),
-                    a.targetText(),
-                    a.valueText(),
+                    tf.targetText(),
+                    tf.valueText(),
                     a.meta().line());
             fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
             fe.convertStack(ctx.stackKind, fk, a.meta().line());
@@ -630,9 +634,9 @@ public final class WasmMemberEmitter {
         c.localGet(recv).refAsNonNull().localGet(valTmp).structSet(ci.structTypeIdx, fi);
         // Mark defined bit if primitive field uses defMask
         if (ci.defMaskFieldIdx >= 0
-                && a.memberIndex() < ci.hir.primDefBits().length
-                && ci.hir.primDefBits()[a.memberIndex()] >= 0) {
-            int bit = 1 << ci.hir.primDefBits()[a.memberIndex()];
+                && tf.memberIndex() < ci.hir.primDefBits().length
+                && ci.hir.primDefBits()[tf.memberIndex()] >= 0) {
+            int bit = 1 << ci.hir.primDefBits()[tf.memberIndex()];
             c.localGet(recv)
                     .refAsNonNull()
                     .localGet(recv)
@@ -645,40 +649,40 @@ public final class WasmMemberEmitter {
         ctx.stackKind = fk;
     }
 
-    // ---------------------------------------------------------------- DirectThisMethodCall,
-    // InterfaceCall, SuperCall
+    // ---------------------------------------------------------------- DirectThisMethod,
+    // Interface, Super
 
-    public void emitDirectThisMethodCall(HirExpr.DirectThisMethodCall call) {
+    public void emitDirectThisMethodCall(HirExpr.Call call, HirCallTarget.DirectThisMethod dtm) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci =
                 objects.resolveClass(
                         ctx.modInfo.index,
-                        call.classId(),
-                        call.classTypeId(),
-                        call.externalClassJvmName());
+                        dtm.classId(),
+                        dtm.classTypeId(),
+                        dtm.externalClassJvmName());
         if (ci == null) {
             emitDynamicMethodCall(
                     call.receiver(),
-                    call.memberName(),
+                    dtm.memberName(),
                     call.args(),
                     call.meta().kind(),
                     call.meta().line());
             return;
         }
-        int fnId = call.targetFunctionId();
+        int fnId = dtm.targetFunctionId();
         WasmProgramLinker.FuncInfo mfi = null;
         if (fnId >= 0) {
             mfi = ci.modInfo.functions.get(fnId);
         }
-        if (mfi == null && call.overloadAltIndex() >= 0) {
-            List<Integer> ovIds = ci.hir.overloadMethodFunctionIds().get(call.memberName());
-            if (ovIds != null && call.overloadAltIndex() < ovIds.size()) {
-                mfi = ci.modInfo.functions.get(ovIds.get(call.overloadAltIndex()));
+        if (mfi == null && dtm.overloadAltIndex() >= 0) {
+            List<Integer> ovIds = ci.hir.overloadMethodFunctionIds().get(dtm.memberName());
+            if (ovIds != null && dtm.overloadAltIndex() < ovIds.size()) {
+                mfi = ci.modInfo.functions.get(ovIds.get(dtm.overloadAltIndex()));
             }
         }
         if (mfi == null) {
-            Integer mId = ci.hir.methodFunctionIds().get(call.memberName());
+            Integer mId = ci.hir.methodFunctionIds().get(dtm.memberName());
             if (mId != null) {
                 mfi = ci.modInfo.functions.get(mId);
             }
@@ -689,14 +693,14 @@ public final class WasmMemberEmitter {
                     objects.findClassOrDefaultImpl(
                             ci,
                             null,
-                            call.memberName(),
-                            call.overloadAltIndex(),
-                            call.externalSignature());
+                            dtm.memberName(),
+                            dtm.overloadAltIndex(),
+                            dtm.externalSignature());
         }
         if (mfi == null || mfi.hir.packRestIndex() >= 0) {
             emitDynamicMethodCall(
                     call.receiver(),
-                    call.memberName(),
+                    dtm.memberName(),
                     call.args(),
                     call.meta().kind(),
                     call.meta().line());
@@ -717,7 +721,7 @@ public final class WasmMemberEmitter {
                     c,
                     ci,
                     recvLocal,
-                    ci.shape.memberIndex(call.memberName()),
+                    ci.shape.memberIndex(dtm.memberName()),
                     call.meta().line());
         } else {
             c.refCast(ts.objectType).localSet(recvLocal);
@@ -730,7 +734,7 @@ public final class WasmMemberEmitter {
                         && recvOwnerSpec.isLinearSafeMethod(mfi);
         var ct =
                 WasmLinearSpecializer.resolveCallTarget(
-                        linker, ctx, mfi, null, call.args(), call.binding(), ownerThis);
+                        linker, ctx, mfi, null, call.args(), dtm.binding(), ownerThis);
         c.localGet(recvLocal).refAsNonNull();
         emitBoundParams(
                 mfi.hir.params(),
@@ -738,7 +742,7 @@ public final class WasmMemberEmitter {
                 mfi.hasBoxedMissingOptParams,
                 null,
                 call.args(),
-                call.binding(),
+                dtm.binding(),
                 call.meta().line(),
                 mfi.paramRefTypes,
                 ct.linMask());
@@ -747,32 +751,32 @@ public final class WasmMemberEmitter {
     }
 
     /**
-     * Emits {@link HirExpr.InterfaceCall}: single-implementer devirtualization ({@code BIP025-D7})
-     * when the closed-world interface has exactly one concrete implementer, otherwise typed {@code
-     * $ITable_I} {@code call_ref}.
+     * Emits {@link HirCallTarget.Interface}: single-implementer devirtualization ({@code
+     * BIP025-D7}) when the closed-world interface has exactly one concrete implementer, otherwise
+     * typed {@code $ITable_I} {@code call_ref}.
      */
-    public void emitInterfaceCall(HirExpr.InterfaceCall call) {
+    public void emitInterfaceCall(HirExpr.Call call, HirCallTarget.Interface ic) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        WasmObjectSystem.IfaceInfo ii = objects.ifaceByTypeId(call.interfaceTypeId());
+        WasmObjectSystem.IfaceInfo ii = objects.ifaceByTypeId(ic.interfaceTypeId());
         if (ii == null) {
             emitDynamicMethodCallExprs(
                     call.receiver(),
-                    call.memberName(),
-                    call.args(),
+                    ic.memberName(),
+                    call.argExprs(),
                     call.meta().kind(),
                     call.meta().line());
             return;
         }
-        WasmObjectSystem.ITableSlot slot = ii.slotByName.get(call.memberName());
+        WasmObjectSystem.ITableSlot slot = ii.slotByName.get(ic.memberName());
         if (slot == null) {
             // Inherited interface method declared on a super-interface (e.g. OvSub inheriting
             // OvBase.pick$0)
             for (String supId : ii.allSuperIfaceIds) {
                 WasmObjectSystem.IfaceInfo sup = objects.ifaceByTypeId(supId);
-                if (sup != null && sup.slotByName.containsKey(call.memberName())) {
+                if (sup != null && sup.slotByName.containsKey(ic.memberName())) {
                     ii = sup;
-                    slot = sup.slotByName.get(call.memberName());
+                    slot = sup.slotByName.get(ic.memberName());
                     break;
                 }
             }
@@ -780,8 +784,8 @@ public final class WasmMemberEmitter {
         if (slot == null) {
             emitDynamicMethodCallExprs(
                     call.receiver(),
-                    call.memberName(),
-                    call.args(),
+                    ic.memberName(),
+                    call.argExprs(),
                     call.meta().kind(),
                     call.meta().line());
             return;
@@ -811,16 +815,16 @@ public final class WasmMemberEmitter {
                     && mfi.hir.effectiveRestIndex() == slot.sig().restIndex()) {
                 var ct =
                         WasmLinearSpecializer.resolveCallTarget(
-                                linker, ctx, mfi, call.args(), null, call.binding(), false);
+                                linker, ctx, mfi, null, call.args(), ic.binding(), false);
                 fe.emitBoxed(call.receiver());
                 c.refCast(mfi.ownerClass != null ? onlyImpl.structTypeIdx : ts.objectType);
                 emitBoundParams(
                         mfi.hir.params(),
                         mfi.hasOptMaskParam,
                         mfi.hasBoxedMissingOptParams,
-                        call.args(),
                         null,
-                        call.binding(),
+                        call.args(),
+                        ic.binding(),
                         call.meta().line(),
                         mfi.paramRefTypes,
                         ct.linMask());
@@ -834,7 +838,7 @@ public final class WasmMemberEmitter {
         fe.emitBoxed(call.receiver());
         PrimitiveKind[] pKinds = slot.sig().parameterKinds();
         int srcCount = call.args().size();
-        LoweringTargets.ArgumentBinding binding = call.binding();
+        LoweringTargets.ArgumentBinding binding = ic.binding();
         c.refCast(ts.objectType);
         if ((binding == null || (binding.isIdentityPositional() && !binding.hasRest()))
                 && srcCount <= pKinds.length) {
@@ -842,7 +846,7 @@ public final class WasmMemberEmitter {
             // temporaries (BIP071-D11).
             for (int p = 0; p < pKinds.length; p++) {
                 if (p < srcCount) {
-                    fe.emitAs(call.args().get(p), pKinds[p]);
+                    fe.emitAs(call.argExpr(p), pKinds[p]);
                 } else {
                     ts.emitDefaultValue(c, ts.valTypeFor(pKinds[p]));
                 }
@@ -869,7 +873,7 @@ public final class WasmMemberEmitter {
                     }
                 }
             }
-            fe.emitAs(call.args().get(a), tk);
+            fe.emitAs(call.argExpr(a), tk);
             argKinds[a] = tk;
             argLocals[a] = ctx.newLocal("$ifArg" + a, ts.valTypeFor(tk));
             c.localSet(argLocals[a]);
@@ -914,32 +918,30 @@ public final class WasmMemberEmitter {
         ctx.stackKind = slot.sig().returnKind();
     }
 
-    public void emitSuperCall(HirExpr.SuperCall call) {
+    public void emitSuperCall(HirExpr.Call call, HirCallTarget.Super sup) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = call.meta().line();
-        String provId = call.targetInfo() != null ? call.targetInfo().providerBabbleTypeId() : null;
-        if (provId == null && call.targetInfo() != null) {
-            provId = call.targetInfo().directBabbleTypeId();
+        String provId = sup.targetInfo() != null ? sup.targetInfo().providerBabbleTypeId() : null;
+        if (provId == null && sup.targetInfo() != null) {
+            provId = sup.targetInfo().directBabbleTypeId();
         }
         WasmObjectSystem.IfaceInfo ii = objects.ifaceByTypeId(provId);
         if (ii == null) {
             // Overloaded super calls may have targetInfo == null: resolve from enclosing
             // class/interface hierarchy
-            String targetRefName = call.superTypeRef() != null ? call.superTypeRef().text() : null;
+            String targetRefName = sup.superTypeRef() != null ? sup.superTypeRef().text() : null;
             WasmObjectSystem.ClassInfo oc = ctx.ownerClass;
-            if (oc == null && call.ownerClassId() >= 0) {
-                oc = objects.classByLocal(ctx.modInfo.index, call.ownerClassId());
+            if (oc == null && sup.ownerClassId() >= 0) {
+                oc = objects.classByLocal(ctx.modInfo.index, sup.ownerClassId());
             }
             List<WasmObjectSystem.IfaceInfo> cands = new java.util.ArrayList<>();
             if (oc != null) {
                 for (WasmObjectSystem.IfaceInfo imp : oc.implementedIfaces) {
                     if (targetRefName != null && !targetRefName.equals(imp.hir.shape().name()))
                         continue;
-                    if (imp.hir.defaultFunctionIds().containsKey(call.memberName())
-                            || imp.hir
-                                    .defaultOverloadFunctionIds()
-                                    .containsKey(call.memberName())) {
+                    if (imp.hir.defaultFunctionIds().containsKey(sup.memberName())
+                            || imp.hir.defaultOverloadFunctionIds().containsKey(sup.memberName())) {
                         cands.add(imp);
                     }
                 }
@@ -947,15 +949,15 @@ public final class WasmMemberEmitter {
                 WasmObjectSystem.IfaceInfo oi = ctx.funcInfo.ownerIface;
                 for (String supId : oi.allSuperIfaceIds) {
                     if (supId.equals(oi.hir.typeId())) continue;
-                    WasmObjectSystem.IfaceInfo sup = objects.ifaceByTypeId(supId);
-                    if (sup == null) continue;
-                    if (targetRefName != null && !targetRefName.equals(sup.hir.shape().name()))
+                    WasmObjectSystem.IfaceInfo supIface = objects.ifaceByTypeId(supId);
+                    if (supIface == null) continue;
+                    if (targetRefName != null && !targetRefName.equals(supIface.hir.shape().name()))
                         continue;
-                    if (sup.hir.defaultFunctionIds().containsKey(call.memberName())
-                            || sup.hir
+                    if (supIface.hir.defaultFunctionIds().containsKey(sup.memberName())
+                            || supIface.hir
                                     .defaultOverloadFunctionIds()
-                                    .containsKey(call.memberName())) {
-                        cands.add(sup);
+                                    .containsKey(sup.memberName())) {
+                        cands.add(supIface);
                     }
                 }
             }
@@ -980,18 +982,18 @@ public final class WasmMemberEmitter {
             }
         }
         if (ii != null) {
-            Integer defFnId = ii.hir.defaultFunctionIds().get(call.memberName());
+            Integer defFnId = ii.hir.defaultFunctionIds().get(sup.memberName());
             if (defFnId != null) {
                 WasmProgramLinker.FuncInfo dfi = ii.modInfo.functions.get(defFnId);
                 if (dfi != null) {
-                    emitSuperThisPush(call);
+                    emitSuperThisPush(call, sup);
                     emitBoundParams(
                             dfi.hir.params(),
                             dfi.hasOptMaskParam,
                             dfi.hasBoxedMissingOptParams,
                             null,
                             call.args(),
-                            call.binding(),
+                            sup.binding(),
                             line,
                             dfi.paramRefTypes,
                             0);
@@ -1001,22 +1003,22 @@ public final class WasmMemberEmitter {
                 }
             }
             // Overloaded interface default method (e.g. `super.calc(u)` or `super.calc(x: u)`)
-            List<Integer> ovIds = ii.hir.defaultOverloadFunctionIds().get(call.memberName());
+            List<Integer> ovIds = ii.hir.defaultOverloadFunctionIds().get(sup.memberName());
             if (ovIds != null && !ovIds.isEmpty()) {
-                emitOverloadedSuperCall(ii, ovIds, call);
+                emitOverloadedSuperCall(ii, ovIds, call, sup);
                 return;
             }
         }
-        rt.emitStringLit(c, "Cannot resolve super method: " + call.memberName());
+        rt.emitStringLit(c, "Cannot resolve super method: " + sup.memberName());
         c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitSuperThisPush(HirExpr.SuperCall call) {
+    private void emitSuperThisPush(HirExpr.Call call, HirCallTarget.Super sup) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        if (call.thisVar() != null && ctx.vars.containsKey(call.thisVar().id())) {
-            fe.emitVarRead(call.thisVar(), call.meta().line());
+        if (sup.thisVar() != null && ctx.vars.containsKey(sup.thisVar().id())) {
+            fe.emitVarRead(sup.thisVar(), call.meta().line());
             c.refCast(ts.objectType);
         } else {
             c.localGet(ctx.thisLocal).refAsNonNull();
@@ -1024,7 +1026,10 @@ public final class WasmMemberEmitter {
     }
 
     private void emitOverloadedSuperCall(
-            WasmObjectSystem.IfaceInfo ii, List<Integer> ovIds, HirExpr.SuperCall call) {
+            WasmObjectSystem.IfaceInfo ii,
+            List<Integer> ovIds,
+            HirExpr.Call call,
+            HirCallTarget.Super sup) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = call.meta().line();
@@ -1035,7 +1040,7 @@ public final class WasmMemberEmitter {
         List<LoweringTargets.OverloadAltMetaInfo> metas = null;
         for (HirExpr stmt : ii.hir.body()) {
             if (stmt instanceof HirExpr.Def d
-                    && call.memberName().equals(d.name())
+                    && sup.memberName().equals(d.name())
                     && d.value() instanceof HirExpr.MakeOverloadSet mos) {
                 metas = mos.metas();
                 break;
@@ -1044,7 +1049,7 @@ public final class WasmMemberEmitter {
 
         // Evaluate $this and all source args once
         int thisL = ctx.newLocal("$supThis", WasmValType.refNull(ts.objectType));
-        emitSuperThisPush(call);
+        emitSuperThisPush(call, sup);
         c.localSet(thisL);
 
         int n = call.args().size();
@@ -1166,9 +1171,9 @@ public final class WasmMemberEmitter {
     }
 
     // ---------------------------------------------------------------- ModuleExportGet,
-    // DynamicSelect, DynamicFieldAssign, SafeCall
+    // DynamicSelect, DynamicFieldAssign, Safe call
 
-    public void emitModuleExportGet(HirExpr.ModuleExportGet g) {
+    public void emitModuleExportGet(HirExpr.FieldGet g, HirFieldTarget.ModuleExport me) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         if (g.receiver() instanceof HirExpr.NameRead nr
@@ -1177,7 +1182,7 @@ public final class WasmMemberEmitter {
             WasmProgramLinker.ModuleLinkInfo targetMod =
                     ctx.modInfo.immutableModuleImports.get(nr.name());
             if (targetMod != null) {
-                String exportName = g.target().name();
+                String exportName = me.target().name();
                 if (targetMod.immutableTopLevelConsts.containsKey(exportName)) {
                     fe.emitConstValue(
                             targetMod.immutableTopLevelConsts.get(exportName), g.meta().line());
@@ -1213,7 +1218,7 @@ public final class WasmMemberEmitter {
         fe.emitBoxed(g.receiver());
         c.refCast(ts.moduleValType)
                 .structGet(ts.moduleValType, 2)
-                .i32Const(g.target().index())
+                .i32Const(me.target().index())
                 .arrayGet(ts.anyArrType);
         ctx.stackKind = PrimitiveKind.NONE;
         if (g.meta().kind().isPrimitive()) {
@@ -1221,21 +1226,21 @@ public final class WasmMemberEmitter {
         }
     }
 
-    public void emitDynamicSelect(HirExpr.DynamicSelect s) {
+    public void emitDynamicSelect(HirExpr.FieldGet s, HirFieldTarget.DynamicMember dm) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        if (!s.safe() && ctx.staticArrayLocal < 0) {
+        if (!dm.safe() && ctx.staticArrayLocal < 0) {
             WasmObjectSystem.ClassInfo ci = resolveDirectImmutableClass(s.receiver());
-            if (ci != null && ci.immutableStaticFields.contains(s.memberName())) {
-                if (ci.immutableStaticConsts.containsKey(s.memberName())) {
+            if (ci != null && ci.immutableStaticFields.contains(dm.memberName())) {
+                if (ci.immutableStaticConsts.containsKey(dm.memberName())) {
                     fe.emitConstValue(
-                            ci.immutableStaticConsts.get(s.memberName()), s.meta().line());
+                            ci.immutableStaticConsts.get(dm.memberName()), s.meta().line());
                     if (s.meta().kind().isPrimitive() && ctx.stackKind != s.meta().kind()) {
                         fe.convertStack(ctx.stackKind, s.meta().kind(), s.meta().line());
                     }
                     return;
                 }
-                int sIdx = ci.shape.staticIndex(s.memberName());
+                int sIdx = ci.shape.staticIndex(dm.memberName());
                 if (sIdx >= 0 && sIdx < ci.staticFieldGlobals.length) {
                     c.globalGet(ci.staticFieldGlobals[sIdx]);
                     ctx.stackKind = PrimitiveKind.NONE;
@@ -1249,32 +1254,32 @@ public final class WasmMemberEmitter {
         fe.emitBoxed(s.receiver());
         int recv = ctx.newLocal("$selRecv", ts.anyRef());
         c.localTee(recv);
-        if (s.safe()) {
+        if (dm.safe()) {
             c.refIsNull().if_(ts.anyRef()).refNull(ts.anyType).else_();
             ctx.pushBlock("safe_sel");
         } else {
             c.refIsNull().if_();
-            rt.emitStringLit(c, "Null receiver for ." + s.memberName());
+            rt.emitStringLit(c, "Null receiver for ." + dm.memberName());
             c.i32Const(s.meta().line()).call(rt.fnThrowMsg).unreachable().end();
         }
         WasmObjectSystem.IfaceInfo ii =
-                s.interfaceTypeId() != null ? objects.ifaceByTypeId(s.interfaceTypeId()) : null;
+                dm.interfaceTypeId() != null ? objects.ifaceByTypeId(dm.interfaceTypeId()) : null;
         PrimitiveKind readKind = PrimitiveKind.NONE;
         if (ii != null) {
             // Field of a static interface: jump on the receiver's class id (BIP025-D16).
-            PrimitiveKind want = s.safe() ? PrimitiveKind.NONE : s.meta().kind();
-            readKind = objects.interfaceGetterKind(ii, s.memberName(), want);
+            PrimitiveKind want = dm.safe() ? PrimitiveKind.NONE : s.meta().kind();
+            readKind = objects.interfaceGetterKind(ii, dm.memberName(), want);
             c.localGet(recv).refCast(ts.objectType);
-            c.call(objects.interfaceGetter(ii, s.memberName(), want));
+            c.call(objects.interfaceGetter(ii, dm.memberName(), want));
         } else {
-            emitDynamicMemberRead(recv, s.memberName(), s.meta().line());
+            emitDynamicMemberRead(recv, dm.memberName(), s.meta().line());
         }
-        if (s.safe()) {
+        if (dm.safe()) {
             ctx.popBlock();
             c.end();
         }
         ctx.stackKind = readKind;
-        if (!s.safe() && s.meta().kind().isPrimitive() && readKind != s.meta().kind()) {
+        if (!dm.safe() && s.meta().kind().isPrimitive() && readKind != s.meta().kind()) {
             fe.convertStack(readKind, s.meta().kind(), s.meta().line());
         }
     }
@@ -1431,7 +1436,7 @@ public final class WasmMemberEmitter {
         c.end();
     }
 
-    public void emitDynamicFieldAssign(HirExpr.DynamicFieldAssign a) {
+    public void emitDynamicFieldAssign(HirExpr.FieldSet a, HirFieldTarget.DynamicMember dm) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         fe.emitBoxed(a.receiver());
@@ -1446,13 +1451,13 @@ public final class WasmMemberEmitter {
             fe.emitCompoundValue(
                     PrimitiveKind.NONE,
                     () -> {
-                        emitDynamicMemberRead(recv, a.memberName(), a.meta().line());
+                        emitDynamicMemberRead(recv, dm.memberName(), a.meta().line());
                         ctx.stackKind = PrimitiveKind.NONE;
                     },
                     a.operator(),
                     a.value(),
-                    a.targetText(),
-                    a.valueText(),
+                    dm.targetText(),
+                    dm.valueText(),
                     a.meta().line());
             fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
             fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line());
@@ -1462,7 +1467,7 @@ public final class WasmMemberEmitter {
 
         c.localGet(recv).refTest(ts.objectType).if_();
         c.localGet(recv).refCast(ts.objectType);
-        rt.emitStringLit(c, a.memberName());
+        rt.emitStringLit(c, dm.memberName());
         c.localGet(val)
                 .localGet(recv)
                 .refCast(ts.objectType)
@@ -1475,75 +1480,41 @@ public final class WasmMemberEmitter {
         // Check $ClassVal static assignment
         c.localGet(recv).refTest(ts.classValType).if_();
         for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
-            int sIdx = ci.shape.staticIndex(a.memberName());
-            if (sIdx < 0) continue;
-            c.localGet(recv)
-                    .refCast(ts.classValType)
-                    .structGet(ts.classValType, 3)
-                    .i32Const(ci.classId)
-                    .op(WasmInstr.SimpleOp.I32_EQ)
-                    .if_();
-            if (ci.shape.isStaticMethod(sIdx)) {
-                rt.emitStringLit(c, "Cannot assign method: " + a.memberName());
-                c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
-            } else {
-                c.localGet(recv)
-                        .refCast(ts.classValType)
-                        .structGet(ts.classValType, 5)
-                        .refAsNonNull()
-                        .i32Const(sIdx)
-                        .arrayGet(ts.anyArrType)
-                        .globalGet(rt.gUndefined)
-                        .refEq()
-                        .if_();
-                rt.emitStringLit(c, "Member used before definition: " + a.memberName());
-                c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
-                c.localGet(recv)
-                        .refCast(ts.classValType)
-                        .structGet(ts.classValType, 5)
-                        .refAsNonNull()
-                        .i32Const(sIdx)
-                        .localGet(val)
-                        .arraySet(ts.anyArrType);
+            int sIdx = ci.shape.staticIndex(dm.memberName());
+            if (sIdx >= 0) {
+                emitStaticSlotAssignArm(
+                        c,
+                        recv,
+                        val,
+                        ts.classValType,
+                        3,
+                        ci.classId,
+                        5,
+                        sIdx,
+                        ci.shape.isStaticMethod(sIdx),
+                        dm.memberName(),
+                        a.meta().line());
             }
-            c.end();
         }
         c.else_();
         // Check $IfaceVal static assignment
         c.localGet(recv).refTest(ts.ifaceValType).if_();
         for (WasmObjectSystem.IfaceInfo ii : objects.allIfaces()) {
-            int sIdx = ii.hir.shape().staticIndex(a.memberName());
-            if (sIdx < 0) continue;
-            c.localGet(recv)
-                    .refCast(ts.ifaceValType)
-                    .structGet(ts.ifaceValType, 0)
-                    .i32Const(ii.ifaceIdx)
-                    .op(WasmInstr.SimpleOp.I32_EQ)
-                    .if_();
-            if (ii.hir.shape().isStaticMethod(sIdx)) {
-                rt.emitStringLit(c, "Cannot assign method: " + a.memberName());
-                c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
-            } else {
-                c.localGet(recv)
-                        .refCast(ts.ifaceValType)
-                        .structGet(ts.ifaceValType, 2)
-                        .refAsNonNull()
-                        .i32Const(sIdx)
-                        .arrayGet(ts.anyArrType)
-                        .globalGet(rt.gUndefined)
-                        .refEq()
-                        .if_();
-                rt.emitStringLit(c, "Member used before definition: " + a.memberName());
-                c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
-                c.localGet(recv)
-                        .refCast(ts.ifaceValType)
-                        .structGet(ts.ifaceValType, 2)
-                        .refAsNonNull()
-                        .i32Const(sIdx)
-                        .localGet(val)
-                        .arraySet(ts.anyArrType);
+            int sIdx = ii.hir.shape().staticIndex(dm.memberName());
+            if (sIdx >= 0) {
+                emitStaticSlotAssignArm(
+                        c,
+                        recv,
+                        val,
+                        ts.ifaceValType,
+                        0,
+                        ii.ifaceIdx,
+                        2,
+                        sIdx,
+                        ii.hir.shape().isStaticMethod(sIdx),
+                        dm.memberName(),
+                        a.meta().line());
             }
-            c.end();
         }
         c.else_();
         // Check $ModuleVal assignment -> exact Module.setMember diagnostics
@@ -1571,9 +1542,9 @@ public final class WasmMemberEmitter {
                 .localGet(mi)
                 .arrayGet(ts.anyArrType)
                 .refCast(ts.stringType);
-        rt.emitStringLit(c, a.memberName());
+        rt.emitStringLit(c, dm.memberName());
         c.call(rt.fnStrEq).if_();
-        rt.emitStringLit(c, "Cannot assign to an export: " + a.memberName());
+        rt.emitStringLit(c, "Cannot assign to an export: " + dm.memberName());
         c.i32Const(a.meta().line())
                 .call(rt.fnThrowMsg)
                 .unreachable()
@@ -1585,7 +1556,7 @@ public final class WasmMemberEmitter {
                 .br(0)
                 .end()
                 .end();
-        rt.emitStringLit(c, "No such export: " + a.memberName() + " in ");
+        rt.emitStringLit(c, "No such export: " + dm.memberName() + " in ");
         c.localGet(mv)
                 .refAsNonNull()
                 .structGet(ts.moduleValType, 1)
@@ -1594,7 +1565,7 @@ public final class WasmMemberEmitter {
                 .call(rt.fnThrowMsg)
                 .unreachable();
         c.else_();
-        rt.emitStringLit(c, "Cannot assign member: " + a.memberName());
+        rt.emitStringLit(c, "Cannot assign member: " + dm.memberName());
         c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
         c.end().end().end().end();
 
@@ -1602,156 +1573,48 @@ public final class WasmMemberEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    public void emitSafeCall(HirExpr.SafeCall sc) {
-        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
-        WasmCodeBuilder c = ctx.code;
-        int line = sc.meta().line();
-        fe.emitBoxed(sc.receiver());
-        int recv = ctx.newLocal("$scRecv", ts.anyRef());
-        c.localTee(recv).refIsNull().if_(ts.anyRef()).refNull(ts.anyType).else_();
-        ctx.pushBlock("safe_call");
-        String m = sc.memberName();
-        int extraEnds = 0;
-        if ("length".equals(m) && sc.args().isEmpty()) {
-            c.localGet(recv).refTest(ts.stringType).if_(ts.anyRef());
-            ctx.pushBlock("sc_str_len");
+    private void emitStaticSlotAssignArm(
+            WasmCodeBuilder c,
+            int recv,
+            int val,
+            int holderType,
+            int idField,
+            int idVal,
+            int slotsField,
+            int sIdx,
+            boolean isMethod,
+            String memberName,
+            int line) {
+        c.localGet(recv)
+                .refCast(holderType)
+                .structGet(holderType, idField)
+                .i32Const(idVal)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .if_();
+        if (isMethod) {
+            rt.emitStringLit(c, "Cannot assign method: " + memberName);
+            c.i32Const(line).call(rt.fnThrowMsg).unreachable();
+        } else {
             c.localGet(recv)
-                    .refCast(ts.stringType)
-                    .structGet(ts.stringType, 0)
-                    .arrayLen()
-                    .call(rt.fnBoxInt)
-                    .else_();
-            extraEnds = 1;
-        } else if ("substring".equals(m) && (sc.args().size() == 1 || sc.args().size() == 2)) {
-            c.localGet(recv).refTest(ts.stringType).if_(ts.anyRef());
-            ctx.pushBlock("sc_str_sub");
-            c.localGet(recv).refCast(ts.stringType);
-            fe.emitAs(sc.args().get(0).value(), PrimitiveKind.INT);
-            if (sc.args().size() == 1) {
-                c.localGet(recv).refCast(ts.stringType).structGet(ts.stringType, 0).arrayLen();
-            } else {
-                fe.emitAs(sc.args().get(1).value(), PrimitiveKind.INT);
-            }
-            c.i32Const(line).call(linker.strings().fnSubstring).else_();
-            extraEnds = 1;
-        } else if ("isEmpty".equals(m) && sc.args().isEmpty()) {
-            c.localGet(recv).refTest(ts.stringType).if_(ts.anyRef());
-            ctx.pushBlock("sc_emp_str");
+                    .refCast(holderType)
+                    .structGet(holderType, slotsField)
+                    .refAsNonNull()
+                    .i32Const(sIdx)
+                    .arrayGet(ts.anyArrType)
+                    .globalGet(rt.gUndefined)
+                    .refEq()
+                    .if_();
+            rt.emitStringLit(c, "Member used before definition: " + memberName);
+            c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(recv)
-                    .refCast(ts.stringType)
-                    .structGet(ts.stringType, 0)
-                    .arrayLen()
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .call(rt.fnBoxBool)
-                    .else_()
-                    .localGet(recv)
-                    .refTest(ts.listType)
-                    .if_(ts.anyRef());
-            ctx.pushBlock("sc_emp_list");
-            c.localGet(recv)
-                    .refCast(ts.listType)
-                    .structGet(ts.listType, 1)
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .call(rt.fnBoxBool)
-                    .else_()
-                    .localGet(recv)
-                    .refTest(ts.setType)
-                    .if_(ts.anyRef());
-            ctx.pushBlock("sc_emp_set");
-            c.localGet(recv)
-                    .refCast(ts.setType)
-                    .structGet(ts.setType, 1)
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .call(rt.fnBoxBool)
-                    .else_()
-                    .localGet(recv)
-                    .refTest(ts.mapType)
-                    .if_(ts.anyRef());
-            ctx.pushBlock("sc_emp_map");
-            c.localGet(recv)
-                    .refCast(ts.mapType)
-                    .structGet(ts.mapType, 2)
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .call(rt.fnBoxBool)
-                    .else_();
-            extraEnds = 4;
-        } else if ("size".equals(m) && sc.args().isEmpty()) {
-            c.localGet(recv).refTest(ts.arrayBaseType).if_(ts.anyRef());
-            ctx.pushBlock("sc_sz_arr");
-            c.localGet(recv)
-                    .refCast(ts.arrayBaseType)
-                    .call(linker.arrays().fnArraySize)
-                    .call(rt.fnBoxInt)
-                    .else_()
-                    .localGet(recv)
-                    .refTest(ts.listType)
-                    .if_(ts.anyRef());
-            ctx.pushBlock("sc_sz_list");
-            c.localGet(recv)
-                    .refCast(ts.listType)
-                    .structGet(ts.listType, 1)
-                    .call(rt.fnBoxInt)
-                    .else_()
-                    .localGet(recv)
-                    .refTest(ts.setType)
-                    .if_(ts.anyRef());
-            ctx.pushBlock("sc_sz_set");
-            c.localGet(recv)
-                    .refCast(ts.setType)
-                    .structGet(ts.setType, 1)
-                    .call(rt.fnBoxInt)
-                    .else_()
-                    .localGet(recv)
-                    .refTest(ts.mapType)
-                    .if_(ts.anyRef());
-            ctx.pushBlock("sc_sz_map");
-            c.localGet(recv).refCast(ts.mapType).structGet(ts.mapType, 2).call(rt.fnBoxInt).else_();
-            extraEnds = 4;
-        } else if ("toString".equals(m) && sc.args().isEmpty()) {
-            c.localGet(recv).call(rt.fnFormat);
-            ctx.popBlock();
-            c.end();
-            ctx.stackKind = PrimitiveKind.NONE;
-            return;
+                    .refCast(holderType)
+                    .structGet(holderType, slotsField)
+                    .refAsNonNull()
+                    .i32Const(sIdx)
+                    .localGet(val)
+                    .arraySet(ts.anyArrType);
         }
-        extraEnds += linker.slices().emitSafeCallArms(fe, recv, sc, line);
-
-        // A `?.` call on a portable core collection dispatches like its non-safe `jcall` (BIP032
-        // round 23): the dynamic fallback below only knows Babble objects.
-        if (sc.args().stream().allMatch(a -> a.name() == null)) {
-            List<HirExpr> argVals = new java.util.ArrayList<>(sc.args().size());
-            for (HirCallArg a : sc.args()) {
-                argVals.add(a.value());
-            }
-            String[] kinds = {"list", "set", "map", "entry", "tuple"};
-            int[] types = {ts.listType, ts.setType, ts.mapType, ts.entryType, ts.tupleType};
-            for (int k = 0; k < kinds.length; k++) {
-                if (!WasmCollectionEmitter.acceptsArity(kinds[k], m, argVals.size())) {
-                    continue;
-                }
-                c.localGet(recv).refTest(types[k]).if_(ts.anyRef());
-                ctx.pushBlock("sc_col_" + kinds[k]);
-                if (fe.core()
-                        .dispatchCollectionMethod(
-                                kinds[k], m, () -> c.localGet(recv), argVals, line)) {
-                    fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, line);
-                } else {
-                    calls.emitDynamicMethodOnReceiverLocal(recv, m, sc.args(), sc.binding(), line);
-                }
-                c.else_();
-                extraEnds++;
-            }
-        }
-        calls.emitDynamicMethodOnReceiverLocal(
-                recv, sc.memberName(), sc.args(), sc.binding(), line);
-
-        for (int e = 0; e < extraEnds; e++) {
-            ctx.popBlock();
-            c.end();
-        }
-        ctx.popBlock();
         c.end();
-        ctx.stackKind = PrimitiveKind.NONE;
     }
 
     private void emitDynamicMethodCall(
@@ -1789,8 +1652,9 @@ public final class WasmMemberEmitter {
     public WasmObjectSystem.ClassInfo resolveDirectImmutableClass(HirExpr expr) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         HirExpr u = expr;
-        while (u instanceof HirExpr.TypeApply ta) {
-            u = ta.inner();
+        while (u instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply) {
+            u = a.operand();
         }
         if (u instanceof HirExpr.ThisRef && ctx.staticOwnerClass != null) {
             // A class evaluated more than once keeps its statics in each evaluation's value.
@@ -1806,7 +1670,8 @@ public final class WasmMemberEmitter {
             if (defined) {
                 return ctx.modInfo.immutableTopLevelClasses.get(nr.name());
             }
-        } else if (u instanceof HirExpr.ModuleExportGet meg
+        } else if (u instanceof HirExpr.FieldGet meg
+                && meg.target() instanceof HirFieldTarget.ModuleExport me
                 && meg.receiver() instanceof HirExpr.NameRead modNr
                 && !fe.isShadowedInNsScope(modNr.name())) {
             boolean defined =
@@ -1819,7 +1684,7 @@ public final class WasmMemberEmitter {
                 WasmProgramLinker.ModuleLinkInfo targetMod =
                         ctx.modInfo.immutableModuleImports.get(modNr.name());
                 if (targetMod != null) {
-                    return targetMod.immutableTopLevelClasses.get(meg.target().name());
+                    return targetMod.immutableTopLevelClasses.get(me.target().name());
                 }
             }
         }

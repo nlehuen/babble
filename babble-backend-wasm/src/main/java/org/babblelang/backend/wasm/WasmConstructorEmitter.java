@@ -11,9 +11,11 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
@@ -194,15 +196,17 @@ public final class WasmConstructorEmitter {
         Set<Integer> once = new java.util.HashSet<>();
         for (HirExpr stmt : m.input.hir().topLevelStatements()) {
             HirExpr v = stmt instanceof HirExpr.Def d ? d.value() : stmt;
-            while (v instanceof HirExpr.TypeApply ta) {
-                v = ta.inner();
+            while (v instanceof HirExpr.Annotation a
+                    && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply) {
+                v = a.operand();
             }
             if (v instanceof HirExpr.DirectNew dn
                     && dn.classId() >= 0
                     && (dn.classRef() == null || dn.classRef() instanceof HirExpr.ClassExpr)) {
                 once.add(dn.classId());
-            } else if (v instanceof HirExpr.DynamicCall dc) {
-                HirExpr callee = dc.callee();
+            } else if (v instanceof HirExpr.Call dc
+                    && dc.target() instanceof HirCallTarget.Dynamic) {
+                HirExpr callee = dc.receiver();
                 while (callee instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
                     callee = b.statements().get(0);
                 }
@@ -241,22 +245,20 @@ public final class WasmConstructorEmitter {
         if (expr == null) {
             return false;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g
-                && g.classId() == hc.id()
-                && g.memberIndex() >= 0
-                && g.memberIndex() < hc.shape().memberCount()
-                && hc.shape().isMethod(g.memberIndex())) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf
+                && tf.classId() == hc.id()
+                && tf.memberIndex() >= 0
+                && tf.memberIndex() < hc.shape().memberCount()
+                && hc.shape().isMethod(tf.memberIndex())) {
             return true;
         }
         boolean[] found = {false};
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    if (!found[0] && readsMethodMember(child, hc)) {
-                        found[0] = true;
-                    }
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            if (!found[0] && readsMethodMember(child, hc)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
@@ -280,18 +282,16 @@ public final class WasmConstructorEmitter {
         if (expr == null) {
             return false;
         }
-        if (expr instanceof HirExpr.ThisFieldInit) {
+        if (expr instanceof HirExpr.FieldSet fs
+                && fs.target() instanceof HirFieldTarget.ThisFieldInit) {
             return true;
         }
         boolean[] found = {false};
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    if (!found[0] && containsThisFieldInit(child)) {
-                        found[0] = true;
-                    }
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            if (!found[0] && containsThisFieldInit(child)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
@@ -313,23 +313,23 @@ public final class WasmConstructorEmitter {
                 return v.var() != null
                         && (v.var().kind() == VariableKind.THIS || "this".equals(v.var().name()));
             }
-            case HirExpr.ThisFieldInit a -> {
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisFieldInit -> {
                 return stmtEscapesThisOutsideFields(a.value(), classId);
             }
-            case HirExpr.ThisFieldGet g -> {
+            case HirExpr.FieldGet g when g.target() instanceof HirFieldTarget.ThisField tf -> {
                 if (g.receiver() instanceof HirExpr.ThisRef t
                         && (t.enclosingClassId() == classId || t.enclosingClassId() < 0)
-                        && g.classId() == classId
-                        && g.memberIndex() >= 0) {
+                        && tf.classId() == classId
+                        && tf.memberIndex() >= 0) {
                     return false;
                 }
                 return stmtEscapesThisOutsideFields(g.receiver(), classId);
             }
-            case HirExpr.ThisFieldAssign a -> {
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisField tf -> {
                 if (a.receiver() instanceof HirExpr.ThisRef t
                         && (t.enclosingClassId() == classId || t.enclosingClassId() < 0)
-                        && a.classId() == classId
-                        && a.memberIndex() >= 0) {
+                        && tf.classId() == classId
+                        && tf.memberIndex() >= 0) {
                     return stmtEscapesThisOutsideFields(a.value(), classId);
                 }
                 return stmtEscapesThisOutsideFields(a.receiver(), classId)
@@ -343,14 +343,11 @@ public final class WasmConstructorEmitter {
             default -> {}
         }
         boolean[] escaped = {false};
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    if (!escaped[0] && stmtEscapesThisOutsideFields(child, classId)) {
-                        escaped[0] = true;
-                    }
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            if (!escaped[0] && stmtEscapesThisOutsideFields(child, classId)) {
+                escaped[0] = true;
+            }
+        });
         return escaped[0];
     }
 
@@ -859,17 +856,17 @@ public final class WasmConstructorEmitter {
 
     // ---------------------------------------------------------------- ThisFieldInit
 
-    public void emitThisFieldInit(HirExpr.ThisFieldInit a) {
+    public void emitThisFieldInit(HirExpr.FieldSet a, HirFieldTarget.ThisFieldInit tfi) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci =
-                objects.resolveClass(ctx.modInfo.index, a.classId(), null, null);
+                objects.resolveClass(ctx.modInfo.index, tfi.classId(), null, null);
         if (ci == null) {
             fe.emitVoid(a.value());
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
-        int mIdx = a.memberIndex();
+        int mIdx = tfi.memberIndex();
         PrimitiveKind fk = ci.memberKinds[mIdx];
         fe.emitAs(a.value(), fk);
         int valTmp = ctx.newLocal("$tfiVal", ts.valTypeFor(fk));
@@ -907,21 +904,21 @@ public final class WasmConstructorEmitter {
      * Emits a direct typed constructor call {@code C(args)} or static-method {@code this(args)}
      * when the target class and constructor overload are statically resolved.
      */
-    public boolean tryEmitDirectConstructorCall(HirExpr.DynamicCall call) {
+    public boolean tryEmitDirectConstructorCall(HirExpr.Call call, HirCallTarget.Dynamic dyn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
-        WasmObjectSystem.ClassInfo ci = fe.members().resolveDirectImmutableClass(call.callee());
+        WasmObjectSystem.ClassInfo ci = fe.members().resolveDirectImmutableClass(call.receiver());
         if (ci == null || ci.ctors.isEmpty()) {
             return false;
         }
-        if (ci.ctors.size() > 1 && call.constructorIndex() < 0) {
+        if (ci.ctors.size() > 1 && dyn.constructorIndex() < 0) {
             return false;
         }
-        int ctorIdx = call.constructorIndex() >= 0 ? call.constructorIndex() : 0;
+        int ctorIdx = dyn.constructorIndex() >= 0 ? dyn.constructorIndex() : 0;
         if (ctorIdx >= ci.ctors.size()) {
             return false;
         }
         CtorInfo target = ci.ctors.get(ctorIdx);
-        if (!canDirectCtorDispatch(ci, target, call)) {
+        if (!canDirectCtorDispatch(ci, target, call, dyn)) {
             return false;
         }
         fe.members()
@@ -931,7 +928,7 @@ public final class WasmConstructorEmitter {
                         false,
                         null,
                         call.args(),
-                        call.binding(),
+                        dyn.binding(),
                         call.meta().line());
         ctx.code.call(target.directFuncIdx);
         ctx.stackKind = PrimitiveKind.NONE;
@@ -939,7 +936,10 @@ public final class WasmConstructorEmitter {
     }
 
     private static boolean canDirectCtorDispatch(
-            WasmObjectSystem.ClassInfo ci, CtorInfo ctor, HirExpr.DynamicCall call) {
+            WasmObjectSystem.ClassInfo ci,
+            CtorInfo ctor,
+            HirExpr.Call call,
+            HirCallTarget.Dynamic dyn) {
         if (ci.hir.isEnum() || ci.hasCaptures || ci.perEvalVTable()) {
             return false;
         }
@@ -950,7 +950,7 @@ public final class WasmConstructorEmitter {
                 optCount++;
             }
         }
-        LoweringTargets.ArgumentBinding binding = call.binding();
+        LoweringTargets.ArgumentBinding binding = dyn.binding();
         if (binding != null) {
             if (binding.paramCount() != params.size()) {
                 return false;
@@ -976,7 +976,9 @@ public final class WasmConstructorEmitter {
             return false;
         }
         for (HirCallArg a : args) {
-            if (a.name() != null || a.value() instanceof HirExpr.SpreadAdapt) {
+            if (a.name() != null
+                    || (a.value() instanceof HirExpr.Coerce sp
+                            && sp.op() instanceof org.babblelang.ir.hir.CoerceOp.SpreadAdapt)) {
                 return false;
             }
         }

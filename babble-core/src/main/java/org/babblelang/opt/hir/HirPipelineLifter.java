@@ -16,11 +16,14 @@ import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.egraph.PipelineRules;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
+import org.babblelang.ir.hir.HirMatchers;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirEffectAnalysis;
-import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -47,7 +50,7 @@ final class HirPipelineLifter {
 
     record BindInfo(String binderSym, HirVar var, ExprMeta defMeta, boolean fromLoopVar) {}
 
-    record DistinctInfo(String setId, HirVar seenVar, HirExpr.JavaMethodCall addTemplate) {}
+    record DistinctInfo(String setId, HirVar seenVar, HirExpr.Call addTemplate) {}
 
     record SinkInfo(
             String sinkId,
@@ -121,10 +124,14 @@ final class HirPipelineLifter {
                                 && d.var() != null
                                 && !d.var().cell()
                                 && !d.var().isCaptured()) {
-                            HirExpr rhs = HirRewriter.unwrapTransparent(d.value());
-                            if (rhs instanceof HirExpr.CoreCollectionCall cc
-                                    && cc.args().isEmpty()
-                                    && cc.meta().checkedType() == null) {
+                            HirExpr.Call ccCall =
+                                    HirMatchers.asCoreCollection(
+                                            HirRewriter.unwrapTransparent(d.value()));
+                            if (ccCall != null
+                                    && ccCall.args().isEmpty()
+                                    && ccCall.meta().checkedType() == null) {
+                                HirCallTarget.CoreCollection cc =
+                                        HirMatchers.coreCollection(ccCall);
                                 if ("list".equals(cc.collectionKind())) {
                                     freshLocalLists.put(d.var().id(), d.var());
                                 } else if ("set".equals(cc.collectionKind())) {
@@ -360,42 +367,50 @@ final class HirPipelineLifter {
         }
 
         private static boolean readsMutableHeap(HirExpr e) {
-            if (e instanceof HirExpr.ThisFieldGet
-                    || e instanceof HirExpr.JavaFieldGet
-                    || e instanceof HirExpr.DynamicSelect
-                    || e instanceof HirExpr.ArrayOp
-                    || e instanceof HirExpr.CoreMethodCall
-                    || e instanceof HirExpr.DirectThisMethodCall
-                    || e instanceof HirExpr.InterfaceCall
-                    || e instanceof HirExpr.DynamicCall
-                    || e instanceof HirExpr.SafeCall
-                    || e instanceof HirExpr.OverloadDispatch
-                    || e instanceof HirExpr.SuperCall) {
+            if ((e instanceof HirExpr.FieldGet fg
+                            && !(fg.target() instanceof HirFieldTarget.ModuleExport))
+                    || HirMatchers.asArrayOp(e) != null) {
                 return true;
             }
-            if (e instanceof HirExpr.DirectBabbleCall c) {
-                var fx = c.meta().effects();
-                if (!fx.isPure() || !fx.isDeterministic() || !fx.isNothrow()) {
-                    return true;
-                }
-                for (HirExpr a : c.args()) {
-                    if (isMutableRefKind(a)) {
-                        return true;
+            if (e instanceof HirExpr.Call c) {
+                return switch (c.target()) {
+                    case HirCallTarget.CoreMethod _,
+                            HirCallTarget.DirectThisMethod _,
+                            HirCallTarget.Interface _,
+                            HirCallTarget.Dynamic _,
+                            HirCallTarget.Safe _,
+                            HirCallTarget.OverloadDispatch _,
+                            HirCallTarget.Super _ ->
+                            true;
+                    case HirCallTarget.DirectBabble _ -> {
+                        var fx = c.meta().effects();
+                        if (!fx.isPure() || !fx.isDeterministic() || !fx.isNothrow()) {
+                            yield true;
+                        }
+                        for (HirCallArg a : c.args()) {
+                            if (isMutableRefKind(a.value())) {
+                                yield true;
+                            }
+                        }
+                        yield false;
                     }
-                }
-            } else if (e instanceof HirExpr.JavaMethodCall c) {
-                var fx = c.meta().effects();
-                if (!fx.isPure() || !fx.isDeterministic() || !fx.isNothrow()) {
-                    return true;
-                }
-                if (!c.pureStaticReceiver() && isMutableRefKind(c.receiver())) {
-                    return true;
-                }
-                for (HirExpr a : c.args()) {
-                    if (isMutableRefKind(a)) {
-                        return true;
+                    case HirCallTarget.JavaMethod jm -> {
+                        var fx = c.meta().effects();
+                        if (!fx.isPure() || !fx.isDeterministic() || !fx.isNothrow()) {
+                            yield true;
+                        }
+                        if (!jm.pureStaticReceiver() && isMutableRefKind(c.receiver())) {
+                            yield true;
+                        }
+                        for (HirCallArg a : c.args()) {
+                            if (isMutableRefKind(a.value())) {
+                                yield true;
+                            }
+                        }
+                        yield false;
                     }
-                }
+                    default -> false;
+                };
             }
             return false;
         }
@@ -441,8 +456,8 @@ final class HirPipelineLifter {
             if (cr != null
                     && (cr.elemKind() == PrimitiveKind.INT || cr.elemKind() == PrimitiveKind.LONG)
                     && isUnitStep(cr.step())
-                    && HirPurity.isPureNothrowTerminating(cr.start(), module)
-                    && HirPurity.isPureNothrowTerminating(cr.end(), module)) {
+                    && HirEffectAnalysis.isPureNothrowTerminating(cr.start(), module)
+                    && HirEffectAnalysis.isPureNothrowTerminating(cr.end(), module)) {
                 int loId = lowerExpr(cr.start());
                 int hiId = lowerExpr(cr.end());
                 String spec = PipelineRules.rangeSpec(cr.descending(), cr.inclusive(), binderSym);
@@ -506,7 +521,7 @@ final class HirPipelineLifter {
                 if (last instanceof HirExpr.If ifExpr
                         && ifExpr.elseBranch() == null
                         && countVarRefs(ifExpr.cond(), tmpVar.id()) == 0) {
-                    if (!HirPurity.isPureNothrowTerminating(ifExpr.cond(), module)) {
+                    if (!HirEffectAnalysis.isPureNothrowTerminating(ifExpr.cond(), module)) {
                         return null;
                     }
                     boolean narrowed = containsNarrowOrRightNarrowed(ifExpr.cond());
@@ -521,7 +536,7 @@ final class HirPipelineLifter {
                 HirExpr addedElem = extractListAddArg(last, tmpVar);
                 if (addedElem == null
                         || countVarRefs(addedElem, tmpVar.id()) != 0
-                        || !HirPurity.isPureNothrowTerminating(addedElem, module)) {
+                        || !HirEffectAnalysis.isPureNothrowTerminating(addedElem, module)) {
                     return null;
                 }
                 HirExpr unwrappedElem = unwrapBoxConvert(addedElem);
@@ -599,7 +614,8 @@ final class HirPipelineLifter {
                         idx = 0;
                         continue;
                     }
-                    boolean pureNothrow = HirPurity.isPureNothrowTerminating(ifExpr.cond(), module);
+                    boolean pureNothrow =
+                            HirEffectAnalysis.isPureNothrowTerminating(ifExpr.cond(), module);
                     boolean narrowed = !pureNothrow || containsNarrowOrRightNarrowed(ifExpr.cond());
                     int predId = lowerFilterPred(ifExpr.cond(), narrowed);
                     streamId = graph.add(ENode.pipeFilter(narrowed, streamId, predId));
@@ -648,26 +664,27 @@ final class HirPipelineLifter {
             if (rhs.meta().wideningRank() >= 0
                     || rhs.meta().checkedType() != null
                     || rhs.meta().kind() != va.var().primitiveKind()
-                    || !HirPurity.isAssociativeCall(rhs, module)
-                    || !HirPurity.isPureNothrowTerminating(rhs, module)) {
+                    || !HirEffectAnalysis.isAssociativeCall(rhs, module)
+                    || !HirEffectAnalysis.isPureNothrowTerminating(rhs, module)) {
+                return -1;
+            }
+            if (!(rhs instanceof HirExpr.Call c) || c.args().size() != 2) {
                 return -1;
             }
             String opSym;
             List<HirExpr> args;
-            if (rhs instanceof HirExpr.DirectBabbleCall c
-                    && c.args().size() == 2
-                    && (c.binding() == null || c.binding().isIdentityPositional())) {
+            if (c.target() instanceof HirCallTarget.DirectBabble db
+                    && (db.binding() == null || db.binding().isIdentityPositional())) {
                 opSym =
-                        c.externalTarget() != null
-                                ? "babble-ext#" + c.externalTarget().canonicalKey()
-                                : "babble#" + c.targetFunctionId();
-                args = c.args();
-            } else if (rhs instanceof HirExpr.JavaMethodCall c
-                    && c.target().isStatic()
-                    && c.args().size() == 2) {
-                Method m = c.target().method();
+                        db.externalTarget() != null
+                                ? "babble-ext#" + db.externalTarget().canonicalKey()
+                                : "babble#" + db.targetFunctionId();
+                args = c.argExprs();
+            } else if (c.target() instanceof HirCallTarget.JavaMethod jm
+                    && jm.target().isStatic()) {
+                Method m = jm.target().method();
                 opSym = HirENodeSupport.javaMethodSymbol(true, m);
-                args = c.args();
+                args = c.argExprs();
             } else {
                 return -1;
             }
@@ -683,9 +700,9 @@ final class HirPipelineLifter {
             graph.registerCallProps(
                     opSym,
                     new EGraph.CallProps(
-                            HirPurity.isIdempotentCall(rhs, module),
+                            HirEffectAnalysis.isIdempotentCall(rhs, module),
                             true,
-                            HirPurity.isCommutativeCall(rhs, module),
+                            HirEffectAnalysis.isCommutativeCall(rhs, module),
                             false,
                             false,
                             false));
@@ -696,14 +713,14 @@ final class HirPipelineLifter {
             return graph.add(ENode.pipeFold(foldSpec, va.var().primitiveKind(), streamId, elemId));
         }
 
-        private record DistinctMatch(HirVar seenVar, HirExpr.JavaMethodCall addCall) {}
+        private record DistinctMatch(HirVar seenVar, HirExpr.Call addCall) {}
 
         private DistinctMatch matchDistinctGuard(HirExpr cond, HirVar curElemVar) {
             HirExpr u = HirRewriter.unwrapTransparent(cond);
             if (!HirPipelineAnalysis.isCollectionAddOn(u, freshLocalSets::containsKey)) {
                 return null;
             }
-            HirExpr.JavaMethodCall c = (HirExpr.JavaMethodCall) u;
+            HirExpr.Call c = (HirExpr.Call) u;
             HirVar seenVar =
                     freshLocalSets.get(
                             ((HirExpr.VarRead) HirRewriter.unwrapTransparent(c.receiver()))
@@ -713,7 +730,7 @@ final class HirPipelineLifter {
                     || countVarRefsInBody(wholeBody, seenVar.id()) != 1) {
                 return null;
             }
-            HirExpr arg = unwrapBoxConvert(c.args().get(0));
+            HirExpr arg = unwrapBoxConvert(c.argExpr(0));
             if (!(arg instanceof HirExpr.VarRead avr) || avr.var().id() != curElemVar.id()) {
                 return null;
             }
@@ -736,7 +753,7 @@ final class HirPipelineLifter {
 
         private int lowerExpr(HirExpr raw) {
             HirExpr expr = HirRewriter.unwrapTransparent(raw);
-            if (!HirPurity.isPureNothrowTerminating(expr, module)
+            if (!HirEffectAnalysis.isPureNothrowTerminating(expr, module)
                     || expr.meta().wideningRank() >= 0
                     || expr.meta().checkedType() != null) {
                 return lowerOpaqueWithBinderDeps(raw);
@@ -763,14 +780,15 @@ final class HirPipelineLifter {
                     return graph.add(
                             ENode.unary(ENode.Op.NOT, PrimitiveKind.BOOL, lowerExpr(u.operand())));
                 }
-                if (u.op() == HirExpr.UnaryOp.NEGATE && HirPurity.isIntegralKind(u.meta().kind())) {
+                if (u.op() == HirExpr.UnaryOp.NEGATE
+                        && HirEffectAnalysis.isIntegralKind(u.meta().kind())) {
                     return graph.add(
                             ENode.unary(ENode.Op.NEG, u.meta().kind(), lowerExpr(u.operand())));
                 }
             }
             if (expr instanceof HirExpr.Binary b) {
                 PrimitiveKind rk = b.meta().kind();
-                if (HirPurity.isIntegralKind(rk)
+                if (HirEffectAnalysis.isIntegralKind(rk)
                         && b.left().meta().wideningRank() < 0
                         && b.right().meta().wideningRank() < 0) {
                     ENode.Op op = INTEGRAL_BINARY_OPS.get(b.op());
@@ -788,17 +806,19 @@ final class HirPipelineLifter {
                                     lowerExpr(b.right())));
                 }
             }
-            if (expr instanceof HirExpr.DirectBabbleCall c
-                    && HirENodeSupport.isAlgebraicUnaryBabbleEligible(c, module)) {
-                String sym = HirENodeSupport.babbleCallSymbol(c);
-                return lowerUnaryAlgebraicCall(sym, c, c.args().get(0));
-            }
-            if (expr instanceof HirExpr.JavaMethodCall c
-                    && HirENodeSupport.isAlgebraicUnaryJavaEligible(c, module)) {
-                Method m = c.target().method();
-                String sym = HirENodeSupport.javaMethodSymbol(c.target().isStatic(), m);
-                HirExpr arg = c.target().isStatic() ? c.args().get(0) : c.receiver();
-                return lowerUnaryAlgebraicCall(sym, c, arg);
+            if (expr instanceof HirExpr.Call c) {
+                if (c.target() instanceof HirCallTarget.DirectBabble db
+                        && HirENodeSupport.isAlgebraicUnaryBabbleEligible(c, module)) {
+                    String sym = HirENodeSupport.babbleCallSymbol(db);
+                    return lowerUnaryAlgebraicCall(sym, c, c.argExpr(0));
+                }
+                if (c.target() instanceof HirCallTarget.JavaMethod jm
+                        && HirENodeSupport.isAlgebraicUnaryJavaEligible(c, module)) {
+                    Method m = jm.target().method();
+                    String sym = HirENodeSupport.javaMethodSymbol(jm.target().isStatic(), m);
+                    HirExpr arg = jm.target().isStatic() ? c.argExpr(0) : c.receiver();
+                    return lowerUnaryAlgebraicCall(sym, c, arg);
+                }
             }
             return lowerOpaqueWithBinderDeps(raw);
         }
@@ -808,12 +828,12 @@ final class HirPipelineLifter {
             graph.registerCallProps(
                     sym,
                     new EGraph.CallProps(
-                            HirPurity.isIdempotentCall(call, module),
+                            HirEffectAnalysis.isIdempotentCall(call, module),
                             false,
                             false,
                             false,
-                            HirPurity.isMonotoneCall(call, module),
-                            HirPurity.isInjectiveCall(call, module)));
+                            HirEffectAnalysis.isMonotoneCall(call, module),
+                            HirEffectAnalysis.isInjectiveCall(call, module)));
             return markStringReflexive(
                     graph.add(ENode.call(sym, call.meta().kind(), lowerExpr(arg))), call);
         }
@@ -919,18 +939,19 @@ final class HirPipelineLifter {
                 && !modifiedVars.contains(d.var().id())
                 && d.value().meta().wideningRank() < 0
                 && d.value().meta().checkedType() == null
-                && HirPurity.isPureNothrowTerminating(d.value(), module);
+                && HirEffectAnalysis.isPureNothrowTerminating(d.value(), module);
     }
 
     private boolean isProducerIterablePureNothrow(HirExpr.For prodFor) {
         if (prodFor.countedRange() != null) {
             HirExpr.CountedRangeLoop cr = prodFor.countedRange();
-            return HirPurity.isPureNothrowTerminating(cr.start(), module)
-                    && HirPurity.isPureNothrowTerminating(cr.end(), module)
-                    && (cr.step() == null || HirPurity.isPureNothrowTerminating(cr.step(), module));
+            return HirEffectAnalysis.isPureNothrowTerminating(cr.start(), module)
+                    && HirEffectAnalysis.isPureNothrowTerminating(cr.end(), module)
+                    && (cr.step() == null
+                            || HirEffectAnalysis.isPureNothrowTerminating(cr.step(), module));
         }
         return prodFor.iterable() != null
-                && HirPurity.isPureNothrowTerminating(prodFor.iterable(), module);
+                && HirEffectAnalysis.isPureNothrowTerminating(prodFor.iterable(), module);
     }
 
     private boolean isHoistableInterveningDef(
@@ -949,7 +970,7 @@ final class HirPipelineLifter {
             return true;
         }
         return d.value().meta().checkedType() == null
-                && HirPurity.isPureNothrowTerminating(d.value(), module);
+                && HirEffectAnalysis.isPureNothrowTerminating(d.value(), module);
     }
 
     private boolean areProducersDisjointFromConsumer(
@@ -967,14 +988,11 @@ final class HirPipelineLifter {
             return true;
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    if (!found[0] && containsLiterally(child)) {
-                        found[0] = true;
-                    }
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            if (!found[0] && containsLiterally(child)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 }

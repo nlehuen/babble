@@ -13,14 +13,15 @@ import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.ir.hir.IrEffect;
 import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirPass;
-import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
 
@@ -228,8 +229,8 @@ public final class HirLicmPass implements HirPass {
             int[] nextVarId,
             int[] rewrites) {
         Set<Integer> modified = new HashSet<>();
-        HirPurity.collectModifiedVars(w.cond(), modified);
-        HirPurity.collectModifiedVars(w.body(), modified);
+        HirEffectAnalysis.collectModifiedVars(w.cond(), modified);
+        HirEffectAnalysis.collectModifiedVars(w.body(), modified);
 
         List<IrEffect> barriers = new ArrayList<>();
         collectLoopBarriers(w.cond(), fx, barriers);
@@ -300,13 +301,13 @@ public final class HirLicmPass implements HirPass {
         Set<Integer> modified = new HashSet<>();
         if (f.loopVar() != null) modified.add(f.loopVar().id());
         for (HirVar v : f.bodyDeclaredVars()) modified.add(v.id());
-        if (f.iterable() != null) HirPurity.collectModifiedVars(f.iterable(), modified);
+        if (f.iterable() != null) HirEffectAnalysis.collectModifiedVars(f.iterable(), modified);
         if (f.countedRange() != null) {
-            HirPurity.collectModifiedVars(f.countedRange().start(), modified);
-            HirPurity.collectModifiedVars(f.countedRange().end(), modified);
-            HirPurity.collectModifiedVars(f.countedRange().step(), modified);
+            HirEffectAnalysis.collectModifiedVars(f.countedRange().start(), modified);
+            HirEffectAnalysis.collectModifiedVars(f.countedRange().end(), modified);
+            HirEffectAnalysis.collectModifiedVars(f.countedRange().step(), modified);
         }
-        for (HirExpr s : f.body()) HirPurity.collectModifiedVars(s, modified);
+        for (HirExpr s : f.body()) HirEffectAnalysis.collectModifiedVars(s, modified);
 
         List<IrEffect> barriers = new ArrayList<>();
         if (f.iterable() != null) collectLoopBarriers(f.iterable(), fx, barriers);
@@ -503,37 +504,48 @@ public final class HirLicmPass implements HirPass {
                                 hoistedDefs));
     }
 
+    private static boolean isHoistableCall(HirExpr expr) {
+        return expr instanceof HirExpr.Call c
+                && (c.target() instanceof HirCallTarget.DirectBabble
+                        || c.target() instanceof HirCallTarget.DirectStaticMethod
+                        || c.target() instanceof HirCallTarget.DirectThisMethod
+                        || c.target() instanceof HirCallTarget.Interface
+                        || c.target() instanceof HirCallTarget.CoreMethod
+                        || c.target() instanceof HirCallTarget.JavaMethod);
+    }
+
     private static boolean isWorthHoisting(HirExpr expr, boolean inHeader, HirEffectAnalysis fx) {
-        if (expr instanceof HirExpr.DirectBabbleCall
-                || expr instanceof HirExpr.DirectStaticMethodCall
-                || expr instanceof HirExpr.DirectThisMethodCall
-                || expr instanceof HirExpr.InterfaceCall
-                || expr instanceof HirExpr.CoreMethodCall
-                || expr instanceof HirExpr.JavaMethodCall) {
+        if (isHoistableCall(expr)) {
             return true;
         }
-        if (expr instanceof HirExpr.ThisFieldGet || expr instanceof HirExpr.JavaFieldGet) {
+        if (expr instanceof HirExpr.FieldGet fg
+                && (fg.target() instanceof HirFieldTarget.ThisField
+                        || fg.target() instanceof HirFieldTarget.JavaField)) {
             IrEffect efx = fx.shallowEffectOf(expr);
             return efx.isPureFloatable() || efx.isReadFloatable();
         }
-        if (expr instanceof HirExpr.ArrayOp op) {
-            if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
-                return true;
+        if (expr instanceof HirExpr.Intrinsic in) {
+            if (in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayOp op) {
+                if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
+                    return true;
+                }
+                if (op.kind() == LoweringTargets.ArrayOpKind.GET && op.inBounds()) {
+                    IrEffect efx = fx.shallowEffectOf(in);
+                    return efx.isPureFloatable() || efx.isReadFloatable();
+                }
+                return false;
             }
-            if (op.kind() == LoweringTargets.ArrayOpKind.GET && op.inBounds()) {
-                IrEffect efx = fx.shallowEffectOf(op);
-                return efx.isPureFloatable() || efx.isReadFloatable();
+            if (in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to
+                    && to.plan() != null) {
+                TensorCallPlan.OpKind k = to.plan().kind();
+                if (k == TensorCallPlan.OpKind.OP_HOIST_CONTIG_FLOAT
+                        || k == TensorCallPlan.OpKind.META_DIM) {
+                    return true;
+                }
             }
-            return false;
         }
-        if (expr instanceof HirExpr.TensorOp to && to.plan() != null) {
-            TensorCallPlan.OpKind k = to.plan().kind();
-            if (k == TensorCallPlan.OpKind.OP_HOIST_CONTIG_FLOAT
-                    || k == TensorCallPlan.OpKind.META_DIM) {
-                return true;
-            }
-        }
-        if (expr instanceof HirExpr.ModuleExportGet) {
+        if (expr instanceof HirExpr.FieldGet fg
+                && fg.target() instanceof HirFieldTarget.ModuleExport) {
             return true;
         }
         if (expr instanceof HirExpr.Binary b) {
@@ -556,15 +568,13 @@ public final class HirLicmPass implements HirPass {
 
     private static boolean containsCallOrNestedOp(HirExpr expr) {
         return switch (expr) {
-            case HirExpr.DirectBabbleCall ignored -> true;
-            case HirExpr.DirectStaticMethodCall ignored -> true;
-            case HirExpr.DirectThisMethodCall ignored -> true;
-            case HirExpr.InterfaceCall ignored -> true;
-            case HirExpr.JavaMethodCall ignored -> true;
-            case HirExpr.CoreMethodCall ignored -> true;
-            case HirExpr.ThisFieldGet ignored -> true;
-            case HirExpr.JavaFieldGet ignored -> true;
-            case HirExpr.ArrayOp op ->
+            case HirExpr.Call c -> isHoistableCall(c);
+            case HirExpr.FieldGet fg
+                    when fg.target() instanceof HirFieldTarget.ThisField
+                            || fg.target() instanceof HirFieldTarget.JavaField ->
+                    true;
+            case HirExpr.Intrinsic in
+                    when in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayOp op ->
                     op.kind() == LoweringTargets.ArrayOpKind.SIZE
                             || (op.kind() == LoweringTargets.ArrayOpKind.GET && op.inBounds());
             case HirExpr.Binary b ->
@@ -576,10 +586,10 @@ public final class HirLicmPass implements HirPass {
                             || b.op() == HirExpr.BinaryOp.FLOOR_DIV
                             || b.op() == HirExpr.BinaryOp.MOD;
             case HirExpr.Unary u -> containsCallOrNestedOp(u.operand());
-            case HirExpr.Convert cv -> cv.isChecked() || containsCallOrNestedOp(cv.operand());
-            case HirExpr.ProvenConvert pv -> containsCallOrNestedOp(pv.operand());
-            case HirExpr.Widen w -> containsCallOrNestedOp(w.operand());
-            case HirExpr.Narrow n -> containsCallOrNestedOp(n.operand());
+            case HirExpr.Coerce c ->
+                    (c.op() instanceof org.babblelang.ir.hir.CoerceOp.Convert cv && cv.isChecked())
+                            || containsCallOrNestedOp(c.operand());
+            case HirExpr.Annotation a -> containsCallOrNestedOp(a.operand());
             default -> false;
         };
     }
@@ -597,17 +607,31 @@ public final class HirLicmPass implements HirPass {
         }
         // Never hoist fresh mutable allocations or calls returning mutable objects.
         boolean isFieldOrLen =
-                expr instanceof HirExpr.ThisFieldGet
-                        || expr instanceof HirExpr.JavaFieldGet
-                        || (expr instanceof HirExpr.ArrayOp op
-                                && (op.kind() == LoweringTargets.ArrayOpKind.SIZE
-                                        || (op.kind() == LoweringTargets.ArrayOpKind.GET
-                                                && op.inBounds())))
-                        || (expr instanceof HirExpr.TensorOp to
-                                && to.plan() != null
-                                && (to.plan().kind() == TensorCallPlan.OpKind.OP_HOIST_CONTIG_FLOAT
-                                        || to.plan().kind() == TensorCallPlan.OpKind.META_DIM))
-                        || expr instanceof HirExpr.ModuleExportGet;
+                (expr instanceof HirExpr.FieldGet fg
+                                && (fg.target() instanceof HirFieldTarget.ThisField
+                                        || fg.target() instanceof HirFieldTarget.JavaField
+                                        || fg.target() instanceof HirFieldTarget.ModuleExport))
+                        || (expr instanceof HirExpr.Intrinsic in
+                                && ((in.op()
+                                                        instanceof
+                                                        org.babblelang.ir.hir.HirIntrinsic.ArrayOp
+                                                                op
+                                                && (op.kind() == LoweringTargets.ArrayOpKind.SIZE
+                                                        || (op.kind()
+                                                                        == LoweringTargets
+                                                                                .ArrayOpKind.GET
+                                                                && op.inBounds())))
+                                        || (in.op()
+                                                        instanceof
+                                                        org.babblelang.ir.hir.HirIntrinsic.TensorOp
+                                                                to
+                                                && to.plan() != null
+                                                && (to.plan().kind()
+                                                                == TensorCallPlan.OpKind
+                                                                        .OP_HOIST_CONTIG_FLOAT
+                                                        || to.plan().kind()
+                                                                == TensorCallPlan.OpKind
+                                                                        .META_DIM))));
         // Never hoist fresh allocations or calls returning reference objects whose identity
         // `same()` can observe (mutable objects, frozen collections, or records holding them —
         // align with AeGraphExtractor.isCseReturnable; BIP032 round 20).
@@ -629,17 +653,12 @@ public final class HirLicmPass implements HirPass {
                 }
             }
         }
-        // Keep full HirPurity verification for calls (and blocks that may contain calls or local
+        // Keep full HirEffectAnalysis verification for calls (and blocks that may contain calls or
+        // local
         // defs) whose body might read mutable state or throw.
-        if ((expr instanceof HirExpr.DirectBabbleCall
-                        || expr instanceof HirExpr.DirectStaticMethodCall
-                        || expr instanceof HirExpr.DirectThisMethodCall
-                        || expr instanceof HirExpr.InterfaceCall
-                        || expr instanceof HirExpr.CoreMethodCall
-                        || expr instanceof HirExpr.JavaMethodCall
-                        || expr instanceof HirExpr.Block)
-                && (!HirPurity.isPureNothrowTerminating(expr, module)
-                        || !HirPurity.isDeterministic(expr, module))) {
+        if ((isHoistableCall(expr) || expr instanceof HirExpr.Block)
+                && (!HirEffectAnalysis.isPureNothrowTerminating(expr, module)
+                        || !HirEffectAnalysis.isDeterministic(expr, module))) {
             return false;
         }
         boolean[] ok = {true};
@@ -673,15 +692,9 @@ public final class HirLicmPass implements HirPass {
                 }
             }
         }
-        if ((expr instanceof HirExpr.DirectBabbleCall
-                        || expr instanceof HirExpr.DirectStaticMethodCall
-                        || expr instanceof HirExpr.DirectThisMethodCall
-                        || expr instanceof HirExpr.InterfaceCall
-                        || expr instanceof HirExpr.CoreMethodCall
-                        || expr instanceof HirExpr.JavaMethodCall
-                        || expr instanceof HirExpr.Block)
-                && (!HirPurity.isPureNothrowTerminating(expr, module)
-                        || !HirPurity.isDeterministic(expr, module))) {
+        if ((isHoistableCall(expr) || expr instanceof HirExpr.Block)
+                && (!HirEffectAnalysis.isPureNothrowTerminating(expr, module)
+                        || !HirEffectAnalysis.isDeterministic(expr, module))) {
             return false;
         }
         boolean[] ok = {true};
@@ -699,6 +712,16 @@ public final class HirLicmPass implements HirPass {
             boolean boundsDependent,
             boolean[] ok) {
         if (expr == null || !ok[0]) return;
+        java.util.function.Consumer<HirExpr> checkChild =
+                c ->
+                        checkOperandsInvariant(
+                                c,
+                                modified,
+                                localGuardVars,
+                                localBoundsGuardVars,
+                                blockDefinedVars,
+                                boundsDependent,
+                                ok);
         switch (expr) {
             case HirExpr.VarRead v -> {
                 if (blockDefinedVars.contains(v.var().id())) {
@@ -722,167 +745,69 @@ public final class HirLicmPass implements HirPass {
                     ok[0] = false;
                 }
             }
-            case HirExpr.Narrow n ->
+            case HirExpr.Annotation a
+                    when a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Narrow n ->
                     checkOperandsInvariant(
-                            n.operand(),
+                            a.operand(),
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,
                             blockDefinedVars,
                             boundsDependent || n.narrowKind() == HirExpr.NarrowKind.BOUNDS,
                             ok);
-            case HirExpr.DirectBabbleCall c -> {
-                if (!(c.callee() instanceof HirExpr.NameRead
-                        || c.callee() instanceof HirExpr.FunctionRef)) {
-                    checkOperandsInvariant(
-                            c.callee(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-                }
-                for (HirExpr arg : c.args()) {
-                    checkOperandsInvariant(
-                            arg,
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-                }
-            }
-            case HirExpr.DirectStaticMethodCall c -> {
-                checkOperandsInvariant(
-                        c.receiver(),
-                        modified,
-                        localGuardVars,
-                        localBoundsGuardVars,
-                        blockDefinedVars,
-                        boundsDependent,
-                        ok);
-                for (HirExpr arg : c.args()) {
-                    checkOperandsInvariant(
-                            arg,
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
+            case HirExpr.Call c -> {
+                switch (c.target()) {
+                    case HirCallTarget.DirectBabble _ -> {
+                        if (!(c.receiver() instanceof HirExpr.NameRead
+                                || c.receiver() instanceof HirExpr.FunctionRef)) {
+                            checkChild.accept(c.receiver());
+                        }
+                        for (HirCallArg arg : c.args()) {
+                            checkChild.accept(arg.value());
+                        }
+                    }
+                    case HirCallTarget.DirectThisMethod _, HirCallTarget.Interface _ -> {
+                        if (!c.receiver().meta().deeplyImmutable()
+                                && !c.receiver().meta().frozen()) {
+                            ok[0] = false;
+                            return;
+                        }
+                        c.forEachChild(checkChild);
+                    }
+                    case HirCallTarget.JavaMethod jm -> {
+                        if (!jm.target().isStatic() || !jm.pureStaticReceiver()) {
+                            checkChild.accept(c.receiver());
+                        }
+                        for (HirCallArg arg : c.args()) {
+                            checkChild.accept(arg.value());
+                        }
+                    }
+                    case HirCallTarget.DirectStaticMethod _, HirCallTarget.CoreMethod _ ->
+                            c.forEachChild(checkChild);
+                    default -> ok[0] = false;
                 }
             }
-            case HirExpr.DirectThisMethodCall c -> {
-                if (!c.receiver().meta().deeplyImmutable() && !c.receiver().meta().frozen()) {
-                    ok[0] = false;
-                    return;
-                }
-                checkOperandsInvariant(
-                        c.receiver(),
-                        modified,
-                        localGuardVars,
-                        localBoundsGuardVars,
-                        blockDefinedVars,
-                        boundsDependent,
-                        ok);
-                for (HirCallArg arg : c.args()) {
-                    checkOperandsInvariant(
-                            arg.value(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
+            case HirExpr.FieldGet g -> {
+                switch (g.target()) {
+                    case HirFieldTarget.JavaField jf -> {
+                        if (!jf.target().isStatic() || !jf.pureStaticReceiver()) {
+                            checkChild.accept(g.receiver());
+                        }
+                    }
+                    case HirFieldTarget.ModuleExport me -> {
+                        if (!me.target().definitelyInitialized()) {
+                            ok[0] = false;
+                            return;
+                        }
+                        checkChild.accept(g.receiver());
+                    }
+                    case HirFieldTarget.ThisField ignored -> g.forEachChild(checkChild);
+                    case HirFieldTarget.DynamicMember _, HirFieldTarget.ThisFieldInit _ ->
+                            ok[0] = false;
                 }
             }
-            case HirExpr.InterfaceCall c -> {
-                if (!c.receiver().meta().deeplyImmutable() && !c.receiver().meta().frozen()) {
-                    ok[0] = false;
-                    return;
-                }
-                checkOperandsInvariant(
-                        c.receiver(),
-                        modified,
-                        localGuardVars,
-                        localBoundsGuardVars,
-                        blockDefinedVars,
-                        boundsDependent,
-                        ok);
-                for (HirExpr arg : c.args()) {
-                    checkOperandsInvariant(
-                            arg,
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-                }
-            }
-            case HirExpr.JavaMethodCall c -> {
-                if (!c.target().isStatic() || !c.pureStaticReceiver()) {
-                    checkOperandsInvariant(
-                            c.receiver(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-                }
-                for (HirExpr arg : c.args()) {
-                    checkOperandsInvariant(
-                            arg,
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-                }
-            }
-            case HirExpr.CoreMethodCall c -> {
-                checkOperandsInvariant(
-                        c.receiver(),
-                        modified,
-                        localGuardVars,
-                        localBoundsGuardVars,
-                        blockDefinedVars,
-                        boundsDependent,
-                        ok);
-                for (HirExpr arg : c.args()) {
-                    checkOperandsInvariant(
-                            arg,
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-                }
-            }
-            case HirExpr.Const ignored -> {}
-            case HirExpr.Unary u ->
-                    checkOperandsInvariant(
-                            u.operand(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
             case HirExpr.Binary b -> {
-                checkOperandsInvariant(
-                        b.left(),
-                        modified,
-                        localGuardVars,
-                        localBoundsGuardVars,
-                        blockDefinedVars,
-                        boundsDependent,
-                        ok);
+                checkChild.accept(b.left());
                 boolean rhsBoundsDep =
                         boundsDependent
                                 || b.op() == HirExpr.BinaryOp.FLOOR_DIV
@@ -896,153 +821,46 @@ public final class HirLicmPass implements HirPass {
                         rhsBoundsDep,
                         ok);
             }
-            case HirExpr.Logic l -> {
-                checkOperandsInvariant(
-                        l.left(),
-                        modified,
-                        localGuardVars,
-                        localBoundsGuardVars,
-                        blockDefinedVars,
-                        boundsDependent,
-                        ok);
-                checkOperandsInvariant(
-                        l.right(),
-                        modified,
-                        localGuardVars,
-                        localBoundsGuardVars,
-                        blockDefinedVars,
-                        boundsDependent,
-                        ok);
-            }
-            case HirExpr.ThisFieldGet g ->
-                    checkOperandsInvariant(
-                            g.receiver(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-            case HirExpr.JavaFieldGet g -> {
-                if (!g.target().isStatic() || !g.pureStaticReceiver()) {
-                    checkOperandsInvariant(
-                            g.receiver(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-                }
-            }
-            case HirExpr.ArrayOp op -> {
-                if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
-                    checkOperandsInvariant(
-                            op.receiver(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-                } else if (op.kind() == LoweringTargets.ArrayOpKind.GET && op.inBounds()) {
-                    checkOperandsInvariant(
-                            op.receiver(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-                    for (HirExpr arg : op.args()) {
-                        checkOperandsInvariant(
-                                arg,
-                                modified,
-                                localGuardVars,
-                                localBoundsGuardVars,
-                                blockDefinedVars,
-                                true,
-                                ok);
+            case HirExpr.Intrinsic in -> {
+                switch (in.op()) {
+                    case org.babblelang.ir.hir.HirIntrinsic.ArrayOp op -> {
+                        if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
+                            checkChild.accept(in.receiver());
+                        } else if (op.kind() == LoweringTargets.ArrayOpKind.GET && op.inBounds()) {
+                            checkChild.accept(in.receiver());
+                            for (HirExpr arg : in.args()) {
+                                checkOperandsInvariant(
+                                        arg,
+                                        modified,
+                                        localGuardVars,
+                                        localBoundsGuardVars,
+                                        blockDefinedVars,
+                                        true,
+                                        ok);
+                            }
+                        } else {
+                            ok[0] = false;
+                        }
                     }
-                } else {
-                    ok[0] = false;
+                    case org.babblelang.ir.hir.HirIntrinsic.TensorOp to -> {
+                        if (to.plan() != null
+                                && (to.plan().kind() == TensorCallPlan.OpKind.OP_HOIST_CONTIG_FLOAT
+                                        || to.plan().kind() == TensorCallPlan.OpKind.META_DIM)) {
+                            in.forEachChild(checkChild);
+                        } else {
+                            ok[0] = false;
+                        }
+                    }
+                    default -> ok[0] = false;
                 }
             }
-            case HirExpr.ModuleExportGet g -> {
-                if (!g.target().definitelyInitialized()) {
-                    ok[0] = false;
-                    return;
-                }
-                checkOperandsInvariant(
-                        g.receiver(),
-                        modified,
-                        localGuardVars,
-                        localBoundsGuardVars,
-                        blockDefinedVars,
-                        boundsDependent,
-                        ok);
-            }
-            case HirExpr.Move m ->
-                    checkOperandsInvariant(
-                            m.operand(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-            case HirExpr.Freeze f ->
-                    checkOperandsInvariant(
-                            f.operand(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-            case HirExpr.Convert cv ->
-                    checkOperandsInvariant(
-                            cv.operand(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-            case HirExpr.ProvenConvert pv ->
-                    checkOperandsInvariant(
-                            pv.operand(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
-            case HirExpr.Widen w ->
-                    checkOperandsInvariant(
-                            w.operand(),
-                            modified,
-                            localGuardVars,
-                            localBoundsGuardVars,
-                            blockDefinedVars,
-                            boundsDependent,
-                            ok);
             case HirExpr.Block b -> {
                 if (b.opensNamespaceScope()) {
                     ok[0] = false;
                     return;
                 }
                 if (b.declaredVars().isEmpty()) {
-                    for (HirExpr s : b.statements()) {
-                        checkOperandsInvariant(
-                                s,
-                                modified,
-                                localGuardVars,
-                                localBoundsGuardVars,
-                                blockDefinedVars,
-                                boundsDependent,
-                                ok);
-                    }
+                    b.forEachChild(checkChild);
                     return;
                 }
                 Set<Integer> declared = new HashSet<>();
@@ -1094,53 +912,20 @@ public final class HirLicmPass implements HirPass {
                     ok[0] = false;
                     return;
                 }
-                checkOperandsInvariant(
-                        a.left(),
-                        modified,
-                        localGuardVars,
-                        localBoundsGuardVars,
-                        blockDefinedVars,
-                        boundsDependent,
-                        ok);
+                checkChild.accept(a.left());
             }
-            case HirExpr.TensorOp to -> {
-                if (to.plan() != null
-                        && (to.plan().kind() == TensorCallPlan.OpKind.OP_HOIST_CONTIG_FLOAT
-                                || to.plan().kind() == TensorCallPlan.OpKind.META_DIM)) {
-                    if (to.target() != null) {
-                        checkOperandsInvariant(
-                                to.target(),
-                                modified,
-                                localGuardVars,
-                                localBoundsGuardVars,
-                                blockDefinedVars,
-                                boundsDependent,
-                                ok);
-                    }
-                    for (HirExpr d : to.dims()) {
-                        checkOperandsInvariant(
-                                d,
-                                modified,
-                                localGuardVars,
-                                localBoundsGuardVars,
-                                blockDefinedVars,
-                                boundsDependent,
-                                ok);
-                    }
-                    for (HirExpr a : to.args()) {
-                        checkOperandsInvariant(
-                                a,
-                                modified,
-                                localGuardVars,
-                                localBoundsGuardVars,
-                                blockDefinedVars,
-                                boundsDependent,
-                                ok);
-                    }
-                } else {
-                    ok[0] = false;
-                }
-            }
+            case HirExpr.Const ignored -> {}
+            case HirExpr.Unary ignored -> expr.forEachChild(checkChild);
+            case HirExpr.Logic ignored -> expr.forEachChild(checkChild);
+            case HirExpr.Annotation a
+                    when a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move
+                            || a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Freeze ->
+                    expr.forEachChild(checkChild);
+            case HirExpr.Coerce c
+                    when c.op() instanceof org.babblelang.ir.hir.CoerceOp.Convert
+                            || c.op() instanceof org.babblelang.ir.hir.CoerceOp.ProvenConvert
+                            || c.op() instanceof org.babblelang.ir.hir.CoerceOp.Widen ->
+                    expr.forEachChild(checkChild);
             default -> ok[0] = false;
         }
     }
@@ -1153,12 +938,7 @@ public final class HirLicmPass implements HirPass {
         if (own.kind() == IrEffect.Kind.WRITE || own.kind() == IrEffect.Kind.IMPURE) {
             barriers.add(own);
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    collectLoopBarriers(c, fx, barriers);
-                    return c;
-                });
+        expr.forEachChild(c -> collectLoopBarriers(c, fx, barriers));
     }
 
     static void collectGuardTestedVarsInTree(
@@ -1188,36 +968,32 @@ public final class HirLicmPass implements HirPass {
                     boundsOut.add(vr.var().id());
                 }
             }
-            case HirExpr.ArrayCreate ac -> {
+            case HirExpr.Intrinsic in
+                    when in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayCreate ac -> {
                 if (ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
-                        && ac.args().size() == 1
-                        && !HirEffectAnalysis.isProvenNonNegativeInt(ac.args().get(0))
-                        && unwrapNarrow(ac.args().get(0)) instanceof HirExpr.VarRead vr) {
+                        && in.args().size() == 1
+                        && !HirEffectAnalysis.isProvenNonNegativeInt(in.args().get(0))
+                        && unwrapNarrow(in.args().get(0)) instanceof HirExpr.VarRead vr) {
                     boundsOut.add(vr.var().id());
                 }
             }
-            case HirExpr.CoreMethodCall cm -> {
-                if ("step".equals(cm.memberName())
-                        && cm.args().size() == 1
-                        && unwrapNarrow(cm.args().get(0)) instanceof HirExpr.VarRead vr) {
-                    boundsOut.add(vr.var().id());
-                }
-            }
-            case HirExpr.JavaMethodCall jm -> {
-                if ("step".equals(jm.target().method().getName())
-                        && jm.args().size() == 1
-                        && unwrapNarrow(jm.args().get(0)) instanceof HirExpr.VarRead vr) {
+            case HirExpr.Call c -> {
+                boolean isStep =
+                        c.args().size() == 1
+                                && switch (c.target()) {
+                                    case HirCallTarget.CoreMethod cm ->
+                                            "step".equals(cm.memberName());
+                                    case HirCallTarget.JavaMethod jm ->
+                                            "step".equals(jm.target().method().getName());
+                                    default -> false;
+                                };
+                if (isStep && unwrapNarrow(c.argExpr(0)) instanceof HirExpr.VarRead vr) {
                     boundsOut.add(vr.var().id());
                 }
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    collectGuardTestedVarsInTree(c, nullTypeOut, boundsOut);
-                    return c;
-                });
+        expr.forEachChild(c -> collectGuardTestedVarsInTree(c, nullTypeOut, boundsOut));
     }
 
     private static void collectGuardTestedVars(
@@ -1260,18 +1036,15 @@ public final class HirLicmPass implements HirPass {
             }
             return;
         }
-        if (cur instanceof HirExpr.CoreMethodCall cm
-                && "contains".equals(cm.memberName())
-                && cm.args().size() == 1) {
-            if (unwrapNarrow(cm.args().get(0)) instanceof HirExpr.VarRead vr) {
-                boundsOut.add(vr.var().id());
-            }
-            return;
-        }
-        if (cur instanceof HirExpr.JavaMethodCall jm
-                && jm.target().method().getName().startsWith("contains")
-                && jm.args().size() == 1) {
-            if (unwrapNarrow(jm.args().get(0)) instanceof HirExpr.VarRead vr) {
+        if (cur instanceof HirExpr.Call c && c.args().size() == 1) {
+            boolean isContains =
+                    switch (c.target()) {
+                        case HirCallTarget.CoreMethod cm -> "contains".equals(cm.memberName());
+                        case HirCallTarget.JavaMethod jm ->
+                                jm.target().method().getName().startsWith("contains");
+                        default -> false;
+                    };
+            if (isContains && unwrapNarrow(c.argExpr(0)) instanceof HirExpr.VarRead vr) {
                 boundsOut.add(vr.var().id());
             }
         }
@@ -1279,8 +1052,9 @@ public final class HirLicmPass implements HirPass {
 
     static HirExpr unwrapNarrow(HirExpr expr) {
         HirExpr cur = HirRewriter.unwrapTransparent(expr);
-        while (cur instanceof HirExpr.Narrow n) {
-            cur = HirRewriter.unwrapTransparent(n.operand());
+        while (cur instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Narrow) {
+            cur = HirRewriter.unwrapTransparent(a.operand());
         }
         return cur;
     }

@@ -21,12 +21,12 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirRewriter;
 
 /**
  * Emits JVM entry points for Babble functions, compiled class methods, specialized primitive entry
@@ -108,14 +108,14 @@ final class MethodEntryEmitter {
         return methods;
     }
 
-    void emitBabbleConstructorCall(HirExpr.DynamicCall c) {
+    void emitBabbleConstructorCall(HirExpr.Call c, HirCallTarget.Dynamic t) {
         MethodEmitContext mc = emitter.ctx;
         JvmCodeWriter mv = mc.mv;
-        emitter.emitBoxed(c.callee());
+        emitter.emitBoxed(c.receiver());
         mv.checkcast(BABBLE_CLASS);
-        ConstantPool.pushInt(mv, c.constructorIndex());
-        if (c.binding() != null) {
-            emitter.calls.emitBoundArgumentsArray(CallEmitter.callArgExprs(c.args()), c.binding());
+        ConstantPool.pushInt(mv, t.constructorIndex());
+        if (t.binding() != null) {
+            emitter.calls.emitBoundArgumentsArray(c.argExprs(), t.binding());
             mv.aconst_null();
         } else {
             emitter.calls.emitArgumentsArray(c.args());
@@ -126,7 +126,7 @@ final class MethodEntryEmitter {
                 mv.aconst_null();
             }
         }
-        emitter.constantPool.emitCallSite(mv, c.callSite(), false);
+        emitter.constantPool.emitCallSite(mv, t.callSite(), false);
         mc.line(c.meta().line());
         mv.invokevirtual(
                 BABBLE_CLASS,
@@ -462,12 +462,7 @@ final class MethodEntryEmitter {
             found[0] = true;
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanVarOrRecurseRef(child, varId, found);
-                    return child;
-                });
+        expr.forEachChild(child -> scanVarOrRecurseRef(child, varId, found));
     }
 
     private void functionBody(

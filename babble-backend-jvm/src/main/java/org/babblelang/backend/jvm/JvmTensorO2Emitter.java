@@ -1,10 +1,12 @@
 package org.babblelang.backend.jvm;
 
 import java.lang.classfile.Opcode;
+import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
  * JVM bytecode emission for {@code -O2}-only optimizer-synthesized tensor nodes ({@code
@@ -14,10 +16,14 @@ import org.babblelang.ir.hir.HirExpr;
 final class JvmTensorO2Emitter {
     private JvmTensorO2Emitter() {}
 
-    static void emitMatmulMulti(JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan) {
+    static void emitMatmulMulti(
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan) {
         JvmCodeWriter mv = base.emitter().ctx.mv;
-        base.emitTensorArray(op.args());
-        base.emitTensor(op.target());
+        base.emitTensorArray(op.callArgs(in.args()));
+        base.emitTensor(in.receiver());
         if (plan.accumDtypeName() != null) {
             mv.ldc(plan.accumDtypeName());
         } else {
@@ -33,21 +39,27 @@ final class JvmTensorO2Emitter {
                         + JvmTensorEmitter.TENSOR_DESC);
     }
 
-    static void emitMatmulMultiGet(JvmTensorEmitter base, HirExpr.TensorOp op) {
+    static void emitMatmulMultiGet(
+            JvmTensorEmitter base, HirExpr.Intrinsic in, HirIntrinsic.TensorOp op) {
         HirEmitter emitter = base.emitter();
         JvmCodeWriter mv = emitter.ctx.mv;
-        emitter.emitBoxed(op.target());
+        emitter.emitBoxed(in.receiver());
         mv.checkcast("[" + JvmTensorEmitter.TENSOR_DESC);
-        emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+        emitter.emitAs(op.callArgs(in.args()).get(0), PrimitiveKind.INT);
         mv.insn(Opcode.AALOAD);
     }
 
-    static void emitRmsNorm(JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan) {
+    static void emitRmsNorm(
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan) {
         HirEmitter emitter = base.emitter();
         JvmCodeWriter mv = emitter.ctx.mv;
-        base.emitTensor(op.target());
-        emitNullableTensor(base, op.args().get(0));
-        emitter.emitAs(op.args().get(1), PrimitiveKind.DOUBLE);
+        List<HirExpr> args = op.callArgs(in.args());
+        base.emitTensor(in.receiver());
+        emitNullableTensor(base, args.get(0));
+        emitter.emitAs(args.get(1), PrimitiveKind.DOUBLE);
         base.emitConstIntArray(plan.resolvedAxes());
         emitBool(mv, plan.keepDims());
         emitBool(mv, "addsOne".equals(plan.opDetail()));
@@ -62,13 +74,18 @@ final class JvmTensorO2Emitter {
                         + JvmTensorEmitter.TENSOR_DESC);
     }
 
-    static void emitLayerNorm(JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan) {
+    static void emitLayerNorm(
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan) {
         HirEmitter emitter = base.emitter();
         JvmCodeWriter mv = emitter.ctx.mv;
-        base.emitTensor(op.target());
-        emitNullableTensor(base, op.args().get(0));
-        emitNullableTensor(base, op.args().get(1));
-        emitter.emitAs(op.args().get(2), PrimitiveKind.DOUBLE);
+        List<HirExpr> args = op.callArgs(in.args());
+        base.emitTensor(in.receiver());
+        emitNullableTensor(base, args.get(0));
+        emitNullableTensor(base, args.get(1));
+        emitter.emitAs(args.get(2), PrimitiveKind.DOUBLE);
         base.emitConstIntArray(plan.resolvedAxes());
         emitBool(mv, plan.keepDims());
         emitBool(mv, "div".equals(plan.opDetail()));
@@ -83,9 +100,9 @@ final class JvmTensorO2Emitter {
                         + JvmTensorEmitter.TENSOR_DESC);
     }
 
-    static void emitSoftmax(JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan) {
+    static void emitSoftmax(JvmTensorEmitter base, HirExpr.Intrinsic in, TensorCallPlan plan) {
         JvmCodeWriter mv = base.emitter().ctx.mv;
-        base.emitTensor(op.target());
+        base.emitTensor(in.receiver());
         base.emitConstIntArray(plan.resolvedAxes());
         emitBool(mv, plan.keepDims());
         mv.invokestatic(
@@ -95,13 +112,18 @@ final class JvmTensorO2Emitter {
     }
 
     static void emitAddRmsNorm(
-            JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan, boolean pair) {
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan,
+            boolean pair) {
         HirEmitter emitter = base.emitter();
         JvmCodeWriter mv = emitter.ctx.mv;
-        base.emitTensor(op.target());
-        base.emitTensor(op.args().get(0));
-        emitNullableTensor(base, op.args().get(1));
-        emitter.emitAs(op.args().get(2), PrimitiveKind.DOUBLE);
+        List<HirExpr> args = op.callArgs(in.args());
+        base.emitTensor(in.receiver());
+        base.emitTensor(args.get(0));
+        emitNullableTensor(base, args.get(1));
+        emitter.emitAs(args.get(2), PrimitiveKind.DOUBLE);
         base.emitConstIntArray(plan.resolvedAxes());
         emitBool(mv, plan.keepDims());
         emitBool(mv, TensorCallPlan.hasDetailFlag(plan.opDetail(), "addsOne"));
@@ -135,14 +157,19 @@ final class JvmTensorO2Emitter {
     }
 
     static void emitAddLayerNorm(
-            JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan, boolean pair) {
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan,
+            boolean pair) {
         HirEmitter emitter = base.emitter();
         JvmCodeWriter mv = emitter.ctx.mv;
-        base.emitTensor(op.target());
-        base.emitTensor(op.args().get(0));
-        emitNullableTensor(base, op.args().get(1));
-        emitNullableTensor(base, op.args().get(2));
-        emitter.emitAs(op.args().get(3), PrimitiveKind.DOUBLE);
+        List<HirExpr> args = op.callArgs(in.args());
+        base.emitTensor(in.receiver());
+        base.emitTensor(args.get(0));
+        emitNullableTensor(base, args.get(1));
+        emitNullableTensor(base, args.get(2));
+        emitter.emitAs(args.get(3), PrimitiveKind.DOUBLE);
         base.emitConstIntArray(plan.resolvedAxes());
         emitBool(mv, plan.keepDims());
         emitBool(mv, "div".equals(plan.opDetail()));
@@ -161,10 +188,14 @@ final class JvmTensorO2Emitter {
     }
 
     static void emitMatmulTransposed(
-            JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan, String method) {
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan,
+            String method) {
         JvmCodeWriter mv = base.emitter().ctx.mv;
-        base.emitTensor(op.target());
-        base.emitTensor(op.args().get(0));
+        base.emitTensor(in.receiver());
+        base.emitTensor(op.callArgs(in.args()).get(0));
         emitNullableString(mv, plan.accumDtypeName());
         mv.invokestatic(
                 JvmTensorEmitter.BRIDGE,
@@ -176,11 +207,16 @@ final class JvmTensorO2Emitter {
                         + JvmTensorEmitter.TENSOR_DESC);
     }
 
-    static void emitMatmulBias(JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan) {
+    static void emitMatmulBias(
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan) {
         JvmCodeWriter mv = base.emitter().ctx.mv;
-        base.emitTensor(op.target());
-        base.emitTensor(op.args().get(0));
-        base.emitTensor(op.args().get(1));
+        List<HirExpr> args = op.callArgs(in.args());
+        base.emitTensor(in.receiver());
+        base.emitTensor(args.get(0));
+        base.emitTensor(args.get(1));
         emitNullableString(mv, plan.accumDtypeName());
         mv.invokestatic(
                 JvmTensorEmitter.BRIDGE,
@@ -193,12 +229,17 @@ final class JvmTensorO2Emitter {
                         + JvmTensorEmitter.TENSOR_DESC);
     }
 
-    static void emitMatmulScale(JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan) {
+    static void emitMatmulScale(
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan) {
         HirEmitter emitter = base.emitter();
         JvmCodeWriter mv = emitter.ctx.mv;
-        base.emitTensor(op.target());
-        base.emitTensor(op.args().get(0));
-        emitter.emitBoxed(op.args().get(1));
+        List<HirExpr> args = op.callArgs(in.args());
+        base.emitTensor(in.receiver());
+        base.emitTensor(args.get(0));
+        emitter.emitBoxed(args.get(1));
         emitNullableString(mv, plan.accumDtypeName());
         mv.invokestatic(
                 JvmTensorEmitter.BRIDGE,
@@ -210,9 +251,9 @@ final class JvmTensorO2Emitter {
                         + JvmTensorEmitter.TENSOR_DESC);
     }
 
-    static void emitLogSoftmax(JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan) {
+    static void emitLogSoftmax(JvmTensorEmitter base, HirExpr.Intrinsic in, TensorCallPlan plan) {
         JvmCodeWriter mv = base.emitter().ctx.mv;
-        base.emitTensor(op.target());
+        base.emitTensor(in.receiver());
         base.emitConstIntArray(plan.resolvedAxes());
         emitBool(mv, plan.keepDims());
         emitBool(mv, "logOfSoftmax".equals(plan.opDetail()));

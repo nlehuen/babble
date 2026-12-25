@@ -13,8 +13,10 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirParam;
@@ -938,7 +940,6 @@ public final class WasmObjectSystem {
     private static boolean exprEscapesThis(HirExpr e, int[] fields) {
         if (e == null
                 || e instanceof HirExpr.Const
-                || e instanceof HirExpr.IntParseFallback
                 || e instanceof HirExpr.CoreExceptionRef
                 || e instanceof HirExpr.CoreCollectionRef
                 || e instanceof HirExpr.NameRead
@@ -951,65 +952,53 @@ public final class WasmObjectSystem {
             case HirExpr.ThisRef ignored -> true;
             // Selecting a method of this (an interface default too) binds it to this, and calling
             // it may read members not yet defined (BIP032 round 28).
-            case HirExpr.ThisFieldGet g ->
-                    g.receiver() instanceof HirExpr.ThisRef
-                            ? g.memberIndex() < 0
-                                    || g.memberIndex() >= fields.length
-                                    || fields[g.memberIndex()] < 0
+            case HirExpr.FieldGet g ->
+                    (g.target() instanceof HirFieldTarget.ThisField tf
+                                    && g.receiver() instanceof HirExpr.ThisRef)
+                            ? tf.memberIndex() < 0
+                                    || tf.memberIndex() >= fields.length
+                                    || fields[tf.memberIndex()] < 0
                             : exprEscapesThis(g.receiver(), fields);
             case HirExpr.Def d -> exprEscapesThis(d.value(), fields);
             case HirExpr.Unary u -> exprEscapesThis(u.operand(), fields);
             case HirExpr.Binary b ->
                     exprEscapesThis(b.left(), fields) || exprEscapesThis(b.right(), fields);
-            case HirExpr.Range r ->
-                    exprEscapesThis(r.start(), fields) || exprEscapesThis(r.end(), fields);
             case HirExpr.Logic l ->
                     exprEscapesThis(l.left(), fields) || exprEscapesThis(l.right(), fields);
-            case HirExpr.ModuleExportGet g -> exprEscapesThis(g.receiver(), fields);
-            case HirExpr.DynamicSelect s -> exprEscapesThis(s.receiver(), fields);
             case HirExpr.DirectNew r ->
                     exprEscapesThis(r.classRef(), fields) || anyEscapesThis(r.args(), fields);
-            case HirExpr.DynamicCall c ->
-                    exprEscapesThis(c.callee(), fields) || anyCallArgsEscapeThis(c.args(), fields);
-            case HirExpr.DirectBabbleCall c ->
-                    exprEscapesThis(c.callee(), fields) || anyEscapesThis(c.args(), fields);
-            case HirExpr.DirectStaticMethodCall c ->
-                    exprEscapesThis(c.receiver(), fields) || anyEscapesThis(c.args(), fields);
-            case HirExpr.DirectThisMethodCall c ->
-                    exprEscapesThis(c.receiver(), fields)
-                            || anyCallArgsEscapeThis(c.args(), fields);
-            case HirExpr.CoreMethodCall c ->
-                    exprEscapesThis(c.receiver(), fields) || anyEscapesThis(c.args(), fields);
-            case HirExpr.CoreCollectionCall c -> anyCallArgsEscapeThis(c.args(), fields);
-            case HirExpr.ArrayCreate a -> anyEscapesThis(a.args(), fields);
-            case HirExpr.ArrayOp a ->
-                    exprEscapesThis(a.receiver(), fields) || anyEscapesThis(a.args(), fields);
-            case HirExpr.TensorOp to ->
-                    (to.target() != null && exprEscapesThis(to.target(), fields))
-                            || anyEscapesThis(to.dims(), fields)
-                            || anyEscapesThis(to.args(), fields);
+            case HirExpr.Call c ->
+                    switch (c.target()) {
+                        case HirCallTarget.Dynamic _,
+                                HirCallTarget.DirectBabble _,
+                                HirCallTarget.DirectStaticMethod _,
+                                HirCallTarget.DirectThisMethod _,
+                                HirCallTarget.CoreMethod _,
+                                HirCallTarget.JavaMethod _ ->
+                                exprEscapesThis(c.receiver(), fields)
+                                        || anyCallArgsEscapeThis(c.args(), fields);
+                        case HirCallTarget.CoreCollection _, HirCallTarget.JavaConstructor _ ->
+                                anyCallArgsEscapeThis(c.args(), fields);
+                        case HirCallTarget.Super _,
+                                HirCallTarget.SelfRecurse _,
+                                HirCallTarget.Interface _,
+                                HirCallTarget.Safe _,
+                                HirCallTarget.OverloadDispatch _ ->
+                                true;
+                    };
+            case HirExpr.Intrinsic in ->
+                    exprEscapesThis(in.receiver(), fields) || anyEscapesThis(in.args(), fields);
             case HirExpr.TensorFusedKernel fk -> anyEscapesThis(fk.inputs(), fields);
             case HirExpr.If i ->
                     exprEscapesThis(i.cond(), fields)
                             || exprEscapesThis(i.thenBranch(), fields)
                             || exprEscapesThis(i.elseBranch(), fields);
             case HirExpr.Block b -> anyEscapesThis(b.statements(), fields);
-            case HirExpr.TypeApply t -> exprEscapesThis(t.inner(), fields);
+            case HirExpr.Annotation a -> exprEscapesThis(a.operand(), fields);
+            case HirExpr.Coerce c -> exprEscapesThis(c.operand(), fields);
             case HirExpr.Is i -> exprEscapesThis(i.left(), fields);
             case HirExpr.As a -> exprEscapesThis(a.left(), fields);
-            case HirExpr.NonNull n -> exprEscapesThis(n.operand(), fields);
-            case HirExpr.Move m -> exprEscapesThis(m.operand(), fields);
-            case HirExpr.Freeze f -> exprEscapesThis(f.operand(), fields);
             case HirExpr.Literally l -> exprEscapesThis(l.body(), fields);
-            case HirExpr.Narrow n -> exprEscapesThis(n.operand(), fields);
-            case HirExpr.Convert cv -> exprEscapesThis(cv.operand(), fields);
-            case HirExpr.ProvenConvert pv -> exprEscapesThis(pv.operand(), fields);
-            case HirExpr.Widen w -> exprEscapesThis(w.operand(), fields);
-            case HirExpr.SpreadAdapt s -> exprEscapesThis(s.value(), fields);
-            case HirExpr.JavaMethodCall c ->
-                    exprEscapesThis(c.receiver(), fields) || anyEscapesThis(c.args(), fields);
-            case HirExpr.JavaConstructorCall c -> anyEscapesThis(c.args(), fields);
-            case HirExpr.JavaFieldGet f -> exprEscapesThis(f.receiver(), fields);
             case HirExpr.Match m -> {
                 if (exprEscapesThis(m.scrutinee(), fields)) yield true;
                 for (HirExpr.MatchArm arm : m.arms()) {
@@ -1022,8 +1011,6 @@ public final class WasmObjectSystem {
                 yield m.elseArm() != null && exprEscapesThis(m.elseArm().body(), fields);
             }
             case HirExpr.EnumConstRef ec -> exprEscapesThis(ec.receiver(), fields);
-            case HirExpr.EnumOp eo ->
-                    exprEscapesThis(eo.receiver(), fields) || exprEscapesThis(eo.arg(), fields);
             default -> true;
         };
     }

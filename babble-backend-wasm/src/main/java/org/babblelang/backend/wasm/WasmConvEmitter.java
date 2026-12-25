@@ -13,10 +13,14 @@ final class WasmConvEmitter {
     private WasmConvEmitter() {}
 
     static void emitProvenConvert(
-            WasmFuncEmitter fe, WasmTypeSystem ts, WasmRuntimeGen rt, HirExpr.ProvenConvert pv) {
-        PrimitiveKind from = pv.operand().meta().kind();
+            WasmFuncEmitter fe,
+            WasmTypeSystem ts,
+            WasmRuntimeGen rt,
+            HirExpr.Coerce expr,
+            org.babblelang.ir.hir.CoerceOp.ProvenConvert pv) {
+        PrimitiveKind from = expr.operand().meta().kind();
         PrimitiveKind to = pv.targetKind();
-        fe.emitAs(pv.operand(), from);
+        fe.emitAs(expr.operand(), from);
         emitRawPrimitiveConvert(fe.ctx().code, rt, from, to);
         fe.ctx().stackKind = to;
     }
@@ -26,23 +30,24 @@ final class WasmConvEmitter {
             WasmTypeSystem ts,
             WasmRuntimeGen rt,
             WasmRuntimeOpsGen ops,
-            HirExpr.Convert cv) {
+            HirExpr.Coerce expr,
+            org.babblelang.ir.hir.CoerceOp.Convert cv) {
         if (!cv.isChecked()) {
-            fe.emitAs(cv.operand(), cv.targetKind());
+            fe.emitAs(expr.operand(), cv.targetKind());
             return;
         }
-        PrimitiveKind from = cv.operand().meta().kind();
+        PrimitiveKind from = expr.operand().meta().kind();
         PrimitiveKind to = cv.targetKind();
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        fe.emitAs(cv.operand(), from);
+        fe.emitAs(expr.operand(), from);
         int vLocal = ctx.newLocal("$cv", ts.valTypeFor(from));
         c.localTee(vLocal);
         emitInRangeCheck(ctx, c, rt, from, to);
         c.op(WasmInstr.SimpleOp.I32_EQZ).if_();
         c.localGet(vLocal).call(rt.boxFuncFor(from));
         rt.emitStringLit(c, cv.checkedArgText());
-        c.i32Const(cv.meta().line()).call(convFnFor(ops, to)).drop().unreachable();
+        c.i32Const(expr.meta().line()).call(convFnFor(ops, to)).drop().unreachable();
         c.end();
         c.localGet(vLocal);
         emitRawPrimitiveConvert(c, rt, from, to);

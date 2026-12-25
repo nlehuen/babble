@@ -10,9 +10,11 @@ import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
@@ -185,12 +187,8 @@ final class CrossModuleInlineExporter {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanBlockedConstExpr(child, false, excludeChildNamespaceNames, out);
-                    return child;
-                });
+        expr.forEachChild(
+                child -> scanBlockedConstExpr(child, false, excludeChildNamespaceNames, out));
     }
 
     private record DetachableTopTypes(Map<String, Integer> records, Map<String, Integer> enums) {}
@@ -582,54 +580,58 @@ final class CrossModuleInlineExporter {
     }
 
     private static HirExpr detachFieldExpr(HirExpr cur, HirClass ownCls, HirModule module) {
-        if (cur instanceof HirExpr.ThisFieldGet g && g.externalClassJvmName() == null) {
+        if (cur instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf
+                && tf.externalClassJvmName() == null) {
             HirClass targetCls =
-                    (ownCls != null && g.classId() == ownCls.id())
+                    (ownCls != null && tf.classId() == ownCls.id())
                             ? ownCls
-                            : module.clazz(g.classId());
+                            : module.clazz(tf.classId());
             if (targetCls != null
                     && targetCls.jvmName() != null
-                    && g.memberIndex() >= 0
-                    && g.memberIndex() < targetCls.memberKinds().length) {
-                PrimitiveKind fk = targetCls.memberKinds()[g.memberIndex()];
-                return new HirExpr.ThisFieldGet(
+                    && tf.memberIndex() >= 0
+                    && tf.memberIndex() < targetCls.memberKinds().length) {
+                PrimitiveKind fk = targetCls.memberKinds()[tf.memberIndex()];
+                return HirExpr.FieldGet.thisField(
                         g.receiver(),
-                        g.receiverText() != null ? g.receiverText() : "this",
+                        tf.receiverText() != null ? tf.receiverText() : "this",
                         -1,
                         targetCls.jvmName(),
-                        g.memberIndex(),
-                        g.memberName(),
+                        tf.memberIndex(),
+                        tf.memberName(),
                         fk,
                         targetCls.shape().isValue()
-                                || !targetCls.shape().isMutable(g.memberIndex()),
+                                || !targetCls.shape().isMutable(tf.memberIndex()),
                         true,
                         g.meta(),
-                        targetCls.memberNominalDescriptor(g.memberIndex()));
+                        targetCls.memberNominalDescriptor(tf.memberIndex()));
             }
         }
-        if (cur instanceof HirExpr.ThisFieldAssign a && a.externalClassJvmName() == null) {
+        if (cur instanceof HirExpr.FieldSet a
+                && a.target() instanceof HirFieldTarget.ThisField tf
+                && tf.externalClassJvmName() == null) {
             HirClass targetCls =
-                    (ownCls != null && a.classId() == ownCls.id())
+                    (ownCls != null && tf.classId() == ownCls.id())
                             ? ownCls
-                            : module.clazz(a.classId());
+                            : module.clazz(tf.classId());
             if (targetCls != null
                     && targetCls.jvmName() != null
-                    && a.memberIndex() >= 0
-                    && a.memberIndex() < targetCls.memberKinds().length) {
-                PrimitiveKind fk = targetCls.memberKinds()[a.memberIndex()];
-                return new HirExpr.ThisFieldAssign(
+                    && tf.memberIndex() >= 0
+                    && tf.memberIndex() < targetCls.memberKinds().length) {
+                PrimitiveKind fk = targetCls.memberKinds()[tf.memberIndex()];
+                return HirExpr.FieldSet.thisField(
                         a.receiver(),
-                        a.receiverText() != null ? a.receiverText() : "this",
+                        tf.receiverText() != null ? tf.receiverText() : "this",
                         -1,
                         targetCls.jvmName(),
-                        a.memberIndex(),
-                        a.memberName(),
+                        tf.memberIndex(),
+                        tf.memberName(),
                         a.operator(),
                         a.value(),
-                        a.targetText(),
-                        a.valueText(),
+                        tf.targetText(),
+                        tf.valueText(),
                         fk,
-                        targetCls.memberNominalDescriptor(a.memberIndex()),
+                        targetCls.memberNominalDescriptor(tf.memberIndex()),
                         true,
                         a.meta());
             }
@@ -798,23 +800,16 @@ final class CrossModuleInlineExporter {
                     return;
                 }
             }
-            case HirExpr.DirectBabbleCall c -> {
+            case HirExpr.Call c
+                    when c.target() instanceof HirCallTarget.DirectBabble
+                            || c.target() instanceof HirCallTarget.DirectStaticMethod
+                            || c.target() instanceof HirCallTarget.DirectThisMethod
+                            || c.target() instanceof HirCallTarget.Interface
+                            || c.target() instanceof HirCallTarget.Super -> {
                 ok[0] = false;
                 return;
             }
-            case HirExpr.DirectStaticMethodCall c -> {
-                ok[0] = false;
-                return;
-            }
-            case HirExpr.DirectThisMethodCall c -> {
-                ok[0] = false;
-                return;
-            }
-            case HirExpr.InterfaceCall c -> {
-                ok[0] = false;
-                return;
-            }
-            case HirExpr.ModuleExportGet g -> {
+            case HirExpr.FieldGet g when g.target() instanceof HirFieldTarget.ModuleExport -> {
                 ok[0] = false;
                 return;
             }
@@ -822,46 +817,42 @@ final class CrossModuleInlineExporter {
                 ok[0] = false;
                 return;
             }
-            case HirExpr.ThisFieldInit a -> {
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisFieldInit -> {
                 ok[0] = false;
                 return;
             }
-            case HirExpr.ThisFieldAssign a -> {
-                if (a.externalClassJvmName() == null) {
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisField tf -> {
+                if (tf.externalClassJvmName() == null) {
                     boolean ownThisField =
                             allowedClassId >= 0
-                                    && a.classId() == allowedClassId
+                                    && tf.classId() == allowedClassId
                                     && a.receiver() instanceof HirExpr.ThisRef t
                                     && t.enclosingClassId() == allowedClassId;
                     if (!ownThisField
                             && !isDetachableExternalFieldAccess(
                                     module,
-                                    a.classId(),
-                                    a.receiverText(),
-                                    a.definitelyDefined(),
-                                    a.memberIndex())) {
+                                    tf.classId(),
+                                    tf.receiverText(),
+                                    tf.definitelyDefined(),
+                                    tf.memberIndex())) {
                         ok[0] = false;
                         return;
                     }
                 }
             }
-            case HirExpr.SuperCall c -> {
-                ok[0] = false;
-                return;
-            }
             case HirExpr.RecordReuse r -> {
                 ok[0] = false;
                 return;
             }
-            case HirExpr.ThisFieldGet g -> {
-                if (g.externalClassJvmName() == null
-                        && !(allowedClassId >= 0 && g.classId() == allowedClassId)
+            case HirExpr.FieldGet g when g.target() instanceof HirFieldTarget.ThisField tf -> {
+                if (tf.externalClassJvmName() == null
+                        && !(allowedClassId >= 0 && tf.classId() == allowedClassId)
                         && !isDetachableExternalFieldAccess(
                                 module,
-                                g.classId(),
-                                g.receiverText(),
-                                g.definitelyDefined(),
-                                g.memberIndex())) {
+                                tf.classId(),
+                                tf.receiverText(),
+                                tf.definitelyDefined(),
+                                tf.memberIndex())) {
                     ok[0] = false;
                     return;
                 }
@@ -881,13 +872,29 @@ final class CrossModuleInlineExporter {
                     return;
                 }
             }
-            case HirExpr.ArrayCreate c -> {
-                if (c.componentClass() == null && !c.elemKind().isPrimitive()) {
-                    ok[0] = false;
-                    return;
+            case HirExpr.Intrinsic in -> {
+                switch (in.op()) {
+                    case org.babblelang.ir.hir.HirIntrinsic.ArrayCreate c -> {
+                        if (c.componentClass() == null && !c.elemKind().isPrimitive()) {
+                            ok[0] = false;
+                            return;
+                        }
+                    }
+                    case org.babblelang.ir.hir.HirIntrinsic.EnumOp ignored -> {
+                        ok[0] = false;
+                        return;
+                    }
+                    case org.babblelang.ir.hir.HirIntrinsic.Range r -> {
+                        if (r.isEnum()) {
+                            ok[0] = false;
+                            return;
+                        }
+                    }
+                    default -> {}
                 }
             }
-            case HirExpr.JavaSamAdapt j -> {
+            case HirExpr.Coerce c
+                    when c.op() instanceof org.babblelang.ir.hir.CoerceOp.JavaSamAdapt j -> {
                 if (!isSamTargetCrossModuleAccessible(j.target())) {
                     ok[0] = false;
                     return;
@@ -923,24 +930,10 @@ final class CrossModuleInlineExporter {
                 }
                 return;
             }
-            case HirExpr.EnumOp ignored -> {
-                ok[0] = false;
-                return;
-            }
-            case HirExpr.Range r -> {
-                if (r.isEnum()) {
-                    ok[0] = false;
-                    return;
-                }
-            }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanCrossModuleSelfContained(child, allowedClassId, module, topTypes, ok);
-                    return child;
-                });
+        expr.forEachChild(
+                child -> scanCrossModuleSelfContained(child, allowedClassId, module, topTypes, ok));
     }
 
     private static boolean isDetachableExternalFieldAccess(

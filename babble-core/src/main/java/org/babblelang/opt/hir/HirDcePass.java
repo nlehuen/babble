@@ -9,6 +9,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
@@ -20,7 +21,6 @@ import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirLiveness;
 import org.babblelang.opt.HirPass;
-import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
 
@@ -338,7 +338,7 @@ public final class HirDcePass implements HirPass {
         if (expr == null) {
             return true;
         }
-        return HirPurity.isPureNothrowTerminating(expr, module)
+        return HirEffectAnalysis.isPureNothrowTerminating(expr, module)
                 || fx.effectOf(expr).isRemovableIfUnused();
     }
 
@@ -447,7 +447,8 @@ public final class HirDcePass implements HirPass {
             List<HirVar> nfdv = pruneUnusedDeclaredVars(t.finallyDeclaredVars(), nfb);
             // Dead-catch elimination (BIP028 §7.4): when tryBody is pure+nothrow+terminating,
             // no exception can ever be thrown from tryBody.
-            if (!t.tryOpensNamespaceScope() && HirPurity.isPureStatements(ntb, ntdv, module)) {
+            if (!t.tryOpensNamespaceScope()
+                    && HirEffectAnalysis.isPureStatements(ntb, ntdv, module)) {
                 if (!t.hasFinally() || nfb.isEmpty()) {
                     rewrites[0]++;
                     return new HirExpr.Block(
@@ -520,8 +521,9 @@ public final class HirDcePass implements HirPass {
                         expr, child -> dceExpr(child, usedVars, liveness, fx, module, rewrites));
 
         // Eliminate discard(pureExpr) when discard is unshadowed at top-level
-        if (cur instanceof HirExpr.DynamicCall dc
-                && dc.callee() instanceof HirExpr.NameRead nr
+        if (cur instanceof HirExpr.Call dc
+                && dc.target() instanceof HirCallTarget.Dynamic
+                && dc.receiver() instanceof HirExpr.NameRead nr
                 && "discard".equals(nr.name())
                 && dc.args().size() == 1
                 && dc.args().get(0).name() == null
@@ -621,22 +623,11 @@ public final class HirDcePass implements HirPass {
             case HirExpr.RecurseRef r -> {
                 if (r.var() != null) out.add(r.var().id());
             }
-            case HirExpr.SuperCall s -> {
+            case HirExpr.Call c when c.target() instanceof HirCallTarget.Super s -> {
                 if (s.thisVar() != null) out.add(s.thisVar().id());
-                HirRewriter.rewriteChildren(
-                        expr,
-                        c -> {
-                            collectUsedVars(c, out);
-                            return c;
-                        });
+                expr.forEachChild(ch -> collectUsedVars(ch, out));
             }
-            default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            c -> {
-                                collectUsedVars(c, out);
-                                return c;
-                            });
+            default -> expr.forEachChild(c -> collectUsedVars(c, out));
         }
     }
 
@@ -661,14 +652,9 @@ public final class HirDcePass implements HirPass {
             case HirExpr.RecurseRef r -> {
                 if (r.var() != null) out.add(r.var().id());
             }
-            case HirExpr.SuperCall s -> {
+            case HirExpr.Call c when c.target() instanceof HirCallTarget.Super s -> {
                 if (s.thisVar() != null) out.add(s.thisVar().id());
-                HirRewriter.rewriteChildren(
-                        expr,
-                        c -> {
-                            collectAllVarRefs(c, out);
-                            return c;
-                        });
+                expr.forEachChild(ch -> collectAllVarRefs(ch, out));
             }
             case HirExpr.Match m -> {
                 if (m.scrutineeVar() != null) out.add(m.scrutineeVar().id());
@@ -680,20 +666,9 @@ public final class HirDcePass implements HirPass {
                 if (m.elseArm() != null && m.elseArm().var() != null) {
                     out.add(m.elseArm().var().id());
                 }
-                HirRewriter.rewriteChildren(
-                        expr,
-                        c -> {
-                            collectAllVarRefs(c, out);
-                            return c;
-                        });
+                expr.forEachChild(c -> collectAllVarRefs(c, out));
             }
-            default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            c -> {
-                                collectAllVarRefs(c, out);
-                                return c;
-                            });
+            default -> expr.forEachChild(c -> collectAllVarRefs(c, out));
         }
     }
 }

@@ -455,7 +455,7 @@ public final class HirBuilder {
             return expr;
         }
         int ln = expr.meta().line() > 0 ? expr.meta().line() : 1;
-        return new HirExpr.JavaSamAdapt(expr, sam, ExprMeta.of(ln, PrimitiveKind.NONE));
+        return HirExpr.Coerce.javaSamAdapt(expr, sam, ExprMeta.of(ln, PrimitiveKind.NONE));
     }
 
     private HirExpr lowerExprCore(TypedExpr expr) {
@@ -501,9 +501,9 @@ public final class HirBuilder {
             case TypedExpr.SuperRef sup ->
                     throw new IllegalStateException("super must be called directly");
             case TypedExpr.TypeApplyExpr ta ->
-                    new HirExpr.TypeApply(lowerExpr(ta.target()), metaOf(ta));
+                    HirExpr.Annotation.typeApply(lowerExpr(ta.target()), metaOf(ta));
             case TypedExpr.NonNullAssert nna ->
-                    new HirExpr.NonNull(
+                    HirExpr.Coerce.nonNull(
                             lowerExpr(nna.expr()), nna.expectedDescriptor(), metaOf(nna));
             case TypedExpr.In in -> matchLowerer.lowerIn(in);
             case TypedExpr.TypeTest tt -> {
@@ -604,7 +604,7 @@ public final class HirBuilder {
                 PrimitiveKind elemKind = rt != null ? rt.elemKind() : PrimitiveKind.NONE;
                 boolean stringElem = rt != null && rt.stringElement();
                 String enumTypeId = rt != null ? rt.enumTypeId() : null;
-                yield new HirExpr.Range(
+                yield HirExpr.Intrinsic.range(
                         lowerExpr(range.start()),
                         lowerExpr(range.end()),
                         !range.exclusive(),
@@ -745,7 +745,7 @@ public final class HirBuilder {
                             EffectSet.EMPTY,
                             true,
                             false);
-            return new HirExpr.IntParseFallback(lit.rawText(), meta);
+            return HirExpr.Intrinsic.intParseFallback(lit.rawText(), meta);
         }
         PrimitiveKind pk =
                 switch (lit.kind()) {
@@ -909,7 +909,7 @@ public final class HirBuilder {
                             true,
                             false);
             HirExpr leftOrd =
-                    new HirExpr.EnumOp(
+                    HirExpr.Intrinsic.enumOp(
                             HirExpr.EnumOpKind.ORDINAL,
                             lowerExpr(bin.left()),
                             null,
@@ -920,7 +920,7 @@ public final class HirBuilder {
                             true,
                             ordMeta);
             HirExpr rightOrd =
-                    new HirExpr.EnumOp(
+                    HirExpr.Intrinsic.enumOp(
                             HirExpr.EnumOpKind.ORDINAL,
                             lowerExpr(bin.right()),
                             null,
@@ -1151,7 +1151,7 @@ public final class HirBuilder {
         int leftWiden = nc.leftWidenRank() > 0 ? nc.leftWidenRank() : -1;
         if (leftHir.meta().wideningRank() >= 0) {
             leftWiden = Math.max(leftWiden, leftHir.meta().wideningRank());
-            leftHir = HirTreeRewrite.withMeta(leftHir, leftHir.meta().withWideningRank(-1));
+            leftHir = leftHir.withMeta(leftHir.meta().withWideningRank(-1));
         }
         HirVar tmp =
                 new HirVar(
@@ -1212,7 +1212,7 @@ public final class HirBuilder {
 
     private HirExpr lowerJavaFieldRead(TypedExpr.JavaFieldRead jfr) {
         if (jfr.safeNull()) {
-            return new HirExpr.DynamicSelect(
+            return HirExpr.FieldGet.dynamicSelect(
                     lowerExpr(jfr.receiver()),
                     tree.textOf(jfr.receiverSpan()),
                     jfr.fieldName(),
@@ -1221,14 +1221,14 @@ public final class HirBuilder {
         }
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(jfr.nodeId());
         if (javaField != null) {
-            return new HirExpr.JavaFieldGet(
+            return HirExpr.FieldGet.javaField(
                     lowerExpr(jfr.receiver()),
                     tree.textOf(jfr.receiverSpan()),
                     javaField.isStatic() && isPureStaticJavaChain(jfr.receiver()),
                     javaField,
                     metaOf(jfr));
         }
-        return new HirExpr.DynamicSelect(
+        return HirExpr.FieldGet.dynamicSelect(
                 lowerExpr(jfr.receiver()),
                 tree.textOf(jfr.receiverSpan()),
                 jfr.fieldName(),
@@ -1238,7 +1238,7 @@ public final class HirBuilder {
 
     private HirExpr lowerBoundMethod(TypedExpr.BoundMethod bm) {
         if (bm.safeNull()) {
-            return new HirExpr.DynamicSelect(
+            return HirExpr.FieldGet.dynamicSelect(
                     lowerExpr(bm.receiver()),
                     tree.textOf(bm.receiverSpan()),
                     bm.methodName(),
@@ -1247,12 +1247,13 @@ public final class HirBuilder {
         }
         LoweringTargets.ModuleExportTarget exportTarget = lowering.moduleExportTarget(bm.nodeId());
         if (exportTarget != null) {
-            return new HirExpr.ModuleExportGet(lowerExpr(bm.receiver()), exportTarget, metaOf(bm));
+            return HirExpr.FieldGet.moduleExport(
+                    lowerExpr(bm.receiver()), exportTarget, metaOf(bm));
         }
         if (bm.receiver() instanceof TypedExpr.ThisRef thisRef) {
             return lowerThisFieldGet(bm, thisRef, bm.methodName());
         }
-        return new HirExpr.DynamicSelect(
+        return HirExpr.FieldGet.dynamicSelect(
                 lowerExpr(bm.receiver()),
                 tree.textOf(bm.receiverSpan()),
                 bm.methodName(),
@@ -1262,7 +1263,7 @@ public final class HirBuilder {
 
     private HirExpr lowerFieldRead(TypedExpr.FieldRead fr) {
         if (fr.safeNull()) {
-            return new HirExpr.DynamicSelect(
+            return HirExpr.FieldGet.dynamicSelect(
                     lowerExpr(fr.receiver()),
                     tree.textOf(fr.receiverSpan()),
                     fr.fieldName(),
@@ -1273,7 +1274,7 @@ public final class HirBuilder {
         }
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fr.nodeId());
         if (javaField != null) {
-            return new HirExpr.JavaFieldGet(
+            return HirExpr.FieldGet.javaField(
                     lowerExpr(fr.receiver()),
                     tree.textOf(fr.receiverSpan()),
                     javaField.isStatic() && isPureStaticJavaChain(fr.receiver()),
@@ -1282,13 +1283,14 @@ public final class HirBuilder {
         }
         LoweringTargets.ModuleExportTarget exportTarget = lowering.moduleExportTarget(fr.nodeId());
         if (exportTarget != null) {
-            return new HirExpr.ModuleExportGet(lowerExpr(fr.receiver()), exportTarget, metaOf(fr));
+            return HirExpr.FieldGet.moduleExport(
+                    lowerExpr(fr.receiver()), exportTarget, metaOf(fr));
         }
         if (fr.receiver().type() instanceof org.babblelang.analysis.model.Type.Instance inst
                 && inst.descriptor().isEnum()) {
             var ed = inst.descriptor();
             if ("name".equals(fr.fieldName())) {
-                return new HirExpr.EnumOp(
+                return HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.NAME,
                         lowerExpr(fr.receiver()),
                         null,
@@ -1300,7 +1302,7 @@ public final class HirBuilder {
                         metaOf(fr));
             }
             if ("ordinal".equals(fr.fieldName())) {
-                return new HirExpr.EnumOp(
+                return HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.ORDINAL,
                         lowerExpr(fr.receiver()),
                         null,
@@ -1314,7 +1316,7 @@ public final class HirBuilder {
             if ("value".equals(fr.fieldName()) && ed.hasEnumValue()) {
                 PrimitiveKind vk = PrimitiveKind.of(ed.enumValueType);
                 String vDesc = HirDeclLowerer.jvmDescriptorForEnumValue(ed.enumValueType, vk);
-                return new HirExpr.EnumOp(
+                return HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.VALUE,
                         lowerExpr(fr.receiver()),
                         null,
@@ -1333,7 +1335,7 @@ public final class HirBuilder {
         if (classField != null) {
             Integer localClsId = localClassIdsByShapeId.get(classField.classTypeId());
             if (localClsId != null) {
-                return new HirExpr.ThisFieldGet(
+                return HirExpr.FieldGet.thisField(
                         lowerExpr(fr.receiver()),
                         tree.textOf(fr.receiverSpan()),
                         localClsId,
@@ -1348,7 +1350,7 @@ public final class HirBuilder {
             }
             String extJvm = allClassJvmNames.get(classField.classTypeId());
             if (extJvm != null && classField.definitelyDefined()) {
-                return new HirExpr.ThisFieldGet(
+                return HirExpr.FieldGet.thisField(
                         lowerExpr(fr.receiver()),
                         tree.textOf(fr.receiverSpan()),
                         -1,
@@ -1374,8 +1376,8 @@ public final class HirBuilder {
                                         instanceof org.babblelang.analysis.model.Type.ClassValue)
                         ? fr.fieldIndex()
                         : -1;
-        HirExpr.DynamicSelect ds =
-                new HirExpr.DynamicSelect(
+        HirExpr.FieldGet ds =
+                HirExpr.FieldGet.dynamicSelect(
                         lowerExpr(fr.receiver()),
                         tree.textOf(fr.receiverSpan()),
                         fr.fieldName(),
@@ -1428,7 +1430,7 @@ public final class HirBuilder {
                 }
             }
         }
-        return new HirExpr.ThisFieldGet(
+        return HirExpr.FieldGet.thisField(
                 lowerExpr(thisRef),
                 null,
                 clsId,
@@ -1454,7 +1456,7 @@ public final class HirBuilder {
                             ? new HirExpr.VarRead(v, meta)
                             : new HirExpr.NameRead(assign.name(), false, false, meta);
             HirExpr combined =
-                    new HirExpr.TensorOp(tPlan, cur, List.of(), List.of(value), false, meta);
+                    HirExpr.Intrinsic.tensorOp(tPlan, cur, List.of(), List.of(value), false, meta);
             if (v != null) {
                 return new HirExpr.VarAssign(
                         v, null, combined, assign.name(), tree.textOf(assign.valueSpan()), meta);
@@ -1492,7 +1494,8 @@ public final class HirBuilder {
             int clsId = thisCompiledClassIdAt(thisRef);
             int initMember = lowering.thisFieldInitMember(fw.nodeId());
             if (initMember >= 0 && fw.compoundOp() == null && clsId >= 0) {
-                return new HirExpr.ThisFieldInit(clsId, initMember, fw.fieldName(), value, meta);
+                return HirExpr.FieldSet.thisFieldInit(
+                        clsId, initMember, fw.fieldName(), value, meta);
             }
             int fieldIdx = compiledFieldIndex(thisRef, fw.fieldName());
             boolean defDefined = false;
@@ -1520,7 +1523,7 @@ public final class HirBuilder {
                     }
                 }
             }
-            return new HirExpr.ThisFieldAssign(
+            return HirExpr.FieldSet.thisField(
                     lowerExpr(fw.receiver()),
                     null,
                     clsId,
@@ -1541,7 +1544,7 @@ public final class HirBuilder {
             String recvText = receiverLabel(fw.receiverSpan());
             Integer localClsId = localClassIdsByShapeId.get(classField.classTypeId());
             if (localClsId != null) {
-                return new HirExpr.ThisFieldAssign(
+                return HirExpr.FieldSet.thisField(
                         lowerExpr(fw.receiver()),
                         recvText,
                         localClsId,
@@ -1559,7 +1562,7 @@ public final class HirBuilder {
             }
             String extJvm = allClassJvmNames.get(classField.classTypeId());
             if (extJvm != null && classField.definitelyDefined()) {
-                return new HirExpr.ThisFieldAssign(
+                return HirExpr.FieldSet.thisField(
                         lowerExpr(fw.receiver()),
                         recvText,
                         -1,
@@ -1579,7 +1582,7 @@ public final class HirBuilder {
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fw.nodeId());
         if (javaField != null) {
             String recvText = receiverLabel(fw.receiverSpan());
-            return new HirExpr.JavaFieldAssign(
+            return HirExpr.FieldSet.javaField(
                     lowerExpr(fw.receiver()),
                     recvText,
                     javaField.isStatic() && isPureStaticJavaChain(fw.receiver()),
@@ -1591,7 +1594,7 @@ public final class HirBuilder {
                     meta);
         }
         String recvText = receiverLabel(fw.receiverSpan());
-        return new HirExpr.DynamicFieldAssign(
+        return HirExpr.FieldSet.dynamic(
                 lowerExpr(fw.receiver()),
                 recvText,
                 fw.fieldName(),
@@ -1608,7 +1611,7 @@ public final class HirBuilder {
         String recvText = receiverLabel(jfw.receiverSpan());
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(jfw.nodeId());
         if (javaField != null) {
-            return new HirExpr.JavaFieldAssign(
+            return HirExpr.FieldSet.javaField(
                     lowerExpr(jfw.receiver()),
                     recvText,
                     javaField.isStatic() && isPureStaticJavaChain(jfw.receiver()),
@@ -1619,7 +1622,7 @@ public final class HirBuilder {
                     tree.textOf(jfw.valueSpan()),
                     meta);
         }
-        return new HirExpr.DynamicFieldAssign(
+        return HirExpr.FieldSet.dynamic(
                 lowerExpr(jfw.receiver()),
                 recvText,
                 jfw.fieldName(),

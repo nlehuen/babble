@@ -5,6 +5,7 @@ import java.util.Map;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.runtime.wasm.WasmCollectionOpsGen;
 import org.babblelang.runtime.wasm.WasmRangeOpsGen;
@@ -35,13 +36,13 @@ public final class WasmCollectionEmitter {
         this.core = core;
     }
 
-    // ---------------------------------------------------------------- CoreCollectionCall &
+    // ---------------------------------------------------------------- CoreCollection &
     // CoreCollectionRef
 
-    public void emitCoreCollectionCall(HirExpr.CoreCollectionCall call) {
+    public void emitCoreCollectionCall(HirExpr.Call call, HirCallTarget.CoreCollection cc) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        String kind = call.collectionKind();
+        String kind = cc.collectionKind();
         List<HirCallArg> args = call.args();
         int line = call.meta().line();
 
@@ -307,11 +308,14 @@ public final class WasmCollectionEmitter {
         if ("copyOf".equals(method) && args.size() == 1 && args.get(0).name() == null) {
             effectiveArgs = List.of(new HirCallArg("from", args.get(0).value()));
         }
+        HirCallTarget.CoreCollection cc = new HirCallTarget.CoreCollection(kind);
         emitCoreCollectionCall(
-                new HirExpr.CoreCollectionCall(
-                        kind,
+                new HirExpr.Call(
+                        cc,
+                        null,
                         effectiveArgs,
-                        new ExprMeta(line, PrimitiveKind.NONE, 0, null, null, false, false)));
+                        new ExprMeta(line, PrimitiveKind.NONE, 0, null, null, false, false)),
+                cc);
     }
 
     public void emitCoreCollectionRef(HirExpr.CoreCollectionRef ref) {

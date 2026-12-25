@@ -3,6 +3,7 @@ package org.babblelang.backend.wasm;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.runtime.wasm.WasmArrayOpsGen;
 import org.babblelang.runtime.wasm.WasmCollectionOpsGen;
@@ -35,19 +36,21 @@ public final class WasmLoopEmitter {
 
     // ---------------------------------------------------------------- BIP031 First-class ranges
 
-    public void emitRange(HirExpr.Range r) {
+    public void emitRange(HirExpr.Intrinsic in, HirIntrinsic.Range r) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
+        HirExpr start = r.start(in.args());
+        HirExpr end = r.end(in.args());
         int incl = r.inclusive() ? 1 : 0;
         if (r.isEnum()) {
             WasmEnumSystem.EnumInfo ei = fe.linker().enums().byTypeId(r.enumTypeId());
             int sOrd = ctx.newLocal("$erS", WasmValType.I32);
             int eOrd = ctx.newLocal("$erE", WasmValType.I32);
-            fe.emitBoxed(r.start());
+            fe.emitBoxed(start);
             c.refCast(ei.ci.structTypeIdx)
                     .structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx)
                     .localSet(sOrd);
-            fe.emitBoxed(r.end());
+            fe.emitBoxed(end);
             c.refCast(ei.ci.structTypeIdx)
                     .structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx)
                     .localSet(eOrd);
@@ -66,52 +69,52 @@ public final class WasmLoopEmitter {
         switch (ek) {
             case BYTE, SHORT, INT, CHAR -> {
                 c.i32Const(intRangeKind(ek)).i32Const(incl);
-                fe.emitAs(r.start(), ek);
-                fe.emitAs(r.end(), ek);
+                fe.emitAs(start, ek);
+                fe.emitAs(end, ek);
                 c.i32Const(1).i32Const(0).structNew(ts.intRangeType);
             }
             case LONG -> {
                 c.i32Const(WasmRangeOpsGen.KIND_LONG).i32Const(incl);
-                fe.emitAs(r.start(), PrimitiveKind.LONG);
-                fe.emitAs(r.end(), PrimitiveKind.LONG);
+                fe.emitAs(start, PrimitiveKind.LONG);
+                fe.emitAs(end, PrimitiveKind.LONG);
                 c.i64Const(1L).i32Const(0).structNew(ts.longRangeType);
             }
             case FLOAT16 -> {
                 c.i32Const(WasmRangeOpsGen.KIND_FLOAT16).i32Const(incl);
-                fe.emitAs(r.start(), PrimitiveKind.FLOAT16);
+                fe.emitAs(start, PrimitiveKind.FLOAT16);
                 c.call(rt.fnF16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
-                fe.emitAs(r.end(), PrimitiveKind.FLOAT16);
+                fe.emitAs(end, PrimitiveKind.FLOAT16);
                 c.call(rt.fnF16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
                 c.structNew(ts.doubleRangeType);
             }
             case BFLOAT16 -> {
                 c.i32Const(WasmRangeOpsGen.KIND_BFLOAT16).i32Const(incl);
-                fe.emitAs(r.start(), PrimitiveKind.BFLOAT16);
+                fe.emitAs(start, PrimitiveKind.BFLOAT16);
                 c.call(rt.fnBf16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
-                fe.emitAs(r.end(), PrimitiveKind.BFLOAT16);
+                fe.emitAs(end, PrimitiveKind.BFLOAT16);
                 c.call(rt.fnBf16ToF32).op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
                 c.structNew(ts.doubleRangeType);
             }
             case FLOAT -> {
                 c.i32Const(WasmRangeOpsGen.KIND_FLOAT).i32Const(incl);
-                fe.emitAs(r.start(), PrimitiveKind.FLOAT);
+                fe.emitAs(start, PrimitiveKind.FLOAT);
                 c.op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
-                fe.emitAs(r.end(), PrimitiveKind.FLOAT);
+                fe.emitAs(end, PrimitiveKind.FLOAT);
                 c.op(WasmInstr.SimpleOp.F64_PROMOTE_F32);
                 c.structNew(ts.doubleRangeType);
             }
             case DOUBLE -> {
                 c.i32Const(WasmRangeOpsGen.KIND_DOUBLE).i32Const(incl);
-                fe.emitAs(r.start(), PrimitiveKind.DOUBLE);
-                fe.emitAs(r.end(), PrimitiveKind.DOUBLE);
+                fe.emitAs(start, PrimitiveKind.DOUBLE);
+                fe.emitAs(end, PrimitiveKind.DOUBLE);
                 c.structNew(ts.doubleRangeType);
             }
             default -> {
                 int s = ctx.newLocal("$rs", WasmValType.refNull(ts.stringType));
                 int e = ctx.newLocal("$re", WasmValType.refNull(ts.stringType));
-                fe.emitBoxed(r.start());
+                fe.emitBoxed(start);
                 c.refCast(ts.stringType).localSet(s);
-                fe.emitBoxed(r.end());
+                fe.emitBoxed(end);
                 c.refCast(ts.stringType).localSet(e);
                 c.i32Const(WasmRangeOpsGen.KIND_STRING)
                         .i32Const(incl)

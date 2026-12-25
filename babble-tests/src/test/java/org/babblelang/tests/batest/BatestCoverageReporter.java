@@ -41,7 +41,7 @@ public final class BatestCoverageReporter {
 
     public enum Scope {
         INTERPRETER("Interpreter (impl.*)", "interpreter", true),
-        COMPILER("Compiler (-O0)", "compiler", true),
+        COMPILER("Compiler (-O0..-O2)", "compiler", true),
         OPTIMIZER("Optimizer (-O1)", "optimizer", true),
         OPTIMIZER_O2("Optimizer (-O2)", "optimizerO2", true),
         FRONT_END("Shared Front-End (analysis)", "frontEnd", true),
@@ -365,7 +365,43 @@ public final class BatestCoverageReporter {
             Path gateFile,
             boolean updateFloors,
             Path allEnginesXml,
-            Path combinedAllEnginesXml) {
+            Path combinedAllEnginesXml,
+            Path compilerXml,
+            Path combinedCompilerXml) {
+        UnitCoverageInputs(
+                Path unitXml,
+                Path combinedInterpret,
+                Path combinedCompile,
+                Path combinedCompileO0,
+                Path combinedOpt,
+                Path combinedOptO2,
+                Path unitStdlibXml,
+                Path combinedStdlibXml,
+                double minLinePct,
+                double minBranchPct,
+                Path gateFile,
+                boolean updateFloors,
+                Path allEnginesXml,
+                Path combinedAllEnginesXml) {
+            this(
+                    unitXml,
+                    combinedInterpret,
+                    combinedCompile,
+                    combinedCompileO0,
+                    combinedOpt,
+                    combinedOptO2,
+                    unitStdlibXml,
+                    combinedStdlibXml,
+                    minLinePct,
+                    minBranchPct,
+                    gateFile,
+                    updateFloors,
+                    allEnginesXml,
+                    combinedAllEnginesXml,
+                    null,
+                    null);
+        }
+
         UnitCoverageInputs(
                 Path unitXml,
                 Path combinedInterpret,
@@ -392,6 +428,8 @@ public final class BatestCoverageReporter {
                     minBranchPct,
                     gateFile,
                     updateFloors,
+                    null,
+                    null,
                     null,
                     null);
         }
@@ -729,7 +767,15 @@ public final class BatestCoverageReporter {
                         Path.of(
                                 System.getProperty(
                                         "batest.jacocoCombinedAllEngines",
-                                        "target/site/jacoco-combined-all-engines/jacoco.xml")));
+                                        "target/site/jacoco-combined-all-engines/jacoco.xml")),
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoCompiler",
+                                        "target/site/jacoco-compiler/jacoco.xml")),
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoCombinedCompiler",
+                                        "target/site/jacoco-combined-compiler/jacoco.xml")));
 
         run(
                 reportDir,
@@ -1321,6 +1367,8 @@ public final class BatestCoverageReporter {
 
         Map<String, FileCoverage> allEnginesCov =
                 unitInputs != null ? parseIfPresent(unitInputs.allEnginesXml()) : Map.of();
+        Map<String, FileCoverage> compilerMergedCov =
+                unitInputs != null ? parseIfPresent(unitInputs.compilerXml()) : Map.of();
         CoverageView batest =
                 buildView(
                         interpCov,
@@ -1333,7 +1381,8 @@ public final class BatestCoverageReporter {
                         hasOptCov,
                         hasMirCov,
                         hasStdlibCov,
-                        allEnginesCov);
+                        allEnginesCov,
+                        compilerMergedCov);
         EnumMap<Scope, Counter> scopeLines = batest.lines;
         EnumMap<Scope, Counter> scopeBranches = batest.branches;
         List<FileCoverage> canonicalClasses = batest.canonicalClasses;
@@ -1359,7 +1408,8 @@ public final class BatestCoverageReporter {
                             hasOptCov,
                             hasMirCov,
                             hasCombinedStdlibCov,
-                            Map.of());
+                            Map.of(),
+                            unitCov);
             combinedView =
                     buildView(
                             parseIfPresent(unitInputs.combinedInterpret()),
@@ -1372,7 +1422,8 @@ public final class BatestCoverageReporter {
                             hasOptCov,
                             hasMirCov,
                             hasCombinedStdlibCov,
-                            parseIfPresent(unitInputs.combinedAllEnginesXml()));
+                            parseIfPresent(unitInputs.combinedAllEnginesXml()),
+                            parseIfPresent(unitInputs.combinedCompilerXml()));
         }
 
         EnumMap<Scope, Integer> scopeClassCounts = new EnumMap<>(Scope.class);
@@ -1728,8 +1779,39 @@ public final class BatestCoverageReporter {
             boolean hasMirCov,
             boolean hasStdlibCov,
             Map<String, FileCoverage> allEnginesCov) {
+        return buildView(
+                interpCov,
+                compileCov,
+                compileO0Cov,
+                optCov,
+                mirCov,
+                stdlibCov,
+                hasCompileO0Cov,
+                hasOptCov,
+                hasMirCov,
+                hasStdlibCov,
+                allEnginesCov,
+                Map.of());
+    }
+
+    static CoverageView buildView(
+            Map<String, FileCoverage> interpCov,
+            Map<String, FileCoverage> compileCov,
+            Map<String, FileCoverage> compileO0Cov,
+            Map<String, FileCoverage> optCov,
+            Map<String, FileCoverage> mirCov,
+            Map<String, FileCoverage> stdlibCov,
+            boolean hasCompileO0Cov,
+            boolean hasOptCov,
+            boolean hasMirCov,
+            boolean hasStdlibCov,
+            Map<String, FileCoverage> allEnginesCov,
+            Map<String, FileCoverage> compilerMergedCov) {
         CoverageView view = new CoverageView(hasCompileO0Cov, hasMirCov, hasStdlibCov);
-        Map<String, FileCoverage> compilerSourceCov = hasCompileO0Cov ? compileO0Cov : compileCov;
+        Map<String, FileCoverage> compilerSourceCov =
+                !compilerMergedCov.isEmpty()
+                        ? compilerMergedCov
+                        : combineCompiler(compileO0Cov, compileCov, mirCov);
         Map<String, FileCoverage> optSourceCov = hasOptCov ? optCov : compileCov;
         Map<String, FileCoverage> frontSourceCov =
                 withEngines(
@@ -1957,6 +2039,38 @@ public final class BatestCoverageReporter {
             }
         }
         return result;
+    }
+
+    private static Map<String, FileCoverage> combineCompiler(
+            Map<String, FileCoverage> compileO0Cov,
+            Map<String, FileCoverage> compileCov,
+            Map<String, FileCoverage> mirCov) {
+        Set<String> names = new LinkedHashSet<>();
+        for (FileCoverage fc : compileO0Cov.values()) {
+            if (fc.scope == Scope.COMPILER) {
+                names.add(fc.qualifiedClass);
+            }
+        }
+        for (FileCoverage fc : compileCov.values()) {
+            if (fc.scope == Scope.COMPILER) {
+                names.add(fc.qualifiedClass);
+            }
+        }
+        for (FileCoverage fc : mirCov.values()) {
+            if (fc.scope == Scope.COMPILER) {
+                names.add(fc.qualifiedClass);
+            }
+        }
+        Map<String, FileCoverage> combined = new TreeMap<>();
+        for (String name : names) {
+            FileCoverage c0 = compileO0Cov.get(name);
+            FileCoverage c1 = compileCov.get(name);
+            FileCoverage c2 = mirCov.get(name);
+            int present = (c0 != null ? 1 : 0) + (c1 != null ? 1 : 0) + (c2 != null ? 1 : 0);
+            FileCoverage ref = c0 != null ? c0 : (c1 != null ? c1 : c2);
+            combined.put(name, present == 1 ? ref : combine(Scope.COMPILER, ref, c0, c1, c2));
+        }
+        return combined;
     }
 
     private static FileCoverage combineShared(FileCoverage ref, FileCoverage... modes) {

@@ -13,7 +13,9 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
@@ -24,7 +26,7 @@ import org.babblelang.opt.HirRewriter;
 /**
  * Sub-pass 2 of {@link ScalarReplacePass}: synthesizes flattened {@code $unboxed} companion
  * functions for non-inlined capture-free functions taking {@code borrow} {@code record} parameters
- * accessed solely via field projection, and rewrites qualifying {@link HirExpr.DirectBabbleCall}
+ * accessed solely via field projection, and rewrites qualifying {@link HirCallTarget.DirectBabble}
  * sites.
  */
 final class UnboxedBorrowSpecializer {
@@ -196,28 +198,19 @@ final class UnboxedBorrowSpecializer {
                 return;
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanNestedCaptures(child, module, found);
-                    return child;
-                });
+        expr.forEachChild(child -> scanNestedCaptures(child, module, found));
     }
 
     private static void scanSelfRecursion(HirExpr expr, boolean[] found) {
         if (expr == null || found[0]) return;
         if (expr instanceof HirExpr.RecurseRef
-                || expr instanceof HirExpr.SelfRecurseCall
+                || (expr instanceof HirExpr.Call c
+                        && c.target() instanceof HirCallTarget.SelfRecurse)
                 || expr instanceof HirExpr.SelfTailCall) {
             found[0] = true;
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    scanSelfRecursion(c, found);
-                    return c;
-                });
+        expr.forEachChild(c -> scanSelfRecursion(c, found));
     }
 
     private static RecordLayout[] analyzeBorrowParams(
@@ -296,7 +289,9 @@ final class UnboxedBorrowSpecializer {
             }
             return;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g && g.receiver() instanceof HirExpr.VarRead vr) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField
+                && g.receiver() instanceof HirExpr.VarRead vr) {
             RecordLayout layout = borrowVarLayouts.get(vr.var().id());
             if (layout != null) {
                 if (RecordLayout.matchingParamIndex(g, layout) < 0) {
@@ -318,12 +313,7 @@ final class UnboxedBorrowSpecializer {
             checkBorrowParamUses(va.value(), borrowVarLayouts, disqualified);
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    checkBorrowParamUses(c, borrowVarLayouts, disqualified);
-                    return c;
-                });
+        expr.forEachChild(c -> checkBorrowParamUses(c, borrowVarLayouts, disqualified));
     }
 
     private static void findQualifyingUnboxCalls(
@@ -348,28 +338,26 @@ final class UnboxedBorrowSpecializer {
             Set<String> initBindings,
             Set<Integer> used) {
         if (expr == null || expr instanceof HirExpr.Literally) return;
-        if (expr instanceof HirExpr.DirectBabbleCall c && c.targetFunctionId() >= 0) {
-            RecordLayout[] plan = candidates.get(c.targetFunctionId());
-            if (plan != null && canRewriteCallToUnboxed(c, plan, module, initBindings)) {
-                used.add(c.targetFunctionId());
+        if (expr instanceof HirExpr.Call c
+                && c.target() instanceof HirCallTarget.DirectBabble db
+                && db.targetFunctionId() >= 0) {
+            RecordLayout[] plan = candidates.get(db.targetFunctionId());
+            if (plan != null && canRewriteCallToUnboxed(c, db, plan, module, initBindings)) {
+                used.add(db.targetFunctionId());
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanUnboxCalls(child, candidates, module, initBindings, used);
-                    return child;
-                });
+        expr.forEachChild(child -> scanUnboxCalls(child, candidates, module, initBindings, used));
     }
 
     private static boolean canRewriteCallToUnboxed(
-            HirExpr.DirectBabbleCall c,
+            HirExpr.Call c,
+            HirCallTarget.DirectBabble db,
             RecordLayout[] plan,
             HirModule module,
             Set<String> initBindings) {
         if (c.meta().checkedType() != null
                 || c.args().size() != plan.length
-                || (c.binding() != null && !c.binding().isIdentityPositional())) {
+                || (db.binding() != null && !db.binding().isIdentityPositional())) {
             return false;
         }
         for (int i = 0; i < plan.length; i++) {
@@ -377,7 +365,7 @@ final class UnboxedBorrowSpecializer {
             if (layout == null) {
                 continue;
             }
-            HirExpr arg = RecordLayout.unwrapOwnership(c.args().get(i));
+            HirExpr arg = RecordLayout.unwrapOwnership(c.argExpr(i));
             if (arg instanceof HirExpr.DirectNew r) {
                 if (!r.classTypeId().equals(layout.classTypeId())
                         || !RecordLayout.isPureClassRef(
@@ -569,7 +557,9 @@ final class UnboxedBorrowSpecializer {
         if (expr == null) {
             return null;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g && g.receiver() instanceof HirExpr.VarRead vr) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField
+                && g.receiver() instanceof HirExpr.VarRead vr) {
             HirVar[] fieldVars = flattenedParamVars.get(vr.var().id());
             if (fieldVars != null) {
                 RecordLayout layout = flattenedLayouts.get(vr.var().id());
@@ -611,17 +601,18 @@ final class UnboxedBorrowSpecializer {
             return new HirExpr.VarAssign(
                     mapped, a.operator(), nv, a.targetText(), a.valueText(), a.meta());
         }
-        if (expr instanceof HirExpr.Move m) {
+        if (expr instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move m) {
             HirVar mapped = m.var() != null ? varRemap.getOrDefault(m.var().id(), m.var()) : null;
             HirExpr op =
                     rewriteUnboxedExpr(
-                            m.operand(),
+                            a.operand(),
                             newOwnerId,
                             varRemap,
                             flattenedParamVars,
                             flattenedLayouts,
                             nextVarId);
-            return new HirExpr.Move(mapped, op, m.meta());
+            return HirExpr.Annotation.move(mapped, op, a.meta());
         }
         if (expr instanceof HirExpr.Block b) {
             List<HirVar> newDecls = remapVarList(b.declaredVars(), newOwnerId, varRemap, nextVarId);
@@ -795,19 +786,20 @@ final class UnboxedBorrowSpecializer {
         HirExpr cur =
                 HirRewriter.rewriteChildren(
                         expr, c -> rewriteUnboxCallExpr(c, plans, module, initBindings, rewrites));
-        if (!(cur instanceof HirExpr.DirectBabbleCall c) || c.targetFunctionId() < 0) {
+        if (!(cur instanceof HirExpr.Call c && c.target() instanceof HirCallTarget.DirectBabble db)
+                || db.targetFunctionId() < 0) {
             return cur;
         }
-        UnboxPlan plan = plans.get(c.targetFunctionId());
+        UnboxPlan plan = plans.get(db.targetFunctionId());
         if (plan == null
-                || !canRewriteCallToUnboxed(c, plan.paramLayouts(), module, initBindings)) {
+                || !canRewriteCallToUnboxed(c, db, plan.paramLayouts(), module, initBindings)) {
             return cur;
         }
         List<HirExpr> flatArgs = new ArrayList<>();
         RecordLayout[] layouts = plan.paramLayouts();
         for (int i = 0; i < layouts.length; i++) {
             RecordLayout layout = layouts[i];
-            HirExpr arg = c.args().get(i);
+            HirExpr arg = c.argExpr(i);
             if (layout == null) {
                 flatArgs.add(arg);
                 continue;
@@ -828,7 +820,7 @@ final class UnboxedBorrowSpecializer {
                                     fk.isPrimitive(),
                                     false);
                     flatArgs.add(
-                            new HirExpr.ThisFieldGet(
+                            HirExpr.FieldGet.thisField(
                                     vr,
                                     vr.var().name(),
                                     layout.classId(),
@@ -843,7 +835,7 @@ final class UnboxedBorrowSpecializer {
             }
         }
         rewrites[0]++;
-        return new HirExpr.DirectBabbleCall(
-                c.callee(), plan.unboxedFnId(), flatArgs, null, c.meta());
+        return HirExpr.Call.directBabble(
+                c.receiver(), plan.unboxedFnId(), flatArgs, null, c.meta());
     }
 }

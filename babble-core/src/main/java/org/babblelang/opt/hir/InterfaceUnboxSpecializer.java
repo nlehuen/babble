@@ -12,13 +12,14 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -109,25 +110,26 @@ final class InterfaceUnboxSpecializer {
                                         initBindings,
                                         nextVarId,
                                         rewrites));
-        if (!(cur instanceof HirExpr.InterfaceCall c)) {
+        if (!(cur instanceof HirExpr.Call c && c.target() instanceof HirCallTarget.Interface ic)) {
             return cur;
         }
-        if (c.memberName().endsWith(LoweringTargets.UnboxedCompanionSpec.SUFFIX)
-                || c.signature().hasOptionalMask()
-                || c.signature().restIndex() >= 0
-                || (c.binding() != null && !c.binding().isIdentityPositional())
+        if (ic.memberName().endsWith(LoweringTargets.UnboxedCompanionSpec.SUFFIX)
+                || ic.signature().hasOptionalMask()
+                || ic.signature().restIndex() >= 0
+                || (ic.binding() != null && !ic.binding().isIdentityPositional())
                 || c.meta().checkedType() != null) {
             return c;
         }
         LoweringTargets.MemberSpec spec =
-                findInterfaceMemberSpec(module, c.interfaceTypeId(), c.memberName());
+                findInterfaceMemberSpec(module, ic.interfaceTypeId(), ic.memberName());
         if (spec == null || spec.unboxedCompanion() == null) {
             return c;
         }
         LoweringTargets.UnboxedCompanionSpec comp = spec.unboxedCompanion();
         LoweringTargets.UnboxParamLayout[] upLayouts = comp.paramLayouts();
-        if (c.args().size() != upLayouts.length
-                || c.signature().returnKind() != comp.unboxedSignature().returnKind()) {
+        List<HirExpr> argExprs = c.argExprs();
+        if (argExprs.size() != upLayouts.length
+                || ic.signature().returnKind() != comp.unboxedSignature().returnKind()) {
             return c;
         }
 
@@ -153,7 +155,7 @@ final class InterfaceUnboxSpecializer {
 
         for (int i = 0; i < n; i++) {
             RecordLayout layout = paramLayouts[i];
-            HirExpr arg = c.args().get(i);
+            HirExpr arg = argExprs.get(i);
             if (layout == null) {
                 argPrefixVars[i] = List.of();
                 argPrefixStmts[i] = List.of();
@@ -181,7 +183,7 @@ final class InterfaceUnboxSpecializer {
                         || (vr.var().mayBeUndefined() && !vr.var().definitelyDefined())
                         || vr.meta().checkedType() != null
                         || vr.meta().wideningRank() >= 0
-                        || assignedInExprList(vr.var().id(), c.args(), i + 1)) {
+                        || assignedInExprList(vr.var().id(), argExprs, i + 1)) {
                     return c;
                 }
             } else {
@@ -201,7 +203,8 @@ final class InterfaceUnboxSpecializer {
             if (!recvGuaranteedNonNull) {
                 for (int i = 0; i < n; i++) {
                     if (!argPrefixStmts[i].isEmpty()
-                            && !HirPurity.isPureNothrowTerminating(c.args().get(i), module)) {
+                            && !HirEffectAnalysis.isPureNothrowTerminating(
+                                    argExprs.get(i), module)) {
                         return c;
                     }
                 }
@@ -220,12 +223,12 @@ final class InterfaceUnboxSpecializer {
                 appendFlattenedArg(flatArgs, paramLayouts[i], leaves[i], c.meta().line());
             }
             rewrites[0]++;
-            return new HirExpr.InterfaceCall(
+            return HirExpr.Call.interfaceCall(
                     c.receiver(),
-                    c.receiverText(),
-                    c.selectorLine(),
-                    c.interfaceTypeId(),
-                    c.memberName() + LoweringTargets.UnboxedCompanionSpec.SUFFIX,
+                    ic.receiverText(),
+                    ic.selectorLine(),
+                    ic.interfaceTypeId(),
+                    ic.memberName() + LoweringTargets.UnboxedCompanionSpec.SUFFIX,
                     comp.unboxedSignature(),
                     flatArgs,
                     null,
@@ -236,7 +239,7 @@ final class InterfaceUnboxSpecializer {
         List<HirExpr> outerStmts = new ArrayList<>();
 
         HirExpr recvExpr = c.receiver();
-        if (!isSimpleStableReceiver(recvExpr, c.args())) {
+        if (!isSimpleStableReceiver(recvExpr, argExprs)) {
             HirVar recvVar =
                     new HirVar(
                             nextVarId[0]++,
@@ -258,7 +261,7 @@ final class InterfaceUnboxSpecializer {
                             recvExpr.meta()));
             ExprMeta readMeta =
                     new ExprMeta(
-                            c.selectorLine(),
+                            ic.selectorLine(),
                             PrimitiveKind.NONE,
                             -1,
                             null,
@@ -327,13 +330,13 @@ final class InterfaceUnboxSpecializer {
             }
         }
 
-        HirExpr.InterfaceCall unboxedCall =
-                new HirExpr.InterfaceCall(
+        HirExpr.Call unboxedCall =
+                HirExpr.Call.interfaceCall(
                         recvExpr,
-                        c.receiverText(),
-                        c.selectorLine(),
-                        c.interfaceTypeId(),
-                        c.memberName() + LoweringTargets.UnboxedCompanionSpec.SUFFIX,
+                        ic.receiverText(),
+                        ic.selectorLine(),
+                        ic.interfaceTypeId(),
+                        ic.memberName() + LoweringTargets.UnboxedCompanionSpec.SUFFIX,
                         comp.unboxedSignature(),
                         flatArgs,
                         null,
@@ -397,14 +400,12 @@ final class InterfaceUnboxSpecializer {
             HirExpr arg, List<HirVar> prefixVars, List<HirExpr> prefixStmts) {
         HirExpr cur = arg;
         while (true) {
-            if (cur instanceof HirExpr.Move m
-                    && m.meta().checkedType() == null
-                    && m.meta().wideningRank() < 0) {
-                cur = m.operand();
-            } else if (cur instanceof HirExpr.Freeze f
-                    && f.meta().checkedType() == null
-                    && f.meta().wideningRank() < 0) {
-                cur = f.operand();
+            if (cur instanceof HirExpr.Annotation a
+                    && (a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move
+                            || a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Freeze)
+                    && a.meta().checkedType() == null
+                    && a.meta().wideningRank() < 0) {
+                cur = a.operand();
             } else if (cur instanceof HirExpr.Block b
                     && !b.opensNamespaceScope()
                     && b.declaredNames().length == 0
@@ -450,7 +451,7 @@ final class InterfaceUnboxSpecializer {
             ExprMeta fm =
                     new ExprMeta(callLine, fk, -1, null, EffectSet.EMPTY, fk.isPrimitive(), false);
             flatArgs.add(
-                    new HirExpr.ThisFieldGet(
+                    HirExpr.FieldGet.thisField(
                             vr,
                             vr.var().name(),
                             layout.classId(),
@@ -480,12 +481,7 @@ final class InterfaceUnboxSpecializer {
             found[0] = true;
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanAssignedVar(child, varId, found);
-                    return child;
-                });
+        expr.forEachChild(child -> scanAssignedVar(child, varId, found));
     }
 
     static LoweringTargets.MemberSpec findInterfaceMemberSpec(

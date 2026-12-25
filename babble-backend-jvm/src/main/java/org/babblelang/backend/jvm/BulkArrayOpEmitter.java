@@ -7,6 +7,7 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
  * Emits {@code -O2} bulk array ({@code FILL}, {@code COPY}) and little-endian {@code byte[]}
@@ -17,22 +18,27 @@ import org.babblelang.ir.hir.HirExpr;
 final class BulkArrayOpEmitter {
     private BulkArrayOpEmitter() {}
 
-    static void emit(HirEmitter emitter, HirExpr.ArrayOp op, String castName, boolean valueNeeded) {
+    static void emit(
+            HirEmitter emitter,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.ArrayOp op,
+            String castName,
+            boolean valueNeeded) {
         MethodEmitContext c = emitter.ctx;
         JvmCodeWriter mv = c.mv;
-        int ln = op.meta().line();
+        int ln = in.meta().line();
         PrimitiveKind elemKind = op.elemKind();
         switch (op.kind()) {
             case FILL -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                        in.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 boolean fastPrim = elemKind != PrimitiveKind.NONE && !elemKind.isHalfFloat();
                 if (fastPrim) {
-                    emitter.emitAs(op.args().get(2), elemKind);
+                    emitter.emitAs(in.args().get(2), elemKind);
                 } else {
-                    emitter.emitBoxed(op.args().get(2));
+                    emitter.emitBoxed(in.args().get(2));
                 }
                 c.line(ln);
                 mv.invokestatic(
@@ -52,12 +58,12 @@ final class BulkArrayOpEmitter {
             }
             case COPY -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                        in.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 emitter.emitCheckedJavaReceiver(
-                        op.args().get(1), null, ln, false, castName, "notAScope", null);
-                emitter.emitAs(op.args().get(2), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(3), PrimitiveKind.INT);
+                        in.args().get(1), null, ln, false, castName, "notAScope", null);
+                emitter.emitAs(in.args().get(2), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(3), PrimitiveKind.INT);
                 boolean fastPrim = elemKind != PrimitiveKind.NONE && !elemKind.isHalfFloat();
                 c.line(ln);
                 mv.invokestatic(
@@ -73,10 +79,10 @@ final class BulkArrayOpEmitter {
             }
             case FILL_ALL -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
+                        in.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
                 boolean fastPrim = elemKind != PrimitiveKind.NONE && !elemKind.isHalfFloat();
                 if (fastPrim) {
-                    emitter.emitAs(op.args().get(0), elemKind);
+                    emitter.emitAs(in.args().get(0), elemKind);
                     c.line(ln);
                     mv.invokestatic(
                             "java/util/Arrays",
@@ -87,7 +93,7 @@ final class BulkArrayOpEmitter {
                     mv.arraylength();
                     mv.iconst_0();
                     mv.swap();
-                    emitter.emitBoxed(op.args().get(0));
+                    emitter.emitBoxed(in.args().get(0));
                     c.line(ln);
                     mv.invokestatic(
                             RUNTIME + "ArraySupport",
@@ -101,14 +107,14 @@ final class BulkArrayOpEmitter {
             }
             case FILL_RANGE -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                        in.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 boolean fastPrim = elemKind != PrimitiveKind.NONE && !elemKind.isHalfFloat();
                 if (fastPrim) {
-                    emitter.emitAs(op.args().get(2), elemKind);
+                    emitter.emitAs(in.args().get(2), elemKind);
                 } else {
-                    emitter.emitBoxed(op.args().get(2));
+                    emitter.emitBoxed(in.args().get(2));
                 }
                 c.line(ln);
                 mv.invokestatic(
@@ -128,8 +134,8 @@ final class BulkArrayOpEmitter {
             }
             case COPY_OF, COPY_OF_STRICT -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                        in.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 boolean strict = op.kind() == LoweringTargets.ArrayOpKind.COPY_OF_STRICT;
                 boolean fastPrim =
                         !strict && elemKind != PrimitiveKind.NONE && !elemKind.isHalfFloat();
@@ -159,16 +165,16 @@ final class BulkArrayOpEmitter {
                 int srcOffLocal = c.newLocal();
                 int lenLocal = c.newLocal();
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
+                        in.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
                 mv.astore(srcLocal);
                 emitter.emitCheckedJavaReceiver(
-                        op.args().get(0), null, ln, false, castName, "notAScope", null);
+                        in.args().get(0), null, ln, false, castName, "notAScope", null);
                 mv.astore(dstLocal);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 mv.istore(dstOffLocal);
-                emitter.emitAs(op.args().get(2), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(2), PrimitiveKind.INT);
                 mv.istore(srcOffLocal);
-                emitter.emitAs(op.args().get(3), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(3), PrimitiveKind.INT);
                 mv.istore(lenLocal);
                 mv.aload(srcLocal);
                 mv.iload(srcOffLocal);
@@ -202,8 +208,8 @@ final class BulkArrayOpEmitter {
                     GET_F64_LE,
                     GET_F64_BE -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, "[B", "notAScope", null);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                        in.receiver(), op.receiverText(), ln, false, "[B", "notAScope", null);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.line(ln);
                 String mName =
                         switch (op.kind()) {
@@ -245,8 +251,8 @@ final class BulkArrayOpEmitter {
                     SET_F64_LE,
                     SET_F64_BE -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, "[B", "notAScope", null);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                        in.receiver(), op.receiverText(), ln, false, "[B", "notAScope", null);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 PrimitiveKind valKind =
                         switch (op.kind()) {
                             case SET_I64_LE, SET_I64_BE -> PrimitiveKind.LONG;
@@ -254,7 +260,7 @@ final class BulkArrayOpEmitter {
                             case SET_F64_LE, SET_F64_BE -> PrimitiveKind.DOUBLE;
                             default -> PrimitiveKind.INT;
                         };
-                emitter.emitAs(op.args().get(1), valKind);
+                emitter.emitAs(in.args().get(1), valKind);
                 c.line(ln);
                 String mName =
                         switch (op.kind()) {

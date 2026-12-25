@@ -6,13 +6,15 @@ import java.util.Map;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirEnumInfo;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
 
 /**
  * Closed-world WebAssembly 3.0 {@code enum} runtime and lowering helper ({@code BIP056-D12}):
  * manages canonical singleton globals, cached {@code values()} lists, {@code valueOf}/{@code
  * fromValue} helpers, runtime duplicate checking, and {@link HirExpr.EnumConstRef}/{@link
- * HirExpr.EnumOp} emission.
+ * HirIntrinsic.EnumOp} emission.
  */
 public final class WasmEnumSystem {
     public static final class EnumInfo {
@@ -499,7 +501,8 @@ public final class WasmEnumSystem {
         return recv == null
                 || (recv instanceof HirExpr.NameRead nr && nr.definitelyDefined())
                 || recv instanceof HirExpr.VarRead
-                || recv instanceof HirExpr.ModuleExportGet;
+                || (recv instanceof HirExpr.FieldGet fg
+                        && fg.target() instanceof HirFieldTarget.ModuleExport);
     }
 
     public void emitEnumConstRef(WasmFuncEmitter fe, HirExpr.EnumConstRef e) {
@@ -514,56 +517,58 @@ public final class WasmEnumSystem {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    public void emitEnumOp(WasmFuncEmitter fe, HirExpr.EnumOp e) {
+    public void emitEnumOp(WasmFuncEmitter fe, HirExpr.Intrinsic in, HirIntrinsic.EnumOp e) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         EnumInfo ei = byTypeId(e.typeId());
+        HirExpr receiver = in.receiver();
+        HirExpr arg = e.arg(in.args());
         switch (e.op()) {
             case NAME -> {
-                fe.emitBoxed(e.receiver());
+                fe.emitBoxed(receiver);
                 c.refCast(ei.ci.structTypeIdx).structGet(ei.ci.structTypeIdx, ei.nameFieldIdx);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case ORDINAL -> {
-                fe.emitBoxed(e.receiver());
+                fe.emitBoxed(receiver);
                 c.refCast(ei.ci.structTypeIdx).structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx);
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case VALUE -> {
-                fe.emitBoxed(e.receiver());
+                fe.emitBoxed(receiver);
                 c.refCast(ei.ci.structTypeIdx).structGet(ei.ci.structTypeIdx, ei.valueFieldIdx);
                 ctx.stackKind = e.valueKind();
             }
             case VALUES -> {
-                if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
-                    fe.emitExpr(e.receiver());
+                if (receiver != null && !isPureEnumTypeReceiver(receiver)) {
+                    fe.emitExpr(receiver);
                     c.drop();
                 }
                 c.call(ei.fnValuesDef.funcIndex());
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case VALUE_OF -> {
-                if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
-                    fe.emitExpr(e.receiver());
+                if (receiver != null && !isPureEnumTypeReceiver(receiver)) {
+                    fe.emitExpr(receiver);
                     c.drop();
                 }
-                fe.emitBoxed(e.arg());
+                fe.emitBoxed(arg);
                 c.refCastNull(ts.stringType).call(ei.fnValueOfDef.funcIndex());
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case FROM_VALUE -> {
-                if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
-                    fe.emitExpr(e.receiver());
+                if (receiver != null && !isPureEnumTypeReceiver(receiver)) {
+                    fe.emitExpr(receiver);
                     c.drop();
                 }
-                fe.emitAs(e.arg(), e.valueKind());
+                fe.emitAs(arg, e.valueKind());
                 c.call(ei.fnFromValueDef.funcIndex());
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case COMPARE_TO -> {
-                fe.emitBoxed(e.receiver());
+                fe.emitBoxed(receiver);
                 c.refCast(ei.ci.structTypeIdx).structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx);
-                fe.emitBoxed(e.arg());
+                fe.emitBoxed(arg);
                 c.refCast(ei.ci.structTypeIdx).structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx);
                 c.op(WasmInstr.SimpleOp.I32_SUB);
                 ctx.stackKind = PrimitiveKind.INT;

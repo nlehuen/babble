@@ -7,14 +7,16 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -45,12 +47,7 @@ final class InlineSubstHelper {
             found[0] = true;
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    findFlowNarrowedPrimitiveRead(child, varId, found);
-                    return child;
-                });
+        expr.forEachChild(child -> findFlowNarrowedPrimitiveRead(child, varId, found));
     }
 
     static boolean isNoOpWidening(PrimitiveKind kind, int rank) {
@@ -95,12 +92,7 @@ final class InlineSubstHelper {
         }
         boolean childInLoop =
                 inLoop || expr instanceof HirExpr.While || expr instanceof HirExpr.For;
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    countParamUses(child, varId, childInLoop, count);
-                    return child;
-                });
+        expr.forEachChild(child -> countParamUses(child, varId, childInLoop, count));
     }
 
     /**
@@ -128,12 +120,7 @@ final class InlineSubstHelper {
         }
         boolean childInLoop =
                 inLoop || expr instanceof HirExpr.While || expr instanceof HirExpr.For;
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    countThisUses(child, clsId, childInLoop, count);
-                    return child;
-                });
+        expr.forEachChild(child -> countThisUses(child, clsId, childInLoop, count));
     }
 
     private static final class SingleUseState {
@@ -157,16 +144,17 @@ final class InlineSubstHelper {
             Set<Integer> assignedInCallArgs,
             Set<Integer> assignedInCallee,
             HirModule module) {
-        if (!(arg instanceof HirExpr.JavaMethodCall)
+        if (!(arg instanceof HirExpr.Call argCall
+                        && argCall.target() instanceof HirCallTarget.JavaMethod)
                 || !calleeFn.effects().isPure()
                 || !p.kind().isPrimitive()
                 || arg.meta().checkedType() != null
                 || arg.meta().kind() != p.kind()
-                || !HirPurity.isPureNothrowTerminating(arg, module)) {
+                || !HirEffectAnalysis.isPureNothrowTerminating(arg, module)) {
             return false;
         }
         for (int j = argIndex + 1; j < allArgs.size(); j++) {
-            if (!HirPurity.isPureNothrowTerminating(allArgs.get(j), module)) {
+            if (!HirEffectAnalysis.isPureNothrowTerminating(allArgs.get(j), module)) {
                 return false;
             }
         }
@@ -205,12 +193,8 @@ final class InlineSubstHelper {
                 return;
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    checkArgVarsSafe(child, assignedInCallArgs, assignedInCallee, ok);
-                    return child;
-                });
+        expr.forEachChild(
+                child -> checkArgVarsSafe(child, assignedInCallArgs, assignedInCallee, ok));
     }
 
     private static void scanSingleUse(
@@ -234,7 +218,7 @@ final class InlineSubstHelper {
         switch (expr) {
             case HirExpr.If i -> {
                 scanSingleUse(i.cond(), varId, inConditional, module, st);
-                if (!HirPurity.isPureNothrowTerminating(i.cond(), module)) {
+                if (!HirEffectAnalysis.isPureNothrowTerminating(i.cond(), module)) {
                     st.sawSideEffectOrThrow = true;
                 }
                 scanSingleUse(i.thenBranch(), varId, true, module, st);
@@ -243,7 +227,7 @@ final class InlineSubstHelper {
             }
             case HirExpr.Match m -> {
                 scanSingleUse(m.scrutinee(), varId, inConditional, module, st);
-                if (!HirPurity.isPureNothrowTerminating(m.scrutinee(), module)) {
+                if (!HirEffectAnalysis.isPureNothrowTerminating(m.scrutinee(), module)) {
                     st.sawSideEffectOrThrow = true;
                 }
                 for (HirExpr.MatchArm arm : m.arms()) {
@@ -258,34 +242,34 @@ final class InlineSubstHelper {
             }
             case HirExpr.Logic l -> {
                 scanSingleUse(l.left(), varId, inConditional, module, st);
-                if (!HirPurity.isPureNothrowTerminating(l.left(), module)) {
+                if (!HirEffectAnalysis.isPureNothrowTerminating(l.left(), module)) {
                     st.sawSideEffectOrThrow = true;
                 }
                 scanSingleUse(l.right(), varId, true, module, st);
                 st.sawSideEffectOrThrow = true;
             }
-            case HirExpr.SafeCall sc -> {
+            case HirExpr.Call sc when sc.target() instanceof HirCallTarget.Safe -> {
                 scanSingleUse(sc.receiver(), varId, inConditional, module, st);
                 st.sawSideEffectOrThrow = true;
                 for (HirCallArg ca : sc.args()) {
                     scanSingleUse(ca.value(), varId, true, module, st);
                 }
             }
-            case HirExpr.JavaMethodCall jm -> {
+            case HirExpr.Call jm when jm.target() instanceof HirCallTarget.JavaMethod jt -> {
                 if (jm.receiver() != null
-                        && (!jm.target().isStatic() || !jm.pureStaticReceiver())) {
+                        && (!jt.target().isStatic() || !jt.pureStaticReceiver())) {
                     scanSingleUse(jm.receiver(), varId, inConditional, module, st);
-                    if (!HirPurity.isPureNothrowTerminating(jm.receiver(), module)) {
+                    if (!HirEffectAnalysis.isPureNothrowTerminating(jm.receiver(), module)) {
                         st.sawSideEffectOrThrow = true;
                     }
                 }
-                for (HirExpr arg : jm.args()) {
-                    scanSingleUse(arg, varId, inConditional, module, st);
-                    if (!HirPurity.isPureNothrowTerminating(arg, module)) {
+                for (HirCallArg arg : jm.args()) {
+                    scanSingleUse(arg.value(), varId, inConditional, module, st);
+                    if (!HirEffectAnalysis.isPureNothrowTerminating(arg.value(), module)) {
                         st.sawSideEffectOrThrow = true;
                     }
                 }
-                if (!HirPurity.isPureNothrowTerminating(jm, module)) {
+                if (!HirEffectAnalysis.isPureNothrowTerminating(jm, module)) {
                     st.sawSideEffectOrThrow = true;
                 }
             }
@@ -296,7 +280,7 @@ final class InlineSubstHelper {
                     if (st.aborted) {
                         return;
                     }
-                    if (!HirPurity.isPureNothrowTerminating(stmt, module)) {
+                    if (!HirEffectAnalysis.isPureNothrowTerminating(stmt, module)) {
                         st.sawSideEffectOrThrow = true;
                     }
                 }
@@ -336,16 +320,13 @@ final class InlineSubstHelper {
             }
             case HirExpr.Literally ignored -> st.aborted = true;
             default -> {
-                HirRewriter.rewriteChildren(
-                        expr,
-                        child -> {
-                            scanSingleUse(child, varId, inConditional, module, st);
-                            if (!HirPurity.isPureNothrowTerminating(child, module)) {
-                                st.sawSideEffectOrThrow = true;
-                            }
-                            return child;
-                        });
-                if (!HirPurity.isPureNothrowTerminating(expr, module)) {
+                expr.forEachChild(child -> {
+                    scanSingleUse(child, varId, inConditional, module, st);
+                    if (!HirEffectAnalysis.isPureNothrowTerminating(child, module)) {
+                        st.sawSideEffectOrThrow = true;
+                    }
+                });
+                if (!HirEffectAnalysis.isPureNothrowTerminating(expr, module)) {
                     st.sawSideEffectOrThrow = true;
                 }
             }
@@ -394,12 +375,7 @@ final class InlineSubstHelper {
             out.add(vr.var().id());
         }
         boolean childIn = inLiterally || expr instanceof HirExpr.Literally;
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    collectVarReadsInLiterally(child, childIn, out);
-                    return child;
-                });
+        expr.forEachChild(child -> collectVarReadsInLiterally(child, childIn, out));
     }
 
     static void collectAssignedVars(HirExpr expr, Set<Integer> out) {
@@ -407,12 +383,7 @@ final class InlineSubstHelper {
         if (expr instanceof HirExpr.VarAssign a) {
             out.add(a.var().id());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    collectAssignedVars(child, out);
-                    return child;
-                });
+        expr.forEachChild(child -> collectAssignedVars(child, out));
     }
 
     static boolean allPositionalArgs(List<HirCallArg> args) {
@@ -483,7 +454,7 @@ final class InlineSubstHelper {
                 }
                 yield t;
             }
-            case HirExpr.ThisFieldGet g -> {
+            case HirExpr.FieldGet g when g.target() instanceof HirFieldTarget.ThisField tf -> {
                 HirExpr nr =
                         alphaRename(
                                 g.receiver(),
@@ -499,62 +470,49 @@ final class InlineSubstHelper {
                 if (thisSubst != null
                         && g.receiver() instanceof HirExpr.ThisRef tr
                         && tr.enclosingClassId() == calleeOwnerClsId) {
-                    if (g.externalClassJvmName() != null) {
-                        String rt = receiverText != null ? receiverText : g.receiverText();
-                        yield new HirExpr.ThisFieldGet(
+                    if (tf.externalClassJvmName() != null) {
+                        String rt = receiverText != null ? receiverText : tf.receiverText();
+                        yield HirExpr.FieldGet.thisField(
                                 nr,
                                 rt,
                                 -1,
-                                g.externalClassJvmName(),
-                                g.memberIndex(),
-                                g.memberName(),
-                                g.fieldKind(),
-                                g.immutableField(),
-                                g.definitelyDefined(),
+                                tf.externalClassJvmName(),
+                                tf.memberIndex(),
+                                tf.memberName(),
+                                tf.fieldKind(),
+                                tf.immutableField(),
+                                tf.definitelyDefined(),
                                 g.meta(),
-                                g.fieldNominalDescriptor());
+                                tf.fieldNominalDescriptor());
                     }
                     if (receiverCls != null
-                            && g.classId() == receiverCls.id()
-                            && g.memberIndex() >= 0) {
-                        PrimitiveKind fk = receiverCls.memberKinds()[g.memberIndex()];
+                            && tf.classId() == receiverCls.id()
+                            && tf.memberIndex() >= 0) {
+                        PrimitiveKind fk = receiverCls.memberKinds()[tf.memberIndex()];
                         boolean isImm =
                                 receiverCls.shape().isValue()
-                                        || !receiverCls.shape().isMutable(g.memberIndex());
+                                        || !receiverCls.shape().isMutable(tf.memberIndex());
                         boolean isDef =
-                                receiverCls.shape().isHeaderParameterMember(g.memberIndex())
+                                receiverCls.shape().isHeaderParameterMember(tf.memberIndex())
                                         || receiverCls.allDefFieldsFinalSafe();
-                        String rt = receiverText != null ? receiverText : g.receiverText();
-                        yield new HirExpr.ThisFieldGet(
+                        String rt = receiverText != null ? receiverText : tf.receiverText();
+                        yield HirExpr.FieldGet.thisField(
                                 nr,
                                 rt,
-                                g.classId(),
+                                tf.classId(),
                                 null,
-                                g.memberIndex(),
-                                g.memberName(),
+                                tf.memberIndex(),
+                                tf.memberName(),
                                 fk,
                                 isImm,
                                 isDef,
                                 g.meta(),
-                                receiverCls.memberNominalDescriptor(g.memberIndex()));
+                                receiverCls.memberNominalDescriptor(tf.memberIndex()));
                     }
                 }
-                yield nr == g.receiver()
-                        ? g
-                        : new HirExpr.ThisFieldGet(
-                                nr,
-                                g.receiverText(),
-                                g.classId(),
-                                g.externalClassJvmName(),
-                                g.memberIndex(),
-                                g.memberName(),
-                                g.fieldKind(),
-                                g.immutableField(),
-                                g.definitelyDefined(),
-                                g.meta(),
-                                g.fieldNominalDescriptor());
+                yield nr == g.receiver() ? g : g.withReceiver(nr);
             }
-            case HirExpr.ThisFieldAssign a -> {
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisField tf -> {
                 HirExpr nr =
                         alphaRename(
                                 a.receiver(),
@@ -582,49 +540,49 @@ final class InlineSubstHelper {
                 if (thisSubst != null
                         && a.receiver() instanceof HirExpr.ThisRef tr
                         && tr.enclosingClassId() == calleeOwnerClsId) {
-                    if (a.externalClassJvmName() != null) {
-                        String rt = receiverText != null ? receiverText : a.receiverText();
-                        yield new HirExpr.ThisFieldAssign(
+                    if (tf.externalClassJvmName() != null) {
+                        String rt = receiverText != null ? receiverText : tf.receiverText();
+                        yield HirExpr.FieldSet.thisField(
                                 nr,
                                 rt,
                                 -1,
-                                a.externalClassJvmName(),
-                                a.memberIndex(),
-                                a.memberName(),
+                                tf.externalClassJvmName(),
+                                tf.memberIndex(),
+                                tf.memberName(),
                                 a.operator(),
                                 nv,
-                                a.targetText(),
-                                a.valueText(),
-                                a.fieldKind(),
-                                a.fieldNominalDescriptor(),
-                                a.definitelyDefined(),
+                                tf.targetText(),
+                                tf.valueText(),
+                                tf.fieldKind(),
+                                tf.fieldNominalDescriptor(),
+                                tf.definitelyDefined(),
                                 a.meta());
                     }
                     if (receiverCls != null
-                            && a.classId() == receiverCls.id()
-                            && a.memberIndex() >= 0
-                            && a.memberIndex() < receiverCls.memberKinds().length) {
-                        PrimitiveKind fk = receiverCls.memberKinds()[a.memberIndex()];
+                            && tf.classId() == receiverCls.id()
+                            && tf.memberIndex() >= 0
+                            && tf.memberIndex() < receiverCls.memberKinds().length) {
+                        PrimitiveKind fk = receiverCls.memberKinds()[tf.memberIndex()];
                         boolean isDef =
-                                a.definitelyDefined()
+                                tf.definitelyDefined()
                                         || receiverCls
                                                 .shape()
-                                                .isHeaderParameterMember(a.memberIndex())
+                                                .isHeaderParameterMember(tf.memberIndex())
                                         || receiverCls.allDefFieldsFinalSafe();
-                        String rt = receiverText != null ? receiverText : a.receiverText();
-                        yield new HirExpr.ThisFieldAssign(
+                        String rt = receiverText != null ? receiverText : tf.receiverText();
+                        yield HirExpr.FieldSet.thisField(
                                 nr,
                                 rt,
-                                a.classId(),
+                                tf.classId(),
                                 null,
-                                a.memberIndex(),
-                                a.memberName(),
+                                tf.memberIndex(),
+                                tf.memberName(),
                                 a.operator(),
                                 nv,
-                                a.targetText(),
-                                a.valueText(),
+                                tf.targetText(),
+                                tf.valueText(),
                                 fk,
-                                receiverCls.memberNominalDescriptor(a.memberIndex()),
+                                receiverCls.memberNominalDescriptor(tf.memberIndex()),
                                 isDef,
                                 a.meta());
                     }
@@ -649,10 +607,11 @@ final class InlineSubstHelper {
                 HirVar mapped = varMap.get(v.var().id());
                 yield mapped == null ? v : new HirExpr.VarRead(mapped, v.meta());
             }
-            case HirExpr.Move m -> {
+            case HirExpr.Annotation a
+                    when a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move m -> {
                 HirExpr no =
                         alphaRename(
-                                m.operand(),
+                                a.operand(),
                                 varMap,
                                 substExprs,
                                 thisSubst,
@@ -668,12 +627,12 @@ final class InlineSubstHelper {
                                 : (m.var() != null
                                         ? varMap.getOrDefault(m.var().id(), m.var())
                                         : null);
-                yield new HirExpr.Move(mv, no, m.meta());
+                yield HirExpr.Annotation.move(mv, no, a.meta());
             }
-            case HirExpr.DynamicCall dc -> {
+            case HirExpr.Call dc when dc.target() instanceof HirCallTarget.Dynamic dt -> {
                 HirExpr nc =
                         alphaRename(
-                                dc.callee(),
+                                dc.receiver(),
                                 varMap,
                                 substExprs,
                                 thisSubst,
@@ -700,7 +659,7 @@ final class InlineSubstHelper {
                                                 nextVarId));
                 if (nc instanceof HirExpr.FunctionRef fref
                         && dc.meta().checkedType() == null
-                        && (dc.binding() == null || dc.binding().isIdentityPositional())) {
+                        && (dt.binding() == null || dt.binding().isIdentityPositional())) {
                     HirFunction lambda = module.function(fref.functionId());
                     if (lambda != null
                             && !lambda.isCompiledClassMethod()
@@ -712,20 +671,11 @@ final class InlineSubstHelper {
                         for (HirCallArg a : na) {
                             posArgs.add(a.value());
                         }
-                        yield new HirExpr.DirectBabbleCall(
-                                fref, fref.functionId(), posArgs, dc.binding(), dc.meta());
+                        yield HirExpr.Call.directBabble(
+                                fref, fref.functionId(), posArgs, dt.binding(), dc.meta());
                     }
                 }
-                yield (nc == dc.callee() && na == dc.args())
-                        ? dc
-                        : new HirExpr.DynamicCall(
-                                nc,
-                                na,
-                                dc.binding(),
-                                dc.babbleSig(),
-                                dc.callSite(),
-                                dc.constructorIndex(),
-                                dc.meta());
+                yield dc.withReceiverAndArgs(nc, na);
             }
             case HirExpr.Def d -> {
                 HirVar mapped = d.var() != null ? varMap.get(d.var().id()) : null;

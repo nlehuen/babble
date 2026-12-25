@@ -77,7 +77,7 @@ class TensorO2UnitTestCase {
         HirExpr thisLeaf = new HirExpr.ThisRef(null, 1, OBJ_META);
         HirExpr constLeaf = new HirExpr.Const(1.0f, FLOAT_META);
         HirExpr compLeaf =
-                new HirExpr.TensorOp(
+                HirExpr.Intrinsic.tensorOp(
                         TensorCallPlan.simple(OpKind.FACTORY_ONES, "float", false),
                         null,
                         List.of(),
@@ -151,7 +151,7 @@ class TensorO2UnitTestCase {
                             6,
                             ENode.tensor(ENode.Op.TENSOR_MUL, fDyn, leaf.classId(), leaf.classId()),
                             List.of(leaf, leaf));
-            assertInstanceOf(HirExpr.TensorOp.class, l2.lowerStandalone(dup, xRead));
+            assertInstanceOf(HirExpr.Intrinsic.class, l2.lowerStandalone(dup, xRead));
         }
 
         // All unaries
@@ -159,20 +159,20 @@ class TensorO2UnitTestCase {
             HirTensorLowerer lu = newLowerer(leaves, Map.of(), 1, new int[] {30});
             EGraph.ExtractedDag d =
                     new EGraph.ExtractedDag(10, ENode.tensor(u, fNullDims, 0), List.of(xDag));
-            assertInstanceOf(HirExpr.TensorOp.class, lu.lowerStandalone(d, xRead));
+            assertInstanceOf(HirExpr.Intrinsic.class, lu.lowerStandalone(d, xRead));
         }
         // All binaries (tensor-tensor, scalar-left, scalar-right)
         for (ENode.Op b : binaries) {
             HirTensorLowerer lb = newLowerer(leaves, Map.of(), 1, new int[] {40});
             EGraph.ExtractedDag d1 =
                     new EGraph.ExtractedDag(11, ENode.tensor(b, f22, 0, 0), List.of(xDag, xDag));
-            assertInstanceOf(HirExpr.TensorOp.class, lb.lowerStandalone(d1, xRead));
+            assertInstanceOf(HirExpr.Intrinsic.class, lb.lowerStandalone(d1, xRead));
             EGraph.ExtractedDag d2 =
                     new EGraph.ExtractedDag(12, ENode.tensor(b, f22, 3, 0), List.of(kDag, xDag));
-            assertInstanceOf(HirExpr.TensorOp.class, lb.lowerStandalone(d2, xRead));
+            assertInstanceOf(HirExpr.Intrinsic.class, lb.lowerStandalone(d2, xRead));
             EGraph.ExtractedDag d3 =
                     new EGraph.ExtractedDag(13, ENode.tensor(b, f22, 0, 3), List.of(xDag, kDag));
-            assertInstanceOf(HirExpr.TensorOp.class, lb.lowerStandalone(d3, xRead));
+            assertInstanceOf(HirExpr.Intrinsic.class, lb.lowerStandalone(d3, xRead));
         }
         // All reductions (axes + empty axes)
         for (ENode.Op r : reduces) {
@@ -180,11 +180,11 @@ class TensorO2UnitTestCase {
             TensorInfo ri = TensorInfo.reduction("float", List.of(2), List.of(0), false);
             EGraph.ExtractedDag d =
                     new EGraph.ExtractedDag(14, ENode.tensor(r, ri, 0), List.of(xDag));
-            assertInstanceOf(HirExpr.TensorOp.class, lr.lowerStandalone(d, xRead));
+            assertInstanceOf(HirExpr.Intrinsic.class, lr.lowerStandalone(d, xRead));
             TensorInfo riEmpty = TensorInfo.reduction("float", List.of(), List.of(), false);
             EGraph.ExtractedDag dEmpty =
                     new EGraph.ExtractedDag(15, ENode.tensor(r, riEmpty, 0), List.of(xDag));
-            assertInstanceOf(HirExpr.TensorOp.class, lr.lowerStandalone(dEmpty, xRead));
+            assertInstanceOf(HirExpr.Intrinsic.class, lr.lowerStandalone(dEmpty, xRead));
         }
         // Views: transpose, permute, reshape, unsqueeze, squeeze, matmul, rmsNorm, layerNorm,
         // softmax
@@ -306,7 +306,7 @@ class TensorO2UnitTestCase {
                         "q",
                         LEX_DEF,
                         qVar,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan, w1Read, List.of(), List.of(xRead), false, OBJ_META),
                         OBJ_META);
         HirExpr mmCellDef =
@@ -314,7 +314,7 @@ class TensorO2UnitTestCase {
                         "qc",
                         LEX_DEF,
                         cellDefVar,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan, w2Read, List.of(), List.of(xRead), false, OBJ_META),
                         OBJ_META);
         HirExpr mmChecked =
@@ -322,7 +322,7 @@ class TensorO2UnitTestCase {
                         "k",
                         LEX_DEF,
                         kVar,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan,
                                 w2Read,
                                 List.of(),
@@ -335,7 +335,7 @@ class TensorO2UnitTestCase {
                         "k",
                         LEX_DEF,
                         kVar,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan,
                                 w2Read,
                                 List.of(),
@@ -348,7 +348,7 @@ class TensorO2UnitTestCase {
                         "k",
                         LEX_DEF,
                         kVar,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmAccumPlan, w2Read, List.of(), List.of(xRead), false, OBJ_META),
                         OBJ_META);
         HirExpr midPure =
@@ -358,7 +358,7 @@ class TensorO2UnitTestCase {
                         "k",
                         LEX_DEF,
                         kVar,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan,
                                 new HirExpr.VarRead(midVar, OBJ_META),
                                 List.of(),
@@ -371,7 +371,7 @@ class TensorO2UnitTestCase {
                         "k",
                         LEX_DEF,
                         kVar,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan,
                                 new HirExpr.Binary(
                                         HirExpr.BinaryOp.ADD,
@@ -390,7 +390,7 @@ class TensorO2UnitTestCase {
                         "x",
                         LEX_DEF,
                         xVar,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan, w1Read, List.of(), List.of(xRead), false, OBJ_META),
                         OBJ_META);
 
@@ -449,7 +449,8 @@ class TensorO2UnitTestCase {
                             false,
                             false,
                             false);
-            HirExpr op = new HirExpr.TensorOp(p, xRead, List.of(), List.of(), false, OBJ_META);
+            HirExpr op =
+                    HirExpr.Intrinsic.tensorOp(p, xRead, List.of(), List.of(), false, OBJ_META);
             var lifted = lifter.tryLiftExpr(op);
             if ("UNKNOWN".equals(u)) assertNull(lifted);
             else assertNotNull(lifted);
@@ -473,7 +474,8 @@ class TensorO2UnitTestCase {
                             false,
                             false);
             HirExpr op =
-                    new HirExpr.TensorOp(p, xRead, List.of(), List.of(checkedX), false, OBJ_META);
+                    HirExpr.Intrinsic.tensorOp(
+                            p, xRead, List.of(), List.of(checkedX), false, OBJ_META);
             var lifted = lifter.tryLiftExpr(op);
             if ("UNKNOWN".equals(b)) assertNull(lifted);
             else assertNotNull(lifted);
@@ -496,7 +498,8 @@ class TensorO2UnitTestCase {
                             false,
                             false,
                             false);
-            HirExpr op = new HirExpr.TensorOp(p, xRead, List.of(), List.of(), false, OBJ_META);
+            HirExpr op =
+                    HirExpr.Intrinsic.tensorOp(p, xRead, List.of(), List.of(), false, OBJ_META);
             var lifted = lifter.tryLiftExpr(op);
             if ("ARGMAX".equals(r)) assertNull(lifted);
             else assertNotNull(lifted);
@@ -591,13 +594,13 @@ class TensorO2UnitTestCase {
                                 false))) {
             assertNotNull(
                     lifter.tryLiftExpr(
-                            new HirExpr.TensorOp(
+                            HirExpr.Intrinsic.tensorOp(
                                     vp, xRead, List.of(), List.of(), false, OBJ_META)));
         }
         // Invalid transpose (1 axis) and null target
         assertNull(
                 lifter.tryLiftExpr(
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 new TensorCallPlan(
                                         OpKind.VIEW_TRANSPOSE,
                                         null,
@@ -620,7 +623,7 @@ class TensorO2UnitTestCase {
                                 OBJ_META)));
         assertNotNull(
                 lifter.tryLiftExpr(
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 TensorCallPlan.simple(OpKind.OP_MATMUL, "float", false),
                                 xRead,
                                 List.of(),
@@ -818,14 +821,14 @@ class TensorO2UnitTestCase {
         HirExpr ifInterv =
                 new HirExpr.If(
                         new HirExpr.Const(true, ExprMeta.of(1, PrimitiveKind.BOOL, true, false)),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 addScalarPlan,
                                 p5Read,
                                 List.of(),
                                 List.of(new HirExpr.Const(1.0f, FLOAT_META)),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 subScalarDouble,
                                 new HirExpr.Const(
                                         1.0, ExprMeta.of(1, PrimitiveKind.DOUBLE, true, false)),
@@ -849,12 +852,13 @@ class TensorO2UnitTestCase {
                         "a",
                         LEX_DEF,
                         vA,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 negPlan, p5Read, List.of(), List.of(), false, OBJ_META),
                         OBJ_META);
         HirExpr retNeg =
                 new HirExpr.Return(
-                        new HirExpr.TensorOp(negPlan, aRead, List.of(), List.of(), false, OBJ_META),
+                        HirExpr.Intrinsic.tensorOp(
+                                negPlan, aRead, List.of(), List.of(), false, OBJ_META),
                         OBJ_META);
 
         HirTensorLifter.LiftedSegment seg1 =
@@ -871,7 +875,7 @@ class TensorO2UnitTestCase {
                         "a",
                         LEX_DEF,
                         vA,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan, p5Read, List.of(), List.of(p5Read), false, OBJ_META),
                         OBJ_META);
         HirExpr defMm2 =
@@ -879,12 +883,12 @@ class TensorO2UnitTestCase {
                         "b",
                         LEX_DEF,
                         vB,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan, aRead, List.of(), List.of(p5Read), false, OBJ_META),
                         OBJ_META);
         HirExpr retMm2 =
                 new HirExpr.Return(
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan, aRead, List.of(), List.of(p5Read), false, OBJ_META),
                         OBJ_META);
         assertNotNull(lifter.tryLiftSegment(List.of(defMm, defBlk, defMm2), 0));
@@ -897,7 +901,7 @@ class TensorO2UnitTestCase {
                         "cap",
                         LEX_DEF,
                         vCap,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 negPlan, p5Read, List.of(), List.of(), false, OBJ_META),
                         OBJ_META);
         HirExpr defMut =
@@ -905,7 +909,7 @@ class TensorO2UnitTestCase {
                         "mut",
                         LEX_DEF,
                         vMut,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 negPlan, p5Read, List.of(), List.of(), false, OBJ_META),
                         OBJ_META);
         HirExpr assignMut = new HirExpr.VarAssign(vMut, "=", p5Read, "mut", "p5", OBJ_META);
@@ -919,7 +923,7 @@ class TensorO2UnitTestCase {
         TensorInfo normI = TensorInfo.norm("float", List.of(2, 2), List.of(1), true, true);
         TensorInfo smI = TensorInfo.softmax("float", List.of(2, 2), List.of(1), true);
         HirExpr compLeaf =
-                new HirExpr.TensorOp(
+                HirExpr.Intrinsic.tensorOp(
                         TensorCallPlan.simple(OpKind.FACTORY_ONES, "float", false),
                         null,
                         List.of(),
@@ -1115,8 +1119,8 @@ class TensorO2UnitTestCase {
         }
         // Binary with orig custom broadcast maps (left, right, and scalar override)
         ENode bcAddNode = ENode.tensor(ENode.Op.TENSOR_ADD, f22, 2, 2);
-        HirExpr.TensorOp origLeftBc =
-                new HirExpr.TensorOp(
+        HirExpr.Intrinsic origLeftBc =
+                HirExpr.Intrinsic.tensorOp(
                         new TensorCallPlan(
                                 OpKind.OP_BINARY,
                                 "ADD",
@@ -1137,8 +1141,8 @@ class TensorO2UnitTestCase {
                         List.of(p5Read),
                         false,
                         OBJ_META);
-        HirExpr.TensorOp origRightBc =
-                new HirExpr.TensorOp(
+        HirExpr.Intrinsic origRightBc =
+                HirExpr.Intrinsic.tensorOp(
                         new TensorCallPlan(
                                 OpKind.OP_BINARY,
                                 "ADD",
@@ -1183,7 +1187,7 @@ class TensorO2UnitTestCase {
         HirTensorLifter.LiftedSegment segTailExpr =
                 lifter.tryLiftSegment(
                         List.of(
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         negPlan, p5Read, List.of(), List.of(), false, OBJ_META)),
                         0);
         assertNotNull(segTailExpr);
@@ -1201,7 +1205,7 @@ class TensorO2UnitTestCase {
                         "a",
                         LEX_DEF,
                         vA,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan, p5Read, List.of(), List.of(p5Read), false, OBJ_META),
                         OBJ_META);
         HirExpr mm2 =
@@ -1209,7 +1213,7 @@ class TensorO2UnitTestCase {
                         "b",
                         LEX_DEF,
                         vB,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan, p5Read, List.of(), List.of(p5Read), false, OBJ_META),
                         OBJ_META);
         int[] rewrites = {0};
@@ -1229,7 +1233,7 @@ class TensorO2UnitTestCase {
                         "a",
                         LEX_DEF,
                         vA,
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 mmPlan,
                                 new HirExpr.Binary(
                                         HirExpr.BinaryOp.ADD, aRead, p5Read, "a", "p5", OBJ_META),
@@ -1449,7 +1453,7 @@ class TensorO2UnitTestCase {
 
     private static HirTensorLowerer newLowerer(
             Map<String, HirExpr> leaves,
-            Map<ENode, HirExpr.TensorOp> origOps,
+            Map<ENode, HirExpr.Intrinsic> origOps,
             int ownerMethodId,
             int[] nextVarId) {
         return new HirTensorLowerer(

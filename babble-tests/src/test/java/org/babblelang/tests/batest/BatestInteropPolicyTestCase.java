@@ -45,7 +45,7 @@ public class BatestInteropPolicyTestCase {
     public void onlyBabbleCodeBlocksCount() {
         List<String> lines =
                 List.of(
-                        "# References org.babblelang.opt.HirPurity in prose",
+                        "# References org.babblelang.opt.HirEffectAnalysis in prose",
                         "",
                         "```babble",
                         "# skip wasm: not portable: org.babblelang.runtime.jvm.Tuple.size",

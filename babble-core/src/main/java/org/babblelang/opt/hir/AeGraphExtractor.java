@@ -12,8 +12,10 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirMatchers;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.ir.hir.IrEffect;
@@ -226,7 +228,7 @@ final class AeGraphExtractor {
         if (wantMeta.wideningRank() >= 0) {
             return null;
         }
-        if (wantMeta.checkedType() != null && !(origExpr instanceof HirExpr.JavaMethodCall)) {
+        if (wantMeta.checkedType() != null && HirMatchers.asJavaMethod(origExpr) == null) {
             return null;
         }
         int id = state.graph.find(rawValId);
@@ -557,15 +559,18 @@ final class AeGraphExtractor {
             case NARROW -> PrimitiveKind.NONE;
             case CALL -> {
                 HirExpr tmpl = state.callTemplates.get(node.symbol());
-                if (tmpl instanceof HirExpr.DirectBabbleCall dc && childIdx < dc.args().size()) {
-                    yield dc.args().get(childIdx).meta().kind();
-                }
-                if (tmpl instanceof HirExpr.JavaMethodCall jc) {
-                    if (jc.target().isStatic() && childIdx < jc.args().size()) {
-                        yield jc.args().get(childIdx).meta().kind();
+                if (tmpl instanceof HirExpr.Call c) {
+                    if (c.target() instanceof HirCallTarget.DirectBabble
+                            && childIdx < c.args().size()) {
+                        yield c.argExpr(childIdx).meta().kind();
                     }
-                    if (!jc.target().isStatic() && childIdx == 0 && jc.receiver() != null) {
-                        yield jc.receiver().meta().kind();
+                    if (c.target() instanceof HirCallTarget.JavaMethod jm) {
+                        if (jm.target().isStatic() && childIdx < c.args().size()) {
+                            yield c.argExpr(childIdx).meta().kind();
+                        }
+                        if (!jm.target().isStatic() && childIdx == 0 && c.receiver() != null) {
+                            yield c.receiver().meta().kind();
+                        }
                     }
                 }
                 yield inferChildKind(childId, state);
@@ -768,8 +773,8 @@ final class AeGraphExtractor {
                                 || n.kind() == PrimitiveKind.NONE
                                 || PrimitiveKind.isWidening(ck, n.kind());
                 yield implicitCompatible
-                        ? new HirExpr.Convert(op, n.kind(), convMeta)
-                        : new HirExpr.ProvenConvert(op, n.kind(), convMeta);
+                        ? HirExpr.Coerce.convert(op, n.kind(), convMeta)
+                        : HirExpr.Coerce.provenConvert(op, n.kind(), convMeta);
             }
             case WIDEN -> {
                 PrimitiveKind ck = inferChildKind(state.graph.find(n.child(0)), state);
@@ -780,11 +785,12 @@ final class AeGraphExtractor {
                                 state,
                                 nextVarId,
                                 rewrites);
-                yield new HirExpr.Widen(
+                yield HirExpr.Coerce.widen(
                         op, n.intTag(), wantMeta.withKind(n.kind()).withWideningRank(-1));
             }
             case NARROW -> {
-                HirExpr.Narrow tmpl = state.narrowTemplates.get(n.symbol());
+                org.babblelang.ir.hir.AnnotationOp.Narrow tmpl =
+                        state.narrowTemplates.get(n.symbol());
                 HirExpr op =
                         materialize(
                                 np.kids().get(0),
@@ -792,7 +798,7 @@ final class AeGraphExtractor {
                                 state,
                                 nextVarId,
                                 rewrites);
-                yield new HirExpr.Narrow(
+                yield HirExpr.Annotation.narrow(
                         op,
                         tmpl.narrowKind(),
                         tmpl.guardId(),
@@ -800,62 +806,42 @@ final class AeGraphExtractor {
                         wantMeta.withKind(n.kind()).withWideningRank(-1));
             }
             case CALL -> {
-                HirExpr tmpl = state.callTemplates.get(n.symbol());
-                if (tmpl instanceof HirExpr.DirectBabbleCall dc) {
+                HirExpr.Call tmpl = (HirExpr.Call) state.callTemplates.get(n.symbol());
+                if (tmpl.target() instanceof HirCallTarget.DirectBabble) {
                     List<HirExpr> args = new ArrayList<>(np.kids().size());
                     for (int i = 0; i < np.kids().size(); i++) {
                         args.add(
                                 materialize(
                                         np.kids().get(i),
-                                        dc.args().get(i).meta().withLine(line),
+                                        tmpl.argExpr(i).meta().withLine(line),
                                         state,
                                         nextVarId,
                                         rewrites));
                     }
-                    yield new HirExpr.DirectBabbleCall(
-                            dc.callee(),
-                            dc.targetFunctionId(),
-                            dc.externalTarget(),
-                            args,
-                            dc.binding(),
-                            dc.meta().withLine(line));
+                    yield tmpl.withArgExprs(args).withMeta(tmpl.meta().withLine(line));
                 }
-                HirExpr.JavaMethodCall jc = (HirExpr.JavaMethodCall) tmpl;
-                if (jc.target().isStatic()) {
+                HirCallTarget.JavaMethod jm = (HirCallTarget.JavaMethod) tmpl.target();
+                if (jm.target().isStatic()) {
                     List<HirExpr> args = new ArrayList<>(np.kids().size());
                     for (int i = 0; i < np.kids().size(); i++) {
                         args.add(
                                 materialize(
                                         np.kids().get(i),
-                                        jc.args().get(i).meta().withLine(line),
+                                        tmpl.argExpr(i).meta().withLine(line),
                                         state,
                                         nextVarId,
                                         rewrites));
                     }
-                    yield new HirExpr.JavaMethodCall(
-                            jc.receiver(),
-                            jc.receiverText(),
-                            jc.selectorLine(),
-                            jc.pureStaticReceiver(),
-                            jc.target(),
-                            args,
-                            jc.meta().withLine(line));
+                    yield tmpl.withArgExprs(args).withMeta(tmpl.meta().withLine(line));
                 }
                 HirExpr recv =
                         materialize(
                                 np.kids().get(0),
-                                jc.receiver().meta().withLine(line),
+                                tmpl.receiver().meta().withLine(line),
                                 state,
                                 nextVarId,
                                 rewrites);
-                yield new HirExpr.JavaMethodCall(
-                        recv,
-                        jc.receiverText(),
-                        jc.selectorLine(),
-                        jc.pureStaticReceiver(),
-                        jc.target(),
-                        jc.args(),
-                        jc.meta().withLine(line));
+                yield tmpl.withReceiver(recv).withMeta(tmpl.meta().withLine(line));
             }
             default -> throw new IllegalStateException("Cannot materialize op: " + n.op());
         };
@@ -989,14 +975,11 @@ final class AeGraphExtractor {
             return true;
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    if (!found[0] && readsAnyVar(c, ids)) {
-                        found[0] = true;
-                    }
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            if (!found[0] && readsAnyVar(c, ids)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
@@ -1057,14 +1040,11 @@ final class AeGraphExtractor {
             return false;
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                haystack,
-                child -> {
-                    if (!found[0] && (child == needle || isStrictDescendant(needle, child))) {
-                        found[0] = true;
-                    }
-                    return child;
-                });
+        haystack.forEachChild(child -> {
+            if (!found[0] && (child == needle || isStrictDescendant(needle, child))) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
@@ -1081,14 +1061,11 @@ final class AeGraphExtractor {
 
     static boolean containsNarrow(HirExpr expr) {
         if (expr == null) return false;
-        if (expr instanceof HirExpr.Narrow) return true;
+        if (HirMatchers.asNarrow(expr) != null) return true;
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    if (!found[0] && containsNarrow(c)) found[0] = true;
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            if (!found[0] && containsNarrow(c)) found[0] = true;
+        });
         return found[0];
     }
 
@@ -1098,22 +1075,20 @@ final class AeGraphExtractor {
         if (eff.kind() == IrEffect.Kind.WRITE || eff.kind() == IrEffect.Kind.IMPURE) {
             state.applyMemoryBarrier(eff);
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    applySubtreeWriteBarriers(child, fx, state);
-                    return child;
-                });
+        expr.forEachChild(child -> applySubtreeWriteBarriers(child, fx, state));
     }
 
-    static boolean isCommutativeBabbleCall(HirExpr.DirectBabbleCall c, HirModule module) {
+    static boolean isCommutativeBabbleCall(HirExpr.Call c, HirModule module) {
         if (c.meta().isCommutative()) return true;
-        if (c.externalTarget() != null
-                && c.externalTarget().effects().has(org.babblelang.effects.Effect.COMMUTATIVE)) {
+        if (!(c.target() instanceof HirCallTarget.DirectBabble db)) {
+            return false;
+        }
+        if (db.externalTarget() != null
+                && db.externalTarget().effects().has(org.babblelang.effects.Effect.COMMUTATIVE)) {
             return true;
         }
-        if (c.targetFunctionId() >= 0) {
-            HirFunction fn = module.function(c.targetFunctionId());
+        if (db.targetFunctionId() >= 0) {
+            HirFunction fn = module.function(db.targetFunctionId());
             if (fn != null && fn.effects().has(org.babblelang.effects.Effect.COMMUTATIVE)) {
                 return true;
             }

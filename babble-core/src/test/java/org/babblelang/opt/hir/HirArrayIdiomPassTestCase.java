@@ -12,6 +12,7 @@ import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirArrayElementType;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirExpr.BinaryOp;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.PassContext;
@@ -59,8 +60,8 @@ class HirArrayIdiomPassTestCase {
                 id, name, VariableKind.DEFINITION, 0, kind, cell, true, false, true, true);
     }
 
-    private static HirExpr.ArrayOp byteGet(HirExpr recv, HirExpr idx, boolean inBounds) {
-        return new HirExpr.ArrayOp(
+    private static HirExpr.Intrinsic byteGet(HirExpr recv, HirExpr idx, boolean inBounds) {
+        return HirExpr.Intrinsic.arrayOp(
                 ArrayOpKind.GET,
                 recv,
                 "b",
@@ -73,8 +74,8 @@ class HirArrayIdiomPassTestCase {
                 BYTE_META);
     }
 
-    private static HirExpr.ArrayOp byteSet(HirExpr recv, HirExpr idx, HirExpr val) {
-        return new HirExpr.ArrayOp(
+    private static HirExpr.Intrinsic byteSet(HirExpr recv, HirExpr idx, HirExpr val) {
+        return HirExpr.Intrinsic.arrayOp(
                 ArrayOpKind.SET,
                 recv,
                 "b",
@@ -94,9 +95,11 @@ class HirArrayIdiomPassTestCase {
         HirExpr wrapped =
                 new HirExpr.Block(
                         List.of(
-                                new HirExpr.Narrow(
-                                        new HirExpr.Move(
-                                                v, new HirExpr.Freeze(vr, INT_META), INT_META),
+                                HirExpr.Annotation.narrow(
+                                        HirExpr.Annotation.move(
+                                                v,
+                                                HirExpr.Annotation.freeze(vr, INT_META),
+                                                INT_META),
                                         HirExpr.NarrowKind.NON_NULL,
                                         1,
                                         null,
@@ -189,9 +192,9 @@ class HirArrayIdiomPassTestCase {
         // Short value stored into 2-byte LE store promotes to ProvenConvert[INT]
         HirVar shortValVar = localVar(3, "sv", PrimitiveKind.SHORT, false);
         HirExpr.VarRead sv = new HirExpr.VarRead(shortValVar, SHORT_META);
-        HirExpr lane0 = new HirExpr.ProvenConvert(sv, PrimitiveKind.BYTE, BYTE_META);
+        HirExpr lane0 = HirExpr.Coerce.provenConvert(sv, PrimitiveKind.BYTE, BYTE_META);
         HirExpr lane1 =
-                new HirExpr.ProvenConvert(
+                HirExpr.Coerce.provenConvert(
                         new HirExpr.Binary(
                                 BinaryOp.USHR,
                                 sv,
@@ -203,10 +206,10 @@ class HirArrayIdiomPassTestCase {
                         BYTE_META);
         // Wait: USHR on short has INT kind in Babble; test short variable masked directly:
         HirExpr shortShift =
-                new HirExpr.ProvenConvert(
+                HirExpr.Coerce.provenConvert(
                         new HirExpr.Binary(
                                 BinaryOp.SHR,
-                                new HirExpr.ProvenConvert(sv, PrimitiveKind.INT, INT_META),
+                                HirExpr.Coerce.provenConvert(sv, PrimitiveKind.INT, INT_META),
                                 new HirExpr.Const(8, INT_META),
                                 "sv",
                                 "8",
@@ -229,8 +232,8 @@ class HirArrayIdiomPassTestCase {
                         Map.of()));
 
         // Descending U16 pair order fuses ONLY when allInBounds == true
-        HirExpr.ArrayOp u16LoIn =
-                new HirExpr.ArrayOp(
+        HirExpr.Intrinsic u16LoIn =
+                HirExpr.Intrinsic.arrayOp(
                         ArrayOpKind.GET_U16_LE,
                         buf,
                         "b",
@@ -241,8 +244,8 @@ class HirArrayIdiomPassTestCase {
                         List.of(c0),
                         true,
                         INT_META);
-        HirExpr.ArrayOp u16HiIn =
-                new HirExpr.ArrayOp(
+        HirExpr.Intrinsic u16HiIn =
+                HirExpr.Intrinsic.arrayOp(
                         ArrayOpKind.GET_U16_LE,
                         buf,
                         "b",
@@ -265,19 +268,22 @@ class HirArrayIdiomPassTestCase {
                 new HirExpr.Binary(BinaryOp.BIT_OR, shiftedHiIn, u16LoIn, "hi", "lo", INT_META);
         HirExpr fusedRev = HirLittleEndianFusion.tryFuseLittleEndianRead(revInBounds, Map.of());
         assertNotNull(fusedRev);
-        assertEquals(ArrayOpKind.GET_I32_LE, ((HirExpr.ArrayOp) fusedRev).kind());
+        assertEquals(
+                ArrayOpKind.GET_I32_LE,
+                ((HirIntrinsic.ArrayOp) ((HirExpr.Intrinsic) fusedRev).op()).kind());
 
         HirExpr.Binary revUnchecked =
                 new HirExpr.Binary(
                         BinaryOp.BIT_OR,
                         new HirExpr.Binary(
                                 BinaryOp.SHL,
-                                u16HiIn.withInBounds(false),
+                                u16HiIn.withOp(
+                                        ((HirIntrinsic.ArrayOp) u16HiIn.op()).withInBounds(false)),
                                 new HirExpr.Const(16, INT_META),
                                 "hi",
                                 "16",
                                 INT_META),
-                        u16LoIn.withInBounds(false),
+                        u16LoIn.withOp(((HirIntrinsic.ArrayOp) u16LoIn.op()).withInBounds(false)),
                         "hi",
                         "lo",
                         INT_META);
@@ -288,12 +294,12 @@ class HirArrayIdiomPassTestCase {
         HirExpr rev64Out = null;
         for (int k = 7; k >= 0; k--) {
             HirExpr gIn =
-                    new HirExpr.ProvenConvert(
+                    HirExpr.Coerce.provenConvert(
                             byteGet(buf, new HirExpr.Const(k, INT_META), true),
                             PrimitiveKind.LONG,
                             LONG_META);
             HirExpr gOut =
-                    new HirExpr.ProvenConvert(
+                    HirExpr.Coerce.provenConvert(
                             byteGet(buf, new HirExpr.Const(k, INT_META), false),
                             PrimitiveKind.LONG,
                             LONG_META);
@@ -414,10 +420,12 @@ class HirArrayIdiomPassTestCase {
                         moduleWithTopLevel(List.of(outerBlock, new HirExpr.Const(0, INT_META))),
                         PassContext.of(2, false, null));
         assertTrue(res.rewrites() > 0);
-        assertInstanceOf(HirExpr.ArrayOp.class, res.module().topLevelStatements().get(0));
+        assertInstanceOf(HirExpr.Intrinsic.class, res.module().topLevelStatements().get(0));
         assertEquals(
                 ArrayOpKind.FILL,
-                ((HirExpr.ArrayOp) res.module().topLevelStatements().get(0)).kind());
+                ((HirIntrinsic.ArrayOp)
+                                ((HirExpr.Intrinsic) res.module().topLevelStatements().get(0)).op())
+                        .kind());
 
         // Checked while / init bailouts remain unchanged
         HirExpr checkedInit =

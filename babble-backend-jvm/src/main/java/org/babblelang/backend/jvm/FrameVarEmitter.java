@@ -11,10 +11,12 @@ import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirCaptureFreeAnalysis;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
@@ -551,12 +553,7 @@ final class FrameVarEmitter {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanBlockedNamespaceNames(child, false, out);
-                    return child;
-                });
+        expr.forEachChild(child -> scanBlockedNamespaceNames(child, false, out));
     }
 
     /**
@@ -789,40 +786,46 @@ final class FrameVarEmitter {
                     return;
                 }
             }
-            case HirExpr.DirectBabbleCall dc -> {
+            case HirExpr.Call call when call.target() instanceof HirCallTarget.DirectBabble dc -> {
                 boolean pureStaticCallee =
-                        HirCaptureFreeAnalysis.isPureDefinedStaticCallee(dc.callee())
+                        HirCaptureFreeAnalysis.isPureDefinedStaticCallee(call.receiver())
                                 && (dc.externalTarget() != null
                                         ? dc.externalTarget().captureFreeStatic()
                                         : emitter.captureFreeFunctions.contains(
                                                 dc.targetFunctionId()));
                 if (!pureStaticCallee) {
                     scanNeedsNamespace(
-                            dc.callee(), selfClassId, selfBindings, staticRecords, onlyHot, needed);
-                }
-                for (HirExpr arg : dc.args()) {
-                    scanNeedsNamespace(
-                            arg, selfClassId, selfBindings, staticRecords, onlyHot, needed);
-                }
-                return;
-            }
-            case HirExpr.DirectStaticMethodCall sc -> {
-                boolean pureStaticCallee =
-                        HirCaptureFreeAnalysis.isPureDefinedStaticCallee(sc.receiver())
-                                && (sc.externalTarget() != null
-                                        ? sc.externalTarget().captureFreeStatic()
-                                        : emitter.captureFreeFunctions.contains(
-                                                sc.targetFunctionId()));
-                if (!pureStaticCallee) {
-                    scanNeedsNamespace(
-                            sc.receiver(),
+                            call.receiver(),
                             selfClassId,
                             selfBindings,
                             staticRecords,
                             onlyHot,
                             needed);
                 }
-                for (HirExpr arg : sc.args()) {
+                for (HirExpr arg : call.argExprs()) {
+                    scanNeedsNamespace(
+                            arg, selfClassId, selfBindings, staticRecords, onlyHot, needed);
+                }
+                return;
+            }
+            case HirExpr.Call call
+                    when call.target() instanceof HirCallTarget.DirectStaticMethod sc -> {
+                boolean pureStaticCallee =
+                        HirCaptureFreeAnalysis.isPureDefinedStaticCallee(call.receiver())
+                                && (sc.externalTarget() != null
+                                        ? sc.externalTarget().captureFreeStatic()
+                                        : emitter.captureFreeFunctions.contains(
+                                                sc.targetFunctionId()));
+                if (!pureStaticCallee) {
+                    scanNeedsNamespace(
+                            call.receiver(),
+                            selfClassId,
+                            selfBindings,
+                            staticRecords,
+                            onlyHot,
+                            needed);
+                }
+                for (HirExpr arg : call.argExprs()) {
                     scanNeedsNamespace(
                             arg, selfClassId, selfBindings, staticRecords, onlyHot, needed);
                 }
@@ -923,55 +926,53 @@ final class FrameVarEmitter {
             case HirExpr.Parallel ignored -> {
                 if (onlyHot) {
                     boolean[] parNeeds = {false};
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                scanNeedsNamespace(
-                                        child,
-                                        selfClassId,
-                                        selfBindings,
-                                        staticRecords,
-                                        false,
-                                        parNeeds);
-                                return child;
-                            });
+                    expr.forEachChild(child -> {
+                        scanNeedsNamespace(
+                                child, selfClassId, selfBindings, staticRecords, false, parNeeds);
+                    });
                     if (parNeeds[0]) {
                         needed[0] = true;
                     }
                     return;
                 }
             }
-            case HirExpr.JavaMethodCall jm -> {
-                if (jm.receiver() != null
+            case HirExpr.Call call when call.target() instanceof HirCallTarget.JavaMethod jm -> {
+                if (call.receiver() != null
                         && (!jm.target().isStatic() || !jm.pureStaticReceiver())) {
                     scanNeedsNamespace(
-                            jm.receiver(),
+                            call.receiver(),
                             selfClassId,
                             selfBindings,
                             staticRecords,
                             onlyHot,
                             needed);
                 }
-                for (HirExpr arg : jm.args()) {
+                for (HirExpr arg : call.argExprs()) {
                     scanNeedsNamespace(
                             arg, selfClassId, selfBindings, staticRecords, onlyHot, needed);
                 }
                 return;
             }
-            case HirExpr.JavaConstructorCall jc -> {
-                if (jc.callee() != null && !jc.pureStaticCallee()) {
+            case HirExpr.Call call
+                    when call.target() instanceof HirCallTarget.JavaConstructor jc -> {
+                if (call.receiver() != null && !jc.pureStaticCallee()) {
                     scanNeedsNamespace(
-                            jc.callee(), selfClassId, selfBindings, staticRecords, onlyHot, needed);
+                            call.receiver(),
+                            selfClassId,
+                            selfBindings,
+                            staticRecords,
+                            onlyHot,
+                            needed);
                 }
-                for (HirExpr arg : jc.args()) {
+                for (HirExpr arg : call.argExprs()) {
                     scanNeedsNamespace(
                             arg, selfClassId, selfBindings, staticRecords, onlyHot, needed);
                 }
                 return;
             }
-            case HirExpr.JavaFieldGet jg -> {
+            case HirExpr.FieldGet jg when jg.target() instanceof HirFieldTarget.JavaField jf -> {
                 if (jg.receiver() != null
-                        && (!jg.target().isStatic() || !jg.pureStaticReceiver())) {
+                        && (!jf.target().isStatic() || !jf.pureStaticReceiver())) {
                     scanNeedsNamespace(
                             jg.receiver(),
                             selfClassId,
@@ -982,9 +983,9 @@ final class FrameVarEmitter {
                 }
                 return;
             }
-            case HirExpr.JavaFieldAssign ja -> {
+            case HirExpr.FieldSet ja when ja.target() instanceof HirFieldTarget.JavaField jf -> {
                 if (ja.receiver() != null
-                        && (!ja.target().isStatic() || !ja.pureStaticReceiver())) {
+                        && (!jf.target().isStatic() || !jf.pureStaticReceiver())) {
                     scanNeedsNamespace(
                             ja.receiver(),
                             selfClassId,
@@ -1009,9 +1010,9 @@ final class FrameVarEmitter {
                     return;
                 }
             }
-            case HirExpr.SuperCall c -> {
-                if (c.thisVar() == null
-                        || (c.superTypeRef() != null && c.superTypeRef().rootVar() == null)) {
+            case HirExpr.Call call when call.target() instanceof HirCallTarget.Super sc -> {
+                if (sc.thisVar() == null
+                        || (sc.superTypeRef() != null && sc.superTypeRef().rootVar() == null)) {
                     needed[0] = true;
                     return;
                 }
@@ -1054,13 +1055,9 @@ final class FrameVarEmitter {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanNeedsNamespace(
-                            child, selfClassId, selfBindings, staticRecords, onlyHot, needed);
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            scanNeedsNamespace(child, selfClassId, selfBindings, staticRecords, onlyHot, needed);
+        });
     }
 
     private static boolean terminatesInThrow(HirExpr expr) {

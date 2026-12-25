@@ -8,8 +8,11 @@ import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.runtime.wasm.WasmArrayOpsGen;
@@ -736,14 +739,17 @@ public final class WasmFuncEmitter {
         if (linker.isDebug()
                 && expr != null
                 && !(expr instanceof HirExpr.Block
-                        || expr instanceof HirExpr.Move
-                        || expr instanceof HirExpr.Freeze
+                        || expr instanceof HirExpr.Annotation
                         || expr instanceof HirExpr.Literally
-                        || expr instanceof HirExpr.Narrow
-                        || (expr instanceof HirExpr.Convert cv && !cv.isChecked())
-                        || expr instanceof HirExpr.ProvenConvert
-                        || expr instanceof HirExpr.Widen
-                        || expr instanceof HirExpr.TypeApply)) {
+                        || (expr instanceof HirExpr.Coerce c
+                                && ((c.op() instanceof org.babblelang.ir.hir.CoerceOp.Convert cv
+                                                && !cv.isChecked())
+                                        || c.op()
+                                                instanceof
+                                                org.babblelang.ir.hir.CoerceOp.ProvenConvert
+                                        || c.op()
+                                                instanceof
+                                                org.babblelang.ir.hir.CoerceOp.Widen)))) {
             org.babblelang.common.SourceSpan span = expr.meta().span();
             if (span != null && span.hasLocation()) {
                 if (span.sourceName() == null && ctx.modInfo != null) {
@@ -772,10 +778,8 @@ public final class WasmFuncEmitter {
     private void emitExprSwitch(HirExpr expr) {
         switch (expr) {
             case HirExpr.Const c -> emitConst(c);
-            case HirExpr.IntParseFallback f -> emitIntParseFallback(f);
             case HirExpr.CoreExceptionRef r -> emitCoreExceptionRef();
             case HirExpr.CoreCollectionRef r -> core.emitCoreCollectionRef(r);
-            case HirExpr.CoreCollectionCall c -> core.emitCoreCollectionCall(c);
             case HirExpr.VarRead v -> varDefs.emitVarRead(v.var(), v.meta().line());
             case HirExpr.NameRead n ->
                     varDefs.emitNameRead(n.name(), n.definitelyDefined(), n.meta().line());
@@ -784,25 +788,57 @@ public final class WasmFuncEmitter {
             case HirExpr.Def d -> varDefs.emitDef(d);
             case HirExpr.VarAssign a -> varDefs.emitVarAssign(a);
             case HirExpr.NameAssign a -> varDefs.emitNameAssign(a);
-            case HirExpr.ThisFieldGet g -> members.emitThisFieldGet(g);
-            case HirExpr.ThisFieldInit a -> constructors.emitThisFieldInit(a);
-            case HirExpr.ThisFieldAssign a -> members.emitThisFieldAssign(a);
-            case HirExpr.DynamicFieldAssign a -> members.emitDynamicFieldAssign(a);
-            case HirExpr.ArrayCreate ac -> arrOps.emitArrayCreate(this, ac);
-            case HirExpr.ArrayOp ao -> arrOps.emitArrayOp(this, ao);
-            case HirExpr.SliceOp so -> linker.slices().emitSliceOp(this, so);
-            case HirExpr.TensorOp to -> tensors.emitTensorOp(to);
+            case HirExpr.FieldGet fg -> {
+                switch (fg.target()) {
+                    case HirFieldTarget.ThisField tf -> members.emitThisFieldGet(fg, tf);
+                    case HirFieldTarget.ModuleExport me -> members.emitModuleExportGet(fg, me);
+                    case HirFieldTarget.DynamicMember dm -> members.emitDynamicSelect(fg, dm);
+                    case HirFieldTarget.JavaField jf -> core.emitJavaFieldGet(fg, jf);
+                    case HirFieldTarget.ThisFieldInit tfi ->
+                            throw new IllegalStateException(
+                                    "Unexpected FieldGet on ThisFieldInit: " + tfi.memberName());
+                }
+            }
+            case HirExpr.FieldSet fs -> {
+                switch (fs.target()) {
+                    case HirFieldTarget.ThisFieldInit tfi ->
+                            constructors.emitThisFieldInit(fs, tfi);
+                    case HirFieldTarget.ThisField tf -> members.emitThisFieldAssign(fs, tf);
+                    case HirFieldTarget.DynamicMember dm -> members.emitDynamicFieldAssign(fs, dm);
+                    case HirFieldTarget.JavaField jf ->
+                            throw new UnsupportedOperationException(
+                                    "Java field assign not supported on Wasm: "
+                                            + jf.target().field().getName());
+                    case HirFieldTarget.ModuleExport me ->
+                            throw new IllegalStateException(
+                                    "Unexpected FieldSet on ModuleExport: " + me.target().name());
+                }
+            }
+            case HirExpr.Intrinsic in -> {
+                switch (in.op()) {
+                    case HirIntrinsic.IntParseFallback f -> emitIntParseFallback(in, f);
+                    case HirIntrinsic.ArrayCreate ac -> arrOps.emitArrayCreate(this, in, ac);
+                    case HirIntrinsic.ArrayOp ao -> arrOps.emitArrayOp(this, in, ao);
+                    case HirIntrinsic.SliceOp so -> linker.slices().emitSliceOp(this, in, so);
+                    case HirIntrinsic.TensorOp to -> tensors.emitTensorOp(in, to);
+                    case HirIntrinsic.Range r -> core.emitRange(in, r);
+                    case HirIntrinsic.EnumOp e -> linker.enums().emitEnumOp(this, in, e);
+                }
+            }
             case HirExpr.TensorFusedKernel fk -> tensors.emitTensorFusedKernel(fk);
-            case HirExpr.ModuleExportGet g -> members.emitModuleExportGet(g);
-            case HirExpr.DynamicSelect s -> members.emitDynamicSelect(s);
-            case HirExpr.JavaFieldGet fg -> core.emitJavaFieldGet(fg);
             case HirExpr.Unary u -> emitUnary(u);
             case HirExpr.Binary b -> emitBinary(b);
-            case HirExpr.Range r -> core.emitRange(r);
             case HirExpr.Logic l -> emitLogic(l);
             case HirExpr.Is i -> controlTypes.emitIs(i);
             case HirExpr.As a -> controlTypes.emitAsExpr(a);
-            case HirExpr.NonNull n -> controlTypes.emitNonNull(n);
+            case HirExpr.Coerce c -> emitCoerce(c);
+            case HirExpr.Annotation a -> {
+                if (a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply) {
+                    emitBoxed(a.operand());
+                } else {
+                    emitAndWiden(a.operand());
+                }
+            }
             case HirExpr.Block b -> controlTypes.emitBlock(b);
             case HirExpr.If i -> controlTypes.emitIf(i);
             case HirExpr.Match m -> matchEmitter.emitMatch(m);
@@ -818,40 +854,56 @@ public final class WasmFuncEmitter {
             case HirExpr.ClassExpr c -> members.emitClassExpr(c);
             case HirExpr.InterfaceExpr i -> members.emitInterfaceExpr(i);
             case HirExpr.EnumConstRef e -> linker.enums().emitEnumConstRef(this, e);
-            case HirExpr.EnumOp e -> linker.enums().emitEnumOp(this, e);
             case HirExpr.DirectNew r -> members.emitRecordNew(r);
-            case HirExpr.TypeApply t -> emitBoxed(t.inner());
-            case HirExpr.Move m -> emitAndWiden(m.operand());
-            case HirExpr.Freeze f -> emitAndWiden(f.operand());
             case HirExpr.Literally l -> emitAndWiden(l.body());
-            case HirExpr.Narrow n -> emitAndWiden(n.operand());
-            case HirExpr.Convert cv -> WasmConvEmitter.emitConvert(this, ts, rt, ops, cv);
-            case HirExpr.ProvenConvert pv -> WasmConvEmitter.emitProvenConvert(this, ts, rt, pv);
-            case HirExpr.Widen w -> {
-                emitAndWiden(w.operand());
-                widenStackRank(w.wideningRank(), w.meta().line());
-            }
-            case HirExpr.SelfRecurseCall c -> calls.emitSelfRecurseCall(c);
             case HirExpr.SelfTailCall c -> calls.emitSelfTailCall(c);
-            case HirExpr.DirectBabbleCall c -> calls.emitDirectBabbleCall(c);
-            case HirExpr.DirectStaticMethodCall c -> calls.emitDirectStaticMethodCall(c);
-            case HirExpr.DirectThisMethodCall c -> members.emitDirectThisMethodCall(c);
-            case HirExpr.InterfaceCall c -> members.emitInterfaceCall(c);
-            case HirExpr.SuperCall c -> members.emitSuperCall(c);
-            case HirExpr.SafeCall c -> members.emitSafeCall(c);
-            case HirExpr.DynamicCall c -> calls.emitDynamicCall(c);
+            case HirExpr.Call c -> {
+                switch (c.target()) {
+                    case HirCallTarget.CoreCollection cc -> core.emitCoreCollectionCall(c, cc);
+                    case HirCallTarget.SelfRecurse sr -> calls.emitSelfRecurseCall(c, sr);
+                    case HirCallTarget.DirectBabble db -> calls.emitDirectBabbleCall(c, db);
+                    case HirCallTarget.DirectStaticMethod dsm ->
+                            calls.emitDirectStaticMethodCall(c, dsm);
+                    case HirCallTarget.DirectThisMethod dtm ->
+                            members.emitDirectThisMethodCall(c, dtm);
+                    case HirCallTarget.Interface ic -> members.emitInterfaceCall(c, ic);
+                    case HirCallTarget.Super sc -> members.emitSuperCall(c, sc);
+                    case HirCallTarget.Safe sc -> calls.emitSafeCall(c, sc);
+                    case HirCallTarget.Dynamic dc -> calls.emitDynamicCall(c, dc);
+                    case HirCallTarget.OverloadDispatch od -> calls.emitOverloadDispatch(c, od);
+                    case HirCallTarget.CoreMethod cm -> core.emitCoreMethodCall(c, cm);
+                    case HirCallTarget.JavaMethod jm -> core.emitPortableJavaMethodCall(c, jm);
+                    case HirCallTarget.JavaConstructor jc ->
+                            calls.emitPortableJavaConstructorCall(c, jc);
+                }
+            }
             case HirExpr.MakeOverloadSet m -> calls.emitMakeOverloadSet(m);
             case HirExpr.OverloadSelect s -> calls.emitOverloadSelect(s);
-            case HirExpr.OverloadDispatch d -> calls.emitOverloadDispatch(d);
-            case HirExpr.CoreMethodCall c -> core.emitCoreMethodCall(c);
-            case HirExpr.JavaMethodCall j -> core.emitPortableJavaMethodCall(j);
-            case HirExpr.JavaConstructorCall j -> calls.emitPortableJavaConstructorCall(j);
-            case HirExpr.SpreadAdapt s -> emitSpreadAdapt(s);
             default -> {
                 rt.emitStringLit(
                         ctx.code,
                         "Not yet implemented in Wasm backend: " + expr.getClass().getSimpleName());
                 ctx.code.i32Const(siteId(expr)).call(rt.fnThrowMsg).unreachable();
+                ctx.stackKind = PrimitiveKind.NONE;
+            }
+        }
+    }
+
+    private void emitCoerce(HirExpr.Coerce c) {
+        switch (c.op()) {
+            case org.babblelang.ir.hir.CoerceOp.NonNull n -> controlTypes.emitNonNull(c, n);
+            case org.babblelang.ir.hir.CoerceOp.Convert cv ->
+                    WasmConvEmitter.emitConvert(this, ts, rt, ops, c, cv);
+            case org.babblelang.ir.hir.CoerceOp.ProvenConvert pv ->
+                    WasmConvEmitter.emitProvenConvert(this, ts, rt, c, pv);
+            case org.babblelang.ir.hir.CoerceOp.Widen w -> {
+                emitAndWiden(c.operand());
+                widenStackRank(w.wideningRank(), c.meta().line());
+            }
+            case org.babblelang.ir.hir.CoerceOp.SpreadAdapt s -> emitSpreadAdapt(c, s);
+            case org.babblelang.ir.hir.CoerceOp.JavaSamAdapt ignored -> {
+                rt.emitStringLit(ctx.code, "Not yet implemented in Wasm backend: JavaSamAdapt");
+                ctx.code.i32Const(siteId(c)).call(rt.fnThrowMsg).unreachable();
                 ctx.stackKind = PrimitiveKind.NONE;
             }
         }
@@ -873,14 +925,12 @@ public final class WasmFuncEmitter {
 
     public void emitVoid(HirExpr expr) {
         // Boxing and widening cannot fail: a discarded one only needs its operand's effects.
-        if (expr instanceof HirExpr.Convert cv
-                && cv.targetKind() == PrimitiveKind.NONE
-                && !cv.isChecked()) {
-            emitVoid(cv.operand());
-            return;
-        }
-        if (expr instanceof HirExpr.Widen w) {
-            emitVoid(w.operand());
+        if (expr instanceof HirExpr.Coerce c
+                && ((c.op() instanceof org.babblelang.ir.hir.CoerceOp.Convert cv
+                                && cv.targetKind() == PrimitiveKind.NONE
+                                && !cv.isChecked())
+                        || c.op() instanceof org.babblelang.ir.hir.CoerceOp.Widen)) {
+            emitVoid(c.operand());
             return;
         }
         if (expr instanceof HirExpr.If
@@ -1067,9 +1117,9 @@ public final class WasmFuncEmitter {
         }
     }
 
-    private void emitIntParseFallback(HirExpr.IntParseFallback f) {
+    private void emitIntParseFallback(HirExpr.Intrinsic in, HirIntrinsic.IntParseFallback f) {
         rt.emitStringLit(ctx.code, "For input string: \"" + f.text() + "\"");
-        ctx.code.i32Const(siteId(f)).call(rt.fnThrowMsg).unreachable();
+        ctx.code.i32Const(siteId(in)).call(rt.fnThrowMsg).unreachable();
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
@@ -1472,8 +1522,9 @@ public final class WasmFuncEmitter {
         while (true) {
             if (cur instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
                 cur = b.statements().get(0);
-            } else if (cur instanceof HirExpr.Narrow n) {
-                cur = n.operand();
+            } else if (cur instanceof HirExpr.Annotation a
+                    && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Narrow) {
+                cur = a.operand();
             } else {
                 break;
             }
@@ -1497,8 +1548,9 @@ public final class WasmFuncEmitter {
         while (true) {
             if (cur instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
                 cur = b.statements().get(0);
-            } else if (cur instanceof HirExpr.Narrow n) {
-                cur = n.operand();
+            } else if (cur instanceof HirExpr.Annotation a
+                    && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Narrow) {
+                cur = a.operand();
             } else {
                 break;
             }
@@ -1797,19 +1849,20 @@ public final class WasmFuncEmitter {
         varDefs.emitCapturePush(cv, line);
     }
 
-    private void emitSpreadAdapt(HirExpr.SpreadAdapt s) {
+    private void emitSpreadAdapt(
+            HirExpr.Coerce expr, org.babblelang.ir.hir.CoerceOp.SpreadAdapt s) {
         WasmCodeBuilder c = ctx.code;
-        int line = s.meta().line();
+        int line = expr.meta().line();
         LoweringTargets.SpreadAdapt adapt = s.adapt();
         if (adapt == null
                 || adapt.kind() == LoweringTargets.SpreadKind.NONE
                 || adapt.kind() == LoweringTargets.SpreadKind.AS_IS
                 || adapt.kind() == LoweringTargets.SpreadKind.TO_ITERABLE) {
-            emitBoxed(s.value());
+            emitBoxed(expr.operand());
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
-        emitBoxed(s.value());
+        emitBoxed(expr.operand());
         int src = ctx.newLocal("$spSrc", ts.anyRef());
         c.localSet(src);
         emitSpreadAdaptValue(src, adapt, line);

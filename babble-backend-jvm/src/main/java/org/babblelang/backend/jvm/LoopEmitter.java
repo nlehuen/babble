@@ -9,7 +9,9 @@ import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.CallSite;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
  * Bytecode emission for structured loops ({@code while} and {@code for} across counted ranges,
@@ -317,8 +319,9 @@ final class LoopEmitter {
         while (true) {
             if (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
                 expr = b.statements().get(0);
-            } else if (expr instanceof HirExpr.Narrow n) {
-                expr = n.operand();
+            } else if (expr instanceof HirExpr.Annotation a
+                    && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Narrow) {
+                expr = a.operand();
             } else {
                 break;
             }
@@ -341,8 +344,9 @@ final class LoopEmitter {
         while (true) {
             if (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
                 expr = b.statements().get(0);
-            } else if (expr instanceof HirExpr.Narrow n) {
-                expr = n.operand();
+            } else if (expr instanceof HirExpr.Annotation a
+                    && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Narrow) {
+                expr = a.operand();
             } else {
                 break;
             }
@@ -360,16 +364,16 @@ final class LoopEmitter {
             case HirExpr.VarRead v ->
                     v.var().primitiveKind() == PrimitiveKind.CHAR
                             || ctx().nonNegativeVars.contains(v.var().id());
-            case HirExpr.ArrayOp op ->
+            case HirExpr.Intrinsic in when in.op() instanceof HirIntrinsic.ArrayOp op ->
                     op.kind() == LoweringTargets.ArrayOpKind.SIZE
                             || op.kind() == LoweringTargets.ArrayOpKind.GET_U16_LE;
-            case HirExpr.SliceOp op ->
+            case HirExpr.Intrinsic in when in.op() instanceof HirIntrinsic.SliceOp op ->
                     op.kind() == LoweringTargets.SliceOpKind.SIZE
                             || op.kind() == LoweringTargets.SliceOpKind.GET_U8
                             || op.kind() == LoweringTargets.SliceOpKind.GET_U16_LE
                             || op.kind() == LoweringTargets.SliceOpKind.GET_U16_BE;
-            case HirExpr.CoreMethodCall c ->
-                    "size".equals(c.memberName()) || "length".equals(c.memberName());
+            case HirExpr.Call c when c.target() instanceof HirCallTarget.CoreMethod cm ->
+                    "size".equals(cm.memberName()) || "length".equals(cm.memberName());
             case HirExpr.Binary b ->
                     b.op() == HirExpr.BinaryOp.MOD
                             && (b.meta().kind() == PrimitiveKind.INT
@@ -402,12 +406,7 @@ final class LoopEmitter {
             assigned[0] = true;
             return;
         }
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    checkVarAssigned(child, varId, assigned);
-                    return child;
-                });
+        expr.forEachChild(child -> checkVarAssigned(child, varId, assigned));
     }
 
     private void emitArrayFor(

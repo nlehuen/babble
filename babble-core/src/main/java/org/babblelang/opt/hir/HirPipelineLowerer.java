@@ -16,6 +16,7 @@ import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.egraph.PipelineRules;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
@@ -659,56 +660,27 @@ final class HirPipelineLowerer {
     }
 
     private HirExpr rebuildUnaryCall(String sym, HirExpr arg, int line) {
-        HirExpr tmpl = req(lp.callTemplates.get(sym));
-        if (tmpl instanceof HirExpr.DirectBabbleCall c) {
-            return new HirExpr.DirectBabbleCall(
-                    c.callee(),
-                    c.targetFunctionId(),
-                    c.externalTarget(),
-                    List.of(arg),
-                    c.binding(),
-                    c.meta().withLine(line));
+        HirExpr.Call tmpl = (HirExpr.Call) req(lp.callTemplates.get(sym));
+        if (tmpl.target() instanceof HirCallTarget.DirectBabble) {
+            return tmpl.withArgExprs(List.of(arg)).withMeta(tmpl.meta().withLine(line));
         }
-        HirExpr.JavaMethodCall c = (HirExpr.JavaMethodCall) tmpl;
-        if (c.target().isStatic()) {
-            return new HirExpr.JavaMethodCall(
-                    c.receiver(),
-                    c.receiverText(),
-                    c.selectorLine(),
-                    c.pureStaticReceiver(),
-                    c.target(),
-                    List.of(arg),
-                    c.meta().withLine(line));
+        HirCallTarget.JavaMethod jm = (HirCallTarget.JavaMethod) tmpl.target();
+        if (jm.target().isStatic()) {
+            return tmpl.withArgExprs(List.of(arg)).withMeta(tmpl.meta().withLine(line));
         }
-        return new HirExpr.JavaMethodCall(
+        return HirExpr.Call.javaMethod(
                 arg,
-                c.receiverText(),
-                c.selectorLine(),
+                jm.receiverText(),
+                jm.selectorLine(),
                 false,
-                c.target(),
-                c.args(),
-                c.meta().withLine(line));
+                jm.target(),
+                tmpl.argExprs(),
+                tmpl.meta().withLine(line));
     }
 
     private HirExpr buildAssocCall(HirExpr callTemplate, HirExpr a, HirExpr b) {
-        if (callTemplate instanceof HirExpr.DirectBabbleCall c) {
-            return new HirExpr.DirectBabbleCall(
-                    c.callee(),
-                    c.targetFunctionId(),
-                    c.externalTarget(),
-                    List.of(a, b),
-                    c.binding(),
-                    c.meta());
-        }
-        HirExpr.JavaMethodCall c = (HirExpr.JavaMethodCall) callTemplate;
-        return new HirExpr.JavaMethodCall(
-                c.receiver(),
-                c.receiverText(),
-                c.selectorLine(),
-                c.pureStaticReceiver(),
-                c.target(),
-                List.of(a, b),
-                c.meta());
+        HirExpr.Call c = (HirExpr.Call) callTemplate;
+        return c.withArgExprs(List.of(a, b));
     }
 
     private HirExpr buildFoldAssign(HirPipelineLifter.FoldInfo fi, HirExpr elemExpr) {
@@ -721,19 +693,20 @@ final class HirPipelineLowerer {
 
     private HirExpr buildDistinctAddCall(
             HirPipelineLifter.DistinctInfo di, HirVar elemVar, int line) {
-        HirExpr.JavaMethodCall tmpl = di.addTemplate();
+        HirExpr.Call tmpl = di.addTemplate();
+        HirCallTarget.JavaMethod jm = (HirCallTarget.JavaMethod) tmpl.target();
         HirExpr arg = varRead(elemVar, line);
         if (elemVar.primitiveKind().isPrimitive()) {
             arg =
-                    new HirExpr.Convert(
+                    HirExpr.Coerce.convert(
                             arg, PrimitiveKind.NONE, ExprMeta.of(line, PrimitiveKind.NONE));
         }
-        return new HirExpr.JavaMethodCall(
+        return HirExpr.Call.javaMethod(
                 varRead(di.seenVar(), line),
-                tmpl.receiverText(),
-                tmpl.selectorLine(),
+                jm.receiverText(),
+                jm.selectorLine(),
                 false,
-                tmpl.target(),
+                jm.target(),
                 List.of(arg),
                 tmpl.meta().withLine(line));
     }
@@ -760,14 +733,14 @@ final class HirPipelineLowerer {
         if (expr.meta().kind() == targetKind) {
             return expr;
         }
-        return new HirExpr.Convert(expr, targetKind, ExprMeta.of(line, targetKind));
+        return HirExpr.Coerce.convert(expr, targetKind, ExprMeta.of(line, targetKind));
     }
 
     private static HirExpr adaptKind(HirExpr expr, PrimitiveKind targetKind, int line) {
         if (expr.meta().kind() == targetKind) {
             return expr;
         }
-        return new HirExpr.Convert(expr, targetKind, ExprMeta.of(line, targetKind));
+        return HirExpr.Coerce.convert(expr, targetKind, ExprMeta.of(line, targetKind));
     }
 
     private HirVar freshDefVar(String baseName, PrimitiveKind kind) {

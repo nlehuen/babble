@@ -44,18 +44,19 @@ final class TensorHirBuilder {
             dims = buildDimExprs(b, plan, op.span());
         }
         ExprMeta meta = b.metaOf(op);
-        return new HirExpr.TensorOp(plan, target, dims, args, false, meta);
+        return HirExpr.Intrinsic.tensorOp(plan, target, dims, args, false, meta);
     }
 
     static HirExpr lowerTensorUnary(HirBuilder b, TypedExpr.UnaryOp un, TensorCallPlan plan) {
         HirExpr operand = b.lowerExpr(un.operand());
-        return new HirExpr.TensorOp(plan, operand, List.of(), List.of(), false, b.metaOf(un));
+        return HirExpr.Intrinsic.tensorOp(plan, operand, List.of(), List.of(), false, b.metaOf(un));
     }
 
     static HirExpr lowerTensorBinary(HirBuilder b, TypedExpr.BinaryOp bin, TensorCallPlan plan) {
         HirExpr left = b.lowerExpr(bin.left());
         HirExpr right = b.lowerExpr(bin.right());
-        return new HirExpr.TensorOp(plan, left, List.of(), List.of(right), false, b.metaOf(bin));
+        return HirExpr.Intrinsic.tensorOp(
+                plan, left, List.of(), List.of(right), false, b.metaOf(bin));
     }
 
     static HirExpr lowerDimParamRead(HirBuilder b, TypedExpr.VarRef vr, Type.TypeVar dimVar) {
@@ -220,7 +221,7 @@ final class TensorHirBuilder {
                         false,
                         false,
                         false);
-        return new HirExpr.TensorOp(dimPlan, read, List.of(), List.of(), false, intMeta);
+        return HirExpr.Intrinsic.tensorOp(dimPlan, read, List.of(), List.of(), false, intMeta);
     }
 
     private static HirExpr binInt(

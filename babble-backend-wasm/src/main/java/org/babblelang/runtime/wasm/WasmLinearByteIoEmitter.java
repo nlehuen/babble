@@ -10,6 +10,7 @@ import org.babblelang.backend.wasm.WasmProgramLinker;
 import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot;
 
 /**
@@ -20,14 +21,18 @@ final class WasmLinearByteIoEmitter {
     private WasmLinearByteIoEmitter() {}
 
     static void emitByteBinaryRead(
-            WasmFuncEmitter fe, HirExpr.ArrayOp op, LinearArraySlot slot, int mem) {
+            WasmFuncEmitter fe,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.ArrayOp op,
+            LinearArraySlot slot,
+            int mem) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmProgramLinker linker = fe.linker();
-        int line = op.meta().line();
+        int line = in.meta().line();
         int width = byteOpWidth(op.kind());
         int off = ctx.newLocal("$lbOff", WasmValType.I32);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         if (!op.inBounds()) {
             emitByteWidthCheck(linker, c, off, width, slot.lenLocal(), line);
@@ -95,15 +100,19 @@ final class WasmLinearByteIoEmitter {
     }
 
     static void emitByteBinaryWrite(
-            WasmFuncEmitter fe, HirExpr.ArrayOp op, LinearArraySlot slot, int mem) {
+            WasmFuncEmitter fe,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.ArrayOp op,
+            LinearArraySlot slot,
+            int mem) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmProgramLinker linker = fe.linker();
         WasmTypeSystem ts = linker.types();
-        int line = op.meta().line();
+        int line = in.meta().line();
         int width = byteOpWidth(op.kind());
         int off = ctx.newLocal("$lbOff", WasmValType.I32);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
 
         PrimitiveKind valKind =
@@ -114,7 +123,7 @@ final class WasmLinearByteIoEmitter {
                     default -> PrimitiveKind.INT;
                 };
         int val = ctx.newLocal("$lbVal", ts.valTypeFor(valKind));
-        fe.emitAs(op.args().get(1), valKind);
+        fe.emitAs(in.args().get(1), valKind);
         c.localSet(val);
 
         if (!op.inBounds()) {

@@ -157,17 +157,11 @@ public final class HirVerifier {
         }
         switch (expr) {
             case HirExpr.Const c -> verifyConst(c);
-            case HirExpr.IntParseFallback f -> {
-                if (f.text() == null) {
-                    throw new IllegalStateException("HirVerifier: null IntParseFallback text");
-                }
-            }
             case HirExpr.CoreCollectionRef r -> {
                 if (r.collectionKind() == null) {
                     throw new IllegalStateException("HirVerifier: null CoreCollectionRef kind");
                 }
             }
-            case HirExpr.CoreExceptionRef r -> {}
             case HirExpr.VarRead v -> {
                 if (v.var() == null) {
                     throw new IllegalStateException("HirVerifier: null VarRead var");
@@ -187,13 +181,9 @@ public final class HirVerifier {
                             "HirVerifier: unknown enclosingClassId " + t.enclosingClassId());
                 }
             }
-            case HirExpr.RecurseRef r -> {}
             case HirExpr.Def d -> {
                 if (vars != null) {
                     vars.recordDef(d.var());
-                }
-                if (d.value() != null) {
-                    verifyExpr(module, d.value(), enclosingFunctionId, loopDepth, vars);
                 }
             }
             case HirExpr.VarAssign a -> {
@@ -203,107 +193,65 @@ public final class HirVerifier {
                 if (vars != null) {
                     vars.recordDef(a.var());
                 }
-                verifyExpr(module, a.value(), enclosingFunctionId, loopDepth, vars);
             }
-            case HirExpr.NameAssign a ->
-                    verifyExpr(module, a.value(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.ThisFieldInit a -> {
-                verifyExpr(module, a.value(), enclosingFunctionId, loopDepth, vars);
-                if (a.classId() >= 0 && module.clazz(a.classId()) == null) {
-                    throw new IllegalStateException("HirVerifier: unknown classId " + a.classId());
-                }
-            }
-            case HirExpr.ThisFieldAssign a -> {
-                verifyExpr(module, a.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyExpr(module, a.value(), enclosingFunctionId, loopDepth, vars);
-                if (a.classId() >= 0 && module.clazz(a.classId()) == null) {
-                    throw new IllegalStateException("HirVerifier: unknown classId " + a.classId());
-                }
-            }
-            case HirExpr.JavaFieldAssign a -> {
-                verifyExpr(module, a.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyExpr(module, a.value(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.DynamicFieldAssign a -> {
-                verifyExpr(module, a.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyExpr(module, a.value(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.ThisFieldGet g -> {
-                verifyExpr(module, g.receiver(), enclosingFunctionId, loopDepth, vars);
-                if (g.classId() >= 0) {
-                    HirClass cls = module.clazz(g.classId());
-                    if (cls == null) {
-                        throw new IllegalStateException(
-                                "HirVerifier: unknown classId " + g.classId());
+            case HirExpr.FieldSet s -> {
+                switch (s.target()) {
+                    case HirFieldTarget.ThisFieldInit a -> {
+                        if (a.classId() >= 0 && module.clazz(a.classId()) == null) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: unknown classId " + a.classId());
+                        }
                     }
-                    if (g.immutableField()
-                            && g.memberIndex() >= 0
-                            && g.memberIndex() < cls.shape().memberCount()
-                            && !cls.shape().isValue()
-                            && cls.shape().isMutable(g.memberIndex())) {
-                        throw new IllegalStateException(
-                                "HirVerifier: ThisFieldGet marks mutable field "
-                                        + cls.shape().name()
-                                        + "."
-                                        + g.memberName()
-                                        + " as immutableField");
+                    case HirFieldTarget.ThisField a -> {
+                        if (a.classId() >= 0 && module.clazz(a.classId()) == null) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: unknown classId " + a.classId());
+                        }
                     }
+                    case HirFieldTarget.JavaField ignored -> {
+                        if (s.receiver() == null) {
+                            throw new IllegalStateException("HirVerifier: null HirExpr");
+                        }
+                    }
+                    case HirFieldTarget.DynamicMember ignored -> {}
+                    case HirFieldTarget.ModuleExport ignored ->
+                            throw new IllegalStateException(
+                                    "HirVerifier: FieldSet cannot target ModuleExport");
                 }
             }
-            case HirExpr.JavaFieldGet g ->
-                    verifyExpr(module, g.receiver(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.ArrayCreate c ->
-                    verifyStatements(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.ArrayOp op -> {
-                verifyExpr(module, op.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, op.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.SliceOp op -> {
-                verifyExpr(module, op.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, op.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.TensorOp to -> {
-                if (to.target() != null) {
-                    verifyExpr(module, to.target(), enclosingFunctionId, loopDepth, vars);
-                }
-                verifyStatements(module, to.dims(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, to.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.TensorFusedKernel fk ->
-                    verifyStatements(module, fk.inputs(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.ModuleExportGet g ->
-                    verifyExpr(module, g.receiver(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.DynamicSelect s ->
-                    verifyExpr(module, s.receiver(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.Unary u ->
-                    verifyExpr(module, u.operand(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.Binary b -> {
-                verifyExpr(module, b.left(), enclosingFunctionId, loopDepth, vars);
-                verifyExpr(module, b.right(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.Range r -> {
-                verifyExpr(module, r.start(), enclosingFunctionId, loopDepth, vars);
-                verifyExpr(module, r.end(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.Logic l -> {
-                verifyExpr(module, l.left(), enclosingFunctionId, loopDepth, vars);
-                verifyExpr(module, l.right(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.Is i -> verifyExpr(module, i.left(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.As a -> verifyExpr(module, a.left(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.NonNull n ->
-                    verifyExpr(module, n.operand(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.SpreadAdapt s ->
-                    verifyExpr(module, s.value(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.JavaSamAdapt j ->
-                    verifyExpr(module, j.value(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.Block b ->
-                    verifyStatements(module, b.statements(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.If i -> {
-                verifyExpr(module, i.cond(), enclosingFunctionId, loopDepth, vars);
-                verifyExpr(module, i.thenBranch(), enclosingFunctionId, loopDepth, vars);
-                if (i.elseBranch() != null) {
-                    verifyExpr(module, i.elseBranch(), enclosingFunctionId, loopDepth, vars);
+            case HirExpr.FieldGet g -> {
+                switch (g.target()) {
+                    case HirFieldTarget.ThisField t -> {
+                        if (t.classId() >= 0) {
+                            HirClass cls = module.clazz(t.classId());
+                            if (cls == null) {
+                                throw new IllegalStateException(
+                                        "HirVerifier: unknown classId " + t.classId());
+                            }
+                            if (t.immutableField()
+                                    && t.memberIndex() >= 0
+                                    && t.memberIndex() < cls.shape().memberCount()
+                                    && !cls.shape().isValue()
+                                    && cls.shape().isMutable(t.memberIndex())) {
+                                throw new IllegalStateException(
+                                        "HirVerifier: ThisFieldGet marks mutable field "
+                                                + cls.shape().name()
+                                                + "."
+                                                + t.memberName()
+                                                + " as immutableField");
+                            }
+                        }
+                    }
+                    case HirFieldTarget.JavaField ignored -> {
+                        if (g.receiver() == null) {
+                            throw new IllegalStateException("HirVerifier: null HirExpr");
+                        }
+                    }
+                    case HirFieldTarget.ModuleExport ignored -> {}
+                    case HirFieldTarget.DynamicMember ignored -> {}
+                    case HirFieldTarget.ThisFieldInit ignored ->
+                            throw new IllegalStateException(
+                                    "HirVerifier: FieldGet cannot target ThisFieldInit");
                 }
             }
             case HirExpr.Match m -> {
@@ -337,10 +285,12 @@ public final class HirVerifier {
                     }
                     verifyExpr(module, m.elseArm().body(), enclosingFunctionId, loopDepth, vars);
                 }
+                return;
             }
             case HirExpr.While w -> {
                 verifyExpr(module, w.cond(), enclosingFunctionId, loopDepth, vars);
                 verifyExpr(module, w.body(), enclosingFunctionId, loopDepth + 1, vars);
+                return;
             }
             case HirExpr.For f -> {
                 if (vars != null) {
@@ -363,6 +313,7 @@ public final class HirVerifier {
                     verifyExpr(module, f.iterable(), enclosingFunctionId, loopDepth, vars);
                 }
                 verifyStatements(module, f.body(), enclosingFunctionId, loopDepth + 1, vars);
+                return;
             }
             case HirExpr.Try t -> {
                 if (t.catches().isEmpty() && !t.hasFinally()) {
@@ -377,6 +328,7 @@ public final class HirVerifier {
                     verifyStatements(module, cc.body(), enclosingFunctionId, loopDepth, vars);
                 }
                 verifyStatements(module, t.finallyBody(), enclosingFunctionId, loopDepth, vars);
+                return;
             }
             case HirExpr.Parallel p -> {
                 for (HirExpr.ParallelBranch br : p.branches()) {
@@ -390,14 +342,12 @@ public final class HirVerifier {
                 if (p.hasJoin()) {
                     verifyStatements(module, p.joinBody(), enclosingFunctionId, loopDepth, vars);
                 }
+                return;
             }
             case HirExpr.Break b -> {
                 if (loopDepth <= 0) {
                     throw new IllegalStateException(
                             "HirVerifier: break outside loop at line " + meta.line());
-                }
-                if (b.value() != null) {
-                    verifyExpr(module, b.value(), enclosingFunctionId, loopDepth, vars);
                 }
             }
             case HirExpr.Continue c -> {
@@ -411,25 +361,15 @@ public final class HirVerifier {
                     throw new IllegalStateException(
                             "HirVerifier: return outside function at line " + meta.line());
                 }
-                verifyExpr(module, r.value(), enclosingFunctionId, loopDepth, vars);
+                if (r.value() == null) {
+                    throw new IllegalStateException("HirVerifier: null HirExpr");
+                }
             }
             case HirExpr.Throw th -> {
                 if (th.value() == null) {
                     throw new IllegalStateException(
                             "HirVerifier: null Throw value at line " + meta.line());
                 }
-                verifyExpr(module, th.value(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.CoreCollectionCall c ->
-                    verifyCallArgs(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.SuperCall c ->
-                    verifyCallArgs(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.SelfRecurseCall c -> {
-                if (module.function(c.functionId()) == null) {
-                    throw new IllegalStateException(
-                            "HirVerifier: unknown SelfRecurseCall functionId " + c.functionId());
-                }
-                verifyStatements(module, c.args(), enclosingFunctionId, loopDepth, vars);
             }
             case HirExpr.SelfTailCall c -> {
                 if (enclosingFunctionId < 0
@@ -443,85 +383,77 @@ public final class HirVerifier {
                                     + ") at line "
                                     + meta.line());
                 }
-                verifyCallArgs(module, c.args(), enclosingFunctionId, loopDepth, vars);
             }
-            case HirExpr.DirectBabbleCall c -> {
-                if (c.externalTarget() == null && module.function(c.targetFunctionId()) == null) {
-                    throw new IllegalStateException(
-                            "HirVerifier: unknown DirectBabbleCall targetFunctionId "
-                                    + c.targetFunctionId());
-                }
-                verifyExpr(module, c.callee(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.DirectStaticMethodCall c -> {
-                if (c.externalTarget() == null && module.function(c.targetFunctionId()) == null) {
-                    throw new IllegalStateException(
-                            "HirVerifier: unknown DirectStaticMethodCall targetFunctionId "
-                                    + c.targetFunctionId());
-                }
-                verifyExpr(module, c.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.DirectThisMethodCall c -> {
-                if (c.externalClassJvmName() == null) {
-                    if (module.clazz(c.classId()) == null) {
-                        throw new IllegalStateException(
-                                "HirVerifier: unknown DirectThisMethodCall classId " + c.classId());
+            case HirExpr.Call c -> {
+                switch (c.target()) {
+                    case HirCallTarget.SelfRecurse sr -> {
+                        if (module.function(sr.functionId()) == null) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: unknown SelfRecurseCall functionId "
+                                            + sr.functionId());
+                        }
                     }
-                    if (module.function(c.targetFunctionId()) == null) {
-                        throw new IllegalStateException(
-                                "HirVerifier: unknown DirectThisMethodCall targetFunctionId "
-                                        + c.targetFunctionId());
+                    case HirCallTarget.DirectBabble db -> {
+                        if (db.externalTarget() == null
+                                && module.function(db.targetFunctionId()) == null) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: unknown DirectBabbleCall targetFunctionId "
+                                            + db.targetFunctionId());
+                        }
+                        if (c.receiver() == null) {
+                            throw new IllegalStateException("HirVerifier: null HirExpr");
+                        }
                     }
-                } else if (c.externalSignature() == null) {
-                    throw new IllegalStateException(
-                            "HirVerifier: external DirectThisMethodCall missing signature for "
-                                    + c.memberName());
-                }
-                verifyExpr(module, c.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyCallArgs(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.InterfaceCall c -> {
-                verifyExpr(module, c.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.JavaConstructorCall c -> {
-                if (!c.pureStaticCallee() || c.callee() != null) {
-                    verifyExpr(module, c.callee(), enclosingFunctionId, loopDepth, vars);
-                }
-                verifyStatements(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.JavaMethodCall c -> {
-                verifyExpr(module, c.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.CoreMethodCall c -> {
-                verifyExpr(module, c.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.SafeCall c -> {
-                verifyExpr(module, c.receiver(), enclosingFunctionId, loopDepth, vars);
-                verifyCallArgs(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.DynamicCall c -> {
-                verifyExpr(module, c.callee(), enclosingFunctionId, loopDepth, vars);
-                verifyCallArgs(module, c.args(), enclosingFunctionId, loopDepth, vars);
-            }
-            case HirExpr.MakeOverloadSet m ->
-                    verifyStatements(module, m.operands(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.OverloadSelect s ->
-                    verifyExpr(module, s.set(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.OverloadDispatch d -> {
-                verifyExpr(module, d.callee(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, d.args(), enclosingFunctionId, loopDepth, vars);
-                for (HirExpr.OverloadBranch b : d.branches()) {
-                    if (b.directFunctionId() >= 0
-                            && module.function(b.directFunctionId()) == null) {
-                        throw new IllegalStateException(
-                                "HirVerifier: unknown OverloadBranch directFunctionId "
-                                        + b.directFunctionId());
+                    case HirCallTarget.DirectStaticMethod ds -> {
+                        if (ds.externalTarget() == null
+                                && module.function(ds.targetFunctionId()) == null) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: unknown DirectStaticMethodCall targetFunctionId "
+                                            + ds.targetFunctionId());
+                        }
+                        if (c.receiver() == null) {
+                            throw new IllegalStateException("HirVerifier: null HirExpr");
+                        }
                     }
+                    case HirCallTarget.DirectThisMethod dt -> {
+                        if (dt.externalClassJvmName() == null) {
+                            if (module.clazz(dt.classId()) == null) {
+                                throw new IllegalStateException(
+                                        "HirVerifier: unknown DirectThisMethodCall classId "
+                                                + dt.classId());
+                            }
+                            if (module.function(dt.targetFunctionId()) == null) {
+                                throw new IllegalStateException(
+                                        "HirVerifier: unknown DirectThisMethodCall targetFunctionId "
+                                                + dt.targetFunctionId());
+                            }
+                        } else if (dt.externalSignature() == null) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: external DirectThisMethodCall missing signature for "
+                                            + dt.memberName());
+                        }
+                    }
+                    case HirCallTarget.JavaConstructor jc -> {
+                        if (!jc.pureStaticCallee() && c.receiver() == null) {
+                            throw new IllegalStateException("HirVerifier: null HirExpr");
+                        }
+                    }
+                    case HirCallTarget.JavaMethod _ -> {
+                        if (c.receiver() == null) {
+                            throw new IllegalStateException("HirVerifier: null HirExpr");
+                        }
+                    }
+                    case HirCallTarget.OverloadDispatch od -> {
+                        for (HirExpr.OverloadBranch b : od.branches()) {
+                            if (b.directFunctionId() >= 0
+                                    && module.function(b.directFunctionId()) == null) {
+                                throw new IllegalStateException(
+                                        "HirVerifier: unknown OverloadBranch directFunctionId "
+                                                + b.directFunctionId());
+                            }
+                        }
+                    }
+                    default -> {}
                 }
             }
             case HirExpr.FunctionRef f -> {
@@ -542,8 +474,6 @@ public final class HirVerifier {
                             "HirVerifier: unknown InterfaceExpr interfaceId " + i.interfaceId());
                 }
             }
-            case HirExpr.TypeApply t ->
-                    verifyExpr(module, t.inner(), enclosingFunctionId, loopDepth, vars);
             case HirExpr.DirectNew r -> {
                 if (r.ctorIndex() < 0) {
                     throw new IllegalStateException(
@@ -566,21 +496,13 @@ public final class HirVerifier {
                 if (r.classJvmName() == null) {
                     throw new IllegalStateException("HirVerifier: null RecordNew classJvmName");
                 }
-                verifyExpr(module, r.classRef(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, r.args(), enclosingFunctionId, loopDepth, vars);
             }
             case HirExpr.RecordReuse r -> {
                 if (r.classId() >= 0 && module.clazz(r.classId()) == null) {
                     throw new IllegalStateException(
                             "HirVerifier: unknown RecordReuse classId " + r.classId());
                 }
-                verifyExpr(module, r.target(), enclosingFunctionId, loopDepth, vars);
-                verifyStatements(module, r.args(), enclosingFunctionId, loopDepth, vars);
             }
-            case HirExpr.Move m ->
-                    verifyExpr(module, m.operand(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.Freeze f ->
-                    verifyExpr(module, f.operand(), enclosingFunctionId, loopDepth, vars);
             case HirExpr.Literally l -> {
                 if (l.meta().kind() != l.body().meta().kind()) {
                     throw new IllegalStateException(
@@ -589,85 +511,98 @@ public final class HirVerifier {
                                     + " differs from its body's "
                                     + l.body().meta().kind());
                 }
-                verifyExpr(module, l.body(), enclosingFunctionId, loopDepth, vars);
             }
-            case HirExpr.Narrow n -> {
-                if (n.narrowKind() == null) {
-                    throw new IllegalStateException("HirVerifier: null Narrow kind");
-                }
-                verifyExpr(module, n.operand(), enclosingFunctionId, loopDepth, vars);
-                PrimitiveKind opKind = n.operand().meta().kind();
-                if (n.meta().kind() != opKind && opKind != PrimitiveKind.NONE) {
-                    throw new IllegalStateException(
-                            "HirVerifier: Narrow kind mismatch "
-                                    + n.meta().kind()
-                                    + " vs "
-                                    + opKind);
-                }
-            }
-            case HirExpr.Convert cv -> {
-                if (cv.targetKind() == null) {
-                    throw new IllegalStateException("HirVerifier: null Convert targetKind");
-                }
-                verifyExpr(module, cv.operand(), enclosingFunctionId, loopDepth, vars);
-                if (cv.meta().kind() != cv.targetKind()) {
-                    throw new IllegalStateException(
-                            "HirVerifier: Convert meta kind "
-                                    + cv.meta().kind()
-                                    + " != targetKind "
-                                    + cv.targetKind());
-                }
-                if (cv.isChecked()
-                        && (!cv.targetKind().isPrimitive()
-                                || !cv.operand().meta().kind().isPrimitive())) {
-                    throw new IllegalStateException(
-                            "HirVerifier: checked Convert requires primitive operand & target: "
-                                    + cv);
+            case HirExpr.Annotation a -> {
+                if (a.op() instanceof AnnotationOp.Narrow n) {
+                    if (n.narrowKind() == null) {
+                        throw new IllegalStateException("HirVerifier: null Narrow kind");
+                    }
+                    verifyExpr(module, a.operand(), enclosingFunctionId, loopDepth, vars);
+                    PrimitiveKind opKind = a.operand().meta().kind();
+                    if (a.meta().kind() != opKind && opKind != PrimitiveKind.NONE) {
+                        throw new IllegalStateException(
+                                "HirVerifier: Narrow kind mismatch "
+                                        + a.meta().kind()
+                                        + " vs "
+                                        + opKind);
+                    }
+                    return;
                 }
             }
-            case HirExpr.ProvenConvert pv -> {
-                if (pv.targetKind() == null || !pv.targetKind().isPrimitive()) {
-                    throw new IllegalStateException(
-                            "HirVerifier: ProvenConvert requires primitive targetKind: " + pv);
+            case HirExpr.Coerce c -> {
+                switch (c.op()) {
+                    case CoerceOp.Convert cv -> {
+                        if (cv.targetKind() == null) {
+                            throw new IllegalStateException("HirVerifier: null Convert targetKind");
+                        }
+                        verifyExpr(module, c.operand(), enclosingFunctionId, loopDepth, vars);
+                        if (c.meta().kind() != cv.targetKind()) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: Convert meta kind "
+                                            + c.meta().kind()
+                                            + " != targetKind "
+                                            + cv.targetKind());
+                        }
+                        if (cv.isChecked()
+                                && (!cv.targetKind().isPrimitive()
+                                        || !c.operand().meta().kind().isPrimitive())) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: checked Convert requires primitive operand &"
+                                            + " target: "
+                                            + c);
+                        }
+                        return;
+                    }
+                    case CoerceOp.ProvenConvert pv -> {
+                        if (pv.targetKind() == null || !pv.targetKind().isPrimitive()) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: ProvenConvert requires primitive targetKind: "
+                                            + c);
+                        }
+                        verifyExpr(module, c.operand(), enclosingFunctionId, loopDepth, vars);
+                        if (!c.operand().meta().kind().isPrimitive()) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: ProvenConvert requires primitive operand: " + c);
+                        }
+                        if (c.meta().kind() != pv.targetKind()) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: ProvenConvert meta kind "
+                                            + c.meta().kind()
+                                            + " != targetKind "
+                                            + pv.targetKind());
+                        }
+                        return;
+                    }
+                    case CoerceOp.Widen w -> {
+                        if (w.wideningRank() < 1 || w.wideningRank() > 5) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: invalid Widen rank " + w.wideningRank());
+                        }
+                    }
+                    case CoerceOp.NonNull ignored -> {}
+                    case CoerceOp.SpreadAdapt ignored -> {}
+                    case CoerceOp.JavaSamAdapt ignored -> {}
                 }
-                verifyExpr(module, pv.operand(), enclosingFunctionId, loopDepth, vars);
-                if (!pv.operand().meta().kind().isPrimitive()) {
-                    throw new IllegalStateException(
-                            "HirVerifier: ProvenConvert requires primitive operand: " + pv);
-                }
-                if (pv.meta().kind() != pv.targetKind()) {
-                    throw new IllegalStateException(
-                            "HirVerifier: ProvenConvert meta kind "
-                                    + pv.meta().kind()
-                                    + " != targetKind "
-                                    + pv.targetKind());
-                }
-            }
-            case HirExpr.Widen w -> {
-                if (w.wideningRank() < 1 || w.wideningRank() > 5) {
-                    throw new IllegalStateException(
-                            "HirVerifier: invalid Widen rank " + w.wideningRank());
-                }
-                verifyExpr(module, w.operand(), enclosingFunctionId, loopDepth, vars);
             }
             case HirExpr.EnumConstRef e -> {
                 if (e.typeId() == null || e.constantName() == null || e.ordinal() < 0) {
                     throw new IllegalStateException("HirVerifier: invalid EnumConstRef " + e);
                 }
-                if (e.receiver() != null) {
-                    verifyExpr(module, e.receiver(), enclosingFunctionId, loopDepth, vars);
+            }
+            case HirExpr.Intrinsic in -> {
+                if (in.op() instanceof HirIntrinsic.IntParseFallback f) {
+                    if (f.text() == null) {
+                        throw new IllegalStateException("HirVerifier: null IntParseFallback text");
+                    }
+                } else if (in.op() instanceof HirIntrinsic.EnumOp e) {
+                    if (e.op() == null || e.typeId() == null) {
+                        throw new IllegalStateException("HirVerifier: invalid EnumOp " + in);
+                    }
                 }
             }
-            case HirExpr.EnumOp e -> {
-                if (e.op() == null || e.typeId() == null) {
-                    throw new IllegalStateException("HirVerifier: invalid EnumOp " + e);
-                }
-                verifyExpr(module, e.receiver(), enclosingFunctionId, loopDepth, vars);
-                if (e.arg() != null) {
-                    verifyExpr(module, e.arg(), enclosingFunctionId, loopDepth, vars);
-                }
-            }
+            default -> {}
         }
+        expr.forEachChild(child -> verifyExpr(module, child, enclosingFunctionId, loopDepth, vars));
     }
 
     private static void verifyPattern(
@@ -680,16 +615,11 @@ public final class HirVerifier {
             throw new IllegalStateException("HirVerifier: null HirPattern");
         }
         switch (pattern) {
-            case HirPattern.Const ignored -> {}
             case HirPattern.BabbleEnumConst e -> {
                 if (e.typeId() == null || e.constantName() == null || e.ordinal() < 0) {
                     throw new IllegalStateException("HirVerifier: invalid BabbleEnumConst " + e);
                 }
             }
-            case HirPattern.Wildcard ignored -> {}
-            case HirPattern.TypeTest ignored -> {}
-            case HirPattern.ValueExpr v ->
-                    verifyExpr(module, v.expr(), enclosingFunctionId, loopDepth, vars);
             case HirPattern.Bind b -> {
                 if (vars != null) {
                     vars.recordDef(b.var());
@@ -703,17 +633,6 @@ public final class HirVerifier {
                     verifyPattern(module, alt, enclosingFunctionId, loopDepth, vars);
                 }
             }
-            case HirPattern.Relational r ->
-                    verifyExpr(module, r.rhs(), enclosingFunctionId, loopDepth, vars);
-            case HirPattern.RangeTest r -> {
-                verifyExpr(module, r.lo(), enclosingFunctionId, loopDepth, vars);
-                verifyExpr(module, r.hi(), enclosingFunctionId, loopDepth, vars);
-                if (r.step() != null) {
-                    verifyExpr(module, r.step(), enclosingFunctionId, loopDepth, vars);
-                }
-            }
-            case HirPattern.Membership m ->
-                    verifyExpr(module, m.container(), enclosingFunctionId, loopDepth, vars);
             case HirPattern.RecordDestructure rd -> {
                 for (HirPattern fp : rd.fieldPatterns()) {
                     verifyPattern(module, fp, enclosingFunctionId, loopDepth, vars);
@@ -727,17 +646,9 @@ public final class HirVerifier {
                     verifyPattern(module, ep, enclosingFunctionId, loopDepth, vars);
                 }
             }
-        }
-    }
-
-    private static void verifyCallArgs(
-            HirModule module,
-            List<HirCallArg> args,
-            int enclosingFunctionId,
-            int loopDepth,
-            VarTracker vars) {
-        for (HirCallArg arg : args) {
-            verifyExpr(module, arg.value(), enclosingFunctionId, loopDepth, vars);
+            default ->
+                    pattern.forEachChild(child ->
+                            verifyExpr(module, child, enclosingFunctionId, loopDepth, vars));
         }
     }
 

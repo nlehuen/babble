@@ -2,9 +2,11 @@ package org.babblelang.backend.jvm;
 
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
+import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
  * JVM bytecode emission for {@code -O1}/{@code -O2} optimizer-synthesized tensor nodes ({@link
@@ -66,9 +68,9 @@ final class JvmTensorOptEmitter {
     }
 
     static void emitHoistContigFloat(
-            JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan) {
+            JvmTensorEmitter base, HirExpr.Intrinsic in, TensorCallPlan plan) {
         JvmCodeWriter mv = base.emitter().ctx.mv;
-        base.emitTensor(op.target());
+        base.emitTensor(in.receiver());
         int rank =
                 plan.resolvedAxes() != null && plan.resolvedAxes().length > 0
                         ? plan.resolvedAxes()[0]
@@ -81,10 +83,14 @@ final class JvmTensorOptEmitter {
     }
 
     static void emitGetHoistedFloat(
-            JvmTensorEmitter base, HirExpr.TensorOp op, TensorCallPlan plan) {
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan) {
         HirEmitter emitter = base.emitter();
         MethodEmitContext mc = emitter.ctx;
         JvmCodeWriter mv = mc.mv;
+        List<HirExpr> args = op.callArgs(in.args());
         int arity =
                 plan.resolvedAxes() != null && plan.resolvedAxes().length > 0
                         ? plan.resolvedAxes()[0]
@@ -100,13 +106,13 @@ final class JvmTensorOptEmitter {
             int cSlot = mc.acquireTemp(PrimitiveKind.INT);
             int dim1Slot = mc.acquireTemp(PrimitiveKind.INT);
             try {
-                emitter.emitBoxed(op.target());
+                emitter.emitBoxed(in.receiver());
                 mv.checkcast("[F");
                 mv.astore(arrSlot);
-                HirExpr rowExpr = op.args().get(1);
-                HirExpr colExpr = op.args().get(2);
-                HirExpr dim0Expr = op.args().get(3);
-                HirExpr dim1Expr = op.args().get(4);
+                HirExpr rowExpr = args.get(1);
+                HirExpr colExpr = args.get(2);
+                HirExpr dim0Expr = args.get(3);
+                HirExpr dim1Expr = args.get(4);
                 emitter.emitAs(rowExpr, PrimitiveKind.INT);
                 mv.istore(rSlot);
                 emitter.emitAs(colExpr, PrimitiveKind.INT);
@@ -154,7 +160,7 @@ final class JvmTensorOptEmitter {
                 mv.goto_(done);
 
                 mv.labelBinding(coldPath);
-                base.emitTensor(op.args().get(0));
+                base.emitTensor(args.get(0));
                 mv.iload(rSlot);
                 mv.iload(cSlot);
                 mv.invokevirtual(JvmTensorEmitter.TENSOR, "getFloat2D", "(II)F");
@@ -169,11 +175,11 @@ final class JvmTensorOptEmitter {
         } else {
             int idxSlot = mc.acquireTemp(PrimitiveKind.INT);
             try {
-                emitter.emitBoxed(op.target());
+                emitter.emitBoxed(in.receiver());
                 mv.checkcast("[F");
                 mv.astore(arrSlot);
-                HirExpr idxExpr = op.args().get(1);
-                HirExpr dim0Expr = op.args().get(2);
+                HirExpr idxExpr = args.get(1);
+                HirExpr dim0Expr = args.get(2);
                 emitter.emitAs(idxExpr, PrimitiveKind.INT);
                 mv.istore(idxSlot);
 
@@ -200,7 +206,7 @@ final class JvmTensorOptEmitter {
                 mv.goto_(done);
 
                 mv.labelBinding(coldPath);
-                base.emitTensor(op.args().get(0));
+                base.emitTensor(args.get(0));
                 mv.iload(idxSlot);
                 mv.invokevirtual(JvmTensorEmitter.TENSOR, "getFloat1D", "(I)F");
 

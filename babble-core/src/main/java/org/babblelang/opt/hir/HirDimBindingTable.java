@@ -20,6 +20,7 @@ import org.babblelang.ir.egraph.TensorInfo;
 import org.babblelang.ir.egraph.TensorSymbolicShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirTensorSymMeta;
 
@@ -80,35 +81,40 @@ final class HirDimBindingTable {
                 && HirTensorSymMeta.isStrictlyPositive(runtimeExpr.meta().bounds())) {
             positiveAtoms.add(canon);
         }
-        if (runtimeExpr instanceof HirExpr.ThisFieldGet fg
-                && fg.immutableField()
+        if (runtimeExpr instanceof HirExpr.FieldGet fg
+                && fg.target() instanceof HirFieldTarget.ThisField tf
+                && tf.immutableField()
                 && module != null) {
             String typeId =
-                    fg.classId() >= 0
-                            ? module.tensorSymMeta().classTypeId(fg.classId())
+                    tf.classId() >= 0
+                            ? module.tensorSymMeta().classTypeId(tf.classId())
                             : HirTensorInfoInference.resolveNominalTypeId(
                                     fg.receiver(), module.tensorSymMeta());
-            IntBounds fb = module.tensorSymMeta().fieldBounds(typeId, fg.memberName());
+            IntBounds fb = module.tensorSymMeta().fieldBounds(typeId, tf.memberName());
             if (HirTensorSymMeta.isStrictlyPositive(fb)) {
                 positiveAtoms.add(canon);
             }
         }
-        if (runtimeExpr instanceof HirExpr.DynamicSelect ds && !ds.safe() && module != null) {
+        if (runtimeExpr instanceof HirExpr.FieldGet fg
+                && fg.target() instanceof HirFieldTarget.DynamicMember dm
+                && !dm.safe()
+                && module != null) {
             String typeId =
                     HirTensorInfoInference.resolveNominalTypeId(
-                            ds.receiver(), module.tensorSymMeta());
-            IntBounds fb = module.tensorSymMeta().fieldBounds(typeId, ds.memberName());
+                            fg.receiver(), module.tensorSymMeta());
+            IntBounds fb = module.tensorSymMeta().fieldBounds(typeId, dm.memberName());
             if (HirTensorSymMeta.isStrictlyPositive(fb)) {
                 positiveAtoms.add(canon);
             }
         }
-        if (runtimeExpr instanceof HirExpr.TensorOp to
+        if (runtimeExpr instanceof HirExpr.Intrinsic in
+                && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to
                 && to.plan() != null
                 && to.plan().kind() == OpKind.META_DIM
-                && to.target() != null
+                && in.receiver() != null
                 && to.plan().resolvedAxes() != null
                 && to.plan().resolvedAxes().length == 1) {
-            TensorInfo ti = HirTensorInfoInference.inferTensorInfo(to.target(), varInfos, module);
+            TensorInfo ti = HirTensorInfoInference.inferTensorInfo(in.receiver(), varInfos, module);
             if (ti != null && ti.nonEmpty()) {
                 positiveAtoms.add(canon);
             }
@@ -131,15 +137,14 @@ final class HirDimBindingTable {
             return;
         }
         switch (expr) {
-            case HirExpr.TensorOp to -> {
-                if (to.plan() != null && to.plan().targetShape() != null && !to.dims().isEmpty()) {
-                    normalizeShape(to.plan().targetShape(), to.dims(), varInfos, mod);
+            case HirExpr.Intrinsic in
+                    when in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to -> {
+                List<HirExpr> dims = to.dims(in.args());
+                if (to.plan() != null && to.plan().targetShape() != null && !dims.isEmpty()) {
+                    normalizeShape(to.plan().targetShape(), dims, varInfos, mod);
                 }
-                preScanExpr(to.target(), varInfos, mod);
-                for (HirExpr d : to.dims()) {
-                    preScanExpr(d, varInfos, mod);
-                }
-                for (HirExpr a : to.args()) {
+                preScanExpr(in.receiver(), varInfos, mod);
+                for (HirExpr a : in.args()) {
                     preScanExpr(a, varInfos, mod);
                 }
             }
@@ -245,7 +250,7 @@ final class HirDimBindingTable {
                                 false,
                                 false);
                 HirExpr dimCall =
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 dimPlan,
                                 leafExpr,
                                 List.of(),
@@ -273,13 +278,14 @@ final class HirDimBindingTable {
         if (c != null && c >= 0) {
             return new DimExpr.Const(c);
         }
-        if (rt instanceof HirExpr.TensorOp to
+        if (rt instanceof HirExpr.Intrinsic in
+                && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to
                 && to.plan() != null
                 && to.plan().kind() == OpKind.META_DIM
-                && to.target() != null
+                && in.receiver() != null
                 && to.plan().resolvedAxes() != null
                 && to.plan().resolvedAxes().length == 1) {
-            TensorInfo ti = HirTensorInfoInference.inferTensorInfo(to.target(), varInfos, module);
+            TensorInfo ti = HirTensorInfoInference.inferTensorInfo(in.receiver(), varInfos, module);
             List<DimExpr> sym = ti != null ? ti.effectiveSymDims() : null;
             if (sym != null && !sym.isEmpty()) {
                 int ax = to.plan().resolvedAxes()[0];
@@ -315,7 +321,9 @@ final class HirDimBindingTable {
                 }
             }
         }
-        if (rt instanceof HirExpr.ThisFieldGet || rt instanceof HirExpr.DynamicSelect) {
+        if (rt instanceof HirExpr.FieldGet fg
+                && (fg.target() instanceof HirFieldTarget.ThisField
+                        || fg.target() instanceof HirFieldTarget.DynamicMember)) {
             DimExpr pathDim = extractFieldChainDim(rt, module);
             if (pathDim != null) {
                 return TensorSymbolicShape.canonicalizeDim(pathDim, constraints);
@@ -331,12 +339,16 @@ final class HirDimBindingTable {
         List<String> fields = new ArrayList<>();
         HirExpr cur = expr;
         while (true) {
-            if (cur instanceof HirExpr.ThisFieldGet fg && fg.immutableField()) {
-                fields.add(fg.memberName());
+            if (cur instanceof HirExpr.FieldGet fg
+                    && fg.target() instanceof HirFieldTarget.ThisField tf
+                    && tf.immutableField()) {
+                fields.add(tf.memberName());
                 cur = fg.receiver();
-            } else if (cur instanceof HirExpr.DynamicSelect ds && !ds.safe()) {
-                fields.add(ds.memberName());
-                cur = ds.receiver();
+            } else if (cur instanceof HirExpr.FieldGet fg
+                    && fg.target() instanceof HirFieldTarget.DynamicMember dm
+                    && !dm.safe()) {
+                fields.add(dm.memberName());
+                cur = fg.receiver();
             } else {
                 break;
             }
@@ -499,7 +511,8 @@ final class HirDimBindingTable {
     }
 
     private static boolean isMetaDimExpr(HirExpr expr) {
-        return expr instanceof HirExpr.TensorOp to
+        return expr instanceof HirExpr.Intrinsic in
+                && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to
                 && to.plan() != null
                 && to.plan().kind() == OpKind.META_DIM;
     }

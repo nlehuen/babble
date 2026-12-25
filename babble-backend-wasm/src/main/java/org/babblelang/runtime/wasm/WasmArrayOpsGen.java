@@ -12,6 +12,7 @@ import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
 import org.babblelang.ir.hir.HirArrayElementType;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
  * Generates WebAssembly 3.0 WasmGC runtime helpers and HIR lowering for {@code BIP020} {@code array
@@ -801,10 +802,11 @@ public final class WasmArrayOpsGen {
     // ---------------------------------------------------------------- HIR emission: ArrayCreate &
     // ArrayOp
 
-    public void emitArrayCreate(WasmFuncEmitter fe, HirExpr.ArrayCreate ac) {
+    public void emitArrayCreate(
+            WasmFuncEmitter fe, HirExpr.Intrinsic in, HirIntrinsic.ArrayCreate ac) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        int line = ac.meta().line();
+        int line = in.meta().line();
         PrimitiveKind ek = ac.elemKind();
         int wrapType = wrapperTypeFor(ek);
         int backingType = backingArrTypeFor(ek);
@@ -813,7 +815,7 @@ public final class WasmArrayOpsGen {
             case SIZE -> {
                 emitTypeDesc(fe, c, ek, ac.elementType());
                 c.i32Const(0);
-                HirExpr sizeExpr = ac.args().get(0);
+                HirExpr sizeExpr = in.args().get(0);
                 fe.emitAs(sizeExpr, PrimitiveKind.INT);
                 if (!WasmFuncEmitter.isProvenNonNegativeScalar(sizeExpr)) {
                     c.i32Const(line).call(fnCheckNegSize);
@@ -824,10 +826,10 @@ public final class WasmArrayOpsGen {
             case SIZE_INIT -> {
                 int lenLocal = ctx.newLocal("$initLen", WasmValType.I32);
                 int valLocal = ctx.newLocal("$initVal", ts.valTypeFor(ek));
-                HirExpr sizeExpr = ac.args().get(0);
+                HirExpr sizeExpr = in.args().get(0);
                 fe.emitAs(sizeExpr, PrimitiveKind.INT);
                 c.localSet(lenLocal);
-                fe.emitAs(ac.args().get(1), ek);
+                fe.emitAs(in.args().get(1), ek);
                 c.localSet(valLocal);
                 emitTypeDesc(fe, c, ek, ac.elementType());
                 c.i32Const(0);
@@ -843,10 +845,10 @@ public final class WasmArrayOpsGen {
                     throw new IllegalStateException(
                             "SIZE_FN must be lowered in HirBulkCallLowerer");
             case OF -> {
-                int n = ac.args().size();
+                int n = in.args().size();
                 int[] elemLocals = new int[n];
                 for (int i = 0; i < n; i++) {
-                    fe.emitAs(ac.args().get(i), ek);
+                    fe.emitAs(in.args().get(i), ek);
                     elemLocals[i] = ctx.newLocal("$ae" + i, ts.valTypeFor(ek));
                     c.localSet(elemLocals[i]);
                 }
@@ -860,7 +862,7 @@ public final class WasmArrayOpsGen {
             }
             case FROM -> {
                 // Copy from $ArrayBase, $List, $Set, or any Babble Iterable
-                fe.emitBoxed(ac.args().get(0));
+                fe.emitBoxed(in.args().get(0));
                 int src = ctx.newLocal("$fromSrc", ts.anyRef());
                 int len = ctx.newLocal("$fromLen", WasmValType.I32);
                 int dst = ctx.newLocal("$fromDst", WasmValType.refNull(backingType));
@@ -1392,28 +1394,28 @@ public final class WasmArrayOpsGen {
         }
     }
 
-    public void emitArrayOp(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
-        if (WasmLinearArrayEmitter.tryEmitArrayOp(fe, op, this)) {
+    public void emitArrayOp(WasmFuncEmitter fe, HirExpr.Intrinsic in, HirIntrinsic.ArrayOp op) {
+        if (WasmLinearArrayEmitter.tryEmitArrayOp(fe, in, op, this)) {
             return;
         }
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        int line = op.meta().line();
+        int line = in.meta().line();
         PrimitiveKind ek = op.elemKind();
         int wrapType = wrapperTypeFor(ek);
         int backingType = backingArrTypeFor(ek);
 
         switch (op.kind()) {
             case SIZE -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(wrapType).structGet(wrapType, WasmTypeSystem.ARRAY_DATA_FIELD).arrayLen();
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case GET -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 if (op.inBounds()) {
                     c.refCast(wrapType).structGet(wrapType, WasmTypeSystem.ARRAY_DATA_FIELD);
-                    fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                    fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                     emitBackingArrayGet(c, ek, backingType);
                 } else {
                     int arr = ctx.newLocal("$arr", WasmValType.refNull(backingType));
@@ -1421,7 +1423,7 @@ public final class WasmArrayOpsGen {
                     c.refCast(wrapType)
                             .structGet(wrapType, WasmTypeSystem.ARRAY_DATA_FIELD)
                             .localSet(arr);
-                    fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                    fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                     c.localTee(idx)
                             .localGet(arr)
                             .refAsNonNull()
@@ -1434,7 +1436,7 @@ public final class WasmArrayOpsGen {
                 ctx.stackKind = ek;
             }
             case SET -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 int wrap = ctx.newLocal("$awrap", WasmValType.refNull(wrapType));
                 int arr = ctx.newLocal("$arr", WasmValType.refNull(backingType));
                 int idx = ctx.newLocal("$idx", WasmValType.I32);
@@ -1443,9 +1445,9 @@ public final class WasmArrayOpsGen {
                         .localTee(wrap)
                         .structGet(wrapType, WasmTypeSystem.ARRAY_DATA_FIELD)
                         .localSet(arr);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.localSet(idx);
-                fe.emitAs(op.args().get(1), ek);
+                fe.emitAs(in.args().get(1), ek);
                 c.localSet(val);
                 if (!op.inBounds()) {
                     c.localGet(idx)
@@ -1471,9 +1473,9 @@ public final class WasmArrayOpsGen {
                 // (BIP073-D1)
                 int a = ctx.newLocal("$aeqA", ts.anyRef());
                 int b = ctx.newLocal("$aeqB", ts.anyRef());
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.localSet(a);
-                fe.emitBoxed(op.args().get(0));
+                fe.emitBoxed(in.args().get(0));
                 c.localSet(b);
                 c.localGet(a)
                         .localGet(b)
@@ -1499,15 +1501,15 @@ public final class WasmArrayOpsGen {
                 ctx.stackKind = PrimitiveKind.BOOL;
             }
             case MISMATCH -> {
-                structOps.emitArrayMismatch(fe, op);
+                structOps.emitArrayMismatch(fe, in, op);
             }
             case HASH_CODE -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.arrayBaseType).call(fnArrayDeepHash);
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case TO_STRING -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.arrayBaseType).call(fnArrayFormat);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
@@ -1541,7 +1543,7 @@ public final class WasmArrayOpsGen {
                     SET_F32_BE,
                     SET_F64_LE,
                     SET_F64_BE ->
-                    bulkOps.emitBulkOrLeOp(fe, op);
+                    bulkOps.emitBulkOrLeOp(fe, in, op);
         }
     }
 

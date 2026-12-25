@@ -35,7 +35,9 @@ import java.util.regex.Pattern;
 import org.babblelang.compiler.AotUsage;
 import org.babblelang.compiler.Babblec;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.runtime.jvm.Implicits;
@@ -95,25 +97,52 @@ final class RuntimeShaker {
                             return null;
                         }
                         switch (expr) {
-                            case HirExpr.DynamicCall dc -> {
-                                if (dc.callee() instanceof HirExpr.NameRead nr
-                                        && ("import".equals(nr.name())
-                                                || "importe".equals(nr.name()))) {
-                                    used.add(nr.name());
-                                    if (dc.args().size() == 1
-                                            && dc.args().get(0).name() == null
-                                            && dc.args().get(0).value() instanceof HirExpr.Const c
-                                            && c.value() instanceof String s) {
-                                        if (!Module.isBabbleModulePath(s)) {
-                                            flags[1] = true;
+                            case HirExpr.Call call -> {
+                                switch (call.target()) {
+                                    case HirCallTarget.Dynamic _ -> {
+                                        if (call.receiver() instanceof HirExpr.NameRead nr
+                                                && ("import".equals(nr.name())
+                                                        || "importe".equals(nr.name()))) {
+                                            used.add(nr.name());
+                                            if (call.args().size() == 1
+                                                    && call.args().get(0).name() == null
+                                                    && call.args().get(0).value()
+                                                            instanceof HirExpr.Const c
+                                                    && c.value() instanceof String s) {
+                                                if (!Module.isBabbleModulePath(s)) {
+                                                    flags[1] = true;
+                                                }
+                                            } else {
+                                                flags[0] = true;
+                                            }
+                                            for (HirCallArg arg : call.args()) {
+                                                apply(arg.value());
+                                            }
+                                            return expr;
                                         }
-                                    } else {
-                                        flags[0] = true;
                                     }
-                                    for (HirCallArg arg : dc.args()) {
-                                        apply(arg.value());
+                                    case HirCallTarget.JavaConstructor jc -> {
+                                        if (!jc.pureStaticCallee() && call.receiver() != null) {
+                                            apply(call.receiver());
+                                        }
+                                        for (HirCallArg arg : call.args()) {
+                                            apply(arg.value());
+                                        }
+                                        return expr;
                                     }
-                                    return expr;
+                                    case HirCallTarget.JavaMethod jm -> {
+                                        if (!(jm.target().isStatic() && jm.pureStaticReceiver())) {
+                                            apply(call.receiver());
+                                        }
+                                        for (HirCallArg arg : call.args()) {
+                                            apply(arg.value());
+                                        }
+                                        return expr;
+                                    }
+                                    case HirCallTarget.Super sc -> {
+                                        recordTypeRef(sc.superTypeRef(), used, flags);
+                                    }
+                                    default -> {}
                                 }
                             }
                             case HirExpr.NameRead nr -> {
@@ -129,39 +158,20 @@ final class RuntimeShaker {
                                 }
                                 return expr;
                             }
-                            case HirExpr.JavaConstructorCall c -> {
-                                if (!c.pureStaticCallee() && c.callee() != null) {
-                                    apply(c.callee());
-                                }
-                                for (HirExpr arg : c.args()) {
-                                    apply(arg);
-                                }
-                                return expr;
-                            }
-                            case HirExpr.JavaMethodCall c -> {
-                                if (!(c.target().isStatic() && c.pureStaticReceiver())) {
-                                    apply(c.receiver());
-                                }
-                                for (HirExpr arg : c.args()) {
-                                    apply(arg);
-                                }
-                                return expr;
-                            }
-                            case HirExpr.JavaFieldGet g -> {
-                                if (!(g.target().isStatic() && g.pureStaticReceiver())) {
+                            case HirExpr.FieldGet g
+                                    when g.target() instanceof HirFieldTarget.JavaField jf -> {
+                                if (!(jf.target().isStatic() && jf.pureStaticReceiver())) {
                                     apply(g.receiver());
                                 }
                                 return expr;
                             }
-                            case HirExpr.JavaFieldAssign a -> {
-                                if (!(a.target().isStatic() && a.pureStaticReceiver())) {
+                            case HirExpr.FieldSet a
+                                    when a.target() instanceof HirFieldTarget.JavaField jf -> {
+                                if (!(jf.target().isStatic() && jf.pureStaticReceiver())) {
                                     apply(a.receiver());
                                 }
                                 apply(a.value());
                                 return expr;
-                            }
-                            case HirExpr.SuperCall sc -> {
-                                recordTypeRef(sc.superTypeRef(), used, flags);
                             }
                             default -> {}
                         }

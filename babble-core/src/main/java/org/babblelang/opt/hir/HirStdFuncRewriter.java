@@ -12,8 +12,12 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirIntrinsic;
+import org.babblelang.ir.hir.HirMatchers;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
@@ -24,7 +28,7 @@ import org.babblelang.opt.HirRewriter;
  *
  * <p>Recognizes fluent {@code func.seq(src).<stages>...<terminal>(...)} chains rooted at an
  * imported {@code std/func} module and lowers them directly into a single tight, zero-allocation
- * {@link HirExpr.For} loop calling each lambda via {@link HirExpr.DirectBabbleCall}. The
+ * {@link HirExpr.For} loop calling each lambda via {@link HirCallTarget.DirectBabble}. The
  * immediately following {@link InlinePass} inlines the callbacks and the next {@link
  * PipelineRewritePass} round lifts the resulting loop through {@link HirPipelineLifter} for full
  * {@code BIP042} E-graph algebraic optimization across both JVM and WebAssembly 3.0.
@@ -171,12 +175,18 @@ final class HirStdFuncRewriter {
                             HirExpr val = unwrapChain(d.value());
                             HirExpr recv = null;
                             String member = null;
-                            if (val instanceof HirExpr.ModuleExportGet mg) {
-                                recv = unwrapChain(mg.receiver());
-                                member = mg.target().name();
-                            } else if (val instanceof HirExpr.DynamicSelect ds && !ds.safe()) {
-                                recv = unwrapChain(ds.receiver());
-                                member = ds.memberName();
+                            if (val instanceof HirExpr.FieldGet fg) {
+                                switch (fg.target()) {
+                                    case HirFieldTarget.ModuleExport me -> {
+                                        recv = unwrapChain(fg.receiver());
+                                        member = me.target().name();
+                                    }
+                                    case HirFieldTarget.DynamicMember dm when !dm.safe() -> {
+                                        recv = unwrapChain(fg.receiver());
+                                        member = dm.memberName();
+                                    }
+                                    default -> {}
+                                }
                             }
                             if ("seq".equals(member) && recv != null) {
                                 if ((recv instanceof HirExpr.VarRead vr
@@ -192,13 +202,13 @@ final class HirStdFuncRewriter {
     }
 
     private static boolean isStdFuncImport(HirExpr value) {
-        HirExpr u = HirRewriter.unwrapTransparent(value);
-        if (u instanceof HirExpr.DynamicCall dc
-                && dc.callee() instanceof HirExpr.NameRead nr
+        HirExpr.Call dc = HirMatchers.asDynamicCall(HirRewriter.unwrapTransparent(value));
+        if (dc != null
+                && dc.receiver() instanceof HirExpr.NameRead nr
                 && "import".equals(nr.name())
                 && dc.args().size() == 1
                 && dc.args().get(0).name() == null
-                && !(dc.args().get(0).value() instanceof HirExpr.SpreadAdapt)
+                && !HirMatchers.isSpreadAdapt(dc.args().get(0).value())
                 && HirRewriter.unwrapTransparent(dc.args().get(0).value())
                         instanceof HirExpr.Const c
                 && "std/func".equals(c.value())) {
@@ -254,10 +264,12 @@ final class HirStdFuncRewriter {
         HirExpr cur = expr;
         while (cur != null) {
             HirExpr next = HirRewriter.unwrapTransparent(cur);
-            if (next instanceof HirExpr.Narrow n) {
-                cur = n.operand();
-            } else if (next instanceof HirExpr.Convert cv
-                    && cv.targetKind() == PrimitiveKind.NONE) {
+            HirExpr.Annotation na = HirMatchers.asNarrow(next);
+            HirExpr.Coerce cv;
+            if (na != null) {
+                cur = na.operand();
+            } else if ((cv = HirMatchers.asConvert(next)) != null
+                    && HirMatchers.convert(cv).targetKind() == PrimitiveKind.NONE) {
                 cur = cv.operand();
             } else if (next != cur) {
                 cur = next;
@@ -271,8 +283,8 @@ final class HirStdFuncRewriter {
     private static HirExpr unwrapCallee(HirExpr expr) {
         HirExpr cur = unwrapChain(expr);
         while (true) {
-            if (cur instanceof HirExpr.TypeApply ta) {
-                cur = unwrapChain(ta.inner());
+            if (HirMatchers.isTypeApply(cur)) {
+                cur = unwrapChain(((HirExpr.Annotation) cur).operand());
             } else if (cur instanceof HirExpr.OverloadSelect os) {
                 cur = unwrapChain(os.set());
             } else {
@@ -283,28 +295,31 @@ final class HirStdFuncRewriter {
 
     private MethodCallView asMethodCall(HirExpr expr) {
         HirExpr u = unwrapChain(expr);
-        if (u instanceof HirExpr.DirectThisMethodCall dm) {
-            List<HirExpr> args = extractPositionalArgs(dm.args());
+        if (!(u instanceof HirExpr.Call call)) {
+            return null;
+        }
+        if (call.target() instanceof HirCallTarget.DirectThisMethod dt) {
+            List<HirExpr> args = extractPositionalArgs(call.args());
             if (args == null) {
                 return null;
             }
-            return new MethodCallView(dm.receiver(), dm.memberName(), args, expr.meta());
+            return new MethodCallView(call.receiver(), dt.memberName(), args, expr.meta());
         }
-        if (u instanceof HirExpr.DynamicCall dc) {
-            HirExpr callee = unwrapCallee(dc.callee());
-            if (callee instanceof HirExpr.DynamicSelect ds && !ds.safe()) {
-                List<HirExpr> args = extractPositionalArgs(dc.args());
-                if (args == null) {
-                    return null;
+        if (call.target() instanceof HirCallTarget.Dynamic) {
+            HirExpr callee = unwrapCallee(call.receiver());
+            if (callee instanceof HirExpr.FieldGet fg) {
+                String name =
+                        switch (fg.target()) {
+                            case HirFieldTarget.DynamicMember dm when !dm.safe() -> dm.memberName();
+                            case HirFieldTarget.ModuleExport me -> me.target().name();
+                            default -> null;
+                        };
+                if (name != null) {
+                    List<HirExpr> args = extractPositionalArgs(call.args());
+                    if (args != null) {
+                        return new MethodCallView(fg.receiver(), name, args, expr.meta());
+                    }
                 }
-                return new MethodCallView(ds.receiver(), ds.memberName(), args, expr.meta());
-            }
-            if (callee instanceof HirExpr.ModuleExportGet mg) {
-                List<HirExpr> args = extractPositionalArgs(dc.args());
-                if (args == null) {
-                    return null;
-                }
-                return new MethodCallView(mg.receiver(), mg.target().name(), args, expr.meta());
             }
         }
         return null;
@@ -313,7 +328,7 @@ final class HirStdFuncRewriter {
     private static List<HirExpr> extractPositionalArgs(List<HirCallArg> callArgs) {
         List<HirExpr> out = new ArrayList<>(callArgs.size());
         for (HirCallArg a : callArgs) {
-            if (a.name() != null || a.value() instanceof HirExpr.SpreadAdapt) {
+            if (a.name() != null || HirMatchers.isSpreadAdapt(a.value())) {
                 return null;
             }
             out.add(a.value());
@@ -323,19 +338,22 @@ final class HirStdFuncRewriter {
 
     private HirExpr extractSeqRootSource(HirExpr expr) {
         HirExpr u = unwrapChain(expr);
-        if (u instanceof HirExpr.DirectBabbleCall dbc
-                && dbc.externalTarget() != null
-                && dbc.externalTarget().moduleKey() != null
-                && dbc.externalTarget().moduleKey().startsWith("std:func@")
-                && "seq".equals(dbc.externalTarget().exportName())
-                && dbc.externalTarget().overloadAltIndex() <= 0
-                && dbc.args().size() == 1) {
-            return dbc.args().get(0);
+        if (!(u instanceof HirExpr.Call call)) {
+            return null;
         }
-        if (u instanceof HirExpr.DynamicCall dc) {
-            HirExpr rawCallee = unwrapChain(dc.callee());
-            while (rawCallee instanceof HirExpr.TypeApply ta) {
-                rawCallee = unwrapChain(ta.inner());
+        if (call.target() instanceof HirCallTarget.DirectBabble db
+                && db.externalTarget() != null
+                && db.externalTarget().moduleKey() != null
+                && db.externalTarget().moduleKey().startsWith("std:func@")
+                && "seq".equals(db.externalTarget().exportName())
+                && db.externalTarget().overloadAltIndex() <= 0
+                && call.args().size() == 1) {
+            return call.argExpr(0);
+        }
+        if (call.target() instanceof HirCallTarget.Dynamic) {
+            HirExpr rawCallee = unwrapChain(call.receiver());
+            while (HirMatchers.isTypeApply(rawCallee)) {
+                rawCallee = unwrapChain(((HirExpr.Annotation) rawCallee).operand());
             }
             // BIP083-D5: std/func.seq is overloaded (arm #0 = Iterable, arms #1..#8 = array of T).
             // Only fuse the Iterable arm (#0); array overloads cannot lower to JAVA_ITERABLE.
@@ -345,10 +363,10 @@ final class HirStdFuncRewriter {
             HirExpr callee = unwrapCallee(os.set());
             if (callee instanceof HirExpr.VarRead vr
                     && stdFuncSeqVarIds.contains(vr.var().id())
-                    && dc.args().size() == 1
-                    && dc.args().get(0).name() == null
-                    && !(dc.args().get(0).value() instanceof HirExpr.SpreadAdapt)) {
-                return dc.args().get(0).value();
+                    && call.args().size() == 1
+                    && call.args().get(0).name() == null
+                    && !HirMatchers.isSpreadAdapt(call.args().get(0).value())) {
+                return call.args().get(0).value();
             }
             MethodCallView mv = asMethodCall(u);
             if (mv != null && "seq".equals(mv.methodName()) && mv.args().size() == 1) {
@@ -552,13 +570,16 @@ final class HirStdFuncRewriter {
 
         // Determine source loop kind & element PrimitiveKind
         HirExpr unwrappedSrc = HirRewriter.unwrapTransparent(srcExpr);
-        HirExpr.Range srcRange =
-                unwrappedSrc instanceof HirExpr.Range r
-                                && (r.elemKind() == PrimitiveKind.INT
-                                        || r.elemKind() == PrimitiveKind.LONG
-                                        || r.elemKind() == PrimitiveKind.CHAR)
-                        ? r
+        HirExpr.Intrinsic candRange = HirMatchers.asRange(unwrappedSrc);
+        HirIntrinsic.Range candOp = candRange != null ? HirMatchers.range(candRange) : null;
+        HirExpr.Intrinsic srcRangeIn =
+                candOp != null
+                                && (candOp.elemKind() == PrimitiveKind.INT
+                                        || candOp.elemKind() == PrimitiveKind.LONG
+                                        || candOp.elemKind() == PrimitiveKind.CHAR)
+                        ? candRange
                         : null;
+        HirIntrinsic.Range srcRange = srcRangeIn != null ? candOp : null;
 
         PrimitiveKind firstConsumerKind = inferFirstConsumerKind(stages, termKind, termFn);
         PrimitiveKind srcElemKind;
@@ -606,6 +627,7 @@ final class HirStdFuncRewriter {
         return emitFusedLoop(
                 term.meta(),
                 srcExpr,
+                srcRangeIn,
                 srcRange,
                 srcElemKind,
                 stages,
@@ -636,7 +658,8 @@ final class HirStdFuncRewriter {
     private HirExpr emitFusedLoop(
             ExprMeta termMeta,
             HirExpr srcExpr,
-            HirExpr.Range srcRange,
+            HirExpr.Intrinsic srcRangeIn,
+            org.babblelang.ir.hir.HirIntrinsic.Range srcRange,
             PrimitiveKind srcElemKind,
             List<Stage> stages,
             TerminalKind termKind,
@@ -652,8 +675,12 @@ final class HirStdFuncRewriter {
         HirExpr.CountedRangeLoop countedRange = null;
         LoweringTargets.ForLoopTarget forTarget;
         if (srcRange != null) {
-            HirExpr startRef = hoistRangeBound(srcRange.start(), "$seqLo", outerStmts, outerVars);
-            HirExpr endRef = hoistRangeBound(srcRange.end(), "$seqHi", outerStmts, outerVars);
+            HirExpr startRef =
+                    hoistRangeBound(
+                            srcRange.start(srcRangeIn.args()), "$seqLo", outerStmts, outerVars);
+            HirExpr endRef =
+                    hoistRangeBound(
+                            srcRange.end(srcRangeIn.args()), "$seqHi", outerStmts, outerVars);
             countedRange =
                     new HirExpr.CountedRangeLoop(
                             startRef,
@@ -705,7 +732,7 @@ final class HirStdFuncRewriter {
                     outerStmts.add(
                             makeDef(
                                     seenVar,
-                                    new HirExpr.CoreCollectionCall(
+                                    HirExpr.Call.coreCollection(
                                             "set",
                                             List.of(),
                                             ExprMeta.of(st.line(), PrimitiveKind.NONE)),
@@ -753,7 +780,7 @@ final class HirStdFuncRewriter {
                 outerStmts.add(
                         makeDef(
                                 resultVar,
-                                new HirExpr.CoreCollectionCall(
+                                HirExpr.Call.coreCollection(
                                         "list", List.of(), ExprMeta.of(line, PrimitiveKind.NONE)),
                                 line));
             }
@@ -763,7 +790,7 @@ final class HirStdFuncRewriter {
                 outerStmts.add(
                         makeDef(
                                 resultVar,
-                                new HirExpr.CoreCollectionCall(
+                                HirExpr.Call.coreCollection(
                                         "set", List.of(), ExprMeta.of(line, PrimitiveKind.NONE)),
                                 line));
             }
@@ -933,7 +960,7 @@ final class HirStdFuncRewriter {
             case DISTINCT -> {
                 HirVar seenVar = stageStateVars.get(idx);
                 HirExpr addCall =
-                        new HirExpr.JavaMethodCall(
+                        HirExpr.Call.javaMethod(
                                 varRead(seenVar, line),
                                 seenVar.name(),
                                 line,
@@ -1157,7 +1184,7 @@ final class HirStdFuncRewriter {
                                     line));
             case TO_LIST ->
                     List.of(
-                            new HirExpr.JavaMethodCall(
+                            HirExpr.Call.javaMethod(
                                     varRead(resultVar, line),
                                     resultVar.name(),
                                     line,
@@ -1171,7 +1198,7 @@ final class HirStdFuncRewriter {
                                     ExprMeta.of(line, PrimitiveKind.BOOL)));
             case TO_SET ->
                     List.of(
-                            new HirExpr.JavaMethodCall(
+                            HirExpr.Call.javaMethod(
                                     varRead(resultVar, line),
                                     resultVar.name(),
                                     line,
@@ -1335,7 +1362,7 @@ final class HirStdFuncRewriter {
 
     private static HirExpr makeDirectCall(
             HirExpr.FunctionRef fnRef, HirFunction fn, List<HirExpr> args, int line) {
-        return new HirExpr.DirectBabbleCall(
+        return HirExpr.Call.directBabble(
                 fnRef, fnRef.functionId(), args, null, ExprMeta.of(line, fn.returnKind()));
     }
 
@@ -1343,7 +1370,7 @@ final class HirStdFuncRewriter {
         if (expr.meta().kind() == targetKind) {
             return expr;
         }
-        return new HirExpr.Convert(expr, targetKind, ExprMeta.of(line, targetKind));
+        return HirExpr.Coerce.convert(expr, targetKind, ExprMeta.of(line, targetKind));
     }
 
     private static HirExpr asBlockExpr(List<HirExpr> stmts, int line) {

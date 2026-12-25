@@ -6,11 +6,12 @@ import java.util.List;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.ir.hir.IrEffect;
-import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -203,8 +204,8 @@ final class AeGraphControlFlow {
 
     AeGraphBuilder.Res visitWhile(HirExpr.While w, AeGraphState state) {
         Set<Integer> loopMod = new HashSet<>();
-        HirPurity.collectModifiedVars(w.cond(), loopMod);
-        HirPurity.collectModifiedVars(w.body(), loopMod);
+        HirEffectAnalysis.collectModifiedVars(w.cond(), loopMod);
+        HirEffectAnalysis.collectModifiedVars(w.body(), loopMod);
         state.bumpVars(loopMod);
         AeGraphExtractor.applySubtreeWriteBarriers(w.cond(), b.fx, state);
         AeGraphExtractor.applySubtreeWriteBarriers(w.body(), b.fx, state);
@@ -238,7 +239,7 @@ final class AeGraphControlFlow {
         }
         Set<Integer> loopMod = new HashSet<>();
         if (f.loopVar() != null) loopMod.add(f.loopVar().id());
-        for (HirExpr s : f.body()) HirPurity.collectModifiedVars(s, loopMod);
+        for (HirExpr s : f.body()) HirEffectAnalysis.collectModifiedVars(s, loopMod);
         state.bumpVars(loopMod);
         if (f.countedRange() == null
                 && f.target() != null
@@ -279,7 +280,7 @@ final class AeGraphControlFlow {
         AeGraphState.ScopeFrame tryFrame = state.exitScope();
 
         Set<Integer> tryMod = new HashSet<>();
-        for (HirExpr s : t.tryBody()) HirPurity.collectModifiedVars(s, tryMod);
+        for (HirExpr s : t.tryBody()) HirEffectAnalysis.collectModifiedVars(s, tryMod);
 
         List<HirExpr.HirCatch> ncs = null;
         List<AeGraphState.ScopeFrame> catchFrames = new ArrayList<>();
@@ -358,7 +359,7 @@ final class AeGraphControlFlow {
         return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
-    AeGraphBuilder.Res visitSafeCall(HirExpr.SafeCall sc, AeGraphState state) {
+    AeGraphBuilder.Res visitSafeCall(HirExpr.Call sc, HirCallTarget.Safe tgt, AeGraphState state) {
         AeGraphBuilder.Res recv = b.visit(sc.receiver(), state);
         b.canHoistInCurrentStmt = false;
         state.enterScope();
@@ -374,26 +375,14 @@ final class AeGraphControlFlow {
         AeGraphState.ScopeFrame argFrame = state.exitScope();
         state.absorbBranchEffects(argFrame);
         b.noteEffect(IrEffect.IMPURE_THROW, state);
-        HirExpr.SafeCall rebuilt =
-                (recv.expr() == sc.receiver() && newArgs == null)
-                        ? sc
-                        : new HirExpr.SafeCall(
-                                recv.expr(),
-                                sc.receiverText(),
-                                sc.memberName(),
-                                sc.selectorLine(),
-                                sc.selectorCheckedType(),
-                                newArgs != null ? newArgs : sc.args(),
-                                sc.binding(),
-                                sc.babbleSig(),
-                                sc.callSite(),
-                                sc.meta());
+        HirExpr.Call rebuilt =
+                sc.withReceiverAndArgs(recv.expr(), newArgs != null ? newArgs : sc.args());
         return b.freshOpaqueRes(rebuilt, rebuilt.meta().kind(), false, state);
     }
 
     AeGraphBuilder.Res visitLiterally(HirExpr.Literally l, AeGraphState state) {
         Set<Integer> mod = new HashSet<>();
-        HirPurity.collectModifiedVars(l.body(), mod);
+        HirEffectAnalysis.collectModifiedVars(l.body(), mod);
         state.bumpVars(mod);
         AeGraphExtractor.applySubtreeWriteBarriers(l.body(), b.fx, state);
         b.noteEffect(IrEffect.IMPURE_THROW, state);

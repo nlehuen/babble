@@ -19,6 +19,7 @@ import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.DiagnosticCode;
 import org.babblelang.ir.hir.HirArrayElementType;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirEnumInfo;
@@ -528,9 +529,9 @@ public final class PortabilityChecker {
         }
     }
 
-    private static boolean isLiteralSplitCall(HirExpr.JavaMethodCall c) {
+    private static boolean isLiteralSplitCall(HirExpr.Call c) {
         if (c.args().isEmpty()
-                || !(c.args().get(0) instanceof HirExpr.Const cst)
+                || !(c.argExpr(0) instanceof HirExpr.Const cst)
                 || !(cst.value() instanceof String delim)) {
             return false;
         }
@@ -574,84 +575,135 @@ public final class PortabilityChecker {
                     ctx.add(line, nr.name() + " (disallowed on wasm-bare)");
                 }
             }
-            case HirExpr.JavaFieldGet g -> {
+            case HirExpr.FieldGet g
+                    when g.target()
+                            instanceof org.babblelang.ir.hir.HirFieldTarget.JavaField jf -> {
                 ctx.add(
                         line,
-                        g.target().field().getDeclaringClass().getName()
+                        jf.target().field().getDeclaringClass().getName()
                                 + "."
-                                + g.target().field().getName());
+                                + jf.target().field().getName());
                 checkExpr(g.receiver(), ctx);
             }
-            case HirExpr.JavaFieldAssign a -> {
+            case HirExpr.FieldSet s
+                    when s.target()
+                            instanceof org.babblelang.ir.hir.HirFieldTarget.JavaField jf -> {
                 ctx.add(
                         line,
-                        a.target().field().getDeclaringClass().getName()
+                        jf.target().field().getDeclaringClass().getName()
                                 + "."
-                                + a.target().field().getName());
-                checkExpr(a.receiver(), ctx);
-                checkExpr(a.value(), ctx);
+                                + jf.target().field().getName());
+                checkExpr(s.receiver(), ctx);
+                checkExpr(s.value(), ctx);
             }
-            case HirExpr.JavaConstructorCall c -> {
-                Class<?> decl = c.target().constructor().getDeclaringClass();
-                boolean synthArith =
-                        c.pureStaticCallee()
-                                && c.callee() == null
-                                && decl == ArithmeticException.class;
-                if (!CoreRuntimeTypes.isException(decl) && !synthArith) {
-                    ctx.add(line, decl.getName());
+            case HirExpr.Call c -> {
+                switch (c.target()) {
+                    case HirCallTarget.JavaConstructor jc -> {
+                        Class<?> decl = jc.target().constructor().getDeclaringClass();
+                        boolean synthArith =
+                                jc.pureStaticCallee()
+                                        && c.receiver() == null
+                                        && decl == ArithmeticException.class;
+                        if (!CoreRuntimeTypes.isException(decl) && !synthArith) {
+                            ctx.add(line, decl.getName());
+                        }
+                        if (!jc.pureStaticCallee()) {
+                            checkExpr(c.receiver(), ctx);
+                        }
+                        checkCallArgs(c.args(), ctx);
+                    }
+                    case HirCallTarget.JavaMethod jm -> {
+                        if (portableCoreKind(jm.target()) == null) {
+                            ctx.add(
+                                    line,
+                                    jm.target().method().getDeclaringClass().getName()
+                                            + "."
+                                            + jm.target().method().getName());
+                        } else if (jm.target().method().getDeclaringClass() == String.class
+                                && "split".equals(jm.target().method().getName())
+                                && !isLiteralSplitCall(c)) {
+                            ctx.add(line, "java.lang.String.split (regex)");
+                        }
+                        if (!jm.pureStaticReceiver()) {
+                            checkExpr(c.receiver(), ctx);
+                        }
+                        checkCallArgs(c.args(), ctx);
+                    }
+                    case HirCallTarget.Dynamic _ -> {
+                        if (c.receiver() instanceof HirExpr.NameRead nr
+                                && ("import".equals(nr.name()) || "importe".equals(nr.name()))) {
+                            if (c.args().size() != 1
+                                    || !(c.argExpr(0) instanceof HirExpr.Const cst
+                                            && cst.value() instanceof String path)) {
+                                ctx.add(line, "dynamic import");
+                            } else if (!LogicalPaths.isBabbleModulePath(path)) {
+                                ctx.add(line, "Java package import: " + path);
+                            } else if (ctx.staticImports != null
+                                    && !ctx.staticImports.contains(path)) {
+                                ctx.add(line, "dynamic import");
+                            }
+                        } else {
+                            checkExpr(c.receiver(), ctx);
+                        }
+                        checkCallArgs(c.args(), ctx);
+                    }
+                    case HirCallTarget.Super sc -> {
+                        if (sc.targetInfo() != null && sc.targetInfo().directJavaClass() != null) {
+                            ctx.add(
+                                    line,
+                                    sc.targetInfo().directJavaClass().getName()
+                                            + "."
+                                            + sc.memberName());
+                        } else if (sc.targetInfo() != null
+                                && sc.targetInfo().providerJavaClass() != null) {
+                            ctx.add(
+                                    line,
+                                    sc.targetInfo().providerJavaClass().getName()
+                                            + "."
+                                            + sc.memberName());
+                        }
+                        checkCallArgs(c.args(), ctx);
+                    }
+                    default -> c.forEachChild(ch -> checkExpr(ch, ctx));
                 }
-                if (!c.pureStaticCallee()) {
-                    checkExpr(c.callee(), ctx);
-                }
-                checkList(c.args(), ctx);
             }
-            case HirExpr.JavaMethodCall c -> {
-                if (portableCoreKind(c.target()) == null) {
-                    ctx.add(
-                            line,
-                            c.target().method().getDeclaringClass().getName()
-                                    + "."
-                                    + c.target().method().getName());
-                } else if (c.target().method().getDeclaringClass() == String.class
-                        && "split".equals(c.target().method().getName())
-                        && !isLiteralSplitCall(c)) {
-                    ctx.add(line, "java.lang.String.split (regex)");
+            case HirExpr.Coerce c -> {
+                if (c.op() instanceof org.babblelang.ir.hir.CoerceOp.JavaSamAdapt a) {
+                    ctx.add(line, a.target().samInterface().getName());
+                } else if (c.op() instanceof org.babblelang.ir.hir.CoerceOp.SpreadAdapt s
+                        && s.adapt() != null
+                        && s.adapt().elementSamTarget() != null) {
+                    ctx.add(line, s.adapt().elementSamTarget().samInterface().getName());
                 }
-                if (!c.pureStaticReceiver()) {
-                    checkExpr(c.receiver(), ctx);
-                }
-                checkList(c.args(), ctx);
+                checkExpr(c.operand(), ctx);
             }
-            case HirExpr.JavaSamAdapt a -> {
-                ctx.add(line, a.target().samInterface().getName());
-                checkExpr(a.value(), ctx);
-            }
-            case HirExpr.ArrayCreate c -> {
-                if (containsNonPortableJava(c.elementType())) {
-                    ctx.add(line, "array of " + c.componentClass().getName());
+            case HirExpr.Intrinsic in -> {
+                switch (in.op()) {
+                    case org.babblelang.ir.hir.HirIntrinsic.ArrayCreate c -> {
+                        if (containsNonPortableJava(c.elementType())) {
+                            ctx.add(line, "array of " + c.componentClass().getName());
+                        }
+                    }
+                    case org.babblelang.ir.hir.HirIntrinsic.ArrayOp op -> {
+                        if (containsNonPortableJava(op.elementType())) {
+                            ctx.add(line, "array of " + op.componentClass().getName());
+                        }
+                    }
+                    case org.babblelang.ir.hir.HirIntrinsic.SliceOp op -> {
+                        if (containsNonPortableJava(op.elementType())) {
+                            ctx.add(line, "slice of " + op.componentClass().getName());
+                        }
+                    }
+                    case org.babblelang.ir.hir.HirIntrinsic.Range r -> {
+                        if (!r.elemKind().isPrimitive() && !r.stringElement() && !r.isEnum()) {
+                            ctx.add(line, "range of Comparable");
+                        }
+                    }
+                    case org.babblelang.ir.hir.HirIntrinsic.TensorOp ignored -> {}
+                    case org.babblelang.ir.hir.HirIntrinsic.EnumOp ignored -> {}
+                    case org.babblelang.ir.hir.HirIntrinsic.IntParseFallback ignored -> {}
                 }
-                checkList(c.args(), ctx);
-            }
-            case HirExpr.ArrayOp op -> {
-                if (containsNonPortableJava(op.elementType())) {
-                    ctx.add(line, "array of " + op.componentClass().getName());
-                }
-                checkExpr(op.receiver(), ctx);
-                checkList(op.args(), ctx);
-            }
-            case HirExpr.SliceOp op -> {
-                if (containsNonPortableJava(op.elementType())) {
-                    ctx.add(line, "slice of " + op.componentClass().getName());
-                }
-                checkExpr(op.receiver(), ctx);
-                checkList(op.args(), ctx);
-            }
-            case HirExpr.TensorOp to -> {
-                if (to.target() != null) {
-                    checkExpr(to.target(), ctx);
-                }
-                checkList(to.dims(), ctx);
-                checkList(to.args(), ctx);
+                in.forEachChild(c -> checkExpr(c, ctx));
             }
             case HirExpr.TensorFusedKernel fk -> checkList(fk.inputs(), ctx);
             case HirExpr.Is is -> {
@@ -664,23 +716,6 @@ public final class PortabilityChecker {
                 }
                 checkDescriptorPortable(as.targetDescriptor(), line, ctx);
                 checkExpr(as.left(), ctx);
-            }
-            case HirExpr.DynamicCall c -> {
-                if (c.callee() instanceof HirExpr.NameRead nr
-                        && ("import".equals(nr.name()) || "importe".equals(nr.name()))) {
-                    if (c.args().size() != 1
-                            || !(c.args().get(0).value() instanceof HirExpr.Const cst
-                                    && cst.value() instanceof String path)) {
-                        ctx.add(line, "dynamic import");
-                    } else if (!LogicalPaths.isBabbleModulePath(path)) {
-                        ctx.add(line, "Java package import: " + path);
-                    } else if (ctx.staticImports != null && !ctx.staticImports.contains(path)) {
-                        ctx.add(line, "dynamic import");
-                    }
-                } else {
-                    checkExpr(c.callee(), ctx);
-                }
-                checkCallArgs(c.args(), ctx);
             }
             case HirExpr.Try t -> {
                 checkList(t.tryBody(), ctx);
@@ -706,71 +741,6 @@ public final class PortabilityChecker {
                 }
                 checkList(t.finallyBody(), ctx);
             }
-            case HirExpr.Parallel p -> {
-                for (HirExpr.ParallelBranch br : p.branches()) {
-                    checkExpr(br.value(), ctx);
-                }
-                checkList(p.joinBody(), ctx);
-            }
-            case HirExpr.Const c -> {}
-            case HirExpr.IntParseFallback f -> {}
-            case HirExpr.CoreCollectionRef r -> {}
-            case HirExpr.CoreExceptionRef r -> {}
-            case HirExpr.VarRead v -> {}
-            case HirExpr.ThisRef t -> {}
-            case HirExpr.RecurseRef r -> {}
-            case HirExpr.FunctionRef f -> {}
-            case HirExpr.ClassExpr c -> {}
-            case HirExpr.InterfaceExpr i -> {}
-            case HirExpr.Continue c -> {}
-            case HirExpr.Def d -> checkExpr(d.value(), ctx);
-            case HirExpr.VarAssign a -> checkExpr(a.value(), ctx);
-            case HirExpr.NameAssign a -> checkExpr(a.value(), ctx);
-            case HirExpr.ThisFieldInit a -> checkExpr(a.value(), ctx);
-            case HirExpr.ThisFieldAssign a -> {
-                checkExpr(a.receiver(), ctx);
-                checkExpr(a.value(), ctx);
-            }
-            case HirExpr.DynamicFieldAssign a -> {
-                checkExpr(a.receiver(), ctx);
-                checkExpr(a.value(), ctx);
-            }
-            case HirExpr.ThisFieldGet g -> checkExpr(g.receiver(), ctx);
-            case HirExpr.ModuleExportGet g -> checkExpr(g.receiver(), ctx);
-            case HirExpr.DynamicSelect s -> checkExpr(s.receiver(), ctx);
-            case HirExpr.Unary u -> checkExpr(u.operand(), ctx);
-            case HirExpr.Binary b -> {
-                checkExpr(b.left(), ctx);
-                checkExpr(b.right(), ctx);
-            }
-            case HirExpr.Range r -> {
-                if (!r.elemKind().isPrimitive() && !r.stringElement() && !r.isEnum()) {
-                    ctx.add(line, "range of Comparable");
-                }
-                checkExpr(r.start(), ctx);
-                checkExpr(r.end(), ctx);
-            }
-            case HirExpr.Logic l -> {
-                checkExpr(l.left(), ctx);
-                checkExpr(l.right(), ctx);
-            }
-            case HirExpr.NonNull n -> checkExpr(n.operand(), ctx);
-            case HirExpr.SpreadAdapt s -> {
-                if (s.adapt() != null && s.adapt().elementSamTarget() != null) {
-                    ctx.add(line, s.adapt().elementSamTarget().samInterface().getName());
-                }
-                checkExpr(s.value(), ctx);
-            }
-            case HirExpr.Block b -> checkList(b.statements(), ctx);
-            case HirExpr.If i -> {
-                checkExpr(i.cond(), ctx);
-                checkExpr(i.thenBranch(), ctx);
-                checkExpr(i.elseBranch(), ctx);
-            }
-            case HirExpr.While w -> {
-                checkExpr(w.cond(), ctx);
-                checkExpr(w.body(), ctx);
-            }
             case HirExpr.For f -> {
                 if (f.countedRange() != null) {
                     checkExpr(f.countedRange().start(), ctx);
@@ -780,75 +750,6 @@ public final class PortabilityChecker {
                     checkExpr(f.iterable(), ctx);
                 }
                 checkList(f.body(), ctx);
-            }
-            case HirExpr.Break b -> checkExpr(b.value(), ctx);
-            case HirExpr.Return r -> checkExpr(r.value(), ctx);
-            case HirExpr.Throw t -> checkExpr(t.value(), ctx);
-            case HirExpr.CoreCollectionCall c -> checkCallArgs(c.args(), ctx);
-            case HirExpr.CoreMethodCall c -> {
-                checkExpr(c.receiver(), ctx);
-                checkList(c.args(), ctx);
-            }
-            case HirExpr.SuperCall c -> {
-                if (c.targetInfo() != null && c.targetInfo().directJavaClass() != null) {
-                    ctx.add(
-                            line,
-                            c.targetInfo().directJavaClass().getName() + "." + c.memberName());
-                } else if (c.targetInfo() != null && c.targetInfo().providerJavaClass() != null) {
-                    ctx.add(
-                            line,
-                            c.targetInfo().providerJavaClass().getName() + "." + c.memberName());
-                }
-                checkCallArgs(c.args(), ctx);
-            }
-            case HirExpr.SelfRecurseCall c -> checkList(c.args(), ctx);
-            case HirExpr.SelfTailCall c -> checkCallArgs(c.args(), ctx);
-            case HirExpr.DirectBabbleCall c -> {
-                checkExpr(c.callee(), ctx);
-                checkList(c.args(), ctx);
-            }
-            case HirExpr.DirectStaticMethodCall c -> {
-                checkExpr(c.receiver(), ctx);
-                checkList(c.args(), ctx);
-            }
-            case HirExpr.DirectThisMethodCall c -> {
-                checkExpr(c.receiver(), ctx);
-                checkCallArgs(c.args(), ctx);
-            }
-            case HirExpr.InterfaceCall c -> {
-                checkExpr(c.receiver(), ctx);
-                checkList(c.args(), ctx);
-            }
-            case HirExpr.SafeCall c -> {
-                checkExpr(c.receiver(), ctx);
-                checkCallArgs(c.args(), ctx);
-            }
-            case HirExpr.MakeOverloadSet m -> checkList(m.operands(), ctx);
-            case HirExpr.OverloadSelect s -> checkExpr(s.set(), ctx);
-            case HirExpr.OverloadDispatch d -> {
-                checkExpr(d.callee(), ctx);
-                checkList(d.args(), ctx);
-            }
-            case HirExpr.TypeApply t -> checkExpr(t.inner(), ctx);
-            case HirExpr.DirectNew r -> {
-                checkExpr(r.classRef(), ctx);
-                checkList(r.args(), ctx);
-            }
-            case HirExpr.RecordReuse r -> {
-                checkExpr(r.target(), ctx);
-                checkList(r.args(), ctx);
-            }
-            case HirExpr.Move m -> checkExpr(m.operand(), ctx);
-            case HirExpr.Freeze f -> checkExpr(f.operand(), ctx);
-            case HirExpr.Literally l -> checkExpr(l.body(), ctx);
-            case HirExpr.Narrow n -> checkExpr(n.operand(), ctx);
-            case HirExpr.Convert cv -> checkExpr(cv.operand(), ctx);
-            case HirExpr.ProvenConvert pv -> checkExpr(pv.operand(), ctx);
-            case HirExpr.Widen w -> checkExpr(w.operand(), ctx);
-            case HirExpr.EnumConstRef e -> checkExpr(e.receiver(), ctx);
-            case HirExpr.EnumOp e -> {
-                checkExpr(e.receiver(), ctx);
-                checkExpr(e.arg(), ctx);
             }
             case HirExpr.Match m -> {
                 checkExpr(m.scrutinee(), ctx);
@@ -861,6 +762,7 @@ public final class PortabilityChecker {
                     checkExpr(m.elseArm().body(), ctx);
                 }
             }
+            default -> expr.forEachChild(c -> checkExpr(c, ctx));
         }
     }
 

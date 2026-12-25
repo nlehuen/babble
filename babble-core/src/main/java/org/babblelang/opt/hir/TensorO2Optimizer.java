@@ -15,11 +15,14 @@ import org.babblelang.ir.egraph.EGraphDagExtractor;
 import org.babblelang.ir.egraph.TensorCostModel;
 import org.babblelang.ir.egraph.TensorRules;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirIntrinsic;
+import org.babblelang.ir.hir.HirMatchers;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -151,7 +154,7 @@ final class TensorO2Optimizer {
             boolean isDef,
             HirExpr.Def defNode,
             HirExpr.VarAssign assignNode,
-            HirExpr.TensorOp addOp) {}
+            HirExpr.Intrinsic addOp) {}
 
     private record NormMatch(
             int idx,
@@ -162,7 +165,7 @@ final class TensorO2Optimizer {
             HirExpr.VarAssign assignNode,
             List<HirExpr> prefixStmts,
             List<HirVar> prefixDeclaredVars,
-            HirExpr.TensorOp normOp) {}
+            HirExpr.Intrinsic normOp) {}
 
     /**
      * Coalesces straight-line dual-output residual add + norm sequences (both {@code def h = x + r}
@@ -194,7 +197,7 @@ final class TensorO2Optimizer {
                     NormMatch cand = matchNormConsumer(sj, j, hVarId, module, ownerId, nextVarId);
                     if (cand != null) {
                         boolean conflict = false;
-                        for (HirExpr a : cand.normOp.args()) {
+                        for (HirExpr a : tensorArgs(cand.normOp)) {
                             if (readsVarOrAny(a, hVarId, interveningVars)) {
                                 conflict = true;
                                 break;
@@ -271,8 +274,10 @@ final class TensorO2Optimizer {
         } else {
             return null;
         }
-        if (!(rhs instanceof HirExpr.TensorOp to)
-                || to.meta().checkedType() != null
+        HirExpr.Intrinsic toIn = HirMatchers.asTensorOp(rhs);
+        HirIntrinsic.TensorOp to = toIn != null ? HirMatchers.tensorOp(toIn) : null;
+        if (to == null
+                || toIn.meta().checkedType() != null
                 || to.plan() == null
                 || to.plan().kind() != OpKind.OP_BINARY
                 || !"ADD".equals(to.plan().opDetail())
@@ -280,11 +285,11 @@ final class TensorO2Optimizer {
                 || to.plan().scalarOnRight()
                 || to.plan().leftBroadcastMap() != null
                 || to.plan().rightBroadcastMap() != null
-                || to.target() == null
-                || to.args().size() != 1) {
+                || toIn.receiver() == null
+                || to.callArgs(toIn.args()).size() != 1) {
             return null;
         }
-        return new AddStmt(idx, stmt, targetVar, isDef, defNode, assignNode, to);
+        return new AddStmt(idx, stmt, targetVar, isDef, defNode, assignNode, toIn);
     }
 
     private static NormMatch matchNormConsumer(
@@ -344,39 +349,44 @@ final class TensorO2Optimizer {
             }
             tail = bs.get(bs.size() - 1);
         }
-        if (tail instanceof HirExpr.DirectBabbleCall dbc
-                && dbc.targetFunctionId() >= 0
-                && dbc.externalTarget() == null
-                && dbc.meta().checkedType() == null) {
-            return matchDirectCallNorm(
-                    idx,
-                    stmt,
-                    targetVar,
-                    isDef,
-                    defNode,
-                    assignNode,
-                    dbc,
-                    hAliases,
-                    prefixStmts,
-                    prefixVars,
-                    module,
-                    ownerId,
-                    nextVarId);
+        HirExpr.Call dbc = HirMatchers.asDirectBabble(tail);
+        if (dbc != null) {
+            HirCallTarget.DirectBabble db = HirMatchers.directBabble(dbc);
+            if (db.targetFunctionId() >= 0
+                    && db.externalTarget() == null
+                    && dbc.meta().checkedType() == null) {
+                return matchDirectCallNorm(
+                        idx,
+                        stmt,
+                        targetVar,
+                        isDef,
+                        defNode,
+                        assignNode,
+                        dbc,
+                        db,
+                        hAliases,
+                        prefixStmts,
+                        prefixVars,
+                        module,
+                        ownerId,
+                        nextVarId);
+            }
         }
-        if (!(tail instanceof HirExpr.TensorOp normOp)
-                || normOp.meta().checkedType() != null
-                || normOp.plan() == null) {
+        HirExpr.Intrinsic normIn = HirMatchers.asTensorOp(tail);
+        HirIntrinsic.TensorOp normOp = normIn != null ? HirMatchers.tensorOp(normIn) : null;
+        if (normOp == null || normIn.meta().checkedType() != null || normOp.plan() == null) {
             return null;
         }
         OpKind k = normOp.plan().kind();
         if (k != OpKind.OP_RMS_NORM && k != OpKind.OP_RMS_NORM_DIV && k != OpKind.OP_LAYER_NORM) {
             return null;
         }
-        if (!(normOp.target() instanceof HirExpr.VarRead vr) || !hAliases.contains(vr.var().id())) {
+        if (!(normIn.receiver() instanceof HirExpr.VarRead vr)
+                || !hAliases.contains(vr.var().id())) {
             return null;
         }
         // Ensure no other norm arg or prefix stmt reads any hAlias (which would be dropped)
-        for (HirExpr a : normOp.args()) {
+        for (HirExpr a : normOp.callArgs(normIn.args())) {
             if (readsAnyVar(a, hAliases)) {
                 return null;
             }
@@ -387,7 +397,7 @@ final class TensorO2Optimizer {
             }
         }
         return new NormMatch(
-                idx, stmt, targetVar, isDef, defNode, assignNode, prefixStmts, prefixVars, normOp);
+                idx, stmt, targetVar, isDef, defNode, assignNode, prefixStmts, prefixVars, normIn);
     }
 
     private static NormMatch matchDirectCallNorm(
@@ -397,14 +407,15 @@ final class TensorO2Optimizer {
             boolean isDef,
             HirExpr.Def defNode,
             HirExpr.VarAssign assignNode,
-            HirExpr.DirectBabbleCall dbc,
+            HirExpr.Call dbc,
+            HirCallTarget.DirectBabble db,
             Set<Integer> hAliases,
             List<HirExpr> outerPrefixStmts,
             List<HirVar> outerPrefixVars,
             HirModule module,
             int ownerId,
             int[] nextVarId) {
-        HirFunction fn = module.function(dbc.targetFunctionId());
+        HirFunction fn = module.function(db.targetFunctionId());
         if (fn == null
                 || fn.namespaceScope()
                 || fn.params().isEmpty()
@@ -413,12 +424,12 @@ final class TensorO2Optimizer {
                 || fn.body().size() > 6) {
             return null;
         }
-        if (!(dbc.args().get(0) instanceof HirExpr.VarRead arg0)
+        if (!(dbc.argExpr(0) instanceof HirExpr.VarRead arg0)
                 || !hAliases.contains(arg0.var().id())) {
             return null;
         }
         for (int p = 1; p < dbc.args().size(); p++) {
-            HirExpr arg = dbc.args().get(p);
+            HirExpr arg = dbc.argExpr(p);
             if (arg == null || readsAnyVar(arg, hAliases) || !isPureNothrowForHoist(arg, module)) {
                 return null;
             }
@@ -428,8 +439,11 @@ final class TensorO2Optimizer {
         if (last instanceof HirExpr.Return ret) {
             last = ret.value();
         }
-        if (!(last instanceof HirExpr.TensorOp bodyNorm)
-                || bodyNorm.meta().checkedType() != null
+        HirExpr.Intrinsic bodyNormIn = HirMatchers.asTensorOp(last);
+        HirIntrinsic.TensorOp bodyNorm =
+                bodyNormIn != null ? HirMatchers.tensorOp(bodyNormIn) : null;
+        if (bodyNorm == null
+                || bodyNormIn.meta().checkedType() != null
                 || bodyNorm.plan() == null) {
             return null;
         }
@@ -438,10 +452,10 @@ final class TensorO2Optimizer {
             return null;
         }
         int p0Id = fn.params().get(0).var().id();
-        if (!(bodyNorm.target() instanceof HirExpr.VarRead tvr) || tvr.var().id() != p0Id) {
+        if (!(bodyNormIn.receiver() instanceof HirExpr.VarRead tvr) || tvr.var().id() != p0Id) {
             return null;
         }
-        for (HirExpr na : bodyNorm.args()) {
+        for (HirExpr na : bodyNorm.callArgs(bodyNormIn.args())) {
             if (readsVar(na, p0Id)) {
                 return null;
             }
@@ -462,10 +476,10 @@ final class TensorO2Optimizer {
         List<HirExpr> prefixStmts = new ArrayList<>(outerPrefixStmts);
         List<HirVar> prefixVars = new ArrayList<>(outerPrefixVars);
         java.util.Map<Integer, HirExpr> subst = new java.util.HashMap<>();
-        subst.put(p0Id, dbc.args().get(0));
+        subst.put(p0Id, dbc.argExpr(0));
         for (int p = 1; p < fn.params().size(); p++) {
             HirVar pv = fn.params().get(p).var();
-            HirExpr arg = dbc.args().get(p);
+            HirExpr arg = dbc.argExpr(p);
             if (arg instanceof HirExpr.VarRead || arg instanceof HirExpr.Const) {
                 subst.put(pv.id(), arg);
             } else {
@@ -525,7 +539,7 @@ final class TensorO2Optimizer {
                     new HirExpr.VarRead(
                             fresh, ExprMeta.of(line, fresh.primitiveKind(), false, false)));
         }
-        HirExpr.TensorOp substNorm = (HirExpr.TensorOp) substituteVars(bodyNorm, subst);
+        HirExpr.Intrinsic substNorm = (HirExpr.Intrinsic) substituteVars(bodyNormIn, subst);
         return new NormMatch(
                 idx,
                 stmt,
@@ -550,8 +564,8 @@ final class TensorO2Optimizer {
     }
 
     private static boolean sameVarOperand(HirExpr a, HirExpr b) {
-        HirExpr ua = a instanceof HirExpr.Move m ? m.operand() : a;
-        HirExpr ub = b instanceof HirExpr.Move m ? m.operand() : b;
+        HirExpr ua = HirMatchers.isMove(a) ? ((HirExpr.Annotation) a).operand() : a;
+        HirExpr ub = HirMatchers.isMove(b) ? ((HirExpr.Annotation) b).operand() : b;
         return ua instanceof HirExpr.VarRead va
                 && ub instanceof HirExpr.VarRead vb
                 && va.var().id() == vb.var().id();
@@ -579,17 +593,17 @@ final class TensorO2Optimizer {
                         false,
                         false);
 
-        TensorCallPlan nPlan = norm.normOp.plan();
+        TensorCallPlan nPlan = tensorPlan(norm.normOp);
         OpKind pairKind =
                 switch (nPlan.kind()) {
                     case OP_RMS_NORM_DIV -> OpKind.OP_ADD_RMS_NORM_DIV_PAIR;
                     case OP_LAYER_NORM -> OpKind.OP_ADD_LAYER_NORM_PAIR;
                     default -> OpKind.OP_ADD_RMS_NORM_PAIR;
                 };
-        HirExpr xExpr = add.addOp.target();
-        HirExpr rExpr = add.addOp.args().get(0);
+        HirExpr xExpr = add.addOp.receiver();
+        HirExpr rExpr = tensorArgs(add.addOp).get(0);
         boolean reuseX =
-                add.addOp.reuseFirstUnique()
+                ((HirIntrinsic.TensorOp) add.addOp.op()).reuseFirstUnique()
                         || FbipReusePass.isReusableUniqueTensor(xExpr, reusableVars);
         boolean reuseR =
                 pairKind != OpKind.OP_ADD_LAYER_NORM_PAIR
@@ -615,11 +629,11 @@ final class TensorO2Optimizer {
                         false,
                         false,
                         false);
-        List<HirExpr> pairArgs = new ArrayList<>(1 + norm.normOp.args().size());
+        List<HirExpr> pairArgs = new ArrayList<>(1 + tensorArgs(norm.normOp).size());
         pairArgs.add(rExpr);
-        pairArgs.addAll(norm.normOp.args());
+        pairArgs.addAll(tensorArgs(norm.normOp));
         HirExpr pairOp =
-                new HirExpr.TensorOp(
+                HirExpr.Intrinsic.tensorOp(
                         pairPlan,
                         xExpr,
                         List.of(),
@@ -635,13 +649,13 @@ final class TensorO2Optimizer {
                         ExprMeta.of(line, PrimitiveKind.NONE));
 
         HirExpr get0 =
-                new HirExpr.TensorOp(
+                HirExpr.Intrinsic.tensorOp(
                         new TensorCallPlan(
                                 OpKind.OP_TENSOR_PAIR_GET,
                                 null,
-                                add.addOp.plan().dtypeName(),
+                                tensorPlan(add.addOp).dtypeName(),
                                 null,
-                                add.addOp.plan().targetShape(),
+                                tensorPlan(add.addOp).targetShape(),
                                 null,
                                 null,
                                 null,
@@ -660,7 +674,7 @@ final class TensorO2Optimizer {
                         add.addOp.meta());
         int nLine = norm.normOp.meta().line();
         HirExpr get1 =
-                new HirExpr.TensorOp(
+                HirExpr.Intrinsic.tensorOp(
                         new TensorCallPlan(
                                 OpKind.OP_TENSOR_PAIR_GET,
                                 null,
@@ -742,7 +756,7 @@ final class TensorO2Optimizer {
 
     // ---------------------------------------------------------------- -O2 Sibling MATMUL_MULTI
 
-    private record MatmulCandidate(int idx, HirExpr.Def def, HirExpr.TensorOp op) {}
+    private record MatmulCandidate(int idx, HirExpr.Def def, HirExpr.Intrinsic op) {}
 
     static List<HirExpr> fuseSiblingMatmuls(
             List<HirExpr> stmts, HirModule module, int ownerId, int[] nextVarId, int[] rewrites) {
@@ -754,10 +768,10 @@ final class TensorO2Optimizer {
         while (i < stmts.size()) {
             MatmulCandidate first = matchMatmulDef(stmts.get(i), i, module);
             if (first != null) {
-                int xVarId = ((HirExpr.VarRead) first.op.args().get(0)).var().id();
-                String accumDtype = first.op.plan().accumDtypeName();
+                int xVarId = ((HirExpr.VarRead) tensorArgs(first.op).get(0)).var().id();
+                String accumDtype = tensorPlan(first.op).accumDtypeName();
                 if (first.def.var().id() != xVarId
-                        && !readsVar(first.op.target(), first.def.var().id())) {
+                        && !readsVar(first.op.receiver(), first.def.var().id())) {
                     List<MatmulCandidate> group = new ArrayList<>();
                     group.add(first);
                     Set<Integer> groupVarIds = new HashSet<>();
@@ -768,11 +782,12 @@ final class TensorO2Optimizer {
                         HirExpr sj = stmts.get(j);
                         MatmulCandidate cand = matchMatmulDef(sj, j, module);
                         if (cand != null
-                                && ((HirExpr.VarRead) cand.op.args().get(0)).var().id() == xVarId
-                                && Objects.equals(cand.op.plan().accumDtypeName(), accumDtype)
+                                && ((HirExpr.VarRead) tensorArgs(cand.op).get(0)).var().id()
+                                        == xVarId
+                                && Objects.equals(tensorPlan(cand.op).accumDtypeName(), accumDtype)
                                 && cand.def.var().id() != xVarId
-                                && !readsAnyVar(cand.op.target(), groupVarIds)
-                                && !readsAnyVar(cand.op.target(), interveningVarIds)) {
+                                && !readsAnyVar(cand.op.receiver(), groupVarIds)
+                                && !readsAnyVar(cand.op.receiver(), interveningVarIds)) {
                             group.add(cand);
                             groupVarIds.add(cand.def.var().id());
                             continue;
@@ -782,7 +797,7 @@ final class TensorO2Optimizer {
                                 && !idDef.var().cell()
                                 && idDef.var().id() != xVarId
                                 && idDef.value() != null
-                                && HirPurity.isPureNothrowTerminating(idDef.value(), module)
+                                && HirEffectAnalysis.isPureNothrowTerminating(idDef.value(), module)
                                 && !readsAnyVar(idDef.value(), groupVarIds)) {
                             interveningVarIds.add(idDef.var().id());
                             continue;
@@ -816,25 +831,27 @@ final class TensorO2Optimizer {
     }
 
     private static MatmulCandidate matchMatmulDef(HirExpr stmt, int idx, HirModule module) {
-        if (!(stmt instanceof HirExpr.Def d)
-                || d.var() == null
-                || d.var().cell()
-                || !(d.value() instanceof HirExpr.TensorOp to)
-                || to.meta().checkedType() != null) {
+        if (!(stmt instanceof HirExpr.Def d) || d.var() == null || d.var().cell()) {
             return null;
         }
+        HirExpr.Intrinsic toIn = HirMatchers.asTensorOp(d.value());
+        if (toIn == null || toIn.meta().checkedType() != null) {
+            return null;
+        }
+        HirIntrinsic.TensorOp to = HirMatchers.tensorOp(toIn);
         OpKind k = to.plan().kind();
         if (k != OpKind.OP_MATMUL && k != OpKind.OP_MATMUL_ACCUM) {
             return null;
         }
-        if (to.target() == null
-                || to.args().size() != 1
-                || !(to.args().get(0) instanceof HirExpr.VarRead xr)
+        List<HirExpr> toArgs = to.callArgs(toIn.args());
+        if (toIn.receiver() == null
+                || toArgs.size() != 1
+                || !(toArgs.get(0) instanceof HirExpr.VarRead xr)
                 || xr.var().cell()
-                || !HirPurity.isPureNothrowTerminating(to.target(), module)) {
+                || !HirEffectAnalysis.isPureNothrowTerminating(toIn.receiver(), module)) {
             return null;
         }
-        return new MatmulCandidate(idx, d, to);
+        return new MatmulCandidate(idx, d, toIn);
     }
 
     private static HirExpr buildMatmulMultiBlock(
@@ -861,14 +878,14 @@ final class TensorO2Optimizer {
                         false);
         List<HirExpr> weights = new ArrayList<>(group.size());
         for (MatmulCandidate mc : group) {
-            weights.add(mc.op.target());
+            weights.add(mc.op.receiver());
         }
-        HirExpr.VarRead xRead = (HirExpr.VarRead) group.get(0).op.args().get(0);
+        HirExpr.VarRead xRead = (HirExpr.VarRead) tensorArgs(group.get(0).op).get(0);
         TensorCallPlan mmPlan =
                 new TensorCallPlan(
                         OpKind.OP_MATMUL_MULTI,
                         null,
-                        group.get(0).op.plan().dtypeName(),
+                        tensorPlan(group.get(0).op).dtypeName(),
                         accumDtype,
                         null,
                         null,
@@ -881,7 +898,7 @@ final class TensorO2Optimizer {
                         false,
                         false);
         HirExpr mmOp =
-                new HirExpr.TensorOp(
+                HirExpr.Intrinsic.tensorOp(
                         mmPlan,
                         xRead,
                         List.of(),
@@ -907,9 +924,9 @@ final class TensorO2Optimizer {
                         new TensorCallPlan(
                                 OpKind.OP_MATMUL_MULTI_GET,
                                 null,
-                                mc.op.plan().dtypeName(),
+                                tensorPlan(mc.op).dtypeName(),
                                 null,
-                                mc.op.plan().targetShape(),
+                                tensorPlan(mc.op).targetShape(),
                                 null,
                                 null,
                                 null,
@@ -923,7 +940,7 @@ final class TensorO2Optimizer {
                 HirExpr idxConst =
                         new HirExpr.Const(gIdx, ExprMeta.of(cLine, PrimitiveKind.INT, true, false));
                 HirExpr getOp =
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 getPlan, mmRead, List.of(), List.of(idxConst), false, mc.op.meta());
                 blockStmts.add(
                         new HirExpr.Def(
@@ -961,14 +978,19 @@ final class TensorO2Optimizer {
             return vid == singleId || varIds.contains(vid);
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    if (!found[0] && readsVarOrAny(c, singleId, varIds)) {
-                        found[0] = true;
-                    }
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            if (!found[0] && readsVarOrAny(c, singleId, varIds)) {
+                found[0] = true;
+            }
+        });
         return found[0];
+    }
+
+    private static TensorCallPlan tensorPlan(HirExpr.Intrinsic in) {
+        return ((HirIntrinsic.TensorOp) in.op()).plan();
+    }
+
+    private static List<HirExpr> tensorArgs(HirExpr.Intrinsic in) {
+        return ((HirIntrinsic.TensorOp) in.op()).callArgs(in.args());
     }
 }

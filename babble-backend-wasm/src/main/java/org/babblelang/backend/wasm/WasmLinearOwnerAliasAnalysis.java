@@ -10,8 +10,9 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.backend.wasm.WasmLinearOwnerSpecializer.OwnedSubSpec;
 import org.babblelang.backend.wasm.WasmLinearOwnerSpecializer.OwnerClassSpec;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
-import org.babblelang.opt.HirRewriter;
+import org.babblelang.ir.hir.HirFieldTarget;
 
 /**
  * {@code BIP089-D12} / {@code BIP089-I8}: Owner-chain resolution, CSE linear-field & sub-object
@@ -40,15 +41,16 @@ final class WasmLinearOwnerAliasAnalysis {
             ChainMatch sm = subAliases.get(vr.var().id());
             if (sm != null) return sm;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf) {
             ChainMatch parent = resolveThisChain(g.receiver(), rootSpec, subAliases);
             if (parent != null
                     && WasmLinearOwnerSpecializer.matchesClassField(
-                            g.classId(), g.memberIndex(), g.memberName(), parent.spec().ci())) {
-                OwnedSubSpec sub = parent.spec().ownedSubs().get(g.memberIndex());
+                            tf.classId(), tf.memberIndex(), tf.memberName(), parent.spec().ci())) {
+                OwnedSubSpec sub = parent.spec().ownedSubs().get(tf.memberIndex());
                 if (sub != null) {
                     int rootM =
-                            parent.rootSubMember() >= 0 ? parent.rootSubMember() : g.memberIndex();
+                            parent.rootSubMember() >= 0 ? parent.rootSubMember() : tf.memberIndex();
                     return new ChainMatch(sub.subSpec(), rootM);
                 }
             }
@@ -63,15 +65,16 @@ final class WasmLinearOwnerAliasAnalysis {
             ChainMatch sm = subAliases.get(vr.var().id());
             if (sm != null) return sm;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf) {
             ChainMatch parent = resolveVarChain(g.receiver(), varId, rootSpec, subAliases);
             if (parent != null
                     && WasmLinearOwnerSpecializer.matchesClassField(
-                            g.classId(), g.memberIndex(), g.memberName(), parent.spec().ci())) {
-                OwnedSubSpec sub = parent.spec().ownedSubs().get(g.memberIndex());
+                            tf.classId(), tf.memberIndex(), tf.memberName(), parent.spec().ci())) {
+                OwnedSubSpec sub = parent.spec().ownedSubs().get(tf.memberIndex());
                 if (sub != null) {
                     int rootM =
-                            parent.rootSubMember() >= 0 ? parent.rootSubMember() : g.memberIndex();
+                            parent.rootSubMember() >= 0 ? parent.rootSubMember() : tf.memberIndex();
                     return new ChainMatch(sub.subSpec(), rootM);
                 }
             }
@@ -89,12 +92,13 @@ final class WasmLinearOwnerAliasAnalysis {
                 && aliases.containsKey(vr.var().id())) {
             return true;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf) {
             ChainMatch cm = resolveThisChain(g.receiver(), rootSpec, subAliases);
             return cm != null
                     && WasmLinearOwnerSpecializer.matchesClassField(
-                            g.classId(), g.memberIndex(), g.memberName(), cm.spec().ci())
-                    && cm.spec().linearFields().containsKey(g.memberIndex());
+                            tf.classId(), tf.memberIndex(), tf.memberName(), cm.spec().ci())
+                    && cm.spec().linearFields().containsKey(tf.memberIndex());
         }
         return false;
     }
@@ -110,12 +114,13 @@ final class WasmLinearOwnerAliasAnalysis {
                 && aliases.containsKey(vr.var().id())) {
             return true;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf) {
             ChainMatch cm = resolveVarChain(g.receiver(), varId, rootSpec, subAliases);
             return cm != null
                     && WasmLinearOwnerSpecializer.matchesClassField(
-                            g.classId(), g.memberIndex(), g.memberName(), cm.spec().ci())
-                    && cm.spec().linearFields().containsKey(g.memberIndex());
+                            tf.classId(), tf.memberIndex(), tf.memberName(), cm.spec().ci())
+                    && cm.spec().linearFields().containsKey(tf.memberIndex());
         }
         return false;
     }
@@ -128,8 +133,11 @@ final class WasmLinearOwnerAliasAnalysis {
         if (a instanceof HirExpr.VarRead va && b instanceof HirExpr.VarRead vb) {
             return va.var() != null && vb.var() != null && va.var().id() == vb.var().id();
         }
-        if (a instanceof HirExpr.ThisFieldGet ga && b instanceof HirExpr.ThisFieldGet gb) {
-            return ga.memberIndex() == gb.memberIndex()
+        if (a instanceof HirExpr.FieldGet ga
+                && ga.target() instanceof HirFieldTarget.ThisField tfa
+                && b instanceof HirExpr.FieldGet gb
+                && gb.target() instanceof HirFieldTarget.ThisField tfb) {
+            return tfa.memberIndex() == tfb.memberIndex()
                     && sameOwnerExpr(ga.receiver(), gb.receiver());
         }
         return false;
@@ -140,8 +148,9 @@ final class WasmLinearOwnerAliasAnalysis {
             HirExpr assignRecv,
             int memberIndex,
             Map<Integer, AliasInfo> aliases) {
-        if (copyRecv instanceof HirExpr.ThisFieldGet tg
-                && tg.memberIndex() == memberIndex
+        if (copyRecv instanceof HirExpr.FieldGet tg
+                && tg.target() instanceof HirFieldTarget.ThisField tf
+                && tf.memberIndex() == memberIndex
                 && sameOwnerExpr(assignRecv, tg.receiver())) {
             return true;
         }
@@ -188,12 +197,7 @@ final class WasmLinearOwnerAliasAnalysis {
             found[0] = true;
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    walkFindVarOrAlias(child, varId, aliases, subAliases, found);
-                    return child;
-                });
+        expr.forEachChild(child -> walkFindVarOrAlias(child, varId, aliases, subAliases, found));
     }
 
     static Map<Integer, ChainMatch> collectSubAliases(
@@ -239,7 +243,8 @@ final class WasmLinearOwnerAliasAnalysis {
                     && !d.var().cell()
                     && !d.var().isCaptured()
                     && (d.target() == null || d.target().kind() == LoweringTargets.DefKind.LEXICAL)
-                    && d.value() instanceof HirExpr.ThisFieldGet) {
+                    && d.value() instanceof HirExpr.FieldGet fg
+                    && fg.target() instanceof HirFieldTarget.ThisField) {
                 ChainMatch cm =
                         varId < 0
                                 ? resolveThisChain(d.value(), spec, out)
@@ -251,12 +256,8 @@ final class WasmLinearOwnerAliasAnalysis {
         } else if (expr instanceof HirExpr.VarAssign va && va.var() != null) {
             assigned.add(va.var().id());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    gatherSubAliasCands(child, varId, spec, defCounts, assigned, out);
-                    return child;
-                });
+        expr.forEachChild(
+                child -> gatherSubAliasCands(child, varId, spec, defCounts, assigned, out));
     }
 
     static Map<Integer, AliasInfo> collectSafeAliases(
@@ -302,34 +303,31 @@ final class WasmLinearOwnerAliasAnalysis {
             if (!d.var().cell()
                     && !d.var().isCaptured()
                     && (d.target() == null || d.target().kind() == LoweringTargets.DefKind.LEXICAL)
-                    && d.value() instanceof HirExpr.ThisFieldGet g) {
+                    && d.value() instanceof HirExpr.FieldGet g
+                    && g.target() instanceof HirFieldTarget.ThisField tf) {
                 ChainMatch cm =
                         varId < 0
                                 ? resolveThisChain(g.receiver(), spec, subAliases)
                                 : resolveVarChain(g.receiver(), varId, spec, subAliases);
                 if (cm != null
                         && WasmLinearOwnerSpecializer.matchesClassField(
-                                g.classId(), g.memberIndex(), g.memberName(), cm.spec().ci())
-                        && cm.spec().linearFields().containsKey(g.memberIndex())) {
+                                tf.classId(), tf.memberIndex(), tf.memberName(), cm.spec().ci())
+                        && cm.spec().linearFields().containsKey(tf.memberIndex())) {
                     cands.put(
                             vid,
                             new AliasInfo(
                                     vid,
                                     g.receiver(),
                                     cm.spec(),
-                                    g.memberIndex(),
+                                    tf.memberIndex(),
                                     cm.rootSubMember()));
                 }
             }
         } else if (expr instanceof HirExpr.VarAssign va && va.var() != null) {
             assigned.add(va.var().id());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    gatherAliasCands(child, varId, spec, subAliases, defCounts, assigned, cands);
-                    return child;
-                });
+        expr.forEachChild(child ->
+                gatherAliasCands(child, varId, spec, subAliases, defCounts, assigned, cands));
     }
 
     private static void checkAliasStaleness(
@@ -352,55 +350,27 @@ final class WasmLinearOwnerAliasAnalysis {
                     bad.add(vr.var().id());
                 }
             }
-            case HirExpr.ThisFieldAssign a -> {
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisField tf -> {
                 checkAliasStaleness(a.receiver(), cands, defined, stale, bad);
                 checkAliasStaleness(a.value(), cands, defined, stale, bad);
                 for (AliasInfo ai : cands.values()) {
                     if (defined.contains(ai.varId())
-                            && ai.memberIndex() == a.memberIndex()
+                            && ai.memberIndex() == tf.memberIndex()
                             && sameOwnerExpr(a.receiver(), ai.ownerRecvExpr())) {
                         stale.add(ai.varId());
                     }
                 }
             }
-            case HirExpr.DirectThisMethodCall call -> {
+            case HirExpr.Call call
+                    when call.target() instanceof HirCallTarget.DirectThisMethod
+                            || call.target() instanceof HirCallTarget.DirectBabble
+                            || call.target() instanceof HirCallTarget.DirectStaticMethod
+                            || call.target() instanceof HirCallTarget.Interface
+                            || call.target() instanceof HirCallTarget.Dynamic
+                            || call.target() instanceof HirCallTarget.SelfRecurse -> {
                 checkAliasStaleness(call.receiver(), cands, defined, stale, bad);
                 for (HirCallArg a : call.args()) {
                     checkAliasStaleness(a.value(), cands, defined, stale, bad);
-                }
-                stale.addAll(defined);
-            }
-            case HirExpr.DirectBabbleCall call -> {
-                checkAliasStaleness(call.callee(), cands, defined, stale, bad);
-                for (HirExpr a : call.args()) {
-                    checkAliasStaleness(a, cands, defined, stale, bad);
-                }
-                stale.addAll(defined);
-            }
-            case HirExpr.DirectStaticMethodCall call -> {
-                checkAliasStaleness(call.receiver(), cands, defined, stale, bad);
-                for (HirExpr a : call.args()) {
-                    checkAliasStaleness(a, cands, defined, stale, bad);
-                }
-                stale.addAll(defined);
-            }
-            case HirExpr.InterfaceCall call -> {
-                checkAliasStaleness(call.receiver(), cands, defined, stale, bad);
-                for (HirExpr a : call.args()) {
-                    checkAliasStaleness(a, cands, defined, stale, bad);
-                }
-                stale.addAll(defined);
-            }
-            case HirExpr.DynamicCall call -> {
-                checkAliasStaleness(call.callee(), cands, defined, stale, bad);
-                for (HirCallArg a : call.args()) {
-                    checkAliasStaleness(a.value(), cands, defined, stale, bad);
-                }
-                stale.addAll(defined);
-            }
-            case HirExpr.SelfRecurseCall call -> {
-                for (HirExpr a : call.args()) {
-                    checkAliasStaleness(a, cands, defined, stale, bad);
                 }
                 stale.addAll(defined);
             }
@@ -452,12 +422,8 @@ final class WasmLinearOwnerAliasAnalysis {
                 }
             }
             default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                checkAliasStaleness(child, cands, defined, stale, bad);
-                                return child;
-                            });
+                    expr.forEachChild(
+                            child -> checkAliasStaleness(child, cands, defined, stale, bad));
         }
     }
 }

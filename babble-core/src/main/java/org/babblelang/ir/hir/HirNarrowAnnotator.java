@@ -106,7 +106,7 @@ final class HirNarrowAnnotator {
     }
 
     private List<HirExpr> annotateList(List<HirExpr> stmts, Map<Integer, NarrowBinding> env) {
-        return HirTreeRewrite.rewriteList(stmts, s -> annotateExpr(s, env));
+        return HirExprTraversal.rewriteList(stmts, s -> annotateExpr(s, env));
     }
 
     private HirExpr annotateExpr(HirExpr expr, Map<Integer, NarrowBinding> env) {
@@ -119,12 +119,12 @@ final class HirNarrowAnnotator {
                 if (binding != null
                         && !vr.var().cell()
                         && !vr.var().primitiveKind().isPrimitive()) {
-                    yield new HirExpr.Narrow(
+                    yield HirExpr.Annotation.narrow(
                             vr, binding.kind, binding.guardId, binding.targetDesc, vr.meta());
                 }
                 yield vr;
             }
-            case HirExpr.Narrow n -> n;
+            case HirExpr.Annotation a when a.op() instanceof AnnotationOp.Narrow -> a;
             case HirExpr.Def d -> {
                 HirExpr nv = annotateExpr(d.value(), env);
                 if (d.var() != null) {
@@ -293,7 +293,7 @@ final class HirNarrowAnnotator {
                                 b.meta());
             }
             case HirExpr.Binary b -> annotateBinary(b, env);
-            default -> HirTreeRewrite.rewriteChildren(expr, c -> annotateExpr(c, env));
+            default -> expr.mapChildren(c -> annotateExpr(c, env));
         };
     }
 
@@ -323,8 +323,7 @@ final class HirNarrowAnnotator {
         for (int idx = 0; idx < m.arms().size(); idx++) {
             HirExpr.MatchArm arm = m.arms().get(idx);
             Map<Integer, NarrowBinding> armEnv = new HashMap<>(env);
-            HirPattern np =
-                    HirTreeRewrite.rewritePattern(arm.pattern(), c -> annotateExpr(c, armEnv));
+            HirPattern np = arm.pattern().mapChildren(c -> annotateExpr(c, armEnv));
             HirExpr ng = arm.guard() != null ? annotateExpr(arm.guard(), armEnv) : null;
             if (arm.guard() != null) {
                 List<NarrowHint> hints = extractHints(arm.guard());
@@ -514,8 +513,9 @@ final class HirNarrowAnnotator {
         while (true) {
             if (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
                 expr = b.statements().get(0);
-            } else if (expr instanceof HirExpr.Narrow n) {
-                expr = n.operand();
+            } else if (expr instanceof HirExpr.Annotation a
+                    && a.op() instanceof AnnotationOp.Narrow) {
+                expr = a.operand();
             } else {
                 return expr;
             }
@@ -574,11 +574,6 @@ final class HirNarrowAnnotator {
         if (expr instanceof HirExpr.VarAssign a) {
             out.add(a.var().id());
         }
-        HirTreeRewrite.rewriteChildren(
-                expr,
-                child -> {
-                    collectMutatedVars(child, out);
-                    return child;
-                });
+        expr.forEachChild(child -> collectMutatedVars(child, out));
     }
 }

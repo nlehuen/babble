@@ -19,10 +19,12 @@ import org.babblelang.ir.egraph.TensorInfo;
 import org.babblelang.ir.egraph.TensorSymbolicShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.ir.hir.HirModule;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirPass;
-import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
 
@@ -285,40 +287,43 @@ public final class TensorOptPass implements HirPass {
             return cur;
         }
 
-        if (!(cur instanceof HirExpr.TensorOp op)) {
+        if (!(cur instanceof HirExpr.Intrinsic opIn
+                && opIn.op() instanceof HirIntrinsic.TensorOp op)) {
             return cur;
         }
         TensorCallPlan plan = op.plan();
 
         // 2. Algebraic view & metadata simplifications
-        HirExpr simplified = simplifyTensorOp(op, plan, module, varInfos, rewrites);
-        if (simplified != op) {
+        HirExpr simplified = simplifyTensorOp(opIn, op, plan, module, varInfos, rewrites);
+        if (simplified != opIn) {
             return simplified;
         }
 
         // 3. Elementwise kernel fusion
-        HirExpr fused = tryFuse(op, rewrites);
-        if (fused != op) {
+        HirExpr fused = tryFuse(opIn, op, rewrites);
+        if (fused != opIn) {
             return fused;
         }
-        return op;
+        return opIn;
     }
 
     private HirExpr simplifyTensorOp(
-            HirExpr.TensorOp op,
+            HirExpr.Intrinsic opIn,
+            HirIntrinsic.TensorOp op,
             TensorCallPlan plan,
             HirModule module,
             Map<Integer, TensorInfo> varInfos,
             int[] rewrites) {
         switch (plan.kind()) {
             case VIEW_RELABEL -> {
-                if (op.target() != null) {
+                if (opIn.receiver() != null) {
                     rewrites[0]++;
-                    return op.target();
+                    return opIn.receiver();
                 }
             }
             case VIEW_TRANSPOSE -> {
-                if (op.target() instanceof HirExpr.TensorOp inner
+                if (opIn.receiver() instanceof HirExpr.Intrinsic innerIn
+                        && innerIn.op() instanceof HirIntrinsic.TensorOp inner
                         && inner.plan().kind() == OpKind.VIEW_TRANSPOSE) {
                     int[] o = plan.resolvedAxes();
                     int[] i = inner.plan().resolvedAxes();
@@ -328,7 +333,7 @@ public final class TensorOptPass implements HirPass {
                             && i.length == 2
                             && ((o[0] == i[0] && o[1] == i[1]) || (o[0] == i[1] && o[1] == i[0]))) {
                         rewrites[0]++;
-                        return inner.target();
+                        return innerIn.receiver();
                     }
                 }
             }
@@ -336,10 +341,11 @@ public final class TensorOptPass implements HirPass {
                 int[] p2 = plan.resolvedAxes();
                 if (p2 != null && isIdentityPerm(p2)) {
                     rewrites[0]++;
-                    return op.target();
+                    return opIn.receiver();
                 }
                 if (p2 != null
-                        && op.target() instanceof HirExpr.TensorOp inner
+                        && opIn.receiver() instanceof HirExpr.Intrinsic innerIn
+                        && innerIn.op() instanceof HirIntrinsic.TensorOp inner
                         && inner.plan().kind() == OpKind.VIEW_PERMUTE
                         && inner.plan().resolvedAxes() != null
                         && inner.plan().resolvedAxes().length == p2.length) {
@@ -357,7 +363,7 @@ public final class TensorOptPass implements HirPass {
                     if (valid) {
                         rewrites[0]++;
                         if (isIdentityPerm(composed)) {
-                            return inner.target();
+                            return innerIn.receiver();
                         }
                         TensorCallPlan merged =
                                 new TensorCallPlan(
@@ -375,30 +381,37 @@ public final class TensorOptPass implements HirPass {
                                         false,
                                         false,
                                         false);
-                        return new HirExpr.TensorOp(
-                                merged, inner.target(), List.of(), List.of(), false, op.meta());
+                        return HirExpr.Intrinsic.tensorOp(
+                                merged,
+                                innerIn.receiver(),
+                                List.of(),
+                                List.of(),
+                                false,
+                                opIn.meta());
                     }
                 }
             }
             case VIEW_RESHAPE -> {
                 List<DimConstraint> constraints = module.tensorSymMeta().dimConstraints();
                 List<DimExpr> dstSym = TensorSymbolicShape.fromShape(plan.targetShape());
-                if (op.target() != null
-                        && op.meta().checkedType() == null
-                        && isPureNothrowDims(op.dims(), module)) {
+                if (opIn.receiver() != null
+                        && opIn.meta().checkedType() == null
+                        && isPureNothrowDims(op.dims(opIn.args()), module)) {
                     TensorInfo srcInfo =
-                            HirTensorInfoInference.inferTensorInfo(op.target(), varInfos, module);
+                            HirTensorInfoInference.inferTensorInfo(
+                                    opIn.receiver(), varInfos, module);
                     if (srcInfo != null
                             && TensorSymbolicShape.sameShape(
                                     srcInfo.effectiveSymDims(), dstSym, constraints)) {
                         rewrites[0]++;
-                        return op.target();
+                        return opIn.receiver();
                     }
                 }
-                if (op.target() instanceof HirExpr.TensorOp inner
+                if (opIn.receiver() instanceof HirExpr.Intrinsic innerIn
+                        && innerIn.op() instanceof HirIntrinsic.TensorOp inner
                         && inner.plan().kind() == OpKind.VIEW_RESHAPE
-                        && inner.meta().checkedType() == null
-                        && isPureNothrowDims(inner.dims(), module)) {
+                        && innerIn.meta().checkedType() == null
+                        && isPureNothrowDims(inner.dims(innerIn.args()), module)) {
                     List<DimExpr> innerSym =
                             TensorSymbolicShape.fromShape(inner.plan().targetShape());
                     boolean sameCount =
@@ -408,68 +421,74 @@ public final class TensorOptPass implements HirPass {
                                             innerSym, dstSym, constraints);
                     if (sameCount) {
                         rewrites[0]++;
-                        if (op.meta().checkedType() == null
-                                && isPureNothrowDims(op.dims(), module)
-                                && inner.target() != null) {
+                        if (opIn.meta().checkedType() == null
+                                && isPureNothrowDims(op.dims(opIn.args()), module)
+                                && innerIn.receiver() != null) {
                             TensorInfo rootInfo =
                                     HirTensorInfoInference.inferTensorInfo(
-                                            inner.target(), varInfos, module);
+                                            innerIn.receiver(), varInfos, module);
                             if (rootInfo != null
                                     && TensorSymbolicShape.sameShape(
                                             rootInfo.effectiveSymDims(), dstSym, constraints)) {
-                                return inner.target();
+                                return innerIn.receiver();
                             }
                         }
-                        return new HirExpr.TensorOp(
-                                plan, inner.target(), op.dims(), op.args(), false, op.meta());
+                        return HirExpr.Intrinsic.tensorOp(
+                                plan,
+                                innerIn.receiver(),
+                                op.dims(opIn.args()),
+                                op.callArgs(opIn.args()),
+                                false,
+                                opIn.meta());
                     }
                 }
             }
             case VIEW_BROADCAST -> {
-                if (op.target() != null
-                        && op.meta().checkedType() == null
-                        && isPureNothrowDims(op.dims(), module)) {
+                if (opIn.receiver() != null
+                        && opIn.meta().checkedType() == null
+                        && isPureNothrowDims(op.dims(opIn.args()), module)) {
                     List<DimConstraint> constraints = module.tensorSymMeta().dimConstraints();
                     List<DimExpr> dstSym = TensorSymbolicShape.fromShape(plan.targetShape());
                     TensorInfo srcInfo =
-                            HirTensorInfoInference.inferTensorInfo(op.target(), varInfos, module);
+                            HirTensorInfoInference.inferTensorInfo(
+                                    opIn.receiver(), varInfos, module);
                     if (srcInfo != null
                             && TensorSymbolicShape.sameShape(
                                     srcInfo.effectiveSymDims(), dstSym, constraints)) {
                         rewrites[0]++;
-                        return op.target();
+                        return opIn.receiver();
                     }
                 }
             }
             case OP_CAST -> {
                 if (plan.opDetail() != null && plan.opDetail().equals(plan.dtypeName())) {
                     rewrites[0]++;
-                    return op.target();
+                    return opIn.receiver();
                 }
             }
             case OP_CONTIGUOUS -> {
-                if (isKnownContiguousProducer(op.target())) {
+                if (isKnownContiguousProducer(opIn.receiver())) {
                     rewrites[0]++;
-                    return op.target();
+                    return opIn.receiver();
                 }
             }
             case META_RANK -> {
                 if (plan.targetShape() != null
                         && plan.targetShape().isFixedRank()
-                        && isSideEffectFreeTarget(op.target(), module)) {
+                        && isSideEffectFreeTarget(opIn.receiver(), module)) {
                     rewrites[0]++;
                     return new HirExpr.Const(
                             plan.targetShape().fixedRank(),
-                            ExprMeta.of(op.meta().line(), PrimitiveKind.INT, true, false));
+                            ExprMeta.of(opIn.meta().line(), PrimitiveKind.INT, true, false));
                 }
             }
             case META_SIZE -> {
                 OptionalLong sz = staticSize(plan.targetShape());
-                if (sz.isPresent() && isSideEffectFreeTarget(op.target(), module)) {
+                if (sz.isPresent() && isSideEffectFreeTarget(opIn.receiver(), module)) {
                     rewrites[0]++;
                     return new HirExpr.Const(
                             sz.getAsLong(),
-                            ExprMeta.of(op.meta().line(), PrimitiveKind.LONG, true, false));
+                            ExprMeta.of(opIn.meta().line(), PrimitiveKind.LONG, true, false));
                 }
             }
             case META_DIM -> {
@@ -477,7 +496,7 @@ public final class TensorOptPass implements HirPass {
                         && plan.targetShape().isFixedRank()
                         && plan.resolvedAxes() != null
                         && plan.resolvedAxes().length == 1
-                        && isSideEffectFreeTarget(op.target(), module)) {
+                        && isSideEffectFreeTarget(opIn.receiver(), module)) {
                     int ax = plan.resolvedAxes()[0];
                     int rank = plan.targetShape().fixedRank();
                     if (ax < 0) ax += rank;
@@ -488,52 +507,54 @@ public final class TensorOptPass implements HirPass {
                             rewrites[0]++;
                             return new HirExpr.Const(
                                     (int) d.getAsLong(),
-                                    ExprMeta.of(op.meta().line(), PrimitiveKind.INT, true, false));
+                                    ExprMeta.of(
+                                            opIn.meta().line(), PrimitiveKind.INT, true, false));
                         }
                     }
                 }
             }
             case META_DTYPE -> {
-                if (plan.dtypeName() != null && isSideEffectFreeTarget(op.target(), module)) {
+                if (plan.dtypeName() != null && isSideEffectFreeTarget(opIn.receiver(), module)) {
                     rewrites[0]++;
                     return new HirExpr.Const(
                             plan.dtypeName(),
-                            ExprMeta.of(op.meta().line(), PrimitiveKind.NONE, true, false));
+                            ExprMeta.of(opIn.meta().line(), PrimitiveKind.NONE, true, false));
                 }
             }
             default -> {}
         }
-        return op;
+        return opIn;
     }
 
     // ---------------------------------------------------------------- elementwise kernel fusion
 
     private static final int NO_REF = Integer.MIN_VALUE;
 
-    private HirExpr tryFuse(HirExpr.TensorOp op, int[] rewrites) {
-        if (!isFusableOp(op)) {
-            return op;
+    private HirExpr tryFuse(HirExpr.Intrinsic opIn, HirIntrinsic.TensorOp op, int[] rewrites) {
+        if (!isFusableOp(opIn, op)) {
+            return opIn;
         }
         String dtype = op.plan().dtypeName();
         if (dtype == null || "bool".equals(dtype)) {
-            return op;
+            return opIn;
         }
-        boolean childFusable = isFusableChild(op.target(), dtype);
-        if (!childFusable && op.plan().kind() == OpKind.OP_BINARY && !op.args().isEmpty()) {
-            childFusable = isFusableChild(op.args().get(0), dtype);
+        List<HirExpr> callArgs = op.callArgs(opIn.args());
+        boolean childFusable = isFusableChild(opIn.receiver(), dtype);
+        if (!childFusable && op.plan().kind() == OpKind.OP_BINARY && !callArgs.isEmpty()) {
+            childFusable = isFusableChild(callArgs.get(0), dtype);
         }
         if (!childFusable) {
-            return op;
+            return opIn;
         }
 
         List<HirExpr> inputs = new ArrayList<>();
         List<HirExpr.FusedTensorStep> rawSteps = new ArrayList<>();
-        collectFused(op, dtype, inputs, rawSteps, Map.of());
+        collectFused(opIn, dtype, inputs, rawSteps, Map.of());
         if (rawSteps.size() < 2 || rawSteps.size() > 16 || inputs.size() > 8) {
-            return op;
+            return opIn;
         }
         rewrites[0]++;
-        return finalizeFused(dtype, inputs, rawSteps, op.meta());
+        return finalizeFused(dtype, inputs, rawSteps, opIn.meta());
     }
 
     /**
@@ -633,7 +654,9 @@ public final class TensorOptPass implements HirPass {
             String dt = fk.dtypeName();
             return (dt != null && !"bool".equals(dt)) ? dt : null;
         }
-        if (e instanceof HirExpr.TensorOp to && isFusableOp(to)) {
+        if (e instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.TensorOp to
+                && isFusableOp(in, to)) {
             String dt = to.plan().dtypeName();
             return (dt != null && !"bool".equals(dt)) ? dt : null;
         }
@@ -680,14 +703,11 @@ public final class TensorOptPass implements HirPass {
             return readsVar(lit.body(), varId);
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    if (!found[0] && readsVar(c, varId)) {
-                        found[0] = true;
-                    }
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            if (!found[0] && readsVar(c, varId)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
@@ -742,13 +762,15 @@ public final class TensorOptPass implements HirPass {
             }
             return map[fk.inputs().size() + fk.steps().size() - 1];
         }
-        if (expr instanceof HirExpr.TensorOp to
-                && isFusableOp(to)
+        if (expr instanceof HirExpr.Intrinsic toIn
+                && toIn.op() instanceof HirIntrinsic.TensorOp to
+                && isFusableOp(toIn, to)
                 && dtype.equals(to.plan().dtypeName())) {
+            List<HirExpr> toArgs = to.callArgs(toIn.args());
             if (to.plan().kind() == OpKind.OP_UNARY) {
                 int lRef =
                         collectFusedCounting(
-                                to.target(),
+                                toIn.receiver(),
                                 dtype,
                                 inputs,
                                 steps,
@@ -765,7 +787,7 @@ public final class TensorOptPass implements HirPass {
             if (to.plan().kind() == OpKind.OP_BINARY) {
                 int lRef =
                         collectFusedCounting(
-                                to.target(),
+                                toIn.receiver(),
                                 dtype,
                                 inputs,
                                 steps,
@@ -774,7 +796,7 @@ public final class TensorOptPass implements HirPass {
                                 usedCount);
                 int rRef =
                         collectFusedCounting(
-                                to.args().get(0),
+                                toArgs.get(0),
                                 dtype,
                                 inputs,
                                 steps,
@@ -791,7 +813,7 @@ public final class TensorOptPass implements HirPass {
             if (to.plan().kind() == OpKind.OP_CLAMP) {
                 int vRef =
                         collectFusedCounting(
-                                to.target(),
+                                toIn.receiver(),
                                 dtype,
                                 inputs,
                                 steps,
@@ -800,7 +822,7 @@ public final class TensorOptPass implements HirPass {
                                 usedCount);
                 int loRef =
                         collectFusedCounting(
-                                to.args().get(0),
+                                toArgs.get(0),
                                 dtype,
                                 inputs,
                                 steps,
@@ -809,7 +831,7 @@ public final class TensorOptPass implements HirPass {
                                 usedCount);
                 int hiRef =
                         collectFusedCounting(
-                                to.args().get(1),
+                                toArgs.get(1),
                                 dtype,
                                 inputs,
                                 steps,
@@ -853,31 +875,33 @@ public final class TensorOptPass implements HirPass {
         if (e instanceof HirExpr.TensorFusedKernel fk) {
             return dtype.equals(fk.dtypeName());
         }
-        return e instanceof HirExpr.TensorOp to
-                && isFusableOp(to)
+        return e instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.TensorOp to
+                && isFusableOp(in, to)
                 && dtype.equals(to.plan().dtypeName());
     }
 
-    private static boolean isFusableOp(HirExpr.TensorOp op) {
+    private static boolean isFusableOp(HirExpr.Intrinsic opIn, HirIntrinsic.TensorOp op) {
         TensorCallPlan p = op.plan();
+        List<HirExpr> callArgs = op.callArgs(opIn.args());
         if (p.kind() == OpKind.OP_UNARY) {
             return p.opDetail() != null;
         }
         if (p.kind() == OpKind.OP_CLAMP) {
-            return op.target() != null
-                    && op.args().size() == 2
-                    && isFusableScalar(op.args().get(0), p.dtypeName())
-                    && isFusableScalar(op.args().get(1), p.dtypeName());
+            return opIn.receiver() != null
+                    && callArgs.size() == 2
+                    && isFusableScalar(callArgs.get(0), p.dtypeName())
+                    && isFusableScalar(callArgs.get(1), p.dtypeName());
         }
         if (p.kind() == OpKind.OP_BINARY) {
             if (p.leftBroadcastMap() != null) {
                 return false;
             }
-            if (p.scalarOnLeft() && !isFusableScalar(op.target(), p.dtypeName())) {
+            if (p.scalarOnLeft() && !isFusableScalar(opIn.receiver(), p.dtypeName())) {
                 return false;
             }
             if (p.scalarOnRight()
-                    && (op.args().isEmpty() || !isFusableScalar(op.args().get(0), p.dtypeName()))) {
+                    && (callArgs.isEmpty() || !isFusableScalar(callArgs.get(0), p.dtypeName()))) {
                 return false;
             }
             String d = p.opDetail();
@@ -901,7 +925,7 @@ public final class TensorOptPass implements HirPass {
         if (e instanceof HirExpr.TensorFusedKernel) {
             return true;
         }
-        if (!(e instanceof HirExpr.TensorOp to)) {
+        if (!(e instanceof HirExpr.Intrinsic in && in.op() instanceof HirIntrinsic.TensorOp to)) {
             return false;
         }
         return switch (to.plan().kind()) {
@@ -964,18 +988,16 @@ public final class TensorOptPass implements HirPass {
         if (expr == null || expr instanceof HirExpr.Literally) {
             return false;
         }
-        if (expr instanceof HirExpr.TensorOp || expr instanceof HirExpr.As) {
+        if ((expr instanceof HirExpr.Intrinsic in && in.op() instanceof HirIntrinsic.TensorOp)
+                || expr instanceof HirExpr.As) {
             return true;
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    if (!found[0] && containsTensorOpExpr(c)) {
-                        found[0] = true;
-                    }
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            if (!found[0] && containsTensorOpExpr(c)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
@@ -983,7 +1005,7 @@ public final class TensorOptPass implements HirPass {
         if (e == null) return false;
         return e instanceof HirExpr.VarRead
                 || e instanceof HirExpr.NameRead
-                || HirPurity.isPureNothrowTerminating(e, module);
+                || HirEffectAnalysis.isPureNothrowTerminating(e, module);
     }
 
     private static boolean isIdentityPerm(int[] perm) {
@@ -1013,7 +1035,8 @@ public final class TensorOptPass implements HirPass {
     }
 
     private static boolean staticallySatisfiesTensorDesc(HirExpr expr, String desc) {
-        if (!(expr instanceof HirExpr.TensorOp to)) {
+        if (!(expr instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.TensorOp to)) {
             return false;
         }
         TensorCallPlan plan = to.plan();
@@ -1067,21 +1090,25 @@ public final class TensorOptPass implements HirPass {
         if (d == null) {
             return false;
         }
-        if (HirPurity.isPureNothrowTerminating(d, module)) {
+        if (HirEffectAnalysis.isPureNothrowTerminating(d, module)) {
             return true;
         }
-        if (d instanceof HirExpr.TensorOp to
+        if (d instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.TensorOp to
                 && to.plan() != null
                 && to.plan().kind() == OpKind.META_DIM) {
-            return isPureNothrowDimArg(to.target(), module);
+            return isPureNothrowDimArg(in.receiver(), module);
         }
-        if (d instanceof HirExpr.DynamicSelect ds && !ds.safe() && module != null) {
+        if (d instanceof HirExpr.FieldGet fg
+                && fg.target() instanceof HirFieldTarget.DynamicMember dm
+                && !dm.safe()
+                && module != null) {
             String typeId =
                     HirTensorInfoInference.resolveNominalTypeId(
-                            ds.receiver(), module.tensorSymMeta());
+                            fg.receiver(), module.tensorSymMeta());
             return typeId != null
-                    && module.tensorSymMeta().hasImmutableField(typeId, ds.memberName())
-                    && isPureNothrowDimArg(ds.receiver(), module);
+                    && module.tensorSymMeta().hasImmutableField(typeId, dm.memberName())
+                    && isPureNothrowDimArg(fg.receiver(), module);
         }
         if (d instanceof HirExpr.Binary bin
                 && (bin.op() == HirExpr.BinaryOp.ADD

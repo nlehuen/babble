@@ -9,6 +9,7 @@ import java.lang.classfile.TypeKind;
 import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 
 /**
@@ -31,10 +32,10 @@ final class CoreCollectionEmitter {
         this.calls = calls;
     }
 
-    void emitCoreCollectionCall(HirExpr.CoreCollectionCall c) {
+    void emitCoreCollectionCall(HirExpr.Call c, HirCallTarget.CoreCollection t) {
         MethodEmitContext mc = emitter.ctx;
         JvmCodeWriter mv = mc.mv;
-        String kind = c.collectionKind();
+        String kind = t.collectionKind();
         List<HirCallArg> params = c.args();
         int count = params.size();
         String n0 = count > 0 ? params.get(0).name() : null;
@@ -147,26 +148,26 @@ final class CoreCollectionEmitter {
         }
     }
 
-    void emitCoreMethodCall(HirExpr.CoreMethodCall c) {
-        if (!"tuple".equals(c.coreKind())) {
+    void emitCoreMethodCall(HirExpr.Call c, HirCallTarget.CoreMethod t) {
+        if (!"tuple".equals(t.coreKind())) {
             throw new IllegalStateException(
-                    "CoreMethodCall is only emitted for tuple on JVM: "
-                            + c.coreKind()
+                    "CoreMethod is only emitted for tuple on JVM: "
+                            + t.coreKind()
                             + "."
-                            + c.memberName());
+                            + t.memberName());
         }
         MethodEmitContext mc = emitter.ctx;
         JvmCodeWriter mv = mc.mv;
         emitter.emitBoxed(c.receiver());
         mv.checkcast(TUPLE);
         mc.line(c.meta().line());
-        switch (c.memberName()) {
+        switch (t.memberName()) {
             case "size" -> {
                 mv.invokevirtual(TUPLE, "size", "()I");
                 mc.stackKind = PrimitiveKind.INT;
             }
             case "get" -> {
-                emitter.emitAs(c.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(c.argExpr(0), PrimitiveKind.INT);
                 mc.line(c.meta().line());
                 mv.invokevirtual(TUPLE, "get", "(I)Ljava/lang/Object;");
                 mc.stackKind = PrimitiveKind.NONE;
@@ -176,7 +177,7 @@ final class CoreCollectionEmitter {
                 mc.stackKind = PrimitiveKind.NONE;
             }
             case "equals" -> {
-                emitter.emitBoxed(c.args().get(0));
+                emitter.emitBoxed(c.argExpr(0));
                 mc.line(c.meta().line());
                 mv.invokevirtual(TUPLE, "equals", "(Ljava/lang/Object;)Z");
                 mc.stackKind = PrimitiveKind.BOOL;
@@ -190,14 +191,14 @@ final class CoreCollectionEmitter {
                 mc.stackKind = PrimitiveKind.NONE;
             }
             case "compareTo" -> {
-                emitter.emitBoxed(c.args().get(0));
+                emitter.emitBoxed(c.argExpr(0));
                 mv.checkcast(TUPLE);
                 mc.line(c.meta().line());
                 mv.invokevirtual(TUPLE, "compareTo", "(L" + TUPLE + ";)I");
                 mc.stackKind = PrimitiveKind.INT;
             }
             default ->
-                    throw new IllegalStateException("Unsupported tuple method: " + c.memberName());
+                    throw new IllegalStateException("Unsupported tuple method: " + t.memberName());
         }
         calls.finishCallCheck(c.meta());
     }

@@ -1,6 +1,9 @@
 package org.babblelang.ir.hir;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 
@@ -23,6 +26,151 @@ public sealed interface HirPattern
                 HirPattern.SequenceDestructure {
 
     int line();
+
+    /**
+     * Visits every embedded child {@link HirExpr} inside this pattern (and any nested sub-patterns)
+     * in exact left-to-right evaluation order with zero heap allocation ({@code BIP091-D2}).
+     */
+    default void forEachChild(Consumer<HirExpr> visitor) {
+        switch (this) {
+            case Const ignored -> {}
+            case BabbleEnumConst ignored -> {}
+            case Wildcard ignored -> {}
+            case TypeTest ignored -> {}
+            case ValueExpr v -> visitor.accept(v.expr());
+            case Bind b -> {
+                if (b.inner() != null) {
+                    b.inner().forEachChild(visitor);
+                }
+            }
+            case Or o -> {
+                for (HirPattern alt : o.alternatives()) {
+                    alt.forEachChild(visitor);
+                }
+            }
+            case Relational r -> visitor.accept(r.rhs());
+            case RangeTest r -> {
+                visitor.accept(r.lo());
+                visitor.accept(r.hi());
+                if (r.step() != null) {
+                    visitor.accept(r.step());
+                }
+            }
+            case Membership m -> visitor.accept(m.container());
+            case RecordDestructure rd -> {
+                for (HirPattern fp : rd.fieldPatterns()) {
+                    fp.forEachChild(visitor);
+                }
+            }
+            case SequenceDestructure sd -> {
+                for (HirPattern ep : sd.elemPatterns()) {
+                    ep.forEachChild(visitor);
+                }
+            }
+        }
+    }
+
+    /**
+     * Rewrites every embedded child {@link HirExpr} inside this pattern copy-on-write, returning
+     * {@code this} by reference identity when no child changed ({@code BIP091-D2}).
+     */
+    default HirPattern mapChildren(UnaryOperator<HirExpr> transform) {
+        return switch (this) {
+            case Const c -> c;
+            case BabbleEnumConst e -> e;
+            case Wildcard w -> w;
+            case TypeTest t -> t;
+            case ValueExpr v -> {
+                HirExpr ne = transform.apply(v.expr());
+                yield ne == v.expr() ? v : new ValueExpr(ne, v.line());
+            }
+            case Bind b -> {
+                HirPattern ni = b.inner() != null ? b.inner().mapChildren(transform) : null;
+                yield ni == b.inner() ? b : new Bind(b.var(), ni, b.line());
+            }
+            case Or o -> {
+                List<HirPattern> alts = mapPatternList(o.alternatives(), transform);
+                yield alts == o.alternatives() ? o : new Or(alts, o.line());
+            }
+            case Relational r -> {
+                HirExpr nr = transform.apply(r.rhs());
+                yield nr == r.rhs() ? r : new Relational(r.op(), nr, r.scrutineeKind(), r.line());
+            }
+            case RangeTest r -> {
+                HirExpr nlo = transform.apply(r.lo());
+                HirExpr nhi = transform.apply(r.hi());
+                HirExpr ns = r.step() != null ? transform.apply(r.step()) : null;
+                yield (nlo == r.lo() && nhi == r.hi() && ns == r.step())
+                        ? r
+                        : new RangeTest(
+                                nlo,
+                                nhi,
+                                ns,
+                                r.inclusive(),
+                                r.elemKind(),
+                                r.stringElement(),
+                                r.enumTypeId(),
+                                r.line());
+            }
+            case Membership m -> {
+                HirExpr nc = transform.apply(m.container());
+                yield nc == m.container()
+                        ? m
+                        : new Membership(nc, m.kind(), m.elemKind(), m.line());
+            }
+            case RecordDestructure rd -> {
+                List<HirPattern> fps = mapPatternList(rd.fieldPatterns(), transform);
+                yield fps == rd.fieldPatterns()
+                        ? rd
+                        : new RecordDestructure(
+                                rd.typeTest(),
+                                rd.isJavaRecord(),
+                                rd.babbleClassId(),
+                                rd.babbleTypeId(),
+                                rd.babbleJvmName(),
+                                rd.javaRecordClass(),
+                                rd.fieldNames(),
+                                rd.babbleMemberIndices(),
+                                rd.fieldKinds(),
+                                rd.javaAccessors(),
+                                fps,
+                                rd.line(),
+                                rd.fieldNominalDescriptors());
+            }
+            case SequenceDestructure sd -> {
+                List<HirPattern> eps = mapPatternList(sd.elemPatterns(), transform);
+                yield eps == sd.elemPatterns()
+                        ? sd
+                        : new SequenceDestructure(
+                                sd.typeTest(),
+                                sd.isArray(),
+                                sd.isTuple(),
+                                sd.arrayClass(),
+                                sd.elemKind(),
+                                sd.elemKinds(),
+                                eps,
+                                sd.hasRest(),
+                                sd.restVar(),
+                                sd.line());
+            }
+        };
+    }
+
+    private static List<HirPattern> mapPatternList(
+            List<HirPattern> list, UnaryOperator<HirExpr> transform) {
+        List<HirPattern> copy = null;
+        for (int i = 0; i < list.size(); i++) {
+            HirPattern orig = list.get(i);
+            HirPattern next = orig.mapChildren(transform);
+            if (next != orig) {
+                if (copy == null) {
+                    copy = new ArrayList<>(list);
+                }
+                copy.set(i, next);
+            }
+        }
+        return copy != null ? copy : list;
+    }
 
     /**
      * Compile-time constant: {@code null}, scalar literal, {@code String}, or Java {@code enum}

@@ -1507,7 +1507,8 @@ final class HirDeclLowerer {
                             captureFreeIds,
                             staticMethodTargets);
                 }
-            } else if (val instanceof HirExpr.ModuleExportGet meg) {
+            } else if (val instanceof HirExpr.FieldGet fg
+                    && fg.target() instanceof HirFieldTarget.ModuleExport meg) {
                 String depKey =
                         meg.target().moduleKey() != null
                                 ? meg.target().moduleKey()
