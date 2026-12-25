@@ -73,6 +73,17 @@ public final class LlmTensorBackend implements TensorBackend {
     }
 
     @Override
+    public Tensor matmulIndexed(Tensor weights3D, Tensor ids, Tensor x, DType accumDType) {
+        if (nativeKernels != null) {
+            Tensor fast = nativeKernels.tryMatmulIndexed(weights3D, ids, x, accumDType);
+            if (fast != null) {
+                return fast;
+            }
+        }
+        return JvmCpuTensorBackend.INSTANCE.matmulIndexed(weights3D, ids, x, accumDType);
+    }
+
+    @Override
     public Tensor elementwiseBinary(BinaryOp op, Tensor a, Tensor b, boolean reuseFirstUnique) {
         return JvmCpuTensorBackend.INSTANCE.elementwiseBinary(op, a, b, reuseFirstUnique);
     }
@@ -114,6 +125,7 @@ public final class LlmTensorBackend implements TensorBackend {
             String[] ops,
             int[] leftRefs,
             int[] rightRefs,
+            int[] thirdRefs,
             boolean[] isUnary,
             float[][] inArrs,
             float[] scalarInputs,
@@ -126,6 +138,7 @@ public final class LlmTensorBackend implements TensorBackend {
                 ops,
                 leftRefs,
                 rightRefs,
+                thirdRefs,
                 isUnary,
                 inArrs,
                 scalarInputs,

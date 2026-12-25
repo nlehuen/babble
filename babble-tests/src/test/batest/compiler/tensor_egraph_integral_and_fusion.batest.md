@@ -590,8 +590,7 @@ fn fLogSm (x:obj) -> obj {pure unique}
 ```hir
 ;; hir -O1 fn=fLogSm
 fn fLogSm (x:obj) -> obj {pure unique}
-  (def shifted (tensor-op OP_BINARY:SUB var(x) (tensor-op OP_REDUCE:MAX var(x) 1:int true:bool)))
-  (def exps (tensor-op OP_UNARY:EXP :reuse var(shifted)))
+  (def exps (tensor-fused float steps=2 var(x) (tensor-op OP_REDUCE:MAX var(x) 1:int true:bool)))
   (tensor-fused float steps=2 var(exps) (tensor-op OP_REDUCE:SUM var(exps) 1:int true:bool))
 ```
 

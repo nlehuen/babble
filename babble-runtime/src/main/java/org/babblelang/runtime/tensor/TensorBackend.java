@@ -82,6 +82,14 @@ public interface TensorBackend {
     }
 
     /**
+     * Indexed expert / grouped contraction {@code W.matmulIndexed(ids, x)} over a rank-3 weight
+     * bank {@code W: (E, M, K)} ({@code BIP090-I3}).
+     */
+    default Tensor matmulIndexed(Tensor weights3D, Tensor ids, Tensor x, DType accumDType) {
+        return CpuIndexedMatmulKernels.matmulIndexed(weights3D, ids, x, accumDType);
+    }
+
+    /**
      * Optional accelerated execution hook for contiguous {@code float32} fused elementwise kernels
      * emitted by {@code TensorOptPass} ({@code BIP075-D12}). Return {@code null} to fall back to
      * {@link TensorRuntimeBridge}'s baseline implementation.
@@ -90,6 +98,7 @@ public interface TensorBackend {
             String[] ops,
             int[] leftRefs,
             int[] rightRefs,
+            int[] thirdRefs,
             boolean[] isUnary,
             float[][] inArrs,
             float[] scalarInputs,

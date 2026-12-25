@@ -1379,6 +1379,14 @@ public final class Tensor implements Iterable<Object> {
         return TensorBackend.current().matmul(this, other, accumDType);
     }
 
+    public Tensor matmulIndexed(Tensor ids, Tensor x) {
+        return TensorBackend.current().matmulIndexed(this, ids, x, null);
+    }
+
+    public Tensor matmulIndexedAccum(Tensor ids, Tensor x, DType accumDType) {
+        return TensorBackend.current().matmulIndexed(this, ids, x, accumDType);
+    }
+
     public Tensor dot(Tensor other) {
         return matmul(other);
     }

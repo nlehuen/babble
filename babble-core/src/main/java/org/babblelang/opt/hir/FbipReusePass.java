@@ -560,6 +560,7 @@ public final class FbipReusePass implements HirPass {
                     OP_GATHER,
                     OP_MATMUL,
                     OP_MATMUL_ACCUM,
+                    OP_MATMUL_INDEXED,
                     OP_MATMUL_NT,
                     OP_MATMUL_TN,
                     OP_MATMUL_BIAS,

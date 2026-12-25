@@ -553,6 +553,14 @@ def clampedReluSqrBatch of (B: dim) = fn (
     c * c
 )
 
+def clampedReluSqr3D of (T: dim, B: dim) = fn (
+    xMat: tensor of (float, dyn, T, B),
+    limit: float
+): shared tensor of (float, dyn, T, B) -> (
+    def c = ((xMat * (1.0f / limit)).tanh() * limit).clamp(0.0f, limit)
+    c * c
+)
+
 def siluScalar = fn threadsafe (x: float): float -> (
     x / (1.0f + math.exp(-x))
 )
@@ -1304,7 +1312,6 @@ def runMoeStep = fn (
 ): shared tensor of (float, lw.hiddenDim) -> (
     def nExp = cfg.numExperts
     def topK = cfg.numExpertsUsed
-    def latentDim: dim = lw.moeLatentSize
 
     def logits = lw.ffnGateInp!.matmul(routed)
     def probs = logits.sigmoid()
@@ -1319,22 +1326,14 @@ def runMoeStep = fn (
     def topIdx = routedRes.get(0)
     def topW = routedRes.get(1)
 
+    def topKDim: dim = topK as dim
+    def topIdxT = (tensor of (int, topKDim)).fromArray(topIdx, topK)
+    def topWT = (tensor of (float, topKDim)).fromArray(topW, topK)
     def latent = lw.ffnLatentDown!.matmul(routed)
-    def upExps = lw.ffnUpExps!
-    def downExps = lw.ffnDownExps!
-    var routedAcc: shared tensor of (float, lw.moeLatentSize) = (tensor of (float, lw.moeLatentSize)).fromUnique(array of float (latentDim))
-    for k in 0..<topK do (
-        def eid = topIdx.get(k)
-        def w = topW.get(k)
-        def eUp = upExps.index(0, eid).matmul(latent)
-        def eAct = clampedReluSqr1D(eUp, cfg.reluClamp)
-        def eDown = downExps.index(0, eid).matmul(eAct)
-        if k == 0 then (
-            routedAcc = eDown * w
-        ) else (
-            routedAcc = routedAcc + eDown * w
-        )
-    )
+    def eUp = lw.ffnUpExps!.matmulIndexed(topIdxT, latent)
+    def eAct = clampedReluSqrBatch(eUp, cfg.reluClamp)
+    def eDown = lw.ffnDownExps!.matmulIndexed(topIdxT, eAct)
+    def routedAcc = eDown.matmul(topWT)
     def routedNormed = applyRmsNorm1D(routedAcc, lw.ffnRoutedNorm!, cfg.rmsEps)
     def routedOut = lw.ffnLatentUp!.matmul(routedNormed)
 
@@ -1354,7 +1353,6 @@ def runMoeBatch of (B: dim) = fn (
     def batch = xMat.dim(1)
     def nExp = cfg.numExperts
     def topK = cfg.numExpertsUsed
-    def latentDim: dim = lw.moeLatentSize
 
     def logitsMat = lw.ffnGateInp!.matmul(routedMat)
     def probsMat = logitsMat.sigmoid()
@@ -1365,9 +1363,11 @@ def runMoeBatch of (B: dim) = fn (
     )
     def latentMat = lw.ffnLatentDown!.matmul(routedMat)
 
-    # Group routed tokens by expert so each active expert matrix is read ONCE per batch
-    def expToks = list of (mut list of int) (nExp, fn (_: int): mut list of int -> (list of int ()))
-    def expWts = list of (mut list of float) (nExp, fn (_: int): mut list of float -> (list of float ()))
+    # Build (topK, B) expert-index and weight matrices, then dispatch all active experts in
+    # single-barrier matmulIndexed calls (BIP090-I3).
+    def topKDim: dim = topK as dim
+    def idxBuf = array of int (topK * batch)
+    def wtBuf = array of float (topK * batch)
     def selArr = array of float (nExp)
     def probArr = array of float (nExp)
     for m in 0..<batch do (
@@ -1379,55 +1379,17 @@ def runMoeBatch of (B: dim) = fn (
         def tIdx = rRes.get(0)
         def tW = rRes.get(1)
         for k in 0..<topK do (
-            def eid = tIdx.get(k)
-            expToks.get(eid).add(m)
-            expWts.get(eid).add(tW.get(k))
+            def off = k * batch + m
+            idxBuf.set(off, tIdx.get(k))
+            wtBuf.set(off, tW.get(k))
         )
     )
-
-    def accBuf = array of float (latentDim * batch)
-    def upExps = lw.ffnUpExps!
-    def downExps = lw.ffnDownExps!
-    for eid in 0..<nExp do (
-        def toks = expToks.get(eid)
-        def cnt = toks.size()
-        if cnt > 0 then (
-            def wts = expWts.get(eid)
-            if cnt == 1 then (
-                def m = toks.get(0)
-                def w = wts.get(0)
-                def lVec = array of float (latentDim)
-                for r in 0..<latentDim do (lVec.set(r, latentMat.get(r, m)))
-                def lt = (tensor of (float, lw.moeLatentSize)).fromUnique(move(lVec))
-                def eDown = downExps.index(0, eid).matmul(clampedReluSqr1D(upExps.index(0, eid).matmul(lt), cfg.reluClamp))
-                for r in 0..<latentDim do (
-                    def idx = r * batch + m
-                    accBuf.set(idx, accBuf.get(idx) + eDown.get(r) * w)
-                )
-            ) else (
-                def lBuf = array of float (latentDim * cnt)
-                for c in 0..<cnt do (
-                    def m = toks.get(c)
-                    for r in 0..<latentDim do (
-                        lBuf.set(r * cnt + c, latentMat.get(r, m))
-                    )
-                )
-                def cntDim: dim = cnt
-                def lSub = (tensor of (float, lw.moeLatentSize, cntDim)).fromUnique(move(lBuf), latentDim, cnt)
-                def eDown = downExps.index(0, eid).matmul(clampedReluSqrBatch(upExps.index(0, eid).matmul(lSub), cfg.reluClamp))
-                for c in 0..<cnt do (
-                    def m = toks.get(c)
-                    def w = wts.get(c)
-                    for r in 0..<latentDim do (
-                        def idx = r * batch + m
-                        accBuf.set(idx, accBuf.get(idx) + eDown.get(r, c) * w)
-                    )
-                )
-            )
-        )
-    )
-
-    def routedAccMat = (tensor of (float, lw.moeLatentSize, B)).fromUnique(move(accBuf), latentDim, batch)
+    def topIdxMat = (tensor of (int, topKDim, B)).fromUnique(move(idxBuf), topK, batch)
+    def topWMat = (tensor of (float, topKDim, B)).fromUnique(move(wtBuf), topK, batch)
+    def eUp = lw.ffnUpExps!.matmulIndexed(topIdxMat, latentMat)
+    def eAct = clampedReluSqr3D(eUp, cfg.reluClamp)
+    def eDown = lw.ffnDownExps!.matmulIndexed(topIdxMat, eAct)
+    def routedAccMat = (eDown * topWMat.unsqueeze(0).broadcast of (lw.moeLatentSize, topKDim, B) ()).sum(1)
     def routedNormed = applyRmsNormBatch(routedAccMat, lw.ffnRoutedNorm!, cfg.rmsEps)
     def routedOut = lw.ffnLatentUp!.matmul(routedNormed)
 

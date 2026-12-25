@@ -1,10 +1,12 @@
 package org.babblelang.opt.hir;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import org.babblelang.analysis.DimAlgebra;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
@@ -12,6 +14,7 @@ import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.egraph.TensorInfo;
 import org.babblelang.ir.egraph.TensorSymbolicShape;
 import org.babblelang.ir.hir.ExprMeta;
@@ -109,11 +112,15 @@ public final class TensorOptPass implements HirPass {
                             current, module, fn, ownerId, nextVarId, rewrites);
         }
 
-        // 3. Direct view/metadata algebra + elementwise TensorFusedKernel fusion
+        // 3. Direct view/metadata algebra + elementwise TensorFusedKernel fusion (incl. CLAMP &
+        // single-block dead-after-consumer multi-use def DAGs, BIP090-I2)
         Map<Integer, TensorInfo> varInfos =
                 HirTensorInfoInference.collectFunctionVarInfos(fn, module);
         List<HirExpr> afterDirect =
                 HirRewriter.rewriteList(current, s -> optExpr(s, module, varInfos, rewrites));
+        if (fn != null) {
+            afterDirect = fuseMultiUseDefs(afterDirect, module, rewrites);
+        }
 
         // 4. -O2 Post-extraction dual-output residual+norm & sibling MATMUL_MULTI fusion
         if (isO2) {
@@ -501,6 +508,8 @@ public final class TensorOptPass implements HirPass {
 
     // ---------------------------------------------------------------- elementwise kernel fusion
 
+    private static final int NO_REF = Integer.MIN_VALUE;
+
     private HirExpr tryFuse(HirExpr.TensorOp op, int[] rewrites) {
         if (!isFusableOp(op)) {
             return op;
@@ -519,7 +528,7 @@ public final class TensorOptPass implements HirPass {
 
         List<HirExpr> inputs = new ArrayList<>();
         List<HirExpr.FusedTensorStep> rawSteps = new ArrayList<>();
-        collectFused(op, dtype, inputs, rawSteps);
+        collectFused(op, dtype, inputs, rawSteps, Map.of());
         if (rawSteps.size() < 2 || rawSteps.size() > 16 || inputs.size() > 8) {
             return op;
         }
@@ -527,20 +536,208 @@ public final class TensorOptPass implements HirPass {
         return finalizeFused(dtype, inputs, rawSteps, op.meta());
     }
 
+    /**
+     * Fuses single-block dead-after-consumer {@code def} DAGs such as {@code def c = x.clamp(0.0f,
+     * lim); c * c} into a single {@link HirExpr.TensorFusedKernel} sharing the producer step
+     * without recomputation ({@code BIP090-I2}).
+     */
+    private List<HirExpr> fuseMultiUseDefs(List<HirExpr> stmts, HirModule module, int[] rewrites) {
+        if (stmts.size() < 2) {
+            return stmts;
+        }
+        List<HirExpr> cur = stmts;
+        boolean changed = true;
+        while (changed && cur.size() >= 2) {
+            changed = false;
+            for (int i = 0; i + 1 < cur.size(); i++) {
+                if (!(cur.get(i) instanceof HirExpr.Def def)
+                        || def.target() == null
+                        || def.target().kind() != LoweringTargets.DefKind.LEXICAL
+                        || def.var() == null
+                        || def.var().cell()
+                        || def.var().mutable()
+                        || def.var().capturedByValue()
+                        || def.var().kind() != VariableKind.DEFINITION
+                        || def.value() == null) {
+                    continue;
+                }
+                String dt = fusableDtype(def.value());
+                if (dt == null) {
+                    continue;
+                }
+                int varId = def.var().id();
+                if (readsVarInRange(cur, i + 2, cur.size(), varId)) {
+                    continue;
+                }
+                HirExpr nextStmt = cur.get(i + 1);
+                HirExpr consumerExpr = extractConsumerExpr(nextStmt);
+                if (consumerExpr == null || !dt.equals(fusableDtype(consumerExpr))) {
+                    continue;
+                }
+                HirExpr merged =
+                        tryMergeDefIntoConsumer(def.value(), varId, consumerExpr, dt, module);
+                if (merged == null) {
+                    continue;
+                }
+                List<HirExpr> next = new ArrayList<>(cur.size() - 1);
+                for (int k = 0; k < i; k++) {
+                    next.add(cur.get(k));
+                }
+                next.add(rebuildConsumerStmt(nextStmt, merged));
+                for (int k = i + 2; k < cur.size(); k++) {
+                    next.add(cur.get(k));
+                }
+                cur = next;
+                rewrites[0]++;
+                changed = true;
+                break;
+            }
+        }
+        return cur;
+    }
+
+    private HirExpr tryMergeDefIntoConsumer(
+            HirExpr producer, int varId, HirExpr consumer, String dtype, HirModule module) {
+        List<HirExpr> inputs = new ArrayList<>();
+        List<HirExpr.FusedTensorStep> rawSteps = new ArrayList<>();
+        int prodRef = collectFused(producer, dtype, inputs, rawSteps, Map.of());
+        if (prodRef >= 0 || prodRef <= -1000) {
+            return null;
+        }
+        int prodInputCount = inputs.size();
+        Map<Integer, Integer> varRefMap = new HashMap<>();
+        varRefMap.put(varId, prodRef);
+        int[] usedCount = {0};
+        int consRef =
+                collectFusedCounting(
+                        consumer, dtype, inputs, rawSteps, varRefMap, varId, usedCount);
+        if (consRef >= 0 || consRef <= -1000 || usedCount[0] == 0) {
+            return null;
+        }
+        if (rawSteps.size() < 2 || rawSteps.size() > 16 || inputs.size() > 8) {
+            return null;
+        }
+        // Soundness: ensure varId does not escape into any opaque leaf input, and consumer's own
+        // extra inputs are side-effect-free (no exception/effect reordering vs producer).
+        for (int idx = prodInputCount; idx < inputs.size(); idx++) {
+            HirExpr extra = inputs.get(idx);
+            if (readsVar(extra, varId) || !isSideEffectFreeTarget(extra, module)) {
+                return null;
+            }
+        }
+        return finalizeFused(dtype, inputs, rawSteps, consumer.meta());
+    }
+
+    private static String fusableDtype(HirExpr e) {
+        if (e instanceof HirExpr.TensorFusedKernel fk) {
+            String dt = fk.dtypeName();
+            return (dt != null && !"bool".equals(dt)) ? dt : null;
+        }
+        if (e instanceof HirExpr.TensorOp to && isFusableOp(to)) {
+            String dt = to.plan().dtypeName();
+            return (dt != null && !"bool".equals(dt)) ? dt : null;
+        }
+        return null;
+    }
+
+    private static HirExpr extractConsumerExpr(HirExpr stmt) {
+        if (stmt instanceof HirExpr.Def d && d.value() != null) {
+            return d.value();
+        }
+        if (stmt instanceof HirExpr.Return r && r.value() != null) {
+            return r.value();
+        }
+        return stmt;
+    }
+
+    private static HirExpr rebuildConsumerStmt(HirExpr stmt, HirExpr merged) {
+        if (stmt instanceof HirExpr.Def d) {
+            return new HirExpr.Def(d.name(), d.target(), d.var(), merged, d.meta());
+        }
+        if (stmt instanceof HirExpr.Return r) {
+            return new HirExpr.Return(merged, r.meta());
+        }
+        return merged;
+    }
+
+    private static boolean readsVarInRange(List<HirExpr> stmts, int from, int to, int varId) {
+        for (int i = from; i < to; i++) {
+            if (readsVar(stmts.get(i), varId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean readsVar(HirExpr expr, int varId) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr instanceof HirExpr.VarRead vr) {
+            return vr.var().id() == varId;
+        }
+        if (expr instanceof HirExpr.Literally lit) {
+            return readsVar(lit.body(), varId);
+        }
+        boolean[] found = {false};
+        HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    if (!found[0] && readsVar(c, varId)) {
+                        found[0] = true;
+                    }
+                    return c;
+                });
+        return found[0];
+    }
+
     private int collectFused(
-            HirExpr expr, String dtype, List<HirExpr> inputs, List<HirExpr.FusedTensorStep> steps) {
+            HirExpr expr,
+            String dtype,
+            List<HirExpr> inputs,
+            List<HirExpr.FusedTensorStep> steps,
+            Map<Integer, Integer> varRefMap) {
+        return collectFusedCounting(expr, dtype, inputs, steps, varRefMap, -1, null);
+    }
+
+    private int collectFusedCounting(
+            HirExpr expr,
+            String dtype,
+            List<HirExpr> inputs,
+            List<HirExpr.FusedTensorStep> steps,
+            Map<Integer, Integer> varRefMap,
+            int trackedVarId,
+            int[] usedCount) {
+        if (expr instanceof HirExpr.VarRead vr && !varRefMap.isEmpty()) {
+            Integer mapped = varRefMap.get(vr.var().id());
+            if (mapped != null) {
+                if (usedCount != null && vr.var().id() == trackedVarId) {
+                    usedCount[0]++;
+                }
+                return mapped;
+            }
+        }
         if (expr instanceof HirExpr.TensorFusedKernel fk && dtype.equals(fk.dtypeName())) {
             int[] map = new int[fk.inputs().size() + fk.steps().size()];
             for (int i = 0; i < fk.inputs().size(); i++) {
-                map[i] = inputs.size();
-                inputs.add(fk.inputs().get(i));
+                HirExpr inExpr = fk.inputs().get(i);
+                if (inExpr instanceof HirExpr.VarRead vr && varRefMap.containsKey(vr.var().id())) {
+                    if (usedCount != null && vr.var().id() == trackedVarId) {
+                        usedCount[0]++;
+                    }
+                    map[i] = varRefMap.get(vr.var().id());
+                } else {
+                    map[i] = inputs.size();
+                    inputs.add(inExpr);
+                }
             }
             for (int s = 0; s < fk.steps().size(); s++) {
                 HirExpr.FusedTensorStep st = fk.steps().get(s);
                 int lRef = map[st.leftRef()];
-                int rRef = st.isUnary() ? -1 : map[st.rightRef()];
+                int rRef = st.isUnary() ? NO_REF : map[st.rightRef()];
+                int tRef = st.isTernary() ? map[st.thirdRef()] : NO_REF;
                 int newStepIdx = steps.size();
-                steps.add(new HirExpr.FusedTensorStep(st.op(), lRef, rRef, st.isUnary()));
+                steps.add(new HirExpr.FusedTensorStep(st.op(), lRef, rRef, tRef, st.isUnary()));
                 map[fk.inputs().size() + s] = -1 - newStepIdx;
             }
             return map[fk.inputs().size() + fk.steps().size() - 1];
@@ -549,18 +746,79 @@ public final class TensorOptPass implements HirPass {
                 && isFusableOp(to)
                 && dtype.equals(to.plan().dtypeName())) {
             if (to.plan().kind() == OpKind.OP_UNARY) {
-                int lRef = collectFused(to.target(), dtype, inputs, steps);
-                if (lRef < -1000) return lRef;
+                int lRef =
+                        collectFusedCounting(
+                                to.target(),
+                                dtype,
+                                inputs,
+                                steps,
+                                varRefMap,
+                                trackedVarId,
+                                usedCount);
+                if (lRef <= -1000) return lRef;
                 int stepIdx = steps.size();
-                steps.add(new HirExpr.FusedTensorStep(to.plan().opDetail(), lRef, -1, true));
+                steps.add(
+                        new HirExpr.FusedTensorStep(
+                                to.plan().opDetail(), lRef, NO_REF, NO_REF, true));
                 return -1 - stepIdx;
             }
             if (to.plan().kind() == OpKind.OP_BINARY) {
-                int lRef = collectFused(to.target(), dtype, inputs, steps);
-                int rRef = collectFused(to.args().get(0), dtype, inputs, steps);
-                if (lRef < -1000 || rRef < -1000) return -2000;
+                int lRef =
+                        collectFusedCounting(
+                                to.target(),
+                                dtype,
+                                inputs,
+                                steps,
+                                varRefMap,
+                                trackedVarId,
+                                usedCount);
+                int rRef =
+                        collectFusedCounting(
+                                to.args().get(0),
+                                dtype,
+                                inputs,
+                                steps,
+                                varRefMap,
+                                trackedVarId,
+                                usedCount);
+                if (lRef <= -1000 || rRef <= -1000) return -2000;
                 int stepIdx = steps.size();
-                steps.add(new HirExpr.FusedTensorStep(to.plan().opDetail(), lRef, rRef, false));
+                steps.add(
+                        new HirExpr.FusedTensorStep(
+                                to.plan().opDetail(), lRef, rRef, NO_REF, false));
+                return -1 - stepIdx;
+            }
+            if (to.plan().kind() == OpKind.OP_CLAMP) {
+                int vRef =
+                        collectFusedCounting(
+                                to.target(),
+                                dtype,
+                                inputs,
+                                steps,
+                                varRefMap,
+                                trackedVarId,
+                                usedCount);
+                int loRef =
+                        collectFusedCounting(
+                                to.args().get(0),
+                                dtype,
+                                inputs,
+                                steps,
+                                varRefMap,
+                                trackedVarId,
+                                usedCount);
+                int hiRef =
+                        collectFusedCounting(
+                                to.args().get(1),
+                                dtype,
+                                inputs,
+                                steps,
+                                varRefMap,
+                                trackedVarId,
+                                usedCount);
+                if (vRef <= -1000 || loRef <= -1000 || hiRef <= -1000) return -2000;
+                int stepIdx = steps.size();
+                steps.add(new HirExpr.FusedTensorStep("CLAMP", vRef, loRef, hiRef, false));
                 return -1 - stepIdx;
             }
         }
@@ -579,10 +837,14 @@ public final class TensorOptPass implements HirPass {
         for (HirExpr.FusedTensorStep st : rawSteps) {
             int l = st.leftRef() < 0 ? nIn + (-1 - st.leftRef()) : st.leftRef();
             int r =
-                    st.isUnary()
+                    (st.isUnary() || st.rightRef() == NO_REF)
                             ? -1
                             : (st.rightRef() < 0 ? nIn + (-1 - st.rightRef()) : st.rightRef());
-            fixed.add(new HirExpr.FusedTensorStep(st.op(), l, r, st.isUnary()));
+            int t =
+                    st.thirdRef() == NO_REF
+                            ? -1
+                            : (st.thirdRef() < 0 ? nIn + (-1 - st.thirdRef()) : st.thirdRef());
+            fixed.add(new HirExpr.FusedTensorStep(st.op(), l, r, t, st.isUnary()));
         }
         return new HirExpr.TensorFusedKernel(dtype, fixed, inputs, false, meta);
     }
@@ -600,6 +862,12 @@ public final class TensorOptPass implements HirPass {
         TensorCallPlan p = op.plan();
         if (p.kind() == OpKind.OP_UNARY) {
             return p.opDetail() != null;
+        }
+        if (p.kind() == OpKind.OP_CLAMP) {
+            return op.target() != null
+                    && op.args().size() == 2
+                    && isFusableScalar(op.args().get(0), p.dtypeName())
+                    && isFusableScalar(op.args().get(1), p.dtypeName());
         }
         if (p.kind() == OpKind.OP_BINARY) {
             if (p.leftBroadcastMap() != null) {
@@ -661,6 +929,7 @@ public final class TensorOptPass implements HirPass {
                     OP_GATHER,
                     OP_MATMUL,
                     OP_MATMUL_ACCUM,
+                    OP_MATMUL_INDEXED,
                     OP_MATMUL_MULTI_GET,
                     OP_DOT,
                     OP_RMS_NORM,

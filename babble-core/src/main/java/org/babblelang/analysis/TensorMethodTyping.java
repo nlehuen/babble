@@ -417,6 +417,7 @@ final class TensorMethodTyping {
             case "topk" -> callTopk(checker, t, args, ctx);
             case "gather" -> callGather(checker, t, args, ctx);
             case "matmul", "matmulAccum" -> callMatmul(checker, t, tm, args, ctx);
+            case "matmulIndexed" -> callMatmulIndexed(checker, t, tm, args, ctx);
             case "dot", "dotScalar" -> callDot(checker, t, "dotScalar".equals(name), args, ctx);
             default -> {
                 TensorCallTyping.synthAll(checker, args);
@@ -1316,6 +1317,148 @@ final class TensorMethodTyping {
                         false,
                         false));
         return new Type.Tensor(left.element(), outShape);
+    }
+
+    private static Type callMatmulIndexed(
+            TypeChecker checker,
+            Type.Tensor weights,
+            Type.TensorMethod tm,
+            List<BabbleParser.CallParameterContext> args,
+            BabbleParser.CallContext ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, tm.name(), args, 2, 2, ctx))
+            return Type.ERROR;
+        if (weights.element().equals(Type.BOOL)) {
+            checker.warn("matmulIndexed requires a numeric tensor, got bool", ctx);
+            return Type.ERROR;
+        }
+        Type idsT = checker.synth(args.get(0).expression());
+        if (!(idsT instanceof Type.Tensor ids)) {
+            checker.warn("matmulIndexed requires an integer ids tensor, got " + idsT, args.get(0));
+            return Type.ERROR;
+        }
+        if (!ids.element().equals(Type.INT) && !ids.element().equals(Type.LONG)) {
+            checker.warn(
+                    "matmulIndexed ids tensor must have dtype int or long, got " + ids.element(),
+                    args.get(0));
+            return Type.ERROR;
+        }
+        Type xT = checker.synth(args.get(1).expression());
+        if (!(xT instanceof Type.Tensor x)) {
+            checker.warn("matmulIndexed requires a tensor input, got " + xT, args.get(1));
+            return Type.ERROR;
+        }
+        if (!weights.element().equals(x.element())) {
+            checker.warn(
+                    "Tensor dtype mismatch in matmulIndexed: "
+                            + weights.element()
+                            + " vs "
+                            + x.element(),
+                    ctx);
+            return Type.ERROR;
+        }
+        TensorShape outShape =
+                checkMatmulIndexedShape(checker, weights.shape(), ids.shape(), x.shape(), ctx);
+        if (outShape == null) return Type.ERROR;
+        String accumDt =
+                tm.explicitDType() != null ? TensorTypes.dtypeNameOf(tm.explicitDType()) : null;
+        checker.walk.tensorPlans.put(
+                ctx,
+                new TensorCallPlan(
+                        OpKind.OP_MATMUL_INDEXED,
+                        null,
+                        TensorTypes.dtypeNameOf(weights.element()),
+                        accumDt,
+                        outShape,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        true));
+        return new Type.Tensor(weights.element(), outShape);
+    }
+
+    private static TensorShape checkMatmulIndexedShape(
+            TypeChecker checker,
+            TensorShape w,
+            TensorShape ids,
+            TensorShape x,
+            ParserRuleContext ctx) {
+        if (w.isFixedRank() && w.fixedRank() != 3) {
+            checker.warn(
+                    "matmulIndexed requires rank-3 weights tensor (E, M, K), got rank "
+                            + w.fixedRank(),
+                    ctx);
+            return null;
+        }
+        if (ids.isFixedRank() && ids.fixedRank() != 1 && ids.fixedRank() != 2) {
+            checker.warn(
+                    "matmulIndexed requires 1-D (P) or 2-D (T, B) ids tensor, got rank "
+                            + ids.fixedRank(),
+                    ctx);
+            return null;
+        }
+        if (!w.isFixedRank() || !ids.isFixedRank() || !x.isFixedRank()) {
+            return TensorShape.DYN_RANK;
+        }
+        List<DimConstraint> cons = checker.activeDimConstraints();
+        ShapeItem.Axis mAxis = (ShapeItem.Axis) w.items().get(1);
+        ShapeItem.Axis kAxis = (ShapeItem.Axis) w.items().get(2);
+        int rx = x.fixedRank();
+        if (rx < 1) {
+            checker.warn("matmulIndexed requires input tensor of rank >= 1, got rank 0", ctx);
+            return null;
+        }
+        ShapeItem.Axis xK = (ShapeItem.Axis) x.items().get(0);
+        if (!checkContractedAxes(checker, kAxis, xK, cons, ctx)) {
+            return null;
+        }
+        int rIds = ids.fixedRank();
+        if (rIds == 1) {
+            ShapeItem.Axis pAxis = (ShapeItem.Axis) ids.items().get(0);
+            if (rx == 1) {
+                return new TensorShape(List.of(mAxis, pAxis));
+            }
+            if (rx == 2) {
+                ShapeItem.Axis xP = (ShapeItem.Axis) x.items().get(1);
+                if (!checkContractedAxes(checker, pAxis, xP, cons, ctx)) {
+                    return null;
+                }
+                return new TensorShape(List.of(mAxis, pAxis));
+            }
+            checker.warn(
+                    "matmulIndexed with 1-D ids (P) requires input of rank 1 (K) or 2 (K, P), got rank "
+                            + rx,
+                    ctx);
+            return null;
+        }
+        // rIds == 2: ids (T, B)
+        ShapeItem.Axis tAxis = (ShapeItem.Axis) ids.items().get(0);
+        ShapeItem.Axis bAxis = (ShapeItem.Axis) ids.items().get(1);
+        if (rx == 2) {
+            ShapeItem.Axis xB = (ShapeItem.Axis) x.items().get(1);
+            if (!checkContractedAxes(checker, bAxis, xB, cons, ctx)) {
+                return null;
+            }
+            return new TensorShape(List.of(mAxis, tAxis, bAxis));
+        }
+        if (rx == 3) {
+            ShapeItem.Axis xT = (ShapeItem.Axis) x.items().get(1);
+            ShapeItem.Axis xB = (ShapeItem.Axis) x.items().get(2);
+            if (!checkContractedAxes(checker, tAxis, xT, cons, ctx)
+                    || !checkContractedAxes(checker, bAxis, xB, cons, ctx)) {
+                return null;
+            }
+            return new TensorShape(List.of(mAxis, tAxis, bAxis));
+        }
+        checker.warn(
+                "matmulIndexed with 2-D ids (T, B) requires input of rank 2 (K, B) or 3 (K, T, B), got rank "
+                        + rx,
+                ctx);
+        return null;
     }
 
     private static TensorShape checkMatmulShape(

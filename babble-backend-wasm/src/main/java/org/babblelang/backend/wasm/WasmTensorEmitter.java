@@ -333,12 +333,8 @@ final class WasmTensorEmitter {
             case OP_CLAMP -> {
                 emitTensor(op.target());
                 fn.emitBoxed(op.args().get(0));
-                c.i32Const(WasmTensorOpsGen.B_MAX)
-                        .i32Const(0)
-                        .i32Const(op.reuseFirstUnique() ? 1 : 0)
-                        .call(ops.fnBinaryScalar);
                 fn.emitBoxed(op.args().get(1));
-                c.i32Const(WasmTensorOpsGen.B_MIN).i32Const(0).i32Const(1).call(ops.fnBinaryScalar);
+                c.i32Const(op.reuseFirstUnique() ? 1 : 0).call(ops.norm.fnClamp);
             }
             case OP_REDUCE -> {
                 emitTensor(op.target());
@@ -375,6 +371,17 @@ final class WasmTensorEmitter {
                 emitTensor(op.target());
                 emitTensor(op.args().get(0));
                 c.i32Const(WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())).call(ops.fnMatmul);
+            }
+            case OP_MATMUL_INDEXED -> {
+                ops.markMatmulUsed();
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                emitTensor(op.args().get(1));
+                c.i32Const(
+                                plan.accumDtypeName() != null
+                                        ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
+                                        : -1)
+                        .call(ops.norm.fnMatmulIndexed);
             }
             case OP_MATMUL_MULTI -> {
                 ops.markMatmulUsed();
@@ -633,6 +640,9 @@ final class WasmTensorEmitter {
             if (!st.isUnary()) {
                 lastUse[st.rightRef()] = s;
             }
+            if (st.isTernary()) {
+                lastUse[st.thirdRef()] = s;
+            }
         }
         int[] stepLocs = new int[steps.size()];
         for (int s = 0; s < steps.size(); s++) {
@@ -650,6 +660,20 @@ final class WasmTensorEmitter {
                 c.i32Const(WasmTensorOpsGen.unaryOpCode(st.op()))
                         .i32Const(reuse ? 1 : 0)
                         .call(ops.fnUnary)
+                        .localSet(stepLocs[s]);
+            } else if (st.isTernary() && "CLAMP".equals(st.op())) {
+                boolean isLastUse = lastUse[st.leftRef()] == s;
+                boolean reuse =
+                        isLastUse
+                                && (st.leftRef() >= nInputs
+                                        || (st.leftRef() == 0
+                                                && !isScalarIn[0]
+                                                && fk.reuseFirstUnique()));
+                loadStepRef(c, inLocs, stepLocs, st.leftRef());
+                c.localGet(inLocs[st.rightRef()])
+                        .localGet(inLocs[st.thirdRef()])
+                        .i32Const(reuse ? 1 : 0)
+                        .call(ops.norm.fnClamp)
                         .localSet(stepLocs[s]);
             } else {
                 boolean leftScalar = st.leftRef() < nInputs && isScalarIn[st.leftRef()];

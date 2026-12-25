@@ -84,6 +84,7 @@ public record TensorCallPlan(
         // Contractions & fused normalization/softmax (BIP076-I3)
         OP_MATMUL,
         OP_MATMUL_ACCUM,
+        OP_MATMUL_INDEXED,
         OP_MATMUL_MULTI,
         OP_MATMUL_MULTI_GET,
         OP_DOT,

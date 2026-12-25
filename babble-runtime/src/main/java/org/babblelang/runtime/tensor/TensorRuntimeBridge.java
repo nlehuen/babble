@@ -1,10 +1,12 @@
 package org.babblelang.runtime.tensor;
 
 import java.lang.reflect.Array;
+import java.util.Arrays;
 import java.util.Random;
 import org.babblelang.runtime.jvm.BFloat16;
 import org.babblelang.runtime.jvm.Callable;
 import org.babblelang.runtime.jvm.Float16;
+import org.babblelang.runtime.jvm.SpinPool;
 
 /**
  * Direct static dispatch helpers called by compiled JVM bytecode ({@code JvmTensorEmitter}) and
@@ -95,6 +97,14 @@ public final class TensorRuntimeBridge {
 
     public static Tensor matmulAccum(Tensor a, Tensor b, String accumDtype) {
         return a.matmulAccum(b, DType.fromBabbleName(accumDtype));
+    }
+
+    public static Tensor matmulIndexed(Tensor w, Tensor ids, Tensor x, String accumDtype) {
+        DType acc =
+                (accumDtype == null || accumDtype.isEmpty())
+                        ? null
+                        : DType.fromBabbleName(accumDtype);
+        return TensorBackend.current().matmulIndexed(w, ids, x, acc);
     }
 
     public static Tensor[] matmulMulti(Tensor[] weights, Tensor x, String accumDtype) {
@@ -253,14 +263,111 @@ public final class TensorRuntimeBridge {
     }
 
     /**
+     * Range callback target for compile-time specialized {@code $fused$N} float loops ({@code
+     * BIP090-I2}).
+     */
+    @FunctionalInterface
+    public interface FloatRangeFn {
+        void run(int lo, int hi);
+    }
+
+    /**
+     * Returns {@code t}'s dense {@code float[]} when contiguous, offset-0, and same shape as {@code
+     * first}.
+     */
+    public static float[] checkDenseFloat(Tensor t, Tensor first) {
+        if (t == null
+                || t.dtype() != DType.FLOAT
+                || !t.isContiguous()
+                || t.offset() != 0L
+                || !t.storage().isMutableDenseArray()) {
+            return null;
+        }
+        if (first != null && !Arrays.equals(t.shapeInternal(), first.shapeInternal())) {
+            return null;
+        }
+        return t.storage().floatArray();
+    }
+
+    /**
+     * Allocates a fresh {@code float[len]} or donates {@code first}'s backing array for FBIP reuse.
+     */
+    public static float[] allocOrReuseFusedFloat(Tensor first, boolean reuseFirstUnique, int len) {
+        if (reuseFirstUnique && first.canReuseInPlace()) {
+            return first.storage().floatArray();
+        }
+        return new float[len];
+    }
+
+    /**
+     * Wraps the output {@code float[]} (or returns {@code first} directly when reused in place).
+     */
+    public static Tensor finishFusedFloat(Tensor first, float[] outArr, boolean reuseFirstUnique) {
+        if (reuseFirstUnique && first.storage().floatArray() == outArr) {
+            return first;
+        }
+        int[] shape = first.shapeInternal().clone();
+        return new Tensor(
+                TensorStorage.wrapDenseArray(DType.FLOAT, outArr),
+                0L,
+                shape,
+                Tensor.contiguousStrides(shape),
+                true,
+                false);
+    }
+
+    /** Dispatches a compiled {@code $fusedLoop$N} range callback across {@link SpinPool}. */
+    public static void dispatchFusedFloat(int len, FloatRangeFn fn) {
+        int threads = SpinPool.INSTANCE.prefillThreads();
+        if (threads > 1) {
+            SpinPool.INSTANCE.run(
+                    Math.min(len, threads),
+                    (wid, active) -> {
+                        int lo = (int) (((long) wid * len) / active);
+                        int hi = (int) (((long) (wid + 1) * len) / active);
+                        if (lo < hi) {
+                            fn.run(lo, hi);
+                        }
+                    });
+        } else {
+            fn.run(0, len);
+        }
+    }
+
+    public static float fastSigmoid(float v) {
+        return CpuFloatKernels.fastSigmoidFloat(v);
+    }
+
+    public static float fastSilu(float v) {
+        return CpuFloatKernels.fastSiluFloat(v);
+    }
+
+    public static float fastGelu(float v) {
+        return CpuFloatKernels.fastGeluFloat(v);
+    }
+
+    /**
      * Executes a compile-time fused elementwise DAG over contiguous tensors in a single pass with
-     * zero intermediate tensor allocations ({@code BIP033-I5}).
+     * zero intermediate tensor allocations ({@code BIP033-I5}, {@code BIP090-I2}).
      */
     public static Tensor evalFusedKernel(
             String dtypeName,
             String[] ops,
             int[] leftRefs,
             int[] rightRefs,
+            boolean[] isUnary,
+            Object[] inputs,
+            boolean reuseFirstUnique) {
+        return evalFusedKernel(
+                dtypeName, ops, leftRefs, rightRefs, null, isUnary, inputs, reuseFirstUnique);
+    }
+
+    public static Tensor evalFusedKernel(
+            String dtypeName,
+            String[] ops,
+            int[] leftRefs,
+            int[] rightRefs,
+            int[] thirdRefs,
             boolean[] isUnary,
             Object[] inputs,
             boolean reuseFirstUnique) {
@@ -294,7 +401,7 @@ public final class TensorRuntimeBridge {
         boolean[] isScalarInput = new boolean[nInputs];
         for (int i = 0; i < nInputs; i++) {
             if (inputs[i] instanceof Tensor tt) {
-                boolean sameShape = java.util.Arrays.equals(tt.shapeInternal(), shape);
+                boolean sameShape = Arrays.equals(tt.shapeInternal(), shape);
                 tInputs[i] = sameShape ? tt : tt.broadcastToInternal(shape);
                 if (!sameShape
                         || !tt.isContiguous()
@@ -314,7 +421,7 @@ public final class TensorRuntimeBridge {
                 && inputs.length > 0
                 && inputs[0] instanceof Tensor t0
                 && t0.canReuseInPlace()
-                && java.util.Arrays.equals(t0.shape(), shape)
+                && Arrays.equals(t0.shape(), shape)
                 && t0.dtype() == dtype) {
             outStore = t0.storage();
             reusedTarget = t0;
@@ -338,6 +445,7 @@ public final class TensorRuntimeBridge {
                                     ops,
                                     leftRefs,
                                     rightRefs,
+                                    thirdRefs,
                                     isUnary,
                                     inArrs,
                                     scalarFloats,
@@ -353,6 +461,7 @@ public final class TensorRuntimeBridge {
                     ops,
                     leftRefs,
                     rightRefs,
+                    thirdRefs,
                     isUnary,
                     inArrs,
                     scalarFloats,
@@ -361,8 +470,9 @@ public final class TensorRuntimeBridge {
                     reusedTarget,
                     shape,
                     len);
-        } else if (!tryFastBroadcast2DNormFloat(
-                dtype, ops, leftRefs, rightRefs, isUnary, inputs, shape, outStore)) {
+        } else if (thirdRefs != null
+                || !tryFastBroadcast2DNormFloat(
+                        dtype, ops, leftRefs, rightRefs, isUnary, inputs, shape, outStore)) {
             double[] regs = new double[nInputs + nSteps];
             long[] coords = new long[shape.length];
             for (int idx = 0; idx < len; idx++) {
@@ -383,6 +493,11 @@ public final class TensorRuntimeBridge {
                     double lv = regs[leftRefs[s]];
                     if (isUnary[s]) {
                         regs[nInputs + s] = evalGeneralUnary(dtype, ops[s], lv);
+                    } else if (thirdRefs != null && thirdRefs[s] >= 0) {
+                        double loB = regs[rightRefs[s]];
+                        double hiB = regs[thirdRefs[s]];
+                        regs[nInputs + s] =
+                                roundToDType(dtype, lv < loB ? loB : (lv > hiB ? hiB : lv));
                     } else {
                         double rv = regs[rightRefs[s]];
                         regs[nInputs + s] = evalGeneralBinary(dtype, ops[s], lv, rv);

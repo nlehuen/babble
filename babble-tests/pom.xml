@@ -573,6 +573,7 @@
                                         <include>org/babblelang/ir/hir/IrEffect*</include>
                                         <include>org/babblelang/backend/jvm/HirSlotAllocator*</include>
                                         <include>org/babblelang/backend/jvm/JvmTensorOptEmitter*</include>
+                                        <include>org/babblelang/backend/jvm/JvmFusedTensorKernelGen*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
@@ -620,6 +621,7 @@
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
                                         <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
                                         <exclude>org/babblelang/backend/jvm/JvmTensorOptEmitter*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/JvmFusedTensorKernelGen*</exclude>
                                         <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
                                         <exclude>org/babblelang/backend/jvm/JvmTensorO2Emitter*</exclude>
                                     </excludes>
@@ -770,6 +772,7 @@
                                         <include>org/babblelang/ir/hir/IrEffect*</include>
                                         <include>org/babblelang/backend/jvm/HirSlotAllocator*</include>
                                         <include>org/babblelang/backend/jvm/JvmTensorOptEmitter*</include>
+                                        <include>org/babblelang/backend/jvm/JvmFusedTensorKernelGen*</include>
                                     </includes>
                                     <excludes>
                                         <exclude>org/babblelang/opt/hir/HirSccpPass*</exclude>
@@ -817,6 +820,7 @@
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
                                         <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
                                         <exclude>org/babblelang/backend/jvm/JvmTensorOptEmitter*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/JvmFusedTensorKernelGen*</exclude>
                                         <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
                                         <exclude>org/babblelang/backend/jvm/JvmTensorO2Emitter*</exclude>
                                     </excludes>

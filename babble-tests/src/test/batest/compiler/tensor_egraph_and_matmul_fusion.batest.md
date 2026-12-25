@@ -325,8 +325,7 @@ fn sm (x:obj) -> obj {pure unique}
 ;; hir -O1 fn=sm
 fn sm (x:obj) -> obj {pure unique}
   (def m (tensor-op OP_REDUCE:MAX var(x) 1:int true:bool))
-  (def shifted (tensor-op OP_BINARY:SUB var(x) var(m)))
-  (def exps (tensor-op OP_UNARY:EXP :reuse var(shifted)))
+  (def exps (tensor-fused float steps=2 var(x) var(m)))
   (def s (tensor-op OP_REDUCE:SUM var(exps) 1:int true:bool))
   (tensor-op OP_BINARY:DIV var(exps) var(s))
 ```

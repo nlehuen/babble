@@ -36,8 +36,7 @@ fn f (x:obj) -> obj {pure unique}
 ```hir
 ;; hir -O1 fn=f
 fn f (x:obj) -> obj {pure unique}
-  (def a (tensor-fused float steps=5 var(x) 1.0:float 1.0:float -0.0:float))
-  (tensor-op OP_BINARY:MAX var(a) var(a))
+  (tensor-fused float steps=6 var(x) 1.0:float 1.0:float -0.0:float)
 ```
 
 ```hir
