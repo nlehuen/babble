@@ -20,7 +20,7 @@ assert(s == "xy")
 ## Error: Syntax error: unexpected '+'
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 "x"
   + "y"
 ```

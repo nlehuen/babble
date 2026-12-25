@@ -27,7 +27,7 @@ assert(literally (2) * literally (3) + 1 == 7)
 ## literally requires a parenthesized block
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x = literally 3 + 4
 ```
 
@@ -42,7 +42,7 @@ error[E0010]: Syntax error: unexpected '3'
 ## Names defined in literally do not leak out of it
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x = literally (def q = 1; q + 1)
 q
 ```

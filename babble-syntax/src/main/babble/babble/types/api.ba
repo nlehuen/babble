@@ -1,0 +1,89 @@
+# Public API for the pure-Babble Hierarchy-1 type & BIP066 hygiene checker (BIP035-P6, BIP086-D5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def parser = import("babble/syntax/parser.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def bi = import("babble/types/builtins.ba")
+def env = import("babble/types/env.ba")
+def chk = import("babble/types/checker.ba")
+
+export def TType = m.TType
+export def TPrim = m.TPrim
+export def TNullable = m.TNullable
+export def TUnion = m.TUnion
+export def TIntersection = m.TIntersection
+export def TGeneric = m.TGeneric
+export def TFn = m.TFn
+export def TFnParam = m.TFnParam
+export def TTypeParam = m.TTypeParam
+export def TOverload = m.TOverload
+export def TNominal = m.TNominal
+export def NominalKind = m.NominalKind
+export def TTypeVar = m.TTypeVar
+export def TModule = m.TModule
+export def TTypeValue = m.TTypeValue
+export def TUnknown = m.TUnknown
+export def MemberSig = m.MemberSig
+export def NominalInfo = sub.NominalInfo
+export def NominalHierarchy = sub.NominalHierarchy
+export def TypeDiag = env.TypeDiag
+export def LoadedAst = env.LoadedAst
+export def ModuleResolver = env.ModuleResolver
+export def TypeScope = env.TypeScope
+export def CheckResult = env.CheckResult
+export def formatType = m.formatType
+export def isSubtype = sub.isSubtype
+export def lub = sub.lub
+export def builtinMembers = bi.builtinMembers
+export def toCoreDiagnostic = env.toCoreDiagnostic
+
+export def checkFile = fn io (
+    file: ast.FileAst,
+    sourcePath: string = "<input>",
+    resolver: shared ModuleResolver? = null,
+    resilient: bool = false,
+    emitWarnings: bool = true
+): CheckResult -> (
+    def checker = chk.Checker(sourcePath, resolver, resilient, emitWarnings)
+    def rootScope = env.TypeScope(null)
+    checker.checkFileInScope(file, rootScope)
+)
+
+# Persistent session type-checker for REPL / multi-input sessions in babblebabble.
+export def TypeSession = class (
+    private def resolver: shared ModuleResolver?,
+    private def emitWarnings: bool = true
+) (
+    private def rootScope: mut shared env.TypeScope = env.TypeScope(null)
+    private def sharedHierarchy: mut shared sub.NominalHierarchy = sub.NominalHierarchy()
+
+    def defineGlobal = fn mut shared (name: string): void -> (
+        this.rootScope.defineLocal(env.Binding(name, m.T_UNKNOWN, false, false, false, import("babble/syntax/token.ba").Span(0, 0, 0, 0, 0, 0), "global", true, true))
+        null
+    )
+
+    def checkInput = fn mut shared io (file: ast.FileAst, sourcePath: string = "<input>"): CheckResult -> (
+        def checker = chk.Checker(sourcePath, this.resolver, false, this.emitWarnings)
+        for ent in this.sharedHierarchy.byId.entrySet() do (
+            checker.hierarchy.register(ent.getValue())
+        )
+        def res = checker.checkFileInScope(file, this.rootScope)
+        for ent in res.nominals.entrySet() do (
+            this.sharedHierarchy.register(ent.getValue())
+        )
+        res
+    )
+)
+
+export def checkSource = fn io (
+    source: string,
+    sourcePath: string = "<input>",
+    resolver: shared ModuleResolver? = null,
+    emitWarnings: bool = true
+): CheckResult? -> (
+    def pr = parser.parseFile(source)
+    if pr.error != null or pr.file == null then (return null)
+    checkFile(pr.file, sourcePath, resolver, false, emitWarnings)
+)

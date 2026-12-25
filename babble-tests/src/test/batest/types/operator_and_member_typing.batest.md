@@ -165,7 +165,7 @@ assert(not (oneAny == true))
 ## Error: Bad().plus is not callable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Bad = class () ( def plus = 42 )
 Bad() + 1
 ```

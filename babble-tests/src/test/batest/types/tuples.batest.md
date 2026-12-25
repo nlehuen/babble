@@ -569,7 +569,6 @@ warning[W0015]: Unreachable statement after diverging control flow
 ## Tuple type annotation rejects unknown element types
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (t: tuple of UnknownType): int -> (0)
 ```
 
@@ -584,7 +583,6 @@ error[E0203]: Unknown type: UnknownType
 ## Tuple parenthesized type annotation rejects unknown element type
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (t: tuple of (UnknownType, int)): int -> (0)
 ```
 
@@ -599,7 +597,6 @@ error[E0203]: Unknown type: UnknownType
 ## Tuple factory rejects unknown explicit element types
 
 ```babble
-# skip babblebabble: expects a front-end error
 tuple of UnknownType (1)
 ```
 
@@ -614,7 +611,6 @@ error[E0203]: Unknown type: UnknownType
 ## Tuple factory rejects unknown parenthesized element type
 
 ```babble
-# skip babblebabble: expects a front-end error
 tuple of (UnknownType, int) (1, 2)
 ```
 
@@ -645,7 +641,6 @@ assert(t1.get(0).v == 5 and t2 == tuple(1, "a"))
 ## Tuple constructor rejects undefined variable
 
 ```babble
-# skip babblebabble: expects a front-end error
 tuple(undefVar)
 ```
 
@@ -660,7 +655,6 @@ error[E0101]: No such name: undefVar
 ## Tuple constructor rejects spreading undefined variable
 
 ```babble
-# skip babblebabble: expects a front-end error
 tuple(...undefVar)
 ```
 
@@ -681,7 +675,6 @@ assert(tuple(1, 2).get(index: 0) == 1 and tuple(1, 2).get(index: 1) == 2)
 ## Tuple get rejects undefined index expression
 
 ```babble
-# skip babblebabble: expects a front-end error
 tuple(1, 2).get(undefIdx)
 ```
 

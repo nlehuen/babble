@@ -77,7 +77,6 @@ assert(readOld() == 11)
 
 ```babble
 # babble session
-# skip interpreter-babble-jvm-o2: expects a front-end error
 def x = 1
 ```
 

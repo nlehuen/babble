@@ -388,7 +388,6 @@ error[E0201]: Not an integer: 1.5
 ## Range pattern propagates undefined bound error
 
 ```babble
-# skip babblebabble: expects a front-end error
 def r = match 1
     case missing..5 then (1)
     else (0)

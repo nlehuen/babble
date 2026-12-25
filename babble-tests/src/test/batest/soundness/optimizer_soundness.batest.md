@@ -521,7 +521,7 @@ assert(f(10) == 10 and f(2) == 3)
 ## Assigning an undeclared name fails as No such name
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 zz = 3
 ```
 
@@ -536,7 +536,7 @@ error[E0101]: No such name: zz
 ## Assigning an undeclared name inside a call argument fails as No such name
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def g = fn (a: int): int -> (a)
 println(g(zz = 3))
 ```

@@ -34,7 +34,6 @@ interpreter-lean: virtual modules; expects a front-end error
 ## Error: Cannot import missing.ba: no such module
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x = import("missing.ba")
 ```
 

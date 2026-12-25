@@ -13,7 +13,6 @@ interpreter-lean: expects a front-end error; unsupported: 'axiom'
 ## Undeclared name read at top level fails at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
 nosuch
 ```
 
@@ -28,7 +27,6 @@ error[E0101]: No such name: nosuch
 ## Undeclared name read in untaken branch fails at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
 if false then (
     nosuch
 ) else (
@@ -47,7 +45,6 @@ error[E0101]: No such name: nosuch
 ## Undeclared name compound assignment fails at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
 zz += 1
 ```
 
@@ -62,7 +59,6 @@ error[E0101]: No such name: zz
 ## Undeclared name assignment inside untaken branch fails at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
 if false then (
     zz = 3
 )
@@ -79,7 +75,6 @@ error[E0101]: No such name: zz
 ## Assigning to built-in function fails at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
 println = 1
 ```
 
@@ -94,7 +89,6 @@ error[E0103]: Cannot assign to def: println
 ## Assigning to built-in args fails at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
 args = list.of("a")
 ```
 
@@ -109,7 +103,6 @@ error[E0103]: Cannot assign to def: args
 ## Assigning to built-in STDOUT fails at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
 STDOUT = null
 ```
 
@@ -266,7 +259,6 @@ assert(inside == 5)
 ## Value axiom is not visible outside its block
 
 ```babble
-# skip babblebabble: expects a front-end error
 (
     axiom innerOnly: int
     discard(1)
@@ -347,7 +339,6 @@ error[E0501]: Axiom member must be a function type: x
 ## Value axiom rejects unknown type name
 
 ```babble
-# skip babblebabble: expects a front-end error
 axiom bad: NoSuchType
 ```
 

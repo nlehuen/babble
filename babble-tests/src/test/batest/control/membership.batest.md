@@ -226,7 +226,6 @@ error[E0230]: Impossible membership: string is never in listofint(1) of int
 ## Error: an unknown container is reported once
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 print(1 in nosuch)
 ```

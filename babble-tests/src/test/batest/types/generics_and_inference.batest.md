@@ -327,7 +327,7 @@ assert(pick(true) == 5 and pick(false) == 2.0)
 ## Error: f is not callable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f: (fn (x: int): int)? = null
 f(1)
 ```

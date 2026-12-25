@@ -104,7 +104,7 @@ assert(true)
 ## Error: Cannot reassign dim parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad of (K: dim) = fn (x: tensor of (float, K)): int -> (
     K = 4
     K

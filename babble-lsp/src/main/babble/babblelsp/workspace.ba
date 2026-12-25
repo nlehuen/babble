@@ -2,10 +2,59 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def pr = import("babble/syntax/parser_resilient.ba")
+def types = import("babble/types/api.ba")
 def pos = import("positions.ba")
 def vfsMod = import("vfs.ba")
 def idxMod = import("index.ba")
 def orc = import("oracle.ba")
+
+def VfsModuleResolver = record (
+    host: shared orc.HostVfs,
+    openDocs: map of (string, string),
+    stdFiles: map of (string, string),
+    searchRoots: list of string,
+    workspaceRoot: string
+) implements types.ModuleResolver (
+    def resolveAst = fn shared io (spec: string, fromPath: string?): types.LoadedAst? -> (
+        if spec.startsWith("std/") then (
+            def content = this.stdFiles.get(spec)
+            if content != null then (
+                return types.LoadedAst("babble-std://" + spec + ".ba", pr.parseResilient(content).file)
+            )
+            return null
+        )
+        def relSpec = if spec.endsWith(".ba") then (spec) else (spec + ".ba")
+        def cands = list of string ()
+        if fromPath != null and fromPath.length() > 0 then (
+            def dir = vfsMod.dirName(vfsMod.uriToPath(fromPath))
+            if dir.length() > 0 then (cands.add(vfsMod.joinPath(dir, relSpec)))
+        )
+        for sr in this.searchRoots do (cands.add(vfsMod.joinPath(sr, relSpec)))
+        if this.workspaceRoot.length() > 0 then (cands.add(vfsMod.joinPath(this.workspaceRoot, relSpec)))
+        for p in cands do (
+            def u = vfsMod.pathToUri(p)
+            def openTxt = this.openDocs.get(u)
+            if openTxt != null then (
+                return types.LoadedAst(u, pr.parseResilient(openTxt).file)
+            )
+            def diskTxt = this.host.readFile(p)
+            if diskTxt != null then (
+                return types.LoadedAst(u, pr.parseResilient(diskTxt).file)
+            )
+        )
+        null
+    )
+)
+
+def makeResolver = fn (vfs: vfsMod.OverlayVfs): shared types.ModuleResolver -> (
+    def od = map of (string, string) ()
+    for e in vfs.openDocs.entrySet() do (od.put(e.getKey(), e.getValue()))
+    def sf = map of (string, string) ()
+    for e in vfs.stdFiles.entrySet() do (sf.put(e.getKey(), e.getValue()))
+    def sr = list of string ()
+    for r in vfs.searchRoots do (sr.add(r))
+    VfsModuleResolver(vfs.host, freeze(od), freeze(sf), freeze(sr), vfs.workspaceRoot)
+)
 
 export def DocState = record (
     uri: string,
@@ -14,6 +63,7 @@ export def DocState = record (
     lineIndex: pos.LineIndex,
     parseRes: pr.ResilientParseResult,
     index: idxMod.ModuleIndex,
+    typeRes: types.CheckResult,
     exportFingerprint: string,
     deps: list of string,
     oracleDiags: list of orc.OracleDiagnostic,
@@ -89,6 +139,7 @@ export def Workspace = class (
         def li = pos.buildLineIndex(text!)
         def parseRes = pr.parseResilient(text!)
         def modIdx = idxMod.indexFile(uri, text!, parseRes.file, parseRes.comments)
+        def typeRes = types.checkFile(parseRes.file, uri, makeResolver(this.vfs), true, true)
         def newDeps = list of string ()
         for imp in modIdx.imports do (
             def target = this.vfs.resolveImport(uri, imp.spec)
@@ -103,6 +154,7 @@ export def Workspace = class (
             li,
             parseRes,
             modIdx,
+            typeRes,
             modIdx.exportFingerprint,
             frozenDeps,
             list(),
@@ -154,6 +206,7 @@ export def Workspace = class (
                             def depLi = pos.buildLineIndex(depText)
                             def depParse = pr.parseResilient(depText)
                             def depIdx = idxMod.indexFile(depUri, depText, depParse.file, depParse.comments)
+                            def depType = types.checkFile(depParse.file, depUri, makeResolver(this.vfs), true, true)
                             def depNewDeps = list of string ()
                             for imp in depIdx.imports do (
                                 def target = this.vfs.resolveImport(depUri, imp.spec)
@@ -168,6 +221,7 @@ export def Workspace = class (
                                 depLi,
                                 depParse,
                                 depIdx,
+                                depType,
                                 depIdx.exportFingerprint,
                                 depFrozenDeps,
                                 list(),
@@ -218,6 +272,7 @@ export def Workspace = class (
         def li = pos.buildLineIndex(text)
         def parseRes = pr.parseResilient(text)
         def modIdx = idxMod.indexFile(uri, text, parseRes.file, parseRes.comments)
+        def typeRes = types.checkFile(parseRes.file, uri, makeResolver(this.vfs), true, true)
         def newDeps = list of string ()
         for imp in modIdx.imports do (
             def target = this.vfs.resolveImport(uri, imp.spec)
@@ -232,6 +287,7 @@ export def Workspace = class (
             li,
             parseRes,
             modIdx,
+            typeRes,
             modIdx.exportFingerprint,
             frozenDeps,
             list(),
@@ -267,6 +323,7 @@ export def Workspace = class (
             cur.lineIndex,
             cur.parseRes,
             cur.index,
+            cur.typeRes,
             cur.exportFingerprint,
             cur.deps,
             diags,

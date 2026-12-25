@@ -1,0 +1,1239 @@
+# Bidirectional Hierarchy-1 type checker and BIP066 hygiene pass for babble/types (BIP035-P6, BIP086-D5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def bi = import("babble/types/builtins.ba")
+def env = import("babble/types/env.ba")
+def hyg = import("babble/types/hygiene.ba")
+def tr = import("babble/types/type_resolve.ba")
+
+def Span = tok.Span
+
+export def Checker = class (
+    private def sourcePath: string,
+    private def resolver: shared env.ModuleResolver?,
+    private def resilient: bool = false,
+    private def emitWarnings: bool = true
+) (
+    def diags: mut shared list of env.TypeDiag = list()
+    def exprTypes: mut map of (int, shared m.TType) = map()
+    def exports: mut map of (string, shared m.TType) = map()
+    def exportedTypes: mut map of (string, shared m.TType) = map()
+    def hierarchy: mut shared sub.NominalHierarchy = sub.NominalHierarchy()
+    def moduleCache: mut shared map of (string, m.TModule) = map()
+    def loadingModules: mut shared set of string = set()
+    private var nextNomSeq: int = 1
+    private var currentReturnType: shared m.TType? = null
+    private def loopBreakStack: mut list of (shared m.TType?) = list()
+
+    private def recordExprType = fn mut shared (sp: Span, ty: shared m.TType): shared m.TType -> (
+        if sp.start >= 0 then (
+            this.exprTypes.put(sp.start, ty)
+        )
+        ty
+    )
+
+    private def addErr = fn mut shared (code: string, msg: string, sp: Span, label: string = ""): void -> (
+        this.diags.add(env.TypeDiag(code, false, msg, sp, label))
+    )
+
+    private def addWarn = fn mut shared (code: string, msg: string, sp: Span, label: string = ""): void -> (
+        if this.emitWarnings then (this.diags.add(env.TypeDiag(code, true, msg, sp, label)))
+    )
+
+    def checkFileInScope = fn mut shared io (file: ast.FileAst, rootScope: mut shared env.TypeScope): env.CheckResult -> (
+        this.hoistDeclarations(file.exprs, rootScope, true)
+        for e in file.exprs do (
+            this.checkExpr(e, rootScope, null, true)
+        )
+        if this.emitWarnings then (
+            hyg.checkScopeExitWarnings(rootScope, true, this.diags)
+        )
+        env.snapshotCheckResult(this.diags, this.exprTypes, this.exports, this.exportedTypes, this.hierarchy.byId)
+    )
+
+    private def hoistDeclarations = fn mut shared io (
+        exprs: list of ast.Expr,
+        scope: mut shared env.TypeScope,
+        isTopLevel: bool
+    ): void -> (
+        # Pass 0: hoist module imports and imported member aliases (`def m = import(...)`, `def T = import(...).T`, `def T = m.T`).
+        for e in exprs do (
+            if e is ast.DefExpr and e.value != null then (
+                def val = e.value
+                def nSpan = e.nameSpan otherwise e.span
+                if val is ast.CallExpr and val.callee is ast.IdentExpr and val.callee.name == "import" then (
+                    def modT = this.checkImportCall(val, scope)
+                    def b = env.Binding(e.name, modT, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "import")
+                    if not scope.defineLocal(b) then (
+                        this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                    )
+                    if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                        this.exports.put(e.name, modT)
+                    )
+                ) else if val is ast.MemberExpr then (
+                    var resolved: shared m.TType? = null
+                    if val.target is ast.CallExpr and val.target.callee is ast.IdentExpr and val.target.callee.name == "import" then (
+                        def modT = this.checkImportCall(val.target, scope)
+                        def sig = tr.lookupMember(modT, val.member, this.hierarchy)
+                        if sig != null then (resolved = sig.ty)
+                    ) else if val.target is ast.IdentExpr then (
+                        def mb = scope.lookupBinding(val.target.name)
+                        if mb != null then (
+                            def mty = mb.ty
+                            if mty is m.TModule then (
+                                def sig = tr.lookupMember(mty, val.member, this.hierarchy)
+                                if sig != null then (resolved = sig.ty)
+                            )
+                        )
+                    )
+                    if resolved != null then (
+                        def rt = resolved
+                        if rt is m.TTypeValue then (
+                            scope.defineType(e.name, rt.target)
+                            if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                                this.exportedTypes.put(e.name, rt.target)
+                            )
+                        )
+                        def b = env.Binding(e.name, rt, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "alias")
+                        if not scope.defineLocal(b) then (
+                            this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                        )
+                        if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                            this.exports.put(e.name, rt)
+                        )
+                    )
+                )
+            )
+        )
+        # Pass 1a: register all nominal type names first so forward references in `implements`/`extends` resolve.
+        def nomIds = map of (int, string) ()
+        var idx = 0
+        while idx < exprs.size() do (
+            def e = exprs.get(idx)
+            if e is ast.DefExpr then (
+                def nSpan = e.nameSpan otherwise e.span
+                if not isTopLevel and env.isDisallowedLocalName(e.name) then (
+                    this.addErr("E0126", "Keyword '" + e.name + "' cannot be used as a local variable name", nSpan)
+                )
+                def val = e.value
+                var kind: m.NominalKind? = null
+                if val is ast.ClassExpr then (
+                    kind = if val.isRecord then (m.NominalKind.RECORD) else (m.NominalKind.CLASS)
+                ) else if val is ast.InterfaceExpr then (
+                    kind = m.NominalKind.INTERFACE
+                ) else if val is ast.EnumExpr then (
+                    kind = m.NominalKind.ENUM
+                )
+                if kind != null then (
+                    def nomId = this.sourcePath + "#" + e.name + "#" + string(this.nextNomSeq)
+                    this.nextNomSeq += 1
+                    nomIds.put(idx, nomId)
+                    def nomT = m.TNominal(nomId, e.name, kind)
+                    scope.defineType(e.name, nomT)
+                    def tv = m.TTypeValue(nomT)
+                    def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
+                    if not scope.defineLocal(b) then (
+                        this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                    )
+                    if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                        this.exports.put(e.name, tv)
+                        this.exportedTypes.put(e.name, nomT)
+                    )
+                )
+            )
+            idx += 1
+        )
+        # Pass 1b: populate nominal skeletons, type aliases, and function headers.
+        idx = 0
+        while idx < exprs.size() do (
+            def e = exprs.get(idx)
+            if e is ast.DefExpr then (
+                def nSpan = e.nameSpan otherwise e.span
+                def val = e.value
+                def nomId = nomIds.get(idx)
+                if val is ast.ClassExpr and nomId != null then (
+                    tr.registerClassSkeleton(nomId, e.name, e.typeParams, val, scope, this.hierarchy, this.diags, this.resilient)
+                ) else if val is ast.InterfaceExpr and nomId != null then (
+                    tr.registerInterfaceSkeleton(nomId, e.name, e.typeParams, val, scope, this.hierarchy, this.diags, this.resilient)
+                ) else if val is ast.EnumExpr and nomId != null then (
+                    tr.registerEnumSkeleton(nomId, e.name, val, scope, this.hierarchy, this.diags, this.resilient)
+                ) else if val is ast.TypeAliasExpr then (
+                    def aScope = env.TypeScope(scope)
+                    for tp in e.typeParams do (
+                        def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, aScope, this.hierarchy, this.diags, this.resilient)) else (null)
+                        aScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+                    )
+                    def aliased = tr.resolveTypeAst(val.aliased, aScope, this.hierarchy, this.diags, this.resilient)
+                    scope.defineType(e.name, aliased)
+                    def tv = m.TTypeValue(aliased)
+                    def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
+                    if not scope.defineLocal(b) then (
+                        this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                    )
+                    if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                        this.exports.put(e.name, tv)
+                        this.exportedTypes.put(e.name, aliased)
+                    )
+                ) else if val is ast.FnExpr then (
+                    def fnSig = tr.extractFnHeader(e.typeParams, val, scope, this.hierarchy, this.diags, this.resilient)
+                    def b = env.Binding(e.name, fnSig, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "function")
+                    if not scope.defineLocal(b) then (
+                        this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                    )
+                    if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                        this.exports.put(e.name, fnSig)
+                    )
+                ) else if not scope.bindings.containsKey(e.name) then (
+                    # Pass 1c: hoist ordinary def/var bindings so forward references inside closures/blocks resolve (runtime TDZ).
+                    def annT = if e.typeAnn != null then (tr.resolveTypeAst(e.typeAnn, scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
+                    def b = env.Binding(e.name, annT, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, if e.isVar then ("variable") else ("value"), true, false, false, false, e.typeAnn != null)
+                    if not scope.defineLocal(b) then (
+                        this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                    )
+                )
+            ) else if e is ast.AxiomExpr and e.target.indexOf(".") < 0 then (
+                def axT = if e.axiomTypes.size() == 1 then (tr.resolveTypeAst(e.axiomTypes.get(0), scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
+                scope.defineLocal(env.Binding(e.target, axT, false, e.isExport, false, e.span, "axiom", true, true))
+            )
+            idx += 1
+        )
+        null
+    )
+
+    private def checkExpr = fn mut shared io (
+        expr: ast.Expr,
+        scope: mut shared env.TypeScope,
+        expected: shared m.TType?,
+        isTopLevel: bool = false
+    ): shared m.TType -> (
+        if expr is ast.ErrorExpr or expr is ast.TypeAliasExpr then (
+            return this.recordExprType(expr.span, m.T_UNKNOWN)
+        )
+        if expr is ast.AxiomExpr then (
+            if expr.target.indexOf(".") < 0 and not scope.bindings.containsKey(expr.target) then (
+                def axT = if expr.axiomTypes.size() == 1 then (tr.resolveTypeAst(expr.axiomTypes.get(0), scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
+                scope.defineLocal(env.Binding(expr.target, axT, false, expr.isExport, false, expr.span, "axiom", true, true))
+            )
+            return this.recordExprType(expr.span, m.T_NULL)
+        )
+        if expr is ast.IntLit then (return this.recordExprType(expr.span, m.T_INT))
+        if expr is ast.LongLit then (return this.recordExprType(expr.span, m.T_LONG))
+        if expr is ast.Float16Lit then (return this.recordExprType(expr.span, m.T_FLOAT16))
+        if expr is ast.BFloat16Lit then (return this.recordExprType(expr.span, m.T_BFLOAT16))
+        if expr is ast.FloatLit then (return this.recordExprType(expr.span, m.T_FLOAT))
+        if expr is ast.DoubleLit then (return this.recordExprType(expr.span, m.T_DOUBLE))
+        if expr is ast.BoolLit then (return this.recordExprType(expr.span, m.T_BOOL))
+        if expr is ast.CharLit then (return this.recordExprType(expr.span, m.T_CHAR))
+        if expr is ast.StringLit then (return this.recordExprType(expr.span, m.T_STRING))
+        if expr is ast.NullLit then (return this.recordExprType(expr.span, m.T_NULL))
+        if expr is ast.CoreExceptionRef then (return this.recordExprType(expr.span, m.TTypeValue(m.T_EXCEPTION)))
+        if expr is ast.CoreScalarRef then (return this.recordExprType(expr.span, m.TTypeValue(m.primByName(expr.kind.value) otherwise m.T_UNKNOWN)))
+        if expr is ast.CoreCollectionRef then (return this.recordExprType(expr.span, m.TTypeValue(m.TGeneric(expr.kind.value, list()))))
+        if expr is ast.RecurseExpr or expr is ast.InterfaceExpr or expr is ast.EnumExpr then (return this.recordExprType(expr.span, m.T_UNKNOWN))
+        if expr is ast.ThisExpr then (
+            def nomId = scope.enclosingNominal()
+            if nomId == null then (
+                this.addErr("E0106", "'this' can only be used inside a class, record, interface, or enum", expr.span, "invalid 'this'")
+                return this.recordExprType(expr.span, m.T_UNKNOWN)
+            )
+            def info = this.hierarchy.lookup(nomId)
+            if info != null then (
+                def nomT = m.TNominal(info.id, info.name, info.kind)
+                return this.recordExprType(expr.span, if scope.inStaticContext() then (m.TTypeValue(nomT)) else (nomT))
+            )
+            return this.recordExprType(expr.span, m.T_UNKNOWN)
+        )
+        if expr is ast.SuperExpr then (
+            def nomId = scope.enclosingNominal()
+            if nomId == null then (
+                this.addErr("E0106", "'super' can only be used inside a class, record, or enum", expr.span, "invalid 'super'")
+            )
+            return this.recordExprType(expr.span, m.T_UNKNOWN)
+        )
+        if expr is ast.IdentExpr then (
+            if expr.name == "_" then (return this.recordExprType(expr.span, m.T_UNKNOWN))
+            def nar = scope.lookupNarrowed(expr.name)
+            def b = scope.lookupBinding(expr.name)
+            if b != null then (
+                b.used = true
+                return this.recordExprType(expr.span, nar otherwise b.ty)
+            )
+            # Check enclosing class/record/enum implicit members (rare) or prelude
+            def pre = bi.preludeType(expr.name)
+            if pre != null then (
+                return this.recordExprType(expr.span, pre)
+            )
+            def tp = scope.lookupType(expr.name)
+            if tp != null then (
+                return this.recordExprType(expr.span, m.TTypeValue(tp))
+            )
+            # Java package root identifiers (java, javax, org, com)
+            if expr.name == "java" or expr.name == "javax" or expr.name == "org" or expr.name == "com" then (
+                return this.recordExprType(expr.span, m.T_UNKNOWN)
+            )
+            this.addErr("E0101", "Undefined variable: " + expr.name, expr.span, "not found in this scope")
+            return this.recordExprType(expr.span, m.T_UNKNOWN)
+        )
+        if expr is ast.BlockExpr then (return this.checkBlock(expr, scope, expected))
+        if expr is ast.LiterallyExpr then (return this.checkBlock(expr.body, scope, expected))
+        if expr is ast.DefExpr then (return this.checkDefExpr(expr, scope, isTopLevel))
+        if expr is ast.DefDestrExpr then (
+            def vt = this.checkExpr(expr.value, scope, null)
+            tr.bindDestrPat(expr.pat, vt, scope, this.hierarchy, this.diags, this.resilient)
+            return this.recordExprType(expr.span, vt)
+        )
+        if expr is ast.FnExpr then (return this.checkFnExpr(expr, list(), scope, expected))
+        if expr is ast.OverloadExpr then (
+            def alts = list of m.TFn ()
+            for a in expr.alts do (
+                def at = this.checkExpr(a, scope, null)
+                if at is m.TFn then (
+                    alts.add(at)
+                ) else if at is m.TOverload then (
+                    for subAlt in at.alts do (alts.add(subAlt))
+                )
+            )
+            return this.recordExprType(expr.span, m.TOverload(freeze(alts)))
+        )
+        if expr is ast.ClassExpr then (return this.checkClassBody(expr, null, scope))
+        if expr is ast.InitExpr then (
+            def initScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal())
+            if expr.params != null then (
+                for p in expr.params do (
+                    def pt = if p.paramType != null then (tr.resolveTypeAst(p.paramType, initScope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
+                    initScope.defineLocal(env.Binding(p.name, pt, p.isVar, false, false, p.span, "parameter", true, false, false, true))
+                )
+            )
+            this.checkBlock(expr.body, initScope, null)
+            return this.recordExprType(expr.span, m.T_VOID)
+        )
+        if expr is ast.MemberExpr then (return this.checkMemberExpr(expr, scope))
+        if expr is ast.IncompleteSelectExpr then (this.checkExpr(expr.receiver, scope, null); return this.recordExprType(expr.span, m.T_UNKNOWN))
+        if expr is ast.NonNullExpr then (
+            def t = this.checkExpr(expr.target, scope, null)
+            if not m.isUnknown(t) and not m.isNullable(t) then (
+                this.addWarn("W0004", "Redundant non-null assertion '!' on non-nullable type '" + m.formatType(t) + "'", expr.span, "already non-nullable")
+            )
+            return this.recordExprType(expr.span, m.stripNullable(t))
+        )
+        if expr is ast.NullCoalesceExpr then (
+            def lt = this.checkExpr(expr.left, scope, null)
+            def rt = this.checkExpr(expr.right, scope, expected)
+            if not m.isUnknown(lt) and not m.isNullable(lt) then (
+                this.addWarn("W0004", "Redundant 'otherwise': left-hand side of type '" + m.formatType(lt) + "' is never null", expr.span, "never null")
+            )
+            return this.recordExprType(expr.span, sub.lub(m.stripNullable(lt), rt, this.hierarchy))
+        )
+        if expr is ast.TypeApplyExpr then (
+            def base = this.checkExpr(expr.target, scope, null)
+            def targs = list of m.TType ()
+            def skipTargErrs = base is m.TFn and base.typeParams.isEmpty()
+            def tmpDiags = list of env.TypeDiag ()
+            for a in expr.typeArgs do (
+                targs.add(tr.resolveTypeAst(a, scope, this.hierarchy, if skipTargErrs then (tmpDiags) else (this.diags), this.resilient))
+            )
+            if base is m.TTypeValue then (
+                if base.target is m.TGeneric then (
+                    return this.recordExprType(expr.span, m.TTypeValue(m.TGeneric(base.target.base, freeze(targs))))
+                )
+                if base.target is m.TNominal then (
+                    return this.recordExprType(expr.span, m.TTypeValue(m.TNominal(base.target.id, base.target.name, base.target.kind, freeze(targs))))
+                )
+            )
+            if base is m.TFn and not base.typeParams.isEmpty() then (
+                def subst = map of (string, m.TType) ()
+                var i = 0
+                while i < base.typeParams.size() and i < targs.size() do (
+                    subst.put(base.typeParams.get(i).name, targs.get(i))
+                    i += 1
+                )
+                return this.recordExprType(expr.span, m.substitute(base, freeze(subst)))
+            )
+            return this.recordExprType(expr.span, base)
+        )
+        if expr is ast.CallExpr then (return this.checkCallExpr(expr, scope, expected))
+        if expr is ast.NegateExpr then (
+            if this.emitWarnings then (hyg.checkNegateZero(expr, this.diags))
+            def ot = this.checkExpr(expr.operand, scope, null)
+            if not m.isUnknown(ot) and not m.isNumeric(ot) and not (ot is m.TNominal) and not (ot is m.TUnion) and not (ot is m.TTypeVar) then (
+                this.addErr("E0208", "Unary '-' requires a numeric operand, got '" + m.formatType(ot) + "'", expr.span, "invalid operand type")
+            )
+            return this.recordExprType(expr.span, if ot is m.TPrim then (m.TPrim(ot.name)) else (ot))
+        )
+        if expr is ast.BitNotExpr then (
+            def ot = this.checkExpr(expr.operand, scope, null)
+            if not m.isUnknown(ot) and not m.isIntegral(ot) and not (ot is m.TNominal) and not (ot is m.TUnion) and not (ot is m.TTypeVar) then (
+                this.addErr("E0208", "Bitwise '~' requires an integral operand, got '" + m.formatType(ot) + "'", expr.span, "invalid operand type")
+            )
+            return this.recordExprType(expr.span, if ot is m.TNominal then (m.T_UNKNOWN) else if ot is m.TPrim then (m.TPrim(ot.name)) else (ot))
+        )
+        if expr is ast.NotExpr then (
+            # Babble supports general truthiness on all types
+            this.checkExpr(expr.operand, scope, null)
+            return this.recordExprType(expr.span, m.T_BOOL)
+        )
+        if expr is ast.BoolOpExpr then (
+            if this.emitWarnings then (hyg.checkBoolOpHygiene(expr, this.diags))
+            def lt = this.checkExpr(expr.left, scope, null)
+            def rhsScope = env.TypeScope(scope)
+            if expr.op == "and" then (tr.applyConditionNarrowing(expr.left, true, rhsScope, this.hierarchy, this.diags))
+            if expr.op == "or" then (tr.applyConditionNarrowing(expr.left, false, rhsScope, this.hierarchy, this.diags))
+            def rt = this.checkExpr(expr.right, rhsScope, null)
+            if expr.op == "or" and not (lt is m.TPrim and lt.name == "bool" and rt is m.TPrim and rt.name == "bool") then (
+                return this.recordExprType(expr.span, sub.lub(lt, rt, this.hierarchy))
+            )
+            return this.recordExprType(expr.span, m.T_BOOL)
+        )
+        if expr is ast.BinaryExpr then (return this.checkBinaryExpr(expr, scope))
+        if expr is ast.RangeExpr then (
+            def lt = this.checkExpr(expr.lo, scope, null)
+            def rt = this.checkExpr(expr.hi, scope, null)
+            def elem = sub.lub(lt, rt, this.hierarchy)
+            def okRange = m.isUnknown(elem) or m.isNumeric(elem) or
+                (elem is m.TPrim and (elem.name == "char" or elem.name == "string")) or
+                (elem is m.TNominal) or
+                (elem is m.TTypeVar)
+            if not okRange then (
+                this.addErr("E0232", "Range bounds must be numeric, char, string, or comparable types, got '" + m.formatType(elem) + "'", expr.span, "invalid range type")
+            )
+            return this.recordExprType(expr.span, m.TGeneric("range", list(elem)))
+        )
+        if expr is ast.InExpr then (
+            this.checkExpr(expr.left, scope, null)
+            this.checkExpr(expr.right, scope, null)
+            return this.recordExprType(expr.span, m.T_BOOL)
+        )
+        if expr is ast.IsExpr then (
+            def lt = this.checkExpr(expr.expr, scope, null)
+            def tt = tr.resolveTypeAst(expr.targetType, scope, this.hierarchy, this.diags, this.resilient)
+            if not m.isUnknown(lt) and not m.isUnknown(tt) and sub.isSubtype(lt, tt, this.hierarchy) then (
+                this.addWarn("W0004", "Type test is always true: '" + m.formatType(lt) + "' is already a subtype of '" + m.formatType(tt) + "'", expr.span, "always true")
+            )
+            return this.recordExprType(expr.span, m.T_BOOL)
+        )
+        if expr is ast.AsExpr then (
+            this.checkExpr(expr.expr, scope, null)
+            def tt = tr.resolveTypeAst(expr.targetType, scope, this.hierarchy, this.diags, this.resilient)
+            return this.recordExprType(expr.span, tt)
+        )
+        if expr is ast.AssignExpr then (return this.checkAssignExpr(expr, scope))
+        if expr is ast.IfExpr then (return this.checkIfExpr(expr, scope, expected))
+        if expr is ast.MatchExpr then (return this.checkMatchExpr(expr, scope, expected))
+        if expr is ast.WhileExpr then (
+            this.checkExpr(expr.test, scope, null)
+            def loopScope = env.TypeScope(scope, false, true)
+            tr.applyConditionNarrowing(expr.test, true, loopScope, this.hierarchy, this.diags)
+            this.loopBreakStack.add(null)
+            this.checkBlock(expr.body, loopScope, null)
+            def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
+            return this.recordExprType(expr.span, if bt != null then (m.makeNullable(bt)) else (m.T_VOID))
+        )
+        if expr is ast.ForeverExpr then (
+            def loopScope = env.TypeScope(scope, false, true)
+            this.loopBreakStack.add(null)
+            this.checkBlock(expr.body, loopScope, null)
+            def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
+            return this.recordExprType(expr.span, if bt != null then (bt) else (m.T_NOTHING))
+        )
+        if expr is ast.ForExpr then (
+            def itT = this.checkExpr(expr.iterable, scope, null)
+            def elemT = tr.extractIterableElem(itT)
+            def varT = if expr.varType != null then (
+                tr.resolveTypeAst(expr.varType, scope, this.hierarchy, this.diags, this.resilient)
+            ) else (
+                elemT
+            )
+            def loopScope = env.TypeScope(scope, false, true)
+            loopScope.defineLocal(env.Binding(expr.varName, varT, false, false, false, expr.span, "loop variable", true, true))
+            this.loopBreakStack.add(null)
+            this.checkBlock(expr.body, loopScope, null)
+            def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
+            return this.recordExprType(expr.span, if bt != null then (m.makeNullable(bt)) else (m.T_VOID))
+        )
+        if expr is ast.ReturnExpr then (
+            if not scope.inFunction() then (
+                this.addErr("E0104", "'return' outside of function", expr.span, "outside function")
+            )
+            if expr.value != null then (
+                def vt = this.checkExpr(expr.value, scope, this.currentReturnType)
+                if this.currentReturnType != null and not m.isVoidType(this.currentReturnType!) and not sub.isSubtype(vt, this.currentReturnType!, this.hierarchy) then (
+                    this.addErr("E0201", "Type mismatch in return: expected '" + m.formatType(this.currentReturnType!) + "', got '" + m.formatType(vt) + "'", expr.value.span, "expected '" + m.formatType(this.currentReturnType!) + "'")
+                )
+            )
+            return this.recordExprType(expr.span, m.T_NOTHING)
+        )
+        if expr is ast.BreakExpr then (
+            if not scope.inLoop() then (
+                this.addErr("E0104", "'break' outside of loop", expr.span, "outside loop")
+            )
+            if expr.value != null then (
+                def vt = this.checkExpr(expr.value, scope, null)
+                if not this.loopBreakStack.isEmpty() then (
+                    def topIdx = this.loopBreakStack.size() - 1
+                    def prev = this.loopBreakStack.get(topIdx)
+                    this.loopBreakStack.set(topIdx, if prev == null then (vt) else (sub.lub(prev, vt, this.hierarchy)))
+                )
+            )
+            return this.recordExprType(expr.span, m.T_NOTHING)
+        )
+        if expr is ast.ContinueExpr then (
+            if not scope.inLoop() then (
+                this.addErr("E0104", "'continue' outside of loop", expr.span, "outside loop")
+            )
+            return this.recordExprType(expr.span, m.T_NOTHING)
+        )
+        if expr is ast.ThrowExpr then (
+            this.checkExpr(expr.value, scope, null)
+            return this.recordExprType(expr.span, m.T_NOTHING)
+        )
+        if expr is ast.TryExpr then (return this.checkTryExpr(expr, scope, expected))
+        if expr is ast.ParallelExpr then (
+            def pScope = env.TypeScope(scope)
+            this.hoistDeclarations(expr.parallelBlock.exprs, pScope, false)
+            for st in expr.parallelBlock.exprs do (
+                this.checkExpr(st, pScope, null, false)
+            )
+            if expr.joinBlock != null then (
+                return this.recordExprType(expr.span, this.checkBlock(expr.joinBlock, pScope, expected))
+            )
+            return this.recordExprType(expr.span, m.T_VOID)
+        )
+        this.recordExprType(expr.span, m.T_UNKNOWN)
+    )
+
+    private def checkBlock = fn mut shared io (
+        blk: ast.BlockExpr,
+        parentScope: mut shared env.TypeScope,
+        expected: shared m.TType?
+    ): shared m.TType -> (
+        if this.emitWarnings then (hyg.checkBlockUnreachable(blk, this.diags))
+        if blk.exprs.isEmpty() then (return this.recordExprType(blk.span, m.T_VOID))
+        def sc = env.TypeScope(parentScope)
+        this.hoistDeclarations(blk.exprs, sc, false)
+        var lastT: shared m.TType = m.T_VOID
+        var i = 0
+        while i < blk.exprs.size() do (
+            def st = blk.exprs.get(i)
+            def isLast = i == blk.exprs.size() - 1
+            lastT = this.checkExpr(st, sc, if isLast then (expected) else (null), false)
+            # Flow-sensitive post-statement narrowing: early-exit guards, `x otherwise (return)`, & `assert(cond)`
+            if st is ast.IfExpr and st.elseBranch == null and hyg.isDefinitelyAbrupt(st.thenBlock) then (
+                tr.applyConditionNarrowing(st.test, false, sc, this.hierarchy, this.diags)
+            ) else if st is ast.NullCoalesceExpr and hyg.isDefinitelyAbrupt(st.right) then (
+                def key = tr.exprChainKey(st.left)
+                if key != null then (
+                    if st.left is ast.IdentExpr then (
+                        def b = sc.lookupBinding(key)
+                        if b != null then (sc.setNarrowed(key, m.stripNullable(b.ty)))
+                    ) else (sc.setNarrowed("__nonnull:" + key, m.T_ANY))
+                )
+            ) else if st is ast.CallExpr and st.callee is ast.IdentExpr and st.callee.name == "assert" and st.args.size() >= 1 then (
+                tr.applyConditionNarrowing(st.args.get(0).value, true, sc, this.hierarchy, this.diags)
+            )
+            i += 1
+        )
+        if this.emitWarnings then (hyg.checkScopeExitWarnings(sc, false, this.diags))
+        this.recordExprType(blk.span, lastT)
+    )
+
+    private def checkDefExpr = fn mut shared io (
+        e: ast.DefExpr,
+        scope: mut shared env.TypeScope,
+        isTopLevel: bool
+    ): shared m.TType -> (
+        def nSpan = e.nameSpan otherwise e.span
+        def val = e.value
+        # Already hoisted nominal/fn/alias? Check its body!
+        if val is ast.ClassExpr then (
+            def existing = scope.lookupBinding(e.name)
+            var nomId: string? = null
+            if existing != null then (
+                def ety = existing.ty
+                if ety is m.TTypeValue and ety.target is m.TNominal then (
+                    nomId = ety.target.id
+                )
+            )
+            this.checkClassBody(val, nomId, scope)
+            return this.recordExprType(e.span, if existing != null then (existing.ty) else (m.T_UNKNOWN))
+        )
+        if val is ast.CallExpr and val.callee is ast.IdentExpr and val.callee.name == "import" then (
+            def existing = scope.lookupBinding(e.name)
+            if existing != null then (
+                return this.recordExprType(e.span, existing.ty)
+            )
+        )
+        if val is ast.MemberExpr then (
+            def existing = scope.bindings.get(e.name)
+            if existing != null and existing.kind == "alias" then (
+                return this.recordExprType(e.span, existing.ty)
+            )
+        )
+        if val is ast.InterfaceExpr or val is ast.EnumExpr or val is ast.TypeAliasExpr then (
+            def existing = scope.lookupBinding(e.name)
+            return this.recordExprType(e.span, existing?.ty otherwise m.T_UNKNOWN)
+        )
+        if val is ast.FnExpr then (
+            def existing = scope.lookupBinding(e.name)
+            var annT: shared m.TType? = null
+            if e.typeAnn != null then (
+                def annScope = env.TypeScope(scope)
+                for tp in e.typeParams do (
+                    def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, annScope, this.hierarchy, this.diags, this.resilient)) else (null)
+                    annScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+                )
+                annT = tr.resolveTypeAst(e.typeAnn, annScope, this.hierarchy, this.diags, this.resilient)
+            )
+            def ft = this.checkFnExpr(val, e.typeParams, scope, annT)
+            def finalFnT: shared m.TType = annT otherwise ft
+            if existing != null then (
+                existing.ty = finalFnT
+                if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                    this.exports.put(e.name, finalFnT)
+                )
+            )
+            return this.recordExprType(e.span, finalFnT)
+        )
+        var annT: shared m.TType? = null
+        if e.typeAnn != null then (
+            annT = tr.resolveTypeAst(e.typeAnn, scope, this.hierarchy, this.diags, this.resilient)
+        )
+        def existingB: mut shared env.Binding? = if e.name != "_" then (scope.bindings.get(e.name)) else (null)
+        def binding: mut shared env.Binding = if existingB != null then (
+            existingB
+        ) else (
+            def nb = env.Binding(
+                e.name,
+                annT otherwise m.T_UNKNOWN,
+                e.isVar,
+                e.visibility == ast.Visibility.EXPORT,
+                e.visibility == ast.Visibility.PRIVATE,
+                nSpan,
+                if e.isVar then ("variable") else ("value"),
+                true
+            )
+            if not isTopLevel and env.isDisallowedLocalName(e.name) then (
+                this.addErr("E0126", "Keyword '" + e.name + "' cannot be used as a local variable name", nSpan)
+            )
+            scope.defineLocal(nb)
+            nb
+        )
+        var finalT: shared m.TType = annT otherwise m.T_UNKNOWN
+        if val != null then (
+            def vt = this.checkExpr(val, scope, annT)
+            if annT != null then (
+                if not sub.isSubtype(vt, annT, this.hierarchy) and not tr.isIntLitForTarget(val, annT) then (
+                    this.addErr(
+                        "E0201",
+                        "Type mismatch: cannot assign '" + m.formatType(vt) + "' to '" + m.formatType(annT) + "'",
+                        val.span,
+                        "expected '" + m.formatType(annT) + "', found '" + m.formatType(vt) + "'"
+                    )
+                )
+                finalT = annT
+            ) else (
+                finalT = vt
+            )
+        )
+        binding.ty = finalT
+        binding.initialized = true
+        if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+            this.exports.put(e.name, finalT)
+        )
+        this.recordExprType(e.span, finalT)
+    )
+
+    private def checkFnExpr = fn mut shared io (
+        f: ast.FnExpr,
+        outerTParams: list of ast.TypeParamAst,
+        scope: mut shared env.TypeScope,
+        expected: shared m.TType?
+    ): shared m.TType -> (
+        def fnScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal())
+        def tps = list of m.TTypeParam ()
+        for tp in outerTParams do (
+            def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, fnScope, this.hierarchy, this.diags, this.resilient)) else (null)
+            fnScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+            tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+        )
+        for tp in f.typeParams do (
+            def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, fnScope, this.hierarchy, this.diags, this.resilient)) else (null)
+            fnScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+            tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+        )
+        def expFn: m.TFn? = if expected != null and expected is m.TFn then (expected) else (null)
+        def ps = list of m.TFnParam ()
+        # Pre-bind parameter names so forward references in default expressions resolve
+        var pi = 0
+        while pi < f.params.size() do (
+            def p = f.params.get(pi)
+            def pt: shared m.TType = if p.paramType != null then (
+                tr.resolveTypeAst(p.paramType, fnScope, this.hierarchy, this.diags, this.resilient)
+            ) else if expFn != null and pi < expFn.params.size() then (
+                expFn.params.get(pi).paramType
+            ) else (
+                m.T_UNKNOWN
+            )
+            def localT: shared m.TType = if p.restKind == ast.RestKind.PACK_VARIADIC then (
+                m.TGeneric("tuple", list(pt))
+            ) else if p.restKind != ast.RestKind.NONE then (
+                def elemT = if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (m.makeNullable(pt)) else (pt)
+                m.TGeneric("list", list(elemT))
+            ) else (pt)
+            fnScope.defineLocal(env.Binding(p.name, localT, p.isVar, false, false, p.span, "parameter", true, false, false, true))
+            ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind))
+            pi += 1
+        )
+        pi = 0
+        while pi < f.params.size() do (
+            def p = f.params.get(pi)
+            if p.defaultValue != null then (
+                def curP = ps.get(pi)
+                def dvt = this.checkExpr(p.defaultValue, fnScope, if m.isUnknown(curP.paramType) then (null) else (curP.paramType))
+                if m.isUnknown(curP.paramType) then (
+                    def pb = fnScope.bindings.get(p.name)
+                    if pb != null then (pb.ty = dvt)
+                )
+            )
+            pi += 1
+        )
+        def declRet: shared m.TType? = if f.returnType != null then (
+            tr.resolveTypeAst(f.returnType, fnScope, this.hierarchy, this.diags, this.resilient)
+        ) else if expFn != null then (
+            expFn.ret
+        ) else (
+            null
+        )
+        def prevRet = this.currentReturnType
+        this.currentReturnType = declRet
+        def bodyT = this.checkBlock(f.body, fnScope, declRet)
+        this.currentReturnType = prevRet
+        if declRet != null and not m.isVoidType(declRet) and not m.isUnknown(declRet) and not m.isNothingType(bodyT) then (
+            if not sub.isSubtype(bodyT, declRet, this.hierarchy) then (
+                this.addErr(
+                    "E0201",
+                    "Type mismatch: function body has type '" + m.formatType(bodyT) + "', expected '" + m.formatType(declRet) + "'",
+                    f.body.span,
+                    "expected '" + m.formatType(declRet) + "', found '" + m.formatType(bodyT) + "'"
+                )
+            )
+        )
+        def ret = declRet otherwise bodyT
+        this.recordExprType(f.span, m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret))
+    )
+
+    private def checkClassBody = fn mut shared io (
+        ce: ast.ClassExpr,
+        nomId: string?,
+        scope: mut shared env.TypeScope
+    ): shared m.TType -> (
+        def effNomId = nomId otherwise (this.sourcePath + "#<anon>#" + string(this.nextNomSeq))
+        if nomId == null then (this.nextNomSeq += 1)
+        def cScope = env.TypeScope(scope, false, false, true, effNomId)
+        def info = this.hierarchy.lookup(effNomId)
+        if info != null then (
+            for tp in info.typeParams do (
+                cScope.defineType(tp.name, m.TTypeVar(tp.name, tp.bound, tp.variadic))
+            )
+        )
+        for cp in ce.params do (
+            def pt = if cp.paramType != null then (
+                tr.resolveTypeAst(cp.paramType, cScope, this.hierarchy, this.diags, this.resilient)
+            ) else (
+                m.T_UNKNOWN
+            )
+            if cp.defaultValue != null then (
+                this.checkExpr(cp.defaultValue, cScope, if m.isUnknown(pt) then (null) else (pt))
+            )
+            cScope.defineLocal(env.Binding(cp.name, pt, cp.isVar, false, cp.isPrivate, cp.span, "parameter", true, true))
+        )
+        this.hoistDeclarations(ce.body.exprs, cScope, false)
+        for st in ce.body.exprs do (
+            this.checkExpr(st, cScope, null, false)
+        )
+        if ce.staticBody != null then (
+            def sScope = env.TypeScope(scope, false, false, true, effNomId, true)
+            this.hoistDeclarations(ce.staticBody.exprs, sScope, false)
+            for st in ce.staticBody.exprs do (
+                this.checkExpr(st, sScope, null, false)
+            )
+        )
+        if info != null then (
+            return this.recordExprType(ce.span, m.TTypeValue(m.TNominal(info.id, info.name, info.kind)))
+        )
+        this.recordExprType(ce.span, m.T_UNKNOWN)
+    )
+
+    private def checkMemberExpr = fn mut shared io (e: ast.MemberExpr, scope: mut shared env.TypeScope): shared m.TType -> (
+        def recT = this.checkExpr(e.target, scope, null)
+        if m.isUnknown(recT) then (return this.recordExprType(e.span, m.T_UNKNOWN))
+        if m.isNullable(recT) and not e.safe then (
+            this.addErr(
+                "E0212",
+                "Cannot access member '" + e.member + "' on nullable type '" + m.formatType(recT) + "'",
+                e.span,
+                "receiver may be null; use '?.' or check for null"
+            )
+        ) else if not m.isNullable(recT) and e.safe then (
+            this.addWarn("W0004", "Redundant safe navigation '?.' on non-nullable type '" + m.formatType(recT) + "'", e.span, "never null")
+        )
+        def sig = tr.lookupMember(recT, e.member, this.hierarchy)
+        if sig == null then (
+            def core = m.stripNullable(recT)
+            if not m.isAnyType(core) and not (core is m.TTypeVar) then (
+                this.addErr("E0210", "No such member '" + e.member + "' on type '" + m.formatType(core) + "'", e.span, "unknown member")
+            )
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        if sig.isPrivate then (
+            def curNom = scope.enclosingNominal()
+            def core = m.stripNullable(recT)
+            def targetId = if core is m.TNominal then (core.id) else (null)
+            if targetId != null and curNom != targetId then (
+                this.addErr("E0211", "Cannot access private member '" + e.member + "'", e.span, "private member")
+            )
+        )
+        var resT: shared m.TType = if e.safe then (m.makeNullable(sig.ty)) else (sig.ty)
+        def chainK = tr.exprChainKey(e)
+        if chainK != null then (
+            def narExact = scope.lookupNarrowed(chainK)
+            if narExact != null then (
+                resT = narExact
+            ) else if scope.lookupNarrowed("__nonnull:" + chainK) != null then (
+                resT = m.stripNullable(resT)
+            )
+        )
+        this.recordExprType(e.span, resT)
+    )
+
+    private def checkCallExpr = fn mut shared io (
+        e: ast.CallExpr,
+        scope: mut shared env.TypeScope,
+        expected: shared m.TType?
+    ): shared m.TType -> (
+        # Special form: import("...") (unless shadowed by local binding)
+        if e.callee is ast.IdentExpr and e.callee.name == "import" and scope.lookupBinding("import") == null then (
+            return this.checkImportCall(e, scope)
+        )
+        # Special form: core collection constructors (list, set, map, entry, tuple, array, tensor)
+        if e.callee is ast.CoreCollectionRef then (
+            return this.checkCollectionCall(e.callee.kind, list(), e.args, e.span, scope, expected)
+        )
+        if e.callee is ast.TypeApplyExpr and e.callee.target is ast.CoreCollectionRef then (
+            def targs = list of m.TType ()
+            for a in e.callee.typeArgs do (targs.add(tr.resolveTypeAst(a, scope, this.hierarchy, this.diags, this.resilient)))
+            return this.checkCollectionCall(e.callee.target.kind, freeze(targs), e.args, e.span, scope, expected)
+        )
+        # Special form: list.remove(int) ambiguity warning W0006
+        if this.emitWarnings and e.callee is ast.MemberExpr and e.callee.member == "remove" and e.args.size() == 1 then (
+            def recT = this.checkExpr(e.callee.target, scope, null)
+            def core = m.stripNullable(recT)
+            if core is m.TGeneric and core.base == "list" and core.args.size() == 1 then (
+                def elem0 = core.args.get(0)
+                if elem0 is m.TPrim and elem0.name == "int" then (
+                    this.addWarn("W0006", "Ambiguous list.remove call on list of int (resolves to index removal)", e.span, "ambiguous remove(int)")
+                )
+            )
+        )
+        def rawCalleeT = this.checkExpr(e.callee, scope, null)
+        def argTypes = list of m.TType ()
+        for a in e.args do (argTypes.add(this.checkExpr(a.value, scope, null)))
+        def argList = freeze(argTypes)
+        if m.isUnknown(rawCalleeT) then (return this.recordExprType(e.span, m.T_UNKNOWN))
+        def isSafeCall = e.callee is ast.MemberExpr and e.callee.safe
+        def calleeT: shared m.TType = if isSafeCall then (m.stripNullable(rawCalleeT)) else (rawCalleeT)
+        if m.isNothingType(calleeT) then (return this.recordExprType(e.span, m.T_NOTHING))
+        if m.isNullable(calleeT) then (
+            this.addErr("E0212", "Cannot call nullable value of type '" + m.formatType(calleeT) + "'", e.span, "callee may be null")
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        # Constructor call on class/record type value
+        if calleeT is m.TTypeValue then (
+            def res = tr.resolveCtorCall(calleeT.target, e.args, argList, e.span, this.hierarchy, this.diags)
+            return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(res)) else (res))
+        )
+        if calleeT is m.TFn then (
+            def ret = tr.checkFnCall(calleeT, e.args, argList, e.span, this.hierarchy, this.diags, true) otherwise calleeT.ret
+            return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(ret)) else (ret))
+        )
+        if calleeT is m.TOverload then (
+            def ret = tr.resolveOverloadCall(calleeT, e.args, argList, e.span, this.hierarchy, this.diags)
+            return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(ret)) else (ret))
+        )
+        if calleeT is m.TUnion then (
+            def rets = list of m.TType ()
+            for mem in calleeT.members do (
+                if mem is m.TFn then (rets.add(mem.ret)) else if mem is m.TTypeValue then (rets.add(mem.target)) else (rets.add(m.T_UNKNOWN))
+            )
+            return this.recordExprType(e.span, m.makeUnion(freeze(rets)))
+        )
+        if calleeT is m.TNominal then (
+            def inv = tr.lookupMember(calleeT, "invoke", this.hierarchy) otherwise tr.lookupMember(calleeT, "call", this.hierarchy)
+            if inv != null then (
+                def ity = inv.ty
+                if ity is m.TFn then (
+                    def ret = tr.checkFnCall(ity, e.args, argList, e.span, this.hierarchy, this.diags, true)
+                    return this.recordExprType(e.span, ret otherwise ity.ret)
+                )
+                return this.recordExprType(e.span, m.T_UNKNOWN)
+            )
+            # Nominal classes/records may define operator/call methods via interfaces or overloads
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        if not m.isAnyType(calleeT) and not (calleeT is m.TTypeVar) then (
+            this.addErr("E0214", "Value of type '" + m.formatType(calleeT) + "' is not callable", e.callee.span, "not callable")
+        )
+        this.recordExprType(e.span, m.T_UNKNOWN)
+    )
+
+    private def checkImportCall = fn mut shared io (e: ast.CallExpr, scope: mut shared env.TypeScope): shared m.TType -> (
+        if e.args.size() != 1 then (
+            this.addErr("E0220", "'import' expects 1 argument, got " + string(e.args.size()), e.span)
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        def a0 = e.args.get(0).value
+        this.checkExpr(a0, scope, m.T_STRING)
+        if not (a0 is ast.StringLit) then (
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        def spec = a0.value
+        if spec.startsWith("std/") and not env.isValidStdModule(spec) then (
+            this.addErr("E0112", "Unknown standard library module: " + spec, a0.span, "unknown std module")
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        def cached = this.moduleCache.get(spec)
+        if cached != null then (return this.recordExprType(e.span, cached))
+        if this.loadingModules.contains(spec) then (
+            this.addErr("E0120", "Cyclic module import: " + spec, a0.span, "cyclic import")
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        if this.resolver == null then (return this.recordExprType(e.span, m.T_UNKNOWN))
+        def loaded = this.resolver.resolveAst(spec, this.sourcePath)
+        if loaded == null then (
+            this.addErr("E0110", "Module not found: " + spec, a0.span, "module not found")
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        this.loadingModules.add(spec)
+        def subChecker = Checker(loaded.path, this.resolver, true, false)
+        for lm in this.loadingModules do (subChecker.loadingModules.add(lm))
+        for mc in this.moduleCache.entrySet() do (subChecker.moduleCache.put(mc.getKey(), mc.getValue()))
+        def subRoot = env.TypeScope(null)
+        def subRes = subChecker.checkFileInScope(loaded.file, subRoot)
+        this.loadingModules.remove(spec)
+        for mc in subChecker.moduleCache.entrySet() do (this.moduleCache.put(mc.getKey(), mc.getValue()))
+        for ent in subRes.nominals.entrySet() do (
+            this.hierarchy.register(ent.getValue())
+        )
+        def modT = m.TModule(spec, subRes.exports)
+        this.moduleCache.put(spec, modT)
+        this.recordExprType(e.span, modT)
+    )
+
+    private def checkCollectionCall = fn mut shared io (
+        kind: ast.CoreCollectionKind,
+        targs: shared list of m.TType,
+        args: list of ast.CallArgAst,
+        span: Span,
+        scope: mut shared env.TypeScope,
+        expected: shared m.TType?
+    ): shared m.TType -> (
+        if this.emitWarnings then (hyg.checkCollectionDupes(kind, args, this.diags))
+        def elemTs = list of m.TType ()
+        var fromT: shared m.TType? = null
+        var keyT: shared m.TType? = null
+        var valT: shared m.TType? = null
+        for a in args do (
+            def at = this.checkExpr(a.value, scope, null)
+            if a.label == "from" then (
+                fromT = at
+            ) else if a.label == "key" then (
+                keyT = at
+            ) else if a.label == "value" then (
+                valT = at
+            ) else if a.label == null then (
+                elemTs.add(at)
+            )
+        )
+        this.recordExprType(span, tr.resolveCollectionResult(kind, targs, freeze(elemTs), fromT, keyT, valT, expected, this.hierarchy))
+    )
+
+    private def checkBinaryExpr = fn mut shared io (e: ast.BinaryExpr, scope: mut shared env.TypeScope): shared m.TType -> (
+        def lt = this.checkExpr(e.left, scope, null)
+        def rt = this.checkExpr(e.right, scope, null)
+        hyg.checkBinaryHygiene(e, lt, rt, this.hierarchy, this.diags, this.emitWarnings)
+        this.recordExprType(e.span, tr.resolveBinaryResult(e.op, lt, rt, e.span, this.diags))
+    )
+
+    private def checkAssignExpr = fn mut shared io (e: ast.AssignExpr, scope: mut shared env.TypeScope): shared m.TType -> (
+        if this.emitWarnings then (hyg.checkAssignHygiene(e, this.diags))
+        var lhsT: shared m.TType = m.T_UNKNOWN
+        if e.lhs is ast.IdentExpr then (
+            def b = scope.lookupBinding(e.lhs.name)
+            if b == null then (
+                this.addErr("E0101", "Undefined variable: " + e.lhs.name, e.lhs.span, "not found in this scope")
+            ) else (
+                if not b.isVar then (
+                    this.addErr("E0103", "Cannot reassign immutable 'def' variable '" + e.lhs.name + "'", e.lhs.span, "immutable binding")
+                )
+                b.reassigned = true
+                b.used = true
+                lhsT = b.ty
+            )
+        ) else if e.lhs is ast.MemberExpr then (
+            lhsT = this.checkMemberExpr(e.lhs, scope)
+            def recT = this.exprTypes.get(e.lhs.target.span.start)
+            if recT != null then (
+                def sig = tr.lookupMember(recT, e.lhs.member, this.hierarchy)
+                if sig != null and not sig.isVar and not sig.isMethod then (
+                    this.addErr("E0213", "Cannot assign to read-only member '" + e.lhs.member + "'", e.lhs.span, "read-only field")
+                )
+            )
+        ) else (
+            lhsT = this.checkExpr(e.lhs, scope, null)
+        )
+        def rhsT = this.checkExpr(e.value, scope, if m.isUnknown(lhsT) then (null) else (lhsT))
+        if e.op == "=" and not m.isUnknown(lhsT) and not m.isUnknown(rhsT) then (
+            if not sub.isSubtype(rhsT, lhsT, this.hierarchy) and not tr.isIntLitForTarget(e.value, lhsT) then (
+                def widenTarget = if e.lhs is ast.IdentExpr then (scope.lookupBinding(e.lhs.name)) else (null)
+                if widenTarget != null and not widenTarget.hasExplicitType then (
+                    widenTarget.ty = sub.lub(widenTarget.ty, rhsT, this.hierarchy)
+                    lhsT = widenTarget.ty
+                ) else (
+                    this.addErr(
+                        "E0201",
+                        "Type mismatch: cannot assign '" + m.formatType(rhsT) + "' to '" + m.formatType(lhsT) + "'",
+                        e.value.span,
+                        "expected '" + m.formatType(lhsT) + "'"
+                    )
+                )
+            )
+        )
+        this.recordExprType(e.span, lhsT)
+    )
+
+    private def checkIfExpr = fn mut shared io (
+        e: ast.IfExpr,
+        scope: mut shared env.TypeScope,
+        expected: shared m.TType?
+    ): shared m.TType -> (
+        if this.emitWarnings then (hyg.checkIfHygiene(e, this.diags))
+        this.checkExpr(e.test, scope, null)
+        def thenScope = env.TypeScope(scope)
+        tr.applyConditionNarrowing(e.test, true, thenScope, this.hierarchy, this.diags)
+        def tt = this.checkBlock(e.thenBlock, thenScope, expected)
+        if e.elseBranch == null then (
+            def resT = if m.isVoidType(tt) or m.isNothingType(tt) then (m.T_VOID) else (m.makeNullable(tt))
+            return this.recordExprType(e.span, resT)
+        )
+        def elseScope = env.TypeScope(scope)
+        tr.applyConditionNarrowing(e.test, false, elseScope, this.hierarchy, this.diags)
+        def et = this.checkExpr(e.elseBranch, elseScope, expected)
+        this.recordExprType(e.span, sub.lub(tt, et, this.hierarchy))
+    )
+
+    private def checkMatchExpr = fn mut shared io (
+        e: ast.MatchExpr,
+        scope: mut shared env.TypeScope,
+        expected: shared m.TType?
+    ): shared m.TType -> (
+        def st = this.checkExpr(e.scrutinee, scope, null)
+        def scrutName: string? = if e.scrutinee is ast.IdentExpr then (e.scrutinee.name) else (null)
+        var remT: shared m.TType = st
+        var resT: shared m.TType = m.T_NOTHING
+        def coveredVariants = set of string ()
+        var coveredTrue = false
+        var coveredFalse = false
+        var hasWildcard = false
+        var hasRangeOrRel = false
+        for cc in e.cases do (
+            if hasWildcard then (
+                this.addErr("E0411", "Unreachable match arm", cc.span, "unreachable case")
+            )
+            def armScope = env.TypeScope(scope)
+            if scrutName != null and remT != st then (armScope.setNarrowed(scrutName, remT))
+            def armCov = set of string ()
+            this.checkPattern(cc.pattern, remT, armScope, armCov)
+            if scrutName != null then (
+                if cc.pattern is ast.TypeOrDestructurePattern then (
+                    def pt = tr.resolveTypeAst(cc.pattern.targetType, armScope, this.hierarchy, this.diags, true)
+                    armScope.setNarrowed(scrutName, pt)
+                    if cc.guard == null and cc.pattern.args == null then (remT = tr.subtractType(remT, pt, this.hierarchy))
+                ) else if cc.pattern is ast.BindingPattern and cc.pattern.bindingType != null then (
+                    def pt = tr.resolveTypeAst(cc.pattern.bindingType, armScope, this.hierarchy, this.diags, true)
+                    armScope.setNarrowed(scrutName, pt)
+                    if cc.guard == null and cc.pattern.args == null then (remT = tr.subtractType(remT, pt, this.hierarchy))
+                ) else if cc.pattern is ast.ValuePattern and cc.pattern.expr is ast.NullLit then (
+                    if cc.guard == null then (remT = tr.subtractType(remT, m.T_NULL, this.hierarchy))
+                ) else if cc.pattern is ast.ValuePattern then (
+                    armScope.setNarrowed(scrutName, m.stripNullable(remT))
+                )
+            )
+            if cc.guard == null then (
+                for tag in armCov do (
+                    if tag == "*" then (hasWildcard = true)
+                    if tag == "true" then (coveredTrue = true)
+                    if tag == "false" then (coveredFalse = true)
+                    if tag == "range" then (hasRangeOrRel = true)
+                    if tag.startsWith("enum:") then (coveredVariants.add(tag.substring(5, tag.length())))
+                )
+            ) else (
+                def gt = this.checkExpr(cc.guard, armScope, m.T_BOOL)
+                if not m.isUnknown(gt) and not sub.isSubtype(gt, m.T_BOOL, this.hierarchy) then (
+                    this.addErr("E0201", "Match guard must be 'bool', got '" + m.formatType(gt) + "'", cc.guard.span, "expected 'bool'")
+                )
+                tr.applyConditionNarrowing(cc.guard, true, armScope, this.hierarchy, this.diags)
+            )
+            def bt = this.checkBlock(cc.body, armScope, expected)
+            resT = sub.lub(resT, bt, this.hierarchy)
+        )
+        # Check enum / bool exhaustiveness (E0410 / W0002)
+        var exhaustiveWithoutElse = hasWildcard or hasRangeOrRel
+        if not exhaustiveWithoutElse then (
+            if st is m.TPrim and st.name == "bool" and coveredTrue and coveredFalse then (
+                exhaustiveWithoutElse = true
+            ) else if st is m.TNominal and st.kind == m.NominalKind.ENUM then (
+                def info = this.hierarchy.lookup(st.id)
+                if info != null and not info.enumVariants.isEmpty() then (
+                    var allCov = true
+                    for v in info.enumVariants do (
+                        if not coveredVariants.contains(v) then (allCov = false; break)
+                    )
+                    exhaustiveWithoutElse = allCov
+                )
+            )
+        )
+        if e.elseClause != null then (
+            if exhaustiveWithoutElse and not hasRangeOrRel then (
+                this.addWarn("W0002", "Redundant 'else' arm in exhaustive 'match'", e.elseClause.span, "redundant else")
+            )
+            def eScope = env.TypeScope(scope)
+            if scrutName != null and remT != st then (eScope.setNarrowed(scrutName, remT))
+            if e.elseClause.bindingName != null then (
+                eScope.defineLocal(env.Binding(e.elseClause.bindingName!, remT, false, false, false, e.elseClause.span, "binding", true, true))
+            )
+            def et = this.checkBlock(e.elseClause.body, eScope, expected)
+            resT = sub.lub(resT, et, this.hierarchy)
+        ) else if not exhaustiveWithoutElse and expected != null and not m.isVoidType(expected) then (
+            if (st is m.TPrim and st.name == "bool") or (st is m.TNominal and st.kind == m.NominalKind.ENUM) then (
+                this.addErr("E0410", "Non-exhaustive 'match' expression on '" + m.formatType(st) + "'", e.span, "missing cases")
+            )
+        )
+        this.recordExprType(e.span, if m.isNothingType(resT) and e.cases.isEmpty() and e.elseClause == null then (m.T_VOID) else (resT))
+    )
+
+    private def checkPattern = fn mut shared io (
+        pat: ast.PatternAst,
+        scrutT: shared m.TType,
+        scope: mut shared env.TypeScope,
+        covered: mut shared set of string
+    ): void -> (
+        if pat is ast.ErrorPattern then (return null)
+        if pat is ast.BindingPattern then (
+            def bt = if pat.bindingType != null then (
+                tr.resolveTypeAst(pat.bindingType, scope, this.hierarchy, this.diags, this.resilient)
+            ) else (
+                scrutT
+            )
+            scope.defineLocal(env.Binding(pat.name, bt, false, false, false, pat.span, "binding", true, true))
+            if pat.args != null then (this.checkPatternArgs(pat.args, bt, scope))
+            if pat.bindingType == null and pat.args == null then (covered.add("*"))
+            return null
+        )
+        if pat is ast.TypeOrDestructurePattern then (
+            def tt = tr.resolveTypeAst(pat.targetType, scope, this.hierarchy, this.diags, this.resilient)
+            def isBounded = tt is m.TPrim and tt.bounds != null
+            if pat.args != null then (this.checkPatternArgs(pat.args, tt, scope)) else if not isBounded and sub.isSubtype(scrutT, tt, this.hierarchy) then (covered.add("*"))
+            return null
+        )
+        if pat is ast.ValuePattern then (
+            if pat.expr is ast.BoolLit then (
+                covered.add(if pat.expr.value then ("true") else ("false"))
+                return null
+            )
+            if pat.expr is ast.MemberExpr then (
+                this.checkExpr(pat.expr, scope, null)
+                covered.add("enum:" + pat.expr.member)
+                return null
+            )
+            this.checkExpr(pat.expr, scope, null)
+            return null
+        )
+        if pat is ast.RelationalPattern then (
+            this.checkExpr(pat.rhs, scope, null)
+            covered.add("range")
+            return null
+        )
+        if pat is ast.MembershipPattern then (
+            this.checkExpr(pat.container, scope, null)
+            covered.add("range")
+            return null
+        )
+        if pat is ast.OrPattern then (
+            for a in pat.alternatives do (this.checkPattern(a, scrutT, scope, covered))
+            return null
+        )
+        null
+    )
+
+    private def checkPatternArgs = fn mut shared io (
+        pargs: ast.PatternArgsAst,
+        ownerT: shared m.TType,
+        scope: mut shared env.TypeScope
+    ): void -> (
+        var i = 0
+        while i < pargs.args.size() do (
+            def pa = pargs.args.get(i)
+            var ft: shared m.TType = m.T_UNKNOWN
+            if pa.label != null then (
+                def sig = tr.lookupMember(ownerT, pa.label, this.hierarchy)
+                if sig != null then (ft = sig.ty)
+            )
+            def subCov = set of string ()
+            this.checkPattern(pa.pattern, ft, scope, subCov)
+            i += 1
+        )
+        if pargs.rest != null and pargs.rest.bindingName != null then (
+            scope.defineLocal(env.Binding(pargs.rest.bindingName!, m.T_UNKNOWN, false, false, false, pargs.rest.span, "binding", true, true))
+        )
+        null
+    )
+
+    private def checkTryExpr = fn mut shared io (
+        e: ast.TryExpr,
+        scope: mut shared env.TypeScope,
+        expected: shared m.TType?
+    ): shared m.TType -> (
+        var resT = this.checkBlock(e.tryBlock, scope, expected)
+        var seenCatchAll = false
+        for cc in e.catches do (
+            if seenCatchAll then (
+                this.addWarn("W0005", "Dead catch arm: previous catch already handles all exceptions", cc.span, "unreachable catch")
+            )
+            def ct = if cc.catchType != null then (
+                tr.resolveTypeAst(cc.catchType, scope, this.hierarchy, this.diags, this.resilient)
+            ) else (
+                seenCatchAll = true
+                m.T_ANY_Q
+            )
+            if cc.body.exprs.isEmpty() then (
+                this.addWarn("W0015", "Empty catch block silently swallows exceptions", cc.body.span, "empty catch")
+            )
+            def cScope = env.TypeScope(scope)
+            if cc.name != null then (
+                cScope.defineLocal(env.Binding(cc.name, ct, false, false, false, cc.span, "catch variable", true, true))
+            )
+            def bt = this.checkBlock(cc.body, cScope, expected)
+            resT = sub.lub(resT, bt, this.hierarchy)
+        )
+        if e.finallyBlock != null then (
+            if this.emitWarnings and hyg.isDefinitelyAbrupt(e.finallyBlock) then (
+                this.addWarn("W0015", "Abrupt completion in 'finally' block masks exceptions", e.finallyBlock.span, "abrupt finally")
+            )
+            this.checkBlock(e.finallyBlock, scope, null)
+        )
+        this.recordExprType(e.span, resT)
+    )
+)

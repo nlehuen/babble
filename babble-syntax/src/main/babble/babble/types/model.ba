@@ -1,0 +1,505 @@
+# Algebraic Hierarchy-1 type representation for babble/types (BIP035-P6, BIP086-D5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def ast = import("babble/syntax/ast.ba")
+
+export def NominalKind = enum (
+    def CLASS
+    def RECORD
+    def INTERFACE
+    def ENUM
+)
+
+export def TType = interface ()
+
+export def TPrim = record (
+    name: string,
+    bounds: ast.ScalarBoundsAst? = null
+) implements TType
+
+export def TNullable = record (inner: TType) implements TType
+
+export def TUnion = record (members: list of TType) implements TType
+
+export def TIntersection = record (members: list of TType) implements TType
+
+export def TGeneric = record (
+    base: string,
+    args: list of TType
+) implements TType
+
+export def TTypeParam = record (
+    name: string,
+    bound: TType? = null,
+    variadic: bool = false
+)
+
+export def TFnParam = record (
+    name: string,
+    paramType: TType,
+    hasDefault: bool = false,
+    restKind: ast.RestKind = ast.RestKind.NONE
+)
+
+export def TFn = record (
+    typeParams: list of TTypeParam,
+    params: list of TFnParam,
+    kwOnlyStart: int,
+    ret: TType
+) implements TType
+
+export def TOverload = record (alts: list of TFn) implements TType
+
+export def TNominal = record (
+    id: string,
+    name: string,
+    kind: NominalKind,
+    typeArgs: list of TType = list()
+) implements TType
+
+export def TTypeVar = record (
+    name: string,
+    bound: TType? = null,
+    variadic: bool = false
+) implements TType
+
+export def TModule = record (
+    spec: string,
+    exports: map of (string, TType)
+) implements TType
+
+export def TTypeValue = record (
+    target: TType
+) implements TType
+
+export def TUnknown = record () implements TType
+
+export def MemberSig = record (
+    name: string,
+    ty: TType,
+    isMethod: bool,
+    isVar: bool = false,
+    isPrivate: bool = false,
+    isStatic: bool = false,
+    doc: string = ""
+)
+
+# Canonical singleton primitives (concrete immutable records, deeply const)
+export def T_BYTE = TPrim("byte")
+export def T_SHORT = TPrim("short")
+export def T_INT = TPrim("int")
+export def T_LONG = TPrim("long")
+export def T_FLOAT16 = TPrim("float16")
+export def T_BFLOAT16 = TPrim("bfloat16")
+export def T_FLOAT = TPrim("float")
+export def T_DOUBLE = TPrim("double")
+export def T_BOOL = TPrim("bool")
+export def T_CHAR = TPrim("char")
+export def T_STRING = TPrim("string")
+export def T_VOID = TPrim("void")
+export def T_NOTHING = TPrim("nothing")
+export def T_NULL = TPrim("null")
+export def T_ANY = TPrim("any")
+export def T_ANY_Q = TNullable(T_ANY)
+export def T_EXCEPTION = TPrim("exception")
+export def T_DIM = TPrim("dim")
+export def T_UNKNOWN = TUnknown()
+
+export def primByName = fn (name: string): shared TType? -> (
+    match name
+        #@ keep-sorted:on
+        case "any" then (T_ANY)
+        case "bfloat16" then (T_BFLOAT16)
+        case "bool" then (T_BOOL)
+        case "byte" then (T_BYTE)
+        case "char" then (T_CHAR)
+        case "dim" then (T_DIM)
+        case "double" then (T_DOUBLE)
+        case "exception" then (T_EXCEPTION)
+        case "float" then (T_FLOAT)
+        case "float16" then (T_FLOAT16)
+        case "int" then (T_INT)
+        case "long" then (T_LONG)
+        case "nothing" then (T_NOTHING)
+        case "null" then (T_NULL)
+        case "short" then (T_SHORT)
+        case "string" then (T_STRING)
+        case "void" then (T_VOID)
+        #@ keep-sorted:off
+        else (null)
+)
+
+export def isIntegralName = fn (name: string): bool -> (
+    name == "byte" or name == "short" or name == "int" or name == "long" or name == "dim"
+)
+
+export def isFloatName = fn (name: string): bool -> (
+    name == "float16" or name == "bfloat16" or name == "float" or name == "double"
+)
+
+export def isNumericName = fn (name: string): bool -> (
+    isIntegralName(name) or isFloatName(name)
+)
+
+export def isDiscreteScalarName = fn (name: string): bool -> (
+    isIntegralName(name) or name == "char"
+)
+
+export def numericRank = fn (t: TType): int -> (
+    if t is TPrim then (
+        return match t.name
+            case "byte" then (0)
+            case "short" then (1)
+            case "int" then (2)
+            case "long" then (3)
+            case "float16" or "bfloat16" then (4)
+            case "float" then (5)
+            case "double" then (6)
+            else (-1)
+    )
+    -1
+)
+
+export def isIntegral = fn (t: TType): bool -> (
+    t is TPrim and isIntegralName(t.name)
+)
+
+export def isFloat = fn (t: TType): bool -> (
+    t is TPrim and isFloatName(t.name)
+)
+
+export def isNumeric = fn (t: TType): bool -> (
+    t is TPrim and isNumericName(t.name)
+)
+
+export def isNullType = fn (t: TType): bool -> (
+    t is TPrim and t.name == "null"
+)
+
+export def isNothingType = fn (t: TType): bool -> (
+    t is TPrim and t.name == "nothing"
+)
+
+export def isVoidType = fn (t: TType): bool -> (
+    t is TPrim and t.name == "void"
+)
+
+export def isAnyType = fn (t: TType): bool -> (
+    t is TPrim and t.name == "any"
+)
+
+export def isUnknown = fn (t: TType): bool -> (
+    t is TUnknown
+)
+
+export def isNullable = fn volatile (t: TType): bool -> (
+    if t is TNullable then (return true)
+    if isNullType(t) then (return true)
+    if t is TUnion then (
+        for m in t.members do (
+            if isNullable(m) then (return true)
+        )
+    )
+    false
+)
+
+export def makeNullable = fn volatile (t: shared TType): shared TType -> (
+    if isUnknown(t) then (return T_UNKNOWN)
+    if isNullable(t) then (return t)
+    if isNothingType(t) then (return T_NULL)
+    if t is TUnion then (
+        def out = list of TType ()
+        for m in t.members do (out.add(m))
+        out.add(T_NULL)
+        return TUnion(freeze(out))
+    )
+    TNullable(t)
+)
+
+export def stripNullable = fn volatile (t: shared TType): shared TType -> (
+    if t is TNullable then (return stripNullable(t.inner))
+    if isNullType(t) then (return T_NOTHING)
+    if t is TUnion then (
+        def kept = list of TType ()
+        for m in t.members do (
+            def s = stripNullable(m)
+            if not isNothingType(s) then (kept.add(s))
+        )
+        if kept.isEmpty() then (return T_NOTHING)
+        if kept.size() == 1 then (return kept.get(0))
+        return TUnion(freeze(kept))
+    )
+    t
+)
+
+export def typeKey = fn volatile (t: TType): string -> (
+    formatType(t)
+)
+
+export def formatType = fn volatile (t: TType): string -> (
+    if t is TPrim then (
+        if t.bounds != null then (
+            return t.name + "(" + formatBounds(t.bounds) + ")"
+        )
+        return t.name
+    )
+    if t is TNullable then (
+        def inner = t.inner
+        if inner is TUnion or inner is TIntersection or inner is TFn then (
+            return "(" + formatType(inner) + ")?"
+        )
+        return formatType(inner) + "?"
+    )
+    if t is TUnion then (
+        def sb = text.StringBuilder()
+        var i = 0
+        while i < t.members.size() do (
+            if i > 0 then (sb.append(" | "))
+            sb.append(formatType(t.members.get(i)))
+            i += 1
+        )
+        return sb.toString()
+    )
+    if t is TIntersection then (
+        def sb = text.StringBuilder()
+        var i = 0
+        while i < t.members.size() do (
+            if i > 0 then (sb.append(" & "))
+            sb.append(formatType(t.members.get(i)))
+            i += 1
+        )
+        return sb.toString()
+    )
+    if t is TGeneric then (
+        if t.args.isEmpty() then (return t.base)
+        def sb = text.StringBuilder()
+        sb.append(t.base)
+        sb.append(" of ")
+        if t.args.size() > 1 then (sb.append("("))
+        var i = 0
+        while i < t.args.size() do (
+            if i > 0 then (sb.append(", "))
+            sb.append(formatType(t.args.get(i)))
+            i += 1
+        )
+        if t.args.size() > 1 then (sb.append(")"))
+        return sb.toString()
+    )
+    if t is TNominal then (
+        if t.typeArgs.isEmpty() then (return t.name)
+        def sb = text.StringBuilder()
+        sb.append(t.name)
+        sb.append(" of ")
+        if t.typeArgs.size() > 1 then (sb.append("("))
+        var i = 0
+        while i < t.typeArgs.size() do (
+            if i > 0 then (sb.append(", "))
+            sb.append(formatType(t.typeArgs.get(i)))
+            i += 1
+        )
+        if t.typeArgs.size() > 1 then (sb.append(")"))
+        return sb.toString()
+    )
+    if t is TTypeVar then (
+        return t.name
+    )
+    if t is TFn then (
+        def sb = text.StringBuilder()
+        sb.append("fn")
+        if not t.typeParams.isEmpty() then (
+            sb.append(" of ")
+            if t.typeParams.size() > 1 then (sb.append("("))
+            var ti = 0
+            while ti < t.typeParams.size() do (
+                if ti > 0 then (sb.append(", "))
+                def tp = t.typeParams.get(ti)
+                sb.append(tp.name)
+                if tp.variadic then (sb.append("..."))
+                if tp.bound != null then (
+                    sb.append(": ")
+                    sb.append(formatType(tp.bound))
+                )
+                ti += 1
+            )
+            if t.typeParams.size() > 1 then (sb.append(")"))
+        )
+        sb.append(" (")
+        var pi = 0
+        while pi < t.params.size() do (
+            if pi > 0 then (sb.append(", "))
+            if pi == t.kwOnlyStart then (sb.append("..., "))
+            def p = t.params.get(pi)
+            if p.name.length() > 0 then (
+                sb.append(p.name)
+                sb.append(": ")
+            )
+            sb.append(formatType(p.paramType))
+            if p.restKind == ast.RestKind.VARIADIC or p.restKind == ast.RestKind.PACK_VARIADIC then (
+                sb.append("...")
+            ) else if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (
+                sb.append("?...")
+            )
+            if p.hasDefault then (sb.append(" = ..."))
+            pi += 1
+        )
+        sb.append("): ")
+        sb.append(formatType(t.ret))
+        return sb.toString()
+    )
+    if t is TOverload then (
+        def sb = text.StringBuilder()
+        sb.append("overload (")
+        var i = 0
+        while i < t.alts.size() do (
+            if i > 0 then (sb.append(", "))
+            sb.append(formatType(t.alts.get(i)))
+            i += 1
+        )
+        sb.append(")")
+        return sb.toString()
+    )
+    if t is TModule then (
+        return "module(" + t.spec + ")"
+    )
+    if t is TTypeValue then (
+        return "type(" + formatType(t.target) + ")"
+    )
+    "any"
+)
+
+def formatBounds = fn (b: ast.ScalarBoundsAst): string -> (
+    def sb = text.StringBuilder()
+    var i = 0
+    while i + 1 < b.intervals.size() do (
+        if i > 0 then (sb.append(" | "))
+        def lo = b.intervals.get(i)
+        def hi = b.intervals.get(i + 1)
+        if lo == hi then (
+            sb.append(string(lo))
+        ) else (
+            sb.append(string(lo))
+            sb.append("..")
+            sb.append(string(hi))
+        )
+        i += 2
+    )
+    sb.toString()
+)
+
+export def makeUnion = fn volatile (parts: shared list of TType): shared TType -> (
+    def flat = list of TType ()
+    def seen = set of string ()
+    var sawNull = false
+    for p in parts do (
+        if isUnknown(p) then (return T_UNKNOWN)
+        if isNothingType(p) then (continue)
+        if isNullType(p) then (
+            sawNull = true
+            continue
+        )
+        if p is TNullable then (
+            sawNull = true
+            def inner = stripNullable(p)
+            if inner is TUnion then (
+                for m in inner.members do (
+                    def k = typeKey(m)
+                    if not seen.contains(k) then (seen.add(k); flat.add(m))
+                )
+            ) else if not isNothingType(inner) then (
+                def k = typeKey(inner)
+                if not seen.contains(k) then (seen.add(k); flat.add(inner))
+            )
+            continue
+        )
+        if p is TUnion then (
+            for m in p.members do (
+                if isNullType(m) then (
+                    sawNull = true
+                ) else (
+                    def k = typeKey(m)
+                    if not seen.contains(k) then (seen.add(k); flat.add(m))
+                )
+            )
+            continue
+        )
+        def k = typeKey(p)
+        if not seen.contains(k) then (
+            seen.add(k)
+            flat.add(p)
+        )
+    )
+    if flat.isEmpty() then (
+        return if sawNull then (T_NULL) else (T_NOTHING)
+    )
+    def base: shared TType = if flat.size() == 1 then (flat.get(0)) else (TUnion(freeze(flat)))
+    if sawNull then (makeNullable(base)) else (base)
+)
+
+export def makeIntersection = fn volatile (parts: shared list of TType): shared TType -> (
+    def flat = list of TType ()
+    def seen = set of string ()
+    for p in parts do (
+        if isUnknown(p) then (return T_UNKNOWN)
+        if p is TIntersection then (
+            for m in p.members do (
+                def k = typeKey(m)
+                if not seen.contains(k) then (seen.add(k); flat.add(m))
+            )
+        ) else (
+            def k = typeKey(p)
+            if not seen.contains(k) then (seen.add(k); flat.add(p))
+        )
+    )
+    if flat.isEmpty() then (return T_ANY)
+    if flat.size() == 1 then (return flat.get(0))
+    TIntersection(freeze(flat))
+)
+
+export def substitute = fn volatile (t: shared TType, subst: map of (string, shared TType)): shared TType -> (
+    if subst.isEmpty() then (return t)
+    if t is TTypeVar then (
+        def hit = subst.get(t.name)
+        return if hit != null then (hit) else (t)
+    )
+    if t is TNullable then (
+        return makeNullable(substitute(t.inner, subst))
+    )
+    if t is TUnion then (
+        def out = list of TType ()
+        for m in t.members do (out.add(substitute(m, subst)))
+        return makeUnion(freeze(out))
+    )
+    if t is TIntersection then (
+        def out = list of TType ()
+        for m in t.members do (out.add(substitute(m, subst)))
+        return makeIntersection(freeze(out))
+    )
+    if t is TGeneric then (
+        def out = list of TType ()
+        for a in t.args do (out.add(substitute(a, subst)))
+        return TGeneric(t.base, freeze(out))
+    )
+    if t is TNominal then (
+        if t.typeArgs.isEmpty() then (return t)
+        def out = list of TType ()
+        for a in t.typeArgs do (out.add(substitute(a, subst)))
+        return TNominal(t.id, t.name, t.kind, freeze(out))
+    )
+    if t is TFn then (
+        def ps = list of TFnParam ()
+        for p in t.params do (
+            ps.add(TFnParam(p.name, substitute(p.paramType, subst), p.hasDefault, p.restKind))
+        )
+        return TFn(t.typeParams, freeze(ps), t.kwOnlyStart, substitute(t.ret, subst))
+    )
+    t
+)
+
+export def baseHeadName = fn volatile (t: shared TType): string? -> (
+    def core = stripNullable(t)
+    if core is TPrim then (return core.name)
+    if core is TGeneric then (return core.base)
+    if core is TNominal then (return core.name)
+    null
+)

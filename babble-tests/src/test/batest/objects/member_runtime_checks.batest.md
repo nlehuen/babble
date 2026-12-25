@@ -44,7 +44,6 @@ assert(C(21).x == 42)
 ## Assigning a method
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class () ( def m = fn (): int -> ( 1 ) )
 def c = C()

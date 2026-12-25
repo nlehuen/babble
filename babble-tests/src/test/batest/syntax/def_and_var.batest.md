@@ -109,7 +109,7 @@ assert(readX(ConstX(2)) == 2 and readX(m) == 9)
 ## Error: Cannot assign to def: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x = 1
 x = 2
 ```
@@ -363,7 +363,7 @@ error[E0201]: Public static members cannot be var: s
 ## Error: Type parameters only apply to def
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 var id of T = fn (x: T): T -> ( x )
 ```
 
@@ -394,7 +394,6 @@ error[E0207]: Type alias must be declared with def: Num
 
 ```babble
 # babble session
-# skip interpreter-babble-jvm-o2: expects a front-end error
 # skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 # skip interpreter-lean: session
 def x = 1

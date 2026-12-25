@@ -395,7 +395,7 @@ warning[W0004]: Left-hand side of 'otherwise' is always null
 ## Error: unresolved LHS and RHS propagate cleanly
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def a = missingLhs otherwise 1
 def o: int? = null
 def b = o otherwise missingRhs

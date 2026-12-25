@@ -362,7 +362,6 @@ error[E0244]: Dimension path 'm' must have dim (int(>= 0)) type, got int
 ## Bare this in dimension path rejected
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def BareThis = record (D: dim, v: shared tensor of (float, this))
 ```
 

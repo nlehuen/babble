@@ -28,7 +28,7 @@ assert(string(classof(b)) == "java.lang.Double")
 ## Error: Syntax error: unexpected '.'
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def a = .5
 ```
 

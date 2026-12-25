@@ -5,7 +5,7 @@ References: `BIP066-I2`, `E0005` (`UnicodeDirectionalityCharacters`), `E0237` (`
 ## Unicode bidirectional override character in comment is rejected with E0005
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 # hidden trojan⁦ comment ⁩check
 assert(true)
 ```
@@ -25,7 +25,7 @@ error[E0005]: Lexical error at line 1:15: bidirectional Unicode control characte
 ## Out-of-range int shift distance >= 32 reports E0237 with widening help
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x = 1 << 32
 println(x)
 ```
@@ -43,7 +43,7 @@ error[E0237]: Shift distance 32 is out of range 0..31 for 32-bit int '<<' (maske
 ## Negative and >= 64 long shift distance reports E0237
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x = 1L >> -1
 println(x)
 ```
@@ -184,7 +184,7 @@ warning[W0008]: Negative integer zero '-0L' is identical to '0L' (only floating-
 ## Lowercase l long suffix is rejected as a syntax error
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def a = 23l
 println(a)
 ```

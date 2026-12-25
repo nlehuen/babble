@@ -1,0 +1,1211 @@
+# TypeAst resolution, nominal member/hierarchy registration, and call/overload solver for babble/types (BIP035-P6, BIP086-D5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def bi = import("babble/types/builtins.ba")
+def env = import("babble/types/env.ba")
+
+def Span = tok.Span
+
+export def resolveTypeAst = fn volatile (
+    ta: ast.TypeAst,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): shared m.TType -> (
+    if ta is ast.ErrorType then (return m.T_UNKNOWN)
+    if ta is ast.NullTypeAst then (return m.T_NULL)
+    if ta is ast.ParenTypeAst then (
+        def inner = resolveTypeAst(ta.inner, scope, h, diags, resilient)
+        return applyNullMod(inner, ta.nullMod)
+    )
+    if ta is ast.UnionTypeAst then (
+        def ms = list of m.TType ()
+        for mem in ta.members do (ms.add(resolveTypeAst(mem, scope, h, diags, resilient)))
+        return m.makeUnion(freeze(ms))
+    )
+    if ta is ast.IntersectionTypeAst then (
+        def ms = list of m.TType ()
+        for mem in ta.members do (ms.add(resolveTypeAst(mem, scope, h, diags, resilient)))
+        return m.makeIntersection(freeze(ms))
+    )
+    if ta is ast.FnTypeAst then (
+        def fnScope: mut shared env.TypeScope = env.TypeScope(scope)
+        def tps = list of m.TTypeParam ()
+        for tp in ta.typeParams do (
+            def b = if tp.bound != null then (resolveTypeAst(tp.bound, fnScope, h, diags, resilient)) else (null)
+            fnScope.defineType(tp.name, m.TTypeVar(tp.name, b, tp.variadic))
+            tps.add(m.TTypeParam(tp.name, b, tp.variadic))
+        )
+        def ps = list of m.TFnParam ()
+        for p in ta.params do (
+            def pt = resolveTypeAst(p.paramType, fnScope, h, diags, resilient)
+            ps.add(m.TFnParam(p.name otherwise "", pt, p.optional, p.restKind))
+        )
+        def ret = if ta.returnType != null then (resolveTypeAst(ta.returnType, fnScope, h, diags, resilient)) else (m.T_VOID)
+        return m.TFn(freeze(tps), freeze(ps), ta.kwOnlyStart, ret)
+    )
+    if ta is ast.OverloadTypeAst then (
+        def alts = list of m.TFn ()
+        for a in ta.alts do (
+            def at = resolveTypeAst(a, scope, h, diags, resilient)
+            if at is m.TFn then (alts.add(at))
+        )
+        return m.TOverload(freeze(alts))
+    )
+    if ta is ast.SimpleTypeAst then (
+        return resolveSimpleType(ta, scope, h, diags, resilient)
+    )
+    m.T_UNKNOWN
+)
+
+def applyNullMod = fn volatile (t: shared m.TType, nm: ast.NullMod): shared m.TType -> (
+    match nm
+        case ast.NullMod.NULLABLE then (m.makeNullable(t))
+        case ast.NullMod.NONNULL then (m.stripNullable(t))
+        else (t)
+)
+
+def expectedGenericArity = fn (base: string): int -> (
+    match base
+        case "list" or "set" or "sortedset" or "array" or "slice" or "range" or "Iterable" or "Iterator" then (1)
+        case "map" or "sortedmap" or "entry" then (2)
+        else (-1)
+)
+
+def resolveSimpleType = fn volatile (
+    ta: ast.SimpleTypeAst,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): shared m.TType -> (
+    def nm = ta.name
+    # Check empty scalar bounds (E0239)
+    if ta.bounds != null and sub.boundsEmpty(ta.bounds) then (
+        diags.add(env.TypeDiag(
+            "E0239",
+            false,
+            "Scalar bound for '" + nm + "' is empty",
+            ta.span,
+            "empty scalar bound"
+        ))
+    )
+    def prim = m.primByName(nm)
+    if prim != null then (
+        def base: shared m.TType = if ta.bounds != null then (m.TPrim(nm, ta.bounds)) else (prim)
+        return applyNullMod(base, ta.nullMod)
+    )
+    # Dimension tokens (`dyn`, `_dim`, numeric dim literals like `2`, `256`)
+    if nm == "dyn" or nm == "_dim" or (nm.length() > 0 and nm.charAt(0) >= '0' and nm.charAt(0) <= '9') then (
+        return applyNullMod(m.T_DIM, ta.nullMod)
+    )
+    # Generic built-in container / structural types
+    if nm == "list" or nm == "set" or nm == "sortedset" or nm == "map" or nm == "sortedmap" or
+        nm == "entry" or nm == "array" or nm == "slice" or nm == "range" or nm == "tuple" or
+        nm == "tensor" or nm == "Iterable" or nm == "Iterator" then (
+        def args = list of m.TType ()
+        if nm == "tensor" then (
+            # First arg of tensor is dtype; remaining args are shape/axis dim expressions
+            if not ta.typeArgs.isEmpty() then (
+                args.add(resolveTypeAst(ta.typeArgs.get(0), scope, h, diags, resilient))
+            )
+        ) else (
+            for a in ta.typeArgs do (args.add(resolveTypeAst(a, scope, h, diags, resilient)))
+        )
+        def reqArity = expectedGenericArity(nm)
+        if ta.hasTypeArgs and reqArity >= 0 and args.size() != reqArity then (
+            diags.add(env.TypeDiag(
+                "E0204",
+                false,
+                "Type '" + nm + "' expects " + string(reqArity) + " type argument(s), got " + string(args.size()),
+                ta.span,
+                "wrong number of type arguments"
+            ))
+        )
+        return applyNullMod(m.TGeneric(nm, freeze(args)), ta.nullMod)
+    )
+    # Qualified type name: mod.Type or java.util.List
+    def dotIdx = nm.indexOf(".")
+    if dotIdx > 0 then (
+        def prefix = nm.substring(0, dotIdx)
+        def rest = nm.substring(dotIdx + 1, nm.length())
+        # Java FQN escape hatch (java.*, javax.*, org.*, com.*, etc.)
+        if prefix == "java" or prefix == "javax" or prefix == "org" or prefix == "com" or prefix == "sun" or prefix == "jdk" then (
+            return applyNullMod(m.T_UNKNOWN, ta.nullMod)
+        )
+        def b = scope.lookupBinding(prefix)
+        if b != null then (
+            b.used = true
+            def bty = b.ty
+            if bty is m.TModule then (
+                def exp = bty.exports.get(rest)
+                if exp != null then (
+                    if exp is m.TTypeValue then (
+                        return applyNullMod(instantiateNominal(exp.target, ta.typeArgs, scope, h, diags, resilient), ta.nullMod)
+                    )
+                    return applyNullMod(exp, ta.nullMod)
+                )
+            )
+            return applyNullMod(m.T_UNKNOWN, ta.nullMod)
+        )
+    )
+    # Local type scope (type params, type aliases, nominals)
+    def localT = scope.lookupType(nm)
+    if localT != null then (
+        def resolved = instantiateNominal(localT, ta.typeArgs, scope, h, diags, resilient)
+        return applyNullMod(resolved, ta.nullMod)
+    )
+    # Check nominal hierarchy by name
+    def nomInfo = h.lookup(nm)
+    if nomInfo != null then (
+        def resolved = instantiateNominal(m.TNominal(nomInfo.id, nomInfo.name, nomInfo.kind), ta.typeArgs, scope, h, diags, resilient)
+        return applyNullMod(resolved, ta.nullMod)
+    )
+    # Check value bindings that hold a type value (e.g. def MyT = record (...))
+    def valB = scope.lookupBinding(nm)
+    if valB != null then (
+        valB.used = true
+        def vty = valB.ty
+        if vty is m.TTypeValue then (
+            return applyNullMod(instantiateNominal(vty.target, ta.typeArgs, scope, h, diags, resilient), ta.nullMod)
+        )
+        if vty is m.TPrim and vty.name == "dim" then (
+            return applyNullMod(m.T_DIM, ta.nullMod)
+        )
+        if m.isUnknown(vty) then (
+            return applyNullMod(m.T_UNKNOWN, ta.nullMod)
+        )
+    )
+    # Built-in marker/prelude interfaces (Send, Sync, Comparable, Comparator, Throwable, AutoCloseable, Appendable, Closer, Allocator, Object, shape)
+    if nm == "Send" or nm == "Sync" or nm == "Comparable" or nm == "Comparator" or nm == "AutoCloseable" or nm == "Throwable" or nm == "Appendable" or nm == "Closer" or nm == "Allocator" or nm == "Object" or nm == "shape" then (
+        return applyNullMod(m.TGeneric(nm, list()), ta.nullMod)
+    )
+    diags.add(env.TypeDiag(
+        "E0203",
+        false,
+        "Unknown type: " + nm,
+        ta.span,
+        "unknown type '" + nm + "'"
+    ))
+    m.T_UNKNOWN
+)
+
+def instantiateNominal = fn volatile (
+    base: shared m.TType,
+    argAsts: list of ast.TypeAst,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): shared m.TType -> (
+    if argAsts.isEmpty() then (return base)
+    def args = list of m.TType ()
+    for a in argAsts do (args.add(resolveTypeAst(a, scope, h, diags, resilient)))
+    if base is m.TNominal then (
+        def info = h.lookup(base.id)
+        if info != null and not info.typeParams.isEmpty() and args.size() != info.typeParams.size() then (
+            # Check if any typeParam is variadic
+            var hasVar = false
+            for tp in info.typeParams do (if tp.variadic then (hasVar = true))
+            if not hasVar then (
+                diags.add(env.TypeDiag(
+                    "E0204",
+                    false,
+                    "Type '" + base.name + "' expects " + string(info.typeParams.size()) + " type argument(s), got " + string(args.size()),
+                    argAsts.get(0).span,
+                    "wrong number of type arguments"
+                ))
+            )
+        )
+        return m.TNominal(base.id, base.name, base.kind, freeze(args))
+    )
+    base
+)
+
+# Resolves member lookup across built-ins, modules, and user-defined nominals
+export def lookupMember = fn volatile (
+    receiver: shared m.TType,
+    memberName: string,
+    h: sub.NominalHierarchy
+): m.MemberSig? -> (
+    def core = m.stripNullable(receiver)
+    if m.isNothingType(core) then (return m.MemberSig(memberName, m.T_NOTHING, false))
+    if m.isUnknown(core) or m.isAnyType(core) then (return null)
+    if core is m.TModule then (
+        def exp = core.exports.get(memberName)
+        if exp != null then (
+            return m.MemberSig(memberName, exp, exp is m.TFn or exp is m.TOverload)
+        )
+        return null
+    )
+    if core is m.TTypeValue then (
+        def tgt = core.target
+        if tgt is m.TNominal then (
+            def st = h.lookupMember(tgt.id, memberName, true)
+            if st != null then (return st)
+            def info = h.lookup(tgt.id)
+            if info != null and info.kind == m.NominalKind.ENUM then (
+                if memberName == "values" then (
+                    return m.MemberSig("values", m.TFn(list(), list(), -1, m.TGeneric("list", list(tgt))), true)
+                )
+                if memberName == "fromValue" or memberName == "valueOf" then (
+                    return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("v", m.T_ANY_Q)), -1, m.makeNullable(tgt)), true)
+                )
+            )
+        )
+        if tgt is m.TGeneric then (
+            def elem = if tgt.args.size() >= 1 then (tgt.args.get(0)) else (m.T_UNKNOWN)
+            if tgt.base == "array" and (memberName == "of" or memberName == "empty" or memberName == "fromList") then (
+                return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("elems", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, tgt), true)
+            )
+            if tgt.base == "tensor" then (
+                return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("args", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, m.TGeneric("tensor", list(elem))), true)
+            )
+            if memberName == "of" or memberName == "empty" then (
+                return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("elems", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, tgt), true)
+            )
+        )
+        if tgt is m.TPrim then (
+            if memberName == "MIN_VALUE" or memberName == "MAX_VALUE" or memberName == "NaN" or memberName == "POSITIVE_INFINITY" or memberName == "NEGATIVE_INFINITY" then (
+                return m.MemberSig(memberName, tgt, false)
+            )
+            if memberName == "BYTES" or memberName == "SIZE" then (
+                return m.MemberSig(memberName, m.T_INT, false)
+            )
+            return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("args", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, m.T_UNKNOWN), true)
+        )
+        return null
+    )
+    if core is m.TNominal then (
+        def hit = h.lookupMember(core.id, memberName, false)
+        if hit != null then (
+            def info = h.lookup(core.id)
+            if info != null and not info.typeParams.isEmpty() and not core.typeArgs.isEmpty() then (
+                def subst = map of (string, shared m.TType) ()
+                var i = 0
+                while i < info.typeParams.size() and i < core.typeArgs.size() do (
+                    subst.put(info.typeParams.get(i).name, core.typeArgs.get(i))
+                    i += 1
+                )
+                return m.MemberSig(hit.name, m.substitute(hit.ty, subst), hit.isMethod, hit.isVar, hit.isPrivate, hit.isStatic, hit.doc)
+            )
+            return hit
+        )
+        def info = h.lookup(core.id)
+        if info != null and info.kind == m.NominalKind.ENUM then (
+            if memberName == "name" then (return m.MemberSig("name", m.T_STRING, false))
+            if memberName == "ordinal" then (return m.MemberSig("ordinal", m.T_INT, false))
+            if memberName == "value" and info.enumValueType != null then (
+                return m.MemberSig("value", info.enumValueType!, false)
+            )
+            if memberName == "compareTo" then (
+                return m.MemberSig("compareTo", m.TFn(list(), list(m.TFnParam("other", core)), -1, m.T_INT), true)
+            )
+        )
+        if memberName == "toString" then (
+            return m.MemberSig("toString", m.TFn(list(), list(), -1, m.T_STRING), true)
+        )
+        if memberName == "hashCode" then (
+            return m.MemberSig("hashCode", m.TFn(list(), list(), -1, m.T_INT), true)
+        )
+        if memberName == "equals" then (
+            return m.MemberSig("equals", m.TFn(list(), list(m.TFnParam("other", m.T_ANY_Q)), -1, m.T_BOOL), true)
+        )
+        return null
+    )
+    if core is m.TUnion then (
+        def parts = list of m.TType ()
+        var isMeth = false
+        for mem in core.members do (
+            def hit = lookupMember(mem, memberName, h)
+            if hit == null then (return null)
+            parts.add(hit.ty)
+            if hit.isMethod then (isMeth = true)
+        )
+        if not parts.isEmpty() then (
+            return m.MemberSig(memberName, m.makeUnion(freeze(parts)), isMeth)
+        )
+        return null
+    )
+    if core is m.TIntersection then (
+        var best: m.MemberSig? = null
+        for mem in core.members do (
+            def hit = lookupMember(mem, memberName, h)
+            if hit != null then (
+                if best == null then (
+                    best = hit
+                ) else if sub.isSubtype(hit.ty, best.ty, h) and not sub.isSubtype(best.ty, hit.ty, h) then (
+                    best = hit
+                )
+            )
+        )
+        return best
+    )
+    bi.lookupBuiltinMember(core, memberName)
+)
+
+export def isIntLitForTarget = fn volatile (e: ast.Expr, target: shared m.TType): bool -> (
+    def core = m.stripNullable(target)
+    if not (core is m.TPrim) then (return false)
+    if e is ast.IntLit or (e is ast.NegateExpr and e.operand is ast.IntLit) then (
+        return m.isNumericName(core.name) or core.name == "dim"
+    )
+    if e is ast.DoubleLit or (e is ast.NegateExpr and e.operand is ast.DoubleLit) then (
+        return m.isFloatName(core.name)
+    )
+    false
+)
+
+# Binds call arguments against a single TFn, returning return type + emitting E0220 / E0201 / E0205 if `report` is true.
+export def checkFnCall = fn io (
+    fnType: m.TFn,
+    args: list of ast.CallArgAst,
+    argTypes: shared list of m.TType,
+    callSpan: Span,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    report: bool
+): shared m.TType? -> (
+    def params = fnType.params
+    def subst = map of (string, shared m.TType) ()
+    var hasVarArg = false
+    var hasSpread = false
+    for a in args do (if a.spread then (hasSpread = true))
+    for p in params do (
+        if p.restKind != ast.RestKind.NONE then (hasVarArg = true)
+        if p.restKind == ast.RestKind.PACK_VARIADIC or (p.paramType is m.TTypeVar and p.paramType.variadic) then (
+            return m.substitute(fnType.ret, subst)
+        )
+    )
+    def bound = array of bool (params.size())
+    var posIdx = 0
+    var seenOutOfOrderNamed = false
+    var ok = true
+    var ai = 0
+    while ai < args.size() do (
+        def a = args.get(ai)
+        def at = argTypes.get(ai)
+        if a.label != null then (
+            var found = -1
+            var pi = 0
+            while pi < params.size() do (
+                if params.get(pi).name == a.label then (
+                    found = pi
+                    break
+                )
+                pi += 1
+            )
+            if found < 0 then (
+                ok = false
+                if report then (
+                    diags.add(env.TypeDiag(
+                        "E0220",
+                        false,
+                        "Unknown named argument '" + a.label + "'",
+                        a.span,
+                        "unknown parameter"
+                    ))
+                )
+            ) else if bound.get(found) then (
+                ok = false
+                if report then (
+                    diags.add(env.TypeDiag(
+                        "E0220",
+                        false,
+                        "Duplicate argument for parameter '" + a.label + "'",
+                        a.span,
+                        "duplicate argument"
+                    ))
+                )
+            ) else (
+                bound.set(found, true)
+                if found == posIdx then (
+                    posIdx += 1
+                ) else (
+                    seenOutOfOrderNamed = true
+                )
+                def pt = params.get(found).paramType
+                if not a.spread then (
+                    inferTypeVars(pt, at, subst, h)
+                    def expT = m.substitute(pt, subst)
+                    if not sub.isSubtype(at, expT, h) and not isIntLitForTarget(a.value, expT) then (
+                        ok = false
+                        if report then (
+                            diags.add(env.TypeDiag(
+                                "E0201",
+                                false,
+                                "Type mismatch: expected '" + m.formatType(expT) + "', got '" + m.formatType(at) + "'",
+                                a.span,
+                                "expected '" + m.formatType(expT) + "'"
+                            ))
+                        )
+                    )
+                )
+            )
+        ) else (
+            if seenOutOfOrderNamed then (
+                ok = false
+                if report then (
+                    diags.add(env.TypeDiag(
+                        "E0220",
+                        false,
+                        "Positional argument cannot follow a named argument",
+                        a.span,
+                        "positional after named"
+                    ))
+                )
+            )
+            if fnType.kwOnlyStart >= 0 and posIdx >= fnType.kwOnlyStart then (
+                ok = false
+                if report then (
+                    diags.add(env.TypeDiag(
+                        "E0220",
+                        false,
+                        "Too many positional arguments (remaining parameters are keyword-only)",
+                        a.span,
+                        "must be passed by name"
+                    ))
+                )
+            ) else if posIdx < params.size() then (
+                def p = params.get(posIdx)
+                if p.restKind != ast.RestKind.NONE then (
+                    bound.set(posIdx, true)
+                    if not a.spread then (
+                        def elemTarget: shared m.TType = if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (m.makeNullable(p.paramType)) else (p.paramType)
+                        inferTypeVars(elemTarget, at, subst, h)
+                        def expT = m.substitute(elemTarget, subst)
+                        if not sub.isSubtype(at, expT, h) and not isIntLitForTarget(a.value, expT) then (
+                            ok = false
+                            if report then (
+                                diags.add(env.TypeDiag(
+                                    "E0201",
+                                    false,
+                                    "Type mismatch: expected '" + m.formatType(expT) + "', got '" + m.formatType(at) + "'",
+                                    a.span,
+                                    "expected '" + m.formatType(expT) + "'"
+                                ))
+                            )
+                        )
+                    )
+                ) else (
+                    bound.set(posIdx, true)
+                    if not a.spread then (
+                        inferTypeVars(p.paramType, at, subst, h)
+                        def expT = m.substitute(p.paramType, subst)
+                        if not sub.isSubtype(at, expT, h) and not isIntLitForTarget(a.value, expT) then (
+                            ok = false
+                            if report then (
+                                diags.add(env.TypeDiag(
+                                    "E0201",
+                                    false,
+                                    "Type mismatch: expected '" + m.formatType(expT) + "', got '" + m.formatType(at) + "'",
+                                    a.span,
+                                    "expected '" + m.formatType(expT) + "'"
+                                ))
+                            )
+                        )
+                    )
+                    posIdx += 1
+                )
+            ) else if not hasVarArg then (
+                ok = false
+                if report then (
+                    diags.add(env.TypeDiag(
+                        "E0220",
+                        false,
+                        "Too many arguments: expected at most " + string(params.size()) + ", got " + string(args.size()),
+                        a.span,
+                        "unexpected argument"
+                    ))
+                )
+            )
+        )
+        ai += 1
+    )
+    # Check missing required parameters (skip when spread argument is present)
+    if not hasSpread then (
+        var pi = 0
+        while pi < params.size() do (
+            def p = params.get(pi)
+            if not bound.get(pi) and not p.hasDefault and p.restKind == ast.RestKind.NONE then (
+                ok = false
+                if report then (
+                    diags.add(env.TypeDiag(
+                        "E0220",
+                        false,
+                        "Missing required argument for parameter '" + p.name + "'",
+                        callSpan,
+                        "missing argument '" + p.name + "'"
+                    ))
+                )
+            )
+            pi += 1
+        )
+    )
+    # Check type-parameter bounds (E0205)
+    for tp in fnType.typeParams do (
+        if tp.bound != null then (
+            def inferred = subst.get(tp.name)
+            if inferred != null and not sub.isSubtype(inferred, tp.bound, h) then (
+                ok = false
+                if report then (
+                    diags.add(env.TypeDiag(
+                        "E0205",
+                        false,
+                        "Type argument '" + m.formatType(inferred) + "' violates bound '" + m.formatType(tp.bound) + "' for '" + tp.name + "'",
+                        callSpan,
+                        "bound violated"
+                    ))
+                )
+            )
+        )
+    )
+    if not ok and not report then (return null)
+    m.substitute(fnType.ret, subst)
+)
+
+def inferTypeVars = fn io (
+    paramT: shared m.TType,
+    argT: shared m.TType,
+    subst: mut map of (string, shared m.TType),
+    h: sub.NominalHierarchy
+): void -> (
+    if m.isUnknown(argT) then (return null)
+    if paramT is m.TTypeVar then (
+        if paramT.variadic then (
+            subst.put(paramT.name, m.T_UNKNOWN)
+            return null
+        )
+        if m.isNullType(argT) then (return null)
+        def prev = subst.get(paramT.name)
+        if prev == null then (
+            subst.put(paramT.name, argT)
+        ) else (
+            subst.put(paramT.name, sub.lub(prev, argT, h))
+        )
+        return null
+    )
+    if paramT is m.TNullable and argT is m.TNullable then (
+        inferTypeVars(paramT.inner, argT.inner, subst, h)
+        return null
+    )
+    if paramT is m.TNullable then (
+        inferTypeVars(paramT.inner, argT, subst, h)
+        return null
+    )
+    if paramT is m.TGeneric and argT is m.TGeneric then (
+        def sameOrIter = paramT.base == argT.base or
+            (paramT.base == "Iterable" and (argT.base == "list" or argT.base == "set" or argT.base == "sortedset" or argT.base == "array" or argT.base == "slice" or argT.base == "range")) or
+            (paramT.base == "set" and argT.base == "sortedset") or
+            (paramT.base == "map" and argT.base == "sortedmap")
+        if sameOrIter then (
+            var i = 0
+            while i < paramT.args.size() and i < argT.args.size() do (
+                inferTypeVars(paramT.args.get(i), argT.args.get(i), subst, h)
+                i += 1
+            )
+        )
+        return null
+    )
+    if paramT is m.TNominal and argT is m.TNominal and paramT.id == argT.id then (
+        var i = 0
+        while i < paramT.typeArgs.size() and i < argT.typeArgs.size() do (
+            inferTypeVars(paramT.typeArgs.get(i), argT.typeArgs.get(i), subst, h)
+            i += 1
+        )
+        return null
+    )
+    if paramT is m.TFn and argT is m.TFn then (
+        inferTypeVars(paramT.ret, argT.ret, subst, h)
+        var i = 0
+        while i < paramT.params.size() and i < argT.params.size() do (
+            inferTypeVars(paramT.params.get(i).paramType, argT.params.get(i).paramType, subst, h)
+            i += 1
+        )
+        return null
+    )
+    null
+)
+
+export def extractFnHeader = fn volatile (
+    outerTParams: list of ast.TypeParamAst,
+    f: ast.FnExpr,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): m.TFn -> (
+    def hdrScope: mut shared env.TypeScope = env.TypeScope(scope)
+    def tps = list of m.TTypeParam ()
+    for tp in outerTParams do (
+        def bd = if tp.bound != null then (resolveTypeAst(tp.bound, hdrScope, h, diags, resilient)) else (null)
+        hdrScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+    )
+    for tp in f.typeParams do (
+        def bd = if tp.bound != null then (resolveTypeAst(tp.bound, hdrScope, h, diags, resilient)) else (null)
+        hdrScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+    )
+    def ps = list of m.TFnParam ()
+    for p in f.params do (
+        def pt = if p.paramType != null then (
+            resolveTypeAst(p.paramType, hdrScope, h, diags, resilient)
+        ) else (
+            m.T_UNKNOWN
+        )
+        ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind))
+    )
+    def ret = if f.returnType != null then (
+        resolveTypeAst(f.returnType, hdrScope, h, diags, resilient)
+    ) else (
+        m.T_UNKNOWN
+    )
+    m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret)
+)
+
+export def registerClassSkeleton = fn volatile (
+    nomId: string,
+    name: string,
+    typeParams: list of ast.TypeParamAst,
+    ce: ast.ClassExpr,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): void -> (
+    def cScope: mut shared env.TypeScope = env.TypeScope(scope)
+    def tps = list of m.TTypeParam ()
+    for tp in typeParams do (
+        def bd = if tp.bound != null then (resolveTypeAst(tp.bound, cScope, h, diags, resilient)) else (null)
+        cScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+    )
+    def supers = list of m.TType ()
+    for im in ce.implementsList do (
+        supers.add(resolveTypeAst(im, cScope, h, diags, resilient))
+    )
+    def members = map of (string, m.MemberSig) ()
+    def ctorParams = list of m.TFnParam ()
+    for cp in ce.params do (
+        def pt = if cp.paramType != null then (
+            resolveTypeAst(cp.paramType, cScope, h, diags, resilient)
+        ) else (
+            m.T_UNKNOWN
+        )
+        ctorParams.add(m.TFnParam(cp.name, pt, cp.defaultValue != null, ast.RestKind.NONE))
+        if ce.isRecord or cp.hasBinding then (
+            members.put(cp.name, m.MemberSig(cp.name, pt, false, cp.isVar, cp.isPrivate, false))
+        )
+    )
+    for st in ce.body.exprs do (
+        if st is ast.DefExpr then (
+            def mt = if st.typeAnn != null then (
+                resolveTypeAst(st.typeAnn, cScope, h, diags, resilient)
+            ) else if st.value is ast.FnExpr then (
+                extractFnHeader(st.typeParams, st.value, cScope, h, diags, resilient)
+            ) else (
+                m.T_UNKNOWN
+            )
+            members.put(st.name, m.MemberSig(st.name, mt, st.value is ast.FnExpr, st.isVar, st.visibility == ast.Visibility.PRIVATE, false))
+        )
+    )
+    def statics = map of (string, m.MemberSig) ()
+    if ce.staticBody != null then (
+        for st in ce.staticBody.exprs do (
+            if st is ast.DefExpr then (
+                def mt = if st.typeAnn != null then (
+                    resolveTypeAst(st.typeAnn, cScope, h, diags, resilient)
+                ) else if st.value is ast.FnExpr then (
+                    extractFnHeader(st.typeParams, st.value, cScope, h, diags, resilient)
+                ) else (
+                    m.T_UNKNOWN
+                )
+                statics.put(st.name, m.MemberSig(st.name, mt, st.value is ast.FnExpr, st.isVar, st.visibility == ast.Visibility.PRIVATE, true))
+            )
+        )
+    )
+    def nomT = m.TNominal(nomId, name, if ce.isRecord then (m.NominalKind.RECORD) else (m.NominalKind.CLASS))
+    def primaryCtor = m.TFn(freeze(tps), freeze(ctorParams), ce.kwOnlyStart, nomT)
+    def allCtors = list of m.TFn ()
+    allCtors.add(primaryCtor)
+    for st in ce.body.exprs do (
+        if st is ast.InitExpr and st.params != null then (
+            def ips = list of m.TFnParam ()
+            for p in st.params do (
+                def pt = if p.paramType != null then (
+                    resolveTypeAst(p.paramType, cScope, h, diags, resilient)
+                ) else (
+                    m.T_UNKNOWN
+                )
+                ips.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind))
+            )
+            allCtors.add(m.TFn(primaryCtor.typeParams, freeze(ips), st.kwOnlyStart, nomT))
+        )
+    )
+    def ctor: shared m.TType = if allCtors.size() == 1 then (primaryCtor) else (m.TOverload(freeze(allCtors)))
+    h.register(sub.NominalInfo(nomId, name, nomT.kind, primaryCtor.typeParams, freeze(supers), freeze(members), freeze(statics), ctor))
+    null
+)
+
+export def registerInterfaceSkeleton = fn volatile (
+    nomId: string,
+    name: string,
+    typeParams: list of ast.TypeParamAst,
+    ie: ast.InterfaceExpr,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): void -> (
+    def cScope: mut shared env.TypeScope = env.TypeScope(scope)
+    def tps = list of m.TTypeParam ()
+    for tp in typeParams do (
+        def bd = if tp.bound != null then (resolveTypeAst(tp.bound, cScope, h, diags, resilient)) else (null)
+        cScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+    )
+    def supers = list of m.TType ()
+    for ex in ie.extendsList do (
+        supers.add(resolveTypeAst(ex, cScope, h, diags, resilient))
+    )
+    def members = map of (string, m.MemberSig) ()
+    for st in ie.body.exprs do (
+        if st is ast.DefExpr then (
+            def mt = if st.typeAnn != null then (
+                resolveTypeAst(st.typeAnn, cScope, h, diags, resilient)
+            ) else if st.value is ast.FnExpr then (
+                extractFnHeader(st.typeParams, st.value, cScope, h, diags, resilient)
+            ) else (
+                m.T_UNKNOWN
+            )
+            members.put(st.name, m.MemberSig(st.name, mt, st.value is ast.FnExpr or mt is m.TFn, st.isVar, st.visibility == ast.Visibility.PRIVATE, false))
+        )
+    )
+    def statics = map of (string, m.MemberSig) ()
+    if ie.staticBody != null then (
+        for st in ie.staticBody.exprs do (
+            if st is ast.DefExpr then (
+                def mt = if st.typeAnn != null then (
+                    resolveTypeAst(st.typeAnn, cScope, h, diags, resilient)
+                ) else if st.value is ast.FnExpr then (
+                    extractFnHeader(st.typeParams, st.value, cScope, h, diags, resilient)
+                ) else (
+                    m.T_UNKNOWN
+                )
+                statics.put(st.name, m.MemberSig(st.name, mt, st.value is ast.FnExpr, st.isVar, st.visibility == ast.Visibility.PRIVATE, true))
+            )
+        )
+    )
+    h.register(sub.NominalInfo(nomId, name, m.NominalKind.INTERFACE, freeze(tps), freeze(supers), freeze(members), freeze(statics), null))
+    null
+)
+
+export def registerEnumSkeleton = fn volatile (
+    nomId: string,
+    name: string,
+    ee: ast.EnumExpr,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): void -> (
+    def valT = if ee.valueType != null then (
+        resolveTypeAst(ee.valueType, scope, h, diags, resilient)
+    ) else (
+        null
+    )
+    def supers = list of m.TType ()
+    for im in ee.implementsList do (
+        supers.add(resolveTypeAst(im, scope, h, diags, resilient))
+    )
+    def nomT = m.TNominal(nomId, name, m.NominalKind.ENUM)
+    def statics = map of (string, m.MemberSig) ()
+    def members = map of (string, m.MemberSig) ()
+    def variants = list of string ()
+    for st in ee.body.exprs do (
+        if st is ast.DefExpr then (
+            if st.value is ast.FnExpr then (
+                def mt = extractFnHeader(st.typeParams, st.value, scope, h, diags, resilient)
+                members.put(st.name, m.MemberSig(st.name, mt, true, false, st.visibility == ast.Visibility.PRIVATE, false))
+            ) else if st.value is ast.OverloadExpr then (
+                def alts = list of m.TFn ()
+                for a in st.value.alts do (
+                    if a is ast.FnExpr then (alts.add(extractFnHeader(list(), a, scope, h, diags, resilient)))
+                )
+                members.put(st.name, m.MemberSig(st.name, m.TOverload(freeze(alts)), true, false, st.visibility == ast.Visibility.PRIVATE, false))
+            ) else (
+                # Skip enum aliases (`def MONDAY = MON`) from canonical exhaustiveness list
+                def isAlias = st.value is ast.IdentExpr and statics.containsKey(st.value.name)
+                if not isAlias then (variants.add(st.name))
+                statics.put(st.name, m.MemberSig(st.name, nomT, false, false, false, true))
+            )
+        )
+    )
+    if ee.staticBody != null then (
+        for st in ee.staticBody.exprs do (
+            if st is ast.DefExpr then (
+                def mt = if st.typeAnn != null then (
+                    resolveTypeAst(st.typeAnn, scope, h, diags, resilient)
+                ) else if st.value is ast.FnExpr then (
+                    extractFnHeader(st.typeParams, st.value, scope, h, diags, resilient)
+                ) else (
+                    m.T_UNKNOWN
+                )
+                statics.put(st.name, m.MemberSig(st.name, mt, st.value is ast.FnExpr, st.isVar, st.visibility == ast.Visibility.PRIVATE, true))
+            )
+        )
+    )
+    h.register(sub.NominalInfo(nomId, name, m.NominalKind.ENUM, list(), freeze(supers), freeze(members), freeze(statics), null, freeze(variants), valT))
+    null
+)
+
+export def bindDestrPat = fn io (
+    pat: ast.DefDestrPat,
+    valT: shared m.TType,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): void -> (
+    if pat is ast.DefDestrBind then (
+        def bt = if pat.typeAnn != null then (
+            resolveTypeAst(pat.typeAnn, scope, h, diags, resilient)
+        ) else (
+            valT
+        )
+        if not scope.defineLocal(env.Binding(pat.name, bt, false, false, false, pat.span, "variable")) then (
+            diags.add(env.TypeDiag("E0102", false, "Duplicate definition: " + pat.name, pat.span))
+        )
+        return null
+    )
+    if pat is ast.DefDestrTuple then (
+        var i = 0
+        while i < pat.elems.size() do (
+            def et = if valT is m.TGeneric and valT.base == "tuple" and i < valT.args.size() then (
+                valT.args.get(i)
+            ) else (
+                m.T_UNKNOWN
+            )
+            bindDestrPat(pat.elems.get(i), et, scope, h, diags, resilient)
+            i += 1
+        )
+        return null
+    )
+    if pat is ast.DefDestrRecord then (
+        var i = 0
+        while i < pat.elems.size() do (
+            def fnm = if i < pat.fieldNames.size() then (pat.fieldNames.get(i)) else (null)
+            var ft: shared m.TType = m.T_UNKNOWN
+            if fnm != null then (
+                def sig = lookupMember(valT, fnm, h)
+                if sig != null then (ft = sig.ty)
+            )
+            bindDestrPat(pat.elems.get(i), ft, scope, h, diags, resilient)
+            i += 1
+        )
+    )
+    null
+)
+
+export def extractIterableElem = fn volatile (itT: shared m.TType): shared m.TType -> (
+    def core = m.stripNullable(itT)
+    if core is m.TGeneric and core.args.size() >= 1 then (
+        if core.base == "map" or core.base == "sortedmap" then (
+            def vt = if core.args.size() >= 2 then (core.args.get(1)) else (m.T_UNKNOWN)
+            return m.TGeneric("entry", list(core.args.get(0), vt))
+        )
+        return core.args.get(0)
+    )
+    if core is m.TPrim and core.name == "string" then (return m.T_CHAR)
+    m.T_UNKNOWN
+)
+
+export def exprChainKey = fn volatile (e: ast.Expr): string? -> (
+    if e is ast.BlockExpr and e.exprs.size() == 1 then (return exprChainKey(e.exprs.get(0)))
+    if e is ast.IdentExpr then (return e.name)
+    if e is ast.ThisExpr then (return "this")
+    if e is ast.MemberExpr and not e.safe then (
+        def pk = exprChainKey(e.target)
+        if pk != null then (return pk + "." + e.member)
+    )
+    null
+)
+
+export def applyConditionNarrowing = fn io (
+    cond: ast.Expr,
+    truthy: bool,
+    targetScope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    if cond is ast.BlockExpr and cond.exprs.size() == 1 then (
+        applyConditionNarrowing(cond.exprs.get(0), truthy, targetScope, h, diags)
+        return null
+    )
+    if cond is ast.NotExpr then (
+        applyConditionNarrowing(cond.operand, not truthy, targetScope, h, diags)
+        return null
+    )
+    if cond is ast.BoolOpExpr then (
+        if (truthy and cond.op == "and") or (not truthy and cond.op == "or") then (
+            applyConditionNarrowing(cond.left, truthy, targetScope, h, diags)
+            applyConditionNarrowing(cond.right, truthy, targetScope, h, diags)
+        )
+        return null
+    )
+    if cond is ast.IdentExpr and truthy then (
+        def b = targetScope.lookupBinding(cond.name)
+        if b != null and m.isNullable(b.ty) then (
+            targetScope.setNarrowed(cond.name, m.stripNullable(b.ty))
+        )
+        return null
+    )
+    if cond is ast.IsExpr then (
+        def key = exprChainKey(cond.expr)
+        if key != null then (
+            def tt = resolveTypeAst(cond.targetType, targetScope, h, diags, true)
+            if not m.isUnknown(tt) then (
+                def b = if cond.expr is ast.IdentExpr then (targetScope.lookupBinding(cond.expr.name)) else (null)
+                def curT: shared m.TType? = targetScope.lookupNarrowed(key) otherwise (if b != null then (b.ty) else (null))
+                if truthy then (
+                    if curT != null and not sub.isSubtype(tt, curT, h) and not sub.isSubtype(curT, tt, h) and (curT is m.TNominal or curT is m.TIntersection) then (
+                        targetScope.setNarrowed(key, m.makeIntersection(list(curT, tt)))
+                    ) else (
+                        targetScope.setNarrowed(key, tt)
+                    )
+                ) else if curT != null then (
+                    targetScope.setNarrowed(key, subtractType(curT, tt, h))
+                )
+            )
+        )
+        return null
+    )
+    if cond is ast.BinaryExpr and (cond.op == "!=" or cond.op == "==") then (
+        def isNeq = cond.op == "!="
+        def nonNullBranch = if isNeq then (truthy) else (not truthy)
+        var targetExpr: ast.Expr? = null
+        def lUnwrap = if cond.left is ast.BlockExpr and cond.left.exprs.size() == 1 then (cond.left.exprs.get(0)) else (cond.left)
+        def rUnwrap = if cond.right is ast.BlockExpr and cond.right.exprs.size() == 1 then (cond.right.exprs.get(0)) else (cond.right)
+        if rUnwrap is ast.NullLit then (
+            targetExpr = lUnwrap
+        ) else if lUnwrap is ast.NullLit then (
+            targetExpr = rUnwrap
+        )
+        if targetExpr != null and nonNullBranch then (
+            def key = exprChainKey(targetExpr)
+            if key != null then (
+                if targetExpr is ast.IdentExpr then (
+                    def b = targetScope.lookupBinding(key)
+                    if b != null then (targetScope.setNarrowed(key, m.stripNullable(b.ty)))
+                ) else (
+                    # Mark dotted field chain non-null via sentinel narrowing key
+                    targetScope.setNarrowed("__nonnull:" + key, m.T_ANY)
+                )
+            )
+        )
+    )
+    null
+)
+
+export def subtractType = fn volatile (base: shared m.TType, excluded: shared m.TType, h: sub.NominalHierarchy): shared m.TType -> (
+    if m.isUnknown(base) or m.isAnyType(base) then (return base)
+    if m.isNullType(excluded) then (
+        return m.stripNullable(base)
+    )
+    if base is m.TNullable then (
+        def inner = subtractType(base.inner, excluded, h)
+        return if m.isNothingType(inner) then (m.T_NULL) else (m.makeNullable(inner))
+    )
+    if base is m.TIntersection then (
+        def parts = list of m.TType ()
+        for mem in base.members do (
+            def sm = subtractType(mem, excluded, h)
+            if not m.isNothingType(sm) then (parts.add(sm))
+        )
+        if parts.isEmpty() then (return m.T_NOTHING)
+        return m.makeIntersection(freeze(parts))
+    )
+    if base is m.TUnion then (
+        def kept = list of m.TType ()
+        for mem in base.members do (
+            if not sub.isSubtype(mem, excluded, h) then (
+                kept.add(mem)
+            )
+        )
+        if kept.isEmpty() then (return m.T_NOTHING)
+        return m.makeUnion(freeze(kept))
+    )
+    if sub.isSubtype(base, excluded, h) then (return m.T_NOTHING)
+    base
+)
+
+export def isOrdType = fn volatile (t: shared m.TType): bool -> (
+    if m.isUnknown(t) or m.isNothingType(t) or m.isNumeric(t) or (t is m.TNominal) or (t is m.TTypeVar) then (
+        return true
+    )
+    if t is m.TPrim and (t.name == "string" or t.name == "char" or t.name == "bool") then (
+        return true
+    )
+    if t is m.TGeneric and t.base == "tuple" then (return true)
+    if t is m.TUnion then (
+        for mem in t.members do (
+            if not isOrdType(mem) then (return false)
+        )
+        return true
+    )
+    false
+)
+
+export def resolveBinaryResult = fn volatile (
+    op: string,
+    lt: shared m.TType,
+    rt: shared m.TType,
+    span: Span,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType -> (
+    if m.isNothingType(lt) or m.isNothingType(rt) then (return m.T_NOTHING)
+    if op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">=" then (
+        if (op == "<" or op == "<=" or op == ">" or op == ">=") and not m.isUnknown(lt) and not m.isUnknown(rt) then (
+            if not (isOrdType(lt) and isOrdType(rt)) then (
+                diags.add(env.TypeDiag("E0208", false, "Operator '" + op + "' cannot be applied to '" + m.formatType(lt) + "' and '" + m.formatType(rt) + "'", span))
+            )
+        )
+        return m.T_BOOL
+    )
+    if op == "+" then (
+        if (lt is m.TPrim and lt.name == "string") or (rt is m.TPrim and rt.name == "string") then (
+            return m.T_STRING
+        )
+    )
+    if (op == "&" or op == "|" or op == "^") and lt is m.TPrim and lt.name == "bool" and rt is m.TPrim and rt.name == "bool" then (
+        return m.T_BOOL
+    )
+    if m.isUnknown(lt) or m.isUnknown(rt) then (return m.T_UNKNOWN)
+    def wid = sub.widenNumeric(lt, rt)
+    if wid != null then (
+        if op == "<<" or op == ">>" or op == ">>>" then (
+            if not (m.isIntegral(lt) and m.isIntegral(rt)) then (
+                diags.add(env.TypeDiag("E0208", false, "Bitwise operator '" + op + "' requires integral operands", span))
+            )
+            return if lt is m.TPrim then (m.TPrim(lt.name)) else (lt)
+        )
+        if (op == "&" or op == "|" or op == "^") and not (m.isIntegral(lt) and m.isIntegral(rt)) then (
+            diags.add(env.TypeDiag("E0208", false, "Bitwise operator '" + op + "' requires integral operands", span))
+        )
+        return if wid is m.TPrim then (m.TPrim(wid.name)) else (wid)
+    )
+    if lt is m.TNominal or rt is m.TNominal or lt is m.TTypeVar or rt is m.TTypeVar or lt is m.TGeneric or rt is m.TGeneric or lt is m.TUnion or rt is m.TUnion then (
+        return m.T_UNKNOWN
+    )
+    diags.add(env.TypeDiag("E0208", false, "Operator '" + op + "' cannot be applied to '" + m.formatType(lt) + "' and '" + m.formatType(rt) + "'", span))
+    m.T_UNKNOWN
+)
+
+export def resolveCollectionResult = fn volatile (
+    kind: ast.CoreCollectionKind,
+    targs: shared list of m.TType,
+    elemTs: shared list of m.TType,
+    fromT: shared m.TType?,
+    keyT: shared m.TType?,
+    valT: shared m.TType?,
+    expected: shared m.TType?,
+    h: sub.NominalHierarchy
+): shared m.TType -> (
+    if kind == ast.CoreCollectionKind.TUPLE then (
+        return if not targs.isEmpty() then (m.TGeneric("tuple", targs)) else (m.TGeneric("tuple", elemTs))
+    )
+    if kind == ast.CoreCollectionKind.ENTRY then (
+        if not targs.isEmpty() then (return m.TGeneric("entry", targs))
+        def kt = keyT otherwise (if elemTs.size() >= 1 then (elemTs.get(0)) else (m.T_UNKNOWN))
+        def vt = valT otherwise (if elemTs.size() >= 2 then (elemTs.get(1)) else (m.T_UNKNOWN))
+        return m.TGeneric("entry", list(kt, vt))
+    )
+    if not targs.isEmpty() then (
+        return m.TGeneric(kind.value, targs)
+    )
+    if expected != null and m.stripNullable(expected) is m.TGeneric then (
+        def eg = m.stripNullable(expected) as m.TGeneric
+        if eg.base == kind.value and not eg.args.isEmpty() then (
+            return eg
+        )
+    )
+    if kind == ast.CoreCollectionKind.MAP or kind == ast.CoreCollectionKind.SORTED_MAP then (
+        if fromT != null and fromT is m.TGeneric and fromT.args.size() >= 2 then (
+            return m.TGeneric(kind.value, list(fromT.args.get(0), fromT.args.get(1)))
+        )
+        return m.TGeneric(kind.value, list(m.T_UNKNOWN, m.T_UNKNOWN))
+    )
+    var elem: shared m.TType = if fromT != null then (extractIterableElem(fromT)) else (m.T_UNKNOWN)
+    if not elemTs.isEmpty() then (
+        elem = if m.isUnknown(elem) then (elemTs.get(0)) else (sub.lub(elem, elemTs.get(0), h))
+        var i = 1
+        while i < elemTs.size() do (
+            elem = sub.lub(elem, elemTs.get(i), h)
+            i += 1
+        )
+    )
+    def outArgs = list of m.TType ()
+    outArgs.add(elem)
+    m.TGeneric(kind.value, freeze(outArgs))
+)
+
+export def resolveOverloadCall = fn io (
+    ov: m.TOverload,
+    args: list of ast.CallArgAst,
+    argList: shared list of m.TType,
+    callSpan: Span,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType -> (
+    for alt in ov.alts do (
+        def r = checkFnCall(alt, args, argList, callSpan, h, diags, false)
+        if r != null then (return r)
+    )
+    var hasDynArg = false
+    for a in args do (if a.spread then (hasDynArg = true))
+    for at in argList do (if at is m.TUnion or at is m.TNullable then (hasDynArg = true))
+    if hasDynArg and not ov.alts.isEmpty() then (
+        def rets = list of m.TType ()
+        for alt in ov.alts do (rets.add(alt.ret))
+        return m.makeUnion(freeze(rets))
+    )
+    diags.add(env.TypeDiag("E0221", false, "No matching overload for call", callSpan, "no matching overload"))
+    m.T_UNKNOWN
+)
+
+export def resolveCtorCall = fn io (
+    tgt: shared m.TType,
+    args: list of ast.CallArgAst,
+    argList: shared list of m.TType,
+    callSpan: Span,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType -> (
+    if tgt is m.TNominal then (
+        def info = h.lookup(tgt.id)
+        if info != null and info.ctor != null then (
+            def ctorT = info.ctor
+            if ctorT is m.TFn then (
+                def ret = checkFnCall(ctorT, args, argList, callSpan, h, diags, true)
+                return if tgt.typeArgs.isEmpty() then (ret otherwise tgt) else (tgt)
+            )
+            if ctorT is m.TOverload then (
+                for alt in ctorT.alts do (
+                    def r = checkFnCall(alt, args, argList, callSpan, h, diags, false)
+                    if r != null then (
+                        return if tgt.typeArgs.isEmpty() then (r) else (tgt)
+                    )
+                )
+                diags.add(env.TypeDiag("E0221", false, "No matching constructor overload for '" + tgt.name + "'", callSpan, "no matching overload"))
+                return tgt
+            )
+        )
+    )
+    tgt
+)

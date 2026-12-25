@@ -135,7 +135,6 @@ error[E0213]: Value members are read-only: x
 ## BIP012-D6: only class and record exist, no modifier keywords before class
 
 ```babble
-# skip babblebabble: expects a front-end error
 def Bad = final class (x: int) ()
 ```
 
