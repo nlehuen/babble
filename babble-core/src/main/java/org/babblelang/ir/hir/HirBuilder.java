@@ -295,6 +295,7 @@ public final class HirBuilder {
                     PrimitiveKind pk = lowering.bindingKind(bid);
                     boolean defDef = lowering.isDefinitelyDefinedBinding(bid);
                     String refInternal = jvmRefInternalName(bi.type(), pk);
+                    HirFlagSetMeta fsMeta = FlagSetHirBuilder.metaFor(this, bi.type());
                     return new HirVar(
                             nextVarId++,
                             bid.name(),
@@ -307,7 +308,8 @@ public final class HirBuilder {
                             defDef,
                             bi.isVar(),
                             bi.isCapturedByValue(),
-                            refInternal);
+                            refInternal,
+                            fsMeta);
                 });
     }
 
@@ -398,6 +400,8 @@ public final class HirBuilder {
         }
         boolean nonNull = kind.isPrimitive() || str || lowering.isExprNonNull(nodeId);
         boolean enumType = !kind.isPrimitive() && lowering.isExprEnum(nodeId);
+        HirFlagSetMeta fsMeta =
+                kind.isPrimitive() ? FlagSetHirBuilder.metaFor(this, expr.type()) : null;
         return new ExprMeta(
                 sp,
                 null,
@@ -412,7 +416,8 @@ public final class HirBuilder {
                 null,
                 valId,
                 nonNull,
-                enumType);
+                enumType,
+                fsMeta);
     }
 
     HirExpr lowerExpr(TypedExpr expr) {
@@ -495,6 +500,7 @@ public final class HirBuilder {
                                         ctr.resolvesToFileScope());
                         case COLLECTION -> new HirExpr.CoreCollectionRef(ctr.name(), metaOf(ctr));
                         case EXCEPTION -> new HirExpr.CoreExceptionRef(metaOf(ctr));
+                        case FLAGSET -> new HirExpr.CoreCollectionRef("flagset", metaOf(ctr));
                     };
             case TypedExpr.NoOp noOp ->
                     new HirExpr.Const(null, metaOf(noOp).withKind(PrimitiveKind.NONE));
@@ -502,9 +508,19 @@ public final class HirBuilder {
                     throw new IllegalStateException("super must be called directly");
             case TypedExpr.TypeApplyExpr ta ->
                     HirExpr.Annotation.typeApply(lowerExpr(ta.target()), metaOf(ta));
-            case TypedExpr.NonNullAssert nna ->
-                    HirExpr.Coerce.nonNull(
-                            lowerExpr(nna.expr()), nna.expectedDescriptor(), metaOf(nna));
+            case TypedExpr.NonNullAssert nna -> {
+                ExprMeta nnaMeta = metaOf(nna);
+                if (nnaMeta.flagSet() != null) {
+                    HirExpr checked =
+                            HirExpr.Coerce.nonNull(
+                                    lowerExpr(nna.expr()),
+                                    nna.expectedDescriptor(),
+                                    nnaMeta.withKind(PrimitiveKind.NONE).withFlagSet(null));
+                    yield HirExpr.Coerce.unboxFlagSet(checked, nnaMeta.flagSet(), nnaMeta);
+                }
+                yield HirExpr.Coerce.nonNull(
+                        lowerExpr(nna.expr()), nna.expectedDescriptor(), nnaMeta);
+            }
             case TypedExpr.In in -> matchLowerer.lowerIn(in);
             case TypedExpr.TypeTest tt -> {
                 HirExpr refined = DependentDimLowering.lowerRefinedIs(this, tt);
@@ -520,14 +536,26 @@ public final class HirBuilder {
             }
             case TypedExpr.TypeCast tc -> {
                 HirExpr refined = DependentDimLowering.lowerRefinedAs(this, tc);
-                yield refined != null
-                        ? refined
-                        : new HirExpr.As(
-                                lowerExpr(tc.expr()),
-                                lowering.asTarget(tc.nodeId()),
-                                lowering.asSamTarget(tc.nodeId()),
-                                lowering.checkedType(tc.nodeId()),
-                                metaOf(tc));
+                if (refined != null) {
+                    yield refined;
+                }
+                ExprMeta tcMeta = metaOf(tc);
+                if (tcMeta.flagSet() != null) {
+                    HirExpr castBoxed =
+                            new HirExpr.As(
+                                    lowerExpr(tc.expr()),
+                                    lowering.asTarget(tc.nodeId()),
+                                    lowering.asSamTarget(tc.nodeId()),
+                                    lowering.checkedType(tc.nodeId()),
+                                    tcMeta.withKind(PrimitiveKind.NONE).withFlagSet(null));
+                    yield HirExpr.Coerce.unboxFlagSet(castBoxed, tcMeta.flagSet(), tcMeta);
+                }
+                yield new HirExpr.As(
+                        lowerExpr(tc.expr()),
+                        lowering.asTarget(tc.nodeId()),
+                        lowering.asSamTarget(tc.nodeId()),
+                        lowering.checkedType(tc.nodeId()),
+                        tcMeta);
             }
             case TypedExpr.Block blk -> lowerBlock(blk);
             case TypedExpr.If ifExpr -> lowerIfExpr(ifExpr);
@@ -637,6 +665,7 @@ public final class HirBuilder {
             case TypedExpr.CollectionNew cn ->
                     callLowerer.lowerCall(cn, cn.args(), tree.textOf(cn.calleeSpan()), -1);
             case TypedExpr.TensorOp to -> TensorHirBuilder.lowerTensorOp(this, to);
+            case TypedExpr.FlagSetOp fso -> FlagSetHirBuilder.lowerFlagSetOp(this, fso);
             case TypedExpr.Lambda lam ->
                     new HirExpr.FunctionRef(
                             functionIds.get(lam.callableId()),
@@ -827,6 +856,12 @@ public final class HirBuilder {
         if (lowering.tensorPlan(u.nodeId()) != null) {
             return TensorHirBuilder.lowerTensorUnary(this, u, lowering.tensorPlan(u.nodeId()));
         }
+        if (u.op() == TypedExpr.UnaryKind.BIT_NOT) {
+            HirExpr fsNot = FlagSetHirBuilder.lowerUnaryBitNot(this, u);
+            if (fsNot != null) {
+                return fsNot;
+            }
+        }
         return new HirExpr.Unary(
                 hirOp, lowerExpr(u.operand()), tree.textOf(u.operandSpan()), metaOf(u));
     }
@@ -890,6 +925,10 @@ public final class HirBuilder {
                     case ">" -> HirExpr.BinaryOp.GT;
                     default -> throw new IllegalStateException("Bad op: " + bin.op());
                 };
+        HirExpr fsBin = FlagSetHirBuilder.lowerBinary(this, bin, op);
+        if (fsBin != null) {
+            return fsBin;
+        }
         if ((op == HirExpr.BinaryOp.LT
                         || op == HirExpr.BinaryOp.LTE
                         || op == HirExpr.BinaryOp.GT
@@ -1446,6 +1485,11 @@ public final class HirBuilder {
 
     private HirExpr lowerVarAssign(TypedExpr.Assign assign) {
         HirExpr value = wrapJavaSam(lowerExpr(assign.rhs()), assign.nodeId());
+        if (assign.compoundOp() != null) {
+            value =
+                    FlagSetHirBuilder.adaptCompoundRhs(
+                            this, assign.type(), assign.rhs(), value, assign.span().line());
+        }
         ExprMeta meta = metaOf(assign);
         HirVar v = hirVar(assign.binding());
         org.babblelang.analysis.model.TensorCallPlan tPlan =
@@ -1489,6 +1533,11 @@ public final class HirBuilder {
 
     private HirExpr lowerFieldWrite(TypedExpr.FieldWrite fw) {
         HirExpr value = wrapJavaSam(lowerExpr(fw.rhs()), fw.nodeId());
+        if (fw.compoundOp() != null) {
+            value =
+                    FlagSetHirBuilder.adaptCompoundRhs(
+                            this, fw.type(), fw.rhs(), value, fw.span().line());
+        }
         ExprMeta meta = metaOf(fw);
         if (fw.receiver() instanceof TypedExpr.ThisRef thisRef) {
             int clsId = thisCompiledClassIdAt(thisRef);

@@ -971,7 +971,7 @@ final class OperatorAndLoopEffectAnalyzer {
             boolean[] flags) {
         EffectChecker ec = w.ec;
         switch (kind) {
-            case ARRAY, SLICE, COUNTED_RANGE -> flags[0] = true;
+            case ARRAY, SLICE, FLAGSET, COUNTED_RANGE -> flags[0] = true;
             case JAVA_ITERABLE -> {
                 boolean curatedFinite = false;
                 boolean curatedNothrow = false;

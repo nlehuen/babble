@@ -435,30 +435,32 @@ public final class HirLicmPass implements HirPass {
             String name = "$licm" + id;
             HirVar var =
                     new HirVar(
-                            id,
-                            name,
-                            VariableKind.DEFINITION,
-                            ownerFnId,
-                            varKind,
-                            false,
-                            true,
-                            false,
-                            true);
+                                    id,
+                                    name,
+                                    VariableKind.DEFINITION,
+                                    ownerFnId,
+                                    varKind,
+                                    false,
+                                    true,
+                                    false,
+                                    true)
+                            .withFlagSet(expr.meta().flagSet());
             hoistedVars.add(var);
             ExprMeta defMeta =
                     new ExprMeta(
-                            expr.meta().line(),
-                            varKind,
-                            expr.meta().wideningRank(),
-                            null,
-                            EffectSet.EMPTY,
-                            expr.meta().deeplyImmutable(),
-                            expr.meta().stringType(),
-                            expr.meta().frozen(),
-                            expr.meta().unique(),
-                            null,
-                            expr.meta().valueIdentity(),
-                            expr.meta().nonNull());
+                                    expr.meta().line(),
+                                    varKind,
+                                    expr.meta().wideningRank(),
+                                    null,
+                                    EffectSet.EMPTY,
+                                    expr.meta().deeplyImmutable(),
+                                    expr.meta().stringType(),
+                                    expr.meta().frozen(),
+                                    expr.meta().unique(),
+                                    null,
+                                    expr.meta().valueIdentity(),
+                                    expr.meta().nonNull())
+                            .withFlagSet(expr.meta().flagSet());
             hoistedDefs.add(
                     new HirExpr.Def(
                             name,

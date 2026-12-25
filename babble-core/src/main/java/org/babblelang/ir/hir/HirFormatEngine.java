@@ -334,6 +334,16 @@ final class HirFormatEngine {
                         printExpr(sb, c.operand(), policy, indent + 1);
                         sb.append(')');
                     }
+                    case CoerceOp.BoxFlagSet b -> {
+                        sb.append("(box-flagset[").append(b.flagSet().enumName()).append("] ");
+                        printExpr(sb, c.operand(), policy, indent + 1);
+                        sb.append(')');
+                    }
+                    case CoerceOp.UnboxFlagSet u -> {
+                        sb.append("(unbox-flagset[").append(u.flagSet().enumName()).append("] ");
+                        printExpr(sb, c.operand(), policy, indent + 1);
+                        sb.append(')');
+                    }
                 }
             }
             case HirExpr.Annotation a -> {
@@ -809,6 +819,18 @@ final class HirFormatEngine {
                     sb.append(' ');
                     printExpr(sb, arg, policy, indent + 1);
                 }
+                sb.append(')');
+            }
+            case HirIntrinsic.FlagSetOp fs -> {
+                sb.append("(flagset-op.")
+                        .append(fs.kind().name().toLowerCase(java.util.Locale.ROOT))
+                        .append(' ')
+                        .append(fs.flagSet().enumName());
+                if (in.receiver() != null) {
+                    sb.append(' ');
+                    printExpr(sb, in.receiver(), policy, indent + 1);
+                }
+                printArgs(sb, in.args(), policy, indent + 1);
                 sb.append(')');
             }
         }

@@ -582,6 +582,32 @@ public final class HirVerifier {
                     case CoerceOp.NonNull ignored -> {}
                     case CoerceOp.SpreadAdapt ignored -> {}
                     case CoerceOp.JavaSamAdapt ignored -> {}
+                    case CoerceOp.BoxFlagSet b -> {
+                        if (b.flagSet() == null) {
+                            throw new IllegalStateException("HirVerifier: null BoxFlagSet meta");
+                        }
+                        verifyExpr(module, c.operand(), enclosingFunctionId, loopDepth, vars);
+                        if (c.meta().kind() != PrimitiveKind.NONE) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: BoxFlagSet must produce NONE, got "
+                                            + c.meta().kind());
+                        }
+                        return;
+                    }
+                    case CoerceOp.UnboxFlagSet u -> {
+                        if (u.flagSet() == null) {
+                            throw new IllegalStateException("HirVerifier: null UnboxFlagSet meta");
+                        }
+                        verifyExpr(module, c.operand(), enclosingFunctionId, loopDepth, vars);
+                        if (c.meta().kind() != u.flagSet().storageKind()) {
+                            throw new IllegalStateException(
+                                    "HirVerifier: UnboxFlagSet meta kind "
+                                            + c.meta().kind()
+                                            + " != storageKind "
+                                            + u.flagSet().storageKind());
+                        }
+                        return;
+                    }
                 }
             }
             case HirExpr.EnumConstRef e -> {

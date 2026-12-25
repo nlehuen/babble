@@ -133,4 +133,9 @@ public record HirParam(
                 line,
                 nominalDescriptor);
     }
+
+    /** Flagset metadata of this parameter, or {@code null} for non-flagset parameters. */
+    public HirFlagSetMeta flagSet() {
+        return var != null ? var.flagSet() : null;
+    }
 }

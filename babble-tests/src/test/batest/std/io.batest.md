@@ -72,3 +72,26 @@ print(p.raw, "|", p.parent()!.raw, "|", p.fileName(), "|", p.extension(), "|", q
 ```stdout
 /usr/bin/babble.jar|/usr/bin|babble.jar|jar|babble.wasm|a/c.txt
 ```
+
+## OpenFlag flagset combinations
+
+```babble
+def io = import("std/io")
+def mode = flagset(io.OpenFlag.WRITE, io.OpenFlag.CREATE, io.OpenFlag.TRUNCATE)
+assert(io.OpenFlag.WRITE in mode)
+assert(io.OpenFlag.APPEND not in mode)
+print(mode.size(), ",", (mode | io.OpenFlag.READ).has(io.OpenFlag.READ))
+```
+
+```stdout
+3,true
+```
+
+## OpenFlag enum values and valueOf
+
+```babble
+def F = import("std/io").OpenFlag
+var n = 0
+for f in F.values() do (assert(F.valueOf(f.name) == f); n += 1)
+assert(n == 6 and F.valueOf("NOPE") == null)
+```

@@ -1019,7 +1019,7 @@ final class MatchEmitter {
         }
         loadKindOn(mv, valKind, valSlot);
         c.stackKind = valKind;
-        emitter.convertStack(valKind, vk);
+        emitter.convertStack(valKind, vk, var.flagSet());
         emitter.initVariable(var, vk);
     }
 

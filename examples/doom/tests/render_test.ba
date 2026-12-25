@@ -226,7 +226,7 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             cfg.splitX = 180
             cfg.fLight = 255
             cfg.bLight = 255
-            cfg.portalFlags = types.ML_TWOSIDED | types.ML_DONTPEGBOTTOM
+            cfg.portalFlags = flagset(types.LineFlag.TWOSIDED, types.LineFlag.DONTPEGBOTTOM).bits
             cfg.portalMidTex = "GRATE1"
             def things = list of mb.ThingSpec ()
             things.add(mb.ThingSpec(260, 128, 180, 58, 7))

@@ -38,6 +38,12 @@ public final class Members {
         if (unwrapped instanceof Slice slice) {
             return SliceMembers.member(slice, name);
         }
+        if (unwrapped instanceof BabbleFlagSet fs) {
+            return BabbleFlagSet.member(fs, name);
+        }
+        if (unwrapped instanceof BabbleFlagSet.Factory factory) {
+            return BabbleFlagSet.factoryMember(factory, name);
+        }
         if (unwrapped != null && unwrapped.getClass().isArray()) {
             return ArraySupport.member(unwrapped, name);
         }

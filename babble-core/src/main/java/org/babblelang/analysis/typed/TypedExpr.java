@@ -56,6 +56,7 @@ public sealed interface TypedExpr {
     enum CoreRefKind {
         SCALAR,
         COLLECTION,
+        FLAGSET,
         EXCEPTION
     }
 
@@ -1001,6 +1002,23 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public TensorOp {
+            args = TypedTreeWalk.copyList(args);
+        }
+    }
+
+    /** Structured {@code flagset of E} factory, property, or method operation ({@code BIP082}). */
+    record FlagSetOp(
+            int nodeId,
+            LoweringTargets.FlagSetOpKind kind,
+            Type.FlagSet flagSetType,
+            TypedExpr receiver,
+            List<CallArg> args,
+            boolean safeNull,
+            Type type,
+            SourceSpan span,
+            Object astOrigin)
+            implements TypedExpr {
+        public FlagSetOp {
             args = TypedTreeWalk.copyList(args);
         }
     }

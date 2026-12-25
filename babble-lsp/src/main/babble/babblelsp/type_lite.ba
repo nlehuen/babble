@@ -375,6 +375,20 @@ export def builtinMembersOf = fn (typeText: string): list of BuiltinMember -> (
             out.add(BuiltinMember("contains", CK_METHOD, "fn (x: " + elem + "): bool", "Tests membership in range."))
             out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when range has no elements."))
         )
+        case "flagset" then (
+            def elem = firstTypeArg(typeText) otherwise "any"
+            out.add(BuiltinMember("bits", CK_FIELD, "int", "Underlying bitmask value (int or long)."))
+            out.add(BuiltinMember("has", CK_METHOD, "fn (flag: " + elem + "): bool", "Returns true if flag is set."))
+            out.add(BuiltinMember("hasAll", CK_METHOD, "fn (other: " + typeText + "): bool", "Returns true if all flags in other are set."))
+            out.add(BuiltinMember("hasAny", CK_METHOD, "fn (other: " + typeText + "): bool", "Returns true if any flag in other is set."))
+            out.add(BuiltinMember("with", CK_METHOD, "fn (flag: " + elem + "): " + typeText, "Returns flagset with flag added."))
+            out.add(BuiltinMember("without", CK_METHOD, "fn (flag: " + elem + "): " + typeText, "Returns flagset with flag removed."))
+            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when no flags are set."))
+            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Number of set flags (popcount)."))
+            out.add(BuiltinMember("toString", CK_METHOD, "fn (): string", "Canonical string representation."))
+            out.add(BuiltinMember("hashCode", CK_METHOD, "fn (): int", "Value hash code."))
+            out.add(BuiltinMember("equals", CK_METHOD, "fn (other: any?): bool", "Value equality test."))
+        )
         case "exception" then (
             out.add(BuiltinMember("getMessage", CK_METHOD, "fn (): string?", "Returns the exception message."))
         )
@@ -427,6 +441,14 @@ export def builtinMemberReturnType = fn (receiverType: string, memberName: strin
                 case "start" or "end" then (elem)
                 case "contains" or "isEmpty" then ("bool")
                 case "step" then (receiverType)
+                else (null)
+        )
+        case "flagset" then (
+            match memberName
+                case "bits" or "size" or "hashCode" then ("int")
+                case "has" or "hasAll" or "hasAny" or "isEmpty" or "equals" then ("bool")
+                case "with" or "without" then (receiverType)
+                case "toString" then ("string")
                 else (null)
         )
         else (null)

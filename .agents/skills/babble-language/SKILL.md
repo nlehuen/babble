@@ -3,7 +3,7 @@ name: babble-language
 description: >-
   Progressive guide to writing readable, efficient, and compact Babble code
   (.ba and .batest.md), covering syntax, types, control flow, nominal data
-  modeling, bounded scalars, slices, tensors, ownership and mutability
+  modeling, flagsets, bounded scalars, slices, tensors, ownership and mutability
   capabilities, function effects, structured parallelism, stdlib portability,
   compiler optimizations, testing, and tooling. Use whenever writing, editing,
   reviewing, optimizing, or testing Babble source files (.ba) or specification
@@ -39,7 +39,7 @@ Babble is a statically typed, expression-oriented, garbage-collected language co
 
 ```mermaid
 flowchart LR
-    DT["1. Data Types\nscalars, record, class, enum,\ninterface, tuple, array, slice,\nrange, tensor, A | B, A & B,\nT?, int(> 0), Send, Sync"]
+    DT["1. Data Types\nscalars, record, class, enum,\nflagset, interface, tuple, array,\nslice, range, tensor, A | B,\nA & B, T?, int(> 0), Send, Sync"]
     RC["2. Reference Capabilities\n{const, mut} x {unique, borrowed, shared}\nDefault: const borrowed (slots)\nconst shared (stored heap)"]
     FE["3. Function Effects\nnothrow <: pure <: volatile <: io\n+ threadsafe, @TERMINATING,\nalgebraic laws, calling f"]
     DT --- RC --- FE
@@ -54,7 +54,7 @@ flowchart LR
 - **Statements** are separated by newlines or `;`. Newlines are ignored after continuation tokens (operators, commas, `=`, `->`, `then`, `do`, `else`, `otherwise`, etc.) and before `.` / `?.` (for multi-line chains) or `otherwise`. A newline before `(` is **not** ignored—it ends the statement (`foo\n(bar)` is two statements, not a call `foo(bar)`).
 - **Comments:** `# single-line` and `#( multi-line #)`. Line 1 may start with `#!/usr/bin/env babble`.
 - **Trailing commas:** Allowed in every comma-separated `(...)` list (except directly after a bare `...` keyword-only separator). Keep trailing commas on multi-line lists.
-- **Contextual names:** `io`, `slice`, `dim`, `shape`, `dyn`, `Send`, and `Sync` work as ordinary names where expected (`def io = import("std/io")`). After `.` / `?.`, in named arguments (`from: xs`), and on `export def` / class members, **any** keyword is a valid `memberName` (e.g., `tensor.where(...)`).
+- **Contextual names:** `io`, `slice`, `flagset`, `dim`, `shape`, `dyn`, `Send`, and `Sync` work as ordinary names where expected (`def io = import("std/io")`, `def flagset = 1`). After `.` / `?.`, in named arguments (`from: xs`), and on `export def` / class members, **any** keyword is a valid `memberName` (e.g., `tensor.where(...)`).
 
 ### 1.2 `def` vs. `var` & Discard Bindings (`BIP034`, `BIP066`)
 
@@ -148,14 +148,14 @@ Blocks, `if`, `while`, `for`, `match`, `try`, and `parallel` are all expressions
 - A block evaluates to its last expression (`()` is `null`).
 - `if c then (a) else if d then (b) else (e)` joins branch types; `if c then (a)` without `else` has type `T?` (and emits void in statement position).
 - `while cond do (...)` and `for x in xs do (...)` evaluate to the last iteration's value (or `break expr`), or `null` if zero iterations run—so a loop expression's static type is **always nullable `T?`** (even `while true do (break 42)`; unwrap with `otherwise` if needed).
-- **`for` iterables:** works on `range`, `array of T`, `slice of T`, `tensor` (slices axis 0), `Iterable of T`, one-shot `Iterator of T` (requires `mut`), and duck-typed Babble iterables (`iterator()` → `hasNext(): bool`, `next(): T`). `string` and `map` are not directly iterable—use `0..<s.length()` / `s.toCharArray()` and `m.entrySet()` / `m.keySet()` / `m.values()`.
+- **`for` iterables:** works on `range`, `flagset of E` (zero-allocation ascending-bit scan), `array of T`, `slice of T`, `tensor` (slices axis 0), `Iterable of T`, one-shot `Iterator of T` (requires `mut`), and duck-typed Babble iterables (`iterator()` → `hasNext(): bool`, `next(): T`). `string` and `map` are not directly iterable—use `0..<s.length()` / `s.toCharArray()` and `m.entrySet()` / `m.keySet()` / `m.values()`.
 
 ### 2.2 Ranges (`BIP031`) & Membership (`in` / `not in`)
 
 `lo..hi` (inclusive) and `lo..<hi` (half-open) create immutable covariant `range of T` values (`.contains(x)`, `.start()`, `.end()`, `.inclusive()`, `.isEmpty()`). Discrete ranges (`byte`, `short`, `int`, `long`, `char`, and Babble `enum`s) also support `.step(k)` (`k > 0`) and `.reversed()`.
 
 - **Prefer `for i in 0..<n do (...)` over manual `while` loops:** inline `lo..hi`, `lo..<hi`, `.step(k)`, and `.reversed()` compile to **allocation-free counted primitive loops** on JVM and WasmGC (with bounds-check elision on `arr.at(i)`), and are statically `@TERMINATING`.
-- **`x in c` / `x not in c`** tests membership on ranges, collections, maps (keys), and arrays with static type compatibility (`3L in 2..5` is a compile error).
+- **`x in c` / `x not in c`** tests membership on ranges, `flagset of E` (single bitwise AND), collections, maps (keys), and arrays with static type compatibility (`3L in 2..5` is a compile error).
 
 ```babble
 var sum = 0
@@ -357,13 +357,14 @@ Every `.ba` file is a module executed **once per evaluation** (`same(import("a.b
 
 ### 4.1 Choosing the Right Construct
 
-|    Construct    |                                       Choose When                                        |                                    Equality / `same()`                                    |                                                                      Mutability & Performance                                                                       |
-|-----------------|------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`record`**    | Immutable value data (`Vec3`, `Ray`, `Config`, error payloads)                           | Structural `==` & `hashCode` (incl. `private` fields); `same()` by value; auto `toString` | All fields `def`. Unlocks scalar replacement (SROA), unboxed `$u0` interface bridges (`<= 6` primitive fields), payload-only JVM classes, immutable WasmGC structs. |
-| **`class`**     | Mutable state, buffers, handles, caches, identity-bearing entities, Java interface impls | Reference identity (`==` ignores custom `equals`!)                                        | Supports `var` fields, `mut` methods, multiple `init` constructors. Non-escaping classes also get scalar replacement (`BIP077`).                                    |
-| **`interface`** | Polymorphism, traits/reuse (no class inheritance), Java interface facades                | Nominal (`implements`/`extends`)                                                          | Stateless: required `def` members + default methods (`super` / `super(I)`). Cheap `i64` bitmask `is` on Wasm; single-impl devirtualizes.                            |
-| **`enum`**      | Closed finite nominal set or wire-tag mapping (`enum of T`)                              | Singleton identity; `<`..`>` by declaration order                                         | Deeply immutable (`const shared`, `Send & Sync`), exhaustive `match` (`TABLESWITCH`/`br_table`), `EnumRange` progressions.                                          |
-| **`tuple`**     | Unnamed multi-value return or `Args...` pack                                             | Structural `==`, `Comparable`                                                             | Minimal surface (`.get(i)`, `def (a, b) = t`, `...t`). Use `record` once fields deserve names.                                                                      |
+|     Construct      |                                       Choose When                                        |                                    Equality / `same()`                                    |                                                                      Mutability & Performance                                                                       |
+|--------------------|------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`record`**       | Immutable value data (`Vec3`, `Ray`, `Config`, error payloads)                           | Structural `==` & `hashCode` (incl. `private` fields); `same()` by value; auto `toString` | All fields `def`. Unlocks scalar replacement (SROA), unboxed `$u0` interface bridges (`<= 6` primitive fields), payload-only JVM classes, immutable WasmGC structs. |
+| **`class`**        | Mutable state, buffers, handles, caches, identity-bearing entities, Java interface impls | Reference identity (`==` ignores custom `equals`!)                                        | Supports `var` fields, `mut` methods, multiple `init` constructors. Non-escaping classes also get scalar replacement (`BIP077`).                                    |
+| **`interface`**    | Polymorphism, traits/reuse (no class inheritance), Java interface facades                | Nominal (`implements`/`extends`)                                                          | Stateless: required `def` members + default methods (`super` / `super(I)`). Cheap `i64` bitmask `is` on Wasm; single-impl devirtualizes.                            |
+| **`enum`**         | Closed finite nominal set or wire-tag mapping (`enum of T`)                              | Singleton identity; `<`..`>` by declaration order                                         | Deeply immutable (`const shared`, `Send & Sync`), exhaustive `match` (`TABLESWITCH`/`br_table`), `EnumRange` progressions.                                          |
+| **`flagset of E`** | Compact zero-allocation bitmask over a Babble `enum` (`<= 64` flags)                     | Bitmask value equality (distinct enums never equal; never equals raw `int`/`long`)        | Deeply immutable (`const shared`, `Send & Sync`, rejects `mut`), single unboxed `int`/`long`, zero-alloc bit-scan `for e in fs`, `size(): int(0..N)`.               |
+| **`tuple`**        | Unnamed multi-value return or `Args...` pack                                             | Structural `==`, `Comparable`                                                             | Minimal surface (`.get(i)`, `def (a, b) = t`, `...t`). Use `record` once fields deserve names.                                                                      |
 
 ### 4.2 `record` & Operator Overloading (`BIP002`)
 
@@ -452,3 +453,34 @@ export def BlockType = enum of int (
 - **Built-ins:** `.name`, `.ordinal` (`int`, `0..<N`; range-tracked by `-O2` SCCP), `.value` (value-backed), `.compareTo(other)`, `E.values(): shared list of E`, `E.valueOf(name): E?`, `E.fromValue(v): E?` (`nothrow`, injective: `E.fromValue(e.value) == e`).
 - **Nominal isolation:** `BlockType` is not an `int`; bridge explicitly via `.value` / `.fromValue(v)`.
 - **Ranges & `match`:** Always qualify cases (`case BlockType.RAW`), use declaration-order ranges (`BlockType.RAW..BlockType.COMPRESSED`), and omit `else` when all canonical constants are covered.
+
+### 4.6 Type-Safe Unboxed Flagsets (`flagset of E`, `BIP082`)
+
+Use **`flagset of E`** (contextual keyword) for zero-allocation, deeply immutable (`const shared`, `Send & Sync`) bitmasks over any Babble `enum` `E` with `<= 64` canonical constants:
+- **Symbolic `enum`:** Dense ordinal bit layout (`1 << e.ordinal`); lowers to unboxed `int` (`N <= 32`) or `long` (`33 <= N <= 64`).
+- **Sparse `enum of int` / `enum of long`:** Every canonical constant must have a distinct compile-time single-bit power-of-two value (`0x0001`, `0x0020`, `1L << 63`, ...); uses each constant's exact wire bit.
+
+```babble
+export def LineFlag = enum of int (
+    def BLOCKING = 0x0001
+    def TWOSIDED = 0x0004
+    def SECRET = 0x0020
+    def MAPPED = 0x0100
+)
+
+var flags = flagset(LineFlag.TWOSIDED, LineFlag.MAPPED)   # inferred `flagset of LineFlag`
+flags |= LineFlag.SECRET                                  # compound `|=`, `&=`, `^=` on `var`
+def passable = LineFlag.BLOCKING not in flags and flags.hasAny(flagset(LineFlag.TWOSIDED))
+
+# Wire-format bridging (`nothrow`, composes with `otherwise`):
+def strict = (flagset of LineFlag).fromBits(raw) otherwise (throw exception("reserved bit set"))
+def tolerant = (flagset of LineFlag).fromBitsTruncating(raw)   # masks out unknown bits
+def wire: int = tolerant.bits
+
+# Zero-allocation ascending-bit scan (`trailingZeros` / `ctz` + `m &= m - 1`):
+for f in flags do (println(f.name))
+```
+
+- **Construction & factories:** `flagset(E.A, E.B)` (inferred from args), `flagset()` (when expected type is `flagset of E`), `flagset of E ()` / `(flagset of E).empty`, `(flagset of E).all`, `(flagset of E).of(...)`, `(flagset of E).fromBits(raw): (flagset of E)?`, `(flagset of E).fromBitsTruncating(raw): flagset of E`.
+- **Operations & members:** `|` (union), `&` (intersection), `^` (symmetric difference), `~` (masked complement within `E`'s valid bits), `|=`/`&=`/`^=` (combinable with another `flagset of E` or a single `E`), `e in fs` / `e not in fs`, `.bits` (`int`/`long`), `.has(e)`, `.hasAll(other)`, `.hasAny(other)`, `.with(e)`, `.without(e)`, `.isEmpty()`, `.size(): int(0..N)`, `.toString()` (`"flagset(A, B)"`), `.hashCode()`, `.equals(other)`. Bare `E.A | E.B` is intentionally rejected—start with `flagset(E.A, E.B)`.
+- **Nominal & capability safety:** `flagset of E` is never assignable to `int`/`long` or another `flagset of F`, and `mut flagset of E` is rejected (use `var fs: flagset of E` for reassignable bindings/fields). For arbitrary `> 64`-entry non-enum integer bit sets, use `std/collections.BitSet`.

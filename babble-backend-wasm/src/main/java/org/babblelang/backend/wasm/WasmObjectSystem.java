@@ -1339,7 +1339,10 @@ public final class WasmObjectSystem {
             PrimitiveKind mk = ci.memberKinds[i];
             c.localGet(h).i32Const(31).op(WasmInstr.SimpleOp.I32_MUL);
             c.localGet(self).refAsNonNull().structGet(ci.structTypeIdx, fi);
-            if (mk.isPrimitive()) {
+            org.babblelang.ir.hir.HirFlagSetMeta mfs = ci.hir.memberFlagSet(i);
+            if (mfs != null) {
+                linker.flagSets().emitBoxOnStackInFunc(c, ci.hashDef, 1, mfs);
+            } else if (mk.isPrimitive()) {
                 c.call(rt.boxFuncFor(mk));
             }
             c.call(rt.fnHashCode).op(WasmInstr.SimpleOp.I32_ADD).localSet(h);
@@ -1387,7 +1390,10 @@ public final class WasmObjectSystem {
             }
             WasmObjectOpHooks.emitTrailingMissingParams(ts, rt, c, tsMfi, 0);
             c.call(tsMfi.directFuncIdx);
-            if (tsMfi.hir.returnKind().isPrimitive()) {
+            if (tsMfi.hir.returnFlagSet() != null) {
+                linker.flagSets()
+                        .emitBoxOnStackInFunc(c, ci.toStringDef, 1, tsMfi.hir.returnFlagSet());
+            } else if (tsMfi.hir.returnKind().isPrimitive()) {
                 c.call(rt.boxFuncFor(tsMfi.hir.returnKind()));
             }
             c.call(rt.fnFormat);
@@ -1419,7 +1425,10 @@ public final class WasmObjectSystem {
             c.call(rt.fnStrConcat);
             c.localGet(self).refAsNonNull().structGet(ci.structTypeIdx, fi);
             PrimitiveKind mk = ci.memberKinds[i];
-            if (mk.isPrimitive()) {
+            org.babblelang.ir.hir.HirFlagSetMeta mfs = ci.hir.memberFlagSet(i);
+            if (mfs != null) {
+                linker.flagSets().emitBoxOnStackInFunc(c, ci.toStringDef, 1, mfs);
+            } else if (mk.isPrimitive()) {
                 c.call(rt.boxFuncFor(mk));
             }
             c.call(rt.fnFormat).call(rt.fnStrConcat).localSet(acc);
@@ -1459,7 +1468,10 @@ public final class WasmObjectSystem {
                     c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
                 }
                 c.localGet(self).refAsNonNull().structGet(ci.structTypeIdx, fi);
-                if (ci.memberKinds[i].isPrimitive()) {
+                org.babblelang.ir.hir.HirFlagSetMeta mfs = ci.hir.memberFlagSet(i);
+                if (mfs != null) {
+                    linker.flagSets().emitBoxOnStackInFunc(c, ci.getMemberDef, 2, mfs);
+                } else if (ci.memberKinds[i].isPrimitive()) {
                     c.call(rt.boxFuncFor(ci.memberKinds[i]));
                 } else if (needsCheck) {
                     c.localTee(tmp).globalGet(rt.gUndefined).refEq().if_();
@@ -1551,7 +1563,10 @@ public final class WasmObjectSystem {
                     c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
                 }
                 c.localGet(self).refAsNonNull().localGet(2);
-                if (ci.memberKinds[i].isPrimitive()) {
+                org.babblelang.ir.hir.HirFlagSetMeta mfs = ci.hir.memberFlagSet(i);
+                if (mfs != null) {
+                    linker.flagSets().emitUnboxOnStack(c, mfs, ci.hir.line());
+                } else if (ci.memberKinds[i].isPrimitive()) {
                     c.i32Const(ci.hir.line()).call(rt.unboxFuncFor(ci.memberKinds[i]));
                 }
                 c.structSet(ci.structTypeIdx, fi);

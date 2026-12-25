@@ -1597,6 +1597,9 @@ final class JavaTypeBridge {
         if (base instanceof Type.Array inner) {
             return Array.newInstance(checkedArrayClass(inner), 0).getClass();
         }
+        if (base instanceof Type.FlagSet) {
+            return org.babblelang.runtime.jvm.BabbleFlagSet[].class;
+        }
         return Object[].class;
     }
 
@@ -1610,6 +1613,9 @@ final class JavaTypeBridge {
         }
         if (type instanceof Type.Slice) {
             return org.babblelang.runtime.jvm.Slice.class;
+        }
+        if (type instanceof Type.FlagSet) {
+            return org.babblelang.runtime.jvm.BabbleFlagSet.class;
         }
         if (type instanceof Type.Tuple) {
             return org.babblelang.runtime.jvm.Tuple.class;

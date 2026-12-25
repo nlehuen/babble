@@ -41,6 +41,26 @@ export def suite = test.suite("std.host", fn (s: mut test.SuiteBuilder): void ->
         writer.close()
         t.assertEq(io.fs.readText(renamed), "Hello Babble\nLine 2\nLine 3")
 
+        def flagged = sub + "/flagged.txt"
+        def createNew = flagset(io.OpenFlag.WRITE, io.OpenFlag.CREATE_NEW)
+        io.using(io.fs.openWriteWithFlags(flagged, createNew), fn io (w: mut io.FileWriter): void -> (
+            io.writeText(w, "A", true)
+        ))
+        var rejectedExisting = false
+        try (
+            def _ = io.fs.openWriteWithFlags(flagged, createNew)
+        ) catch e (
+            if e is io.IoError and e.kind == io.IoErrorKind.ALREADY_EXISTS then (rejectedExisting = true)
+        )
+        t.assertTrue(rejectedExisting, "CREATE_NEW rejects existing file")
+
+        def appendFlags = flagset(io.OpenFlag.WRITE, io.OpenFlag.APPEND)
+        io.using(io.fs.openWriteWithFlags(flagged, appendFlags), fn io (w: mut io.FileWriter): void -> (
+            io.writeText(w, "+B", true)
+        ))
+        t.assertEq(io.fs.readText(flagged), "A+B")
+        t.assertTrue(io.fs.remove(flagged), "remove flagged")
+
         t.assertTrue(io.fs.remove(renamed), "remove returns true")
         t.assertFalse(io.fs.exists(renamed), "removed file absent")
     ))

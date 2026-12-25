@@ -24,13 +24,13 @@ export def renderAutomap = fn (
     var i = 0
     while i < level.linedefs.size() do (
         def ld = level.linedefs.get(i)
-        def visible = (ld.flags & t.ML_DONTDRAW) == 0 and (ld.mapped or player.computerMap)
+        def visible = t.LineFlag.DONTDRAW not in ld.flags and (ld.mapped or player.computerMap)
         if visible then (
             var drawLine = true
             var color = 176  # solid 1-sided wall (red)
             if not ld.mapped then (
                 color = 96  # computer-map unvisited (grey)
-            ) else if ld.rightSide >= 0 and ld.leftSide >= 0 and (ld.flags & t.ML_SECRET) == 0 then (
+            ) else if ld.rightSide >= 0 and ld.leftSide >= 0 and t.LineFlag.SECRET not in ld.flags then (
                 def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
                 def bs = level.sectors.get(level.sidedefs.get(ld.leftSide).sectorId)
                 if fs.floorH != bs.floorH then (

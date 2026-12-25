@@ -1271,15 +1271,16 @@ public final class ScalarReplacePass implements HirPass {
                 int tid = rc.nextVarId()[0]++;
                 HirVar tmp =
                         new HirVar(
-                                tid,
-                                "$sr_t" + tid,
-                                VariableKind.DEFINITION,
-                                rc.ownerFnId(),
-                                ak,
-                                false,
-                                true,
-                                false,
-                                true);
+                                        tid,
+                                        "$sr_t" + tid,
+                                        VariableKind.DEFINITION,
+                                        rc.ownerFnId(),
+                                        ak,
+                                        false,
+                                        true,
+                                        false,
+                                        true)
+                                .withFlagSet(a.meta().flagSet());
                 temps.add(tmp);
                 argTempBySourceIdx[aIdx] = tmp;
                 stmts.add(makeScalarStore(tmp, a, true, a.meta().line(), ak));

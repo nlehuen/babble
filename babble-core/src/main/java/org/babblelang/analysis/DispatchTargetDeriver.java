@@ -958,7 +958,7 @@ final class DispatchTargetDeriver {
         if (resolved == null) {
             return;
         }
-        PrimitiveKind callResultKind = PrimitiveKind.of(resolved.resultType());
+        PrimitiveKind callResultKind = PrimitiveKind.storageOf(resolved.resultType());
         if (!resolved.isSplit()) {
             Type.Function alt = resolved.altType();
             PrimitiveKind restKind = facts.resolvedRestKind(nodeId);
@@ -1095,7 +1095,7 @@ final class DispatchTargetDeriver {
     }
 
     void publishOperatorOverloadDispatch(TypedExpr site, TypedOverloadResolution resolved) {
-        PrimitiveKind callResultKind = PrimitiveKind.of(resolved.resultType());
+        PrimitiveKind callResultKind = PrimitiveKind.storageOf(resolved.resultType());
         if (!resolved.isSplit()) {
             TypedLoweringData.OverloadCallTarget target =
                     buildOverloadTarget(
@@ -1184,7 +1184,7 @@ final class DispatchTargetDeriver {
                             binding);
             branches.add(
                     new TypedLoweringData.OverloadSplitBranch(
-                            rb.checks(), target, PrimitiveKind.of(rb.resultType())));
+                            rb.checks(), target, PrimitiveKind.storageOf(rb.resultType())));
         }
         return List.copyOf(branches);
     }
@@ -1571,7 +1571,7 @@ final class DispatchTargetDeriver {
         int optionalCount = 0;
         for (int i = 0; i < paramCount; i++) {
             Type.Parameter p = params.get(i);
-            PrimitiveKind kind = p.rest() ? PrimitiveKind.NONE : PrimitiveKind.of(p.type());
+            PrimitiveKind kind = p.rest() ? PrimitiveKind.NONE : PrimitiveKind.storageOf(p.type());
             paramKinds[i] = kind;
             slots += kind.slots();
             if (kind.isPrimitive()) {
@@ -1584,7 +1584,7 @@ final class DispatchTargetDeriver {
                 }
             }
         }
-        PrimitiveKind returnKind = PrimitiveKind.of(function.result());
+        PrimitiveKind returnKind = PrimitiveKind.storageOf(function.result());
         if (returnKind.isPrimitive()) {
             hasPrimitive = true;
         }
@@ -1764,7 +1764,7 @@ final class DispatchTargetDeriver {
             return false;
         }
         Type t = Type.unrefined(exportType);
-        if (PrimitiveKind.of(t).isPrimitive()) {
+        if (PrimitiveKind.storageOf(t).isPrimitive()) {
             return rawConst instanceof Number
                     || rawConst instanceof Boolean
                     || rawConst instanceof Character;

@@ -39,7 +39,15 @@ final class AssignAndMemberEmitter {
             c.stackKind = PrimitiveKind.NONE;
         }
         emitter.widenStackRank(d.meta().wideningRank());
-        emitter.convertStack(c.stackKind, desired);
+        org.babblelang.ir.hir.HirFlagSetMeta targetFs =
+                desired.isPrimitive()
+                        ? (d.var() != null && d.var().flagSet() != null
+                                ? d.var().flagSet()
+                                : (d.value() != null && d.value().meta().flagSet() != null
+                                        ? d.value().meta().flagSet()
+                                        : d.meta().flagSet()))
+                        : null;
+        emitter.convertStack(c.stackKind, desired, targetFs);
     }
 
     void emitDef(HirExpr.Def d) {

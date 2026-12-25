@@ -35,6 +35,7 @@ final class WasmMatchEmitter {
     private final WasmCollectionOpsGen cols;
     private final WasmRangeOpsGen ranges;
     private final WasmObjectSystem objects;
+    private org.babblelang.ir.hir.HirFlagSetMeta scrutineeFlagSet;
 
     WasmMatchEmitter(WasmProgramLinker linker, WasmFuncEmitter fe) {
         this.linker = linker;
@@ -49,6 +50,20 @@ final class WasmMatchEmitter {
     }
 
     void emitMatch(HirExpr.Match m) {
+        org.babblelang.ir.hir.HirFlagSetMeta prevFs = this.scrutineeFlagSet;
+        HirVar sv0 = m.scrutineeVar();
+        this.scrutineeFlagSet =
+                sv0 != null && sv0.flagSet() != null
+                        ? sv0.flagSet()
+                        : m.scrutinee().meta().flagSet();
+        try {
+            emitMatchBody(m);
+        } finally {
+            this.scrutineeFlagSet = prevFs;
+        }
+    }
+
+    private void emitMatchBody(HirExpr.Match m) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = m.meta().line();
@@ -130,7 +145,9 @@ final class WasmMatchEmitter {
         } else {
             rt.emitStringLit(c, "No matching case: ");
             c.localGet(scrLocal);
-            if (sk.isPrimitive()) {
+            if (scrutineeFlagSet != null) {
+                linker.flagSets().emitBoxOnStack(c, ctx, scrutineeFlagSet);
+            } else if (sk.isPrimitive()) {
                 c.call(rt.boxFuncFor(sk));
             }
             c.call(rt.fnFormat)
@@ -825,7 +842,13 @@ final class WasmMatchEmitter {
         fe.allocateLocalVar(v);
         WasmFuncEmitter.VarSlot slot = ctx.vars.get(v.id());
         ctx.code.localGet(valLocal);
-        fe.convertRawValue(valKind, slot.kind(), line);
+        if (valKind == PrimitiveKind.NONE
+                && v.flagSet() != null
+                && slot.kind() == v.flagSet().storageKind()) {
+            linker.flagSets().emitUnboxOnStack(ctx.code, v.flagSet(), line);
+        } else {
+            fe.convertRawValue(valKind, slot.kind(), line);
+        }
         fe.storeVarSlotAndKeep(slot, true);
         ctx.code.drop();
     }
@@ -1370,6 +1393,11 @@ final class WasmMatchEmitter {
                             .refCast(ts.arrayBaseType)
                             .localGet(valBox)
                             .call(arrOps.fnArrayContains);
+            case FLAGSET ->
+                    c.localGet(contLocal)
+                            .refCast(ts.boxFlagSetType)
+                            .localGet(valBox)
+                            .call(rt.fnFlagSetContains);
             case DYNAMIC -> {
                 c.localGet(contLocal)
                         .refTest(ts.rangeBaseType)
@@ -1433,7 +1461,9 @@ final class WasmMatchEmitter {
     private void pushBoxed(int valLocal, PrimitiveKind valKind) {
         WasmCodeBuilder c = fe.ctx().code;
         c.localGet(valLocal);
-        if (valKind.isPrimitive()) {
+        if (scrutineeFlagSet != null && valKind == scrutineeFlagSet.storageKind()) {
+            linker.flagSets().emitBoxOnStack(c, fe.ctx(), scrutineeFlagSet);
+        } else if (valKind.isPrimitive()) {
             c.call(rt.boxFuncFor(valKind));
         }
     }
@@ -1443,7 +1473,14 @@ final class WasmMatchEmitter {
             return valLocal;
         }
         int box = fe.ctx().newLocal("$mBox", ts.anyRef());
-        fe.ctx().code.localGet(valLocal).call(rt.boxFuncFor(valKind)).localSet(box);
+        WasmCodeBuilder c = fe.ctx().code;
+        c.localGet(valLocal);
+        if (scrutineeFlagSet != null && valKind == scrutineeFlagSet.storageKind()) {
+            linker.flagSets().emitBoxOnStack(c, fe.ctx(), scrutineeFlagSet);
+        } else {
+            c.call(rt.boxFuncFor(valKind));
+        }
+        c.localSet(box);
         return box;
     }
 

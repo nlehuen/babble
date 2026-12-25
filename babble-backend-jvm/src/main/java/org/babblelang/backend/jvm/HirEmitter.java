@@ -582,6 +582,7 @@ final class HirEmitter {
         }
         try {
             emitExprSwitch(expr);
+            ctx.stackFlagSet = ctx.stackKind.isPrimitive() ? expr.meta().flagSet() : null;
         } finally {
             ctx.activeLineOverride = prevOverride;
         }
@@ -654,6 +655,7 @@ final class HirEmitter {
             case HirIntrinsic.SliceOp op -> JvmSliceEmitter.emit(this, in, op, true);
             case HirIntrinsic.TensorOp to -> tensors.emitTensorOp(in, to);
             case HirIntrinsic.EnumOp e -> emitEnumOp(in, e);
+            case HirIntrinsic.FlagSetOp fo -> JvmFlagSetEmitter.emitFlagSetOp(this, in, fo);
             case HirIntrinsic.Range r -> controlOps.emitRange(in, r);
         }
     }
@@ -665,6 +667,8 @@ final class HirEmitter {
             case CoerceOp.JavaSamAdapt j -> controlOps.emitJavaSamAdapt(c, j);
             case CoerceOp.Convert cv -> emitConvert(c, cv);
             case CoerceOp.ProvenConvert pv -> emitProvenConvert(c, pv);
+            case CoerceOp.BoxFlagSet bf -> JvmFlagSetEmitter.emitBoxFlagSet(this, c, bf);
+            case CoerceOp.UnboxFlagSet uf -> JvmFlagSetEmitter.emitUnboxFlagSet(this, c, uf);
             case CoerceOp.Widen w -> {
                 emitAndWiden(c.operand());
                 widenStackRank(w.wideningRank());
@@ -679,7 +683,14 @@ final class HirEmitter {
 
     void emitAs(HirExpr expr, PrimitiveKind desired) {
         emitAndWiden(expr);
+        org.babblelang.ir.hir.HirFlagSetMeta fs = expr.meta().flagSet();
         if (ctx.stackKind == PrimitiveKind.NONE && desired.isPrimitive()) {
+            if (fs != null && desired == fs.storageKind()) {
+                JvmFlagSetEmitter.emitUnboxOnStack(ctx.mv, fs);
+                ctx.stackKind = desired;
+                ctx.stackFlagSet = fs;
+                return;
+            }
             PrimitiveKind exprKind = expr.meta().kind();
             if (exprKind.isPrimitive() && expr.meta().wideningRank() < 0 && exprKind != desired) {
                 unboxOn(ctx.mv, exprKind);
@@ -688,7 +699,7 @@ final class HirEmitter {
                 return;
             }
         }
-        convertStack(ctx.stackKind, desired);
+        convertStack(ctx.stackKind, desired, desired.isPrimitive() ? fs : null);
     }
 
     void emitBoxed(HirExpr expr) {
@@ -828,19 +839,35 @@ final class HirEmitter {
     }
 
     void convertStack(PrimitiveKind from, PrimitiveKind to) {
+        convertStack(from, to, null);
+    }
+
+    void convertStack(
+            PrimitiveKind from, PrimitiveKind to, org.babblelang.ir.hir.HirFlagSetMeta targetFs) {
         if (from == to) {
             return;
         }
         JvmCodeWriter mv = ctx.mv;
         if (to == PrimitiveKind.NONE) {
+            if (ctx.stackFlagSet != null) {
+                JvmFlagSetEmitter.emitBoxOnStack(this, ctx.stackFlagSet);
+                return;
+            }
             boxOn(mv, from);
         } else if (from == PrimitiveKind.NONE) {
+            if (targetFs != null && to == targetFs.storageKind()) {
+                JvmFlagSetEmitter.emitUnboxOnStack(mv, targetFs);
+                ctx.stackKind = to;
+                ctx.stackFlagSet = targetFs;
+                return;
+            }
             unboxOn(mv, to);
         } else if (!emitPrimitiveWidening(mv, from, to)) {
             boxOn(mv, from);
             unboxOn(mv, to);
         }
         ctx.stackKind = to;
+        ctx.stackFlagSet = null;
     }
 
     void widenStackRank(int rank) {
@@ -882,6 +909,15 @@ final class HirEmitter {
 
     private void emitCoreCollectionRef(HirExpr.CoreCollectionRef r) {
         ctx.line(r.meta().line());
+        if ("flagset".equals(r.collectionKind())) {
+            ctx.mv.getstatic(
+                    JvmFlagSetEmitter.BABBLE_FLAG_SET,
+                    "BARE_FACTORY",
+                    "L" + JvmFlagSetEmitter.BABBLE_FLAG_SET + "$Factory;");
+            ctx.stackKind = PrimitiveKind.NONE;
+            ctx.stackFlagSet = null;
+            return;
+        }
         ctx.mv.ldc(r.collectionKind());
         ctx.mv.invokestatic(
                 RUNTIME + "CoreCollections",

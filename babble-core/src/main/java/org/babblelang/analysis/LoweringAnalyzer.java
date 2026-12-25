@@ -87,7 +87,7 @@ final class LoweringAnalyzer {
             if (!bi.inFile() || bi.type() == null || bi.type() == Type.ERROR) {
                 continue;
             }
-            PrimitiveKind pk = PrimitiveKind.of(bi.type());
+            PrimitiveKind pk = PrimitiveKind.storageOf(bi.type());
             if (pk != PrimitiveKind.NONE) {
                 lowering.setBindingKind(bi.id(), pk);
                 sink.onDeclarationKind(bi.astOrigin(), pk);
@@ -231,7 +231,7 @@ final class LoweringAnalyzer {
 
         Type type = expr.type();
         if (type != null && type != Type.ERROR) {
-            PrimitiveKind pk = PrimitiveKind.of(type);
+            PrimitiveKind pk = PrimitiveKind.storageOf(type);
             lowering.setExprKind(nid, pk);
             sink.onExpressionKind(origin, pk);
             if (ctx.isDeeplyImmutable(type)) {
@@ -324,6 +324,21 @@ final class LoweringAnalyzer {
                 if (tc.samTarget() != null) {
                     lowering.setAsSamTarget(nid, tc.samTarget());
                     sink.onAsSamTarget(origin, tc.samTarget());
+                }
+            }
+            case TypedExpr.TypeApplyExpr ta -> {
+                if (type instanceof Type.CoreFlagSet cf && cf.enumType() != null) {
+                    LoweringTargets.FlagSetTarget ft =
+                            buildFlagSetTarget(new Type.FlagSet(cf.enumType()));
+                    if (ft != null) {
+                        sink.onFlagSetTarget(origin, ft);
+                    }
+                }
+            }
+            case TypedExpr.FlagSetOp fso -> {
+                LoweringTargets.FlagSetTarget ft = buildFlagSetTarget(fso.flagSetType());
+                if (ft != null) {
+                    sink.onFlagSetTarget(origin, ft);
                 }
             }
             case TypedExpr.RangeExpr re -> {
@@ -475,7 +490,7 @@ final class LoweringAnalyzer {
                 continue;
             }
             Type.Function tf = callable.signature();
-            PrimitiveKind retKind = PrimitiveKind.of(tf.result());
+            PrimitiveKind retKind = PrimitiveKind.storageOf(tf.result());
             lowering.setCallableReturnKind(callable.id(), retKind);
             sink.onFunctionReturnKind(callable.astOrigin(), retKind);
             if (!callable.inFile()) {
@@ -607,7 +622,7 @@ final class LoweringAnalyzer {
         }
         Type loopVarType = forExpr.varType();
         PrimitiveKind elemKind =
-                loopVarType != null ? PrimitiveKind.of(loopVarType) : PrimitiveKind.NONE;
+                loopVarType != null ? PrimitiveKind.storageOf(loopVarType) : PrimitiveKind.NONE;
         int elemWidenRank = forExpr.elemWidenRank();
         TypedExpr.TypedCountedRange counted =
                 info.kind() == LoweringTargets.ForKind.JAVA_ITERABLE
@@ -670,7 +685,8 @@ final class LoweringAnalyzer {
         LoweringTargets.FunctionSignature nextSig =
                 info.nextFn() != null
                         ? new LoweringTargets.FunctionSignature(
-                                new PrimitiveKind[0], PrimitiveKind.of(info.nextFn().result()))
+                                new PrimitiveKind[0],
+                                PrimitiveKind.storageOf(info.nextFn().result()))
                         : null;
         LoweringTargets.ForLoopTarget target =
                 new LoweringTargets.ForLoopTarget(
@@ -987,6 +1003,9 @@ final class LoweringAnalyzer {
             }
             return "tensor|" + tensor + "|" + dtStr + ":" + rank + ":" + dims;
         }
+        if (type instanceof Type.FlagSet fs) {
+            return "flagset|" + fs + "|" + fs.enumDescriptor().id;
+        }
         return null;
     }
 
@@ -1007,7 +1026,30 @@ final class LoweringAnalyzer {
     }
 
     static PrimitiveKind primitiveKind(Type type) {
-        return PrimitiveKind.of(type);
+        return PrimitiveKind.storageOf(type);
+    }
+
+    static LoweringTargets.FlagSetTarget buildFlagSetTarget(Type.FlagSet fs) {
+        if (fs == null) {
+            return null;
+        }
+        org.babblelang.analysis.model.FlagSetLayout layout = fs.layout();
+        if (layout == null) {
+            return null;
+        }
+        TypeDescriptor desc = layout.enumDescriptor();
+        String[] names = new String[desc.enumConstants.size()];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = desc.enumConstants.get(i).name();
+        }
+        return new LoweringTargets.FlagSetTarget(
+                desc.id,
+                desc.name,
+                layout.isWide(),
+                layout.isSparse(),
+                layout.allMask(),
+                layout.ordinalBitsCopy(),
+                names);
     }
 
     private static boolean isGuaranteedJavaThrowable(Type type) {

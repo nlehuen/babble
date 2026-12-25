@@ -216,8 +216,11 @@ public final class Operators {
         };
     }
 
-    /** {@code ~a}: byte/short/int yield int, long yields long. */
+    /** {@code ~a}: byte/short/int yield int, long yields long, flagset yields masked complement. */
     public static Object bitNot(Object a, String text) {
+        if (a instanceof BabbleFlagSet fs) {
+            return fs.complement();
+        }
         Number n = integer(a, text);
         if (isSubInt(n)) {
             return ~n.intValue();
@@ -225,8 +228,19 @@ public final class Operators {
         return ~n.longValue();
     }
 
-    /** {@code a & b}: integral bitwise AND, or non-short-circuiting boolean AND. */
+    /** {@code a & b}: integral bitwise AND, boolean AND, or flagset intersection. */
     public static Object bitAnd(Object a, Object b, OpSite site) {
+        if (a instanceof BabbleFlagSet fa) {
+            if (b instanceof BabbleFlagSet fb) {
+                return fa.intersect(fb);
+            }
+            if (b instanceof BabbleEnumConstant) {
+                return BabbleFlagSet.of(fa.schema(), fa.longBits() & fa.schema().bitOf(b));
+            }
+        }
+        if (b instanceof BabbleFlagSet fb && a instanceof BabbleEnumConstant) {
+            return BabbleFlagSet.of(fb.schema(), fb.schema().bitOf(a) & fb.longBits());
+        }
         if (a instanceof Boolean ba && b instanceof Boolean bb) {
             return ba & bb;
         }
@@ -238,8 +252,19 @@ public final class Operators {
         return na.longValue() & nb.longValue();
     }
 
-    /** {@code a | b}: integral bitwise OR, or non-short-circuiting boolean OR. */
+    /** {@code a | b}: integral bitwise OR, boolean OR, or flagset union. */
     public static Object bitOr(Object a, Object b, OpSite site) {
+        if (a instanceof BabbleFlagSet fa) {
+            if (b instanceof BabbleFlagSet fb) {
+                return fa.union(fb);
+            }
+            if (b instanceof BabbleEnumConstant) {
+                return fa.with(b);
+            }
+        }
+        if (b instanceof BabbleFlagSet fb && a instanceof BabbleEnumConstant) {
+            return fb.with(a);
+        }
         if (a instanceof Boolean ba && b instanceof Boolean bb) {
             return ba | bb;
         }
@@ -251,8 +276,19 @@ public final class Operators {
         return na.longValue() | nb.longValue();
     }
 
-    /** {@code a ^ b}: integral bitwise XOR, or boolean XOR. */
+    /** {@code a ^ b}: integral bitwise XOR, boolean XOR, or flagset symmetric difference. */
     public static Object bitXor(Object a, Object b, OpSite site) {
+        if (a instanceof BabbleFlagSet fa) {
+            if (b instanceof BabbleFlagSet fb) {
+                return fa.xor(fb);
+            }
+            if (b instanceof BabbleEnumConstant) {
+                return BabbleFlagSet.of(fa.schema(), fa.longBits() ^ fa.schema().bitOf(b));
+            }
+        }
+        if (b instanceof BabbleFlagSet fb && a instanceof BabbleEnumConstant) {
+            return BabbleFlagSet.of(fb.schema(), fb.schema().bitOf(a) ^ fb.longBits());
+        }
         if (a instanceof Boolean ba && b instanceof Boolean bb) {
             return ba ^ bb;
         }

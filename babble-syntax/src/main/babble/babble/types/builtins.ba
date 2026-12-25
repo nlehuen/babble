@@ -72,6 +72,7 @@ export def preludeType = fn (name: string): shared m.TType? -> (
         case "bool" then (return mkFn(list(p("x", m.T_ANY_Q)), m.T_BOOL))
         case "string" then (return mkFn(list(p("x", m.T_ANY_Q)), m.T_STRING))
         case "exception" then (return mkFn(list(p("message", m.T_STRING, true)), m.T_EXCEPTION))
+        case "flagset" then (return m.TTypeValue(m.TGeneric("flagset", list())))
         case "args" then (return m.TGeneric("list", list(m.T_STRING)))
         else (return null)
 )
@@ -374,6 +375,19 @@ export def builtinMembers = fn volatile (t: shared m.TType): list of m.MemberSig
             )
             case "Appendable" then (
                 out.add(meth("append", list(p("s", m.T_ANY_Q)), core, "Appends text."))
+            )
+            case "flagset" then (
+                out.add(field("bits", m.T_UNKNOWN, false, "Raw int or long bitmask."))
+                out.add(meth("has", list(p("flag", elem)), m.T_BOOL, "Tests whether flag is set."))
+                out.add(meth("hasAll", list(p("other", core)), m.T_BOOL, "Tests whether all flags in other are set."))
+                out.add(meth("hasAny", list(p("other", core)), m.T_BOOL, "Tests whether any flag in other is set."))
+                out.add(meth("with", list(p("flag", elem)), core, "Returns a copy with flag set."))
+                out.add(meth("without", list(p("flag", elem)), core, "Returns a copy with flag cleared."))
+                out.add(meth("isEmpty", list(), m.T_BOOL, "Returns true when no flags are set."))
+                out.add(meth("size", list(), m.T_INT, "Number of set flags."))
+                out.add(meth("toString", list(), m.T_STRING, "Formats set flags."))
+                out.add(meth("hashCode", list(), m.T_INT, "Hash code."))
+                out.add(meth("equals", list(p("other", m.T_ANY_Q)), m.T_BOOL, "Value equality."))
             )
             case "Comparator" then (
                 out.add(meth("compare", list(p("a", m.T_ANY_Q), p("b", m.T_ANY_Q)), m.T_INT, "Compares two values."))

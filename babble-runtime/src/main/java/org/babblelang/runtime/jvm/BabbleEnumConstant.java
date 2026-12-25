@@ -13,4 +13,9 @@ public interface BabbleEnumConstant {
     int ordinal();
 
     List<?> enumValues();
+
+    /** Bitmask for this constant in {@code flagset of E} ({@code BIP082-D1}). */
+    default long enumFlagBit() {
+        return 1L << ordinal();
+    }
 }

@@ -131,6 +131,7 @@ final class EnumClassGen {
         emitCtor(writer, name, ctorDesc, constInitVal, valKind, valDesc);
         emitClinit(writer, name, selfDesc, ctorDesc, info, constInitVal, valKind);
         emitJavaValuesAndValueOf(writer, name, selfDesc);
+        emitEnumFlagBit(writer, name, info);
         emitBabbleValuesAndValueOf(writer, name, selfDesc, info);
         if (hasValue) {
             emitFromValue(writer, name, selfDesc, info, allConst, valKind, valDesc);
@@ -293,6 +294,24 @@ final class EnumClassGen {
                 writer.beginMethod(ACC_PUBLIC, "enumValues", "()Ljava/util/List;");
         enumValues.getstatic(name, "$VALUES_LIST", "Ljava/util/List;");
         enumValues.areturn();
+    }
+
+    private static void emitEnumFlagBit(JvmClassBuilder writer, String name, HirEnumInfo info) {
+        if (!info.hasValue()) {
+            return;
+        }
+        if (info.valueKind() == PrimitiveKind.INT) {
+            JvmCodeWriter fb = writer.beginMethod(ACC_PUBLIC, "enumFlagBit", "()J");
+            fb.aload(0);
+            fb.getfield(name, "f$value", "I");
+            fb.invokestatic("java/lang/Integer", "toUnsignedLong", "(I)J");
+            fb.insn(Opcode.LRETURN);
+        } else if (info.valueKind() == PrimitiveKind.LONG) {
+            JvmCodeWriter fb = writer.beginMethod(ACC_PUBLIC, "enumFlagBit", "()J");
+            fb.aload(0);
+            fb.getfield(name, "f$value", "J");
+            fb.insn(Opcode.LRETURN);
+        }
     }
 
     private static void emitBabbleValuesAndValueOf(

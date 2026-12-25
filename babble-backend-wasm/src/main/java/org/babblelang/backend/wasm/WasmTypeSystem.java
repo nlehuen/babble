@@ -55,6 +55,7 @@ public final class WasmTypeSystem {
     public final int boxDoubleType;
     public final int boxBoolType;
     public final int boxCharType;
+    public final int boxFlagSetType;
     public final int stringType;
     public final int typeDescType;
     public final int arrayBaseType;
@@ -237,6 +238,7 @@ public final class WasmTypeSystem {
         this.boxDoubleType = module.reserveTypeIndex();
         this.boxBoolType = module.reserveTypeIndex();
         this.boxCharType = module.reserveTypeIndex();
+        this.boxFlagSetType = module.reserveTypeIndex();
         this.stringType = module.reserveTypeIndex();
         this.typeDescType = module.reserveTypeIndex();
         this.arrayBaseType = module.reserveTypeIndex();
@@ -341,6 +343,23 @@ public final class WasmTypeSystem {
         rec.add(boxSub(boxDoubleType, "BoxDouble", WasmValType.F64));
         rec.add(boxSub(boxBoolType, "BoxBool", WasmValType.I32));
         rec.add(boxSub(boxCharType, "BoxChar", WasmValType.I32));
+        // $BoxFlagSet (BIP082-D2): shared boxed representation for any flagset of E
+        rec.add(
+                new WasmTypeDef.SubType(
+                        boxFlagSetType,
+                        "BoxFlagSet",
+                        true,
+                        anyType,
+                        new WasmTypeDef.StructType(
+                                List.of(
+                                        field("enumClassId", WasmValType.I32, false),
+                                        field("bits", WasmValType.I64, false),
+                                        field("wide", WasmValType.I32, false),
+                                        field("bitTable", WasmValType.refNull(anyArrType), false),
+                                        field(
+                                                "enumName",
+                                                WasmValType.refNull(stringType),
+                                                false)))));
         // $String (BIP025-D4)
         rec.add(
                 new WasmTypeDef.SubType(

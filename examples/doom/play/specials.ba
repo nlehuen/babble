@@ -440,8 +440,8 @@ export def SpecialsEngine = class () (
     )
 
     # Check player key requirement for keyed doors/switches
-    private def checkKey = fn (player: mut t.Player, keyMask: int, msg: string, sfx: mut t.SoundSink): bool -> (
-        if (player.keys & keyMask) != 0 then (return true)
+    private def checkKey = fn (player: mut t.Player, needed: flagset of t.KeyFlag, msg: string, sfx: mut t.SoundSink): bool -> (
+        if player.keys.hasAny(needed) then (return true)
         player.setMessage(msg)
         sfx.playSound("DSOOF", player.x, player.y, true)
         false
@@ -554,13 +554,13 @@ export def SpecialsEngine = class () (
         # Manual doors (act on back sector, tag ignored)
         if sp == 1 or sp == 26 or sp == 27 or sp == 28 or sp == 31 or sp == 32 or sp == 33 or sp == 34 or sp == 117 or sp == 118 then (
             if ld.leftSide < 0 then (return false)
-            if (sp == 26 or sp == 32) and not this.checkKey(player, t.KEY_BLUE_CARD | t.KEY_BLUE_SKULL, "YOU NEED A BLUE KEY TO OPEN THIS DOOR", sfx) then (
+            if (sp == 26 or sp == 32) and not this.checkKey(player, flagset(t.KeyFlag.BLUE_CARD, t.KeyFlag.BLUE_SKULL), "YOU NEED A BLUE KEY TO OPEN THIS DOOR", sfx) then (
                 return true
             )
-            if (sp == 27 or sp == 34) and not this.checkKey(player, t.KEY_YELLOW_CARD | t.KEY_YELLOW_SKULL, "YOU NEED A YELLOW KEY TO OPEN THIS DOOR", sfx) then (
+            if (sp == 27 or sp == 34) and not this.checkKey(player, flagset(t.KeyFlag.YELLOW_CARD, t.KeyFlag.YELLOW_SKULL), "YOU NEED A YELLOW KEY TO OPEN THIS DOOR", sfx) then (
                 return true
             )
-            if (sp == 28 or sp == 33) and not this.checkKey(player, t.KEY_RED_CARD | t.KEY_RED_SKULL, "YOU NEED A RED KEY TO OPEN THIS DOOR", sfx) then (
+            if (sp == 28 or sp == 33) and not this.checkKey(player, flagset(t.KeyFlag.RED_CARD, t.KeyFlag.RED_SKULL), "YOU NEED A RED KEY TO OPEN THIS DOOR", sfx) then (
                 return true
             )
             def backSec = level.sidedefs.get(ld.leftSide).sectorId
@@ -590,13 +590,13 @@ export def SpecialsEngine = class () (
         )
 
         # Keyed switches
-        if (sp == 99 or sp == 133) and not this.checkKey(player, t.KEY_BLUE_CARD | t.KEY_BLUE_SKULL, "YOU NEED A BLUE KEY TO ACTIVATE THIS OBJECT", sfx) then (
+        if (sp == 99 or sp == 133) and not this.checkKey(player, flagset(t.KeyFlag.BLUE_CARD, t.KeyFlag.BLUE_SKULL), "YOU NEED A BLUE KEY TO ACTIVATE THIS OBJECT", sfx) then (
             return true
         )
-        if (sp == 134 or sp == 135) and not this.checkKey(player, t.KEY_RED_CARD | t.KEY_RED_SKULL, "YOU NEED A RED KEY TO ACTIVATE THIS OBJECT", sfx) then (
+        if (sp == 134 or sp == 135) and not this.checkKey(player, flagset(t.KeyFlag.RED_CARD, t.KeyFlag.RED_SKULL), "YOU NEED A RED KEY TO ACTIVATE THIS OBJECT", sfx) then (
             return true
         )
-        if (sp == 136 or sp == 137) and not this.checkKey(player, t.KEY_YELLOW_CARD | t.KEY_YELLOW_SKULL, "YOU NEED A YELLOW KEY TO ACTIVATE THIS OBJECT", sfx) then (
+        if (sp == 136 or sp == 137) and not this.checkKey(player, flagset(t.KeyFlag.YELLOW_CARD, t.KeyFlag.YELLOW_SKULL), "YOU NEED A YELLOW KEY TO ACTIVATE THIS OBJECT", sfx) then (
             return true
         )
 

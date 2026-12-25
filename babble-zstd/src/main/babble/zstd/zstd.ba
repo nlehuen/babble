@@ -14,10 +14,11 @@ export def MAX_BLOCK_SIZE: int = common.MAX_BLOCK_SIZE
 export def DEFAULT_MAX_WINDOW_SIZE: int = common.DEFAULT_MAX_WINDOW_SIZE
 export def DEFAULT_MAX_OUTPUT_SIZE: int = common.DEFAULT_MAX_OUTPUT_SIZE
 
-# Public BIP056 symbolic enums
+# Public BIP056 symbolic enums & BIP082 flag enums
 export def ZstdErrorKind = common.ZstdErrorKind
 export def FrameKind = common.FrameKind
 export def CompressionStrategy = common.CompressionStrategy
+export def FrameHeaderFlag = common.FrameHeaderFlag
 
 # Public records
 export def ZstdError = common.ZstdError

@@ -14,9 +14,51 @@ def MAX_SAVE_THINKERS: int = 4096
 def MOBJ_KINDS = t.MobjKind.values()
 def MONSTER_STATES = t.MonsterState.values()
 def THINKER_KINDS = spec.ThinkerKind.values()
+def WEAPON_KINDS = t.WeaponKind.values()
+
+def PlayerSaveFlag = enum (
+    def BACKPACK
+    def GOD_MODE
+    def BERSERK
+    def COMPUTER_MAP
+    def NO_CLIP
+)
+
+def SectorSaveFlag = enum (
+    def SECRET_FOUND
+    def ACTIVE_THINKER
+)
+
+def ActorSaveFlag = enum (
+    def ALIVE
+    def REMOVED
+    def SOLID
+    def SHOOTABLE
+    def MONSTER
+    def FLYING
+    def MISSILE
+    def AMBUSH
+    def HEARD_SOUND
+    def COUNTS_KILL
+    def COUNTS_ITEM
+    def DROPPED
+    def FULL_BRIGHT
+    def FUZZY
+    def SKULL_FLY
+)
+
+def ThinkerSaveFlag = enum (
+    def STAY_OPEN
+    def CRUSH
+    def PERPETUAL
+)
 
 def isSaneDouble = fn nothrow (v: double): bool -> (
     math.isFinite(v) and math.abs(v) < 1.0e30
+)
+
+def weaponKindFromOrd = fn (v: int): t.WeaponKind -> (
+    if v >= 0 and v < WEAPON_KINDS.size() then (WEAPON_KINDS.at(v)) else (t.WeaponKind.PISTOL)
 )
 
 def mobjKindFromOrd = fn (v: int): t.MobjKind -> (
@@ -78,14 +120,15 @@ export def encodeSave = fn (
     w.writeI32LE(player.health)
     w.writeI32LE(player.armor)
     w.writeI32LE(player.armorType)
-    w.writeI32LE(player.curWeapon.value)
-    w.writeI32LE(player.keys)
-    def pFlags = (if player.backpack then (1) else (0)) |
-        (if player.godMode then (2) else (0)) |
-        (if player.berserk then (4) else (0)) |
-        (if player.computerMap then (8) else (0)) |
-        (if player.noClip then (16) else (0))
-    w.writeI32LE(pFlags)
+    w.writeI32LE(player.curWeapon.ordinal)
+    w.writeI32LE(player.keys.bits)
+    var pFlags = flagset of PlayerSaveFlag ()
+    if player.backpack then (pFlags |= PlayerSaveFlag.BACKPACK)
+    if player.godMode then (pFlags |= PlayerSaveFlag.GOD_MODE)
+    if player.berserk then (pFlags |= PlayerSaveFlag.BERSERK)
+    if player.computerMap then (pFlags |= PlayerSaveFlag.COMPUTER_MAP)
+    if player.noClip then (pFlags |= PlayerSaveFlag.NO_CLIP)
+    w.writeI32LE(pFlags.bits)
     w.writeI32LE(player.kills)
     w.writeI32LE(player.items)
     w.writeI32LE(player.secrets)
@@ -95,7 +138,7 @@ export def encodeSave = fn (
     w.writeI32LE(player.lightAmpTics)
     var i = 0
     while i < 8 do (
-        w.writeI32LE(if player.weapons.get(i) then (1) else (0))
+        w.writeI32LE(if WEAPON_KINDS.at(i) in player.weapons then (1) else (0))
         i += 1
     )
     i = 0
@@ -117,8 +160,10 @@ export def encodeSave = fn (
         w.writeI32LE(s.light)
         w.writeI32LE(s.baseLight)
         w.writeI32LE(s.special)
-        def sFlags = (if s.secretFound then (1) else (0)) | (if s.activeThinker then (2) else (0))
-        w.writeI32LE(sFlags)
+        var sFlags = flagset of SectorSaveFlag ()
+        if s.secretFound then (sFlags |= SectorSaveFlag.SECRET_FOUND)
+        if s.activeThinker then (sFlags |= SectorSaveFlag.ACTIVE_THINKER)
+        w.writeI32LE(sFlags.bits)
         i += 1
     )
 
@@ -166,22 +211,23 @@ export def encodeSave = fn (
         w.writeF64LE(obj.height)
         w.writeI32LE(obj.health)
         w.writeI32LE(obj.maxHealth)
-        def flags = (if obj.alive then (1) else (0)) |
-            (if obj.removed then (2) else (0)) |
-            (if obj.solid then (4) else (0)) |
-            (if obj.shootable then (8) else (0)) |
-            (if obj.monster then (16) else (0)) |
-            (if obj.flying then (32) else (0)) |
-            (if obj.missile then (64) else (0)) |
-            (if obj.ambush then (128) else (0)) |
-            (if obj.heardSound then (256) else (0)) |
-            (if obj.countsKill then (512) else (0)) |
-            (if obj.countsItem then (1024) else (0)) |
-            (if obj.dropped then (2048) else (0)) |
-            (if obj.fullBright then (4096) else (0)) |
-            (if obj.fuzzy then (8192) else (0)) |
-            (if obj.skullFly then (16384) else (0))
-        w.writeI32LE(flags)
+        var flags = flagset of ActorSaveFlag ()
+        if obj.alive then (flags |= ActorSaveFlag.ALIVE)
+        if obj.removed then (flags |= ActorSaveFlag.REMOVED)
+        if obj.solid then (flags |= ActorSaveFlag.SOLID)
+        if obj.shootable then (flags |= ActorSaveFlag.SHOOTABLE)
+        if obj.monster then (flags |= ActorSaveFlag.MONSTER)
+        if obj.flying then (flags |= ActorSaveFlag.FLYING)
+        if obj.missile then (flags |= ActorSaveFlag.MISSILE)
+        if obj.ambush then (flags |= ActorSaveFlag.AMBUSH)
+        if obj.heardSound then (flags |= ActorSaveFlag.HEARD_SOUND)
+        if obj.countsKill then (flags |= ActorSaveFlag.COUNTS_KILL)
+        if obj.countsItem then (flags |= ActorSaveFlag.COUNTS_ITEM)
+        if obj.dropped then (flags |= ActorSaveFlag.DROPPED)
+        if obj.fullBright then (flags |= ActorSaveFlag.FULL_BRIGHT)
+        if obj.fuzzy then (flags |= ActorSaveFlag.FUZZY)
+        if obj.skullFly then (flags |= ActorSaveFlag.SKULL_FLY)
+        w.writeI32LE(flags.bits)
         w.writeI32LE(obj.state.ordinal)
         w.writeI32LE(obj.stateTics)
         w.writeI32LE(obj.attackCooldown)
@@ -216,10 +262,11 @@ export def encodeSave = fn (
             w.writeF64LE(th.returnH)
             w.writeI32LE(th.waitTics)
             w.writeI32LE(th.waitTotal)
-            def thFlags = (if th.stayOpen then (1) else (0)) |
-                (if th.crush then (2) else (0)) |
-                (if th.perpetual then (4) else (0))
-            w.writeI32LE(thFlags)
+            var thFlags = flagset of ThinkerSaveFlag ()
+            if th.stayOpen then (thFlags |= ThinkerSaveFlag.STAY_OPEN)
+            if th.crush then (thFlags |= ThinkerSaveFlag.CRUSH)
+            if th.perpetual then (thFlags |= ThinkerSaveFlag.PERPETUAL)
+            w.writeI32LE(thFlags.bits)
             w.writeI32LE(th.changeFlat)
             w.writeI32LE(th.changeSpecial)
         )
@@ -371,7 +418,7 @@ export def applySave = fn (
     player.health = pHealth
     player.armor = pArmor
     player.armorType = pArmorType
-    player.curWeapon = t.WeaponKind.fromValue(pCurWep) otherwise t.WeaponKind.PISTOL
+    player.curWeapon = weaponKindFromOrd(pCurWep)
     player.pendingWeapon = null
     player.weaponState = 0
     player.weaponTics = 0
@@ -387,12 +434,13 @@ export def applySave = fn (
     player.faceEvilTics = 0
     player.faceLookDir = 1
     player.faceLookTics = 35
-    player.keys = pKeys
-    player.backpack = (pFlags & 1) != 0
-    player.godMode = (pFlags & 2) != 0
-    player.berserk = (pFlags & 4) != 0
-    player.computerMap = (pFlags & 8) != 0
-    player.noClip = (pFlags & 16) != 0
+    player.keys = (flagset of t.KeyFlag).fromBitsTruncating(pKeys)
+    def pf = (flagset of PlayerSaveFlag).fromBitsTruncating(pFlags)
+    player.backpack = PlayerSaveFlag.BACKPACK in pf
+    player.godMode = PlayerSaveFlag.GOD_MODE in pf
+    player.berserk = PlayerSaveFlag.BERSERK in pf
+    player.computerMap = PlayerSaveFlag.COMPUTER_MAP in pf
+    player.noClip = PlayerSaveFlag.NO_CLIP in pf
     player.kills = pKills
     player.items = pItems
     player.secrets = pSecrets
@@ -402,11 +450,13 @@ export def applySave = fn (
     player.lightAmpTics = pLightAmp
     player.dead = pHealth <= 0
     player.deathTics = 0
+    var restoredWeapons = flagset of t.WeaponKind ()
     i = 0
     while i < 8 do (
-        player.weapons.set(i, weps.get(i))
+        if weps.get(i) then (restoredWeapons |= WEAPON_KINDS.at(i))
         i += 1
     )
+    player.weapons = restoredWeapons
     i = 0
     while i < 4 do (
         player.ammo.set(i, ammos.get(i))
@@ -426,9 +476,9 @@ export def applySave = fn (
         s.light = sr.readI32LE()
         s.baseLight = sr.readI32LE()
         s.special = sr.readI32LE()
-        def sf = sr.readI32LE()
-        s.secretFound = (sf & 1) != 0
-        s.activeThinker = (sf & 2) != 0
+        def sf = (flagset of SectorSaveFlag).fromBitsTruncating(sr.readI32LE())
+        s.secretFound = SectorSaveFlag.SECRET_FOUND in sf
+        s.activeThinker = SectorSaveFlag.ACTIVE_THINKER in sf
         if sr.failed() then (return false)
         i += 1
     )
@@ -477,7 +527,7 @@ export def applySave = fn (
         def mht = mr.readF64LE()
         def mh = mr.readI32LE()
         def mmaxH = mr.readI32LE()
-        def fl = mr.readI32LE()
+        def fl = (flagset of ActorSaveFlag).fromBitsTruncating(mr.readI32LE())
         def st = monsterStateFromOrd(mr.readI32LE())
         def stTics = mr.readI32LE()
         def atkCd = mr.readI32LE()
@@ -509,21 +559,21 @@ export def applySave = fn (
         targetObj.height = mht
         targetObj.health = mh
         targetObj.maxHealth = mmaxH
-        targetObj.alive = (fl & 1) != 0
-        targetObj.removed = (fl & 2) != 0
-        targetObj.solid = (fl & 4) != 0
-        targetObj.shootable = (fl & 8) != 0
-        targetObj.monster = (fl & 16) != 0
-        targetObj.flying = (fl & 32) != 0
-        targetObj.missile = (fl & 64) != 0
-        targetObj.ambush = (fl & 128) != 0
-        targetObj.heardSound = (fl & 256) != 0
-        targetObj.countsKill = (fl & 512) != 0
-        targetObj.countsItem = (fl & 1024) != 0
-        targetObj.dropped = (fl & 2048) != 0
-        targetObj.fullBright = (fl & 4096) != 0
-        targetObj.fuzzy = (fl & 8192) != 0
-        targetObj.skullFly = (fl & 16384) != 0
+        targetObj.alive = ActorSaveFlag.ALIVE in fl
+        targetObj.removed = ActorSaveFlag.REMOVED in fl
+        targetObj.solid = ActorSaveFlag.SOLID in fl
+        targetObj.shootable = ActorSaveFlag.SHOOTABLE in fl
+        targetObj.monster = ActorSaveFlag.MONSTER in fl
+        targetObj.flying = ActorSaveFlag.FLYING in fl
+        targetObj.missile = ActorSaveFlag.MISSILE in fl
+        targetObj.ambush = ActorSaveFlag.AMBUSH in fl
+        targetObj.heardSound = ActorSaveFlag.HEARD_SOUND in fl
+        targetObj.countsKill = ActorSaveFlag.COUNTS_KILL in fl
+        targetObj.countsItem = ActorSaveFlag.COUNTS_ITEM in fl
+        targetObj.dropped = ActorSaveFlag.DROPPED in fl
+        targetObj.fullBright = ActorSaveFlag.FULL_BRIGHT in fl
+        targetObj.fuzzy = ActorSaveFlag.FUZZY in fl
+        targetObj.skullFly = ActorSaveFlag.SKULL_FLY in fl
         targetObj.state = st
         targetObj.stateTics = stTics
         targetObj.attackCooldown = atkCd
@@ -561,7 +611,7 @@ export def applySave = fn (
         def retH = tr.readF64LE()
         def wTics = tr.readI32LE()
         def wTot = tr.readI32LE()
-        def tf = tr.readI32LE()
+        def tf = (flagset of ThinkerSaveFlag).fromBitsTruncating(tr.readI32LE())
         def chFlat = tr.readI32LE()
         def chSpec = tr.readI32LE()
         if tr.failed() then (return false)
@@ -575,9 +625,9 @@ export def applySave = fn (
                 retH,
                 wTics,
                 wTot,
-                (tf & 1) != 0,
-                (tf & 2) != 0,
-                (tf & 4) != 0,
+                ThinkerSaveFlag.STAY_OPEN in tf,
+                ThinkerSaveFlag.CRUSH in tf,
+                ThinkerSaveFlag.PERPETUAL in tf,
                 chFlat,
                 chSpec
             )

@@ -80,7 +80,9 @@ final class MethodEmitContext {
     static final String NULL_REF = "\0null";
 
     PrimitiveKind stackKind = PrimitiveKind.NONE;
+    org.babblelang.ir.hir.HirFlagSetMeta stackFlagSet;
     PrimitiveKind methodReturnKind = PrimitiveKind.NONE;
+    org.babblelang.ir.hir.HirFlagSetMeta methodReturnFlagSet;
     String methodReturnRefDesc = "Ljava/lang/Object;";
     String stackRefInternalName;
     final Map<Integer, String> persistentSlotRefNames = new HashMap<>();
@@ -180,7 +182,9 @@ final class MethodEmitContext {
         this.preallocatedSlots = null;
         this.initializedSlots.clear();
         this.stackKind = PrimitiveKind.NONE;
+        this.stackFlagSet = null;
         this.methodReturnKind = PrimitiveKind.NONE;
+        this.methodReturnFlagSet = null;
         this.methodReturnRefDesc = "Ljava/lang/Object;";
         this.stackRefInternalName = null;
         this.persistentSlotRefNames.clear();

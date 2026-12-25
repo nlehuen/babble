@@ -50,7 +50,10 @@ def writeFrameHeader = fn (
         )
     )
 
-    def fhd = (fcsFlag << 6) | (if singleSegment then (32) else (0)) | (if checksum then (4) else (0)) | dictIdFlag
+    var flags = flagset of common.FrameHeaderFlag ()
+    if singleSegment then (flags |= common.FrameHeaderFlag.SINGLE_SEGMENT)
+    if checksum then (flags |= common.FrameHeaderFlag.CONTENT_CHECKSUM)
+    def fhd = (fcsFlag << 6) | flags.bits | dictIdFlag
     out.writeByte(fhd)
 
     if not singleSegment then (

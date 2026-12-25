@@ -809,6 +809,14 @@ final class JvmBytecodeEstimator {
                                         4
                                                 + estimateOpt(in.receiver(), false, env)
                                                 + estimateOpt(e.arg(in.args()), false, env);
+                                case org.babblelang.ir.hir.HirIntrinsic.FlagSetOp fs ->
+                                        (switch (fs.kind()) {
+                                                    case BITS -> 0;
+                                                    case SIZE, FROM_BITS_TRUNCATING -> 3;
+                                                    default -> 5;
+                                                })
+                                                + estimateOpt(in.receiver(), false, env)
+                                                + sumExprs(in.args(), env);
                             };
                     case HirExpr.TensorFusedKernel fk -> 24 + sumExprs(fk.inputs(), env);
                     case HirExpr.Unary u ->
@@ -832,6 +840,10 @@ final class JvmBytecodeEstimator {
                                 case org.babblelang.ir.hir.CoerceOp.Convert cv ->
                                         (cv.isChecked() ? 5 : 3)
                                                 + estimateExpr(c.operand(), false, env);
+                                case org.babblelang.ir.hir.CoerceOp.BoxFlagSet ignored ->
+                                        4 + estimateExpr(c.operand(), false, env);
+                                case org.babblelang.ir.hir.CoerceOp.UnboxFlagSet ignored ->
+                                        3 + estimateExpr(c.operand(), false, env);
                                 case org.babblelang.ir.hir.CoerceOp.NonNull ignored ->
                                         (c.operand().meta().nonNull() ? 0 : 5)
                                                 + estimateExpr(c.operand(), false, env);

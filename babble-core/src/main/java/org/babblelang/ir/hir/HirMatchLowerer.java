@@ -53,6 +53,10 @@ final class HirMatchLowerer {
      * c} swaps the arms), so every backend reuses its membership-pattern code.
      */
     HirExpr lowerIn(TypedExpr.In in) {
+        HirExpr fastFs = FlagSetHirBuilder.tryLowerFastIn(builder, in);
+        if (fastFs != null) {
+            return fastFs;
+        }
         HirExpr value = builder.lowerExpr(in.left());
         HirVar valueVar = scrutineeVar(value);
         LoweringTargets.MembershipTarget mt = builder.lowering.exprMembershipTarget(in.nodeId());
@@ -106,7 +110,9 @@ final class HirMatchLowerer {
                 false,
                 true,
                 false,
-                false);
+                false,
+                null,
+                scrutinee.meta().flagSet());
     }
 
     private HirPattern lowerPattern(TypedPattern pat) {

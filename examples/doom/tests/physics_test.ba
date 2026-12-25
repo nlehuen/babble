@@ -55,14 +55,14 @@ export def suite = test.suite("physics", fn (s: mut test.SuiteBuilder): void -> 
     s.test("map_spawns_ceiling_props_flying_clamp_and_mapped_flag", fn io (t: mut test.Context): void -> (
         def cfg = mb.TwoRoomCfg()
         cfg.fFloor = 0; cfg.fCeil = 96
-        cfg.portalFlags = types.ML_TWOSIDED | types.ML_MAPPED
+        cfg.portalFlags = flagset(types.LineFlag.TWOSIDED, types.LineFlag.MAPPED).bits
         def things = list of mb.ThingSpec ()
         things.add(mb.ThingSpec(128, 128, 0, 53, 7))
         things.add(mb.ThingSpec(160, 128, 0, 3006, 7))
         def ctx = setupWorld(mb.buildTwoRoomIwad(cfg, things))
         def level = ctx.level
 
-        t.assertTrue(level.linedefs.get(1).mapped, "ML_MAPPED flag sets ld.mapped=true")
+        t.assertTrue(level.linedefs.get(1).mapped, "LineFlag.MAPPED sets ld.mapped=true")
         var foundHang = false
         var foundFly = false
         var i = 0
@@ -83,27 +83,27 @@ export def suite = test.suite("physics", fn (s: mut test.SuiteBuilder): void -> 
     s.test("player_reset_next_level_and_death_exit", fn io (t: mut test.Context): void -> (
         def p = types.Player()
         p.resetForNewGame(false, false)
-        p.weapons.set(2, true)
+        p.weapons |= types.WeaponKind.SHOTGUN
         p.ammo.set(1, 12)
-        p.keys = types.KEY_BLUE_CARD
+        p.keys = flagset(types.KeyFlag.BLUE_CARD)
         p.damageFlash = 20
         p.muzzleFlashTics = 4
         p.computerMap = true
         p.resetForNextLevel()
-        t.assertTrue(p.weapons.get(2), "live exit preserves weapons")
+        t.assertTrue(types.WeaponKind.SHOTGUN in p.weapons, "live exit preserves weapons")
         t.assertEq(p.ammo.get(1), 12, "live exit preserves shells")
-        t.assertEq(p.keys, 0, "next level clears keys")
+        t.assertTrue(p.keys.isEmpty(), "next level clears keys")
         t.assertEq(p.damageFlash, 0, "next level clears damageFlash")
         t.assertEq(p.muzzleFlashTics, 0, "next level clears muzzleFlashTics")
         t.assertFalse(p.computerMap, "next level clears computerMap")
 
         p.health = 0
         p.dead = true
-        p.weapons.set(2, true)
+        p.weapons |= types.WeaponKind.SHOTGUN
         p.resetForNextLevel()
         t.assertFalse(p.dead, "death exit revives player")
         t.assertEq(p.health, 100, "death exit restores 100 HP")
-        t.assertFalse(p.weapons.get(2), "death exit strips extra weapons (pistol start)")
+        t.assertFalse(types.WeaponKind.SHOTGUN in p.weapons, "death exit strips extra weapons (pistol start)")
     ))
 
     s.test("ledge_edge_on_ground_no_paralysis", fn io (t: mut test.Context): void -> (
@@ -246,7 +246,7 @@ export def suite = test.suite("physics", fn (s: mut test.SuiteBuilder): void -> 
         t.assertEq(p2.health, 100, "Medikit + Berserk restores health to 100")
         t.assertEq(p2.armor, 100, "Green armor granted")
         t.assertTrue(p2.backpack and p2.maxAmmo.get(0) == 400, "Backpack doubles bullet maxAmmo to 400")
-        t.assertTrue((p2.keys & types.KEY_BLUE_CARD) != 0, "Blue keycard collected")
+        t.assertTrue(types.KeyFlag.BLUE_CARD in p2.keys, "Blue keycard collected")
         t.assertTrue(p2.radSuitTics > 0 and p2.lightAmpTics > 0 and p2.berserk, "Powerups applied")
         t.assertTrue(p2.computerMap, "Computer Area Map granted")
         t.assertFalse(ld0.mapped, "Computer Area Map pickup does not overwrite ld.mapped")

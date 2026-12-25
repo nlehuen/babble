@@ -282,6 +282,39 @@ public final class HirSccpPass implements HirPass {
                                                 ? Lat.ofBounds(eb, cur.meta().kind())
                                                 : Lat.BOTTOM);
                             }
+                            case HirIntrinsic.FlagSetOp fo -> {
+                                HirExpr.Intrinsic cur =
+                                        (HirExpr.Intrinsic) evalChildren(in, flow, rewriting);
+                                HirExpr f = HirIntrinsicFolder.tryFoldFlagSetOp(cur, fo, module);
+                                if (f != null) {
+                                    if (rewriting) {
+                                        rewrites[0]++;
+                                        yield eval(f, flow, true);
+                                    }
+                                    Eval fe = eval(f, flow, false);
+                                    yield new Eval(cur, fe.lat());
+                                }
+                                org.babblelang.ir.hir.HirFlagSetMeta fs = fo.flagSet();
+                                Lat lat = Lat.BOTTOM;
+                                if (fo.kind() == HirIntrinsic.FlagSetIntrinsicKind.SIZE) {
+                                    lat =
+                                            Lat.ofBounds(
+                                                    IntBounds.of(0L, fs.constantCount()),
+                                                    PrimitiveKind.INT);
+                                } else if (fo.kind() == HirIntrinsic.FlagSetIntrinsicKind.BITS) {
+                                    long all = fs.allMask();
+                                    if (!fs.isWide() && all <= Integer.MAX_VALUE) {
+                                        lat =
+                                                Lat.ofBounds(
+                                                        IntBounds.of(0L, all), PrimitiveKind.INT);
+                                    } else if (fs.isWide() && all >= 0L) {
+                                        lat =
+                                                Lat.ofBounds(
+                                                        IntBounds.of(0L, all), PrimitiveKind.LONG);
+                                    }
+                                }
+                                yield new Eval(cur, lat);
+                            }
                             default -> new Eval(evalChildren(in, flow, rewriting), Lat.BOTTOM);
                         };
                 case HirExpr.TensorFusedKernel fk -> {

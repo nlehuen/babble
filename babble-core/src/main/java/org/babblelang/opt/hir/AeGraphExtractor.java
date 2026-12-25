@@ -656,8 +656,15 @@ final class AeGraphExtractor {
                             np.ref().name(),
                             np.ref().finalBinding(),
                             np.ref().definitelyDefined(),
-                            wantMeta);
-            case VarPlan vp -> new HirExpr.VarRead(vp.var(), wantMeta);
+                            wantMeta.flagSet() != null
+                                    ? wantMeta
+                                    : wantMeta.withFlagSet(np.ref().meta().flagSet()));
+            case VarPlan vp ->
+                    new HirExpr.VarRead(
+                            vp.var(),
+                            wantMeta.flagSet() != null
+                                    ? wantMeta
+                                    : wantMeta.withFlagSet(vp.var().flagSet()));
             case CsePlan cp -> {
                 AeGraphState.CseCandidate cand = cp.cand();
                 if (cand.cseVar == null) {
@@ -665,19 +672,27 @@ final class AeGraphExtractor {
                     int idx = state.nextCseIndex++;
                     cand.cseVar =
                             new HirVar(
-                                    id,
-                                    HirVar.CSE_TEMP_PREFIX + idx,
-                                    VariableKind.DEFINITION,
-                                    cand.scope.ownerMethodId,
-                                    wantMeta.kind(),
-                                    false,
-                                    true,
-                                    false,
-                                    true);
+                                            id,
+                                            HirVar.CSE_TEMP_PREFIX + idx,
+                                            VariableKind.DEFINITION,
+                                            cand.scope.ownerMethodId,
+                                            wantMeta.kind(),
+                                            false,
+                                            true,
+                                            false,
+                                            true)
+                                    .withFlagSet(
+                                            wantMeta.flagSet() != null
+                                                    ? wantMeta.flagSet()
+                                                    : cand.expr.meta().flagSet());
                     cand.scope.addHoist(cand.stmtIndex, cand.cseVar, cand.expr);
                     rewrites[0]++;
                 }
-                yield new HirExpr.VarRead(cand.cseVar, wantMeta);
+                yield new HirExpr.VarRead(
+                        cand.cseVar,
+                        wantMeta.flagSet() != null
+                                ? wantMeta
+                                : wantMeta.withFlagSet(cand.cseVar.flagSet()));
             }
             case NodePlan np -> materializeNode(np, wantMeta, state, nextVarId, rewrites);
         };

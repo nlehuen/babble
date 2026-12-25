@@ -265,7 +265,7 @@ export def isSubtype = fn volatile (sub: m.TType, sup: m.TType, h: NominalHierar
         if sub.base == "sortedmap" and sup.base == "map" then (
             return sub.args.isEmpty() or sup.args.isEmpty() or (sub.args.size() == 2 and sup.args.size() == 2 and isSubtype(sub.args.get(0), sup.args.get(0), h, depth + 1) and isSubtype(sub.args.get(1), sup.args.get(1), h, depth + 1))
         )
-        if sup.base == "Iterable" and (sub.base == "list" or sub.base == "set" or sub.base == "sortedset" or sub.base == "range" or sub.base == "array" or sub.base == "slice") then (
+        if sup.base == "Iterable" and (sub.base == "list" or sub.base == "set" or sub.base == "sortedset" or sub.base == "range" or sub.base == "array" or sub.base == "slice" or sub.base == "flagset") then (
             return sub.args.isEmpty() or sup.args.isEmpty() or isSubtype(sub.args.get(0), sup.args.get(0), h, depth + 1)
         )
         return false

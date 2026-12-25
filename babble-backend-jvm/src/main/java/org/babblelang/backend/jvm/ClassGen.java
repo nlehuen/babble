@@ -28,7 +28,7 @@ import org.babblelang.runtime.jvm.JavaTypes;
  * BIP014-I1).
  */
 final class ClassGen {
-    private final HirEmitter emitter;
+    final HirEmitter emitter;
     final HirClass cls;
     final String name;
     final ClassShape shape;

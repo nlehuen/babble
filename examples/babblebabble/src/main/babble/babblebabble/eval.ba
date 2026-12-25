@@ -19,6 +19,7 @@ def objs = import("objects.ba")
 def bi = import("builtins.ba")
 def matchEval = import("match_eval.ba")
 def classEval = import("class_eval.ba")
+def fsOps = import("flagset_ops.ba")
 
 def Val = vals.Val
 def Env = envMod.Env
@@ -804,6 +805,9 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         )
         def iterTarget = evalExpr(rt, iterExpr, env, null)
         if rt.state.sig != vals.FlowSignal.NONE then (return iterTarget)
+        if iterTarget is vals.FlagSetVal then (
+            return evalForIterator(rt, e, env, fsOps.makeFlagSetIterator(iterTarget))
+        )
         return evalForIterator(rt, e, env, rs.makeIterator(iterTarget, rt.hook))
     )
 
@@ -898,7 +902,22 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
             )
             return objs.makeArrayCtor(e.typeArgs.get(0), env)
         )
-        return evalExpr(rt, target, env, nameHint)
+        def tv = evalExpr(rt, target, env, nameHint)
+        if rt.state.sig != vals.FlowSignal.NONE then (return tv)
+        if tv is vals.FlagSetCtorVal and tv.schema == null then (
+            if e.typeArgs.size() != 1 then (
+                vals.runtimeErrorAt("flagset of E expects 1 enum type argument", e.span, rt.currentPath)
+            )
+            def arg0 = e.typeArgs.get(0)
+            if arg0 is ast.SimpleTypeAst then (
+                def resolved = objs.resolveNamedType(arg0.name, env)
+                if resolved is vals.ClassVal and resolved.isEnum then (
+                    return vals.FlagSetCtorVal(fsOps.schemaForEnum(resolved))
+                )
+            )
+            vals.runtimeErrorAt("flagset element type must be an enum", e.span, rt.currentPath)
+        )
+        return tv
     )
 
     if e is ast.MemberExpr then (
@@ -1379,6 +1398,14 @@ def selectMember = fn io (target: shared Val, name: string, callerClass: vals.Cl
     if target is vals.ClassVal or target is vals.InterfaceVal then (
         return objs.getStaticMember(target, name)
     )
+    if target is vals.FlagSetCtorVal then (
+        def prop = fsOps.selectCtorMember(target, name)
+        if prop != null then (return prop)
+    )
+    if target is vals.FlagSetVal then (
+        def prop = fsOps.selectFlagSetMember(target, name)
+        if prop != null then (return prop)
+    )
     BuiltinMethodVal(target, name)
 )
 
@@ -1755,6 +1782,9 @@ def invokeVal = fn io (rt: mut shared EvalRuntime, callee: shared Val, args: sha
     if callee is vals.ArrayCtorVal then (
         return cols.createArray(callee, args, names, rt.hook)
     )
+    if callee is vals.FlagSetCtorVal then (
+        return fsOps.callFlagSetCtor(callee, args)
+    )
     if callee is vals.ClassVal then (
         if callee.isEnum then (
             vals.runtimeError("Cannot instantiate enum: " + callee.name + ". Use enum constants or " + callee.name + ".fromValue(...)")
@@ -1808,6 +1838,8 @@ def invokeBuiltinMethod = fn io (rt: mut shared EvalRuntime, recv: shared Val, n
     if recv is vals.ArrayVal then (return cols.evalArrayMethod(recv, name, args, names, hook))
     if recv is vals.SliceVal then (return cols.evalSliceMethod(recv, name, args, names, hook))
     if recv is vals.ArrayCtorVal then (return cols.evalArrayCtorMethod(recv, name, args, hook))
+    if recv is vals.FlagSetCtorVal then (return fsOps.evalCtorMethod(recv, name, args))
+    if recv is vals.FlagSetVal then (return fsOps.evalFlagSetMethod(recv, name, args))
     if recv is vals.CoreCtorVal then (return cols.evalCoreCtorMethod(recv.collKind, name, args, hook))
     if recv is vals.RangeVal then (return rs.evalRangeMethod(recv, name, args, hook))
     if recv is vals.ListVal then (return cols.evalListMethod(recv, name, args, hook, names))

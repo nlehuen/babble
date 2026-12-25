@@ -662,6 +662,31 @@ public class ZstdInternalAndBranchCoverageTestCase {
         }
     }
 
+    @Test
+    public void frameHeaderFlagEnumAndReservedBits() throws Exception {
+        Launcher launcher =
+                Launcher.open(BabbleZstd.class.getClassLoader(), new StringWriter(), List.of());
+        Module commonMod = launcher.loadModule("zstd/common.ba");
+        Object fhf = Members.select(commonMod, "FrameHeaderFlag", "common");
+        List<?> vals = (List<?>) call(method(fhf, "values"));
+        assertEquals(2, vals.size());
+        assertNotNull(call(method(fhf, "valueOf"), "CONTENT_CHECKSUM"));
+        assertNotNull(call(method(fhf, "valueOf"), "SINGLE_SEGMENT"));
+        assertNull(call(method(fhf, "valueOf"), "NOPE"));
+        assertNotNull(call(method(fhf, "fromValue"), 0x04));
+        assertNotNull(call(method(fhf, "fromValue"), 0x20));
+        assertNull(call(method(fhf, "fromValue"), 0x08));
+
+        // Reserved bit 0x08 set in FHD -> rejected by both inspectFrame and streaming Decoder.step
+        byte[] badFhd = new byte[8];
+        writeI32LE(badFhd, 0, 0xFD2FB528);
+        badFhd[4] = 0x08;
+        assertThrows(ZstdException.class, () -> BabbleZstd.inspectFrame(badFhd));
+        ZstdDecoder dec = BabbleZstd.newDecoder();
+        assertThrows(
+                ZstdException.class, () -> dec.step(badFhd, 0, badFhd.length, new byte[8], 0, 8));
+    }
+
     private static Callable fn(Module mod, String name) {
         return (Callable) Members.select(mod, name, "zstd");
     }

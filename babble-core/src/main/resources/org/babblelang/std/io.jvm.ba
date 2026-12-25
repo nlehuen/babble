@@ -8,6 +8,7 @@ def _mmap = import("org.babblelang.runtime.jvm.mmap")
 
 export def IoErrorKind = core.IoErrorKind
 export def IoError = core.IoError
+export def OpenFlag = core.OpenFlag
 export def Metadata = core.Metadata
 export def Reader = core.Reader
 export def Writer = core.Writer
@@ -317,6 +318,19 @@ def JvmFs = class () implements core.Fs (
         ) catch e (
             throw classifyIoError(e, ps)
         )
+    )
+
+    def openWriteWithFlags = fn io (p: core.Path | string, flags: flagset of core.OpenFlag): mut unique core.FileWriter -> (
+        def ps = core.pathString(p)
+        def f = java.io.File(ps)
+        def append = core.validateWriteFlags(flags, f.exists(), ps)
+        if core.OpenFlag.CREATE_NEW in flags then (
+            def created = try (f.createNewFile()) catch e (throw classifyIoError(e, ps))
+            if not created then (
+                throw core.IoError(core.IoErrorKind.ALREADY_EXISTS, "File already exists", ps)
+            )
+        )
+        this.openWrite(ps, append)
     )
 
     def mmapRead = fn io (p: core.Path | string): mut unique core.MappedFile -> (

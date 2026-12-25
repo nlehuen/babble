@@ -842,6 +842,7 @@ public final class LoweringTargets {
     public enum ForKind {
         ARRAY,
         SLICE,
+        FLAGSET,
         COUNTED_RANGE,
         JAVA_ITERABLE,
         JAVA_ITERATOR,
@@ -916,6 +917,7 @@ public final class LoweringTargets {
         COLLECTION,
         MAP,
         ARRAY,
+        FLAGSET,
         DYNAMIC
     }
 
@@ -1147,6 +1149,36 @@ public final class LoweringTargets {
             Class<?> componentClass) {}
 
     /** Lowering operation kind for {@code slice of T} and array slice creation ({@code BIP078}). */
+    /** Domain operations on {@code flagset of E} and {@code (flagset of E)} ({@code BIP082}). */
+    public enum FlagSetOpKind {
+        EMPTY,
+        ALL,
+        OF,
+        FROM_BITS,
+        FROM_BITS_TRUNCATING,
+        BITS,
+        HAS,
+        HAS_ALL,
+        HAS_ANY,
+        WITH,
+        WITHOUT,
+        IS_EMPTY,
+        SIZE,
+        TO_STRING,
+        HASH_CODE,
+        EQUALS
+    }
+
+    /** Lowering metadata for a {@code flagset of E} expression ({@code BIP082}). */
+    public record FlagSetTarget(
+            String enumTypeId,
+            String enumName,
+            boolean wide,
+            boolean sparse,
+            long allMask,
+            long[] ordinalBits,
+            String[] constantNames) {}
+
     public enum SliceOpKind {
         OF_ARRAY,
         OF_RANGE,

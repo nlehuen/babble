@@ -410,6 +410,10 @@ final class HirNameInitAnalysis {
                                                     c.operand(), knownDefs, inStaticBlock);
                             case CoerceOp.NonNull ignored ->
                                     isNonEscapingHeaderExpr(c.operand(), knownDefs, inStaticBlock);
+                            case CoerceOp.BoxFlagSet ignored ->
+                                    isNonEscapingHeaderExpr(c.operand(), knownDefs, inStaticBlock);
+                            case CoerceOp.UnboxFlagSet ignored ->
+                                    isNonEscapingHeaderExpr(c.operand(), knownDefs, inStaticBlock);
                             case CoerceOp.SpreadAdapt ignored -> false;
                             case CoerceOp.JavaSamAdapt ignored -> false;
                         };

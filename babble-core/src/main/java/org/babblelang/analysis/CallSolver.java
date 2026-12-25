@@ -183,6 +183,9 @@ final class CallSolver {
         if (callee instanceof Type.ArrayOfFactory af) {
             return collections.arrayOfCall(af, ctx, expected);
         }
+        if (callee instanceof Type.CoreFlagSet cf) {
+            return FlagSetTypeAnnotations.callCoreFlagSet(checker, cf, ctx, expected);
+        }
         if (callee instanceof Type.TensorMethod tm) {
             return TensorCallTyping.call(checker, tm, ctx, expected);
         }
@@ -1814,6 +1817,13 @@ final class CallSolver {
                 return Type.ERROR;
             }
             return TensorTypeAnnotations.applyTypesForTensor(checker, ctx);
+        }
+        if (target instanceof Type.CoreFlagSet cf) {
+            if (cf.enumType() != null) {
+                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
+                return Type.ERROR;
+            }
+            return FlagSetTypeAnnotations.applyFlagSetTypeArgs(checker, ctx);
         }
         List<Type> explicitTypeArgs =
                 checker.annotator.resolveTypeArguments(ctx.typeArguments(), checker.scopeOf(ctx));

@@ -255,7 +255,7 @@ final class DefDestructureTyper {
         PrimitiveKind[] kindArr = new PrimitiveKind[memberIndices.size()];
         for (int i = 0; i < memIdxArr.length; i++) {
             memIdxArr[i] = memberIndices.get(i);
-            kindArr[i] = PrimitiveKind.of(fieldTypes.get(i));
+            kindArr[i] = PrimitiveKind.storageOf(fieldTypes.get(i));
         }
         checker.pass
                 .analysis
@@ -569,7 +569,7 @@ final class DefDestructureTyper {
                         tmpId,
                         valType,
                         null,
-                        PrimitiveKind.of(valType),
+                        PrimitiveKind.storageOf(valType),
                         false,
                         false,
                         false,

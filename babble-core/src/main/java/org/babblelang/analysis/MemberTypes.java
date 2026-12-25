@@ -402,6 +402,17 @@ final class MemberTypes {
             checker.warn("No such name in " + slice + ": " + name, at);
             return Type.ERROR;
         }
+        if (receiver instanceof Type.FlagSet fs) {
+            Type m = FlagSetMemberTypes.flagSetMember(fs, name);
+            if (m != null) {
+                return m;
+            }
+            checker.warn("No such member in " + fs + ": " + name, at);
+            return Type.ERROR;
+        }
+        if (receiver instanceof Type.CoreFlagSet cf) {
+            return FlagSetMemberTypes.coreFlagSetMember(cf, name, checker, at);
+        }
         Type scalarInst = ArrayMemberTypes.scalarInstanceMember(receiver, name);
         if (scalarInst != null) {
             return scalarInst;
@@ -614,6 +625,9 @@ final class MemberTypes {
         if (operand instanceof Type.Slice slice) {
             return SliceMemberTypes.sliceMember(slice, name) != null;
         }
+        if (operand instanceof Type.FlagSet fs) {
+            return FlagSetMemberTypes.flagSetMember(fs, name) != null;
+        }
         if (ArrayMemberTypes.scalarInstanceMember(operand, name) != null) {
             return true;
         }
@@ -677,6 +691,9 @@ final class MemberTypes {
             if (member == null) {
                 checker.warn("No such member: " + name, at);
             }
+        } else if (receiver instanceof Type.FlagSet || receiver instanceof Type.CoreFlagSet) {
+            checker.warn("Cannot assign to flagset member: " + name, at);
+            return null;
         } else if (!(receiver instanceof Type.Module
                 || receiver instanceof Type.JavaPackage
                 || receiver instanceof Type.JavaClassValue
@@ -1461,6 +1478,17 @@ final class MemberTypes {
                     LoweringTargets.ForKind.SLICE,
                     JavaTypeBridge.checkedArrayClass(new Type.Array(sl.element())),
                     sl.element(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
+        }
+        if (iterType instanceof Type.FlagSet fs) {
+            return new TypeChecker.ForIterableInfo(
+                    LoweringTargets.ForKind.FLAGSET,
+                    null,
+                    fs.enumType(),
                     null,
                     null,
                     null,

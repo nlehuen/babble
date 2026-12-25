@@ -36,6 +36,7 @@ public final class WasmRuntimeOpsGen {
     public static final int BUILTIN_TUPLE = 18;
     public static final int BUILTIN_FLOAT16 = 19;
     public static final int BUILTIN_BFLOAT16 = 20;
+    public static final int BUILTIN_FLAGSET = 21;
 
     private final WasmModule mod;
     private final WasmTypeSystem ts;
@@ -349,6 +350,7 @@ public final class WasmRuntimeOpsGen {
             case "entry" -> BUILTIN_ENTRY;
             case "range" -> BUILTIN_RANGE;
             case "tuple" -> BUILTIN_TUPLE;
+            case "flagset" -> BUILTIN_FLAGSET;
             default -> -1;
         };
     }
@@ -1419,7 +1421,8 @@ public final class WasmRuntimeOpsGen {
             BUILTIN_LIST, ts.listType,
             BUILTIN_ENTRY, ts.entryType,
             BUILTIN_RANGE, ts.rangeBaseType,
-            BUILTIN_TUPLE, ts.tupleType
+            BUILTIN_TUPLE, ts.tupleType,
+            BUILTIN_FLAGSET, ts.boxFlagSetType
         };
         for (int i = 0; i < boxMap.length; i += 2) {
             c.localGet(1)
@@ -1553,6 +1556,7 @@ public final class WasmRuntimeOpsGen {
         emitTypeNameCase(c, ts.boxBoolType, "java.lang.Boolean");
         emitTypeNameCase(c, ts.boxCharType, "java.lang.Character");
         emitTypeNameCase(c, ts.stringType, "java.lang.String");
+        emitTypeNameCase(c, ts.boxFlagSetType, "org.babblelang.runtime.jvm.BabbleFlagSet");
         c.refNull(ts.anyType);
     }
 
@@ -1845,6 +1849,15 @@ public final class WasmRuntimeOpsGen {
         emitTypeNameCase(c, ts.boxDoubleType, "double");
         emitTypeNameCase(c, ts.boxBoolType, "bool");
         emitTypeNameCase(c, ts.boxCharType, "char");
+        c.localGet(0).refTest(ts.boxFlagSetType).if_();
+        rt.emitStringLit(c, "flagset of ");
+        c.localGet(0)
+                .refCast(ts.boxFlagSetType)
+                .structGet(ts.boxFlagSetType, 4)
+                .refAsNonNull()
+                .call(rt.fnStrConcat)
+                .return_()
+                .end();
         emitTypeNameCase(c, ts.stringType, "string");
         emitTypeNameCase(c, ts.listType, "list");
         emitTypeNameCase(c, ts.setType, "set");

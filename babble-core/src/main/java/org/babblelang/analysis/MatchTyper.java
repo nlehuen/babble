@@ -733,6 +733,9 @@ final class MatchTyper {
             kind = LoweringTargets.MembershipKind.MAP;
             elemType =
                     map.typeArguments().isEmpty() ? Type.NULLABLE_ANY : map.typeArguments().get(0);
+        } else if (unwrapped instanceof Type.FlagSet fs) {
+            kind = LoweringTargets.MembershipKind.FLAGSET;
+            elemType = fs.enumType();
         } else if (unwrapped == Type.ANY) {
             kind = LoweringTargets.MembershipKind.DYNAMIC;
             elemType = Type.NULLABLE_ANY;
@@ -743,12 +746,13 @@ final class MatchTyper {
             return false;
         }
         membershipTargets.put(site, new LoweringTargets.MembershipTarget(kind, elemKind));
-        // Arrays compare elements with Babble `==` (numeric widening); ranges, collections and
-        // maps use Java equality, so `3l` is never in `2..5` even though `case 2..5` matches it.
+        // Arrays compare elements with Babble `==` (numeric widening); ranges, collections,
+        // maps, and flagsets use exact equality.
         boolean javaEquality =
                 kind == LoweringTargets.MembershipKind.RANGE
                         || kind == LoweringTargets.MembershipKind.COLLECTION
-                        || kind == LoweringTargets.MembershipKind.MAP;
+                        || kind == LoweringTargets.MembershipKind.MAP
+                        || kind == LoweringTargets.MembershipKind.FLAGSET;
         if (!TypeChecker.isUnresolved(domain)
                 && !(javaEquality
                         ? overlapsByJavaEquality(domain, elemType)
@@ -962,6 +966,8 @@ final class MatchTyper {
         }
         if (simple.OF() != null
                 && !"array".equals(name)
+                && !"slice".equals(name)
+                && !"flagset".equals(name)
                 && !"tuple".equals(name)
                 && !checker.annotator.resolvesToArrayAlias(simple, scope)) {
             checker.warn(

@@ -884,6 +884,10 @@ final class CrossModuleInlineExporter {
                         ok[0] = false;
                         return;
                     }
+                    case org.babblelang.ir.hir.HirIntrinsic.FlagSetOp ignored -> {
+                        ok[0] = false;
+                        return;
+                    }
                     case org.babblelang.ir.hir.HirIntrinsic.Range r -> {
                         if (r.isEnum()) {
                             ok[0] = false;
@@ -892,6 +896,12 @@ final class CrossModuleInlineExporter {
                     }
                     default -> {}
                 }
+            }
+            case HirExpr.Coerce c
+                    when c.op() instanceof org.babblelang.ir.hir.CoerceOp.BoxFlagSet
+                            || c.op() instanceof org.babblelang.ir.hir.CoerceOp.UnboxFlagSet -> {
+                ok[0] = false;
+                return;
             }
             case HirExpr.Coerce c
                     when c.op() instanceof org.babblelang.ir.hir.CoerceOp.JavaSamAdapt j -> {
@@ -907,6 +917,12 @@ final class CrossModuleInlineExporter {
                 }
             }
             case HirExpr.For f -> {
+                if (f.target() != null
+                        && f.target().kind()
+                                == org.babblelang.analysis.model.LoweringTargets.ForKind.FLAGSET) {
+                    ok[0] = false;
+                    return;
+                }
                 if (f.elemSamTarget() != null
                         && !isSamTargetCrossModuleAccessible(f.elemSamTarget())) {
                     ok[0] = false;

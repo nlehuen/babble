@@ -688,6 +688,32 @@ public sealed interface Type {
         }
     }
 
+    /** Strictly immutable unboxed bitflag set {@code flagset of E} ({@code BIP082-D1}). */
+    record FlagSet(Instance enumType) implements Type {
+        public TypeDescriptor enumDescriptor() {
+            return enumType.descriptor();
+        }
+
+        public FlagSetLayout layout() {
+            return FlagSetLayout.ofOrNull(enumType.descriptor());
+        }
+
+        @Override
+        public String toString() {
+            return "flagset of " + enumType;
+        }
+    }
+
+    /** Core {@code flagset} or {@code flagset of E} factory value ({@code BIP082-D2}). */
+    record CoreFlagSet(Instance enumType) implements Type {
+        public static final CoreFlagSet BARE = new CoreFlagSet(null);
+
+        @Override
+        public String toString() {
+            return enumType == null ? "flagset" : "flagset of " + enumType;
+        }
+    }
+
     /** Immutable dense tensor type {@code tensor of (T, ...)} ({@code BIP033}). */
     record Tensor(Type element, TensorShape shape) implements Type {
         public Tensor {
@@ -1801,7 +1827,7 @@ public sealed interface Type {
             return hasNull ? NULL : NOTHING;
         }
         if (nonNull.size() > 1) {
-            nonNull = mergeSameShapeCapabilities(nonNull);
+            nonNull = TypeWalk.mergeSameShapeCapabilities(nonNull);
         }
         if (!hasNull && nonNull.size() == 1) {
             return nonNull.iterator().next();
@@ -1812,109 +1838,6 @@ public sealed interface Type {
             members.add(NULL);
         }
         return new Union(List.copyOf(members));
-    }
-
-    private static Set<Type> mergeSameShapeCapabilities(Set<Type> input) {
-        List<Type> out = new ArrayList<>(input.size());
-        for (Type t : input) {
-            Type cur = t;
-            boolean mergedAny;
-            do {
-                mergedAny = false;
-                for (int i = 0; i < out.size(); i++) {
-                    Type existing = out.get(i);
-                    Type combined = tryMergeSameShapeCap(existing, cur);
-                    if (combined != null) {
-                        out.remove(i);
-                        cur = combined;
-                        mergedAny = true;
-                        break;
-                    }
-                }
-            } while (mergedAny);
-            out.add(cur);
-        }
-        return new LinkedHashSet<>(out);
-    }
-
-    private static Type tryMergeSameShapeCap(Type a, Type b) {
-        if (a instanceof BoundedScalar bsa && b == bsa.base()) {
-            return b;
-        }
-        if (b instanceof BoundedScalar bsb && a == bsb.base()) {
-            return a;
-        }
-        if (a instanceof BoundedScalar bsa
-                && b instanceof BoundedScalar bsb
-                && bsa.base() == bsb.base()) {
-            IntBounds joined = IntBounds.join(bsa.bounds(), bsb.bounds());
-            if (joined.intervalCount()
-                    < bsa.bounds().intervalCount() + bsb.bounds().intervalCount()) {
-                return bounded(bsa.base(), joined);
-            }
-            return null;
-        }
-        if (a instanceof JavaInstance ja
-                && b instanceof JavaInstance jb
-                && ja.type() == jb.type()
-                && ja.typeArguments().equals(jb.typeArguments())) {
-            return new JavaInstance(
-                    ja.type(),
-                    ja.typeArguments(),
-                    joinCapLists(ja.typeArgCapabilities(), jb.typeArgCapabilities()));
-        }
-        if (a instanceof Array aa && b instanceof Array ab && aa.element().equals(ab.element())) {
-            return new Array(
-                    aa.element(), Capability.join(aa.elementCapability(), ab.elementCapability()));
-        }
-        if (a instanceof Instance ia
-                && b instanceof Instance ib
-                && ia.descriptor().equals(ib.descriptor())
-                && ia.typeArguments().equals(ib.typeArguments())) {
-            return new Instance(
-                    ia.descriptor(),
-                    ia.typeArguments(),
-                    joinCapLists(ia.typeArgCapabilities(), ib.typeArgCapabilities()));
-        }
-        if (a instanceof CoreCollection ca
-                && b instanceof CoreCollection cb
-                && ca.kind().equals(cb.kind())
-                && ca.typeArguments().equals(cb.typeArguments())) {
-            return new CoreCollection(
-                    ca.kind(),
-                    ca.typeArguments(),
-                    joinCapLists(ca.typeArgCapabilities(), cb.typeArgCapabilities()));
-        }
-        if (a instanceof Tuple ta
-                && b instanceof Tuple tb
-                && ta.elements().size() == tb.elements().size()) {
-            List<TupleElem> merged = new ArrayList<>(ta.elements().size());
-            for (int i = 0; i < ta.elements().size(); i++) {
-                TupleElem ea = ta.elements().get(i);
-                TupleElem eb = tb.elements().get(i);
-                if (ea.spread() != eb.spread() || !ea.type().equals(eb.type())) {
-                    return null;
-                }
-                merged.add(
-                        new TupleElem(
-                                ea.type(),
-                                Capability.join(ea.capability(), eb.capability()),
-                                ea.spread()));
-            }
-            return new Tuple(merged);
-        }
-        return null;
-    }
-
-    private static List<Capability> joinCapLists(List<Capability> a, List<Capability> b) {
-        int n = Math.max(a.size(), b.size());
-        List<Capability> out = new ArrayList<>(n);
-        for (int i = 0; i < n; i++) {
-            Capability ca = i < a.size() ? a.get(i) : Capability.CONST_SHARED;
-            Capability cb = i < b.size() ? b.get(i) : Capability.CONST_SHARED;
-            out.add(Capability.join(ca, cb));
-        }
-        return out;
     }
 
     static boolean containsNull(Type type) {

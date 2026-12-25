@@ -6,6 +6,7 @@ def math = import("std/math")
 def text = import("std/text")
 def ast = import("babble/syntax/ast.ba")
 def vals = import("values.ba")
+def fsOps = import("flagset_ops.ba")
 
 def Val = vals.Val
 def CallHook = vals.CallHook
@@ -147,6 +148,10 @@ export def describeVal = fn (v: Val): string -> (
     if v is vals.InterfaceVal then (return v.name)
     if v is vals.ArrayVal then (return "array of " + nestedArrayTag(v.elemTag))
     if v is vals.RangeVal then (return "range")
+    if v is vals.FlagSetVal then (
+        def s = v.schema
+        return if s != null then ("flagset of " + s.enumCls.name) else ("flagset")
+    )
     if v is vals.ListVal then (return "list")
     if v is vals.TupleVal then (return "tuple")
     if v is vals.SetVal then (return if v.isSorted then ("sortedset") else ("set"))
@@ -364,6 +369,9 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
     if v is vals.RangeVal then (
         return formatRange(v, hook)
     )
+    if v is vals.FlagSetVal then (
+        return fsOps.formatFlagSet(v)
+    )
     # `BabbleClass.toString` and `BabbleInterface.toString`.
     if v is vals.ClassVal then (return "class " + v.name)
     if v is vals.InterfaceVal then (return "interface " + v.name)
@@ -383,6 +391,7 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     if v is vals.NullVal then (return 0)
     if v is vals.BoolVal then (return if v.v then (1231) else (1237))
     if v is vals.CharVal then (return int(v.v))
+    if v is vals.FlagSetVal then (return fsOps.hashFlagSet(v))
     if isIntegral(v) then (
         def lv = asLong(v)
         return truncInt(lv ^ (lv >>> 32))
@@ -527,6 +536,12 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
     if a is vals.BoolVal and b is vals.BoolVal then (return a.v == b.v)
     if a is vals.CharVal and b is vals.CharVal then (return a.v == b.v)
     if a is vals.StringVal and b is vals.StringVal then (return a.v == b.v)
+    if a is vals.FlagSetVal and b is vals.FlagSetVal then (
+        def sa = a.schema
+        def sb = b.schema
+        if sa == null or sb == null then (return a.bits == b.bits)
+        return sa.enumCls.id == sb.enumCls.id and a.bits == b.bits
+    )
     if a is vals.SliceVal and b is vals.SliceVal then (
         if a.length != b.length then (return false)
         def ai = vals.arrayItems(a.backing)
@@ -712,6 +727,12 @@ export def valSame = fn io (a: shared Val, b: shared Val): bool -> (
     if a is vals.BoolVal and b is vals.BoolVal then (return a.v == b.v)
     if a is vals.CharVal and b is vals.CharVal then (return a.v == b.v)
     if a is vals.StringVal and b is vals.StringVal then (return a.v == b.v)
+    if a is vals.FlagSetVal and b is vals.FlagSetVal then (
+        def sa = a.schema
+        def sb = b.schema
+        if sa == null or sb == null then (return a.bits == b.bits)
+        return sa.enumCls.id == sb.enumCls.id and a.bits == b.bits
+    )
     if a is vals.TupleVal and b is vals.TupleVal then (
         def ai = vals.tupleItems(a)
         def bi = vals.tupleItems(b)
@@ -868,6 +889,7 @@ export def evalUnaryNeg = fn io (v: shared Val, hook: shared CallHook?): shared 
 )
 
 export def evalBitNot = fn io (v: shared Val, hook: shared CallHook?): shared Val -> (
+    if v is vals.FlagSetVal then (return fsOps.evalFlagSetBitNot(v))
     if v is vals.InstanceVal and hook != null then (
         def custom = hook.invokeMethod(v, "bitNot", list(), list())
         if custom != null then (
@@ -992,6 +1014,12 @@ export def evalBinaryCode = fn io (rawCode: ast.BinOp, op: string, a: shared Val
                 else (vals.boolVal(cmp >= 0))
         )
         else ()
+
+    # 1b. FlagSet bitwise operators (|, &, ^) before InstanceVal operator lookup (so E | fs works)
+    if a is vals.FlagSetVal or b is vals.FlagSetVal then (
+        def fsRes = fsOps.evalFlagSetBinary(opCode, a, b)
+        if fsRes != null then (return fsRes)
+    )
 
     # 2. Operator methods on Babble instances first
     if a is vals.InstanceVal and hook != null then (

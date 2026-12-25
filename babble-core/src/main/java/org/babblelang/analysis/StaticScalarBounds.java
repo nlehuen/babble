@@ -228,6 +228,11 @@ final class StaticScalarBounds {
             if (recv instanceof Type.Array || recv instanceof Type.Slice) {
                 return IntBounds.NON_NEGATIVE_INT;
             }
+            if (recv instanceof Type.FlagSet fs) {
+                org.babblelang.analysis.model.FlagSetLayout layout = fs.layout();
+                int n = layout != null ? layout.constantCount() : 64;
+                return IntBounds.of(0L, n);
+            }
         }
         if (expr instanceof BabbleParser.CallContext conv
                 && conv.nonOrExpr() instanceof BabbleParser.CoreScalarRefContext

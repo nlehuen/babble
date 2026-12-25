@@ -771,6 +771,15 @@ public sealed interface HirExpr
                 ExprMeta meta) {
             return range(start, end, inclusive, elemKind, stringElement, null, meta);
         }
+
+        public static Intrinsic flagSetOp(
+                HirIntrinsic.FlagSetIntrinsicKind kind,
+                HirFlagSetMeta flagSet,
+                HirExpr receiver,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return new Intrinsic(new HirIntrinsic.FlagSetOp(kind, flagSet), receiver, args, meta);
+        }
     }
 
     // ---------------------------------------------------------------- operators
@@ -833,6 +842,8 @@ public sealed interface HirExpr
             return switch (op) {
                 case CoerceOp.Convert c -> !c.isChecked() && c.targetKind() == PrimitiveKind.NONE;
                 case CoerceOp.ProvenConvert ignored -> true;
+                case CoerceOp.BoxFlagSet ignored -> true;
+                case CoerceOp.UnboxFlagSet ignored -> false;
                 case CoerceOp.Widen ignored -> operand.meta().kind().isPrimitive();
                 case CoerceOp.NonNull ignored -> false;
                 case CoerceOp.SpreadAdapt ignored -> false;
@@ -870,6 +881,14 @@ public sealed interface HirExpr
         public static Coerce javaSamAdapt(
                 HirExpr operand, LoweringTargets.JavaSamTarget target, ExprMeta meta) {
             return new Coerce(new CoerceOp.JavaSamAdapt(target), operand, meta);
+        }
+
+        public static Coerce boxFlagSet(HirExpr operand, HirFlagSetMeta flagSet, ExprMeta meta) {
+            return new Coerce(new CoerceOp.BoxFlagSet(flagSet), operand, meta);
+        }
+
+        public static Coerce unboxFlagSet(HirExpr operand, HirFlagSetMeta flagSet, ExprMeta meta) {
+            return new Coerce(new CoerceOp.UnboxFlagSet(flagSet), operand, meta);
         }
     }
 

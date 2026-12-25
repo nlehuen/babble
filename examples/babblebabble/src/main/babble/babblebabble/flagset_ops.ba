@@ -1,0 +1,398 @@
+# Guest runtime operations for type-safe unboxed flagsets (BIP082).
+# Pure portable Babble (WASM_BARE-clean, zero java.* references).
+
+def text = import("std/text")
+def ast = import("babble/syntax/ast.ba")
+def vals = import("values.ba")
+
+def Val = vals.Val
+
+def schemaCache: mut map of (int, vals.FlagSetSchema) = map()
+
+def countTrailingZeros64 = fn (x: long): int -> (
+    if x == 0L then (return 64)
+    var v = x
+    var n = 0
+    if (v & 0xFFFF_FFFFL) == 0L then (n += 32; v = v >>> 32)
+    if (v & 0xFFFFL) == 0L then (n += 16; v = v >>> 16)
+    if (v & 0xFFL) == 0L then (n += 8; v = v >>> 8)
+    if (v & 0xFL) == 0L then (n += 4; v = v >>> 4)
+    if (v & 0x3L) == 0L then (n += 2; v = v >>> 2)
+    if (v & 0x1L) == 0L then (n += 1)
+    n
+)
+
+def popCount64 = fn (x: long): int -> (
+    var m = x
+    var c = 0
+    while m != 0L do (
+        m &= m - 1L
+        c += 1
+    )
+    c
+)
+
+def normalizeBits = fn (wide: bool, bits: long): long -> (
+    if wide then (bits) else (bits & 0xFFFF_FFFFL)
+)
+
+def toInt32 = fn (bits: long): int -> (
+    int.wrap(bits)
+)
+
+export def schemaForEnum = fn io (cls: shared vals.ClassVal): shared vals.FlagSetSchema -> (
+    if not cls.isEnum then (
+        vals.runtimeError("flagset element type must be an enum, got " + cls.name)
+    )
+    def cached = schemaCache.get(cls.id)
+    if cached != null then (
+        return cached
+    )
+    def constants = vals.getEnumConstants(cls.id)
+    def n = constants.size()
+    if n > 64 then (
+        vals.runtimeError("flagset enum cannot have more than 64 constants: " + cls.name + " has " + n)
+    )
+    def sparse = cls.enumHasValue
+    var wide = n > 32
+    def valFieldIdx = cls.fieldIndex.get("value")
+    def nameFieldIdx = cls.fieldIndex.get("name")
+    def ordFieldIdx = cls.fieldIndex.get("ordinal")
+    if sparse and n > 0 and valFieldIdx != null then (
+        def firstInst = constants.get(0) as vals.InstanceVal
+        def fv = vals.instGetField(firstInst, valFieldIdx)
+        if fv is vals.LongVal then (
+            wide = true
+        ) else if fv is vals.IntVal then (
+            wide = false
+        ) else (
+            vals.runtimeError("flagset enum backing type must be int or long: " + cls.name)
+        )
+    )
+    def tableLen = if wide then (64) else (32)
+    def tbl = list of Val? ()
+    def names = list of string? ()
+    var i = 0
+    while i < tableLen do (
+        tbl.add(null)
+        names.add(null)
+        i += 1
+    )
+    var allMask = 0L
+    i = 0
+    while i < n do (
+        def inst = constants.get(i) as vals.InstanceVal
+        def cname = if nameFieldIdx != null then ((vals.instGetField(inst, nameFieldIdx) as vals.StringVal).v) else ("")
+        def bit: long = if sparse and valFieldIdx != null then (
+            def fv = vals.instGetField(inst, valFieldIdx)
+            if fv is vals.LongVal then (
+                def lv = fv.v
+                if lv == 0L or (lv & (lv - 1L)) != 0L then (
+                    vals.runtimeError("flagset enum constant value must be a single-bit power of two: " + cls.name + "." + cname)
+                )
+                lv
+            ) else if fv is vals.IntVal then (
+                def iv = fv.v
+                if iv == 0 or (iv & (iv - 1)) != 0 then (
+                    vals.runtimeError("flagset enum constant value must be a single-bit power of two: " + cls.name + "." + cname)
+                )
+                long(iv) & 0xFFFF_FFFFL
+            ) else (
+                vals.runtimeError("flagset enum backing type must be int or long: " + cls.name)
+                0L
+            )
+        ) else (
+            def ord = if ordFieldIdx != null then ((vals.instGetField(inst, ordFieldIdx) as vals.IntVal).v) else (i)
+            1L << ord
+        )
+        allMask |= bit
+        def tz = countTrailingZeros64(bit)
+        if tz >= 0 and tz < tableLen then (
+            tbl.set(tz, inst)
+            names.set(tz, cname)
+        )
+        i += 1
+    )
+    def schema = vals.FlagSetSchema(cls, wide, sparse, normalizeBits(wide, allMask), freeze(tbl), freeze(names))
+    schemaCache.put(cls.id, schema)
+    schema
+)
+
+export def bitOfEnumConst = fn io (schema: shared vals.FlagSetSchema, v: shared Val): long -> (
+    if not (v is vals.InstanceVal) or v.cls.id != schema.enumCls.id then (
+        vals.runtimeError("Expected " + schema.enumCls.name + " constant")
+        return 0L
+    )
+    if schema.sparse then (
+        def valIdx = schema.enumCls.fieldIndex.get("value")!
+        def fv = vals.instGetField(v, valIdx)
+        if fv is vals.LongVal then (fv.v) else (long((fv as vals.IntVal).v) & 0xFFFF_FFFFL)
+    ) else (
+        def ordIdx = schema.enumCls.fieldIndex.get("ordinal")!
+        def ord = (vals.instGetField(v, ordIdx) as vals.IntVal).v
+        normalizeBits(schema.wide, 1L << ord)
+    )
+)
+
+export def makeFlagSet = fn (schema: shared vals.FlagSetSchema, bits: long): shared vals.FlagSetVal -> (
+    vals.FlagSetVal(schema, normalizeBits(schema.wide, bits))
+)
+
+export def formatFlagSet = fn (fs: shared vals.FlagSetVal): string -> (
+    def schema = fs.schema
+    if schema == null then (return "flagset()")
+    var m = normalizeBits(schema.wide, fs.bits)
+    if m == 0L then (return "flagset()")
+    def sb = text.StringBuilder()
+    sb.append("flagset(")
+    var first = true
+    while m != 0L do (
+        def tz = countTrailingZeros64(m)
+        if not first then (sb.append(", "))
+        first = false
+        def nm = if tz < schema.bitNames.size() then (schema.bitNames.get(tz)) else (null)
+        if nm != null then (sb.append(nm)) else (sb.append("" + tz))
+        m &= m - 1L
+    )
+    sb.append(")")
+    sb.toString()
+)
+
+export def hashFlagSet = fn (fs: shared vals.FlagSetVal): int -> (
+    def schema = fs.schema
+    if schema != null and schema.wide then (
+        toInt32(fs.bits ^ (fs.bits >>> 32))
+    ) else (
+        toInt32(fs.bits)
+    )
+)
+
+export def callFlagSetCtor = fn io (ctor: shared vals.FlagSetCtorVal, args: shared list of Val): shared Val -> (
+    def existingSchema = ctor.schema
+    def schema: shared vals.FlagSetSchema = if existingSchema != null then (
+        existingSchema
+    ) else (
+        if args.isEmpty() then (
+            return vals.FlagSetVal(null, 0L)
+        )
+        def first = args.get(0)
+        if not (first is vals.InstanceVal) or not first.cls.isEnum then (
+            return vals.runtimeError("flagset(...) arguments must be enum constants")
+        )
+        schemaForEnum(first.cls)
+    )
+    var acc = 0L
+    for a in args do (
+        acc |= bitOfEnumConst(schema, a)
+    )
+    makeFlagSet(schema, acc)
+)
+
+export def selectCtorMember = fn (ctor: shared vals.FlagSetCtorVal, name: string): shared Val? -> (
+    def schema = ctor.schema
+    if schema == null then (
+        return vals.runtimeError("flagset requires an enum type argument: write (flagset of E)." + name)
+    )
+    if name == "empty" then (return makeFlagSet(schema, 0L))
+    if name == "all" then (return makeFlagSet(schema, schema.allMask))
+    null
+)
+
+export def evalCtorMethod = fn io (ctor: shared vals.FlagSetCtorVal, name: string, args: shared list of Val): shared Val -> (
+    def schema = ctor.schema
+    if schema == null then (
+        return vals.runtimeError("flagset requires an enum type argument: write (flagset of E)." + name)
+    )
+    if name == "of" then (
+        return callFlagSetCtor(ctor, args)
+    )
+    if name == "fromBits" then (
+        if args.size() != 1 then (return vals.runtimeError("fromBits() takes 1 argument"))
+        def arg = args.get(0)
+        def raw: long = if arg is vals.LongVal then (
+            arg.v
+        ) else if arg is vals.IntVal then (
+            long(arg.v)
+        ) else (
+            return vals.runtimeError("fromBits() expects int or long")
+        )
+        def norm = normalizeBits(schema.wide, raw)
+        if (norm & ~schema.allMask) != 0L then (return vals.NULL_VAL)
+        return makeFlagSet(schema, norm)
+    )
+    if name == "fromBitsTruncating" then (
+        if args.size() != 1 then (return vals.runtimeError("fromBitsTruncating() takes 1 argument"))
+        def arg = args.get(0)
+        def raw: long = if arg is vals.LongVal then (
+            arg.v
+        ) else if arg is vals.IntVal then (
+            long(arg.v)
+        ) else (
+            return vals.runtimeError("fromBitsTruncating() expects int or long")
+        )
+        return makeFlagSet(schema, normalizeBits(schema.wide, raw) & schema.allMask)
+    )
+    vals.runtimeError("No such member: " + name + " on flagset of " + schema.enumCls.name)
+)
+
+export def selectFlagSetMember = fn (fs: shared vals.FlagSetVal, name: string): shared Val? -> (
+    if name == "bits" then (
+        def schema = fs.schema
+        if schema != null and schema.wide then (return vals.LongVal(fs.bits))
+        return vals.intVal(toInt32(fs.bits))
+    )
+    null
+)
+
+def schemaFromValue = fn io (v: shared Val): shared vals.FlagSetSchema -> (
+    if v is vals.InstanceVal and v.cls.isEnum then (
+        return schemaForEnum(v.cls)
+    )
+    vals.runtimeError("Expected enum constant")
+    schemaForEnum((v as vals.InstanceVal).cls)
+)
+
+export def evalFlagSetMethod = fn io (fs: shared vals.FlagSetVal, name: string, args: shared list of Val): shared Val -> (
+    def schema = fs.schema
+    match name
+        case "isEmpty" then (vals.boolVal(fs.bits == 0L))
+        case "size" then (
+            if schema == null then (return vals.intVal(0))
+            vals.intVal(popCount64(normalizeBits(schema.wide, fs.bits)))
+        )
+        case "toString" then (vals.StringVal(formatFlagSet(fs)))
+        case "hashCode" then (vals.intVal(hashFlagSet(fs)))
+        case "has" then (
+            if schema == null then (return vals.boolVal(false))
+            def bit = bitOfEnumConst(schema, args.get(0))
+            vals.boolVal((fs.bits & bit) != 0L)
+        )
+        case "hasAll" then (
+            def o = args.get(0) as vals.FlagSetVal
+            def os = o.schema
+            if schema != null and os != null and os.enumCls.id != schema.enumCls.id then (
+                vals.runtimeError("Cannot combine flagsets of different enums")
+            )
+            vals.boolVal((fs.bits & o.bits) == o.bits)
+        )
+        case "hasAny" then (
+            def o = args.get(0) as vals.FlagSetVal
+            def os = o.schema
+            if schema != null and os != null and os.enumCls.id != schema.enumCls.id then (
+                vals.runtimeError("Cannot combine flagsets of different enums")
+            )
+            vals.boolVal((fs.bits & o.bits) != 0L)
+        )
+        case "with" then (
+            def targetSchema = if schema != null then (schema) else (schemaFromValue(args.get(0)))
+            def bit = bitOfEnumConst(targetSchema, args.get(0))
+            makeFlagSet(targetSchema, fs.bits | bit)
+        )
+        case "without" then (
+            if schema == null then (return fs)
+            def bit = bitOfEnumConst(schema, args.get(0))
+            makeFlagSet(schema, fs.bits & ~bit)
+        )
+        case "equals" then (
+            def o = args.get(0)
+            if not (o is vals.FlagSetVal) then (return vals.boolVal(false))
+            def os = o.schema
+            if schema == null or os == null then (return vals.boolVal(fs.bits == o.bits))
+            vals.boolVal(os.enumCls.id == schema.enumCls.id and o.bits == fs.bits)
+        )
+        else (
+            def tname = if schema != null then ("flagset of " + schema.enumCls.name) else ("flagset")
+            vals.runtimeError("No such member: " + name + " on " + tname)
+        )
+)
+
+export def evalFlagSetBinary = fn io (opCode: ast.BinOp, a: shared Val, b: shared Val): shared Val? -> (
+    if opCode != ast.BinOp.BAND and opCode != ast.BinOp.BOR and opCode != ast.BinOp.BXOR then (
+        return null
+    )
+    if a is vals.FlagSetVal then (
+        def sa = a.schema
+        if b is vals.FlagSetVal then (
+            def sb = b.schema
+            def resSchema = if sa != null then (sa) else (sb)
+            if sa != null and sb != null and sa.enumCls.id != sb.enumCls.id then (
+                vals.runtimeError("Cannot combine flagset of " + sa.enumCls.name + " and flagset of " + sb.enumCls.name)
+            )
+            def bits = if opCode == ast.BinOp.BAND then (a.bits & b.bits) else if opCode == ast.BinOp.BOR then (a.bits | b.bits) else (a.bits ^ b.bits)
+            if resSchema == null then (return vals.FlagSetVal(null, 0L))
+            return makeFlagSet(resSchema, bits)
+        )
+        def targetSchema = if sa != null then (sa) else (schemaFromValue(b))
+        def rhsBits = bitOfEnumConst(targetSchema, b)
+        if opCode == ast.BinOp.BAND then (return makeFlagSet(targetSchema, a.bits & rhsBits))
+        if opCode == ast.BinOp.BOR then (return makeFlagSet(targetSchema, a.bits | rhsBits))
+        return makeFlagSet(targetSchema, a.bits ^ rhsBits)
+    )
+    if b is vals.FlagSetVal then (
+        def sb = b.schema
+        def targetSchema = if sb != null then (sb) else (schemaFromValue(a))
+        def lhsBits = bitOfEnumConst(targetSchema, a)
+        if opCode == ast.BinOp.BAND then (return makeFlagSet(targetSchema, lhsBits & b.bits))
+        if opCode == ast.BinOp.BOR then (return makeFlagSet(targetSchema, lhsBits | b.bits))
+        return makeFlagSet(targetSchema, lhsBits ^ b.bits)
+    )
+    null
+)
+
+export def evalFlagSetBitNot = fn (fs: shared vals.FlagSetVal): shared Val -> (
+    def schema = fs.schema
+    if schema == null then (return vals.runtimeError("Cannot complement untyped empty flagset()"))
+    makeFlagSet(schema, fs.bits ^ schema.allMask)
+)
+
+export def flagSetContains = fn io (fs: shared vals.FlagSetVal, elem: shared Val): bool -> (
+    def schema = fs.schema
+    if schema == null then (return false)
+    if not (elem is vals.InstanceVal) or elem.cls.id != schema.enumCls.id then (
+        return false
+    )
+    def bit = bitOfEnumConst(schema, elem)
+    (fs.bits & bit) != 0L
+)
+
+def FsIterState = class (
+    def schema: vals.FlagSetSchema?,
+    var rem: long
+)
+
+def fsIterTable: mut map of (int, mut FsIterState) = map()
+var nextFsIterId: int = 1
+
+def FlagSetIter = record (id: int) implements vals.GuestIterator (
+    def hasNext = fn shared io (): bool -> (
+        def st = fsIterTable.get(this.id)
+        if st == null then (return false)
+        if st.rem == 0L then (
+            fsIterTable.remove(this.id)
+            return false
+        )
+        true
+    )
+
+    def next = fn shared io (): shared Val -> (
+        def st = fsIterTable.get(this.id)
+        if st == null or st.rem == 0L then (
+            return vals.runtimeError("No more elements in flagset iterator")
+        )
+        def tz = countTrailingZeros64(st.rem)
+        st.rem &= st.rem - 1L
+        if st.rem == 0L then (
+            fsIterTable.remove(this.id)
+        )
+        st.schema!.bitTable.get(tz)!
+    )
+)
+
+export def makeFlagSetIterator = fn io (fs: shared vals.FlagSetVal): shared vals.GuestIterator -> (
+    def id = nextFsIterId
+    nextFsIterId += 1
+    def schema = fs.schema
+    def rem = if schema != null then (normalizeBits(schema.wide, fs.bits)) else (0L)
+    fsIterTable.put(id, FsIterState(schema, rem))
+    FlagSetIter(id)
+)

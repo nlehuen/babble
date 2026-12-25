@@ -65,6 +65,8 @@ public final class WasmFuncEmitter {
         public int[] stagedLinearLenLocals;
         public int linearSavedSpLocal = -1;
         public PrimitiveKind stackKind = PrimitiveKind.NONE;
+        public org.babblelang.ir.hir.HirFlagSetMeta stackFlagSet;
+        public final org.babblelang.ir.hir.HirFlagSetMeta fnReturnFlagSet;
         public org.babblelang.ir.hir.ExprMeta currentExprMeta;
 
         EmitCtx(
@@ -81,6 +83,8 @@ public final class WasmFuncEmitter {
             this.code = fn.code();
             this.paramCount = paramCount;
             this.fnReturnKind = fnReturnKind;
+            this.fnReturnFlagSet =
+                    funcInfo != null && funcInfo.hir != null ? funcInfo.hir.returnFlagSet() : null;
             this.envLocal = envLocal;
             this.optMaskLocal = optMaskLocal;
             this.selfFnLocal = -1;
@@ -537,7 +541,11 @@ public final class WasmFuncEmitter {
                     bindParamSlotIfUnbound(p, rawLocal, false);
                     emitAndWiden(p.defaultValue());
                     widenStackRank(p.wideningRank(), hf.line());
-                    convertStack(ctx.stackKind, p.kind(), hf.line());
+                    convertStack(
+                            ctx.stackKind,
+                            p.kind(),
+                            hf.line(),
+                            p.var() != null ? p.var().flagSet() : null);
                     c.localSet(rawLocal);
                     ctx.popBlock();
                     c.end();
@@ -553,14 +561,17 @@ public final class WasmFuncEmitter {
                     bindParamSlotIfUnbound(p, typedLocal, false);
                     emitAndWiden(p.defaultValue());
                     widenStackRank(p.wideningRank(), hf.line());
-                    convertStack(ctx.stackKind, p.kind(), hf.line());
+                    convertStack(ctx.stackKind, p.kind(), hf.line(), p.flagSet());
                     c.localSet(typedLocal);
                     c.else_();
                     if (p.kind().isPrimitive()) {
-                        c.localGet(rawLocal)
-                                .i32Const(hf.line())
-                                .call(rt.unboxFuncFor(p.kind()))
-                                .localSet(typedLocal);
+                        c.localGet(rawLocal);
+                        if (p.flagSet() != null) {
+                            linker.flagSets().emitUnboxOnStack(c, p.flagSet(), hf.line());
+                        } else {
+                            c.i32Const(hf.line()).call(rt.unboxFuncFor(p.kind()));
+                        }
+                        c.localSet(typedLocal);
                     }
                     ctx.popBlock();
                     c.end();
@@ -641,7 +652,7 @@ public final class WasmFuncEmitter {
                 }
                 emitAndWiden(hf.body().get(hf.body().size() - 1));
                 widenStackRank(hf.bodyWideningRank(), hf.line());
-                convertStack(ctx.stackKind, hf.returnKind(), hf.line());
+                convertStack(ctx.stackKind, hf.returnKind(), hf.line(), hf.returnFlagSet());
             } else {
                 emitStmtList(hf.body(), hf.returnKind());
             }
@@ -770,6 +781,7 @@ public final class WasmFuncEmitter {
                 core.emitFor(f, true);
             } else {
                 emitExprSwitch(expr);
+                ctx.stackFlagSet = ctx.stackKind.isPrimitive() ? expr.meta().flagSet() : null;
             }
         } finally {
             ctx.currentExprMeta = prevMeta;
@@ -824,6 +836,7 @@ public final class WasmFuncEmitter {
                     case HirIntrinsic.TensorOp to -> tensors.emitTensorOp(in, to);
                     case HirIntrinsic.Range r -> core.emitRange(in, r);
                     case HirIntrinsic.EnumOp e -> linker.enums().emitEnumOp(this, in, e);
+                    case HirIntrinsic.FlagSetOp fo -> linker.flagSets().emitFlagSetOp(this, in, fo);
                 }
             }
             case HirExpr.TensorFusedKernel fk -> tensors.emitTensorFusedKernel(fk);
@@ -897,6 +910,10 @@ public final class WasmFuncEmitter {
                     WasmConvEmitter.emitConvert(this, ts, rt, ops, c, cv);
             case org.babblelang.ir.hir.CoerceOp.ProvenConvert pv ->
                     WasmConvEmitter.emitProvenConvert(this, ts, rt, c, pv);
+            case org.babblelang.ir.hir.CoerceOp.BoxFlagSet bf ->
+                    linker.flagSets().emitBoxFlagSet(this, c, bf);
+            case org.babblelang.ir.hir.CoerceOp.UnboxFlagSet uf ->
+                    linker.flagSets().emitUnboxFlagSet(this, c, uf);
             case org.babblelang.ir.hir.CoerceOp.Widen w -> {
                 emitAndWiden(c.operand());
                 widenStackRank(w.wideningRank(), c.meta().line());
@@ -917,7 +934,9 @@ public final class WasmFuncEmitter {
 
     public void emitAs(HirExpr expr, PrimitiveKind desired) {
         emitAndWiden(expr);
-        convertStack(ctx.stackKind, desired, expr.meta().line());
+        org.babblelang.ir.hir.HirFlagSetMeta fs =
+                desired.isPrimitive() ? expr.meta().flagSet() : null;
+        convertStack(ctx.stackKind, desired, expr.meta().line(), fs);
     }
 
     public void emitBoxed(HirExpr expr) {
@@ -930,6 +949,7 @@ public final class WasmFuncEmitter {
                 && ((c.op() instanceof org.babblelang.ir.hir.CoerceOp.Convert cv
                                 && cv.targetKind() == PrimitiveKind.NONE
                                 && !cv.isChecked())
+                        || c.op() instanceof org.babblelang.ir.hir.CoerceOp.BoxFlagSet
                         || c.op() instanceof org.babblelang.ir.hir.CoerceOp.Widen)) {
             emitVoid(c.operand());
             return;
@@ -944,12 +964,14 @@ public final class WasmFuncEmitter {
             ctx.code.drop();
         }
         ctx.stackKind = PrimitiveKind.NONE;
+        ctx.stackFlagSet = null;
     }
 
     public void emitStmtList(List<HirExpr> stmts, PrimitiveKind desired) {
         if (stmts.isEmpty()) {
             ts.emitDefaultValue(ctx.code, ts.valTypeFor(desired));
             ctx.stackKind = desired;
+            ctx.stackFlagSet = null;
             return;
         }
         for (int i = 0; i < stmts.size() - 1; i++) {
@@ -961,11 +983,32 @@ public final class WasmFuncEmitter {
     // ---------------------------------------------------------------- stack conversions & widening
 
     public void convertStack(PrimitiveKind from, PrimitiveKind to, int line) {
+        convertStack(from, to, line, null);
+    }
+
+    public void convertStack(
+            PrimitiveKind from,
+            PrimitiveKind to,
+            int line,
+            org.babblelang.ir.hir.HirFlagSetMeta targetFs) {
         if (from == to) {
+            return;
+        }
+        if (to == PrimitiveKind.NONE && ctx.stackFlagSet != null) {
+            linker.flagSets().emitBoxOnStack(ctx.code, ctx, ctx.stackFlagSet);
+            ctx.stackKind = PrimitiveKind.NONE;
+            ctx.stackFlagSet = null;
+            return;
+        }
+        if (from == PrimitiveKind.NONE && targetFs != null && to == targetFs.storageKind()) {
+            linker.flagSets().emitUnboxOnStack(ctx.code, targetFs, line);
+            ctx.stackKind = to;
+            ctx.stackFlagSet = targetFs;
             return;
         }
         convertRawValue(from, to, line);
         ctx.stackKind = to;
+        ctx.stackFlagSet = null;
     }
 
     public void convertRawValue(PrimitiveKind from, PrimitiveKind to, int line) {
@@ -1392,12 +1435,13 @@ public final class WasmFuncEmitter {
             if (b.right().meta().stringType() && b.right().meta().nonNull()) {
                 emitBoxed(b.right());
                 c.refCast(ts.stringType);
-            } else if (rk == PrimitiveKind.INT
-                    || rk == PrimitiveKind.BYTE
-                    || rk == PrimitiveKind.SHORT) {
+            } else if ((rk == PrimitiveKind.INT
+                            || rk == PrimitiveKind.BYTE
+                            || rk == PrimitiveKind.SHORT)
+                    && b.right().meta().flagSet() == null) {
                 emitAs(b.right(), PrimitiveKind.INT);
                 c.call(rt.fnIntToStr);
-            } else if (rk == PrimitiveKind.LONG) {
+            } else if (rk == PrimitiveKind.LONG && b.right().meta().flagSet() == null) {
                 emitAs(b.right(), PrimitiveKind.LONG);
                 c.call(rt.fnLongToStr);
             } else if (rk == PrimitiveKind.CHAR) {

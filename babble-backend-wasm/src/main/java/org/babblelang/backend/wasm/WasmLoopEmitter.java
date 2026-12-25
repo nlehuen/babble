@@ -155,6 +155,12 @@ public final class WasmLoopEmitter {
             emitCountedRangeFor(f, resKind, discard, line);
             return;
         }
+        if (kind == LoweringTargets.ForKind.FLAGSET
+                && f.iterable() != null
+                && f.iterable().meta().flagSet() != null) {
+            fe.linker().flagSets().emitForLoop(fe, this, f, resKind, discard, line);
+            return;
+        }
 
         // Evaluate iterable once
         fe.emitBoxed(f.iterable());
@@ -267,7 +273,7 @@ public final class WasmLoopEmitter {
     }
 
     /** The loop's result local, initialized to its default; {@code -1} when it is discarded. */
-    private int newResultLocal(PrimitiveKind resKind, boolean discard) {
+    int newResultLocal(PrimitiveKind resKind, boolean discard) {
         if (discard) {
             return -1;
         }
@@ -278,7 +284,7 @@ public final class WasmLoopEmitter {
         return resLocal;
     }
 
-    private void openResultBlock(PrimitiveKind resKind, boolean discard) {
+    void openResultBlock(PrimitiveKind resKind, boolean discard) {
         if (discard) {
             fe.ctx().code.block();
         } else {
@@ -516,11 +522,14 @@ public final class WasmLoopEmitter {
                             .localGet(idxLocal)
                             .i32Const(line)
                             .call(arrays.fnArrayGetBoxed);
-                    if (hintKind.isPrimitive()) {
+                    if (f.loopVar().flagSet() != null) {
+                        fe.linker().flagSets().emitUnboxOnStack(c, f.loopVar().flagSet(), line);
+                    } else if (hintKind.isPrimitive()) {
                         c.i32Const(line).call(rt.unboxFuncFor(hintKind));
                     }
                     c.end();
                     ctx.stackKind = hintKind;
+                    ctx.stackFlagSet = f.loopVar().flagSet();
                 });
     }
 
@@ -592,10 +601,13 @@ public final class WasmLoopEmitter {
                             .localGet(idxLocal)
                             .i32Const(line)
                             .call(arrays.fnArrayGetBoxed);
-                    if (hintKind.isPrimitive()) {
+                    if (f.loopVar().flagSet() != null) {
+                        fe.linker().flagSets().emitUnboxOnStack(c, f.loopVar().flagSet(), line);
+                    } else if (hintKind.isPrimitive()) {
                         c.i32Const(line).call(rt.unboxFuncFor(hintKind));
                     }
                     ctx.stackKind = hintKind;
+                    ctx.stackFlagSet = f.loopVar().flagSet();
                 });
     }
 
@@ -799,7 +811,7 @@ public final class WasmLoopEmitter {
         c.end(); // end loop
     }
 
-    private void emitBindForLoopVar(HirExpr.For f, Runnable emitElement, int line) {
+    void emitBindForLoopVar(HirExpr.For f, Runnable emitElement, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         // Allocate a fresh capture cell per iteration when loopVar is captured by a closure!
         HirVar lv = f.loopVar();
@@ -820,12 +832,12 @@ public final class WasmLoopEmitter {
         // The element's recorded widening, as the JVM LoopEmitter applies it: a boxed loop
         // variable (for x: long | double) has no primitive slot kind to convert to.
         fe.widenStackRank(f.meta().wideningRank(), line);
-        fe.convertStack(ctx.stackKind, slot.kind(), line);
+        fe.convertStack(ctx.stackKind, slot.kind(), line, lv.flagSet());
         fe.storeVarSlotAndKeep(slot, true);
         ctx.code.drop();
     }
 
-    private void emitForBody(HirExpr.For f, int resLocal, PrimitiveKind resKind) {
+    void emitForBody(HirExpr.For f, int resLocal, PrimitiveKind resKind) {
         if (resLocal < 0) {
             for (HirExpr stmt : f.body()) {
                 fe.emitVoid(stmt);

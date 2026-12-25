@@ -8,6 +8,7 @@ def ops = import("operators.ba")
 def rs = import("ranges_strings.ba")
 def bbin = import("byte_binary.ba")
 def sliceOps = import("slice_ops.ba")
+def fsOps = import("flagset_ops.ba")
 
 def Val = vals.Val
 def CallHook = vals.CallHook
@@ -1221,6 +1222,9 @@ export def evalEntryMethod = fn io (e: shared vals.EntryVal, name: string, args:
 # --- Membership operator: x in container / x not in container ---
 
 export def evalIn = fn io (elem: shared Val, container: shared Val, hook: shared CallHook): bool -> (
+    if container is vals.FlagSetVal then (
+        return fsOps.flagSetContains(container, elem)
+    )
     if container is vals.RangeVal then (
         return rs.rangeContains(container, elem, hook)
     )

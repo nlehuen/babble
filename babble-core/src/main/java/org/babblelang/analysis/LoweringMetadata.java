@@ -381,6 +381,19 @@ public final class LoweringMetadata {
         return tensorPlans.get(ctx);
     }
 
+    private final Map<ParserRuleContext, LoweringTargets.FlagSetTarget> flagSetTargets =
+            new java.util.IdentityHashMap<>();
+
+    void setFlagSetTarget(ParserRuleContext ctx, LoweringTargets.FlagSetTarget target) {
+        if (target != null) {
+            flagSetTargets.put(ctx, target);
+        }
+    }
+
+    public LoweringTargets.FlagSetTarget flagSetTarget(ParserRuleContext ctx) {
+        return flagSetTargets.get(ctx);
+    }
+
     void markListInitFn(ParserRuleContext ctx) {
         if (ctx != null) {
             listInitFnCalls.add(ctx);

@@ -1023,6 +1023,15 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.ArrayNew an -> calls.evalCall(an);
             case TypedExpr.CollectionNew cn -> calls.evalCall(cn);
             case TypedExpr.TensorOp to -> TensorEffectAnalyzer.evalTensorOp(ec, this, to);
+            case TypedExpr.FlagSetOp fs -> {
+                if (fs.receiver() != null) {
+                    eval(fs.receiver());
+                }
+                for (TypedExpr.CallArg arg : fs.args()) {
+                    eval(arg.expr());
+                }
+                yield EvalResult.EMPTY_CONST_SHARED;
+            }
             case TypedExpr.If ifExpr -> evalIf(ifExpr);
             case TypedExpr.NullCoalesce nc -> evalNullCoalesce(nc);
             case TypedExpr.Match matchExpr -> MatchEffectAnalyzer.evalMatch(this, matchExpr);

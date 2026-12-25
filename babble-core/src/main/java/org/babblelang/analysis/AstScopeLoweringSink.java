@@ -372,4 +372,10 @@ final class AstScopeLoweringSink implements LoweringSink {
     public void onCallableType(Object astOrigin, Type type) {
         ifPresent(astOrigin, ParserRuleContext.class, type, analysis.effects()::setCallableType);
     }
+
+    @Override
+    public void onFlagSetTarget(Object astOrigin, LoweringTargets.FlagSetTarget target) {
+        ifPresent(
+                astOrigin, ParserRuleContext.class, target, analysis.lowering()::setFlagSetTarget);
+    }
 }

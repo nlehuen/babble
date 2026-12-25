@@ -252,15 +252,16 @@ final class RecordBetaReducer {
         int tmpId = nextVarId[0]++;
         HirVar tmp =
                 new HirVar(
-                        tmpId,
-                        "$sr_p" + tmpId,
-                        VariableKind.DEFINITION,
-                        ownerFnId,
-                        fieldKind,
-                        false,
-                        true,
-                        false,
-                        true);
+                                tmpId,
+                                "$sr_p" + tmpId,
+                                VariableKind.DEFINITION,
+                                ownerFnId,
+                                fieldKind,
+                                false,
+                                true,
+                                false,
+                                true)
+                        .withFlagSet(chosenArg.meta().flagSet());
         temps.add(tmp);
         ExprMeta defMeta =
                 new ExprMeta(

@@ -54,10 +54,10 @@ export def checkPosition = fn (
                     def dSq = tables.pointToSegDistSq(nx, ny, ld.x1, ld.y1, ld.x2, ld.y2)
                     if dSq < radius * radius then (
                         # Solid 1-sided or impassable line
-                        if ld.rightSide < 0 or ld.leftSide < 0 or (ld.flags & t.ML_BLOCKING) != 0 then (
+                        if ld.rightSide < 0 or ld.leftSide < 0 or t.LineFlag.BLOCKING in ld.flags then (
                             return MoveCheck(false, floorZ, ceilZ, dropOffZ, lid)
                         )
-                        if isMonster and (ld.flags & t.ML_BLOCKMONSTERS) != 0 then (
+                        if isMonster and t.LineFlag.BLOCKMONSTERS in ld.flags then (
                             return MoveCheck(false, floorZ, ceilZ, dropOffZ, lid)
                         )
                         def fs = level.sectors.get(level.sidedefs.get(ld.rightSide).sectorId)
@@ -152,12 +152,11 @@ def giveAmmo = fn (player: mut t.Player, kind: t.AmmoKind, amount: int, skill: t
 )
 
 def giveWeapon = fn (player: mut t.Player, w: t.WeaponKind, ammoAmt: int, skill: t.Skill, msg: string): bool -> (
-    def wIdx = w.value
-    def had = player.weapons.get(wIdx)
+    def had = w in player.weapons
     def addedAmmo = giveAmmo(player, t.weaponAmmoKind(w), ammoAmt, skill)
     if had and not addedAmmo then (return false)
     if not had then (
-        player.weapons.set(wIdx, true)
+        player.weapons |= w
         player.pendingWeapon = w
         player.faceEvilTics = 70
     )
@@ -184,28 +183,28 @@ def checkPickups = fn (
                 var soundName = "DSITEMUP"
 
                 # Keys
-                if dn == 5 and (player.keys & t.KEY_BLUE_CARD) == 0 then (
-                    player.keys = player.keys | t.KEY_BLUE_CARD
+                if dn == 5 and t.KeyFlag.BLUE_CARD not in player.keys then (
+                    player.keys |= t.KeyFlag.BLUE_CARD
                     player.setMessage("PICKED UP A BLUE KEYCARD.")
                     picked = true
-                ) else if dn == 6 and (player.keys & t.KEY_YELLOW_CARD) == 0 then (
-                    player.keys = player.keys | t.KEY_YELLOW_CARD
+                ) else if dn == 6 and t.KeyFlag.YELLOW_CARD not in player.keys then (
+                    player.keys |= t.KeyFlag.YELLOW_CARD
                     player.setMessage("PICKED UP A YELLOW KEYCARD.")
                     picked = true
-                ) else if dn == 13 and (player.keys & t.KEY_RED_CARD) == 0 then (
-                    player.keys = player.keys | t.KEY_RED_CARD
+                ) else if dn == 13 and t.KeyFlag.RED_CARD not in player.keys then (
+                    player.keys |= t.KeyFlag.RED_CARD
                     player.setMessage("PICKED UP A RED KEYCARD.")
                     picked = true
-                ) else if dn == 40 and (player.keys & t.KEY_BLUE_SKULL) == 0 then (
-                    player.keys = player.keys | t.KEY_BLUE_SKULL
+                ) else if dn == 40 and t.KeyFlag.BLUE_SKULL not in player.keys then (
+                    player.keys |= t.KeyFlag.BLUE_SKULL
                     player.setMessage("PICKED UP A BLUE SKULL KEY.")
                     picked = true
-                ) else if dn == 39 and (player.keys & t.KEY_YELLOW_SKULL) == 0 then (
-                    player.keys = player.keys | t.KEY_YELLOW_SKULL
+                ) else if dn == 39 and t.KeyFlag.YELLOW_SKULL not in player.keys then (
+                    player.keys |= t.KeyFlag.YELLOW_SKULL
                     player.setMessage("PICKED UP A YELLOW SKULL KEY.")
                     picked = true
-                ) else if dn == 38 and (player.keys & t.KEY_RED_SKULL) == 0 then (
-                    player.keys = player.keys | t.KEY_RED_SKULL
+                ) else if dn == 38 and t.KeyFlag.RED_SKULL not in player.keys then (
+                    player.keys |= t.KeyFlag.RED_SKULL
                     player.setMessage("PICKED UP A RED SKULL KEY.")
                     picked = true
                 ) else if dn == 2001 then (

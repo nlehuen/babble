@@ -49,6 +49,13 @@ def WasmPlatform = class () implements game.HostPlatform (
 def launchCfg: mut shared game.LaunchConfig = game.LaunchConfig()
 var activeGame: mut shared game.DoomGame? = null
 
+def LaunchFlag = enum of int (
+    def START_IMMEDIATELY = 1
+    def GOD_MODE = 2
+    def ALL_WEAPONS = 4
+    def NO_MONSTERS = 8
+)
+
 # Configure launch parameters before calling `initFromHostWad()`.
 # `flags` bitmask: 1=startImmediately, 2=godMode, 4=allWeapons, 8=noMonsters.
 export def configure = fn io (
@@ -60,15 +67,16 @@ export def configure = fn io (
     flags: int,
     mouseSensitivity: double
 ): int -> (
+    def lf = (flagset of LaunchFlag).fromBitsTruncating(flags)
     launchCfg.episode = if episode >= 1 and episode <= 4 then (episode) else (1)
     launchCfg.mapNum = if mapNum >= 1 and mapNum <= 9 then (mapNum) else (1)
     launchCfg.skill = t.Skill.fromValue(skill) otherwise t.Skill.HURT_ME_PLENTY
     launchCfg.width = if width >= 640 then (640) else (320)
     launchCfg.height = if launchCfg.width == 640 then (400) else (200)
-    launchCfg.startImmediately = (flags & 1) != 0
-    launchCfg.godMode = (flags & 2) != 0
-    launchCfg.allWeapons = (flags & 4) != 0
-    launchCfg.noMonsters = (flags & 8) != 0
+    launchCfg.startImmediately = LaunchFlag.START_IMMEDIATELY in lf
+    launchCfg.godMode = LaunchFlag.GOD_MODE in lf
+    launchCfg.allWeapons = LaunchFlag.ALL_WEAPONS in lf
+    launchCfg.noMonsters = LaunchFlag.NO_MONSTERS in lf
     launchCfg.mouseSensitivity = if mouseSensitivity > 0.05 then (mouseSensitivity) else (1.0)
     0
 )

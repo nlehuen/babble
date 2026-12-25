@@ -937,6 +937,10 @@ public final class UnusedDeclarationAnalyzer {
             case TypedExpr.ArrayNew an -> recordTypeMentions(an.elementType());
             case TypedExpr.CollectionNew cn -> recordTypeList(cn.typeArgs());
             case TypedExpr.TensorOp to -> recordTypeMentions(to.type());
+            case TypedExpr.FlagSetOp fs -> {
+                recordTypeMentions(fs.flagSetType());
+                recordTypeMentions(fs.type());
+            }
             case TypedExpr.Block blk -> {
                 walkStatementList(blk.statements(), discarded);
                 return;

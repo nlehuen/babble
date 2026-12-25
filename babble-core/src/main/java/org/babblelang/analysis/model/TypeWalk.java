@@ -26,6 +26,8 @@ final class TypeWalk {
             case Type.Intersection i -> anyMatchList(i.members(), predicate);
             case Type.Array a -> anyMatch(a.element(), predicate);
             case Type.Slice s -> anyMatch(s.element(), predicate);
+            case Type.FlagSet fs -> anyMatch(fs.enumType(), predicate);
+            case Type.CoreFlagSet cf -> cf.enumType() != null && anyMatch(cf.enumType(), predicate);
             case Type.Tensor t ->
                     anyMatch(t.element(), predicate) || anyMatchShape(t.shape(), predicate);
             case Type.CoreTensor t ->
@@ -150,6 +152,21 @@ final class TypeWalk {
             case Type.Slice s -> {
                 Type elem = mapTypes(s.element(), mapper);
                 yield elem != s.element() ? new Type.Slice(elem, s.elementCapability()) : s;
+            }
+            case Type.FlagSet fs -> {
+                Type mapped = mapTypes(fs.enumType(), mapper);
+                yield mapped != fs.enumType() && mapped instanceof Type.Instance inst
+                        ? new Type.FlagSet(inst)
+                        : fs;
+            }
+            case Type.CoreFlagSet cf -> {
+                if (cf.enumType() == null) {
+                    yield cf;
+                }
+                Type mapped = mapTypes(cf.enumType(), mapper);
+                yield mapped != cf.enumType() && mapped instanceof Type.Instance inst
+                        ? new Type.CoreFlagSet(inst)
+                        : cf;
             }
             case Type.Tensor t -> {
                 Type elem = mapTypes(t.element(), mapper);
@@ -449,5 +466,110 @@ final class TypeWalk {
             }
         }
         return out != null ? out : src;
+    }
+
+    static Set<Type> mergeSameShapeCapabilities(Set<Type> input) {
+        List<Type> out = new ArrayList<>(input.size());
+        for (Type t : input) {
+            Type cur = t;
+            boolean mergedAny;
+            do {
+                mergedAny = false;
+                for (int i = 0; i < out.size(); i++) {
+                    Type existing = out.get(i);
+                    Type combined = tryMergeSameShapeCap(existing, cur);
+                    if (combined != null) {
+                        out.remove(i);
+                        cur = combined;
+                        mergedAny = true;
+                        break;
+                    }
+                }
+            } while (mergedAny);
+            out.add(cur);
+        }
+        return new LinkedHashSet<>(out);
+    }
+
+    private static Type tryMergeSameShapeCap(Type a, Type b) {
+        if (a instanceof Type.BoundedScalar bsa && b == bsa.base()) {
+            return b;
+        }
+        if (b instanceof Type.BoundedScalar bsb && a == bsb.base()) {
+            return a;
+        }
+        if (a instanceof Type.BoundedScalar bsa
+                && b instanceof Type.BoundedScalar bsb
+                && bsa.base() == bsb.base()) {
+            IntBounds joined = IntBounds.join(bsa.bounds(), bsb.bounds());
+            if (joined.intervalCount()
+                    < bsa.bounds().intervalCount() + bsb.bounds().intervalCount()) {
+                return Type.bounded(bsa.base(), joined);
+            }
+            return null;
+        }
+        if (a instanceof Type.JavaInstance ja
+                && b instanceof Type.JavaInstance jb
+                && ja.type() == jb.type()
+                && ja.typeArguments().equals(jb.typeArguments())) {
+            return new Type.JavaInstance(
+                    ja.type(),
+                    ja.typeArguments(),
+                    joinCapLists(ja.typeArgCapabilities(), jb.typeArgCapabilities()));
+        }
+        if (a instanceof Type.Array aa
+                && b instanceof Type.Array ab
+                && aa.element().equals(ab.element())) {
+            return new Type.Array(
+                    aa.element(), Capability.join(aa.elementCapability(), ab.elementCapability()));
+        }
+        if (a instanceof Type.Instance ia
+                && b instanceof Type.Instance ib
+                && ia.descriptor().equals(ib.descriptor())
+                && ia.typeArguments().equals(ib.typeArguments())) {
+            return new Type.Instance(
+                    ia.descriptor(),
+                    ia.typeArguments(),
+                    joinCapLists(ia.typeArgCapabilities(), ib.typeArgCapabilities()));
+        }
+        if (a instanceof Type.CoreCollection ca
+                && b instanceof Type.CoreCollection cb
+                && ca.kind().equals(cb.kind())
+                && ca.typeArguments().equals(cb.typeArguments())) {
+            return new Type.CoreCollection(
+                    ca.kind(),
+                    ca.typeArguments(),
+                    joinCapLists(ca.typeArgCapabilities(), cb.typeArgCapabilities()));
+        }
+        if (a instanceof Type.Tuple ta
+                && b instanceof Type.Tuple tb
+                && ta.elements().size() == tb.elements().size()) {
+            List<Type.TupleElem> merged = new ArrayList<>(ta.elements().size());
+            for (int i = 0; i < ta.elements().size(); i++) {
+                Type.TupleElem ea = ta.elements().get(i);
+                Type.TupleElem eb = tb.elements().get(i);
+                if (ea.spread() != eb.spread() || !ea.type().equals(eb.type())) {
+                    return null;
+                }
+                merged.add(
+                        new Type.TupleElem(
+                                ea.type(),
+                                Capability.join(ea.capability(), eb.capability()),
+                                ea.spread()));
+            }
+            return new Type.Tuple(merged);
+        }
+        return null;
+    }
+
+    private static List<Capability> joinCapLists(List<Capability> a, List<Capability> b) {
+        int n = Math.max(a.size(), b.size());
+        List<Capability> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            Capability ca = i < a.size() ? a.get(i) : Capability.CONST_SHARED;
+            Capability cb = i < b.size() ? b.get(i) : Capability.CONST_SHARED;
+            out.add(Capability.join(ca, cb));
+        }
+        return out;
     }
 }

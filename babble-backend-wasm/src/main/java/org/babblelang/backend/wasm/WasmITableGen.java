@@ -485,7 +485,12 @@ final class WasmITableGen {
                         .refCast(ci.structTypeIdx)
                         .structGet(ci.structTypeIdx, ci.memberToStructField[i]);
                 if (ci.memberKinds[i] != rk) {
-                    c.call(rt.boxFuncFor(ci.memberKinds[i]));
+                    org.babblelang.ir.hir.HirFlagSetMeta mfs = ci.hir.memberFlagSet(i);
+                    if (mfs != null) {
+                        linker.flagSets().emitBoxOnStackInFunc(c, fd, 1, mfs);
+                    } else {
+                        c.call(rt.boxFuncFor(ci.memberKinds[i]));
+                    }
                 }
             } else {
                 c.localGet(0);
@@ -535,7 +540,8 @@ final class WasmITableGen {
         }
         for (WasmObjectSystem.ClassInfo ci : implementers(ii)) {
             int i = ci.shape.memberIndex(member);
-            if (isDirectField(ci, i) && ci.memberKinds[i] != kind) {
+            if (isDirectField(ci, i)
+                    && (ci.memberKinds[i] != kind || ci.hir.memberFlagSet(i) != null)) {
                 return PrimitiveKind.NONE;
             }
         }

@@ -1028,16 +1028,17 @@ public final class InlinePass implements HirPass {
             }
             HirVar fresh =
                     new HirVar(
-                            nextVarId[0]++,
-                            v.name(),
-                            VariableKind.DEFINITION,
-                            ownerMethodId,
-                            v.primitiveKind(),
-                            false,
-                            v.used(),
-                            v.mayBeUndefined(),
-                            v.definitelyDefined(),
-                            v.mutable());
+                                    nextVarId[0]++,
+                                    v.name(),
+                                    VariableKind.DEFINITION,
+                                    ownerMethodId,
+                                    v.primitiveKind(),
+                                    false,
+                                    v.used(),
+                                    v.mayBeUndefined(),
+                                    v.definitelyDefined(),
+                                    v.mutable())
+                            .withFlagSet(v.flagSet());
             varMap.put(v.id(), fresh);
             blockDeclared.add(fresh);
         }
@@ -1053,15 +1054,16 @@ public final class InlinePass implements HirPass {
             if (freshParam == null) {
                 freshParam =
                         new HirVar(
-                                nextVarId[0]++,
-                                p.name(),
-                                VariableKind.DEFINITION,
-                                ownerMethodId,
-                                p.kind(),
-                                false,
-                                true,
-                                false,
-                                true);
+                                        nextVarId[0]++,
+                                        p.name(),
+                                        VariableKind.DEFINITION,
+                                        ownerMethodId,
+                                        p.kind(),
+                                        false,
+                                        true,
+                                        false,
+                                        true)
+                                .withFlagSet(p.flagSet());
                 varMap.put(p.var().id(), freshParam);
                 blockDeclared.add(freshParam);
             }

@@ -180,46 +180,51 @@ final class ClassRuntimeHooksGen {
                     continue;
                 }
                 PrimitiveKind mk = memberKinds[i];
+                org.babblelang.ir.hir.HirFlagSetMeta fs = gen.cls.memberFlagSet(i);
                 String desc = gen.fieldDescriptor(i);
                 if (set) {
                     m.aload(0);
                     m.aload(2);
-                    switch (mk) {
-                        case BYTE -> {
-                            m.checkcast("java/lang/Number");
-                            m.invokevirtual("java/lang/Number", "byteValue", "()B");
+                    if (fs != null) {
+                        JvmFlagSetEmitter.emitUnboxOnStack(m, fs);
+                    } else {
+                        switch (mk) {
+                            case BYTE -> {
+                                m.checkcast("java/lang/Number");
+                                m.invokevirtual("java/lang/Number", "byteValue", "()B");
+                            }
+                            case SHORT -> {
+                                m.checkcast("java/lang/Number");
+                                m.invokevirtual("java/lang/Number", "shortValue", "()S");
+                            }
+                            case INT -> {
+                                m.checkcast("java/lang/Integer");
+                                m.invokevirtual("java/lang/Integer", "intValue", "()I");
+                            }
+                            case LONG -> {
+                                m.checkcast("java/lang/Number");
+                                m.invokevirtual("java/lang/Number", "longValue", "()J");
+                            }
+                            case FLOAT16 -> unboxOn(m, PrimitiveKind.FLOAT16);
+                            case BFLOAT16 -> unboxOn(m, PrimitiveKind.BFLOAT16);
+                            case FLOAT -> {
+                                m.checkcast("java/lang/Number");
+                                m.invokevirtual("java/lang/Number", "floatValue", "()F");
+                            }
+                            case DOUBLE -> {
+                                m.checkcast("java/lang/Number");
+                                m.invokevirtual("java/lang/Number", "doubleValue", "()D");
+                            }
+                            case BOOL -> {
+                                m.checkcast("java/lang/Boolean");
+                                m.invokevirtual("java/lang/Boolean", "booleanValue", "()Z");
+                            }
+                            case CHAR -> {
+                                m.checkcast("java/lang/Character");
+                                m.invokevirtual("java/lang/Character", "charValue", "()C");
+                            }
+                            case NONE -> JvmNominalTypes.emitCastFromObjectIfNominal(m, desc);
                         }
-                        case SHORT -> {
-                            m.checkcast("java/lang/Number");
-                            m.invokevirtual("java/lang/Number", "shortValue", "()S");
-                        }
-                        case INT -> {
-                            m.checkcast("java/lang/Integer");
-                            m.invokevirtual("java/lang/Integer", "intValue", "()I");
-                        }
-                        case LONG -> {
-                            m.checkcast("java/lang/Number");
-                            m.invokevirtual("java/lang/Number", "longValue", "()J");
-                        }
-                        case FLOAT16 -> unboxOn(m, PrimitiveKind.FLOAT16);
-                        case BFLOAT16 -> unboxOn(m, PrimitiveKind.BFLOAT16);
-                        case FLOAT -> {
-                            m.checkcast("java/lang/Number");
-                            m.invokevirtual("java/lang/Number", "floatValue", "()F");
-                        }
-                        case DOUBLE -> {
-                            m.checkcast("java/lang/Number");
-                            m.invokevirtual("java/lang/Number", "doubleValue", "()D");
-                        }
-                        case BOOL -> {
-                            m.checkcast("java/lang/Boolean");
-                            m.invokevirtual("java/lang/Boolean", "booleanValue", "()Z");
-                        }
-                        case CHAR -> {
-                            m.checkcast("java/lang/Character");
-                            m.invokevirtual("java/lang/Character", "charValue", "()C");
-                        }
-                        case NONE -> JvmNominalTypes.emitCastFromObjectIfNominal(m, desc);
                     }
                     m.putfield(name, shape.member(i), desc);
                     gen.emitMarkDefined(m, 0, i);
@@ -234,7 +239,12 @@ final class ClassRuntimeHooksGen {
                         m.ifeq(undef);
                         m.aload(0);
                         m.getfield(name, shape.member(i), desc);
-                        boxOn(m, mk);
+                        if (fs != null) {
+                            JvmFlagSetEmitter.emitBoxOnStackRaw(
+                                    m, gen.emitter.resolveEnumJvmName(fs.enumTypeId()), fs, 2);
+                        } else {
+                            boxOn(m, mk);
+                        }
                         m.areturn();
                         m.labelBinding(undef);
                         m.getstatic(
@@ -243,7 +253,12 @@ final class ClassRuntimeHooksGen {
                     } else {
                         m.aload(0);
                         m.getfield(name, shape.member(i), desc);
-                        boxOn(m, mk);
+                        if (fs != null) {
+                            JvmFlagSetEmitter.emitBoxOnStackRaw(
+                                    m, gen.emitter.resolveEnumJvmName(fs.enumTypeId()), fs, 2);
+                        } else {
+                            boxOn(m, mk);
+                        }
                         m.areturn();
                     }
                 }
@@ -395,28 +410,33 @@ final class ClassRuntimeHooksGen {
             PrimitiveKind mk = memberKinds[i];
             m.aload(0);
             m.getfield(name, shape.member(i), gen.fieldDescriptor(i));
-            switch (mk) {
-                case BYTE, SHORT, INT -> {
-                    m.insn(Opcode.I2L);
-                    m.invokestatic("java/lang/Long", "hashCode", "(J)I");
+            if (gen.cls.memberFlagSet(i) != null && mk == PrimitiveKind.INT) {
+                // 32-bit BabbleFlagSet.hashCode() is Integer.hashCode(int) == int itself.
+            } else {
+                switch (mk) {
+                    case BYTE, SHORT, INT -> {
+                        m.insn(Opcode.I2L);
+                        m.invokestatic("java/lang/Long", "hashCode", "(J)I");
+                    }
+                    case LONG -> m.invokestatic("java/lang/Long", "hashCode", "(J)I");
+                    case BOOL -> m.invokestatic("java/lang/Boolean", "hashCode", "(Z)I");
+                    case CHAR -> m.invokestatic("java/lang/Character", "hashCode", "(C)I");
+                    case FLOAT16 -> {
+                        m.invokestatic(FLOAT16, "toDouble", "(S)D");
+                        m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
+                    }
+                    case BFLOAT16 -> {
+                        m.invokestatic(BFLOAT16, "toDouble", "(S)D");
+                        m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
+                    }
+                    case FLOAT -> {
+                        m.insn(Opcode.F2D);
+                        m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
+                    }
+                    case DOUBLE -> m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
+                    case NONE ->
+                            m.invokestatic(RUNTIME + "Values", "hash", "(Ljava/lang/Object;)I");
                 }
-                case LONG -> m.invokestatic("java/lang/Long", "hashCode", "(J)I");
-                case BOOL -> m.invokestatic("java/lang/Boolean", "hashCode", "(Z)I");
-                case CHAR -> m.invokestatic("java/lang/Character", "hashCode", "(C)I");
-                case FLOAT16 -> {
-                    m.invokestatic(FLOAT16, "toDouble", "(S)D");
-                    m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
-                }
-                case BFLOAT16 -> {
-                    m.invokestatic(BFLOAT16, "toDouble", "(S)D");
-                    m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
-                }
-                case FLOAT -> {
-                    m.insn(Opcode.F2D);
-                    m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
-                }
-                case DOUBLE -> m.invokestatic(RUNTIME + "Values", "hash", "(D)I");
-                case NONE -> m.invokestatic(RUNTIME + "Values", "hash", "(Ljava/lang/Object;)I");
             }
             m.insn(Opcode.IADD);
         }

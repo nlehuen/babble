@@ -153,6 +153,9 @@ final class EnumInterpreter {
             interp.runIn(initScope, ctx.staticBlock.expression());
         }
         enumCache.put(shape.id(), enumClass);
+        if (interp.runtime.modules() != null) {
+            interp.runtime.modules().registerInterpretedEnum(shape.id(), canonicalValues);
+        }
         return enumClass;
     }
 

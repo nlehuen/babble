@@ -248,6 +248,7 @@ public final class Liveness {
             case TypedExpr.ArrayNew ignored -> true;
             case TypedExpr.CollectionNew ignored -> true;
             case TypedExpr.TensorOp ignored -> true;
+            case TypedExpr.FlagSetOp ignored -> true;
             case TypedExpr.FieldRead ignored -> true;
             case TypedExpr.JavaFieldRead ignored -> true;
             case TypedExpr.BoundMethod ignored -> true;
@@ -443,6 +444,10 @@ public final class Liveness {
             case TypedExpr.TensorOp to -> {
                 BitSet beforeArgs = transferArgsReverse(to.args(), out);
                 yield to.receiver() != null ? transfer(to.receiver(), beforeArgs) : beforeArgs;
+            }
+            case TypedExpr.FlagSetOp fs -> {
+                BitSet beforeArgs = transferArgsReverse(fs.args(), out);
+                yield fs.receiver() != null ? transfer(fs.receiver(), beforeArgs) : beforeArgs;
             }
             case TypedExpr.UnaryOp u -> transfer(u.operand(), out);
             case TypedExpr.BinaryOp b -> {
