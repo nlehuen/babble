@@ -1166,7 +1166,7 @@ def splitLinesRaw = fn (s: string): list of string -> (
 )
 
 # Formats only lines [startLine..endLine] (0-based inclusive) while preserving the rest of the file,
-# for LSP textDocument/rangeFormatting (BIP086-P8). Returns full updated document text or null.
+# for LSP textDocument/rangeFormatting (BIP086-I8). Returns full updated document text or null.
 export def formatRange = fn io (source: string, startLine: int, endLine: int): string? -> (
     def formatted = formatSource(source)
     if formatted == null then (return null)

@@ -135,7 +135,7 @@ public final class BabbleCoreOracle {
     /**
      * Returns Java interop member completions as a JSON array of {@code {name, kind, detail, doc}}
      * for both static Java classes (e.g. {@code java.lang.Math.}) and Java instances from the typed
-     * AST (e.g. {@code sb.}) ({@code BIP086-P11}).
+     * AST (e.g. {@code sb.}) ({@code BIP086-I11}).
      */
     public String completionsAtJson(String uri, int line, int col, String receiverChain) {
         List<Map<String, Object>> out = new ArrayList<>();
@@ -236,7 +236,7 @@ public final class BabbleCoreOracle {
                     }
                 }
                 // Check if an open unsaved overlay buffer matches relative to importer or any
-                // search root (BIP086-P11).
+                // search root (BIP086-I11).
                 if (importer != null) {
                     Path parent = Path.of(importer.key()).getParent();
                     if (parent != null) {

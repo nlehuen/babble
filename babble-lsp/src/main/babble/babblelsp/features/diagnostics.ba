@@ -1,4 +1,4 @@
-# LSP diagnostics merging (resilient syntax + Tier-2 scope + HostSemanticOracle) (BIP086-P2).
+# LSP diagnostics merging (resilient syntax + Tier-2 scope + HostSemanticOracle) (BIP086-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def j = import("../json.ba")

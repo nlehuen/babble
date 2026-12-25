@@ -1,4 +1,4 @@
-# LSP rich Code Actions, BIP088 Test CodeLens, Call Hierarchy, and Type Hierarchy (BIP086-P12).
+# LSP rich Code Actions, BIP088 Test CodeLens, Call Hierarchy, and Type Hierarchy (BIP086-I12).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")
@@ -103,7 +103,7 @@ def findEnclosingFnHeaderToken = fn (doc: wsMod.DocState, offset: int): tok.Toke
     bestFn
 )
 
-# --- 1. Rich Code Actions (BIP086-P12) ---
+# --- 1. Rich Code Actions (BIP086-I12) ---
 
 export def computeCodeActions = fn io (
     ws: mut wsMod.Workspace,
@@ -277,7 +277,7 @@ export def computeCodeActions = fn io (
     j.JsonArrFromList(actions)
 )
 
-# --- 2. BIP088 Test Suite CodeLens (BIP086-P12) ---
+# --- 2. BIP088 Test Suite CodeLens (BIP086-I12) ---
 
 def makeCodeLensJson = fn volatile (
     rng: pos.LspRange,
@@ -354,7 +354,7 @@ export def computeCodeLenses = fn volatile (doc: wsMod.DocState, utf8: bool): sh
     j.JsonArrFromList(out)
 )
 
-# --- 3. Call Hierarchy (BIP086-P12) ---
+# --- 3. Call Hierarchy (BIP086-I12) ---
 
 def makeHierarchyItem = fn volatile (
     doc: wsMod.DocState,
@@ -524,7 +524,7 @@ export def computeOutgoingCalls = fn io (
     j.JsonArrFromList(out)
 )
 
-# --- 4. Type Hierarchy (BIP086-P12) ---
+# --- 4. Type Hierarchy (BIP086-I12) ---
 
 def isTypeSym = fn (sym: idxMod.Symbol): bool -> (
     sym.kind == idxMod.SymKind.CLASS or sym.kind == idxMod.SymKind.RECORD or

@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Verifies {@code BIP086-P11} runtime hardening and {@link BabbleCoreOracle} upgrades:
+ * Verifies {@code BIP086-I11} runtime hardening and {@link BabbleCoreOracle} upgrades:
  *
  * <ul>
  *   <li>Per-server {@code fnHeap} cleanup via {@link BabbleLspHost#close()}

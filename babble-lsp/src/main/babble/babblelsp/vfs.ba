@@ -1,4 +1,4 @@
-# Overlay Virtual File System (VFS) and URI/import resolution (BIP086-P2).
+# Overlay Virtual File System (VFS) and URI/import resolution (BIP086-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")

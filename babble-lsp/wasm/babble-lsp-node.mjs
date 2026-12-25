@@ -231,7 +231,7 @@ export async function createWasmLspRuntime(options = {}) {
     }
   }
 
-  // Mount embedded explain-bundle.json (BIP086-P12 offline WasmGC parity)
+  // Mount embedded explain-bundle.json (BIP086-I12 offline WasmGC parity)
   if (fs.existsSync(explainBundlePath)) {
     const explainBundle = JSON.parse(fs.readFileSync(explainBundlePath, "utf8"));
     for (const [code, markdown] of Object.entries(explainBundle)) {

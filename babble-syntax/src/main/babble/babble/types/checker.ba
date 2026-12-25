@@ -1,4 +1,4 @@
-# Bidirectional Hierarchy-1 type checker and BIP066 hygiene pass for babble/types (BIP035-P6, BIP086-D5).
+# Bidirectional Hierarchy-1 type checker and BIP066 hygiene pass for babble/types (BIP035-I6, BIP086-D5).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")
@@ -1112,7 +1112,7 @@ export def Checker = class (
             def eScope = env.TypeScope(scope)
             if scrutName != null and remT != st then (eScope.setNarrowed(scrutName, remT))
             if e.elseClause.bindingName != null then (
-                eScope.defineLocal(env.Binding(e.elseClause.bindingName!, remT, false, false, false, e.elseClause.span, "binding", true, true))
+                eScope.defineLocal(env.Binding(e.elseClause.bindingName, remT, false, false, false, e.elseClause.span, "binding", true, true))
             )
             def et = this.checkBlock(e.elseClause.body, eScope, expected)
             resT = sub.lub(resT, et, this.hierarchy)
@@ -1196,7 +1196,7 @@ export def Checker = class (
             i += 1
         )
         if pargs.rest != null and pargs.rest.bindingName != null then (
-            scope.defineLocal(env.Binding(pargs.rest.bindingName!, m.T_UNKNOWN, false, false, false, pargs.rest.span, "binding", true, true))
+            scope.defineLocal(env.Binding(pargs.rest.bindingName, m.T_UNKNOWN, false, false, false, pargs.rest.span, "binding", true, true))
         )
         null
     )

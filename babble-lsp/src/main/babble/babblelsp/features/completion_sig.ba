@@ -1,4 +1,4 @@
-# LSP completion and signatureHelp (scope, dot-member, import paths, keywords, and BabbleCoreOracle Java interop) (BIP086-P2).
+# LSP completion and signatureHelp (scope, dot-member, import paths, keywords, and BabbleCoreOracle Java interop) (BIP086-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")

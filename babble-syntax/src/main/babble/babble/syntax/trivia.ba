@@ -1,4 +1,4 @@
-# Comment trivia and doc-comment extraction for the shared Babble syntax package (BIP086-P1).
+# Comment trivia and doc-comment extraction for the shared Babble syntax package (BIP086-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")

@@ -1,4 +1,4 @@
-# Line-offset index and LSP UTF-16 / UTF-8 position conversions (BIP086-P2).
+# Line-offset index and LSP UTF-16 / UTF-8 position conversions (BIP086-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")
@@ -160,7 +160,7 @@ export def applyIncrementalEditWithIndex = fn (
     def hi = if e < lo then (lo) else if e > src.length() then (src.length()) else (e)
     def updated = src.substring(0, lo) + newText + src.substring(hi, src.length())
     def delta = newText.length() - (hi - lo)
-    # Fast path: single-line edit with no newline shifts only subsequent line starts (BIP086-P11)
+    # Fast path: single-line edit with no newline shifts only subsequent line starts (BIP086-I11)
     if startLine == endLine and newText.indexOf("\n") < 0 then (
         def oldStarts = state.idx.lineStarts
         def nextStarts = list of int ()

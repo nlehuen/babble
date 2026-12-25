@@ -1,4 +1,4 @@
-# RFC 8259 compliant pure-Babble JSON parser & serializer (BIP086-P2, BIP086-P11).
+# RFC 8259 compliant pure-Babble JSON parser & serializer (BIP086-I2, BIP086-I11).
 # Slim JsonVal interface + deeply immutable leaf records (Send & Sync); WASM_BARE-clean.
 
 def text = import("std/text")

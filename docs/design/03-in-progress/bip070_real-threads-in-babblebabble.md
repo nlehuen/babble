@@ -94,7 +94,7 @@ The rejection is correct: both branches would `put` into the same `HashMap`. The
 - Changing what `io` functions promise across module boundaries. `BIP070-D7` only affects calls inside one recursive component.
 - Routing guest `std/parallel` combinators to real threads. Guests interpret the portable sequential `std/parallel.ba`; `BIP070-P6` is an optional follow-up.
 - Running independent guest programs concurrently in one JVM (`BIP070-Q11`).
-- A `babblebabble` type checker. Static rejection of racy guests stays with `-Dbabble.babblebabble.hostCheck=true` (`BIP035-D3`) and the optional `BIP035-P6`.
+- A `babblebabble` type checker. Static rejection of racy guests stays with `-Dbabble.babblebabble.hostCheck=true` (`BIP035-D3`) and the optional `BIP035-I6`.
 
 ## 4. What `BIP043` Already Accepts
 
@@ -417,4 +417,4 @@ Serve guests a `babblebabble`-native overlay of `std/parallel` whose combinators
 - **Amends `BIP043`**: `babblebabble` becomes a client of `parallel (...)` and its verifier rather than a reimplementation of its runtime, and `BIP070-D8` changes how `ParallelEffectAnalyzer` binds branch results in the join scope. The semantics `babblebabble` honours (`BIP043-D4` binding, `BIP043-D6` deterministic on success) are `BIP043`'s.
 - **Amends `BIP052`**: `BIP070-D7` changes how the effect checker seeds return provenance inside a recursive component.
 - **Builds on `BIP053`**: sealing uses `freeze(...)`, and the read-only parent views rest on `BIP053`'s capabilities.
-- **Relates to `BIP035-P6`**: a self-hosted type checker would let `babblebabble` reject racy guests statically, turning `BIP070-D4`'s race detection into defense in depth.
+- **Relates to `BIP035-I6`**: a self-hosted type checker would let `babblebabble` reject racy guests statically, turning `BIP070-D4`'s race detection into defense in depth.

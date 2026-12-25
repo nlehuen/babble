@@ -1,4 +1,4 @@
-# Core built-in member tables and prelude signatures for babble/types (BIP035-P6, BIP086-D5).
+# Core built-in member tables and prelude signatures for babble/types (BIP035-I6, BIP086-D5).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")

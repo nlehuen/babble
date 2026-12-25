@@ -1,4 +1,4 @@
-# Tier-2 lightweight pure-Babble type formatting and built-in member tables (BIP086-D5, BIP035-P6 foundation).
+# Tier-2 lightweight pure-Babble type formatting and built-in member tables (BIP086-D5, BIP035-I6 foundation).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")
