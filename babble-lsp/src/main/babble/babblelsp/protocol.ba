@@ -11,7 +11,7 @@ def compMod = import("features/completion_sig.ba")
 def symMod = import("features/symbols_tokens.ba")
 def fmtMod = import("babble/format/formatter.ba")
 
-export def jsonRpcResponse = fn volatile (idVal: j.JsonVal, result: j.JsonVal): string -> (
+export def jsonRpcResponse = fn volatile (idVal: shared j.JsonVal, result: shared j.JsonVal): string -> (
     def m = map of (string, j.JsonVal) ()
     m.put("jsonrpc", j.JsonStr("2.0"))
     m.put("id", idVal)
@@ -19,7 +19,7 @@ export def jsonRpcResponse = fn volatile (idVal: j.JsonVal, result: j.JsonVal): 
     j.stringify(j.JsonObj(freeze(m)))
 )
 
-export def jsonRpcError = fn volatile (idVal: j.JsonVal, code: int, message: string): string -> (
+export def jsonRpcError = fn volatile (idVal: shared j.JsonVal, code: int, message: string): string -> (
     def err = map of (string, j.JsonVal) ()
     err.put("code", j.JsonInt(long(code)))
     err.put("message", j.JsonStr(message))
@@ -30,7 +30,7 @@ export def jsonRpcError = fn volatile (idVal: j.JsonVal, code: int, message: str
     j.stringify(j.JsonObj(freeze(m)))
 )
 
-def buildCapabilities = fn volatile (utf8: bool): j.JsonVal -> (
+def buildCapabilities = fn volatile (utf8: bool): shared j.JsonVal -> (
     def caps = map of (string, j.JsonVal) ()
     caps.put("positionEncoding", j.JsonStr(if utf8 then ("utf-8") else ("utf-16")))
 
@@ -90,17 +90,17 @@ def buildCapabilities = fn volatile (utf8: bool): j.JsonVal -> (
     j.JsonObj(freeze(caps))
 )
 
-def extractTextDocUri = fn (params: j.JsonVal?): string? -> (
+def extractTextDocUri = fn (params: shared j.JsonVal?): string? -> (
     def td = j.getField(params, "textDocument")
     j.getStr(td, "uri")
 )
 
-def extractPosLine = fn (params: j.JsonVal?): int -> (
+def extractPosLine = fn (params: shared j.JsonVal?): int -> (
     def p = j.getField(params, "position")
     j.getInt(p, "line") otherwise 0
 )
 
-def extractPosChar = fn (params: j.JsonVal?): int -> (
+def extractPosChar = fn (params: shared j.JsonVal?): int -> (
     def p = j.getField(params, "position")
     j.getInt(p, "character") otherwise 0
 )
@@ -108,7 +108,7 @@ def extractPosChar = fn (params: j.JsonVal?): int -> (
 export def dispatchLsp = fn io (
     ws: mut wsMod.Workspace,
     notifications: mut list of string,
-    msgObj: j.JsonVal
+    msgObj: shared j.JsonVal
 ): string? -> (
     def method = j.getStr(msgObj, "method")
     def idVal = j.getField(msgObj, "id")
@@ -184,7 +184,10 @@ export def dispatchLsp = fn io (
         def ver = j.getInt(td, "version") otherwise 0
         def changes = j.getArr(params, "contentChanges")
         if uri != null and changes != null then (
-            var curText = ws.vfs.readUri(uri!) otherwise ""
+            def curDoc = ws.docs.get(uri!)
+            def initText = ws.vfs.readUri(uri!) otherwise ""
+            def initIdx = if curDoc != null and curDoc.text == initText then (curDoc.lineIndex) else (pos.buildLineIndex(initText))
+            var editState = pos.EditState(initText, initIdx)
             for ch in changes! do (
                 def newText = j.getStr(ch, "text") otherwise ""
                 def rObj = j.getField(ch, "range")
@@ -195,12 +198,12 @@ export def dispatchLsp = fn io (
                     def sc = j.getInt(sObj, "character") otherwise 0
                     def el = j.getInt(eObj, "line") otherwise 0
                     def ec = j.getInt(eObj, "character") otherwise 0
-                    curText = pos.applyIncrementalEdit(curText, sl, sc, el, ec, newText, ws.utf8Positions)
+                    editState = pos.applyIncrementalEditWithIndex(editState, sl, sc, el, ec, newText, ws.utf8Positions)
                 ) else (
-                    curText = newText
+                    editState = pos.EditState(newText, pos.buildLineIndex(newText))
                 )
             )
-            ws.vfs.updateDocument(uri!, ver, curText)
+            ws.vfs.updateDocument(uri!, ver, editState.text)
             def affected = ws.analyzeUri(uri!)
             for au in affected do (
                 def st = ws.docs.get(au)
@@ -385,10 +388,21 @@ export def dispatchLsp = fn io (
     )
     if m == "textDocument/diagnostic" and uri != null then (
         def doc = ws.getDoc(uri!)
+        def prevId = j.getStr(params, "previousResultId")
         def report = map of (string, j.JsonVal) ()
+        if doc != null then (
+            def resId = uri! + ":" + string(doc.version) + ":" + string(doc.oracleVersion)
+            report.put("resultId", j.JsonStr(resId))
+            if prevId != null and prevId == resId then (
+                report.put("kind", j.JsonStr("unchanged"))
+                return jsonRpcResponse(idVal!, j.JsonObj(freeze(report)))
+            )
+            report.put("kind", j.JsonStr("full"))
+            report.put("items", j.JsonArr(diagsMod.computeDiagnostics(doc, ws.utf8Positions)))
+            return jsonRpcResponse(idVal!, j.JsonObj(freeze(report)))
+        )
         report.put("kind", j.JsonStr("full"))
-        def items: shared list of j.JsonVal = if doc != null then (diagsMod.computeDiagnostics(doc, ws.utf8Positions)) else (freeze(list of j.JsonVal ()))
-        report.put("items", j.JsonArr(items))
+        report.put("items", j.JsonArr(list()))
         return jsonRpcResponse(idVal!, j.JsonObj(freeze(report)))
     )
 

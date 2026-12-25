@@ -1,58 +1,50 @@
-# RFC 8259 compliant pure-Babble JSON parser & serializer (BIP086-P2).
-# Deeply immutable single-record JsonVal (ModalKind.ALWAYS, Send & Sync); WASM_BARE-clean.
+# RFC 8259 compliant pure-Babble JSON parser & serializer (BIP086-P2, BIP086-P11).
+# Slim JsonVal interface + deeply immutable leaf records (Send & Sync); WASM_BARE-clean.
 
 def text = import("std/text")
 
-export def JsonKind = enum (
-    def J_NULL
-    def J_BOOL
-    def J_INT
-    def J_FLOAT
-    def J_STR
-    def J_ARR
-    def J_OBJ
-)
+export def JsonVal = interface ()
 
-export def JsonVal = record (
-    kind: JsonKind,
-    boolVal: bool = false,
-    intVal: long = 0L,
-    floatVal: double = 0.0,
-    strVal: string = "",
-    arrVal: list of JsonVal = list(),
-    objVal: map of (string, JsonVal) = map()
-)
+export def JNull = record () implements JsonVal
+export def JBool = record (value: bool) implements JsonVal
+export def JInt = record (value: long) implements JsonVal
+export def JFloat = record (value: double) implements JsonVal
+export def JStr = record (value: string) implements JsonVal
+export def JArr = record (items: list of JsonVal) implements JsonVal
+export def JObj = record (fields: map of (string, JsonVal)) implements JsonVal
+export def JRaw = record (rawJson: string) implements JsonVal
 
-export def JNULL: JsonVal = JsonVal(JsonKind.J_NULL)
+export def JNULL = JNull()
 
-export def JsonNull = fn (): JsonVal -> (JNULL)
-export def JsonBool = fn (v: bool): JsonVal -> (JsonVal(JsonKind.J_BOOL, v))
-export def JsonInt = fn (v: long): JsonVal -> (JsonVal(JsonKind.J_INT, false, v))
-export def JsonFloat = fn (v: double): JsonVal -> (JsonVal(JsonKind.J_FLOAT, false, 0L, v))
-export def JsonStr = fn (v: string): JsonVal -> (JsonVal(JsonKind.J_STR, false, 0L, 0.0, v))
-export def JsonArr = fn (items: shared list of JsonVal): JsonVal -> (JsonVal(JsonKind.J_ARR, false, 0L, 0.0, "", items))
-export def JsonObj = fn (fields: shared map of (string, JsonVal)): JsonVal -> (JsonVal(JsonKind.J_OBJ, false, 0L, 0.0, "", list(), fields))
+export def JsonNull = fn (): shared JsonVal -> (JNull())
+export def JsonBool = fn (v: bool): shared JsonVal -> (JBool(v))
+export def JsonInt = fn (v: long): shared JsonVal -> (JInt(v))
+export def JsonFloat = fn (v: double): shared JsonVal -> (JFloat(v))
+export def JsonStr = fn (v: string): shared JsonVal -> (JStr(v))
+export def JsonArr = fn (items: shared list of JsonVal): shared JsonVal -> (JArr(items))
+export def JsonObj = fn (fields: shared map of (string, JsonVal)): shared JsonVal -> (JObj(fields))
+export def JsonRaw = fn (rawJson: string): shared JsonVal -> (JRaw(rawJson))
 
 export def isObj = fn (v: JsonVal?): bool -> (
-    v != null and v.kind == JsonKind.J_OBJ
+    v is JObj
 )
 
 # --- Accessor helpers ---
 
-export def asObj = fn (v: JsonVal?): map? of (string, JsonVal) -> (
-    if v != null and v.kind == JsonKind.J_OBJ then (v.objVal) else (null)
+export def asObj = fn (v: JsonVal?): map? of (string, shared JsonVal) -> (
+    if v is JObj then (v.fields) else (null)
 )
 
-export def asArr = fn (v: JsonVal?): list? of JsonVal -> (
-    if v != null and v.kind == JsonKind.J_ARR then (v.arrVal) else (null)
+export def asArr = fn (v: JsonVal?): list? of shared JsonVal -> (
+    if v is JArr then (v.items) else (null)
 )
 
 export def asStr = fn (v: JsonVal?): string? -> (
-    if v != null and v.kind == JsonKind.J_STR then (v.strVal) else (null)
+    if v is JStr then (v.value) else (null)
 )
 
 export def asLong = fn (v: JsonVal?): long? -> (
-    if v == null then (null) else if v.kind == JsonKind.J_INT then (v.intVal) else if v.kind == JsonKind.J_FLOAT then (long(v.floatVal)) else (null)
+    if v is JInt then (v.value) else if v is JFloat then (long(v.value)) else (null)
 )
 
 export def asInt = fn (v: JsonVal?): int? -> (
@@ -61,11 +53,11 @@ export def asInt = fn (v: JsonVal?): int? -> (
 )
 
 export def asBool = fn (v: JsonVal?): bool? -> (
-    if v != null and v.kind == JsonKind.J_BOOL then (v.boolVal) else (null)
+    if v is JBool then (v.value) else (null)
 )
 
-export def getField = fn (v: JsonVal?, key: string): JsonVal? -> (
-    if v != null and v.kind == JsonKind.J_OBJ then (v.objVal.get(key)) else (null)
+export def getField = fn (v: JsonVal?, key: string): shared JsonVal? -> (
+    if v is JObj then (v.fields.get(key)) else (null)
 )
 
 export def getStr = fn (v: JsonVal?, key: string): string? -> (
@@ -76,12 +68,12 @@ export def getInt = fn (v: JsonVal?, key: string): int? -> (
     asInt(getField(v, key))
 )
 
-export def getObj = fn (v: JsonVal?, key: string): JsonVal? -> (
+export def getObj = fn (v: JsonVal?, key: string): shared JsonVal? -> (
     def f = getField(v, key)
-    if f != null and f.kind == JsonKind.J_OBJ then (f) else (null)
+    if f is JObj then (f) else (null)
 )
 
-export def getArr = fn (v: JsonVal?, key: string): list? of JsonVal -> (
+export def getArr = fn (v: JsonVal?, key: string): list? of shared JsonVal -> (
     asArr(getField(v, key))
 )
 
@@ -123,34 +115,39 @@ export def appendEscaped = fn (sb: mut text.StringBuilder, s: string): void -> (
 )
 
 def writeVal = fn volatile (sb: mut text.StringBuilder, v: JsonVal): void -> (
-    match v.kind
-        case JsonKind.J_NULL then (sb.append("null"))
-        case JsonKind.J_BOOL then (sb.append(if v.boolVal then ("true") else ("false")))
-        case JsonKind.J_INT then (sb.append(string(v.intVal)))
-        case JsonKind.J_FLOAT then (sb.append(string(v.floatVal)))
-        case JsonKind.J_STR then (appendEscaped(sb, v.strVal))
-        case JsonKind.J_ARR then (
-            sb.append("[")
-            var first = true
-            for el in v.arrVal do (
-                if not first then (sb.append(","))
-                first = false
-                writeVal(sb, el)
-            )
-            sb.append("]")
+    if v is JNull then (
+        sb.append("null")
+    ) else if v is JBool then (
+        sb.append(if v.value then ("true") else ("false"))
+    ) else if v is JInt then (
+        sb.append(string(v.value))
+    ) else if v is JFloat then (
+        sb.append(string(v.value))
+    ) else if v is JStr then (
+        appendEscaped(sb, v.value)
+    ) else if v is JRaw then (
+        sb.append(v.rawJson)
+    ) else if v is JArr then (
+        sb.append("[")
+        var first = true
+        for el in v.items do (
+            if not first then (sb.append(","))
+            first = false
+            writeVal(sb, el)
         )
-        case JsonKind.J_OBJ then (
-            sb.append("{")
-            var first = true
-            for e in v.objVal.entrySet() do (
-                if not first then (sb.append(","))
-                first = false
-                appendEscaped(sb, e.getKey())
-                sb.append(":")
-                writeVal(sb, e.getValue())
-            )
-            sb.append("}")
+        sb.append("]")
+    ) else if v is JObj then (
+        sb.append("{")
+        var first = true
+        for e in v.fields.entrySet() do (
+            if not first then (sb.append(","))
+            first = false
+            appendEscaped(sb, e.getKey())
+            sb.append(":")
+            writeVal(sb, e.getValue())
         )
+        sb.append("}")
+    )
     null
 )
 
@@ -158,6 +155,34 @@ export def stringify = fn volatile (v: JsonVal): string -> (
     def sb = text.StringBuilder()
     writeVal(sb, v)
     sb.toString()
+)
+
+export def JsonObjFromMap = fn volatile (fields: map of (string, JsonVal)): shared JsonVal -> (
+    def sb = text.StringBuilder()
+    sb.append("{")
+    var first = true
+    for e in fields.entrySet() do (
+        if not first then (sb.append(","))
+        first = false
+        appendEscaped(sb, e.getKey())
+        sb.append(":")
+        writeVal(sb, e.getValue())
+    )
+    sb.append("}")
+    JRaw(sb.toString())
+)
+
+export def JsonArrFromList = fn volatile (items: list of JsonVal): shared JsonVal -> (
+    def sb = text.StringBuilder()
+    sb.append("[")
+    var first = true
+    for el in items do (
+        if not first then (sb.append(","))
+        first = false
+        writeVal(sb, el)
+    )
+    sb.append("]")
+    JRaw(sb.toString())
 )
 
 export def escapeString = fn (s: string): string -> (
@@ -245,7 +270,7 @@ def JsonParser = class (private def src: string) (
         ""
     )
 
-    private def parseNum = fn mut (): JsonVal -> (
+    private def parseNum = fn mut (): shared JsonVal -> (
         def start = this.pos
         var isFloat = false
         if this.pos < this.len and this.src.charAt(this.pos) == '-' then (
@@ -287,7 +312,7 @@ def JsonParser = class (private def src: string) (
         )
     )
 
-    def parseVal = fn mut volatile (): JsonVal -> (
+    def parseVal = fn mut volatile (): shared JsonVal -> (
         this.skipWs()
         if this.pos >= this.len then (
             this.failed = true
@@ -385,7 +410,7 @@ def JsonParser = class (private def src: string) (
     )
 )
 
-export def parse = fn volatile (src: string): JsonVal? -> (
+export def parse = fn volatile (src: string): shared JsonVal? -> (
     def p = JsonParser(src)
     def v = p.parseVal()
     if p.failed or not p.atEnd() then (null) else (v)

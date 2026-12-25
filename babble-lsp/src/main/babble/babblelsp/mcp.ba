@@ -13,14 +13,14 @@ def compMod = import("features/completion_sig.ba")
 def symMod = import("features/symbols_tokens.ba")
 def fmtMod = import("babble/format/formatter.ba")
 
-def propStr = fn (desc: string): j.JsonVal -> (
+def propStr = fn (desc: string): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("type", j.JsonStr("string"))
     m.put("description", j.JsonStr(desc))
     j.JsonObj(freeze(m))
 )
 
-def propInt = fn (desc: string): j.JsonVal -> (
+def propInt = fn (desc: string): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("type", j.JsonStr("integer"))
     m.put("description", j.JsonStr(desc))
@@ -32,7 +32,7 @@ def makeToolDef = fn (
     description: string,
     props: shared map of (string, j.JsonVal),
     required: list of string
-): j.JsonVal -> (
+): shared j.JsonVal -> (
     def schema = map of (string, j.JsonVal) ()
     schema.put("type", j.JsonStr("object"))
     schema.put("properties", j.JsonObj(props))
@@ -53,7 +53,7 @@ def makeToolDef = fn (
     j.JsonObj(freeze(tool))
 )
 
-def buildToolList = fn (): j.JsonVal -> (
+def buildToolList = fn (): shared j.JsonVal -> (
     def tools = list of j.JsonVal ()
 
     def pDiag = map of (string, j.JsonVal) ()
@@ -99,7 +99,7 @@ def buildToolList = fn (): j.JsonVal -> (
     j.JsonObj(freeze(res))
 )
 
-def toolTextResult = fn (textOut: string, isError: bool = false): j.JsonVal -> (
+def toolTextResult = fn (textOut: string, isError: bool = false): shared j.JsonVal -> (
     def block = map of (string, j.JsonVal) ()
     block.put("type", j.JsonStr("text"))
     block.put("text", j.JsonStr(textOut))
@@ -117,7 +117,7 @@ def normalizeUriArg = fn (raw: string?): string? -> (
 
 export def dispatchMcp = fn io (
     ws: mut wsMod.Workspace,
-    msgObj: j.JsonVal
+    msgObj: shared j.JsonVal
 ): string? -> (
     def method = j.getStr(msgObj, "method")
     def idVal = j.getField(msgObj, "id")

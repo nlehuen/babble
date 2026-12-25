@@ -8,7 +8,9 @@ def pr = import("babble/syntax/parser_resilient.ba")
 def fmtMod = import("babble/format/formatter.ba")
 
 def fnHeap = map of (int, mut (java.util.function.Function of (string, string?))) ()
+def serverFnIds = map of (int, list of int) ()
 var nextFnId: int = 1
+var nextServerId: int = 1
 
 def registerFn = fn io (f: mut shared java.util.function.Function? of (string, string?)): int -> (
     if f == null then (return -1)
@@ -16,6 +18,16 @@ def registerFn = fn io (f: mut shared java.util.function.Function? of (string, s
     nextFnId += 1
     fnHeap.put(id, f)
     id
+)
+
+def releaseServerFns = fn io (sid: int): void -> (
+    def ids = serverFnIds.remove(sid)
+    if ids != null then (
+        for id in ids do (
+            if id >= 0 then (fnHeap.remove(id))
+        )
+    )
+    null
 )
 
 def invokeFn = fn io (id: int, arg: string): string? -> (
@@ -158,15 +170,26 @@ export def newServer = fn io (
     completeFn: mut shared java.util.function.Function? of (string, string?),
     explainFn: mut shared java.util.function.Function? of (string, string?)
 ): mut shared srv.LspServer -> (
-    def vfs = CallbackVfs(registerFn(readFileFn), registerFn(listFilesFn))
-    def oracle = CallbackOracle(
-        oracleEnabled,
-        registerFn(analyzeFn),
-        registerFn(hoverFn),
-        registerFn(completeFn),
-        registerFn(explainFn)
-    )
-    srv.createServer(vfs, oracle)
+    def rId = registerFn(readFileFn)
+    def lId = registerFn(listFilesFn)
+    def aId = registerFn(analyzeFn)
+    def hId = registerFn(hoverFn)
+    def cId = registerFn(completeFn)
+    def eId = registerFn(explainFn)
+    def sid = nextServerId
+    nextServerId += 1
+    serverFnIds.put(sid, list(rId, lId, aId, hId, cId, eId))
+    def vfs = CallbackVfs(rId, lId)
+    def oracle = CallbackOracle(oracleEnabled, aId, hId, cId, eId)
+    srv.LspServer(vfs, oracle, sid)
+)
+
+export def destroyServer = fn io (s: mut shared srv.LspServer): void -> (
+    releaseServerFns(s.serverId)
+)
+
+export def fnHeapSize = fn io (): int -> (
+    fnHeap.size()
 )
 
 export def setWorkspaceRoot = fn (s: mut shared srv.LspServer, root: string): void -> (

@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import javax.script.ScriptException;
 import org.babblelang.engine.BabbleScriptEngine;
@@ -25,7 +27,7 @@ import org.babblelang.runtime.jvm.ScriptRuntime;
  * Single-owner JVM host adapter loading the precompiled {@code -O2} pure-Babble {@code
  * babblelsp/jvm_main.ba} module via {@link Launcher#open} ({@code BIP086-D4}, {@code BIP086-D8}).
  */
-public final class BabbleLspHost {
+public final class BabbleLspHost implements AutoCloseable {
     private static final String[] NO_NAMES = null;
     private static final String JVM_MAIN_KEY = "babblelsp/jvm_main.ba";
 
@@ -48,6 +50,8 @@ public final class BabbleLspHost {
 
     private record CompiledLsp(
             Callable newServer,
+            Callable destroyServer,
+            Callable fnHeapSize,
             Callable setWorkspaceRoot,
             Callable addSearchRoot,
             Callable registerStdFile,
@@ -69,6 +73,8 @@ public final class BabbleLspHost {
     private final Object serverHandle;
     private final BabbleCoreOracle oracle;
     private final boolean oracleEnabled;
+    private final ConcurrentHashMap<String, String> openDocsSnapshot = new ConcurrentHashMap<>();
+    private final AtomicBoolean closed = new AtomicBoolean(false);
 
     public BabbleLspHost(
             WorkspaceDiscovery.WorkspaceLayout layout,
@@ -102,17 +108,10 @@ public final class BabbleLspHost {
                     return sb.toString();
                 };
 
-        // Overlay reader delegates back into the pure-Babble server's openDocs map safely.
+        // Lock-free snapshot reader so BabbleCoreOracle never re-enters synchronized host methods
+        // (BIP086-D8, BIP086-P11).
         BabbleCoreOracle[] oracleBox = new BabbleCoreOracle[1];
-        Object[] handleBox = new Object[1];
-        Function<String, String> overlayReader =
-                uri -> {
-                    Object h = handleBox[0];
-                    if (h == null) {
-                        return null;
-                    }
-                    return getOpenFileTextInternal(h, uri);
-                };
+        Function<String, String> overlayReader = openDocsSnapshot::get;
 
         this.oracle =
                 oracleEnabled
@@ -162,7 +161,6 @@ public final class BabbleLspHost {
                         hoverFn,
                         completeFn,
                         explainFn);
-        handleBox[0] = this.serverHandle;
 
         setWorkspaceRoot(layout.root().toString());
         for (Path sr : layout.searchRoots()) {
@@ -193,7 +191,59 @@ public final class BabbleLspHost {
 
     public synchronized String handleLspMessage(String rawJson) {
         Object res = call(mod.handleLspMessage, serverHandle, rawJson);
+        syncOpenDocSnapshot(rawJson);
         return res != null ? res.toString() : null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void syncOpenDocSnapshot(String rawJson) {
+        if (rawJson == null
+                || (!rawJson.contains("textDocument/didOpen")
+                        && !rawJson.contains("textDocument/didChange")
+                        && !rawJson.contains("textDocument/didSave")
+                        && !rawJson.contains("textDocument/didClose"))) {
+            return;
+        }
+        try {
+            Map<String, Object> msg = JSON.std.mapFrom(rawJson);
+            String method = msg.get("method") instanceof String s ? s : null;
+            if (method == null || !(msg.get("params") instanceof Map<?, ?> p)) {
+                return;
+            }
+            if (!(p.get("textDocument") instanceof Map<?, ?> td)
+                    || !(td.get("uri") instanceof String uri)) {
+                return;
+            }
+            if ("textDocument/didClose".equals(method)) {
+                openDocsSnapshot.remove(uri);
+            } else if ("textDocument/didOpen".equals(method)
+                    || "textDocument/didChange".equals(method)
+                    || "textDocument/didSave".equals(method)) {
+                String text = getOpenFileTextInternal(serverHandle, uri);
+                if (text != null) {
+                    openDocsSnapshot.put(uri, text);
+                } else {
+                    openDocsSnapshot.remove(uri);
+                }
+            }
+        } catch (IOException ignored) {
+            // Malformed JSON already handled by Babble server
+        }
+    }
+
+    @Override
+    public synchronized void close() {
+        if (closed.compareAndSet(false, true)) {
+            call(mod.destroyServer, serverHandle);
+            openDocsSnapshot.clear();
+        }
+    }
+
+    /** Returns the number of live callback slots in {@code jvm_main.fnHeap} (for leak tests). */
+    public static int fnHeapSize() {
+        CompiledLsp m = loadCompiledModule();
+        Object res = m.fnHeapSize.call(m.runtime, new Object[0], NO_NAMES, null);
+        return res instanceof Number n ? n.intValue() : 0;
     }
 
     public synchronized String handleMcpMessage(String rawJson) {
@@ -245,8 +295,8 @@ public final class BabbleLspHost {
         }
     }
 
-    public synchronized boolean isDocumentOpen(String uri) {
-        return getOpenFileTextInternal(serverHandle, uri) != null;
+    public boolean isDocumentOpen(String uri) {
+        return uri != null && openDocsSnapshot.containsKey(uri);
     }
 
     public synchronized int getDocumentVersion(String uri) {
@@ -357,6 +407,8 @@ public final class BabbleLspHost {
         ScriptRuntime rt = new ScriptRuntime(null, null, null);
         return new CompiledLsp(
                 select(module, "newServer"),
+                select(module, "destroyServer"),
+                select(module, "fnHeapSize"),
                 select(module, "setWorkspaceRoot"),
                 select(module, "addSearchRoot"),
                 select(module, "registerStdFile"),

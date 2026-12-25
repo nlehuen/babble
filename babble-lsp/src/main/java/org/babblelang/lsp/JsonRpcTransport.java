@@ -78,13 +78,11 @@ public final class JsonRpcTransport {
                 if ("exit".equals(method)) {
                     break;
                 }
-                // Opt-in custom command: babble/reloadClasspath
+                // Opt-in custom command: babble/reloadClasspath (async on virtual thread with
+                // $/progress notifications, BIP086-D8 / BIP086-P11)
                 if ("babble/reloadClasspath".equals(method) && idObj != null) {
-                    Map<String, Object> result = host.reloadMavenClasspath(workspaceRoot);
-                    String resp =
-                            JSON.std.asString(
-                                    Map.of("jsonrpc", "2.0", "id", idObj, "result", result));
-                    writeLspFrame(out, resp);
+                    Object reqId = idObj;
+                    oraclePool.execute(() -> handleReloadClasspathAsync(reqId, out));
                     continue;
                 }
 
@@ -193,6 +191,50 @@ public final class JsonRpcTransport {
                 // Client closed stream
             }
         }
+    }
+
+    private void handleReloadClasspathAsync(Object reqId, BufferedOutputStream out) {
+        String token = "babble-reload-" + reqId;
+        try {
+            sendProgress(
+                    out,
+                    token,
+                    Map.of(
+                            "kind",
+                            "begin",
+                            "title",
+                            "Babble: Reloading Maven classpath",
+                            "message",
+                            "Resolving project dependencies..."));
+            Map<String, Object> result = host.reloadMavenClasspath(workspaceRoot);
+            sendProgress(
+                    out,
+                    token,
+                    Map.of(
+                            "kind",
+                            "end",
+                            "message",
+                            "Loaded " + result.getOrDefault("entries", 0) + " classpath entries"));
+            String resp =
+                    JSON.std.asString(Map.of("jsonrpc", "2.0", "id", reqId, "result", result));
+            writeLspFrame(out, resp);
+        } catch (IOException ignored) {
+            // Client disconnected during background reload
+        }
+    }
+
+    private void sendProgress(OutputStream out, String token, Map<String, Object> value)
+            throws IOException {
+        String note =
+                JSON.std.asString(
+                        Map.of(
+                                "jsonrpc",
+                                "2.0",
+                                "method",
+                                "$/progress",
+                                "params",
+                                Map.of("token", token, "value", value)));
+        writeLspFrame(out, note);
     }
 
     private void shutdown() {
