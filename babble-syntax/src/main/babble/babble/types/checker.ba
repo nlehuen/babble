@@ -934,7 +934,7 @@ export def Checker = class (
         for ent in subRes.nominals.entrySet() do (
             this.hierarchy.register(ent.getValue())
         )
-        def modT = m.TModule(spec, subRes.exports)
+        def modT = m.TModule(spec, subRes.exports, loaded.path)
         this.moduleCache.put(key, modT)
         this.recordExprType(e.span, modT)
     )

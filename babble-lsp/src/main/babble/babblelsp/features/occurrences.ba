@@ -67,6 +67,13 @@ def resolveOnType = fn io (ws: mut wsMod.Workspace, t: shared tm.TType, member: 
         # Two nested types of one module may share a name.
         return Resolution(hit, doc != null and typeSymbolsNamed(doc, keyName(key)).size() == 1)
     )
+    if core is tm.TModule then (
+        def doc = if core.path.length() > 0 then (ws.getDoc(core.path)) else (null)
+        if doc == null then (return Resolution(null, false))
+        def id = doc.index.exportsByName.get(member)
+        def sym = if id != null then (doc.index.symbolById(id)) else (null)
+        return Resolution(if sym != null then (wsMod.ResolvedSymbol(doc.uri, sym)) else (null), true)
+    )
     if core is tm.TTypeVar and core.bound != null then (return resolveOnType(ws, core.bound, member))
     if core is tm.TUnion then (
         var first: wsMod.ResolvedSymbol? = null
@@ -85,13 +92,12 @@ export def resolveRef = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, r: 
         return Resolution(if sym != null then (wsMod.ResolvedSymbol(doc.uri, sym)) else (null), true)
     )
     def recT = doc.typeRes.receiverTypes.get(r.span.end)
-    def isModule = recT != null and tm.stripNullable(recT) is tm.TModule
-    if recT != null and not isModule then (
+    if recT != null then (
         def res = resolveOnType(ws, recT, r.name)
         if res.certain or res.hit != null then (return res)
     )
     def hit = ws.resolveMember(doc.uri, r.receiverType, r.receiverName, r.name)
-    Resolution(hit, hit != null or isModule)
+    Resolution(hit, hit != null)
 )
 
 # The parameter `name` that `sym` itself declares, when `sym` is a function or a type.
