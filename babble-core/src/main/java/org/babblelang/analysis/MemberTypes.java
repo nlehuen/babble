@@ -286,6 +286,10 @@ final class MemberTypes {
             if (listSlice != null) {
                 return listSlice;
             }
+            Type mapLookup = ArrayMemberTypes.mapLookupHelperMember(instance, name);
+            if (mapLookup != null) {
+                return mapLookup;
+            }
             if ("at".equals(name)
                     && java.util.List.class.isAssignableFrom(instance.type())
                     && !JavaTypeBridge.hasJavaMethod(instance.type(), "at")) {
@@ -622,7 +626,8 @@ final class MemberTypes {
                         || "toString".equals(name);
             }
             if (ArrayMemberTypes.collectionCopyMember(java, name) != null
-                    || ArrayMemberTypes.listSliceMember(java, name) != null) {
+                    || ArrayMemberTypes.listSliceMember(java, name) != null
+                    || ArrayMemberTypes.isMapLookupHelperReceiver(java, name)) {
                 return true;
             }
             if ("at".equals(name) && java.util.List.class.isAssignableFrom(java.type())) {

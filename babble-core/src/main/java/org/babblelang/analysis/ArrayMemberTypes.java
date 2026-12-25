@@ -1,7 +1,11 @@
 package org.babblelang.analysis;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.TypeVariable;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
@@ -352,5 +356,143 @@ final class ArrayMemberTypes {
         if (java.util.SortedMap.class.isAssignableFrom(cls)) return "sortedmap";
         if (java.util.Map.class.isAssignableFrom(cls)) return "map";
         return null;
+    }
+
+    private static final Method MAP_GET_METHOD = resolveMapMethod("get", Object.class);
+    private static final Method MAP_PUT_METHOD =
+            resolveMapMethod("put", Object.class, Object.class);
+    private static final TypeVariable<?>[] MAP_TYPE_PARAMS = Map.class.getTypeParameters();
+
+    private static Method resolveMapMethod(String name, Class<?>... params) {
+        try {
+            return Map.class.getMethod(name, params);
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    static boolean isMapLookupHelperReceiver(Type recvType, String name) {
+        return ("getOrBuild".equals(name) || "getOrFill".equals(name))
+                && recvType instanceof Type.JavaInstance ji
+                && Map.class.isAssignableFrom(ji.type())
+                && !JavaTypeBridge.hasJavaMethod(ji.type(), name);
+    }
+
+    static Type mapLookupKeyType(Type.JavaInstance instance) {
+        Map<TypeVariable<?>, Type> env =
+                JavaTypeBridge.javaTypeEnv(instance.type(), instance.typeArguments());
+        return env.getOrDefault(MAP_TYPE_PARAMS[0], Type.NULLABLE_ANY);
+    }
+
+    static Type mapLookupValueType(Type.JavaInstance instance) {
+        Map<TypeVariable<?>, Type> env =
+                JavaTypeBridge.javaTypeEnv(instance.type(), instance.typeArguments());
+        return env.getOrDefault(MAP_TYPE_PARAMS[1], Type.NULLABLE_ANY);
+    }
+
+    static Capability mapLookupKeyCap(Type.JavaInstance instance) {
+        if (instance.typeArgCapabilities().isEmpty()) {
+            return Capability.CONST_SHARED;
+        }
+        Map<TypeVariable<?>, Capability> capEnv =
+                JavaCapabilityEnv.build(instance.type(), instance.typeArgCapabilities());
+        return capEnv.getOrDefault(MAP_TYPE_PARAMS[0], Capability.CONST_SHARED);
+    }
+
+    static Capability mapLookupValueCap(Type.JavaInstance instance) {
+        if (instance.typeArgCapabilities().isEmpty()) {
+            return Capability.CONST_SHARED;
+        }
+        Map<TypeVariable<?>, Capability> capEnv =
+                JavaCapabilityEnv.build(instance.type(), instance.typeArgCapabilities());
+        return capEnv.getOrDefault(MAP_TYPE_PARAMS[1], Capability.CONST_SHARED);
+    }
+
+    static Type mapLookupHelperMember(Type.JavaInstance instance, String name) {
+        if (!isMapLookupHelperReceiver(instance, name)) {
+            return null;
+        }
+        boolean fill = "getOrFill".equals(name);
+        Type keyType = mapLookupKeyType(instance);
+        Type valType = mapLookupValueType(instance);
+        Capability keyCap = mapLookupKeyCap(instance);
+        Capability valCap = mapLookupValueCap(instance);
+
+        AxiomData.MemberAxiom getAx =
+                BuiltinAxioms.current().methodAxiom(instance.type(), "get", MAP_GET_METHOD);
+        AxiomData.MemberAxiom putAx =
+                fill
+                        ? BuiltinAxioms.current()
+                                .methodAxiom(instance.type(), "put", MAP_PUT_METHOD)
+                        : null;
+        boolean mutRecv = fill || (getAx != null && getAx.effects().mutThis());
+        boolean det =
+                (getAx == null || getAx.effects().isDeterministic())
+                        && (!fill || putAx == null || putAx.effects().isDeterministic());
+        boolean threadsafe =
+                (getAx == null || getAx.effects().isThreadsafe())
+                        && (!fill || (putAx != null && putAx.effects().isThreadsafe()));
+        EnumSet<Effect> effs = EnumSet.of(Effect.HERMETIC);
+        if (det) {
+            effs.add(Effect.DETERMINISTIC);
+        }
+        if (threadsafe) {
+            effs.add(Effect.THREADSAFE);
+        }
+        EffectSet fnEffects = EffectSet.ofInferred(effs, mutRecv, true, false, true);
+
+        Type.Parameter keyParam =
+                fill
+                        ? new Type.Parameter("key", keyType, false, false, false, keyCap.isMut())
+                        : new Type.Parameter("key", keyType, false, false, true, false);
+        Capability cbRetCap =
+                fill
+                        ? (valCap.isMut() ? Capability.MUT_SHARED : Capability.CONST_SHARED)
+                        : (valCap.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED);
+        Type.Parameter cbKeyParam =
+                fill
+                        ? new Type.Parameter("key", keyType, false, false, false, keyCap.isMut())
+                        : new Type.Parameter("key", keyType, false, false, true, false);
+        Type.Function builder0 =
+                new Type.Function(
+                        List.of(),
+                        List.of(),
+                        valType,
+                        cbRetCap,
+                        EffectSet.EMPTY,
+                        Set.of(),
+                        Set.of());
+        Type.Function builder1 =
+                new Type.Function(
+                        List.of(),
+                        List.of(cbKeyParam),
+                        valType,
+                        cbRetCap,
+                        EffectSet.EMPTY,
+                        Set.of(),
+                        Set.of());
+        Type.Function arm0 =
+                new Type.Function(
+                        List.of(),
+                        List.of(
+                                keyParam,
+                                new Type.Parameter("builder", builder0, false, false, true, false)),
+                        valType,
+                        cbRetCap,
+                        fnEffects,
+                        Set.of(1),
+                        Set.of());
+        Type.Function arm1 =
+                new Type.Function(
+                        List.of(),
+                        List.of(
+                                keyParam,
+                                new Type.Parameter("builder", builder1, false, false, true, false)),
+                        valType,
+                        cbRetCap,
+                        fnEffects,
+                        Set.of(1),
+                        Set.of());
+        return new Type.Overloaded(List.of(arm0, arm1));
     }
 }

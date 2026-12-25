@@ -43,6 +43,7 @@ public final class UnusedDeclarationAnalyzer {
                     "addFirst",
                     "addLast",
                     "clear",
+                    "getOrFill",
                     "offer",
                     "offerFirst",
                     "offerLast",

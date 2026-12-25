@@ -1011,6 +1011,26 @@ final class JavaEffectResolver {
         }
     }
 
+    private static final Method MAP_GET_METHOD = resolveJavaMapMethod("get", Object.class);
+    private static final Method MAP_PUT_METHOD =
+            resolveJavaMapMethod("put", Object.class, Object.class);
+
+    private static Method resolveJavaMapMethod(String name, Class<?>... params) {
+        try {
+            return java.util.Map.class.getMethod(name, params);
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    JavaCallProfile mapGetProfile(Class<?> owner) {
+        return resolveJavaMethodProfile(owner, "get", MAP_GET_METHOD);
+    }
+
+    JavaCallProfile mapPutProfile(Class<?> owner) {
+        return resolveJavaMethodProfile(owner, "put", MAP_PUT_METHOD);
+    }
+
     JavaCallProfile resolveJavaMethodProfile(Class<?> owner, String name) {
         return resolveJavaMethodProfile(owner, name, null);
     }

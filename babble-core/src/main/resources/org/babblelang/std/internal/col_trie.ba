@@ -12,6 +12,10 @@ export def Trie of V = interface extends Iterable of (colList.MapEntry of (strin
     def containsKey: fn (key: string): bool
     def get: fn (key: string): V?
     def getOrDefault: fn (key: string, defaultValue: V): V
+    def getOrBuild: overload (
+        fn calling builder (key: string, builder: fn (): V): V,
+        fn calling builder (key: string, builder: fn (string): V): V
+    )
     def firstKey: fn (): string?
     def lastKey: fn (): string?
     def hasPrefix: fn (prefix: string): bool
@@ -27,6 +31,10 @@ export def MutableTrie of V = interface extends Trie of V (
     def put: fn mut (key: string, value: V): V?
     def remove: fn mut (key: string): V?
     def clear: fn mut (): void
+    def getOrFill: overload (
+        fn mut calling builder (key: string, builder: fn (): shared V): V,
+        fn mut calling builder (key: string, builder: fn (string): shared V): V
+    )
 )
 
 # Scratch state for walkPrefix: state >= 0 if found, usedLen = prefix bytes consumed before state
@@ -549,6 +557,36 @@ export def DaTrie of V = class (
         if leaf < 0 then (return defaultValue)
         def tid = -this.base.get(leaf) - 1
         this.tailVals.get(tid)!.value
+    )
+
+    def getOrBuild = overload (
+        fn calling builder (key: string, builder: fn (): V): V -> (
+            def existing = this.get(key)
+            if existing != null then (return existing)
+            builder()
+        ),
+        fn calling builder (key: string, builder: fn (string): V): V -> (
+            def existing = this.get(key)
+            if existing != null then (return existing)
+            builder(key)
+        )
+    )
+
+    def getOrFill = overload (
+        fn mut calling builder (key: string, builder: fn (): shared V): V -> (
+            def existing = this.get(key)
+            if existing != null then (return existing)
+            def built = builder()
+            if built != null then (this.put(key, built))
+            built
+        ),
+        fn mut calling builder (key: string, builder: fn (string): shared V): V -> (
+            def existing = this.get(key)
+            if existing != null then (return existing)
+            def built = builder(key)
+            if built != null then (this.put(key, built))
+            built
+        )
     )
 
     def firstKey = fn (): string? -> (this.boundaryKey(false))

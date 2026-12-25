@@ -1013,7 +1013,67 @@ export def evalSetMethod = fn io (s: shared vals.SetVal, name: string, args: sha
         else (vals.runtimeError("No such member: " + name + " on set"))
 )
 
-export def evalMapMethod = fn io (m: shared vals.MapVal, name: string, args: shared list of Val, hook: shared CallHook): shared Val -> (
+def isZeroArgBuilder = fn (v: Val): bool -> (
+    if v is vals.FnVal then (return v.expr.params.isEmpty())
+    if v is vals.BoundMethodVal and v.method is vals.FnVal then (
+        return v.method.expr.params.isEmpty()
+    )
+    if v is vals.AdaptedFnVal then (return isZeroArgBuilder(v.inner))
+    if v is vals.OverloadVal then (
+        for alt in v.alts do (
+            if alt is vals.FnVal and alt.expr.params.isEmpty() then (return true)
+        )
+        return false
+    )
+    false
+)
+
+def evalMapGetOrBuildOrFill = fn io (
+    m: shared vals.MapVal,
+    fill: bool,
+    args: shared list of Val,
+    names: list of string?,
+    hook: shared CallHook
+): shared Val -> (
+    if args.size() != 2 then (
+        vals.runtimeError((if fill then ("getOrFill") else ("getOrBuild")) + "() takes 2 arguments, " + string(args.size()) + " given")
+    )
+    def n0: string? = if names.size() >= 1 then (names.get(0)) else (null)
+    def n1: string? = if names.size() >= 2 then (names.get(1)) else (null)
+    def swap = (n0 != null and n0 == "builder") or (n1 != null and n1 == "key")
+    def k = if swap then (args.get(1)) else (args.get(0))
+    def builder = if swap then (args.get(0)) else (args.get(1))
+    def idx = mapFindIdx(m, k, hook)
+    if idx >= 0 then (
+        def cur = vals.mapEntries(m).get(idx).value
+        if not (cur is vals.NullVal) then (return cur)
+    )
+    def built = if isZeroArgBuilder(builder) then (
+        hook.invoke(builder, list of Val (), list of string? ())
+    ) else (
+        hook.invoke(builder, list(k), list of string? ())
+    )
+    if fill and not (built is vals.NullVal) then (
+        def idx2 = mapFindIdx(m, k, hook)
+        if idx2 >= 0 then (
+            vals.mapEntries(m).get(idx2).value = built
+        ) else if m.isSorted then (
+            def pos = mapSortedPos(vals.mapEntries(m), m.comparator, k, hook)
+            vals.mapEntries(m).add(pos, mapPair(k, built, m.isSorted, hook))
+        ) else (
+            vals.mapEntries(m).add(mapPair(k, built, m.isSorted, hook))
+        )
+    )
+    built
+)
+
+export def evalMapMethod = fn io (
+    m: shared vals.MapVal,
+    name: string,
+    args: shared list of Val,
+    hook: shared CallHook,
+    names: list of string? = list()
+): shared Val -> (
     match name
         #@ keep-sorted:on
         case "clear" then (vals.mapEntries(m).clear(); vals.NULL_VAL)
@@ -1044,10 +1104,12 @@ export def evalMapMethod = fn io (m: shared vals.MapVal, name: string, args: sha
             def idx = mapFindIdx(m, args.get(0), hook)
             if idx < 0 then (vals.NULL_VAL) else (vals.mapEntries(m).get(idx).value)
         )
+        case "getOrBuild" then (evalMapGetOrBuildOrFill(m, false, args, names, hook))
         case "getOrDefault" then (
             def idx = mapFindIdx(m, args.get(0), hook)
             if idx < 0 then (args.get(1)) else (vals.mapEntries(m).get(idx).value)
         )
+        case "getOrFill" then (evalMapGetOrBuildOrFill(m, true, args, names, hook))
         case "hashCode" then (vals.IntVal(ops.valHash(m, hook)))
         case "isEmpty" then (vals.boolVal(vals.mapEntries(m).isEmpty()))
         case "keySet" then (

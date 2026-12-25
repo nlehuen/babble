@@ -581,11 +581,9 @@ def addSpanToFileGroup = fn (
     def sp = ls.span
     if not sp.hasLocation() or sp.file == null then (return)
     def f = sp.file
-    if not fileSpans.containsKey(f) then (
-        fileOrder.add(f)
-        fileSpans.put(f, list of LabeledSpan ())
-    )
-    fileSpans.get(f)!.add(ls)
+    def group = fileSpans.getOrFill(f, fn () -> (list of LabeledSpan ()))
+    if group.isEmpty() then (fileOrder.add(f))
+    group.add(ls)
 )
 
 export def renderRich = fn (

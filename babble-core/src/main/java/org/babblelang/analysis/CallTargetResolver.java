@@ -426,62 +426,16 @@ final class CallTargetResolver {
         String tupleMethodName = null;
         boolean isListSlice = false;
         Type listSliceRecvType = null;
+        boolean isMapLookupHelper = false;
+        Type mapLookupRecvType = null;
         if (receiverExpr != null) {
             Type recvType = w.effectiveType(receiverExpr);
             if ("copy".equals(memberName)
                     && args.isEmpty()
                     && ArrayMemberTypes.collectionCopyKind(recvType) != null) {
                 recvRef = w.eval(receiverExpr).ref();
-                boolean imm = true;
-                if (recvType instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
-                    for (Type ta : ji.typeArguments()) {
-                        if (!ec.javaResolver.isDeeplyImmutable(ta)) {
-                            imm = false;
-                        }
-                    }
-                } else {
-                    imm = false;
-                }
-                CallContract copyContract =
-                        new CallContract(
-                                EffectSet.ofInferred(
-                                        EnumSet.of(
-                                                Effect.HERMETIC,
-                                                Effect.DETERMINISTIC,
-                                                Effect.THREADSAFE),
-                                        false,
-                                        true,
-                                        true,
-                                        true),
-                                false,
-                                false,
-                                false,
-                                false,
-                                Set.of(),
-                                Set.of(),
-                                CallContract.SlotMode.CONST_BORROW,
-                                new CallContract.SlotMode[0],
-                                false,
-                                List.of(),
-                                new CallContract.ReturnRecipe.Fresh(new BitSet(0), !imm, false),
-                                false);
-                ValueRef copyOut =
-                        CallTransfer.apply(
-                                copyContract,
-                                CallTransfer.CallSiteInput.methodCall(
-                                        call,
-                                        "copy",
-                                        "copy",
-                                        resType,
-                                        receiverExpr,
-                                        w.tree.exprLabel(receiverExpr),
-                                        recvType,
-                                        w.capOf(receiverExpr),
-                                        recvRef,
-                                        List.of()),
-                                w.state,
-                                w);
-                return EvalResult.of(copyOut, Capability.MUT_UNIQUE);
+                return MapLookupEffectAnalyzer.evalCollectionCopy(
+                        ec, w, call, receiverExpr, recvRef, recvType, resType);
             }
             if (recvType instanceof Type.Array arr
                     && SliceMemberTypes.isSliceCreationMethod(memberName)) {
@@ -509,6 +463,11 @@ final class CallTargetResolver {
                     && ArrayMemberTypes.isListSliceReceiver(recvType)) {
                 isListSlice = true;
                 listSliceRecvType = recvType;
+            } else if (args.size() == 2
+                    && ArrayMemberTypes.isMapLookupHelperReceiver(
+                            Type.withoutNull(recvType), memberName)) {
+                isMapLookupHelper = true;
+                mapLookupRecvType = recvType;
             }
             if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
                 boolean preserveSizeDet =
@@ -560,82 +519,32 @@ final class CallTargetResolver {
                         ev.refs,
                         resType);
             }
+            if (isMapLookupHelper) {
+                return MapLookupEffectAnalyzer.evalMapLookupCall(
+                        ec,
+                        w,
+                        call,
+                        receiverExpr,
+                        recvRef,
+                        mapLookupRecvType,
+                        memberName,
+                        args,
+                        ev.exprs,
+                        ev.refs,
+                        resType);
+            }
             if (isListSlice) {
-                boolean imm = true;
-                boolean hasMutArg = false;
-                if (listSliceRecvType instanceof Type.JavaInstance ji
-                        && !ji.typeArguments().isEmpty()) {
-                    for (Type ta : ji.typeArguments()) {
-                        if (!ec.javaResolver.isDeeplyImmutable(ta)) {
-                            imm = false;
-                        }
-                    }
-                    if (!ji.typeArgCapabilities().isEmpty()
-                            && ji.typeArgCapabilities().get(0).isMut()
-                            && !imm) {
-                        hasMutArg = true;
-                    }
-                } else {
-                    imm = false;
-                }
-                CallContract.SlotMode[] pModes = new CallContract.SlotMode[ev.exprs.length];
-                List<CallTransfer.CallArg> callArgs = new ArrayList<>(ev.exprs.length);
-                for (int i = 0; i < ev.exprs.length; i++) {
-                    pModes[i] = CallContract.SlotMode.IMMUTABLE_BORROW;
-                    callArgs.add(
-                            CollectionEffectAnalyzer.simplePreservingArg(
-                                    w,
-                                    i,
-                                    w.tree.textOf(args.get(i).argSpan()),
-                                    ev.exprs[i],
-                                    w.effectiveType(ev.exprs[i]),
-                                    ev.refs[i],
-                                    List.of()));
-                }
-                CallContract sliceContract =
-                        new CallContract(
-                                EffectSet.ofInferred(
-                                        EnumSet.of(
-                                                Effect.HERMETIC,
-                                                Effect.DETERMINISTIC,
-                                                Effect.THREADSAFE),
-                                        false,
-                                        true,
-                                        true,
-                                        true),
-                                false,
-                                false,
-                                false,
-                                false,
-                                Set.of(),
-                                Set.of(),
-                                CallContract.SlotMode.CONST_BORROW,
-                                pModes,
-                                false,
-                                List.of(),
-                                new CallContract.ReturnRecipe.Fresh(new BitSet(0), !imm, false),
-                                false);
-                ValueRef sliceOut =
-                        CallTransfer.apply(
-                                sliceContract,
-                                CallTransfer.CallSiteInput.methodCall(
-                                        call,
-                                        "slice",
-                                        "slice",
-                                        resType,
-                                        receiverExpr,
-                                        w.tree.exprLabel(receiverExpr),
-                                        listSliceRecvType,
-                                        w.capOf(receiverExpr),
-                                        recvRef,
-                                        callArgs),
-                                w.state,
-                                w);
-                Capability outCap =
-                        hasMutArg && !w.capOf(receiverExpr).isMut()
-                                ? Capability.CONST_UNIQUE
-                                : Capability.MUT_UNIQUE;
-                return EvalResult.of(sliceOut, outCap);
+                return MapLookupEffectAnalyzer.evalListSlice(
+                        ec,
+                        w,
+                        call,
+                        receiverExpr,
+                        recvRef,
+                        listSliceRecvType,
+                        args,
+                        ev.exprs,
+                        ev.refs,
+                        resType);
             }
             if (tupleMethodName != null) {
                 return TupleEffectAnalyzer.evalTupleMethodCall(

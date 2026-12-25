@@ -24,10 +24,17 @@ public final class Members {
         if (BabbleObjects.isCompiledInstance(target)) {
             return BabbleObjects.getMember(target, name, false);
         }
+        Object unwrapped = Values.unwrap(target);
+        // Synthetic map.getOrBuild(key, builder) and map.getOrFill(key, builder) on any
+        // java.util.Map (wrapped in JavaObject or raw) that does not declare its own method.
+        if (("getOrBuild".equals(name) || "getOrFill".equals(name))
+                && unwrapped instanceof java.util.Map<?, ?> map
+                && !JavaClass.of(unwrapped.getClass()).isDeclared(name)) {
+            return mapLookupHelperMethod(map, "getOrFill".equals(name));
+        }
         if (target instanceof Scope<?> scope) {
             return scope.get(name).get();
         }
-        Object unwrapped = Values.unwrap(target);
         if (unwrapped instanceof Slice slice) {
             return SliceMembers.member(slice, name);
         }
@@ -118,6 +125,47 @@ public final class Members {
     }
 
     private static final String[] LIST_SLICE_PARAMS = {"start", "end"};
+    private static final String[] MAP_LOOKUP_PARAMS = {"key", "builder"};
+
+    @SuppressWarnings("unchecked")
+    private static Callable mapLookupHelperMethod(java.util.Map<?, ?> map, boolean fill) {
+        return (rt, args, names, site) -> {
+            Arguments.Binder b = Arguments.binder(MAP_LOOKUP_PARAMS, args, names);
+            Object key = b.take(0);
+            if (key == Arguments.MISSING) throw b.missing(0);
+            Object builderObj = b.take(1);
+            if (builderObj == Arguments.MISSING) throw b.missing(1);
+            b.rejectLeftovers();
+            Callable builder = Calls.callable(builderObj, site);
+            Object existing = map.get(key);
+            if (existing != null) {
+                return existing;
+            }
+            Object built = invokeMapBuilder(builder, key, rt, site);
+            if (fill && built != null) {
+                ((java.util.Map<Object, Object>) map).put(key, built);
+            }
+            return built;
+        };
+    }
+
+    private static Object invokeMapBuilder(
+            Callable builder, Object key, ScriptRuntime rt, org.babblelang.common.CallSite site) {
+        BabbleFunction bf = null;
+        if (builder instanceof BabbleFunction f) {
+            bf = f;
+        } else if (builder instanceof BoundMethod bm) {
+            bf = bm.function();
+        }
+        if (bf != null) {
+            boolean zeroOnly = bf.minArity() == 0 && bf.maxArity() == 0 && bf.restIndex() < 0;
+            return builder.call(rt, zeroOnly ? Arguments.NONE : new Object[] {key}, null, site);
+        }
+        if (builder instanceof OverloadSet ov && ov.acceptsZeroArgs()) {
+            return builder.call(rt, Arguments.NONE, null, site);
+        }
+        return builder.call(rt, new Object[] {key}, null, site);
+    }
 
     private static Callable listSliceMethod(java.util.List<?> list) {
         return (rt, args, names, site) -> {

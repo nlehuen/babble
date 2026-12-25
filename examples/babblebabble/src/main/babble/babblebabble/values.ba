@@ -498,7 +498,7 @@ export def registerInterface = fn io (iface: shared InterfaceVal): void -> (
 )
 
 export def lookupInterface = fn io (id: int): shared InterfaceVal? -> (
-    if id >= 0 and ifaceRegistry.containsKey(id) then (ifaceRegistry.get(id)) else (null)
+    if id >= 0 then (ifaceRegistry.get(id)) else (null)
 )
 
 export def InterfaceVal = class (

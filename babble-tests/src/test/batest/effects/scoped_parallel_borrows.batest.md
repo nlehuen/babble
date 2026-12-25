@@ -117,13 +117,14 @@ def bad = fn (): void -> (
 ```
 
 ```diagnostic
-error[E0306]: No applicable overload of par.map for (range of int(0..3), fn threadsafe (i: int): float): candidates are (U: Send) threadsafe calling f (r: range of int, f: fn threadsafe (p0: int): shared U, threads: int = ..., chunkSize: int = ...), (T: Sync, U: Send) threadsafe calling f (xs: list of borrowed T, f: fn threadsafe (p0: T): shared U, threads: int = ..., chunkSize: int = ...), (T: Sync, U: Send) threadsafe calling f (arr: array of borrowed T, f: fn threadsafe (p0: T): shared U, threads: int = ..., chunkSize: int = ...), (U: Send) threadsafe calling f (arr: array of int, f: fn threadsafe (p0: int): shared U, threads: int = ..., chunkSize: int = ...), (U: Send) threadsafe calling f (arr: array of long, f: fn threadsafe (p0: long): shared U, threads: int = ..., chunkSize: int = ...), (U: Send) threadsafe calling f (arr: array of double, f: fn threadsafe (p0: double): shared U, threads: int = ..., chunkSize: int = ...), (U: Send) threadsafe calling f (arr: array of float, f: fn threadsafe (p0: float): shared U, threads: int = ..., chunkSize: int = ...), (U: Send) threadsafe calling f (arr: array of byte, f: fn threadsafe (p0: byte): shared U, threads: int = ..., chunkSize: int = ...), (U: Send) threadsafe calling f (arr: array of short, f: fn threadsafe (p0: short): shared U, threads: int = ..., chunkSize: int = ...), (U: Send) threadsafe calling f (arr: array of char, f: fn threadsafe (p0: char): shared U, threads: int = ..., chunkSize: int = ...), (U: Send) threadsafe calling f (arr: array of bool, f: fn threadsafe (p0: bool): shared U, threads: int = ..., chunkSize: int = ...)
-  --> <input>:4:13
+error[E0301]: Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:2:11
    |
- 4 | |     def _ = par.map(0..<4, fn threadsafe (i: int): float -> (
- 5 | |         q.at(i) = 1.0f
- 6 | |         q.at(i)
+ 2 | | def bad = fn (): void -> (
+ 3 | |     def q: mut array of float = array of float (4)
+   | ...
  7 | |     ))
+ 8 | | )
    | |^
 
 error[E0301]: Function violates pure guarantee (performs I/O or external mutation): mark function as io

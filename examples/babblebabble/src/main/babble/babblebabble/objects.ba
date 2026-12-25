@@ -44,15 +44,15 @@ export def resolveNamedType = fn io (name: string, env: Env): shared Val? -> (
         def seg = parts.get(i)
         if cur is vals.ModuleVal then (
             def ex = vals.moduleExports(cur)
-            cur = if ex.containsKey(seg) then (ex.get(seg)) else (null)
+            cur = ex.get(seg)
         ) else if cur is vals.NamespaceVal then (
-            cur = if cur.members.containsKey(seg) then (cur.members.get(seg)) else (null)
+            cur = cur.members.get(seg)
         ) else if cur is vals.ClassVal then (
             def sm = vals.getStaticMap(cur.staticId)
-            cur = if sm.containsKey(seg) then (sm.get(seg)) else (null)
+            cur = sm.get(seg)
         ) else if cur is vals.InterfaceVal then (
             def sm = vals.getStaticMap(cur.staticId)
-            cur = if sm.containsKey(seg) then (sm.get(seg)) else (null)
+            cur = sm.get(seg)
         ) else (
             return null
         )

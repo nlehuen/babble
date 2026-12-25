@@ -1807,7 +1807,7 @@ def invokeBuiltinMethod = fn io (rt: mut shared EvalRuntime, recv: shared Val, n
     if recv is vals.ListVal then (return cols.evalListMethod(recv, name, args, hook, names))
     if recv is vals.TupleVal then (return cols.evalTupleMethod(recv, name, args, hook))
     if recv is vals.SetVal then (return cols.evalSetMethod(recv, name, args, hook))
-    if recv is vals.MapVal then (return cols.evalMapMethod(recv, name, args, hook))
+    if recv is vals.MapVal then (return cols.evalMapMethod(recv, name, args, hook, names))
     if recv is vals.EntryVal then (return cols.evalEntryMethod(recv, name, args, hook))
     if recv is vals.StringVal then (return rs.evalStringMethod(recv.v, name, args, hook))
     if recv is vals.ExceptionVal then (return bi.evalExceptionMethod(recv, name, hook))

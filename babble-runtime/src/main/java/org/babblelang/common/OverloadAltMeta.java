@@ -171,6 +171,11 @@ public final class OverloadAltMeta {
         if (pr >= 0 && ar >= 0) {
             return ar <= pr;
         }
+        if ("fn".equals(pTag) && "fn".equals(aTag)) {
+            int pArity = fnDescriptorArity(paramDesc);
+            int aArity = fnDescriptorArity(argDesc);
+            return pArity >= 0 && pArity == aArity;
+        }
         if ("java".equals(pTag)) {
             Class<?> pc = resolveClass(descriptorPayload(paramDesc));
             Class<?> ac =
@@ -211,6 +216,33 @@ public final class OverloadAltMeta {
             }
         }
         return strictlyBetter;
+    }
+
+    private static int fnDescriptorArity(String desc) {
+        int open = desc.indexOf('(');
+        if (open < 0) {
+            return -1;
+        }
+        int depth = 0;
+        int commas = 0;
+        boolean hasNonSpace = false;
+        for (int i = open + 1; i < desc.length(); i++) {
+            char c = desc.charAt(i);
+            if (c == '(') {
+                depth++;
+                hasNonSpace = true;
+            } else if (c == ')') {
+                if (depth == 0) {
+                    return hasNonSpace ? commas + 1 : 0;
+                }
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                commas++;
+            } else if (c != ' ' && c != '\t') {
+                hasNonSpace = true;
+            }
+        }
+        return -1;
     }
 
     private static Class<?> resolveClass(String desc) {

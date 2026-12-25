@@ -12,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.babblelang.analysis.AliasHeap.AllocResult;
 import org.babblelang.analysis.AliasHeap.NodeId;
@@ -549,7 +550,7 @@ final class EffectFlowState {
                 Set<Object> writeOwners,
                 EffectDiagnosticPort port) {
             for (Object readOwner : readOwners) {
-                if (readOwner != config.ownerKey()) {
+                if (!Objects.equals(readOwner, config.ownerKey())) {
                     if (config.frameChain().contains(readOwner)) {
                         frameReadOwners.add(readOwner);
                     } else {
@@ -560,7 +561,7 @@ final class EffectFlowState {
             for (Object writeOwner : writeOwners) {
                 stmtHasSideEffect = true;
                 port.checkCaseFrameWrite(null);
-                if (writeOwner != config.ownerKey()) {
+                if (!Objects.equals(writeOwner, config.ownerKey())) {
                     threadsafe = false;
                     if (config.frameChain().contains(writeOwner)) {
                         frameWriteOwners.add(writeOwner);
