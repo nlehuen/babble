@@ -64,9 +64,11 @@ export def TTypeVar = record (
     variadic: bool = false
 ) implements TType
 
+# `path` is where the module was loaded from: `spec` is relative to the module that imports it.
 export def TModule = record (
     spec: string,
-    exports: map of (string, TType)
+    exports: map of (string, TType),
+    path: string = ""
 ) implements TType
 
 export def TTypeValue = record (

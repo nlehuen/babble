@@ -235,6 +235,24 @@ class LspRenameTestCase {
     }
 
     @Test
+    void modulesReexportedByAnotherModule() throws Exception {
+        assertRenames(
+                Map.of(
+                        "core/color.ba",
+                        "export def «pack» = fn (r: int): int -> (r * 2)\n",
+                        "core/core.ba",
+                        """
+                        export def color = import("color.ba")
+                        """,
+                        "tests/use.ba",
+                        """
+                        def core = import("../core/core.ba")
+                        def color = core.color
+                        println(color.«pack»(1) + core.color.«pack»(2))
+                        """));
+    }
+
+    @Test
     void axiomParametersAreInert() throws Exception {
         assertRenames(
                 Map.of(
