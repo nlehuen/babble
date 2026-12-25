@@ -32,6 +32,22 @@ public final class HirLoweringRules {
     }
 
     /**
+     * Direct reference equality ({@code IF_ACMPEQ}/{@code IF_ACMPNE} on JVM, {@code ref.eq} on
+     * WasmGC) for Babble {@code enum} / {@code enum?} equality ({@code BIP064-D5}): enum constants
+     * are canonical singletons and never {@code Number}s, so reference equality matches {@code
+     * Operators.equal} whenever {@code left} is {@code enum}/{@code enum?}, or {@code right} is
+     * {@code enum}/{@code enum?} and {@code left} has Babble value identity (cannot override {@code
+     * equals}).
+     */
+    public static boolean isRefEnumComparison(HirExpr.Binary b) {
+        if (b.op() != HirExpr.BinaryOp.EQ && b.op() != HirExpr.BinaryOp.NEQ) {
+            return false;
+        }
+        return b.left().meta().enumType()
+                || (b.right().meta().enumType() && b.left().meta().valueIdentity());
+    }
+
+    /**
      * Checks whether a compound assignment of {@code targetKind} with {@code rhsKind} and {@code
      * op} can lower directly to primitive arithmetic.
      */

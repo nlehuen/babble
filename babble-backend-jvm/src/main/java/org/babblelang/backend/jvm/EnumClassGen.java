@@ -305,10 +305,6 @@ final class EnumClassGen {
         JvmCodeWriter vo =
                 writer.beginMethod(
                         ACC_PUBLIC | ACC_STATIC, "m$valueOf", "(Ljava/lang/String;)" + selfDesc);
-        JvmLabel notFound = new JvmLabel();
-        vo.aload(0);
-        vo.ifnull(notFound);
-
         TreeMap<Integer, List<Map.Entry<String, String>>> buckets = new TreeMap<>();
         List<HirEnumInfo.HirEnumConstant> consts = info.constants();
         for (HirEnumInfo.HirEnumConstant c : consts) {
@@ -319,6 +315,33 @@ final class EnumClassGen {
             String targetName = consts.get(a.getValue()).name();
             buckets.computeIfAbsent(a.getKey().hashCode(), h -> new ArrayList<>())
                     .add(Map.entry(a.getKey(), targetName));
+        }
+        emitStringLookupSwitch(vo, name, selfDesc, buckets, null, false);
+    }
+
+    private static void emitStringLookupSwitch(
+            JvmCodeWriter mv,
+            String name,
+            String selfDesc,
+            TreeMap<Integer, List<Map.Entry<String, String>>> buckets,
+            String nullConstName,
+            boolean checkInstanceOf) {
+        JvmLabel notFound = new JvmLabel();
+        if (nullConstName != null) {
+            JvmLabel nonNull = new JvmLabel();
+            mv.aload(0);
+            mv.ifnonnull(nonNull);
+            mv.getstatic(name, nullConstName, selfDesc);
+            mv.areturn();
+            mv.labelBinding(nonNull);
+        } else {
+            mv.aload(0);
+            mv.ifnull(notFound);
+        }
+        if (checkInstanceOf) {
+            mv.aload(0);
+            mv.instanceof_("java/lang/String");
+            mv.ifeq(notFound);
         }
 
         int bCount = buckets.size();
@@ -332,26 +355,46 @@ final class EnumClassGen {
             entries.add(b.getValue());
             idx++;
         }
-        vo.aload(0);
-        vo.invokevirtual("java/lang/String", "hashCode", "()I");
-        vo.lookupswitch(notFound, hashes, labels);
+        mv.aload(0);
+        if (checkInstanceOf) {
+            mv.checkcast("java/lang/String");
+        }
+        mv.invokevirtual("java/lang/String", "hashCode", "()I");
+        mv.lookupswitch(notFound, hashes, labels);
         for (int b = 0; b < bCount; b++) {
-            vo.labelBinding(labels[b]);
+            mv.labelBinding(labels[b]);
             for (Map.Entry<String, String> e : entries.get(b)) {
                 JvmLabel next = new JvmLabel();
-                ConstantPool.pushString(vo, e.getKey());
-                vo.aload(0);
-                vo.invokevirtual("java/lang/String", "equals", "(Ljava/lang/Object;)Z");
-                vo.ifeq(next);
-                vo.getstatic(name, e.getValue(), selfDesc);
-                vo.areturn();
-                vo.labelBinding(next);
+                ConstantPool.pushString(mv, e.getKey());
+                mv.aload(0);
+                mv.invokevirtual("java/lang/String", "equals", "(Ljava/lang/Object;)Z");
+                mv.ifeq(next);
+                mv.getstatic(name, e.getValue(), selfDesc);
+                mv.areturn();
+                mv.labelBinding(next);
             }
-            vo.goto_(notFound);
+            mv.goto_(notFound);
         }
-        vo.labelBinding(notFound);
-        vo.aconst_null();
-        vo.areturn();
+        mv.labelBinding(notFound);
+        mv.aconst_null();
+        mv.areturn();
+    }
+
+    private static boolean allConstStrings(List<HirEnumInfo.HirEnumConstant> consts) {
+        boolean sawString = false;
+        for (HirEnumInfo.HirEnumConstant c : consts) {
+            if (!c.hasConstValue()) {
+                return false;
+            }
+            if (c.hasConstNull()) {
+                continue;
+            }
+            if (!(c.constScalarValue() instanceof String)) {
+                return false;
+            }
+            sawString = true;
+        }
+        return sawString;
     }
 
     private static void emitFromValue(
@@ -467,6 +510,25 @@ final class EnumClassGen {
             }
             mv.aconst_null();
             mv.areturn();
+        } else if (allConst && valKind == PrimitiveKind.NONE && allConstStrings(consts)) {
+            TreeMap<Integer, List<Map.Entry<String, String>>> buckets = new TreeMap<>();
+            String nullConstName = null;
+            for (HirEnumInfo.HirEnumConstant c : consts) {
+                if (c.hasConstNull()) {
+                    nullConstName = c.name();
+                } else {
+                    String s = (String) c.constScalarValue();
+                    buckets.computeIfAbsent(s.hashCode(), h -> new ArrayList<>())
+                            .add(Map.entry(s, c.name()));
+                }
+            }
+            emitStringLookupSwitch(
+                    mv,
+                    name,
+                    selfDesc,
+                    buckets,
+                    nullConstName,
+                    !"Ljava/lang/String;".equals(valDesc));
         } else {
             loadKindOn(mv, valKind, 0);
             if (valKind.isPrimitive()) {

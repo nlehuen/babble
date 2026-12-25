@@ -839,7 +839,7 @@ def resolveExpr = fn io (
         )
     )
     if e is ast.BinaryExpr then (
-        def code = if e.opCode > 0 then (e.opCode) else (ast.binOpCode(e.op))
+        def code = if e.opCode != ast.BinOp.NONE then (e.opCode) else (ast.BinOp.fromValue(e.op) otherwise ast.BinOp.NONE)
         return ast.BinaryExpr(
             e.op,
             resolveExpr(e.left, tracked, stack, icCounter),
@@ -849,17 +849,20 @@ def resolveExpr = fn io (
         )
     )
     if e is ast.BoolOpExpr then (
-        def code = if e.opCode > 0 then (e.opCode) else if e.op == "and" then (1) else (2)
+        def code = ast.BoolOp.fromValue(e.op)
+        if code == null then (
+            vals.runtimeErrorAt("Unknown boolean operator: " + e.op, e.span, null)
+        )
         return ast.BoolOpExpr(
             e.op,
             resolveExpr(e.left, tracked, stack, icCounter),
             resolveExpr(e.right, tracked, stack, icCounter),
             e.span,
-            code
+            code!
         )
     )
     if e is ast.AssignExpr then (
-        def code = if e.baseOpCode >= 0 then (e.baseOpCode) else (ast.assignBaseOpCode(e.op))
+        def code = if e.baseOpCode != ast.BinOp.NONE or e.op == "=" then (e.baseOpCode) else (ast.assignBaseOpCode(e.op))
         return ast.AssignExpr(
             e.op,
             resolveExpr(e.lhs, tracked, stack, icCounter),

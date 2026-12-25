@@ -5,27 +5,20 @@ def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def ft = import("babble/format/tokens.ba")
 
-export def KEEP_SORTED_ON_TEXT: string = "#@ keep-sorted:on"
-export def KEEP_SORTED_OFF_TEXT: string = "#@ keep-sorted:off"
-export def FORMATTER_ON_TEXT: string = "#@ formatter:on"
-export def FORMATTER_OFF_TEXT: string = "#@ formatter:off"
+export def DirectiveKind = enum of string (
+    def KEEP_SORTED_ON = "#@ keep-sorted:on"
+    def KEEP_SORTED_OFF = "#@ keep-sorted:off"
+    def FORMATTER_ON = "#@ formatter:on"
+    def FORMATTER_OFF = "#@ formatter:off"
+)
 
-export def DIR_KEEP_SORTED_ON: int = 0
-export def DIR_KEEP_SORTED_OFF: int = 1
-export def DIR_FORMATTER_ON: int = 2
-export def DIR_FORMATTER_OFF: int = 3
-
-export def LIST_SEP: int = 0
-export def LIST_COMMA: int = 1
-export def LIST_CLAUSE: int = 2
-
-export def DirectiveToken = record (kind: int, tokIdx: int, token: ft.FTok)
+export def DirectiveToken = record (kind: DirectiveKind, tokIdx: int, token: ft.FTok)
 
 export def DisabledSpan = record (openTokenIdx: int, closeTokenIdx: int, closedByEof: bool)
 
 export def SortableList = record (
     id: int,
-    kind: int,
+    kind: ast.SyntaxListKind,
     isTopLevelFile: bool,
     hasOpenTail: bool,
     rangeStartTok: int,
@@ -109,16 +102,7 @@ def scanDirectives = fn (tokens: list of ft.FTok): ScanResult -> (
             i += 1
             continue
         )
-        var kind = -1
-        if txt == KEEP_SORTED_ON_TEXT then (
-            kind = DIR_KEEP_SORTED_ON
-        ) else if txt == KEEP_SORTED_OFF_TEXT then (
-            kind = DIR_KEEP_SORTED_OFF
-        ) else if txt == FORMATTER_ON_TEXT then (
-            kind = DIR_FORMATTER_ON
-        ) else if txt == FORMATTER_OFF_TEXT then (
-            kind = DIR_FORMATTER_OFF
-        ) else (
+        def kind = DirectiveKind.fromValue(txt) otherwise (
             return ScanResult(list(), DirectiveError("Unknown or invalid formatter directive: " + txt, t.line, t.col + 1))
         )
         if not isStandaloneLine(tokens, i) then (
@@ -136,18 +120,21 @@ def buildDisabledSpans = fn (directives: list of DirectiveToken, eofIdx: int): D
     def spans = list of DisabledSpan ()
     var open: DirectiveToken? = null
     for d in directives do (
-        if d.kind == DIR_FORMATTER_OFF then (
-            if open != null then (
-                return DisabledResult(list(), DirectiveError("Redundant '" + FORMATTER_OFF_TEXT + "' directive", d.token.line, d.token.col + 1))
+        match d.kind
+            case DirectiveKind.FORMATTER_OFF then (
+                if open != null then (
+                    return DisabledResult(list(), DirectiveError("Redundant '" + DirectiveKind.FORMATTER_OFF.value + "' directive", d.token.line, d.token.col + 1))
+                )
+                open = d
             )
-            open = d
-        ) else if d.kind == DIR_FORMATTER_ON then (
-            if open == null then (
-                return DisabledResult(list(), DirectiveError("Redundant '" + FORMATTER_ON_TEXT + "' directive", d.token.line, d.token.col + 1))
+            case DirectiveKind.FORMATTER_ON then (
+                if open == null then (
+                    return DisabledResult(list(), DirectiveError("Redundant '" + DirectiveKind.FORMATTER_ON.value + "' directive", d.token.line, d.token.col + 1))
+                )
+                spans.add(DisabledSpan(open.tokIdx, d.tokIdx, false))
+                open = null
             )
-            spans.add(DisabledSpan(open.tokIdx, d.tokIdx, false))
-            open = null
-        )
+            case DirectiveKind.KEEP_SORTED_ON or DirectiveKind.KEEP_SORTED_OFF then ()
     )
     if open != null then (
         spans.add(DisabledSpan(open.tokIdx, eofIdx, true))
@@ -158,17 +145,20 @@ def buildDisabledSpans = fn (directives: list of DirectiveToken, eofIdx: int): D
 def validateCommentOnlyKeepSorted = fn (directives: list of DirectiveToken): DirectiveError? -> (
     var on = false
     for d in directives do (
-        if d.kind == DIR_KEEP_SORTED_ON then (
-            if on then (
-                return DirectiveError("Redundant '" + KEEP_SORTED_ON_TEXT + "' directive", d.token.line, d.token.col + 1)
+        match d.kind
+            case DirectiveKind.KEEP_SORTED_ON then (
+                if on then (
+                    return DirectiveError("Redundant '" + DirectiveKind.KEEP_SORTED_ON.value + "' directive", d.token.line, d.token.col + 1)
+                )
+                on = true
             )
-            on = true
-        ) else if d.kind == DIR_KEEP_SORTED_OFF then (
-            if not on then (
-                return DirectiveError("Unmatched '" + KEEP_SORTED_OFF_TEXT + "' directive", d.token.line, d.token.col + 1)
+            case DirectiveKind.KEEP_SORTED_OFF then (
+                if not on then (
+                    return DirectiveError("Unmatched '" + DirectiveKind.KEEP_SORTED_OFF.value + "' directive", d.token.line, d.token.col + 1)
+                )
+                on = false
             )
-            on = false
-        )
+            case DirectiveKind.FORMATTER_ON or DirectiveKind.FORMATTER_OFF then ()
     )
     null
 )
@@ -307,7 +297,7 @@ def ListCollector = class (
     )
 
     private def addList = fn mut (
-        kind: int,
+        kind: ast.SyntaxListKind,
         isTop: bool,
         openTail: bool,
         rangeStart: int,
@@ -315,7 +305,7 @@ def ListCollector = class (
         starts: shared list of int,
         stops: shared list of int
     ): void -> (
-        def commas: shared list of int = if kind == LIST_COMMA then (this.findCommas(starts, stops, rangeEnd)) else (freeze(list of int ()))
+        def commas: shared list of int = if kind == ast.SyntaxListKind.COMMA then (this.findCommas(starts, stops, rangeEnd)) else (freeze(list of int ()))
         def id = this.nextId
         this.nextId += 1
         this.out.add(SortableList(id, kind, isTop, openTail, rangeStart, rangeEnd, starts, stops, commas))
@@ -323,7 +313,7 @@ def ListCollector = class (
     )
 
     private def spansToLists = fn mut (
-        kind: int,
+        kind: ast.SyntaxListKind,
         isTop: bool,
         openTail: bool,
         rangeStart: int,
@@ -352,7 +342,7 @@ def ListCollector = class (
     ): void -> (
         if openIdx < 0 or closeIdx <= openIdx then (return)
         if kwOnlyStart < 0 or kwSepIdx < 0 then (
-            this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, itemSpans)
+            this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, closeIdx, itemSpans)
             return
         )
         def posStarts = list of int ()
@@ -375,7 +365,7 @@ def ListCollector = class (
             )
             i += 1
         )
-        this.addList(LIST_COMMA, false, false, openIdx + 1, kwSepIdx, freeze(posStarts), freeze(posStops))
+        this.addList(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, kwSepIdx, freeze(posStarts), freeze(posStops))
         var kwStart = kwSepIdx + 1
         if not kwStarts.isEmpty() then (
             def firstKw = kwStarts.get(0)
@@ -388,7 +378,7 @@ def ListCollector = class (
                 t += 1
             )
         )
-        this.addList(LIST_COMMA, false, false, kwStart, closeIdx, freeze(kwStarts), freeze(kwStops))
+        this.addList(ast.SyntaxListKind.COMMA, false, false, kwStart, closeIdx, freeze(kwStarts), freeze(kwStops))
     )
 
     private def findKwSepInRange = fn (openIdx: int, closeIdx: int, kwOnlyStart: int, itemSpans: list of tok.Span): int -> (
@@ -422,7 +412,7 @@ def ListCollector = class (
             if closeIdx > openIdx then (
                 def spans = list of tok.Span ()
                 for tp in tparams do (spans.add(tp.span))
-                this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+                this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
             )
         )
         for tp in tparams do (
@@ -437,7 +427,7 @@ def ListCollector = class (
             def openIdx = this.startTokOf(eff.callingOpenSpan!)
             def closeIdx = this.startTokOf(eff.callingCloseSpan!)
             if openIdx >= 0 and closeIdx > openIdx then (
-                this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, eff.callingArgSpans)
+                this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, closeIdx, eff.callingArgSpans)
             )
         )
         null
@@ -452,7 +442,7 @@ def ListCollector = class (
             def endTok = this.nextCodeTokAfter(lastStop)
             def spans = list of tok.Span ()
             for ty in types do (spans.add(ty.span))
-            this.spansToLists(LIST_COMMA, false, true, kwIdx + 1, endTok, freeze(spans))
+            this.spansToLists(ast.SyntaxListKind.COMMA, false, true, kwIdx + 1, endTok, freeze(spans))
         )
         for ty in types do (this.walkType(ty))
         null
@@ -466,7 +456,7 @@ def ListCollector = class (
                     def oi = this.startTokOf(b.openSpan)
                     def ci = this.startTokOf(b.closeSpan)
                     if oi >= 0 and ci > oi then (
-                        this.spansToLists(LIST_COMMA, false, false, oi + 1, ci, b.constraintSpans)
+                        this.spansToLists(ast.SyntaxListKind.COMMA, false, false, oi + 1, ci, b.constraintSpans)
                     )
                 )
             )
@@ -474,7 +464,7 @@ def ListCollector = class (
                 def oi = this.startTokOf(t.typeArgsOpenSpan)
                 def ci = this.startTokOf(t.typeArgsCloseSpan)
                 if oi >= 0 and ci > oi then (
-                    this.spansToLists(LIST_COMMA, false, false, oi + 1, ci, t.typeArgSpans)
+                    this.spansToLists(ast.SyntaxListKind.COMMA, false, false, oi + 1, ci, t.typeArgSpans)
                 )
             )
             for a in t.typeArgs do (this.walkType(a))
@@ -507,7 +497,7 @@ def ListCollector = class (
                 if closeIdx > openIdx then (
                     def spans = list of tok.Span ()
                     for alt in t.alts do (spans.add(alt.span))
-                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+                    this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
                 )
             )
             for alt in t.alts do (this.walkType(alt))
@@ -524,7 +514,7 @@ def ListCollector = class (
             if endIdx > openIdx then (
                 def spans = list of tok.Span ()
                 for a in pa.args do (spans.add(a.span))
-                this.spansToLists(LIST_COMMA, false, false, openIdx + 1, endIdx, freeze(spans))
+                this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, endIdx, freeze(spans))
             )
         )
         for a in pa.args do (this.walkPattern(a.pattern))
@@ -563,7 +553,7 @@ def ListCollector = class (
                     for el in pat.elems do (
                         if el is ast.DefDestrBind then (spans.add(el.span)) else if el is ast.DefDestrTuple then (spans.add(el.span)) else if el is ast.DefDestrRecord then (spans.add(el.span))
                     )
-                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+                    this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
                 )
             )
             for el in pat.elems do (this.walkDestr(el))
@@ -575,7 +565,7 @@ def ListCollector = class (
                 def closeIdx = this.matchParen.get(openIdx)
                 def endIdx = if pat.restSpan != null then (this.startTokOf(pat.restSpan)) else (closeIdx)
                 if endIdx > openIdx then (
-                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, endIdx, pat.argSpans)
+                    this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, endIdx, pat.argSpans)
                 )
             )
             for el in pat.elems do (this.walkDestr(el))
@@ -591,7 +581,7 @@ def ListCollector = class (
             if closeIdx > openIdx then (
                 def spans = list of tok.Span ()
                 for ex in blk.exprs do (spans.add(ex.span))
-                this.spansToLists(LIST_SEP, false, false, openIdx + 1, closeIdx, freeze(spans))
+                this.spansToLists(ast.SyntaxListKind.SEP, false, false, openIdx + 1, closeIdx, freeze(spans))
             )
         )
         for ex in blk.exprs do (this.walkExpr(ex))
@@ -680,7 +670,7 @@ def ListCollector = class (
                 if closeIdx > openIdx then (
                     def spans = list of tok.Span ()
                     for alt in e.alts do (spans.add(alt.span))
-                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+                    this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
                 )
             )
             for alt in e.alts do (this.walkExpr(alt))
@@ -736,7 +726,7 @@ def ListCollector = class (
             if scrutStop >= 0 and endTok > scrutStop then (
                 def spans = list of tok.Span ()
                 for cc in e.cases do (spans.add(cc.span))
-                this.spansToLists(LIST_CLAUSE, false, not hasElse, scrutStop + 1, endTok, freeze(spans))
+                this.spansToLists(ast.SyntaxListKind.CLAUSE, false, not hasElse, scrutStop + 1, endTok, freeze(spans))
             )
             for cc in e.cases do (
                 this.walkPattern(cc.pattern)
@@ -775,7 +765,7 @@ def ListCollector = class (
                 if tryStop >= 0 and endTok > tryStop then (
                     def spans = list of tok.Span ()
                     for cc in e.catches do (spans.add(cc.span))
-                    this.spansToLists(LIST_CLAUSE, false, not hasFin, tryStop + 1, endTok, freeze(spans))
+                    this.spansToLists(ast.SyntaxListKind.CLAUSE, false, not hasFin, tryStop + 1, endTok, freeze(spans))
                 )
             )
             for cc in e.catches do (
@@ -793,7 +783,7 @@ def ListCollector = class (
                 if closeIdx > openIdx then (
                     def spans = list of tok.Span ()
                     for arg in e.args do (spans.add(arg.span))
-                    this.spansToLists(LIST_COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
+                    this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
                 )
             )
             for arg in e.args do (this.walkExpr(arg.value))
@@ -809,7 +799,7 @@ def ListCollector = class (
                 def oi = this.startTokOf(e.typeArgsOpenSpan)
                 def ci = this.startTokOf(e.typeArgsCloseSpan)
                 if oi >= 0 and ci > oi then (
-                    this.spansToLists(LIST_COMMA, false, false, oi + 1, ci, e.typeArgSpans)
+                    this.spansToLists(ast.SyntaxListKind.COMMA, false, false, oi + 1, ci, e.typeArgSpans)
                 )
             )
             for a in e.typeArgs do (this.walkType(a))
@@ -838,7 +828,7 @@ def ListCollector = class (
         this.init()
         def spans = list of tok.Span ()
         for ex in file.exprs do (spans.add(ex.span))
-        this.spansToLists(LIST_SEP, true, false, 0, this.eofIdx, freeze(spans))
+        this.spansToLists(ast.SyntaxListKind.SEP, true, false, 0, this.eofIdx, freeze(spans))
         for ex in file.exprs do (this.walkExpr(ex))
         def res = list of SortableList ()
         for s in this.out do (res.add(s))
@@ -882,11 +872,11 @@ def findOwnerForOff = fn (lists: list of SortableList, openById: map of (int, Di
 )
 
 def validateCommaBeforeOpen = fn (owner: SortableList, openIdx: int, openTok: ft.FTok): DirectiveError? -> (
-    if owner.kind != LIST_COMMA then (return null)
+    if owner.kind != ast.SyntaxListKind.COMMA then (return null)
     var i = 0
     while i < owner.itemStops.size() do (
         if owner.itemStops.get(i) < openIdx and owner.commaTokens.get(i) > openIdx then (
-            return DirectiveError("'" + KEEP_SORTED_ON_TEXT + "' cannot appear between an item and its comma", openTok.line, openTok.col + 1)
+            return DirectiveError("'" + DirectiveKind.KEEP_SORTED_ON.value + "' cannot appear between an item and its comma", openTok.line, openTok.col + 1)
         )
         i += 1
     )
@@ -928,7 +918,7 @@ def validateDisabledOrthogonality = fn (
         )
         if not insideSingleItem then (
             def culprit = if dOpen > sliceOpen and dOpen < tokens.size() then (tokens.get(dOpen)) else (raw.openTok.token)
-            return OrthoResult(false, DirectiveError("'" + FORMATTER_OFF_TEXT + "' cannot partially overlap a '" + KEEP_SORTED_ON_TEXT + "' region across item boundaries", culprit.line, culprit.col + 1))
+            return OrthoResult(false, DirectiveError("'" + DirectiveKind.FORMATTER_OFF.value + "' cannot partially overlap a '" + DirectiveKind.KEEP_SORTED_ON.value + "' region across item boundaries", culprit.line, culprit.col + 1))
         )
     )
     OrthoResult(enclosed, null)
@@ -959,15 +949,15 @@ export def plan = fn (tokens: shared list of ft.FTok, file: ast.FileAst?): Direc
     def rawSlices = list of RawSlice ()
 
     for d in directives do (
-        if d.kind != DIR_KEEP_SORTED_ON and d.kind != DIR_KEEP_SORTED_OFF then (continue)
+        if d.kind != DirectiveKind.KEEP_SORTED_ON and d.kind != DirectiveKind.KEEP_SORTED_OFF then (continue)
         def tokIdx = d.tokIdx
-        if d.kind == DIR_KEEP_SORTED_ON then (
+        if d.kind == DirectiveKind.KEEP_SORTED_ON then (
             def owner = findOwnerForOn(lists, tokIdx)
             if owner == null or owner.straddlesAnyItem(tokIdx) then (
-                return makeErr("'" + KEEP_SORTED_ON_TEXT + "' must appear between items of a homogeneous list", d.token)
+                return makeErr("'" + DirectiveKind.KEEP_SORTED_ON.value + "' must appear between items of a homogeneous list", d.token)
             )
             if openById.containsKey(owner.id) then (
-                return makeErr("Redundant '" + KEEP_SORTED_ON_TEXT + "' directive", d.token)
+                return makeErr("Redundant '" + DirectiveKind.KEEP_SORTED_ON.value + "' directive", d.token)
             )
             def cErr = validateCommaBeforeOpen(owner, tokIdx, d.token)
             if cErr != null then (return DirectivePlan(list(), list(), cErr))
@@ -975,11 +965,11 @@ export def plan = fn (tokens: shared list of ft.FTok, file: ast.FileAst?): Direc
         ) else (
             def owner = findOwnerForOff(lists, openById, tokIdx)
             if owner == null or owner.straddlesAnyItem(tokIdx) then (
-                return makeErr("Unmatched '" + KEEP_SORTED_OFF_TEXT + "' directive", d.token)
+                return makeErr("Unmatched '" + DirectiveKind.KEEP_SORTED_OFF.value + "' directive", d.token)
             )
             def open = openById.remove(owner.id)
             if open == null then (
-                return makeErr("Unmatched '" + KEEP_SORTED_OFF_TEXT + "' directive", d.token)
+                return makeErr("Unmatched '" + DirectiveKind.KEEP_SORTED_OFF.value + "' directive", d.token)
             )
             rawSlices.add(RawSlice(owner, open, tokIdx, false))
         )
@@ -992,7 +982,7 @@ export def plan = fn (tokens: shared list of ft.FTok, file: ast.FileAst?): Direc
             if l.isTopLevelFile then (
                 rawSlices.add(RawSlice(l, open, eofIdx, true))
             ) else (
-                return makeErr("Unclosed '" + KEEP_SORTED_ON_TEXT + "' directive", open.token)
+                return makeErr("Unclosed '" + DirectiveKind.KEEP_SORTED_ON.value + "' directive", open.token)
             )
         )
     )

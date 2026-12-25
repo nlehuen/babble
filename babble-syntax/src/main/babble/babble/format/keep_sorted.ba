@@ -4,6 +4,7 @@
 def text = import("std/text")
 def cols = import("std/collections")
 def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
 def lexMod = import("babble/syntax/lexer.ba")
 def parser = import("babble/syntax/parser.ba")
 def ft = import("babble/format/tokens.ba")
@@ -164,7 +165,7 @@ def splitBetweenGap = fn (
     afterItemTok: int,
     afterItemChar: int,
     nextItemStartTok: int,
-    listKind: int
+    listKind: ast.SyntaxListKind
 ): GapSplit -> (
     def nextItemStartChar = tokens.get(nextItemStartTok).start
     def nextItemLineStart = ft.lineStartOffset(source, nextItemStartChar)
@@ -179,7 +180,7 @@ def splitBetweenGap = fn (
     )
     if nlCount == 0 then (
         var sepTokEndChar = afterItemChar
-        if listKind == dir.LIST_SEP and t < nextItemStartTok and tokens.get(t).kind == tok.TokenKind.TK_SEMICOLON then (
+        if listKind == ast.SyntaxListKind.SEP and t < nextItemStartTok and tokens.get(t).kind == tok.TokenKind.TK_SEMICOLON then (
             sepTokEndChar = tokens.get(t).end
             t += 1
         )
@@ -187,11 +188,11 @@ def splitBetweenGap = fn (
         while wsEnd < nextItemStartChar and (source.charAt(wsEnd) == ' ' or source.charAt(wsEnd) == '\t') do (
             wsEnd += 1
         )
-        def sameLineSep = if listKind == dir.LIST_COMMA then (
+        def sameLineSep = if listKind == ast.SyntaxListKind.COMMA then (
             source.substring(afterItemChar, wsEnd)
         ) else if wsEnd > afterItemChar then (
             source.substring(afterItemChar, wsEnd)
-        ) else if listKind == dir.LIST_SEP then (
+        ) else if listKind == ast.SyntaxListKind.SEP then (
             "; "
         ) else (
             " "
@@ -232,7 +233,7 @@ def sortSlice = fn (
         ft.lineStartOffset(source, tokens.get(slice.closeTokenIdx).start)
     )
 
-    def isComma = listObj.kind == dir.LIST_COMMA
+    def isComma = listObj.kind == ast.SyntaxListKind.COMMA
     def commas = listObj.commaTokens
     def sliceEndsWithComma = isComma and commas.get(to - 1) >= 0 and commas.get(to - 1) < slice.closeTokenIdx
 

@@ -341,7 +341,7 @@ def IndexBuilder = class (
             ) else if expr.callee is ast.CoreCollectionRef then (
                 return expr.callee.kind.value
             ) else if expr.callee is ast.CoreScalarRef then (
-                return expr.callee.kind
+                return expr.callee.kind.value
             ) else if expr.callee is ast.CoreExceptionRef then (
                 return "exception"
             ) else if expr.callee is ast.MemberExpr then (

@@ -13,6 +13,7 @@ import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirIntrinsic;
+import org.babblelang.ir.hir.HirLoweringRules;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.runtime.wasm.WasmArrayOpsGen;
@@ -1699,6 +1700,19 @@ public final class WasmFuncEmitter {
                 ctx.stackKind = PrimitiveKind.BOOL;
                 return;
             }
+        }
+
+        // Fast path: Babble enum / enum? equality uses single Wasm `ref.eq` instruction
+        // (BIP064-D5), matching JVM ControlAndOpEmitter.isRefEnumComparison.
+        if (HirLoweringRules.isRefEnumComparison(b)) {
+            emitBoxed(b.left());
+            emitBoxed(b.right());
+            c.refEq();
+            if (b.op() == HirExpr.BinaryOp.NEQ) {
+                c.op(WasmInstr.SimpleOp.I32_EQZ);
+            }
+            ctx.stackKind = PrimitiveKind.BOOL;
+            return;
         }
 
         // Fast path: static non-null string == / != / < / <= / > / >= string (BIP073-D4)

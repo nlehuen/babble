@@ -398,7 +398,7 @@ def parseAtomicPattern = fn volatile (c: mut Cursor): shared ast.PatternAst -> (
         def opTok = c.advance()
         c.skipNls()
         def rhs = parseNonOrExpr(c)
-        return ast.RelationalPattern(opTok.text, rhs, pt.spanFrom(opTok.span(), rhs.span))
+        return ast.RelationalPattern(ast.BinOp.fromValue(opTok.text)!, rhs, pt.spanFrom(opTok.span(), rhs.span))
     )
     if k == tok.TokenKind.TK_IN then (
         def startSpan = c.advance().span()
@@ -956,7 +956,7 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
                 ast.CoreCollectionRef(ast.CoreCollectionKind.fromValue(t.text)!, t.span())
             ) else if tok.isCoreScalarKeyword(k) then (
                 c.advance()
-                ast.CoreScalarRef(t.text, t.span())
+                ast.CoreScalarRef(ast.CoreScalarKind.fromValue(t.text)!, t.span())
             ) else (
                 c.failAt(t)
                 ast.NullLit(t.span())
@@ -1129,7 +1129,7 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
                     left,
                     right,
                     pt.spanFrom(left.span, right.span),
-                    ast.binOpCode(opTok.text)
+                    ast.BinOp.fromValue(opTok.text) otherwise ast.BinOp.NONE
                 )
             )
             if ph.infixPrec(c) == 8 then (
@@ -1168,7 +1168,7 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
                 left,
                 right,
                 pt.spanFrom(left.span, right.span),
-                if opTok.text == "and" then (1) else (2)
+                ast.BoolOp.fromValue(opTok.text)!
             )
         ) else (
             left = ast.BinaryExpr(
@@ -1176,7 +1176,7 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int, allowExprLevel: bool)
                 left,
                 right,
                 pt.spanFrom(left.span, right.span),
-                ast.binOpCode(opTok.text)
+                ast.BinOp.fromValue(opTok.text) otherwise ast.BinOp.NONE
             )
         )
         isStmtPrefix = false

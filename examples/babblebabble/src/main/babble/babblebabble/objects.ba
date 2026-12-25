@@ -79,7 +79,7 @@ export def makeArrayCtor = fn io (elemType: shared ast.TypeAst, env: Env): vals.
 )
 
 def isKnownBuiltinTypeName = fn (name: string): bool -> (
-    ast.classifyBuiltinType(name) != ast.BK_USER
+    ast.classifyBuiltinType(name) != ast.BuiltinKind.USER
 )
 
 def isCallableVal = fn (v: Val): bool -> (
@@ -358,7 +358,7 @@ def typeErrorDescribe = fn (v: Val): string -> (
 # a name are told apart by their modules, as Java's runtime does.
 def castMismatch = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): string -> (
     def got = typeErrorDescribe(v)
-    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BK_USER and t.name.indexOf(".") >= 0 then (
+    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BuiltinKind.USER and t.name.indexOf(".") >= 0 then (
         def resolved = resolveNamedType(t.name, env)
         def nm: string? = if resolved is vals.ClassVal then (resolved.name) else if resolved is vals.InterfaceVal then (resolved.name) else (null)
         if nm != null then (
@@ -380,10 +380,10 @@ export def evalDimExprAst = fn io (d: ast.DimExprAst, thisInst: shared vals.Inst
         def l = evalDimExprAst(d.left, thisInst, env)
         def r = evalDimExprAst(d.right, thisInst, env)
         return match d.op
-            case "+" then (l + r)
-            case "-" then (l - r)
-            case "*" then (l * r)
-            else (l // r)
+            case ast.DimBinOp.ADD then (l + r)
+            case ast.DimBinOp.SUB then (l - r)
+            case ast.DimBinOp.MUL then (l * r)
+            case ast.DimBinOp.DIV then (l // r)
     )
     if d is ast.DimPathAst then (
         var cur: shared Val? = null
@@ -431,17 +431,21 @@ def checkDimRefinements = fn io (
     true
 )
 
-def targetNumericRankCode = fn (t: ast.TypeAst): int -> (
+def targetNumericRank = fn (t: ast.TypeAst): vals.NumericRank -> (
     if t is ast.SimpleTypeAst then (
-        if t.name == "dim" then (return vals.RANK_INT)
-        def bk = ast.simpleBuiltinKind(t)
-        if bk >= ast.BK_BYTE and bk <= ast.BK_DOUBLE then (
-            return bk - 1
-        )
-        if bk == ast.BK_FLOAT16 then (return vals.RANK_FLOAT16)
-        if bk == ast.BK_BFLOAT16 then (return vals.RANK_BFLOAT16)
+        if t.name == "dim" then (return vals.NumericRank.INT)
+        return match ast.simpleBuiltinKind(t)
+            case ast.BuiltinKind.BYTE then (vals.NumericRank.BYTE)
+            case ast.BuiltinKind.SHORT then (vals.NumericRank.SHORT)
+            case ast.BuiltinKind.INT then (vals.NumericRank.INT)
+            case ast.BuiltinKind.LONG then (vals.NumericRank.LONG)
+            case ast.BuiltinKind.FLOAT then (vals.NumericRank.FLOAT)
+            case ast.BuiltinKind.DOUBLE then (vals.NumericRank.DOUBLE)
+            case ast.BuiltinKind.FLOAT16 then (vals.NumericRank.FLOAT16)
+            case ast.BuiltinKind.BFLOAT16 then (vals.NumericRank.BFLOAT16)
+            case ast.BuiltinKind.USER or ast.BuiltinKind.OTHER_BUILTIN then (vals.NumericRank.NONE)
     )
-    vals.RANK_NONE
+    vals.NumericRank.NONE
 )
 
 def scalarAsLong = fn (v: Val): long -> (
@@ -467,10 +471,10 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
         return v
     )
     # Allow widening numeric cast (e.g., int as double) matching Values.widenNumeric / Types.check
-    def tr = targetNumericRankCode(t)
+    def tr = targetNumericRank(t)
     def vr = v.numRank()
     if ops.canWidenRank(vr, tr) then (
-        def widened = ops.widenNumericToRankCode(v, tr)
+        def widened = ops.widenNumericToRank(v, tr)
         # Bounded targets check the widened value too (BIP047-I7): byte(-1) as int(> 0) fails.
         if not (t is ast.SimpleTypeAst and (t.bounds != null or t.name == "dim")) or checkType(widened, t, env) then (
             return widened
@@ -500,20 +504,20 @@ def findRestIndex = fn (params: list of ast.ParamAst): int -> (
     -1
 )
 
-def contextualNumericRankCode = fn io (t: ast.TypeAst, env: Env): int -> (
+def contextualNumericRank = fn io (t: ast.TypeAst, env: Env): vals.NumericRank -> (
     if t is ast.ParenTypeAst then (
-        return contextualNumericRankCode(t.inner, env)
+        return contextualNumericRank(t.inner, env)
     )
     if t is ast.SimpleTypeAst then (
-        def tr = targetNumericRankCode(t)
-        if tr >= 0 then (return tr)
-        if ast.simpleBuiltinKind(t) == ast.BK_USER then (
+        def tr = targetNumericRank(t)
+        if tr != vals.NumericRank.NONE then (return tr)
+        if ast.simpleBuiltinKind(t) == ast.BuiltinKind.USER then (
             def resolved = resolveNamedType(t.name, env)
             if resolved != null and resolved is vals.TypeVal then (
-                return contextualNumericRankCode(resolved.typeAst, envMod.asEnv(resolved.env))
+                return contextualNumericRank(resolved.typeAst, envMod.asEnv(resolved.env))
             )
         )
-        return vals.RANK_NONE
+        return vals.NumericRank.NONE
     )
     if t is ast.UnionTypeAst then (
         var nonNullMember: ast.TypeAst? = null
@@ -522,15 +526,15 @@ def contextualNumericRankCode = fn io (t: ast.TypeAst, env: Env): int -> (
                 continue
             )
             if nonNullMember != null then (
-                return vals.RANK_NONE
+                return vals.NumericRank.NONE
             )
             nonNullMember = m
         )
         if nonNullMember != null then (
-            return contextualNumericRankCode(nonNullMember, env)
+            return contextualNumericRank(nonNullMember, env)
         )
     )
-    vals.RANK_NONE
+    vals.NumericRank.NONE
 )
 
 def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
@@ -539,13 +543,13 @@ def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env)
     )
     if t is ast.SimpleTypeAst then (
         def vr = v.numRank()
-        if vr >= 0 then (
-            def tr = targetNumericRankCode(t)
+        if vr != vals.NumericRank.NONE then (
+            def tr = targetNumericRank(t)
             if ops.canWidenRank(vr, tr) then (
-                return ops.widenNumericToRankCode(v, tr)
+                return ops.widenNumericToRank(v, tr)
             )
         )
-        if ast.simpleBuiltinKind(t) == ast.BK_USER then (
+        if ast.simpleBuiltinKind(t) == ast.BuiltinKind.USER then (
             def resolved = resolveNamedType(t.name, env)
             if resolved != null and resolved is vals.TypeVal then (
                 return widenAnnotatedInner(v, resolved.typeAst, envMod.asEnv(resolved.env))
@@ -555,7 +559,7 @@ def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env)
     )
     if t is ast.UnionTypeAst then (
         if checkType(v, t, env) then (return v)
-        if v.numRank() >= 0 then (
+        if v.numRank() != vals.NumericRank.NONE then (
             for m in t.members do (
                 def widened = widenAnnotatedInner(v, m, env)
                 if not same(widened, v) then (
@@ -570,41 +574,61 @@ def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env)
 
 export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
     def vr = v.numRank()
-    if vr < 0 then (
+    if vr == vals.NumericRank.NONE then (
         return v
     )
     if t is ast.SimpleTypeAst then (
         def bk = ast.simpleBuiltinKind(t)
-        if bk == ast.BK_OTHER_BUILTIN then (
+        if bk == ast.BuiltinKind.OTHER_BUILTIN then (
             return v
         )
-        if bk >= ast.BK_INT and bk <= ast.BK_DOUBLE and bk != ast.BK_FLOAT then (
-            def tr = bk - 1
-            return if ops.canWidenRank(vr, tr) then (ops.widenNumericToRankCode(v, tr)) else (v)
+        def tr = match bk
+            case ast.BuiltinKind.INT then (vals.NumericRank.INT)
+            case ast.BuiltinKind.LONG then (vals.NumericRank.LONG)
+            case ast.BuiltinKind.DOUBLE then (vals.NumericRank.DOUBLE)
+            else (vals.NumericRank.NONE)
+        if tr != vals.NumericRank.NONE then (
+            return if ops.canWidenRank(vr, tr) then (ops.widenNumericToRank(v, tr)) else (v)
         )
     )
-    def ctxRank = contextualNumericRankCode(t, env)
-    if ctxRank == vals.RANK_BYTE and v is vals.IntVal then (
-        if v.v >= -128 and v.v <= 127 then (
-            return vals.ByteVal(byte(v.v))
+    def ctxRank = contextualNumericRank(t, env)
+    match ctxRank
+        case vals.NumericRank.BYTE then (
+            if v is vals.IntVal then (
+                if v.v >= -128 and v.v <= 127 then (
+                    return vals.ByteVal(byte(v.v))
+                )
+                if v.v >= 128 and v.v <= 255 then (
+                    return vals.ByteVal(byte(v.v - 256))
+                )
+            )
         )
-        if v.v >= 128 and v.v <= 255 then (
-            return vals.ByteVal(byte(v.v - 256))
+        case vals.NumericRank.SHORT then (
+            if v is vals.IntVal then (
+                if v.v >= -32768 and v.v <= 32767 then (
+                    return vals.ShortVal(short(v.v))
+                )
+                if v.v >= 32768 and v.v <= 65535 then (
+                    return vals.ShortVal(short(v.v - 65536))
+                )
+            )
         )
-    ) else if ctxRank == vals.RANK_SHORT and v is vals.IntVal then (
-        if v.v >= -32768 and v.v <= 32767 then (
-            return vals.ShortVal(short(v.v))
+        case vals.NumericRank.FLOAT16 then (
+            if v is vals.DoubleVal or v is vals.IntVal then (
+                return vals.Float16Val(float16(ops.asDouble(v)))
+            )
         )
-        if v.v >= 32768 and v.v <= 65535 then (
-            return vals.ShortVal(short(v.v - 65536))
+        case vals.NumericRank.BFLOAT16 then (
+            if v is vals.DoubleVal or v is vals.IntVal then (
+                return vals.BFloat16Val(bfloat16(ops.asDouble(v)))
+            )
         )
-    ) else if ctxRank == vals.RANK_FLOAT16 and (v is vals.DoubleVal or v is vals.IntVal) then (
-        return vals.Float16Val(float16(ops.asDouble(v)))
-    ) else if ctxRank == vals.RANK_BFLOAT16 and (v is vals.DoubleVal or v is vals.IntVal) then (
-        return vals.BFloat16Val(bfloat16(ops.asDouble(v)))
-    ) else if ctxRank == vals.RANK_FLOAT and v is vals.DoubleVal then (
-        return vals.FloatVal(float(v.v))
-    )
+        case vals.NumericRank.FLOAT then (
+            if v is vals.DoubleVal then (
+                return vals.FloatVal(float(v.v))
+            )
+        )
+        else ()
     widenAnnotatedInner(v, t, env)
 )
 
@@ -615,7 +639,7 @@ export def maybeWrapAdaptedFn = fn io (v: shared Val, t: shared ast.TypeAst, env
     if t is ast.ParenTypeAst then (
         return maybeWrapAdaptedFn(v, t.inner, env)
     )
-    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BK_USER then (
+    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BuiltinKind.USER then (
         def resolved = resolveNamedType(t.name, env)
         if resolved != null and resolved is vals.TypeVal then (
             return maybeWrapAdaptedFn(v, resolved.typeAst, envMod.asEnv(resolved.env))
@@ -644,7 +668,7 @@ export def resolveArrayCtorForType = fn io (t: shared ast.TypeAst, env: Env): va
         if t.name == "array" and not t.typeArgs.isEmpty() then (
             return makeArrayCtor(t.typeArgs.get(0), env)
         )
-        if ast.simpleBuiltinKind(t) == ast.BK_USER then (
+        if ast.simpleBuiltinKind(t) == ast.BuiltinKind.USER then (
             def resolved = resolveNamedType(t.name, env)
             if resolved != null and resolved is vals.TypeVal then (
                 return resolveArrayCtorForType(resolved.typeAst, envMod.asEnv(resolved.env))
@@ -661,7 +685,7 @@ def unionSize = fn io (t: ast.TypeAst, env: Env): int -> (
         for m in t.members do (sum += unionSize(m, env))
         return sum
     )
-    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BK_USER then (
+    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BuiltinKind.USER then (
         def resolved = resolveNamedType(t.name, env)
         if resolved != null and resolved is vals.TypeVal then (
             return unionSize(resolved.typeAst, envMod.asEnv(resolved.env))
@@ -700,7 +724,7 @@ def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
             if expected.elemTypeVal == null and not isKnownBuiltinTypeName(expected.elemTag) then (return 80)
             return 100
         )
-        if ast.simpleBuiltinKind(pt) == ast.BK_USER then (
+        if ast.simpleBuiltinKind(pt) == ast.BuiltinKind.USER then (
             def resolved = resolveNamedType(pt.name, env)
             if resolved == null then (
                 if pt.nullMod == ast.NullMod.NULLABLE or not (v is vals.NullVal) then (return 20)
@@ -740,7 +764,7 @@ def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
             )
             return 100
         )
-        def tr = targetNumericRankCode(pt)
+        def tr = targetNumericRank(pt)
         def vr = v.numRank()
         if ops.canWidenRank(vr, tr) then (
             return 40 - ops.widenRankDistance(vr, tr)
@@ -1170,7 +1194,7 @@ export def createIndexedCallEnv = fn io (
 
 def unwrapType = fn io (t: shared ast.TypeAst, env: Env): shared ast.TypeAst -> (
     if t is ast.ParenTypeAst then (return unwrapType(t.inner, env))
-    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BK_USER then (
+    if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BuiltinKind.USER then (
         def resolved = resolveNamedType(t.name, env)
         if resolved != null and resolved is vals.TypeVal then (
             return unwrapType(resolved.typeAst, envMod.asEnv(resolved.env))

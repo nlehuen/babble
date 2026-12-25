@@ -55,25 +55,22 @@ export def FlowSignal = enum (
     def TAIL
 )
 
-export def SIG_NONE: int = 0
-export def SIG_RETURN: int = 1
-export def SIG_BREAK: int = 2
-export def SIG_CONTINUE: int = 3
-export def SIG_TAIL: int = 4
-
-export def RANK_NONE: int = -1
-export def RANK_BYTE: int = 0
-export def RANK_SHORT: int = 1
-export def RANK_INT: int = 2
-export def RANK_LONG: int = 3
-export def RANK_FLOAT: int = 4
-export def RANK_DOUBLE: int = 5
-export def RANK_FLOAT16: int = 6
-export def RANK_BFLOAT16: int = 7
+# --- Numeric rank: NONE < BYTE < SHORT < INT < LONG < FLOAT < DOUBLE < FLOAT16 < BFLOAT16 ---
+export def NumericRank = enum (
+    def NONE
+    def BYTE
+    def SHORT
+    def INT
+    def LONG
+    def FLOAT
+    def DOUBLE
+    def FLOAT16
+    def BFLOAT16
+)
 
 export def Val = interface (
     def kind: fn (): ValKind
-    def numRank = fn (): int -> (RANK_NONE)
+    def numRank = fn (): NumericRank -> (NumericRank.NONE)
 )
 
 export def NullVal = record () implements Val (
@@ -95,17 +92,17 @@ export def boolVal = fn (b: bool): shared Val -> (
 
 export def ByteVal = record (v: byte) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_BYTE)
-    def numRank = fn (): int -> (RANK_BYTE)
+    def numRank = fn (): NumericRank -> (NumericRank.BYTE)
 )
 
 export def ShortVal = record (v: short) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_SHORT)
-    def numRank = fn (): int -> (RANK_SHORT)
+    def numRank = fn (): NumericRank -> (NumericRank.SHORT)
 )
 
 export def IntVal = record (v: int) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_INT)
-    def numRank = fn (): int -> (RANK_INT)
+    def numRank = fn (): NumericRank -> (NumericRank.INT)
 )
 
 def SMALL_INT_MIN: int = -128
@@ -133,27 +130,27 @@ export def intVal = fn (v: int): shared IntVal -> (
 
 export def LongVal = record (v: long) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_LONG)
-    def numRank = fn (): int -> (RANK_LONG)
+    def numRank = fn (): NumericRank -> (NumericRank.LONG)
 )
 
 export def Float16Val = record (v: float16) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_FLOAT16)
-    def numRank = fn (): int -> (RANK_FLOAT16)
+    def numRank = fn (): NumericRank -> (NumericRank.FLOAT16)
 )
 
 export def BFloat16Val = record (v: bfloat16) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_BFLOAT16)
-    def numRank = fn (): int -> (RANK_BFLOAT16)
+    def numRank = fn (): NumericRank -> (NumericRank.BFLOAT16)
 )
 
 export def FloatVal = record (v: float) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_FLOAT)
-    def numRank = fn (): int -> (RANK_FLOAT)
+    def numRank = fn (): NumericRank -> (NumericRank.FLOAT)
 )
 
 export def DoubleVal = record (v: double) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_DOUBLE)
-    def numRank = fn (): int -> (RANK_DOUBLE)
+    def numRank = fn (): NumericRank -> (NumericRank.DOUBLE)
 )
 
 export def CharVal = record (v: char) implements Val (
@@ -802,7 +799,7 @@ export def IteratorVal = class (
 )
 
 export def EvalState = class () (
-    var sig: int = SIG_NONE
+    var sig: FlowSignal = FlowSignal.NONE
     var sigVal: Val = NULL_VAL
     var tailArgs: list of Val = list()
     var tailNames: list of string? = list()
@@ -810,7 +807,7 @@ export def EvalState = class () (
     var steps: long = 0L
 
     def resetSignal = fn mut (): void -> (
-        this.sig = SIG_NONE
+        this.sig = FlowSignal.NONE
         this.sigVal = NULL_VAL
     )
 
