@@ -174,7 +174,7 @@ error[E0122]: Ambiguous super.m: A, B. Write super(A).m()
 ## Error: I is not callable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def I = interface ( def m = fn (): int -> ( 1 ) )
 print(I())
 ```

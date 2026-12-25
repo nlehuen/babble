@@ -85,8 +85,22 @@ export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared lis
         )
     )
 
-    # 3. Tier-2 pure-Babble scope diagnostics (always emitted on WasmGC or when oracle has no errors)
+    # 3. Tier-2 pure-Babble Hierarchy-1 type, scope & BIP066 hygiene diagnostics (BIP086-D5)
+    # Emitted immediately on WasmGC and before JVM oracle completion.
     if not hasOracle then (
+        for td in doc.typeRes.diagnostics do (
+            def r = pos.spanToRange(doc.lineIndex, td.span, utf8)
+            def key = td.code + ":" + string(r.start.line) + ":" + string(r.start.character)
+            if not seen.contains(key) then (
+                seen.add(key)
+                def sev = if td.isWarning then (2) else (1)
+                var msg = td.message
+                if not td.helps.isEmpty() then (
+                    msg = msg + "\nhelp: " + td.helps.get(0)
+                )
+                out.add(makeDiagJson(r, sev, td.code, msg, list()))
+            )
+        )
         for sd in doc.index.diags do (
             def r = pos.spanToRange(doc.lineIndex, sd.span, utf8)
             def key = sd.code + ":" + string(r.start.line) + ":" + string(r.start.character)

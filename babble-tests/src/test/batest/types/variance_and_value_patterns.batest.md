@@ -5,7 +5,6 @@ Covers disallowed match value pattern forms (`BlockScopes`), compound-type gener
 ## var in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 match 1
     case var y = 2 then (0)
@@ -123,7 +122,6 @@ error[E0412]: Not a value pattern: try. Parenthesize it or bind it with def firs
 ## return in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 def f = fn (): int -> (
     match 1
@@ -144,7 +142,6 @@ error[E0010]: Syntax error: unexpected 'return'
 ## break in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 while true then (
     match 1
@@ -166,7 +163,6 @@ error[E0010]: Syntax error: unexpected 'then'
 ## continue in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 while true then (
     match 1
@@ -188,7 +184,6 @@ error[E0010]: Syntax error: unexpected 'then'
 ## throw in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 match 1
     case throw "x" then (0)
@@ -304,7 +299,6 @@ error[E0412]: Not a value pattern: enum. Parenthesize it or bind it with def fir
 ## type alias in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 match 1
     case type int then (0)
@@ -340,7 +334,6 @@ error[E0010]: Syntax error: unexpected 'axiom'
 ## init in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 match 1
     case init () -> (0) then (0)

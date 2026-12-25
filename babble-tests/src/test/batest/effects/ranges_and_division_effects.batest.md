@@ -158,7 +158,7 @@ assert(fl(2) == 2 and fr(1) == 8)
 ## Error propagation on left operand of //
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def a = missing // 2
 ```
 

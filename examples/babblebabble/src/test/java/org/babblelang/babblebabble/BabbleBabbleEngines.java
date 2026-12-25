@@ -104,7 +104,9 @@ final class BabbleBabbleEngines {
         if (expectsError
                 && reference.kind() == BatestRunner.Kind.USER_ERROR
                 && reference.frames().isEmpty()) {
-            return "expects a front-end error";
+            if (!isHierarchy1Error(reference.renderedDiagnostic())) {
+                return "expects a front-end error";
+            }
         }
         if (!c.expectedStderr().text().isBlank()
                 || (c.expectedDiagnostic() != null && c.expectedDiagnostic().hasWarnings())) {
@@ -112,6 +114,31 @@ final class BabbleBabbleEngines {
         }
         String token = nonPortableToken(entry);
         return token == null ? null : nonPortableReason(token);
+    }
+
+    private static final Pattern DIAG_CODE = Pattern.compile("error\\[(E\\d{4})]");
+
+    private static boolean isHierarchy1Error(String renderedDiagnostic) {
+        if (renderedDiagnostic == null || renderedDiagnostic.isEmpty()) {
+            return false;
+        }
+        var m = DIAG_CODE.matcher(renderedDiagnostic);
+        if (!m.find()) {
+            return false;
+        }
+        String code = m.group(1);
+        return code.startsWith("E00")
+                || switch (code) {
+                    case "E0101",
+                            "E0103",
+                            "E0110",
+                            "E0112",
+                            "E0203",
+                            "E0214",
+                            "E0237" ->
+                            true;
+                    default -> false;
+                };
     }
 
     /** The skip reason of a case whose sources contain {@code token} ({@link #NON_PORTABLE}). */

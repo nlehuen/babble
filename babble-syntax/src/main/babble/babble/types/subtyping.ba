@@ -1,0 +1,406 @@
+# Subtyping, numeric widening, bounded scalar intervals, and LUB for babble/types (BIP035-P6, BIP086-D5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+
+export def NominalInfo = record (
+    id: string,
+    name: string,
+    kind: m.NominalKind,
+    typeParams: list of m.TTypeParam,
+    supers: list of m.TType,
+    members: map of (string, m.MemberSig),
+    staticMembers: map of (string, m.MemberSig),
+    ctor: m.TType?,
+    enumVariants: list of string = list(),
+    enumValueType: m.TType? = null
+)
+
+export def NominalHierarchy = class () (
+    def byId: mut map of (string, NominalInfo) = map()
+    def byName: mut map of (string, NominalInfo) = map()
+
+    def register = fn mut shared (info: shared NominalInfo): void -> (
+        this.byId.put(info.id, info)
+        this.byName.put(info.name, info)
+        null
+    )
+
+    def lookup = fn (nameOrId: string): NominalInfo? -> (
+        def h1 = this.byId.get(nameOrId)
+        if h1 != null then (return h1)
+        this.byName.get(nameOrId)
+    )
+
+    def isNominalSubtype = fn volatile (subId: string, supId: string, depth: int = 0): bool -> (
+        if subId == supId then (return true)
+        if depth > 32 then (return false)
+        def info = this.lookup(subId)
+        if info == null then (return false)
+        for s in info.supers do (
+            if s is m.TNominal then (
+                if s.id == supId or s.name == supId then (return true)
+                if this.isNominalSubtype(s.id, supId, depth + 1) then (return true)
+            ) else if s is m.TGeneric then (
+                if s.base == supId then (return true)
+            )
+        )
+        false
+    )
+
+    def lookupMember = fn volatile (nomId: string, memberName: string, isStatic: bool = false, depth: int = 0): m.MemberSig? -> (
+        if depth > 32 then (return null)
+        def info = this.lookup(nomId)
+        if info == null then (return null)
+        def tbl = if isStatic then (info.staticMembers) else (info.members)
+        def hit = tbl.get(memberName)
+        if hit != null then (return hit)
+        if not isStatic then (
+            for s in info.supers do (
+                if s is m.TNominal then (
+                    def inherited = this.lookupMember(s.id, memberName, false, depth + 1)
+                    if inherited != null then (return inherited)
+                )
+            )
+        )
+        null
+    )
+
+    def allMembers = fn volatile (nomId: string, depth: int = 0): list of m.MemberSig -> (
+        if depth > 32 then (return list())
+        def info = this.lookup(nomId)
+        if info == null then (return list())
+        def out = list of m.MemberSig ()
+        def seen = set of string ()
+        for e in info.members.entrySet() do (
+            if not seen.contains(e.getKey()) then (
+                seen.add(e.getKey())
+                out.add(e.getValue())
+            )
+        )
+        for s in info.supers do (
+            if s is m.TNominal then (
+                for sm in this.allMembers(s.id, depth + 1) do (
+                    if not seen.contains(sm.name) then (
+                        seen.add(sm.name)
+                        out.add(sm)
+                    )
+                )
+            )
+        )
+        freeze(out)
+    )
+)
+
+# Bounded scalar interval containment: every interval in `sub` lies inside some interval of `sup`.
+export def boundsSubset = fn (sub: ast.ScalarBoundsAst?, sup: ast.ScalarBoundsAst?): bool -> (
+    if sup == null then (return true)
+    if sub == null then (return false)
+    def a = sub.intervals
+    def b = sup.intervals
+    var i = 0
+    while i + 1 < a.size() do (
+        def alo = a.get(i)
+        def ahi = a.get(i + 1)
+        var covered = false
+        var j = 0
+        while j + 1 < b.size() do (
+            def blo = b.get(j)
+            def bhi = b.get(j + 1)
+            if blo <= alo and ahi <= bhi then (
+                covered = true
+                break
+            )
+            j += 2
+        )
+        if not covered then (return false)
+        i += 2
+    )
+    true
+)
+
+export def boundsEmpty = fn (b: ast.ScalarBoundsAst): bool -> (
+    b.intervals.isEmpty()
+)
+
+export def canNumericWiden = fn (fromName: string, toName: string): bool -> (
+    if fromName == toName then (return true)
+    match fromName
+        case "byte" then (toName == "short" or toName == "int" or toName == "long" or toName == "float" or toName == "double")
+        case "short" then (toName == "int" or toName == "long" or toName == "float" or toName == "double")
+        case "int" then (toName == "long" or toName == "float" or toName == "double")
+        case "long" or "float16" or "bfloat16" then (toName == "float" or toName == "double")
+        case "float" then (toName == "double")
+        else (false)
+)
+
+export def widenNumeric = fn (a: m.TType, b: m.TType): const shared m.TType? -> (
+    if not (a is m.TPrim and b is m.TPrim) then (return null)
+    if not (m.isNumericName(a.name) and m.isNumericName(b.name)) then (return null)
+    if a.name == b.name then (return m.TPrim(a.name))
+    if a.name == "double" or b.name == "double" then (return m.T_DOUBLE)
+    if a.name == "float" or b.name == "float" then (return m.T_FLOAT)
+    if (a.name == "float16" and b.name == "bfloat16") or (a.name == "bfloat16" and b.name == "float16") then (
+        return m.T_FLOAT
+    )
+    if a.name == "float16" or b.name == "float16" then (return m.T_FLOAT)
+    if a.name == "bfloat16" or b.name == "bfloat16" then (return m.T_FLOAT)
+    if a.name == "long" or b.name == "long" then (return m.T_LONG)
+    if a.name == "int" or b.name == "int" then (return m.T_INT)
+    if a.name == "short" or b.name == "short" then (return m.T_SHORT)
+    m.T_BYTE
+)
+
+export def isSubtype = fn volatile (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
+    if depth > 24 then (return true)
+    if m.isUnknown(sub) or m.isUnknown(sup) then (return true)
+    if m.isNothingType(sub) then (return true)
+    if m.isNullType(sub) and m.isNullType(sup) then (return true)
+    if m.isVoidType(sub) and (m.isNullType(sup) or m.isNullable(sup) or m.isVoidType(sup)) then (return true)
+    if sup is m.TNullable and m.isAnyType(sup.inner) then (return true)
+    if m.isAnyType(sup) then (
+        return not m.isNullable(sub) and not m.isVoidType(sub)
+    )
+    if m.isVoidType(sup) then (
+        return true
+    )
+    if sub is m.TUnion then (
+        for mem in sub.members do (
+            if not isSubtype(mem, sup, h, depth + 1) then (return false)
+        )
+        return true
+    )
+    if sup is m.TIntersection then (
+        for mem in sup.members do (
+            if not isSubtype(sub, mem, h, depth + 1) then (return false)
+        )
+        return true
+    )
+    if sub is m.TIntersection then (
+        for mem in sub.members do (
+            if isSubtype(mem, sup, h, depth + 1) then (return true)
+        )
+        return false
+    )
+    if sup is m.TUnion then (
+        for mem in sup.members do (
+            if isSubtype(sub, mem, h, depth + 1) then (return true)
+        )
+        return false
+    )
+    if sup is m.TNullable then (
+        if m.isNullType(sub) then (return true)
+        if sub is m.TNullable then (
+            return isSubtype(sub.inner, sup.inner, h, depth + 1)
+        )
+        return isSubtype(sub, sup.inner, h, depth + 1)
+    )
+    # Built-in marker interfaces (Send, Sync, Comparable, AutoCloseable, Throwable, Closer, Allocator)
+    if sup is m.TGeneric and (sup.base == "Send" or sup.base == "Sync" or sup.base == "Throwable" or sup.base == "AutoCloseable" or sup.base == "Closer" or sup.base == "Allocator" or sup.base == "Appendable" or sup.base == "Object") then (
+        return true
+    )
+    if sup is m.TTypeVar and sup.bound == null then (
+        return true
+    )
+    if m.isNullType(sub) or sub is m.TNullable then (
+        return false
+    )
+    if sup is m.TGeneric and sup.base == "Comparable" then (
+        if sub is m.TPrim and (m.isNumericName(sub.name) or sub.name == "char" or sub.name == "string" or sub.name == "bool") then (
+            return true
+        )
+        if sub is m.TGeneric and sub.base == "tuple" then (return true)
+        if sub is m.TNominal then (
+            if sub.kind == m.NominalKind.ENUM then (return true)
+            if h.isNominalSubtype(sub.id, "Comparable") or h.lookupMember(sub.id, "compareTo", false) != null then (
+                return true
+            )
+        )
+    )
+    if sub is m.TTypeVar then (
+        if sup is m.TTypeVar and sub.name == sup.name then (return true)
+        if sub.bound != null then (return isSubtype(sub.bound, sup, h, depth + 1))
+        return true
+    )
+    if sup is m.TTypeVar then (
+        # Uninstantiated type variable in target position is permissive unless bounded
+        return true
+    )
+    if sub is m.TPrim and sup is m.TPrim then (
+        if (sub.name == "dim" and sup.name == "int") or (sub.name == "int" and sup.name == "dim") then (
+            return true
+        )
+        if sub.name == sup.name then (
+            # Without full CVRP, an unbounded value of the same scalar type may satisfy a bounded target
+            if sub.bounds == null then (return true)
+            return boundsSubset(sub.bounds, sup.bounds)
+        )
+        if m.isNumericName(sub.name) and m.isNumericName(sup.name) then (
+            if sub.bounds == null then (return canNumericWiden(sub.name, sup.name))
+            return canNumericWiden(sub.name, sup.name) and boundsSubset(sub.bounds, sup.bounds)
+        )
+        return false
+    )
+    if sub is m.TGeneric and sup is m.TGeneric then (
+        if sub.base == sup.base then (
+            if sub.args.isEmpty() or sup.args.isEmpty() then (return true)
+            if sub.base == "tuple" then (
+                # Variadic type pack tuple flexibility
+                for a in sub.args do (if m.isUnknown(a) or (a is m.TTypeVar and a.variadic) then (return true))
+                for a in sup.args do (if m.isUnknown(a) or (a is m.TTypeVar and a.variadic) then (return true))
+            )
+            if sub.args.size() != sup.args.size() then (return false)
+            var i = 0
+            while i < sub.args.size() do (
+                if not isSubtype(sub.args.get(i), sup.args.get(i), h, depth + 1) then (return false)
+                i += 1
+            )
+            return true
+        )
+        # sortedset <: set, sortedmap <: map, list/set/range <: Iterable
+        if sub.base == "sortedset" and sup.base == "set" then (
+            return sub.args.isEmpty() or sup.args.isEmpty() or (sub.args.size() == 1 and sup.args.size() == 1 and isSubtype(sub.args.get(0), sup.args.get(0), h, depth + 1))
+        )
+        if sub.base == "sortedmap" and sup.base == "map" then (
+            return sub.args.isEmpty() or sup.args.isEmpty() or (sub.args.size() == 2 and sup.args.size() == 2 and isSubtype(sub.args.get(0), sup.args.get(0), h, depth + 1) and isSubtype(sub.args.get(1), sup.args.get(1), h, depth + 1))
+        )
+        if sup.base == "Iterable" and (sub.base == "list" or sub.base == "set" or sub.base == "sortedset" or sub.base == "range" or sub.base == "array" or sub.base == "slice") then (
+            return sub.args.isEmpty() or sup.args.isEmpty() or isSubtype(sub.args.get(0), sup.args.get(0), h, depth + 1)
+        )
+        return false
+    )
+    if sub is m.TNominal and sup is m.TNominal then (
+        if sub.id == sup.id or sub.name == sup.name then (
+            if sub.typeArgs.isEmpty() or sup.typeArgs.isEmpty() then (return true)
+            if sub.typeArgs.size() != sup.typeArgs.size() then (return false)
+            var i = 0
+            while i < sub.typeArgs.size() do (
+                def sa = sub.typeArgs.get(i)
+                if not (sa is m.TTypeVar) and not isSubtype(sa, sup.typeArgs.get(i), h, depth + 1) then (return false)
+                i += 1
+            )
+            return true
+        )
+        return h.isNominalSubtype(sub.id, sup.id) or h.isNominalSubtype(sub.name, sup.name)
+    )
+    if sub is m.TNominal and sup is m.TGeneric then (
+        return h.isNominalSubtype(sub.id, sup.base) or h.isNominalSubtype(sub.name, sup.base)
+    )
+    if sub is m.TFn and sup is m.TFn then (
+        var subHasPack = false
+        for p in sub.params do (
+            if p.restKind == ast.RestKind.PACK_VARIADIC or (p.paramType is m.TTypeVar and p.paramType.variadic) then (subHasPack = true)
+        )
+        if subHasPack then (return isSubtype(sub.ret, sup.ret, h, depth + 1))
+        if not sub.typeParams.isEmpty() then (
+            def subst = map of (string, shared m.TType) ()
+            var ti = 0
+            while ti < sub.params.size() and ti < sup.params.size() do (
+                def sp = sub.params.get(ti).paramType
+                if sp is m.TTypeVar then (subst.put(sp.name, sup.params.get(ti).paramType))
+                ti += 1
+            )
+            if not subst.isEmpty() then (
+                def inst = m.substitute(sub, subst)
+                if inst is m.TFn then (
+                    return isSubtype(m.TFn(list(), inst.params, inst.kwOnlyStart, inst.ret), sup, h, depth + 1)
+                )
+            )
+        )
+        if not isSubtype(sub.ret, sup.ret, h, depth + 1) then (return false)
+        var supHasPack = false
+        for p in sup.params do (
+            if p.restKind != ast.RestKind.NONE or (p.paramType is m.TTypeVar and p.paramType.variadic) then (
+                supHasPack = true
+            )
+        )
+        if supHasPack then (return true)
+        if sub.params.size() != sup.params.size() then (
+            # Allow default/variadic flexibility when arities differ slightly
+            var minReq = 0
+            for p in sub.params do (
+                if not p.hasDefault and p.restKind == ast.RestKind.NONE then (minReq += 1)
+            )
+            if sup.params.size() < minReq then (return false)
+        )
+        def n = if sub.params.size() < sup.params.size() then (sub.params.size()) else (sup.params.size())
+        var i = 0
+        while i < n do (
+            if not isSubtype(sup.params.get(i).paramType, sub.params.get(i).paramType, h, depth + 1) then (
+                return false
+            )
+            i += 1
+        )
+        return true
+    )
+    if sup is m.TOverload then (
+        for alt in sup.alts do (
+            if not isSubtype(sub, alt, h, depth + 1) then (return false)
+        )
+        return true
+    )
+    if sub is m.TOverload and sup is m.TFn then (
+        for alt in sub.alts do (
+            if isSubtype(alt, sup, h, depth + 1) then (return true)
+        )
+        return false
+    )
+    if sub is m.TTypeValue and sup is m.TFn then (
+        if sub.target is m.TNominal then (
+            def info = h.lookup(sub.target.id)
+            if info != null and info.ctor != null then (
+                return isSubtype(info.ctor, sup, h, depth + 1)
+            )
+        )
+        return true
+    )
+    if sub is m.TModule and sup is m.TModule then (
+        return sub.spec == sup.spec
+    )
+    false
+)
+
+export def typesOverlap = fn volatile (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): bool -> (
+    if m.isUnknown(a) or m.isUnknown(b) then (return true)
+    if isSubtype(a, b, h) or isSubtype(b, a, h) then (return true)
+    if m.isNumeric(m.stripNullable(a)) and m.isNumeric(m.stripNullable(b)) then (return true)
+    def ca = m.stripNullable(a)
+    def cb = m.stripNullable(b)
+    if m.isNullable(a) and m.isNullable(b) then (return true)
+    if ca is m.TNominal and cb is m.TNominal then (
+        if ca.kind == m.NominalKind.INTERFACE or cb.kind == m.NominalKind.INTERFACE then (return true)
+    )
+    if ca is m.TTypeVar or cb is m.TTypeVar then (return true)
+    if ca is m.TUnion then (
+        for mem in ca.members do (
+            if typesOverlap(mem, b, h) then (return true)
+        )
+        return false
+    )
+    if cb is m.TUnion then (
+        for mem in cb.members do (
+            if typesOverlap(a, mem, h) then (return true)
+        )
+        return false
+    )
+    false
+)
+
+export def lub = fn volatile (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): shared m.TType -> (
+    if m.isUnknown(a) or m.isUnknown(b) then (return m.T_UNKNOWN)
+    if m.isNothingType(a) then (return b)
+    if m.isNothingType(b) then (return a)
+    if m.isVoidType(a) and not m.isVoidType(b) then (return m.makeNullable(b))
+    if m.isVoidType(b) and not m.isVoidType(a) then (return m.makeNullable(a))
+    if isSubtype(a, b, h) then (return b)
+    if isSubtype(b, a, h) then (return a)
+    def wid = widenNumeric(a, b)
+    if wid != null then (return wid)
+    if m.isNullType(a) then (return m.makeNullable(b))
+    if m.isNullType(b) then (return m.makeNullable(a))
+    if m.isNullable(a) or m.isNullable(b) then (
+        return m.makeNullable(lub(m.stripNullable(a), m.stripNullable(b), h))
+    )
+    m.makeUnion(list of m.TType (a, b))
+)

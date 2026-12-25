@@ -936,7 +936,7 @@ error[E0312]: Stored position cannot be unique: Box
 ## Conflicting capability modifiers in type annotations are rejected by grammar
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f1 = fn (x: mut const Box) -> (discard(x))
 discard(f1)
 ```
@@ -954,7 +954,7 @@ error[E0010]: Syntax error: unexpected 'const'
 ## Conflicting ownership capability modifiers in type annotations are rejected by grammar
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f1 = fn (x: shared unique Box) -> (discard(x))
 discard(f1)
 ```

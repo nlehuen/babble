@@ -8,7 +8,6 @@ export def clamp = fn (n: int): int -> ( n )
 ```
 
 ```skip
-babblebabble: expects a front-end error; expects front-end warnings
 interpreter-lean: expects a compile-time diagnostic; unsupported: 'match'
 ```
 
@@ -49,6 +48,7 @@ error[E0101]: No such name: widht
 ## Type mismatch with cross-module declaration provenance
 
 ```babble
+# skip babblebabble: expects a front-end error; expects front-end warnings
 def d = import("defs.ba")
 d.clamp("bad")
 ```
@@ -69,6 +69,7 @@ error[E0201]: Type error: expected int, got string
 ## Pure function calling io with function-header secondary span
 
 ```babble
+# skip babblebabble: expects a front-end error; expects front-end warnings
 def greet = fn (): null -> (
     println("hi")
 )
@@ -87,6 +88,7 @@ error[E0301]: Function greet violates pure guarantee (performs I/O or external m
 ## Non-exhaustive enum match with counterexample help
 
 ```babble
+# skip babblebabble: expects a front-end error; expects front-end warnings
 def Color = enum ( def RED; def GREEN; def BLUE )
 def code = fn (c: Color): int -> (
     match c
@@ -110,6 +112,7 @@ error[E0410]: Non-exhaustive match: missing Color.BLUE
 ## Redundant else arm warning diagnostic
 
 ```babble
+# skip babblebabble: expects a front-end error; expects front-end warnings
 def Flag = enum ( def ON; def OFF )
 def toInt = fn (f: Flag): int -> (
     match f

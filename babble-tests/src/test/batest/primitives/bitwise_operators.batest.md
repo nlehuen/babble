@@ -434,7 +434,7 @@ assert((lv >> 1) == 4L and (~lv) == -9L)
 ## Error propagation on left operand of &
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def a = missing & 2
 ```
 
@@ -449,7 +449,7 @@ error[E0101]: No such name: missing
 ## Error propagation on left operand of <<
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def a = missing << 2
 ```
 

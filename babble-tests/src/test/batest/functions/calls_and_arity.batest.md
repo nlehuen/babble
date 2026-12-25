@@ -66,7 +66,7 @@ error[E0220]: Too many parameters: 1 declared, 2 given
 ## Error: 42 is not callable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 print(42())
 ```
 
@@ -81,7 +81,7 @@ error[E0214]: 42 is not callable
 ## Error: func is not callable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def callAny = fn (func: any) -> ( func(1) )
 print(callAny(dyn(42)))
 ```

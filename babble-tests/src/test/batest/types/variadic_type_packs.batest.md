@@ -974,7 +974,6 @@ assert(m.xs.size() == 2 and m.v == "ok")
 ## Variadic class with unknown bound reports unknown type
 
 ```babble
-# skip babblebabble: expects a front-end error
 def Bad of (Ns...: NoSuchBound) = class ()
 def f = fn (b: Bad of (tuple of (int))): int -> (0)
 ```

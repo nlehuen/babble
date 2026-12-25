@@ -135,7 +135,7 @@ assert(v == 6)
 ## forever requires a parenthesized block (BIP048-D10).
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def g = fn (n: int): int -> (forever recurse(n + 1))
 ```
 

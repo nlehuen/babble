@@ -20,7 +20,7 @@ assert(closed)
 ## Reject `import("std/atoms.ba")` with actionable hint
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip interpreter-babble-wasm-o2: expects a front-end error
 def a = import("std/atoms.ba")
 ```
 

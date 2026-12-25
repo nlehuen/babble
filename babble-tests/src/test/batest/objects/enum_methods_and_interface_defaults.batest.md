@@ -155,7 +155,6 @@ assert(make(1) == 1 and make(2) == 2)
 ## Assigning an inherited default method
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def I = interface ( def m = fn (): int -> ( 1 ) )
 def K = class () implements I

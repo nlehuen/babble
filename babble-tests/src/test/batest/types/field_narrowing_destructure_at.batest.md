@@ -126,7 +126,6 @@ error[E0209]: Cannot destructure non-tuple type tuple? of (int, int) with tuple 
 ## Def destructuring rejects reassignment to destructured binding
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def f = fn (p: tuple of (int, int)): int -> (
     def (a, _) = p
@@ -571,7 +570,6 @@ assert(W(7).getOr(0) == 7 and W(null).getOr(9) == 9)
 ## Tuple destructure with unknown annotation type and non-collection `.copy()` diagnostic
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def (_a: NoSuchType, _b: int) = tuple(1, 2)
 def _c = "hi".copy()

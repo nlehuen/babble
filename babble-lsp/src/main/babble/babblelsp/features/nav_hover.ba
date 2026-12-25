@@ -8,6 +8,7 @@ def pos = import("../positions.ba")
 def idxMod = import("../index.ba")
 def wsMod = import("../workspace.ba")
 def tl = import("../type_lite.ba")
+def tm = import("babble/types/model.ba")
 
 def makeLocation = fn (uri: string, rng: pos.LspRange): j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
@@ -137,6 +138,34 @@ export def computeHover = fn io (
         if oh.detail.length() > 0 then (
             sb.append("\n\n")
             sb.append(oh.detail)
+        )
+    ) else (
+        # Tier-2 inferred type from babble/types (BIP086-P10, works on WasmGC & --no-oracle)
+        var inferred: tm.TType? = null
+        if target != null and target.uri == uri then (
+            inferred = doc.typeRes.exprTypes.get(target.symbol.span.start)
+        )
+        if inferred == null then (
+            var bestStart = -1
+            for ent in doc.typeRes.exprTypes.entrySet() do (
+                def k = ent.getKey()
+                if k <= offset and k > bestStart and offset - k <= 32 then (
+                    bestStart = k
+                    inferred = ent.getValue()
+                )
+            )
+        )
+        if inferred != null and not tm.isUnknown(inferred) then (
+            def fmtT = tm.formatType(inferred)
+            if sb.length() == 0 then (
+                sb.append("```babble\n")
+                sb.append(fmtT)
+                sb.append("\n```")
+            ) else if target == null or target.symbol.typeText == null then (
+                sb.append("\n\n**Inferred type:** `")
+                sb.append(fmtT)
+                sb.append("`")
+            )
         )
     )
 

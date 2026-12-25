@@ -18,7 +18,7 @@ assert(y == 25)
 ## Error: No such name: inner
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def y = (
     def inner = 42
     inner
@@ -215,7 +215,7 @@ error[E0501]: Axiom declaration in a while test
 ## Assignment to a literal expression is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 1 = 2
 ```
 
@@ -230,7 +230,7 @@ error[E0103]: Cannot assign to expression
 ## Assignment through safe navigation is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class (def x: int)
 def c: C? = C(1)
 c?.x = 2

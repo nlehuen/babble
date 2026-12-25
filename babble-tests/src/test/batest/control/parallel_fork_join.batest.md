@@ -130,7 +130,6 @@ assert(msg == "branch failed")
 ## Sibling branches cannot see each other's bindings
 
 ```babble
-# skip babblebabble: expects a front-end error
 parallel (
     def a = 1
     def b = a + 1

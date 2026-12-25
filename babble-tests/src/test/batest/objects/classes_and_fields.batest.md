@@ -111,7 +111,6 @@ error[E0210]: No such member: missing
 ## Error: Cannot assign method: get
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def b = Box()

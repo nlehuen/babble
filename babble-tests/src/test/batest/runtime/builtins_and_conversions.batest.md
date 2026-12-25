@@ -44,7 +44,6 @@ assert(t3.val == 42)
 ## Error: Cannot import ../../missing.ba: no such module
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: virtual modules
 import("../../missing.ba")
 ```

@@ -5,7 +5,7 @@ References: BIP012 (lexer & grammar), Babble.g4
 ## Error: Lexical error: token recognition error at: '$'
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def $ = 1
 ```
 
@@ -22,7 +22,7 @@ error[E0001]: Lexical error at line 1:4: token recognition error at: '$'
 ## Error: Lexical error: token recognition error at: '"bad\"'
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def s = "bad\"
 ```
 

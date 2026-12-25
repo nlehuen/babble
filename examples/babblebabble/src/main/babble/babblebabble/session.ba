@@ -9,6 +9,8 @@ def envMod = import("env.ba")
 def ops = import("operators.ba")
 def evalMod = import("eval.ba")
 def diag = import("babble/syntax/diagnostic.ba")
+def tenv = import("babble/types/env.ba")
+def typesApi = import("babble/types/api.ba")
 
 export def InputStatus = enum of int (
     def EMPTY = 0
@@ -38,7 +40,8 @@ export def EvalResult = record (
     isParseError: bool,
     diagnostic: diag.Diagnostic? = null,
     frames: list of diag.BabbleFrame = list(),
-    renderedError: string = ""
+    renderedError: string = "",
+    warnings: list of diag.Diagnostic = list()
 )
 
 def buildParseDiagnostic = fn (err: pt.ParseError, sourcePath: string?): diag.Diagnostic -> (
@@ -100,11 +103,23 @@ def formatGuestError = fn io (gt: shared vals.GuestThrow, hook: shared vals.Call
     msg
 )
 
+def LoaderTypeResolver = record (loader: shared vals.ModuleLoader?) implements tenv.ModuleResolver (
+    def resolveAst = fn shared io (spec: string, fromPath: string?): tenv.LoadedAst? -> (
+        if this.loader == null then (return null)
+        def loaded = this.loader.loadSource(spec, fromPath)
+        if loaded == null then (return null)
+        def pr = parser.parseFile(loaded.source)
+        if pr.file == null then (return null)
+        tenv.LoadedAst(loaded.resolvedPath, pr.file)
+    )
+)
+
 def SessionState = class (
     def ev: evalMod.Evaluator,
     def env: envMod.Env,
     def outSink: vals.OutputSink,
     def bufSink: vals.BufferSink?,
+    def typeSession: mut shared typesApi.TypeSession,
     var closed: bool
 )
 
@@ -125,11 +140,23 @@ export def Session = record (id: int) (
             def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
             return EvalResult(false, vals.NULL_VAL, "null", out, err.message, err.line, err.col, true, d, list(), rendered)
         )
+        def typeRes = st.typeSession.checkInput(pr.file!, modName)
+        def warns = list of diag.Diagnostic ()
+        for w in typeRes.warnings do (warns.add(tenv.toCoreDiagnostic(w, modName)))
+        def frozenWarns = freeze(warns)
+        if not typeRes.ok() then (
+            def first = typeRes.errors.get(0)
+            def d = tenv.toCoreDiagnostic(first, modName)
+            def srcs = evalMod.getSourceTexts(st.ev)
+            def rendered = diag.renderRich(d, srcs, list(), diag.RenderOptions(false, false, true))
+            def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
+            return EvalResult(false, vals.NULL_VAL, "null", out, first.message, first.span.line, first.span.col + 1, false, d, list(), rendered, frozenWarns)
+        )
         try (
             def v = evalMod.evalFileAst(st.ev, pr.file!, st.env, true, sourcePath)
             def formatted = ops.formatVal(v, st.ev)
             def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
-            EvalResult(true, v, formatted, out, null, 0, 0, false)
+            EvalResult(true, v, formatted, out, null, 0, 0, false, null, list(), "", frozenWarns)
         ) catch gt: vals.GuestThrow (
             def msg = formatGuestError(gt, st.ev)
             def d = buildGuestDiagnostic(gt, st.ev, sourcePath)
@@ -138,7 +165,7 @@ export def Session = record (id: int) (
             def line = gt.span?.line otherwise 0
             def col = if gt.span != null then (gt.span.col + 1) else (0)
             def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
-            EvalResult(false, gt.thrown, "null", out, msg, line, col, false, d, gt.frames, rendered)
+            EvalResult(false, gt.thrown, "null", out, msg, line, col, false, d, gt.frames, rendered, frozenWarns)
         )
     )
 
@@ -147,6 +174,7 @@ export def Session = record (id: int) (
     def defineGlobal = fn io (name: string, value: shared vals.Val): void -> (
         def st = sessionTable.get(this.id)!
         evalMod.getRootEnv(st.ev).defineLocal(name, value, true, false)
+        st.typeSession.defineGlobal(name)
     )
 
     def output = fn io (): string -> (
@@ -185,8 +213,9 @@ export def createSession = fn io (
     def root = evalMod.getRootEnv(ev)
     def sessEnv = root.child()
     envMod.markCaptured(sessEnv)
+    def typeSess = typesApi.TypeSession(LoaderTypeResolver(loader))
     def id = nextSessionId
     nextSessionId += 1
-    sessionTable.put(id, SessionState(ev, sessEnv, outSink, buf, false))
+    sessionTable.put(id, SessionState(ev, sessEnv, outSink, buf, typeSess, false))
     Session(id)
 )

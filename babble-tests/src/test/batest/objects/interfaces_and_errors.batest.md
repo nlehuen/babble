@@ -139,7 +139,7 @@ assert(GC().deep() == "deep")
 ## Parameter modifier syntax errors in function literals (split fnParameters)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = (def x: int) -> ( x )
 ```
 
@@ -154,7 +154,7 @@ error[E0010]: Syntax error: unexpected '->'
 ## Error: Syntax error: unexpected 'x'
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = (private x: int) -> ( x )
 ```
 
@@ -858,7 +858,6 @@ error[E0211]: s is private
 ## Error: Cannot assign method: m
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def C = class (def v: int = 2) (
@@ -898,7 +897,6 @@ error[E0211]: ps is private
 ## Error: Cannot assign method: sm
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static (
     def sm = fn (): int -> ( 1 )
