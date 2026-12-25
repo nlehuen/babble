@@ -31,10 +31,11 @@ public final class HirCaptureFreeAnalysis {
         if (callee instanceof HirExpr.NameRead nr) {
             return nr.finalBinding() && nr.definitelyDefined() && nr.meta().checkedType() == null;
         }
-        if (callee instanceof HirExpr.ModuleExportGet meg) {
-            return meg.target().definitelyInitialized()
-                    && meg.meta().checkedType() == null
-                    && isPureDefinedStaticCallee(meg.receiver());
+        if (callee instanceof HirExpr.FieldGet fg
+                && fg.target() instanceof HirFieldTarget.ModuleExport me) {
+            return me.target().definitelyInitialized()
+                    && fg.meta().checkedType() == null
+                    && isPureDefinedStaticCallee(fg.receiver());
         }
         return false;
     }
@@ -255,18 +256,18 @@ public final class HirCaptureFreeAnalysis {
     }
 
     private static boolean canEmitDirectInterfaceSuper(
-            HirExpr.SuperCall c, HirInterface iface, HirModule module) {
-        if (c.thisVar() == null) {
+            HirExpr.Call c, HirCallTarget.Super sc, HirInterface iface, HirModule module) {
+        if (sc.thisVar() == null) {
             return false;
         }
-        if (c.binding() == null) {
+        if (sc.binding() == null) {
             for (HirCallArg arg : c.args()) {
                 if (arg.name() != null) {
                     return false;
                 }
             }
         }
-        LoweringTargets.SuperTargetInfo info = c.targetInfo();
+        LoweringTargets.SuperTargetInfo info = sc.targetInfo();
         if (info == null
                 || !info.ownerIsInterface()
                 || !iface.typeId().equals(info.ownerTypeId())
@@ -289,8 +290,8 @@ public final class HirCaptureFreeAnalysis {
             return false;
         }
         int expectedParams = sig.parameterKinds().length;
-        return c.binding() != null
-                ? c.binding().paramCount() == expectedParams
+        return sc.binding() != null
+                ? sc.binding().paramCount() == expectedParams
                 : c.args().size() == expectedParams;
     }
 
@@ -351,12 +352,7 @@ public final class HirCaptureFreeAnalysis {
             found[0] = true;
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanVarOrRecurse(child, varId, found);
-                    return child;
-                });
+        expr.forEachChild(child -> scanVarOrRecurse(child, varId, found));
     }
 
     private static boolean bodyNeedsClosure(
@@ -421,61 +417,138 @@ public final class HirCaptureFreeAnalysis {
                 }
                 return;
             }
-            case HirExpr.DirectBabbleCall dc -> {
-                boolean calleeIsPureStatic =
-                        isPureDefinedStaticCallee(dc.callee())
-                                && (dc.externalTarget() != null
-                                        ? dc.externalTarget().captureFreeStatic()
-                                        : captureFree.contains(dc.targetFunctionId()));
-                if (!calleeIsPureStatic) {
-                    scanNeedsClosure(
-                            dc.callee(),
-                            inlineDefaultIface,
-                            module,
-                            captureFree,
-                            allowedFunctionRefs,
-                            topCaptureFreeClasses,
-                            needed);
+            case HirExpr.Call c -> {
+                switch (c.target()) {
+                    case HirCallTarget.DirectBabble db -> {
+                        boolean calleeIsPureStatic =
+                                isPureDefinedStaticCallee(c.receiver())
+                                        && (db.externalTarget() != null
+                                                ? db.externalTarget().captureFreeStatic()
+                                                : captureFree.contains(db.targetFunctionId()));
+                        if (!calleeIsPureStatic) {
+                            scanNeedsClosure(
+                                    c.receiver(),
+                                    inlineDefaultIface,
+                                    module,
+                                    captureFree,
+                                    allowedFunctionRefs,
+                                    topCaptureFreeClasses,
+                                    needed);
+                        }
+                        for (HirCallArg arg : c.args()) {
+                            scanNeedsClosure(
+                                    arg.value(),
+                                    inlineDefaultIface,
+                                    module,
+                                    captureFree,
+                                    allowedFunctionRefs,
+                                    topCaptureFreeClasses,
+                                    needed);
+                        }
+                        return;
+                    }
+                    case HirCallTarget.DirectStaticMethod ds -> {
+                        boolean receiverIsPureStatic =
+                                isPureDefinedStaticCallee(c.receiver())
+                                        && (ds.externalTarget() != null
+                                                ? ds.externalTarget().captureFreeStatic()
+                                                : captureFree.contains(ds.targetFunctionId()));
+                        if (!receiverIsPureStatic) {
+                            scanNeedsClosure(
+                                    c.receiver(),
+                                    inlineDefaultIface,
+                                    module,
+                                    captureFree,
+                                    allowedFunctionRefs,
+                                    topCaptureFreeClasses,
+                                    needed);
+                        }
+                        for (HirCallArg arg : c.args()) {
+                            scanNeedsClosure(
+                                    arg.value(),
+                                    inlineDefaultIface,
+                                    module,
+                                    captureFree,
+                                    allowedFunctionRefs,
+                                    topCaptureFreeClasses,
+                                    needed);
+                        }
+                        return;
+                    }
+                    case HirCallTarget.JavaMethod jm -> {
+                        if (c.receiver() != null
+                                && (!jm.target().isStatic() || !jm.pureStaticReceiver())) {
+                            scanNeedsClosure(
+                                    c.receiver(),
+                                    inlineDefaultIface,
+                                    module,
+                                    captureFree,
+                                    allowedFunctionRefs,
+                                    topCaptureFreeClasses,
+                                    needed);
+                        }
+                        for (HirCallArg arg : c.args()) {
+                            scanNeedsClosure(
+                                    arg.value(),
+                                    inlineDefaultIface,
+                                    module,
+                                    captureFree,
+                                    allowedFunctionRefs,
+                                    topCaptureFreeClasses,
+                                    needed);
+                        }
+                        return;
+                    }
+                    case HirCallTarget.JavaConstructor jc -> {
+                        if (c.receiver() != null && !jc.pureStaticCallee()) {
+                            scanNeedsClosure(
+                                    c.receiver(),
+                                    inlineDefaultIface,
+                                    module,
+                                    captureFree,
+                                    allowedFunctionRefs,
+                                    topCaptureFreeClasses,
+                                    needed);
+                        }
+                        for (HirCallArg arg : c.args()) {
+                            scanNeedsClosure(
+                                    arg.value(),
+                                    inlineDefaultIface,
+                                    module,
+                                    captureFree,
+                                    allowedFunctionRefs,
+                                    topCaptureFreeClasses,
+                                    needed);
+                        }
+                        return;
+                    }
+                    case HirCallTarget.Super sc -> {
+                        if (inlineDefaultIface != null) {
+                            if (!canEmitDirectInterfaceSuper(c, sc, inlineDefaultIface, module)) {
+                                needed[0] = true;
+                                return;
+                            }
+                            for (HirCallArg arg : c.args()) {
+                                scanNeedsClosure(
+                                        arg.value(),
+                                        inlineDefaultIface,
+                                        module,
+                                        captureFree,
+                                        allowedFunctionRefs,
+                                        topCaptureFreeClasses,
+                                        needed);
+                            }
+                            return;
+                        }
+                        if (sc.thisVar() == null
+                                || (sc.superTypeRef() != null
+                                        && sc.superTypeRef().rootVar() == null)) {
+                            needed[0] = true;
+                            return;
+                        }
+                    }
+                    default -> {}
                 }
-                for (HirExpr arg : dc.args()) {
-                    scanNeedsClosure(
-                            arg,
-                            inlineDefaultIface,
-                            module,
-                            captureFree,
-                            allowedFunctionRefs,
-                            topCaptureFreeClasses,
-                            needed);
-                }
-                return;
-            }
-            case HirExpr.DirectStaticMethodCall sc -> {
-                boolean receiverIsPureStatic =
-                        isPureDefinedStaticCallee(sc.receiver())
-                                && (sc.externalTarget() != null
-                                        ? sc.externalTarget().captureFreeStatic()
-                                        : captureFree.contains(sc.targetFunctionId()));
-                if (!receiverIsPureStatic) {
-                    scanNeedsClosure(
-                            sc.receiver(),
-                            inlineDefaultIface,
-                            module,
-                            captureFree,
-                            allowedFunctionRefs,
-                            topCaptureFreeClasses,
-                            needed);
-                }
-                for (HirExpr arg : sc.args()) {
-                    scanNeedsClosure(
-                            arg,
-                            inlineDefaultIface,
-                            module,
-                            captureFree,
-                            allowedFunctionRefs,
-                            topCaptureFreeClasses,
-                            needed);
-                }
-                return;
             }
             case HirExpr.DirectNew rn -> {
                 if (!canElideSingletonClassRef(rn)
@@ -501,21 +574,11 @@ public final class HirCaptureFreeAnalysis {
                 }
                 return;
             }
-            case HirExpr.JavaMethodCall jm -> {
-                if (jm.receiver() != null
-                        && (!jm.target().isStatic() || !jm.pureStaticReceiver())) {
+            case HirExpr.FieldGet fg when fg.target() instanceof HirFieldTarget.JavaField jf -> {
+                if (fg.receiver() != null
+                        && (!jf.target().isStatic() || !jf.pureStaticReceiver())) {
                     scanNeedsClosure(
-                            jm.receiver(),
-                            inlineDefaultIface,
-                            module,
-                            captureFree,
-                            allowedFunctionRefs,
-                            topCaptureFreeClasses,
-                            needed);
-                }
-                for (HirExpr arg : jm.args()) {
-                    scanNeedsClosure(
-                            arg,
+                            fg.receiver(),
                             inlineDefaultIface,
                             module,
                             captureFree,
@@ -525,48 +588,11 @@ public final class HirCaptureFreeAnalysis {
                 }
                 return;
             }
-            case HirExpr.JavaConstructorCall jc -> {
-                if (jc.callee() != null && !jc.pureStaticCallee()) {
+            case HirExpr.FieldSet fs when fs.target() instanceof HirFieldTarget.JavaField jf -> {
+                if (fs.receiver() != null
+                        && (!jf.target().isStatic() || !jf.pureStaticReceiver())) {
                     scanNeedsClosure(
-                            jc.callee(),
-                            inlineDefaultIface,
-                            module,
-                            captureFree,
-                            allowedFunctionRefs,
-                            topCaptureFreeClasses,
-                            needed);
-                }
-                for (HirExpr arg : jc.args()) {
-                    scanNeedsClosure(
-                            arg,
-                            inlineDefaultIface,
-                            module,
-                            captureFree,
-                            allowedFunctionRefs,
-                            topCaptureFreeClasses,
-                            needed);
-                }
-                return;
-            }
-            case HirExpr.JavaFieldGet jg -> {
-                if (jg.receiver() != null
-                        && (!jg.target().isStatic() || !jg.pureStaticReceiver())) {
-                    scanNeedsClosure(
-                            jg.receiver(),
-                            inlineDefaultIface,
-                            module,
-                            captureFree,
-                            allowedFunctionRefs,
-                            topCaptureFreeClasses,
-                            needed);
-                }
-                return;
-            }
-            case HirExpr.JavaFieldAssign ja -> {
-                if (ja.receiver() != null
-                        && (!ja.target().isStatic() || !ja.pureStaticReceiver())) {
-                    scanNeedsClosure(
-                            ja.receiver(),
+                            fs.receiver(),
                             inlineDefaultIface,
                             module,
                             captureFree,
@@ -575,7 +601,7 @@ public final class HirCaptureFreeAnalysis {
                             needed);
                 }
                 scanNeedsClosure(
-                        ja.value(),
+                        fs.value(),
                         inlineDefaultIface,
                         module,
                         captureFree,
@@ -593,30 +619,6 @@ public final class HirCaptureFreeAnalysis {
             case HirExpr.RecurseRef ignored -> {
                 needed[0] = true;
                 return;
-            }
-            case HirExpr.SuperCall c -> {
-                if (inlineDefaultIface != null) {
-                    if (!canEmitDirectInterfaceSuper(c, inlineDefaultIface, module)) {
-                        needed[0] = true;
-                        return;
-                    }
-                    for (HirCallArg arg : c.args()) {
-                        scanNeedsClosure(
-                                arg.value(),
-                                inlineDefaultIface,
-                                module,
-                                captureFree,
-                                allowedFunctionRefs,
-                                topCaptureFreeClasses,
-                                needed);
-                    }
-                    return;
-                }
-                if (c.thisVar() == null
-                        || (c.superTypeRef() != null && c.superTypeRef().rootVar() == null)) {
-                    needed[0] = true;
-                    return;
-                }
             }
             case HirExpr.Block b -> {
                 if (b.declaredVars().isEmpty() && b.opensNamespaceScope()) {
@@ -653,19 +655,16 @@ public final class HirCaptureFreeAnalysis {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanNeedsClosure(
-                            child,
-                            inlineDefaultIface,
-                            module,
-                            captureFree,
-                            allowedFunctionRefs,
-                            topCaptureFreeClasses,
-                            needed);
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            scanNeedsClosure(
+                    child,
+                    inlineDefaultIface,
+                    module,
+                    captureFree,
+                    allowedFunctionRefs,
+                    topCaptureFreeClasses,
+                    needed);
+        });
     }
 
     private static boolean canUseStaticRecordClass(

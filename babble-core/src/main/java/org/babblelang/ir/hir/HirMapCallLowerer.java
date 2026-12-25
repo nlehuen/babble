@@ -150,7 +150,7 @@ final class HirMapCallLowerer {
 
         if (fill) {
             HirExpr fillCall =
-                    new HirExpr.CoreCollectionCall(
+                    HirExpr.Call.coreCollection(
                             passesKey ? "map$fill1" : "map$fill0",
                             List.of(
                                     new HirCallArg(
@@ -163,7 +163,9 @@ final class HirMapCallLowerer {
                                             null, new HirExpr.VarRead(fnVar, refMeta), false)),
                             refMeta);
             HirExpr resExpr =
-                    resKind.isPrimitive() ? new HirExpr.Convert(fillCall, resKind, meta) : fillCall;
+                    resKind.isPrimitive()
+                            ? HirExpr.Coerce.convert(fillCall, resKind, meta)
+                            : fillCall;
             List<HirExpr> stmts = new ArrayList<>(3);
             List<HirVar> decls = new ArrayList<>(2);
             if (fnFirstInSource) {
@@ -184,7 +186,7 @@ final class HirMapCallLowerer {
         HirVar valVar = synthVar(builder, "$mgVal", PrimitiveKind.NONE);
 
         HirExpr getCall =
-                new HirExpr.JavaMethodCall(
+                HirExpr.Call.javaMethod(
                         new HirExpr.VarRead(mapVar, mapMeta),
                         "$mgMap",
                         line,
@@ -204,7 +206,7 @@ final class HirMapCallLowerer {
 
         HirExpr hitExpr =
                 resKind.isPrimitive()
-                        ? new HirExpr.Convert(
+                        ? HirExpr.Coerce.convert(
                                 new HirExpr.VarRead(valVar, refMeta), resKind, resMeta)
                         : new HirExpr.VarRead(valVar, meta);
 
@@ -298,7 +300,7 @@ final class HirMapCallLowerer {
                     }
                     PrimitiveKind retK = PrimitiveKind.of(targetFn.signature().result());
                     HirExpr direct =
-                            new HirExpr.DirectBabbleCall(
+                            HirExpr.Call.directBabble(
                                     new HirExpr.VarRead(fnVar, refMeta),
                                     hirFnId,
                                     null,
@@ -314,7 +316,7 @@ final class HirMapCallLowerer {
                         ? List.of(new HirCallArg(null, new HirExpr.VarRead(keyVar, keyMeta), false))
                         : List.of();
         HirExpr dyn =
-                new HirExpr.DynamicCall(
+                HirExpr.Call.dynamic(
                         new HirExpr.VarRead(fnVar, refMeta),
                         dynArgs,
                         null,
@@ -330,9 +332,9 @@ final class HirMapCallLowerer {
             return expr;
         }
         if (from.isPrimitive() && target.isPrimitive()) {
-            return new HirExpr.ProvenConvert(expr, target, ExprMeta.of(line, target));
+            return HirExpr.Coerce.provenConvert(expr, target, ExprMeta.of(line, target));
         }
-        return new HirExpr.Convert(expr, target, ExprMeta.of(line, target));
+        return HirExpr.Coerce.convert(expr, target, ExprMeta.of(line, target));
     }
 
     private static boolean resolvePassesKey(HirBuilder builder, int nodeId, TypedExpr fnTyped) {

@@ -207,10 +207,10 @@ public class CribProbeTestCase {
         String body = batest("println(1 + 2)");
 
         Map<String, Object> optimized = probed("modes=interpret,O1,O2" + probes(emit, check), body);
-        Map<String, Object> notAtO0 = probe(optimized, 0);
-        Assertions.assertEquals("Compiler (-O0)", notAtO0.get("scope"));
-        Assertions.assertEquals(List.of("O1", "O2"), reachedIn(notAtO0).get("1"));
-        Assertions.assertEquals(Boolean.FALSE, notAtO0.get("credited"), notAtO0.toString());
+        Map<String, Object> compiled = probe(optimized, 0);
+        Assertions.assertEquals("Compiler (-O0..-O2)", compiled.get("scope"));
+        Assertions.assertEquals(List.of("O1", "O2"), reachedIn(compiled).get("1"));
+        Assertions.assertEquals(Boolean.TRUE, compiled.get("credited"), compiled.toString());
         Assertions.assertEquals(Boolean.TRUE, probe(optimized, 1).get("credited"));
 
         Map<String, Object> interpreted = probed("modes=interpret,O0" + probes(emit, check), body);

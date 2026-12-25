@@ -106,7 +106,8 @@ final class WasmArrayStructOpsGen {
 
     void emitArrayMismatch(
             org.babblelang.backend.wasm.WasmFuncEmitter fe,
-            org.babblelang.ir.hir.HirExpr.ArrayOp op) {
+            org.babblelang.ir.hir.HirExpr.Intrinsic in,
+            org.babblelang.ir.hir.HirIntrinsic.ArrayOp op) {
         org.babblelang.backend.wasm.WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         PrimitiveKind k = op.elemKind();
@@ -122,9 +123,9 @@ final class WasmArrayStructOpsGen {
         int i = ctx.newLocal("$mmI", WasmValType.I32);
         int res = ctx.newLocal("$mmRes", WasmValType.I32);
 
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(wt).localSet(aWrap);
-        fe.emitBoxed(op.args().get(0));
+        fe.emitBoxed(in.args().get(0));
         c.refCast(wt).localSet(bWrap);
 
         c.i32Const(-1).localSet(res);

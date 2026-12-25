@@ -7,11 +7,12 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirEffectAnalysis;
 
 /**
  * Field layout descriptor and shared lookup/purity helpers for {@code record} SROA sub-passes
@@ -136,34 +137,37 @@ record RecordLayout(
         if (classRef instanceof HirExpr.ClassExpr) {
             return true;
         }
-        if (classRef instanceof HirExpr.ModuleExportGet meg) {
+        if (classRef instanceof HirExpr.FieldGet meg
+                && meg.target() instanceof HirFieldTarget.ModuleExport) {
             return meg.receiver() instanceof HirExpr.NameRead
-                    || HirPurity.isPureNothrowTerminating(meg.receiver(), module);
+                    || HirEffectAnalysis.isPureNothrowTerminating(meg.receiver(), module);
         }
-        return HirPurity.isPureNothrowTerminating(classRef, module);
+        return HirEffectAnalysis.isPureNothrowTerminating(classRef, module);
     }
 
-    static int matchingParamIndex(HirExpr.ThisFieldGet g, RecordLayout layout) {
-        if (g.meta().checkedType() != null) {
+    static int matchingParamIndex(HirExpr.FieldGet g, RecordLayout layout) {
+        if (g.meta().checkedType() != null
+                || !(g.target() instanceof HirFieldTarget.ThisField tf)) {
             return -1;
         }
         boolean typeMatch =
-                (layout.classId() >= 0 && g.classId() == layout.classId())
-                        || (g.externalClassJvmName() != null
-                                && g.externalClassJvmName().equals(layout.classJvmName()));
+                (layout.classId() >= 0 && tf.classId() == layout.classId())
+                        || (tf.externalClassJvmName() != null
+                                && tf.externalClassJvmName().equals(layout.classJvmName()));
         if (!typeMatch
-                || (g.receiverText() != null && (!g.immutableField() || !g.definitelyDefined()))) {
+                || (tf.receiverText() != null
+                        && (!tf.immutableField() || !tf.definitelyDefined()))) {
             return -1;
         }
-        return layout.paramIndexForMember(g.memberIndex());
+        return layout.paramIndexForMember(tf.memberIndex());
     }
 
     static HirExpr unwrapOwnership(HirExpr expr) {
         while (true) {
-            if (expr instanceof HirExpr.Move m) {
-                expr = m.operand();
-            } else if (expr instanceof HirExpr.Freeze f) {
-                expr = f.operand();
+            if (expr instanceof HirExpr.Annotation a
+                    && (a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move
+                            || a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Freeze)) {
+                expr = a.operand();
             } else if (expr instanceof HirExpr.Block b
                     && b.isTransparentSingleExpr()
                     && b.meta().checkedType() == null) {
@@ -243,12 +247,7 @@ record RecordLayout(
         if (expr instanceof HirExpr.VarAssign a) {
             out.add(a.var().id());
         }
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    collectAssignedVars(c, out);
-                    return c;
-                });
+        expr.forEachChild(c -> collectAssignedVars(c, out));
     }
 
     private static void collectDirectClassRefs(
@@ -279,10 +278,11 @@ record RecordLayout(
                 Set<Integer> blocked = new java.util.HashSet<>();
                 HirExpr cur = d.value();
                 while (cur != null && cur.meta().checkedType() == null) {
-                    if (cur instanceof HirExpr.Move m) {
-                        cur = m.operand();
-                    } else if (cur instanceof HirExpr.Freeze f) {
-                        cur = f.operand();
+                    if (cur instanceof HirExpr.Annotation a
+                            && (a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move
+                                    || a.op()
+                                            instanceof org.babblelang.ir.hir.AnnotationOp.Freeze)) {
+                        cur = a.operand();
                     } else if (cur instanceof HirExpr.Block b
                             && !b.opensNamespaceScope()
                             && !b.statements().isEmpty()
@@ -312,22 +312,19 @@ record RecordLayout(
                 }
             }
         }
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    collectDirectClassRefs(
-                            c, candidates, assignedVars, localLayouts, module, out, localAliases);
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            collectDirectClassRefs(
+                    c, candidates, assignedVars, localLayouts, module, out, localAliases);
+        });
     }
 
     private static HirExpr unwrapSimpleAlias(HirExpr expr) {
         HirExpr cur = expr;
         while (cur != null && cur.meta().checkedType() == null) {
-            if (cur instanceof HirExpr.Move m) {
-                cur = m.operand();
-            } else if (cur instanceof HirExpr.Freeze f) {
-                cur = f.operand();
+            if (cur instanceof HirExpr.Annotation a
+                    && (a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move
+                            || a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Freeze)) {
+                cur = a.operand();
             } else {
                 break;
             }
@@ -337,7 +334,8 @@ record RecordLayout(
         }
         if (cur instanceof HirExpr.VarRead
                 || cur instanceof HirExpr.ThisRef
-                || cur instanceof HirExpr.ThisFieldGet) {
+                || (cur instanceof HirExpr.FieldGet fg
+                        && fg.target() instanceof HirFieldTarget.ThisField)) {
             return cur;
         }
         return null;
@@ -365,8 +363,9 @@ record RecordLayout(
                 return (nr.finalBinding() && nr.definitelyDefined())
                         || initBindings.contains(nr.name());
             }
-            if (expr instanceof HirExpr.ModuleExportGet meg) {
-                return meg.target().definitelyInitialized()
+            if (expr instanceof HirExpr.FieldGet meg
+                    && meg.target() instanceof HirFieldTarget.ModuleExport me) {
+                return me.target().definitelyInitialized()
                         && isSafeStaticReceiver(
                                 meg.receiver(),
                                 candidates,
@@ -394,8 +393,9 @@ record RecordLayout(
             return (nr.finalBinding() && nr.definitelyDefined())
                     || initBindings.contains(nr.name());
         }
-        if (recv instanceof HirExpr.ModuleExportGet meg) {
-            return meg.target().definitelyInitialized()
+        if (recv instanceof HirExpr.FieldGet meg
+                && meg.target() instanceof HirFieldTarget.ModuleExport me) {
+            return me.target().definitelyInitialized()
                     && isSafeStaticReceiver(
                             meg.receiver(),
                             candidates,
@@ -424,9 +424,10 @@ record RecordLayout(
         if (expr instanceof HirExpr.VarRead vr) {
             return isSafeImmutableVarRead(vr, candidates, assignedVars, blockedLocalIds);
         }
-        if (expr instanceof HirExpr.ThisFieldGet g) {
-            return g.immutableField()
-                    && g.definitelyDefined()
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf) {
+            return tf.immutableField()
+                    && tf.definitelyDefined()
                     && isSafeInstanceBase(g.receiver(), candidates, assignedVars, blockedLocalIds);
         }
         return false;

@@ -192,7 +192,7 @@ final class HirConvertMaterializer {
             return inner;
         }
         if (inner.meta().wideningRank() >= 0) {
-            return HirTreeRewrite.withMeta(inner, inner.meta().withWideningRank(-1));
+            return inner.withMeta(inner.meta().withWideningRank(-1));
         }
         return inner;
     }
@@ -207,7 +207,7 @@ final class HirConvertMaterializer {
         }
         int rank = inner.meta().wideningRank();
         if (rank >= 0) {
-            HirExpr stripped = HirTreeRewrite.withMeta(inner, inner.meta().withWideningRank(-1));
+            HirExpr stripped = inner.withMeta(inner.meta().withWideningRank(-1));
             return wrapWiden(stripped, rank);
         }
         return inner;
@@ -217,9 +217,8 @@ final class HirConvertMaterializer {
         return expr instanceof HirExpr.Def
                 || expr instanceof HirExpr.VarAssign
                 || expr instanceof HirExpr.NameAssign
-                || expr instanceof HirExpr.ThisFieldAssign
-                || expr instanceof HirExpr.JavaFieldAssign
-                || expr instanceof HirExpr.DynamicFieldAssign
+                || (expr instanceof HirExpr.FieldSet fs
+                        && !(fs.target() instanceof HirFieldTarget.ThisFieldInit))
                 || expr instanceof HirExpr.For
                 || expr instanceof HirExpr.Return;
     }
@@ -269,70 +268,17 @@ final class HirConvertMaterializer {
                         : new HirExpr.NameAssign(
                                 a.name(), a.operator(), nv, a.targetText(), a.valueText(), meta);
             }
-            case HirExpr.ThisFieldInit a -> {
-                HirExpr nv = materializeExpr(a.value());
-                ExprMeta meta = a.meta();
-                if (meta.wideningRank() >= 0) {
+            case HirExpr.FieldSet s -> {
+                HirExpr nr = s.receiver() != null ? materializeExpr(s.receiver()) : null;
+                HirExpr nv = materializeExpr(s.value());
+                ExprMeta meta = s.meta();
+                if (s.operator() == null && meta.wideningRank() >= 0) {
                     nv = wrapWiden(nv, meta.wideningRank());
                     meta = meta.withWideningRank(-1);
                 }
-                yield (nv == a.value() && meta == a.meta())
-                        ? a
-                        : new HirExpr.ThisFieldInit(
-                                a.classId(), a.memberIndex(), a.memberName(), nv, meta);
-            }
-            case HirExpr.ThisFieldAssign a -> {
-                HirExpr nr = materializeExpr(a.receiver());
-                HirExpr nv = materializeExpr(a.value());
-                ExprMeta meta = a.meta();
-                if (a.operator() == null && meta.wideningRank() >= 0) {
-                    nv = wrapWiden(nv, meta.wideningRank());
-                    meta = meta.withWideningRank(-1);
-                }
-                yield (nr == a.receiver() && nv == a.value() && meta == a.meta())
-                        ? a
-                        : a.withReceiverAndValue(nr, nv).withMeta(meta);
-            }
-            case HirExpr.JavaFieldAssign a -> {
-                HirExpr nr = materializeExpr(a.receiver());
-                HirExpr nv = materializeExpr(a.value());
-                ExprMeta meta = a.meta();
-                if (a.operator() == null && meta.wideningRank() >= 0) {
-                    nv = wrapWiden(nv, meta.wideningRank());
-                    meta = meta.withWideningRank(-1);
-                }
-                yield (nr == a.receiver() && nv == a.value() && meta == a.meta())
-                        ? a
-                        : new HirExpr.JavaFieldAssign(
-                                nr,
-                                a.receiverText(),
-                                a.pureStaticReceiver(),
-                                a.target(),
-                                a.operator(),
-                                nv,
-                                a.targetText(),
-                                a.valueText(),
-                                meta);
-            }
-            case HirExpr.DynamicFieldAssign a -> {
-                HirExpr nr = materializeExpr(a.receiver());
-                HirExpr nv = materializeExpr(a.value());
-                ExprMeta meta = a.meta();
-                if (a.operator() == null && meta.wideningRank() >= 0) {
-                    nv = wrapWiden(nv, meta.wideningRank());
-                    meta = meta.withWideningRank(-1);
-                }
-                yield (nr == a.receiver() && nv == a.value() && meta == a.meta())
-                        ? a
-                        : new HirExpr.DynamicFieldAssign(
-                                nr,
-                                a.receiverText(),
-                                a.memberName(),
-                                a.operator(),
-                                nv,
-                                a.targetText(),
-                                a.valueText(),
-                                meta);
+                yield (nr == s.receiver() && nv == s.value() && meta == s.meta())
+                        ? s
+                        : s.withReceiverAndValue(nr, nv).withMeta(meta);
             }
             case HirExpr.Unary u -> {
                 HirExpr no = materializeExpr(u.operand());
@@ -476,58 +422,45 @@ final class HirConvertMaterializer {
                 }
                 yield (nv == r.value() && meta == r.meta()) ? r : new HirExpr.Return(nv, meta);
             }
-            case HirExpr.SelfRecurseCall c -> {
-                List<HirExpr> na = materializeList(c.args(), false);
+            case HirExpr.Call c when c.target() instanceof HirCallTarget.SelfRecurse sr -> {
+                List<HirExpr> origArgs = c.argExprs();
+                List<HirExpr> na = materializeList(origArgs, false);
                 if (currentFn != null
-                        && (c.binding() == null || c.binding().isIdentityPositional())
+                        && (sr.binding() == null || sr.binding().isIdentityPositional())
                         && na.size() == currentFn.params().size()) {
                     na = convertArgsToParams(na, currentFn.params());
                 }
-                yield na == c.args()
-                        ? c
-                        : new HirExpr.SelfRecurseCall(c.functionId(), na, c.binding(), c.meta());
+                yield na == origArgs ? c : c.withArgExprs(na);
             }
-            case HirExpr.DirectBabbleCall c -> {
-                HirExpr nc = materializeExpr(c.callee());
-                List<HirExpr> na = materializeList(c.args(), false);
+            case HirExpr.Call c when c.target() instanceof HirCallTarget.DirectBabble db -> {
+                HirExpr nc = materializeExpr(c.receiver());
+                List<HirExpr> origArgs = c.argExprs();
+                List<HirExpr> na = materializeList(origArgs, false);
                 HirFunction targetFn =
-                        c.targetFunctionId() >= 0 ? functions.get(c.targetFunctionId()) : null;
+                        db.targetFunctionId() >= 0 ? functions.get(db.targetFunctionId()) : null;
                 if (targetFn != null
-                        && (c.binding() == null || c.binding().isIdentityPositional())
+                        && (db.binding() == null || db.binding().isIdentityPositional())
                         && na.size() == targetFn.params().size()) {
                     na = convertArgsToParams(na, targetFn.params());
                 }
-                yield (nc == c.callee() && na == c.args())
+                yield (nc == c.receiver() && na == origArgs)
                         ? c
-                        : new HirExpr.DirectBabbleCall(
-                                nc,
-                                c.targetFunctionId(),
-                                c.externalTarget(),
-                                na,
-                                c.binding(),
-                                c.meta());
+                        : c.withReceiverAndArgExprs(nc, na);
             }
-            case HirExpr.DirectStaticMethodCall c -> {
+            case HirExpr.Call c when c.target() instanceof HirCallTarget.DirectStaticMethod ds -> {
                 HirExpr nr = materializeExpr(c.receiver());
-                List<HirExpr> na = materializeList(c.args(), false);
+                List<HirExpr> origArgs = c.argExprs();
+                List<HirExpr> na = materializeList(origArgs, false);
                 HirFunction targetFn =
-                        c.targetFunctionId() >= 0 ? functions.get(c.targetFunctionId()) : null;
+                        ds.targetFunctionId() >= 0 ? functions.get(ds.targetFunctionId()) : null;
                 if (targetFn != null
-                        && (c.binding() == null || c.binding().isIdentityPositional())
+                        && (ds.binding() == null || ds.binding().isIdentityPositional())
                         && na.size() == targetFn.params().size()) {
                     na = convertArgsToParams(na, targetFn.params());
                 }
-                yield (nr == c.receiver() && na == c.args())
+                yield (nr == c.receiver() && na == origArgs)
                         ? c
-                        : new HirExpr.DirectStaticMethodCall(
-                                nr,
-                                c.memberName(),
-                                c.overloadAltIndex(),
-                                c.targetFunctionId(),
-                                c.externalTarget(),
-                                na,
-                                c.binding(),
-                                c.meta());
+                        : c.withReceiverAndArgExprs(nr, na);
             }
             case HirExpr.DirectNew r -> {
                 HirExpr nc = materializeExpr(r.classRef());
@@ -555,7 +488,7 @@ final class HirConvertMaterializer {
                                 na,
                                 r.meta());
             }
-            default -> HirTreeRewrite.rewriteChildren(expr, this::materializeExpr);
+            default -> expr.mapChildren(this::materializeExpr);
         };
     }
 
@@ -564,7 +497,7 @@ final class HirConvertMaterializer {
         List<HirExpr.MatchArm> narms = null;
         for (int idx = 0; idx < m.arms().size(); idx++) {
             HirExpr.MatchArm arm = m.arms().get(idx);
-            HirPattern np = HirTreeRewrite.rewritePattern(arm.pattern(), this::materializeExpr);
+            HirPattern np = arm.pattern().mapChildren(this::materializeExpr);
             HirExpr ng = arm.guard() != null ? materializeExpr(arm.guard()) : null;
             HirExpr nb = materializeExpr(arm.body());
             int bw = arm.bodyWideningRank();
@@ -698,7 +631,7 @@ final class HirConvertMaterializer {
             return operand;
         }
         ExprMeta meta = operand.meta().withKind(outKind).withWideningRank(-1).withCheckedType(null);
-        return new HirExpr.Widen(operand, rank, meta);
+        return HirExpr.Coerce.widen(operand, rank, meta);
     }
 
     private static HirExpr wrapConvert(HirExpr operand, PrimitiveKind targetKind) {
@@ -707,7 +640,7 @@ final class HirConvertMaterializer {
         }
         ExprMeta meta =
                 operand.meta().withKind(targetKind).withWideningRank(-1).withCheckedType(null);
-        return new HirExpr.Convert(operand, targetKind, meta);
+        return HirExpr.Coerce.convert(operand, targetKind, meta);
     }
 
     private static boolean alwaysExits(HirExpr expr) {

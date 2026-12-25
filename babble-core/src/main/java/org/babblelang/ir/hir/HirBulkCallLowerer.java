@@ -56,7 +56,7 @@ final class HirBulkCallLowerer {
                     HirExpr arg = builder.lowerExpr(args.get(0).expr());
                     PrimitiveKind from = arg.meta().kind();
                     if (from.isPrimitive()) {
-                        return new HirExpr.ProvenConvert(
+                        return HirExpr.Coerce.provenConvert(
                                 arg, to, meta.withKind(to).withEffects(EffectSet.EMPTY));
                     }
                     // Union int | long (boxed NONE): check is int -> ProvenConvert, else long ->
@@ -74,20 +74,20 @@ final class HirBulkCallLowerer {
                                     "int",
                                     ExprMeta.of(line, PrimitiveKind.BOOL));
                     HirExpr asInt =
-                            new HirExpr.Convert(
+                            HirExpr.Coerce.convert(
                                     readTmp,
                                     PrimitiveKind.INT,
                                     ExprMeta.of(line, PrimitiveKind.INT));
                     HirExpr asLong =
-                            new HirExpr.Convert(
+                            HirExpr.Coerce.convert(
                                     readTmp,
                                     PrimitiveKind.LONG,
                                     ExprMeta.of(line, PrimitiveKind.LONG));
                     HirExpr convInt =
-                            new HirExpr.ProvenConvert(
+                            HirExpr.Coerce.provenConvert(
                                     asInt, to, meta.withKind(to).withEffects(EffectSet.EMPTY));
                     HirExpr convLong =
-                            new HirExpr.ProvenConvert(
+                            HirExpr.Coerce.provenConvert(
                                     asLong, to, meta.withKind(to).withEffects(EffectSet.EMPTY));
                     HirExpr branch =
                             new HirExpr.If(
@@ -114,7 +114,7 @@ final class HirBulkCallLowerer {
                 HirExpr asInt =
                         recv.meta().kind() == PrimitiveKind.INT
                                 ? recv
-                                : new HirExpr.ProvenConvert(
+                                : HirExpr.Coerce.provenConvert(
                                         recv,
                                         PrimitiveKind.INT,
                                         ExprMeta.of(line, PrimitiveKind.INT));
@@ -135,7 +135,7 @@ final class HirBulkCallLowerer {
                 int line = meta.line();
                 HirExpr recv = builder.lowerExpr(sel.receiver());
                 HirExpr asLong =
-                        new HirExpr.ProvenConvert(
+                        HirExpr.Coerce.provenConvert(
                                 recv, PrimitiveKind.LONG, ExprMeta.of(line, PrimitiveKind.LONG));
                 return new HirExpr.Binary(
                         HirExpr.BinaryOp.BIT_AND,
@@ -182,7 +182,7 @@ final class HirBulkCallLowerer {
             return null;
         }
         HirExpr recv = builder.lowerExpr(sel.receiver());
-        return new HirExpr.CoreCollectionCall(
+        return HirExpr.Call.coreCollection(
                 kind, List.of(new HirCallArg("from", recv, false)), meta);
     }
 
@@ -230,7 +230,7 @@ final class HirBulkCallLowerer {
         HirExpr endExpr =
                 bound[1] != null
                         ? builder.lowerExpr(bound[1])
-                        : new HirExpr.JavaMethodCall(
+                        : HirExpr.Call.javaMethod(
                                 new HirExpr.VarRead(listVar, refMeta),
                                 "$lsList",
                                 line,
@@ -239,7 +239,7 @@ final class HirBulkCallLowerer {
                                 List.of(),
                                 intMeta);
         HirExpr subList =
-                new HirExpr.JavaMethodCall(
+                HirExpr.Call.javaMethod(
                         new HirExpr.VarRead(listVar, refMeta),
                         "$lsList",
                         line,
@@ -250,7 +250,7 @@ final class HirBulkCallLowerer {
                                 new HirExpr.VarRead(endVar, intMeta)),
                         refMeta);
         HirExpr copyCall =
-                new HirExpr.CoreCollectionCall(
+                HirExpr.Call.coreCollection(
                         "list", List.of(new HirCallArg("from", subList, false)), meta);
 
         return new HirExpr.Block(
@@ -282,14 +282,14 @@ final class HirBulkCallLowerer {
         HirVar idxVar = synthVar(builder, "$lI", PrimitiveKind.INT);
 
         HirExpr newList =
-                new HirExpr.CoreCollectionCall(
+                HirExpr.Call.coreCollection(
                         "list",
                         List.of(
                                 new HirCallArg(
                                         "capacity", new HirExpr.VarRead(lenVar, intMeta), false)),
                         listMeta);
         HirExpr addCall =
-                new HirExpr.JavaMethodCall(
+                HirExpr.Call.javaMethod(
                         new HirExpr.VarRead(outVar, listMeta),
                         "$lOut",
                         line,
@@ -361,7 +361,7 @@ final class HirBulkCallLowerer {
         HirVar idxVar = synthVar(builder, "$lI", PrimitiveKind.INT);
 
         HirExpr newList =
-                new HirExpr.CoreCollectionCall(
+                HirExpr.Call.coreCollection(
                         "list",
                         List.of(
                                 new HirCallArg(
@@ -370,7 +370,7 @@ final class HirBulkCallLowerer {
         HirExpr elemCall =
                 buildInitFnCall(builder, fnTyped, fnVar, idxVar, PrimitiveKind.NONE, line, site);
         HirExpr addCall =
-                new HirExpr.JavaMethodCall(
+                HirExpr.Call.javaMethod(
                         new HirExpr.VarRead(outVar, listMeta),
                         "$lOut",
                         line,
@@ -455,7 +455,7 @@ final class HirBulkCallLowerer {
         ExprMeta arrMeta = refMeta.withNonNull(true);
 
         HirExpr newArr =
-                new HirExpr.ArrayCreate(
+                HirExpr.Intrinsic.arrayCreate(
                         LoweringTargets.ArrayCreationKind.SIZE,
                         ek,
                         elemType,
@@ -472,7 +472,7 @@ final class HirBulkCallLowerer {
         Class<?> compCls =
                 arrCreate.componentClass() != null ? arrCreate.componentClass() : Object.class;
         HirExpr setElem =
-                new HirExpr.ArrayOp(
+                HirExpr.Intrinsic.arrayOp(
                         LoweringTargets.ArrayOpKind.SET,
                         new HirExpr.VarRead(arrVar, arrMeta),
                         "$arrOut",
@@ -555,7 +555,7 @@ final class HirBulkCallLowerer {
                             builder.lowering.bindingKind(targetFn.params().get(0).binding());
                     HirExpr arg0 =
                             pk0 == PrimitiveKind.LONG
-                                    ? new HirExpr.ProvenConvert(
+                                    ? HirExpr.Coerce.provenConvert(
                                             idxRead,
                                             PrimitiveKind.LONG,
                                             ExprMeta.of(line, PrimitiveKind.LONG))
@@ -573,7 +573,7 @@ final class HirBulkCallLowerer {
                                     PrimitiveKind.NONE,
                                     null);
                     HirExpr direct =
-                            new HirExpr.DirectBabbleCall(
+                            HirExpr.Call.directBabble(
                                     new HirExpr.VarRead(fnVar, refMeta),
                                     hirFnId,
                                     null,
@@ -585,7 +585,7 @@ final class HirBulkCallLowerer {
             }
         }
         HirExpr dyn =
-                new HirExpr.DynamicCall(
+                HirExpr.Call.dynamic(
                         new HirExpr.VarRead(fnVar, refMeta),
                         List.of(new HirCallArg(null, idxRead, false)),
                         null,
@@ -601,7 +601,7 @@ final class HirBulkCallLowerer {
             return expr;
         }
         if (from.isPrimitive() && target.isPrimitive()) {
-            return new HirExpr.ProvenConvert(expr, target, ExprMeta.of(line, target));
+            return HirExpr.Coerce.provenConvert(expr, target, ExprMeta.of(line, target));
         }
         return expr;
     }
@@ -624,7 +624,7 @@ final class HirBulkCallLowerer {
             TypedExpr[] bound = bindNamedArgs(args, new String[] {"value", "start", "end"});
             HirExpr valExpr = builder.lowerExpr(bound[0]);
             if (bound[1] == null && bound[2] == null) {
-                return new HirExpr.SliceOp(
+                return HirExpr.Intrinsic.sliceOp(
                         LoweringTargets.SliceOpKind.FILL_ALL,
                         recv,
                         sel.receiverText(),
@@ -641,7 +641,7 @@ final class HirBulkCallLowerer {
                                 ? builder.lowerExpr(bound[1])
                                 : new HirExpr.Const(0, ExprMeta.of(line, PrimitiveKind.INT));
                 HirExpr endExpr = builder.lowerExpr(bound[2]);
-                return new HirExpr.SliceOp(
+                return HirExpr.Intrinsic.sliceOp(
                         LoweringTargets.SliceOpKind.FILL_RANGE,
                         recv,
                         sel.receiverText(),
@@ -657,7 +657,7 @@ final class HirBulkCallLowerer {
             HirExpr readSl = new HirExpr.VarRead(slVar, refMeta);
             HirExpr startExpr = builder.lowerExpr(bound[1]);
             HirExpr sizeExpr =
-                    new HirExpr.SliceOp(
+                    HirExpr.Intrinsic.sliceOp(
                             LoweringTargets.SliceOpKind.SIZE,
                             readSl,
                             sel.receiverText(),
@@ -668,7 +668,7 @@ final class HirBulkCallLowerer {
                             List.of(),
                             ExprMeta.of(line, PrimitiveKind.INT));
             HirExpr fillOp =
-                    new HirExpr.SliceOp(
+                    HirExpr.Intrinsic.sliceOp(
                             LoweringTargets.SliceOpKind.FILL_RANGE,
                             readSl,
                             sel.receiverText(),
@@ -701,7 +701,7 @@ final class HirBulkCallLowerer {
                             : new HirExpr.Const(0, ExprMeta.of(line, PrimitiveKind.INT));
             if (bound[3] != null) {
                 HirExpr lenExpr = builder.lowerExpr(bound[3]);
-                return new HirExpr.SliceOp(
+                return HirExpr.Intrinsic.sliceOp(
                         LoweringTargets.SliceOpKind.COPY_TO,
                         recv,
                         sel.receiverText(),
@@ -719,7 +719,7 @@ final class HirBulkCallLowerer {
             HirExpr readSl = new HirExpr.VarRead(slVar, refMeta);
             HirExpr readSrcOff = new HirExpr.VarRead(srcOffVar, intMeta);
             HirExpr sizeExpr =
-                    new HirExpr.SliceOp(
+                    HirExpr.Intrinsic.sliceOp(
                             LoweringTargets.SliceOpKind.SIZE,
                             readSl,
                             sel.receiverText(),
@@ -740,7 +740,7 @@ final class HirBulkCallLowerer {
                                     intMeta)
                             : sizeExpr;
             HirExpr cpOp =
-                    new HirExpr.SliceOp(
+                    HirExpr.Intrinsic.sliceOp(
                             LoweringTargets.SliceOpKind.COPY_TO,
                             readSl,
                             sel.receiverText(),
@@ -761,7 +761,7 @@ final class HirBulkCallLowerer {
                     -1,
                     meta);
         }
-        return new HirExpr.SliceOp(
+        return HirExpr.Intrinsic.sliceOp(
                 kind,
                 builder.lowerExpr(sel.receiver()),
                 sel.receiverText(),
@@ -790,7 +790,7 @@ final class HirBulkCallLowerer {
             TypedExpr[] bound = bindNamedArgs(args, new String[] {"value", "start", "end"});
             HirExpr valExpr = builder.lowerExpr(bound[0]);
             if (bound[1] == null && bound[2] == null) {
-                return new HirExpr.ArrayOp(
+                return HirExpr.Intrinsic.arrayOp(
                         LoweringTargets.ArrayOpKind.FILL_ALL,
                         recv,
                         sel.receiverText(),
@@ -807,7 +807,7 @@ final class HirBulkCallLowerer {
                                 ? builder.lowerExpr(bound[1])
                                 : new HirExpr.Const(0, ExprMeta.of(line, PrimitiveKind.INT));
                 HirExpr endExpr = builder.lowerExpr(bound[2]);
-                return new HirExpr.ArrayOp(
+                return HirExpr.Intrinsic.arrayOp(
                         LoweringTargets.ArrayOpKind.FILL_RANGE,
                         recv,
                         sel.receiverText(),
@@ -824,7 +824,7 @@ final class HirBulkCallLowerer {
             HirExpr readArr = new HirExpr.VarRead(arrVar, refMeta);
             HirExpr startExpr = builder.lowerExpr(bound[1]);
             HirExpr sizeExpr =
-                    new HirExpr.ArrayOp(
+                    HirExpr.Intrinsic.arrayOp(
                             LoweringTargets.ArrayOpKind.SIZE,
                             readArr,
                             sel.receiverText(),
@@ -835,7 +835,7 @@ final class HirBulkCallLowerer {
                             List.of(),
                             ExprMeta.of(line, PrimitiveKind.INT));
             HirExpr fillOp =
-                    new HirExpr.ArrayOp(
+                    HirExpr.Intrinsic.arrayOp(
                             LoweringTargets.ArrayOpKind.FILL_RANGE,
                             readArr,
                             sel.receiverText(),
@@ -858,7 +858,7 @@ final class HirBulkCallLowerer {
             HirExpr recv = builder.lowerExpr(sel.receiver());
             TypedExpr[] bound = bindNamedArgs(args, new String[] {"newLength"});
             if (bound[0] != null) {
-                return new HirExpr.ArrayOp(
+                return HirExpr.Intrinsic.arrayOp(
                         kind,
                         recv,
                         sel.receiverText(),
@@ -874,7 +874,7 @@ final class HirBulkCallLowerer {
             ExprMeta refMeta = ExprMeta.of(line, PrimitiveKind.NONE).withNonNull(true);
             HirExpr readArr = new HirExpr.VarRead(arrVar, refMeta);
             HirExpr sizeExpr =
-                    new HirExpr.ArrayOp(
+                    HirExpr.Intrinsic.arrayOp(
                             LoweringTargets.ArrayOpKind.SIZE,
                             readArr,
                             sel.receiverText(),
@@ -885,7 +885,7 @@ final class HirBulkCallLowerer {
                             List.of(),
                             ExprMeta.of(line, PrimitiveKind.INT));
             HirExpr copyOp =
-                    new HirExpr.ArrayOp(
+                    HirExpr.Intrinsic.arrayOp(
                             LoweringTargets.ArrayOpKind.COPY_OF,
                             readArr,
                             sel.receiverText(),
@@ -918,7 +918,7 @@ final class HirBulkCallLowerer {
                 List<HirExpr> cpArgs =
                         List.of(dstExpr, dstOffExpr, srcOffExpr, builder.lowerExpr(bound[3]));
                 return dstMayBeSlice
-                        ? new HirExpr.SliceOp(
+                        ? HirExpr.Intrinsic.sliceOp(
                                 LoweringTargets.SliceOpKind.COPY_FROM_ARRAY,
                                 recv,
                                 sel.receiverText(),
@@ -928,7 +928,7 @@ final class HirBulkCallLowerer {
                                 arrOp.componentClass(),
                                 cpArgs,
                                 meta)
-                        : new HirExpr.ArrayOp(
+                        : HirExpr.Intrinsic.arrayOp(
                                 LoweringTargets.ArrayOpKind.COPY_TO,
                                 recv,
                                 sel.receiverText(),
@@ -947,7 +947,7 @@ final class HirBulkCallLowerer {
             ExprMeta refMeta = ExprMeta.of(line, PrimitiveKind.NONE).withNonNull(true);
             HirExpr readSrc = new HirExpr.VarRead(srcVar, refMeta);
             HirExpr srcSize =
-                    new HirExpr.ArrayOp(
+                    HirExpr.Intrinsic.arrayOp(
                             LoweringTargets.ArrayOpKind.SIZE,
                             readSrc,
                             sel.receiverText(),
@@ -973,7 +973,7 @@ final class HirBulkCallLowerer {
                             lenExpr);
             HirExpr copyOp =
                     dstMayBeSlice
-                            ? new HirExpr.SliceOp(
+                            ? HirExpr.Intrinsic.sliceOp(
                                     LoweringTargets.SliceOpKind.COPY_FROM_ARRAY,
                                     readSrc,
                                     sel.receiverText(),
@@ -983,7 +983,7 @@ final class HirBulkCallLowerer {
                                     arrOp.componentClass(),
                                     cpArgs,
                                     meta)
-                            : new HirExpr.ArrayOp(
+                            : HirExpr.Intrinsic.arrayOp(
                                     LoweringTargets.ArrayOpKind.COPY_TO,
                                     readSrc,
                                     sel.receiverText(),
@@ -1006,7 +1006,7 @@ final class HirBulkCallLowerer {
                     -1,
                     meta);
         }
-        return new HirExpr.ArrayOp(
+        return HirExpr.Intrinsic.arrayOp(
                 kind,
                 builder.lowerExpr(sel.receiver()),
                 sel.receiverText(),
@@ -1101,7 +1101,7 @@ final class HirBulkCallLowerer {
      * Lowers {@code recv.at(idx) = rhs} and {@code recv.at(idx) op= rhs} ({@code BIP077-D4}) into a
      * single-evaluation block that binds {@code recv} and {@code idx} once, reads the element
      * before evaluating {@code rhs} on compound updates, writes back via {@link HirExpr.ArrayOp}
-     * ({@code array}) or {@link HirExpr.JavaMethodCall} ({@code list}), and returns the stored
+     * ({@code array}) or {@link HirCallTarget.JavaMethod} ({@code list}), and returns the stored
      * value.
      */
     static HirExpr lowerIndexWrite(HirBuilder builder, TypedExpr.IndexWrite iw) {
@@ -1172,7 +1172,7 @@ final class HirBulkCallLowerer {
             decls.add(curVar);
             HirExpr readExpr =
                     isArray
-                            ? new HirExpr.ArrayOp(
+                            ? HirExpr.Intrinsic.arrayOp(
                                     LoweringTargets.ArrayOpKind.GET,
                                     new HirExpr.VarRead(recvVar, recvMeta),
                                     recvText,
@@ -1184,7 +1184,7 @@ final class HirBulkCallLowerer {
                                     true,
                                     elemMeta)
                             : (isSlice
-                                    ? new HirExpr.SliceOp(
+                                    ? HirExpr.Intrinsic.sliceOp(
                                             LoweringTargets.SliceOpKind.GET,
                                             new HirExpr.VarRead(recvVar, recvMeta),
                                             recvText,
@@ -1194,7 +1194,7 @@ final class HirBulkCallLowerer {
                                             compCls,
                                             List.of(new HirExpr.VarRead(idxVar, intMeta)),
                                             elemMeta)
-                                    : new HirExpr.JavaMethodCall(
+                                    : HirExpr.Call.javaMethod(
                                             new HirExpr.VarRead(recvVar, recvMeta),
                                             recvText,
                                             line,
@@ -1208,7 +1208,7 @@ final class HirBulkCallLowerer {
                     builder.lowering.tensorPlan(iw.nodeId());
             if (tp != null) {
                 storedExpr =
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 tp, curRead, List.of(), List.of(rhsExpr), false, resMeta);
             } else {
                 storedExpr =
@@ -1233,7 +1233,7 @@ final class HirBulkCallLowerer {
 
         HirExpr writeExpr =
                 isArray
-                        ? new HirExpr.ArrayOp(
+                        ? HirExpr.Intrinsic.arrayOp(
                                 LoweringTargets.ArrayOpKind.SET,
                                 new HirExpr.VarRead(recvVar, recvMeta),
                                 recvText,
@@ -1247,7 +1247,7 @@ final class HirBulkCallLowerer {
                                 true,
                                 ExprMeta.of(line, PrimitiveKind.NONE))
                         : (isSlice
-                                ? new HirExpr.SliceOp(
+                                ? HirExpr.Intrinsic.sliceOp(
                                         LoweringTargets.SliceOpKind.SET,
                                         new HirExpr.VarRead(recvVar, recvMeta),
                                         recvText,
@@ -1259,7 +1259,7 @@ final class HirBulkCallLowerer {
                                                 new HirExpr.VarRead(idxVar, intMeta),
                                                 new HirExpr.VarRead(valVar, resMeta)),
                                         ExprMeta.of(line, PrimitiveKind.NONE))
-                                : new HirExpr.JavaMethodCall(
+                                : HirExpr.Call.javaMethod(
                                         new HirExpr.VarRead(recvVar, recvMeta),
                                         recvText,
                                         line,

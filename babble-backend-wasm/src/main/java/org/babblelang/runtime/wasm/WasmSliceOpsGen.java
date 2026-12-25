@@ -9,7 +9,9 @@ import org.babblelang.backend.wasm.WasmInstr.SimpleOp;
 import org.babblelang.backend.wasm.WasmModule;
 import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
  * Generates WebAssembly 3.0 WasmGC runtime helpers and HIR lowering for {@code BIP078} {@code slice
@@ -1007,89 +1009,89 @@ public final class WasmSliceOpsGen {
 
     // ---------------------------------------------------------------- HIR lowering
 
-    public void emitSliceOp(WasmFuncEmitter fe, HirExpr.SliceOp op) {
-        if (WasmLinearArrayEmitter.tryEmitSliceOp(fe, op, this)) {
+    public void emitSliceOp(WasmFuncEmitter fe, HirExpr.Intrinsic in, HirIntrinsic.SliceOp op) {
+        if (WasmLinearArrayEmitter.tryEmitSliceOp(fe, in, op, this)) {
             return;
         }
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        int line = op.meta().line();
+        int line = in.meta().line();
         PrimitiveKind ek = op.elemKind();
         switch (op.kind()) {
             case OF_ARRAY -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.i32Const(line).call(fnSliceOfArray);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case OF_RANGE -> {
-                fe.emitBoxed(op.receiver());
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+                fe.emitBoxed(in.receiver());
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.i32Const(line).call(fnSliceOfRange);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case OF_LEN -> {
-                fe.emitBoxed(op.receiver());
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+                fe.emitBoxed(in.receiver());
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.i32Const(line).call(fnSliceOfLen);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case SPLIT_ARRAY_AT -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.i32Const(line).call(fnSliceOfArray);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(fnSliceSplitAt);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case CHUNKS_ARRAY -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.i32Const(line).call(fnSliceOfArray);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(fnSliceChunks);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case SUB_RANGE -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.i32Const(line).call(fnSliceSubRange);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case SUB_LEN -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.i32Const(line).call(fnSliceSubLen);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case SPLIT_SLICE_AT -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(fnSliceSplitAt);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case CHUNKS_SLICE -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(fnSliceChunks);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case SIZE -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).structGet(ts.sliceType, SLICE_LENGTH_FIELD);
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case GET -> {
                 int sl = ctx.newLocal("$sgSl", WasmValType.ref(ts.sliceType));
                 int idx = ctx.newLocal("$sgIdx", WasmValType.I32);
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).localSet(sl);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.localTee(idx)
                         .localGet(sl)
                         .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
@@ -1123,13 +1125,13 @@ public final class WasmSliceOpsGen {
             case SET -> {
                 int sl = ctx.newLocal("$ssSl", WasmValType.ref(ts.sliceType));
                 int idx = ctx.newLocal("$ssIdx", WasmValType.I32);
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).localSet(sl);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.localSet(idx);
                 if (ek.isPrimitive()) {
                     int val = ctx.newLocal("$ssVal", ts.valTypeFor(ek));
-                    fe.emitAs(op.args().get(1), ek);
+                    fe.emitAs(in.args().get(1), ek);
                     c.localSet(val);
                     c.localGet(idx)
                             .localGet(sl)
@@ -1150,7 +1152,7 @@ public final class WasmSliceOpsGen {
                             .arraySet(bt);
                 } else {
                     int val = ctx.newLocal("$ssVal", ts.anyRef());
-                    fe.emitBoxed(op.args().get(1));
+                    fe.emitBoxed(in.args().get(1));
                     c.localSet(val);
                     c.localGet(idx)
                             .localGet(sl)
@@ -1173,53 +1175,53 @@ public final class WasmSliceOpsGen {
             }
             case FILL_ALL -> {
                 int sl = ctx.newLocal("$sfaSl", WasmValType.ref(ts.sliceType));
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).localTee(sl).i32Const(0);
                 c.localGet(sl).structGet(ts.sliceType, SLICE_LENGTH_FIELD);
-                fe.emitBoxed(op.args().get(0));
+                fe.emitBoxed(in.args().get(0));
                 c.i32Const(line).call(fnSliceFillRange);
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case FILL_RANGE -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
-                fe.emitBoxed(op.args().get(2));
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
+                fe.emitBoxed(in.args().get(2));
                 c.i32Const(line).call(fnSliceFillRange);
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case COPY_TO -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType);
-                fe.emitBoxed(op.args().get(0));
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(2), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(3), PrimitiveKind.INT);
+                fe.emitBoxed(in.args().get(0));
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(2), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(3), PrimitiveKind.INT);
                 c.i32Const(line).call(fnSliceCopyTo);
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case COPY_FROM_ARRAY -> {
-                fe.emitBoxed(op.receiver());
-                fe.emitBoxed(op.args().get(0));
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(2), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(3), PrimitiveKind.INT);
+                fe.emitBoxed(in.receiver());
+                fe.emitBoxed(in.args().get(0));
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(2), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(3), PrimitiveKind.INT);
                 c.i32Const(line).call(fnArrayCopyToAny);
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case TO_ARRAY -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).call(fnSliceToArray);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case EQUALS -> {
-                fe.emitBoxed(op.receiver());
-                fe.emitBoxed(op.args().get(0));
+                fe.emitBoxed(in.receiver());
+                fe.emitBoxed(in.args().get(0));
                 c.call(fnSliceEq);
                 ctx.stackKind = PrimitiveKind.BOOL;
             }
@@ -1240,9 +1242,9 @@ public final class WasmSliceOpsGen {
                 int bIdx = ctx.newLocal("$smBIdx", WasmValType.I32);
                 int res = ctx.newLocal("$smRes", WasmValType.I32);
 
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).localSet(sa);
-                fe.emitBoxed(op.args().get(0));
+                fe.emitBoxed(in.args().get(0));
                 c.refCast(ts.sliceType).localSet(sb);
 
                 c.i32Const(-1).localSet(res);
@@ -1300,12 +1302,12 @@ public final class WasmSliceOpsGen {
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case HASH_CODE -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.call(fnSliceHash);
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case TO_STRING -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.call(fnSliceFmt);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
@@ -1322,7 +1324,7 @@ public final class WasmSliceOpsGen {
                     GET_F32_BE,
                     GET_F64_LE,
                     GET_F64_BE ->
-                    emitByteSliceRead(fe, op);
+                    emitByteSliceRead(fe, in, op);
             case SET_I16_LE,
                     SET_I16_BE,
                     SET_I32_LE,
@@ -1333,15 +1335,15 @@ public final class WasmSliceOpsGen {
                     SET_F32_BE,
                     SET_F64_LE,
                     SET_F64_BE ->
-                    emitByteSliceWrite(fe, op);
+                    emitByteSliceWrite(fe, in, op);
             case DOT -> {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 int wt = dbl ? ts.doubleArrayType : ts.floatArrayType;
                 int s1 = ctx.newLocal("$dotA", WasmValType.ref(ts.sliceType));
                 int s2 = ctx.newLocal("$dotB", WasmValType.ref(ts.sliceType));
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).localSet(s1);
-                fe.emitBoxed(op.args().get(0));
+                fe.emitBoxed(in.args().get(0));
                 c.refCast(ts.sliceType).localSet(s2);
                 c.localGet(s1)
                         .structGet(ts.sliceType, SLICE_BACKING_FIELD)
@@ -1367,7 +1369,7 @@ public final class WasmSliceOpsGen {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 int wt = dbl ? ts.doubleArrayType : ts.floatArrayType;
                 int s1 = ctx.newLocal("$scA", WasmValType.ref(ts.sliceType));
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).localSet(s1);
                 c.localGet(s1)
                         .structGet(ts.sliceType, SLICE_BACKING_FIELD)
@@ -1377,7 +1379,7 @@ public final class WasmSliceOpsGen {
                         .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
                         .localGet(s1)
                         .structGet(ts.sliceType, SLICE_LENGTH_FIELD);
-                fe.emitAs(op.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
+                fe.emitAs(in.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
                 c.call(ensureScaleRaw(dbl));
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
@@ -1388,11 +1390,11 @@ public final class WasmSliceOpsGen {
                 int s1 = ctx.newLocal("$axD", WasmValType.ref(ts.sliceType));
                 int alpha = ctx.newLocal("$axAl", dbl ? WasmValType.F64 : WasmValType.F32);
                 int s2 = ctx.newLocal("$axX", WasmValType.ref(ts.sliceType));
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).localSet(s1);
-                fe.emitAs(op.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
+                fe.emitAs(in.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
                 c.localSet(alpha);
-                fe.emitBoxed(op.args().get(1));
+                fe.emitBoxed(in.args().get(1));
                 c.refCast(ts.sliceType).localSet(s2);
                 c.localGet(s1)
                         .structGet(ts.sliceType, SLICE_BACKING_FIELD)
@@ -1419,25 +1421,25 @@ public final class WasmSliceOpsGen {
             case DOT_RAW -> {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 int wt = dbl ? ts.doubleArrayType : ts.floatArrayType;
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(wt).structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
-                fe.emitBoxed(op.args().get(2));
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
+                fe.emitBoxed(in.args().get(2));
                 c.refCast(wt).structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD);
-                fe.emitAs(op.args().get(3), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(4), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(3), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(4), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureDotRaw(dbl));
                 ctx.stackKind = dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT;
             }
             case SCALE_RAW -> {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 int wt = dbl ? ts.doubleArrayType : ts.floatArrayType;
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(wt).structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(2), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(2), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
                 c.call(ensureScaleRaw(dbl));
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
@@ -1445,15 +1447,15 @@ public final class WasmSliceOpsGen {
             case AXPY_RAW -> {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 int wt = dbl ? ts.doubleArrayType : ts.floatArrayType;
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(wt).structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(2), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
-                fe.emitBoxed(op.args().get(3));
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(2), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
+                fe.emitBoxed(in.args().get(3));
                 c.refCast(wt).structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD);
-                fe.emitAs(op.args().get(4), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(5), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(4), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(5), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureAxpyRaw(dbl));
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
@@ -1461,18 +1463,19 @@ public final class WasmSliceOpsGen {
         }
     }
 
-    private void emitByteSliceRead(WasmFuncEmitter fe, HirExpr.SliceOp op) {
+    private void emitByteSliceRead(
+            WasmFuncEmitter fe, HirExpr.Intrinsic in, HirIntrinsic.SliceOp op) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        int line = op.meta().line();
+        int line = in.meta().line();
         int width = byteWidth(op.kind());
         int sl = ctx.newLocal("$bsSl", WasmValType.ref(ts.sliceType));
         int off = ctx.newLocal("$bsOff", WasmValType.I32);
         int arr = ctx.newLocal("$bsArr", WasmValType.ref(ts.i8ArrType));
         int abs = ctx.newLocal("$bsAbs", WasmValType.I32);
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(ts.sliceType).localSet(sl);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         // Check 0 <= off && width <= sl.length && off <= sl.length - width
         c.localGet(off)
@@ -1566,10 +1569,11 @@ public final class WasmSliceOpsGen {
         }
     }
 
-    private void emitByteSliceWrite(WasmFuncEmitter fe, HirExpr.SliceOp op) {
+    private void emitByteSliceWrite(
+            WasmFuncEmitter fe, HirExpr.Intrinsic in, HirIntrinsic.SliceOp op) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        int line = op.meta().line();
+        int line = in.meta().line();
         int width = byteWidth(op.kind());
         boolean is64 = width == 8;
         int sl = ctx.newLocal("$bswSl", WasmValType.ref(ts.sliceType));
@@ -1578,25 +1582,25 @@ public final class WasmSliceOpsGen {
         int abs = ctx.newLocal("$bswAbs", WasmValType.I32);
         int val32 = is64 ? -1 : ctx.newLocal("$bswV32", WasmValType.I32);
         int val64 = is64 ? ctx.newLocal("$bswV64", WasmValType.I64) : -1;
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(ts.sliceType).localSet(sl);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         switch (op.kind()) {
             case SET_F32_LE, SET_F32_BE -> {
-                fe.emitAs(op.args().get(1), PrimitiveKind.FLOAT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.FLOAT);
                 c.op(SimpleOp.I32_REINTERPRET_F32).localSet(val32);
             }
             case SET_F64_LE, SET_F64_BE -> {
-                fe.emitAs(op.args().get(1), PrimitiveKind.DOUBLE);
+                fe.emitAs(in.args().get(1), PrimitiveKind.DOUBLE);
                 c.op(SimpleOp.I64_REINTERPRET_F64).localSet(val64);
             }
             case SET_I64_LE, SET_I64_BE -> {
-                fe.emitAs(op.args().get(1), PrimitiveKind.LONG);
+                fe.emitAs(in.args().get(1), PrimitiveKind.LONG);
                 c.localSet(val64);
             }
             default -> {
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.localSet(val32);
             }
         }
@@ -1703,10 +1707,11 @@ public final class WasmSliceOpsGen {
      * Emits WasmGC {@code ref.test}/{@code if ... else} arms for safe-null ({@code ?.}) slice
      * operations on arrays and slices, returning the number of open {@code if} blocks to close.
      */
-    public int emitSafeCallArms(WasmFuncEmitter fe, int recv, HirExpr.SafeCall sc, int line) {
+    public int emitSafeCallArms(
+            WasmFuncEmitter fe, int recv, HirExpr.Call sc, HirCallTarget.Safe safe, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        String m = sc.memberName();
+        String m = safe.memberName();
         int argc = sc.args().size();
         if (sc.args().stream().anyMatch(a -> a.name() != null)) {
             return 0;

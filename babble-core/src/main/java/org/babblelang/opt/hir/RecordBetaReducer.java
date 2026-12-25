@@ -12,11 +12,12 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -118,7 +119,9 @@ final class RecordBetaReducer {
             }
             return cur;
         }
-        if (!(cur instanceof HirExpr.ThisFieldGet g) || g.meta().checkedType() != null) {
+        if (!(cur instanceof HirExpr.FieldGet g)
+                || !(g.target() instanceof HirFieldTarget.ThisField)
+                || g.meta().checkedType() != null) {
             return cur;
         }
         HirExpr recv = RecordLayout.unwrapOwnership(g.receiver());
@@ -152,7 +155,7 @@ final class RecordBetaReducer {
      * RecordNew}.
      */
     private static HirExpr reduceBlockTailProjection(
-            HirExpr.ThisFieldGet g,
+            HirExpr.FieldGet g,
             HirExpr.Block b,
             int ownerFnId,
             HirModule module,
@@ -193,7 +196,7 @@ final class RecordBetaReducer {
     }
 
     private static HirExpr reduceRecordProjection(
-            HirExpr.ThisFieldGet g,
+            HirExpr.FieldGet g,
             HirExpr.DirectNew r,
             int ownerFnId,
             HirModule module,
@@ -221,7 +224,8 @@ final class RecordBetaReducer {
                         r.classRef(), r.classRefIsInstance(), module, initBindings);
         boolean allSiblingsPure = true;
         for (int i = 0; i < r.args().size(); i++) {
-            if (i != chosenIdx && !HirPurity.isPureNothrowTerminating(r.args().get(i), module)) {
+            if (i != chosenIdx
+                    && !HirEffectAnalysis.isPureNothrowTerminating(r.args().get(i), module)) {
                 allSiblingsPure = false;
                 break;
             }
@@ -241,7 +245,7 @@ final class RecordBetaReducer {
             stmts.add(r.classRef());
         }
         for (int i = 0; i < chosenIdx; i++) {
-            if (!HirPurity.isPureNothrowTerminating(r.args().get(i), module)) {
+            if (!HirEffectAnalysis.isPureNothrowTerminating(r.args().get(i), module)) {
                 stmts.add(r.args().get(i));
             }
         }
@@ -280,7 +284,7 @@ final class RecordBetaReducer {
                         chosenArg,
                         defMeta));
         for (int i = chosenIdx + 1; i < r.args().size(); i++) {
-            if (!HirPurity.isPureNothrowTerminating(r.args().get(i), module)) {
+            if (!HirEffectAnalysis.isPureNothrowTerminating(r.args().get(i), module)) {
                 stmts.add(r.args().get(i));
             }
         }
@@ -341,7 +345,7 @@ final class RecordBetaReducer {
                 return new StaticMatchResult(arm, false);
             }
             if (patternDefinitelyRejectsLayout(arm.pattern(), layout)
-                    && HirPurity.isPatternPureNothrowTerminating(arm.pattern(), module)) {
+                    && HirEffectAnalysis.isPatternPureNothrowTerminating(arm.pattern(), module)) {
                 continue;
             }
             return null;
@@ -509,7 +513,7 @@ final class RecordBetaReducer {
                                 bv,
                                 arg,
                                 defMeta));
-            } else if (!HirPurity.isPureNothrowTerminating(arg, module)) {
+            } else if (!HirEffectAnalysis.isPureNothrowTerminating(arg, module)) {
                 stmts.add(arg);
             }
         }

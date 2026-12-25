@@ -7,12 +7,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirPass;
-import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
 import org.babblelang.runtime.jvm.Truth;
@@ -458,8 +460,9 @@ public final class HirEGraphSimplifyPass implements HirPass {
                                         rewrites));
 
         // Constant-propagate immutable exports from non-cyclic modules
-        if (cur instanceof HirExpr.ModuleExportGet meg) {
-            HirExpr folded = ModuleConstFolder.tryFoldModuleExportGet(meg, module, optLevel);
+        if (cur instanceof HirExpr.FieldGet fg
+                && fg.target() instanceof HirFieldTarget.ModuleExport) {
+            HirExpr folded = ModuleConstFolder.tryFoldModuleExportGet(fg, module, optLevel);
             if (folded != null) {
                 rewrites[0]++;
                 return folded;
@@ -476,23 +479,9 @@ public final class HirEGraphSimplifyPass implements HirPass {
             }
         }
 
-        // Simplify explicit Widen and Convert nodes (BIP039-D4)
-        if (cur instanceof HirExpr.Widen w) {
-            HirExpr folded = HirConstFolder.tryFoldWiden(w);
-            if (folded != null) {
-                rewrites[0]++;
-                return folded;
-            }
-        }
-        if (cur instanceof HirExpr.Convert cv) {
-            HirExpr folded = HirConstFolder.tryFoldConvert(cv);
-            if (folded != null) {
-                rewrites[0]++;
-                return folded;
-            }
-        }
-        if (cur instanceof HirExpr.ProvenConvert pv) {
-            HirExpr folded = HirConstFolder.tryFoldProvenConvert(pv);
+        // Simplify explicit Coerce nodes (Widen, Convert, ProvenConvert, BIP039-D4)
+        if (cur instanceof HirExpr.Coerce c) {
+            HirExpr folded = HirIntrinsicFolder.tryFoldCoerce(c);
             if (folded != null) {
                 rewrites[0]++;
                 return folded;
@@ -508,24 +497,23 @@ public final class HirEGraphSimplifyPass implements HirPass {
             }
         }
 
-        // Whitelisted pure deterministic JDK calls (Math.*, String.*, Range deforestation)
-        if (cur instanceof HirExpr.JavaMethodCall jm) {
-            HirExpr folded = HirConstFolder.tryFoldJavaCall(jm, module);
-            if (folded != null) {
-                rewrites[0]++;
-                return folded;
-            }
-        }
-        if (cur instanceof HirExpr.CoreMethodCall cm) {
-            HirExpr folded = HirConstFolder.tryFoldCoreMethodCall(cm, module);
+        if (cur instanceof HirExpr.Call call) {
+            HirExpr folded =
+                    switch (call.target()) {
+                        case HirCallTarget.JavaMethod _ ->
+                                HirIntrinsicFolder.tryFoldJavaCall(call, module);
+                        case HirCallTarget.CoreMethod _ ->
+                                HirIntrinsicFolder.tryFoldCoreMethodCall(call, module);
+                        default -> null;
+                    };
             if (folded != null) {
                 rewrites[0]++;
                 return folded;
             }
         }
 
-        if (cur instanceof HirExpr.EnumOp eo) {
-            HirExpr folded = HirEnumOpt.tryFoldEnumOp(eo, module);
+        if (cur instanceof HirExpr.Intrinsic in) {
+            HirExpr folded = HirIntrinsicFolder.tryFoldIntrinsic(in, module);
             if (folded != null) {
                 rewrites[0]++;
                 return folded;
@@ -619,7 +607,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                         ng = null;
                         changed = true;
                         rewrites[0]++;
-                    } else if (HirPurity.isPatternPureNothrowTerminating(np, module)) {
+                    } else if (HirEffectAnalysis.isPatternPureNothrowTerminating(np, module)) {
                         changed = true;
                         rewrites[0]++;
                         continue;
@@ -697,11 +685,6 @@ public final class HirEGraphSimplifyPass implements HirPass {
         if (expr instanceof HirExpr.VarAssign a) {
             out.add(a.var().id());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    collectAssignedVars(child, out);
-                    return child;
-                });
+        expr.forEachChild(child -> collectAssignedVars(child, out));
     }
 }

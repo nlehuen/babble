@@ -9,12 +9,13 @@ import java.lang.reflect.Method;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 
 /**
  * Bytecode emission for direct Java constructor and method calls ({@link
- * HirExpr.JavaConstructorCall}, {@link HirExpr.JavaMethodCall}), including varargs array packing
- * and receiver unwrapping.
+ * HirCallTarget.JavaConstructor}, {@link HirCallTarget.JavaMethod}), including varargs array
+ * packing and receiver unwrapping.
  */
 final class JavaCallEmitter {
     private final HirEmitter emitter;
@@ -71,18 +72,18 @@ final class JavaCallEmitter {
         return argLocals;
     }
 
-    void emitJavaConstructorCall(HirExpr.JavaConstructorCall c) {
+    void emitJavaConstructorCall(HirExpr.Call c, HirCallTarget.JavaConstructor t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
         int ln = c.meta().line();
-        if (!c.pureStaticCallee()) {
+        if (!t.pureStaticCallee()) {
             emitter.emitCheckedJavaReceiver(
-                    c.callee(), c.calleeText(), ln, false, OBJECT, "notAScope", null);
+                    c.receiver(), t.calleeText(), ln, false, OBJECT, "notAScope", null);
             mv.pop();
         }
-        Constructor<?> ctor = c.target().constructor();
+        Constructor<?> ctor = t.target().constructor();
         Class<?>[] paramTypes = ctor.getParameterTypes();
-        int[] argLocals = emitJavaArgsToLocals(c.args(), paramTypes, c.target().varArgs(), ln);
+        int[] argLocals = emitJavaArgsToLocals(c.argExprs(), paramTypes, t.target().varArgs(), ln);
         String internalClass = internalName(ctor.getDeclaringClass());
         mc.line(ln);
         mv.new_(internalClass);
@@ -96,22 +97,22 @@ final class JavaCallEmitter {
         calls.finishCallCheck(c.meta());
     }
 
-    void emitJavaMethodCall(HirExpr.JavaMethodCall c) {
+    void emitJavaMethodCall(HirExpr.Call c, HirCallTarget.JavaMethod t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
         int ln = c.meta().line();
-        LoweringTargets.JavaCallTarget target = c.target();
+        LoweringTargets.JavaCallTarget target = t.target();
         Method method = target.method();
         String owner = internalName(method.getDeclaringClass());
         Class<?>[] paramTypes = method.getParameterTypes();
         boolean itf = method.getDeclaringClass().isInterface();
         if (!target.varArgs()) {
             if (target.isStatic()) {
-                if (!c.pureStaticReceiver()) {
+                if (!t.pureStaticReceiver()) {
                     emitter.emitCheckedJavaReceiver(
                             c.receiver(),
-                            c.receiverText(),
-                            c.selectorLine(),
+                            t.receiverText(),
+                            t.selectorLine(),
                             false,
                             OBJECT,
                             "notAScope",
@@ -121,15 +122,15 @@ final class JavaCallEmitter {
             } else {
                 emitter.emitCheckedJavaReceiver(
                         c.receiver(),
-                        c.receiverText(),
-                        c.selectorLine(),
+                        t.receiverText(),
+                        t.selectorLine(),
                         target.unwrapReceiver(),
                         owner,
                         "notAScope",
                         method.getDeclaringClass());
             }
             for (int i = 0; i < paramTypes.length; i++) {
-                emitter.emitJavaArgOnStack(c.args().get(i), paramTypes[i], ln);
+                emitter.emitJavaArgOnStack(c.argExpr(i), paramTypes[i], ln);
             }
             mc.line(ln);
             mv.invoke(
@@ -146,11 +147,11 @@ final class JavaCallEmitter {
         }
         int recvLocal = -1;
         if (target.isStatic()) {
-            if (!c.pureStaticReceiver()) {
+            if (!t.pureStaticReceiver()) {
                 emitter.emitCheckedJavaReceiver(
                         c.receiver(),
-                        c.receiverText(),
-                        c.selectorLine(),
+                        t.receiverText(),
+                        t.selectorLine(),
                         false,
                         OBJECT,
                         "notAScope",
@@ -160,8 +161,8 @@ final class JavaCallEmitter {
         } else {
             emitter.emitCheckedJavaReceiver(
                     c.receiver(),
-                    c.receiverText(),
-                    c.selectorLine(),
+                    t.receiverText(),
+                    t.selectorLine(),
                     target.unwrapReceiver(),
                     owner,
                     "notAScope",
@@ -169,7 +170,7 @@ final class JavaCallEmitter {
             recvLocal = mc.newLocal();
             mv.astore(recvLocal);
         }
-        int[] argLocals = emitJavaArgsToLocals(c.args(), paramTypes, true, ln);
+        int[] argLocals = emitJavaArgsToLocals(c.argExprs(), paramTypes, true, ln);
         mc.line(ln);
         if (!target.isStatic()) {
             mv.aload(recvLocal);

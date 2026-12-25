@@ -149,9 +149,11 @@ public final class HirLinearEscapePass implements HirPass {
                             && loopDepth == 0
                             && (d.target() == null
                                     || d.target().kind() == LoweringTargets.DefKind.LEXICAL)
-                            && d.value() instanceof HirExpr.ArrayCreate ac
+                            && d.value() instanceof HirExpr.Intrinsic acIn
+                            && acIn.op()
+                                    instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayCreate ac
                             && ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
-                            && ac.args().size() == 1
+                            && acIn.args().size() == 1
                             && isSupportedPrimitive(ac.elemKind())) {
                         candidates.add(v.id());
                     } else {
@@ -272,19 +274,16 @@ public final class HirLinearEscapePass implements HirPass {
                         disqualified);
             }
             default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                collectExpr(
-                                        child,
-                                        true,
-                                        loopDepth,
-                                        paramIds,
-                                        defCounts,
-                                        candidates,
-                                        disqualified);
-                                return child;
-                            });
+                    expr.forEachChild(child -> {
+                        collectExpr(
+                                child,
+                                true,
+                                loopDepth,
+                                paramIds,
+                                defCounts,
+                                candidates,
+                                disqualified);
+                    });
         }
     }
 
@@ -299,52 +298,57 @@ public final class HirLinearEscapePass implements HirPass {
                     disqualified.add(vr.var().id());
                 }
             }
-            case HirExpr.ArrayOp ao -> {
-                if (isSupportedArrayOp(ao.kind()) && ao.receiver() instanceof HirExpr.VarRead) {
-                    // Receiver VarRead is an allowed linear array op target; scan only args.
-                } else {
-                    scanUses(ao.receiver(), candidates, disqualified);
-                }
-                for (int i = 0; i < ao.args().size(); i++) {
-                    HirExpr arg = ao.args().get(i);
-                    if (ao.kind() == LoweringTargets.ArrayOpKind.COPY_TO
-                            && i == 0
-                            && arg instanceof HirExpr.VarRead) {
-                        // COPY_TO destination array is allowed to be linear!
-                        continue;
+            case HirExpr.Intrinsic in -> {
+                switch (in.op()) {
+                    case org.babblelang.ir.hir.HirIntrinsic.ArrayOp ao -> {
+                        if (isSupportedArrayOp(ao.kind())
+                                && in.receiver() instanceof HirExpr.VarRead) {
+                            // Receiver VarRead is an allowed linear array op target; scan only
+                            // args.
+                        } else {
+                            scanUses(in.receiver(), candidates, disqualified);
+                        }
+                        for (int i = 0; i < in.args().size(); i++) {
+                            HirExpr arg = in.args().get(i);
+                            if (ao.kind() == LoweringTargets.ArrayOpKind.COPY_TO
+                                    && i == 0
+                                    && arg instanceof HirExpr.VarRead) {
+                                // COPY_TO destination array is allowed to be linear!
+                                continue;
+                            }
+                            scanUses(arg, candidates, disqualified);
+                        }
                     }
-                    scanUses(arg, candidates, disqualified);
+                    case org.babblelang.ir.hir.HirIntrinsic.SliceOp so -> {
+                        boolean allowedRecv =
+                                (so.kind() == LoweringTargets.SliceOpKind.DOT_RAW
+                                                || so.kind()
+                                                        == LoweringTargets.SliceOpKind.SCALE_RAW
+                                                || so.kind()
+                                                        == LoweringTargets.SliceOpKind.AXPY_RAW)
+                                        && in.receiver() instanceof HirExpr.VarRead;
+                        if (!allowedRecv) {
+                            scanUses(in.receiver(), candidates, disqualified);
+                        }
+                        for (int i = 0; i < in.args().size(); i++) {
+                            HirExpr arg = in.args().get(i);
+                            boolean allowedArg =
+                                    ((so.kind() == LoweringTargets.SliceOpKind.DOT_RAW && i == 2)
+                                                    || (so.kind()
+                                                                    == LoweringTargets.SliceOpKind
+                                                                            .AXPY_RAW
+                                                            && i == 3))
+                                            && arg instanceof HirExpr.VarRead;
+                            if (allowedArg) {
+                                continue;
+                            }
+                            scanUses(arg, candidates, disqualified);
+                        }
+                    }
+                    default -> in.forEachChild(child -> scanUses(child, candidates, disqualified));
                 }
             }
-            case HirExpr.SliceOp so -> {
-                boolean allowedRecv =
-                        (so.kind() == LoweringTargets.SliceOpKind.DOT_RAW
-                                        || so.kind() == LoweringTargets.SliceOpKind.SCALE_RAW
-                                        || so.kind() == LoweringTargets.SliceOpKind.AXPY_RAW)
-                                && so.receiver() instanceof HirExpr.VarRead;
-                if (!allowedRecv) {
-                    scanUses(so.receiver(), candidates, disqualified);
-                }
-                for (int i = 0; i < so.args().size(); i++) {
-                    HirExpr arg = so.args().get(i);
-                    boolean allowedArg =
-                            ((so.kind() == LoweringTargets.SliceOpKind.DOT_RAW && i == 2)
-                                            || (so.kind() == LoweringTargets.SliceOpKind.AXPY_RAW
-                                                    && i == 3))
-                                    && arg instanceof HirExpr.VarRead;
-                    if (allowedArg) {
-                        continue;
-                    }
-                    scanUses(arg, candidates, disqualified);
-                }
-            }
-            default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                scanUses(child, candidates, disqualified);
-                                return child;
-                            });
+            default -> expr.forEachChild(child -> scanUses(child, candidates, disqualified));
         }
     }
 
@@ -359,27 +363,33 @@ public final class HirLinearEscapePass implements HirPass {
         }
         if (expr instanceof HirExpr.Def d
                 && d.var() != null
-                && d.value() instanceof HirExpr.ArrayCreate ac) {
+                && d.value() instanceof HirExpr.Intrinsic acIn
+                && acIn.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayCreate ac) {
             boolean want = eligible.contains(d.var().id());
-            HirExpr rewrittenVal =
-                    HirRewriter.rewriteChildren(ac, c -> rewriteExpr(c, eligible, rewrites));
-            HirExpr.ArrayCreate updatedAc =
-                    ((HirExpr.ArrayCreate) rewrittenVal).withLinearStackEligible(want);
-            if (updatedAc != ac) {
-                if (updatedAc.linearStackEligible() != ac.linearStackEligible()) {
+            HirExpr.Intrinsic rewrittenVal =
+                    (HirExpr.Intrinsic)
+                            HirRewriter.rewriteChildren(
+                                    acIn, c -> rewriteExpr(c, eligible, rewrites));
+            org.babblelang.ir.hir.HirIntrinsic.ArrayCreate updatedOp =
+                    ac.withLinearStackEligible(want);
+            HirExpr.Intrinsic updatedAc = rewrittenVal.withOp(updatedOp);
+            if (updatedAc != acIn) {
+                if (updatedOp.linearStackEligible() != ac.linearStackEligible()) {
                     rewrites[0]++;
                 }
                 return new HirExpr.Def(d.name(), d.target(), d.var(), updatedAc, d.meta());
             }
             return d;
         }
-        if (expr instanceof HirExpr.ArrayCreate ac && ac.linearStackEligible()) {
+        if (expr instanceof HirExpr.Intrinsic acIn
+                && acIn.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayCreate ac
+                && ac.linearStackEligible()) {
             // Standalone ArrayCreate not bound to an eligible Def must not be marked eligible.
             rewrites[0]++;
-            return ((HirExpr.ArrayCreate)
+            return ((HirExpr.Intrinsic)
                             HirRewriter.rewriteChildren(
-                                    ac, c -> rewriteExpr(c, eligible, rewrites)))
-                    .withLinearStackEligible(false);
+                                    acIn, c -> rewriteExpr(c, eligible, rewrites)))
+                    .withOp(ac.withLinearStackEligible(false));
         }
         return HirRewriter.rewriteChildren(expr, c -> rewriteExpr(c, eligible, rewrites));
     }

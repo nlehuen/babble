@@ -136,8 +136,8 @@ class HirVerifierTestCase {
                         false,
                         0,
                         1);
-        HirExpr.ThisFieldGet badGet =
-                new HirExpr.ThisFieldGet(
+        HirExpr.FieldGet badGet =
+                HirExpr.FieldGet.thisField(
                         new HirExpr.Const(null, OBJ_META),
                         "b",
                         1,

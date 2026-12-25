@@ -7,6 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
@@ -199,12 +200,7 @@ public final class HirLiveness {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    collectVars(c, idToIdx, idxToVar);
-                    return c;
-                });
+        expr.forEachChild(c -> collectVars(c, idToIdx, idxToVar));
     }
 
     private static final class Analyzer {
@@ -315,7 +311,6 @@ public final class HirLiveness {
             BitSet in =
                     switch (expr) {
                         case HirExpr.Const ignored -> copy(out);
-                        case HirExpr.IntParseFallback ignored -> copy(effectiveOut);
                         case HirExpr.CoreCollectionRef ignored -> copy(out);
                         case HirExpr.CoreExceptionRef ignored -> copy(out);
                         case HirExpr.FunctionRef ignored -> copy(out);
@@ -736,16 +731,14 @@ public final class HirLiveness {
                 BitSet returnOut,
                 BitSet exnOut) {
             List<HirExpr> children = new ArrayList<>(4);
-            HirRewriter.rewriteChildren(
-                    expr,
-                    c -> {
-                        if (c != null) children.add(c);
-                        return c;
-                    });
+            expr.forEachChild(c -> {
+                if (c != null) children.add(c);
+            });
             BitSet cur = copy(out);
-            if (expr instanceof HirExpr.SuperCall s) {
+            if (expr instanceof HirExpr.Call c && c.target() instanceof HirCallTarget.Super s) {
                 useVar(cur, s.thisVar());
-            } else if (expr instanceof HirExpr.Move m) {
+            } else if (expr instanceof HirExpr.Annotation a
+                    && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move m) {
                 useVar(cur, m.var());
             }
             for (int i = children.size() - 1; i >= 0; i--) {

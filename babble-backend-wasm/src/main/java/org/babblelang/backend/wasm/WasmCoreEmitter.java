@@ -3,7 +3,10 @@ package org.babblelang.backend.wasm;
 import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.runtime.wasm.WasmArrayOpsGen;
 import org.babblelang.runtime.wasm.WasmCollectionOpsGen;
 import org.babblelang.runtime.wasm.WasmRangeOpsGen;
@@ -50,16 +53,16 @@ public final class WasmCoreEmitter {
 
     // ---------------------------------------------------------------- Delegation entry points
 
-    public void emitRange(HirExpr.Range r) {
-        loops.emitRange(r);
+    public void emitRange(HirExpr.Intrinsic in, HirIntrinsic.Range r) {
+        loops.emitRange(in, r);
     }
 
     public void emitFor(HirExpr.For f, boolean discard) {
         loops.emitFor(f, discard);
     }
 
-    public void emitCoreCollectionCall(HirExpr.CoreCollectionCall call) {
-        collections.emitCoreCollectionCall(call);
+    public void emitCoreCollectionCall(HirExpr.Call call, HirCallTarget.CoreCollection cc) {
+        collections.emitCoreCollectionCall(call, cc);
     }
 
     public void emitCollectionFactoryCall(
@@ -74,11 +77,11 @@ public final class WasmCoreEmitter {
     // ---------------------------------------------------------------- Portable JavaFieldGet
     // (Math/primitive constants)
 
-    public void emitJavaFieldGet(HirExpr.JavaFieldGet fg) {
+    public void emitJavaFieldGet(HirExpr.FieldGet fg, HirFieldTarget.JavaField jf) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        String owner = fg.target().field().getDeclaringClass().getName();
-        String name = fg.target().field().getName();
+        String owner = jf.target().field().getDeclaringClass().getName();
+        String name = jf.target().field().getName();
         PrimitiveKind emitted = emitPortableJavaConstant(c, owner, name);
         if (emitted != null) {
             ctx.stackKind = emitted;
@@ -177,29 +180,29 @@ public final class WasmCoreEmitter {
         return null;
     }
 
-    // ---------------------------------------------------------------- Portable CoreMethodCall &
-    // JavaMethodCall
+    // ---------------------------------------------------------------- Portable CoreMethod &
+    // JavaMethod
 
-    public void emitCoreMethodCall(HirExpr.CoreMethodCall call) {
+    public void emitCoreMethodCall(HirExpr.Call call, HirCallTarget.CoreMethod cm) {
         if (dispatchCoreMethod(
-                call.coreKind(),
-                call.memberName(),
+                cm.coreKind(),
+                cm.memberName(),
                 call.receiver(),
-                call.args(),
+                call.argExprs(),
                 call.meta().line())) {
             return;
         }
         WasmCodeBuilder c = fe.ctx().code;
-        rt.emitStringLit(
-                c, "Unsupported core method: " + call.coreKind() + "." + call.memberName());
+        rt.emitStringLit(c, "Unsupported core method: " + cm.coreKind() + "." + cm.memberName());
         c.i32Const(call.meta().line()).call(rt.fnThrowMsg).unreachable();
         fe.ctx().stackKind = PrimitiveKind.NONE;
     }
 
-    public void emitPortableJavaMethodCall(HirExpr.JavaMethodCall call) {
-        String owner = call.target().method().getDeclaringClass().getName();
-        String name = call.target().method().getName();
+    public void emitPortableJavaMethodCall(HirExpr.Call call, HirCallTarget.JavaMethod jm) {
+        String owner = jm.target().method().getDeclaringClass().getName();
+        String name = jm.target().method().getName();
         int line = call.meta().line();
+        List<HirExpr> argExprs = call.argExprs();
         // Static portable collection factories: never evaluate pure static receiver (e.g.
         // java.util.List)
         if (("java.util.List".equals(owner)
@@ -209,12 +212,12 @@ public final class WasmCoreEmitter {
                         || "copyOf".equals(name)
                         || "ofEntries".equals(name)
                         || "entry".equals(name))) {
-            if (!call.pureStaticReceiver() && call.receiver() != null) {
+            if (!jm.pureStaticReceiver() && call.receiver() != null) {
                 fe.emitVoid(call.receiver());
             }
             if ("entry".equals(name) && call.args().size() == 2) {
-                fe.emitBoxed(call.args().get(0));
-                fe.emitBoxed(call.args().get(1));
+                fe.emitBoxed(call.argExpr(0));
+                fe.emitBoxed(call.argExpr(1));
                 fe.ctx().code.call(cols.fnEntryNew);
                 fe.ctx().stackKind = PrimitiveKind.NONE;
                 return;
@@ -223,32 +226,28 @@ public final class WasmCoreEmitter {
                     "java.util.List".equals(owner)
                             ? "list"
                             : "java.util.Set".equals(owner) ? "set" : "map";
-            List<HirCallArg> cargs = new java.util.ArrayList<>(call.args().size());
-            for (HirExpr a : call.args()) {
-                cargs.add(new HirCallArg(null, a));
-            }
-            collections.emitCollectionFactoryCall(colKind, name, cargs, line);
+            collections.emitCollectionFactoryCall(colKind, name, call.args(), line);
             return;
         }
         if ("java.lang.String".equals(owner)
                 && "copyValueOf".equals(name)
                 && call.args().size() == 3) {
-            if (!call.pureStaticReceiver() && call.receiver() != null) {
+            if (!jm.pureStaticReceiver() && call.receiver() != null) {
                 fe.emitVoid(call.receiver());
             }
-            emitStringCopyValueOf(call.args(), line);
+            emitStringCopyValueOf(argExprs, line);
             return;
         }
         String coreKind = mapJavaOwnerToCoreKind(owner);
         if (coreKind != null
-                && dispatchCoreMethod(coreKind, name, call.receiver(), call.args(), line)) {
+                && dispatchCoreMethod(coreKind, name, call.receiver(), argExprs, line)) {
             return;
         }
         if ("java.lang.Math".equals(owner) || "java.lang.StrictMath".equals(owner)) {
-            if (!call.pureStaticReceiver() && call.receiver() != null) {
+            if (!jm.pureStaticReceiver() && call.receiver() != null) {
                 fe.emitVoid(call.receiver());
             }
-            if (emitMathMethod(name, call.target().method(), call.args(), call.meta().kind())) {
+            if (emitMathMethod(name, jm.target().method(), argExprs, call.meta().kind())) {
                 return;
             }
         }
@@ -256,15 +255,14 @@ public final class WasmCoreEmitter {
                 || "java.lang.Long".equals(owner)
                 || "java.lang.Float".equals(owner)
                 || "java.lang.Double".equals(owner)) {
-            if (!call.pureStaticReceiver() && call.receiver() != null) {
+            if (!jm.pureStaticReceiver() && call.receiver() != null) {
                 fe.emitVoid(call.receiver());
             }
-            if (emitPrimitiveBitIntrinsic(owner, name, call.args())) {
+            if (emitPrimitiveBitIntrinsic(owner, name, argExprs)) {
                 return;
             }
         }
-        if ("java.lang.Object".equals(owner)
-                && emitObjectMethod(name, call.receiver(), call.args())) {
+        if ("java.lang.Object".equals(owner) && emitObjectMethod(name, call.receiver(), argExprs)) {
             return;
         }
         WasmCodeBuilder c = fe.ctx().code;

@@ -11,9 +11,10 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
- * JVM bytecode emission for structured {@link HirExpr.TensorOp} and {@link
+ * JVM bytecode emission for structured {@link HirIntrinsic.TensorOp} and {@link
  * HirExpr.TensorFusedKernel} nodes ({@code BIP033-I3}–{@code P5}).
  */
 final class JvmTensorEmitter {
@@ -35,74 +36,77 @@ final class JvmTensorEmitter {
         return emitter;
     }
 
-    void emitTensorOp(HirExpr.TensorOp op) {
+    void emitTensorOp(HirExpr.Intrinsic in, HirIntrinsic.TensorOp op) {
         MethodEmitContext mc = emitter.ctx;
         JvmCodeWriter mv = mc.mv;
         TensorCallPlan plan = op.plan();
-        mc.line(op.meta().line());
+        HirExpr target = in.receiver();
+        List<HirExpr> dims = op.dims(in.args());
+        List<HirExpr> args = op.callArgs(in.args());
+        mc.line(in.meta().line());
 
         switch (plan.kind()) {
             case FACTORY_ZEROS -> {
                 mv.ldc(plan.dtypeName());
-                emitIntArray(op.dims());
+                emitIntArray(dims);
                 mv.invokestatic(BRIDGE, "zeros", "(Ljava/lang/String;[I)" + TENSOR_DESC);
             }
             case FACTORY_ONES -> {
                 mv.ldc(plan.dtypeName());
-                emitIntArray(op.dims());
+                emitIntArray(dims);
                 mv.invokestatic(BRIDGE, "ones", "(Ljava/lang/String;[I)" + TENSOR_DESC);
             }
             case FACTORY_EYE -> {
                 mv.ldc(plan.dtypeName());
-                emitIntArray(op.dims());
+                emitIntArray(dims);
                 mv.invokestatic(BRIDGE, "eye", "(Ljava/lang/String;[I)" + TENSOR_DESC);
             }
             case FACTORY_FULL -> {
                 mv.ldc(plan.dtypeName());
-                emitter.emitBoxed(op.args().get(0));
-                emitIntArray(op.dims());
+                emitter.emitBoxed(args.get(0));
+                emitIntArray(dims);
                 mv.invokestatic(
                         BRIDGE, "full", "(Ljava/lang/String;Ljava/lang/Object;[I)" + TENSOR_DESC);
             }
             case FACTORY_OF -> {
                 mv.ldc(plan.dtypeName());
-                emitIntArray(op.dims());
-                emitObjectArray(op.args());
+                emitIntArray(dims);
+                emitObjectArray(args);
                 mv.loadConstant(plan.nestedOf() ? 1 : 0);
                 mv.invokestatic(
                         BRIDGE, "of", "(Ljava/lang/String;[I[Ljava/lang/Object;Z)" + TENSOR_DESC);
             }
             case FACTORY_ARANGE -> {
-                if (op.args().size() == 1) {
+                if (args.size() == 1) {
                     mv.loadConstant(0);
-                    emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
                     mv.loadConstant(1);
-                } else if (op.args().size() == 2) {
-                    emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                    emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                } else if (args.size() == 2) {
+                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
+                    emitter.emitAs(args.get(1), PrimitiveKind.INT);
                     mv.loadConstant(1);
                 } else {
-                    emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                    emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
-                    emitter.emitAs(op.args().get(2), PrimitiveKind.INT);
+                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
+                    emitter.emitAs(args.get(1), PrimitiveKind.INT);
+                    emitter.emitAs(args.get(2), PrimitiveKind.INT);
                 }
                 mv.invokestatic(TENSOR, "arange", "(III)" + TENSOR_DESC);
             }
             case FACTORY_RAND -> {
                 mv.ldc(plan.dtypeName());
-                emitIntArray(op.dims());
-                if (op.args().isEmpty()) {
+                emitIntArray(dims);
+                if (args.isEmpty()) {
                     mv.aconst_null();
                 } else {
-                    emitter.emitBoxed(op.args().get(0));
+                    emitter.emitBoxed(args.get(0));
                 }
                 mv.invokestatic(
                         BRIDGE, "rand", "(Ljava/lang/String;[ILjava/lang/Object;)" + TENSOR_DESC);
             }
             case FACTORY_FROM_ARRAY, FACTORY_FROM_UNIQUE -> {
                 mv.ldc(plan.dtypeName());
-                emitter.emitBoxed(op.args().get(0));
-                emitIntArray(op.dims());
+                emitter.emitBoxed(args.get(0));
+                emitIntArray(dims);
                 mv.loadConstant(plan.kind() == OpKind.FACTORY_FROM_UNIQUE ? 1 : 0);
                 mv.invokestatic(
                         BRIDGE,
@@ -110,11 +114,11 @@ final class JvmTensorEmitter {
                         "(Ljava/lang/String;Ljava/lang/Object;[IZ)" + TENSOR_DESC);
             }
             case FACTORY_FROM_MMAP -> {
-                emitter.emitBoxed(op.args().get(0));
-                emitter.emitAs(op.args().get(1), PrimitiveKind.LONG);
-                emitter.emitBoxed(op.args().get(2));
+                emitter.emitBoxed(args.get(0));
+                emitter.emitAs(args.get(1), PrimitiveKind.LONG);
+                emitter.emitBoxed(args.get(2));
                 mv.ldc(plan.dtypeName());
-                emitIntArray(op.dims());
+                emitIntArray(dims);
                 mv.invokestatic(
                         BRIDGE,
                         "fromMmap",
@@ -123,21 +127,21 @@ final class JvmTensorEmitter {
             }
             case FACTORY_BUILDER -> {
                 mv.ldc(plan.dtypeName());
-                emitIntArray(op.dims());
+                emitIntArray(dims);
                 mv.invokestatic(BRIDGE, "builder", "(Ljava/lang/String;[I)" + BUILDER_DESC);
             }
             case FACTORY_CONCAT, FACTORY_STACK -> {
                 mv.loadConstant(plan.resolvedAxes()[0]);
-                emitTensorArray(op.args().subList(1, op.args().size()));
+                emitTensorArray(args.subList(1, args.size()));
                 mv.invokestatic(
                         TENSOR,
                         plan.kind() == OpKind.FACTORY_CONCAT ? "concat" : "stack",
                         "(I[" + TENSOR_DESC + ")" + TENSOR_DESC);
             }
             case FACTORY_WHERE -> {
-                emitTensor(op.args().get(0));
-                emitTensor(op.args().get(1));
-                emitTensor(op.args().get(2));
+                emitTensor(args.get(0));
+                emitTensor(args.get(1));
+                emitTensor(args.get(2));
                 mv.invokestatic(
                         TENSOR,
                         "where",
@@ -147,7 +151,7 @@ final class JvmTensorEmitter {
                 mv.ldc(plan.opDetail());
                 // Filter tensor operands (for einsum args[1..], for contract args[0..1])
                 List<HirExpr> tensorArgs = new java.util.ArrayList<>();
-                for (HirExpr a : op.args()) {
+                for (HirExpr a : args) {
                     if (!(a instanceof HirExpr.Const c && c.value() instanceof String)) {
                         tensorArgs.add(a);
                     }
@@ -158,114 +162,114 @@ final class JvmTensorEmitter {
             }
             // Metadata
             case META_RANK -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.invokevirtual(TENSOR, "rank", "()I");
-                boxIfNeeded(op.meta().kind(), PrimitiveKind.INT);
+                boxIfNeeded(in.meta().kind(), PrimitiveKind.INT);
             }
             case META_SIZE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.invokevirtual(TENSOR, "size", "()J");
-                boxIfNeeded(op.meta().kind(), PrimitiveKind.LONG);
+                boxIfNeeded(in.meta().kind(), PrimitiveKind.LONG);
             }
             case META_SHAPE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.invokevirtual(TENSOR, "shape", "()[I");
             }
             case META_DTYPE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.invokestatic(BRIDGE, "dtypeName", "(" + TENSOR_DESC + ")Ljava/lang/String;");
             }
             case META_IS_CONTIGUOUS -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.invokevirtual(TENSOR, "isContiguous", "()Z");
-                boxIfNeeded(op.meta().kind(), PrimitiveKind.BOOL);
+                boxIfNeeded(in.meta().kind(), PrimitiveKind.BOOL);
             }
             case META_DIM -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 if (plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0) {
                     mv.loadConstant(plan.resolvedAxes()[0]);
                 } else {
-                    emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
                 }
                 mv.invokevirtual(TENSOR, "dim", "(I)I");
-                boxIfNeeded(op.meta().kind(), PrimitiveKind.INT);
+                boxIfNeeded(in.meta().kind(), PrimitiveKind.INT);
             }
             // Views
-            case VIEW_RELABEL -> emitTensor(op.target());
+            case VIEW_RELABEL -> emitTensor(target);
             case VIEW_RESHAPE -> {
-                emitTensor(op.target());
-                emitIntArray(op.dims());
+                emitTensor(target);
+                emitIntArray(dims);
                 mv.invokevirtual(TENSOR, "reshape", "([I)" + TENSOR_DESC);
             }
             case VIEW_FLATTEN -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
                 mv.loadConstant(plan.resolvedAxes()[1]);
                 mv.invokevirtual(TENSOR, "flatten", "(II)" + TENSOR_DESC);
             }
             case VIEW_TRANSPOSE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
                 mv.loadConstant(plan.resolvedAxes()[1]);
                 mv.invokevirtual(TENSOR, "transpose", "(II)" + TENSOR_DESC);
             }
             case VIEW_PERMUTE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 emitConstIntArray(plan.resolvedAxes());
                 mv.invokevirtual(TENSOR, "permute", "([I)" + TENSOR_DESC);
             }
             case VIEW_UNSQUEEZE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
                 mv.invokevirtual(TENSOR, "unsqueeze", "(I)" + TENSOR_DESC);
             }
             case VIEW_SQUEEZE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
                 mv.invokevirtual(TENSOR, "squeeze", "(I)" + TENSOR_DESC);
             }
             case VIEW_BROADCAST -> {
-                emitTensor(op.target());
-                emitIntArray(op.dims());
+                emitTensor(target);
+                emitIntArray(dims);
                 mv.invokevirtual(TENSOR, "broadcast", "([I)" + TENSOR_DESC);
             }
             case VIEW_SLICE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(2), PrimitiveKind.INT);
-                if (op.args().size() >= 4) {
-                    emitter.emitAs(op.args().get(3), PrimitiveKind.INT);
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
+                emitter.emitAs(args.get(2), PrimitiveKind.INT);
+                if (args.size() >= 4) {
+                    emitter.emitAs(args.get(3), PrimitiveKind.INT);
                 } else {
                     mv.loadConstant(1);
                 }
                 mv.invokevirtual(TENSOR, "slice", "(IIII)" + TENSOR_DESC);
             }
             case VIEW_INDEX -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
                 mv.invokevirtual(TENSOR, "index", "(II)" + TENSOR_DESC);
             }
             case VIEW_UNFOLD -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(2), PrimitiveKind.INT);
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
+                emitter.emitAs(args.get(2), PrimitiveKind.INT);
                 mv.invokevirtual(TENSOR, "unfold", "(III)" + TENSOR_DESC);
             }
             // Readout & updates
             case OP_GET -> {
-                emitTensor(op.target());
-                PrimitiveKind k = op.meta().kind();
-                int arity = op.args().size();
+                emitTensor(target);
+                PrimitiveKind k = in.meta().kind();
+                int arity = args.size();
                 if ((arity == 1 || arity == 2)
                         && (k == PrimitiveKind.FLOAT
                                 || k == PrimitiveKind.DOUBLE
                                 || k == PrimitiveKind.INT
                                 || k == PrimitiveKind.LONG)) {
                     for (int i = 0; i < arity; i++) {
-                        emitter.emitAs(op.args().get(i), PrimitiveKind.INT);
+                        emitter.emitAs(args.get(i), PrimitiveKind.INT);
                     }
                     String suffix = arity == 1 ? "1D" : "2D";
                     String argDesc = arity == 1 ? "(I)" : "(II)";
@@ -279,22 +283,22 @@ final class JvmTensorEmitter {
                         mv.invokevirtual(TENSOR, "getLong" + suffix, argDesc + "J");
                     }
                 } else {
-                    emitIntArray(op.args());
+                    emitIntArray(args);
                     mv.invokevirtual(TENSOR, "get", "([I)Ljava/lang/Object;");
                     unboxIfNeeded(k);
                 }
             }
             case OP_ITEM -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.invokevirtual(TENSOR, "item", "()Ljava/lang/Object;");
-                unboxIfNeeded(op.meta().kind());
+                unboxIfNeeded(in.meta().kind());
             }
             case OP_CONTIGUOUS -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.invokevirtual(TENSOR, "contiguous", "()" + TENSOR_DESC);
             }
             case OP_TO_ARRAY -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.invokevirtual(TENSOR, "toArray", "()Ljava/lang/Object;");
                 String arrDesc = tensorArrayDescriptor(plan.dtypeName());
                 if (arrDesc != null) {
@@ -302,14 +306,14 @@ final class JvmTensorEmitter {
                 }
             }
             case OP_TO_LIST -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.invokevirtual(TENSOR, "toList", "()Ljava/util/List;");
             }
             case OP_COPY_TO -> {
-                emitTensor(op.target());
-                emitter.emitBoxed(op.args().get(0));
-                if (op.args().size() >= 2) {
-                    emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitTensor(target);
+                emitter.emitBoxed(args.get(0));
+                if (args.size() >= 2) {
+                    emitter.emitAs(args.get(1), PrimitiveKind.INT);
                 } else {
                     mv.iconst_0();
                 }
@@ -317,33 +321,33 @@ final class JvmTensorEmitter {
                 mv.aconst_null();
             }
             case OP_REPEAT_INTERLEAVE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
                 mv.invokevirtual(TENSOR, "repeatInterleave", "(II)" + TENSOR_DESC);
             }
             case OP_SLICE_UPDATE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
-                emitTensor(op.args().get(2));
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
+                emitTensor(args.get(2));
                 mv.invokevirtual(
                         TENSOR,
                         op.reuseFirstUnique() ? "sliceUpdateReuse" : "sliceUpdate",
                         "(II" + TENSOR_DESC + ")" + TENSOR_DESC);
             }
             case OP_WITH_DIMS -> {
-                emitTensor(op.target());
-                emitter.emitBoxed(op.args().get(0));
+                emitTensor(target);
+                emitter.emitBoxed(args.get(0));
                 mv.invokestatic(
                         BRIDGE,
                         "withDims",
                         "(" + TENSOR_DESC + "Ljava/lang/Object;)Ljava/lang/Object;");
-                unboxIfNeeded(op.meta().kind());
+                unboxIfNeeded(in.meta().kind());
             }
             // Math & comparisons
             case OP_UNARY -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.ldc(plan.opDetail());
                 mv.loadConstant(op.reuseFirstUnique() ? 1 : 0);
                 mv.invokestatic(
@@ -351,8 +355,8 @@ final class JvmTensorEmitter {
             }
             case OP_BINARY -> {
                 if (plan.scalarOnLeft()) {
-                    emitTensor(op.args().get(0));
-                    emitter.emitBoxed(op.target());
+                    emitTensor(args.get(0));
+                    emitter.emitBoxed(target);
                     mv.ldc(plan.opDetail());
                     mv.loadConstant(1);
                     mv.loadConstant(0);
@@ -364,8 +368,8 @@ final class JvmTensorEmitter {
                                     + "Ljava/lang/Object;Ljava/lang/String;ZZ)"
                                     + TENSOR_DESC);
                 } else if (plan.scalarOnRight()) {
-                    emitTensor(op.target());
-                    emitter.emitBoxed(op.args().get(0));
+                    emitTensor(target);
+                    emitter.emitBoxed(args.get(0));
                     mv.ldc(plan.opDetail());
                     mv.loadConstant(0);
                     mv.loadConstant(op.reuseFirstUnique() ? 1 : 0);
@@ -377,8 +381,8 @@ final class JvmTensorEmitter {
                                     + "Ljava/lang/Object;Ljava/lang/String;ZZ)"
                                     + TENSOR_DESC);
                 } else {
-                    emitTensor(op.target());
-                    emitTensor(op.args().get(0));
+                    emitTensor(target);
+                    emitTensor(args.get(0));
                     mv.ldc(plan.opDetail());
                     emitNullableConstIntArray(plan.leftBroadcastMap());
                     emitNullableConstIntArray(plan.rightBroadcastMap());
@@ -394,20 +398,20 @@ final class JvmTensorEmitter {
                 }
             }
             case OP_CLAMP -> {
-                emitTensor(op.target());
-                emitter.emitAs(op.args().get(0), PrimitiveKind.DOUBLE);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.DOUBLE);
+                emitTensor(target);
+                emitter.emitAs(args.get(0), PrimitiveKind.DOUBLE);
+                emitter.emitAs(args.get(1), PrimitiveKind.DOUBLE);
                 mv.invokevirtual(TENSOR, "clamp", "(DD)" + TENSOR_DESC);
             }
             case OP_CAST -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.ldc(plan.dtypeName());
                 mv.invokestatic(
                         BRIDGE, "cast", "(" + TENSOR_DESC + "Ljava/lang/String;)" + TENSOR_DESC);
             }
             // Reductions & selection
             case OP_REDUCE -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.ldc(plan.opDetail());
                 emitConstIntArray(plan.resolvedAxes());
                 mv.loadConstant(plan.keepDims() ? 1 : 0);
@@ -417,26 +421,26 @@ final class JvmTensorEmitter {
                         "(" + TENSOR_DESC + "Ljava/lang/String;[IZ)" + TENSOR_DESC);
             }
             case OP_TOPK -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
                 mv.invokevirtual(TENSOR, "topk", "(II)" + TUPLE_DESC);
             }
             case OP_GATHER -> {
-                emitTensor(op.target());
+                emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
-                emitTensor(op.args().get(1));
+                emitTensor(args.get(1));
                 mv.invokevirtual(TENSOR, "gather", "(I" + TENSOR_DESC + ")" + TENSOR_DESC);
             }
             // Contractions
             case OP_MATMUL -> {
-                emitTensor(op.target());
-                emitTensor(op.args().get(0));
+                emitTensor(target);
+                emitTensor(args.get(0));
                 mv.invokevirtual(TENSOR, "matmul", "(" + TENSOR_DESC + ")" + TENSOR_DESC);
             }
             case OP_MATMUL_ACCUM -> {
-                emitTensor(op.target());
-                emitTensor(op.args().get(0));
+                emitTensor(target);
+                emitTensor(args.get(0));
                 mv.ldc(plan.accumDtypeName());
                 mv.invokestatic(
                         BRIDGE,
@@ -444,9 +448,9 @@ final class JvmTensorEmitter {
                         "(" + TENSOR_DESC + TENSOR_DESC + "Ljava/lang/String;)" + TENSOR_DESC);
             }
             case OP_MATMUL_INDEXED -> {
-                emitTensor(op.target());
-                emitTensor(op.args().get(0));
-                emitTensor(op.args().get(1));
+                emitTensor(target);
+                emitTensor(args.get(0));
+                emitTensor(args.get(1));
                 if (plan.accumDtypeName() != null) {
                     mv.ldc(plan.accumDtypeName());
                 } else {
@@ -462,62 +466,64 @@ final class JvmTensorEmitter {
                                 + "Ljava/lang/String;)"
                                 + TENSOR_DESC);
             }
-            case OP_MATMUL_MULTI -> JvmTensorO2Emitter.emitMatmulMulti(this, op, plan);
-            case OP_MATMUL_MULTI_GET -> JvmTensorO2Emitter.emitMatmulMultiGet(this, op);
+            case OP_MATMUL_MULTI -> JvmTensorO2Emitter.emitMatmulMulti(this, in, op, plan);
+            case OP_MATMUL_MULTI_GET -> JvmTensorO2Emitter.emitMatmulMultiGet(this, in, op);
             case OP_DOT -> {
-                emitTensor(op.target());
-                emitTensor(op.args().get(0));
+                emitTensor(target);
+                emitTensor(args.get(0));
                 mv.invokevirtual(TENSOR, "dot", "(" + TENSOR_DESC + ")" + TENSOR_DESC);
             }
             case OP_DOT_SCALAR -> {
-                emitTensor(op.target());
-                emitTensor(op.args().get(0));
+                emitTensor(target);
+                emitTensor(args.get(0));
                 mv.invokevirtual(TENSOR, "dotScalar", "(" + TENSOR_DESC + ")Ljava/lang/Object;");
-                unboxIfNeeded(op.meta().kind());
+                unboxIfNeeded(in.meta().kind());
             }
-            case OP_RMS_NORM, OP_RMS_NORM_DIV -> JvmTensorO2Emitter.emitRmsNorm(this, op, plan);
-            case OP_LAYER_NORM -> JvmTensorO2Emitter.emitLayerNorm(this, op, plan);
-            case OP_SOFTMAX -> JvmTensorO2Emitter.emitSoftmax(this, op, plan);
+            case OP_RMS_NORM, OP_RMS_NORM_DIV -> JvmTensorO2Emitter.emitRmsNorm(this, in, op, plan);
+            case OP_LAYER_NORM -> JvmTensorO2Emitter.emitLayerNorm(this, in, op, plan);
+            case OP_SOFTMAX -> JvmTensorO2Emitter.emitSoftmax(this, in, plan);
             case OP_ADD_RMS_NORM, OP_ADD_RMS_NORM_DIV ->
-                    JvmTensorO2Emitter.emitAddRmsNorm(this, op, plan, false);
+                    JvmTensorO2Emitter.emitAddRmsNorm(this, in, op, plan, false);
             case OP_ADD_RMS_NORM_PAIR, OP_ADD_RMS_NORM_DIV_PAIR ->
-                    JvmTensorO2Emitter.emitAddRmsNorm(this, op, plan, true);
-            case OP_ADD_LAYER_NORM -> JvmTensorO2Emitter.emitAddLayerNorm(this, op, plan, false);
+                    JvmTensorO2Emitter.emitAddRmsNorm(this, in, op, plan, true);
+            case OP_ADD_LAYER_NORM ->
+                    JvmTensorO2Emitter.emitAddLayerNorm(this, in, op, plan, false);
             case OP_ADD_LAYER_NORM_PAIR ->
-                    JvmTensorO2Emitter.emitAddLayerNorm(this, op, plan, true);
-            case OP_TENSOR_PAIR_GET -> JvmTensorO2Emitter.emitMatmulMultiGet(this, op);
+                    JvmTensorO2Emitter.emitAddLayerNorm(this, in, op, plan, true);
+            case OP_TENSOR_PAIR_GET -> JvmTensorO2Emitter.emitMatmulMultiGet(this, in, op);
             case OP_MATMUL_NT ->
-                    JvmTensorO2Emitter.emitMatmulTransposed(this, op, plan, "matmulNT");
+                    JvmTensorO2Emitter.emitMatmulTransposed(this, in, op, plan, "matmulNT");
             case OP_MATMUL_TN ->
-                    JvmTensorO2Emitter.emitMatmulTransposed(this, op, plan, "matmulTN");
-            case OP_MATMUL_BIAS -> JvmTensorO2Emitter.emitMatmulBias(this, op, plan);
-            case OP_MATMUL_SCALE -> JvmTensorO2Emitter.emitMatmulScale(this, op, plan);
-            case OP_LOG_SOFTMAX -> JvmTensorO2Emitter.emitLogSoftmax(this, op, plan);
-            case OP_HOIST_CONTIG_FLOAT -> JvmTensorOptEmitter.emitHoistContigFloat(this, op, plan);
-            case OP_GET_HOISTED_FLOAT -> JvmTensorOptEmitter.emitGetHoistedFloat(this, op, plan);
+                    JvmTensorO2Emitter.emitMatmulTransposed(this, in, op, plan, "matmulTN");
+            case OP_MATMUL_BIAS -> JvmTensorO2Emitter.emitMatmulBias(this, in, op, plan);
+            case OP_MATMUL_SCALE -> JvmTensorO2Emitter.emitMatmulScale(this, in, op, plan);
+            case OP_LOG_SOFTMAX -> JvmTensorO2Emitter.emitLogSoftmax(this, in, plan);
+            case OP_HOIST_CONTIG_FLOAT -> JvmTensorOptEmitter.emitHoistContigFloat(this, in, plan);
+            case OP_GET_HOISTED_FLOAT ->
+                    JvmTensorOptEmitter.emitGetHoistedFloat(this, in, op, plan);
             // Builder methods
             case BUILDER_FILL -> {
-                emitBuilder(op.target());
-                emitter.emitBoxed(op.args().get(0));
+                emitBuilder(target);
+                emitter.emitBoxed(args.get(0));
                 mv.invokevirtual(BUILDER, "fill", "(Ljava/lang/Object;)" + BUILDER_DESC);
             }
             case BUILDER_SET -> {
-                emitBuilder(op.target());
-                int nIdx = op.args().size() - 1;
-                emitIntArray(op.args().subList(0, nIdx));
-                emitter.emitBoxed(op.args().get(nIdx));
+                emitBuilder(target);
+                int nIdx = args.size() - 1;
+                emitIntArray(args.subList(0, nIdx));
+                emitter.emitBoxed(args.get(nIdx));
                 mv.invokevirtual(BUILDER, "set", "([ILjava/lang/Object;)" + BUILDER_DESC);
             }
             case BUILDER_BUILD -> {
-                emitBuilder(op.target());
+                emitBuilder(target);
                 mv.invokevirtual(BUILDER, "build", "()" + TENSOR_DESC);
             }
             case BUILDER_SHAPE -> {
-                emitBuilder(op.target());
+                emitBuilder(target);
                 mv.invokevirtual(BUILDER, "shape", "()[I");
             }
         }
-        mc.stackKind = op.meta().kind();
+        mc.stackKind = in.meta().kind();
     }
 
     void emitTensorFusedKernel(HirExpr.TensorFusedKernel fk) {

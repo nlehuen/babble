@@ -350,7 +350,7 @@ public class BatestCoverageReporterTestCase {
         Assertions.assertTrue(summary.contains("\"compileO0Passed\": 1"), summary);
         Assertions.assertTrue(
                 summary.contains(
-                        "\"compiler\": {\"linesCovered\": 1, \"linesTotal\": 2, \"linePct\": 50.00, \"branchesCovered\": 1, \"branchesTotal\": 4"),
+                        "\"compiler\": {\"linesCovered\": 2, \"linesTotal\": 2, \"linePct\": 100.00, \"branchesCovered\": 3, \"branchesTotal\": 4"),
                 summary);
         Assertions.assertTrue(
                 summary.contains(
@@ -671,7 +671,7 @@ public class BatestCoverageReporterTestCase {
 
         // Per-scope sections exist for all 5 buckets
         Assertions.assertTrue(console.contains("-- Interpreter (impl.*):"), console);
-        Assertions.assertTrue(console.contains("-- Compiler (-O0):"), console);
+        Assertions.assertTrue(console.contains("-- Compiler (-O0..-O2):"), console);
         Assertions.assertTrue(console.contains("-- Optimizer (-O1):"), console);
         Assertions.assertTrue(console.contains("-- Shared Front-End (analysis):"), console);
         Assertions.assertTrue(console.contains("-- Shared Runtime (combined):"), console);
@@ -716,7 +716,7 @@ public class BatestCoverageReporterTestCase {
         // TinyOutlier
         String uncoveredTxt =
                 Files.readString(reportDir.resolve("uncovered.txt"), StandardCharsets.UTF_8);
-        Assertions.assertTrue(uncoveredTxt.contains("# SCOPE: Compiler (-O0)"), uncoveredTxt);
+        Assertions.assertTrue(uncoveredTxt.contains("# SCOPE: Compiler (-O0..-O2)"), uncoveredTxt);
         Assertions.assertTrue(
                 uncoveredTxt.indexOf("=== #1 org.babblelang.backend.jvm.BalancedBig")
                         < uncoveredTxt.indexOf("=== #2 org.babblelang.backend.jvm.BranchHeavy"),

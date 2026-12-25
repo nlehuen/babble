@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
@@ -23,12 +24,12 @@ import org.babblelang.runtime.jvm.Truth;
 /**
  * {@code -O2} bounded constant-argument function cloning pass ({@code BIP078-D4}).
  *
- * <p>When a capture-free {@link HirExpr.DirectBabbleCall} passes a constant {@code bool} or {@code
- * int} argument whose formal parameter controls an {@link HirExpr.If} or {@link HirExpr.Match}
- * inside a small/medium callee, synthesizes a specialized clone with the constant substituted and
- * dead branches pruned. Strictly bounded ({@value #MAX_CLONES_PER_CALLEE} clones per callee,
- * {@value #MAX_CLONE_NODES} max callee HIR nodes, accepted only when branch pruning strictly
- * shrinks HIR node count) and 100% semantically transparent across all backends.
+ * <p>When a capture-free {@link HirCallTarget.DirectBabble} passes a constant {@code bool} or
+ * {@code int} argument whose formal parameter controls an {@link HirExpr.If} or {@link
+ * HirExpr.Match} inside a small/medium callee, synthesizes a specialized clone with the constant
+ * substituted and dead branches pruned. Strictly bounded ({@value #MAX_CLONES_PER_CALLEE} clones
+ * per callee, {@value #MAX_CLONE_NODES} max callee HIR nodes, accepted only when branch pruning
+ * strictly shrinks HIR node count) and 100% semantically transparent across all backends.
  */
 public final class HirConstClonePass implements HirPass {
     static final int MAX_CLONE_NODES = 600;
@@ -213,12 +214,7 @@ public final class HirConstClonePass implements HirPass {
                 localDefs.put(d.var().id(), d.value());
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    collectAssignmentsAndDefs(c, assigned, localDefs);
-                    return c;
-                });
+        expr.forEachChild(c -> collectAssignmentsAndDefs(c, assigned, localDefs));
     }
 
     private static void scanBranchConditions(
@@ -237,12 +233,8 @@ public final class HirConstClonePass implements HirPass {
             collectReferencedParams(
                     m.scrutinee(), paramVarToIndex, assigned, localDefs, result, new HashSet<>());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    scanBranchConditions(c, paramVarToIndex, assigned, localDefs, result);
-                    return c;
-                });
+        expr.forEachChild(
+                c -> scanBranchConditions(c, paramVarToIndex, assigned, localDefs, result));
     }
 
     private static void collectReferencedParams(
@@ -284,9 +276,10 @@ public final class HirConstClonePass implements HirPass {
                     l.left(), paramVarToIndex, assigned, localDefs, result, visitedLocals);
             collectReferencedParams(
                     l.right(), paramVarToIndex, assigned, localDefs, result, visitedLocals);
-        } else if (expr instanceof HirExpr.Widen w) {
+        } else if (expr instanceof HirExpr.Coerce c
+                && c.op() instanceof org.babblelang.ir.hir.CoerceOp.Widen) {
             collectReferencedParams(
-                    w.operand(), paramVarToIndex, assigned, localDefs, result, visitedLocals);
+                    c.operand(), paramVarToIndex, assigned, localDefs, result, visitedLocals);
         }
     }
 
@@ -310,8 +303,10 @@ public final class HirConstClonePass implements HirPass {
         if (expr == null || expr instanceof HirExpr.Literally) {
             return;
         }
-        if (expr instanceof HirExpr.DirectBabbleCall c && c.targetFunctionId() >= 0) {
-            SpecKey key = extractSpecKey(c, module, candidateParams);
+        if (expr instanceof HirExpr.Call c
+                && c.target() instanceof HirCallTarget.DirectBabble db
+                && db.targetFunctionId() >= 0) {
+            SpecKey key = extractSpecKey(c, db, module, candidateParams);
             if (key != null && !discovered.containsKey(key)) {
                 int count = perCalleeCount.getOrDefault(key.calleeId(), 0);
                 if (count < MAX_CLONES_PER_CALLEE) {
@@ -320,30 +315,29 @@ public final class HirConstClonePass implements HirPass {
                 }
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                ch -> {
-                    scanCallSite(ch, module, candidateParams, discovered, perCalleeCount);
-                    return ch;
-                });
+        expr.forEachChild(
+                ch -> scanCallSite(ch, module, candidateParams, discovered, perCalleeCount));
     }
 
     private static SpecKey extractSpecKey(
-            HirExpr.DirectBabbleCall c, HirModule module, Map<Integer, BitSet> candidateParams) {
-        BitSet branchParams = candidateParams.get(c.targetFunctionId());
+            HirExpr.Call c,
+            HirCallTarget.DirectBabble db,
+            HirModule module,
+            Map<Integer, BitSet> candidateParams) {
+        BitSet branchParams = candidateParams.get(db.targetFunctionId());
         if (branchParams == null) {
             return null;
         }
-        HirFunction fn = module.function(c.targetFunctionId());
+        HirFunction fn = module.function(db.targetFunctionId());
         if (fn == null
                 || c.meta().checkedType() != null
                 || c.args().size() != fn.params().size()
-                || (c.binding() != null && !c.binding().isIdentityPositional())) {
+                || (db.binding() != null && !db.binding().isIdentityPositional())) {
             return null;
         }
         List<ParamConst> bindings = null;
         for (int i = branchParams.nextSetBit(0); i >= 0; i = branchParams.nextSetBit(i + 1)) {
-            HirExpr arg = c.args().get(i);
+            HirExpr arg = c.argExpr(i);
             if (arg instanceof HirExpr.Const k && k.meta().checkedType() == null) {
                 PrimitiveKind pk = fn.params().get(i).kind();
                 boolean match =
@@ -357,7 +351,7 @@ public final class HirConstClonePass implements HirPass {
                 }
             }
         }
-        return bindings == null ? null : new SpecKey(c.targetFunctionId(), List.copyOf(bindings));
+        return bindings == null ? null : new SpecKey(db.targetFunctionId(), List.copyOf(bindings));
     }
 
     private static HirFunction synthesizeClone(
@@ -590,17 +584,9 @@ public final class HirConstClonePass implements HirPass {
             HirExpr f = HirConstFolder.tryFoldLogic(l);
             return f != null ? f : l;
         }
-        if (cur instanceof HirExpr.Widen w) {
-            HirExpr f = HirConstFolder.tryFoldWiden(w);
-            return f != null ? f : w;
-        }
-        if (cur instanceof HirExpr.Convert cv) {
-            HirExpr f = HirConstFolder.tryFoldConvert(cv);
-            return f != null ? f : cv;
-        }
-        if (cur instanceof HirExpr.ProvenConvert pv) {
-            HirExpr f = HirConstFolder.tryFoldProvenConvert(pv);
-            return f != null ? f : pv;
+        if (cur instanceof HirExpr.Coerce c) {
+            HirExpr f = HirIntrinsicFolder.tryFoldCoerce(c);
+            return f != null ? f : c;
         }
         return cur;
     }
@@ -617,10 +603,11 @@ public final class HirConstClonePass implements HirPass {
         HirExpr cur =
                 HirRewriter.rewriteChildren(
                         expr, c -> rewriteCalls(c, module, candidateParams, accepted, rewrites));
-        if (!(cur instanceof HirExpr.DirectBabbleCall c) || c.targetFunctionId() < 0) {
+        if (!(cur instanceof HirExpr.Call c && c.target() instanceof HirCallTarget.DirectBabble db)
+                || db.targetFunctionId() < 0) {
             return cur;
         }
-        SpecKey key = extractSpecKey(c, module, candidateParams);
+        SpecKey key = extractSpecKey(c, db, module, candidateParams);
         if (key == null) {
             return cur;
         }
@@ -631,11 +618,11 @@ public final class HirConstClonePass implements HirPass {
         List<HirExpr> newArgs = new ArrayList<>(c.args().size());
         for (int i = 0; i < c.args().size(); i++) {
             if (!plan.droppedParams().get(i)) {
-                newArgs.add(c.args().get(i));
+                newArgs.add(c.argExpr(i));
             }
         }
         rewrites[0]++;
-        return new HirExpr.DirectBabbleCall(c.callee(), plan.cloneFnId(), newArgs, null, c.meta());
+        return HirExpr.Call.directBabble(c.receiver(), plan.cloneFnId(), newArgs, null, c.meta());
     }
 
     private static int countNodes(List<HirExpr> stmts) {
@@ -651,11 +638,6 @@ public final class HirConstClonePass implements HirPass {
             return;
         }
         count[0]++;
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    countExpr(c, count);
-                    return c;
-                });
+        expr.forEachChild(c -> countExpr(c, count));
     }
 }

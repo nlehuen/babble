@@ -6,14 +6,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirLiterally;
 import org.babblelang.opt.HirPass;
-import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
 
@@ -45,7 +47,8 @@ public final class FbipReusePass implements HirPass {
     @Override
     public Result run(HirModule module, PassContext context) {
         int[] rewrites = {0};
-        Set<String> initBindings = HirPurity.findDefinitelyInitializedTopLevelBindings(module);
+        Set<String> initBindings =
+                HirEffectAnalysis.findDefinitelyInitializedTopLevelBindings(module);
 
         List<HirExpr> newTop =
                 HirRewriter.rewriteList(
@@ -99,10 +102,11 @@ public final class FbipReusePass implements HirPass {
             return expr; // BIP048-D5
         }
         HirExpr cur = HirRewriter.rewriteChildren(expr, c -> rewriteCollections(c, rewrites));
-        if (!(cur instanceof HirExpr.CoreCollectionCall c)) {
+        if (!(cur instanceof HirExpr.Call c
+                && c.target() instanceof HirCallTarget.CoreCollection cc)) {
             return cur;
         }
-        String kind = c.collectionKind();
+        String kind = cc.collectionKind();
         if (!"list".equals(kind) && !"set".equals(kind) && !"map".equals(kind)) {
             return cur;
         }
@@ -110,16 +114,17 @@ public final class FbipReusePass implements HirPass {
             return cur;
         }
         HirExpr fromVal = c.args().get(0).value();
-        if (!(fromVal instanceof HirExpr.Move m)) {
+        if (!(fromVal instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move)) {
             return cur;
         }
-        if (m.meta().deeplyImmutable()) {
+        if (a.meta().deeplyImmutable()) {
             return cur;
         }
         // EffectChecker guarantees every Move targets a statically unique, unaliased local variable
         // that is marked MOVED immediately after this expression.
         rewrites[0]++;
-        return new HirExpr.CoreCollectionCall(kind + "$reuse", c.args(), c.meta());
+        return HirExpr.Call.coreCollection(kind + "$reuse", c.args(), c.meta());
     }
 
     // ---------------------------------------------------------------- Pattern B: unique record
@@ -203,7 +208,8 @@ public final class FbipReusePass implements HirPass {
             disqualified.addAll(touched);
             return;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField
                 && g.receiver() instanceof HirExpr.VarRead vr
                 && uniqueVarIds.contains(vr.var().id())) {
             return;
@@ -221,12 +227,7 @@ public final class FbipReusePass implements HirPass {
             checkUniqueParamEscapes(a.value(), uniqueVarIds, disqualified);
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    checkUniqueParamEscapes(c, uniqueVarIds, disqualified);
-                    return c;
-                });
+        expr.forEachChild(c -> checkUniqueParamEscapes(c, uniqueVarIds, disqualified));
     }
 
     private HirExpr rewriteTailExpr(
@@ -310,7 +311,7 @@ public final class FbipReusePass implements HirPass {
         }
         boolean classRefPure =
                 (r.classRef() instanceof HirExpr.NameRead nr && initBindings.contains(nr.name()))
-                        || HirPurity.isPureNothrowTerminating(r.classRef(), module);
+                        || HirEffectAnalysis.isPureNothrowTerminating(r.classRef(), module);
         if (!classRefPure) {
             return r;
         }
@@ -381,12 +382,7 @@ public final class FbipReusePass implements HirPass {
             disqualified.addAll(inLoop);
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    countParamReads(c, candidates, counts, disqualified);
-                    return c;
-                });
+        expr.forEachChild(c -> countParamReads(c, candidates, counts, disqualified));
     }
 
     static Set<Integer> findReusableTensorVars(HirFunction fn) {
@@ -522,20 +518,18 @@ public final class FbipReusePass implements HirPass {
                     f.body(), paramIds, innerScope, nextLoopScope, declLoopScope, disqualified);
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    collectFreshLocalTensorDefsExpr(
-                            c, paramIds, loopScope, nextLoopScope, declLoopScope, disqualified);
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            collectFreshLocalTensorDefsExpr(
+                    c, paramIds, loopScope, nextLoopScope, declLoopScope, disqualified);
+        });
     }
 
     private static boolean isFreshLocalTensorProducer(HirExpr e) {
         if (e instanceof HirExpr.TensorFusedKernel) {
             return true;
         }
-        if (!(e instanceof HirExpr.TensorOp to)) {
+        if (!(e instanceof HirExpr.Intrinsic in
+                && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to)) {
             return false;
         }
         return switch (to.plan().kind()) {
@@ -737,20 +731,12 @@ public final class FbipReusePass implements HirPass {
             return res;
         }
         Map<Integer, Integer> res = new HashMap<>();
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    mergeSum(
-                            res,
-                            countExprPathSensitive(
-                                    c,
-                                    candidates,
-                                    declLoopScope,
-                                    loopScope,
-                                    nextLoopScope,
-                                    disqualified));
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            mergeSum(
+                    res,
+                    countExprPathSensitive(
+                            c, candidates, declLoopScope, loopScope, nextLoopScope, disqualified));
+        });
         return res;
     }
 
@@ -768,7 +754,9 @@ public final class FbipReusePass implements HirPass {
         HirExpr cur =
                 HirRewriter.rewriteChildren(
                         expr, c -> rewriteTensorReuse(c, singleUseUniqueParams, rewrites));
-        if (cur instanceof HirExpr.TensorOp op && !op.reuseFirstUnique()) {
+        if (cur instanceof HirExpr.Intrinsic in
+                && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp op
+                && !op.reuseFirstUnique()) {
             var plan = op.plan();
             boolean eligible =
                     switch (plan.kind()) {
@@ -787,9 +775,9 @@ public final class FbipReusePass implements HirPass {
                                         && !isComparisonOp(plan.opDetail());
                         default -> false;
                     };
-            if (eligible && isReusableUniqueTensor(op.target(), singleUseUniqueParams)) {
+            if (eligible && isReusableUniqueTensor(in.receiver(), singleUseUniqueParams)) {
                 rewrites[0]++;
-                return op.withReuse(true);
+                return in.withOp(op.withReuse(true));
             }
         }
         if (cur instanceof HirExpr.TensorFusedKernel fk
@@ -803,7 +791,8 @@ public final class FbipReusePass implements HirPass {
     }
 
     static boolean isReusableUniqueTensor(HirExpr expr, Set<Integer> singleUseUniqueParams) {
-        if (expr instanceof HirExpr.Move) {
+        if (expr instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move) {
             return true;
         }
         if (expr instanceof HirExpr.VarRead vr && singleUseUniqueParams.contains(vr.var().id())) {

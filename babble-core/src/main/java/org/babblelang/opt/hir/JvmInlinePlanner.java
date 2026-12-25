@@ -11,10 +11,12 @@ import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirEnumInfo;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
@@ -780,13 +782,9 @@ final class JvmInlinePlanner {
                 && isScalarizableRecordExpr(d.value(), ownerMethodId, currentFnId, env, out)) {
             out.add(d.var().id());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanScalarizableRecordVars(
-                            child, ownerMethodId, currentFnId, env, escapingVars, out);
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            scanScalarizableRecordVars(child, ownerMethodId, currentFnId, env, escapingVars, out);
+        });
     }
 
     private static boolean isScalarizableRecordExpr(
@@ -1019,11 +1017,11 @@ final class JvmInlinePlanner {
                 }
                 collectInExpr(a.value(), localNonEsc, loopDepth, inThrowBranch, ctx);
             }
-            case HirExpr.ThisFieldGet g ->
+            case HirExpr.FieldGet g when g.target() instanceof HirFieldTarget.ThisField ->
                     collectInExpr(g.receiver(), true, loopDepth, inThrowBranch, ctx);
             case HirExpr.Is i -> collectInExpr(i.left(), true, loopDepth, inThrowBranch, ctx);
-            case HirExpr.NonNull n ->
-                    collectInExpr(n.operand(), nonEscaping, loopDepth, inThrowBranch, ctx);
+            case HirExpr.Coerce c when c.op() instanceof org.babblelang.ir.hir.CoerceOp.NonNull ->
+                    collectInExpr(c.operand(), nonEscaping, loopDepth, inThrowBranch, ctx);
             case HirExpr.Binary b -> {
                 boolean nullEq =
                         (b.op() == HirExpr.BinaryOp.EQ || b.op() == HirExpr.BinaryOp.NEQ)
@@ -1031,87 +1029,91 @@ final class JvmInlinePlanner {
                 collectInExpr(b.left(), nullEq, loopDepth, inThrowBranch, ctx);
                 collectInExpr(b.right(), nullEq, loopDepth, inThrowBranch, ctx);
             }
-            case HirExpr.Narrow n ->
-                    collectInExpr(n.operand(), nonEscaping, loopDepth, inThrowBranch, ctx);
-            case HirExpr.Move m ->
-                    collectInExpr(m.operand(), nonEscaping, loopDepth, inThrowBranch, ctx);
-            case HirExpr.Freeze f ->
-                    collectInExpr(f.operand(), nonEscaping, loopDepth, inThrowBranch, ctx);
-            case HirExpr.TypeApply t ->
-                    collectInExpr(t.inner(), nonEscaping, loopDepth, inThrowBranch, ctx);
-            case HirExpr.DirectBabbleCall c -> {
-                collectInExpr(c.callee(), true, loopDepth, inThrowBranch, ctx);
-                HirFunction targetFn =
-                        resolveDirectTargetFn(c.targetFunctionId(), c.externalTarget(), env);
-                for (int idx = 0; idx < c.args().size(); idx++) {
-                    collectInExpr(
-                            c.args().get(idx),
-                            isNonEscapingParam(targetFn, idx),
-                            loopDepth,
-                            inThrowBranch,
-                            ctx);
-                }
-            }
-            case HirExpr.DirectStaticMethodCall c -> {
-                collectInExpr(c.receiver(), true, loopDepth, inThrowBranch, ctx);
-                HirFunction targetFn =
-                        resolveStaticMethodTargetFn(c.targetFunctionId(), c.externalTarget(), env);
-                for (int idx = 0; idx < c.args().size(); idx++) {
-                    collectInExpr(
-                            c.args().get(idx),
-                            isNonEscapingParam(targetFn, idx),
-                            loopDepth,
-                            inThrowBranch,
-                            ctx);
-                }
-            }
-            case HirExpr.DirectThisMethodCall c -> {
-                HirFunction targetFn = resolveMethodTargetFn(c, env);
-                HirClass recvCls = env.module().clazz(c.classId());
-                boolean hasUnboxed =
-                        recvCls != null
-                                && recvCls.unboxedMethodFunctionIds().containsKey(c.memberName());
-                boolean recvFieldOnly =
-                        targetFn != null
-                                && JvmBytecodeEstimator.countOnlyThisFieldProjections(
-                                                targetFn.body(), targetFn.ownerClassId())
-                                        > 0;
-                collectInExpr(
-                        c.receiver(), recvFieldOnly || hasUnboxed, loopDepth, inThrowBranch, ctx);
-                for (int idx = 0; idx < c.args().size(); idx++) {
-                    collectInExpr(
-                            c.args().get(idx).value(),
-                            isNonEscapingParam(targetFn, idx) || hasUnboxed,
-                            loopDepth,
-                            inThrowBranch,
-                            ctx);
-                }
-            }
-            case HirExpr.InterfaceCall c -> {
-                collectInExpr(c.receiver(), false, loopDepth, inThrowBranch, ctx);
-                LoweringTargets.MemberSpec spec =
-                        InterfaceUnboxSpecializer.findInterfaceMemberSpec(
-                                env.module(), c.interfaceTypeId(), c.memberName());
-                LoweringTargets.UnboxParamLayout[] layouts =
-                        (spec != null && spec.unboxedCompanion() != null)
-                                ? spec.unboxedCompanion().paramLayouts()
-                                : null;
-                for (int idx = 0; idx < c.args().size(); idx++) {
-                    collectInExpr(
-                            c.args().get(idx),
-                            layouts != null && idx < layouts.length && layouts[idx] != null,
-                            loopDepth,
-                            inThrowBranch,
-                            ctx);
+            case HirExpr.Annotation a ->
+                    collectInExpr(a.operand(), nonEscaping, loopDepth, inThrowBranch, ctx);
+            case HirExpr.Call c -> {
+                switch (c.target()) {
+                    case HirCallTarget.DirectBabble db -> {
+                        collectInExpr(c.receiver(), true, loopDepth, inThrowBranch, ctx);
+                        HirFunction targetFn =
+                                resolveDirectTargetFn(
+                                        db.targetFunctionId(), db.externalTarget(), env);
+                        for (int idx = 0; idx < c.args().size(); idx++) {
+                            collectInExpr(
+                                    c.argExpr(idx),
+                                    isNonEscapingParam(targetFn, idx),
+                                    loopDepth,
+                                    inThrowBranch,
+                                    ctx);
+                        }
+                    }
+                    case HirCallTarget.DirectStaticMethod ds -> {
+                        collectInExpr(c.receiver(), true, loopDepth, inThrowBranch, ctx);
+                        HirFunction targetFn =
+                                resolveStaticMethodTargetFn(
+                                        ds.targetFunctionId(), ds.externalTarget(), env);
+                        for (int idx = 0; idx < c.args().size(); idx++) {
+                            collectInExpr(
+                                    c.argExpr(idx),
+                                    isNonEscapingParam(targetFn, idx),
+                                    loopDepth,
+                                    inThrowBranch,
+                                    ctx);
+                        }
+                    }
+                    case HirCallTarget.DirectThisMethod dt -> {
+                        HirFunction targetFn = resolveMethodTargetFn(dt, env);
+                        HirClass recvCls = env.module().clazz(dt.classId());
+                        boolean hasUnboxed =
+                                recvCls != null
+                                        && recvCls.unboxedMethodFunctionIds()
+                                                .containsKey(dt.memberName());
+                        boolean recvFieldOnly =
+                                targetFn != null
+                                        && JvmBytecodeEstimator.countOnlyThisFieldProjections(
+                                                        targetFn.body(), targetFn.ownerClassId())
+                                                > 0;
+                        collectInExpr(
+                                c.receiver(),
+                                recvFieldOnly || hasUnboxed,
+                                loopDepth,
+                                inThrowBranch,
+                                ctx);
+                        for (int idx = 0; idx < c.args().size(); idx++) {
+                            collectInExpr(
+                                    c.argExpr(idx),
+                                    isNonEscapingParam(targetFn, idx) || hasUnboxed,
+                                    loopDepth,
+                                    inThrowBranch,
+                                    ctx);
+                        }
+                    }
+                    case HirCallTarget.Interface ic -> {
+                        collectInExpr(c.receiver(), false, loopDepth, inThrowBranch, ctx);
+                        LoweringTargets.MemberSpec spec =
+                                InterfaceUnboxSpecializer.findInterfaceMemberSpec(
+                                        env.module(), ic.interfaceTypeId(), ic.memberName());
+                        LoweringTargets.UnboxParamLayout[] layouts =
+                                (spec != null && spec.unboxedCompanion() != null)
+                                        ? spec.unboxedCompanion().paramLayouts()
+                                        : null;
+                        for (int idx = 0; idx < c.args().size(); idx++) {
+                            collectInExpr(
+                                    c.argExpr(idx),
+                                    layouts != null && idx < layouts.length && layouts[idx] != null,
+                                    loopDepth,
+                                    inThrowBranch,
+                                    ctx);
+                        }
+                    }
+                    default ->
+                            c.forEachChild(child ->
+                                    collectInExpr(child, false, loopDepth, inThrowBranch, ctx));
                 }
             }
             default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                collectInExpr(child, false, loopDepth, inThrowBranch, ctx);
-                                return child;
-                            });
+                    expr.forEachChild(
+                            child -> collectInExpr(child, false, loopDepth, inThrowBranch, ctx));
         }
     }
 
@@ -1224,7 +1226,7 @@ final class JvmInlinePlanner {
     }
 
     private static HirFunction resolveMethodTargetFn(
-            HirExpr.DirectThisMethodCall call, EstimateEnv env) {
+            HirCallTarget.DirectThisMethod call, EstimateEnv env) {
         if (call.externalClassJvmName() == null) {
             return env.inlineableMethods().get(call.targetFunctionId());
         }

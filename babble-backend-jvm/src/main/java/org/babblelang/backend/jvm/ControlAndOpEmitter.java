@@ -11,6 +11,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.runtime.jvm.JavaTypes;
 import org.babblelang.runtime.jvm.Operators;
 
@@ -192,29 +193,32 @@ final class ControlAndOpEmitter {
         c.stackKind = PrimitiveKind.NONE;
     }
 
-    void emitRange(HirExpr.Range r) {
+    void emitRange(HirExpr.Intrinsic in, HirIntrinsic.Range r) {
         MethodEmitContext c = ctx();
         JvmCodeWriter mv = c.mv;
         String rangeOwner = RUNTIME + "Ranges";
+        HirExpr start = r.start(in.args());
+        HirExpr end = r.end(in.args());
+        int ln = in.meta().line();
         if (r.isEnum()) {
             String enumJvm = emitter.resolveEnumJvmName(r.enumTypeId());
             if (enumJvm != null) {
                 mv.invokestatic(enumJvm, "m$values", "()Ljava/util/List;");
-                emitter.emitBoxed(r.start());
+                emitter.emitBoxed(start);
                 mv.checkcast("java/lang/Enum");
                 mv.invokevirtual("java/lang/Enum", "ordinal", "()I");
-                emitter.emitBoxed(r.end());
+                emitter.emitBoxed(end);
                 mv.checkcast("java/lang/Enum");
                 mv.invokevirtual("java/lang/Enum", "ordinal", "()I");
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(
                         rangeOwner, "ofEnum", "(Ljava/util/List;IIZ)L" + RUNTIME + "EnumRange;");
             } else {
-                emitter.emitBoxed(r.start());
-                emitter.emitBoxed(r.end());
+                emitter.emitBoxed(start);
+                emitter.emitBoxed(end);
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(
                         rangeOwner,
                         "ofEnumValues",
@@ -226,61 +230,61 @@ final class ControlAndOpEmitter {
         PrimitiveKind ek = r.elemKind();
         switch (ek) {
             case BYTE -> {
-                emitter.emitAs(r.start(), PrimitiveKind.BYTE);
-                emitter.emitAs(r.end(), PrimitiveKind.BYTE);
+                emitter.emitAs(start, PrimitiveKind.BYTE);
+                emitter.emitAs(end, PrimitiveKind.BYTE);
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(rangeOwner, "ofByte", "(BBZ)L" + RUNTIME + "IntRange;");
             }
             case SHORT -> {
-                emitter.emitAs(r.start(), PrimitiveKind.SHORT);
-                emitter.emitAs(r.end(), PrimitiveKind.SHORT);
+                emitter.emitAs(start, PrimitiveKind.SHORT);
+                emitter.emitAs(end, PrimitiveKind.SHORT);
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(rangeOwner, "ofShort", "(SSZ)L" + RUNTIME + "IntRange;");
             }
             case INT -> {
-                emitter.emitAs(r.start(), PrimitiveKind.INT);
-                emitter.emitAs(r.end(), PrimitiveKind.INT);
+                emitter.emitAs(start, PrimitiveKind.INT);
+                emitter.emitAs(end, PrimitiveKind.INT);
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(rangeOwner, "ofInt", "(IIZ)L" + RUNTIME + "IntRange;");
             }
             case LONG -> {
-                emitter.emitAs(r.start(), PrimitiveKind.LONG);
-                emitter.emitAs(r.end(), PrimitiveKind.LONG);
+                emitter.emitAs(start, PrimitiveKind.LONG);
+                emitter.emitAs(end, PrimitiveKind.LONG);
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(rangeOwner, "ofLong", "(JJZ)L" + RUNTIME + "LongRange;");
             }
             case CHAR -> {
-                emitter.emitAs(r.start(), PrimitiveKind.CHAR);
-                emitter.emitAs(r.end(), PrimitiveKind.CHAR);
+                emitter.emitAs(start, PrimitiveKind.CHAR);
+                emitter.emitAs(end, PrimitiveKind.CHAR);
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(rangeOwner, "ofChar", "(CCZ)L" + RUNTIME + "CharRange;");
             }
             case FLOAT -> {
-                emitter.emitAs(r.start(), PrimitiveKind.FLOAT);
-                emitter.emitAs(r.end(), PrimitiveKind.FLOAT);
+                emitter.emitAs(start, PrimitiveKind.FLOAT);
+                emitter.emitAs(end, PrimitiveKind.FLOAT);
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(rangeOwner, "ofFloat", "(FFZ)L" + RUNTIME + "DoubleRange;");
             }
             case DOUBLE -> {
-                emitter.emitAs(r.start(), PrimitiveKind.DOUBLE);
-                emitter.emitAs(r.end(), PrimitiveKind.DOUBLE);
+                emitter.emitAs(start, PrimitiveKind.DOUBLE);
+                emitter.emitAs(end, PrimitiveKind.DOUBLE);
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(rangeOwner, "ofDouble", "(DDZ)L" + RUNTIME + "DoubleRange;");
             }
             default -> {
-                emitter.emitBoxed(r.start());
+                emitter.emitBoxed(start);
                 mv.checkcast("java/lang/Comparable");
-                emitter.emitBoxed(r.end());
+                emitter.emitBoxed(end);
                 mv.checkcast("java/lang/Comparable");
                 mv.insn(r.inclusive() ? Opcode.ICONST_1 : Opcode.ICONST_0);
-                c.line(r.meta().line());
+                c.line(ln);
                 mv.invokestatic(
                         rangeOwner,
                         "ofComparable",
@@ -663,10 +667,10 @@ final class ControlAndOpEmitter {
         c.stackKind = PrimitiveKind.NONE;
     }
 
-    void emitJavaSamAdapt(HirExpr.JavaSamAdapt j) {
+    void emitJavaSamAdapt(HirExpr.Coerce expr, org.babblelang.ir.hir.CoerceOp.JavaSamAdapt j) {
         MethodEmitContext c = ctx();
-        emitter.emitBoxed(j.value());
-        emitToJavaSamOnStack(j.target(), j.meta().line());
+        emitter.emitBoxed(expr.operand());
+        emitToJavaSamOnStack(j.target(), expr.meta().line());
         c.stackKind = PrimitiveKind.NONE;
     }
 
@@ -737,21 +741,21 @@ final class ControlAndOpEmitter {
         }
     }
 
-    void emitNonNull(HirExpr.NonNull n) {
+    void emitNonNull(HirExpr.Coerce expr, org.babblelang.ir.hir.CoerceOp.NonNull n) {
         MethodEmitContext c = ctx();
         JvmCodeWriter mv = c.mv;
         if (n.expectedType() == null) {
-            emitter.emitExpr(n.operand());
+            emitter.emitExpr(expr.operand());
             return;
         }
-        emitter.emitBoxed(n.operand());
+        emitter.emitBoxed(expr.operand());
         mv.ldc(n.expectedType());
-        c.line(n.meta().line());
+        c.line(expr.meta().line());
         mv.invokestatic(
                 JAVA_TYPES,
                 "checkNotNull",
                 "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
-        PrimitiveKind targetKind = n.meta().kind();
+        PrimitiveKind targetKind = expr.meta().kind();
         if (targetKind.isPrimitive()) {
             unboxOn(mv, targetKind);
             c.stackKind = targetKind;

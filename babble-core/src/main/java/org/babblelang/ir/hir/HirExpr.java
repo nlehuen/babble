@@ -1,6 +1,8 @@
 package org.babblelang.ir.hir;
 
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.CallSite;
@@ -14,7 +16,6 @@ import org.babblelang.common.CallSite;
  */
 public sealed interface HirExpr
         permits HirExpr.Const,
-                HirExpr.IntParseFallback,
                 HirExpr.CoreCollectionRef,
                 HirExpr.CoreExceptionRef,
                 HirExpr.VarRead,
@@ -24,28 +25,17 @@ public sealed interface HirExpr
                 HirExpr.Def,
                 HirExpr.VarAssign,
                 HirExpr.NameAssign,
-                HirExpr.ThisFieldInit,
-                HirExpr.ThisFieldAssign,
-                HirExpr.JavaFieldAssign,
-                HirExpr.DynamicFieldAssign,
-                HirExpr.ThisFieldGet,
-                HirExpr.JavaFieldGet,
-                HirExpr.ArrayCreate,
-                HirExpr.ArrayOp,
-                HirExpr.SliceOp,
-                HirExpr.TensorOp,
+                HirExpr.FieldSet,
+                HirExpr.FieldGet,
+                HirExpr.Intrinsic,
                 HirExpr.TensorFusedKernel,
-                HirExpr.ModuleExportGet,
-                HirExpr.DynamicSelect,
                 HirExpr.Unary,
                 HirExpr.Binary,
-                HirExpr.Range,
                 HirExpr.Logic,
                 HirExpr.Is,
                 HirExpr.As,
-                HirExpr.NonNull,
-                HirExpr.SpreadAdapt,
-                HirExpr.JavaSamAdapt,
+                HirExpr.Coerce,
+                HirExpr.Annotation,
                 HirExpr.Block,
                 HirExpr.If,
                 HirExpr.Match,
@@ -57,53 +47,54 @@ public sealed interface HirExpr
                 HirExpr.Continue,
                 HirExpr.Return,
                 HirExpr.Throw,
-                HirExpr.CoreCollectionCall,
-                HirExpr.SuperCall,
-                HirExpr.SelfRecurseCall,
+                HirExpr.Call,
                 HirExpr.SelfTailCall,
-                HirExpr.DirectBabbleCall,
-                HirExpr.DirectStaticMethodCall,
-                HirExpr.DirectThisMethodCall,
-                HirExpr.InterfaceCall,
-                HirExpr.JavaConstructorCall,
-                HirExpr.JavaMethodCall,
-                HirExpr.CoreMethodCall,
-                HirExpr.SafeCall,
-                HirExpr.DynamicCall,
                 HirExpr.MakeOverloadSet,
                 HirExpr.OverloadSelect,
-                HirExpr.OverloadDispatch,
                 HirExpr.FunctionRef,
                 HirExpr.ClassExpr,
                 HirExpr.InterfaceExpr,
                 HirExpr.EnumConstRef,
-                HirExpr.EnumOp,
-                HirExpr.TypeApply,
                 HirExpr.DirectNew,
                 HirExpr.RecordReuse,
-                HirExpr.Move,
-                HirExpr.Freeze,
-                HirExpr.Narrow,
-                HirExpr.Convert,
-                HirExpr.ProvenConvert,
-                HirExpr.Widen,
                 HirExpr.Literally {
 
     ExprMeta meta();
 
     /**
+     * Visits every immediate child {@link HirExpr} operand in exact left-to-right evaluation order
+     * with zero heap allocation ({@code BIP091-D2}).
+     */
+    default void forEachChild(Consumer<HirExpr> visitor) {
+        HirExprTraversal.forEachChild(this, visitor);
+    }
+
+    /**
+     * Transforms every immediate child {@link HirExpr} operand copy-on-write, returning {@code
+     * this} by reference identity when no child changed ({@code BIP091-D2}).
+     */
+    default HirExpr mapChildren(UnaryOperator<HirExpr> transform) {
+        return HirExprTraversal.mapChildren(this, transform);
+    }
+
+    /**
+     * Returns a copy of this node carrying {@code meta} while preserving every other component, or
+     * {@code this} when {@code meta == meta()} ({@code BIP091-D2}).
+     */
+    default HirExpr withMeta(ExprMeta meta) {
+        return meta == meta() ? this : HirExprTraversal.withMeta(this, meta);
+    }
+
+    /**
      * Returns {@code true} when this node is a purely structural or compile-time-only wrapper that
-     * emits zero JVM bytecode or WebAssembly instructions (non-empty non-scope {@link Block},
-     * {@link Narrow}, {@link Move}, {@link Freeze}, {@link TypeApply}). Its child expressions still
-     * contribute their own cost in flattened node counts.
+     * emits zero JVM bytecode or WebAssembly instructions (non-empty non-scope {@link Block} or
+     * {@link Annotation}). Its child expressions still contribute their own cost in flattened node
+     * counts.
      */
     default boolean isZeroCostWrapper() {
         return switch (this) {
             case Block b -> !b.opensNamespaceScope() && !b.statements().isEmpty();
-            case Narrow n -> true;
-            case Move m -> true;
-            case Freeze f -> true;
-            case TypeApply t -> true;
+            case Annotation ignored -> true;
             default -> false;
         };
     }
@@ -184,11 +175,6 @@ public sealed interface HirExpr
     record Const(Object value, ExprMeta meta) implements HirExpr {}
 
     /**
-     * Out-of-range integer literal kept to throw the exact runtime {@code NumberFormatException}.
-     */
-    record IntParseFallback(String text, ExprMeta meta) implements HirExpr {}
-
-    /**
      * Bare core collection constructor reference ({@code list}, {@code set}, {@code map}, etc.).
      */
     record CoreCollectionRef(String collectionKind, ExprMeta meta) implements HirExpr {}
@@ -240,37 +226,79 @@ public sealed interface HirExpr
             implements HirExpr {}
 
     /**
-     * One-time initialization of a declared field of {@code this} inside an {@code init} block
-     * ({@code BIP040-D10}). Emitted as {@code PUTFIELD} inside JVM {@code <init>} (legal on {@code
-     * ACC_FINAL} fields) or local staging in Wasm 3.0.
+     * Unified member/field write ({@link HirFieldTarget}) ({@code BIP091-D1}).
+     *
+     * <p>{@code receiver} is {@code null} for {@link HirFieldTarget.ThisFieldInit} and static
+     * {@link HirFieldTarget.JavaField} writes without a receiver expression.
      */
-    record ThisFieldInit(
-            int classId, int memberIndex, String memberName, HirExpr value, ExprMeta meta)
-            implements HirExpr {}
-
-    record ThisFieldAssign(
-            HirExpr receiver,
-            String receiverText,
-            int classId,
-            String externalClassJvmName,
-            int memberIndex,
-            String memberName,
-            String operator,
-            HirExpr value,
-            String targetText,
-            String valueText,
-            PrimitiveKind fieldKind,
-            String fieldNominalDescriptor,
-            boolean definitelyDefined,
-            ExprMeta meta)
+    record FieldSet(
+            HirFieldTarget target, HirExpr receiver, String operator, HirExpr value, ExprMeta meta)
             implements HirExpr {
-        public ThisFieldAssign {
-            if (fieldKind == null) {
-                fieldKind = PrimitiveKind.NONE;
-            }
+
+        public FieldSet withReceiverAndValue(HirExpr newReceiver, HirExpr newValue) {
+            return (newReceiver == receiver && newValue == value)
+                    ? this
+                    : new FieldSet(target, newReceiver, operator, newValue, meta);
         }
 
-        public ThisFieldAssign(
+        public FieldSet withValue(HirExpr newValue) {
+            return newValue == value
+                    ? this
+                    : new FieldSet(target, receiver, operator, newValue, meta);
+        }
+
+        @Override
+        public FieldSet withMeta(ExprMeta newMeta) {
+            return newMeta == meta
+                    ? this
+                    : new FieldSet(target, receiver, operator, value, newMeta);
+        }
+
+        public static FieldSet thisFieldInit(
+                int classId, int memberIndex, String memberName, HirExpr value, ExprMeta meta) {
+            return new FieldSet(
+                    new HirFieldTarget.ThisFieldInit(classId, memberIndex, memberName),
+                    null,
+                    null,
+                    value,
+                    meta);
+        }
+
+        public static FieldSet thisField(
+                HirExpr receiver,
+                String receiverText,
+                int classId,
+                String externalClassJvmName,
+                int memberIndex,
+                String memberName,
+                String operator,
+                HirExpr value,
+                String targetText,
+                String valueText,
+                PrimitiveKind fieldKind,
+                String fieldNominalDescriptor,
+                boolean definitelyDefined,
+                ExprMeta meta) {
+            return new FieldSet(
+                    new HirFieldTarget.ThisField(
+                            receiverText,
+                            classId,
+                            externalClassJvmName,
+                            memberIndex,
+                            memberName,
+                            fieldKind,
+                            fieldNominalDescriptor,
+                            false,
+                            definitelyDefined,
+                            targetText,
+                            valueText),
+                    receiver,
+                    operator,
+                    value,
+                    meta);
+        }
+
+        public static FieldSet thisField(
                 HirExpr receiver,
                 String receiverText,
                 int classId,
@@ -284,7 +312,7 @@ public sealed interface HirExpr
                 PrimitiveKind fieldKind,
                 String fieldNominalDescriptor,
                 ExprMeta meta) {
-            this(
+            return thisField(
                     receiver,
                     receiverText,
                     classId,
@@ -301,7 +329,7 @@ public sealed interface HirExpr
                     meta);
         }
 
-        public ThisFieldAssign(
+        public static FieldSet thisField(
                 HirExpr receiver,
                 int classId,
                 int memberIndex,
@@ -311,7 +339,7 @@ public sealed interface HirExpr
                 String targetText,
                 String valueText,
                 ExprMeta meta) {
-            this(
+            return thisField(
                     receiver,
                     null,
                     classId,
@@ -328,91 +356,87 @@ public sealed interface HirExpr
                     meta);
         }
 
-        public ThisFieldAssign withReceiverAndValue(HirExpr newReceiver, HirExpr newValue) {
-            return new ThisFieldAssign(
-                    newReceiver,
-                    receiverText,
-                    classId,
-                    externalClassJvmName,
-                    memberIndex,
-                    memberName,
+        public static FieldSet javaField(
+                HirExpr receiver,
+                String receiverText,
+                boolean pureStaticReceiver,
+                LoweringTargets.JavaFieldTarget target,
+                String operator,
+                HirExpr value,
+                String targetText,
+                String valueText,
+                ExprMeta meta) {
+            return new FieldSet(
+                    new HirFieldTarget.JavaField(
+                            receiverText, pureStaticReceiver, target, targetText, valueText),
+                    receiver,
                     operator,
-                    newValue,
-                    targetText,
-                    valueText,
-                    fieldKind,
-                    fieldNominalDescriptor,
-                    definitelyDefined,
+                    value,
                     meta);
         }
 
-        public ThisFieldAssign withMeta(ExprMeta newMeta) {
-            return new ThisFieldAssign(
+        public static FieldSet dynamic(
+                HirExpr receiver,
+                String receiverText,
+                String memberName,
+                String operator,
+                HirExpr value,
+                String targetText,
+                String valueText,
+                ExprMeta meta) {
+            return new FieldSet(
+                    new HirFieldTarget.DynamicMember(
+                            receiverText, memberName, false, -1, null, targetText, valueText),
                     receiver,
-                    receiverText,
-                    classId,
-                    externalClassJvmName,
-                    memberIndex,
-                    memberName,
                     operator,
                     value,
-                    targetText,
-                    valueText,
-                    fieldKind,
-                    fieldNominalDescriptor,
-                    definitelyDefined,
-                    newMeta);
+                    meta);
         }
     }
 
-    record JavaFieldAssign(
-            HirExpr receiver,
-            String receiverText,
-            boolean pureStaticReceiver,
-            LoweringTargets.JavaFieldTarget target,
-            String operator,
-            HirExpr value,
-            String targetText,
-            String valueText,
-            ExprMeta meta)
-            implements HirExpr {}
-
-    record DynamicFieldAssign(
-            HirExpr receiver,
-            String receiverText,
-            String memberName,
-            String operator,
-            HirExpr value,
-            String targetText,
-            String valueText,
-            ExprMeta meta)
-            implements HirExpr {}
-
     // ---------------------------------------------------------------- member selection
 
-    record ThisFieldGet(
-            HirExpr receiver,
-            String receiverText,
-            int classId,
-            String externalClassJvmName,
-            int memberIndex,
-            String memberName,
-            PrimitiveKind fieldKind,
-            boolean immutableField,
-            boolean definitelyDefined,
-            ExprMeta meta,
-            String fieldNominalDescriptor)
-            implements HirExpr {
-        public ThisFieldGet {
-            fieldKind = fieldKind != null ? fieldKind : PrimitiveKind.NONE;
-            fieldNominalDescriptor =
-                    fieldNominalDescriptor != null
-                            ? fieldNominalDescriptor
-                            : org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(
-                                    fieldKind);
+    /** Unified member/field read ({@link HirFieldTarget}) ({@code BIP091-D1}). */
+    record FieldGet(HirFieldTarget target, HirExpr receiver, ExprMeta meta) implements HirExpr {
+        public FieldGet withReceiver(HirExpr newReceiver) {
+            return newReceiver == receiver ? this : new FieldGet(target, newReceiver, meta);
         }
 
-        public ThisFieldGet(
+        @Override
+        public FieldGet withMeta(ExprMeta newMeta) {
+            return newMeta == meta ? this : new FieldGet(target, receiver, newMeta);
+        }
+
+        public static FieldGet thisField(
+                HirExpr receiver,
+                String receiverText,
+                int classId,
+                String externalClassJvmName,
+                int memberIndex,
+                String memberName,
+                PrimitiveKind fieldKind,
+                boolean immutableField,
+                boolean definitelyDefined,
+                ExprMeta meta,
+                String fieldNominalDescriptor) {
+            return new FieldGet(
+                    new HirFieldTarget.ThisField(
+                            receiverText,
+                            classId,
+                            externalClassJvmName,
+                            memberIndex,
+                            memberName,
+                            fieldKind,
+                            fieldNominalDescriptor,
+                            immutableField,
+                            definitelyDefined,
+                            null,
+                            null),
+                    receiver,
+                    meta);
+        }
+
+        public static FieldGet thisField(
                 HirExpr receiver,
                 String receiverText,
                 int classId,
@@ -423,7 +447,7 @@ public sealed interface HirExpr
                 boolean immutableField,
                 boolean definitelyDefined,
                 ExprMeta meta) {
-            this(
+            return thisField(
                     receiver,
                     receiverText,
                     classId,
@@ -436,254 +460,316 @@ public sealed interface HirExpr
                     meta,
                     org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(fieldKind));
         }
-    }
 
-    record JavaFieldGet(
-            HirExpr receiver,
-            String receiverText,
-            boolean pureStaticReceiver,
-            LoweringTargets.JavaFieldTarget target,
-            ExprMeta meta)
-            implements HirExpr {}
-
-    record ArrayCreate(
-            LoweringTargets.ArrayCreationKind kind,
-            PrimitiveKind elemKind,
-            HirArrayElementType elementType,
-            String componentInternalName,
-            boolean componentIsJavaInterface,
-            Class<?> componentClass,
-            List<HirExpr> args,
-            boolean linearStackEligible,
-            ExprMeta meta)
-            implements HirExpr {
-        public ArrayCreate {
-            elementType =
-                    elementType != null
-                            ? elementType
-                            : HirArrayElementType.from(elemKind, null, false, 0, componentClass);
-            args = List.copyOf(args);
-        }
-
-        public ArrayCreate(
-                LoweringTargets.ArrayCreationKind kind,
-                PrimitiveKind elemKind,
-                HirArrayElementType elementType,
-                String componentInternalName,
-                boolean componentIsJavaInterface,
-                Class<?> componentClass,
-                List<HirExpr> args,
-                ExprMeta meta) {
-            this(
-                    kind,
-                    elemKind,
-                    elementType,
-                    componentInternalName,
-                    componentIsJavaInterface,
-                    componentClass,
-                    args,
-                    false,
-                    meta);
-        }
-
-        public ArrayCreate(
-                LoweringTargets.ArrayCreationKind kind,
-                PrimitiveKind elemKind,
-                String componentInternalName,
-                boolean componentIsJavaInterface,
-                Class<?> componentClass,
-                List<HirExpr> args,
-                ExprMeta meta) {
-            this(
-                    kind,
-                    elemKind,
-                    HirArrayElementType.from(elemKind, null, false, 0, componentClass),
-                    componentInternalName,
-                    componentIsJavaInterface,
-                    componentClass,
-                    args,
-                    false,
-                    meta);
-        }
-
-        public ArrayCreate withLinearStackEligible(boolean eligible) {
-            if (linearStackEligible == eligible) {
-                return this;
-            }
-            return new ArrayCreate(
-                    kind,
-                    elemKind,
-                    elementType,
-                    componentInternalName,
-                    componentIsJavaInterface,
-                    componentClass,
-                    args,
-                    eligible,
-                    meta);
-        }
-    }
-
-    record ArrayOp(
-            LoweringTargets.ArrayOpKind kind,
-            HirExpr receiver,
-            String receiverText,
-            PrimitiveKind elemKind,
-            HirArrayElementType elementType,
-            Class<?> arrayClass,
-            Class<?> componentClass,
-            List<HirExpr> args,
-            boolean inBounds,
-            ExprMeta meta)
-            implements HirExpr {
-        public ArrayOp {
-            elementType =
-                    elementType != null
-                            ? elementType
-                            : HirArrayElementType.from(elemKind, null, false, 0, componentClass);
-            args = List.copyOf(args);
-        }
-
-        public ArrayOp(
-                LoweringTargets.ArrayOpKind kind,
+        public static FieldGet javaField(
                 HirExpr receiver,
                 String receiverText,
-                PrimitiveKind elemKind,
-                HirArrayElementType elementType,
-                Class<?> arrayClass,
-                Class<?> componentClass,
-                List<HirExpr> args,
+                boolean pureStaticReceiver,
+                LoweringTargets.JavaFieldTarget target,
                 ExprMeta meta) {
-            this(
-                    kind,
+            return new FieldGet(
+                    new HirFieldTarget.JavaField(
+                            receiverText, pureStaticReceiver, target, null, null),
                     receiver,
-                    receiverText,
-                    elemKind,
-                    elementType,
-                    arrayClass,
-                    componentClass,
-                    args,
-                    false,
                     meta);
         }
 
-        public ArrayOp(
-                LoweringTargets.ArrayOpKind kind,
+        public static FieldGet moduleExport(
+                HirExpr receiver, LoweringTargets.ModuleExportTarget target, ExprMeta meta) {
+            return new FieldGet(new HirFieldTarget.ModuleExport(target), receiver, meta);
+        }
+
+        public static FieldGet dynamicSelect(
                 HirExpr receiver,
                 String receiverText,
-                PrimitiveKind elemKind,
-                Class<?> arrayClass,
-                Class<?> componentClass,
-                List<HirExpr> args,
+                String memberName,
+                boolean safe,
+                int staticFieldSlotIndex,
+                String interfaceTypeId,
                 ExprMeta meta) {
-            this(
-                    kind,
+            return new FieldGet(
+                    new HirFieldTarget.DynamicMember(
+                            receiverText,
+                            memberName,
+                            safe,
+                            staticFieldSlotIndex,
+                            interfaceTypeId,
+                            null,
+                            null),
                     receiver,
-                    receiverText,
-                    elemKind,
-                    HirArrayElementType.from(elemKind, null, false, 0, componentClass),
-                    arrayClass,
-                    componentClass,
-                    args,
-                    false,
                     meta);
         }
 
-        public ArrayOp withInBounds(boolean provenInBounds) {
-            if (inBounds == provenInBounds) {
-                return this;
-            }
-            return new ArrayOp(
-                    kind,
-                    receiver,
-                    receiverText,
-                    elemKind,
-                    elementType,
-                    arrayClass,
-                    componentClass,
-                    args,
-                    provenInBounds,
-                    meta);
-        }
-    }
-
-    /** Zero-copy {@code slice of T} creation and protocol operations ({@code BIP078}). */
-    record SliceOp(
-            LoweringTargets.SliceOpKind kind,
-            HirExpr receiver,
-            String receiverText,
-            PrimitiveKind elemKind,
-            HirArrayElementType elementType,
-            Class<?> arrayClass,
-            Class<?> componentClass,
-            List<HirExpr> args,
-            ExprMeta meta)
-            implements HirExpr {
-        public SliceOp {
-            elementType =
-                    elementType != null
-                            ? elementType
-                            : HirArrayElementType.from(elemKind, null, false, 0, componentClass);
-            args = List.copyOf(args);
-        }
-    }
-
-    record ModuleExportGet(
-            HirExpr receiver, LoweringTargets.ModuleExportTarget target, ExprMeta meta)
-            implements HirExpr {}
-
-    /**
-     * Member read by name. {@code interfaceTypeId}, when set, names the static top-level interface
-     * that declares the field the receiver is statically typed by, so a backend may dispatch on the
-     * receiver's class instead of looking the name up (BIP025-D16); backends may ignore it.
-     */
-    record DynamicSelect(
-            HirExpr receiver,
-            String receiverText,
-            String memberName,
-            boolean safe,
-            int staticFieldSlotIndex,
-            String interfaceTypeId,
-            ExprMeta meta)
-            implements HirExpr {
-        public DynamicSelect(
+        public static FieldGet dynamicSelect(
                 HirExpr receiver,
                 String receiverText,
                 String memberName,
                 boolean safe,
                 int staticFieldSlotIndex,
                 ExprMeta meta) {
-            this(receiver, receiverText, memberName, safe, staticFieldSlotIndex, null, meta);
+            return dynamicSelect(
+                    receiver, receiverText, memberName, safe, staticFieldSlotIndex, null, meta);
         }
 
-        public DynamicSelect(
+        public static FieldGet dynamicSelect(
                 HirExpr receiver,
                 String receiverText,
                 String memberName,
                 boolean safe,
                 ExprMeta meta) {
-            this(receiver, receiverText, memberName, safe, -1, null, meta);
+            return dynamicSelect(receiver, receiverText, memberName, safe, -1, null, meta);
+        }
+    }
+
+    /**
+     * Unified domain intrinsic operation ({@link HirIntrinsic}) ({@code BIP091-D1}).
+     *
+     * <p>Covers {@code ArrayCreate}, {@code ArrayOp}, {@code SliceOp}, {@code TensorOp}, {@code
+     * EnumOp}, {@code Range}, and {@code IntParseFallback} with a single child layout ({@code
+     * receiver} followed by {@code args} in left-to-right evaluation order).
+     */
+    record Intrinsic(HirIntrinsic op, HirExpr receiver, List<HirExpr> args, ExprMeta meta)
+            implements HirExpr {
+        public Intrinsic {
+            args = args == null ? List.of() : List.copyOf(args);
         }
 
-        public DynamicSelect withReceiver(HirExpr newReceiver) {
-            return new DynamicSelect(
-                    newReceiver,
-                    receiverText,
-                    memberName,
-                    safe,
-                    staticFieldSlotIndex,
-                    interfaceTypeId,
+        @Override
+        public Intrinsic withMeta(ExprMeta newMeta) {
+            return newMeta == meta ? this : new Intrinsic(op, receiver, args, newMeta);
+        }
+
+        public Intrinsic withOp(HirIntrinsic newOp) {
+            return newOp == op ? this : new Intrinsic(newOp, receiver, args, meta);
+        }
+
+        public Intrinsic withReceiver(HirExpr newReceiver) {
+            return newReceiver == receiver ? this : new Intrinsic(op, newReceiver, args, meta);
+        }
+
+        public Intrinsic withArgs(List<HirExpr> newArgs) {
+            return newArgs == args ? this : new Intrinsic(op, receiver, newArgs, meta);
+        }
+
+        public Intrinsic withReceiverAndArgs(HirExpr newReceiver, List<HirExpr> newArgs) {
+            return (newReceiver == receiver && newArgs == args)
+                    ? this
+                    : new Intrinsic(op, newReceiver, newArgs, meta);
+        }
+
+        public static Intrinsic intParseFallback(String text, ExprMeta meta) {
+            return new Intrinsic(new HirIntrinsic.IntParseFallback(text), null, List.of(), meta);
+        }
+
+        public static Intrinsic arrayCreate(
+                LoweringTargets.ArrayCreationKind kind,
+                PrimitiveKind elemKind,
+                HirArrayElementType elementType,
+                String componentInternalName,
+                boolean componentIsJavaInterface,
+                Class<?> componentClass,
+                List<HirExpr> args,
+                boolean linearStackEligible,
+                ExprMeta meta) {
+            return new Intrinsic(
+                    new HirIntrinsic.ArrayCreate(
+                            kind,
+                            elemKind,
+                            elementType,
+                            componentInternalName,
+                            componentIsJavaInterface,
+                            componentClass,
+                            linearStackEligible),
+                    null,
+                    args,
                     meta);
         }
 
-        public DynamicSelect withMeta(ExprMeta newMeta) {
-            return new DynamicSelect(
+        public static Intrinsic arrayCreate(
+                LoweringTargets.ArrayCreationKind kind,
+                PrimitiveKind elemKind,
+                HirArrayElementType elementType,
+                String componentInternalName,
+                boolean componentIsJavaInterface,
+                Class<?> componentClass,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return arrayCreate(
+                    kind,
+                    elemKind,
+                    elementType,
+                    componentInternalName,
+                    componentIsJavaInterface,
+                    componentClass,
+                    args,
+                    false,
+                    meta);
+        }
+
+        public static Intrinsic arrayCreate(
+                LoweringTargets.ArrayCreationKind kind,
+                PrimitiveKind elemKind,
+                String componentInternalName,
+                boolean componentIsJavaInterface,
+                Class<?> componentClass,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return arrayCreate(
+                    kind,
+                    elemKind,
+                    HirArrayElementType.from(elemKind, null, false, 0, componentClass),
+                    componentInternalName,
+                    componentIsJavaInterface,
+                    componentClass,
+                    args,
+                    false,
+                    meta);
+        }
+
+        public static Intrinsic arrayOp(
+                LoweringTargets.ArrayOpKind kind,
+                HirExpr receiver,
+                String receiverText,
+                PrimitiveKind elemKind,
+                HirArrayElementType elementType,
+                Class<?> arrayClass,
+                Class<?> componentClass,
+                List<HirExpr> args,
+                boolean inBounds,
+                ExprMeta meta) {
+            return new Intrinsic(
+                    new HirIntrinsic.ArrayOp(
+                            kind,
+                            receiverText,
+                            elemKind,
+                            elementType,
+                            arrayClass,
+                            componentClass,
+                            inBounds),
+                    receiver,
+                    args,
+                    meta);
+        }
+
+        public static Intrinsic arrayOp(
+                LoweringTargets.ArrayOpKind kind,
+                HirExpr receiver,
+                String receiverText,
+                PrimitiveKind elemKind,
+                HirArrayElementType elementType,
+                Class<?> arrayClass,
+                Class<?> componentClass,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return arrayOp(
+                    kind,
                     receiver,
                     receiverText,
-                    memberName,
-                    safe,
-                    staticFieldSlotIndex,
-                    interfaceTypeId,
-                    newMeta);
+                    elemKind,
+                    elementType,
+                    arrayClass,
+                    componentClass,
+                    args,
+                    false,
+                    meta);
+        }
+
+        public static Intrinsic arrayOp(
+                LoweringTargets.ArrayOpKind kind,
+                HirExpr receiver,
+                String receiverText,
+                PrimitiveKind elemKind,
+                Class<?> arrayClass,
+                Class<?> componentClass,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return arrayOp(
+                    kind,
+                    receiver,
+                    receiverText,
+                    elemKind,
+                    HirArrayElementType.from(elemKind, null, false, 0, componentClass),
+                    arrayClass,
+                    componentClass,
+                    args,
+                    false,
+                    meta);
+        }
+
+        public static Intrinsic sliceOp(
+                LoweringTargets.SliceOpKind kind,
+                HirExpr receiver,
+                String receiverText,
+                PrimitiveKind elemKind,
+                HirArrayElementType elementType,
+                Class<?> arrayClass,
+                Class<?> componentClass,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return new Intrinsic(
+                    new HirIntrinsic.SliceOp(
+                            kind, receiverText, elemKind, elementType, arrayClass, componentClass),
+                    receiver,
+                    args,
+                    meta);
+        }
+
+        public static Intrinsic tensorOp(
+                org.babblelang.analysis.model.TensorCallPlan plan,
+                HirExpr target,
+                List<HirExpr> dims,
+                List<HirExpr> callArgs,
+                boolean reuseFirstUnique,
+                ExprMeta meta) {
+            int dimCount = dims == null ? 0 : dims.size();
+            return new Intrinsic(
+                    new HirIntrinsic.TensorOp(plan, dimCount, reuseFirstUnique),
+                    target,
+                    HirIntrinsic.TensorOp.packArgs(dims, callArgs),
+                    meta);
+        }
+
+        public static Intrinsic enumOp(
+                EnumOpKind op,
+                HirExpr receiver,
+                HirExpr arg,
+                String typeId,
+                String enumName,
+                PrimitiveKind valueKind,
+                String valueJvmDesc,
+                boolean nothrowOp,
+                ExprMeta meta) {
+            return new Intrinsic(
+                    new HirIntrinsic.EnumOp(
+                            op, typeId, enumName, valueKind, valueJvmDesc, nothrowOp),
+                    receiver,
+                    arg == null ? List.of() : List.of(arg),
+                    meta);
+        }
+
+        public static Intrinsic range(
+                HirExpr start,
+                HirExpr end,
+                boolean inclusive,
+                PrimitiveKind elemKind,
+                boolean stringElement,
+                String enumTypeId,
+                ExprMeta meta) {
+            return new Intrinsic(
+                    new HirIntrinsic.Range(inclusive, elemKind, stringElement, enumTypeId),
+                    null,
+                    List.of(start, end),
+                    meta);
+        }
+
+        public static Intrinsic range(
+                HirExpr start,
+                HirExpr end,
+                boolean inclusive,
+                PrimitiveKind elemKind,
+                boolean stringElement,
+                ExprMeta meta) {
+            return range(start, end, inclusive, elemKind, stringElement, null, meta);
         }
     }
 
@@ -732,14 +818,96 @@ public sealed interface HirExpr
             ExprMeta meta)
             implements HirExpr {}
 
-    record NonNull(HirExpr operand, String expectedType, ExprMeta meta) implements HirExpr {}
+    /** Runtime single-operand coercion or adapter ({@link CoerceOp}) ({@code BIP091-D1}). */
+    record Coerce(CoerceOp op, HirExpr operand, ExprMeta meta) implements HirExpr {
+        public Coerce withOperand(HirExpr newOperand) {
+            return newOperand == operand ? this : new Coerce(op, newOperand, meta);
+        }
 
-    record SpreadAdapt(HirExpr value, LoweringTargets.SpreadAdapt adapt, ExprMeta meta)
-            implements HirExpr {}
+        @Override
+        public Coerce withMeta(ExprMeta newMeta) {
+            return newMeta == meta ? this : new Coerce(op, operand, newMeta);
+        }
 
-    /** Java-interop SAM / SAM+markers adapter conversion ({@code BIP022-D7}). */
-    record JavaSamAdapt(HirExpr value, LoweringTargets.JavaSamTarget target, ExprMeta meta)
-            implements HirExpr {}
+        public boolean isDroppableStmtCoerce() {
+            return switch (op) {
+                case CoerceOp.Convert c -> !c.isChecked() && c.targetKind() == PrimitiveKind.NONE;
+                case CoerceOp.ProvenConvert ignored -> true;
+                case CoerceOp.Widen ignored -> operand.meta().kind().isPrimitive();
+                case CoerceOp.NonNull ignored -> false;
+                case CoerceOp.SpreadAdapt ignored -> false;
+                case CoerceOp.JavaSamAdapt ignored -> false;
+            };
+        }
+
+        public static Coerce convert(
+                HirExpr operand, PrimitiveKind targetKind, String checkedArgText, ExprMeta meta) {
+            return new Coerce(new CoerceOp.Convert(targetKind, checkedArgText), operand, meta);
+        }
+
+        public static Coerce convert(HirExpr operand, PrimitiveKind targetKind, ExprMeta meta) {
+            return new Coerce(new CoerceOp.Convert(targetKind, null), operand, meta);
+        }
+
+        public static Coerce provenConvert(
+                HirExpr operand, PrimitiveKind targetKind, ExprMeta meta) {
+            return new Coerce(new CoerceOp.ProvenConvert(targetKind), operand, meta);
+        }
+
+        public static Coerce widen(HirExpr operand, int wideningRank, ExprMeta meta) {
+            return new Coerce(new CoerceOp.Widen(wideningRank), operand, meta);
+        }
+
+        public static Coerce nonNull(HirExpr operand, String expectedType, ExprMeta meta) {
+            return new Coerce(new CoerceOp.NonNull(expectedType), operand, meta);
+        }
+
+        public static Coerce spreadAdapt(
+                HirExpr operand, LoweringTargets.SpreadAdapt adapt, ExprMeta meta) {
+            return new Coerce(new CoerceOp.SpreadAdapt(adapt), operand, meta);
+        }
+
+        public static Coerce javaSamAdapt(
+                HirExpr operand, LoweringTargets.JavaSamTarget target, ExprMeta meta) {
+            return new Coerce(new CoerceOp.JavaSamAdapt(target), operand, meta);
+        }
+    }
+
+    /**
+     * Compile-time-only zero-cost annotation wrapper ({@link AnnotationOp}) ({@code BIP091-D1}).
+     */
+    record Annotation(AnnotationOp op, HirExpr operand, ExprMeta meta) implements HirExpr {
+        public Annotation withOperand(HirExpr newOperand) {
+            return newOperand == operand ? this : new Annotation(op, newOperand, meta);
+        }
+
+        @Override
+        public Annotation withMeta(ExprMeta newMeta) {
+            return newMeta == meta ? this : new Annotation(op, operand, newMeta);
+        }
+
+        public static Annotation narrow(
+                HirExpr operand,
+                NarrowKind narrowKind,
+                int guardId,
+                String targetDesc,
+                ExprMeta meta) {
+            return new Annotation(
+                    new AnnotationOp.Narrow(narrowKind, guardId, targetDesc), operand, meta);
+        }
+
+        public static Annotation move(HirVar var, HirExpr operand, ExprMeta meta) {
+            return new Annotation(new AnnotationOp.Move(var), operand, meta);
+        }
+
+        public static Annotation freeze(HirExpr operand, ExprMeta meta) {
+            return new Annotation(AnnotationOp.Freeze.INSTANCE, operand, meta);
+        }
+
+        public static Annotation typeApply(HirExpr operand, ExprMeta meta) {
+            return new Annotation(AnnotationOp.TypeApply.INSTANCE, operand, meta);
+        }
+    }
 
     // ---------------------------------------------------------------- control flow
 
@@ -797,34 +965,6 @@ public sealed interface HirExpr
     }
 
     record While(HirExpr cond, HirExpr body, ExprMeta meta) implements HirExpr {}
-
-    record Range(
-            HirExpr start,
-            HirExpr end,
-            boolean inclusive,
-            PrimitiveKind elemKind,
-            boolean stringElement,
-            String enumTypeId,
-            ExprMeta meta)
-            implements HirExpr {
-        public Range {
-            elemKind = elemKind != null ? elemKind : PrimitiveKind.NONE;
-        }
-
-        public Range(
-                HirExpr start,
-                HirExpr end,
-                boolean inclusive,
-                PrimitiveKind elemKind,
-                boolean stringElement,
-                ExprMeta meta) {
-            this(start, end, inclusive, elemKind, stringElement, null, meta);
-        }
-
-        public boolean isEnum() {
-            return enumTypeId != null;
-        }
-    }
 
     record CountedRangeLoop(
             HirExpr start,
@@ -951,37 +1091,357 @@ public sealed interface HirExpr
 
     // ---------------------------------------------------------------- calls
 
-    record CoreCollectionCall(String collectionKind, List<HirCallArg> args, ExprMeta meta)
+    /**
+     * Unified eager call expression ({@code BIP091-D1}).
+     *
+     * <p>All 13 eager call forms carry their target-specific payload in {@link HirCallTarget},
+     * optional {@code receiver} (or callee expression), unified {@code List<HirCallArg> args}, and
+     * {@link ExprMeta}. {@link SelfTailCall} stays distinct as a control-flow jump.
+     */
+    record Call(HirCallTarget target, HirExpr receiver, List<HirCallArg> args, ExprMeta meta)
             implements HirExpr {
-        public CoreCollectionCall {
+        public Call {
             args = List.copyOf(args);
         }
-    }
 
-    record SuperCall(
-            HirVar thisVar,
-            int ownerClassId,
-            String memberName,
-            LoweringTargets.SuperTargetInfo targetInfo,
-            HirTypeRef superTypeRef,
-            List<HirCallArg> args,
-            LoweringTargets.ArgumentBinding binding,
-            CallSite callSite,
-            ExprMeta meta)
-            implements HirExpr {
-        public SuperCall {
-            args = List.copyOf(args);
+        /** Zero-allocation {@link List} view of argument expressions ({@link HirCallArg#value}). */
+        public List<HirExpr> argExprs() {
+            return HirCallArg.argValues(args);
         }
-    }
 
-    record SelfRecurseCall(
-            int functionId,
-            List<HirExpr> args,
-            LoweringTargets.ArgumentBinding binding,
-            ExprMeta meta)
-            implements HirExpr {
-        public SelfRecurseCall {
-            args = List.copyOf(args);
+        public HirExpr argExpr(int index) {
+            return args.get(index).value();
+        }
+
+        @Override
+        public Call withMeta(ExprMeta newMeta) {
+            return newMeta == meta ? this : new Call(target, receiver, args, newMeta);
+        }
+
+        public Call withTarget(HirCallTarget newTarget) {
+            return newTarget == target ? this : new Call(newTarget, receiver, args, meta);
+        }
+
+        public Call withReceiver(HirExpr newReceiver) {
+            return newReceiver == receiver ? this : new Call(target, newReceiver, args, meta);
+        }
+
+        public Call withArgs(List<HirCallArg> newArgs) {
+            return newArgs == args ? this : new Call(target, receiver, newArgs, meta);
+        }
+
+        public Call withArgExprs(List<HirExpr> newArgExprs) {
+            return new Call(target, receiver, HirCallArg.positionalList(newArgExprs), meta);
+        }
+
+        public Call withReceiverAndArgs(HirExpr newReceiver, List<HirCallArg> newArgs) {
+            return (newReceiver == receiver && newArgs == args)
+                    ? this
+                    : new Call(target, newReceiver, newArgs, meta);
+        }
+
+        public Call withReceiverAndArgExprs(HirExpr newReceiver, List<HirExpr> newArgExprs) {
+            return new Call(target, newReceiver, HirCallArg.positionalList(newArgExprs), meta);
+        }
+
+        public static Call coreCollection(
+                String collectionKind, List<HirCallArg> args, ExprMeta meta) {
+            return new Call(new HirCallTarget.CoreCollection(collectionKind), null, args, meta);
+        }
+
+        public static Call superCall(
+                HirVar thisVar,
+                int ownerClassId,
+                String memberName,
+                LoweringTargets.SuperTargetInfo targetInfo,
+                HirTypeRef superTypeRef,
+                List<HirCallArg> args,
+                LoweringTargets.ArgumentBinding binding,
+                CallSite callSite,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.Super(
+                            thisVar,
+                            ownerClassId,
+                            memberName,
+                            targetInfo,
+                            superTypeRef,
+                            binding,
+                            callSite),
+                    null,
+                    args,
+                    meta);
+        }
+
+        public static Call selfRecurse(
+                int functionId,
+                List<HirExpr> args,
+                LoweringTargets.ArgumentBinding binding,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.SelfRecurse(functionId, binding),
+                    null,
+                    HirCallArg.positionalList(args),
+                    meta);
+        }
+
+        public static Call directBabble(
+                HirExpr callee,
+                int targetFunctionId,
+                LoweringTargets.ExportedFunctionTarget externalTarget,
+                List<HirExpr> args,
+                LoweringTargets.ArgumentBinding binding,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.DirectBabble(targetFunctionId, externalTarget, binding),
+                    callee,
+                    HirCallArg.positionalList(args),
+                    meta);
+        }
+
+        public static Call directBabble(
+                HirExpr callee,
+                int targetFunctionId,
+                List<HirExpr> args,
+                LoweringTargets.ArgumentBinding binding,
+                ExprMeta meta) {
+            return directBabble(callee, targetFunctionId, null, args, binding, meta);
+        }
+
+        public static Call directStaticMethod(
+                HirExpr receiver,
+                String memberName,
+                int overloadAltIndex,
+                int targetFunctionId,
+                LoweringTargets.ExportedFunctionTarget externalTarget,
+                List<HirExpr> args,
+                LoweringTargets.ArgumentBinding binding,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.DirectStaticMethod(
+                            memberName,
+                            overloadAltIndex,
+                            targetFunctionId,
+                            externalTarget,
+                            binding),
+                    receiver,
+                    HirCallArg.positionalList(args),
+                    meta);
+        }
+
+        public static Call directThisMethod(
+                HirExpr receiver,
+                String receiverText,
+                int classId,
+                String externalClassJvmName,
+                String classTypeId,
+                String memberName,
+                int overloadAltIndex,
+                int targetFunctionId,
+                LoweringTargets.FunctionSignature externalSignature,
+                List<HirCallArg> args,
+                LoweringTargets.ArgumentBinding binding,
+                CallSite callSite,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.DirectThisMethod(
+                            receiverText,
+                            classId,
+                            externalClassJvmName,
+                            classTypeId,
+                            memberName,
+                            overloadAltIndex,
+                            targetFunctionId,
+                            externalSignature,
+                            binding,
+                            callSite),
+                    receiver,
+                    args,
+                    meta);
+        }
+
+        public static Call directThisMethod(
+                HirExpr receiver,
+                String receiverText,
+                int classId,
+                String memberName,
+                int overloadAltIndex,
+                int targetFunctionId,
+                List<HirCallArg> args,
+                LoweringTargets.ArgumentBinding binding,
+                CallSite callSite,
+                ExprMeta meta) {
+            return directThisMethod(
+                    receiver,
+                    receiverText,
+                    classId,
+                    null,
+                    null,
+                    memberName,
+                    overloadAltIndex,
+                    targetFunctionId,
+                    null,
+                    args,
+                    binding,
+                    callSite,
+                    meta);
+        }
+
+        public static Call directThisMethod(
+                HirExpr receiver,
+                int classId,
+                String memberName,
+                int targetFunctionId,
+                List<HirCallArg> args,
+                LoweringTargets.ArgumentBinding binding,
+                CallSite callSite,
+                ExprMeta meta) {
+            return directThisMethod(
+                    receiver,
+                    null,
+                    classId,
+                    null,
+                    null,
+                    memberName,
+                    -1,
+                    targetFunctionId,
+                    null,
+                    args,
+                    binding,
+                    callSite,
+                    meta);
+        }
+
+        public static Call interfaceCall(
+                HirExpr receiver,
+                String receiverText,
+                int selectorLine,
+                String interfaceTypeId,
+                String memberName,
+                LoweringTargets.FunctionSignature signature,
+                List<HirExpr> args,
+                LoweringTargets.ArgumentBinding binding,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.Interface(
+                            receiverText,
+                            selectorLine,
+                            interfaceTypeId,
+                            memberName,
+                            signature,
+                            binding),
+                    receiver,
+                    HirCallArg.positionalList(args),
+                    meta);
+        }
+
+        public static Call javaConstructor(
+                HirExpr callee,
+                String calleeText,
+                boolean pureStaticCallee,
+                LoweringTargets.JavaConstructorTarget target,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.JavaConstructor(calleeText, pureStaticCallee, target),
+                    callee,
+                    HirCallArg.positionalList(args),
+                    meta);
+        }
+
+        public static Call javaMethod(
+                HirExpr receiver,
+                String receiverText,
+                int selectorLine,
+                boolean pureStaticReceiver,
+                LoweringTargets.JavaCallTarget target,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.JavaMethod(
+                            receiverText, selectorLine, pureStaticReceiver, target),
+                    receiver,
+                    HirCallArg.positionalList(args),
+                    meta);
+        }
+
+        public static Call coreMethod(
+                HirExpr receiver,
+                String receiverText,
+                int selectorLine,
+                String coreKind,
+                String memberName,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.CoreMethod(receiverText, selectorLine, coreKind, memberName),
+                    receiver,
+                    HirCallArg.positionalList(args),
+                    meta);
+        }
+
+        public static Call safe(
+                HirExpr receiver,
+                String receiverText,
+                String memberName,
+                int selectorLine,
+                String selectorCheckedType,
+                List<HirCallArg> args,
+                LoweringTargets.ArgumentBinding binding,
+                LoweringTargets.FunctionSignature babbleSig,
+                CallSite callSite,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.Safe(
+                            receiverText,
+                            memberName,
+                            selectorLine,
+                            selectorCheckedType,
+                            binding,
+                            babbleSig,
+                            callSite),
+                    receiver,
+                    args,
+                    meta);
+        }
+
+        public static Call dynamic(
+                HirExpr callee,
+                List<HirCallArg> args,
+                LoweringTargets.ArgumentBinding binding,
+                LoweringTargets.FunctionSignature babbleSig,
+                CallSite callSite,
+                int constructorIndex,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.Dynamic(binding, babbleSig, callSite, constructorIndex),
+                    callee,
+                    args,
+                    meta);
+        }
+
+        public static Call dynamic(
+                HirExpr callee,
+                List<HirCallArg> args,
+                LoweringTargets.ArgumentBinding binding,
+                LoweringTargets.FunctionSignature babbleSig,
+                CallSite callSite,
+                ExprMeta meta) {
+            return dynamic(callee, args, binding, babbleSig, callSite, -1, meta);
+        }
+
+        public static Call overloadDispatch(
+                HirExpr callee,
+                String calleeText,
+                CallSite callSite,
+                List<HirExpr> args,
+                List<OverloadBranch> branches,
+                ExprMeta meta) {
+            return new Call(
+                    new HirCallTarget.OverloadDispatch(calleeText, callSite, branches),
+                    callee,
+                    HirCallArg.positionalList(args),
+                    meta);
         }
     }
 
@@ -998,223 +1458,6 @@ public sealed interface HirExpr
             implements HirExpr {
         public SelfTailCall {
             args = List.copyOf(args);
-        }
-    }
-
-    record DirectBabbleCall(
-            HirExpr callee,
-            int targetFunctionId,
-            LoweringTargets.ExportedFunctionTarget externalTarget,
-            List<HirExpr> args,
-            LoweringTargets.ArgumentBinding binding,
-            ExprMeta meta)
-            implements HirExpr {
-        public DirectBabbleCall {
-            args = List.copyOf(args);
-        }
-
-        public DirectBabbleCall(
-                HirExpr callee,
-                int targetFunctionId,
-                List<HirExpr> args,
-                LoweringTargets.ArgumentBinding binding,
-                ExprMeta meta) {
-            this(callee, targetFunctionId, null, args, binding, meta);
-        }
-    }
-
-    /**
-     * Direct call to an immutable static method (plain or overloaded) on a top-level compiled
-     * Babble class, record, or interface, either within the current module ({@code targetFunctionId
-     * >= 0}) or across a non-cyclic imported module ({@code externalTarget != null}).
-     */
-    record DirectStaticMethodCall(
-            HirExpr receiver,
-            String memberName,
-            int overloadAltIndex,
-            int targetFunctionId,
-            LoweringTargets.ExportedFunctionTarget externalTarget,
-            List<HirExpr> args,
-            LoweringTargets.ArgumentBinding binding,
-            ExprMeta meta)
-            implements HirExpr {
-        public DirectStaticMethodCall {
-            args = List.copyOf(args);
-        }
-    }
-
-    record DirectThisMethodCall(
-            HirExpr receiver,
-            String receiverText,
-            int classId,
-            String externalClassJvmName,
-            String classTypeId,
-            String memberName,
-            int overloadAltIndex,
-            int targetFunctionId,
-            LoweringTargets.FunctionSignature externalSignature,
-            List<HirCallArg> args,
-            LoweringTargets.ArgumentBinding binding,
-            CallSite callSite,
-            ExprMeta meta)
-            implements HirExpr {
-        public DirectThisMethodCall {
-            args = List.copyOf(args);
-        }
-
-        public DirectThisMethodCall(
-                HirExpr receiver,
-                String receiverText,
-                int classId,
-                String memberName,
-                int overloadAltIndex,
-                int targetFunctionId,
-                List<HirCallArg> args,
-                LoweringTargets.ArgumentBinding binding,
-                CallSite callSite,
-                ExprMeta meta) {
-            this(
-                    receiver,
-                    receiverText,
-                    classId,
-                    null,
-                    null,
-                    memberName,
-                    overloadAltIndex,
-                    targetFunctionId,
-                    null,
-                    args,
-                    binding,
-                    callSite,
-                    meta);
-        }
-
-        public DirectThisMethodCall(
-                HirExpr receiver,
-                int classId,
-                String memberName,
-                int targetFunctionId,
-                List<HirCallArg> args,
-                LoweringTargets.ArgumentBinding binding,
-                CallSite callSite,
-                ExprMeta meta) {
-            this(
-                    receiver,
-                    null,
-                    classId,
-                    null,
-                    null,
-                    memberName,
-                    -1,
-                    targetFunctionId,
-                    null,
-                    args,
-                    binding,
-                    callSite,
-                    meta);
-        }
-    }
-
-    record InterfaceCall(
-            HirExpr receiver,
-            String receiverText,
-            int selectorLine,
-            String interfaceTypeId,
-            String memberName,
-            LoweringTargets.FunctionSignature signature,
-            List<HirExpr> args,
-            LoweringTargets.ArgumentBinding binding,
-            ExprMeta meta)
-            implements HirExpr {
-        public InterfaceCall {
-            args = List.copyOf(args);
-        }
-    }
-
-    record JavaConstructorCall(
-            HirExpr callee,
-            String calleeText,
-            boolean pureStaticCallee,
-            LoweringTargets.JavaConstructorTarget target,
-            List<HirExpr> args,
-            ExprMeta meta)
-            implements HirExpr {
-        public JavaConstructorCall {
-            args = List.copyOf(args);
-        }
-    }
-
-    record JavaMethodCall(
-            HirExpr receiver,
-            String receiverText,
-            int selectorLine,
-            boolean pureStaticReceiver,
-            LoweringTargets.JavaCallTarget target,
-            List<HirExpr> args,
-            ExprMeta meta)
-            implements HirExpr {
-        public JavaMethodCall {
-            args = List.copyOf(args);
-        }
-    }
-
-    /**
-     * Target-neutral portable core method call on {@code string}, core collections ({@code
-     * list}..{@code entry}), {@code exception}, or portable {@code Appendable} ({@code BIP025-D3},
-     * {@code BIP025-D6}, {@code BIP025-D12}).
-     */
-    record CoreMethodCall(
-            HirExpr receiver,
-            String receiverText,
-            int selectorLine,
-            String coreKind,
-            String memberName,
-            List<HirExpr> args,
-            ExprMeta meta)
-            implements HirExpr {
-        public CoreMethodCall {
-            args = List.copyOf(args);
-        }
-    }
-
-    record SafeCall(
-            HirExpr receiver,
-            String receiverText,
-            String memberName,
-            int selectorLine,
-            String selectorCheckedType,
-            List<HirCallArg> args,
-            LoweringTargets.ArgumentBinding binding,
-            LoweringTargets.FunctionSignature babbleSig,
-            CallSite callSite,
-            ExprMeta meta)
-            implements HirExpr {
-        public SafeCall {
-            args = List.copyOf(args);
-        }
-    }
-
-    record DynamicCall(
-            HirExpr callee,
-            List<HirCallArg> args,
-            LoweringTargets.ArgumentBinding binding,
-            LoweringTargets.FunctionSignature babbleSig,
-            CallSite callSite,
-            int constructorIndex,
-            ExprMeta meta)
-            implements HirExpr {
-        public DynamicCall {
-            args = List.copyOf(args);
-        }
-
-        public DynamicCall(
-                HirExpr callee,
-                List<HirCallArg> args,
-                LoweringTargets.ArgumentBinding binding,
-                LoweringTargets.FunctionSignature babbleSig,
-                CallSite callSite,
-                ExprMeta meta) {
-            this(callee, args, binding, babbleSig, callSite, -1, meta);
         }
     }
 
@@ -1244,20 +1487,6 @@ public sealed interface HirExpr
             PrimitiveKind resultKind) {
         public OverloadBranch {
             checks = List.copyOf(checks);
-        }
-    }
-
-    record OverloadDispatch(
-            HirExpr callee,
-            String calleeText,
-            CallSite callSite,
-            List<HirExpr> args,
-            List<OverloadBranch> branches,
-            ExprMeta meta)
-            implements HirExpr {
-        public OverloadDispatch {
-            args = List.copyOf(args);
-            branches = List.copyOf(branches);
         }
     }
 
@@ -1327,25 +1556,6 @@ public sealed interface HirExpr
         FROM_VALUE,
         COMPARE_TO
     }
-
-    /** Built-in enum field read or static/instance helper call ({@code BIP056-D5}, {@code D11}). */
-    record EnumOp(
-            EnumOpKind op,
-            HirExpr receiver,
-            HirExpr arg,
-            String typeId,
-            String enumName,
-            PrimitiveKind valueKind,
-            String valueJvmDesc,
-            boolean nothrowOp,
-            ExprMeta meta)
-            implements HirExpr {
-        public EnumOp {
-            valueKind = valueKind != null ? valueKind : PrimitiveKind.NONE;
-        }
-    }
-
-    record TypeApply(HirExpr inner, ExprMeta meta) implements HirExpr {}
 
     // ---------------------------------------------------------------- record & ownership ops
     // (BIP014-I4)
@@ -1467,6 +1677,7 @@ public sealed interface HirExpr
                     singletonBabbleClass);
         }
 
+        @Override
         public DirectNew withMeta(ExprMeta newMeta) {
             return new DirectNew(
                     classId,
@@ -1523,20 +1734,7 @@ public sealed interface HirExpr
         }
     }
 
-    /**
-     * Ownership transfer marker ({@code move(x)}), zero-cost at runtime ({@code BIP007-I2}, {@code
-     * BIP014-I4}).
-     */
-    record Move(HirVar var, HirExpr operand, ExprMeta meta) implements HirExpr {}
-
-    /**
-     * Deep-immutability marker ({@code freeze(expr)}), zero-cost at runtime ({@code BIP007-I2},
-     * {@code BIP014-I4}).
-     */
-    record Freeze(HirExpr operand, ExprMeta meta) implements HirExpr {}
-
-    // ---------------------------------------------------------------- guard anchors & explicit
-    // conversions (BIP039-D3, BIP039-D4)
+    // ---------------------------------------------------------------- guard anchors (BIP039-D3)
 
     /**
      * Kind of runtime invariant established by an enclosing guard ({@code BIP039-D3}, {@code
@@ -1546,82 +1744,6 @@ public sealed interface HirExpr
         NON_NULL,
         IS_TYPE,
         BOUNDS
-    }
-
-    /**
-     * Zero-cost guard dependency anchor ({@code BIP039-D3}).
-     *
-     * <p>Wraps a narrowed read inside an {@code if}, {@code &&}/{@code ||}, {@code while}, or
-     * {@code match} guard scope. Both JVM and Wasm emitters emit {@code operand} directly with zero
-     * runtime instructions, while {@code guardId} structurally prevents LICM, AEGraph, and
-     * predicate reordering from moving this read above its guarding condition.
-     */
-    record Narrow(
-            HirExpr operand, NarrowKind narrowKind, int guardId, String targetDesc, ExprMeta meta)
-            implements HirExpr {}
-
-    /**
-     * Explicit boxing, unboxing, primitive widening, or range-checked scalar conversion ({@code
-     * BIP039-D4}, {@code BIP064-I2}).
-     *
-     * <p>When {@code checkedArgText != null}, represents an explicit narrowing conversion call
-     * (e.g. {@code byte(v: int)}) that performs an unboxed range check at runtime and throws {@code
-     * Out of the <type> range: <detail>} if out of bounds.
-     */
-    record Convert(HirExpr operand, PrimitiveKind targetKind, String checkedArgText, ExprMeta meta)
-            implements HirExpr {
-        public Convert(HirExpr operand, PrimitiveKind targetKind, ExprMeta meta) {
-            this(operand, targetKind, null, meta);
-        }
-
-        public boolean isChecked() {
-            return checkedArgText != null;
-        }
-
-        public Convert withOperand(HirExpr newOperand) {
-            return new Convert(newOperand, targetKind, checkedArgText, meta);
-        }
-
-        public Convert withMeta(ExprMeta newMeta) {
-            return new Convert(operand, targetKind, checkedArgText, newMeta);
-        }
-    }
-
-    /**
-     * Statically proven infallible ({@code pure nothrow}) conversion between two concrete {@link
-     * PrimitiveKind}s ({@code BIP064-I2}).
-     */
-    record ProvenConvert(HirExpr operand, PrimitiveKind targetKind, ExprMeta meta)
-            implements HirExpr {}
-
-    /**
-     * Explicit numeric widening to target rank {@code 1..5} (short, int, long, float, double)
-     * ({@code BIP039-D4}).
-     */
-    record Widen(HirExpr operand, int wideningRank, ExprMeta meta) implements HirExpr {}
-
-    /**
-     * Structured tensor factory, view, elementwise, reduction, contraction, update, or builder
-     * operation ({@code BIP033-I3}–{@code P5}).
-     */
-    record TensorOp(
-            org.babblelang.analysis.model.TensorCallPlan plan,
-            HirExpr target,
-            List<HirExpr> dims,
-            List<HirExpr> args,
-            boolean reuseFirstUnique,
-            ExprMeta meta)
-            implements HirExpr {
-        public TensorOp {
-            dims = dims != null ? List.copyOf(dims) : List.of();
-            args = args != null ? List.copyOf(args) : List.of();
-        }
-
-        public TensorOp withReuse(boolean reuse) {
-            return reuse == reuseFirstUnique
-                    ? this
-                    : new TensorOp(plan, target, dims, args, reuse, meta);
-        }
     }
 
     /**

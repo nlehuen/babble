@@ -15,7 +15,6 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirRewriter;
 
 /**
  * Emits structured fork-join {@link HirExpr.Parallel} expressions as synthetic {@code
@@ -343,12 +342,7 @@ final class ParallelEmitter {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    collectDeclaredVars(child, declared);
-                    return child;
-                });
+        expr.forEachChild(child -> collectDeclaredVars(child, declared));
     }
 
     private static void addVars(List<HirVar> vars, Set<Integer> out) {
@@ -380,12 +374,7 @@ final class ParallelEmitter {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanFreeVars(child, outer, declaredInside, found);
-                    return child;
-                });
+        expr.forEachChild(child -> scanFreeVars(child, outer, declaredInside, found));
     }
 
     private static void recordIfOuter(

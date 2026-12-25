@@ -14,13 +14,15 @@ import org.babblelang.common.LogicalPaths;
 import org.babblelang.ir.egraph.ENodeConstFolder;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirEnumInfo;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirStaticBlock;
-import org.babblelang.opt.HirPurity;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
 import org.babblelang.runtime.jvm.Module;
 
@@ -30,9 +32,9 @@ import org.babblelang.runtime.jvm.Module;
  *
  * <p>Handles intra-module immutable top-level {@code def} propagation (bounded by a strict static
  * TDZ-safe prefix so no statement before a folded {@code def} can execute user code, throw, mutate
- * {@code var}, or escape) and cross-module {@link HirExpr.ModuleExportGet} folding across scalar
- * primitives (including {@code float16}/{@code bfloat16}), {@code string}, {@code null}, and
- * compiled {@code enum} constants.
+ * {@code var}, or escape) and cross-module {@link HirExpr.FieldGet} ({@code ModuleExport}) folding
+ * across scalar primitives (including {@code float16}/{@code bfloat16}), {@code string}, {@code
+ * null}, and compiled {@code enum} constants.
  */
 final class ModuleConstFolder {
     private ModuleConstFolder() {}
@@ -47,14 +49,16 @@ final class ModuleConstFolder {
                         || pkg.startsWith("org.babblelang.runtime."));
     }
 
-    static HirExpr tryFoldModuleExportGet(
-            HirExpr.ModuleExportGet g, HirModule module, int optLevel) {
-        LoweringTargets.ModuleExportTarget target = g.target();
+    static HirExpr tryFoldModuleExportGet(HirExpr.FieldGet g, HirModule module, int optLevel) {
+        if (!(g.target() instanceof HirFieldTarget.ModuleExport me)) {
+            return null;
+        }
+        LoweringTargets.ModuleExportTarget target = me.target();
         Object val = target.constantValue();
         if (val == null
                 || !target.definitelyInitialized()
                 || g.meta().checkedType() != null
-                || !HirPurity.isPureNothrowTerminating(g.receiver(), module)) {
+                || !HirEffectAnalysis.isPureNothrowTerminating(g.receiver(), module)) {
             return null;
         }
         if (val == ModuleDescriptor.ExportedNullConstant.INSTANCE) {
@@ -544,21 +548,17 @@ final class ModuleConstFolder {
         if (expr == null) {
             return;
         }
-        if (expr instanceof HirExpr.ModuleExportGet meg
+        if (expr instanceof HirExpr.FieldGet meg
+                && meg.target() instanceof HirFieldTarget.ModuleExport me
                 && HirRewriter.unwrapTransparent(meg.receiver()) instanceof HirExpr.NameRead nr
                 && nr.finalBinding()) {
-            if (meg.target().definitelyInitialized()) {
+            if (me.target().definitelyInitialized()) {
                 nonCyclic.add(nr.name());
             } else {
                 rejected.add(nr.name());
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanModuleExportTargets(child, nonCyclic, rejected);
-                    return child;
-                });
+        expr.forEachChild(child -> scanModuleExportTargets(child, nonCyclic, rejected));
     }
 
     private static boolean isTdzSafeStaticBlock(
@@ -671,8 +671,8 @@ final class ModuleConstFolder {
                 yield true;
             }
             case HirExpr.NameRead nr -> nr.definitelyDefined() || tdzSafeDefs.contains(nr.name());
-            case HirExpr.ModuleExportGet meg ->
-                    meg.target().definitelyInitialized()
+            case HirExpr.FieldGet meg when meg.target() instanceof HirFieldTarget.ModuleExport me ->
+                    me.target().definitelyInitialized()
                             && isTdzSafeTopLevelInit(
                                     meg.receiver(),
                                     null,
@@ -697,9 +697,13 @@ final class ModuleConstFolder {
                                     verifiedNonCyclicImports,
                                     rejected,
                                     inStaticBlock);
-            case HirExpr.Widen w ->
+            case HirExpr.Coerce c
+                    when c.op() instanceof org.babblelang.ir.hir.CoerceOp.Widen
+                            || c.op() instanceof org.babblelang.ir.hir.CoerceOp.ProvenConvert
+                            || (c.op() instanceof org.babblelang.ir.hir.CoerceOp.Convert cv
+                                    && !cv.isChecked()) ->
                     isTdzSafeTopLevelInit(
-                            w.operand(),
+                            c.operand(),
                             null,
                             module,
                             topDeclaredNames,
@@ -709,37 +713,12 @@ final class ModuleConstFolder {
                             verifiedNonCyclicImports,
                             rejected,
                             inStaticBlock);
-            case HirExpr.ProvenConvert pv ->
-                    isTdzSafeTopLevelInit(
-                            pv.operand(),
-                            null,
-                            module,
-                            topDeclaredNames,
-                            blocked,
-                            tdzSafeDefs,
-                            trustedPkgDefs,
-                            verifiedNonCyclicImports,
-                            rejected,
-                            inStaticBlock);
-            case HirExpr.Convert cv ->
-                    !cv.isChecked()
-                            && isTdzSafeTopLevelInit(
-                                    cv.operand(),
-                                    null,
-                                    module,
-                                    topDeclaredNames,
-                                    blocked,
-                                    tdzSafeDefs,
-                                    trustedPkgDefs,
-                                    verifiedNonCyclicImports,
-                                    rejected,
-                                    inStaticBlock);
-            case HirExpr.JavaFieldGet jf ->
+            case HirExpr.FieldGet fg when fg.target() instanceof HirFieldTarget.JavaField jf ->
                     jf.target().isStatic()
                             && Modifier.isFinal(jf.target().field().getModifiers())
                             && (jf.pureStaticReceiver()
                                     || isTdzSafeTopLevelInit(
-                                            jf.receiver(),
+                                            fg.receiver(),
                                             null,
                                             module,
                                             topDeclaredNames,
@@ -751,7 +730,7 @@ final class ModuleConstFolder {
                                             inStaticBlock));
             case HirExpr.Unary u ->
                     u.meta().kind().isPrimitive()
-                            && HirPurity.isPureNothrowTerminating(u, module)
+                            && HirEffectAnalysis.isPureNothrowTerminating(u, module)
                             && isTdzSafeTopLevelInit(
                                     u.operand(),
                                     null,
@@ -768,7 +747,7 @@ final class ModuleConstFolder {
                                     || (b.op() == HirExpr.BinaryOp.ADD
                                             && b.left().meta().stringType()
                                             && b.right().meta().stringType()))
-                            && HirPurity.isPureNothrowTerminating(b, module)
+                            && HirEffectAnalysis.isPureNothrowTerminating(b, module)
                             && isTdzSafeTopLevelInit(
                                     b.left(),
                                     null,
@@ -826,9 +805,10 @@ final class ModuleConstFolder {
                             verifiedNonCyclicImports,
                             rejected,
                             inStaticBlock);
-            case HirExpr.TypeApply t ->
+            case HirExpr.Annotation a
+                    when a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply ->
                     isTdzSafeTopLevelInit(
-                            t.inner(),
+                            a.operand(),
                             null,
                             module,
                             topDeclaredNames,
@@ -894,7 +874,7 @@ final class ModuleConstFolder {
                                 verifiedNonCyclicImports,
                                 rejected);
             }
-            case HirExpr.DynamicCall dc ->
+            case HirExpr.Call dc when dc.target() instanceof HirCallTarget.Dynamic ->
                     isVerifiedNonCyclicModuleImport(
                             dc,
                             enclosingDefName,
@@ -908,7 +888,7 @@ final class ModuleConstFolder {
     }
 
     private static boolean isVerifiedNonCyclicModuleImport(
-            HirExpr.DynamicCall dc,
+            HirExpr.Call dc,
             String enclosingDefName,
             HirModule module,
             Set<String> topDeclaredNames,
@@ -926,7 +906,7 @@ final class ModuleConstFolder {
         if (arg.spread() || arg.name() != null) {
             return false;
         }
-        if (!(HirRewriter.unwrapTransparent(dc.callee()) instanceof HirExpr.NameRead nr
+        if (!(HirRewriter.unwrapTransparent(dc.receiver()) instanceof HirExpr.NameRead nr
                 && "import".equals(nr.name())
                 && HirRewriter.unwrapTransparent(arg.value()) instanceof HirExpr.Const c
                 && c.value() instanceof String path
@@ -946,14 +926,15 @@ final class ModuleConstFolder {
             Set<String> blocked,
             Set<String> trustedPkgDefs) {
         HirExpr u = HirRewriter.unwrapTransparent(expr);
-        if (u instanceof HirExpr.DynamicSelect ds) {
+        if (u instanceof HirExpr.FieldGet fg
+                && fg.target() instanceof HirFieldTarget.DynamicMember ds) {
             return !ds.safe()
                     && ds.staticFieldSlotIndex() < 0
                     && ds.interfaceTypeId() == null
                     && isTrustedJavaPackageChain(
-                            ds.receiver(), topDeclaredNames, blocked, trustedPkgDefs);
+                            fg.receiver(), topDeclaredNames, blocked, trustedPkgDefs);
         }
-        if (u instanceof HirExpr.DynamicCall dc) {
+        if (u instanceof HirExpr.Call dc && dc.target() instanceof HirCallTarget.Dynamic) {
             if (dc.args().size() != 1) {
                 return false;
             }
@@ -963,7 +944,7 @@ final class ModuleConstFolder {
             }
             return !topDeclaredNames.contains("import")
                     && !blocked.contains("import")
-                    && HirRewriter.unwrapTransparent(dc.callee()) instanceof HirExpr.NameRead nr
+                    && HirRewriter.unwrapTransparent(dc.receiver()) instanceof HirExpr.NameRead nr
                     && "import".equals(nr.name())
                     && HirRewriter.unwrapTransparent(arg.value()) instanceof HirExpr.Const c
                     && c.value() instanceof String pkg

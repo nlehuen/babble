@@ -10,6 +10,9 @@ import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirArrayElementType;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirExpr.BinaryOp;
+import org.babblelang.ir.hir.HirFieldTarget;
+import org.babblelang.ir.hir.HirIntrinsic;
+import org.babblelang.ir.hir.HirMatchers;
 
 /**
  * Little-endian {@code byte[]} multi-byte load ({@code GET_U16_LE}, {@code GET_I32_LE}, {@code
@@ -134,18 +137,20 @@ final class HirLittleEndianFusion {
             shiftBits = 16;
             u = unwrapSingleDefBlocks(b.left(), immutableDefs);
         }
-        if (u instanceof HirExpr.ArrayOp op
-                && op.kind() == ArrayOpKind.GET_U16_LE
-                && isRepeatablePureArray(op.receiver())) {
-            OffsetForm off = parseOffset(op.args().get(0), immutableDefs);
+        HirExpr.Intrinsic in = HirMatchers.asArrayOp(u);
+        if (in != null
+                && HirMatchers.arrayOp(in).kind() == ArrayOpKind.GET_U16_LE
+                && isRepeatablePureArray(in.receiver())) {
+            HirIntrinsic.ArrayOp op = HirMatchers.arrayOp(in);
+            OffsetForm off = parseOffset(in.args().get(0), immutableDefs);
             if (off != null) {
                 return new ByteLaneLoad(
                         shiftBits / 8,
-                        op.receiver(),
+                        in.receiver(),
                         op.receiverText(),
                         off,
                         op.inBounds(),
-                        op.meta().line());
+                        in.meta().line());
             }
         }
         return null;
@@ -203,7 +208,7 @@ final class HirLittleEndianFusion {
                 return null;
             }
         }
-        return new HirExpr.ArrayOp(
+        return HirExpr.Intrinsic.arrayOp(
                 opKind,
                 lane0.receiver,
                 lane0.receiverText,
@@ -228,10 +233,11 @@ final class HirLittleEndianFusion {
                 || !HirArrayIdiomPass.isLongConst(loMask.right(), 0xFFFF_FFFFL)) {
             return null;
         }
-        HirExpr.ArrayOp loOp = unwrapLongConvertedI32Read(loMask.left(), immutableDefs);
-        if (loOp == null) {
+        HirExpr.Intrinsic loIn = unwrapLongConvertedI32Read(loMask.left(), immutableDefs);
+        if (loIn == null) {
             return null;
         }
+        HirIntrinsic.ArrayOp loOp = HirMatchers.arrayOp(loIn);
 
         HirExpr uHi = unwrapSingleDefBlocks(hiExpr, immutableDefs);
         if (!(uHi instanceof HirExpr.Binary hiShift)
@@ -240,26 +246,27 @@ final class HirLittleEndianFusion {
                 || !HirArrayIdiomPass.isIntegralConst(hiShift.right(), 32L)) {
             return null;
         }
-        HirExpr.ArrayOp hiOp = unwrapLongConvertedI32Read(hiShift.left(), immutableDefs);
-        if (hiOp == null) {
+        HirExpr.Intrinsic hiIn = unwrapLongConvertedI32Read(hiShift.left(), immutableDefs);
+        if (hiIn == null) {
             return null;
         }
+        HirIntrinsic.ArrayOp hiOp = HirMatchers.arrayOp(hiIn);
 
-        String recvKey = exprStructuralKey(loOp.receiver(), immutableDefs);
-        if (recvKey == null || !recvKey.equals(exprStructuralKey(hiOp.receiver(), immutableDefs))) {
+        String recvKey = exprStructuralKey(loIn.receiver(), immutableDefs);
+        if (recvKey == null || !recvKey.equals(exprStructuralKey(hiIn.receiver(), immutableDefs))) {
             return null;
         }
-        OffsetForm loOff = parseOffset(loOp.args().get(0), immutableDefs);
-        OffsetForm hiOff = parseOffset(hiOp.args().get(0), immutableDefs);
+        OffsetForm loOff = parseOffset(loIn.args().get(0), immutableDefs);
+        OffsetForm hiOff = parseOffset(hiIn.args().get(0), immutableDefs);
         if (loOff == null
                 || hiOff == null
                 || !loOff.baseKey.equals(hiOff.baseKey)
                 || hiOff.delta != loOff.delta + 4) {
             return null;
         }
-        return new HirExpr.ArrayOp(
+        return HirExpr.Intrinsic.arrayOp(
                 ArrayOpKind.GET_I64_LE,
-                loOp.receiver(),
+                loIn.receiver(),
                 loOp.receiverText(),
                 PrimitiveKind.BYTE,
                 HirArrayElementType.from(PrimitiveKind.BYTE, null, false, 0, byte.class),
@@ -270,15 +277,18 @@ final class HirLittleEndianFusion {
                 resultMeta);
     }
 
-    private static HirExpr.ArrayOp unwrapLongConvertedI32Read(
+    private static HirExpr.Intrinsic unwrapLongConvertedI32Read(
             HirExpr expr, Map<Integer, HirExpr> immutableDefs) {
-        HirExpr u = unwrapSingleDefBlocks(expr, immutableDefs);
-        if (u instanceof HirExpr.ProvenConvert pc
-                && pc.targetKind() == PrimitiveKind.LONG
-                && unwrapSingleDefBlocks(pc.operand(), immutableDefs) instanceof HirExpr.ArrayOp op
-                && op.kind() == ArrayOpKind.GET_I32_LE
-                && op.meta().checkedType() == null) {
-            return op;
+        HirExpr.Coerce c = HirMatchers.asProvenConvert(unwrapSingleDefBlocks(expr, immutableDefs));
+        if (c == null || HirMatchers.provenConvert(c).targetKind() != PrimitiveKind.LONG) {
+            return null;
+        }
+        HirExpr.Intrinsic in =
+                HirMatchers.asArrayOp(unwrapSingleDefBlocks(c.operand(), immutableDefs));
+        if (in != null
+                && HirMatchers.arrayOp(in).kind() == ArrayOpKind.GET_I32_LE
+                && in.meta().checkedType() == null) {
+            return in;
         }
         return null;
     }
@@ -336,58 +346,65 @@ final class HirLittleEndianFusion {
         if (!masked && !(width >= 4 && shiftBits == topShift)) {
             return null;
         }
-        HirExpr.ArrayOp getOp = unwrapConvertedByteGet(u, outerKind, immutableDefs);
-        if (getOp == null) {
+        HirExpr.Intrinsic getIn = unwrapConvertedByteGet(u, outerKind, immutableDefs);
+        if (getIn == null) {
             return null;
         }
-        OffsetForm off = parseOffset(getOp.args().get(0), immutableDefs);
+        HirIntrinsic.ArrayOp getOp = HirMatchers.arrayOp(getIn);
+        OffsetForm off = parseOffset(getIn.args().get(0), immutableDefs);
         if (off == null) {
             return null;
         }
         return new ByteLaneLoad(
                 shiftBits / 8,
-                getOp.receiver(),
+                getIn.receiver(),
                 getOp.receiverText(),
                 off,
                 getOp.inBounds(),
-                getOp.meta().line());
+                getIn.meta().line());
     }
 
-    private static HirExpr.ArrayOp unwrapConvertedByteGet(
+    private static HirExpr.Intrinsic unwrapConvertedByteGet(
             HirExpr expr, PrimitiveKind expectedOuter, Map<Integer, HirExpr> immutableDefs) {
         HirExpr cur = unwrapSingleDefBlocks(expr, immutableDefs);
-        while (cur instanceof HirExpr.ProvenConvert pc
-                && (pc.targetKind() == expectedOuter || pc.targetKind() == PrimitiveKind.INT)
-                && pc.meta().checkedType() == null) {
-            cur = unwrapSingleDefBlocks(pc.operand(), immutableDefs);
+        HirExpr.Coerce c;
+        while ((c = HirMatchers.asProvenConvert(cur)) != null
+                && (HirMatchers.provenConvert(c).targetKind() == expectedOuter
+                        || HirMatchers.provenConvert(c).targetKind() == PrimitiveKind.INT)
+                && c.meta().checkedType() == null) {
+            cur = unwrapSingleDefBlocks(c.operand(), immutableDefs);
         }
-        if (cur instanceof HirExpr.ArrayOp op
-                && op.kind() == ArrayOpKind.GET
-                && op.elemKind() == PrimitiveKind.BYTE
-                && op.meta().checkedType() == null
-                && isRepeatablePureArray(op.receiver())) {
-            return op;
+        HirExpr.Intrinsic in = HirMatchers.asArrayOp(cur);
+        if (in != null) {
+            HirIntrinsic.ArrayOp op = HirMatchers.arrayOp(in);
+            if (op.kind() == ArrayOpKind.GET
+                    && op.elemKind() == PrimitiveKind.BYTE
+                    && in.meta().checkedType() == null
+                    && isRepeatablePureArray(in.receiver())) {
+                return in;
+            }
         }
         return null;
     }
 
     static HirExpr tryFuseLittleEndianStores(
             List<HirExpr> stmts, int start, int width, Map<Integer, HirExpr> immutableDefs) {
-        HirExpr.ArrayOp first = asByteSetOp(stmts.get(start));
-        if (first == null || !isRepeatablePureArray(first.receiver())) {
+        HirExpr.Intrinsic firstIn = asByteSetOp(stmts.get(start));
+        if (firstIn == null || !isRepeatablePureArray(firstIn.receiver())) {
             return null;
         }
-        String dstKey = exprStructuralKey(first.receiver(), immutableDefs);
-        OffsetForm off0 = dstKey != null ? parseOffset(first.args().get(0), immutableDefs) : null;
+        HirIntrinsic.ArrayOp first = HirMatchers.arrayOp(firstIn);
+        String dstKey = exprStructuralKey(firstIn.receiver(), immutableDefs);
+        OffsetForm off0 = dstKey != null ? parseOffset(firstIn.args().get(0), immutableDefs) : null;
         StoreLaneMatch val0 =
                 off0 != null
-                        ? matchStoredByteLane(first.args().get(1), 0, width, immutableDefs)
+                        ? matchStoredByteLane(firstIn.args().get(1), 0, width, immutableDefs)
                         : null;
         if (val0 == null) {
             return null;
         }
         for (int k = 1; k < width; k++) {
-            HirExpr.ArrayOp opK = asByteSetOp(stmts.get(start + k));
+            HirExpr.Intrinsic opK = asByteSetOp(stmts.get(start + k));
             if (opK == null || !dstKey.equals(exprStructuralKey(opK.receiver(), immutableDefs))) {
                 return null;
             }
@@ -412,14 +429,14 @@ final class HirLittleEndianFusion {
         HirExpr emitVal = val0.valueExpr;
         if (emitVal.meta().kind() != targetValKind) {
             emitVal =
-                    new HirExpr.ProvenConvert(
+                    HirExpr.Coerce.provenConvert(
                             emitVal,
                             targetValKind,
                             ExprMeta.of(emitVal.meta().line(), targetValKind));
         }
-        return new HirExpr.ArrayOp(
+        return HirExpr.Intrinsic.arrayOp(
                 setKind,
-                first.receiver(),
+                firstIn.receiver(),
                 first.receiverText(),
                 PrimitiveKind.BYTE,
                 first.elementType(),
@@ -427,16 +444,19 @@ final class HirLittleEndianFusion {
                 byte.class,
                 List.of(off0.rawExpr, emitVal),
                 false,
-                first.meta());
+                firstIn.meta());
     }
 
-    private static HirExpr.ArrayOp asByteSetOp(HirExpr stmt) {
-        if (stmt instanceof HirExpr.ArrayOp op
-                && op.kind() == ArrayOpKind.SET
-                && op.elemKind() == PrimitiveKind.BYTE
-                && op.meta().checkedType() == null
-                && op.meta().wideningRank() < 0) {
-            return op;
+    private static HirExpr.Intrinsic asByteSetOp(HirExpr stmt) {
+        HirExpr.Intrinsic in = HirMatchers.asArrayOp(stmt);
+        if (in != null) {
+            HirIntrinsic.ArrayOp op = HirMatchers.arrayOp(in);
+            if (op.kind() == ArrayOpKind.SET
+                    && op.elemKind() == PrimitiveKind.BYTE
+                    && in.meta().checkedType() == null
+                    && in.meta().wideningRank() < 0) {
+                return in;
+            }
         }
         return null;
     }
@@ -444,21 +464,23 @@ final class HirLittleEndianFusion {
     private static StoreLaneMatch matchStoredByteLane(
             HirExpr valArg, int expectedLane, int width, Map<Integer, HirExpr> immutableDefs) {
         HirExpr cur = unwrapSingleDefBlocks(valArg, immutableDefs);
-        if (!(cur instanceof HirExpr.ProvenConvert pc)
-                || pc.targetKind() != PrimitiveKind.BYTE
-                || pc.meta().checkedType() != null) {
+        HirExpr.Coerce c = HirMatchers.asProvenConvert(cur);
+        if (c == null
+                || HirMatchers.provenConvert(c).targetKind() != PrimitiveKind.BYTE
+                || c.meta().checkedType() != null) {
             return null;
         }
-        cur = unwrapSingleDefBlocks(pc.operand(), immutableDefs);
+        cur = unwrapSingleDefBlocks(c.operand(), immutableDefs);
         while (true) {
+            HirExpr.Coerce cInt;
             if (cur instanceof HirExpr.Binary mask
                     && mask.op() == BinaryOp.BIT_AND
                     && HirArrayIdiomPass.isIntegralConst(mask.right(), 0xFFL)) {
                 cur = unwrapSingleDefBlocks(mask.left(), immutableDefs);
-            } else if (cur instanceof HirExpr.ProvenConvert pcInt
-                    && pcInt.targetKind() == PrimitiveKind.INT
-                    && pcInt.operand().meta().kind() == PrimitiveKind.LONG) {
-                cur = unwrapSingleDefBlocks(pcInt.operand(), immutableDefs);
+            } else if ((cInt = HirMatchers.asProvenConvert(cur)) != null
+                    && HirMatchers.provenConvert(cInt).targetKind() == PrimitiveKind.INT
+                    && cInt.operand().meta().kind() == PrimitiveKind.LONG) {
+                cur = unwrapSingleDefBlocks(cInt.operand(), immutableDefs);
             } else {
                 break;
             }
@@ -563,6 +585,15 @@ final class HirLittleEndianFusion {
         if (u.meta().checkedType() != null) {
             return null;
         }
+        HirExpr.FieldGet tfGet = HirMatchers.asThisFieldGet(u);
+        if (tfGet != null) {
+            HirFieldTarget.ThisField tf = HirMatchers.thisField(tfGet);
+            if (!tf.definitelyDefined() || !tfGet.receiver().meta().nonNull()) {
+                return null;
+            }
+            String rk = exprStructuralKey(tfGet.receiver(), immutableDefs);
+            return rk != null ? "FG:" + rk + ":" + tf.classId() + ":" + tf.memberName() : null;
+        }
         return switch (u) {
             case HirExpr.Const c -> "C:" + c.meta().kind() + ":" + c.value();
             case HirExpr.VarRead vr ->
@@ -571,13 +602,6 @@ final class HirLittleEndianFusion {
                             ? "V:" + vr.var().id()
                             : null;
             case HirExpr.ThisRef tr -> "THIS:" + tr.enclosingClassId();
-            case HirExpr.ThisFieldGet fg -> {
-                if (!fg.definitelyDefined() || !fg.receiver().meta().nonNull()) {
-                    yield null;
-                }
-                String rk = exprStructuralKey(fg.receiver(), immutableDefs);
-                yield rk != null ? "FG:" + rk + ":" + fg.classId() + ":" + fg.memberName() : null;
-            }
             case HirExpr.Binary b -> {
                 if (!HirArrayIdiomPass.isPureNothrowScalarBinary(b)) {
                     yield null;
@@ -597,16 +621,14 @@ final class HirLittleEndianFusion {
         if (u.meta().checkedType() != null) {
             return false;
         }
-        return switch (u) {
-            case HirExpr.VarRead vr ->
-                    !vr.var().cell()
-                            && (!vr.var().mayBeUndefined() || vr.var().definitelyDefined());
-            case HirExpr.ThisFieldGet fg ->
-                    fg.definitelyDefined()
-                            && fg.receiver().meta().nonNull()
-                            && isRepeatablePureReceiver(fg.receiver());
-            default -> false;
-        };
+        if (u instanceof HirExpr.VarRead vr) {
+            return !vr.var().cell() && (!vr.var().mayBeUndefined() || vr.var().definitelyDefined());
+        }
+        HirExpr.FieldGet fg = HirMatchers.asThisFieldGet(u);
+        return fg != null
+                && HirMatchers.thisField(fg).definitelyDefined()
+                && fg.receiver().meta().nonNull()
+                && isRepeatablePureReceiver(fg.receiver());
     }
 
     private static boolean isRepeatablePureReceiver(HirExpr expr) {

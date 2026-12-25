@@ -7,7 +7,9 @@ import java.util.Map;
 import java.util.Objects;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.opt.HirEffectAnalysis;
@@ -180,18 +182,16 @@ public final class HirPredicateReorderPass implements HirPass {
         if (expr == null) {
             return false;
         }
-        if (expr instanceof HirExpr.Narrow) {
+        if (expr instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Narrow) {
             return true;
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    if (!found[0] && containsNarrow(c)) {
-                        found[0] = true;
-                    }
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            if (!found[0] && containsNarrow(c)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
@@ -208,47 +208,61 @@ public final class HirPredicateReorderPass implements HirPass {
             case HirExpr.VarRead ignored -> 0;
             case HirExpr.ThisRef ignored -> 0;
             case HirExpr.RecurseRef ignored -> 0;
-            case HirExpr.Narrow n -> exprCost(n.operand());
-            case HirExpr.Move m -> exprCost(m.operand());
-            case HirExpr.Freeze f -> exprCost(f.operand());
+            case HirExpr.Annotation a -> exprCost(a.operand());
             case HirExpr.Literally l -> exprCost(l.body());
             case HirExpr.Block b ->
                     b.isTransparentSingleExpr() ? exprCost(b.statements().get(0)) : 5;
-            case HirExpr.DirectBabbleCall c -> 10 + listCost(c.args());
-            case HirExpr.DirectStaticMethodCall c ->
-                    10 + exprCost(c.receiver()) + listCost(c.args());
-            case HirExpr.DirectThisMethodCall c ->
-                    10 + exprCost(c.receiver()) + callArgsCost(c.args());
-            case HirExpr.InterfaceCall c -> 10 + exprCost(c.receiver()) + listCost(c.args());
-            case HirExpr.JavaMethodCall c ->
-                    10
-                            + (c.target().isStatic() && c.pureStaticReceiver()
-                                    ? 0
-                                    : exprCost(c.receiver()))
-                            + listCost(c.args());
-            case HirExpr.CoreMethodCall c -> 10 + exprCost(c.receiver()) + listCost(c.args());
-            case HirExpr.SelfRecurseCall c -> 10 + listCost(c.args());
-            case HirExpr.JavaConstructorCall c -> 10 + listCost(c.args());
+            case HirExpr.Call c ->
+                    switch (c.target()) {
+                        case HirCallTarget.DirectBabble _,
+                                HirCallTarget.SelfRecurse _,
+                                HirCallTarget.JavaConstructor _ ->
+                                10 + callArgsCost(c.args());
+                        case HirCallTarget.DirectStaticMethod _,
+                                HirCallTarget.DirectThisMethod _,
+                                HirCallTarget.Interface _,
+                                HirCallTarget.CoreMethod _ ->
+                                10 + exprCost(c.receiver()) + callArgsCost(c.args());
+                        case HirCallTarget.JavaMethod jm ->
+                                10
+                                        + (jm.target().isStatic() && jm.pureStaticReceiver()
+                                                ? 0
+                                                : exprCost(c.receiver()))
+                                        + callArgsCost(c.args());
+                        default -> 2;
+                    };
             case HirExpr.DirectNew r -> 10 + listCost(r.args());
-            case HirExpr.ThisFieldGet g -> 4 + exprCost(g.receiver());
-            case HirExpr.JavaFieldGet g ->
-                    4
-                            + (g.target().isStatic() && g.pureStaticReceiver()
-                                    ? 0
-                                    : exprCost(g.receiver()));
-            case HirExpr.ArrayOp op ->
+            case HirExpr.FieldGet fg ->
+                    switch (fg.target()) {
+                        case HirFieldTarget.ThisField ignored -> 4 + exprCost(fg.receiver());
+                        case HirFieldTarget.JavaField jf ->
+                                4
+                                        + (jf.target().isStatic() && jf.pureStaticReceiver()
+                                                ? 0
+                                                : exprCost(fg.receiver()));
+                        case HirFieldTarget.ModuleExport ignored -> 3 + exprCost(fg.receiver());
+                        case HirFieldTarget.DynamicMember _, HirFieldTarget.ThisFieldInit _ -> 20;
+                    };
+            case HirExpr.Intrinsic in
+                    when in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayOp op ->
                     (op.kind() == LoweringTargets.ArrayOpKind.SIZE ? 1 : 4)
-                            + exprCost(op.receiver())
-                            + listCost(op.args());
-            case HirExpr.ModuleExportGet g -> 3 + exprCost(g.receiver());
+                            + exprCost(in.receiver())
+                            + listCost(in.args());
             case HirExpr.NameRead ignored -> 3;
             case HirExpr.Unary u -> 1 + exprCost(u.operand());
             case HirExpr.Binary b -> 1 + exprCost(b.left()) + exprCost(b.right());
             case HirExpr.Logic l -> 1 + exprCost(l.left()) + exprCost(l.right());
             case HirExpr.Is i -> 1 + exprCost(i.left());
-            case HirExpr.Convert cv -> (cv.isChecked() ? 2 : 1) + exprCost(cv.operand());
-            case HirExpr.ProvenConvert pv -> 1 + exprCost(pv.operand());
-            case HirExpr.Widen w -> 1 + exprCost(w.operand());
+            case HirExpr.Coerce c ->
+                    switch (c.op()) {
+                        case org.babblelang.ir.hir.CoerceOp.Convert cv ->
+                                (cv.isChecked() ? 2 : 1) + exprCost(c.operand());
+                        case org.babblelang.ir.hir.CoerceOp.ProvenConvert ignored ->
+                                1 + exprCost(c.operand());
+                        case org.babblelang.ir.hir.CoerceOp.Widen ignored ->
+                                1 + exprCost(c.operand());
+                        default -> 2;
+                    };
             default -> 2;
         };
     }

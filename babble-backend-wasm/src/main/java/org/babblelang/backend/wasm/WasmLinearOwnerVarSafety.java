@@ -8,8 +8,10 @@ import org.babblelang.backend.wasm.WasmLinearOwnerAliasAnalysis.ChainMatch;
 import org.babblelang.backend.wasm.WasmLinearOwnerSpecializer.LinearFieldSpec;
 import org.babblelang.backend.wasm.WasmLinearOwnerSpecializer.OwnerClassSpec;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
-import org.babblelang.opt.HirRewriter;
+import org.babblelang.ir.hir.HirFieldTarget;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.opt.hir.HirLinearEscapePass;
 import org.babblelang.runtime.wasm.WasmLinearCompareAndSliceEmitter;
 
@@ -117,14 +119,14 @@ final class WasmLinearOwnerVarSafety {
                         subAliases,
                         ok);
             }
-            case HirExpr.ThisFieldGet g -> {
+            case HirExpr.FieldGet g when g.target() instanceof HirFieldTarget.ThisField tf -> {
                 ChainMatch cm =
                         WasmLinearOwnerAliasAnalysis.resolveVarChain(
                                 g.receiver(), varId, spec, subAliases);
                 if (cm != null
                         && WasmLinearOwnerSpecializer.matchesClassField(
-                                g.classId(), g.memberIndex(), g.memberName(), cm.spec().ci())) {
-                    int m = g.memberIndex();
+                                tf.classId(), tf.memberIndex(), tf.memberName(), cm.spec().ci())) {
+                    int m = tf.memberIndex();
                     if (cm.spec().linearFields().containsKey(m)
                             || cm.spec().ownedSubs().containsKey(m)) {
                         ok[0] = false;
@@ -142,14 +144,14 @@ final class WasmLinearOwnerVarSafety {
                         subAliases,
                         ok);
             }
-            case HirExpr.ThisFieldAssign a -> {
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisField tf -> {
                 ChainMatch cm =
                         WasmLinearOwnerAliasAnalysis.resolveVarChain(
                                 a.receiver(), varId, spec, subAliases);
                 if (cm != null
                         && WasmLinearOwnerSpecializer.matchesClassField(
-                                a.classId(), a.memberIndex(), a.memberName(), cm.spec().ci())) {
-                    int m = a.memberIndex();
+                                tf.classId(), tf.memberIndex(), tf.memberName(), cm.spec().ci())) {
+                    int m = tf.memberIndex();
                     if (cm.spec().ownedSubs().containsKey(m)) {
                         ok[0] = false;
                         return;
@@ -157,14 +159,14 @@ final class WasmLinearOwnerVarSafety {
                     LinearFieldSpec lf = cm.spec().linearFields().get(m);
                     if (lf != null) {
                         boolean validOp = a.operator() == null || "=".equals(a.operator());
-                        if (!resultUsed && validOp) {
-                            if (a.value() instanceof HirExpr.ArrayCreate ac
+                        if (!resultUsed && validOp && a.value() instanceof HirExpr.Intrinsic in) {
+                            if (in.op() instanceof HirIntrinsic.ArrayCreate ac
                                     && ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
-                                    && ac.args().size() == 1
+                                    && in.args().size() == 1
                                     && ac.elemKind() == lf.elemKind()) {
                                 scanOwnerVarExpr(
                                         modInfo,
-                                        ac.args().get(0),
+                                        in.args().get(0),
                                         varId,
                                         spec,
                                         isOwnedLocal,
@@ -174,14 +176,14 @@ final class WasmLinearOwnerVarSafety {
                                         ok);
                                 return;
                             }
-                            if (a.value() instanceof HirExpr.ArrayOp ao
+                            if (in.op() instanceof HirIntrinsic.ArrayOp ao
                                     && ao.kind() == LoweringTargets.ArrayOpKind.COPY_OF
-                                    && ao.args().size() == 1
+                                    && in.args().size() == 1
                                     && WasmLinearOwnerAliasAnalysis.matchesCopyOfSource(
-                                            ao.receiver(), a.receiver(), m, aliases)) {
+                                            in.receiver(), a.receiver(), m, aliases)) {
                                 scanOwnerVarExpr(
                                         modInfo,
-                                        ao.args().get(0),
+                                        in.args().get(0),
                                         varId,
                                         spec,
                                         isOwnedLocal,
@@ -228,16 +230,16 @@ final class WasmLinearOwnerVarSafety {
                         subAliases,
                         ok);
             }
-            case HirExpr.ArrayOp ao -> {
+            case HirExpr.Intrinsic in when in.op() instanceof HirIntrinsic.ArrayOp ao -> {
                 boolean allowedRecv =
                         (WasmLinearSpecializer.isSupportedLinearArrayOpPublic(ao.kind())
                                         || ao.kind() == LoweringTargets.ArrayOpKind.COPY_OF)
                                 && WasmLinearOwnerAliasAnalysis.isVarLinearFieldOrAlias(
-                                        ao.receiver(), varId, spec, aliases, subAliases);
+                                        in.receiver(), varId, spec, aliases, subAliases);
                 if (!allowedRecv) {
                     scanOwnerVarExpr(
                             modInfo,
-                            ao.receiver(),
+                            in.receiver(),
                             varId,
                             spec,
                             isOwnedLocal,
@@ -246,8 +248,8 @@ final class WasmLinearOwnerVarSafety {
                             subAliases,
                             ok);
                 }
-                for (int i = 0; i < ao.args().size(); i++) {
-                    HirExpr arg = ao.args().get(i);
+                for (int i = 0; i < in.args().size(); i++) {
+                    HirExpr arg = in.args().get(i);
                     boolean allowedArg =
                             i == 0
                                     && (ao.kind() == LoweringTargets.ArrayOpKind.COPY_TO
@@ -269,20 +271,20 @@ final class WasmLinearOwnerVarSafety {
                     }
                 }
             }
-            case HirExpr.SliceOp so -> {
+            case HirExpr.Intrinsic in when in.op() instanceof HirIntrinsic.SliceOp so -> {
                 if (WasmLinearCompareAndSliceEmitter.isSupportedLinearSliceConsumerKind(
                         so.kind())) {
                     scanOwnerVarSliceOperand(
                             modInfo,
-                            so.receiver(),
+                            in.receiver(),
                             varId,
                             spec,
                             isOwnedLocal,
                             aliases,
                             subAliases,
                             ok);
-                    for (int i = 0; i < so.args().size(); i++) {
-                        HirExpr arg = so.args().get(i);
+                    for (int i = 0; i < in.args().size(); i++) {
+                        HirExpr arg = in.args().get(i);
                         if (i == 0
                                 && (so.kind() == LoweringTargets.SliceOpKind.MISMATCH
                                         || so.kind() == LoweringTargets.SliceOpKind.EQUALS)) {
@@ -317,7 +319,7 @@ final class WasmLinearOwnerVarSafety {
                 }
                 scanOwnerVarExpr(
                         modInfo,
-                        so.receiver(),
+                        in.receiver(),
                         varId,
                         spec,
                         isOwnedLocal,
@@ -325,14 +327,15 @@ final class WasmLinearOwnerVarSafety {
                         aliases,
                         subAliases,
                         ok);
-                for (HirExpr arg : so.args()) {
+                for (HirExpr arg : in.args()) {
                     scanOwnerVarExpr(
                             modInfo, arg, varId, spec, isOwnedLocal, true, aliases, subAliases, ok);
                 }
             }
-            case HirExpr.DirectThisMethodCall call -> {
+            case HirExpr.Call call
+                    when call.target() instanceof HirCallTarget.DirectThisMethod dtm -> {
                 WasmProgramLinker.FuncInfo callee =
-                        linSpec.resolveDirectThisMethodCallPublic(modInfo, call);
+                        linSpec.resolveDirectThisMethodCallPublic(modInfo, dtm);
                 ChainMatch recvMatch =
                         WasmLinearOwnerAliasAnalysis.resolveVarChain(
                                 call.receiver(), varId, spec, subAliases);
@@ -358,7 +361,7 @@ final class WasmLinearOwnerVarSafety {
                         callee,
                         null,
                         call.args(),
-                        call.binding(),
+                        dtm.binding(),
                         varId,
                         spec,
                         false,
@@ -366,35 +369,9 @@ final class WasmLinearOwnerVarSafety {
                         subAliases,
                         ok);
             }
-            case HirExpr.DirectBabbleCall call -> {
+            case HirExpr.Call call when call.target() instanceof HirCallTarget.DirectBabble db -> {
                 WasmProgramLinker.FuncInfo callee =
-                        linSpec.resolveDirectBabbleCallPublic(modInfo, call);
-                scanOwnerVarExpr(
-                        modInfo,
-                        call.callee(),
-                        varId,
-                        spec,
-                        isOwnedLocal,
-                        true,
-                        aliases,
-                        subAliases,
-                        ok);
-                scanOwnerVarCallArgs(
-                        modInfo,
-                        callee,
-                        call.args(),
-                        null,
-                        call.binding(),
-                        varId,
-                        spec,
-                        false,
-                        aliases,
-                        subAliases,
-                        ok);
-            }
-            case HirExpr.DirectStaticMethodCall call -> {
-                WasmProgramLinker.FuncInfo callee =
-                        linSpec.resolveDirectStaticMethodCallPublic(modInfo, call);
+                        linSpec.resolveDirectBabbleCallPublic(modInfo, db);
                 scanOwnerVarExpr(
                         modInfo,
                         call.receiver(),
@@ -408,9 +385,9 @@ final class WasmLinearOwnerVarSafety {
                 scanOwnerVarCallArgs(
                         modInfo,
                         callee,
-                        call.args(),
                         null,
-                        call.binding(),
+                        call.args(),
+                        db.binding(),
                         varId,
                         spec,
                         false,
@@ -418,9 +395,10 @@ final class WasmLinearOwnerVarSafety {
                         subAliases,
                         ok);
             }
-            case HirExpr.InterfaceCall call -> {
+            case HirExpr.Call call
+                    when call.target() instanceof HirCallTarget.DirectStaticMethod dsm -> {
                 WasmProgramLinker.FuncInfo callee =
-                        linSpec.resolveSingleImplInterfaceCallPublic(call);
+                        linSpec.resolveDirectStaticMethodCallPublic(modInfo, dsm);
                 scanOwnerVarExpr(
                         modInfo,
                         call.receiver(),
@@ -434,9 +412,9 @@ final class WasmLinearOwnerVarSafety {
                 scanOwnerVarCallArgs(
                         modInfo,
                         callee,
-                        call.args(),
                         null,
-                        call.binding(),
+                        call.args(),
+                        dsm.binding(),
                         varId,
                         spec,
                         false,
@@ -444,14 +422,40 @@ final class WasmLinearOwnerVarSafety {
                         subAliases,
                         ok);
             }
-            case HirExpr.SelfRecurseCall call -> {
-                WasmProgramLinker.FuncInfo callee = modInfo.functions.get(call.functionId());
+            case HirExpr.Call call when call.target() instanceof HirCallTarget.Interface ic -> {
+                WasmProgramLinker.FuncInfo callee =
+                        linSpec.resolveSingleImplInterfaceCallPublic(ic);
+                scanOwnerVarExpr(
+                        modInfo,
+                        call.receiver(),
+                        varId,
+                        spec,
+                        isOwnedLocal,
+                        true,
+                        aliases,
+                        subAliases,
+                        ok);
                 scanOwnerVarCallArgs(
                         modInfo,
                         callee,
-                        call.args(),
                         null,
-                        call.binding(),
+                        call.args(),
+                        ic.binding(),
+                        varId,
+                        spec,
+                        false,
+                        aliases,
+                        subAliases,
+                        ok);
+            }
+            case HirExpr.Call call when call.target() instanceof HirCallTarget.SelfRecurse sr -> {
+                WasmProgramLinker.FuncInfo callee = modInfo.functions.get(sr.functionId());
+                scanOwnerVarCallArgs(
+                        modInfo,
+                        callee,
+                        null,
+                        call.args(),
+                        sr.binding(),
                         varId,
                         spec,
                         false,
@@ -562,21 +566,18 @@ final class WasmLinearOwnerVarSafety {
                 }
             }
             default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                scanOwnerVarExpr(
-                                        modInfo,
-                                        child,
-                                        varId,
-                                        spec,
-                                        isOwnedLocal,
-                                        true,
-                                        aliases,
-                                        subAliases,
-                                        ok);
-                                return child;
-                            });
+                    expr.forEachChild(child -> {
+                        scanOwnerVarExpr(
+                                modInfo,
+                                child,
+                                varId,
+                                spec,
+                                isOwnedLocal,
+                                true,
+                                aliases,
+                                subAliases,
+                                ok);
+                    });
         }
     }
 
@@ -589,12 +590,13 @@ final class WasmLinearOwnerVarSafety {
             Map<Integer, AliasInfo> aliases,
             Map<Integer, ChainMatch> subAliases,
             boolean[] ok) {
-        if (expr instanceof HirExpr.SliceOp inner
+        if (expr instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.SliceOp inner
                 && WasmLinearCompareAndSliceEmitter.isSliceCreationKind(inner.kind())
                 && HirLinearEscapePass.isSupportedPrimitive(inner.elemKind())
                 && WasmLinearOwnerAliasAnalysis.isVarLinearFieldOrAlias(
-                        inner.receiver(), varId, spec, aliases, subAliases)) {
-            for (HirExpr a : inner.args()) {
+                        in.receiver(), varId, spec, aliases, subAliases)) {
+            for (HirExpr a : in.args()) {
                 scanOwnerVarExpr(
                         modInfo, a, varId, spec, isOwnedLocal, true, aliases, subAliases, ok);
             }

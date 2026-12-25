@@ -4,7 +4,9 @@ import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.runtime.wasm.WasmCollectionOpsGen;
@@ -40,15 +42,15 @@ public final class WasmCallEmitter {
         this.overloads.setFuncEmitter(fe);
     }
 
-    // ---------------------------------------------------------------- DirectBabbleCall,
-    // SelfRecurseCall, SelfTailCall
+    // ---------------------------------------------------------------- DirectBabble,
+    // SelfRecurse, SelfTailCall
 
-    public void emitDirectBabbleCall(HirExpr.DirectBabbleCall call) {
+    public void emitDirectBabbleCall(HirExpr.Call call, HirCallTarget.DirectBabble db) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmProgramLinker.FuncInfo fi = null;
-        if (call.externalTarget() != null) {
-            LoweringTargets.ExportedFunctionTarget ext = call.externalTarget();
+        if (db.externalTarget() != null) {
+            LoweringTargets.ExportedFunctionTarget ext = db.externalTarget();
             WasmProgramLinker.ModuleLinkInfo extMod =
                     ext.moduleKey() != null ? linker.moduleByKey(ext.moduleKey()) : null;
             if (extMod == null && ext.ownerJvmName() != null) {
@@ -62,30 +64,31 @@ public final class WasmCallEmitter {
                 fi = extMod.immutableTopLevelFuncs.get(lookupKey);
             }
         } else {
-            fi = ctx.modInfo.functions.get(call.targetFunctionId());
+            fi = ctx.modInfo.functions.get(db.targetFunctionId());
         }
         if (fi == null) {
             // Fallback to dynamic call if target function is not in this module
-            emitGenericCallExpr(call.callee(), call.args(), call.meta().kind(), call.meta().line());
+            emitGenericCallExpr(
+                    call.receiver(), call.argExprs(), call.meta().kind(), call.meta().line());
             return;
         }
         int envTemp = -1;
         if (fi.hasEnvParam) {
-            fe.emitBoxed(call.callee());
+            fe.emitBoxed(call.receiver());
             envTemp = ctx.newLocal("$callEnv", WasmValType.refNull(fi.closureStructType));
             c.refCast(fi.closureStructType).localSet(envTemp);
-        } else if (call.callee() != null && !isGuaranteedDefinedPureRef(call.callee())) {
-            fe.emitVoid(call.callee());
+        } else if (call.receiver() != null && !isGuaranteedDefinedPureRef(call.receiver())) {
+            fe.emitVoid(call.receiver());
         }
         int linMask =
                 linker.linearSpecializer() != null
                         ? linker.linearSpecializer()
-                                .callLinearMask(ctx, fi, call.args(), null, call.binding())
+                                .callLinearMask(ctx, fi, null, call.args(), db.binding())
                         : 0;
         int ownerParamMask =
                 linker.linearSpecializer() != null
                         ? linker.linearSpecializer()
-                                .callOwnerParamMask(ctx, fi, call.args(), null, call.binding())
+                                .callOwnerParamMask(ctx, fi, null, call.args(), db.binding())
                         : 0;
         WasmLinearSpecializer.CloneInfo linClone =
                 (linMask != 0 || ownerParamMask != 0)
@@ -95,22 +98,23 @@ public final class WasmCallEmitter {
         emitBoundDirectArgs(
                 fi,
                 envTemp,
-                call.args(),
                 null,
-                call.binding(),
+                call.args(),
+                db.binding(),
                 call.meta().line(),
                 linClone != null ? linMask : 0);
         c.call(linClone != null ? linClone.funcIdx() : fi.directFuncIdx);
         ctx.stackKind = fi.hir.returnKind();
     }
 
-    public void emitDirectStaticMethodCall(HirExpr.DirectStaticMethodCall call) {
+    public void emitDirectStaticMethodCall(
+            HirExpr.Call call, HirCallTarget.DirectStaticMethod dsm) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = call.meta().line();
         WasmProgramLinker.FuncInfo fi = null;
-        if (call.externalTarget() != null) {
-            LoweringTargets.ExportedFunctionTarget ext = call.externalTarget();
+        if (dsm.externalTarget() != null) {
+            LoweringTargets.ExportedFunctionTarget ext = dsm.externalTarget();
             String key =
                     ext.overloadAltIndex() >= 0
                             ? ext.staticMemberName() + "$" + ext.overloadAltIndex()
@@ -126,44 +130,41 @@ public final class WasmCallEmitter {
                 }
             }
         } else {
-            fi = ctx.modInfo.functions.get(call.targetFunctionId());
+            fi = ctx.modInfo.functions.get(dsm.targetFunctionId());
         }
         if (fi == null || fi.hasEnvParam || fi.hasThisParam) {
             HirExpr sel =
-                    new HirExpr.DynamicSelect(
+                    HirExpr.FieldGet.dynamicSelect(
                             call.receiver(),
                             null,
-                            call.memberName(),
+                            dsm.memberName(),
                             false,
                             org.babblelang.ir.hir.ExprMeta.of(line, PrimitiveKind.NONE));
             HirExpr callee =
-                    call.overloadAltIndex() >= 0
+                    dsm.overloadAltIndex() >= 0
                             ? new HirExpr.OverloadSelect(
                                     sel,
-                                    call.overloadAltIndex(),
+                                    dsm.overloadAltIndex(),
                                     "",
                                     true,
                                     org.babblelang.ir.hir.ExprMeta.of(line, PrimitiveKind.NONE))
                             : sel;
-            List<HirCallArg> callArgs = new java.util.ArrayList<>(call.args().size());
-            for (HirExpr a : call.args()) {
-                callArgs.add(new HirCallArg(null, a));
-            }
-            emitGenericCallWithCallArgs(callee, callArgs, call.binding(), call.meta().kind(), line);
+            emitGenericCallWithCallArgs(
+                    callee, call.args(), dsm.binding(), call.meta().kind(), line);
             return;
         }
         boolean mayHitTdz =
-                call.externalTarget() == null
+                dsm.externalTarget() == null
                         && !(call.receiver() instanceof HirExpr.NameRead nr
                                 && nr.finalBinding()
                                 && nr.definitelyDefined());
         if (mayHitTdz) {
             // Preserve static-block TDZ check (`Used before definition`) by evaluating member read.
             fe.emitVoid(
-                    new HirExpr.DynamicSelect(
+                    HirExpr.FieldGet.dynamicSelect(
                             call.receiver(),
                             null,
-                            call.memberName(),
+                            dsm.memberName(),
                             false,
                             org.babblelang.ir.hir.ExprMeta.of(line, PrimitiveKind.NONE)));
         } else if (call.receiver() != null && !isGuaranteedDefinedPureRef(call.receiver())) {
@@ -172,12 +173,12 @@ public final class WasmCallEmitter {
         int linMask =
                 linker.linearSpecializer() != null
                         ? linker.linearSpecializer()
-                                .callLinearMask(ctx, fi, call.args(), null, call.binding())
+                                .callLinearMask(ctx, fi, null, call.args(), dsm.binding())
                         : 0;
         int ownerParamMask =
                 linker.linearSpecializer() != null
                         ? linker.linearSpecializer()
-                                .callOwnerParamMask(ctx, fi, call.args(), null, call.binding())
+                                .callOwnerParamMask(ctx, fi, null, call.args(), dsm.binding())
                         : 0;
         WasmLinearSpecializer.CloneInfo linClone =
                 (linMask != 0 || ownerParamMask != 0)
@@ -185,7 +186,7 @@ public final class WasmCallEmitter {
                                 .requestClone(fi, linMask, false, ownerParamMask)
                         : null;
         emitBoundDirectArgs(
-                fi, -1, call.args(), null, call.binding(), line, linClone != null ? linMask : 0);
+                fi, -1, null, call.args(), dsm.binding(), line, linClone != null ? linMask : 0);
         c.call(linClone != null ? linClone.funcIdx() : fi.directFuncIdx);
         ctx.stackKind = fi.hir.returnKind();
     }
@@ -210,25 +211,26 @@ public final class WasmCallEmitter {
                     && ctx.currentTopLevelStmtIdx >= 0
                     && defIdx < ctx.currentTopLevelStmtIdx;
         }
-        if (expr instanceof HirExpr.ModuleExportGet meg) {
-            return meg.target().definitelyInitialized()
+        if (expr instanceof HirExpr.FieldGet meg
+                && meg.target() instanceof HirFieldTarget.ModuleExport me) {
+            return me.target().definitelyInitialized()
                     && isGuaranteedDefinedPureRef(meg.receiver());
         }
         return false;
     }
 
-    public void emitSelfRecurseCall(HirExpr.SelfRecurseCall call) {
+    public void emitSelfRecurseCall(HirExpr.Call call, HirCallTarget.SelfRecurse sr) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
-        WasmProgramLinker.FuncInfo fi = ctx.modInfo.functions.get(call.functionId());
+        WasmProgramLinker.FuncInfo fi = ctx.modInfo.functions.get(sr.functionId());
         int linMask =
                 linker.linearSpecializer() != null
                         ? linker.linearSpecializer()
-                                .callLinearMask(ctx, fi, call.args(), null, call.binding())
+                                .callLinearMask(ctx, fi, null, call.args(), sr.binding())
                         : 0;
         int ownerParamMask =
                 linker.linearSpecializer() != null
                         ? linker.linearSpecializer()
-                                .callOwnerParamMask(ctx, fi, call.args(), null, call.binding())
+                                .callOwnerParamMask(ctx, fi, null, call.args(), sr.binding())
                         : 0;
         boolean ownerThis =
                 ctx.linearOwnerSpec != null && ctx.linearOwnerSpec.ci() == fi.ownerClass;
@@ -240,9 +242,9 @@ public final class WasmCallEmitter {
         emitBoundDirectArgs(
                 fi,
                 ctx.envLocal,
-                call.args(),
                 null,
-                call.binding(),
+                call.args(),
+                sr.binding(),
                 call.meta().line(),
                 linClone != null ? linMask : 0);
         ctx.code.call(linClone != null ? linClone.funcIdx() : fi.directFuncIdx);
@@ -443,13 +445,12 @@ public final class WasmCallEmitter {
         return plain != null ? plain.get(idx) : callArgs.get(idx).value();
     }
 
-    // ---------------------------------------------------------------- DynamicCall & Direct
-    // Built-ins
+    // ---------------------------------------------------------------- Dynamic & Direct Built-ins
 
-    public void emitDynamicCall(HirExpr.DynamicCall call) {
+    public void emitDynamicCall(HirExpr.Call call, HirCallTarget.Dynamic dyn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         // 0. Static module import("path") / importe("path") (BIP025-I2)
-        if (call.callee() instanceof HirExpr.NameRead nr
+        if (call.receiver() instanceof HirExpr.NameRead nr
                 && ("import".equals(nr.name()) || "importe".equals(nr.name()))
                 && !isShadowedLocalOrGlobal(nr.name())
                 && call.args().size() == 1
@@ -469,15 +470,17 @@ public final class WasmCallEmitter {
             }
         }
         // 0b. Direct Wasm host import call: wasm.<mod>.<name>(...) (BIP025-I4, BIP025-D9)
-        if (call.callee() instanceof HirExpr.DynamicSelect fnSel
-                && !fnSel.safe()
-                && fnSel.receiver() instanceof HirExpr.DynamicSelect modSel
-                && !modSel.safe()
+        if (call.receiver() instanceof HirExpr.FieldGet fnSel
+                && fnSel.target() instanceof HirFieldTarget.DynamicMember fnDm
+                && !fnDm.safe()
+                && fnSel.receiver() instanceof HirExpr.FieldGet modSel
+                && modSel.target() instanceof HirFieldTarget.DynamicMember modDm
+                && !modDm.safe()
                 && modSel.receiver() instanceof HirExpr.NameRead wasmNr
                 && "wasm".equals(wasmNr.name())
                 && !isShadowedLocalOrGlobal("wasm")) {
             WasmProgramLinker.WasmImportBinding binding =
-                    linker.wasmImport(modSel.memberName(), fnSel.memberName());
+                    linker.wasmImport(modDm.memberName(), fnDm.memberName());
             if (binding != null) {
                 emitWasmHostImportCall(binding, call.args());
                 return;
@@ -485,109 +488,125 @@ public final class WasmCallEmitter {
         }
         // 1. Direct built-in recognition (print, println, assert, conversions, same, classof,
         // exception)
-        if (call.callee() instanceof HirExpr.NameRead nr
+        if (call.receiver() instanceof HirExpr.NameRead nr
                 && WasmFuncEmitter.isBuiltinName(nr.name())
                 && !isShadowedLocalOrGlobal(nr.name())) {
-            if (emitDirectBuiltinCall(nr.name(), call)) {
+            if (emitDirectBuiltinCall(nr.name(), call, dyn)) {
                 return;
             }
         }
-        if (call.callee() instanceof HirExpr.CoreExceptionRef) {
+        if (call.receiver() instanceof HirExpr.CoreExceptionRef) {
             emitExceptionConstructorCall(call.args(), call.meta().line());
             return;
         }
         // 1a. Core collection constructors via TypeApply(CoreCollectionRef): e.g. (set of
         // int)(capacity: 4)
         {
-            HirExpr unwrapped = call.callee();
-            while (unwrapped instanceof HirExpr.TypeApply ta) {
-                unwrapped = ta.inner();
+            HirExpr unwrapped = call.receiver();
+            while (unwrapped instanceof HirExpr.Annotation a
+                    && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply) {
+                unwrapped = a.operand();
             }
             if (unwrapped instanceof HirExpr.CoreCollectionRef ccr) {
+                HirCallTarget.CoreCollection cc =
+                        new HirCallTarget.CoreCollection(ccr.collectionKind());
                 fe.core()
                         .emitCoreCollectionCall(
-                                new HirExpr.CoreCollectionCall(
-                                        ccr.collectionKind(), call.args(), call.meta()));
+                                new HirExpr.Call(cc, null, call.args(), call.meta()), cc);
                 return;
             }
         }
         // 1a2. Core collection static factories: list.of(...), (list of T).of(...),
         // set.copyOf(...), etc.
-        if (call.callee() instanceof HirExpr.DynamicSelect ds
-                && !ds.safe()
-                && ("of".equals(ds.memberName()) || "copyOf".equals(ds.memberName()))) {
+        if (call.receiver() instanceof HirExpr.FieldGet ds
+                && ds.target() instanceof HirFieldTarget.DynamicMember dm
+                && !dm.safe()
+                && ("of".equals(dm.memberName()) || "copyOf".equals(dm.memberName()))) {
             HirExpr recv = ds.receiver();
-            while (recv instanceof HirExpr.TypeApply ta) {
-                recv = ta.inner();
+            while (recv instanceof HirExpr.Annotation a
+                    && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply) {
+                recv = a.operand();
             }
             if (recv instanceof HirExpr.CoreCollectionRef ccr) {
                 fe.core()
                         .emitCollectionFactoryCall(
                                 ccr.collectionKind(),
-                                ds.memberName(),
+                                dm.memberName(),
                                 call.args(),
                                 call.meta().line());
                 return;
             }
         }
         // 1a3. Dynamic array protocol calls (e.g. a.set(0, value: 9), a.get(index: 0), a.size())
-        if (call.callee() instanceof HirExpr.DynamicSelect ds
-                && !ds.safe()
-                && ("set".equals(ds.memberName())
-                        || "get".equals(ds.memberName())
-                        || "size".equals(ds.memberName()))) {
-            emitDynamicArrayProtocolCall(ds, call);
+        if (call.receiver() instanceof HirExpr.FieldGet ds
+                && ds.target() instanceof HirFieldTarget.DynamicMember dm
+                && !dm.safe()
+                && ("set".equals(dm.memberName())
+                        || "get".equals(dm.memberName())
+                        || "size".equals(dm.memberName()))) {
+            emitDynamicArrayProtocolCall(ds, dm, call, dyn);
             return;
         }
         // 1a4. Built-in Object methods (equals, hashCode, toString) on Tensor / TensorBuilder
-        if (call.callee() instanceof HirExpr.DynamicSelect ds
-                && !ds.safe()
-                && (("toString".equals(ds.memberName()) && call.args().isEmpty())
-                        || ("hashCode".equals(ds.memberName()) && call.args().isEmpty())
-                        || ("equals".equals(ds.memberName())
+        if (call.receiver() instanceof HirExpr.FieldGet ds
+                && ds.target() instanceof HirFieldTarget.DynamicMember dm
+                && !dm.safe()
+                && (("toString".equals(dm.memberName()) && call.args().isEmpty())
+                        || ("hashCode".equals(dm.memberName()) && call.args().isEmpty())
+                        || ("equals".equals(dm.memberName())
                                 && call.args().size() == 1
                                 && call.args().get(0).name() == null
                                 && !call.args().get(0).spread()))) {
-            emitDynamicTensorObjectMethod(ds, call);
+            emitDynamicTensorObjectMethod(ds, dm, call, dyn);
             return;
         }
-        // 1b. Overloaded portable String.replace lowered as DynamicCall
-        if (call.callee() instanceof HirExpr.DynamicSelect ds
-                && !ds.safe()
-                && "replace".equals(ds.memberName())
+        // 1b. Overloaded portable String.replace lowered as Dynamic
+        if (call.receiver() instanceof HirExpr.FieldGet ds
+                && ds.target() instanceof HirFieldTarget.DynamicMember dm
+                && !dm.safe()
+                && "replace".equals(dm.memberName())
                 && call.args().size() == 2) {
-            emitDynamicStringReplace(ds, call);
+            emitDynamicStringReplace(ds, call, dyn);
             return;
         }
-        // 1b-bis. Overloaded collection .remove(arg) lowered as DynamicCall
-        if (call.callee() instanceof HirExpr.DynamicSelect ds
-                && !ds.safe()
-                && "remove".equals(ds.memberName())
+        // 1b-bis. Overloaded collection .remove(arg) lowered as Dynamic
+        if (call.receiver() instanceof HirExpr.FieldGet ds
+                && ds.target() instanceof HirFieldTarget.DynamicMember dm
+                && !dm.safe()
+                && "remove".equals(dm.memberName())
                 && call.args().size() == 1
                 && call.args().get(0).name() == null) {
-            emitDynamicCollectionRemove(ds, call);
+            emitDynamicCollectionRemove(ds, call, dyn);
             return;
         }
         // 1c. Direct static dispatch for immutable cross-module functions, static methods, and
         // imported top-level functions.
         WasmProgramLinker.FuncInfo staticTarget = resolveDirectStaticCallee(call);
-        if (staticTarget != null && canDirectStaticDispatch(staticTarget, call)) {
+        if (staticTarget != null && canDirectStaticDispatch(staticTarget, call, dyn)) {
             emitBoundDirectArgs(
-                    staticTarget, -1, null, call.args(), call.binding(), call.meta().line());
+                    staticTarget, -1, null, call.args(), dyn.binding(), call.meta().line());
             ctx.code.call(staticTarget.directFuncIdx);
             ctx.stackKind = staticTarget.hir.returnKind();
             return;
         }
         // 1d. Direct typed constructor call for immutable non-capturing classes
-        if (fe.constructors().tryEmitDirectConstructorCall(call)) {
+        if (fe.constructors().tryEmitDirectConstructorCall(call, dyn)) {
             return;
         }
         // 2. General indirect call via $FnBase.genericCall
         emitGenericCallWithCallArgs(
-                call.callee(), call.args(), call.binding(), call.meta().kind(), call.meta().line());
+                call.receiver(),
+                call.args(),
+                dyn.binding(),
+                call.meta().kind(),
+                call.meta().line());
     }
 
-    private void emitDynamicArrayProtocolCall(HirExpr.DynamicSelect ds, HirExpr.DynamicCall call) {
+    private void emitDynamicArrayProtocolCall(
+            HirExpr.FieldGet ds,
+            HirFieldTarget.DynamicMember dm,
+            HirExpr.Call call,
+            HirCallTarget.Dynamic dyn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = call.meta().line();
@@ -595,16 +614,16 @@ public final class WasmCallEmitter {
         int r = ctx.newLocal("$dynArrR", ts.anyRef());
         c.localTee(r).refTest(ts.arrayBaseType).if_(ts.anyRef());
         ctx.pushBlock("dyn_arr_call");
-        if ("size".equals(ds.memberName()) && call.args().isEmpty()) {
+        if ("size".equals(dm.memberName()) && call.args().isEmpty()) {
             c.localGet(r)
                     .refCast(ts.arrayBaseType)
                     .call(linker.arrays().fnArraySize)
                     .call(rt.fnBoxInt);
-        } else if ("get".equals(ds.memberName()) && call.args().size() == 1) {
+        } else if ("get".equals(dm.memberName()) && call.args().size() == 1) {
             c.localGet(r).refCast(ts.arrayBaseType);
             fe.emitAs(call.args().get(0).value(), PrimitiveKind.INT);
             c.i32Const(line).call(linker.arrays().fnArrayGetBoxed);
-        } else if ("set".equals(ds.memberName()) && call.args().size() == 2) {
+        } else if ("set".equals(dm.memberName()) && call.args().size() == 2) {
             int idxL = ctx.newLocal("$daIdx", WasmValType.I32);
             int valL = ctx.newLocal("$daVal", ts.anyRef());
             HirCallArg a0 = call.args().get(0);
@@ -627,15 +646,15 @@ public final class WasmCallEmitter {
                     .i32Const(line)
                     .call(linker.arrays().fnArraySetBoxed);
         } else {
-            rt.emitStringLit(c, "No such member: " + ds.memberName());
+            rt.emitStringLit(c, "No such member: " + dm.memberName());
             c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         }
         c.else_();
-        if (("size".equals(ds.memberName()) && call.args().isEmpty())
-                || ("get".equals(ds.memberName()) && call.args().size() == 1)) {
+        if (("size".equals(dm.memberName()) && call.args().isEmpty())
+                || ("get".equals(dm.memberName()) && call.args().size() == 1)) {
             c.localGet(r).refTest(ts.tupleType).if_(ts.anyRef());
             ctx.pushBlock("dyn_tup_call");
-            if ("size".equals(ds.memberName())) {
+            if ("size".equals(dm.memberName())) {
                 c.localGet(r)
                         .refCast(ts.tupleType)
                         .call(linker.tuples().fnTupleSize)
@@ -656,18 +675,22 @@ public final class WasmCallEmitter {
                 c.i32Const(line).call(linker.tuples().fnTupleGet);
             }
             c.else_();
-            emitDynamicMethodOnReceiverLocal(r, ds.memberName(), call.args(), call.binding(), line);
+            emitDynamicMethodOnReceiverLocal(r, dm.memberName(), call.args(), dyn.binding(), line);
             ctx.popBlock();
             c.end();
         } else {
-            emitDynamicMethodOnReceiverLocal(r, ds.memberName(), call.args(), call.binding(), line);
+            emitDynamicMethodOnReceiverLocal(r, dm.memberName(), call.args(), dyn.binding(), line);
         }
         ctx.popBlock();
         c.end();
         finishBoxedResult(call.meta().kind(), line);
     }
 
-    private void emitDynamicTensorObjectMethod(HirExpr.DynamicSelect ds, HirExpr.DynamicCall call) {
+    private void emitDynamicTensorObjectMethod(
+            HirExpr.FieldGet ds,
+            HirFieldTarget.DynamicMember dm,
+            HirExpr.Call call,
+            HirCallTarget.Dynamic dyn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = call.meta().line();
@@ -680,23 +703,24 @@ public final class WasmCallEmitter {
                 .op(WasmInstr.SimpleOp.I32_OR)
                 .if_(ts.anyRef());
         ctx.pushBlock("dyn_ten_obj");
-        if ("equals".equals(ds.memberName())) {
+        if ("equals".equals(dm.memberName())) {
             c.localGet(r);
             fe.emitBoxed(call.args().get(0).value());
             c.call(rt.fnEquals).call(rt.fnBoxBool);
-        } else if ("hashCode".equals(ds.memberName())) {
+        } else if ("hashCode".equals(dm.memberName())) {
             c.localGet(r).call(rt.fnHashCode).call(rt.fnBoxInt);
         } else {
             c.localGet(r).call(rt.fnFormat);
         }
         c.else_();
-        emitDynamicMethodOnReceiverLocal(r, ds.memberName(), call.args(), call.binding(), line);
+        emitDynamicMethodOnReceiverLocal(r, dm.memberName(), call.args(), dyn.binding(), line);
         ctx.popBlock();
         c.end();
         finishBoxedResult(call.meta().kind(), line);
     }
 
-    private void emitDynamicStringReplace(HirExpr.DynamicSelect ds, HirExpr.DynamicCall call) {
+    private void emitDynamicStringReplace(
+            HirExpr.FieldGet ds, HirExpr.Call call, HirCallTarget.Dynamic dyn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = call.meta().line();
@@ -742,13 +766,14 @@ public final class WasmCallEmitter {
                 .else_();
         rt.emitStringLit(c, "Type error: String.replace expects (char, char) or (string, string)");
         c.i32Const(line).call(rt.fnThrowMsg).unreachable().end().end().else_();
-        emitDynamicMethodOnReceiverLocal(r, "replace", call.args(), call.binding(), line);
+        emitDynamicMethodOnReceiverLocal(r, "replace", call.args(), dyn.binding(), line);
         ctx.popBlock();
         c.end();
         finishBoxedResult(call.meta().kind(), line);
     }
 
-    private void emitDynamicCollectionRemove(HirExpr.DynamicSelect ds, HirExpr.DynamicCall call) {
+    private void emitDynamicCollectionRemove(
+            HirExpr.FieldGet ds, HirExpr.Call call, HirCallTarget.Dynamic dyn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = call.meta().line();
@@ -803,7 +828,7 @@ public final class WasmCallEmitter {
         fe.emitBoxed(call.args().get(0).value());
         int m0 = ctx.newLocal("$remM0", ts.anyRef());
         c.localSet(m0).localGet(r).refCast(ts.mapType).localGet(m0).call(cols.fnMapRemove).else_();
-        emitDynamicMethodOnReceiverLocal(r, "remove", call.args(), call.binding(), line);
+        emitDynamicMethodOnReceiverLocal(r, "remove", call.args(), dyn.binding(), line);
         ctx.popBlock();
         c.end();
         ctx.popBlock();
@@ -820,14 +845,16 @@ public final class WasmCallEmitter {
         }
     }
 
-    private WasmProgramLinker.FuncInfo resolveDirectStaticCallee(HirExpr.DynamicCall call) {
+    private WasmProgramLinker.FuncInfo resolveDirectStaticCallee(HirExpr.Call call) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         int curStmt = ctx.currentTopLevelStmtIdx;
-        HirExpr callee = call.callee();
-        while (callee instanceof HirExpr.TypeApply ta) {
-            callee = ta.inner();
+        HirExpr callee = call.receiver();
+        while (callee instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply) {
+            callee = a.operand();
         }
-        if (callee instanceof HirExpr.ModuleExportGet meg
+        if (callee instanceof HirExpr.FieldGet meg
+                && meg.target() instanceof HirFieldTarget.ModuleExport me
                 && meg.receiver() instanceof HirExpr.NameRead modNr) {
             if (fe.isShadowedInNsScope(modNr.name())
                     || (!modNr.definitelyDefined()
@@ -837,12 +864,14 @@ public final class WasmCallEmitter {
             WasmProgramLinker.ModuleLinkInfo targetMod =
                     ctx.modInfo.immutableModuleImports.get(modNr.name());
             return targetMod != null
-                    ? targetMod.immutableTopLevelFuncs.get(meg.target().name())
+                    ? targetMod.immutableTopLevelFuncs.get(me.target().name())
                     : null;
         }
-        if (callee instanceof HirExpr.DynamicSelect ds && !ds.safe()) {
+        if (callee instanceof HirExpr.FieldGet ds
+                && ds.target() instanceof HirFieldTarget.DynamicMember dm
+                && !dm.safe()) {
             WasmObjectSystem.ClassInfo ci = fe.members().resolveDirectImmutableClass(ds.receiver());
-            return ci != null ? ci.immutableStaticMethods.get(ds.memberName()) : null;
+            return ci != null ? ci.immutableStaticMethods.get(dm.memberName()) : null;
         }
         if (callee instanceof HirExpr.NameRead fnNr) {
             if (fe.isShadowedInNsScope(fnNr.name())
@@ -865,12 +894,12 @@ public final class WasmCallEmitter {
     }
 
     private static boolean canDirectStaticDispatch(
-            WasmProgramLinker.FuncInfo fi, HirExpr.DynamicCall call) {
+            WasmProgramLinker.FuncInfo fi, HirExpr.Call call, HirCallTarget.Dynamic dyn) {
         if (fi.hasEnvParam || fi.hasThisParam) {
             return false;
         }
         HirFunction hf = fi.hir;
-        LoweringTargets.ArgumentBinding binding = call.binding();
+        LoweringTargets.ArgumentBinding binding = dyn.binding();
         if (binding != null) {
             return binding.paramCount() == hf.params().size();
         }
@@ -882,7 +911,10 @@ public final class WasmCallEmitter {
             return false;
         }
         for (HirCallArg a : args) {
-            if (a.name() != null || a.spread() || a.value() instanceof HirExpr.SpreadAdapt) {
+            if (a.name() != null
+                    || a.spread()
+                    || (a.value() instanceof HirExpr.Coerce sp
+                            && sp.op() instanceof org.babblelang.ir.hir.CoerceOp.SpreadAdapt)) {
                 return false;
             }
         }
@@ -899,7 +931,8 @@ public final class WasmCallEmitter {
         return fe.isShadowedInNsScope(name) || ctx.modInfo.topLevelGlobals.containsKey(name);
     }
 
-    private boolean emitDirectBuiltinCall(String name, HirExpr.DynamicCall call) {
+    private boolean emitDirectBuiltinCall(
+            String name, HirExpr.Call call, HirCallTarget.Dynamic dyn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = call.meta().line();
@@ -943,8 +976,8 @@ public final class WasmCallEmitter {
                     return true;
                 }
                 String exprText =
-                        call.callSite() != null && call.callSite().argTexts().length > 0
-                                ? call.callSite().argTexts()[0]
+                        dyn.callSite() != null && dyn.callSite().argTexts().length > 0
+                                ? dyn.callSite().argTexts()[0]
                                 : "assert";
                 fe.emitBoxed(args.get(0).value());
                 if (args.size() > 1) {
@@ -1001,34 +1034,34 @@ public final class WasmCallEmitter {
                 return false;
             }
             case "byte" -> {
-                return emitDirectConv(args, call, ops.fnConvByte, PrimitiveKind.BYTE);
+                return emitDirectConv(args, call, dyn, ops.fnConvByte, PrimitiveKind.BYTE);
             }
             case "short" -> {
-                return emitDirectConv(args, call, ops.fnConvShort, PrimitiveKind.SHORT);
+                return emitDirectConv(args, call, dyn, ops.fnConvShort, PrimitiveKind.SHORT);
             }
             case "int" -> {
-                return emitDirectConv(args, call, ops.fnConvInt, PrimitiveKind.INT);
+                return emitDirectConv(args, call, dyn, ops.fnConvInt, PrimitiveKind.INT);
             }
             case "long" -> {
-                return emitDirectConv(args, call, ops.fnConvLong, PrimitiveKind.LONG);
+                return emitDirectConv(args, call, dyn, ops.fnConvLong, PrimitiveKind.LONG);
             }
             case "float16" -> {
-                return emitDirectConv(args, call, ops.fnConvFloat16, PrimitiveKind.FLOAT16);
+                return emitDirectConv(args, call, dyn, ops.fnConvFloat16, PrimitiveKind.FLOAT16);
             }
             case "bfloat16" -> {
-                return emitDirectConv(args, call, ops.fnConvBFloat16, PrimitiveKind.BFLOAT16);
+                return emitDirectConv(args, call, dyn, ops.fnConvBFloat16, PrimitiveKind.BFLOAT16);
             }
             case "float" -> {
-                return emitDirectConv(args, call, ops.fnConvFloat, PrimitiveKind.FLOAT);
+                return emitDirectConv(args, call, dyn, ops.fnConvFloat, PrimitiveKind.FLOAT);
             }
             case "double" -> {
-                return emitDirectConv(args, call, ops.fnConvDouble, PrimitiveKind.DOUBLE);
+                return emitDirectConv(args, call, dyn, ops.fnConvDouble, PrimitiveKind.DOUBLE);
             }
             case "bool" -> {
-                return emitDirectConv(args, call, ops.fnConvBool, PrimitiveKind.BOOL);
+                return emitDirectConv(args, call, dyn, ops.fnConvBool, PrimitiveKind.BOOL);
             }
             case "char" -> {
-                return emitDirectConv(args, call, ops.fnConvChar, PrimitiveKind.CHAR);
+                return emitDirectConv(args, call, dyn, ops.fnConvChar, PrimitiveKind.CHAR);
             }
             case "exception" -> {
                 emitExceptionConstructorCall(args, line);
@@ -1041,15 +1074,19 @@ public final class WasmCallEmitter {
     }
 
     private boolean emitDirectConv(
-            List<HirCallArg> args, HirExpr.DynamicCall call, int convFn, PrimitiveKind outKind) {
+            List<HirCallArg> args,
+            HirExpr.Call call,
+            HirCallTarget.Dynamic dyn,
+            int convFn,
+            PrimitiveKind outKind) {
         if (args.size() != 1) {
             return false;
         }
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         String argText =
-                call.callSite() != null && call.callSite().argTexts().length > 0
-                        ? call.callSite().argTexts()[0]
+                dyn.callSite() != null && dyn.callSite().argTexts().length > 0
+                        ? dyn.callSite().argTexts()[0]
                         : "";
         fe.emitBoxed(args.get(0).value());
         rt.emitStringLit(c, argText);
@@ -1449,29 +1486,30 @@ public final class WasmCallEmitter {
         overloads.emitOverloadSelect(s);
     }
 
-    public void emitOverloadDispatch(HirExpr.OverloadDispatch d) {
-        overloads.emitOverloadDispatch(d);
+    public void emitOverloadDispatch(HirExpr.Call d, HirCallTarget.OverloadDispatch od) {
+        overloads.emitOverloadDispatch(d, od);
     }
 
     // ---------------------------------------------------------------- Portable core
-    // JavaConstructorCall & Wasm host import calls
+    // JavaConstructor & Wasm host import calls
 
-    public void emitPortableJavaConstructorCall(HirExpr.JavaConstructorCall call) {
+    public void emitPortableJavaConstructorCall(
+            HirExpr.Call call, HirCallTarget.JavaConstructor jc) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        String owner = call.target().constructor().getDeclaringClass().getName();
+        String owner = jc.target().constructor().getDeclaringClass().getName();
         int line = call.meta().line();
         if (org.babblelang.analysis.CoreRuntimeTypes.isExceptionName(owner)) {
-            if (!call.pureStaticCallee() && call.callee() != null) {
-                fe.emitVoid(call.callee());
+            if (!jc.pureStaticCallee() && call.receiver() != null) {
+                fe.emitVoid(call.receiver());
             }
             int msgLocal = ctx.newLocal("$exMsg", WasmValType.refNull(ts.stringType));
             int causeLocal = ctx.newLocal("$exCause", ts.anyRef());
             if (call.args().size() >= 1) {
-                emitFormatNullableToStringLocal(call.args().get(0), msgLocal);
+                emitFormatNullableToStringLocal(call.argExpr(0), msgLocal);
             }
             if (call.args().size() >= 2) {
-                fe.emitBoxed(call.args().get(1));
+                fe.emitBoxed(call.argExpr(1));
                 c.localSet(causeLocal);
             }
             c.localGet(msgLocal).localGet(causeLocal).i32Const(line).call(rt.fnMakeExn);
@@ -1479,11 +1517,11 @@ public final class WasmCallEmitter {
             return;
         }
         if ("java.lang.ArithmeticException".equals(owner)
-                && call.pureStaticCallee()
-                && call.callee() == null) {
+                && jc.pureStaticCallee()
+                && call.receiver() == null) {
             rt.emitStringLit(c, "java.lang.ArithmeticException: ");
             if (call.args().size() >= 1) {
-                fe.emitBoxed(call.args().get(0));
+                fe.emitBoxed(call.argExpr(0));
                 c.call(rt.fnFormat).call(rt.fnStrConcat);
             }
             c.refNull(ts.anyType).i32Const(line).call(rt.fnMakeExn);
@@ -1596,5 +1634,156 @@ public final class WasmCallEmitter {
         } else {
             ctx.stackKind = spec.returnKind();
         }
+    }
+
+    public void emitSafeCall(HirExpr.Call sc, HirCallTarget.Safe safe) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int line = sc.meta().line();
+        fe.emitBoxed(sc.receiver());
+        int recv = ctx.newLocal("$scRecv", ts.anyRef());
+        c.localTee(recv).refIsNull().if_(ts.anyRef()).refNull(ts.anyType).else_();
+        ctx.pushBlock("safe_call");
+        String m = safe.memberName();
+        int extraEnds = 0;
+        if ("length".equals(m) && sc.args().isEmpty()) {
+            c.localGet(recv).refTest(ts.stringType).if_(ts.anyRef());
+            ctx.pushBlock("sc_str_len");
+            c.localGet(recv)
+                    .refCast(ts.stringType)
+                    .structGet(ts.stringType, 0)
+                    .arrayLen()
+                    .call(rt.fnBoxInt)
+                    .else_();
+            extraEnds = 1;
+        } else if ("substring".equals(m) && (sc.args().size() == 1 || sc.args().size() == 2)) {
+            c.localGet(recv).refTest(ts.stringType).if_(ts.anyRef());
+            ctx.pushBlock("sc_str_sub");
+            c.localGet(recv).refCast(ts.stringType);
+            fe.emitAs(sc.args().get(0).value(), PrimitiveKind.INT);
+            if (sc.args().size() == 1) {
+                c.localGet(recv).refCast(ts.stringType).structGet(ts.stringType, 0).arrayLen();
+            } else {
+                fe.emitAs(sc.args().get(1).value(), PrimitiveKind.INT);
+            }
+            c.i32Const(line).call(linker.strings().fnSubstring).else_();
+            extraEnds = 1;
+        } else if ("isEmpty".equals(m) && sc.args().isEmpty()) {
+            c.localGet(recv).refTest(ts.stringType).if_(ts.anyRef());
+            ctx.pushBlock("sc_emp_str");
+            c.localGet(recv)
+                    .refCast(ts.stringType)
+                    .structGet(ts.stringType, 0)
+                    .arrayLen()
+                    .op(WasmInstr.SimpleOp.I32_EQZ)
+                    .call(rt.fnBoxBool)
+                    .else_()
+                    .localGet(recv)
+                    .refTest(ts.listType)
+                    .if_(ts.anyRef());
+            ctx.pushBlock("sc_emp_list");
+            c.localGet(recv)
+                    .refCast(ts.listType)
+                    .structGet(ts.listType, 1)
+                    .op(WasmInstr.SimpleOp.I32_EQZ)
+                    .call(rt.fnBoxBool)
+                    .else_()
+                    .localGet(recv)
+                    .refTest(ts.setType)
+                    .if_(ts.anyRef());
+            ctx.pushBlock("sc_emp_set");
+            c.localGet(recv)
+                    .refCast(ts.setType)
+                    .structGet(ts.setType, 1)
+                    .op(WasmInstr.SimpleOp.I32_EQZ)
+                    .call(rt.fnBoxBool)
+                    .else_()
+                    .localGet(recv)
+                    .refTest(ts.mapType)
+                    .if_(ts.anyRef());
+            ctx.pushBlock("sc_emp_map");
+            c.localGet(recv)
+                    .refCast(ts.mapType)
+                    .structGet(ts.mapType, 2)
+                    .op(WasmInstr.SimpleOp.I32_EQZ)
+                    .call(rt.fnBoxBool)
+                    .else_();
+            extraEnds = 4;
+        } else if ("size".equals(m) && sc.args().isEmpty()) {
+            c.localGet(recv).refTest(ts.arrayBaseType).if_(ts.anyRef());
+            ctx.pushBlock("sc_sz_arr");
+            c.localGet(recv)
+                    .refCast(ts.arrayBaseType)
+                    .call(linker.arrays().fnArraySize)
+                    .call(rt.fnBoxInt)
+                    .else_()
+                    .localGet(recv)
+                    .refTest(ts.listType)
+                    .if_(ts.anyRef());
+            ctx.pushBlock("sc_sz_list");
+            c.localGet(recv)
+                    .refCast(ts.listType)
+                    .structGet(ts.listType, 1)
+                    .call(rt.fnBoxInt)
+                    .else_()
+                    .localGet(recv)
+                    .refTest(ts.setType)
+                    .if_(ts.anyRef());
+            ctx.pushBlock("sc_sz_set");
+            c.localGet(recv)
+                    .refCast(ts.setType)
+                    .structGet(ts.setType, 1)
+                    .call(rt.fnBoxInt)
+                    .else_()
+                    .localGet(recv)
+                    .refTest(ts.mapType)
+                    .if_(ts.anyRef());
+            ctx.pushBlock("sc_sz_map");
+            c.localGet(recv).refCast(ts.mapType).structGet(ts.mapType, 2).call(rt.fnBoxInt).else_();
+            extraEnds = 4;
+        } else if ("toString".equals(m) && sc.args().isEmpty()) {
+            c.localGet(recv).call(rt.fnFormat);
+            ctx.popBlock();
+            c.end();
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
+        extraEnds += linker.slices().emitSafeCallArms(fe, recv, sc, safe, line);
+
+        // A `?.` call on a portable core collection dispatches like its non-safe `jcall` (BIP032
+        // round 23): the dynamic fallback below only knows Babble objects.
+        if (sc.args().stream().allMatch(a -> a.name() == null)) {
+            List<HirExpr> argVals = new java.util.ArrayList<>(sc.args().size());
+            for (HirCallArg a : sc.args()) {
+                argVals.add(a.value());
+            }
+            String[] kinds = {"list", "set", "map", "entry", "tuple"};
+            int[] types = {ts.listType, ts.setType, ts.mapType, ts.entryType, ts.tupleType};
+            for (int k = 0; k < kinds.length; k++) {
+                if (!WasmCollectionEmitter.acceptsArity(kinds[k], m, argVals.size())) {
+                    continue;
+                }
+                c.localGet(recv).refTest(types[k]).if_(ts.anyRef());
+                ctx.pushBlock("sc_col_" + kinds[k]);
+                if (fe.core()
+                        .dispatchCollectionMethod(
+                                kinds[k], m, () -> c.localGet(recv), argVals, line)) {
+                    fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, line);
+                } else {
+                    emitDynamicMethodOnReceiverLocal(recv, m, sc.args(), safe.binding(), line);
+                }
+                c.else_();
+                extraEnds++;
+            }
+        }
+        emitDynamicMethodOnReceiverLocal(recv, safe.memberName(), sc.args(), safe.binding(), line);
+
+        for (int e = 0; e < extraEnds; e++) {
+            ctx.popBlock();
+            c.end();
+        }
+        ctx.popBlock();
+        c.end();
+        ctx.stackKind = PrimitiveKind.NONE;
     }
 }

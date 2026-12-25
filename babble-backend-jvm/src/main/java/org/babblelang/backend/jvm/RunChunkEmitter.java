@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
@@ -19,7 +20,6 @@ import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirStaticBlock;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirRewriter;
 
 /**
  * Emits the top-level {@code run} entry point and its {@code run$N} chunks, flattening non-scope
@@ -262,12 +262,7 @@ final class RunChunkEmitter {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanTopChunkVars(child, module, topVarById, used, written);
-                    return child;
-                });
+        expr.forEachChild(child -> scanTopChunkVars(child, module, topVarById, used, written));
     }
 
     private static void scanStaticBlock(
@@ -405,7 +400,8 @@ final class RunChunkEmitter {
             case HirExpr.InterfaceExpr ignored -> total[0] += 1;
             case HirExpr.For ignored -> total[0] += 1;
             case HirExpr.Match m -> total[0] += m.arms().size();
-            case HirExpr.OverloadDispatch d -> total[0] += d.branches().size() * 2;
+            case HirExpr.Call c when c.target() instanceof HirCallTarget.OverloadDispatch d ->
+                    total[0] += d.branches().size() * 2;
             case HirExpr.Try t -> {
                 total[0] += 2 + t.catches().size() * 2;
                 if (t.hasFinally()) {
@@ -415,12 +411,7 @@ final class RunChunkEmitter {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    total[0] += countNodes(child);
-                    return child;
-                });
+        expr.forEachChild(child -> total[0] += countNodes(child));
         return total[0];
     }
 

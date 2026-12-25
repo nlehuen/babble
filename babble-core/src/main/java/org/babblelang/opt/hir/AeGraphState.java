@@ -82,7 +82,7 @@ final class AeGraphState {
     /** Per-function monotone HIR templates for reconstructing CALL / NARROW / EnumConstRef. */
     final Map<String, HirExpr> callTemplates = new HashMap<>();
 
-    final Map<String, HirExpr.Narrow> narrowTemplates = new HashMap<>();
+    final Map<String, org.babblelang.ir.hir.AnnotationOp.Narrow> narrowTemplates = new HashMap<>();
     final Map<Integer, HirExpr.EnumConstRef> enumConstExprs = new HashMap<>();
     private final ScopedHashMap<Integer, Boolean> stringClasses = new ScopedHashMap<>();
     private final Map<Field, String> javaFieldSymbols = new HashMap<>();

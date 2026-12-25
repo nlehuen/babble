@@ -11,11 +11,12 @@ import org.babblelang.backend.wasm.WasmModule;
 import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
  * WebAssembly 3.0 WasmGC lowering and lazy runtime helpers for {@code BIP064-I4} {@code COPY},
- * {@code FILL}, and little-endian {@code byte[]} multi-byte load/store {@link HirExpr.ArrayOp}s
- * ({@code BIP073-D2}, {@code BIP073-Q2}).
+ * {@code FILL}, and little-endian {@code byte[]} multi-byte load/store {@link
+ * HirIntrinsic.ArrayOp}s ({@code BIP073-D2}, {@code BIP073-Q2}).
  *
  * <p>Uses Wasm 3.0 {@code array.fill} and {@code array.copy} on validated ranges, including an
  * {@code array.fill} ({@code dist == 1}) and doubling non-overlapping {@code array.copy} ({@code
@@ -44,10 +45,10 @@ final class WasmBulkArrayOpsGen {
         this.ext = new WasmArrayBulkExtGen(owner, this, mod, ts);
     }
 
-    void emitBulkOrLeOp(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
+    void emitBulkOrLeOp(WasmFuncEmitter fe, HirExpr.Intrinsic in, HirIntrinsic.ArrayOp op) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        int line = op.meta().line();
+        int line = in.meta().line();
         PrimitiveKind ek = op.elemKind();
         int wrapType = owner.wrapperTypeFor(ek);
         int backingType = owner.backingArrTypeFor(ek);
@@ -59,15 +60,15 @@ final class WasmBulkArrayOpsGen {
                     int off = ctx.newLocal("$fillOff", WasmValType.I32);
                     int len = ctx.newLocal("$fillLen", WasmValType.I32);
                     int val = ctx.newLocal("$fillVal", ts.valTypeFor(ek));
-                    fe.emitBoxed(op.receiver());
+                    fe.emitBoxed(in.receiver());
                     c.refCast(wrapType)
                             .structGet(wrapType, WasmTypeSystem.ARRAY_DATA_FIELD)
                             .localSet(arr);
-                    fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                    fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                     c.localSet(off);
-                    fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+                    fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                     c.localSet(len);
-                    fe.emitAs(op.args().get(2), ek);
+                    fe.emitAs(in.args().get(2), ek);
                     c.localSet(val);
                     c.localGet(len)
                             .i32Const(0)
@@ -83,206 +84,206 @@ final class WasmBulkArrayOpsGen {
                     ctx.stackKind = PrimitiveKind.NONE;
                     return;
                 }
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(wrapType);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(2), ek);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(2), ek);
                 c.i32Const(line).call(ensureFillHelper(ek));
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case COPY -> {
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(wrapType);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitBoxed(op.args().get(1));
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitBoxed(in.args().get(1));
                 c.refCast(wrapType);
-                fe.emitAs(op.args().get(2), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(3), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(2), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(3), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureCopyHelper(ek));
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case GET_U16_LE -> {
                 if (op.inBounds()) {
-                    emitInlineGetU16LE(fe, op);
+                    emitInlineGetU16LE(fe, in);
                     return;
                 }
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.byteArrayType)
                         .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                         .refAsNonNull();
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureGetU16LE());
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case GET_I32_LE -> {
                 if (op.inBounds()) {
-                    emitInlineGetI32LE(fe, op);
+                    emitInlineGetI32LE(fe, in);
                     return;
                 }
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.byteArrayType)
                         .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                         .refAsNonNull();
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureGetI32LE());
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case GET_I64_LE -> {
                 if (op.inBounds()) {
-                    emitInlineGetI64LE(fe, op);
+                    emitInlineGetI64LE(fe, in);
                     return;
                 }
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.byteArrayType)
                         .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                         .refAsNonNull();
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureGetI64LE());
                 ctx.stackKind = PrimitiveKind.LONG;
             }
             case SET_I16_LE -> {
                 if (op.inBounds()) {
-                    emitInlineSetI16LE(fe, op);
+                    emitInlineSetI16LE(fe, in);
                     return;
                 }
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.byteArrayType)
                         .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                         .refAsNonNull();
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureSetI16LE());
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case SET_I32_LE -> {
                 if (op.inBounds()) {
-                    emitInlineSetI32LE(fe, op);
+                    emitInlineSetI32LE(fe, in);
                     return;
                 }
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.byteArrayType)
                         .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                         .refAsNonNull();
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.i32Const(line).call(ensureSetI32LE());
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case SET_I64_LE -> {
                 if (op.inBounds()) {
-                    emitInlineSetI64LE(fe, op);
+                    emitInlineSetI64LE(fe, in);
                     return;
                 }
-                fe.emitBoxed(op.receiver());
+                fe.emitBoxed(in.receiver());
                 c.refCast(ts.byteArrayType)
                         .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                         .refAsNonNull();
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-                fe.emitAs(op.args().get(1), PrimitiveKind.LONG);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.LONG);
                 c.i32Const(line).call(ensureSetI64LE());
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
-            default -> ext.emitExtOp(fe, op);
+            default -> ext.emitExtOp(fe, in, op);
         }
     }
 
     // ---------------------------------------------------------------- Inline in-bounds LE ops
 
-    private void emitInlineGetU16LE(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
+    private void emitInlineGetU16LE(WasmFuncEmitter fe, HirExpr.Intrinsic in) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int i8Arr = ts.i8ArrType;
         int buf = ctx.newLocal("$leBuf", WasmValType.ref(i8Arr));
         int off = ctx.newLocal("$leOff", WasmValType.I32);
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(ts.byteArrayType)
                 .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                 .localSet(buf);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         emitRawGetU16LE(c, i8Arr, buf, off);
         ctx.stackKind = PrimitiveKind.INT;
     }
 
-    private void emitInlineGetI32LE(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
+    private void emitInlineGetI32LE(WasmFuncEmitter fe, HirExpr.Intrinsic in) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int i8Arr = ts.i8ArrType;
         int buf = ctx.newLocal("$leBuf", WasmValType.ref(i8Arr));
         int off = ctx.newLocal("$leOff", WasmValType.I32);
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(ts.byteArrayType)
                 .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                 .localSet(buf);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         emitRawGetI32LE(c, i8Arr, buf, off, 0);
         ctx.stackKind = PrimitiveKind.INT;
     }
 
-    private void emitInlineGetI64LE(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
+    private void emitInlineGetI64LE(WasmFuncEmitter fe, HirExpr.Intrinsic in) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int i8Arr = ts.i8ArrType;
         int buf = ctx.newLocal("$leBuf", WasmValType.ref(i8Arr));
         int off = ctx.newLocal("$leOff", WasmValType.I32);
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(ts.byteArrayType)
                 .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                 .localSet(buf);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
         emitRawGetI64LE(c, i8Arr, buf, off);
         ctx.stackKind = PrimitiveKind.LONG;
     }
 
-    private void emitInlineSetI16LE(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
+    private void emitInlineSetI16LE(WasmFuncEmitter fe, HirExpr.Intrinsic in) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int i8Arr = ts.i8ArrType;
         int buf = ctx.newLocal("$leBuf", WasmValType.ref(i8Arr));
         int off = ctx.newLocal("$leOff", WasmValType.I32);
         int val = ctx.newLocal("$leVal", WasmValType.I32);
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(ts.byteArrayType)
                 .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                 .localSet(buf);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
-        fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(1), PrimitiveKind.INT);
         c.localSet(val);
         emitRawSetI16LE(c, i8Arr, buf, off, val);
         c.refNull(ts.anyType);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitInlineSetI32LE(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
+    private void emitInlineSetI32LE(WasmFuncEmitter fe, HirExpr.Intrinsic in) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int i8Arr = ts.i8ArrType;
         int buf = ctx.newLocal("$leBuf", WasmValType.ref(i8Arr));
         int off = ctx.newLocal("$leOff", WasmValType.I32);
         int val = ctx.newLocal("$leVal", WasmValType.I32);
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(ts.byteArrayType)
                 .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                 .localSet(buf);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
-        fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(1), PrimitiveKind.INT);
         c.localSet(val);
         emitRawSetI32LE(c, i8Arr, buf, off, 0, val);
         c.refNull(ts.anyType);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitInlineSetI64LE(WasmFuncEmitter fe, HirExpr.ArrayOp op) {
+    private void emitInlineSetI64LE(WasmFuncEmitter fe, HirExpr.Intrinsic in) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int i8Arr = ts.i8ArrType;
@@ -291,13 +292,13 @@ final class WasmBulkArrayOpsGen {
         int val = ctx.newLocal("$leValL", WasmValType.I64);
         int lo = ctx.newLocal("$leLo", WasmValType.I32);
         int hi = ctx.newLocal("$leHi", WasmValType.I32);
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(ts.byteArrayType)
                 .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                 .localSet(buf);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
-        fe.emitAs(op.args().get(1), PrimitiveKind.LONG);
+        fe.emitAs(in.args().get(1), PrimitiveKind.LONG);
         c.localTee(val).op(SimpleOp.I32_WRAP_I64).localSet(lo);
         c.localGet(val).i64Const(32L).op(SimpleOp.I64_SHR_U).op(SimpleOp.I32_WRAP_I64).localSet(hi);
         emitRawSetI32LE(c, i8Arr, buf, off, 0, lo);

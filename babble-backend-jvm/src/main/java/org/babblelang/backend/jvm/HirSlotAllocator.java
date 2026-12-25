@@ -14,7 +14,6 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirLiveness;
-import org.babblelang.opt.HirRewriter;
 
 /**
  * JVM-category-segregated local-slot allocator over structured {@link HirFunction}s ({@code
@@ -198,12 +197,7 @@ final class HirSlotAllocator {
             default -> {}
         }
 
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    collectConflicts(child, liveness, conflicts, pinnedIds);
-                    return child;
-                });
+        expr.forEachChild(child -> collectConflicts(child, liveness, conflicts, pinnedIds));
     }
 
     private static void addClique(BitSet set, BitSet[] conflicts) {

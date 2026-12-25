@@ -13,8 +13,10 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
@@ -112,7 +114,7 @@ public final class InlinePass implements HirPass {
         int[] rewrites = {0};
 
         Set<String> definitelyInitializedTopFns =
-                org.babblelang.opt.HirPurity.findDefinitelyInitializedTopLevelFns(module);
+                org.babblelang.opt.HirEffectAnalysis.findDefinitelyInitializedTopLevelFns(module);
 
         Map<Integer, HirFunction> inlineableFns = new HashMap<>();
         Map<Integer, HirFunction> inlineableMethods = new HashMap<>();
@@ -383,10 +385,6 @@ public final class InlinePass implements HirPass {
                 ok[0] = false;
                 return;
             }
-            case HirExpr.SelfRecurseCall c -> {
-                ok[0] = false;
-                return;
-            }
             case HirExpr.SelfTailCall c -> {
                 ok[0] = false;
                 return;
@@ -395,9 +393,50 @@ public final class InlinePass implements HirPass {
                 ok[0] = false;
                 return;
             }
-            case HirExpr.SuperCall c -> {
-                ok[0] = false;
-                return;
+            case HirExpr.Call c -> {
+                switch (c.target()) {
+                    case HirCallTarget.SelfRecurse _, HirCallTarget.Super _ -> {
+                        ok[0] = false;
+                        return;
+                    }
+                    case HirCallTarget.DirectBabble db -> {
+                        if (db.targetFunctionId() == fnId) {
+                            ok[0] = false;
+                            return;
+                        }
+                    }
+                    case HirCallTarget.DirectStaticMethod ds -> {
+                        if (ds.targetFunctionId() == fnId) {
+                            ok[0] = false;
+                            return;
+                        }
+                    }
+                    case HirCallTarget.DirectThisMethod dt -> {
+                        if (dt.targetFunctionId() == fnId) {
+                            ok[0] = false;
+                            return;
+                        }
+                    }
+                    case HirCallTarget.JavaMethod jm -> {
+                        if (jm.target().isStatic() && jm.pureStaticReceiver()) {
+                            // Pure static Java receivers (e.g. java.lang.Math) emit zero
+                            // bytecode/Wasm instructions; do not charge their phantom AST
+                            // selector chain against the inline node budget.
+                            for (HirCallArg arg : c.args()) {
+                                scanCalleeBody(
+                                        arg.value(),
+                                        fnId,
+                                        allowedThisClassId,
+                                        maxNodes,
+                                        nodes,
+                                        ok,
+                                        cseCosts);
+                            }
+                            return;
+                        }
+                    }
+                    default -> {}
+                }
             }
             case HirExpr.ThisRef t -> {
                 if (allowedThisClassId == NO_THIS_CLASS_ID
@@ -406,20 +445,20 @@ public final class InlinePass implements HirPass {
                     return;
                 }
             }
-            case HirExpr.ThisFieldInit a -> {
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisFieldInit -> {
                 ok[0] = false;
                 return;
             }
-            case HirExpr.ThisFieldAssign a -> {
-                if (a.receiverText() == null
-                        && a.externalClassJvmName() == null
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisField tf -> {
+                if (tf.receiverText() == null
+                        && tf.externalClassJvmName() == null
                         && (allowedThisClassId == NO_THIS_CLASS_ID
                                 || allowedThisClassId < 0
-                                || a.classId() != allowedThisClassId)) {
+                                || tf.classId() != allowedThisClassId)) {
                     ok[0] = false;
                     return;
                 }
-                if (a.classId() < 0 && a.externalClassJvmName() == null) {
+                if (tf.classId() < 0 && tf.externalClassJvmName() == null) {
                     ok[0] = false;
                     return;
                 }
@@ -447,36 +486,6 @@ public final class InlinePass implements HirPass {
             case HirExpr.InterfaceExpr i -> {
                 ok[0] = false;
                 return;
-            }
-            case HirExpr.DirectBabbleCall c -> {
-                if (c.targetFunctionId() == fnId) {
-                    ok[0] = false;
-                    return;
-                }
-            }
-            case HirExpr.DirectStaticMethodCall c -> {
-                if (c.targetFunctionId() == fnId) {
-                    ok[0] = false;
-                    return;
-                }
-            }
-            case HirExpr.DirectThisMethodCall c -> {
-                if (c.targetFunctionId() == fnId) {
-                    ok[0] = false;
-                    return;
-                }
-            }
-            case HirExpr.JavaMethodCall c -> {
-                if (c.target().isStatic() && c.pureStaticReceiver()) {
-                    // Pure static Java receivers (e.g. java.lang.Math) emit zero bytecode/Wasm
-                    // instructions; do not charge their phantom AST selector chain against the
-                    // inline node budget.
-                    for (HirExpr arg : c.args()) {
-                        scanCalleeBody(
-                                arg, fnId, allowedThisClassId, maxNodes, nodes, ok, cseCosts);
-                    }
-                    return;
-                }
             }
             case HirExpr.Match m -> {
                 if (m.scrutineeVar() != null && m.scrutineeVar().isCaptured()) {
@@ -529,12 +538,8 @@ public final class InlinePass implements HirPass {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanCalleeBody(child, fnId, allowedThisClassId, maxNodes, nodes, ok, cseCosts);
-                    return child;
-                });
+        expr.forEachChild(child ->
+                scanCalleeBody(child, fnId, allowedThisClassId, maxNodes, nodes, ok, cseCosts));
     }
 
     List<HirExpr> inlineList(
@@ -653,159 +658,168 @@ public final class InlinePass implements HirPass {
             Map<Integer, StaticMethodInlineInfo> inlineableStaticMethods,
             Map<String, HirFunction> crossModule,
             Set<String> defInitTopFns) {
-        if (cur instanceof HirExpr.DirectBabbleCall call) {
-            HirFunction calleeFn;
-            if (call.externalTarget() != null) {
-                calleeFn = crossModule.get(call.externalTarget().canonicalKey());
-            } else {
-                int targetId = call.targetFunctionId();
-                if (targetId == currentFnId) {
-                    return null;
-                }
-                calleeFn = inlineableFns.get(targetId);
-            }
-            if (calleeFn == null
-                    || call.args().size() != calleeFn.params().size()
-                    || (call.binding() != null && !call.binding().isIdentityPositional())
-                    || !canInlineReturnKind(calleeFn, call.meta())) {
-                return null;
-            }
-            boolean keepCallee = !isDefinitelyDefinedPureCallee(call.callee(), defInitTopFns);
-            return new ResolvedCallSite(
-                    call,
-                    call.callee(),
-                    keepCallee,
-                    null,
-                    null,
-                    null,
-                    call.args(),
-                    call.meta(),
-                    calleeFn,
-                    calleeFn.ownerClassId());
+        if (!(cur instanceof HirExpr.Call call)) {
+            return null;
         }
-        if (cur instanceof HirExpr.DirectStaticMethodCall call) {
-            HirFunction calleeFn = null;
-            int targetThisClassId = -1;
-            if (call.externalTarget() != null) {
-                calleeFn = crossModule.get(call.externalTarget().canonicalKey());
-            } else {
-                int targetId = call.targetFunctionId();
-                if (targetId == currentFnId) {
-                    return null;
+        return switch (call.target()) {
+            case HirCallTarget.DirectBabble db -> {
+                HirFunction calleeFn;
+                if (db.externalTarget() != null) {
+                    calleeFn = crossModule.get(db.externalTarget().canonicalKey());
+                } else {
+                    int targetId = db.targetFunctionId();
+                    if (targetId == currentFnId) {
+                        yield null;
+                    }
+                    calleeFn = inlineableFns.get(targetId);
                 }
-                StaticMethodInlineInfo info = inlineableStaticMethods.get(targetId);
-                if (info != null
-                        && isStaticMethodDefinitelyDefinedForInline(
-                                module,
-                                info.staticBlock(),
-                                info.memberName(),
-                                ownerMethodId,
-                                currentFnId,
-                                info.ownerId(),
-                                info.thisClassId())) {
-                    calleeFn = info.fn();
-                    targetThisClassId = info.thisClassId();
+                if (calleeFn == null
+                        || call.args().size() != calleeFn.params().size()
+                        || (db.binding() != null && !db.binding().isIdentityPositional())
+                        || !canInlineReturnKind(calleeFn, call.meta())) {
+                    yield null;
                 }
+                boolean keepCallee = !isDefinitelyDefinedPureCallee(call.receiver(), defInitTopFns);
+                yield new ResolvedCallSite(
+                        call,
+                        call.receiver(),
+                        keepCallee,
+                        null,
+                        null,
+                        null,
+                        call.argExprs(),
+                        call.meta(),
+                        calleeFn,
+                        calleeFn.ownerClassId());
             }
-            if (calleeFn == null
-                    || call.args().size() != calleeFn.params().size()
-                    || (call.binding() != null && !call.binding().isIdentityPositional())
-                    || !canInlineReturnKind(calleeFn, call.meta())) {
-                return null;
-            }
-            return new ResolvedCallSite(
-                    call,
-                    null,
-                    false,
-                    call.receiver(),
-                    null,
-                    null,
-                    call.args(),
-                    call.meta(),
-                    calleeFn,
-                    targetThisClassId);
-        }
-        if (cur instanceof HirExpr.DirectThisMethodCall call) {
-            HirFunction calleeFn = null;
-            HirClass ownerCls = null;
-            if (call.externalClassJvmName() == null) {
-                int targetId = call.targetFunctionId();
-                if (targetId == currentFnId) {
-                    return null;
+            case HirCallTarget.DirectStaticMethod ds -> {
+                HirFunction calleeFn = null;
+                int targetThisClassId = -1;
+                if (ds.externalTarget() != null) {
+                    calleeFn = crossModule.get(ds.externalTarget().canonicalKey());
+                } else {
+                    int targetId = ds.targetFunctionId();
+                    if (targetId == currentFnId) {
+                        yield null;
+                    }
+                    StaticMethodInlineInfo info = inlineableStaticMethods.get(targetId);
+                    if (info != null
+                            && isStaticMethodDefinitelyDefinedForInline(
+                                    module,
+                                    info.staticBlock(),
+                                    info.memberName(),
+                                    ownerMethodId,
+                                    currentFnId,
+                                    info.ownerId(),
+                                    info.thisClassId())) {
+                        calleeFn = info.fn();
+                        targetThisClassId = info.thisClassId();
+                    }
                 }
-                HirClass candidateCls = module.clazz(call.classId());
-                if (candidateCls != null
-                        && isMethodDefinitelyDefinedForInline(
-                                module, candidateCls, call.memberName(), ownerMethodId)) {
-                    calleeFn = inlineableMethods.get(targetId);
-                    ownerCls = candidateCls;
+                if (calleeFn == null
+                        || call.args().size() != calleeFn.params().size()
+                        || (ds.binding() != null && !ds.binding().isIdentityPositional())
+                        || !canInlineReturnKind(calleeFn, call.meta())) {
+                    yield null;
                 }
-            } else if (!crossModule.isEmpty() && call.classTypeId() != null) {
-                String key =
-                        METHOD_KEY_PREFIX
-                                + call.classTypeId()
-                                + "#"
-                                + call.memberName()
-                                + (call.overloadAltIndex() >= 0
-                                        ? "$" + call.overloadAltIndex()
-                                        : "");
-                calleeFn = crossModule.get(key);
+                yield new ResolvedCallSite(
+                        call,
+                        null,
+                        false,
+                        call.receiver(),
+                        null,
+                        null,
+                        call.argExprs(),
+                        call.meta(),
+                        calleeFn,
+                        targetThisClassId);
             }
-            if (calleeFn == null
-                    || call.args().size() != calleeFn.params().size()
-                    || (call.binding() != null && !call.binding().isIdentityPositional())
-                    || !canInlineReturnKind(calleeFn, call.meta())) {
-                return null;
+            case HirCallTarget.DirectThisMethod dt -> {
+                HirFunction calleeFn = null;
+                HirClass ownerCls = null;
+                if (dt.externalClassJvmName() == null) {
+                    int targetId = dt.targetFunctionId();
+                    if (targetId == currentFnId) {
+                        yield null;
+                    }
+                    HirClass candidateCls = module.clazz(dt.classId());
+                    if (candidateCls != null
+                            && isMethodDefinitelyDefinedForInline(
+                                    module, candidateCls, dt.memberName(), ownerMethodId)) {
+                        calleeFn = inlineableMethods.get(targetId);
+                        ownerCls = candidateCls;
+                    }
+                } else if (!crossModule.isEmpty() && dt.classTypeId() != null) {
+                    String key =
+                            METHOD_KEY_PREFIX
+                                    + dt.classTypeId()
+                                    + "#"
+                                    + dt.memberName()
+                                    + (dt.overloadAltIndex() >= 0
+                                            ? "$" + dt.overloadAltIndex()
+                                            : "");
+                    calleeFn = crossModule.get(key);
+                }
+                if (calleeFn == null
+                        || call.args().size() != calleeFn.params().size()
+                        || (dt.binding() != null && !dt.binding().isIdentityPositional())
+                        || !canInlineReturnKind(calleeFn, call.meta())) {
+                    yield null;
+                }
+                List<HirExpr> posArgs = extractPositionalArgs(call.args());
+                if (posArgs == null) {
+                    yield null;
+                }
+                yield new ResolvedCallSite(
+                        call,
+                        null,
+                        false,
+                        call.receiver(),
+                        dt.receiverText(),
+                        ownerCls,
+                        posArgs,
+                        call.meta(),
+                        calleeFn,
+                        calleeFn.ownerClassId());
             }
-            List<HirExpr> posArgs = extractPositionalArgs(call.args());
-            if (posArgs == null) {
-                return null;
+            case HirCallTarget.Dynamic dt -> {
+                if (!crossModule.isEmpty()
+                        && call.receiver() instanceof HirExpr.FieldGet fg
+                        && fg.target() instanceof HirFieldTarget.ModuleExport exp
+                        && (exp.target().moduleKey() != null
+                                || exp.target().moduleName() != null)) {
+                    String keyPrefix =
+                            exp.target().moduleKey() != null
+                                    ? exp.target().moduleKey()
+                                    : exp.target().moduleName();
+                    HirFunction calleeFn = crossModule.get(keyPrefix + "#" + exp.target().name());
+                    if (calleeFn == null
+                            || call.args().size() != calleeFn.params().size()
+                            || (dt.binding() != null && !dt.binding().isIdentityPositional())
+                            || !canInlineReturnKind(calleeFn, call.meta())) {
+                        yield null;
+                    }
+                    List<HirExpr> posArgs = extractPositionalArgs(call.args());
+                    if (posArgs == null) {
+                        yield null;
+                    }
+                    boolean keepCallee = !isDefinitelyDefinedPureCallee(fg, defInitTopFns);
+                    yield new ResolvedCallSite(
+                            call,
+                            fg,
+                            keepCallee,
+                            null,
+                            null,
+                            null,
+                            posArgs,
+                            call.meta(),
+                            calleeFn,
+                            calleeFn.ownerClassId());
+                }
+                yield null;
             }
-            return new ResolvedCallSite(
-                    call,
-                    null,
-                    false,
-                    call.receiver(),
-                    call.receiverText(),
-                    ownerCls,
-                    posArgs,
-                    call.meta(),
-                    calleeFn,
-                    calleeFn.ownerClassId());
-        }
-        if (!crossModule.isEmpty()
-                && cur instanceof HirExpr.DynamicCall call
-                && call.callee() instanceof HirExpr.ModuleExportGet exp
-                && (exp.target().moduleKey() != null || exp.target().moduleName() != null)) {
-            String keyPrefix =
-                    exp.target().moduleKey() != null
-                            ? exp.target().moduleKey()
-                            : exp.target().moduleName();
-            HirFunction calleeFn = crossModule.get(keyPrefix + "#" + exp.target().name());
-            if (calleeFn == null
-                    || call.args().size() != calleeFn.params().size()
-                    || (call.binding() != null && !call.binding().isIdentityPositional())
-                    || !canInlineReturnKind(calleeFn, call.meta())) {
-                return null;
-            }
-            List<HirExpr> posArgs = extractPositionalArgs(call.args());
-            if (posArgs == null) {
-                return null;
-            }
-            boolean keepCallee = !isDefinitelyDefinedPureCallee(exp, defInitTopFns);
-            return new ResolvedCallSite(
-                    call,
-                    exp,
-                    keepCallee,
-                    null,
-                    null,
-                    null,
-                    posArgs,
-                    call.meta(),
-                    calleeFn,
-                    calleeFn.ownerClassId());
-        }
-        return null;
+            default -> null;
+        };
     }
 
     private static List<HirExpr> extractPositionalArgs(List<HirCallArg> callArgs) {
@@ -883,10 +897,11 @@ public final class InlinePass implements HirPass {
                     && !assignedInCallee.contains(vr.var().id())) {
                 thisSubst = vr;
             } else if (calleeFn.effects().isPure()
-                    && unwrappedRecv instanceof HirExpr.ThisFieldGet g
+                    && unwrappedRecv instanceof HirExpr.FieldGet g
+                    && g.target() instanceof HirFieldTarget.ThisField tf
                     && g.meta().checkedType() == null
-                    && g.immutableField()
-                    && g.definitelyDefined()
+                    && tf.immutableField()
+                    && tf.definitelyDefined()
                     && InlineSubstHelper.isSafeDirectFieldReceiver(
                             g.receiver(), assignedInCallArgs, assignedInCallee)
                     && InlineSubstHelper.countThisUsesOutsideLoops(
@@ -975,9 +990,10 @@ public final class InlinePass implements HirPass {
                     substExprs.put(p.var().id(), vr);
                     substParamIds.add(p.var().id());
                 } else if (arg.meta().checkedType() == null
-                        && arg instanceof HirExpr.ThisFieldGet g
-                        && g.immutableField()
-                        && g.definitelyDefined()
+                        && arg instanceof HirExpr.FieldGet g
+                        && g.target() instanceof HirFieldTarget.ThisField tf
+                        && tf.immutableField()
+                        && tf.definitelyDefined()
                         && InlineSubstHelper.isSafeDirectFieldReceiver(
                                 g.receiver(), assignedInCallArgs, assignedInCallee)
                         && InlineSubstHelper.countParamUsesOutsideLoops(
@@ -1177,7 +1193,8 @@ public final class InlinePass implements HirPass {
             }
             return;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField
                 && g.receiver() instanceof HirExpr.ThisRef tr
                 && tr.enclosingClassId() == clsId
                 && (g.meta().kind().isPrimitive() || g.meta().stringType())) {
@@ -1187,12 +1204,7 @@ public final class InlinePass implements HirPass {
             leaked[0] = true;
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanThisLeak(module, child, clsId, visitedFns, leaked);
-                    return child;
-                });
+        expr.forEachChild(child -> scanThisLeak(module, child, clsId, visitedFns, leaked));
     }
 
     private static boolean isStaticMethodDefinitelyDefinedForInline(
@@ -1243,8 +1255,9 @@ public final class InlinePass implements HirPass {
         if (u instanceof HirExpr.NameRead n) {
             return (n.finalBinding() && n.definitelyDefined()) || defInitTopFns.contains(n.name());
         }
-        if (u instanceof HirExpr.ModuleExportGet g) {
-            return g.target().definitelyInitialized()
+        if (u instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ModuleExport me) {
+            return me.target().definitelyInitialized()
                     && isDefinitelyDefinedPureCallee(g.receiver(), defInitTopFns);
         }
         if (u instanceof HirExpr.OverloadSelect s && s.exactSet()) {

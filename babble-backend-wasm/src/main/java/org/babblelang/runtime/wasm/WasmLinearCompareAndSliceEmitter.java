@@ -9,6 +9,7 @@ import org.babblelang.backend.wasm.WasmProgramLinker;
 import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot;
 
 /**
@@ -25,7 +26,7 @@ public final class WasmLinearCompareAndSliceEmitter {
      */
     public static void emitArrayEquals(
             WasmFuncEmitter fe,
-            HirExpr.ArrayOp op,
+            HirExpr.Intrinsic in,
             LinearArraySlot aSlot,
             LinearArraySlot bSlot,
             WasmArrayOpsGen arrOps) {
@@ -71,7 +72,7 @@ public final class WasmLinearCompareAndSliceEmitter {
         int gcArr = ctx.newLocal("$leGcArr", WasmValType.ref(bt));
         int gcLen = ctx.newLocal("$leGcLen", WasmValType.I32);
         int zero = ctx.newLocal("$leZero", WasmValType.I32);
-        HirExpr gcExpr = aSlot == null ? op.receiver() : op.args().get(0);
+        HirExpr gcExpr = aSlot == null ? in.receiver() : in.args().get(0);
         fe.emitBoxed(gcExpr);
         c.localSet(gcAny);
         c.localGet(gcAny).refTest(wt).if_(WasmValType.I32);
@@ -109,7 +110,7 @@ public final class WasmLinearCompareAndSliceEmitter {
      */
     public static void emitArrayMismatch(
             WasmFuncEmitter fe,
-            HirExpr.ArrayOp op,
+            HirExpr.Intrinsic in,
             LinearArraySlot aSlot,
             LinearArraySlot bSlot,
             WasmArrayOpsGen arrOps) {
@@ -143,7 +144,7 @@ public final class WasmLinearCompareAndSliceEmitter {
         int gcArr = ctx.newLocal("$lmGcArr", WasmValType.ref(bt));
         int gcLen = ctx.newLocal("$lmGcLen", WasmValType.I32);
         int zero = ctx.newLocal("$lmZero", WasmValType.I32);
-        HirExpr gcExpr = aSlot == null ? op.receiver() : op.args().get(0);
+        HirExpr gcExpr = aSlot == null ? in.receiver() : in.args().get(0);
         fe.emitBoxed(gcExpr);
         c.refCast(wt)
                 .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
@@ -174,23 +175,29 @@ public final class WasmLinearCompareAndSliceEmitter {
      * leaving a dummy {@code null} {@code $Any} on stack.
      */
     public static void emitLinearSliceDef(
-            WasmFuncEmitter fe, LinearArraySlot dstSlot, HirExpr.SliceOp sliceOp) {
+            WasmFuncEmitter fe,
+            LinearArraySlot dstSlot,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.SliceOp sliceOp) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
-        LinearArraySlot base = WasmLinearArrayEmitter.slotOf(ctx, sliceOp.receiver());
-        int line = sliceOp.meta().line();
-        emitSlicePtrLen(fe, base, sliceOp, dstSlot.ptrLocal(), dstSlot.lenLocal(), line);
+        LinearArraySlot base = WasmLinearArrayEmitter.slotOf(ctx, in.receiver());
+        int line = in.meta().line();
+        emitSlicePtrLen(fe, base, in, sliceOp, dstSlot.ptrLocal(), dstSlot.lenLocal(), line);
         c.refNull(fe.linker().types().anyType);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
     /**
-     * Attempts to emit {@link HirExpr.SliceOp} directly when its operands are linear array/slice
-     * slots OR direct inline {@code sliceLen}/{@code slice} mismatch/equals pairs (eliminating
-     * {@code $Slice} allocation even on GC arrays!).
+     * Attempts to emit {@link HirIntrinsic.SliceOp} directly when its operands are linear
+     * array/slice slots OR direct inline {@code sliceLen}/{@code slice} mismatch/equals pairs
+     * (eliminating {@code $Slice} allocation even on GC arrays!).
      */
     public static boolean tryEmitLinearOrScalarizedSliceOp(
-            WasmFuncEmitter fe, HirExpr.SliceOp op, WasmSliceOpsGen sliceOps) {
+            WasmFuncEmitter fe,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.SliceOp op,
+            WasmSliceOpsGen sliceOps) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmArrayOpsGen arrOps = fe.linker().arrays();
 
@@ -198,31 +205,32 @@ public final class WasmLinearCompareAndSliceEmitter {
         // OF_LEN/OF_RANGE/OF_ARRAY or linear slots (both linear-linear, linear-GC, and GC-GC!).
         if ((op.kind() == LoweringTargets.SliceOpKind.MISMATCH
                         || op.kind() == LoweringTargets.SliceOpKind.EQUALS)
-                && isScalarizableSliceSource(ctx, op.receiver())
-                && isScalarizableSliceSource(ctx, op.args().get(0))
+                && isScalarizableSliceSource(ctx, in.receiver())
+                && isScalarizableSliceSource(ctx, in.args().get(0))
                 && org.babblelang.opt.hir.HirLinearEscapePass.isSupportedPrimitive(op.elemKind())) {
             emitScalarizedSliceCompare(
-                    fe, op, op.kind() == LoweringTargets.SliceOpKind.EQUALS, arrOps);
+                    fe, in, op, op.kind() == LoweringTargets.SliceOpKind.EQUALS, arrOps);
             return true;
         }
 
         // 2. Direct ops on a scalarized linear slice slot (def view = linArr.slice*(...)) or
         // inline linArr.slice*(...).op(...), OR GC slice.copyTo(linearDst, ...).
-        boolean recvLin = WasmLinearArrayEmitter.isLinearExpr(ctx, op.receiver());
+        boolean recvLin = WasmLinearArrayEmitter.isLinearExpr(ctx, in.receiver());
         boolean copyDstLin =
                 op.kind() == LoweringTargets.SliceOpKind.COPY_TO
-                        && !op.args().isEmpty()
-                        && WasmLinearArrayEmitter.isLinearExpr(ctx, op.args().get(0));
+                        && !in.args().isEmpty()
+                        && WasmLinearArrayEmitter.isLinearExpr(ctx, in.args().get(0));
         boolean inlineRecvSlice =
                 !recvLin
-                        && op.receiver() instanceof HirExpr.SliceOp inner
+                        && in.receiver() instanceof HirExpr.Intrinsic innerIn
+                        && innerIn.op() instanceof HirIntrinsic.SliceOp inner
                         && isSliceCreationKind(inner.kind())
-                        && WasmLinearArrayEmitter.isLinearExpr(ctx, inner.receiver());
+                        && WasmLinearArrayEmitter.isLinearExpr(ctx, innerIn.receiver());
         if (!recvLin && !inlineRecvSlice) {
             if (copyDstLin) {
                 LinearArraySlot copyDstSlot =
-                        WasmLinearArrayEmitter.materializeSlot(fe, op.args().get(0));
-                emitGcSliceCopyToLinear(fe, op, copyDstSlot, arrOps);
+                        WasmLinearArrayEmitter.materializeSlot(fe, in.args().get(0));
+                emitGcSliceCopyToLinear(fe, in, copyDstSlot, arrOps);
                 return true;
             }
             return false;
@@ -236,17 +244,18 @@ public final class WasmLinearCompareAndSliceEmitter {
         WasmProgramLinker linker = fe.linker();
         WasmTypeSystem ts = linker.types();
         int mem = linker.linearMem().localMemoryIndex();
-        int line = op.meta().line();
+        int line = in.meta().line();
 
         LinearArraySlot slot;
         if (recvLin) {
-            slot = WasmLinearArrayEmitter.materializeSlot(fe, op.receiver());
+            slot = WasmLinearArrayEmitter.materializeSlot(fe, in.receiver());
         } else {
-            HirExpr.SliceOp inner = (HirExpr.SliceOp) op.receiver();
-            LinearArraySlot base = WasmLinearArrayEmitter.materializeSlot(fe, inner.receiver());
+            HirExpr.Intrinsic innerIn = (HirExpr.Intrinsic) in.receiver();
+            HirIntrinsic.SliceOp inner = (HirIntrinsic.SliceOp) innerIn.op();
+            LinearArraySlot base = WasmLinearArrayEmitter.materializeSlot(fe, innerIn.receiver());
             int p = ctx.newLocal("$lslPtr", WasmValType.I32);
             int l = ctx.newLocal("$lslLen", WasmValType.I32);
-            emitSlicePtrLen(fe, base, inner, p, l, inner.meta().line());
+            emitSlicePtrLen(fe, base, innerIn, inner, p, l, innerIn.meta().line());
             slot = new LinearArraySlot(-1, p, l, base.elemKind(), base.elemShift(), false);
         }
 
@@ -261,7 +270,7 @@ public final class WasmLinearCompareAndSliceEmitter {
             }
             case GET -> {
                 int idx = ctx.newLocal("$lsIdx", WasmValType.I32);
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.localSet(idx);
                 c.localGet(idx).localGet(slot.lenLocal()).i32Const(line).call(arrOps.fnCheckBounds);
                 WasmLinearArrayEmitter.emitAddrPublic(c, slot, idx, shift);
@@ -272,9 +281,9 @@ public final class WasmLinearCompareAndSliceEmitter {
             case SET -> {
                 int idx = ctx.newLocal("$lsIdx", WasmValType.I32);
                 int val = ctx.newLocal("$lsVal", ts.valTypeFor(ek));
-                fe.emitAs(op.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.localSet(idx);
-                fe.emitAs(op.args().get(1), ek);
+                fe.emitAs(in.args().get(1), ek);
                 c.localSet(val);
                 c.localGet(idx).localGet(slot.lenLocal()).i32Const(line).call(arrOps.fnCheckBounds);
                 WasmLinearArrayEmitter.emitAddrPublic(c, slot, idx, shift);
@@ -299,19 +308,9 @@ public final class WasmLinearCompareAndSliceEmitter {
                     GET_F64_BE -> {
                 LoweringTargets.ArrayOpKind ak =
                         LoweringTargets.ArrayOpKind.valueOf(op.kind().name());
-                HirExpr.ArrayOp synthetic =
-                        new HirExpr.ArrayOp(
-                                ak,
-                                op.receiver(),
-                                "",
-                                ek,
-                                null,
-                                null,
-                                null,
-                                op.args(),
-                                false,
-                                op.meta());
-                WasmLinearArrayEmitter.emitByteBinaryReadPublic(fe, synthetic, slot, mem);
+                HirIntrinsic.ArrayOp syntheticOp =
+                        new HirIntrinsic.ArrayOp(ak, "", ek, null, null, null, false);
+                WasmLinearArrayEmitter.emitByteBinaryReadPublic(fe, in, syntheticOp, slot, mem);
                 return true;
             }
             case SET_I16_LE,
@@ -326,25 +325,15 @@ public final class WasmLinearCompareAndSliceEmitter {
                     SET_F64_BE -> {
                 LoweringTargets.ArrayOpKind ak =
                         LoweringTargets.ArrayOpKind.valueOf(op.kind().name());
-                HirExpr.ArrayOp synthetic =
-                        new HirExpr.ArrayOp(
-                                ak,
-                                op.receiver(),
-                                "",
-                                ek,
-                                null,
-                                null,
-                                null,
-                                op.args(),
-                                false,
-                                op.meta());
-                WasmLinearArrayEmitter.emitByteBinaryWritePublic(fe, synthetic, slot, mem);
+                HirIntrinsic.ArrayOp syntheticOp =
+                        new HirIntrinsic.ArrayOp(ak, "", ek, null, null, null, false);
+                WasmLinearArrayEmitter.emitByteBinaryWritePublic(fe, in, syntheticOp, slot, mem);
                 return true;
             }
             case FILL_ALL -> {
                 int val = ctx.newLocal("$lsVal", ts.valTypeFor(ek));
                 int zero = ctx.newLocal("$lsZero", WasmValType.I32);
-                fe.emitAs(op.args().get(0), ek);
+                fe.emitAs(in.args().get(0), ek);
                 c.localSet(val);
                 c.i32Const(0).localSet(zero);
                 WasmLinearArrayEmitter.emitFillLoopPublic(
@@ -358,11 +347,11 @@ public final class WasmLinearCompareAndSliceEmitter {
                 int start = ctx.newLocal("$lsS", WasmValType.I32);
                 int end = ctx.newLocal("$lsE", WasmValType.I32);
                 int len = ctx.newLocal("$lsL", WasmValType.I32);
-                fe.emitAs(op.args().get(0), ek);
+                fe.emitAs(in.args().get(0), ek);
                 c.localSet(val);
-                fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.localSet(start);
-                fe.emitAs(op.args().get(2), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(2), PrimitiveKind.INT);
                 c.localSet(end);
                 emitCheckSliceRange(linker, c, start, end, slot.lenLocal(), line);
                 c.localGet(end).localGet(start).op(SimpleOp.I32_SUB).localSet(len);
@@ -373,22 +362,19 @@ public final class WasmLinearCompareAndSliceEmitter {
             }
             case COPY_TO -> {
                 LinearArraySlot dstSlot =
-                        WasmLinearArrayEmitter.isLinearExpr(ctx, op.args().get(0))
-                                ? WasmLinearArrayEmitter.materializeSlot(fe, op.args().get(0))
+                        WasmLinearArrayEmitter.isLinearExpr(ctx, in.args().get(0))
+                                ? WasmLinearArrayEmitter.materializeSlot(fe, in.args().get(0))
                                 : null;
-                HirExpr.ArrayOp synthetic =
-                        new HirExpr.ArrayOp(
+                HirIntrinsic.ArrayOp syntheticOp =
+                        new HirIntrinsic.ArrayOp(
                                 LoweringTargets.ArrayOpKind.COPY_TO,
-                                op.receiver(),
                                 "",
                                 ek,
                                 null,
                                 null,
                                 null,
-                                op.args(),
-                                false,
-                                op.meta());
-                WasmLinearArrayEmitter.emitCopyToPublic(fe, synthetic, slot, dstSlot, arrOps);
+                                false);
+                WasmLinearArrayEmitter.emitCopyToPublic(fe, in, syntheticOp, slot, dstSlot, arrOps);
                 return true;
             }
             default -> {
@@ -399,7 +385,7 @@ public final class WasmLinearCompareAndSliceEmitter {
 
     private static void emitGcSliceCopyToLinear(
             WasmFuncEmitter fe,
-            HirExpr.SliceOp op,
+            HirExpr.Intrinsic in,
             LinearArraySlot dstSlot,
             WasmArrayOpsGen arrOps) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
@@ -408,7 +394,7 @@ public final class WasmLinearCompareAndSliceEmitter {
         WasmTypeSystem ts = linker.types();
         WasmLinearMemoryGen lin = linker.linearMem();
         int mem = lin.localMemoryIndex();
-        int line = op.meta().line();
+        int line = in.meta().line();
         PrimitiveKind ek = dstSlot.elemKind();
         int shift = dstSlot.elemShift();
         int wt = arrOps.wrapperTypeFor(ek);
@@ -422,7 +408,7 @@ public final class WasmLinearCompareAndSliceEmitter {
         int srcOff = ctx.newLocal("$gscSOff", WasmValType.I32);
         int len = ctx.newLocal("$gscLen", WasmValType.I32);
 
-        fe.emitBoxed(op.receiver());
+        fe.emitBoxed(in.receiver());
         c.refCast(ts.sliceType).localSet(sl);
         c.localGet(sl)
                 .structGet(ts.sliceType, WasmSliceOpsGen.SLICE_BACKING_FIELD)
@@ -434,16 +420,16 @@ public final class WasmLinearCompareAndSliceEmitter {
         c.localGet(sl).structGet(ts.sliceType, WasmSliceOpsGen.SLICE_LENGTH_FIELD).localSet(slLen);
 
         // SliceOp COPY_TO args: [dst, dstOff, srcOff, len] (len may be omitted -> slLen - srcOff)
-        fe.emitAs(op.args().get(1), PrimitiveKind.INT);
+        fe.emitAs(in.args().get(1), PrimitiveKind.INT);
         c.localSet(dstOff);
-        if (op.args().size() >= 3) {
-            fe.emitAs(op.args().get(2), PrimitiveKind.INT);
+        if (in.args().size() >= 3) {
+            fe.emitAs(in.args().get(2), PrimitiveKind.INT);
             c.localSet(srcOff);
         } else {
             c.i32Const(0).localSet(srcOff);
         }
-        if (op.args().size() >= 4) {
-            fe.emitAs(op.args().get(3), PrimitiveKind.INT);
+        if (in.args().size() >= 4) {
+            fe.emitAs(in.args().get(3), PrimitiveKind.INT);
             c.localSet(len);
             // Negative len sentinel (-1) means slLen - srcOff (matches slice_copy_to convention)
             c.localGet(len)
@@ -574,7 +560,7 @@ public final class WasmLinearCompareAndSliceEmitter {
         if (WasmLinearArrayEmitter.isLinearExpr(ctx, expr)) {
             return true;
         }
-        if (expr instanceof HirExpr.SliceOp so) {
+        if (expr instanceof HirExpr.Intrinsic in && in.op() instanceof HirIntrinsic.SliceOp so) {
             return so.kind() == LoweringTargets.SliceOpKind.OF_LEN
                     || so.kind() == LoweringTargets.SliceOpKind.OF_RANGE
                     || so.kind() == LoweringTargets.SliceOpKind.OF_ARRAY;
@@ -593,13 +579,14 @@ public final class WasmLinearCompareAndSliceEmitter {
             LinearArraySlot directSlot = WasmLinearArrayEmitter.materializeSlot(fe, expr);
             return new EvalSlice(true, directSlot.ptrLocal(), -1, -1, directSlot.lenLocal());
         }
-        HirExpr.SliceOp so = (HirExpr.SliceOp) expr;
-        int line = so.meta().line();
-        if (WasmLinearArrayEmitter.isLinearExpr(ctx, so.receiver())) {
-            LinearArraySlot baseLin = WasmLinearArrayEmitter.materializeSlot(fe, so.receiver());
+        HirExpr.Intrinsic soIn = (HirExpr.Intrinsic) expr;
+        HirIntrinsic.SliceOp so = (HirIntrinsic.SliceOp) soIn.op();
+        int line = soIn.meta().line();
+        if (WasmLinearArrayEmitter.isLinearExpr(ctx, soIn.receiver())) {
+            LinearArraySlot baseLin = WasmLinearArrayEmitter.materializeSlot(fe, soIn.receiver());
             int p = ctx.newLocal("$scPtr", WasmValType.I32);
             int l = ctx.newLocal("$scLen", WasmValType.I32);
-            emitSlicePtrLen(fe, baseLin, so, p, l, line);
+            emitSlicePtrLen(fe, baseLin, soIn, so, p, l, line);
             return new EvalSlice(true, p, -1, -1, l);
         }
         int wt = arrOps.wrapperTypeFor(ek);
@@ -609,7 +596,7 @@ public final class WasmLinearCompareAndSliceEmitter {
         int offLocal = ctx.newLocal("$scGcOff", WasmValType.I32);
         int lenLocal = ctx.newLocal("$scGcLen", WasmValType.I32);
 
-        fe.emitBoxed(so.receiver());
+        fe.emitBoxed(soIn.receiver());
         c.refCast(wt)
                 .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
                 .refAsNonNull()
@@ -622,17 +609,17 @@ public final class WasmLinearCompareAndSliceEmitter {
                 c.localGet(boundLocal).localSet(lenLocal);
             }
             case OF_LEN -> {
-                fe.emitAs(so.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(soIn.args().get(0), PrimitiveKind.INT);
                 c.localSet(offLocal);
-                fe.emitAs(so.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(soIn.args().get(1), PrimitiveKind.INT);
                 c.localSet(lenLocal);
                 emitCheckSliceLen(linker, c, offLocal, lenLocal, boundLocal, line);
             }
             case OF_RANGE -> {
                 int endLocal = ctx.newLocal("$scGcEnd", WasmValType.I32);
-                fe.emitAs(so.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(soIn.args().get(0), PrimitiveKind.INT);
                 c.localSet(offLocal);
-                fe.emitAs(so.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(soIn.args().get(1), PrimitiveKind.INT);
                 c.localSet(endLocal);
                 emitCheckSliceRange(linker, c, offLocal, endLocal, boundLocal, line);
                 c.localGet(endLocal).localGet(offLocal).op(SimpleOp.I32_SUB).localSet(lenLocal);
@@ -643,7 +630,11 @@ public final class WasmLinearCompareAndSliceEmitter {
     }
 
     private static void emitScalarizedSliceCompare(
-            WasmFuncEmitter fe, HirExpr.SliceOp op, boolean isEquals, WasmArrayOpsGen arrOps) {
+            WasmFuncEmitter fe,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.SliceOp op,
+            boolean isEquals,
+            WasmArrayOpsGen arrOps) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmProgramLinker linker = fe.linker();
@@ -651,8 +642,8 @@ public final class WasmLinearCompareAndSliceEmitter {
         int shift = WasmLinearArrayEmitter.elemShiftPublic(ek);
         int bt = arrOps.backingArrTypeFor(ek);
 
-        EvalSlice a = evalSliceSource(fe, op.receiver(), ek, arrOps);
-        EvalSlice b = evalSliceSource(fe, op.args().get(0), ek, arrOps);
+        EvalSlice a = evalSliceSource(fe, in.receiver(), ek, arrOps);
+        EvalSlice b = evalSliceSource(fe, in.args().get(0), ek, arrOps);
 
         if (a.isLinear() && b.isLinear()) {
             int mem = linker.linearMem().localMemoryIndex();
@@ -811,7 +802,8 @@ public final class WasmLinearCompareAndSliceEmitter {
     private static void emitSlicePtrLen(
             WasmFuncEmitter fe,
             LinearArraySlot base,
-            HirExpr.SliceOp so,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.SliceOp so,
             int dstPtr,
             int dstLen,
             int line) {
@@ -827,9 +819,9 @@ public final class WasmLinearCompareAndSliceEmitter {
             case OF_LEN, SUB_LEN -> {
                 int off = ctx.newLocal("$slOff", WasmValType.I32);
                 int len = ctx.newLocal("$slLen", WasmValType.I32);
-                fe.emitAs(so.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.localSet(off);
-                fe.emitAs(so.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.localSet(len);
                 emitCheckSliceLen(linker, c, off, len, base.lenLocal(), line);
                 c.localGet(base.ptrLocal()).localGet(off);
@@ -840,9 +832,9 @@ public final class WasmLinearCompareAndSliceEmitter {
             case OF_RANGE, SUB_RANGE -> {
                 int start = ctx.newLocal("$slS", WasmValType.I32);
                 int end = ctx.newLocal("$slE", WasmValType.I32);
-                fe.emitAs(so.args().get(0), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.localSet(start);
-                fe.emitAs(so.args().get(1), PrimitiveKind.INT);
+                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.localSet(end);
                 emitCheckSliceRange(linker, c, start, end, base.lenLocal(), line);
                 c.localGet(base.ptrLocal()).localGet(start);

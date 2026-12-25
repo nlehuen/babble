@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.runtime.wasm.WasmArrayOpsGen;
@@ -644,10 +645,10 @@ final class WasmControlAndTypeEmitter {
         }
     }
 
-    void emitNonNull(HirExpr.NonNull n) {
+    void emitNonNull(HirExpr.Coerce expr, org.babblelang.ir.hir.CoerceOp.NonNull n) {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         WasmCodeBuilder c = ctx.code;
-        fn.emitBoxed(n.operand());
+        fn.emitBoxed(expr.operand());
         int tmp = ctx.newLocal("$nnTmp", ts.anyRef());
         c.localTee(tmp).refIsNull().if_();
         rt.emitStringLit(
@@ -655,11 +656,11 @@ final class WasmControlAndTypeEmitter {
                 "Type error: expected "
                         + (n.expectedType() != null ? n.expectedType() : "any")
                         + ", got null");
-        c.i32Const(fn.siteId(n)).call(rt.fnThrowMsg).unreachable().end();
+        c.i32Const(fn.siteId(expr)).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(tmp);
         ctx.stackKind = PrimitiveKind.NONE;
-        if (n.meta().kind().isPrimitive()) {
-            fn.convertStack(PrimitiveKind.NONE, n.meta().kind(), n.meta().line());
+        if (expr.meta().kind().isPrimitive()) {
+            fn.convertStack(PrimitiveKind.NONE, expr.meta().kind(), expr.meta().line());
         }
     }
 
@@ -841,22 +842,23 @@ final class WasmControlAndTypeEmitter {
     }
 
     private static boolean isMathUnaryOnVar(HirExpr expr, String methodName, int varId) {
-        if (!(expr instanceof HirExpr.JavaMethodCall call)
-                || !call.pureStaticReceiver()
+        if (!(expr instanceof HirExpr.Call call)
+                || !(call.target() instanceof HirCallTarget.JavaMethod jm)
+                || !jm.pureStaticReceiver()
                 || call.args().size() != 1) {
             return false;
         }
-        if (call.target().method() == null) {
+        if (jm.target().method() == null) {
             return false;
         }
-        String owner = call.target().method().getDeclaringClass().getName();
+        String owner = jm.target().method().getDeclaringClass().getName();
         if (!"java.lang.Math".equals(owner) && !"java.lang.StrictMath".equals(owner)) {
             return false;
         }
-        if (!methodName.equals(call.target().method().getName())) {
+        if (!methodName.equals(jm.target().method().getName())) {
             return false;
         }
-        return unwrapTransparent(call.args().get(0)) instanceof HirExpr.VarRead vr
+        return unwrapTransparent(call.argExpr(0)) instanceof HirExpr.VarRead vr
                 && vr.var().id() == varId;
     }
 
@@ -1040,14 +1042,11 @@ final class WasmControlAndTypeEmitter {
             case HirExpr.Continue ignored -> exits[0] |= inLoop ? 0 : EXIT_CONTINUE;
             default -> {}
         }
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                e,
-                child -> {
-                    if (child != null) {
-                        scanExits(child, inLoop || isLoopInterior(e, child), exits);
-                    }
-                    return child;
-                });
+        e.forEachChild(child -> {
+            if (child != null) {
+                scanExits(child, inLoop || isLoopInterior(e, child), exits);
+            }
+        });
     }
 
     /** Whether {@code child} of {@code e} runs with {@code e}'s loop as the break target. */

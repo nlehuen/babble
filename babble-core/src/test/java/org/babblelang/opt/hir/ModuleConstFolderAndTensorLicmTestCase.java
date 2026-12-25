@@ -82,17 +82,17 @@ class ModuleConstFolderAndTensorLicmTestCase {
         var nullTarget = exportTarget(true, ModuleDescriptor.ExportedNullConstant.INSTANCE);
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, nullTarget, OBJ_META), mod, 1));
+                        HirExpr.FieldGet.moduleExport(recv, nullTarget, OBJ_META), mod, 1));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, nullTarget, WIDENED_OBJ), mod, 2));
+                        HirExpr.FieldGet.moduleExport(recv, nullTarget, WIDENED_OBJ), mod, 2));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, nullTarget, INT_META), mod, 2));
+                        HirExpr.FieldGet.moduleExport(recv, nullTarget, INT_META), mod, 2));
         assertInstanceOf(
                 HirExpr.Const.class,
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, nullTarget, OBJ_META), mod, 2));
+                        HirExpr.FieldGet.moduleExport(recv, nullTarget, OBJ_META), mod, 2));
 
         // Enum constant: blocked at -O1, widened, or non-NONE kind; folded at -O2
         var enumConst =
@@ -100,59 +100,59 @@ class ModuleConstFolderAndTensorLicmTestCase {
         var enumTarget = exportTarget(true, enumConst);
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, enumTarget, OBJ_META), mod, 1));
+                        HirExpr.FieldGet.moduleExport(recv, enumTarget, OBJ_META), mod, 1));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, enumTarget, WIDENED_OBJ), mod, 2));
+                        HirExpr.FieldGet.moduleExport(recv, enumTarget, WIDENED_OBJ), mod, 2));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, enumTarget, INT_META), mod, 2));
+                        HirExpr.FieldGet.moduleExport(recv, enumTarget, INT_META), mod, 2));
         assertInstanceOf(
                 HirExpr.EnumConstRef.class,
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, enumTarget, OBJ_META), mod, 2));
+                        HirExpr.FieldGet.moduleExport(recv, enumTarget, OBJ_META), mod, 2));
 
         // String constant: folded normally; rejected when too long, widened, or primitive kind
         var okStr = exportTarget(true, "hi");
         assertInstanceOf(
                 HirExpr.Const.class,
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, okStr, OBJ_META), mod, 1));
+                        HirExpr.FieldGet.moduleExport(recv, okStr, OBJ_META), mod, 1));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, okStr, WIDENED_OBJ), mod, 1));
+                        HirExpr.FieldGet.moduleExport(recv, okStr, WIDENED_OBJ), mod, 1));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, okStr, INT_META), mod, 1));
+                        HirExpr.FieldGet.moduleExport(recv, okStr, INT_META), mod, 1));
         var longStr = exportTarget(true, "x".repeat(5000));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, longStr, OBJ_META), mod, 1));
+                        HirExpr.FieldGet.moduleExport(recv, longStr, OBJ_META), mod, 1));
 
         // Guard branches: null value, uninitialized, checkedType, kind mismatch, unknown object
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, exportTarget(true, null), OBJ_META),
+                        HirExpr.FieldGet.moduleExport(recv, exportTarget(true, null), OBJ_META),
                         mod,
                         2));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, exportTarget(false, 7), INT_META),
+                        HirExpr.FieldGet.moduleExport(recv, exportTarget(false, 7), INT_META),
                         mod,
                         2));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, exportTarget(true, 7), CHECKED_OBJ),
+                        HirExpr.FieldGet.moduleExport(recv, exportTarget(true, 7), CHECKED_OBJ),
                         mod,
                         2));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(recv, exportTarget(true, 7), FLOAT_META),
+                        HirExpr.FieldGet.moduleExport(recv, exportTarget(true, 7), FLOAT_META),
                         mod,
                         2));
         assertNull(
                 ModuleConstFolder.tryFoldModuleExportGet(
-                        new HirExpr.ModuleExportGet(
+                        HirExpr.FieldGet.moduleExport(
                                 recv, exportTarget(true, new Object()), OBJ_META),
                         mod,
                         2));
@@ -316,12 +316,13 @@ class ModuleConstFolderAndTensorLicmTestCase {
         HirExpr tRead = new HirExpr.VarRead(tVar, OBJ_META);
         HirExpr iRead = new HirExpr.VarRead(iVar, INT_META);
         HirExpr getOp =
-                new HirExpr.TensorOp(getPlan, tRead, List.of(), List.of(iRead), false, FLOAT_META);
+                HirExpr.Intrinsic.tensorOp(
+                        getPlan, tRead, List.of(), List.of(iRead), false, FLOAT_META);
 
         // Reuse barrier via TensorOp(reuseFirstUnique=true) mentioning t blocks hoisting
         TensorCallPlan unaryPlan = TensorCallPlan.simple(OpKind.OP_UNARY, "float", false);
         HirExpr reuseOp =
-                new HirExpr.TensorOp(unaryPlan, tRead, List.of(), List.of(), true, OBJ_META);
+                HirExpr.Intrinsic.tensorOp(unaryPlan, tRead, List.of(), List.of(), true, OBJ_META);
         HirExpr.CountedRangeLoop cr =
                 new HirExpr.CountedRangeLoop(
                         new HirExpr.Const(0, INT_META),
@@ -403,7 +404,7 @@ class ModuleConstFolderAndTensorLicmTestCase {
         // Captured loop var prevents bounds proof, still hoists safely with mask=0
         HirExpr capRead = new HirExpr.VarRead(capLoopVar, INT_META);
         HirExpr capGet =
-                new HirExpr.TensorOp(
+                HirExpr.Intrinsic.tensorOp(
                         getPlan, tRead, List.of(), List.of(capRead), false, FLOAT_META);
         HirExpr.For forCap =
                 new HirExpr.For(
@@ -533,10 +534,11 @@ class ModuleConstFolderAndTensorLicmTestCase {
         // Cheap target forms: NameRead, ModuleExportGet (init + uninit), ThisFieldGet (ThisRef +
         // VarRead + non-cheap)
         HirExpr nameT = new HirExpr.NameRead("T", true, true, OBJ_META);
-        HirExpr megInit = new HirExpr.ModuleExportGet(nameT, exportTarget(true, null), OBJ_META);
-        HirExpr megUninit = new HirExpr.ModuleExportGet(nameT, exportTarget(false, null), OBJ_META);
+        HirExpr megInit = HirExpr.FieldGet.moduleExport(nameT, exportTarget(true, null), OBJ_META);
+        HirExpr megUninit =
+                HirExpr.FieldGet.moduleExport(nameT, exportTarget(false, null), OBJ_META);
         HirExpr fldThis =
-                new HirExpr.ThisFieldGet(
+                HirExpr.FieldGet.thisField(
                         new HirExpr.ThisRef(null, 1, OBJ_META),
                         "this",
                         1,
@@ -548,10 +550,10 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         false,
                         OBJ_META);
         HirExpr fldVar =
-                new HirExpr.ThisFieldGet(
+                HirExpr.FieldGet.thisField(
                         tRead, "t", 1, "T1", 0, "t", PrimitiveKind.NONE, false, false, OBJ_META);
         HirExpr fldComplex =
-                new HirExpr.ThisFieldGet(
+                HirExpr.FieldGet.thisField(
                         megInit,
                         "m.t",
                         1,
@@ -565,7 +567,7 @@ class ModuleConstFolderAndTensorLicmTestCase {
         HirExpr.CountedRangeLoop crBasic =
                 new HirExpr.CountedRangeLoop(
                         new HirExpr.Const(0, INT_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 dimPlan0, tRead, List.of(), List.of(), false, INT_META),
                         null,
                         false,
@@ -573,7 +575,7 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         PrimitiveKind.INT);
         for (HirExpr tgt : List.of(nameT, megInit, megUninit, fldThis, fldVar, fldComplex)) {
             HirExpr get =
-                    new HirExpr.TensorOp(
+                    HirExpr.Intrinsic.tensorOp(
                             getPlan, tgt, List.of(), List.of(iRead), false, FLOAT_META);
             HirExpr.For f =
                     new HirExpr.For(
@@ -600,7 +602,7 @@ class ModuleConstFolderAndTensorLicmTestCase {
         HirExpr.CountedRangeLoop crIncBad =
                 new HirExpr.CountedRangeLoop(
                         new HirExpr.Const(0, INT_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 dimPlan0, tRead, List.of(), List.of(), false, INT_META),
                         null,
                         true,
@@ -609,7 +611,7 @@ class ModuleConstFolderAndTensorLicmTestCase {
         HirExpr.CountedRangeLoop crNegStep =
                 new HirExpr.CountedRangeLoop(
                         new HirExpr.Const(0, INT_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 dimPlan0, tRead, List.of(), List.of(), false, INT_META),
                         new HirExpr.Const(-1, INT_META),
                         false,
@@ -618,7 +620,7 @@ class ModuleConstFolderAndTensorLicmTestCase {
         HirExpr.CountedRangeLoop crWrongAxis =
                 new HirExpr.CountedRangeLoop(
                         new HirExpr.Const(0, INT_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 dimPlan1, tRead, List.of(), List.of(), false, INT_META),
                         null,
                         false,
@@ -627,14 +629,15 @@ class ModuleConstFolderAndTensorLicmTestCase {
         HirExpr.CountedRangeLoop crWrongTgt =
                 new HirExpr.CountedRangeLoop(
                         new HirExpr.Const(0, INT_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 dimPlan0, uRead, List.of(), List.of(), false, INT_META),
                         null,
                         false,
                         false,
                         PrimitiveKind.INT);
         HirExpr getT =
-                new HirExpr.TensorOp(getPlan, tRead, List.of(), List.of(iRead), false, FLOAT_META);
+                HirExpr.Intrinsic.tensorOp(
+                        getPlan, tRead, List.of(), List.of(iRead), false, FLOAT_META);
         for (HirExpr.CountedRangeLoop cr : List.of(crIncBad, crNegStep, crWrongAxis, crWrongTgt)) {
             HirExpr.For f =
                     new HirExpr.For(
@@ -1048,107 +1051,111 @@ class ModuleConstFolderAndTensorLicmTestCase {
         HirExpr deepChain = xRead;
         for (int i = 0; i < 18; i++) {
             deepChain =
-                    new HirExpr.TensorOp(
+                    HirExpr.Intrinsic.tensorOp(
                             floatNeg, deepChain, List.of(), List.of(), false, OBJ_META);
         }
 
         List<HirExpr> stmts =
                 List.of(
-                        new HirExpr.TensorOp(relabel, null, List.of(), List.of(), false, OBJ_META),
-                        new HirExpr.TensorOp(relabel, xRead, List.of(), List.of(), false, OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
+                                relabel, null, List.of(), List.of(), false, OBJ_META),
+                        HirExpr.Intrinsic.tensorOp(
+                                relabel, xRead, List.of(), List.of(), false, OBJ_META),
+                        HirExpr.Intrinsic.tensorOp(
                                 tr10,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         tr01, xRead, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 tr02,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         tr01, xRead, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 trBad,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         tr01, xRead, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(permId, xRead, List.of(), List.of(), false, OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
+                                permId, xRead, List.of(), List.of(), false, OBJ_META),
+                        HirExpr.Intrinsic.tensorOp(
                                 permSwap,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         permNeg, xRead, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 permOob,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         permSwap, xRead, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 perm3a,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         perm3a, xRead, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 rshStatic,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         rshDyn, xRead, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 rshStatic,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         rshStatic, xRead, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 castSame, xRead, List.of(), List.of(), false, OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 castDiff, xRead, List.of(), List.of(), false, OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 contig,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         ones, null, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),
                                 false,
                                 OBJ_META),
-                        new HirExpr.TensorOp(contig, xRead, List.of(), List.of(), false, OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
+                                contig, xRead, List.of(), List.of(), false, OBJ_META),
+                        HirExpr.Intrinsic.tensorOp(
                                 metaRank, impure, List.of(), List.of(), false, INT_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 metaSizeDyn, xRead, List.of(), List.of(), false, OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 metaDimNeg, xRead, List.of(), List.of(), false, INT_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 metaDimOob, xRead, List.of(), List.of(), false, INT_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 metaDimDyn, xRead, List.of(), List.of(), false, INT_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 metaDtypeNull, xRead, List.of(), List.of(), false, OBJ_META),
-                        new HirExpr.TensorOp(
+                        HirExpr.Intrinsic.tensorOp(
                                 boolNeg,
-                                new HirExpr.TensorOp(
+                                HirExpr.Intrinsic.tensorOp(
                                         boolNeg, xRead, List.of(), List.of(), false, OBJ_META),
                                 List.of(),
                                 List.of(),

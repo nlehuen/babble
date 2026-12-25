@@ -16,6 +16,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirCaptureFreeAnalysis;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
@@ -62,18 +63,29 @@ final class CallEmitter {
         }
     }
 
-    // ---------------------------------------------------------------- Delegated emitters
+    // ---------------------------------------------------------------- Unified call dispatch &
+    // delegated emitters
 
-    void emitCoreCollectionCall(HirExpr.CoreCollectionCall c) {
-        coreCollections.emitCoreCollectionCall(c);
+    void emitCall(HirExpr.Call c) {
+        switch (c.target()) {
+            case HirCallTarget.CoreCollection t -> coreCollections.emitCoreCollectionCall(c, t);
+            case HirCallTarget.Super t -> emitSuperCall(c, t);
+            case HirCallTarget.SelfRecurse t -> emitSelfRecurseCall(c, t);
+            case HirCallTarget.DirectBabble t -> emitDirectBabbleCall(c, t);
+            case HirCallTarget.DirectStaticMethod t -> emitDirectStaticMethodCall(c, t);
+            case HirCallTarget.DirectThisMethod t -> emitDirectThisMethodCall(c, t);
+            case HirCallTarget.Interface t -> emitInterfaceCall(c, t);
+            case HirCallTarget.JavaConstructor t -> javaCalls.emitJavaConstructorCall(c, t);
+            case HirCallTarget.JavaMethod t -> javaCalls.emitJavaMethodCall(c, t);
+            case HirCallTarget.CoreMethod t -> coreCollections.emitCoreMethodCall(c, t);
+            case HirCallTarget.Safe t -> emitSafeCall(c, t);
+            case HirCallTarget.Dynamic t -> emitDynamicCall(c, t);
+            case HirCallTarget.OverloadDispatch t -> overloads.emitOverloadDispatch(c, t);
+        }
     }
 
-    void emitCoreMethodCall(HirExpr.CoreMethodCall c) {
-        coreCollections.emitCoreMethodCall(c);
-    }
-
-    void emitSpreadAdapt(HirExpr.SpreadAdapt expr) {
-        overloads.emitSpreadAdapt(expr);
+    void emitSpreadAdapt(HirExpr.Coerce expr, org.babblelang.ir.hir.CoerceOp.SpreadAdapt adapt) {
+        overloads.emitSpreadAdapt(expr, adapt);
     }
 
     void emitMakeOverloadSet(HirExpr.MakeOverloadSet m) {
@@ -84,21 +96,17 @@ final class CallEmitter {
         overloads.emitOverloadSelect(s);
     }
 
-    void emitOverloadDispatch(HirExpr.OverloadDispatch d) {
-        overloads.emitOverloadDispatch(d);
-    }
-
     // ---------------------------------------------------------------- super, tail & direct Babble
     // calls
 
-    void emitSuperCall(HirExpr.SuperCall c) {
+    private void emitSuperCall(HirExpr.Call c, HirCallTarget.Super t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
         int ln = c.meta().line();
         List<HirCallArg> args = c.args();
-        LoweringTargets.ArgumentBinding binding = c.binding();
+        LoweringTargets.ArgumentBinding binding = t.binding();
         String[] names = binding != null ? null : callArgNames(args);
-        LoweringTargets.SuperTargetInfo info = names == null ? c.targetInfo() : null;
+        LoweringTargets.SuperTargetInfo info = names == null ? t.targetInfo() : null;
         if (info != null
                 && info.directBabbleTypeId() != null
                 && info.providerBabbleTypeId() != null) {
@@ -124,7 +132,7 @@ final class CallEmitter {
                     String targetMethod =
                             emitter.bridges.resolveInterfaceJvmMethodName(
                                     info.directBabbleTypeId(), info.memberName(), sig);
-                    List<HirExpr> argExprs = callArgExprs(args);
+                    List<HirExpr> argExprs = c.argExprs();
                     String currentOwnerJvm = emitter.currentOwnerJvmName();
                     String expectedOwnerJvm = null;
                     if (info.ownerIsInterface()) {
@@ -132,8 +140,8 @@ final class CallEmitter {
                         if (ownerIface != null) {
                             expectedOwnerJvm = ownerIface.name;
                         }
-                    } else if (c.ownerClassId() >= 0) {
-                        ClassGen ownerCls = emitter.classGen(c.ownerClassId());
+                    } else if (t.ownerClassId() >= 0) {
+                        ClassGen ownerCls = emitter.classGen(t.ownerClassId());
                         if (ownerCls != null) {
                             expectedOwnerJvm = ownerCls.name;
                         }
@@ -142,7 +150,7 @@ final class CallEmitter {
                         if (mc.methodClass != null || mc.methodInterface != null) {
                             mv.aload(0);
                         } else {
-                            emitter.loadVarOrName(c.thisVar(), "this", ln);
+                            emitter.loadVarOrName(t.thisVar(), "this", ln);
                             emitter.convertStack(mc.stackKind, PrimitiveKind.NONE);
                             emitter.ensureRefInternalName(expectedOwnerJvm);
                         }
@@ -162,12 +170,12 @@ final class CallEmitter {
             }
         }
 
-        emitter.loadVarOrName(c.thisVar(), "this", ln);
+        emitter.loadVarOrName(t.thisVar(), "this", ln);
         emitter.convertStack(mc.stackKind, PrimitiveKind.NONE);
-        emitter.emitTypeRef(c.superTypeRef());
-        mv.ldc(c.memberName());
+        emitter.emitTypeRef(t.superTypeRef());
+        mv.ldc(t.memberName());
         emitArgsAndNames(args, binding, names);
-        emitter.constantPool.emitCallSite(mv, c.callSite(), false);
+        emitter.constantPool.emitCallSite(mv, t.callSite(), false);
         mc.line(ln);
         mv.invokestatic(
                 RUNTIME + "Supers",
@@ -280,13 +288,13 @@ final class CallEmitter {
         mc.stackKind = PrimitiveKind.NONE;
     }
 
-    void emitSelfRecurseCall(HirExpr.SelfRecurseCall c) {
+    private void emitSelfRecurseCall(HirExpr.Call c, HirCallTarget.SelfRecurse t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
-        HirFunction fn = emitter.module.function(c.functionId());
+        HirFunction fn = emitter.module.function(t.functionId());
         emitter.ensureFunctionScheduled(fn);
         int ln = c.meta().line();
-        LoweringTargets.ArgumentBinding binding = c.binding();
+        LoweringTargets.ArgumentBinding binding = t.binding();
         boolean isMethod = mc.methodClass != null;
         boolean isIfaceDefault = mc.methodInterface != null;
         boolean captureFree =
@@ -310,7 +318,10 @@ final class CallEmitter {
         String baseName = isIfaceDefault ? mc.currentMethodName : fn.jvmMethodName();
         boolean itf = isIfaceDefault || (!isMethod && emitter.functionOwnerIsInterface(fn));
         emitBoundTypedArgs(
-                c.args(), binding, paramKindsOf(fn), emitter.nominalTypes.resolvedParamDescs(fn));
+                c.argExprs(),
+                binding,
+                paramKindsOf(fn),
+                emitter.nominalTypes.resolvedParamDescs(fn));
         if (fn.hasOptionalMask()) {
             pushSpecMask(mv, binding, fn.optionalFlags());
         }
@@ -327,11 +338,11 @@ final class CallEmitter {
         finishCallCheck(c.meta());
     }
 
-    void emitDirectBabbleCall(HirExpr.DirectBabbleCall c) {
+    private void emitDirectBabbleCall(HirExpr.Call c, HirCallTarget.DirectBabble t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
         int ln = c.meta().line();
-        LoweringTargets.ArgumentBinding binding = c.binding();
+        LoweringTargets.ArgumentBinding binding = t.binding();
 
         String ownerJvm;
         String methodName;
@@ -343,8 +354,8 @@ final class CallEmitter {
         String[] paramNominalDescs;
         String specDesc;
         PrimitiveKind returnKind;
-        if (c.externalTarget() != null) {
-            LoweringTargets.ExportedFunctionTarget ext = c.externalTarget();
+        if (t.externalTarget() != null) {
+            LoweringTargets.ExportedFunctionTarget ext = t.externalTarget();
             LoweringTargets.FunctionSignature sig = ext.signature();
             ownerJvm = ext.ownerJvmName();
             methodName = ext.jvmMethodName();
@@ -357,7 +368,7 @@ final class CallEmitter {
             specDesc = emitter.nominalTypes.functionSpecDescriptor(sig, captureFreeStatic);
             returnKind = sig.returnKind();
         } else {
-            HirFunction fn = emitter.module.function(c.targetFunctionId());
+            HirFunction fn = emitter.module.function(t.targetFunctionId());
             emitter.ensureFunctionScheduled(fn);
             ownerJvm = emitter.functionOwnerJvmName(fn);
             methodName = fn.jvmMethodName();
@@ -372,16 +383,16 @@ final class CallEmitter {
         }
 
         if (captureFreeStatic) {
-            if (!HirCaptureFreeAnalysis.isPureDefinedStaticCallee(c.callee())) {
-                emitter.emitBoxed(c.callee());
+            if (!HirCaptureFreeAnalysis.isPureDefinedStaticCallee(c.receiver())) {
+                emitter.emitBoxed(c.receiver());
                 mv.pop();
             }
         } else {
-            emitter.emitBoxed(c.callee());
+            emitter.emitBoxed(c.receiver());
             mv.checkcast(COMPILED_FUNCTION);
             mv.getstatic(RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
         }
-        emitBoundTypedArgs(c.args(), binding, paramKinds, paramNominalDescs);
+        emitBoundTypedArgs(c.argExprs(), binding, paramKinds, paramNominalDescs);
         if (hasOptionalMask) {
             pushSpecMask(mv, binding, optionalFlags);
         }
@@ -391,11 +402,11 @@ final class CallEmitter {
         finishCallCheck(c.meta());
     }
 
-    void emitDirectStaticMethodCall(HirExpr.DirectStaticMethodCall c) {
+    private void emitDirectStaticMethodCall(HirExpr.Call c, HirCallTarget.DirectStaticMethod t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
         int ln = c.meta().line();
-        LoweringTargets.ArgumentBinding binding = c.binding();
+        LoweringTargets.ArgumentBinding binding = t.binding();
 
         String ownerJvm;
         String methodName;
@@ -408,8 +419,8 @@ final class CallEmitter {
         PrimitiveKind returnKind;
         int staticSlotIndex;
         String[] paramNominalDescs;
-        if (c.externalTarget() != null) {
-            LoweringTargets.ExportedFunctionTarget ext = c.externalTarget();
+        if (t.externalTarget() != null) {
+            LoweringTargets.ExportedFunctionTarget ext = t.externalTarget();
             LoweringTargets.FunctionSignature sig = ext.signature();
             ownerJvm = ext.ownerJvmName();
             methodName = ext.jvmMethodName();
@@ -423,7 +434,7 @@ final class CallEmitter {
             returnKind = sig.returnKind();
             staticSlotIndex = ext.staticSlotIndex();
         } else {
-            HirFunction fn = emitter.module.function(c.targetFunctionId());
+            HirFunction fn = emitter.module.function(t.targetFunctionId());
             emitter.ensureFunctionScheduled(fn);
             ownerJvm = emitter.functionOwnerJvmName(fn);
             methodName = fn.jvmMethodName();
@@ -440,12 +451,12 @@ final class CallEmitter {
                                     && HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
                                             c.receiver())
                             ? -1
-                            : resolveLocalStaticSlotIndex(c.targetFunctionId());
+                            : resolveLocalStaticSlotIndex(t.targetFunctionId());
         }
 
         if (captureFreeStatic) {
             if (!HirCaptureFreeAnalysis.isPureDefinedStaticCallee(c.receiver())) {
-                if (c.externalTarget() != null) {
+                if (t.externalTarget() != null) {
                     emitter.emitBoxed(c.receiver());
                     mv.pop();
                 } else {
@@ -465,8 +476,8 @@ final class CallEmitter {
             ConstantPool.pushInt(mv, staticSlotIndex);
             mc.line(ln);
             mv.invokevirtual(RUNTIME + "BabbleType", "staticMethodRaw", "(I)Ljava/lang/Object;");
-            if (c.overloadAltIndex() >= 0) {
-                ConstantPool.pushInt(mv, c.overloadAltIndex());
+            if (t.overloadAltIndex() >= 0) {
+                ConstantPool.pushInt(mv, t.overloadAltIndex());
                 mv.invokestatic(
                         RUNTIME + "OverloadSet",
                         "memberOf",
@@ -475,7 +486,7 @@ final class CallEmitter {
             mv.checkcast(COMPILED_FUNCTION);
             mv.swap();
         }
-        emitBoundTypedArgs(c.args(), binding, paramKinds, paramNominalDescs);
+        emitBoundTypedArgs(c.argExprs(), binding, paramKinds, paramNominalDescs);
         if (hasOptionalMask) {
             pushSpecMask(mv, binding, optionalFlags);
         }
@@ -526,34 +537,34 @@ final class CallEmitter {
         }
     }
 
-    void emitDirectThisMethodCall(HirExpr.DirectThisMethodCall c) {
+    private void emitDirectThisMethodCall(HirExpr.Call c, HirCallTarget.DirectThisMethod t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
         int ln = c.meta().line();
         List<HirCallArg> args = c.args();
-        LoweringTargets.ArgumentBinding binding = c.binding();
+        LoweringTargets.ArgumentBinding binding = t.binding();
         String[] names = binding != null ? null : callArgNames(args);
 
-        if (c.externalClassJvmName() != null) {
-            emitExternalDirectMethodCall(c, ln, args, binding, names);
+        if (t.externalClassJvmName() != null) {
+            emitExternalDirectMethodCall(c, t, ln, args, binding, names);
             return;
         }
 
-        ClassGen gen = emitter.classGen(c.classId());
-        HirFunction fn = emitter.module.function(c.targetFunctionId());
+        ClassGen gen = emitter.classGen(t.classId());
+        HirFunction fn = emitter.module.function(t.targetFunctionId());
         emitter.ensureFunctionScheduled(fn);
-        if (c.receiverText() != null) {
+        if (t.receiverText() != null) {
             emitter.emitBoxed(c.receiver());
-            emitter.emitRequireNonNullOnStack(c.receiver(), c.receiverText(), ln, "notAScope");
+            emitter.emitRequireNonNullOnStack(c.receiver(), t.receiverText(), ln, "notAScope");
             emitter.ensureRefInternalName(gen.name);
         } else {
             emitter.assigns.loadThisAs(c.receiver(), gen);
         }
-        int memberIdx = gen.shape.memberIndex(c.memberName());
+        int memberIdx = gen.shape.memberIndex(t.memberName());
         if (memberIdx >= 0 && !gen.isStaticMethodMember(memberIdx)) {
             mv.dup();
-            mv.getfield(gen.name, c.memberName(), "Ljava/lang/Object;");
-            mv.ldc(c.memberName());
+            mv.getfield(gen.name, t.memberName(), "Ljava/lang/Object;");
+            mv.ldc(t.memberName());
             mc.line(ln);
             mv.invokestatic(
                     CLASSES, "member", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;");
@@ -566,7 +577,7 @@ final class CallEmitter {
                         ? binding.paramCount() == count
                         : (names == null && args.size() == count))) {
             emitBoundTypedArgs(
-                    callArgExprs(args),
+                    c.argExprs(),
                     binding,
                     paramKindsOf(fn),
                     emitter.nominalTypes.resolvedParamDescs(fn));
@@ -581,7 +592,7 @@ final class CallEmitter {
         }
         if (!fn.hasSpec()) {
             emitArgsAndNames(args, binding, names);
-            emitter.constantPool.emitCallSite(mv, c.callSite(), false);
+            emitter.constantPool.emitCallSite(mv, t.callSite(), false);
             mc.line(ln);
             mv.invokevirtual(gen.name, jvmMethod, METHOD_DESCRIPTOR);
             mc.stackKind = PrimitiveKind.NONE;
@@ -594,7 +605,7 @@ final class CallEmitter {
         mv.aload(recvTmp);
         mc.releaseTemp(recvTmp);
         emitArgsAndNames(args, binding, names);
-        emitter.constantPool.emitCallSite(mv, c.callSite(), false);
+        emitter.constantPool.emitCallSite(mv, t.callSite(), false);
         mc.line(ln);
         mv.invokevirtual(
                 COMPILED_METHOD,
@@ -607,25 +618,26 @@ final class CallEmitter {
     }
 
     private void emitExternalDirectMethodCall(
-            HirExpr.DirectThisMethodCall c,
+            HirExpr.Call c,
+            HirCallTarget.DirectThisMethod t,
             int ln,
             List<HirCallArg> args,
             LoweringTargets.ArgumentBinding binding,
             String[] names) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
-        String ownerJvm = c.externalClassJvmName();
-        LoweringTargets.FunctionSignature sig = c.externalSignature();
+        String ownerJvm = t.externalClassJvmName();
+        LoweringTargets.FunctionSignature sig = t.externalSignature();
         String jvmMethod =
                 sig.jvmMethodName() != null
                         ? sig.jvmMethodName()
-                        : (c.overloadAltIndex() >= 0
-                                ? "m$" + c.memberName() + "$" + c.overloadAltIndex()
-                                : "m$" + c.memberName());
+                        : (t.overloadAltIndex() >= 0
+                                ? "m$" + t.memberName() + "$" + t.overloadAltIndex()
+                                : "m$" + t.memberName());
         emitter.emitBoxed(c.receiver());
         emitter.emitRequireNonNullOnStack(
                 c.receiver(),
-                c.receiverText() != null ? c.receiverText() : "this",
+                t.receiverText() != null ? t.receiverText() : "this",
                 ln,
                 "notAScope");
         emitter.ensureRefInternalName(ownerJvm);
@@ -635,7 +647,7 @@ final class CallEmitter {
                         ? binding.paramCount() == count
                         : (names == null && args.size() == count))) {
             emitBoundTypedArgs(
-                    callArgExprs(args),
+                    c.argExprs(),
                     binding,
                     sig.parameterKinds(),
                     emitter.nominalTypes.resolvedParamDescs(sig));
@@ -648,25 +660,25 @@ final class CallEmitter {
             finishCallCheck(c.meta());
             return;
         }
-        mv.ldc(c.memberName());
+        mv.ldc(t.memberName());
         mv.iconst_0();
         mc.line(ln);
         mv.invokestatic(
                 BABBLE_OBJECTS,
                 "getMember",
                 "(Ljava/lang/Object;Ljava/lang/String;Z)Ljava/lang/Object;");
-        if (c.overloadAltIndex() >= 0) {
-            ConstantPool.pushInt(mv, c.overloadAltIndex());
+        if (t.overloadAltIndex() >= 0) {
+            ConstantPool.pushInt(mv, t.overloadAltIndex());
             mv.invokestatic(OVERLOAD_SET, "memberOf", "(Ljava/lang/Object;I)L" + CALLABLE + ";");
         } else {
-            emitter.constantPool.emitCallSite(mv, c.callSite(), false);
+            emitter.constantPool.emitCallSite(mv, t.callSite(), false);
             mv.invokestatic(
                     RUNTIME + "Calls",
                     "callable",
                     "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";");
         }
         emitArgsAndNames(args, binding, names);
-        emitter.constantPool.emitCallSite(mv, c.callSite(), false);
+        emitter.constantPool.emitCallSite(mv, t.callSite(), false);
         mc.line(ln);
         mv.invokeinterface(CALLABLE, "call", CALLABLE_CALL_DESC);
         mc.stackKind = PrimitiveKind.NONE;
@@ -832,18 +844,18 @@ final class CallEmitter {
         finishCallCheck(r.meta());
     }
 
-    void emitInterfaceCall(HirExpr.InterfaceCall c) {
+    private void emitInterfaceCall(HirExpr.Call c, HirCallTarget.Interface t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
-        String ifaceJvm = emitter.allInterfaceJvmNames.get(c.interfaceTypeId());
-        LoweringTargets.FunctionSignature sig = c.signature();
-        LoweringTargets.ArgumentBinding binding = c.binding();
+        String ifaceJvm = emitter.allInterfaceJvmNames.get(t.interfaceTypeId());
+        LoweringTargets.FunctionSignature sig = t.signature();
+        LoweringTargets.ArgumentBinding binding = t.binding();
         emitter.emitBoxed(c.receiver());
         emitter.emitRequireNonNullOnStack(
-                c.receiver(), c.receiverText(), c.selectorLine(), "notAScope");
+                c.receiver(), t.receiverText(), t.selectorLine(), "notAScope");
         emitter.ensureRefInternalName(ifaceJvm);
         emitBoundTypedArgs(
-                c.args(),
+                c.argExprs(),
                 binding,
                 sig.parameterKinds(),
                 emitter.nominalTypes.resolvedParamDescs(sig));
@@ -854,25 +866,15 @@ final class CallEmitter {
         mv.invokeinterface(
                 ifaceJvm,
                 emitter.bridges.resolveInterfaceJvmMethodName(
-                        c.interfaceTypeId(), c.memberName(), sig),
+                        t.interfaceTypeId(), t.memberName(), sig),
                 emitter.nominalTypes.bridgeDescriptor(sig));
         mc.stackKind = sig.returnKind();
         finishCallCheck(c.meta());
     }
 
-    // ---------------------------------------------------------------- Java calls
-
-    void emitJavaConstructorCall(HirExpr.JavaConstructorCall c) {
-        javaCalls.emitJavaConstructorCall(c);
-    }
-
-    void emitJavaMethodCall(HirExpr.JavaMethodCall c) {
-        javaCalls.emitJavaMethodCall(c);
-    }
-
     // ---------------------------------------------------------------- safe & dynamic calls
 
-    void emitSafeCall(HirExpr.SafeCall c) {
+    private void emitSafeCall(HirExpr.Call c, HirCallTarget.Safe t) {
         MethodEmitContext mc = ctx();
         JvmCodeWriter mv = mc.mv;
         JvmLabel nonNull = new JvmLabel();
@@ -884,19 +886,19 @@ final class CallEmitter {
         mv.aconst_null();
         mv.goto_(end);
         mv.labelBinding(nonNull);
-        emitter.assigns.selectReceiverMember(c.selectorLine(), c.receiverText(), c.memberName());
-        if (c.selectorCheckedType() != null) {
-            mc.line(c.selectorLine());
-            emitter.controlOps.checkType(c.selectorCheckedType());
+        emitter.assigns.selectReceiverMember(t.selectorLine(), t.receiverText(), t.memberName());
+        if (t.selectorCheckedType() != null) {
+            mc.line(t.selectorLine());
+            emitter.controlOps.checkType(t.selectorCheckedType());
         }
         emitCallWithCallee(
                 c.meta().line(),
-                c.callSite(),
+                t.callSite(),
                 false,
-                c.binding() != null ? null : callArgNames(c.args()),
+                t.binding() != null ? null : callArgNames(c.args()),
                 c.args(),
-                c.binding(),
-                c.babbleSig());
+                t.binding(),
+                t.babbleSig());
         emitter.convertStack(mc.stackKind, PrimitiveKind.NONE);
         if (c.meta().checkedType() != null) {
             mc.line(c.meta().line());
@@ -928,20 +930,20 @@ final class CallEmitter {
         return true;
     }
 
-    void emitDynamicCall(HirExpr.DynamicCall c) {
-        if (c.constructorIndex() >= 0) {
-            emitter.entries.emitBabbleConstructorCall(c);
+    private void emitDynamicCall(HirExpr.Call c, HirCallTarget.Dynamic t) {
+        if (t.constructorIndex() >= 0) {
+            emitter.entries.emitBabbleConstructorCall(c, t);
             return;
         }
-        emitter.emitBoxed(c.callee());
+        emitter.emitBoxed(c.receiver());
         emitCallWithCallee(
                 c.meta().line(),
-                c.callSite(),
-                mayReadArgTexts(c.callee()),
-                c.binding() != null ? null : callArgNames(c.args()),
+                t.callSite(),
+                mayReadArgTexts(c.receiver()),
+                t.binding() != null ? null : callArgNames(c.args()),
                 c.args(),
-                c.binding(),
-                c.babbleSig());
+                t.binding(),
+                t.babbleSig());
         finishCallCheck(c.meta());
     }
 

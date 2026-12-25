@@ -6,6 +6,7 @@ import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.OverloadAltMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
@@ -13,8 +14,8 @@ import org.babblelang.runtime.wasm.WasmRuntimeGen;
 /**
  * Emits {@code BIP021-I5} overload sets ({@link HirExpr.MakeOverloadSet}), closed-world generic
  * overload dispatch ({@code overload_generic_call}), overload selection ({@link
- * HirExpr.OverloadSelect}), and union-split overload dispatch ({@link HirExpr.OverloadDispatch})
- * for the WebAssembly 3.0 backend.
+ * HirExpr.OverloadSelect}), and union-split overload dispatch ({@link
+ * HirCallTarget.OverloadDispatch}) for the WebAssembly 3.0 backend.
  */
 final class WasmOverloadEmitter {
     private final WasmProgramLinker linker;
@@ -463,7 +464,7 @@ final class WasmOverloadEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    void emitOverloadDispatch(HirExpr.OverloadDispatch d) {
+    void emitOverloadDispatch(HirExpr.Call d, HirCallTarget.OverloadDispatch od) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = d.meta().line();
@@ -471,15 +472,15 @@ final class WasmOverloadEmitter {
 
         // Evaluate callee and all args once
         int calleeLocal = -1;
-        if (d.callee() != null) {
-            fe.emitBoxed(d.callee());
+        if (d.receiver() != null) {
+            fe.emitBoxed(d.receiver());
             calleeLocal = ctx.newLocal("$ovCallee", ts.anyRef());
             c.localSet(calleeLocal);
         }
         int n = d.args().size();
         int[] argLocals = new int[n];
         for (int i = 0; i < n; i++) {
-            fe.emitBoxed(d.args().get(i));
+            fe.emitBoxed(d.argExpr(i));
             argLocals[i] = ctx.newLocal("$ovArg" + i, ts.anyRef());
             c.localSet(argLocals[i]);
         }
@@ -487,7 +488,7 @@ final class WasmOverloadEmitter {
         int doneDepth = ctx.pushBlock("ov_disp_done");
         c.block(ts.valTypeFor(resKind));
 
-        for (HirExpr.OverloadBranch br : d.branches()) {
+        for (HirExpr.OverloadBranch br : od.branches()) {
             // Check all union-split runtime checks for this branch
             if (!br.checks().isEmpty()) {
                 for (int ci = 0; ci < br.checks().size(); ci++) {

@@ -16,14 +16,14 @@ public class CribProbeUnitTestCase {
 
     @Test
     public void probeLocationsParse() {
-        CribProbeSpec line = CribProbeSpec.parse("org/babblelang/opt/HirPurity:840");
+        CribProbeSpec line = CribProbeSpec.parse("org/babblelang/opt/HirEffectAnalysis:840");
         Assertions.assertEquals(CribProbeSpec.Kind.LINE, line.kind());
-        Assertions.assertEquals("org.babblelang.opt.HirPurity", line.className());
+        Assertions.assertEquals("org.babblelang.opt.HirEffectAnalysis", line.className());
         Assertions.assertEquals(840, line.line());
 
-        CribProbeSpec file = CribProbeSpec.parse("HirPurity.java:12");
+        CribProbeSpec file = CribProbeSpec.parse("HirEffectAnalysis.java:12");
         Assertions.assertNull(file.className());
-        Assertions.assertEquals("HirPurity.java", file.sourceFile());
+        Assertions.assertEquals("HirEffectAnalysis.java", file.sourceFile());
 
         CribProbeSpec branch = CribProbeSpec.parse("a.B$C:7:br");
         Assertions.assertEquals(CribProbeSpec.Kind.BRANCH, branch.kind());
@@ -44,7 +44,9 @@ public class CribProbeUnitTestCase {
     @Test
     public void scopesCreditTheModesTheirCoverageComesFrom() {
         Assertions.assertTrue(CoverageScopes.Scope.COMPILER.credits("O0"));
-        Assertions.assertFalse(CoverageScopes.Scope.COMPILER.credits("O1"));
+        Assertions.assertTrue(CoverageScopes.Scope.COMPILER.credits("O1"));
+        Assertions.assertTrue(CoverageScopes.Scope.COMPILER.credits("O2"));
+        Assertions.assertFalse(CoverageScopes.Scope.COMPILER.credits("interpret"));
         Assertions.assertTrue(CoverageScopes.Scope.FRONT_END.credits("O1"));
         Assertions.assertFalse(CoverageScopes.Scope.FRONT_END.credits("interpret"));
         Assertions.assertTrue(CoverageScopes.Scope.SHARED_RUNTIME.credits("O2"));
@@ -78,9 +80,9 @@ public class CribProbeUnitTestCase {
         CribProbeResolver.ResolvedProbe probe =
                 new CribProbeResolver.ResolvedProbe(
                         0,
-                        CribProbeSpec.parse("org.babblelang.opt.HirPurity:3:br"),
-                        "org.babblelang.opt.HirPurity",
-                        List.of("org.babblelang.opt.HirPurity"),
+                        CribProbeSpec.parse("org.babblelang.opt.HirEffectAnalysis:3:br"),
+                        "org.babblelang.opt.HirEffectAnalysis",
+                        List.of("org.babblelang.opt.HirEffectAnalysis"),
                         CoverageScopes.Scope.OPTIMIZER,
                         false);
         CribDebugSession.ProbeRun run =
@@ -186,17 +188,17 @@ public class CribProbeUnitTestCase {
         CribProbeResolver.ResolvedProbe branchProbe =
                 new CribProbeResolver.ResolvedProbe(
                         0,
-                        CribProbeSpec.parse("org.babblelang.opt.HirPurity:3:br"),
-                        "org.babblelang.opt.HirPurity",
-                        List.of("org.babblelang.opt.HirPurity"),
+                        CribProbeSpec.parse("org.babblelang.opt.HirEffectAnalysis:3:br"),
+                        "org.babblelang.opt.HirEffectAnalysis",
+                        List.of("org.babblelang.opt.HirEffectAnalysis"),
                         CoverageScopes.Scope.OPTIMIZER,
                         false);
         CribProbeResolver.ResolvedProbe lineProbe =
                 new CribProbeResolver.ResolvedProbe(
                         1,
-                        CribProbeSpec.parse("org.babblelang.opt.HirPurity:10"),
-                        "org.babblelang.opt.HirPurity",
-                        List.of("org.babblelang.opt.HirPurity"),
+                        CribProbeSpec.parse("org.babblelang.opt.HirEffectAnalysis:10"),
+                        "org.babblelang.opt.HirEffectAnalysis",
+                        List.of("org.babblelang.opt.HirEffectAnalysis"),
                         CoverageScopes.Scope.OPTIMIZER,
                         false);
 

@@ -12,11 +12,13 @@ import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.hir.HirLinearEscapePass;
 import org.babblelang.runtime.wasm.WasmLinearCompareAndSliceEmitter;
 
@@ -339,12 +341,13 @@ public final class WasmLinearSpecializer {
                         || t.enclosingClassId() < 0)) {
             return ctx.linearOwnerSpec;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf) {
             var parentSpec = resolveLinearOwnerExpr(ctx, g.receiver());
             if (parentSpec != null
                     && WasmLinearOwnerSpecializer.matchesClassField(
-                            g.classId(), g.memberIndex(), g.memberName(), parentSpec.ci())) {
-                var sub = parentSpec.ownedSub(g.memberIndex());
+                            tf.classId(), tf.memberIndex(), tf.memberName(), parentSpec.ci())) {
+                var sub = parentSpec.ownedSub(tf.memberIndex());
                 if (sub != null && sub.subSpec().isActive()) {
                     return sub.subSpec();
                 }
@@ -363,21 +366,21 @@ public final class WasmLinearSpecializer {
     }
 
     WasmProgramLinker.FuncInfo resolveDirectBabbleCallPublic(
-            WasmProgramLinker.ModuleLinkInfo modInfo, HirExpr.DirectBabbleCall call) {
+            WasmProgramLinker.ModuleLinkInfo modInfo, HirCallTarget.DirectBabble call) {
         return resolveDirectBabbleCall(modInfo, call);
     }
 
     WasmProgramLinker.FuncInfo resolveDirectStaticMethodCallPublic(
-            WasmProgramLinker.ModuleLinkInfo modInfo, HirExpr.DirectStaticMethodCall call) {
+            WasmProgramLinker.ModuleLinkInfo modInfo, HirCallTarget.DirectStaticMethod call) {
         return resolveDirectStaticMethodCall(modInfo, call);
     }
 
     WasmProgramLinker.FuncInfo resolveDirectThisMethodCallPublic(
-            WasmProgramLinker.ModuleLinkInfo modInfo, HirExpr.DirectThisMethodCall call) {
+            WasmProgramLinker.ModuleLinkInfo modInfo, HirCallTarget.DirectThisMethod call) {
         return resolveDirectThisMethodCall(modInfo, call);
     }
 
-    WasmProgramLinker.FuncInfo resolveSingleImplInterfaceCallPublic(HirExpr.InterfaceCall call) {
+    WasmProgramLinker.FuncInfo resolveSingleImplInterfaceCallPublic(HirCallTarget.Interface call) {
         return resolveSingleImplInterfaceCall(call);
     }
 
@@ -628,12 +631,7 @@ public final class WasmLinearSpecializer {
         if (expr instanceof HirExpr.VarAssign va && va.var() != null) {
             assigned.add(va.var().id());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    walkAssigned(child, assigned);
-                    return child;
-                });
+        expr.forEachChild(child -> walkAssigned(child, assigned));
     }
 
     private static void collectLocalArrayDefs(
@@ -682,9 +680,10 @@ public final class WasmLinearSpecializer {
                             && loopDepth == 0
                             && (d.target() == null
                                     || d.target().kind() == LoweringTargets.DefKind.LEXICAL)
-                            && d.value() instanceof HirExpr.ArrayCreate ac
+                            && d.value() instanceof HirExpr.Intrinsic in
+                            && in.op() instanceof HirIntrinsic.ArrayCreate ac
                             && ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
-                            && ac.args().size() == 1
+                            && in.args().size() == 1
                             && HirLinearEscapePass.isSupportedPrimitive(ac.elemKind())) {
                         candidates.put(v.id(), ac.elemKind());
                         if (ac.linearStackEligible()) {
@@ -831,20 +830,17 @@ public final class WasmLinearSpecializer {
                         disqualified);
             }
             default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                collectLocalArrayExpr(
-                                        child,
-                                        true,
-                                        loopDepth,
-                                        paramIds,
-                                        defCounts,
-                                        candidates,
-                                        alreadyMarked,
-                                        disqualified);
-                                return child;
-                            });
+                    expr.forEachChild(child -> {
+                        collectLocalArrayExpr(
+                                child,
+                                true,
+                                loopDepth,
+                                paramIds,
+                                defCounts,
+                                candidates,
+                                alreadyMarked,
+                                disqualified);
+                    });
         }
     }
 
@@ -888,10 +884,11 @@ public final class WasmLinearSpecializer {
                     } else if (!resultUsed
                             && (d.target() == null
                                     || d.target().kind() == LoweringTargets.DefKind.LEXICAL)
-                            && d.value() instanceof HirExpr.SliceOp so
+                            && d.value() instanceof HirExpr.Intrinsic in
+                            && in.op() instanceof HirIntrinsic.SliceOp so
                             && WasmLinearCompareAndSliceEmitter.isSliceCreationKind(so.kind())
                             && HirLinearEscapePass.isSupportedPrimitive(so.elemKind())
-                            && so.receiver() instanceof HirExpr.VarRead vr
+                            && in.receiver() instanceof HirExpr.VarRead vr
                             && vr.var() != null
                             && baseVars.contains(vr.var().id())) {
                         sliceToBase.put(v.id(), vr.var().id());
@@ -938,13 +935,10 @@ public final class WasmLinearSpecializer {
                 collectSliceDefsList(f.body(), false, baseVars, defCounts, sliceToBase, badSlices);
             }
             default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                collectSliceDefsExpr(
-                                        child, true, baseVars, defCounts, sliceToBase, badSlices);
-                                return child;
-                            });
+                    expr.forEachChild(child -> {
+                        collectSliceDefsExpr(
+                                child, true, baseVars, defCounts, sliceToBase, badSlices);
+                    });
         }
     }
 
@@ -973,21 +967,22 @@ public final class WasmLinearSpecializer {
     }
 
     private WasmProgramLinker.FuncInfo resolveDirectBabbleCall(
-            WasmProgramLinker.ModuleLinkInfo modInfo, HirExpr.DirectBabbleCall call) {
+            WasmProgramLinker.ModuleLinkInfo modInfo, HirCallTarget.DirectBabble call) {
         return WasmLinearCallResolver.resolveDirectBabbleCall(linker, modInfo, call);
     }
 
     private WasmProgramLinker.FuncInfo resolveDirectStaticMethodCall(
-            WasmProgramLinker.ModuleLinkInfo modInfo, HirExpr.DirectStaticMethodCall call) {
+            WasmProgramLinker.ModuleLinkInfo modInfo, HirCallTarget.DirectStaticMethod call) {
         return WasmLinearCallResolver.resolveDirectStaticMethodCall(linker, modInfo, call);
     }
 
     private WasmProgramLinker.FuncInfo resolveDirectThisMethodCall(
-            WasmProgramLinker.ModuleLinkInfo modInfo, HirExpr.DirectThisMethodCall call) {
+            WasmProgramLinker.ModuleLinkInfo modInfo, HirCallTarget.DirectThisMethod call) {
         return WasmLinearCallResolver.resolveDirectThisMethodCall(linker, modInfo, call);
     }
 
-    private WasmProgramLinker.FuncInfo resolveSingleImplInterfaceCall(HirExpr.InterfaceCall call) {
+    private WasmProgramLinker.FuncInfo resolveSingleImplInterfaceCall(
+            HirCallTarget.Interface call) {
         return WasmLinearCallResolver.resolveSingleImplInterfaceCall(linker, call);
     }
 }

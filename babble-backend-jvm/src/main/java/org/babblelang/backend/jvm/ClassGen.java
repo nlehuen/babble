@@ -378,20 +378,20 @@ final class ClassGen {
             return false;
         }
         if (expr instanceof org.babblelang.ir.hir.HirExpr.ThisRef
-                || expr instanceof org.babblelang.ir.hir.HirExpr.SuperCall
-                || expr instanceof org.babblelang.ir.hir.HirExpr.ThisFieldGet
-                || expr instanceof org.babblelang.ir.hir.HirExpr.ThisFieldAssign) {
+                || (expr instanceof org.babblelang.ir.hir.HirExpr.Call c
+                        && c.target() instanceof org.babblelang.ir.hir.HirCallTarget.Super)
+                || (expr instanceof org.babblelang.ir.hir.HirExpr.FieldGet fg
+                        && fg.target() instanceof org.babblelang.ir.hir.HirFieldTarget.ThisField)
+                || (expr instanceof org.babblelang.ir.hir.HirExpr.FieldSet fs
+                        && fs.target() instanceof org.babblelang.ir.hir.HirFieldTarget.ThisField)) {
             return true;
         }
         boolean[] found = {false};
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    if (!found[0] && referencesThis(child)) {
-                        found[0] = true;
-                    }
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            if (!found[0] && referencesThis(child)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 

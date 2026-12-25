@@ -800,6 +800,8 @@ if [[ -n "${COVERAGE_SCOPES}" ]]; then
                 ;;
             compiler|compile|o0|compileo0)
                 SCOPED_BATEST_MODES[O0]=1
+                SCOPED_BATEST_MODES[O1]=1
+                SCOPED_BATEST_MODES[O2]=1
                 ;;
             optimizer|opt|o1|compileo1|stdlib|std)
                 SCOPED_BATEST_MODES[O1]=1

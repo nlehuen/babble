@@ -8,9 +8,11 @@ import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallArg;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirCaptureFreeAnalysis;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
@@ -145,12 +147,7 @@ final class JvmBytecodeEstimator {
             scanNameAccess(lit.body(), found);
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanNameAccess(child, found);
-                    return child;
-                });
+        expr.forEachChild(child -> scanNameAccess(child, found));
     }
 
     // ---------------------------------------------------------------- rawNetDelta & synergy
@@ -295,26 +292,29 @@ final class JvmBytecodeEstimator {
 
     private static int estimateEliminatedCallFrame(
             InlinePass.ResolvedCallSite site, EstimateEnv env) {
-        return switch (site.callExpr()) {
-            case HirExpr.DirectBabbleCall c -> {
-                boolean capFree = isCaptureFreeDirectCall(c, env);
+        if (!(site.callExpr() instanceof HirExpr.Call c)) {
+            return 3;
+        }
+        return switch (c.target()) {
+            case HirCallTarget.DirectBabble db -> {
+                boolean capFree = isCaptureFreeDirectCall(db, env);
                 int disp = capFree ? 3 : 9;
                 int calleeBytes =
-                        (capFree && HirCaptureFreeAnalysis.isPureDefinedStaticCallee(c.callee()))
+                        (capFree && HirCaptureFreeAnalysis.isPureDefinedStaticCallee(c.receiver()))
                                 ? 0
-                                : estimateOpt(c.callee(), false, env);
+                                : estimateOpt(c.receiver(), false, env);
                 yield disp + calleeBytes;
             }
-            case HirExpr.DirectThisMethodCall c -> 3 + (c.receiver().meta().nonNull() ? 0 : 5);
-            case HirExpr.DirectStaticMethodCall c -> {
-                boolean capFree = isCaptureFreeDirectStaticCall(c, env);
+            case HirCallTarget.DirectThisMethod _ -> 3 + (c.receiver().meta().nonNull() ? 0 : 5);
+            case HirCallTarget.DirectStaticMethod ds -> {
+                boolean capFree = isCaptureFreeDirectStaticCall(ds, env);
                 boolean pureRecv =
                         capFree && HirCaptureFreeAnalysis.isPureDefinedStaticCallee(c.receiver());
-                int disp = capFree ? (pureRecv || c.externalTarget() != null ? 3 : 11) : 15;
+                int disp = capFree ? (pureRecv || ds.externalTarget() != null ? 3 : 11) : 15;
                 int recvBytes = pureRecv ? 0 : estimateOpt(c.receiver(), false, env);
                 yield disp + recvBytes;
             }
-            case HirExpr.DynamicCall c -> 12 + estimateExpr(c.callee(), false, env);
+            case HirCallTarget.Dynamic _ -> 12 + estimateExpr(c.receiver(), false, env);
             default -> 3;
         };
     }
@@ -340,10 +340,11 @@ final class JvmBytecodeEstimator {
             return true;
         }
         return calleeFn.effects().isPure()
-                && u instanceof HirExpr.ThisFieldGet g
+                && u instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf
                 && g.meta().checkedType() == null
-                && g.immutableField()
-                && g.definitelyDefined()
+                && tf.immutableField()
+                && tf.definitelyDefined()
                 && InlineSubstHelper.isSafeDirectFieldReceiver(
                         g.receiver(), assignedInArgs, assignedInCallee)
                 && InlineSubstHelper.countThisUsesOutsideLoops(calleeFn.body(), targetThisClassId)
@@ -386,9 +387,10 @@ final class JvmBytecodeEstimator {
             return true;
         }
         if (arg.meta().checkedType() == null
-                && arg instanceof HirExpr.ThisFieldGet g
-                && g.immutableField()
-                && g.definitelyDefined()
+                && arg instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf
+                && tf.immutableField()
+                && tf.definitelyDefined()
                 && InlineSubstHelper.isSafeDirectFieldReceiver(
                         g.receiver(), assignedInArgs, assignedInCallee)
                 && InlineSubstHelper.countParamUsesOutsideLoops(calleeFn.body(), p.var().id())
@@ -451,7 +453,8 @@ final class JvmBytecodeEstimator {
 
     private static void scanOnlyThisFieldProjections(HirExpr expr, int clsId, int[] state) {
         if (expr == null || state[1] != 0) return;
-        if (expr instanceof HirExpr.ThisFieldGet g
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField
                 && HirRewriter.unwrapTransparent(g.receiver()) instanceof HirExpr.ThisRef tr
                 && tr.enclosingClassId() == clsId) {
             state[0]++;
@@ -474,12 +477,7 @@ final class JvmBytecodeEstimator {
             scanOnlyThisFieldProjections(lit.body(), clsId, state);
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanOnlyThisFieldProjections(child, clsId, state);
-                    return child;
-                });
+        expr.forEachChild(child -> scanOnlyThisFieldProjections(child, clsId, state));
     }
 
     static int countOnlyVarFieldProjections(List<HirExpr> stmts, int varId) {
@@ -493,7 +491,9 @@ final class JvmBytecodeEstimator {
 
     private static void scanOnlyVarFieldProjections(HirExpr expr, int varId, int[] state) {
         if (expr == null || state[1] != 0) return;
-        if (expr instanceof HirExpr.ThisFieldGet g && isVarReadOf(g.receiver(), varId)) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField
+                && isVarReadOf(g.receiver(), varId)) {
             state[0]++;
             return;
         }
@@ -513,12 +513,7 @@ final class JvmBytecodeEstimator {
             scanOnlyVarFieldProjections(lit.body(), varId, state);
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanOnlyVarFieldProjections(child, varId, state);
-                    return child;
-                });
+        expr.forEachChild(child -> scanOnlyVarFieldProjections(child, varId, state));
     }
 
     private static int estimateConstBranchCredit(
@@ -555,12 +550,7 @@ final class JvmBytecodeEstimator {
             }
             credit[0] += 4 + (armsBytes * (m.arms().size() - 1)) / m.arms().size();
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanConstBranchCredit(child, paramId, cArg, env, credit);
-                    return child;
-                });
+        expr.forEachChild(child -> scanConstBranchCredit(child, paramId, cArg, env, credit));
     }
 
     private static Boolean tryEvalConstParamCond(HirExpr cond, int paramId, HirExpr.Const cArg) {
@@ -655,12 +645,7 @@ final class JvmBytecodeEstimator {
             scanVarReads(lit.body(), varId, count);
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanVarReads(child, varId, count);
-                    return child;
-                });
+        expr.forEachChild(child -> scanVarReads(child, varId, count));
     }
 
     private static int countThisReads(List<HirExpr> stmts, int clsId) {
@@ -677,12 +662,7 @@ final class JvmBytecodeEstimator {
             count[0]++;
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanThisReads(child, clsId, count);
-                    return child;
-                });
+        expr.forEachChild(child -> scanThisReads(child, clsId, count));
     }
 
     private static int countDynamicCallsOnVar(List<HirExpr> stmts, int varId) {
@@ -695,15 +675,12 @@ final class JvmBytecodeEstimator {
 
     private static void scanDynamicCallsOnVar(HirExpr expr, int varId, int[] count) {
         if (expr == null || expr instanceof HirExpr.Literally) return;
-        if (expr instanceof HirExpr.DynamicCall dc && isVarReadOf(dc.callee(), varId)) {
+        if (expr instanceof HirExpr.Call dc
+                && dc.target() instanceof HirCallTarget.Dynamic
+                && isVarReadOf(dc.receiver(), varId)) {
             count[0]++;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanDynamicCallsOnVar(child, varId, count);
-                    return child;
-                });
+        expr.forEachChild(child -> scanDynamicCallsOnVar(child, varId, count));
     }
 
     // ---------------------------------------------------------------- calibrated HIR byte weights
@@ -732,15 +709,11 @@ final class JvmBytecodeEstimator {
         int checkPenalty = expr.meta().checkedType() != null ? 6 : 0;
         int body =
                 switch (expr) {
-                    case HirExpr.Narrow n -> estimateExpr(n.operand(), inBranchTest, env);
-                    case HirExpr.Move m -> estimateExpr(m.operand(), inBranchTest, env);
-                    case HirExpr.Freeze f -> estimateExpr(f.operand(), inBranchTest, env);
-                    case HirExpr.TypeApply t -> estimateExpr(t.inner(), inBranchTest, env);
+                    case HirExpr.Annotation a -> estimateExpr(a.operand(), inBranchTest, env);
                     case HirExpr.Literally l -> estimateExpr(l.body(), inBranchTest, env);
                     case HirExpr.Block b ->
                             (b.opensNamespaceScope() ? 14 : 0) + sumExprs(b.statements(), env);
                     case HirExpr.Const c -> estimateConstBytes(c);
-                    case HirExpr.IntParseFallback ignored -> 6;
                     case HirExpr.CoreCollectionRef ignored -> 3;
                     case HirExpr.CoreExceptionRef ignored -> 3;
                     case HirExpr.FunctionRef ignored -> 3;
@@ -750,7 +723,6 @@ final class JvmBytecodeEstimator {
                     case HirExpr.ThisRef ignored -> 1;
                     case HirExpr.RecurseRef ignored -> 2;
                     case HirExpr.NameRead ignored -> 7;
-                    case HirExpr.ModuleExportGet g -> 5 + estimateExpr(g.receiver(), false, env);
                     case HirExpr.EnumConstRef e ->
                             3
                                     + (e.receiver() != null
@@ -758,10 +730,6 @@ final class JvmBytecodeEstimator {
                                                             .isPureDefinedStaticCallee(e.receiver())
                                             ? estimateExpr(e.receiver(), false, env)
                                             : 0);
-                    case HirExpr.EnumOp e ->
-                            4
-                                    + estimateOpt(e.receiver(), false, env)
-                                    + estimateOpt(e.arg(), false, env);
                     case HirExpr.Def d ->
                             (d.target().kind() == LoweringTargets.DefKind.LEXICAL && d.var() != null
                                             ? (d.var().cell() ? 6 : 2)
@@ -772,50 +740,76 @@ final class JvmBytecodeEstimator {
                                     + (a.var().cell() ? 3 : 0)
                                     + estimateExpr(a.value(), false, env);
                     case HirExpr.NameAssign a -> 9 + estimateExpr(a.value(), false, env);
-                    case HirExpr.ThisFieldGet g ->
-                            3
-                                    + (g.definitelyDefined() ? 0 : 6)
-                                    + (g.receiver().meta().nonNull() ? 0 : 5)
-                                    + estimateExpr(g.receiver(), false, env);
-                    case HirExpr.ThisFieldInit a -> 4 + estimateExpr(a.value(), false, env);
-                    case HirExpr.ThisFieldAssign a ->
-                            (a.operator() != null ? 7 : 3)
-                                    + (a.receiver().meta().nonNull() ? 0 : 5)
-                                    + estimateExpr(a.receiver(), false, env)
-                                    + estimateExpr(a.value(), false, env);
-                    case HirExpr.JavaFieldGet g ->
-                            3
-                                    + (g.pureStaticReceiver()
-                                            ? 0
-                                            : estimateOpt(g.receiver(), false, env));
-                    case HirExpr.JavaFieldAssign a ->
-                            (a.operator() != null ? 7 : 3)
-                                    + (a.pureStaticReceiver()
-                                            ? 0
-                                            : estimateOpt(a.receiver(), false, env))
-                                    + estimateExpr(a.value(), false, env);
-                    case HirExpr.DynamicSelect s -> 7 + estimateExpr(s.receiver(), false, env);
-                    case HirExpr.DynamicFieldAssign a ->
-                            9
-                                    + estimateExpr(a.receiver(), false, env)
-                                    + estimateExpr(a.value(), false, env);
-                    case HirExpr.ArrayCreate c ->
-                            (c.kind() == LoweringTargets.ArrayCreationKind.SIZE
-                                            ? 3
-                                            : 6 + 4 * c.args().size())
-                                    + sumExprs(c.args(), env);
-                    case HirExpr.ArrayOp op -> estimateArrayOpBytes(op, env);
-                    case HirExpr.SliceOp op ->
-                            (op.kind() == LoweringTargets.SliceOpKind.SIZE ? 3 : 6)
-                                    + estimateExpr(op.receiver(), false, env)
-                                    + sumExprs(op.args(), env);
-                    case HirExpr.TensorOp to ->
-                            12
-                                    + (to.target() != null
-                                            ? estimateExpr(to.target(), false, env)
-                                            : 0)
-                                    + sumExprs(to.dims(), env)
-                                    + sumExprs(to.args(), env);
+                    case HirExpr.FieldGet g ->
+                            switch (g.target()) {
+                                case HirFieldTarget.ModuleExport ignored ->
+                                        5 + estimateExpr(g.receiver(), false, env);
+                                case HirFieldTarget.ThisField tf ->
+                                        3
+                                                + (tf.definitelyDefined() ? 0 : 6)
+                                                + (g.receiver().meta().nonNull() ? 0 : 5)
+                                                + estimateExpr(g.receiver(), false, env);
+                                case HirFieldTarget.JavaField jf ->
+                                        3
+                                                + (jf.pureStaticReceiver()
+                                                        ? 0
+                                                        : estimateOpt(g.receiver(), false, env));
+                                case HirFieldTarget.DynamicMember ignored ->
+                                        7 + estimateExpr(g.receiver(), false, env);
+                                case HirFieldTarget.ThisFieldInit ignored -> 3;
+                            };
+                    case HirExpr.FieldSet a ->
+                            switch (a.target()) {
+                                case HirFieldTarget.ThisFieldInit ignored ->
+                                        4 + estimateExpr(a.value(), false, env);
+                                case HirFieldTarget.ThisField ignored ->
+                                        (a.operator() != null ? 7 : 3)
+                                                + (a.receiver().meta().nonNull() ? 0 : 5)
+                                                + estimateExpr(a.receiver(), false, env)
+                                                + estimateExpr(a.value(), false, env);
+                                case HirFieldTarget.JavaField jf ->
+                                        (a.operator() != null ? 7 : 3)
+                                                + (jf.pureStaticReceiver()
+                                                        ? 0
+                                                        : estimateOpt(a.receiver(), false, env))
+                                                + estimateExpr(a.value(), false, env);
+                                case HirFieldTarget.DynamicMember ignored ->
+                                        9
+                                                + estimateExpr(a.receiver(), false, env)
+                                                + estimateExpr(a.value(), false, env);
+                                case HirFieldTarget.ModuleExport ignored ->
+                                        9 + estimateExpr(a.value(), false, env);
+                            };
+                    case HirExpr.Intrinsic in ->
+                            switch (in.op()) {
+                                case org.babblelang.ir.hir.HirIntrinsic.IntParseFallback ignored ->
+                                        6;
+                                case org.babblelang.ir.hir.HirIntrinsic.ArrayCreate c ->
+                                        (c.kind() == LoweringTargets.ArrayCreationKind.SIZE
+                                                        ? 3
+                                                        : 6 + 4 * in.args().size())
+                                                + sumExprs(in.args(), env);
+                                case org.babblelang.ir.hir.HirIntrinsic.ArrayOp op ->
+                                        estimateArrayOpBytes(in, op, env);
+                                case org.babblelang.ir.hir.HirIntrinsic.SliceOp op ->
+                                        (op.kind() == LoweringTargets.SliceOpKind.SIZE ? 3 : 6)
+                                                + estimateExpr(in.receiver(), false, env)
+                                                + sumExprs(in.args(), env);
+                                case org.babblelang.ir.hir.HirIntrinsic.TensorOp ignored ->
+                                        12
+                                                + (in.receiver() != null
+                                                        ? estimateExpr(in.receiver(), false, env)
+                                                        : 0)
+                                                + sumExprs(in.args(), env);
+                                case org.babblelang.ir.hir.HirIntrinsic.Range r ->
+                                        8
+                                                + estimateExpr(r.start(in.args()), false, env)
+                                                + estimateExpr(r.end(in.args()), false, env);
+                                case org.babblelang.ir.hir.HirIntrinsic.EnumOp e ->
+                                        4
+                                                + estimateOpt(in.receiver(), false, env)
+                                                + estimateOpt(e.arg(in.args()), false, env);
+                            };
                     case HirExpr.TensorFusedKernel fk -> 24 + sumExprs(fk.inputs(), env);
                     case HirExpr.Unary u ->
                             (u.meta().kind().isPrimitive()
@@ -827,25 +821,29 @@ final class JvmBytecodeEstimator {
                             4
                                     + estimateExpr(l.left(), true, env)
                                     + estimateExpr(l.right(), inBranchTest, env);
-                    case HirExpr.ProvenConvert pc ->
-                            estimateProvenConvertOp(pc.operand().meta().kind(), pc.targetKind())
-                                    + estimateExpr(pc.operand(), false, env);
-                    case HirExpr.Widen w -> 1 + estimateExpr(w.operand(), false, env);
-                    case HirExpr.Convert c ->
-                            (c.isChecked() ? 5 : 3) + estimateExpr(c.operand(), false, env);
+                    case HirExpr.Coerce c ->
+                            switch (c.op()) {
+                                case org.babblelang.ir.hir.CoerceOp.ProvenConvert pc ->
+                                        estimateProvenConvertOp(
+                                                        c.operand().meta().kind(), pc.targetKind())
+                                                + estimateExpr(c.operand(), false, env);
+                                case org.babblelang.ir.hir.CoerceOp.Widen ignored ->
+                                        1 + estimateExpr(c.operand(), false, env);
+                                case org.babblelang.ir.hir.CoerceOp.Convert cv ->
+                                        (cv.isChecked() ? 5 : 3)
+                                                + estimateExpr(c.operand(), false, env);
+                                case org.babblelang.ir.hir.CoerceOp.NonNull ignored ->
+                                        (c.operand().meta().nonNull() ? 0 : 5)
+                                                + estimateExpr(c.operand(), false, env);
+                                case org.babblelang.ir.hir.CoerceOp.SpreadAdapt ignored ->
+                                        8 + estimateExpr(c.operand(), false, env);
+                                case org.babblelang.ir.hir.CoerceOp.JavaSamAdapt ignored ->
+                                        8 + estimateExpr(c.operand(), false, env);
+                            };
                     case HirExpr.Is is ->
                             4 * Math.max(1, is.intersectionTargets().size())
                                     + estimateExpr(is.left(), false, env);
                     case HirExpr.As as -> 4 + estimateExpr(as.left(), false, env);
-                    case HirExpr.NonNull nn ->
-                            (nn.operand().meta().nonNull() ? 0 : 5)
-                                    + estimateExpr(nn.operand(), false, env);
-                    case HirExpr.SpreadAdapt s -> 8 + estimateExpr(s.value(), false, env);
-                    case HirExpr.JavaSamAdapt s -> 8 + estimateExpr(s.value(), false, env);
-                    case HirExpr.Range r ->
-                            8
-                                    + estimateExpr(r.start(), false, env)
-                                    + estimateExpr(r.end(), false, env);
                     case HirExpr.If i ->
                             (i.elseBranch() != null ? 6 : 4)
                                     + estimateExpr(i.cond(), true, env)
@@ -898,81 +896,98 @@ final class JvmBytecodeEstimator {
                                     + 3 * r.args().size()
                                     + estimateExpr(r.target(), false, env)
                                     + sumExprs(r.args(), env);
-                    case HirExpr.DirectBabbleCall c -> {
-                        boolean capFree = isCaptureFreeDirectCall(c, env);
-                        int disp = capFree ? 3 : 9;
-                        int callee =
-                                (capFree
-                                                && HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
-                                                        c.callee()))
-                                        ? 0
-                                        : estimateOpt(c.callee(), false, env);
-                        yield disp + callee + sumExprs(c.args(), env);
-                    }
-                    case HirExpr.DirectThisMethodCall c ->
-                            3
-                                    + (c.receiver().meta().nonNull() ? 0 : 5)
-                                    + estimateExpr(c.receiver(), false, env)
-                                    + sumCallArgs(c.args(), env);
-                    case HirExpr.DirectStaticMethodCall c -> {
-                        boolean capFree = isCaptureFreeDirectStaticCall(c, env);
-                        boolean pureRecv =
-                                capFree
-                                        && HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
-                                                c.receiver());
-                        int disp = capFree ? (pureRecv || c.externalTarget() != null ? 3 : 11) : 15;
-                        int recv = pureRecv ? 0 : estimateOpt(c.receiver(), false, env);
-                        yield disp + recv + sumExprs(c.args(), env);
-                    }
-                    case HirExpr.InterfaceCall c ->
-                            5
-                                    + (c.receiver().meta().nonNull() ? 0 : 5)
-                                    + estimateExpr(c.receiver(), false, env)
-                                    + sumExprs(c.args(), env);
-                    case HirExpr.JavaMethodCall c ->
-                            (c.target().method().getDeclaringClass().isInterface() ? 5 : 3)
-                                    + (c.pureStaticReceiver()
-                                            ? 0
-                                            : estimateOpt(c.receiver(), false, env))
-                                    + sumExprs(c.args(), env);
-                    case HirExpr.JavaConstructorCall c ->
-                            7
-                                    + (c.pureStaticCallee()
-                                            ? 0
-                                            : estimateOpt(c.callee(), false, env))
-                                    + sumExprs(c.args(), env);
-                    case HirExpr.CoreCollectionCall c -> 6 + sumCallArgs(c.args(), env);
-                    case HirExpr.CoreMethodCall c ->
-                            5 + estimateExpr(c.receiver(), false, env) + sumExprs(c.args(), env);
+                    case HirExpr.Call c ->
+                            switch (c.target()) {
+                                case HirCallTarget.DirectBabble db -> {
+                                    boolean capFree = isCaptureFreeDirectCall(db, env);
+                                    int disp = capFree ? 3 : 9;
+                                    int callee =
+                                            (capFree
+                                                            && HirCaptureFreeAnalysis
+                                                                    .isPureDefinedStaticCallee(
+                                                                            c.receiver()))
+                                                    ? 0
+                                                    : estimateOpt(c.receiver(), false, env);
+                                    yield disp + callee + sumCallArgs(c.args(), env);
+                                }
+                                case HirCallTarget.DirectThisMethod _ ->
+                                        3
+                                                + (c.receiver().meta().nonNull() ? 0 : 5)
+                                                + estimateExpr(c.receiver(), false, env)
+                                                + sumCallArgs(c.args(), env);
+                                case HirCallTarget.DirectStaticMethod ds -> {
+                                    boolean capFree = isCaptureFreeDirectStaticCall(ds, env);
+                                    boolean pureRecv =
+                                            capFree
+                                                    && HirCaptureFreeAnalysis
+                                                            .isPureDefinedStaticCallee(
+                                                                    c.receiver());
+                                    int disp =
+                                            capFree
+                                                    ? (pureRecv || ds.externalTarget() != null
+                                                            ? 3
+                                                            : 11)
+                                                    : 15;
+                                    int recv = pureRecv ? 0 : estimateOpt(c.receiver(), false, env);
+                                    yield disp + recv + sumCallArgs(c.args(), env);
+                                }
+                                case HirCallTarget.Interface _ ->
+                                        5
+                                                + (c.receiver().meta().nonNull() ? 0 : 5)
+                                                + estimateExpr(c.receiver(), false, env)
+                                                + sumCallArgs(c.args(), env);
+                                case HirCallTarget.JavaMethod jm ->
+                                        (jm.target().method().getDeclaringClass().isInterface()
+                                                        ? 5
+                                                        : 3)
+                                                + (jm.pureStaticReceiver()
+                                                        ? 0
+                                                        : estimateOpt(c.receiver(), false, env))
+                                                + sumCallArgs(c.args(), env);
+                                case HirCallTarget.JavaConstructor jc ->
+                                        7
+                                                + (jc.pureStaticCallee()
+                                                        ? 0
+                                                        : estimateOpt(c.receiver(), false, env))
+                                                + sumCallArgs(c.args(), env);
+                                case HirCallTarget.CoreCollection _ ->
+                                        6 + sumCallArgs(c.args(), env);
+                                case HirCallTarget.CoreMethod _ ->
+                                        5
+                                                + estimateExpr(c.receiver(), false, env)
+                                                + sumCallArgs(c.args(), env);
+                                case HirCallTarget.SelfRecurse _ -> 5 + sumCallArgs(c.args(), env);
+                                case HirCallTarget.Dynamic _ ->
+                                        12
+                                                + estimateExpr(c.receiver(), false, env)
+                                                + sumCallArgs(c.args(), env);
+                                case HirCallTarget.Safe _ ->
+                                        14
+                                                + estimateExpr(c.receiver(), false, env)
+                                                + sumCallArgs(c.args(), env);
+                                case HirCallTarget.Super _ -> 14 + sumCallArgs(c.args(), env);
+                                case HirCallTarget.OverloadDispatch od ->
+                                        10
+                                                + estimateOpt(c.receiver(), false, env)
+                                                + sumCallArgs(c.args(), env)
+                                                + 6 * od.branches().size();
+                            };
                     case HirExpr.SelfTailCall c ->
                             3 + 2 * c.args().size() + sumCallArgs(c.args(), env);
-                    case HirExpr.SelfRecurseCall c -> 5 + sumExprs(c.args(), env);
-                    case HirExpr.DynamicCall c ->
-                            12 + estimateExpr(c.callee(), false, env) + sumCallArgs(c.args(), env);
-                    case HirExpr.SafeCall c ->
-                            14
-                                    + estimateExpr(c.receiver(), false, env)
-                                    + sumCallArgs(c.args(), env);
-                    case HirExpr.SuperCall c -> 14 + sumCallArgs(c.args(), env);
-                    case HirExpr.OverloadDispatch c ->
-                            10
-                                    + estimateOpt(c.callee(), false, env)
-                                    + sumExprs(c.args(), env)
-                                    + 6 * c.branches().size();
                     case HirExpr.MakeOverloadSet c -> 10 + sumExprs(c.operands(), env);
                     case HirExpr.OverloadSelect c -> 4 + estimateExpr(c.set(), false, env);
                 };
         return body + checkPenalty;
     }
 
-    static boolean isCaptureFreeDirectCall(HirExpr.DirectBabbleCall c, EstimateEnv env) {
+    static boolean isCaptureFreeDirectCall(HirCallTarget.DirectBabble c, EstimateEnv env) {
         return c.externalTarget() != null
                 ? c.externalTarget().captureFreeStatic()
                 : env.captureFreeFns.contains(c.targetFunctionId());
     }
 
     static boolean isCaptureFreeDirectStaticCall(
-            HirExpr.DirectStaticMethodCall c, EstimateEnv env) {
+            HirCallTarget.DirectStaticMethod c, EstimateEnv env) {
         return c.externalTarget() != null
                 ? c.externalTarget().captureFreeStatic()
                 : env.captureFreeFns.contains(c.targetFunctionId());
@@ -1015,7 +1030,8 @@ final class JvmBytecodeEstimator {
         };
     }
 
-    private static int estimateArrayOpBytes(HirExpr.ArrayOp op, EstimateEnv env) {
+    private static int estimateArrayOpBytes(
+            HirExpr.Intrinsic in, org.babblelang.ir.hir.HirIntrinsic.ArrayOp op, EstimateEnv env) {
         int base =
                 switch (op.kind()) {
                     case SIZE -> 1;
@@ -1056,7 +1072,7 @@ final class JvmBytecodeEstimator {
                             TO_STRING ->
                             3;
                 };
-        return base + estimateExpr(op.receiver(), false, env) + sumExprs(op.args(), env);
+        return base + estimateExpr(in.receiver(), false, env) + sumExprs(in.args(), env);
     }
 
     private static int estimateBinaryBytes(

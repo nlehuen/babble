@@ -27,7 +27,9 @@ public final class HirLiterally {
             case HirExpr.VarRead v -> out.add(v.var().id());
             case HirExpr.VarAssign a -> out.add(a.var().id());
             case HirExpr.Def d -> addVar(d.var(), out);
-            case HirExpr.Move m -> addVar(m.var(), out);
+            case HirExpr.Annotation a
+                    when a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Move m ->
+                    addVar(m.var(), out);
             case HirExpr.ThisRef t -> addVar(t.var(), out);
             case HirExpr.Block b -> b.declaredVars().forEach(v -> addVar(v, out));
             case HirExpr.Match m -> {
@@ -41,12 +43,7 @@ public final class HirLiterally {
             }
             default -> {}
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    collectVarIds(child, out);
-                    return child;
-                });
+        expr.forEachChild(child -> collectVarIds(child, out));
     }
 
     private static void addVar(HirVar v, Set<Integer> out) {

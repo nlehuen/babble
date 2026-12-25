@@ -7,12 +7,13 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirMatchers;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.ir.hir.IrEffect;
 import org.babblelang.opt.HirEffectAnalysis;
-import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -83,9 +84,13 @@ final class HirPipelineAnalysis {
     }
 
     static boolean isCollectionAddOn(HirExpr expr, Predicate<Integer> receiverVarMatches) {
-        return expr instanceof HirExpr.JavaMethodCall c
-                && !c.target().isStatic()
-                && "add".equals(c.target().method().getName())
+        HirExpr.Call c = HirMatchers.asJavaMethod(expr);
+        if (c == null) {
+            return false;
+        }
+        HirCallTarget.JavaMethod jm = HirMatchers.javaMethod(c);
+        return !jm.target().isStatic()
+                && "add".equals(jm.target().method().getName())
                 && c.args().size() == 1
                 && HirRewriter.unwrapTransparent(c.receiver()) instanceof HirExpr.VarRead vr
                 && receiverVarMatches.test(vr.var().id());
@@ -107,12 +112,12 @@ final class HirPipelineAnalysis {
                 id ->
                         (freshLocalLists.containsKey(id) || freshLocalSets.containsKey(id))
                                 && !producerReadVars.contains(id))) {
-            HirExpr.JavaMethodCall c = (HirExpr.JavaMethodCall) expr;
+            HirExpr.Call c = (HirExpr.Call) expr;
             scanConsumerWrites(
                     fx,
                     freshLocalLists,
                     freshLocalSets,
-                    c.args().get(0),
+                    c.argExpr(0),
                     producerReads,
                     producerReadVars,
                     conflict);
@@ -140,19 +145,16 @@ final class HirPipelineAnalysis {
                 }
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanConsumerWrites(
-                            fx,
-                            freshLocalLists,
-                            freshLocalSets,
-                            child,
-                            producerReads,
-                            producerReadVars,
-                            conflict);
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            scanConsumerWrites(
+                    fx,
+                    freshLocalLists,
+                    freshLocalSets,
+                    child,
+                    producerReads,
+                    producerReadVars,
+                    conflict);
+        });
     }
 
     private static void scanProducerHeapReads(
@@ -162,13 +164,12 @@ final class HirPipelineAnalysis {
             Set<Integer> tempIds,
             Set<IrEffect.AliasClass> out) {
         if (isCollectionAddOn(expr, tempIds::contains)) {
-            scanProducerHeapReads(
-                    module, fx, ((HirExpr.JavaMethodCall) expr).args().get(0), tempIds, out);
+            scanProducerHeapReads(module, fx, ((HirExpr.Call) expr).argExpr(0), tempIds, out);
             return;
         }
-        if (expr instanceof HirExpr.DirectBabbleCall c
-                && HirPurity.isPureNothrowTerminating(c, module)) {
-            for (HirExpr arg : c.args()) {
+        HirExpr.Call dbCall = HirMatchers.asDirectBabble(expr);
+        if (dbCall != null && HirEffectAnalysis.isPureNothrowTerminating(dbCall, module)) {
+            for (HirExpr arg : dbCall.argExprs()) {
                 scanProducerHeapReads(module, fx, arg, tempIds, out);
             }
             return;
@@ -181,12 +182,7 @@ final class HirPipelineAnalysis {
         } else if (eff.kind() == IrEffect.Kind.WRITE || eff.kind() == IrEffect.Kind.IMPURE) {
             out.add(IrEffect.AliasClass.SHARED);
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanProducerHeapReads(module, fx, child, tempIds, out);
-                    return child;
-                });
+        expr.forEachChild(child -> scanProducerHeapReads(module, fx, child, tempIds, out));
     }
 
     static boolean iteratesVar(HirExpr.For f, HirVar var) {
@@ -210,19 +206,22 @@ final class HirPipelineAnalysis {
 
     static HirExpr unwrapStmtConvert(HirExpr expr) {
         HirExpr cur = HirRewriter.unwrapTransparent(expr);
-        while (cur instanceof HirExpr.Convert cv && cv.targetKind() == PrimitiveKind.NONE) {
-            cur = HirRewriter.unwrapTransparent(cv.operand());
+        HirExpr.Coerce c;
+        while ((c = HirMatchers.asConvert(cur)) != null
+                && HirMatchers.convert(c).targetKind() == PrimitiveKind.NONE) {
+            cur = HirRewriter.unwrapTransparent(c.operand());
         }
         return cur;
     }
 
     static HirExpr unwrapBoxConvert(HirExpr expr) {
         HirExpr cur = HirRewriter.unwrapTransparent(expr);
-        if (cur instanceof HirExpr.Convert cv
-                && cv.targetKind() == PrimitiveKind.NONE
-                && cv.operand().meta().kind().isPrimitive()
-                && cv.meta().checkedType() == null) {
-            return HirRewriter.unwrapTransparent(cv.operand());
+        HirExpr.Coerce c = HirMatchers.asConvert(cur);
+        if (c != null
+                && HirMatchers.convert(c).targetKind() == PrimitiveKind.NONE
+                && c.operand().meta().kind().isPrimitive()
+                && c.meta().checkedType() == null) {
+            return HirRewriter.unwrapTransparent(c.operand());
         }
         return cur;
     }
@@ -231,8 +230,8 @@ final class HirPipelineAnalysis {
         if (!isCollectionAddOn(stmt, id -> id == tmpVar.id())) {
             return null;
         }
-        HirExpr.JavaMethodCall c = (HirExpr.JavaMethodCall) stmt;
-        return c.meta().checkedType() == null ? c.args().get(0) : null;
+        HirExpr.Call c = (HirExpr.Call) stmt;
+        return c.meta().checkedType() == null ? c.argExpr(0) : null;
     }
 
     private static final Set<Class<?>> CONTROL_FLOW_EXIT_TYPES =
@@ -254,12 +253,7 @@ final class HirPipelineAnalysis {
 
     static void walkExpr(HirExpr expr, Consumer<HirExpr> visitor) {
         visitor.accept(expr);
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    walkExpr(child, visitor);
-                    return child;
-                });
+        expr.forEachChild(child -> walkExpr(child, visitor));
     }
 
     static int countVarRefsInBody(List<HirExpr> stmts, int varId) {
@@ -368,7 +362,10 @@ final class HirPipelineAnalysis {
         return anyExpr(
                 expr,
                 e ->
-                        e instanceof HirExpr.Narrow
+                        (e instanceof HirExpr.Annotation a
+                                        && a.op()
+                                                instanceof
+                                                org.babblelang.ir.hir.AnnotationOp.Narrow)
                                 || (e instanceof HirExpr.Logic l && l.rightNarrowed()));
     }
 

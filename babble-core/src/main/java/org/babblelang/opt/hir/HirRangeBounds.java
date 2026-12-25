@@ -193,9 +193,10 @@ record HirRangeBounds(
             return null;
         }
         HirExpr cur = unwrap(expr);
-        if (cur instanceof HirExpr.ArrayOp op
+        if (cur instanceof HirExpr.Intrinsic in
+                && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayOp op
                 && op.kind() == LoweringTargets.ArrayOpKind.SIZE
-                && unwrap(op.receiver()) instanceof HirExpr.VarRead vr
+                && unwrap(in.receiver()) instanceof HirExpr.VarRead vr
                 && !vr.var().isCaptured()
                 && !vr.var().cell()) {
             return vr.var().id();
@@ -211,8 +212,9 @@ record HirRangeBounds(
 
     static HirExpr unwrap(HirExpr expr) {
         HirExpr cur = HirRewriter.unwrapTransparent(expr);
-        while (cur instanceof HirExpr.Narrow n) {
-            cur = HirRewriter.unwrapTransparent(n.operand());
+        while (cur instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Narrow) {
+            cur = HirRewriter.unwrapTransparent(a.operand());
         }
         return cur;
     }

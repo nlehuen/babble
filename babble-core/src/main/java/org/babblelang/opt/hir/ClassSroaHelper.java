@@ -16,6 +16,7 @@ import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
@@ -196,10 +197,11 @@ final class ClassSroaHelper {
             Map<Integer, Integer> memberToSlot,
             Set<Integer> initialized) {
         for (HirExpr stmt : body) {
-            if (stmt instanceof HirExpr.ThisFieldInit tfi) {
+            if (stmt instanceof HirExpr.FieldSet fs
+                    && fs.target() instanceof HirFieldTarget.ThisFieldInit tfi) {
                 if (tfi.classId() != clsId
                         || !memberToSlot.containsKey(tfi.memberIndex())
-                        || !verifyCtorExpr(tfi.value(), clsId, memberToSlot, initialized, false)) {
+                        || !verifyCtorExpr(fs.value(), clsId, memberToSlot, initialized, false)) {
                     return false;
                 }
                 initialized.add(tfi.memberIndex());
@@ -230,26 +232,25 @@ final class ClassSroaHelper {
             case HirExpr.Return ignored -> false;
             case HirExpr.Break ignored -> inLoop;
             case HirExpr.Continue ignored -> inLoop;
-            case HirExpr.ThisFieldInit tfi ->
+            case HirExpr.FieldSet fs when fs.target() instanceof HirFieldTarget.ThisFieldInit tfi ->
                     tfi.classId() == clsId
                             && memberToSlot.containsKey(tfi.memberIndex())
-                            && verifyCtorExpr(
-                                    tfi.value(), clsId, memberToSlot, initialized, inLoop);
-            case HirExpr.ThisFieldGet g ->
+                            && verifyCtorExpr(fs.value(), clsId, memberToSlot, initialized, inLoop);
+            case HirExpr.FieldGet g when g.target() instanceof HirFieldTarget.ThisField tf ->
                     (g.receiver() instanceof HirExpr.ThisRef tr && tr.enclosingClassId() == clsId)
-                            ? (g.classId() == clsId
+                            ? (tf.classId() == clsId
                                     && g.meta().checkedType() == null
-                                    && memberToSlot.containsKey(g.memberIndex())
-                                    && initialized.contains(g.memberIndex()))
+                                    && memberToSlot.containsKey(tf.memberIndex())
+                                    && initialized.contains(tf.memberIndex()))
                             : verifyCtorExpr(
                                     g.receiver(), clsId, memberToSlot, initialized, inLoop);
-            case HirExpr.ThisFieldAssign a ->
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisField tf ->
                     (a.receiver() instanceof HirExpr.ThisRef tr && tr.enclosingClassId() == clsId)
-                            ? (a.classId() == clsId
+                            ? (tf.classId() == clsId
                                     && a.meta().checkedType() == null
-                                    && memberToSlot.containsKey(a.memberIndex())
+                                    && memberToSlot.containsKey(tf.memberIndex())
                                     && (a.operator() == null
-                                            || initialized.contains(a.memberIndex()))
+                                            || initialized.contains(tf.memberIndex()))
                                     && verifyCtorExpr(
                                             a.value(), clsId, memberToSlot, initialized, inLoop))
                             : (verifyCtorExpr(
@@ -296,16 +297,11 @@ final class ClassSroaHelper {
             }
             default -> {
                 boolean[] ok = {true};
-                HirRewriter.rewriteChildren(
-                        expr,
-                        c -> {
-                            if (ok[0]
-                                    && !verifyCtorExpr(
-                                            c, clsId, memberToSlot, initialized, inLoop)) {
-                                ok[0] = false;
-                            }
-                            return c;
-                        });
+                expr.forEachChild(c -> {
+                    if (ok[0] && !verifyCtorExpr(c, clsId, memberToSlot, initialized, inLoop)) {
+                        ok[0] = false;
+                    }
+                });
                 yield ok[0];
             }
         };
@@ -431,12 +427,7 @@ final class ClassSroaHelper {
             }
             addEligibleVars(t.finallyDeclaredVars(), null, out);
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    collectBlockVars(c, out);
-                    return c;
-                });
+        expr.forEachChild(c -> collectBlockVars(c, out));
     }
 
     private static void scanCandidates(
@@ -469,12 +460,7 @@ final class ClassSroaHelper {
         } else if (expr instanceof HirExpr.VarAssign a && localVars.containsKey(a.var().id())) {
             disqualified.add(a.var().id());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    scanCandidates(c, localVars, layouts, candidates, disqualified);
-                    return c;
-                });
+        expr.forEachChild(c -> scanCandidates(c, localVars, layouts, candidates, disqualified));
     }
 
     private static int[] resolveClassArgMapping(HirExpr.DirectNew r, ClassLayout layout) {
@@ -541,26 +527,26 @@ final class ClassSroaHelper {
                 }
                 verifyExpr(d.value(), true, candidates, bad);
             }
-            case HirExpr.ThisFieldGet g -> {
+            case HirExpr.FieldGet g when g.target() instanceof HirFieldTarget.ThisField tf -> {
                 if (g.receiver() instanceof HirExpr.VarRead vr
                         && candidates.containsKey(vr.var().id())) {
                     ClassLayout layout = candidates.get(vr.var().id());
-                    if (g.classId() != layout.cls().id()
+                    if (tf.classId() != layout.cls().id()
                             || g.meta().checkedType() != null
-                            || !layout.memberToSlot().containsKey(g.memberIndex())) {
+                            || !layout.memberToSlot().containsKey(tf.memberIndex())) {
                         bad.add(vr.var().id());
                     }
                     return;
                 }
                 verifyExpr(g.receiver(), true, candidates, bad);
             }
-            case HirExpr.ThisFieldAssign a -> {
+            case HirExpr.FieldSet a when a.target() instanceof HirFieldTarget.ThisField tf -> {
                 if (a.receiver() instanceof HirExpr.VarRead vr
                         && candidates.containsKey(vr.var().id())) {
                     ClassLayout layout = candidates.get(vr.var().id());
-                    if (a.classId() != layout.cls().id()
+                    if (tf.classId() != layout.cls().id()
                             || a.meta().checkedType() != null
-                            || !layout.memberToSlot().containsKey(a.memberIndex())) {
+                            || !layout.memberToSlot().containsKey(tf.memberIndex())) {
                         bad.add(vr.var().id());
                     }
                     verifyExpr(a.value(), true, candidates, bad);
@@ -626,13 +612,7 @@ final class ClassSroaHelper {
                     }
                 }
             }
-            default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            c -> {
-                                verifyExpr(c, true, candidates, bad);
-                                return c;
-                            });
+            default -> expr.forEachChild(c -> verifyExpr(c, true, candidates, bad));
         }
     }
 
@@ -695,20 +675,23 @@ final class ClassSroaHelper {
         if (expr == null || expr instanceof HirExpr.Literally) {
             return expr;
         }
-        if (expr instanceof HirExpr.ThisFieldGet g && g.receiver() instanceof HirExpr.VarRead vr) {
+        if (expr instanceof HirExpr.FieldGet g
+                && g.target() instanceof HirFieldTarget.ThisField tf
+                && g.receiver() instanceof HirExpr.VarRead vr) {
             HirVar[] scalars = scalarVars.get(vr.var().id());
             if (scalars != null) {
                 ClassLayout layout = candidates.get(vr.var().id());
-                int slot = layout.memberToSlot().get(g.memberIndex());
+                int slot = layout.memberToSlot().get(tf.memberIndex());
                 return new HirExpr.VarRead(scalars[slot], g.meta());
             }
         }
-        if (expr instanceof HirExpr.ThisFieldAssign a
+        if (expr instanceof HirExpr.FieldSet a
+                && a.target() instanceof HirFieldTarget.ThisField tf
                 && a.receiver() instanceof HirExpr.VarRead vr) {
             HirVar[] scalars = scalarVars.get(vr.var().id());
             if (scalars != null) {
                 ClassLayout layout = candidates.get(vr.var().id());
-                int slot = layout.memberToSlot().get(a.memberIndex());
+                int slot = layout.memberToSlot().get(tf.memberIndex());
                 HirExpr newVal =
                         rewriteExpr(
                                 a.value(),
@@ -722,8 +705,8 @@ final class ClassSroaHelper {
                         scalars[slot],
                         a.operator(),
                         newVal,
-                        a.targetText(),
-                        a.valueText(),
+                        tf.targetText(),
+                        tf.valueText(),
                         a.meta());
             }
         }
@@ -1081,28 +1064,31 @@ final class ClassSroaHelper {
         }
         int clsId = layout.cls().id();
         return switch (expr) {
-            case HirExpr.ThisFieldInit tfi -> {
+            case HirExpr.FieldSet fs
+                    when fs.target() instanceof HirFieldTarget.ThisFieldInit tfi -> {
                 int slot = layout.memberToSlot().get(tfi.memberIndex());
                 HirExpr val =
-                        cloneCtorExpr(tfi.value(), layout, scalars, varMap, ownerFnId, nextVarId);
+                        cloneCtorExpr(fs.value(), layout, scalars, varMap, ownerFnId, nextVarId);
                 yield new HirExpr.VarAssign(
                         scalars[slot],
                         null,
                         val,
                         scalars[slot].name(),
                         tfi.memberName(),
-                        ExprMeta.of(tfi.meta().line(), layout.slotKinds()[slot]));
+                        ExprMeta.of(fs.meta().line(), layout.slotKinds()[slot]));
             }
-            case HirExpr.ThisFieldGet g
-                    when g.receiver() instanceof HirExpr.ThisRef tr
+            case HirExpr.FieldGet g
+                    when g.target() instanceof HirFieldTarget.ThisField tf
+                            && g.receiver() instanceof HirExpr.ThisRef tr
                             && tr.enclosingClassId() == clsId -> {
-                int slot = layout.memberToSlot().get(g.memberIndex());
+                int slot = layout.memberToSlot().get(tf.memberIndex());
                 yield new HirExpr.VarRead(scalars[slot], g.meta());
             }
-            case HirExpr.ThisFieldAssign a
-                    when a.receiver() instanceof HirExpr.ThisRef tr
+            case HirExpr.FieldSet a
+                    when a.target() instanceof HirFieldTarget.ThisField tf
+                            && a.receiver() instanceof HirExpr.ThisRef tr
                             && tr.enclosingClassId() == clsId -> {
-                int slot = layout.memberToSlot().get(a.memberIndex());
+                int slot = layout.memberToSlot().get(tf.memberIndex());
                 HirExpr val =
                         cloneCtorExpr(a.value(), layout, scalars, varMap, ownerFnId, nextVarId);
                 yield new HirExpr.VarAssign(
@@ -1110,7 +1096,7 @@ final class ClassSroaHelper {
                         a.operator(),
                         val,
                         scalars[slot].name(),
-                        a.valueText(),
+                        tf.valueText(),
                         a.meta());
             }
             case HirExpr.VarRead vr -> {

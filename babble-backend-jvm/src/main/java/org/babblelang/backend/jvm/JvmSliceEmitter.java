@@ -9,96 +9,101 @@ import static org.babblelang.backend.jvm.JvmPrimitives.unboxOn;
 import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
-/** JVM bytecode emitter for {@link HirExpr.SliceOp} ({@code BIP078-D2}, {@code BIP078-D5}). */
+/** JVM bytecode emitter for {@link HirIntrinsic.SliceOp} ({@code BIP078-D2}, {@code BIP078-D5}). */
 final class JvmSliceEmitter {
     private static final String SLICE = RUNTIME + "Slice";
     private static final String SLICE_DESC = "L" + SLICE + ";";
 
     private JvmSliceEmitter() {}
 
-    static void emit(HirEmitter emitter, HirExpr.SliceOp op, boolean valueNeeded) {
+    static void emit(
+            HirEmitter emitter,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.SliceOp op,
+            boolean valueNeeded) {
         MethodEmitContext c = emitter.ctx;
         JvmCodeWriter mv = c.mv;
-        int ln = op.meta().line();
+        int ln = in.meta().line();
         PrimitiveKind ek = op.elemKind();
         switch (op.kind()) {
             case OF_ARRAY -> {
-                emitter.emitBoxed(op.receiver());
+                emitter.emitBoxed(in.receiver());
                 c.line(ln);
                 mv.invokestatic(SLICE, "ofArray", "(Ljava/lang/Object;)" + SLICE_DESC);
                 c.stackKind = PrimitiveKind.NONE;
             }
             case OF_RANGE -> {
-                emitter.emitBoxed(op.receiver());
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitter.emitBoxed(in.receiver());
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokestatic(SLICE, "ofRange", "(Ljava/lang/Object;II)" + SLICE_DESC);
                 c.stackKind = PrimitiveKind.NONE;
             }
             case OF_LEN -> {
-                emitter.emitBoxed(op.receiver());
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitter.emitBoxed(in.receiver());
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokestatic(SLICE, "ofLen", "(Ljava/lang/Object;II)" + SLICE_DESC);
                 c.stackKind = PrimitiveKind.NONE;
             }
             case SPLIT_ARRAY_AT -> {
-                emitter.emitBoxed(op.receiver());
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                emitter.emitBoxed(in.receiver());
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokestatic(
                         SLICE, "splitArrayAt", "(Ljava/lang/Object;I)L" + RUNTIME + "Tuple;");
                 c.stackKind = PrimitiveKind.NONE;
             }
             case CHUNKS_ARRAY -> {
-                emitter.emitBoxed(op.receiver());
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                emitter.emitBoxed(in.receiver());
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokestatic(SLICE, "chunksOfArray", "(Ljava/lang/Object;I)Ljava/util/List;");
                 c.stackKind = PrimitiveKind.NONE;
             }
             case SUB_RANGE -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "subRange", "(II)" + SLICE_DESC);
                 c.stackKind = PrimitiveKind.NONE;
             }
             case SUB_LEN -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "subLen", "(II)" + SLICE_DESC);
                 c.stackKind = PrimitiveKind.NONE;
             }
             case SPLIT_SLICE_AT -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "splitAt", "(I)L" + RUNTIME + "Tuple;");
                 c.stackKind = PrimitiveKind.NONE;
             }
             case CHUNKS_SLICE -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "chunks", "(I)Ljava/util/List;");
                 c.stackKind = PrimitiveKind.NONE;
             }
             case SIZE -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
+                emitSliceReceiver(emitter, in.receiver(), ln);
                 c.line(ln);
                 mv.getfield(SLICE, "length", "I");
                 c.stackKind = PrimitiveKind.INT;
             }
             case GET -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.line(ln);
                 if (ek.isHalfFloat()) {
                     mv.invokevirtual(SLICE, "getObject", "(I)Ljava/lang/Object;");
@@ -114,22 +119,22 @@ final class JvmSliceEmitter {
                 }
             }
             case SET -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 if (ek.isHalfFloat()) {
-                    emitter.emitAs(op.args().get(1), ek);
+                    emitter.emitAs(in.args().get(1), ek);
                     boxOn(mv, ek);
                     c.line(ln);
                     mv.invokevirtual(SLICE, "setObject", "(ILjava/lang/Object;)V");
                 } else if (ek.isPrimitive()) {
-                    emitter.emitAs(op.args().get(1), ek);
+                    emitter.emitAs(in.args().get(1), ek);
                     c.line(ln);
                     mv.invokevirtual(
                             SLICE,
                             setPrimMethod(ek),
                             "(I" + NominalRefTypes.primitiveDesc(ek) + ")V");
                 } else {
-                    emitter.emitBoxed(op.args().get(1));
+                    emitter.emitBoxed(in.args().get(1));
                     if (op.componentClass() != null && op.componentClass().isInterface()) {
                         mv.ldc(classDesc(op.componentClass()));
                         mv.invokestatic(
@@ -148,17 +153,17 @@ final class JvmSliceEmitter {
                 c.stackKind = PrimitiveKind.NONE;
             }
             case FILL_ALL -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
+                emitSliceReceiver(emitter, in.receiver(), ln);
                 boolean fastPrim = ek.isPrimitive() && !ek.isHalfFloat();
                 if (fastPrim) {
-                    emitter.emitAs(op.args().get(0), ek);
+                    emitter.emitAs(in.args().get(0), ek);
                     c.line(ln);
                     mv.invokevirtual(
                             SLICE,
                             fillPrimMethod(ek),
                             "(" + NominalRefTypes.primitiveDesc(ek) + ")V");
                 } else {
-                    emitter.emitBoxed(op.args().get(0));
+                    emitter.emitBoxed(in.args().get(0));
                     c.line(ln);
                     mv.invokevirtual(SLICE, "fill", "(Ljava/lang/Object;)V");
                 }
@@ -168,10 +173,10 @@ final class JvmSliceEmitter {
                 c.stackKind = PrimitiveKind.NONE;
             }
             case FILL_RANGE -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
-                emitter.emitBoxed(op.args().get(2));
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
+                emitter.emitBoxed(in.args().get(2));
                 c.line(ln);
                 mv.invokevirtual(SLICE, "fillRange", "(IILjava/lang/Object;)V");
                 if (valueNeeded) {
@@ -180,11 +185,11 @@ final class JvmSliceEmitter {
                 c.stackKind = PrimitiveKind.NONE;
             }
             case COPY_TO -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitBoxed(op.args().get(0));
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(2), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(3), PrimitiveKind.INT);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitBoxed(in.args().get(0));
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(2), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(3), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "copyTo", "(Ljava/lang/Object;III)V");
                 if (valueNeeded) {
@@ -200,15 +205,15 @@ final class JvmSliceEmitter {
                 int dstOffLocal = c.newLocal(PrimitiveKind.INT);
                 int srcOffLocal = c.newLocal(PrimitiveKind.INT);
                 int lenLocal = c.newLocal(PrimitiveKind.INT);
-                emitter.emitBoxed(op.receiver());
+                emitter.emitBoxed(in.receiver());
                 mv.astore(srcLocal);
-                emitter.emitBoxed(op.args().get(0));
+                emitter.emitBoxed(in.args().get(0));
                 mv.astore(dstLocal);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 mv.istore(dstOffLocal);
-                emitter.emitAs(op.args().get(2), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(2), PrimitiveKind.INT);
                 mv.istore(srcOffLocal);
-                emitter.emitAs(op.args().get(3), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(3), PrimitiveKind.INT);
                 mv.istore(lenLocal);
                 mv.aload(srcLocal);
                 mv.iload(srcOffLocal);
@@ -226,33 +231,33 @@ final class JvmSliceEmitter {
                 c.stackKind = PrimitiveKind.NONE;
             }
             case TO_ARRAY -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
+                emitSliceReceiver(emitter, in.receiver(), ln);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "toArray", "()Ljava/lang/Object;");
                 c.stackKind = PrimitiveKind.NONE;
             }
             case EQUALS -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitBoxed(op.args().get(0));
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitBoxed(in.args().get(0));
                 c.line(ln);
                 mv.invokevirtual(SLICE, "equals", "(Ljava/lang/Object;)Z");
                 c.stackKind = PrimitiveKind.BOOL;
             }
             case MISMATCH -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitSliceReceiver(emitter, op.args().get(0), ln);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitSliceReceiver(emitter, in.args().get(0), ln);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "mismatch", "(L" + SLICE + ";)I");
                 c.stackKind = PrimitiveKind.INT;
             }
             case HASH_CODE -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
+                emitSliceReceiver(emitter, in.receiver(), ln);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "hashCode", "()I");
                 c.stackKind = PrimitiveKind.INT;
             }
             case TO_STRING -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
+                emitSliceReceiver(emitter, in.receiver(), ln);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "toString", "()Ljava/lang/String;");
                 c.stackKind = PrimitiveKind.NONE;
@@ -270,8 +275,8 @@ final class JvmSliceEmitter {
                     GET_F32_BE,
                     GET_F64_LE,
                     GET_F64_BE -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 PrimitiveKind retKind = byteReadKind(op.kind());
                 c.line(ln);
                 mv.invokevirtual(
@@ -290,10 +295,10 @@ final class JvmSliceEmitter {
                     SET_F32_BE,
                     SET_F64_LE,
                     SET_F64_BE -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
                 PrimitiveKind valKind = byteWriteKind(op.kind());
-                emitter.emitAs(op.args().get(1), valKind);
+                emitter.emitAs(in.args().get(1), valKind);
                 c.line(ln);
                 mv.invokevirtual(
                         SLICE,
@@ -305,8 +310,8 @@ final class JvmSliceEmitter {
                 c.stackKind = PrimitiveKind.NONE;
             }
             case DOT -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
-                emitSliceReceiver(emitter, op.args().get(0), ln);
+                emitSliceReceiver(emitter, in.receiver(), ln);
+                emitSliceReceiver(emitter, in.args().get(0), ln);
                 c.line(ln);
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 mv.invokevirtual(
@@ -316,9 +321,9 @@ final class JvmSliceEmitter {
                 c.stackKind = dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT;
             }
             case SCALE -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
+                emitSliceReceiver(emitter, in.receiver(), ln);
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
-                emitter.emitAs(op.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
+                emitter.emitAs(in.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
                 c.line(ln);
                 mv.invokevirtual(SLICE, dbl ? "scaleDouble" : "scaleFloat", dbl ? "(D)V" : "(F)V");
                 if (valueNeeded) {
@@ -327,10 +332,10 @@ final class JvmSliceEmitter {
                 c.stackKind = PrimitiveKind.NONE;
             }
             case AXPY -> {
-                emitSliceReceiver(emitter, op.receiver(), ln);
+                emitSliceReceiver(emitter, in.receiver(), ln);
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
-                emitter.emitAs(op.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
-                emitSliceReceiver(emitter, op.args().get(1), ln);
+                emitter.emitAs(in.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
+                emitSliceReceiver(emitter, in.args().get(1), ln);
                 c.line(ln);
                 mv.invokevirtual(
                         SLICE,
@@ -345,13 +350,13 @@ final class JvmSliceEmitter {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 String arrDesc = dbl ? "[D" : "[F";
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, arrDesc, "notAScope", null);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
+                        in.receiver(), op.receiverText(), ln, false, arrDesc, "notAScope", null);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 emitter.emitCheckedJavaReceiver(
-                        op.args().get(2), null, ln, false, arrDesc, "notAScope", null);
-                emitter.emitAs(op.args().get(3), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(4), PrimitiveKind.INT);
+                        in.args().get(2), null, ln, false, arrDesc, "notAScope", null);
+                emitter.emitAs(in.args().get(3), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(4), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokestatic(
                         SLICE,
@@ -363,10 +368,10 @@ final class JvmSliceEmitter {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 String arrDesc = dbl ? "[D" : "[F";
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, arrDesc, "notAScope", null);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(2), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
+                        in.receiver(), op.receiverText(), ln, false, arrDesc, "notAScope", null);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(2), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
                 c.line(ln);
                 mv.invokestatic(
                         SLICE,
@@ -381,14 +386,14 @@ final class JvmSliceEmitter {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 String arrDesc = dbl ? "[D" : "[F";
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, false, arrDesc, "notAScope", null);
-                emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(1), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(2), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
+                        in.receiver(), op.receiverText(), ln, false, arrDesc, "notAScope", null);
+                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(2), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
                 emitter.emitCheckedJavaReceiver(
-                        op.args().get(3), null, ln, false, arrDesc, "notAScope", null);
-                emitter.emitAs(op.args().get(4), PrimitiveKind.INT);
-                emitter.emitAs(op.args().get(5), PrimitiveKind.INT);
+                        in.args().get(3), null, ln, false, arrDesc, "notAScope", null);
+                emitter.emitAs(in.args().get(4), PrimitiveKind.INT);
+                emitter.emitAs(in.args().get(5), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokestatic(
                         SLICE,
@@ -401,7 +406,7 @@ final class JvmSliceEmitter {
             }
         }
         if (valueNeeded) {
-            emitter.calls.finishCallCheck(op.meta());
+            emitter.calls.finishCallCheck(in.meta());
         }
     }
 

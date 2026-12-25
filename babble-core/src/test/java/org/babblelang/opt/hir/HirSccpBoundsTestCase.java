@@ -15,17 +15,19 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.hir.HirSccpBounds.Flow;
-import org.babblelang.opt.hir.HirSccpBounds.Lat;
-import org.babblelang.opt.hir.HirSccpBounds.LatState;
+import org.babblelang.opt.hir.SccpFlowState.Flow;
+import org.babblelang.opt.hir.SccpLattice.Lat;
+import org.babblelang.opt.hir.SccpLattice.LatState;
 import org.junit.jupiter.api.Test;
 
 /**
- * Direct unit tests of the {@link HirSccpBounds} CVRP lattice and flow state ({@code BIP047-I2},
- * {@code BIP047-I3}): the lattice's meet and constant identity, the flow state's join, loop-header
- * widening and fact invalidation, and condition refinement on hand-built HIR. The end-to-end effect
- * of these facts on optimized programs is specified by the {@code .batest.md} corpus; these tests
- * pin the lattice laws that the corpus can only observe indirectly.
+ * Direct unit tests of the decomposed CVRP lattice ({@link SccpLattice}), flow state ({@link
+ * SccpFlowState}), condition refiner ({@link SccpConditionRefiner}), and bounds transfer ({@link
+ * HirBoundsTransfer}; {@code BIP047-I2}, {@code BIP047-I3}, {@code BIP091-D5}). {@code BIP047-I3}):
+ * the lattice's meet and constant identity, the flow state's join, loop-header widening and fact
+ * invalidation, and condition refinement on hand-built HIR. The end-to-end effect of these facts on
+ * optimized programs is specified by the {@code .batest.md} corpus; these tests pin the lattice
+ * laws that the corpus can only observe indirectly.
  */
 public class HirSccpBoundsTestCase {
 
@@ -150,75 +152,77 @@ public class HirSccpBoundsTestCase {
 
     @Test
     public void testScalarBoxingHelpers() {
-        assertEquals(IntBounds.exact('a'), HirSccpBounds.constToBounds('a', PrimitiveKind.CHAR));
+        assertEquals(IntBounds.exact('a'), SccpLattice.constToBounds('a', PrimitiveKind.CHAR));
         assertEquals(
-                IntBounds.exact(1L << 40),
-                HirSccpBounds.constToBounds(1L << 40, PrimitiveKind.LONG));
-        assertNull(HirSccpBounds.constToBounds("x", PrimitiveKind.INT));
-        assertNull(HirSccpBounds.constToBounds(1.5, PrimitiveKind.DOUBLE));
-        assertNull(HirSccpBounds.constToBounds(null, PrimitiveKind.INT));
+                IntBounds.exact(1L << 40), SccpLattice.constToBounds(1L << 40, PrimitiveKind.LONG));
+        assertNull(SccpLattice.constToBounds("x", PrimitiveKind.INT));
+        assertNull(SccpLattice.constToBounds(1.5, PrimitiveKind.DOUBLE));
+        assertNull(SccpLattice.constToBounds(null, PrimitiveKind.INT));
 
-        assertEquals((byte) -1, HirSccpBounds.boxedScalar(255, PrimitiveKind.BYTE));
-        assertEquals((short) 3, HirSccpBounds.boxedScalar(3, PrimitiveKind.SHORT));
-        assertEquals('A', HirSccpBounds.boxedScalar(65, PrimitiveKind.CHAR));
-        assertEquals(-1, HirSccpBounds.boxedScalar(0xFFFF_FFFFL, PrimitiveKind.INT));
-        assertEquals(Long.MAX_VALUE, HirSccpBounds.boxedScalar(Long.MAX_VALUE, PrimitiveKind.LONG));
+        assertEquals((byte) -1, SccpLattice.boxedScalar(255, PrimitiveKind.BYTE));
+        assertEquals((short) 3, SccpLattice.boxedScalar(3, PrimitiveKind.SHORT));
+        assertEquals('A', SccpLattice.boxedScalar(65, PrimitiveKind.CHAR));
+        assertEquals(-1, SccpLattice.boxedScalar(0xFFFF_FFFFL, PrimitiveKind.INT));
+        assertEquals(Long.MAX_VALUE, SccpLattice.boxedScalar(Long.MAX_VALUE, PrimitiveKind.LONG));
         assertThrows(
                 IllegalArgumentException.class,
-                () -> HirSccpBounds.boxedScalar(1, PrimitiveKind.DOUBLE));
+                () -> SccpLattice.boxedScalar(1, PrimitiveKind.DOUBLE));
     }
 
     @Test
     public void testOperatorTables() {
-        assertEquals(CmpOp.LT, HirSccpBounds.toCmpOp(HirExpr.BinaryOp.LT));
-        assertEquals(CmpOp.NEQ, HirSccpBounds.toCmpOp(HirExpr.BinaryOp.NEQ));
-        assertNull(HirSccpBounds.toCmpOp(HirExpr.BinaryOp.ADD));
+        assertEquals(CmpOp.LT, SccpConditionRefiner.toCmpOp(HirExpr.BinaryOp.LT));
+        assertEquals(CmpOp.NEQ, SccpConditionRefiner.toCmpOp(HirExpr.BinaryOp.NEQ));
+        assertNull(SccpConditionRefiner.toCmpOp(HirExpr.BinaryOp.ADD));
 
-        assertEquals(HirExpr.BinaryOp.ADD, HirSccpBounds.compoundBinaryOp("+="));
-        assertEquals(HirExpr.BinaryOp.FLOOR_DIV, HirSccpBounds.compoundBinaryOp("//"));
-        assertEquals(HirExpr.BinaryOp.MOD, HirSccpBounds.compoundBinaryOp("%="));
-        assertEquals(HirExpr.BinaryOp.BIT_AND, HirSccpBounds.compoundBinaryOp("&="));
-        assertEquals(HirExpr.BinaryOp.BIT_OR, HirSccpBounds.compoundBinaryOp("|="));
-        assertEquals(HirExpr.BinaryOp.BIT_XOR, HirSccpBounds.compoundBinaryOp("^="));
-        assertEquals(HirExpr.BinaryOp.SHL, HirSccpBounds.compoundBinaryOp("<<="));
-        assertEquals(HirExpr.BinaryOp.SHR, HirSccpBounds.compoundBinaryOp(">>="));
-        assertEquals(HirExpr.BinaryOp.USHR, HirSccpBounds.compoundBinaryOp(">>>="));
-        assertNull(HirSccpBounds.compoundBinaryOp("**="));
-        assertNull(HirSccpBounds.compoundBinaryOp(null));
+        assertEquals(HirExpr.BinaryOp.ADD, HirBoundsTransfer.compoundBinaryOp("+="));
+        assertEquals(HirExpr.BinaryOp.FLOOR_DIV, HirBoundsTransfer.compoundBinaryOp("//"));
+        assertEquals(HirExpr.BinaryOp.MOD, HirBoundsTransfer.compoundBinaryOp("%="));
+        assertEquals(HirExpr.BinaryOp.BIT_AND, HirBoundsTransfer.compoundBinaryOp("&="));
+        assertEquals(HirExpr.BinaryOp.BIT_OR, HirBoundsTransfer.compoundBinaryOp("|="));
+        assertEquals(HirExpr.BinaryOp.BIT_XOR, HirBoundsTransfer.compoundBinaryOp("^="));
+        assertEquals(HirExpr.BinaryOp.SHL, HirBoundsTransfer.compoundBinaryOp("<<="));
+        assertEquals(HirExpr.BinaryOp.SHR, HirBoundsTransfer.compoundBinaryOp(">>="));
+        assertEquals(HirExpr.BinaryOp.USHR, HirBoundsTransfer.compoundBinaryOp(">>>="));
+        assertNull(HirBoundsTransfer.compoundBinaryOp("**="));
+        assertNull(HirBoundsTransfer.compoundBinaryOp(null));
 
         IntBounds a = IntBounds.of(1, 3);
         IntBounds b = IntBounds.of(10, 20);
         assertEquals(
                 IntBounds.of(11, 23),
-                HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.ADD, a, b, PrimitiveKind.INT));
+                HirBoundsTransfer.evalArithBounds(HirExpr.BinaryOp.ADD, a, b, PrimitiveKind.INT));
         assertEquals(
                 IntBounds.of(10, 60),
-                HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.MUL, a, b, PrimitiveKind.INT));
+                HirBoundsTransfer.evalArithBounds(HirExpr.BinaryOp.MUL, a, b, PrimitiveKind.INT));
         assertEquals(
                 IntBounds.of(0, 3),
-                HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.BIT_AND, a, b, PrimitiveKind.INT));
+                HirBoundsTransfer.evalArithBounds(
+                        HirExpr.BinaryOp.BIT_AND, a, b, PrimitiveKind.INT));
         assertEquals(
                 IntBounds.of(10, 31),
-                HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.BIT_OR, a, b, PrimitiveKind.INT));
+                HirBoundsTransfer.evalArithBounds(
+                        HirExpr.BinaryOp.BIT_OR, a, b, PrimitiveKind.INT));
         assertEquals(
                 IntBounds.of(0, 31),
-                HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.BIT_XOR, a, b, PrimitiveKind.INT));
+                HirBoundsTransfer.evalArithBounds(
+                        HirExpr.BinaryOp.BIT_XOR, a, b, PrimitiveKind.INT));
         assertEquals(
                 IntBounds.of(4, 12),
-                HirSccpBounds.evalArithBounds(
+                HirBoundsTransfer.evalArithBounds(
                         HirExpr.BinaryOp.SHL, a, IntBounds.exact(2), PrimitiveKind.INT));
         assertEquals(
                 IntBounds.of(2, 5),
-                HirSccpBounds.evalArithBounds(
+                HirBoundsTransfer.evalArithBounds(
                         HirExpr.BinaryOp.SHR, b, IntBounds.exact(2), PrimitiveKind.INT));
         assertEquals(
                 IntBounds.of(2, 5),
-                HirSccpBounds.evalArithBounds(
+                HirBoundsTransfer.evalArithBounds(
                         HirExpr.BinaryOp.USHR, b, IntBounds.exact(2), PrimitiveKind.INT));
         // Comparisons produce no integral bounds of their own.
         assertEquals(
                 IntBounds.full(PrimitiveKind.INT),
-                HirSccpBounds.evalArithBounds(HirExpr.BinaryOp.LT, a, b, PrimitiveKind.INT));
+                HirBoundsTransfer.evalArithBounds(HirExpr.BinaryOp.LT, a, b, PrimitiveKind.INT));
     }
 
     // ---------------------------------------------------------------- Flow
@@ -374,19 +378,19 @@ public class HirSccpBoundsTestCase {
         HirExpr lt10 = cmp(HirExpr.BinaryOp.LT, read(x), intConst(10));
 
         Flow thenFlow = new Flow();
-        HirSccpBounds.refineByCondition(lt10, true, thenFlow, 1);
+        SccpConditionRefiner.refineByCondition(lt10, true, thenFlow, 1);
         assertEquals(Integer.MIN_VALUE, thenFlow.boundsOfVar(x).min());
         assertEquals(9, thenFlow.boundsOfVar(x).max());
         assertEquals(1, thenFlow.guardedVars.get(1));
 
         Flow elseFlow = new Flow();
-        HirSccpBounds.refineByCondition(lt10, false, elseFlow, 2);
+        SccpConditionRefiner.refineByCondition(lt10, false, elseFlow, 2);
         assertEquals(10, elseFlow.boundsOfVar(x).min());
         assertEquals(Integer.MAX_VALUE, elseFlow.boundsOfVar(x).max());
 
         // Constant on the left refines the right-hand variable: 0 <= x.
         Flow swapped = new Flow();
-        HirSccpBounds.refineByCondition(
+        SccpConditionRefiner.refineByCondition(
                 cmp(HirExpr.BinaryOp.LTE, intConst(0), read(x)), true, swapped, 3);
         assertTrue(swapped.boundsOfVar(x).isNonNegative());
     }
@@ -398,7 +402,7 @@ public class HirSccpBoundsTestCase {
         HirExpr lt10 = cmp(HirExpr.BinaryOp.LT, read(x), intConst(10));
 
         Flow both = new Flow();
-        HirSccpBounds.refineByCondition(
+        SccpConditionRefiner.refineByCondition(
                 new HirExpr.Logic(HirExpr.LogicOp.AND, ge0, lt10, BOOL), true, both, 1);
         assertEquals(IntBounds.of(0, 9), both.boundsOfVar(x));
 
@@ -410,13 +414,13 @@ public class HirSccpBoundsTestCase {
                         cmp(HirExpr.BinaryOp.GTE, read(x), intConst(10)),
                         BOOL);
         Flow negated = new Flow();
-        HirSccpBounds.refineByCondition(
+        SccpConditionRefiner.refineByCondition(
                 new HirExpr.Unary(HirExpr.UnaryOp.NOT, outside, "o", BOOL), true, negated, 1);
         assertEquals(IntBounds.of(0, 9), negated.boundsOfVar(x));
 
         // A true disjunction proves nothing about either side.
         Flow either = new Flow();
-        HirSccpBounds.refineByCondition(outside, true, either, 1);
+        SccpConditionRefiner.refineByCondition(outside, true, either, 1);
         assertTrue(either.env.isEmpty());
     }
 
@@ -425,12 +429,12 @@ public class HirSccpBoundsTestCase {
         HirVar x = var(1, PrimitiveKind.INT);
         Flow flow = new Flow();
         flow.putLat(1, range(0, 9));
-        HirSccpBounds.refineByCondition(
+        SccpConditionRefiner.refineByCondition(
                 cmp(HirExpr.BinaryOp.GT, read(x), intConst(100)), true, flow, 1);
         assertFalse(flow.reachable);
 
         // Nothing more is learned on a dead path.
-        HirSccpBounds.refineByCondition(
+        SccpConditionRefiner.refineByCondition(
                 cmp(HirExpr.BinaryOp.LT, read(x), intConst(5)), true, flow, 2);
         assertTrue(flow.env.isEmpty());
     }
@@ -439,16 +443,16 @@ public class HirSccpBoundsTestCase {
     public void testUntrackableOperandsAreNotRefined() {
         // Captured variables can change behind the analysis' back.
         HirVar captured = capturedVar(1);
-        assertFalse(HirSccpBounds.isTrackable(captured));
-        assertFalse(HirSccpBounds.isTrackable(null));
+        assertFalse(SccpFlowState.isTrackable(captured));
+        assertFalse(SccpFlowState.isTrackable(null));
         Flow flow = new Flow();
-        HirSccpBounds.refineByCondition(
+        SccpConditionRefiner.refineByCondition(
                 cmp(HirExpr.BinaryOp.LT, read(captured), intConst(10)), true, flow, 1);
         assertTrue(flow.env.isEmpty());
 
         // Doubles and char-vs-int comparisons are out of scope.
         HirVar d = var(2, PrimitiveKind.DOUBLE);
-        HirSccpBounds.refineByCondition(
+        SccpConditionRefiner.refineByCondition(
                 cmp(
                         HirExpr.BinaryOp.LT,
                         new HirExpr.VarRead(d, ExprMeta.of(1, PrimitiveKind.DOUBLE)),
@@ -457,7 +461,7 @@ public class HirSccpBoundsTestCase {
                 flow,
                 1);
         HirVar c = var(3, PrimitiveKind.CHAR);
-        HirSccpBounds.refineByCondition(
+        SccpConditionRefiner.refineByCondition(
                 cmp(
                         HirExpr.BinaryOp.LT,
                         new HirExpr.VarRead(c, ExprMeta.of(1, PrimitiveKind.CHAR)),
@@ -473,13 +477,13 @@ public class HirSccpBoundsTestCase {
     public void testExprBounds() {
         HirVar x = var(1, PrimitiveKind.INT);
         Flow flow = new Flow();
-        assertNull(HirSccpBounds.exprBounds(null, flow));
-        assertEquals(IntBounds.exact(42), HirSccpBounds.exprBounds(intConst(42), flow));
-        assertEquals(IntBounds.full(PrimitiveKind.INT), HirSccpBounds.exprBounds(read(x), flow));
+        assertNull(SccpFlowState.exprBounds(null, flow));
+        assertEquals(IntBounds.exact(42), SccpFlowState.exprBounds(intConst(42), flow));
+        assertEquals(IntBounds.full(PrimitiveKind.INT), SccpFlowState.exprBounds(read(x), flow));
         flow.putLat(1, range(3, 4));
-        assertEquals(IntBounds.of(3, 4), HirSccpBounds.exprBounds(read(x), flow));
+        assertEquals(IntBounds.of(3, 4), SccpFlowState.exprBounds(read(x), flow));
         assertNull(
-                HirSccpBounds.exprBounds(
+                SccpFlowState.exprBounds(
                         new HirExpr.Const(1.0, ExprMeta.of(1, PrimitiveKind.DOUBLE)), flow));
     }
 }

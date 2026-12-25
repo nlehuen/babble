@@ -118,18 +118,14 @@ final class TryCatchEmitter {
 
     static boolean isTerminator(HirExpr expr) {
         while (true) {
-            if (expr instanceof HirExpr.Move m) {
-                expr = m.operand();
-            } else if (expr instanceof HirExpr.Freeze f) {
-                expr = f.operand();
-            } else if (expr instanceof HirExpr.Narrow n) {
-                expr = n.operand();
-            } else if (expr instanceof HirExpr.Convert cv) {
-                expr = cv.operand();
-            } else if (expr instanceof HirExpr.ProvenConvert pv) {
-                expr = pv.operand();
-            } else if (expr instanceof HirExpr.Widen w) {
-                expr = w.operand();
+            if (expr instanceof HirExpr.Annotation a
+                    && !(a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply)) {
+                expr = a.operand();
+            } else if (expr instanceof HirExpr.Coerce c
+                    && (c.op() instanceof org.babblelang.ir.hir.CoerceOp.Convert
+                            || c.op() instanceof org.babblelang.ir.hir.CoerceOp.ProvenConvert
+                            || c.op() instanceof org.babblelang.ir.hir.CoerceOp.Widen)) {
+                expr = c.operand();
             } else if (expr instanceof HirExpr.Block b && !b.statements().isEmpty()) {
                 expr = b.statements().get(b.statements().size() - 1);
             } else {

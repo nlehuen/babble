@@ -19,12 +19,14 @@ import org.babblelang.ir.egraph.TensorInfo;
 import org.babblelang.ir.egraph.TensorRules;
 import org.babblelang.ir.egraph.TensorSymbolicShape;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirIntrinsic;
+import org.babblelang.ir.hir.HirMatchers;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirTensorSymMeta;
-import org.babblelang.opt.HirPurity;
-import org.babblelang.opt.HirRewriter;
+import org.babblelang.opt.HirEffectAnalysis;
 
 /**
  * Tensor shape, dtype, contiguity, and op-mapping helpers shared by {@link HirTensorLifter} ({@code
@@ -133,12 +135,7 @@ final class HirTensorInfoInference {
                 recordBinding(vid, ti, discovered, poisoned, constraints);
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    walkBindings(c, known, discovered, poisoned, module, constraints);
-                    return c;
-                });
+        expr.forEachChild(c -> walkBindings(c, known, discovered, poisoned, module, constraints));
     }
 
     private static void recordBinding(
@@ -242,34 +239,43 @@ final class HirTensorInfoInference {
             }
             return null;
         }
-        if (expr instanceof HirExpr.TensorOp to && to.plan() != null) {
-            List<DimExpr> sym = TensorSymbolicShape.fromShape(to.plan().targetShape());
-            TensorInfo leaf =
-                    TensorInfo.leaf(
-                            to.plan().dtypeName(),
-                            extractStaticDims(to.plan().targetShape()),
-                            false,
-                            TensorOptPass.isKnownContiguousProducer(to));
-            return sym != null ? leaf.withSymDims(sym) : leaf;
+        HirExpr.Intrinsic toIn = HirMatchers.asTensorOp(expr);
+        if (toIn != null) {
+            HirIntrinsic.TensorOp to = HirMatchers.tensorOp(toIn);
+            if (to.plan() != null) {
+                List<DimExpr> sym = TensorSymbolicShape.fromShape(to.plan().targetShape());
+                TensorInfo leaf =
+                        TensorInfo.leaf(
+                                to.plan().dtypeName(),
+                                extractStaticDims(to.plan().targetShape()),
+                                false,
+                                TensorOptPass.isKnownContiguousProducer(toIn));
+                return sym != null ? leaf.withSymDims(sym) : leaf;
+            }
         }
-        if (expr instanceof HirExpr.ThisFieldGet fg && fg.immutableField() && module != null) {
-            String recvTypeId =
-                    fg.classId() >= 0
-                            ? module.tensorSymMeta().classTypeId(fg.classId())
-                            : resolveNominalTypeId(fg.receiver(), module.tensorSymMeta());
-            if (recvTypeId != null) {
-                HirTensorSymMeta.TensorTypeMeta tm =
-                        module.tensorSymMeta().fieldTensor(recvTypeId, fg.memberName());
-                if (tm != null && tm.shape() != null && tm.shape().isFixedRank()) {
-                    List<DimExpr> sym = TensorSymbolicShape.fromShape(tm.shape());
-                    // Only attach symbolic `This`-rooted field shapes when receiver is `this` so
-                    // unrelated instances never conflate `this.D`.
-                    boolean attachSym =
-                            sym != null
-                                    && (fg.receiver() instanceof HirExpr.ThisRef
-                                            || !TensorSymbolicShape.hasSymbolicAxis(sym));
-                    TensorInfo leaf = TensorInfo.leaf(tm.dtype(), extractStaticDims(tm.shape()));
-                    return attachSym ? leaf.withSymDims(sym) : leaf;
+        HirExpr.FieldGet fg = HirMatchers.asThisFieldGet(expr);
+        if (fg != null && module != null) {
+            HirFieldTarget.ThisField tf = HirMatchers.thisField(fg);
+            if (tf.immutableField()) {
+                String recvTypeId =
+                        tf.classId() >= 0
+                                ? module.tensorSymMeta().classTypeId(tf.classId())
+                                : resolveNominalTypeId(fg.receiver(), module.tensorSymMeta());
+                if (recvTypeId != null) {
+                    HirTensorSymMeta.TensorTypeMeta tm =
+                            module.tensorSymMeta().fieldTensor(recvTypeId, tf.memberName());
+                    if (tm != null && tm.shape() != null && tm.shape().isFixedRank()) {
+                        List<DimExpr> sym = TensorSymbolicShape.fromShape(tm.shape());
+                        // Only attach symbolic `This`-rooted field shapes when receiver is `this`
+                        // so unrelated instances never conflate `this.D`.
+                        boolean attachSym =
+                                sym != null
+                                        && (fg.receiver() instanceof HirExpr.ThisRef
+                                                || !TensorSymbolicShape.hasSymbolicAxis(sym));
+                        TensorInfo leaf =
+                                TensorInfo.leaf(tm.dtype(), extractStaticDims(tm.shape()));
+                        return attachSym ? leaf.withSymDims(sym) : leaf;
+                    }
                 }
             }
         }
@@ -297,16 +303,20 @@ final class HirTensorInfoInference {
         if (expr instanceof HirExpr.VarRead vr && vr.var() != null) {
             return symMeta.varTypeId(vr.var().id());
         }
-        if (expr instanceof HirExpr.ThisFieldGet fg && fg.immutableField()) {
-            String parent =
-                    fg.classId() >= 0
-                            ? symMeta.classTypeId(fg.classId())
-                            : resolveNominalTypeId(fg.receiver(), symMeta);
-            return symMeta.fieldTypeId(parent, fg.memberName());
-        }
-        if (expr instanceof HirExpr.DynamicSelect ds && !ds.safe()) {
-            String parent = resolveNominalTypeId(ds.receiver(), symMeta);
-            return symMeta.fieldTypeId(parent, ds.memberName());
+        if (expr instanceof HirExpr.FieldGet fg) {
+            return switch (fg.target()) {
+                case HirFieldTarget.ThisField tf when tf.immutableField() -> {
+                    String parent =
+                            tf.classId() >= 0
+                                    ? symMeta.classTypeId(tf.classId())
+                                    : resolveNominalTypeId(fg.receiver(), symMeta);
+                    yield symMeta.fieldTypeId(parent, tf.memberName());
+                }
+                case HirFieldTarget.DynamicMember dm when !dm.safe() ->
+                        symMeta.fieldTypeId(
+                                resolveNominalTypeId(fg.receiver(), symMeta), dm.memberName());
+                default -> null;
+            };
         }
         return null;
     }
@@ -518,12 +528,7 @@ final class HirTensorInfoInference {
             counts.merge(vr.var().id(), 1, Integer::sum);
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    walkReads(c, counts);
-                    return c;
-                });
+        expr.forEachChild(c -> walkReads(c, counts));
     }
 
     static Set<Integer> collectMutatedVars(List<HirExpr> stmts) {
@@ -541,12 +546,7 @@ final class HirTensorInfoInference {
         if (expr instanceof HirExpr.VarAssign va) {
             mutated.add(va.var().id());
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    walkMutated(c, mutated);
-                    return c;
-                });
+        expr.forEachChild(c -> walkMutated(c, mutated));
     }
 
     static boolean containsLiterally(HirExpr expr) {
@@ -557,19 +557,16 @@ final class HirTensorInfoInference {
             return true;
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                c -> {
-                    if (!found[0] && containsLiterally(c)) {
-                        found[0] = true;
-                    }
-                    return c;
-                });
+        expr.forEachChild(c -> {
+            if (!found[0] && containsLiterally(c)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
     static boolean isPureNothrowTensorExpr(HirExpr expr, HirModule module) {
-        if (expr == null || HirPurity.isPureNothrowTerminating(expr, module)) {
+        if (expr == null || HirEffectAnalysis.isPureNothrowTerminating(expr, module)) {
             return true;
         }
         if (expr.meta().checkedType() != null) {
@@ -583,17 +580,21 @@ final class HirTensorInfoInference {
         if (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
             return isPureNothrowTensorExpr(b.statements().get(0), module);
         }
-        if (expr instanceof HirExpr.TensorOp to
-                && to.plan() != null
-                && to.plan().kind() == OpKind.OP_BINARY
-                && (to.plan().scalarOnLeft() || to.plan().scalarOnRight())) {
-            String dt = to.plan().dtypeName();
-            String op = to.plan().opDetail();
-            return ("float".equals(dt) || "double".equals(dt))
-                    && ("ADD".equals(op) || "SUB".equals(op) || "MUL".equals(op))
-                    && isPureNothrowTensorExpr(to.target(), module)
-                    && to.args().size() == 1
-                    && isPureNothrowTensorExpr(to.args().get(0), module);
+        HirExpr.Intrinsic in = HirMatchers.asTensorOp(expr);
+        if (in != null) {
+            HirIntrinsic.TensorOp to = HirMatchers.tensorOp(in);
+            if (to.plan() != null
+                    && to.plan().kind() == OpKind.OP_BINARY
+                    && (to.plan().scalarOnLeft() || to.plan().scalarOnRight())) {
+                String dt = to.plan().dtypeName();
+                String op = to.plan().opDetail();
+                List<HirExpr> callArgs = to.callArgs(in.args());
+                return ("float".equals(dt) || "double".equals(dt))
+                        && ("ADD".equals(op) || "SUB".equals(op) || "MUL".equals(op))
+                        && isPureNothrowTensorExpr(in.receiver(), module)
+                        && callArgs.size() == 1
+                        && isPureNothrowTensorExpr(callArgs.get(0), module);
+            }
         }
         return false;
     }

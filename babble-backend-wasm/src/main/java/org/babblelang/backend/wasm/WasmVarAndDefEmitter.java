@@ -3,6 +3,7 @@ package org.babblelang.backend.wasm;
 import java.util.Map;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
 import org.babblelang.runtime.wasm.WasmRuntimeOpsGen;
@@ -319,9 +320,11 @@ final class WasmVarAndDefEmitter {
                     PrimitiveKind fk = ci.memberKinds[mIdx];
                     if (ctx.linearOwnerSpec != null && ctx.linearOwnerSpec.ci() == ci) {
                         var lf = ctx.linearOwnerSpec.linearField(mIdx);
-                        if (lf != null && d.value() instanceof HirExpr.ArrayCreate ac) {
+                        if (lf != null
+                                && d.value() instanceof HirExpr.Intrinsic in
+                                && in.op() instanceof HirIntrinsic.ArrayCreate) {
                             org.babblelang.runtime.wasm.WasmLinearOwnerEmitter.emitLinearFieldAlloc(
-                                    fn, null, ctx.linearOwnerSpec, lf, ac, true);
+                                    fn, null, ctx.linearOwnerSpec, lf, in, true);
                             if (ctx.stagedFieldLocals != null
                                     && mIdx < ctx.stagedFieldLocals.length
                                     && ctx.stagedFieldLocals[mIdx] >= 0) {
@@ -439,15 +442,17 @@ final class WasmVarAndDefEmitter {
         if (d.var() != null) {
             org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot linSlot =
                     ctx.linearArrays.get(d.var().id());
-            if (linSlot != null && d.value() instanceof HirExpr.ArrayCreate ac) {
-                org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitLinearArrayDef(
-                        fn, linSlot, ac);
-                return;
-            }
-            if (linSlot != null && d.value() instanceof HirExpr.SliceOp so) {
-                org.babblelang.runtime.wasm.WasmLinearCompareAndSliceEmitter.emitLinearSliceDef(
-                        fn, linSlot, so);
-                return;
+            if (linSlot != null && d.value() instanceof HirExpr.Intrinsic in) {
+                if (in.op() instanceof HirIntrinsic.ArrayCreate) {
+                    org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitLinearArrayDef(
+                            fn, linSlot, in);
+                    return;
+                }
+                if (in.op() instanceof HirIntrinsic.SliceOp so) {
+                    org.babblelang.runtime.wasm.WasmLinearCompareAndSliceEmitter.emitLinearSliceDef(
+                            fn, linSlot, in, so);
+                    return;
+                }
             }
             if (linSlot != null
                     && org.babblelang.runtime.wasm.WasmLinearArrayEmitter.isLinearExpr(

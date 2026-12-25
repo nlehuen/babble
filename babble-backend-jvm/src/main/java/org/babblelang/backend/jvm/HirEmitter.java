@@ -18,18 +18,22 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
+import org.babblelang.ir.hir.AnnotationOp;
+import org.babblelang.ir.hir.CoerceOp;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirCaptureFreeAnalysis;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirEnumInfo;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirStaticBlock;
 import org.babblelang.ir.hir.HirTypeRef;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirRewriter;
 
 /**
  * AST-free JVM bytecode emitter consuming a {@link HirModule} (BIP014-I1, BIP014-D8).
@@ -357,12 +361,7 @@ final class HirEmitter {
         if (expr instanceof HirExpr.RecordReuse rr && rr.classId() >= 0) {
             out.add(rr.classId());
         }
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanRecordReuse(child, out);
-                    return child;
-                });
+        expr.forEachChild(child -> scanRecordReuse(child, out));
     }
 
     // ---------------------------------------------------------------- run / chunking
@@ -524,31 +523,26 @@ final class HirEmitter {
                 debugEmitter.emitExprLocation(a, ctx);
                 assigns.emitVarAssign(a, false);
             }
-            case HirExpr.ThisFieldInit a -> {
-                debugEmitter.emitExprLocation(a, ctx);
-                assigns.emitThisFieldInit(a, false);
+            case HirExpr.FieldSet fs
+                    when !(fs.target() instanceof HirFieldTarget.DynamicMember) -> {
+                debugEmitter.emitExprLocation(fs, ctx);
+                assigns.emitFieldSet(fs, false);
             }
-            case HirExpr.ThisFieldAssign a -> {
-                debugEmitter.emitExprLocation(a, ctx);
-                assigns.emitThisFieldAssign(a, false);
+            case HirExpr.Intrinsic in
+                    when in.op() instanceof HirIntrinsic.ArrayOp op
+                            && op.kind().isVoidWrite()
+                            && in.meta().checkedType() == null
+                            && in.meta().wideningRank() < 0 -> {
+                debugEmitter.emitExprLocation(in, ctx);
+                assigns.emitArrayOp(in, op, false);
             }
-            case HirExpr.JavaFieldAssign a -> {
-                debugEmitter.emitExprLocation(a, ctx);
-                assigns.emitJavaFieldAssignExpr(a, false);
-            }
-            case HirExpr.ArrayOp op
-                    when op.kind().isVoidWrite()
-                            && op.meta().checkedType() == null
-                            && op.meta().wideningRank() < 0 -> {
-                debugEmitter.emitExprLocation(op, ctx);
-                assigns.emitArrayOp(op, false);
-            }
-            case HirExpr.SliceOp op
-                    when op.kind().isVoidWrite()
-                            && op.meta().checkedType() == null
-                            && op.meta().wideningRank() < 0 -> {
-                debugEmitter.emitExprLocation(op, ctx);
-                JvmSliceEmitter.emit(this, op, false);
+            case HirExpr.Intrinsic in
+                    when in.op() instanceof HirIntrinsic.SliceOp op
+                            && op.kind().isVoidWrite()
+                            && in.meta().checkedType() == null
+                            && in.meta().wideningRank() < 0 -> {
+                debugEmitter.emitExprLocation(in, ctx);
+                JvmSliceEmitter.emit(this, in, op, false);
             }
             case HirExpr.While w -> controlOps.loops.emitWhile(w, false);
             case HirExpr.For f -> controlOps.loops.emitFor(f, false);
@@ -558,21 +552,12 @@ final class HirEmitter {
             case HirExpr.Throw th -> controlOps.tryCatch.emitThrow(th, false);
             case HirExpr.Break b -> controlOps.loops.emitBreak(b, false);
             case HirExpr.Continue c -> controlOps.loops.emitContinue(c, false);
-            case HirExpr.Move m -> emitStmt(m.operand());
-            case HirExpr.Freeze f -> emitStmt(f.operand());
+            case HirExpr.Annotation a when !(a.op() instanceof AnnotationOp.TypeApply) ->
+                    emitStmt(a.operand());
             case HirExpr.Literally l -> emitStmt(l.body());
-            case HirExpr.Narrow n -> emitStmt(n.operand());
-            case HirExpr.Convert cv
-                    when !cv.isChecked()
-                            && cv.targetKind() == PrimitiveKind.NONE
-                            && cv.meta().checkedType() == null ->
-                    emitStmt(cv.operand());
-            case HirExpr.ProvenConvert pv when pv.meta().checkedType() == null ->
-                    emitStmt(pv.operand());
-            case HirExpr.Widen w
-                    when w.operand().meta().kind().isPrimitive()
-                            && w.meta().checkedType() == null ->
-                    emitStmt(w.operand());
+            case HirExpr.Coerce c
+                    when c.meta().checkedType() == null && c.isDroppableStmtCoerce() ->
+                    emitStmt(c.operand());
             default -> {
                 emitExpr(expr);
                 popOn(ctx.mv, ctx.stackKind);
@@ -585,14 +570,12 @@ final class HirEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
         int prevOverride = ctx.activeLineOverride;
         if (!(expr instanceof HirExpr.Block
-                || expr instanceof HirExpr.Move
-                || expr instanceof HirExpr.Freeze
+                || expr instanceof HirExpr.Annotation
                 || expr instanceof HirExpr.Literally
-                || expr instanceof HirExpr.Narrow
-                || (expr instanceof HirExpr.Convert cv && !cv.isChecked())
-                || expr instanceof HirExpr.ProvenConvert
-                || expr instanceof HirExpr.Widen
-                || expr instanceof HirExpr.TypeApply)) {
+                || (expr instanceof HirExpr.Coerce c
+                        && ((c.op() instanceof CoerceOp.Convert cv && !cv.isChecked())
+                                || c.op() instanceof CoerceOp.ProvenConvert
+                                || c.op() instanceof CoerceOp.Widen)))) {
             ctx.activeLineOverride = debugEmitter.emitExprLocation(expr, ctx);
         } else if (expr.meta().inlineSite() == null) {
             ctx.activeLineOverride = 0;
@@ -607,7 +590,6 @@ final class HirEmitter {
     private void emitExprSwitch(HirExpr expr) {
         switch (expr) {
             case HirExpr.Const c -> emitConst(c);
-            case HirExpr.IntParseFallback f -> emitIntParseFallback(f);
             case HirExpr.CoreCollectionRef r -> emitCoreCollectionRef(r);
             case HirExpr.CoreExceptionRef r -> emitCoreExceptionRef(r);
             case HirExpr.VarRead v -> loadVariable(v.var(), v.meta().line());
@@ -622,28 +604,23 @@ final class HirEmitter {
             case HirExpr.Def d -> assigns.emitDef(d);
             case HirExpr.VarAssign a -> assigns.emitVarAssign(a);
             case HirExpr.NameAssign a -> assigns.emitNameAssign(a);
-            case HirExpr.ThisFieldInit a -> assigns.emitThisFieldInit(a);
-            case HirExpr.ThisFieldAssign a -> assigns.emitThisFieldAssign(a);
-            case HirExpr.JavaFieldAssign a -> assigns.emitJavaFieldAssignExpr(a);
-            case HirExpr.DynamicFieldAssign a -> assigns.emitDynamicFieldAssign(a);
-            case HirExpr.ThisFieldGet g -> assigns.emitThisFieldGet(g);
-            case HirExpr.JavaFieldGet g -> assigns.emitJavaFieldGet(g);
-            case HirExpr.ArrayCreate c -> assigns.emitArrayCreate(c);
-            case HirExpr.ArrayOp op -> assigns.emitArrayOp(op);
-            case HirExpr.SliceOp op -> JvmSliceEmitter.emit(this, op, true);
-            case HirExpr.TensorOp to -> tensors.emitTensorOp(to);
+            case HirExpr.FieldSet fs -> assigns.emitFieldSet(fs, true);
+            case HirExpr.FieldGet fg -> assigns.emitFieldGet(fg);
+            case HirExpr.Intrinsic in -> emitIntrinsic(in);
             case HirExpr.TensorFusedKernel fk -> tensors.emitTensorFusedKernel(fk);
-            case HirExpr.ModuleExportGet g -> assigns.emitModuleExportGet(g);
-            case HirExpr.DynamicSelect s -> assigns.emitDynamicSelect(s);
             case HirExpr.Unary u -> controlOps.emitUnary(u);
             case HirExpr.Binary b -> controlOps.emitBinary(b);
-            case HirExpr.Range r -> controlOps.emitRange(r);
             case HirExpr.Logic l -> controlOps.emitLogic(l);
             case HirExpr.Is i -> controlOps.emitIs(i);
             case HirExpr.As a -> controlOps.emitAsExpr(a);
-            case HirExpr.NonNull n -> controlOps.emitNonNull(n);
-            case HirExpr.SpreadAdapt s -> calls.emitSpreadAdapt(s);
-            case HirExpr.JavaSamAdapt j -> controlOps.emitJavaSamAdapt(j);
+            case HirExpr.Coerce c -> emitCoerce(c);
+            case HirExpr.Annotation a -> {
+                if (a.op() instanceof AnnotationOp.TypeApply) {
+                    emitBoxed(a.operand());
+                } else {
+                    emitAndWiden(a.operand());
+                }
+            }
             case HirExpr.Block b -> controlOps.emitBlock(b);
             case HirExpr.If i -> controlOps.emitIf(i);
             case HirExpr.Match m -> matchEmitter.emitMatch(m);
@@ -655,38 +632,41 @@ final class HirEmitter {
             case HirExpr.Continue c -> controlOps.loops.emitContinue(c, true);
             case HirExpr.Return r -> controlOps.tryCatch.emitReturn(r, true);
             case HirExpr.Throw th -> controlOps.tryCatch.emitThrow(th, true);
-            case HirExpr.CoreCollectionCall c -> calls.emitCoreCollectionCall(c);
-            case HirExpr.SuperCall c -> calls.emitSuperCall(c);
-            case HirExpr.SelfRecurseCall c -> calls.emitSelfRecurseCall(c);
+            case HirExpr.Call c -> calls.emitCall(c);
             case HirExpr.SelfTailCall c -> calls.emitSelfTailCall(c);
-            case HirExpr.DirectBabbleCall c -> calls.emitDirectBabbleCall(c);
-            case HirExpr.DirectStaticMethodCall c -> calls.emitDirectStaticMethodCall(c);
-            case HirExpr.DirectThisMethodCall c -> calls.emitDirectThisMethodCall(c);
-            case HirExpr.InterfaceCall c -> calls.emitInterfaceCall(c);
-            case HirExpr.JavaConstructorCall c -> calls.emitJavaConstructorCall(c);
-            case HirExpr.JavaMethodCall c -> calls.emitJavaMethodCall(c);
-            case HirExpr.CoreMethodCall c -> calls.emitCoreMethodCall(c);
-            case HirExpr.SafeCall c -> calls.emitSafeCall(c);
-            case HirExpr.DynamicCall c -> calls.emitDynamicCall(c);
             case HirExpr.MakeOverloadSet m -> calls.emitMakeOverloadSet(m);
             case HirExpr.OverloadSelect s -> calls.emitOverloadSelect(s);
-            case HirExpr.OverloadDispatch d -> calls.emitOverloadDispatch(d);
             case HirExpr.FunctionRef f -> emitFunctionRef(f);
             case HirExpr.ClassExpr c -> emitClassExpr(c);
             case HirExpr.InterfaceExpr i -> emitInterfaceExpr(i);
             case HirExpr.EnumConstRef e -> emitEnumConstRef(e);
-            case HirExpr.EnumOp e -> emitEnumOp(e);
-            case HirExpr.TypeApply t -> emitBoxed(t.inner());
             case HirExpr.DirectNew r -> calls.emitDirectNew(r);
             case HirExpr.RecordReuse r -> calls.emitRecordReuse(r);
-            case HirExpr.Move m -> emitAndWiden(m.operand());
-            case HirExpr.Freeze f -> emitAndWiden(f.operand());
             case HirExpr.Literally l -> emitAndWiden(l.body());
-            case HirExpr.Narrow n -> emitAndWiden(n.operand());
-            case HirExpr.Convert cv -> emitConvert(cv);
-            case HirExpr.ProvenConvert pv -> emitProvenConvert(pv);
-            case HirExpr.Widen w -> {
-                emitAndWiden(w.operand());
+        }
+    }
+
+    private void emitIntrinsic(HirExpr.Intrinsic in) {
+        switch (in.op()) {
+            case HirIntrinsic.IntParseFallback f -> emitIntParseFallback(in, f);
+            case HirIntrinsic.ArrayCreate c -> assigns.emitArrayCreate(in, c);
+            case HirIntrinsic.ArrayOp op -> assigns.emitArrayOp(in, op);
+            case HirIntrinsic.SliceOp op -> JvmSliceEmitter.emit(this, in, op, true);
+            case HirIntrinsic.TensorOp to -> tensors.emitTensorOp(in, to);
+            case HirIntrinsic.EnumOp e -> emitEnumOp(in, e);
+            case HirIntrinsic.Range r -> controlOps.emitRange(in, r);
+        }
+    }
+
+    private void emitCoerce(HirExpr.Coerce c) {
+        switch (c.op()) {
+            case CoerceOp.NonNull n -> controlOps.emitNonNull(c, n);
+            case CoerceOp.SpreadAdapt s -> calls.emitSpreadAdapt(c, s);
+            case CoerceOp.JavaSamAdapt j -> controlOps.emitJavaSamAdapt(c, j);
+            case CoerceOp.Convert cv -> emitConvert(c, cv);
+            case CoerceOp.ProvenConvert pv -> emitProvenConvert(c, pv);
+            case CoerceOp.Widen w -> {
+                emitAndWiden(c.operand());
                 widenStackRank(w.wideningRank());
             }
         }
@@ -715,38 +695,38 @@ final class HirEmitter {
         emitAs(expr, PrimitiveKind.NONE);
     }
 
-    private void emitProvenConvert(HirExpr.ProvenConvert pv) {
-        PrimitiveKind from = pv.operand().meta().kind();
+    private void emitProvenConvert(HirExpr.Coerce c, CoerceOp.ProvenConvert pv) {
+        PrimitiveKind from = c.operand().meta().kind();
         PrimitiveKind to = pv.targetKind();
-        emitAs(pv.operand(), from);
+        emitAs(c.operand(), from);
         emitRawPrimitiveConvert(ctx.mv, from, to);
         ctx.stackKind = to;
-        if (pv.meta().checkedType() != null) {
-            controlOps.checkType(pv.meta().checkedType());
+        if (c.meta().checkedType() != null) {
+            controlOps.checkType(c.meta().checkedType());
         }
     }
 
-    private void emitConvert(HirExpr.Convert cv) {
+    private void emitConvert(HirExpr.Coerce c, CoerceOp.Convert cv) {
         if (!cv.isChecked()) {
-            emitAs(cv.operand(), cv.targetKind());
+            emitAs(c.operand(), cv.targetKind());
             return;
         }
-        PrimitiveKind from = cv.operand().meta().kind();
+        PrimitiveKind from = c.operand().meta().kind();
         PrimitiveKind to = cv.targetKind();
-        emitAs(cv.operand(), from);
+        emitAs(c.operand(), from);
         if (from.isHalfFloat()) {
             emitPrimitiveWidening(ctx.mv, from, PrimitiveKind.FLOAT);
             from = PrimitiveKind.FLOAT;
         }
         ConstantPool.pushString(ctx.mv, cv.checkedArgText());
-        ctx.line(cv.meta().line());
+        ctx.line(c.meta().line());
         String methodName = "check" + convSuffix(from) + "To" + convSuffix(to);
         String methodDesc = "(" + jvmDescriptor(from) + "Ljava/lang/String;)" + jvmDescriptor(to);
         ctx.mv.invokestatic(
                 "org/babblelang/runtime/jvm/natives/ConvertFunction", methodName, methodDesc);
         ctx.stackKind = to;
-        if (cv.meta().checkedType() != null) {
-            controlOps.checkType(cv.meta().checkedType());
+        if (c.meta().checkedType() != null) {
+            controlOps.checkType(c.meta().checkedType());
         }
     }
 
@@ -893,8 +873,8 @@ final class HirEmitter {
         ctx.stackKind = JvmOpEmitter.pushConstant(ctx.mv, c.value());
     }
 
-    private void emitIntParseFallback(HirExpr.IntParseFallback f) {
-        ctx.line(f.meta().line());
+    private void emitIntParseFallback(HirExpr.Intrinsic in, HirIntrinsic.IntParseFallback f) {
+        ctx.line(in.meta().line());
         ctx.mv.ldc(f.text());
         ctx.mv.invokestatic("java/lang/Integer", "parseInt", "(Ljava/lang/String;)I");
         ctx.stackKind = PrimitiveKind.INT;
@@ -1049,46 +1029,44 @@ final class HirEmitter {
                                     fnRefCounts.merge(fr.functionId(), 1, Integer::sum);
                             case HirExpr.NameRead nr -> usedNames.add(nr.name());
                             case HirExpr.NameAssign na -> usedNames.add(na.name());
-                            case HirExpr.DirectBabbleCall dc -> {
+                            case HirExpr.Call call
+                                    when call.target() instanceof HirCallTarget.DirectBabble dc -> {
                                 boolean pureStaticCallee =
                                         HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
-                                                        dc.callee())
+                                                        call.receiver())
                                                 && (dc.externalTarget() != null
                                                         ? dc.externalTarget().captureFreeStatic()
                                                         : captureFreeFunctions.contains(
                                                                 dc.targetFunctionId()));
                                 if (!pureStaticCallee) {
-                                    accept(dc.callee());
+                                    accept(call.receiver());
                                 }
-                                for (HirExpr arg : dc.args()) {
+                                for (HirExpr arg : call.argExprs()) {
                                     accept(arg);
                                 }
                                 return;
                             }
-                            case HirExpr.DirectStaticMethodCall sc -> {
+                            case HirExpr.Call call
+                                    when call.target()
+                                            instanceof HirCallTarget.DirectStaticMethod sc -> {
                                 boolean pureStaticCallee =
                                         HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
-                                                        sc.receiver())
+                                                        call.receiver())
                                                 && (sc.externalTarget() != null
                                                         ? sc.externalTarget().captureFreeStatic()
                                                         : captureFreeFunctions.contains(
                                                                 sc.targetFunctionId()));
                                 if (!pureStaticCallee) {
-                                    accept(sc.receiver());
+                                    accept(call.receiver());
                                 }
-                                for (HirExpr arg : sc.args()) {
+                                for (HirExpr arg : call.argExprs()) {
                                     accept(arg);
                                 }
                                 return;
                             }
                             default -> {}
                         }
-                        HirRewriter.rewriteChildren(
-                                expr,
-                                child -> {
-                                    accept(child);
-                                    return child;
-                                });
+                        expr.forEachChild(child -> accept(child));
                     }
                 };
         for (HirExpr s : module.topLevelStatements()) {
@@ -1405,7 +1383,8 @@ final class HirEmitter {
         return recv == null
                 || (recv instanceof HirExpr.NameRead nr && nr.definitelyDefined())
                 || recv instanceof HirExpr.VarRead
-                || recv instanceof HirExpr.ModuleExportGet;
+                || (recv instanceof HirExpr.FieldGet fg
+                        && fg.target() instanceof HirFieldTarget.ModuleExport);
     }
 
     private void emitEnumConstRef(HirExpr.EnumConstRef e) {
@@ -1424,24 +1403,26 @@ final class HirEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitEnumOp(HirExpr.EnumOp e) {
+    private void emitEnumOp(HirExpr.Intrinsic in, HirIntrinsic.EnumOp e) {
         JvmCodeWriter mv = ctx.mv;
+        HirExpr receiver = in.receiver();
+        HirExpr arg = e.arg(in.args());
         String enumJvm = resolveEnumJvmName(e.typeId());
         switch (e.op()) {
             case NAME -> {
-                emitBoxed(e.receiver());
+                emitBoxed(receiver);
                 mv.checkcast("java/lang/Enum");
                 mv.invokevirtual("java/lang/Enum", "name", "()Ljava/lang/String;");
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case ORDINAL -> {
-                emitBoxed(e.receiver());
+                emitBoxed(receiver);
                 mv.checkcast("java/lang/Enum");
                 mv.invokevirtual("java/lang/Enum", "ordinal", "()I");
                 ctx.stackKind = PrimitiveKind.INT;
             }
             case VALUE -> {
-                emitBoxed(e.receiver());
+                emitBoxed(receiver);
                 mv.checkcast(enumJvm);
                 // An enum of another module may have per-evaluation values: read through $value().
                 HirEnumInfo local = localEnumInfo(e.typeId());
@@ -1453,29 +1434,29 @@ final class HirEmitter {
                 ctx.stackKind = e.valueKind();
             }
             case VALUES -> {
-                if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
-                    emitExpr(e.receiver());
+                if (receiver != null && !isPureEnumTypeReceiver(receiver)) {
+                    emitExpr(receiver);
                     popOn(mv, ctx.stackKind);
                 }
                 mv.invokestatic(enumJvm, "m$values", "()Ljava/util/List;");
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case VALUE_OF -> {
-                if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
-                    emitExpr(e.receiver());
+                if (receiver != null && !isPureEnumTypeReceiver(receiver)) {
+                    emitExpr(receiver);
                     popOn(mv, ctx.stackKind);
                 }
-                emitBoxed(e.arg());
+                emitBoxed(arg);
                 mv.checkcast("java/lang/String");
                 mv.invokestatic(enumJvm, "m$valueOf", "(Ljava/lang/String;)L" + enumJvm + ";");
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case FROM_VALUE -> {
-                if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
-                    emitExpr(e.receiver());
+                if (receiver != null && !isPureEnumTypeReceiver(receiver)) {
+                    emitExpr(receiver);
                     popOn(mv, ctx.stackKind);
                 }
-                emitAs(e.arg(), e.valueKind());
+                emitAs(arg, e.valueKind());
                 mv.invokestatic(
                         enumJvm,
                         "m$fromValue",
@@ -1483,9 +1464,9 @@ final class HirEmitter {
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case COMPARE_TO -> {
-                emitBoxed(e.receiver());
+                emitBoxed(receiver);
                 mv.checkcast("java/lang/Enum");
-                emitBoxed(e.arg());
+                emitBoxed(arg);
                 mv.checkcast("java/lang/Enum");
                 mv.invokevirtual("java/lang/Enum", "compareTo", "(Ljava/lang/Enum;)I");
                 ctx.stackKind = PrimitiveKind.INT;
@@ -1719,8 +1700,8 @@ final class HirEmitter {
         if (expr.meta().nonNull()) {
             return true;
         }
-        if (expr instanceof HirExpr.Narrow n) {
-            return isTriviallyNonNull(n.operand());
+        if (expr instanceof HirExpr.Annotation a && a.op() instanceof AnnotationOp.Narrow) {
+            return isTriviallyNonNull(a.operand());
         }
         if (expr instanceof HirExpr.ThisRef) {
             return ctx.methodClass != null || ctx.constructorClass != null;
@@ -1728,18 +1709,20 @@ final class HirEmitter {
         if (expr instanceof HirExpr.Const c) {
             return c.value() != null;
         }
+        if (expr instanceof HirExpr.Intrinsic in) {
+            return in.op() instanceof HirIntrinsic.ArrayCreate
+                    || in.op() instanceof HirIntrinsic.Range;
+        }
         return expr instanceof HirExpr.DirectNew
                 || expr instanceof HirExpr.RecordReuse
-                || expr instanceof HirExpr.ArrayCreate
-                || expr instanceof HirExpr.Range
                 || expr instanceof HirExpr.FunctionRef
                 || expr instanceof HirExpr.ClassExpr
                 || expr instanceof HirExpr.InterfaceExpr;
     }
 
     private Integer trackableLocalVarId(HirExpr expr) {
-        while (expr instanceof HirExpr.Narrow n) {
-            expr = n.operand();
+        while (expr instanceof HirExpr.Annotation a && a.op() instanceof AnnotationOp.Narrow) {
+            expr = a.operand();
         }
         if (expr instanceof HirExpr.VarRead vr) {
             HirVar v = vr.var();

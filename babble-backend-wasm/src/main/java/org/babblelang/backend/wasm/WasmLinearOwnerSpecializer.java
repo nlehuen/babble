@@ -14,10 +14,11 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
-import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.hir.HirLinearEscapePass;
 import org.babblelang.runtime.wasm.WasmLinearArrayEmitter;
 import org.babblelang.runtime.wasm.WasmLinearOwnerEmitter;
@@ -252,9 +253,10 @@ public final class WasmLinearOwnerSpecializer {
                         && ci.shape.isPrivate(m)
                         && !ci.shape.isHeaderParameterMember(m)
                         && ci.memberKinds[m] == PrimitiveKind.NONE) {
-                    if (d.value() instanceof HirExpr.ArrayCreate ac
+                    if (d.value() instanceof HirExpr.Intrinsic in
+                            && in.op() instanceof HirIntrinsic.ArrayCreate ac
                             && ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
-                            && ac.args().size() == 1
+                            && in.args().size() == 1
                             && HirLinearEscapePass.isSupportedPrimitive(ac.elemKind())) {
                         if (initKinds.containsKey(m)) {
                             badFields.add(m);
@@ -787,20 +789,17 @@ public final class WasmLinearOwnerSpecializer {
                         disqualified);
             }
             default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child -> {
-                                collectLocalOwnerExpr(
-                                        modInfo,
-                                        child,
-                                        true,
-                                        loopDepth,
-                                        paramIds,
-                                        defCounts,
-                                        candidates,
-                                        disqualified);
-                                return child;
-                            });
+                    expr.forEachChild(child -> {
+                        collectLocalOwnerExpr(
+                                modInfo,
+                                child,
+                                true,
+                                loopDepth,
+                                paramIds,
+                                defCounts,
+                                candidates,
+                                disqualified);
+                    });
         }
     }
 
@@ -864,16 +863,18 @@ public final class WasmLinearOwnerSpecializer {
                 && (memberName == null || memberName.equals(ci.shape.member(memberIndex)));
     }
 
-    public static boolean isOwnerThisField(HirExpr.ThisFieldGet g, WasmObjectSystem.ClassInfo ci) {
-        return g.receiver() instanceof HirExpr.ThisRef t
+    public static boolean isOwnerThisField(HirExpr.FieldGet g, WasmObjectSystem.ClassInfo ci) {
+        return g.target() instanceof HirFieldTarget.ThisField tf
+                && g.receiver() instanceof HirExpr.ThisRef t
                 && (t.enclosingClassId() == ci.hir.id() || t.enclosingClassId() < 0)
-                && matchesClassField(g.classId(), g.memberIndex(), g.memberName(), ci);
+                && matchesClassField(tf.classId(), tf.memberIndex(), tf.memberName(), ci);
     }
 
     public static boolean isOwnerThisFieldAssign(
-            HirExpr.ThisFieldAssign a, WasmObjectSystem.ClassInfo ci) {
-        return a.receiver() instanceof HirExpr.ThisRef t
+            HirExpr.FieldSet a, WasmObjectSystem.ClassInfo ci) {
+        return a.target() instanceof HirFieldTarget.ThisField tf
+                && a.receiver() instanceof HirExpr.ThisRef t
                 && (t.enclosingClassId() == ci.hir.id() || t.enclosingClassId() < 0)
-                && matchesClassField(a.classId(), a.memberIndex(), a.memberName(), ci);
+                && matchesClassField(tf.classId(), tf.memberIndex(), tf.memberName(), ci);
     }
 }

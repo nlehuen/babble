@@ -68,9 +68,9 @@ final class HirCallLowerer {
             HirExpr arg = builder.lowerExpr(args.get(0).expr());
             if ("move".equals(ownershipCall)) {
                 HirVar movedVar = arg instanceof HirExpr.VarRead vr ? vr.var() : null;
-                return new HirExpr.Move(movedVar, arg, meta.withUnique(true));
+                return HirExpr.Annotation.move(movedVar, arg, meta.withUnique(true));
             }
-            return new HirExpr.Freeze(arg, meta.withFrozen(true));
+            return HirExpr.Annotation.freeze(arg, meta.withFrozen(true));
         }
 
         // 0b2. Unshadowed built-in scalar conversion calls (byte..bool, BIP064-I2)
@@ -124,7 +124,7 @@ final class HirCallLowerer {
 
         // 1. Safe call recv?.m(args)
         if (sel != null && sel.safeNull()) {
-            return new HirExpr.SafeCall(
+            return HirExpr.Call.safe(
                     builder.lowerExpr(sel.receiver()),
                     sel.receiverText(),
                     sel.methodName(),
@@ -220,7 +220,7 @@ final class HirCallLowerer {
                                     && sel != null
                             ? List.of(builder.lowerExpr(sel.receiver()))
                             : lowerPositionalArgs(args, spreadAdapts);
-            return new HirExpr.ArrayCreate(
+            return HirExpr.Intrinsic.arrayCreate(
                     arrCreate.kind(),
                     arrCreate.elemKind(),
                     elemType,
@@ -265,7 +265,7 @@ final class HirCallLowerer {
                             builder, args, callSite(line, calleeText, args), meta);
                 }
             }
-            return new HirExpr.CoreCollectionCall(
+            return HirExpr.Call.coreCollection(
                     cn.spec().kind(), lowerCallArgs(args, spreadAdapts), meta);
         }
 
@@ -281,7 +281,7 @@ final class HirCallLowerer {
                     && builder.compiledClassJvmNames.containsKey(sup.enclosingTypeDeclId())) {
                 ownerClsId = builder.classIds.get(sup.enclosingTypeDeclId());
             }
-            return new HirExpr.SuperCall(
+            return HirExpr.Call.superCall(
                     builder.hirVar(cs.selectorBinding()),
                     ownerClsId,
                     cs.methodName(),
@@ -306,7 +306,7 @@ final class HirCallLowerer {
                 boolean arityOk =
                         binding != null ? binding.paramCount() == count : args.size() <= count;
                 if (arityOk && spread) {
-                    return new HirExpr.SelfRecurseCall(
+                    return HirExpr.Call.selfRecurse(
                             builder.functionIds.get(builder.currentCallableId),
                             lowerPositionalArgs(args, spreadAdapts),
                             binding,
@@ -335,7 +335,7 @@ final class HirCallLowerer {
                             && (binding != null
                                     ? binding.paramCount() == ifaceSig.parameterKinds().length
                                     : args.size() == ifaceSig.parameterKinds().length)) {
-                        return new HirExpr.InterfaceCall(
+                        return HirExpr.Call.interfaceCall(
                                 builder.lowerExpr(sel.receiver()),
                                 sel.receiverText(),
                                 sel.line(),
@@ -356,7 +356,7 @@ final class HirCallLowerer {
                 if (directOwnerCls >= 0 && sel != null) {
                     String recvText =
                             sel.receiver() instanceof TypedExpr.ThisRef ? null : sel.receiverText();
-                    return new HirExpr.DirectThisMethodCall(
+                    return HirExpr.Call.directThisMethod(
                             builder.lowerExpr(sel.receiver()),
                             recvText,
                             directOwnerCls,
@@ -384,7 +384,7 @@ final class HirCallLowerer {
                         && target.binding() != null
                         && target.binding().paramCount() == directFn.params().size()
                         && isSpread(directFn)) {
-                    return new HirExpr.DirectStaticMethodCall(
+                    return HirExpr.Call.directStaticMethod(
                             builder.lowerExpr(sel.receiver()),
                             sel.methodName(),
                             target.altIndex(),
@@ -399,7 +399,7 @@ final class HirCallLowerer {
                         && target.binding() != null
                         && target.binding().paramCount() == directFn.params().size()
                         && isSpread(directFn)) {
-                    return new HirExpr.DirectBabbleCall(
+                    return HirExpr.Call.directBabble(
                             selectedCallee,
                             builder.functionIds.get(directCid),
                             lowerPositionalArgs(args, spreadAdapts),
@@ -420,7 +420,7 @@ final class HirCallLowerer {
                                     ? meta.withBounds(ovExtFn.returnBounds())
                                     : meta;
                     if (isStaticDirect && ovExtFn.isStaticMethod() && sel != null) {
-                        return new HirExpr.DirectStaticMethodCall(
+                        return HirExpr.Call.directStaticMethod(
                                 builder.lowerExpr(sel.receiver()),
                                 sel.methodName(),
                                 target.altIndex(),
@@ -431,7 +431,7 @@ final class HirCallLowerer {
                                 extMeta);
                     }
                     if (!ovExtFn.isStaticMethod()) {
-                        return new HirExpr.DirectBabbleCall(
+                        return HirExpr.Call.directBabble(
                                 selectedCallee,
                                 -1,
                                 ovExtFn,
@@ -440,7 +440,7 @@ final class HirCallLowerer {
                                 extMeta);
                     }
                 }
-                return new HirExpr.DynamicCall(
+                return HirExpr.Call.dynamic(
                         selectedCallee,
                         lowerCallArgs(args, spreadAdapts),
                         target.binding(),
@@ -475,7 +475,7 @@ final class HirCallLowerer {
                                 bt.binding(),
                                 b.resultKind()));
             }
-            return new HirExpr.OverloadDispatch(
+            return HirExpr.Call.overloadDispatch(
                     lowerCalleeExpr(call),
                     calleeText,
                     callSite(line, calleeText, args),
@@ -492,7 +492,7 @@ final class HirCallLowerer {
                     && binding.paramCount() == targetFn.params().size()
                     && isSpread(targetFn)) {
                 if (builder.lowering.isStaticMethodDirectCall(nodeId) && sel != null) {
-                    return new HirExpr.DirectStaticMethodCall(
+                    return HirExpr.Call.directStaticMethod(
                             builder.lowerExpr(sel.receiver()),
                             sel.methodName(),
                             -1,
@@ -502,7 +502,7 @@ final class HirCallLowerer {
                             binding,
                             meta);
                 }
-                return new HirExpr.DirectBabbleCall(
+                return HirExpr.Call.directBabble(
                         lowerCalleeExpr(call),
                         builder.functionIds.get(targetCid),
                         lowerPositionalArgs(args, spreadAdapts),
@@ -537,7 +537,7 @@ final class HirCallLowerer {
             if (builder.lowering.isStaticMethodDirectCall(nodeId)
                     && extFn.isStaticMethod()
                     && sel != null) {
-                return new HirExpr.DirectStaticMethodCall(
+                return HirExpr.Call.directStaticMethod(
                         builder.lowerExpr(sel.receiver()),
                         sel.methodName(),
                         extFn.overloadAltIndex(),
@@ -548,7 +548,7 @@ final class HirCallLowerer {
                         extMeta);
             }
             if (!extFn.isStaticMethod()) {
-                return new HirExpr.DirectBabbleCall(
+                return HirExpr.Call.directBabble(
                         lowerCalleeExpr(call),
                         -1,
                         extFn,
@@ -567,7 +567,7 @@ final class HirCallLowerer {
                 if (index >= 0 && shape.isMethod(index)) {
                     int methodCid = methodCallableIdOf(clsDecl, sel.methodName());
                     if (methodCid > 0) {
-                        return new HirExpr.DirectThisMethodCall(
+                        return HirExpr.Call.directThisMethod(
                                 builder.lowerExpr(thisRef),
                                 builder.classIds.get(clsDecl.id()),
                                 sel.methodName(),
@@ -610,7 +610,7 @@ final class HirCallLowerer {
                     && (binding != null
                             ? binding.paramCount() == sig.parameterKinds().length
                             : args.size() == sig.parameterKinds().length)) {
-                return new HirExpr.InterfaceCall(
+                return HirExpr.Call.interfaceCall(
                         builder.lowerExpr(sel.receiver()),
                         sel.receiverText(),
                         sel.line(),
@@ -628,7 +628,7 @@ final class HirCallLowerer {
                 builder.lowering.javaConstructorTarget(nodeId);
         if (javaCtor != null) {
             TypedExpr calleeExpr = rawCalleeExpr(call);
-            return new HirExpr.JavaConstructorCall(
+            return HirExpr.Call.javaConstructor(
                     lowerCalleeExpr(call),
                     calleeText,
                     builder.isPureStaticJavaChain(calleeExpr),
@@ -645,7 +645,7 @@ final class HirCallLowerer {
                             ? BuiltinAxioms.current().returnBounds(javaCall.method(), meta.kind())
                             : null;
             ExprMeta callMeta = axBounds != null ? meta.withBounds(axBounds) : meta;
-            return new HirExpr.JavaMethodCall(
+            return HirExpr.Call.javaMethod(
                     builder.lowerExpr(sel.receiver()),
                     sel.receiverText(),
                     sel.line(),
@@ -656,8 +656,8 @@ final class HirCallLowerer {
         }
 
         // 10. General dynamic call (including typedCall/typedCallOpt indy when babbleSig != null)
-        HirExpr.DynamicCall dc =
-                new HirExpr.DynamicCall(
+        HirExpr.Call dc =
+                HirExpr.Call.dynamic(
                         lowerCalleeExpr(call),
                         lowerCallArgs(args, spreadAdapts),
                         binding,
@@ -755,8 +755,8 @@ final class HirCallLowerer {
             return builder.lowerExpr(raw);
         }
         if (call instanceof TypedExpr.CallMethod cm) {
-            HirExpr.DynamicSelect ds =
-                    new HirExpr.DynamicSelect(
+            HirExpr.FieldGet ds =
+                    HirExpr.FieldGet.dynamicSelect(
                             builder.lowerExpr(cm.receiver()),
                             builder.tree.textOf(cm.receiverSpan()),
                             cm.methodName(),
@@ -768,7 +768,7 @@ final class HirCallLowerer {
             return ds;
         }
         if (call instanceof TypedExpr.CallJava cj && cj.hasReceiverSelector()) {
-            return new HirExpr.DynamicSelect(
+            return HirExpr.FieldGet.dynamicSelect(
                     builder.lowerExpr(cj.receiver()),
                     builder.tree.textOf(cj.receiverSpan()),
                     cj.member().name(),
@@ -776,7 +776,7 @@ final class HirCallLowerer {
                     ExprMeta.of(cj.calleeLine(), PrimitiveKind.NONE));
         }
         if (call instanceof TypedExpr.CallCollection cc) {
-            return new HirExpr.DynamicSelect(
+            return HirExpr.FieldGet.dynamicSelect(
                     builder.lowerExpr(cc.receiver()),
                     builder.tree.textOf(cc.receiverSpan()),
                     cc.methodName(),
@@ -793,7 +793,7 @@ final class HirCallLowerer {
                 && index < adapts.length
                 && adapts[index] != null
                 && adapts[index].kind() != LoweringTargets.SpreadKind.AS_IS) {
-            return new HirExpr.SpreadAdapt(
+            return HirExpr.Coerce.spreadAdapt(
                     expr, adapts[index], ExprMeta.of(line, PrimitiveKind.NONE));
         }
         return expr;
@@ -811,7 +811,7 @@ final class HirCallLowerer {
                     wrapSpreadAdapt(
                             builder.lowerExpr(arg.expr()), adapts, i, arg.expr().span().line());
             boolean isTupleSpread =
-                    !(lowered instanceof HirExpr.SpreadAdapt)
+                    !(lowered instanceof HirExpr.Coerce c && c.op() instanceof CoerceOp.SpreadAdapt)
                             && arg.isSpread()
                             && arg.expr().type() instanceof Type.Tuple;
             result.add(new HirCallArg(arg.namedParam(), lowered, isTupleSpread));
@@ -856,7 +856,7 @@ final class HirCallLowerer {
                             : List.of();
             if (directOwnerCls >= 0) {
                 String rt = recvExpr instanceof TypedExpr.ThisRef ? null : recvText;
-                return new HirExpr.DirectThisMethodCall(
+                return HirExpr.Call.directThisMethod(
                         builder.lowerExpr(recvExpr),
                         rt,
                         directOwnerCls,
@@ -877,7 +877,7 @@ final class HirCallLowerer {
                 }
             }
             HirExpr memberSelect =
-                    new HirExpr.DynamicSelect(
+                    HirExpr.FieldGet.dynamicSelect(
                             builder.lowerExpr(recvExpr),
                             recvText,
                             method,
@@ -890,8 +890,7 @@ final class HirCallLowerer {
                             target.signatureKey(),
                             target.exactSet(),
                             ExprMeta.of(ln, PrimitiveKind.NONE));
-            return new HirExpr.DynamicCall(
-                    selected, callArgs, null, target.signature(), site, meta);
+            return HirExpr.Call.dynamic(selected, callArgs, null, target.signature(), site, meta);
         }
         List<HirExpr.OverloadBranch> hirBranches =
                 new ArrayList<>(ovDispatch.splitBranches().size());
@@ -909,14 +908,14 @@ final class HirCallLowerer {
                             b.resultKind()));
         }
         HirExpr memberSelect =
-                new HirExpr.DynamicSelect(
+                HirExpr.FieldGet.dynamicSelect(
                         builder.lowerExpr(recvExpr),
                         recvText,
                         method,
                         false,
                         ExprMeta.of(ln, PrimitiveKind.NONE));
         List<HirExpr> posArgs = argExpr != null ? List.of(builder.lowerExpr(argExpr)) : List.of();
-        return new HirExpr.OverloadDispatch(
+        return HirExpr.Call.overloadDispatch(
                 memberSelect, recvText + "." + method, site, posArgs, hirBranches, meta);
     }
 
@@ -936,7 +935,7 @@ final class HirCallLowerer {
         int directCid = builder.lowering.directMethodCallableId(siteNodeId);
         Integer localClsId = builder.localClassIdsByShapeId.get(target.classTypeId());
         if (localClsId != null && directCid > 0 && builder.functionIds.containsKey(directCid)) {
-            return new HirExpr.DirectThisMethodCall(
+            return HirExpr.Call.directThisMethod(
                     builder.lowerExpr(recvExpr),
                     rt,
                     localClsId,
@@ -953,7 +952,7 @@ final class HirCallLowerer {
         }
         String extJvm = builder.allClassJvmNames.get(target.classTypeId());
         if (extJvm != null && target.signature() != null && target.signature().isSpread()) {
-            return new HirExpr.DirectThisMethodCall(
+            return HirExpr.Call.directThisMethod(
                     builder.lowerExpr(recvExpr),
                     rt,
                     -1,
@@ -1028,15 +1027,15 @@ final class HirCallLowerer {
             HirExpr arg = builder.lowerExpr(args.get(0).expr());
             PrimitiveKind from = arg.meta().kind();
             if (isInfalliblePrimitiveConv(from, to)) {
-                return new HirExpr.ProvenConvert(
+                return HirExpr.Coerce.provenConvert(
                         arg, to, meta.withKind(to).withEffects(EffectSet.EMPTY));
             }
             if (isCheckedPrimitiveConv(from, to)) {
                 String argText = builder.tree.textOf(args.get(0).argSpan());
-                return new HirExpr.Convert(arg, to, argText, meta.withKind(to));
+                return HirExpr.Coerce.convert(arg, to, argText, meta.withKind(to));
             }
         }
-        return new HirExpr.DynamicCall(
+        return HirExpr.Call.dynamic(
                 builder.lowerExpr(ctr),
                 lowerCallArgs(args, spreadAdapts),
                 binding,
@@ -1120,7 +1119,7 @@ final class HirCallLowerer {
         if (!supported) {
             return null;
         }
-        return new HirExpr.CoreMethodCall(
+        return HirExpr.Call.coreMethod(
                 builder.lowerExpr(sel.receiver()),
                 sel.receiverText(),
                 sel.line(),
@@ -1219,7 +1218,7 @@ final class HirCallLowerer {
                     for (int k = 0; k < tup.size(); k++) {
                         PrimitiveKind ek = PrimitiveKind.of(tup.elements().get(k).type());
                         unpacked.add(
-                                new HirExpr.CoreMethodCall(
+                                HirExpr.Call.coreMethod(
                                         new HirExpr.VarRead(
                                                 tmp, ExprMeta.of(line, PrimitiveKind.NONE)),
                                         tmp.name(),
@@ -1242,7 +1241,7 @@ final class HirCallLowerer {
                 new LoweringTargets.ArgumentBinding(
                         map, totalArgs, false, 0, -1, null, null, PrimitiveKind.NONE, null, false);
         stmts.add(
-                new HirExpr.DirectBabbleCall(
+                HirExpr.Call.directBabble(
                         lowerCalleeExpr(call),
                         builder.functionIds.get(targetCid),
                         unpacked,
@@ -1273,7 +1272,7 @@ final class HirCallLowerer {
             TypeDescriptor ed = ct.descriptor();
             String m = sel.methodName();
             if ("values".equals(m) && args.isEmpty()) {
-                return new HirExpr.EnumOp(
+                return HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.VALUES,
                         builder.lowerExpr(sel.receiver()),
                         null,
@@ -1285,7 +1284,7 @@ final class HirCallLowerer {
                         meta);
             }
             if ("valueOf".equals(m) && args.size() == 1) {
-                return new HirExpr.EnumOp(
+                return HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.VALUE_OF,
                         builder.lowerExpr(sel.receiver()),
                         builder.lowerExpr(args.get(0).expr()),
@@ -1299,7 +1298,7 @@ final class HirCallLowerer {
             if ("fromValue".equals(m) && args.size() == 1 && ed.hasEnumValue()) {
                 PrimitiveKind vk = PrimitiveKind.of(ed.enumValueType);
                 String vDesc = HirDeclLowerer.jvmDescriptorForEnumValue(ed.enumValueType, vk);
-                return new HirExpr.EnumOp(
+                return HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.FROM_VALUE,
                         builder.lowerExpr(sel.receiver()),
                         builder.lowerExpr(args.get(0).expr()),
@@ -1316,7 +1315,7 @@ final class HirCallLowerer {
             TypeDescriptor ed = inst.descriptor();
             String m = sel.methodName();
             if ("compareTo".equals(m) && args.size() == 1) {
-                return new HirExpr.EnumOp(
+                return HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.COMPARE_TO,
                         builder.lowerExpr(sel.receiver()),
                         builder.lowerExpr(args.get(0).expr()),
@@ -1328,7 +1327,7 @@ final class HirCallLowerer {
                         meta);
             }
             if ("toString".equals(m) && args.isEmpty() && !ed.members.containsKey("toString")) {
-                return new HirExpr.EnumOp(
+                return HirExpr.Intrinsic.enumOp(
                         HirExpr.EnumOpKind.NAME,
                         builder.lowerExpr(sel.receiver()),
                         null,

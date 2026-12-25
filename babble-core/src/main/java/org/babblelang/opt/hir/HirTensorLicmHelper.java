@@ -20,12 +20,12 @@ import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.ir.hir.IrEffect;
 import org.babblelang.opt.HirEffectAnalysis;
-import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 
 /**
@@ -74,12 +74,7 @@ final class HirTensorLicmHelper {
             } else if (expr instanceof HirExpr.Def d && d.var() != null && d.var().cell()) {
                 out.add(d.var().id());
             }
-            HirRewriter.rewriteChildren(
-                    expr,
-                    child -> {
-                        collectAssignedVars(child, out);
-                        return child;
-                    });
+            expr.forEachChild(child -> collectAssignedVars(child, out));
         }
 
         private static void collectDefs(
@@ -96,12 +91,15 @@ final class HirTensorLicmHelper {
                     && !assigned.contains(d.var().id())
                     && d.value() != null) {
                 HirExpr rhs = HirLicmPass.unwrapNarrow(d.value());
-                if (rhs instanceof HirExpr.TensorOp to && to.plan() != null) {
+                if (rhs instanceof HirExpr.Intrinsic in
+                        && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to
+                        && to.plan() != null) {
                     if (to.plan().kind() == OpKind.META_DIM
                             && to.plan().resolvedAxes() != null
                             && to.plan().resolvedAxes().length == 1
                             && to.plan().resolvedAxes()[0] >= 0
-                            && HirLicmPass.unwrapNarrow(to.target()) instanceof HirExpr.VarRead tvr
+                            && HirLicmPass.unwrapNarrow(in.receiver())
+                                    instanceof HirExpr.VarRead tvr
                             && !tvr.var().cell()
                             && !assigned.contains(tvr.var().id())) {
                         aliases.put(
@@ -112,12 +110,7 @@ final class HirTensorLicmHelper {
                     }
                 }
             }
-            HirRewriter.rewriteChildren(
-                    expr,
-                    child -> {
-                        collectDefs(child, assigned, aliases, shapes);
-                        return child;
-                    });
+            expr.forEachChild(child -> collectDefs(child, assigned, aliases, shapes));
         }
     }
 
@@ -220,15 +213,17 @@ final class HirTensorLicmHelper {
                                         hoistedDefs,
                                         hoistedMap,
                                         anyChanged));
-        if (!(cur instanceof HirExpr.TensorOp to)
+        if (!(cur instanceof HirExpr.Intrinsic in
+                        && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to)
                 || to.plan() == null
                 || to.plan().kind() != OpKind.OP_GET
-                || to.meta().checkedType() != null
-                || to.meta().kind() != PrimitiveKind.FLOAT
-                || to.target() == null) {
+                || in.meta().checkedType() != null
+                || in.meta().kind() != PrimitiveKind.FLOAT
+                || in.receiver() == null) {
             return cur;
         }
-        int arity = to.args().size();
+        List<HirExpr> callArgs = to.callArgs(in.args());
+        int arity = callArgs.size();
         if (arity != 1 && arity != 2) {
             return cur;
         }
@@ -236,7 +231,7 @@ final class HirTensorLicmHelper {
         if (targetShape == null || !targetShape.isFixedRank() || targetShape.fixedRank() != arity) {
             return cur;
         }
-        HirExpr target = to.target();
+        HirExpr target = in.receiver();
         if (!HirLicmPass.isInvariantTensorExpr(
                 target, modified, barriers, localGuardVars, localBoundsGuardVars, module, fx)) {
             return cur;
@@ -254,27 +249,27 @@ final class HirTensorLicmHelper {
                                         target,
                                         targetShape,
                                         arity,
-                                        to.meta().line(),
+                                        in.meta().line(),
                                         fnCtx,
                                         ownerFnId,
                                         nextVarId,
                                         hoistedVars,
                                         hoistedDefs));
 
-        int line = to.meta().line();
+        int line = in.meta().line();
         int inBoundsMask =
                 computeInBoundsMask(
                         currentFor,
                         enclosingCountedFors,
                         target,
                         targetShape,
-                        to.args(),
+                        callArgs,
                         fnCtx,
                         module,
                         fx);
         List<HirExpr> newArgs = new ArrayList<>(arity == 1 ? 3 : 5);
         newArgs.add(entry.targetRef);
-        newArgs.addAll(to.args());
+        newArgs.addAll(callArgs);
         newArgs.add(new HirExpr.VarRead(entry.dim0Var, intReadMeta(line)));
         if (arity == 2) {
             newArgs.add(new HirExpr.VarRead(entry.dim1Var, intReadMeta(line)));
@@ -297,13 +292,13 @@ final class HirTensorLicmHelper {
                         false,
                         false);
         anyChanged[0] = true;
-        return new HirExpr.TensorOp(
+        return HirExpr.Intrinsic.tensorOp(
                 getPlan,
                 new HirExpr.VarRead(entry.arrVar, objReadMeta(line)),
                 List.of(),
                 newArgs,
                 false,
-                to.meta());
+                in.meta());
     }
 
     private static HoistedTensor emitHoistedDefs(
@@ -360,7 +355,7 @@ final class HirTensorLicmHelper {
                         false,
                         false);
         HirExpr hoistExpr =
-                new HirExpr.TensorOp(
+                HirExpr.Intrinsic.tensorOp(
                         hoistPlan, targetRef, List.of(), List.of(), false, objReadMeta(line));
         hoistedDefs.add(
                 new HirExpr.Def(
@@ -425,7 +420,7 @@ final class HirTensorLicmHelper {
         HirExpr axConst =
                 new HirExpr.Const(axis, ExprMeta.of(line, PrimitiveKind.INT, true, false));
         HirExpr dimExpr =
-                new HirExpr.TensorOp(
+                HirExpr.Intrinsic.tensorOp(
                         dimPlan, targetRef, List.of(), List.of(axConst), false, intReadMeta(line));
         hoistedDefs.add(
                 new HirExpr.Def(
@@ -569,16 +564,17 @@ final class HirTensorLicmHelper {
             HirModule module,
             HirEffectAnalysis fx) {
         HirExpr cur = HirLicmPass.unwrapNarrow(expr);
-        if (cur instanceof HirExpr.TensorOp to
+        if (cur instanceof HirExpr.Intrinsic in
+                && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to
                 && to.plan() != null
                 && to.plan().kind() == OpKind.META_DIM
                 && to.plan().resolvedAxes() != null
                 && to.plan().resolvedAxes().length == 1
                 && to.plan().resolvedAxes()[0] == axis) {
-            if (!targetKey(to.target()).equals(targetKey(target))) {
+            if (!targetKey(in.receiver()).equals(targetKey(target))) {
                 return false;
             }
-            if (enclosingLoop && !isTargetInvariantInFor(lf, to.target(), fnCtx, module, fx)) {
+            if (enclosingLoop && !isTargetInvariantInFor(lf, in.receiver(), fnCtx, module, fx)) {
                 return false;
             }
             return true;
@@ -617,15 +613,15 @@ final class HirTensorLicmHelper {
             outerModified.add(v.id());
         }
         if (lf.iterable() != null) {
-            HirPurity.collectModifiedVars(lf.iterable(), outerModified);
+            HirEffectAnalysis.collectModifiedVars(lf.iterable(), outerModified);
         }
         if (lf.countedRange() != null) {
-            HirPurity.collectModifiedVars(lf.countedRange().start(), outerModified);
-            HirPurity.collectModifiedVars(lf.countedRange().end(), outerModified);
-            HirPurity.collectModifiedVars(lf.countedRange().step(), outerModified);
+            HirEffectAnalysis.collectModifiedVars(lf.countedRange().start(), outerModified);
+            HirEffectAnalysis.collectModifiedVars(lf.countedRange().end(), outerModified);
+            HirEffectAnalysis.collectModifiedVars(lf.countedRange().step(), outerModified);
         }
         for (HirExpr s : lf.body()) {
-            HirPurity.collectModifiedVars(s, outerModified);
+            HirEffectAnalysis.collectModifiedVars(s, outerModified);
         }
         List<IrEffect> outerBarriers = new ArrayList<>();
         if (lf.iterable() != null) {
@@ -691,12 +687,7 @@ final class HirTensorLicmHelper {
             found[0] = true;
             return;
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanVarModified(child, varId, found);
-                    return child;
-                });
+        expr.forEachChild(child -> scanVarModified(child, varId, found));
     }
 
     private static boolean hasReuseBarrierInBody(List<HirExpr> stmts, HirExpr target) {
@@ -716,17 +707,19 @@ final class HirTensorLicmHelper {
         if (expr == null || found[0] || expr instanceof HirExpr.Literally) {
             return;
         }
-        if (expr instanceof HirExpr.TensorOp to) {
+        if (expr instanceof HirExpr.Intrinsic in
+                && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp to) {
             if (to.reuseFirstUnique()
-                    && (targetVarId < 0 || mentionsVar(to.target(), targetVarId))) {
+                    && (targetVarId < 0 || mentionsVar(in.receiver(), targetVarId))) {
                 found[0] = true;
                 return;
             }
+            List<HirExpr> callArgs = to.callArgs(in.args());
             if (to.plan() != null
                     && org.babblelang.analysis.model.TensorCallPlan.hasDetailFlag(
                             to.plan().opDetail(), "reuseB")
-                    && !to.args().isEmpty()
-                    && (targetVarId < 0 || mentionsVar(to.args().get(0), targetVarId))) {
+                    && !callArgs.isEmpty()
+                    && (targetVarId < 0 || mentionsVar(callArgs.get(0), targetVarId))) {
                 found[0] = true;
                 return;
             }
@@ -737,12 +730,7 @@ final class HirTensorLicmHelper {
                 return;
             }
         }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanReuseBarrier(child, targetVarId, found);
-                    return child;
-                });
+        expr.forEachChild(child -> scanReuseBarrier(child, targetVarId, found));
     }
 
     private static boolean mentionsVar(HirExpr expr, int varId) {
@@ -753,14 +741,11 @@ final class HirTensorLicmHelper {
             return true;
         }
         boolean[] found = {false};
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    if (!found[0] && mentionsVar(child, varId)) {
-                        found[0] = true;
-                    }
-                    return child;
-                });
+        expr.forEachChild(child -> {
+            if (!found[0] && mentionsVar(child, varId)) {
+                found[0] = true;
+            }
+        });
         return found[0];
     }
 
@@ -769,12 +754,14 @@ final class HirTensorLicmHelper {
         if (cur instanceof HirExpr.VarRead || cur instanceof HirExpr.NameRead) {
             return true;
         }
-        if (cur instanceof HirExpr.ModuleExportGet meg) {
-            return meg.target().definitelyInitialized();
-        }
-        if (cur instanceof HirExpr.ThisFieldGet g) {
-            HirExpr recv = HirLicmPass.unwrapNarrow(g.receiver());
-            return recv instanceof HirExpr.VarRead || recv instanceof HirExpr.ThisRef;
+        if (cur instanceof HirExpr.FieldGet fg) {
+            if (fg.target() instanceof HirFieldTarget.ModuleExport me) {
+                return me.target().definitelyInitialized();
+            }
+            if (fg.target() instanceof HirFieldTarget.ThisField) {
+                HirExpr recv = HirLicmPass.unwrapNarrow(fg.receiver());
+                return recv instanceof HirExpr.VarRead || recv instanceof HirExpr.ThisRef;
+            }
         }
         return false;
     }
