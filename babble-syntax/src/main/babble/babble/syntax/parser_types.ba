@@ -793,7 +793,7 @@ def parseDimMulFull = fn (c: mut Cursor): DimExprSpan -> (
         def opTok = c.advance()
         c.skipNls()
         def rhs = parseDimAtom(c)
-        cur = DimExprSpan(ast.DimBinAst(opTok.text, cur.dim, rhs.dim), rhs.endSpan)
+        cur = DimExprSpan(ast.DimBinAst(ast.DimBinOp.fromValue(opTok.text)!, cur.dim, rhs.dim), rhs.endSpan)
     )
     cur
 )
@@ -804,7 +804,7 @@ def parseDimExprFull = fn (c: mut Cursor): DimExprSpan -> (
         def opTok = c.advance()
         c.skipNls()
         def rhs = parseDimMulFull(c)
-        cur = DimExprSpan(ast.DimBinAst(opTok.text, cur.dim, rhs.dim), rhs.endSpan)
+        cur = DimExprSpan(ast.DimBinAst(ast.DimBinOp.fromValue(opTok.text)!, cur.dim, rhs.dim), rhs.endSpan)
     )
     cur
 )
@@ -1166,7 +1166,7 @@ def skipCallingClause = fn (c: mut Cursor, axiomLists: mut borrowed list of ast.
             c.skipNls()
         )
         def closeSpan = c.expect(tok.TokenKind.TK_RPAREN).span()
-        axiomLists.add(ast.SyntaxListSpan(1, openSpan, closeSpan, freeze(argSpans)))
+        axiomLists.add(ast.SyntaxListSpan(ast.SyntaxListKind.COMMA, openSpan, closeSpan, freeze(argSpans)))
         return closeSpan
     )
     c.expectIdent().span()
@@ -1194,7 +1194,7 @@ def parseAxiomType = fn (
                     tpSpans.add(tp.span)
                     if tp.bound != null then (axiomTypes.add(tp.bound))
                 )
-                axiomLists.add(ast.SyntaxListSpan(1, openSp, endSpan, freeze(tpSpans)))
+                axiomLists.add(ast.SyntaxListSpan(ast.SyntaxListKind.COMMA, openSp, endSpan, freeze(tpSpans)))
             )
         )
         while tok.isAxiomEffectWord(c.curKind()) do (
@@ -1212,7 +1212,7 @@ def parseAxiomType = fn (
                 axiomTypes.add(fp.paramType)
             )
             if fpRes.openSpan != null then (
-                axiomLists.add(ast.SyntaxListSpan(1, fpRes.openSpan, fpRes.endSpan, freeze(pSpans), fpRes.kwSepSpan))
+                axiomLists.add(ast.SyntaxListSpan(ast.SyntaxListKind.COMMA, fpRes.openSpan, fpRes.endSpan, freeze(pSpans), fpRes.kwSepSpan))
             )
         )
         if c.curKind() == tok.TokenKind.TK_COLON then (
@@ -1298,7 +1298,7 @@ def parseAxiomMembersBlock = fn (
     )
     def closeSpan = c.expect(tok.TokenKind.TK_RPAREN).span()
     memberBlocks.add(spanFrom(openSpan, closeSpan))
-    axiomLists.add(ast.SyntaxListSpan(0, openSpan, closeSpan, freeze(mSpans)))
+    axiomLists.add(ast.SyntaxListSpan(ast.SyntaxListKind.SEP, openSpan, closeSpan, freeze(mSpans)))
     closeSpan
 )
 

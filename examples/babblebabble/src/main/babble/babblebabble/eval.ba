@@ -310,17 +310,17 @@ export def evalFileAst = fn io (
         var last: shared Val = vals.NULL_VAL
         for e in resolvedFile.exprs do (
             last = evalExpr(rt, e, env, null)
-            if rt.state.sig != vals.SIG_NONE then (
+            if rt.state.sig != vals.FlowSignal.NONE then (
                 def sig = rt.state.sig
                 rt.state.resetSignal()
                 match sig
-                    case vals.SIG_RETURN then (
+                    case vals.FlowSignal.RETURN then (
                         vals.runtimeErrorAt("return outside function", e.span, sourcePath)
                     )
-                    case vals.SIG_BREAK then (
+                    case vals.FlowSignal.BREAK then (
                         vals.runtimeErrorAt("break outside loop", e.span, sourcePath)
                     )
-                    case vals.SIG_CONTINUE then (
+                    case vals.FlowSignal.CONTINUE then (
                         vals.runtimeErrorAt("continue outside loop", e.span, sourcePath)
                     )
                     else (null)
@@ -395,7 +395,7 @@ def loadModuleImpl = fn io (rt: mut shared EvalRuntime, spec: string): shared Va
                     modExports.put(e.name, slot.value)
                 )
             )
-            if rt.state.sig != vals.SIG_NONE then (
+            if rt.state.sig != vals.FlowSignal.NONE then (
                 rt.state.resetSignal()
             )
         )
@@ -438,7 +438,7 @@ def evalBlock = fn io (rt: mut shared EvalRuntime, block: shared ast.BlockExpr, 
         var i = 0
         while i < n do (
             last = evalExpr(rt, block.exprs.get(i), env, null)
-            if rt.state.sig != vals.SIG_NONE then (
+            if rt.state.sig != vals.FlowSignal.NONE then (
                 return last
             )
             i += 1
@@ -458,7 +458,7 @@ def evalBlock = fn io (rt: mut shared EvalRuntime, block: shared ast.BlockExpr, 
         var i = 0
         while i < n do (
             last = evalExpr(rt, block.exprs.get(i), blockEnv, null)
-            if rt.state.sig != vals.SIG_NONE then (
+            if rt.state.sig != vals.FlowSignal.NONE then (
                 return last
             )
             i += 1
@@ -485,7 +485,7 @@ def evalDefExpr = fn io (rt: mut shared EvalRuntime, d: shared ast.DefExpr, env:
                     def aNames = list of string? ()
                     for ca in ce.args do (
                         def av = evalExpr(rt, ca.value, env, null)
-                        if rt.state.sig != vals.SIG_NONE then (return av)
+                        if rt.state.sig != vals.FlowSignal.NONE then (return av)
                         aVals.add(av)
                         aNames.add(ca.label)
                     )
@@ -496,7 +496,7 @@ def evalDefExpr = fn io (rt: mut shared EvalRuntime, d: shared ast.DefExpr, env:
         )
         if not handledTypedArray then (
             v = evalExpr(rt, valExpr, env, d.name)
-            if rt.state.sig != vals.SIG_NONE then (return v)
+            if rt.state.sig != vals.FlowSignal.NONE then (return v)
             if d.typeAnn != null then (
                 v = objs.maybeWidenAnnotated(v, d.typeAnn, env)
                 v = objs.maybeWrapAdaptedFn(v, d.typeAnn, env)
@@ -603,15 +603,15 @@ def evalForIterator = fn io (
             )
             def bodyVal = evalBlock(rt, e.body, iterEnv!)
             match rt.state.sig
-                case vals.SIG_NONE then (
+                case vals.FlowSignal.NONE then (
                     result = bodyVal
                 )
-                case vals.SIG_BREAK then (
+                case vals.FlowSignal.BREAK then (
                     result = rt.state.sigVal
                     rt.state.resetSignal()
                     break
                 )
-                case vals.SIG_CONTINUE then (
+                case vals.FlowSignal.CONTINUE then (
                     rt.state.resetSignal()
                     continue
                 )
@@ -653,7 +653,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         if e.kind == ast.CoreCollectionKind.ARRAY then (return env.getVal("array"))
         return vals.CoreCtorVal(e.kind)
     )
-    if e is ast.CoreScalarRef then (return env.getVal(e.kind))
+    if e is ast.CoreScalarRef then (return env.getVal(e.kind.value))
     if e is ast.CoreExceptionRef then (return env.getVal("exception"))
     if e is ast.RecurseExpr then (return env.getVal("recurse"))
 
@@ -701,7 +701,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
 
     if e is ast.IfExpr then (
         def cond = evalExpr(rt, e.test, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return cond)
+        if rt.state.sig != vals.FlowSignal.NONE then (return cond)
         if ops.isTruthy(cond) then (
             return evalBlock(rt, e.thenBlock, env)
         )
@@ -715,19 +715,19 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         var result: shared Val = vals.NULL_VAL
         while true do (
             def cond = evalExpr(rt, e.test, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return cond)
+            if rt.state.sig != vals.FlowSignal.NONE then (return cond)
             if not ops.isTruthy(cond) then (break)
             def bodyVal = evalBlock(rt, e.body, env)
             match rt.state.sig
-                case vals.SIG_NONE then (
+                case vals.FlowSignal.NONE then (
                     result = bodyVal
                 )
-                case vals.SIG_BREAK then (
+                case vals.FlowSignal.BREAK then (
                     result = rt.state.sigVal
                     rt.state.resetSignal()
                     break
                 )
-                case vals.SIG_CONTINUE then (
+                case vals.FlowSignal.CONTINUE then (
                     rt.state.resetSignal()
                     continue
                 )
@@ -746,9 +746,9 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         def iterExpr = e.iterable
         if iterExpr is ast.RangeExpr then (
             def lo = evalExpr(rt, iterExpr.lo, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return lo)
+            if rt.state.sig != vals.FlowSignal.NONE then (return lo)
             def hi = evalExpr(rt, iterExpr.hi, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return hi)
+            if rt.state.sig != vals.FlowSignal.NONE then (return hi)
             if lo is vals.IntVal and hi is vals.IntVal then (
                 var cur = lo.v
                 def hiV = hi.v
@@ -775,15 +775,15 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
                         )
                         def bodyVal = evalBlock(rt, e.body, iterEnv!)
                         match rt.state.sig
-                            case vals.SIG_NONE then (
+                            case vals.FlowSignal.NONE then (
                                 result = bodyVal
                             )
-                            case vals.SIG_BREAK then (
+                            case vals.FlowSignal.BREAK then (
                                 result = rt.state.sigVal
                                 rt.state.resetSignal()
                                 break
                             )
-                            case vals.SIG_CONTINUE then (
+                            case vals.FlowSignal.CONTINUE then (
                                 rt.state.resetSignal()
                             )
                             else (
@@ -803,7 +803,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
             return evalForIterator(rt, e, env, rs.makeIterator(rng, rt.hook))
         )
         def iterTarget = evalExpr(rt, iterExpr, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return iterTarget)
+        if rt.state.sig != vals.FlowSignal.NONE then (return iterTarget)
         return evalForIterator(rt, e, env, rs.makeIterator(iterTarget, rt.hook))
     )
 
@@ -815,9 +815,9 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         var v: shared Val = vals.NULL_VAL
         if e.value != null then (
             v = evalExpr(rt, e.value, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return v)
+            if rt.state.sig != vals.FlowSignal.NONE then (return v)
         )
-        rt.state.sig = vals.SIG_RETURN
+        rt.state.sig = vals.FlowSignal.RETURN
         rt.state.sigVal = v
         return v
     )
@@ -826,22 +826,22 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         var v: shared Val = vals.NULL_VAL
         if e.value != null then (
             v = evalExpr(rt, e.value, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return v)
+            if rt.state.sig != vals.FlowSignal.NONE then (return v)
         )
-        rt.state.sig = vals.SIG_BREAK
+        rt.state.sig = vals.FlowSignal.BREAK
         rt.state.sigVal = v
         return v
     )
 
     if e is ast.ContinueExpr then (
-        rt.state.sig = vals.SIG_CONTINUE
+        rt.state.sig = vals.FlowSignal.CONTINUE
         rt.state.sigVal = vals.NULL_VAL
         return vals.NULL_VAL
     )
 
     if e is ast.ThrowExpr then (
         def thrown = evalExpr(rt, e.value, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return thrown)
+        if rt.state.sig != vals.FlowSignal.NONE then (return thrown)
         throw vals.GuestThrow(thrown, e.span, rt.currentPath, "E0606")
     )
 
@@ -861,7 +861,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         def alts = list of Val ()
         for altExpr in e.alts do (
             def av = evalExpr(rt, altExpr, env, nameHint)
-            if rt.state.sig != vals.SIG_NONE then (return av)
+            if rt.state.sig != vals.FlowSignal.NONE then (return av)
             if av is vals.OverloadVal then (
                 for inner in av.alts do (alts.add(inner))
             ) else (
@@ -883,7 +883,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
 
     if e is ast.NonNullExpr then (
         def v = evalExpr(rt, e.target, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return v)
+        if rt.state.sig != vals.FlowSignal.NONE then (return v)
         if v is vals.NullVal then (
             vals.runtimeErrorAt("Null value", e.span, rt.currentPath)
         )
@@ -903,7 +903,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
 
     if e is ast.MemberExpr then (
         def target = evalExpr(rt, e.target, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return target)
+        if rt.state.sig != vals.FlowSignal.NONE then (return target)
         if e.safe and target is vals.NullVal then (
             return vals.NULL_VAL
         )
@@ -926,7 +926,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
             return vals.LongVal(-9223372036854775807L - 1L)
         )
         def v = evalExpr(rt, op, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return v)
+        if rt.state.sig != vals.FlowSignal.NONE then (return v)
         if v is vals.DoubleVal then (return vals.DoubleVal(-v.v))
         if v is vals.IntVal and v.v != (-2147483647 - 1) then (return vals.intVal(-v.v))
         return ops.evalUnaryNeg(v, rt.hook)
@@ -934,13 +934,13 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
 
     if e is ast.BitNotExpr then (
         def v = evalExpr(rt, e.operand, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return v)
+        if rt.state.sig != vals.FlowSignal.NONE then (return v)
         return ops.evalBitNot(v, rt.hook)
     )
 
     if e is ast.NotExpr then (
         def v = evalExpr(rt, e.operand, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return v)
+        if rt.state.sig != vals.FlowSignal.NONE then (return v)
         return vals.boolVal(not ops.isTruthy(v))
     )
 
@@ -959,73 +959,79 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
             var idx = chain.size() - 1
             while idx >= 0 do (
                 def item = evalExpr(rt, chain.get(idx), env, null)
-                if rt.state.sig != vals.SIG_NONE then (return item)
+                if rt.state.sig != vals.FlowSignal.NONE then (return item)
                 def tr = ops.isTruthy(item)
-                if opCode == 1 then (
-                    if not tr then (return vals.FALSE_VAL)
-                ) else (
-                    if tr then (return vals.TRUE_VAL)
-                )
+                match opCode
+                    case ast.BoolOp.AND then (
+                        if not tr then (return vals.FALSE_VAL)
+                    )
+                    case ast.BoolOp.OR then (
+                        if tr then (return vals.TRUE_VAL)
+                    )
                 idx -= 1
             )
-            return if opCode == 1 then (vals.TRUE_VAL) else (vals.FALSE_VAL)
+            return match opCode
+                case ast.BoolOp.AND then (vals.TRUE_VAL)
+                case ast.BoolOp.OR then (vals.FALSE_VAL)
         )
         def lv = evalExpr(rt, e.left, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return lv)
-        if opCode == 1 then (
-            if not ops.isTruthy(lv) then (return vals.FALSE_VAL)
-            def rv = evalExpr(rt, e.right, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return rv)
-            return vals.boolVal(ops.isTruthy(rv))
-        ) else (
-            if ops.isTruthy(lv) then (return vals.TRUE_VAL)
-            def rv = evalExpr(rt, e.right, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return rv)
-            return vals.boolVal(ops.isTruthy(rv))
-        )
+        if rt.state.sig != vals.FlowSignal.NONE then (return lv)
+        return match opCode
+            case ast.BoolOp.AND then (
+                if not ops.isTruthy(lv) then (return vals.FALSE_VAL)
+                def rv = evalExpr(rt, e.right, env, null)
+                if rt.state.sig != vals.FlowSignal.NONE then (return rv)
+                vals.boolVal(ops.isTruthy(rv))
+            )
+            case ast.BoolOp.OR then (
+                if ops.isTruthy(lv) then (return vals.TRUE_VAL)
+                def rv = evalExpr(rt, e.right, env, null)
+                if rt.state.sig != vals.FlowSignal.NONE then (return rv)
+                vals.boolVal(ops.isTruthy(rv))
+            )
     )
 
     if e is ast.BinaryExpr then (
         def lv = evalExpr(rt, e.left, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return lv)
+        if rt.state.sig != vals.FlowSignal.NONE then (return lv)
         def rv = evalExpr(rt, e.right, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return rv)
+        if rt.state.sig != vals.FlowSignal.NONE then (return rv)
         return ops.evalBinaryCode(e.opCode, e.op, lv, rv, rt.hook)
     )
 
     if e is ast.RangeExpr then (
         def lo = evalExpr(rt, e.lo, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return lo)
+        if rt.state.sig != vals.FlowSignal.NONE then (return lo)
         def hi = evalExpr(rt, e.hi, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return hi)
+        if rt.state.sig != vals.FlowSignal.NONE then (return hi)
         return rs.makeRange(lo, hi, e.inclusive, rt.hook)
     )
 
     if e is ast.NullCoalesceExpr then (
         def lv = evalExpr(rt, e.left, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return lv)
+        if rt.state.sig != vals.FlowSignal.NONE then (return lv)
         if not (lv is vals.NullVal) then (return lv)
         return evalExpr(rt, e.right, env, null)
     )
 
     if e is ast.InExpr then (
         def elem = evalExpr(rt, e.left, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return elem)
+        if rt.state.sig != vals.FlowSignal.NONE then (return elem)
         def cont = evalExpr(rt, e.right, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return cont)
+        if rt.state.sig != vals.FlowSignal.NONE then (return cont)
         def found = cols.evalIn(elem, cont, rt.hook)
         return vals.boolVal(if e.negated then (not found) else (found))
     )
 
     if e is ast.IsExpr then (
         def v = evalExpr(rt, e.expr, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return v)
+        if rt.state.sig != vals.FlowSignal.NONE then (return v)
         return vals.boolVal(objs.checkType(v, e.targetType, env))
     )
 
     if e is ast.AsExpr then (
         def v = evalExpr(rt, e.expr, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return v)
+        if rt.state.sig != vals.FlowSignal.NONE then (return v)
         return objs.castValue(v, e.targetType, env)
     )
 
@@ -1035,7 +1041,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
 
     if e is ast.DefDestrExpr then (
         def val = evalExpr(rt, e.value, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return val)
+        if rt.state.sig != vals.FlowSignal.NONE then (return val)
         bindDefDestrPat(rt, e.pat, val, env)
         return vals.NULL_VAL
     )
@@ -1104,12 +1110,12 @@ def evalParallelExpr = fn io (rt: mut shared EvalRuntime, p: shared ast.Parallel
                 ) else (
                     vals.NULL_VAL
                 )
-                if rt.state.sig != vals.SIG_NONE then (return v)
+                if rt.state.sig != vals.FlowSignal.NONE then (return v)
                 names.add(stmt.name)
                 values.add(v)
             ) else (
                 def v = evalExpr(rt, stmt, brEnv, null)
-                if rt.state.sig != vals.SIG_NONE then (return v)
+                if rt.state.sig != vals.FlowSignal.NONE then (return v)
             )
         ) finally (
             envMod.releaseIfUncaptured(brEnv)
@@ -1194,7 +1200,7 @@ def evalTryExpr = fn io (rt: mut shared EvalRuntime, t: shared ast.TryExpr, env:
                 pendingThrow = fgt
             )
         )
-        if rt.state.sig == vals.SIG_NONE then (
+        if rt.state.sig == vals.FlowSignal.NONE then (
             rt.state.sig = savedSig
             rt.state.sigVal = savedSigVal
         )
@@ -1211,9 +1217,9 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
     def lhs = a.lhs
 
     if lhs is ast.IdentExpr then (
-        if a.baseOpCode == ast.OP_NONE then (
+        if a.baseOpCode == ast.BinOp.NONE then (
             def rv = evalExpr(rt, a.value, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return rv)
+            if rt.state.sig != vals.FlowSignal.NONE then (return rv)
             def slot = if lhs.lexSlot >= 0 then (
                 envMod.getIndexedSlot(env, lhs.lexDepth, lhs.lexSlot)
             ) else (
@@ -1239,8 +1245,8 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
         )
         def cur = slot.value
         def rv = evalExpr(rt, a.value, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return rv)
-        def res = widenSlotVal(slot, ops.evalBinaryCode(a.baseOpCode, ast.opCodeToStr(a.baseOpCode), cur, rv, rt.hook))
+        if rt.state.sig != vals.FlowSignal.NONE then (return rv)
+        def res = widenSlotVal(slot, ops.evalBinaryCode(a.baseOpCode, a.baseOpCode.value, cur, rv, rt.hook))
         if slot.isFinal then (
             vals.runtimeError("Cannot assign to def: " + lhs.name)
         )
@@ -1250,13 +1256,13 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
 
     if lhs is ast.MemberExpr then (
         def recv = evalExpr(rt, lhs.target, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return recv)
+        if rt.state.sig != vals.FlowSignal.NONE then (return recv)
         def mname = lhs.member
         def callerClass = env.resolveThisClass()
         def isInitTarget = recv is vals.InstanceVal and classEval.isActiveInitTarget(recv)
-        if a.baseOpCode == ast.OP_NONE then (
+        if a.baseOpCode == ast.BinOp.NONE then (
             def rv = evalExpr(rt, a.value, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return rv)
+            if rt.state.sig != vals.FlowSignal.NONE then (return rv)
             if recv is vals.InstanceVal then (
                 objs.setInstanceMember(recv, mname, rv, callerClass, isInitTarget)
             ) else (
@@ -1266,8 +1272,8 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
         )
         def cur = selectMember(recv, mname, callerClass)
         def rv = evalExpr(rt, a.value, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return rv)
-        def res = ops.evalBinaryCode(a.baseOpCode, ast.opCodeToStr(a.baseOpCode), cur, rv, rt.hook)
+        if rt.state.sig != vals.FlowSignal.NONE then (return rv)
+        def res = ops.evalBinaryCode(a.baseOpCode, a.baseOpCode.value, cur, rv, rt.hook)
         if recv is vals.InstanceVal then (
             objs.setInstanceMember(recv, mname, res, callerClass, isInitTarget)
         ) else (
@@ -1280,10 +1286,10 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
         def cee = lhs.callee
         if cee is ast.MemberExpr and not cee.safe and cee.member == "at" and lhs.args.size() == 1 then (
             def recv = evalExpr(rt, cee.target, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return recv)
+            if rt.state.sig != vals.FlowSignal.NONE then (return recv)
             def idxVal = evalExpr(rt, lhs.args.get(0).value, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return idxVal)
-            def cur = if a.baseOpCode == ast.OP_NONE then (
+            if rt.state.sig != vals.FlowSignal.NONE then (return idxVal)
+            def cur = if a.baseOpCode == ast.BinOp.NONE then (
                 vals.NULL_VAL
             ) else if recv is vals.ArrayVal then (
                 cols.evalArrayMethod(recv, "get", list of Val (idxVal), list of string? (), rt.hook)
@@ -1295,11 +1301,11 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
                 vals.runtimeErrorAt("Cannot index .at()", a.span, rt.currentPath)
             )
             def rv = evalExpr(rt, a.value, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return rv)
-            def res = if a.baseOpCode == ast.OP_NONE then (
+            if rt.state.sig != vals.FlowSignal.NONE then (return rv)
+            def res = if a.baseOpCode == ast.BinOp.NONE then (
                 rv
             ) else (
-                ops.evalBinaryCode(a.baseOpCode, ast.opCodeToStr(a.baseOpCode), cur, rv, rt.hook)
+                ops.evalBinaryCode(a.baseOpCode, a.baseOpCode.value, cur, rv, rt.hook)
             )
             if recv is vals.ArrayVal then (
                 cols.evalArrayMethod(recv, "set", list of Val (idxVal, res), list of string? (), rt.hook)
@@ -1384,7 +1390,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
     if call.simplePositional then (
         if calleeExpr is ast.MemberExpr then (
             def target = evalExpr(rt, calleeExpr.target, env, null)
-            if rt.state.sig != vals.SIG_NONE then (return target)
+            if rt.state.sig != vals.FlowSignal.NONE then (return target)
             rt.lastSpan = calleeExpr.span
             if calleeExpr.safe and target is vals.NullVal then (
                 return vals.NULL_VAL
@@ -1396,7 +1402,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
             if target is vals.ListVal then (
                 if mname == "get" and argc == 1 then (
                     def a0 = evalExpr(rt, call.args.get(0).value, env, null)
-                    if rt.state.sig != vals.SIG_NONE then (return a0)
+                    if rt.state.sig != vals.FlowSignal.NONE then (return a0)
                     if a0 is vals.IntVal then (
                         def items = vals.listItems(target)
                         def idx = a0.v
@@ -1417,14 +1423,14 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                 )
                 if mname == "add" and argc == 1 then (
                     def a0 = evalExpr(rt, call.args.get(0).value, env, null)
-                    if rt.state.sig != vals.SIG_NONE then (return a0)
+                    if rt.state.sig != vals.FlowSignal.NONE then (return a0)
                     vals.listItems(target).add(a0)
                     return vals.TRUE_VAL
                 )
             ) else if target is vals.ArrayVal then (
                 if mname == "get" and argc == 1 then (
                     def a0 = evalExpr(rt, call.args.get(0).value, env, null)
-                    if rt.state.sig != vals.SIG_NONE then (return a0)
+                    if rt.state.sig != vals.FlowSignal.NONE then (return a0)
                     if a0 is vals.IntVal then (
                         def items = vals.arrayItems(target)
                         def idx = a0.v
@@ -1442,9 +1448,9 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                 )
                 if mname == "set" and argc == 2 then (
                     def a0 = evalExpr(rt, call.args.get(0).value, env, null)
-                    if rt.state.sig != vals.SIG_NONE then (return a0)
+                    if rt.state.sig != vals.FlowSignal.NONE then (return a0)
                     def a1 = evalExpr(rt, call.args.get(1).value, env, null)
-                    if rt.state.sig != vals.SIG_NONE then (return a1)
+                    if rt.state.sig != vals.FlowSignal.NONE then (return a1)
                     if a0 is vals.IntVal and target.nestedDims == 0 and ((target.elemTag == "double" and a1 is vals.DoubleVal) or (target.elemTag == "int" and a1 is vals.IntVal)) then (
                         def items = vals.arrayItems(target)
                         def idx = a0.v
@@ -1478,7 +1484,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                             var i = 0
                             while i < argc do (
                                 def v = evalExpr(rt, call.args.get(i).value, env, null)
-                                if rt.state.sig != vals.SIG_NONE then (return v)
+                                if rt.state.sig != vals.FlowSignal.NONE then (return v)
                                 rawVals.add(v)
                                 i += 1
                             )
@@ -1486,7 +1492,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                         )
                         if rt.hasActiveTail and rt.currentTailThis != null and rt.currentTailFn != null then (
                             if same(m, rt.currentTailFn!) and same(target, rt.currentTailThis!) and rt.currentTailSpans!.contains(call.span.start) then (
-                                rt.state.sig = vals.SIG_TAIL
+                                rt.state.sig = vals.FlowSignal.TAIL
                                 rt.state.tailArgs = argVals
                                 rt.state.tailNames = EMPTY_NAMES
                                 return vals.NULL_VAL
@@ -1503,7 +1509,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                 var i = 0
                 while i < argc do (
                     def v = evalExpr(rt, call.args.get(i).value, env, null)
-                    if rt.state.sig != vals.SIG_NONE then (return v)
+                    if rt.state.sig != vals.FlowSignal.NONE then (return v)
                     rawVals.add(v)
                     i += 1
                 )
@@ -1519,7 +1525,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                         false
                     )
                     if isSelf then (
-                        rt.state.sig = vals.SIG_TAIL
+                        rt.state.sig = vals.FlowSignal.TAIL
                         rt.state.tailArgs = argVals
                         rt.state.tailNames = EMPTY_NAMES
                         return vals.NULL_VAL
@@ -1532,14 +1538,14 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
             return invokeVal(rt, callee, argVals, EMPTY_NAMES)
         )
         def callee = evalExpr(rt, calleeExpr, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return callee)
+        if rt.state.sig != vals.FlowSignal.NONE then (return callee)
         var argVals: shared list of Val = EMPTY_VALS
         if argc > 0 then (
             def rawVals = list of Val ()
             var i = 0
             while i < argc do (
                 def v = evalExpr(rt, call.args.get(i).value, env, null)
-                if rt.state.sig != vals.SIG_NONE then (return v)
+                if rt.state.sig != vals.FlowSignal.NONE then (return v)
                 rawVals.add(v)
                 i += 1
             )
@@ -1555,7 +1561,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                     false
                 )
                 if isSelf then (
-                    rt.state.sig = vals.SIG_TAIL
+                    rt.state.sig = vals.FlowSignal.TAIL
                     rt.state.tailArgs = argVals
                     rt.state.tailNames = EMPTY_NAMES
                     return vals.NULL_VAL
@@ -1570,7 +1576,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
 
     def callee: shared Val = if calleeExpr is ast.MemberExpr and calleeExpr.safe then (
         def target = evalExpr(rt, calleeExpr.target, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return target)
+        if rt.state.sig != vals.FlowSignal.NONE then (return target)
         if target is vals.NullVal then (
             return vals.NULL_VAL
         )
@@ -1578,7 +1584,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
     ) else (
         evalExpr(rt, calleeExpr, env, null)
     )
-    if rt.state.sig != vals.SIG_NONE then (return callee)
+    if rt.state.sig != vals.FlowSignal.NONE then (return callee)
 
     def rawVals = list of Val ()
     def rawNames = list of string? ()
@@ -1586,7 +1592,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
     var anySpread = false
     for ca in call.args do (
         def v = evalExpr(rt, ca.value, env, null)
-        if rt.state.sig != vals.SIG_NONE then (return v)
+        if rt.state.sig != vals.FlowSignal.NONE then (return v)
         rawVals.add(v)
         rawNames.add(ca.label)
         rawSpreads.add(ca.spread)
@@ -1683,7 +1689,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                 false
             )
             if isSelf then (
-                rt.state.sig = vals.SIG_TAIL
+                rt.state.sig = vals.FlowSignal.TAIL
                 rt.state.tailArgs = argVals
                 rt.state.tailNames = argNames
                 return vals.NULL_VAL
@@ -1945,11 +1951,11 @@ def invokeFn = fn io (
                 )
                 def bodyVal = evalBlock(rt, fnVal.expr.body, callEnv!)
                 match rt.state.sig
-                    case vals.SIG_NONE then (
+                    case vals.FlowSignal.NONE then (
                         result = if isVoidReturnType(fnVal.expr.returnType) then (vals.NULL_VAL) else (bodyVal)
                         break
                     )
-                    case vals.SIG_TAIL then (
+                    case vals.FlowSignal.TAIL then (
                         curArgs = rt.state.tailArgs
                         curNames = rt.state.tailNames
                         rt.state.resetSignal()
@@ -1962,22 +1968,18 @@ def invokeFn = fn io (
                         )
                         continue
                     )
-                    case vals.SIG_RETURN then (
+                    case vals.FlowSignal.RETURN then (
                         result = rt.state.sigVal
                         rt.state.resetSignal()
                         break
                     )
-                    case vals.SIG_BREAK then (
+                    case vals.FlowSignal.BREAK then (
                         rt.state.resetSignal()
                         vals.runtimeError("break outside loop")
                     )
-                    case vals.SIG_CONTINUE then (
+                    case vals.FlowSignal.CONTINUE then (
                         rt.state.resetSignal()
                         vals.runtimeError("continue outside loop")
-                    )
-                    else (
-                        result = bodyVal
-                        break
                     )
             )
         ) finally (

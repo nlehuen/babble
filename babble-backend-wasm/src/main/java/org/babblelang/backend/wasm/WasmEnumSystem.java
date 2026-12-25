@@ -1,8 +1,10 @@
 package org.babblelang.backend.wasm;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirEnumInfo;
 import org.babblelang.ir.hir.HirExpr;
@@ -372,9 +374,76 @@ public final class WasmEnumSystem {
                         .end();
             }
             c.refNull(ei.ci.structTypeIdx);
+        } else if (vk == PrimitiveKind.NONE && allConstStrings(ei.hir.constants())) {
+            emitFromStringValue(ei);
         } else {
             c.localGet(0).call(ei.fnFromValueBoxedDef.funcIndex());
         }
+    }
+
+    private static boolean allConstStrings(List<HirEnumInfo.HirEnumConstant> consts) {
+        boolean sawString = false;
+        for (HirEnumInfo.HirEnumConstant c : consts) {
+            if (!c.hasConstValue()) {
+                return false;
+            }
+            if (c.hasConstNull()) {
+                continue;
+            }
+            if (!(c.constScalarValue() instanceof String)) {
+                return false;
+            }
+            sawString = true;
+        }
+        return sawString;
+    }
+
+    private void emitFromStringValue(EnumInfo ei) {
+        WasmCodeBuilder c = ei.fnFromValueDef.code();
+        int nullConstOrd = -1;
+        TreeMap<Integer, List<HirEnumInfo.HirEnumConstant>> buckets = new TreeMap<>();
+        for (HirEnumInfo.HirEnumConstant ec : ei.hir.constants()) {
+            if (ec.hasConstNull()) {
+                nullConstOrd = ec.ordinal();
+            } else {
+                String s = (String) ec.constScalarValue();
+                buckets.computeIfAbsent(s.hashCode(), h -> new ArrayList<>()).add(ec);
+            }
+        }
+        c.localGet(0).refIsNull().if_();
+        if (nullConstOrd >= 0) {
+            c.globalGet(ei.constGlobals[nullConstOrd]).return_();
+        } else {
+            c.refNull(ei.ci.structTypeIdx).return_();
+        }
+        c.end();
+
+        c.localGet(0)
+                .refTest(ts.stringType)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .refNull(ei.ci.structTypeIdx)
+                .return_()
+                .end();
+
+        int strLocal = ei.fnFromValueDef.addLocal("s", WasmValType.ref(ts.stringType), 1);
+        int hashLocal = ei.fnFromValueDef.addLocal("h", WasmValType.I32, 1);
+        c.localGet(0)
+                .refCast(ts.stringType)
+                .localTee(strLocal)
+                .call(rt.fnStrHash)
+                .localSet(hashLocal);
+
+        for (Map.Entry<Integer, List<HirEnumInfo.HirEnumConstant>> b : buckets.entrySet()) {
+            c.localGet(hashLocal).i32Const(b.getKey()).op(WasmInstr.SimpleOp.I32_EQ).if_();
+            for (HirEnumInfo.HirEnumConstant ec : b.getValue()) {
+                c.localGet(strLocal);
+                rt.emitStringLit(c, (String) ec.constScalarValue());
+                c.call(rt.fnStrEq).if_().globalGet(ei.constGlobals[ec.ordinal()]).return_().end();
+            }
+            c.end();
+        }
+        c.refNull(ei.ci.structTypeIdx);
     }
 
     private void emitCheckDup(EnumInfo ei) {

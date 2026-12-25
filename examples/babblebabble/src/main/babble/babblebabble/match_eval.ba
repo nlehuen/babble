@@ -177,12 +177,12 @@ export def matchPattern = fn io (
         if scrutinee is vals.NullVal or rhs is vals.NullVal then (
             # Like the reference interpreter, `== x` and `!= x` compare null by equality.
             def bothNull = scrutinee is vals.NullVal and rhs is vals.NullVal
-            if pat.op == "==" then (return if bothNull then (map()) else (null))
-            if pat.op == "!=" then (return if bothNull then (null) else (map()))
+            if pat.op == ast.BinOp.EQ then (return if bothNull then (map()) else (null))
+            if pat.op == ast.BinOp.NE then (return if bothNull then (null) else (map()))
             return null
         )
         try (
-            def res = ops.evalBinary(pat.op, scrutinee, rhs, hook)
+            def res = ops.evalBinaryCode(pat.op, pat.op.value, scrutinee, rhs, hook)
             return if ops.isTruthy(res) then (map()) else (null)
         ) catch _: vals.GuestThrow (
             return null

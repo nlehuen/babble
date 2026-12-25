@@ -53,126 +53,101 @@ export def CoreCollectionKind = enum of string (
     def TENSOR = "tensor"
 )
 
-# Binary / compound-assignment integer operator codes for fast evaluator dispatch
-export def OP_NONE: int = 0
-export def OP_ADD: int = 1
-export def OP_SUB: int = 2
-export def OP_MUL: int = 3
-export def OP_DIV: int = 4
-export def OP_FDIV: int = 5
-export def OP_MOD: int = 6
-export def OP_EQ: int = 7
-export def OP_NE: int = 8
-export def OP_LT: int = 9
-export def OP_LE: int = 10
-export def OP_GT: int = 11
-export def OP_GE: int = 12
-export def OP_BAND: int = 13
-export def OP_BOR: int = 14
-export def OP_BXOR: int = 15
-export def OP_SHL: int = 16
-export def OP_SHR: int = 17
-export def OP_USHR: int = 18
-
-export def binOpCode = fn (op: string): int -> (
-    match op
-        #@ keep-sorted:on
-        case "!=" then (OP_NE)
-        case "%" then (OP_MOD)
-        case "&" then (OP_BAND)
-        case "*" then (OP_MUL)
-        case "+" then (OP_ADD)
-        case "-" then (OP_SUB)
-        case "/" then (OP_DIV)
-        case "//" then (OP_FDIV)
-        case "<" then (OP_LT)
-        case "<<" then (OP_SHL)
-        case "<=" then (OP_LE)
-        case "==" then (OP_EQ)
-        case ">" then (OP_GT)
-        case ">=" then (OP_GE)
-        case ">>" then (OP_SHR)
-        case ">>>" then (OP_USHR)
-        case "^" then (OP_BXOR)
-        case "|" then (OP_BOR)
-        #@ keep-sorted:off
-        else (OP_NONE)
+# Core scalar keyword kind for CoreScalarRef
+export def CoreScalarKind = enum of string (
+    def BYTE = "byte"
+    def SHORT = "short"
+    def INT = "int"
+    def LONG = "long"
+    def FLOAT16 = "float16"
+    def BFLOAT16 = "bfloat16"
+    def FLOAT = "float"
+    def DOUBLE = "double"
+    def BOOL = "bool"
+    def CHAR = "char"
+    def STRING = "string"
 )
 
-export def assignBaseOpCode = fn (op: string): int -> (
-    match op
-        #@ keep-sorted:on
-        case "%=" then (OP_MOD)
-        case "&=" then (OP_BAND)
-        case "*=" then (OP_MUL)
-        case "+=" then (OP_ADD)
-        case "-=" then (OP_SUB)
-        case "//=" then (OP_FDIV)
-        case "/=" then (OP_DIV)
-        case "<<=" then (OP_SHL)
-        case "=" then (0)
-        case ">>=" then (OP_SHR)
-        case ">>>=" then (OP_USHR)
-        case "^=" then (OP_BXOR)
-        case "|=" then (OP_BOR)
-        #@ keep-sorted:off
-        else (-1)
+# Binary / compound-assignment operator codes for fast evaluator dispatch
+export def BinOp = enum of string (
+    def NONE = "?"
+    def ADD = "+"
+    def SUB = "-"
+    def MUL = "*"
+    def DIV = "/"
+    def FDIV = "//"
+    def MOD = "%"
+    def EQ = "=="
+    def NE = "!="
+    def LT = "<"
+    def LE = "<="
+    def GT = ">"
+    def GE = ">="
+    def BAND = "&"
+    def BOR = "|"
+    def BXOR = "^"
+    def SHL = "<<"
+    def SHR = ">>"
+    def USHR = ">>>"
 )
 
-export def opCodeToStr = fn (code: int): string -> (
-    match code
+# Short-circuiting boolean operator codes for BoolOpExpr
+export def BoolOp = enum of string (
+    def AND = "and"
+    def OR = "or"
+)
+
+export def assignBaseOpCode = fn (op: string): BinOp -> (
+    match op
         #@ keep-sorted:on
-        case OP_ADD then ("+")
-        case OP_BAND then ("&")
-        case OP_BOR then ("|")
-        case OP_BXOR then ("^")
-        case OP_DIV then ("/")
-        case OP_EQ then ("==")
-        case OP_FDIV then ("//")
-        case OP_GE then (">=")
-        case OP_GT then (">")
-        case OP_LE then ("<=")
-        case OP_LT then ("<")
-        case OP_MOD then ("%")
-        case OP_MUL then ("*")
-        case OP_NE then ("!=")
-        case OP_SHL then ("<<")
-        case OP_SHR then (">>")
-        case OP_SUB then ("-")
-        case OP_USHR then (">>>")
+        case "%=" then (BinOp.MOD)
+        case "&=" then (BinOp.BAND)
+        case "*=" then (BinOp.MUL)
+        case "+=" then (BinOp.ADD)
+        case "-=" then (BinOp.SUB)
+        case "//=" then (BinOp.FDIV)
+        case "/=" then (BinOp.DIV)
+        case "<<=" then (BinOp.SHL)
+        case "=" then (BinOp.NONE)
+        case ">>=" then (BinOp.SHR)
+        case ">>>=" then (BinOp.USHR)
+        case "^=" then (BinOp.BXOR)
+        case "|=" then (BinOp.BOR)
         #@ keep-sorted:off
-        else ("?")
+        else (BinOp.NONE)
 )
 
 # Built-in type classifier tags for SimpleTypeAst
-export def BK_USER: int = 0
-export def BK_BYTE: int = 1
-export def BK_SHORT: int = 2
-export def BK_INT: int = 3
-export def BK_LONG: int = 4
-export def BK_FLOAT: int = 5
-export def BK_DOUBLE: int = 6
-export def BK_OTHER_BUILTIN: int = 7
-export def BK_FLOAT16: int = 8
-export def BK_BFLOAT16: int = 9
+export def BuiltinKind = enum (
+    def USER
+    def BYTE
+    def SHORT
+    def INT
+    def LONG
+    def FLOAT
+    def DOUBLE
+    def OTHER_BUILTIN
+    def FLOAT16
+    def BFLOAT16
+)
 
-export def classifyBuiltinType = fn (name: string): int -> (
+export def classifyBuiltinType = fn (name: string): BuiltinKind -> (
     match name
         #@ keep-sorted:on
-        case "bfloat16" then (BK_BFLOAT16)
+        case "bfloat16" then (BuiltinKind.BFLOAT16)
         case "bool" or "char" or "string" or "any" or "null" or "void" or "nothing" or "list" or
         "set" or "sortedset" or "map" or "sortedmap" or "entry" or "tuple" or "range" or
-        "exception" or "array" then (BK_OTHER_BUILTIN)
-        case "byte" then (BK_BYTE)
-        case "dim" then (BK_OTHER_BUILTIN)
-        case "double" then (BK_DOUBLE)
-        case "float" then (BK_FLOAT)
-        case "float16" then (BK_FLOAT16)
-        case "int" then (BK_INT)
-        case "long" then (BK_LONG)
-        case "short" then (BK_SHORT)
+        "exception" or "array" then (BuiltinKind.OTHER_BUILTIN)
+        case "byte" then (BuiltinKind.BYTE)
+        case "dim" then (BuiltinKind.OTHER_BUILTIN)
+        case "double" then (BuiltinKind.DOUBLE)
+        case "float" then (BuiltinKind.FLOAT)
+        case "float16" then (BuiltinKind.FLOAT16)
+        case "int" then (BuiltinKind.INT)
+        case "long" then (BuiltinKind.LONG)
+        case "short" then (BuiltinKind.SHORT)
         #@ keep-sorted:off
-        else (BK_USER)
+        else (BuiltinKind.USER)
 )
 
 # --- Type AST nodes ---
@@ -188,10 +163,16 @@ export def FnTypeParamAst = record (
     span: Span
 )
 
+# Syntactic list kind for formatter directives & axiom structure (BIP084-D3)
+export def SyntaxListKind = enum (
+    def SEP
+    def COMMA
+    def CLAUSE
+)
+
 # Lightweight syntactic list span for formatter directives & axiom structure (BIP084-D3).
-# kind: 0 = SEP, 1 = COMMA, 2 = CLAUSE
 export def SyntaxListSpan = record (
-    kind: int,
+    kind: SyntaxListKind,
     openSpan: Span,
     closeSpan: Span,
     itemSpans: list of Span,
@@ -216,10 +197,16 @@ export def ScalarBoundsAst = record (
 )
 
 # Path-dependent dimension expressions and constraints (BIP079).
+export def DimBinOp = enum of string (
+    def ADD = "+"
+    def SUB = "-"
+    def MUL = "*"
+    def DIV = "/"
+)
 export def DimExprAst = interface ()
 export def DimConstAst = record (value: int) implements DimExprAst
 export def DimPathAst = record (root: string, fields: list of string) implements DimExprAst
-export def DimBinAst = record (op: string, left: DimExprAst, right: DimExprAst) implements DimExprAst
+export def DimBinAst = record (op: DimBinOp, left: DimExprAst, right: DimExprAst) implements DimExprAst
 export def DimConstraintAst = record (left: DimExprAst, right: DimExprAst, text: string)
 export def DimRefinementAst = record (field: string, dim: DimExprAst)
 
@@ -230,15 +217,15 @@ export def SimpleTypeAst = record (
     span: Span,
     hasTypeArgs: bool = false,
     bounds: ScalarBoundsAst? = null,
-    builtinKind: int = -1,
+    builtinKind: BuiltinKind? = null,
     dimRefinements: list of DimRefinementAst = list(),
     typeArgsOpenSpan: Span? = null,
     typeArgsCloseSpan: Span? = null,
     typeArgSpans: list of Span = list()
 ) implements TypeAst
 
-export def simpleBuiltinKind = fn (t: SimpleTypeAst): int -> (
-    if t.builtinKind >= 0 then (t.builtinKind) else (classifyBuiltinType(t.name))
+export def simpleBuiltinKind = fn (t: SimpleTypeAst): BuiltinKind -> (
+    t.builtinKind otherwise classifyBuiltinType(t.name)
 )
 
 export def ParenTypeAst = record (
@@ -306,7 +293,7 @@ export def TypeOrDestructurePattern = record (
 ) implements PatternAst
 
 export def RelationalPattern = record (
-    op: string,
+    op: BinOp,
     rhs: Expr,
     span: Span
 ) implements PatternAst
@@ -546,7 +533,7 @@ export def NonNullExpr = record (target: Expr, span: Span) implements Expr
 
 export def CoreCollectionRef = record (kind: CoreCollectionKind, span: Span) implements Expr
 
-export def CoreScalarRef = record (kind: string, span: Span) implements Expr
+export def CoreScalarRef = record (kind: CoreScalarKind, span: Span) implements Expr
 
 export def CoreExceptionRef = record (span: Span) implements Expr
 
@@ -590,7 +577,7 @@ export def BinaryExpr = record (
     left: Expr,
     right: Expr,
     span: Span,
-    opCode: int = 0
+    opCode: BinOp = BinOp.NONE
 ) implements Expr
 
 export def IsExpr = record (expr: Expr, targetType: TypeAst, span: Span) implements Expr
@@ -609,7 +596,7 @@ export def BoolOpExpr = record (
     left: Expr,
     right: Expr,
     span: Span,
-    opCode: int = 0
+    opCode: BoolOp = BoolOp.AND
 ) implements Expr
 
 export def AssignExpr = record (
@@ -617,7 +604,7 @@ export def AssignExpr = record (
     lhs: Expr,
     value: Expr,
     span: Span,
-    baseOpCode: int = -1
+    baseOpCode: BinOp = BinOp.NONE
 ) implements Expr
 
 export def DefDestrPat = interface (

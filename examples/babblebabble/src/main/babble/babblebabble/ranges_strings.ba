@@ -17,36 +17,27 @@ export def makeRange = fn io (lo: shared Val, hi: shared Val, inclusive: bool, h
     )
     def rlo = lo.numRank()
     def rhi = hi.numRank()
-    if rlo >= 0 and rhi >= 0 then (
-        if rlo == vals.RANK_FLOAT16 and rhi == vals.RANK_FLOAT16 then (
+    if rlo != vals.NumericRank.NONE and rhi != vals.NumericRank.NONE then (
+        if rlo == vals.NumericRank.FLOAT16 and rhi == vals.NumericRank.FLOAT16 then (
             return vals.RangeVal(vals.RangeKind.COMPARABLE, lo, hi, inclusive, vals.NULL_VAL, false)
         )
-        if rlo == vals.RANK_BFLOAT16 and rhi == vals.RANK_BFLOAT16 then (
+        if rlo == vals.NumericRank.BFLOAT16 and rhi == vals.NumericRank.BFLOAT16 then (
             return vals.RangeVal(vals.RangeKind.COMPARABLE, lo, hi, inclusive, vals.NULL_VAL, false)
         )
-        if rlo == vals.RANK_FLOAT16 or rhi == vals.RANK_FLOAT16 or rlo == vals.RANK_BFLOAT16 or rhi == vals.RANK_BFLOAT16 then (
-            if rlo == vals.RANK_DOUBLE or rhi == vals.RANK_DOUBLE then (
+        if rlo == vals.NumericRank.FLOAT16 or rhi == vals.NumericRank.FLOAT16 or rlo == vals.NumericRank.BFLOAT16 or rhi == vals.NumericRank.BFLOAT16 then (
+            if rlo == vals.NumericRank.DOUBLE or rhi == vals.NumericRank.DOUBLE then (
                 return vals.RangeVal(vals.RangeKind.DOUBLE, vals.DoubleVal(ops.asDouble(lo)), vals.DoubleVal(ops.asDouble(hi)), inclusive, vals.DoubleVal(1.0), false)
             )
             return vals.RangeVal(vals.RangeKind.DOUBLE, vals.FloatVal(ops.asFloat(lo)), vals.FloatVal(ops.asFloat(hi)), inclusive, vals.FloatVal(1.0f), false)
         )
         def mr = if rlo > rhi then (rlo) else (rhi)
-        if mr == vals.RANK_BYTE then (
-            return vals.RangeVal(vals.RangeKind.INT, lo, hi, inclusive, vals.intVal(1), false)
-        )
-        if mr == vals.RANK_SHORT then (
-            return vals.RangeVal(vals.RangeKind.INT, vals.ShortVal(short(ops.asInt(lo))), vals.ShortVal(short(ops.asInt(hi))), inclusive, vals.intVal(1), false)
-        )
-        if mr == vals.RANK_INT then (
-            return vals.RangeVal(vals.RangeKind.INT, vals.intVal(ops.asInt(lo)), vals.intVal(ops.asInt(hi)), inclusive, vals.intVal(1), false)
-        )
-        if mr == vals.RANK_LONG then (
-            return vals.RangeVal(vals.RangeKind.LONG, vals.LongVal(ops.asLong(lo)), vals.LongVal(ops.asLong(hi)), inclusive, vals.LongVal(1L), false)
-        )
-        if mr == vals.RANK_FLOAT then (
-            return vals.RangeVal(vals.RangeKind.DOUBLE, vals.FloatVal(ops.asFloat(lo)), vals.FloatVal(ops.asFloat(hi)), inclusive, vals.FloatVal(1.0f), false)
-        )
-        return vals.RangeVal(vals.RangeKind.DOUBLE, vals.DoubleVal(ops.asDouble(lo)), vals.DoubleVal(ops.asDouble(hi)), inclusive, vals.DoubleVal(1.0), false)
+        return match mr
+            case vals.NumericRank.BYTE then (vals.RangeVal(vals.RangeKind.INT, lo, hi, inclusive, vals.intVal(1), false))
+            case vals.NumericRank.SHORT then (vals.RangeVal(vals.RangeKind.INT, vals.ShortVal(short(ops.asInt(lo))), vals.ShortVal(short(ops.asInt(hi))), inclusive, vals.intVal(1), false))
+            case vals.NumericRank.INT then (vals.RangeVal(vals.RangeKind.INT, vals.intVal(ops.asInt(lo)), vals.intVal(ops.asInt(hi)), inclusive, vals.intVal(1), false))
+            case vals.NumericRank.LONG then (vals.RangeVal(vals.RangeKind.LONG, vals.LongVal(ops.asLong(lo)), vals.LongVal(ops.asLong(hi)), inclusive, vals.LongVal(1L), false))
+            case vals.NumericRank.FLOAT then (vals.RangeVal(vals.RangeKind.DOUBLE, vals.FloatVal(ops.asFloat(lo)), vals.FloatVal(ops.asFloat(hi)), inclusive, vals.FloatVal(1.0f), false))
+            else (vals.RangeVal(vals.RangeKind.DOUBLE, vals.DoubleVal(ops.asDouble(lo)), vals.DoubleVal(ops.asDouble(hi)), inclusive, vals.DoubleVal(1.0), false))
     )
     if lo is vals.InstanceVal and lo.cls.isEnum then (
         if hi is vals.InstanceVal and hi.cls.isEnum and lo.cls.id == hi.cls.id then (
@@ -160,7 +151,7 @@ export def rangeContains = fn io (r: shared vals.RangeVal, v: shared Val, hook: 
             ((x - s) % st) == 0
         )
         case vals.RangeKind.DOUBLE then (
-            if widenMatch and v.numRank() >= 0 then (
+            if widenMatch and v.numRank() != vals.NumericRank.NONE then (
                 def s = ops.asDouble(r.startVal)
                 def e = ops.asDouble(r.endVal)
                 def x = ops.asDouble(v)

@@ -509,7 +509,7 @@ def BabbleFormatter = class (
                 def oi = this.idxAt(sl.openSpan.start)
                 def ci = this.idxAt(sl.closeSpan.start)
                 if oi >= 0 and ci > oi then (
-                    if sl.kind == 0 then (
+                    if sl.kind == ast.SyntaxListKind.SEP then (
                         if aIdx >= 0 then (this.anchors.set(oi, aIdx))
                         this.markJoinNlsBefore(oi)
                         this.markSeparatorsForSpans(oi + 1, ci - 1, sl.itemSpans)

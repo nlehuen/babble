@@ -12,6 +12,7 @@ import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirIntrinsic;
+import org.babblelang.ir.hir.HirLoweringRules;
 import org.babblelang.runtime.jvm.JavaTypes;
 import org.babblelang.runtime.jvm.Operators;
 
@@ -513,19 +514,8 @@ final class ControlAndOpEmitter {
         ctx().mv.branch(jumpOnNull ? Opcode.IFNULL : Opcode.IFNONNULL, target);
     }
 
-    /**
-     * Direct {@code IF_ACMPEQ}/{@code IF_ACMPNE} for Babble {@code enum} / {@code enum?} equality
-     * ({@code BIP064-D5}): {@link Enum#equals(Object)} is {@code final} ({@code this == other}), so
-     * reference equality matches {@link Operators#equal(Object, Object)} whenever {@code left} is
-     * {@code enum}/{@code enum?}, or {@code right} is {@code enum}/{@code enum?} and {@code left}
-     * has Babble value identity (cannot override {@code equals}).
-     */
     private static boolean isRefEnumComparison(HirExpr.Binary b) {
-        if (b.op() != HirExpr.BinaryOp.EQ && b.op() != HirExpr.BinaryOp.NEQ) {
-            return false;
-        }
-        return b.left().meta().enumType()
-                || (b.right().meta().enumType() && b.left().meta().valueIdentity());
+        return HirLoweringRules.isRefEnumComparison(b);
     }
 
     private void emitEnumComparison(HirExpr.Binary b, boolean branchIfTrue, JvmLabel target) {

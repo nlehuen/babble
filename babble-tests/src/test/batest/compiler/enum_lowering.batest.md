@@ -334,3 +334,101 @@ fn inRange (p:obj) -> bool {nothrow unique}
 fn inRange (p:obj) -> bool {nothrow unique}
   true:bool
 ```
+
+## Enum equality and inequality lower to Wasm `ref.eq`
+
+```babble
+# skip interpreter-lean: unsupported: nullable type
+def Op = enum ( def NONE; def ADD; def SUB )
+def isAdd = fn (op: Op): bool -> ( op == Op.ADD )
+def notNone = fn (op: Op?): bool -> ( op != Op.NONE )
+def eqOpt = fn (a: Op?, b: Op?): bool -> ( a == b )
+assert(isAdd(Op.ADD) and not isAdd(Op.SUB))
+assert(notNone(Op.ADD) and notNone(null) and not notNone(Op.NONE))
+assert(eqOpt(null, null) and eqOpt(Op.ADD, Op.ADD) and not eqOpt(null, Op.ADD))
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=isAdd
+fn isAdd (op:obj) -> bool {nothrow unique}
+  (==:bool var(op) (enum-const Op.ADD#1))
+```
+
+```wat
+;; wat -O1 fn=isAdd
+(func $M0_fn2_isAdd (type $t1) (param $op (ref null $C0_Op)) (result i32)
+  local.get 0
+  global.get $G_E0_Op_ADD
+  ref.as_non_null
+  ref.eq
+)
+```
+
+```wat
+;; wat -O1 fn=notNone
+(func $M0_fn3_notNone (type $t1) (param $op (ref null $C0_Op)) (result i32)
+  local.get 0
+  global.get $G_E0_Op_NONE
+  ref.as_non_null
+  ref.eq
+  i32.eqz
+)
+```
+
+```wat
+;; wat -O1 fn=eqOpt
+(func $M0_fn4_eqOpt (type $t1) (param $a (ref null $C0_Op)) (param $b (ref null $C0_Op)) (result i32)
+  local.get 0
+  local.get 1
+  ref.eq
+)
+```
+
+## Enum ordering lowers to ordinal `i32` compare and `any?` equality stays sound
+
+```babble
+# skip interpreter-lean: unsupported: nullable type
+def Op = enum ( def ADD; def LT; def LE; def GT; def GE )
+def isRel = fn (o: Op): bool -> ( o >= Op.LT and o <= Op.GE )
+def eqAny = fn (o: Op?, x: any?): bool -> ( o == x )
+def anyEq = fn (x: any?, o: Op): bool -> ( x == o )
+assert(isRel(Op.LT) and not isRel(Op.ADD))
+assert(eqAny(Op.ADD, Op.ADD) and not eqAny(Op.ADD, 1) and eqAny(null, null))
+assert(anyEq(Op.ADD, Op.ADD) and not anyEq(1, Op.ADD))
+```
+
+```hir
+;; hir -O0 fn=isRel
+fn isRel (o:obj) -> bool {nothrow unique}
+  (and (>=:bool (enum-op.ordinal var(o)) (enum-op.ordinal (enum-const Op.LT#1))) (<=:bool (enum-op.ordinal var(o)) (enum-op.ordinal (enum-const Op.GE#4))))
+```
+
+```hir
+;; hir -O1 fn=isRel
+fn isRel (o:obj) -> bool {nothrow unique}
+  (and (>=:bool (enum-op.ordinal var(o)) 1:int) (<=:bool (enum-op.ordinal var(o)) 4:int))
+```
+
+```hir
+;; hir -O2 fn=isRel
+fn isRel (o:obj) -> bool {nothrow unique}
+  (>=:bool (enum-op.ordinal var(o)) 1:int)
+```
+
+```wat
+;; wat -O1 fn=isRel
+(func $M0_fn2_isRel (type $t1) (param $o (ref null $C0_Op)) (result i32)
+  local.get 0
+  struct.get $C0_Op 2
+  i32.const 1
+  i32.ge_s
+  if (result i32)
+    local.get 0
+    struct.get $C0_Op 2
+    i32.const 4
+    i32.le_s
+  else
+    i32.const 0
+  end
+)
+```
