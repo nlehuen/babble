@@ -840,12 +840,7 @@ export def memo of (Args..., R) = fn (
 ): mut shared fn (shared Args...): shared R -> (
     def cache = map of (tuple of (Args...), Box of R) ()
     fn axiom pure (args: shared Args...): shared R -> (
-        def hit = cache.get(args)
-        if hit != null then (hit.value) else (
-            def v = f(...args)
-            cache.put(args, Box(v))
-            v
-        )
+        cache.getOrFill(args, fn () -> (Box(f(...args)))).value
     )
 )
 

@@ -368,8 +368,9 @@ def EnumValueOfImpl = class (
             vals.runtimeError("valueOf() takes 1 argument")
         )
         def arg = args.get(0)
-        if arg is vals.StringVal and this.byName.containsKey(arg.v) then (
-            return this.constants.get(this.byName.get(arg.v)!)
+        if arg is vals.StringVal then (
+            def idx = this.byName.get(arg.v)
+            if idx != null then (return this.constants.get(idx))
         )
         vals.NULL_VAL
     )
@@ -413,11 +414,9 @@ export def evalEnumExpr = fn io (
     sourcePath: string?
 ): shared Val -> (
     def cacheKey = string(rtId) + ":" + (sourcePath otherwise "<repl>") + ":" + string(ee.span.start) + ":" + string(ee.span.end)
-    if enumCache.containsKey(cacheKey) then (
-        def cached = enumCache.get(cacheKey)!
-        if cached.enumExpr != null and same(cached.enumExpr, ee) then (
-            return cached
-        )
+    def cached = enumCache.get(cacheKey)
+    if cached != null and cached.enumExpr != null and same(cached.enumExpr, ee) then (
+        return cached
     )
     envMod.markCaptured(env)
     def enumName = nameHint otherwise "enum"
@@ -512,9 +511,9 @@ export def evalEnumExpr = fn io (
         for cdef in constantDefs do (
             def cname = cdef.name
             def aliasTarget = bareEnumAliasTarget(cdef.value)
-            if aliasTarget != null and byName.containsKey(aliasTarget) then (
-                def targetOrd = byName.get(aliasTarget)!
-                def target = sm.get(aliasTarget)!
+            def targetOrd = if aliasTarget != null then (byName.get(aliasTarget)) else (null)
+            if targetOrd != null then (
+                def target = sm.get(aliasTarget!)!
                 byName.put(cname, targetOrd)
                 sm.put(cname, target)
                 initEnv.defineLocal(cname, target, true, false)

@@ -167,7 +167,7 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
         rawTensors.add(TensorInfo(name, freeze(ggufDims), ggmlType, relOff))
     )
 
-    def alignment = ints.get("general.alignment") otherwise 32L
+    def alignment = ints.getOrDefault("general.alignment", 32L)
     def dataOffset = math.alignUp(c.pos(), alignment)
 
     def tensors = map of (string, TensorInfo) ()
@@ -195,8 +195,7 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
 )
 
 export def metaInt = fn (m: GgufMeta, key: string, fallback: int): int -> (
-    def v = m.ints.get(key)
-    if v != null then (int(v)) else (fallback)
+    int(m.ints.getOrDefault(key, long(fallback)))
 )
 
 export def metaIntArray = fn (m: GgufMeta, key: string, count: int, fallback: int): shared list of int -> (
@@ -211,11 +210,11 @@ export def metaIntArray = fn (m: GgufMeta, key: string, count: int, fallback: in
 )
 
 export def metaFloat = fn (m: GgufMeta, key: string, fallback: double): double -> (
-    m.floats.get(key) otherwise fallback
+    m.floats.getOrDefault(key, fallback)
 )
 
 export def metaString = fn (m: GgufMeta, key: string, fallback: string): string -> (
-    m.strings.get(key) otherwise fallback
+    m.strings.getOrDefault(key, fallback)
 )
 
 export def load1D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn) -> (
@@ -231,7 +230,12 @@ export def load1DOpt = fn io (
     m: GgufMeta,
     name: string
 ): shared tensor? of (float, dyn) -> (
-    if m.tensors.containsKey(name) then (load1D(region, m, name)) else (null)
+    def info = m.tensors.get(name)
+    if info == null then (return null)
+    def fmt = ggmlTypeToFormat(info.ggmlType)
+    def n = info.dims.size()
+    def len = info.dims.get(n - 1)
+    (tensor of (float, dyn)).fromMmap(region, info.byteOffset, fmt, len)
 )
 
 export def load2D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn, dyn) -> (

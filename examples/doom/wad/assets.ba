@@ -214,14 +214,12 @@ export def Assets = class (
     def findTextureId = fn (name: string): int -> (
         def key = wad.normalizeName(name)
         if key == "" or key == "-" then (return -1)
-        def id = this.texByName.get(key)
-        id otherwise -1
+        this.texByName.getOrDefault(key, -1)
     )
 
     def findFlatId = fn (name: string): int -> (
         def key = wad.normalizeName(name)
-        def id = this.flatByName.get(key)
-        id otherwise 0
+        this.flatByName.getOrDefault(key, 0)
     )
 
     # Resolve animated texture id at a given game tick (8 tics per animation frame)
@@ -271,18 +269,15 @@ export def Assets = class (
     )
 
     def toggleSwitch = fn (texId: int): int -> (
-        def paired = this.switchPairs.get(texId)
-        paired otherwise -1
+        this.switchPairs.getOrDefault(texId, -1)
     )
 
     def getPatchByLumpIndex = fn mut (lumpIdx: int): Patch? -> (
         if lumpIdx < 0 or lumpIdx >= this.archive.lumpCount() then (return null)
-        def cached = this.patchCacheByIdx.get(lumpIdx)
-        if cached != null then (return cached)
-        def l = this.archive.getLump(lumpIdx)
-        def decoded = decodePatch(this.archive.data, l.offset, l.size)
-        this.patchCacheByIdx.put(lumpIdx, decoded)
-        decoded
+        this.patchCacheByIdx.getOrFill(lumpIdx, fn () -> (
+            def l = this.archive.getLump(lumpIdx)
+            decodePatch(this.archive.data, l.offset, l.size)
+        ))
     )
 
     def getPatch = fn mut (name: string): Patch? -> (
@@ -576,14 +571,7 @@ export def Assets = class (
             lumpIdx: int,
             flip: bool
         ): void -> (
-            def existing = spriteMap.get(key)
-            if existing != null then (
-                existing.setRot(rot, lumpIdx, flip)
-            ) else (
-                def created = SpriteFrame()
-                created.setRot(rot, lumpIdx, flip)
-                spriteMap.put(key, created)
-            )
+            spriteMap.getOrFill(key, fn () -> (SpriteFrame())).setRot(rot, lumpIdx, flip)
         )
 
         # 7. Standard Doom animated flats & wall textures

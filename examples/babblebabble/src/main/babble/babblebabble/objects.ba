@@ -389,14 +389,22 @@ export def evalDimExprAst = fn io (d: ast.DimExprAst, thisInst: shared vals.Inst
         var cur: shared Val? = null
         if d.root == "this" then (
             cur = thisInst
-        ) else if thisInst != null and thisInst.cls.fieldIndex.containsKey(d.root) then (
-            cur = vals.instGetField(thisInst, thisInst.cls.fieldIndex.get(d.root)!)
         ) else (
-            cur = env.lookup(d.root)
+            def rootIdx = if thisInst != null then (thisInst.cls.fieldIndex.get(d.root)) else (null)
+            if rootIdx != null then (
+                cur = vals.instGetField(thisInst!, rootIdx)
+            ) else (
+                cur = env.lookup(d.root)
+            )
         )
         for f in d.fields do (
-            if cur != null and cur is vals.InstanceVal and cur.cls.fieldIndex.containsKey(f) then (
-                cur = vals.instGetField(cur, cur.cls.fieldIndex.get(f)!)
+            if cur != null and cur is vals.InstanceVal then (
+                def fIdx = cur.cls.fieldIndex.get(f)
+                if fIdx != null then (
+                    cur = vals.instGetField(cur, fIdx)
+                ) else (
+                    return -1
+                )
             ) else (
                 return -1
             )
@@ -414,8 +422,9 @@ def checkDimRefinements = fn io (
 ): bool -> (
     if refs.isEmpty() then (return true)
     for r in refs do (
-        if not inst.cls.fieldIndex.containsKey(r.field) then (return false)
-        def fv = vals.instGetField(inst, inst.cls.fieldIndex.get(r.field)!)
+        def fIdx = inst.cls.fieldIndex.get(r.field)
+        if fIdx == null then (return false)
+        def fv = vals.instGetField(inst, fIdx)
         def expected = evalDimExprAst(r.dim, null, env)
         if not (fv is vals.IntVal and fv.v == expected) then (return false)
     )
@@ -1452,9 +1461,8 @@ export def resolveCtorChoice = fn io (cls: shared vals.ClassVal, args: list of V
 # --- Method & Member Lookup for Class/Interface/Instance ---
 
 export def findInterfaceMethod = fn (iface: vals.InterfaceVal, name: string): shared Val? -> (
-    if iface.methods.containsKey(name) then (
-        return iface.methods.get(name)
-    )
+    def own = iface.methods.get(name)
+    if own != null then (return own)
     for p in iface.parents do (
         def m = findInterfaceMethod(p, name)
         if m != null then (return m)
@@ -1463,9 +1471,8 @@ export def findInterfaceMethod = fn (iface: vals.InterfaceVal, name: string): sh
 )
 
 export def findClassMethod = fn (cls: vals.ClassVal, name: string): shared Val? -> (
-    if cls.methods.containsKey(name) then (
-        return cls.methods.get(name)
-    )
+    def own = cls.methods.get(name)
+    if own != null then (return own)
     for iface in cls.interfaces do (
         def m = findInterfaceMethod(iface, name)
         if m != null then (return m)
@@ -1500,8 +1507,8 @@ export def getInstanceMember = fn io (
     if not isOwn and inst.cls.privateMembers.contains(name) then (
         vals.runtimeError(name + " is private")
     )
-    if inst.cls.fieldIndex.containsKey(name) then (
-        def idx = inst.cls.fieldIndex.get(name)!
+    def idx = inst.cls.fieldIndex.get(name)
+    if idx != null then (
         if not vals.instIsFieldSet(inst, idx) then (
             vals.runtimeError("Member used before definition: " + name)
         )
@@ -1528,13 +1535,14 @@ export def setInstanceMember = fn io (
     if not isOwn and inst.cls.privateMembers.contains(name) then (
         vals.runtimeError(name + " is private")
     )
-    if not inst.cls.fieldIndex.containsKey(name) then (
+    def idx = inst.cls.fieldIndex.get(name)
+    if idx == null then (
         if findClassMethod(inst.cls, name) != null then (
             vals.runtimeError("Cannot assign method: " + name)
         )
         vals.runtimeError("No such member: " + name)
+        return
     )
-    def idx = inst.cls.fieldIndex.get(name)!
     def fd = inst.cls.fieldDecls.get(idx)
     # Only the class's own code may write a member its constructor has not reached yet.
     def ownInit = inInit and isOwn
@@ -1605,27 +1613,21 @@ def checkStaticWrite = fn io (target: Val, present: bool, mutable: bool, name: s
 export def getStaticMember = fn io (target: Val, name: string): shared Val -> (
     if target is vals.ClassVal then (
         def sm = vals.getStaticMap(target.staticId)
-        if sm.containsKey(name) then (
-            return sm.get(name)!
-        )
+        def own = sm.get(name)
+        if own != null then (return own)
         for iface in target.interfaces do (
-            def ism = vals.getStaticMap(iface.staticId)
-            if ism.containsKey(name) then (
-                return ism.get(name)!
-            )
+            def iv = vals.getStaticMap(iface.staticId).get(name)
+            if iv != null then (return iv)
         )
         missingStatic(target, name)
     )
     if target is vals.InterfaceVal then (
         def sm = vals.getStaticMap(target.staticId)
-        if sm.containsKey(name) then (
-            return sm.get(name)!
-        )
+        def own = sm.get(name)
+        if own != null then (return own)
         for p in target.parents do (
-            def psm = vals.getStaticMap(p.staticId)
-            if psm.containsKey(name) then (
-                return psm.get(name)!
-            )
+            def pv = vals.getStaticMap(p.staticId).get(name)
+            if pv != null then (return pv)
         )
         missingStatic(target, name)
     )

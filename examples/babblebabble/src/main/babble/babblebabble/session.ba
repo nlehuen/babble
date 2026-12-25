@@ -160,8 +160,8 @@ export def Session = record (id: int) (
     )
 
     def close = fn io (): void -> (
-        if sessionTable.containsKey(this.id) then (
-            def st = sessionTable.get(this.id)!
+        def st = sessionTable.get(this.id)
+        if st != null then (
             if not st.closed then (
                 st.closed = true
                 evalMod.destroyEvaluator(st.ev)
