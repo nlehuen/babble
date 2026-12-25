@@ -313,7 +313,10 @@ def parsePatternArgs = fn volatile (
                 c.skipNls()
             )
         ) else (
-            while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF and not pc.isStmtStarter(c.curKind()) do (
+            while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF and
+                c.curKind() != tok.TokenKind.TK_THEN and c.curKind() != tok.TokenKind.TK_CASE and
+                c.curKind() != tok.TokenKind.TK_ELSE and
+                (not pc.isStmtStarter(c.curKind()) or c.curKind() == tok.TokenKind.TK_DEF) do (
                 if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
                     rest = parseRestPattern(c)
                     c.skipNls()

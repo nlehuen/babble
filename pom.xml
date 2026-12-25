@@ -64,7 +64,7 @@
              1536m leaves headroom when the heaviest unit classes (TypeCheckerTestCase,
              ExamplesTestCase, WasmWriterTestCase) overlap on a 16 GB GitHub runner; 768m ran
              out of memory there (GC overhead limit exceeded). -->
-        <surefire.jvmArgs>-Xmx1536m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</surefire.jvmArgs>
+        <surefire.jvmArgs>-Xmx2048m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</surefire.jvmArgs>
     </properties>
 
     <!-- Prefer Google's Maven Central mirror over Maven Central (avoids Maven Central rate limits
