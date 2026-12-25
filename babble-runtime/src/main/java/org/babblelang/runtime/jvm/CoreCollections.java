@@ -122,6 +122,30 @@ public final class CoreCollections {
         return new ArrayList<>(list.subList(start, end));
     }
 
+    /**
+     * Single-lookup {@code map.getOrFill(key, fn (): V)} via {@link Map#computeIfAbsent}, inserting
+     * in place on a miss without a second hash/tree probe.
+     */
+    @SuppressWarnings("unchecked")
+    public static Object mapGetOrFill0(Object mapObj, Object key, Object builderObj) {
+        Map<Object, Object> map = (Map<Object, Object>) Values.unwrap(mapObj);
+        Callable builder = Calls.callable(builderObj, null);
+        return map.computeIfAbsent(
+                key, k -> builder.call(ScriptRuntime.current(), Arguments.NONE, null, null));
+    }
+
+    /**
+     * Single-lookup {@code map.getOrFill(key, fn (K): V)} via {@link Map#computeIfAbsent},
+     * inserting in place on a miss without a second hash/tree probe.
+     */
+    @SuppressWarnings("unchecked")
+    public static Object mapGetOrFill1(Object mapObj, Object key, Object builderObj) {
+        Map<Object, Object> map = (Map<Object, Object>) Values.unwrap(mapObj);
+        Callable builder = Calls.callable(builderObj, null);
+        return map.computeIfAbsent(
+                key, k -> builder.call(ScriptRuntime.current(), new Object[] {k}, null, null));
+    }
+
     public static List<Object> listFrom(Iterable<?> from) {
         if (from instanceof Collection<?> col) {
             return new ArrayList<>(col);

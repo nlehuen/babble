@@ -25,8 +25,6 @@ final class HirMapCallLowerer {
 
     private static final LoweringTargets.JavaCallTarget MAP_GET_TARGET =
             resolveMapMethod("get", Object.class);
-    private static final LoweringTargets.JavaCallTarget MAP_PUT_TARGET =
-            resolveMapMethod("put", Object.class, Object.class);
 
     private HirMapCallLowerer() {}
 
@@ -149,6 +147,40 @@ final class HirMapCallLowerer {
         HirExpr fnExpr = builder.lowerExpr(fnTyped);
         HirVar keyVar = synthVar(builder, "$mgKey", keyExpr.meta().kind());
         HirVar fnVar = synthVar(builder, "$mgFn", PrimitiveKind.NONE);
+
+        if (fill) {
+            HirExpr fillCall =
+                    new HirExpr.CoreCollectionCall(
+                            passesKey ? "map$fill1" : "map$fill0",
+                            List.of(
+                                    new HirCallArg(
+                                            null, new HirExpr.VarRead(mapVar, mapMeta), false),
+                                    new HirCallArg(
+                                            null,
+                                            new HirExpr.VarRead(keyVar, keyExpr.meta()),
+                                            false),
+                                    new HirCallArg(
+                                            null, new HirExpr.VarRead(fnVar, refMeta), false)),
+                            refMeta);
+            HirExpr resExpr =
+                    resKind.isPrimitive() ? new HirExpr.Convert(fillCall, resKind, meta) : fillCall;
+            List<HirExpr> stmts = new ArrayList<>(3);
+            List<HirVar> decls = new ArrayList<>(2);
+            if (fnFirstInSource) {
+                stmts.add(defVar(fnVar, fnExpr, refMeta));
+                decls.add(fnVar);
+                stmts.add(defVar(keyVar, keyExpr, keyExpr.meta()));
+                decls.add(keyVar);
+            } else {
+                stmts.add(defVar(keyVar, keyExpr, keyExpr.meta()));
+                decls.add(keyVar);
+                stmts.add(defVar(fnVar, fnExpr, refMeta));
+                decls.add(fnVar);
+            }
+            stmts.add(resExpr);
+            return new HirExpr.Block(stmts, false, NO_NAMES, decls, -1, meta);
+        }
+
         HirVar valVar = synthVar(builder, "$mgVal", PrimitiveKind.NONE);
 
         HirExpr getCall =
@@ -188,52 +220,7 @@ final class HirMapCallLowerer {
                         line,
                         site);
 
-        HirExpr missExpr;
-        if (!fill) {
-            missExpr = rawBuilderCall;
-        } else {
-            HirVar nvVar = synthVar(builder, "$mgNew", resKind);
-            HirExpr putCall =
-                    new HirExpr.JavaMethodCall(
-                            new HirExpr.VarRead(mapVar, mapMeta),
-                            "$mgMap",
-                            line,
-                            false,
-                            MAP_PUT_TARGET,
-                            List.of(
-                                    new HirExpr.VarRead(keyVar, keyExpr.meta()),
-                                    new HirExpr.VarRead(nvVar, resMeta)),
-                            refMeta);
-            HirExpr maybePut;
-            if (resKind.isPrimitive()) {
-                maybePut = putCall;
-            } else {
-                HirExpr nvNonNull =
-                        new HirExpr.Binary(
-                                HirExpr.BinaryOp.NEQ,
-                                new HirExpr.VarRead(nvVar, refMeta),
-                                new HirExpr.Const(null, refMeta),
-                                "$mgNew",
-                                "null",
-                                ExprMeta.of(line, PrimitiveKind.BOOL));
-                maybePut =
-                        new HirExpr.If(
-                                nvNonNull, putCall, new HirExpr.Const(null, refMeta), refMeta);
-            }
-            missExpr =
-                    new HirExpr.Block(
-                            List.of(
-                                    defVar(nvVar, rawBuilderCall, resMeta),
-                                    maybePut,
-                                    new HirExpr.VarRead(nvVar, meta)),
-                            false,
-                            NO_NAMES,
-                            List.of(nvVar),
-                            -1,
-                            meta);
-        }
-
-        HirExpr branch = new HirExpr.If(isPresent, hitExpr, missExpr, meta);
+        HirExpr branch = new HirExpr.If(isPresent, hitExpr, rawBuilderCall, meta);
         List<HirExpr> stmts = new ArrayList<>(4);
         List<HirVar> decls = new ArrayList<>(3);
         if (fnFirstInSource) {

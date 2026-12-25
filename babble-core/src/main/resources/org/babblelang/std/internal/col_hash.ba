@@ -292,20 +292,69 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
         )
     )
 
+    private def insertMissingAt = fn mut (key: K, value: V, slot: int, firstTomb: int): void -> (
+        var targetSlot = if firstTomb >= 0 then (firstTomb) else (slot)
+        var reusedTomb = firstTomb >= 0
+        if (this.usedSlots + 1) * 10 >= this.table.size() * 7 or this.entryCount >= this.keys.size() then (
+            var newTCap = this.table.size()
+            if (this.liveCount + 1) * 10 >= newTCap * 6 then (newTCap *= 2)
+            var newECap = this.keys.size()
+            if this.liveCount + 1 >= newECap then (newECap *= 2)
+            this.rehash(newTCap, newECap)
+            def newMask = this.table.size() - 1
+            var s = colList.detHash(key) & newMask
+            while this.table.get(s) != 0 do (s = (s + 1) & newMask)
+            targetSlot = s
+            reusedTomb = false
+        )
+        if not reusedTomb then (this.usedSlots += 1)
+        def idx = this.entryCount
+        this.entryCount += 1
+        this.keys.set(idx, colList.Box(key))
+        this.vals.set(idx, colList.Box(value))
+        this.alive.set(idx, true)
+        this.prevOrd.set(idx, this.tail)
+        this.nextOrd.set(idx, -1)
+        if this.tail >= 0 then (this.nextOrd.set(this.tail, idx)) else (this.head = idx)
+        this.tail = idx
+        this.table.set(targetSlot, idx + 1)
+        this.liveCount += 1
+        this.modCnt.value += 1
+        null
+    )
+
+    private def fillWith = fn mut calling builder (key: K, builder: fn (): shared V): V -> (
+        def mask = this.table.size() - 1
+        var slot = colList.detHash(key) & mask
+        var firstTomb = -1
+        while true do (
+            def encoded = this.table.get(slot)
+            if encoded == 0 then (break)
+            if encoded < 0 then (
+                if firstTomb < 0 then (firstTomb = slot)
+            ) else (
+                def idx = encoded - 1
+                if colList.keyEq(this.keys.get(idx)!.value, key) then (
+                    def existing = this.vals.get(idx)!.value
+                    if existing != null then (return existing)
+                    def built = builder()
+                    if built != null then (this.vals.set(idx, colList.Box(built)))
+                    return built
+                )
+            )
+            slot = (slot + 1) & mask
+        )
+        def built = builder()
+        if built != null then (this.insertMissingAt(key, built, slot, firstTomb))
+        built
+    )
+
     def getOrFill = overload (
         fn mut calling builder (key: K, builder: fn (): shared V): V -> (
-            def existing = this.get(key)
-            if existing != null then (return existing)
-            def built = builder()
-            if built != null then (this.put(key, built))
-            built
+            this.fillWith(key, builder)
         ),
         fn mut calling builder (key: K, builder: fn (K): shared V): V -> (
-            def existing = this.get(key)
-            if existing != null then (return existing)
-            def built = builder(key)
-            if built != null then (this.put(key, built))
-            built
+            this.fillWith(key, fn () -> (builder(key)))
         )
     )
 

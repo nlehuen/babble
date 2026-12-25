@@ -109,6 +109,7 @@ export def TreeMap of (K, V) = class (
     private var root: int = -1
     private var count: int = 0
     private var lastReplaced: colList.Box? of V = null
+    private var fillResult: colList.Box? of V = null
     private var inserted: bool = false
     private var removedBox: colList.Box? of V = null
     private var didRemove: bool = false
@@ -275,20 +276,61 @@ export def TreeMap of (K, V) = class (
         )
     )
 
+    private def fillRec = fn mut calling builder (node: int, key: K, builder: fn (): shared V): int -> (
+        if node < 0 then (
+            def built = builder()
+            this.fillResult = colList.Box(built)
+            if built == null then (return -1)
+            this.inserted = true
+            return this.allocNode(key, built)
+        )
+        def c = this.cmpKeys(key, this.keys.get(node)!.value)
+        if c < 0 then (
+            def prevLeft = this.left.get(node)
+            def newLeft = this.fillRec(prevLeft, key, builder)
+            if newLeft == prevLeft then (return node)
+            this.left.set(node, newLeft)
+            return treeRebalance(this.left, this.right, this.height, node)
+        )
+        if c > 0 then (
+            def prevRight = this.right.get(node)
+            def newRight = this.fillRec(prevRight, key, builder)
+            if newRight == prevRight then (return node)
+            this.right.set(node, newRight)
+            return treeRebalance(this.left, this.right, this.height, node)
+        )
+        def existing = this.vals.get(node)!.value
+        if existing != null then (
+            this.fillResult = colList.Box(existing)
+            return node
+        )
+        def built = builder()
+        this.fillResult = colList.Box(built)
+        if built != null then (
+            this.vals.set(node, colList.Box(built))
+        )
+        node
+    )
+
+    private def fillWith = fn mut calling builder (key: K, builder: fn (): shared V): V -> (
+        this.fillResult = null
+        this.inserted = false
+        this.root = this.fillRec(this.root, key, builder)
+        if this.inserted then (
+            this.count += 1
+            this.modCnt.value += 1
+        )
+        def out = this.fillResult!.value
+        this.fillResult = null
+        out
+    )
+
     def getOrFill = overload (
         fn mut calling builder (key: K, builder: fn (): shared V): V -> (
-            def existing = this.get(key)
-            if existing != null then (return existing)
-            def built = builder()
-            if built != null then (this.put(key, built))
-            built
+            this.fillWith(key, builder)
         ),
         fn mut calling builder (key: K, builder: fn (K): shared V): V -> (
-            def existing = this.get(key)
-            if existing != null then (return existing)
-            def built = builder(key)
-            if built != null then (this.put(key, built))
-            built
+            this.fillWith(key, fn () -> (builder(key)))
         )
     )
 

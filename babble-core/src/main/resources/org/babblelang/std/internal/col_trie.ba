@@ -572,20 +572,131 @@ export def DaTrie of V = class (
         )
     )
 
+    private def splitTailAndInsert = fn mut (
+        t: int,
+        oldTid: int,
+        oldOff: int,
+        oldLen: int,
+        bytes: array of byte,
+        remStart: int,
+        remLen: int,
+        common: int,
+        value: V
+    ): void -> (
+        var cur = t
+        var k = 0
+        while k < common do (
+            def mc = (int(this.tailData.get(oldOff + k)) & 255) + 1
+            def nextBase = this.findFreeBase1(mc)
+            this.base.set(cur, nextBase)
+            this.bounds.set(cur, (mc << 9) | mc)
+            def next = nextBase + mc
+            this.unlinkFree(next)
+            this.check.set(next, cur)
+            this.bounds.set(next, -1)
+            cur = next
+            k += 1
+        )
+        def oldCode = if common < oldLen then ((int(this.tailData.get(oldOff + common)) & 255) + 1) else (tc.TERM_CODE)
+        def newCode = if common < remLen then ((int(bytes.get(remStart + common)) & 255) + 1) else (tc.TERM_CODE)
+        def minC = if oldCode < newCode then (oldCode) else (newCode)
+        def maxC = if oldCode < newCode then (newCode) else (oldCode)
+        def divBase = this.findFreeBase2(minC, maxC)
+        this.base.set(cur, divBase)
+        this.bounds.set(cur, (minC << 9) | maxC)
+        def oldBranch = divBase + oldCode
+        this.unlinkFree(oldBranch)
+        this.check.set(oldBranch, cur)
+        this.bounds.set(oldBranch, -1)
+        if oldCode != tc.TERM_CODE then (
+            def advance = common + 1
+            this.tailOff.set(oldTid, oldOff + advance)
+            this.tailLen.set(oldTid, oldLen - advance)
+            this.tailDeadBytes += advance
+        ) else (
+            this.tailDeadBytes += oldLen
+            this.tailOff.set(oldTid, 0)
+            this.tailLen.set(oldTid, 0)
+        )
+        this.base.set(oldBranch, -(oldTid + 1))
+        def newBranch = divBase + newCode
+        this.unlinkFree(newBranch)
+        this.check.set(newBranch, cur)
+        this.bounds.set(newBranch, -1)
+        def newTailStart = if newCode != tc.TERM_CODE then (remStart + common + 1) else (0)
+        def newTailLen = if newCode != tc.TERM_CODE then (remLen - common - 1) else (0)
+        def newTid = this.allocTailBox(bytes, newTailStart, newTailLen, colList.Box(value))
+        this.base.set(newBranch, -(newTid + 1))
+        this.entryCount += 1
+        this.modCnt.value += 1
+        null
+    )
+
+    private def fillWith = fn mut calling builder (key: string, builder: fn (): shared V): V -> (
+        def bytes = tc.encodeCesu8(key)
+        def n = bytes.size()
+        var s = tc.ROOT
+        var idx = 0
+        while true do (
+            def c = tc.codeAt(bytes, idx)
+            def t = this.base.get(s) + c
+            if t >= this.base.size() or this.check.get(t) != s then (
+                def built = builder()
+                if built != null then (
+                    def child = this.insertBranch(s, c)
+                    def remStart = idx + 1
+                    def remLen = if idx < n then (n - remStart) else (0)
+                    def tid = this.allocTailBox(bytes, remStart, remLen, colList.Box(built))
+                    this.base.set(child, -(tid + 1))
+                    this.entryCount += 1
+                    this.modCnt.value += 1
+                )
+                return built
+            )
+            if this.base.get(t) >= 2 then (
+                s = t
+                idx += 1
+            ) else (
+                def oldTid = -this.base.get(t) - 1
+                if idx == n then (
+                    def existing = this.tailVals.get(oldTid)!.value
+                    if existing != null then (return existing)
+                    def built = builder()
+                    if built != null then (this.tailVals.set(oldTid, colList.Box(built)))
+                    return built
+                )
+                def oldOff = this.tailOff.get(oldTid)
+                def oldLen = this.tailLen.get(oldTid)
+                def remStart = idx + 1
+                def remLen = n - remStart
+                def minLen = if oldLen < remLen then (oldLen) else (remLen)
+                var common = 0
+                while common < minLen and this.tailData.get(oldOff + common) == bytes.get(remStart + common) do (
+                    common += 1
+                )
+                if common == oldLen and common == remLen then (
+                    def existing = this.tailVals.get(oldTid)!.value
+                    if existing != null then (return existing)
+                    def built = builder()
+                    if built != null then (this.tailVals.set(oldTid, colList.Box(built)))
+                    return built
+                )
+                def built = builder()
+                if built != null then (
+                    this.splitTailAndInsert(t, oldTid, oldOff, oldLen, bytes, remStart, remLen, common, built)
+                )
+                return built
+            )
+        )
+        builder()
+    )
+
     def getOrFill = overload (
         fn mut calling builder (key: string, builder: fn (): shared V): V -> (
-            def existing = this.get(key)
-            if existing != null then (return existing)
-            def built = builder()
-            if built != null then (this.put(key, built))
-            built
+            this.fillWith(key, builder)
         ),
         fn mut calling builder (key: string, builder: fn (string): shared V): V -> (
-            def existing = this.get(key)
-            if existing != null then (return existing)
-            def built = builder(key)
-            if built != null then (this.put(key, built))
-            built
+            this.fillWith(key, fn () -> (builder(key)))
         )
     )
 
@@ -736,52 +847,7 @@ export def DaTrie of V = class (
                     this.tailVals.set(oldTid, colList.Box(value))
                     return prev
                 )
-                var cur = t
-                var k = 0
-                while k < common do (
-                    def mc = (int(this.tailData.get(oldOff + k)) & 255) + 1
-                    def nextBase = this.findFreeBase1(mc)
-                    this.base.set(cur, nextBase)
-                    this.bounds.set(cur, (mc << 9) | mc)
-                    def next = nextBase + mc
-                    this.unlinkFree(next)
-                    this.check.set(next, cur)
-                    this.bounds.set(next, -1)
-                    cur = next
-                    k += 1
-                )
-                def oldCode = if common < oldLen then ((int(this.tailData.get(oldOff + common)) & 255) + 1) else (tc.TERM_CODE)
-                def newCode = if common < remLen then ((int(bytes.get(remStart + common)) & 255) + 1) else (tc.TERM_CODE)
-                def minC = if oldCode < newCode then (oldCode) else (newCode)
-                def maxC = if oldCode < newCode then (newCode) else (oldCode)
-                def divBase = this.findFreeBase2(minC, maxC)
-                this.base.set(cur, divBase)
-                this.bounds.set(cur, (minC << 9) | maxC)
-                def oldBranch = divBase + oldCode
-                this.unlinkFree(oldBranch)
-                this.check.set(oldBranch, cur)
-                this.bounds.set(oldBranch, -1)
-                if oldCode != tc.TERM_CODE then (
-                    def advance = common + 1
-                    this.tailOff.set(oldTid, oldOff + advance)
-                    this.tailLen.set(oldTid, oldLen - advance)
-                    this.tailDeadBytes += advance
-                ) else (
-                    this.tailDeadBytes += oldLen
-                    this.tailOff.set(oldTid, 0)
-                    this.tailLen.set(oldTid, 0)
-                )
-                this.base.set(oldBranch, -(oldTid + 1))
-                def newBranch = divBase + newCode
-                this.unlinkFree(newBranch)
-                this.check.set(newBranch, cur)
-                this.bounds.set(newBranch, -1)
-                def newTailStart = if newCode != tc.TERM_CODE then (remStart + common + 1) else (0)
-                def newTailLen = if newCode != tc.TERM_CODE then (remLen - common - 1) else (0)
-                def newTid = this.allocTailBox(bytes, newTailStart, newTailLen, colList.Box(value))
-                this.base.set(newBranch, -(newTid + 1))
-                this.entryCount += 1
-                this.modCnt.value += 1
+                this.splitTailAndInsert(t, oldTid, oldOff, oldLen, bytes, remStart, remLen, common, value)
                 return null
             )
         )
