@@ -790,7 +790,7 @@ export def Checker = class (
         def sig = tr.lookupMember(recT, e.member, this.hierarchy)
         if sig == null then (
             def core = m.stripNullable(recT)
-            if not m.isAnyType(core) and not (core is m.TTypeVar) then (
+            if not m.isAnyType(core) and not (core is m.TTypeVar) and not (core is m.TGeneric and core.base == "tensor") then (
                 this.addErr("E0210", "No such member '" + e.member + "' on type '" + m.formatType(core) + "'", e.span, "unknown member")
             )
             return this.recordExprType(e.span, m.T_UNKNOWN)
@@ -1010,7 +1010,7 @@ export def Checker = class (
             def recT = this.receiverTypes.get(e.lhs.span.end)
             if recT != null then (
                 def sig = tr.lookupMember(recT, e.lhs.member, this.hierarchy)
-                if sig != null and not sig.isVar and not sig.isMethod then (
+                if sig != null and not sig.isVar and not sig.isMethod and not (e.lhs.target is ast.ThisExpr) then (
                     this.addErr("E0213", "Cannot assign to read-only member '" + e.lhs.member + "'", e.lhs.span, "read-only field")
                 )
                 # A narrowed member accepts any value of its declared type again.
