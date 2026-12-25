@@ -32,6 +32,15 @@ export def jsonRpcError = fn volatile (idVal: shared j.JsonVal, code: int, messa
     j.stringify(j.JsonObj(freeze(m)))
 )
 
+# Publishes the diagnostics of `uris`, which were just analyzed.
+def publishFor = fn volatile (ws: wsMod.Workspace, uris: list of string, notifications: mut list of string): void -> (
+    for uri in uris do (
+        def st = ws.docs.get(uri)
+        if st != null then (notifications.add(diagsMod.publishDiagnosticsNotification(st, ws.utf8Positions)))
+    )
+    null
+)
+
 def buildCapabilities = fn volatile (utf8: bool): shared j.JsonVal -> (
     def caps = map of (string, j.JsonVal) ()
     caps.put("positionEncoding", j.JsonStr(if utf8 then ("utf-8") else ("utf-16")))
@@ -199,12 +208,7 @@ export def dispatchLsp = fn io (
         if uri != null and text != null then (
             ws.vfs.openDocument(uri!, ver, text!)
             def affected = ws.analyzeUri(uri!)
-            for au in affected do (
-                def st = ws.docs.get(au)
-                if st != null then (
-                    notifications.add(diagsMod.publishDiagnosticsNotification(st!, ws.utf8Positions))
-                )
-            )
+            publishFor(ws, affected, notifications)
         )
         return null
     )
@@ -235,12 +239,7 @@ export def dispatchLsp = fn io (
             )
             ws.vfs.updateDocument(uri!, ver, editState.text)
             def affected = ws.analyzeUri(uri!)
-            for au in affected do (
-                def st = ws.docs.get(au)
-                if st != null then (
-                    notifications.add(diagsMod.publishDiagnosticsNotification(st!, ws.utf8Positions))
-                )
-            )
+            publishFor(ws, affected, notifications)
         )
         return null
     )
@@ -252,12 +251,7 @@ export def dispatchLsp = fn io (
                 ws.vfs.updateDocument(uri!, ws.vfs.versionOf(uri!) + 1, savedText!)
             )
             def affected = ws.analyzeUri(uri!)
-            for au in affected do (
-                def st = ws.docs.get(au)
-                if st != null then (
-                    notifications.add(diagsMod.publishDiagnosticsNotification(st!, ws.utf8Positions))
-                )
-            )
+            publishFor(ws, affected, notifications)
         )
         return null
     )
@@ -291,14 +285,7 @@ export def dispatchLsp = fn io (
                 def ct = j.getInt(ch, "type") otherwise 2
                 if cu != null then (
                     def affected = ws.handleWatchedFileChange(cu!, ct)
-                    for au in affected do (
-                        if ws.vfs.isOpen(au) then (
-                            def st = ws.docs.get(au)
-                            if st != null then (
-                                notifications.add(diagsMod.publishDiagnosticsNotification(st!, ws.utf8Positions))
-                            )
-                        )
-                    )
+                    publishFor(ws, affected, notifications)
                 )
             )
         )
@@ -316,6 +303,8 @@ export def dispatchLsp = fn io (
             nmsg.put("method", j.JsonStr("textDocument/publishDiagnostics"))
             nmsg.put("params", j.JsonObj(freeze(emptyParams)))
             notifications.add(j.stringify(j.JsonObj(freeze(nmsg))))
+            # Unsaved edits are gone: go back to the file on disk.
+            publishFor(ws, ws.handleWatchedFileChange(uri, 2), notifications)
         )
         return null
     )

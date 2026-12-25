@@ -151,24 +151,20 @@ def mountEphemeralSource = fn io (
     def wasOpen = ws.vfs.isOpen(uri)
     def prevText = ws.vfs.openDocs.get(uri)
     def prevVer = ws.vfs.versionOf(uri)
-    def prevDoc = ws.docs.get(uri)
+    def prevDoc = if ws.docs.containsKey(uri) then (ws.getDoc(uri)) else (null)
     ws.vfs.openDocument(uri, prevVer + 1, srcArg)
     ws.analyzeUri(uri)
     EphemeralSnapshot(uri, true, wasOpen, prevText, prevVer, prevDoc)
 )
 
-def restoreEphemeralSource = fn (ws: mut wsMod.Workspace, snap: EphemeralSnapshot): void -> (
+def restoreEphemeralSource = fn io (ws: mut wsMod.Workspace, snap: EphemeralSnapshot): void -> (
     if not snap.active then (return)
     if snap.wasOpen and snap.prevOpenText != null then (
         ws.vfs.openDocument(snap.uri, snap.prevOpenVersion, snap.prevOpenText)
     ) else (
         ws.vfs.closeDocument(snap.uri)
     )
-    if snap.prevDoc != null then (
-        ws.docs.put(snap.uri, snap.prevDoc)
-    ) else (
-        ws.docs.remove(snap.uri)
-    )
+    ws.restoreDoc(snap.uri, snap.prevDoc)
     null
 )
 
