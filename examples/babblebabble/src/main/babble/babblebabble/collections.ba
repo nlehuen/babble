@@ -1043,9 +1043,28 @@ def evalMapGetOrBuildOrFill = fn io (
     def swap = (n0 != null and n0 == "builder") or (n1 != null and n1 == "key")
     def k = if swap then (args.get(1)) else (args.get(0))
     def builder = if swap then (args.get(0)) else (args.get(1))
-    def idx = mapFindIdx(m, k, hook)
+    def entries = vals.mapEntries(m)
+    var idx = -1
+    var insertPos = entries.size()
+    if m.isSorted then (
+        var i = 0
+        while i < entries.size() do (
+            def cmp = compareWith(k, entries.get(i).key, m.comparator, hook)
+            if cmp == 0 then (
+                idx = i
+                break
+            )
+            if cmp < 0 then (
+                insertPos = i
+                break
+            )
+            i += 1
+        )
+    ) else (
+        idx = mapFindIdx(m, k, hook)
+    )
     if idx >= 0 then (
-        def cur = vals.mapEntries(m).get(idx).value
+        def cur = entries.get(idx).value
         if not (cur is vals.NullVal) then (return cur)
     )
     def built = if isZeroArgBuilder(builder) then (
@@ -1054,14 +1073,12 @@ def evalMapGetOrBuildOrFill = fn io (
         hook.invoke(builder, list(k), list of string? ())
     )
     if fill and not (built is vals.NullVal) then (
-        def idx2 = mapFindIdx(m, k, hook)
-        if idx2 >= 0 then (
-            vals.mapEntries(m).get(idx2).value = built
+        if idx >= 0 then (
+            entries.get(idx).value = built
         ) else if m.isSorted then (
-            def pos = mapSortedPos(vals.mapEntries(m), m.comparator, k, hook)
-            vals.mapEntries(m).add(pos, mapPair(k, built, m.isSorted, hook))
+            entries.add(insertPos, mapPair(k, built, m.isSorted, hook))
         ) else (
-            vals.mapEntries(m).add(mapPair(k, built, m.isSorted, hook))
+            entries.add(mapPair(k, built, m.isSorted, hook))
         )
     )
     built

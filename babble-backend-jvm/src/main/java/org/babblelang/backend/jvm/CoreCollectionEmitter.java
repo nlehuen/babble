@@ -43,6 +43,14 @@ final class CoreCollectionEmitter {
 
         if ("tuple".equals(kind)) {
             emitTupleCreate(mv, params);
+        } else if (("map$fill0".equals(kind) || "map$fill1".equals(kind)) && count == 3) {
+            emitter.emitBoxed(params.get(0).value());
+            emitter.emitBoxed(params.get(1).value());
+            emitter.emitBoxed(params.get(2).value());
+            invokeCore(
+                    mv,
+                    "map$fill1".equals(kind) ? "mapGetOrFill1" : "mapGetOrFill0",
+                    "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
         } else if ("entry".equals(kind) && count == 2) {
             int keyIdx = "value".equals(n0) && "key".equals(n1) ? 1 : 0;
             emitter.emitBoxed(params.get(keyIdx).value());

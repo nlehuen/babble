@@ -137,15 +137,15 @@ public final class Members {
             if (builderObj == Arguments.MISSING) throw b.missing(1);
             b.rejectLeftovers();
             Callable builder = Calls.callable(builderObj, site);
+            if (fill) {
+                return ((java.util.Map<Object, Object>) map)
+                        .computeIfAbsent(key, k -> invokeMapBuilder(builder, k, rt, site));
+            }
             Object existing = map.get(key);
             if (existing != null) {
                 return existing;
             }
-            Object built = invokeMapBuilder(builder, key, rt, site);
-            if (fill && built != null) {
-                ((java.util.Map<Object, Object>) map).put(key, built);
-            }
-            return built;
+            return invokeMapBuilder(builder, key, rt, site);
         };
     }
 

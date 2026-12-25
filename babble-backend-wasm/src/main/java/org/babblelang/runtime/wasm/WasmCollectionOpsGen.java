@@ -57,6 +57,7 @@ public final class WasmCollectionOpsGen {
     public final int fnMapPut;
     public final int fnMapGet;
     public final int fnMapGetOrDefault;
+    public final int fnMapGetOrFill;
     public final int fnMapContainsKey;
     public final int fnMapContainsValue;
     public final int fnMapRemove;
@@ -271,6 +272,13 @@ public final class WasmCollectionOpsGen {
                         "map_getOrDefault",
                         ts.internFuncType(List.of(refMap, refAny, refAny), List.of(refAny)),
                         List.of("m", "k", "def"));
+        WasmModule.FuncDef dMapGetFill =
+                mod.addFunction(
+                        "map_getOrFill",
+                        ts.internFuncType(
+                                List.of(refMap, refAny, refAny, WasmValType.I32, WasmValType.I32),
+                                List.of(refAny)),
+                        List.of("m", "k", "fn", "passKey", "line"));
         WasmModule.FuncDef dMapHasK =
                 mod.addFunction(
                         "map_containsKey",
@@ -382,6 +390,7 @@ public final class WasmCollectionOpsGen {
         this.fnMapPut = dMapPut.funcIndex();
         this.fnMapGet = dMapGet.funcIndex();
         this.fnMapGetOrDefault = dMapGetDef.funcIndex();
+        this.fnMapGetOrFill = dMapGetFill.funcIndex();
         this.fnMapContainsKey = dMapHasK.funcIndex();
         this.fnMapContainsValue = dMapHasV.funcIndex();
         this.fnMapRemove = dMapRem.funcIndex();
@@ -439,6 +448,7 @@ public final class WasmCollectionOpsGen {
                 dMapPut,
                 dMapGet,
                 dMapGetDef,
+                dMapGetFill,
                 dMapHasK,
                 dMapHasV,
                 dMapRem,

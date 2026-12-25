@@ -86,6 +86,15 @@ public final class WasmCollectionEmitter {
                                             .structGet(ts.setType, 3)
                                             .refIsNull()
                                             .op(WasmInstr.SimpleOp.I32_AND));
+            case "map$fill0", "map$fill1" -> {
+                fe.emitBoxed(args.get(0).value());
+                c.refCast(ts.mapType);
+                fe.emitBoxed(args.get(1).value());
+                fe.emitBoxed(args.get(2).value());
+                c.i32Const("map$fill1".equals(kind) ? 1 : 0)
+                        .i32Const(line)
+                        .call(cols.fnMapGetOrFill);
+            }
             case "map$reuse" ->
                     emitReuseCollection(
                             args,

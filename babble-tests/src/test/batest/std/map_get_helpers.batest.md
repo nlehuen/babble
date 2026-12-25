@@ -338,6 +338,75 @@ def gb = m.getOrBuild
 assert(gb("a", Maker(5).make) == 5 and gb("b", ov) == 7 and gb("xyz", ov1) == 3)
 ```
 
+## Core `map` and `sortedmap`: in-place growth, null replacement, and ordering
+
+```babble
+def m = map of (int, int?) ()
+def sm = sortedmap of (int, int?) ()
+for k in list(5, 1, 8, 3, 7, 2, 6, 4, 9, 0) do (
+    assert(m.getOrFill(k, fn (x) -> (x * 10))! == k * 10)
+    assert(sm.getOrFill(k, fn (x) -> (x * 10))! == k * 10)
+)
+sm.put(4, null)
+assert(sm.getOrFill(4, fn () -> (44))! == 44 and sm.firstKey() == 0 and sm.lastKey() == 9 and sm.size() == 10)
+```
+
+## Single-lookup `getOrFill` on `col.linkedHashMap`: tombstones, null fill, and rehash
+
+```babble
+def c = import("std/collections")
+def m = c.linkedHashMap of (int, int?) ()
+for i in 0..<18 do (assert(m.getOrFill(i, fn (k) -> (k * 2))! == i * 2))
+m.remove(3); m.put(5, null)
+assert(m.getOrFill(3, fn () -> (30))! == 30 and m.getOrFill(5, fn () -> (50))! == 50)
+assert(m.size() == 18 and m.get(3)! == 30 and m.get(5)! == 50)
+```
+
+## Single-lookup `getOrFill` on `col.treeMap`: AVL balance and null replacement
+
+```babble
+def c = import("std/collections")
+def m = c.treeMap of (int, int?) ()
+for k in list(10, 5, 15, 2, 7, 12, 20, 1, 3, 6, 8) do (assert(m.getOrFill(k, fn (x) -> (x * 3))! == k * 3))
+m.put(7, null)
+assert(m.getOrFill(7, fn (): int? -> (null)) == null and m.getOrFill(7, fn () -> (77))! == 77)
+assert(m.size() == 11 and m.firstKey() == 1 and m.lastKey() == 20)
+```
+
+## Single-lookup `getOrFill` on `col.LruCache`: null replacement, promotion, and eviction
+
+```babble
+def c = import("std/collections")
+def l = c.LruCache of (string, int?) (2)
+l.put("a", null); l.put("b", 2)
+assert(l.getOrFill("a", fn (): int? -> (null)) == null and l.getOrFill("a", fn () -> (1))! == 1)
+assert(l.getOrFill("b", fn () -> (9))! == 2 and l.getOrFill("c", fn () -> (3))! == 3)
+assert(not l.containsKey("a") and l.get("b")! == 2 and l.get("c")! == 3)
+```
+
+## Single-lookup `getOrFill` on `col.DaTrie`: branch, exact leaf, tail match, and tail split
+
+```babble
+def c = import("std/collections")
+def t = c.trie of int? ()
+assert(t.getOrFill("alpha", fn () -> (1))! == 1 and t.getOrFill("alps", fn (): int? -> (null)) == null)
+assert(t.getOrFill("alps", fn () -> (2))! == 2 and t.getOrFill("alp", fn () -> (3))! == 3)
+t.put("alpha", null); t.put("alp", null)
+assert(t.getOrFill("alpha", fn () -> (10))! == 10 and t.getOrFill("alp", fn () -> (30))! == 30)
+```
+
+## Single-lookup `getOrFill` comparator count proof on `col.treeMap`
+
+```babble
+def c = import("std/collections")
+var cmps = 0
+def m = c.treeMap of (int, int) (fn axiom pure (a: int, b: int): int -> (cmps += 1; a - b))
+for k in list(4, 2, 6, 1, 3, 5, 7) do (m.put(k, k))
+cmps = 0
+assert(m.getOrFill(8, fn () -> (80)) == 80)
+assert(cmps <= 4)
+```
+
 ## Compile-time rejection: `getOrFill` on `const` map
 
 ```babble
