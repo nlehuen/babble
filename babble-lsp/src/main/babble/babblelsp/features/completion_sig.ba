@@ -5,6 +5,7 @@ def text = import("std/text")
 def j = import("../json.ba")
 def pos = import("../positions.ba")
 def idxMod = import("../index.ba")
+def vfsMod = import("../vfs.ba")
 def wsMod = import("../workspace.ba")
 def tl = import("../type_lite.ba")
 
@@ -19,7 +20,7 @@ def symToCompletionKind = fn (k: idxMod.SymKind): int -> (
         case idxMod.SymKind.INTERFACE then (tl.CK_INTERFACE)
         case idxMod.SymKind.ENUM then (tl.CK_ENUM)
         case idxMod.SymKind.ENUM_MEMBER then (tl.CK_ENUM_MEMBER)
-        case idxMod.SymKind.TYPE_ALIAS then (tl.CK_CLASS)
+        case idxMod.SymKind.TYPE_ALIAS or idxMod.SymKind.TYPE_PARAM then (tl.CK_CLASS)
         case idxMod.SymKind.IMPORT then (tl.CK_MODULE)
 )
 
@@ -139,7 +140,7 @@ export def computeCompletion = fn io (
         )
         for wf in ws.vfs.listWorkspaceFiles() do (
             if wf != uri and wf.endsWith(".ba") then (
-                def p = import("../vfs.ba").uriToPath(wf)
+                def p = vfsMod.uriToPath(wf)
                 def slash = p.lastIndexOf("/")
                 def base = if slash >= 0 then (p.substring(slash + 1, p.length())) else (p)
                 if base.startsWith(pref) and not seen.contains(base) then (

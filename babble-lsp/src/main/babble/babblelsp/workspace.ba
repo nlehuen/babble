@@ -7,6 +7,7 @@ def pos = import("positions.ba")
 def vfsMod = import("vfs.ba")
 def idxMod = import("index.ba")
 def orc = import("oracle.ba")
+def tl = import("type_lite.ba")
 
 def VfsModuleResolver = record (
     host: shared orc.HostVfs,
@@ -16,14 +17,20 @@ def VfsModuleResolver = record (
     workspaceRoot: string
 ) implements types.ModuleResolver (
     def resolveAst = fn shared io (spec: string, fromPath: string?): types.LoadedAst? -> (
-        if spec.startsWith("std/") then (
-            def content = this.stdFiles.get(spec)
-            if content != null then (
-                return types.LoadedAst("babble-std://" + spec + ".ba", pr.parseResilient(content).file)
-            )
-            return null
-        )
         def relSpec = if spec.endsWith(".ba") then (spec) else (spec + ".ba")
+        # std/ modules are mounted under their full `std/<path>.ba` key; their own relative imports stay in std/.
+        def stdKey = if spec.startsWith("std/") then (
+            relSpec
+        ) else if fromPath != null and fromPath.startsWith(vfsMod.STD_SCHEME) then (
+            vfsMod.joinPath(vfsMod.dirName(fromPath.substring(vfsMod.STD_SCHEME.length(), fromPath.length())), relSpec)
+        ) else (
+            null
+        )
+        if stdKey != null then (
+            def content = this.stdFiles.get(stdKey)
+            if content == null then (return null)
+            return types.LoadedAst(vfsMod.STD_SCHEME + stdKey, pr.parseResilient(content).file)
+        )
         def cands = list of string ()
         if fromPath != null and fromPath.length() > 0 then (
             def dir = vfsMod.dirName(vfsMod.uriToPath(fromPath))
@@ -138,7 +145,7 @@ export def Workspace = class (
         def oldDeps: list of string = if prev != null then (prev!.deps) else (list of string ())
         def li = pos.buildLineIndex(text!)
         def parseRes = pr.parseResilient(text!)
-        def modIdx = idxMod.indexFile(uri, text!, parseRes.file, parseRes.comments)
+        def modIdx = idxMod.indexFile(uri, text!, parseRes.file, parseRes.tokens, parseRes.comments)
         def typeRes = types.checkFile(parseRes.file, uri, makeResolver(this.vfs), true, true)
         def newDeps = list of string ()
         for imp in modIdx.imports do (
@@ -205,7 +212,7 @@ export def Workspace = class (
                             def depOldDeps: list of string = if depPrev != null then (depPrev.deps) else (list of string ())
                             def depLi = pos.buildLineIndex(depText)
                             def depParse = pr.parseResilient(depText)
-                            def depIdx = idxMod.indexFile(depUri, depText, depParse.file, depParse.comments)
+                            def depIdx = idxMod.indexFile(depUri, depText, depParse.file, depParse.tokens, depParse.comments)
                             def depType = types.checkFile(depParse.file, depUri, makeResolver(this.vfs), true, true)
                             def depNewDeps = list of string ()
                             for imp in depIdx.imports do (
@@ -271,7 +278,7 @@ export def Workspace = class (
         def oldDeps: list of string = if prev != null then (prev.deps) else (list of string ())
         def li = pos.buildLineIndex(text)
         def parseRes = pr.parseResilient(text)
-        def modIdx = idxMod.indexFile(uri, text, parseRes.file, parseRes.comments)
+        def modIdx = idxMod.indexFile(uri, text, parseRes.file, parseRes.tokens, parseRes.comments)
         def typeRes = types.checkFile(parseRes.file, uri, makeResolver(this.vfs), true, true)
         def newDeps = list of string ()
         for imp in modIdx.imports do (
@@ -388,7 +395,7 @@ export def Workspace = class (
         )
         # Case 3: nominal type defined in current doc or imported docs (including parent walk)
         if receiverType != null then (
-            def typeName = import("type_lite.ba").baseTypeName(receiverType!)
+            def typeName = tl.baseTypeName(receiverType!)
             def hit = this.findMemberInType(fromUri, typeName, memberName, 0)
             if hit != null then (return hit)
         )
@@ -487,7 +494,7 @@ export def Workspace = class (
             )
         )
         if receiverType != null then (
-            def typeName = import("type_lite.ba").baseTypeName(receiverType!)
+            def typeName = tl.baseTypeName(receiverType!)
             this.collectTypeMembers(fromUri, typeName, seen, out, 0)
         )
         def frozenOut = list of idxMod.Symbol ()

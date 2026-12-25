@@ -23,6 +23,7 @@ export def SymKind = enum (
     def ENUM_MEMBER
     def TYPE_ALIAS
     def IMPORT
+    def TYPE_PARAM
 )
 
 export def Symbol = record (
@@ -43,7 +44,8 @@ export def Symbol = record (
     importSpec: string?,
     parents: list of string = list(),
     paramNames: list of string = list(),
-    paramTypes: list of string = list()
+    paramTypes: list of string = list(),
+    aliasOffset: int = -1
 )
 
 export def RefSite = record (
@@ -55,6 +57,14 @@ export def RefSite = record (
     receiverName: string?,
     isMember: bool,
     scopeId: int
+)
+
+# A name that labels a parameter or field: `f(width: 3)`, `case is P(x: 1)`, `def P(x: a) = p`.
+# `calleeOffset` is an offset in the name of what declares it, or -1 when that is a built-in.
+export def LabelSite = record (
+    name: string,
+    span: Span,
+    calleeOffset: int
 )
 
 export def IncompleteSelectSite = record (
@@ -102,6 +112,8 @@ export def ModuleIndex = record (
     symbols: list of Symbol,
     scopes: list of ScopeEntry,
     refs: list of RefSite,
+    labels: list of LabelSite,
+    inertNames: set of int,
     incompleteSelects: list of IncompleteSelectSite,
     imports: list of ImportSite,
     callSites: list of CallSiteInfo,
@@ -147,12 +159,17 @@ def exprText = fn (source: string, sp: Span): string -> (
 def IndexBuilder = class (
     private def uri: string,
     private def source: string,
+    private def tokens: shared list of tok.Token,
     private def commentsByEndLine: shared map of (int, trivia.CommentTrivia)
 ) (
     def symbols: mut list of Symbol = list()
     def scopes: mut list of ScopeEntry = list()
     def scopeLocals: mut list of (mut map of (string, int)) = list()
+    # Type symbol whose members are in scope unqualified, or -1, by scope id.
+    def scopeMembersOf: mut list of int = list()
     def refs: mut list of RefSite = list()
+    def labels: mut list of LabelSite = list()
+    def inertNames: mut set of int = set()
     def incompleteSelects: mut list of IncompleteSelectSite = list()
     def imports: mut list of ImportSite = list()
     def callSites: mut list of CallSiteInfo = list()
@@ -160,8 +177,9 @@ def IndexBuilder = class (
     def exportsByName: mut map of (string, int) = map()
     def membersByOwner: mut map of (int, mut list of int) = map()
 
-    private def pushScope = fn mut (parentId: int, ownerSymId: int, span: Span): int -> (
+    private def pushScope = fn mut (parentId: int, ownerSymId: int, span: Span, membersOf: int = -1): int -> (
         def id = this.scopes.size()
+        this.scopeMembersOf.add(membersOf)
         def locals = map of (string, int) ()
         this.scopeLocals.add(locals)
         this.scopes.add(ScopeEntry(id, parentId, ownerSymId, span, map()))
@@ -172,10 +190,155 @@ def IndexBuilder = class (
         var cur = scopeId
         while cur >= 0 and cur < this.scopes.size() do (
             def hit = this.scopeLocals.get(cur).get(name)
-            if hit != null then (return hit!)
+            if hit != null then (return hit)
+            def member = this.memberIdOf(this.scopeMembersOf.get(cur), name)
+            if member >= 0 then (return member)
             cur = this.scopes.get(cur).parentId
         )
         -1
+    )
+
+    private def memberIdOf = fn (ownerId: int, name: string): int -> (
+        if ownerId < 0 then (return -1)
+        def mems = this.membersByOwner.get(ownerId)
+        if mems != null then (
+            for mid in mems do (
+                if this.symbols.get(mid).name == name then (return mid)
+            )
+        )
+        -1
+    )
+
+    # Index of the first token starting at or after `offset`.
+    private def tokenIndexAt = fn (offset: int): int -> (
+        var lo = 0
+        var hi = this.tokens.size()
+        while lo < hi do (
+            def mid = (lo + hi) // 2
+            if this.tokens.get(mid).start < offset then (lo = mid + 1) else (hi = mid)
+        )
+        lo
+    )
+
+    # Exact span of the identifier `name` that a declaration spanning `within` introduces.
+    private def nameSpanIn = fn (within: Span, name: string): Span -> (
+        var i = this.tokenIndexAt(within.start)
+        while i < this.tokens.size() do (
+            def t = this.tokens.get(i)
+            if t.start >= within.end then (break)
+            if tok.isMemberName(t.kind) and t.text == name then (return t.span())
+            i += 1
+        )
+        within
+    )
+
+    private def addNameRef = fn mut (t: tok.Token, scopeId: int): int -> (
+        def tid = this.lookupScope(scopeId, t.text)
+        this.refs.add(RefSite(t.text, t.span(), tid, false, null, null, false, scopeId))
+        tid
+    )
+
+    # Indexes a dotted name (`Shape`, `geometry.Shape`) from token `at`. Returns the offset of its last segment, or -1.
+    private def addPathRef = fn mut (at: int, scopeId: int): int -> (
+        if at >= this.tokens.size() then (return -1)
+        var last = this.tokens.get(at)
+        if last.kind != tok.TokenKind.TK_ID then (return -1)
+        def tid = this.addNameRef(last, scopeId)
+        var receiverType: string? = if tid >= 0 then (this.symbols.get(tid).typeText) else (last.text)
+        var i = at + 1
+        while i + 1 < this.tokens.size() and this.tokens.get(i).kind == tok.TokenKind.TK_DOT and tok.isMemberName(this.tokens.get(i + 1).kind) do (
+            def seg = this.tokens.get(i + 1)
+            this.refs.add(RefSite(seg.text, seg.span(), -1, false, receiverType, last.text, true, scopeId))
+            receiverType = if receiverType != null then (receiverType + "." + seg.text) else (null)
+            last = seg
+            i += 2
+        )
+        last.start
+    )
+
+    # Indexes the names a type mentions. Returns the offset of a simple type's own name, or -1.
+    private def walkType = fn mut volatile (t: ast.TypeAst?, scopeId: int): int -> (
+        if t == null then (return -1)
+        if t is ast.SimpleTypeAst then (
+            def at = this.tokenIndexAt(t.span.start)
+            var nameAt = -1
+            if at < this.tokens.size() then (
+                def head = this.tokens.get(at)
+                # `_dim` stands for a dimension expression, and `N: 3` labels a dimension.
+                def isLabel = at + 1 < this.tokens.size() and this.tokens.get(at + 1).kind == tok.TokenKind.TK_COLON
+                if not isLabel and (t.name == head.text or t.name.startsWith(head.text + ".")) then (
+                    nameAt = this.addPathRef(at, scopeId)
+                )
+            )
+            for a in t.typeArgs do (this.walkType(a, scopeId))
+            return nameAt
+        )
+        if t is ast.ParenTypeAst then (return this.walkType(t.inner, scopeId))
+        if t is ast.UnionTypeAst then (
+            for mt in t.members do (this.walkType(mt, scopeId))
+        ) else if t is ast.IntersectionTypeAst then (
+            for mt in t.members do (this.walkType(mt, scopeId))
+        ) else if t is ast.OverloadTypeAst then (
+            for alt in t.alts do (this.walkType(alt, scopeId))
+        ) else if t is ast.FnTypeAst then (
+            def tScope = this.pushTypeParams(t.typeParams, scopeId, -1, t.span)
+            # Parameters of a function type name nothing outside of it.
+            for p in t.params do (
+                if p.name != null then (this.markInert(p.span, p.name))
+                this.walkType(p.paramType, tScope)
+            )
+            if t.effects != null then (
+                for cn in t.effects.callingNames do (this.markInert(t.effects.span, cn))
+            )
+            this.walkType(t.returnType, tScope)
+        )
+        -1
+    )
+
+    private def markInert = fn mut (within: Span, name: string): void -> (
+        this.inertNames.add(this.nameSpanIn(within, name).start)
+        null
+    )
+
+    # Declares type parameters in a scope of their own. Returns that scope, or `scopeId` when there are none.
+    private def pushTypeParams = fn mut volatile (
+        tps: list of ast.TypeParamAst,
+        scopeId: int,
+        ownerId: int,
+        span: Span
+    ): int -> (
+        if tps.isEmpty() then (return scopeId)
+        def tScope = this.pushScope(scopeId, ownerId, span)
+        for tp in tps do (
+            if tp.name != "_dimConstraint" then (
+                this.addSymbol(tp.name, SymKind.TYPE_PARAM, false, false, false, false, -1, tScope, null, null, tp.span, this.nameSpanIn(tp.span, tp.name), null)
+            )
+        )
+        for tp in tps do (this.walkType(tp.bound, tScope))
+        tScope
+    )
+
+    # `calling f` names parameters of the function.
+    private def walkEffects = fn mut (eff: ast.EffectPrefixAst?, scopeId: int): void -> (
+        if eff == null then (return)
+        for cn in eff.callingNames do (
+            def sp = this.nameSpanIn(eff.span, cn)
+            this.refs.add(RefSite(cn, sp, this.lookupScope(scopeId, cn), false, null, null, false, scopeId))
+        )
+        null
+    )
+
+    # Offset in the name of what an expression calls, when it has one.
+    private def calleeNameOffset = fn (e: ast.Expr): int -> (
+        if e is ast.IdentExpr then (return e.span.start)
+        if e is ast.MemberExpr then (return e.span.end - e.member.length())
+        if e is ast.TypeApplyExpr then (return this.calleeNameOffset(e.target))
+        -1
+    )
+
+    private def addLabel = fn mut (label: string, within: Span, calleeOffset: int): void -> (
+        this.labels.add(LabelSite(label, this.nameSpanIn(within, label), calleeOffset))
+        null
     )
 
     private def addMember = fn mut (ownerId: int, symId: int): void -> (
@@ -206,7 +369,8 @@ def IndexBuilder = class (
         importSpec: string?,
         parents: shared list of string = list(),
         paramNames: shared list of string = list(),
-        paramTypes: shared list of string = list()
+        paramTypes: shared list of string = list(),
+        aliasOffset: int = -1
     ): int -> (
         def id = this.symbols.size()
         def doc = trivia.extractDocComment(this.commentsByEndLine, span.line)
@@ -228,14 +392,19 @@ def IndexBuilder = class (
             importSpec,
             parents,
             paramNames,
-            paramTypes
+            paramTypes,
+            aliasOffset
         ))
         if ownerId >= 0 then (
             this.addMember(ownerId, id)
         ) else if name != "_" and scopeId >= 0 and scopeId < this.scopeLocals.size() then (
             def locals = this.scopeLocals.get(scopeId)
-            if locals.containsKey(name) then (
-                this.diags.add(ScopeDiag("E0101", 1, "Duplicate definition: " + name, nameSpan))
+            def previous = locals.get(name)
+            if previous != null then (
+                # The type checker reports duplicate definitions, but not duplicate parameters.
+                if kind == SymKind.PARAM and this.symbols.get(previous).kind == SymKind.PARAM then (
+                    this.diags.add(ScopeDiag("E0102", 1, "Name already defined: " + name, nameSpan))
+                )
             ) else (
                 locals.put(name, id)
             )
@@ -445,10 +614,10 @@ def IndexBuilder = class (
                 def isPriv = e.visibility == ast.Visibility.PRIVATE
                 def nSpan = e.nameSpan otherwise e.span
                 if isExp and not allowExport then (
-                    this.diags.add(ScopeDiag("E0102", 1, "Export is only allowed at top level", nSpan))
+                    this.diags.add(ScopeDiag("E0109", 1, "Export is only allowed at top level", nSpan))
                 )
                 if isPriv and not allowPrivate then (
-                    this.diags.add(ScopeDiag("E0103", 1, "Private is only allowed inside a class, record, or interface body", nSpan))
+                    this.diags.add(ScopeDiag("E0109", 1, "Private is only allowed inside a class, record, or interface body", nSpan))
                 )
                 def impSpec = extractImportSpec(e.value)
                 var kind = if e.isVar then (SymKind.VAR) else (SymKind.DEF)
@@ -530,7 +699,8 @@ def IndexBuilder = class (
                     impSpec,
                     freeze(parents),
                     freeze(pNames),
-                    freeze(pTypes)
+                    freeze(pTypes),
+                    if e.isVar or e.value == null then (-1) else (this.calleeNameOffset(e.value))
                 )
                 defSymMap.put(i, sid)
                 if impSpec != null then (
@@ -549,7 +719,7 @@ def IndexBuilder = class (
         if pat is ast.DefDestrBind then (
             if pat.name != "_" then (
                 def tt = if pat.typeAnn != null then (tl.formatTypeAst(pat.typeAnn!)) else (null)
-                this.addSymbol(pat.name, SymKind.DEF, false, false, false, false, -1, scopeId, tt, null, pat.span, pat.span, null)
+                this.addSymbol(pat.name, SymKind.DEF, false, false, false, false, -1, scopeId, tt, null, pat.span, this.nameSpanIn(pat.span, pat.name), null)
             )
         ) else if pat is ast.DefDestrTuple then (
             for el in pat.elems do (this.hoistDestrPat(el, scopeId))
@@ -559,15 +729,37 @@ def IndexBuilder = class (
         null
     )
 
+    # Indexes the types, record names and field labels of a `def` destructuring pattern.
+    private def walkDestrPat = fn mut volatile (pat: ast.DefDestrPat, scopeId: int): void -> (
+        if pat is ast.DefDestrBind then (
+            this.walkType(pat.typeAnn, scopeId)
+        ) else if pat is ast.DefDestrTuple then (
+            for el in pat.elems do (this.walkDestrPat(el, scopeId))
+        ) else if pat is ast.DefDestrRecord then (
+            def recordName = this.addPathRef(this.tokenIndexAt(pat.span.start), scopeId)
+            var i = 0
+            while i < pat.elems.size() do (
+                def label = pat.fieldNames.get(i)
+                if label != null then (this.addLabel(label, pat.argSpans.get(i), recordName))
+                this.walkDestrPat(pat.elems.get(i), scopeId)
+                i += 1
+            )
+        )
+        null
+    )
+
+    # Walks the expressions of a body. Its definitions are members of `memberOwnerId`, or locals when that is -1;
+    # `ownerId` is the type `this` refers to.
     private def walkExprList = fn mut volatile (
         exprs: list of ast.Expr,
         scopeId: int,
+        memberOwnerId: int,
         ownerId: int,
         isStatic: bool,
         allowExport: bool,
         allowPrivate: bool
     ): void -> (
-        def symMap = this.hoistExprs(exprs, scopeId, ownerId, isStatic, allowExport, allowPrivate)
+        def symMap = this.hoistExprs(exprs, scopeId, memberOwnerId, isStatic, allowExport, allowPrivate)
         var i = 0
         while i < exprs.size() do (
             def e = exprs.get(i)
@@ -588,18 +780,20 @@ def IndexBuilder = class (
         if e == null then (return)
         def expr = e!
         if expr is ast.DefExpr then (
+            def defScope = this.pushTypeParams(expr.typeParams, scopeId, ownerId, expr.span)
+            this.walkType(expr.typeAnn, defScope)
             if expr.value != null then (
-                def valExpr = expr.value!
+                def valExpr = expr.value
                 if valExpr is ast.ClassExpr then (
-                    this.walkClass(valExpr, scopeId, declSymId)
+                    this.walkClass(valExpr, defScope, declSymId)
                 ) else if valExpr is ast.InterfaceExpr then (
-                    this.walkInterface(valExpr, scopeId, declSymId)
+                    this.walkInterface(valExpr, defScope, declSymId)
                 ) else if valExpr is ast.EnumExpr then (
-                    this.walkEnum(valExpr, scopeId, declSymId)
+                    this.walkEnum(valExpr, defScope, declSymId)
                 ) else if valExpr is ast.FnExpr then (
-                    this.walkFn(valExpr, scopeId, ownerId)
+                    this.walkFn(valExpr, defScope, ownerId)
                 ) else (
-                    this.walkExpr(valExpr, scopeId, ownerId, -1)
+                    this.walkExpr(valExpr, defScope, ownerId, -1)
                 )
                 # Fill inferred type on unannotated DefExpr
                 if declSymId >= 0 then (
@@ -612,7 +806,8 @@ def IndexBuilder = class (
                                 curSym.isExport, curSym.isPrivate, curSym.isStatic,
                                 curSym.ownerId, curSym.scopeId, inferred, curSym.sigText,
                                 curSym.doc, curSym.span, curSym.nameSpan, curSym.importSpec,
-                                curSym.parents, curSym.paramNames, curSym.paramTypes
+                                curSym.parents, curSym.paramNames, curSym.paramTypes,
+                                curSym.aliasOffset
                             ))
                         )
                     )
@@ -622,14 +817,25 @@ def IndexBuilder = class (
         )
         if expr is ast.DefDestrExpr then (
             this.walkExpr(expr.value, scopeId, ownerId, -1)
+            this.walkDestrPat(expr.pat, scopeId)
             return
         )
+        if expr is ast.AxiomExpr then (
+            def at = this.tokenIndexAt(expr.span.start)
+            var i = at
+            while i < this.tokens.size() and this.tokens.get(i).start < expr.span.end and this.tokens.get(i).kind != tok.TokenKind.TK_COLON do (
+                this.inertNames.add(this.tokens.get(i).start)
+                i += 1
+            )
+            def aScope = this.pushTypeParams(expr.typeParams, scopeId, -1, expr.span)
+            for at0 in expr.axiomTypes do (this.walkType(at0, aScope))
+            return
+        )
+        if expr is ast.TypeAliasExpr then (this.walkType(expr.aliased, scopeId); return)
+        if expr is ast.SuperExpr then (this.walkType(expr.qualifier, scopeId); return)
         if expr is ast.IdentExpr then (
             def tid = this.lookupScope(scopeId, expr.name)
             this.refs.add(RefSite(expr.name, expr.span, tid, false, null, null, false, scopeId))
-            if tid < 0 and not tl.isPreludeName(expr.name) then (
-                this.diags.add(ScopeDiag("E0104", 1, "Undefined name: " + expr.name, expr.span))
-            )
             return
         )
         if expr is ast.MemberExpr then (
@@ -668,6 +874,7 @@ def IndexBuilder = class (
             def argSpans = list of Span ()
             for a in expr.args do (
                 argSpans.add(a.span)
+                if a.label != null then (this.addLabel(a.label, a.span, this.calleeNameOffset(expr.callee)))
                 this.walkExpr(a.value, scopeId, ownerId, -1)
             )
             if expr.callee is ast.IdentExpr then (
@@ -681,7 +888,7 @@ def IndexBuilder = class (
         )
         if expr is ast.BlockExpr then (
             def child = this.pushScope(scopeId, ownerId, expr.span)
-            this.walkExprList(expr.exprs, child, -1, false, false, false)
+            this.walkExprList(expr.exprs, child, -1, ownerId, false, false, false)
             return
         )
         if expr is ast.FnExpr then (
@@ -716,26 +923,27 @@ def IndexBuilder = class (
             def child = this.pushScope(scopeId, ownerId, expr.body.span)
             if expr.varName != "_" then (
                 def vt = if expr.varType != null then (tl.formatTypeAst(expr.varType!)) else (null)
-                this.addSymbol(expr.varName, SymKind.DEF, false, false, false, false, -1, child, vt, null, expr.span, expr.span, null)
+                this.addSymbol(expr.varName, SymKind.DEF, false, false, false, false, -1, child, vt, null, expr.span, this.nameSpanIn(expr.span, expr.varName), null)
             )
-            this.walkExprList(expr.body.exprs, child, -1, false, false, false)
+            this.walkType(expr.varType, scopeId)
+            this.walkExprList(expr.body.exprs, child, -1, ownerId, false, false, false)
             return
         )
         if expr is ast.MatchExpr then (
             this.walkExpr(expr.scrutinee, scopeId, ownerId, -1)
             for c in expr.cases do (
                 def cScope = this.pushScope(scopeId, ownerId, c.span)
-                this.walkPattern(c.pattern, cScope)
+                this.walkPattern(c.pattern, cScope, ownerId)
                 this.walkExpr(c.guard, cScope, ownerId, -1)
-                this.walkExprList(c.body.exprs, cScope, -1, false, false, false)
+                this.walkExprList(c.body.exprs, cScope, -1, ownerId, false, false, false)
             )
             if expr.elseClause != null then (
                 def ec = expr.elseClause!
                 def eScope = this.pushScope(scopeId, ownerId, ec.span)
-                if ec.bindingName != null and ec.bindingName! != "_" then (
-                    this.addSymbol(ec.bindingName!, SymKind.DEF, false, false, false, false, -1, eScope, null, null, ec.span, ec.span, null)
+                if ec.bindingName != null and ec.bindingName != "_" then (
+                    this.addSymbol(ec.bindingName, SymKind.DEF, false, false, false, false, -1, eScope, null, null, ec.span, this.nameSpanIn(ec.span, ec.bindingName), null)
                 )
-                this.walkExprList(ec.body.exprs, eScope, -1, false, false, false)
+                this.walkExprList(ec.body.exprs, eScope, -1, ownerId, false, false, false)
             )
             return
         )
@@ -743,20 +951,21 @@ def IndexBuilder = class (
             this.walkExpr(expr.tryBlock, scopeId, ownerId, -1)
             for ct in expr.catches do (
                 def cScope = this.pushScope(scopeId, ownerId, ct.span)
-                if ct.name != null and ct.name! != "_" then (
+                this.walkType(ct.catchType, scopeId)
+                if ct.name != null and ct.name != "_" then (
                     def tt = if ct.catchType != null then (tl.formatTypeAst(ct.catchType!)) else ("exception")
-                    this.addSymbol(ct.name!, SymKind.DEF, false, false, false, false, -1, cScope, tt, null, ct.span, ct.span, null)
+                    this.addSymbol(ct.name, SymKind.DEF, false, false, false, false, -1, cScope, tt, null, ct.span, this.nameSpanIn(ct.span, ct.name), null)
                 )
-                this.walkExprList(ct.body.exprs, cScope, -1, false, false, false)
+                this.walkExprList(ct.body.exprs, cScope, -1, ownerId, false, false, false)
             )
             this.walkExpr(expr.finallyBlock, scopeId, ownerId, -1)
             return
         )
         if expr is ast.ParallelExpr then (
             def pScope = this.pushScope(scopeId, ownerId, expr.span)
-            this.walkExprList(expr.parallelBlock.exprs, pScope, -1, false, false, false)
+            this.walkExprList(expr.parallelBlock.exprs, pScope, -1, ownerId, false, false, false)
             if expr.joinBlock != null then (
-                this.walkExprList(expr.joinBlock!.exprs, pScope, -1, false, false, false)
+                this.walkExprList(expr.joinBlock.exprs, pScope, -1, ownerId, false, false, false)
             )
             return
         )
@@ -798,10 +1007,14 @@ def IndexBuilder = class (
         if expr is ast.NegateExpr then (this.walkExpr(expr.operand, scopeId, ownerId, -1); return)
         if expr is ast.BitNotExpr then (this.walkExpr(expr.operand, scopeId, ownerId, -1); return)
         if expr is ast.NotExpr then (this.walkExpr(expr.operand, scopeId, ownerId, -1); return)
-        if expr is ast.AsExpr then (this.walkExpr(expr.expr, scopeId, ownerId, -1); return)
-        if expr is ast.IsExpr then (this.walkExpr(expr.expr, scopeId, ownerId, -1); return)
+        if expr is ast.AsExpr then (this.walkExpr(expr.expr, scopeId, ownerId, -1); this.walkType(expr.targetType, scopeId); return)
+        if expr is ast.IsExpr then (this.walkExpr(expr.expr, scopeId, ownerId, -1); this.walkType(expr.targetType, scopeId); return)
         if expr is ast.NonNullExpr then (this.walkExpr(expr.target, scopeId, ownerId, -1); return)
-        if expr is ast.TypeApplyExpr then (this.walkExpr(expr.target, scopeId, ownerId, -1); return)
+        if expr is ast.TypeApplyExpr then (
+            this.walkExpr(expr.target, scopeId, ownerId, -1)
+            for ta in expr.typeArgs do (this.walkType(ta, scopeId))
+            return
+        )
         if expr is ast.ReturnExpr then (this.walkExpr(expr.value, scopeId, ownerId, -1); return)
         if expr is ast.BreakExpr then (this.walkExpr(expr.value, scopeId, ownerId, -1); return)
         if expr is ast.ThrowExpr then (this.walkExpr(expr.value, scopeId, ownerId, -1); return)
@@ -814,12 +1027,10 @@ def IndexBuilder = class (
         if expr is ast.InitExpr then (
             def iScope = this.pushScope(scopeId, ownerId, expr.span)
             if expr.params != null then (
-                for p in expr.params! do (
-                    def pt = if p.paramType != null then (tl.formatTypeAst(p.paramType!)) else (null)
-                    this.addSymbol(p.name, SymKind.PARAM, p.isVar, false, false, false, -1, iScope, pt, null, p.span, p.span, null)
-                )
+                this.walkParams(expr.params, iScope, ownerId)
             )
-            this.walkExprList(expr.body.exprs, iScope, ownerId, false, false, false)
+            this.walkEffects(expr.effects, iScope)
+            this.walkExprList(expr.body.exprs, iScope, -1, ownerId, false, false, false)
             return
         )
         if expr is ast.ErrorExpr then (
@@ -828,73 +1039,103 @@ def IndexBuilder = class (
         null
     )
 
-    private def walkPattern = fn mut volatile (pat: ast.PatternAst, scopeId: int): void -> (
+    private def walkPattern = fn mut volatile (pat: ast.PatternAst, scopeId: int, ownerId: int): void -> (
         if pat is ast.BindingPattern then (
             if pat.name != "_" then (
-                def tt = if pat.bindingType != null then (tl.formatTypeAst(pat.bindingType!)) else (null)
-                this.addSymbol(pat.name, SymKind.DEF, false, false, false, false, -1, scopeId, tt, null, pat.span, pat.span, null)
+                def tt = if pat.bindingType != null then (tl.formatTypeAst(pat.bindingType)) else (null)
+                this.addSymbol(pat.name, SymKind.DEF, false, false, false, false, -1, scopeId, tt, null, pat.span, this.nameSpanIn(pat.span, pat.name), null)
             )
-            if pat.args != null then (
-                for a in pat.args!.args do (this.walkPattern(a.pattern, scopeId))
-            )
+            this.walkPatternArgs(pat.args, this.walkType(pat.bindingType, scopeId), scopeId, ownerId)
         ) else if pat is ast.TypeOrDestructurePattern then (
-            if pat.args != null then (
-                for a in pat.args!.args do (this.walkPattern(a.pattern, scopeId))
-            )
+            this.walkPatternArgs(pat.args, this.walkType(pat.targetType, scopeId), scopeId, ownerId)
         ) else if pat is ast.OrPattern then (
-            for alt in pat.alternatives do (this.walkPattern(alt, scopeId))
+            for alt in pat.alternatives do (this.walkPattern(alt, scopeId, ownerId))
+        ) else if pat is ast.ValuePattern then (
+            this.walkExpr(pat.expr, scopeId, ownerId, -1)
+        ) else if pat is ast.RelationalPattern then (
+            this.walkExpr(pat.rhs, scopeId, ownerId, -1)
+        ) else if pat is ast.MembershipPattern then (
+            this.walkExpr(pat.container, scopeId, ownerId, -1)
+        )
+        null
+    )
+
+    private def walkPatternArgs = fn mut volatile (args: ast.PatternArgsAst?, typeName: int, scopeId: int, ownerId: int): void -> (
+        if args == null then (return)
+        for a in args.args do (
+            if a.label != null then (this.addLabel(a.label, a.span, typeName))
+            this.walkPattern(a.pattern, scopeId, ownerId)
+        )
+        if args.rest != null then (
+            def rest = args.rest
+            if rest.bindingName != null and rest.bindingName != "_" then (
+                this.addSymbol(rest.bindingName, SymKind.DEF, false, false, false, false, -1, scopeId, null, null, rest.span, this.nameSpanIn(rest.span, rest.bindingName), null)
+            )
+        )
+        null
+    )
+
+    private def walkParams = fn mut volatile (params: list of ast.ParamAst, scopeId: int, ownerId: int): void -> (
+        for p in params do (
+            def pt = if p.paramType != null then (tl.formatTypeAst(p.paramType)) else (null)
+            this.addSymbol(p.name, SymKind.PARAM, p.isVar, false, false, false, -1, scopeId, pt, null, p.span, this.nameSpanIn(p.span, p.name), null)
+        )
+        for p in params do (
+            this.walkType(p.paramType, scopeId)
+            this.walkExpr(p.defaultValue, scopeId, ownerId, -1)
         )
         null
     )
 
     private def walkFn = fn mut volatile (f: ast.FnExpr, scopeId: int, ownerId: int): void -> (
-        def fScope = this.pushScope(scopeId, ownerId, f.span)
-        for p in f.params do (
-            def pt = if p.paramType != null then (tl.formatTypeAst(p.paramType!)) else (null)
-            this.addSymbol(p.name, SymKind.PARAM, p.isVar, false, false, false, -1, fScope, pt, null, p.span, p.span, null)
-            this.walkExpr(p.defaultValue, scopeId, ownerId, -1)
-        )
-        this.walkExprList(f.body.exprs, fScope, ownerId, false, false, false)
+        def tScope = this.pushTypeParams(f.typeParams, scopeId, ownerId, f.span)
+        def fScope = this.pushScope(tScope, ownerId, f.span)
+        this.walkParams(f.params, fScope, ownerId)
+        this.walkEffects(f.effects, fScope)
+        this.walkType(f.returnType, fScope)
+        this.walkExprList(f.body.exprs, fScope, -1, ownerId, false, false, false)
         null
     )
 
     private def walkClass = fn mut volatile (c: ast.ClassExpr, scopeId: int, typeSymId: int): void -> (
-        def cScope = this.pushScope(scopeId, typeSymId, c.span)
+        def cScope = this.pushScope(scopeId, typeSymId, c.span, typeSymId)
         for p in c.params do (
-            def pt = if p.paramType != null then (tl.formatTypeAst(p.paramType!)) else (null)
+            def pt = if p.paramType != null then (tl.formatTypeAst(p.paramType)) else (null)
+            def nSpan = this.nameSpanIn(p.span, p.name)
             # Header params are in scope in the class body AND become fields when record or def/var
-            this.addSymbol(p.name, SymKind.PARAM, p.isVar, false, p.isPrivate, false, -1, cScope, pt, null, p.span, p.span, null)
+            this.addSymbol(p.name, SymKind.PARAM, p.isVar, false, p.isPrivate, false, -1, cScope, pt, null, p.span, nSpan, null)
             if typeSymId >= 0 and (c.isRecord or p.hasBinding) then (
-                this.addSymbol(p.name, SymKind.FIELD, p.isVar, false, p.isPrivate, false, typeSymId, cScope, pt, null, p.span, p.span, null)
+                this.addSymbol(p.name, SymKind.FIELD, p.isVar, false, p.isPrivate, false, typeSymId, cScope, pt, null, p.span, nSpan, null)
             )
-            this.walkExpr(p.defaultValue, scopeId, typeSymId, -1)
         )
-        this.walkExprList(c.body.exprs, cScope, typeSymId, false, false, true)
-        if c.staticBody != null then (
-            def sScope = this.pushScope(scopeId, typeSymId, c.staticBody!.span)
-            this.walkExprList(c.staticBody!.exprs, sScope, typeSymId, true, false, true)
+        for p in c.params do (
+            this.walkType(p.paramType, cScope)
+            this.walkExpr(p.defaultValue, cScope, typeSymId, -1)
         )
-        null
+        for imp in c.implementsList do (this.walkType(imp, scopeId))
+        this.walkExprList(c.body.exprs, cScope, typeSymId, typeSymId, false, false, true)
+        this.walkStaticBody(c.staticBody, scopeId, typeSymId)
     )
 
     private def walkInterface = fn mut volatile (ie: ast.InterfaceExpr, scopeId: int, typeSymId: int): void -> (
-        def iScope = this.pushScope(scopeId, typeSymId, ie.span)
-        this.walkExprList(ie.body.exprs, iScope, typeSymId, false, false, true)
-        if ie.staticBody != null then (
-            def sScope = this.pushScope(scopeId, typeSymId, ie.staticBody!.span)
-            this.walkExprList(ie.staticBody!.exprs, sScope, typeSymId, true, false, true)
-        )
-        null
+        for ext in ie.extendsList do (this.walkType(ext, scopeId))
+        def iScope = this.pushScope(scopeId, typeSymId, ie.span, typeSymId)
+        this.walkExprList(ie.body.exprs, iScope, typeSymId, typeSymId, false, false, true)
+        this.walkStaticBody(ie.staticBody, scopeId, typeSymId)
     )
 
     private def walkEnum = fn mut volatile (ee: ast.EnumExpr, scopeId: int, typeSymId: int): void -> (
-        def eScope = this.pushScope(scopeId, typeSymId, ee.span)
-        this.walkExprList(ee.body.exprs, eScope, typeSymId, false, false, true)
-        if ee.staticBody != null then (
-            def sScope = this.pushScope(scopeId, typeSymId, ee.staticBody!.span)
-            this.walkExprList(ee.staticBody!.exprs, sScope, typeSymId, true, false, true)
-        )
-        null
+        this.walkType(ee.valueType, scopeId)
+        for imp in ee.implementsList do (this.walkType(imp, scopeId))
+        def eScope = this.pushScope(scopeId, typeSymId, ee.span, typeSymId)
+        this.walkExprList(ee.body.exprs, eScope, typeSymId, typeSymId, false, false, true)
+        this.walkStaticBody(ee.staticBody, scopeId, typeSymId)
+    )
+
+    private def walkStaticBody = fn mut volatile (body: ast.BlockExpr?, scopeId: int, typeSymId: int): void -> (
+        if body == null then (return)
+        def sScope = this.pushScope(scopeId, typeSymId, body.span, typeSymId)
+        this.walkExprList(body.exprs, sScope, typeSymId, typeSymId, true, false, true)
     )
 
     private def computeExportFingerprint = fn (): string -> (
@@ -930,7 +1171,7 @@ def IndexBuilder = class (
     def build = fn mut volatile (file: ast.FileAst): ModuleIndex -> (
         def fileSpan = Span(1, 0, 0, this.source.length(), 1, 0)
         def rootScope = this.pushScope(-1, -1, fileSpan)
-        this.walkExprList(file.exprs, rootScope, -1, false, true, false)
+        this.walkExprList(file.exprs, rootScope, -1, -1, false, true, false)
         def frozenScopes = list of ScopeEntry ()
         var i = 0
         while i < this.scopes.size() do (
@@ -956,6 +1197,10 @@ def IndexBuilder = class (
         for s in this.symbols do (symCopy.add(s))
         def refCopy = list of RefSite ()
         for r in this.refs do (refCopy.add(r))
+        def labelCopy = list of LabelSite ()
+        for lb in this.labels do (labelCopy.add(lb))
+        def inertCopy = set of int ()
+        for at in this.inertNames do (inertCopy.add(at))
         def incCopy = list of IncompleteSelectSite ()
         for inc in this.incompleteSelects do (incCopy.add(inc))
         def impCopy = list of ImportSite ()
@@ -969,6 +1214,8 @@ def IndexBuilder = class (
             freeze(symCopy),
             freeze(frozenScopes),
             freeze(refCopy),
+            freeze(labelCopy),
+            freeze(inertCopy),
             freeze(incCopy),
             freeze(impCopy),
             freeze(csCopy),
@@ -984,8 +1231,9 @@ export def indexFile = fn volatile (
     uri: string,
     source: string,
     file: ast.FileAst,
+    tokens: shared list of tok.Token,
     comments: shared list of trivia.CommentTrivia
 ): ModuleIndex -> (
     def byEnd = trivia.indexByEndLine(comments)
-    IndexBuilder(uri, source, byEnd).build(file)
+    IndexBuilder(uri, source, tokens, byEnd).build(file)
 )

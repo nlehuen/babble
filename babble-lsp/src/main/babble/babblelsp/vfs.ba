@@ -4,6 +4,9 @@
 def text = import("std/text")
 def orc = import("oracle.ba")
 
+# URI prefix of the mounted standard library modules.
+export def STD_SCHEME: string = "babble-std://"
+
 export def asciiUpper = fn (s: string): string -> (
     def sb = text.StringBuilder()
     var i = 0

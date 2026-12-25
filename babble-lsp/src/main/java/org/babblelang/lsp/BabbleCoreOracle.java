@@ -8,6 +8,8 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -28,7 +30,6 @@ import org.babblelang.diagnostics.Severity;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.DiagnosticScriptException;
-import org.babblelang.engine.FileModuleSource;
 import org.babblelang.engine.ModuleId;
 import org.babblelang.engine.ModuleSource;
 import org.babblelang.engine.ModuleText;
@@ -83,22 +84,27 @@ public final class BabbleCoreOracle {
         }
     }
 
-    /** Analyzes {@code uri} and returns a JSON array of {@code OracleDiagnostic} objects. */
+    /**
+     * Analyzes {@code uri} and returns a JSON array of {@code OracleDiagnostic} objects, or {@code
+     * null} when the analysis itself failed, so that callers don't mistake it for a clean file.
+     */
     public String analyzeDocumentJson(String uri) {
+        String text = readSource(uri);
+        if (text == null) {
+            return null;
+        }
         try {
-            String text = readSource(uri);
-            if (text == null) {
-                return "[]";
-            }
             List<Diagnostic> diags = new ArrayList<>();
             CachedAnalysis cached = analyzeOrGet(uri, text, diags);
             if (cached != null && cached.analysis() != null) {
                 diags.addAll(cached.analysis().structuredErrors());
                 diags.addAll(cached.analysis().structuredWarnings());
+            } else if (diags.isEmpty()) {
+                return null;
             }
             return serializeDiagnostics(uri, diags);
-        } catch (Exception e) {
-            return "[]";
+        } catch (IOException | RuntimeException e) {
+            return null;
         }
     }
 
@@ -203,12 +209,16 @@ public final class BabbleCoreOracle {
         } catch (DiagnosticScriptException dse) {
             outErrors.addAll(dse.diagnostics());
             return null;
-        } catch (ScriptException | IOException se) {
+        } catch (ScriptException se) {
             return null;
         }
     }
 
-    private ModuleSource buildOverlaySource() throws IOException {
+    /**
+     * Files under their absolute paths, with open editor buffers over the disk. An import is
+     * resolved from the importing file's directory, then from the workspace and search roots.
+     */
+    private ModuleSource buildOverlaySource() {
         List<Path> roots = new ArrayList<>();
         roots.add(layout.root());
         for (Path sr : layout.searchRoots()) {
@@ -216,64 +226,55 @@ public final class BabbleCoreOracle {
                 roots.add(sr);
             }
         }
-        List<FileModuleSource> diskSources = new ArrayList<>(roots.size());
-        for (Path r : roots) {
-            if (Files.isDirectory(r)) {
-                diskSources.add(FileModuleSource.rooted(r));
-            }
-        }
-        FileModuleSource primaryDisk =
-                diskSources.isEmpty() ? FileModuleSource.rooted(layout.root()) : diskSources.get(0);
         return new ModuleSource() {
             @Override
             public ModuleId resolve(String name, ModuleId importer) throws IOException {
-                IOException lastErr = null;
-                for (FileModuleSource ds : diskSources) {
-                    try {
-                        return ds.resolve(name, importer);
-                    } catch (IOException e) {
-                        lastErr = e;
-                    }
-                }
-                // Check if an open unsaved overlay buffer matches relative to importer or any
-                // search root (BIP086-I11).
+                List<Path> directories = new ArrayList<>(roots.size() + 1);
                 if (importer != null) {
                     Path parent = Path.of(importer.key()).getParent();
                     if (parent != null) {
-                        Path rel = parent.resolve(name).normalize();
-                        if (overlayReader.apply(rel.toUri().toString()) != null) {
-                            return new ModuleId(rel.toString(), rel.toString());
-                        }
+                        directories.add(parent);
                     }
                 }
-                for (Path r : roots) {
-                    Path candidate = r.resolve(name).normalize();
-                    if (overlayReader.apply(candidate.toUri().toString()) != null) {
-                        return new ModuleId(candidate.toString(), candidate.toString());
+                directories.addAll(roots);
+                for (Path directory : directories) {
+                    Path candidate = directory.resolve(name).normalize();
+                    if (overlayText(candidate) != null || Files.isRegularFile(candidate)) {
+                        return moduleId(candidate);
                     }
                 }
-                if (lastErr != null) {
-                    throw lastErr;
+                throw new NoSuchFileException(directories.getFirst().resolve(name).toString());
+            }
+
+            @Override
+            public ModuleId identify(String sourceName) {
+                try {
+                    return moduleId(Path.of(sourceName).toAbsolutePath().normalize());
+                } catch (InvalidPathException e) {
+                    return null;
                 }
-                throw new IOException("Module not found: " + name);
             }
 
             @Override
             public ModuleText read(ModuleId module) throws IOException {
-                String uri = Path.of(module.key()).toUri().toString();
-                String dirty = overlayReader.apply(uri);
+                Path p = Path.of(module.key());
+                String dirty = overlayText(p);
                 if (dirty != null) {
                     return new ModuleText(
                             dirty, "overlay:" + Integer.toHexString(dirty.hashCode()));
                 }
-                Path p = Path.of(module.key());
-                if (Files.isRegularFile(p)) {
-                    return new ModuleText(
-                            Files.readString(p), "file:" + Files.getLastModifiedTime(p).toMillis());
-                }
-                return primaryDisk.read(module);
+                return new ModuleText(
+                        Files.readString(p), "file:" + Files.getLastModifiedTime(p).toMillis());
             }
         };
+    }
+
+    private static ModuleId moduleId(Path path) {
+        return new ModuleId(path.toString(), path.toString());
+    }
+
+    private String overlayText(Path path) {
+        return overlayReader.apply(path.toUri().toString());
     }
 
     private String readSource(String uri) {
