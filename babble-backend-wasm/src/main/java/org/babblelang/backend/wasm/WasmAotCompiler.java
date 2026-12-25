@@ -123,6 +123,7 @@ public final class WasmAotCompiler {
                             srcText));
         }
         WasmCompiler.Options defaults = WasmCompiler.Options.defaults(target);
+        int resolvedOpt = BabbleCompiler.resolveOptLevel(engine);
         WasmCompiler.Options opts =
                 new WasmCompiler.Options(
                         target,
@@ -131,7 +132,8 @@ public final class WasmAotCompiler {
                         defaults.dumpWat(),
                         wasmOpt,
                         debug,
-                        embedSourcesContent);
+                        embedSourcesContent,
+                        resolvedOpt);
         WasmCompiler.CompileResult result =
                 WasmCompiler.compile(inputs, opts, outWasm.getFileName().toString());
         if (!result.ok()) {

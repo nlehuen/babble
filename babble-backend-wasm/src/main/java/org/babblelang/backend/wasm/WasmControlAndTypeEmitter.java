@@ -1005,7 +1005,7 @@ final class WasmControlAndTypeEmitter {
                     .localSet(innerFin.exitKindLocal())
                     .br(ctx.relDepth(innerFin.normalDepth()));
         } else {
-            if (ctx.linearSavedSpLocal >= 0) {
+            if (org.babblelang.runtime.wasm.WasmLinearArrayEmitter.hasLinearCleanup(ctx)) {
                 int retTmp = ctx.newLocal("$linRetTmp", ts.valTypeFor(ctx.fnReturnKind));
                 c.localSet(retTmp);
                 org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitCleanup(
@@ -1191,7 +1191,7 @@ final class WasmControlAndTypeEmitter {
             } else if (ctx.ownerClass != null && ctx.funcInfo == null) {
                 c.unreachable();
             } else {
-                if (ctx.linearSavedSpLocal >= 0) {
+                if (org.babblelang.runtime.wasm.WasmLinearArrayEmitter.hasLinearCleanup(ctx)) {
                     org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitCleanup(
                             ctx, fn.linker().linearMem());
                 }

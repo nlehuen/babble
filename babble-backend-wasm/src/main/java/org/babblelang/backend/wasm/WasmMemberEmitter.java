@@ -331,12 +331,28 @@ public final class WasmMemberEmitter {
 
     // ---------------------------------------------------------------- RecordNew
 
+    /** Emits a {@code DirectNew} targeting the {@code BIP089-D12} linear-owner constructor. */
+    public void emitLinearRecordNew(
+            HirExpr.DirectNew rn, WasmLinearOwnerSpecializer.OwnerClassSpec ownerSpec) {
+        emitRecordNewInternal(rn, ownerSpec);
+    }
+
     public void emitRecordNew(HirExpr.DirectNew rn) {
+        emitRecordNewInternal(rn, null);
+    }
+
+    private void emitRecordNewInternal(
+            HirExpr.DirectNew rn, WasmLinearOwnerSpecializer.OwnerClassSpec ownerSpec) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci =
-                objects.resolveClass(
-                        ctx.modInfo.index, rn.classId(), rn.classTypeId(), rn.classJvmName());
+                ownerSpec != null
+                        ? ownerSpec.ci()
+                        : objects.resolveClass(
+                                ctx.modInfo.index,
+                                rn.classId(),
+                                rn.classTypeId(),
+                                rn.classJvmName());
         if (ci == null) {
             rt.emitStringLit(c, "Unknown record class: " + rn.classTypeId());
             c.i32Const(rn.meta().line()).call(rt.fnThrowMsg).unreachable();
@@ -346,11 +362,10 @@ public final class WasmMemberEmitter {
         boolean hasClassRef =
                 rn.classRef() != null
                         && !(rn.classRef() instanceof HirExpr.Const cst && cst.value() == null);
-        if (ci.perEvalVTable()) {
+        if (ownerSpec == null && ci.perEvalVTable()) {
             if (hasClassRef) {
                 fe.emitBoxed(rn.classRef());
                 if (rn.classRefIsInstance()) {
-                    // Another record of the same evaluation (this(...) in a record method).
                     c.refCast(ts.objectType).structGet(ts.objectType, 0);
                 } else {
                     c.refCast(ts.classValType).structGet(ts.classValType, 4);
@@ -363,10 +378,18 @@ public final class WasmMemberEmitter {
         } else if (hasClassRef && !calls.isGuaranteedDefinedPureRef(rn.classRef())) {
             fe.emitVoid(rn.classRef());
         }
-        for (HirVar cv : ci.hir.capturedVars()) {
-            fe.emitCapturePush(cv, rn.meta().line());
+        if (ownerSpec == null) {
+            for (HirVar cv : ci.hir.capturedVars()) {
+                fe.emitCapturePush(cv, rn.meta().line());
+            }
         }
         WasmConstructorEmitter.CtorInfo ctor = ci.ctors.get(rn.ctorIndex());
+        int targetIdx =
+                ownerSpec != null
+                        ? linker.linearOwnerSpecializer()
+                                .requestLinearCtor(ownerSpec, rn.ctorIndex())
+                                .funcIndex()
+                        : ctor.directFuncIdx;
         emitBoundParams(
                 ctor.params,
                 ctor.hasOptMask,
@@ -375,7 +398,7 @@ public final class WasmMemberEmitter {
                 null,
                 rn.binding(),
                 rn.meta().line());
-        c.call(ctor.directFuncIdx);
+        c.call(targetIdx);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
@@ -498,6 +521,10 @@ public final class WasmMemberEmitter {
         }
         int fi = ci.memberToStructField[a.memberIndex()];
         PrimitiveKind fk = ci.memberKinds[a.memberIndex()];
+        if (org.babblelang.runtime.wasm.WasmLinearOwnerEmitter.tryEmitLinearFieldAssign(
+                fe, ci, a)) {
+            return;
+        }
         if (ctx.stagedFieldLocals != null
                 && isDirectOwnerThis(a.receiver(), ci)
                 && a.memberIndex() >= 0
@@ -696,6 +723,14 @@ public final class WasmMemberEmitter {
             c.refCast(ts.objectType).localSet(recvLocal);
         }
 
+        var recvOwnerSpec = WasmLinearSpecializer.resolveLinearOwnerExpr(ctx, call.receiver());
+        boolean ownerThis =
+                recvOwnerSpec != null
+                        && recvOwnerSpec.ci() == ci
+                        && recvOwnerSpec.isLinearSafeMethod(mfi);
+        var ct =
+                WasmLinearSpecializer.resolveCallTarget(
+                        linker, ctx, mfi, null, call.args(), call.binding(), ownerThis);
         c.localGet(recvLocal).refAsNonNull();
         emitBoundParams(
                 mfi.hir.params(),
@@ -705,8 +740,9 @@ public final class WasmMemberEmitter {
                 call.args(),
                 call.binding(),
                 call.meta().line(),
-                mfi.paramRefTypes);
-        c.call(mfi.directFuncIdx);
+                mfi.paramRefTypes,
+                ct.linMask());
+        c.call(ct.funcIdx());
         ctx.stackKind = mfi.hir.returnKind();
     }
 
@@ -773,8 +809,9 @@ public final class WasmMemberEmitter {
             if (mfi != null
                     && mfi.hir.packRestIndex() < 0
                     && mfi.hir.effectiveRestIndex() == slot.sig().restIndex()) {
-                // The non-null cast receiver stays on the stack under the arguments
-                // (BIP071-D11).
+                var ct =
+                        WasmLinearSpecializer.resolveCallTarget(
+                                linker, ctx, mfi, call.args(), null, call.binding(), false);
                 fe.emitBoxed(call.receiver());
                 c.refCast(mfi.ownerClass != null ? onlyImpl.structTypeIdx : ts.objectType);
                 emitBoundParams(
@@ -785,8 +822,9 @@ public final class WasmMemberEmitter {
                         null,
                         call.binding(),
                         call.meta().line(),
-                        mfi.paramRefTypes);
-                c.call(mfi.directFuncIdx);
+                        mfi.paramRefTypes,
+                        ct.linMask());
+                c.call(ct.funcIdx());
                 ctx.stackKind = mfi.hir.returnKind();
                 return;
             }
@@ -955,7 +993,8 @@ public final class WasmMemberEmitter {
                             call.args(),
                             call.binding(),
                             line,
-                            dfi.paramRefTypes);
+                            dfi.paramRefTypes,
+                            0);
                     c.call(dfi.directFuncIdx);
                     ctx.stackKind = dfi.hir.returnKind();
                     return;
@@ -1797,13 +1836,21 @@ public final class WasmMemberEmitter {
             LoweringTargets.ArgumentBinding binding,
             int line) {
         emitBoundParams(
-                params, hasOptMask, hasBoxedMissingOpt, plainArgs, callArgs, binding, line, null);
+                params,
+                hasOptMask,
+                hasBoxedMissingOpt,
+                plainArgs,
+                callArgs,
+                binding,
+                line,
+                null,
+                0);
     }
 
     /**
      * Like {@link #emitBoundParams(List, boolean, boolean, List, List,
-     * LoweringTargets.ArgumentBinding, int)}, casting each argument to the heap type {@code
-     * refTypes} gives its parameter ({@code BIP071-D11}; {@code null} or -1 for none).
+     * LoweringTargets.ArgumentBinding, int)}, casting each argument to {@code refTypes} ({@code
+     * BIP071-D11}) and passing linear {@code (ptr, len)} pairs for bits set in {@code linMask}.
      */
     public void emitBoundParams(
             List<HirParam> params,
@@ -1813,7 +1860,8 @@ public final class WasmMemberEmitter {
             List<HirCallArg> callArgs,
             LoweringTargets.ArgumentBinding binding,
             int line,
-            int[] refTypes) {
+            int[] refTypes,
+            int linMask) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int paramCount = params.size();
@@ -1832,13 +1880,17 @@ public final class WasmMemberEmitter {
                 HirParam hp = params.get(p);
                 boolean boxedOpt = hasBoxedMissingOpt && hp.defaultValue() != null;
                 if (p < srcCount) {
-                    if (boxedOpt) {
-                        fe.emitBoxed(
-                                plainArgs != null ? plainArgs.get(p) : callArgs.get(p).value());
+                    HirExpr argExpr =
+                            plainArgs != null ? plainArgs.get(p) : callArgs.get(p).value();
+                    if (linMask != 0 && (linMask & (1 << p)) != 0) {
+                        var slot =
+                                org.babblelang.runtime.wasm.WasmLinearArrayEmitter.materializeSlot(
+                                        fe, argExpr);
+                        c.localGet(slot.ptrLocal()).localGet(slot.lenLocal());
+                    } else if (boxedOpt) {
+                        fe.emitBoxed(argExpr);
                     } else {
-                        fe.emitAs(
-                                plainArgs != null ? plainArgs.get(p) : callArgs.get(p).value(),
-                                hp.kind());
+                        fe.emitAs(argExpr, hp.kind());
                         castToParam(c, refTypes, p);
                     }
                 } else if (boxedOpt) {

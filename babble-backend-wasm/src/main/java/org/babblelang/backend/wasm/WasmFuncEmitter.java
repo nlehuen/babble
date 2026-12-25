@@ -52,6 +52,13 @@ public final class WasmFuncEmitter {
         public final Map<
                         Integer, org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot>
                 linearArrays = new HashMap<>();
+        public final Map<Integer, WasmLinearOwnerSpecializer.OwnerClassSpec> ownedLinearVars =
+                new java.util.LinkedHashMap<>();
+        public final Map<Integer, WasmLinearOwnerSpecializer.OwnerClassSpec>
+                borrowedLinearOwnerVars = new HashMap<>();
+        public WasmLinearOwnerSpecializer.OwnerClassSpec linearOwnerSpec;
+        public int[] stagedLinearPtrLocals;
+        public int[] stagedLinearLenLocals;
         public int linearSavedSpLocal = -1;
         public PrimitiveKind stackKind = PrimitiveKind.NONE;
         public org.babblelang.ir.hir.ExprMeta currentExprMeta;
@@ -288,27 +295,93 @@ public final class WasmFuncEmitter {
         int firstParamIdx = paramIdx;
         paramIdx += hf.params().size();
         int optMaskLocal = fi.hasOptMaskParam ? paramIdx++ : -1;
+        emitFunctionInternal(
+                modInfo,
+                fi,
+                fi.directFuncDef,
+                paramIdx,
+                thisLocal,
+                envLocal,
+                firstParamIdx,
+                null,
+                optMaskLocal,
+                0,
+                null,
+                null,
+                null);
+    }
+
+    /** Emits a cloned {@code BIP089-D11}/{@code D12} linear-parameter/owner specialization. */
+    public void emitLinearClone(WasmLinearSpecializer.CloneInfo clone) {
+        WasmProgramLinker.FuncInfo fi = clone.base();
+        int thisLocal = fi.ownerClass != null ? 0 : -1;
+        int envLocal = (fi.ownerClass == null && fi.hasEnvParam) ? 0 : -1;
+        emitFunctionInternal(
+                clone.modInfo(),
+                fi,
+                clone.funcDef(),
+                clone.totalParams(),
+                thisLocal,
+                envLocal,
+                -1,
+                clone.paramLocalIndices(),
+                clone.optMaskLocal(),
+                clone.linMask(),
+                clone.paramElemKinds(),
+                clone.ownerThisSpec(),
+                clone.ownerParamSpecs());
+    }
+
+    private void emitFunctionInternal(
+            WasmProgramLinker.ModuleLinkInfo modInfo,
+            WasmProgramLinker.FuncInfo fi,
+            WasmModule.FuncDef targetFnDef,
+            int totalParamCount,
+            int thisLocal,
+            int envLocal,
+            int firstParamIdx,
+            int[] paramLocalIndices,
+            int optMaskLocal,
+            int linMask,
+            Map<Integer, PrimitiveKind> linParamKinds,
+            WasmLinearOwnerSpecializer.OwnerClassSpec ownerThisSpec,
+            Map<Integer, WasmLinearOwnerSpecializer.OwnerClassSpec> ownerParamSpecs) {
+        HirFunction hf = fi.hir;
 
         EmitCtx prev = this.ctx;
         this.ctx =
                 new EmitCtx(
                         modInfo,
                         fi,
-                        fi.directFuncDef,
-                        paramIdx,
+                        targetFnDef,
+                        totalParamCount,
                         hf.returnKind(),
                         envLocal,
                         optMaskLocal);
         this.ctx.thisLocal = thisLocal;
         this.ctx.ownerClass = fi.ownerClass;
+        this.ctx.linearOwnerSpec = ownerThisSpec;
+        if (ownerParamSpecs != null && !ownerParamSpecs.isEmpty()) {
+            for (Map.Entry<Integer, WasmLinearOwnerSpecializer.OwnerClassSpec> oe :
+                    ownerParamSpecs.entrySet()) {
+                HirVar pv = hf.params().get(oe.getKey()).var();
+                if (pv != null) {
+                    this.ctx.borrowedLinearOwnerVars.put(pv.id(), oe.getValue());
+                }
+            }
+        }
         this.ctx.currentTopLevelStmtIdx =
                 modInfo.funcOwnerTopLevelStmtIdx.getOrDefault(hf.id(), -1);
         try {
             WasmCodeBuilder c = ctx.code;
 
             // A method declared with its itable slot's signature receives (ref $Object): cast
-            // `this` once on entry (BIP025-D7).
-            if (fi.erasedSlotSig >= 0 && thisLocal >= 0) {
+            // `this` once on entry (BIP025-D7). Linear clones always declare (ref $ownerClass).
+            if (linMask == 0
+                    && ownerThisSpec == null
+                    && (ownerParamSpecs == null || ownerParamSpecs.isEmpty())
+                    && fi.erasedSlotSig >= 0
+                    && thisLocal >= 0) {
                 int typedThis =
                         ctx.newLocal("$this", WasmValType.refNull(fi.ownerClass.structTypeIdx));
                 c.localGet(thisLocal).refCast(fi.ownerClass.structTypeIdx).localSet(typedThis);
@@ -439,7 +512,17 @@ public final class WasmFuncEmitter {
             int optBit = 0;
             for (int i = 0; i < hf.params().size(); i++) {
                 HirParam p = hf.params().get(i);
-                int rawLocal = firstParamIdx + i;
+                int rawLocal = paramLocalIndices != null ? paramLocalIndices[i] : firstParamIdx + i;
+                if (linMask != 0 && (linMask & (1 << i)) != 0) {
+                    PrimitiveKind ek = linParamKinds.get(i);
+                    int shift =
+                            org.babblelang.runtime.wasm.WasmLinearArrayEmitter.elemShiftPublic(ek);
+                    ctx.linearArrays.put(
+                            p.var().id(),
+                            new org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot(
+                                    p.var().id(), rawLocal, rawLocal + 1, ek, shift, false));
+                    continue;
+                }
                 int valLocal = rawLocal;
                 if (fi.hasOptMaskParam && p.defaultValue() != null) {
                     c.localGet(optMaskLocal)

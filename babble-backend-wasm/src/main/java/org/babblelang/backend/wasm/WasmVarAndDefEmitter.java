@@ -317,6 +317,42 @@ final class WasmVarAndDefEmitter {
                     }
                     int fi = ci.memberToStructField[mIdx];
                     PrimitiveKind fk = ci.memberKinds[mIdx];
+                    if (ctx.linearOwnerSpec != null && ctx.linearOwnerSpec.ci() == ci) {
+                        var lf = ctx.linearOwnerSpec.linearField(mIdx);
+                        if (lf != null && d.value() instanceof HirExpr.ArrayCreate ac) {
+                            org.babblelang.runtime.wasm.WasmLinearOwnerEmitter.emitLinearFieldAlloc(
+                                    fn, null, ctx.linearOwnerSpec, lf, ac, true);
+                            if (ctx.stagedFieldLocals != null
+                                    && mIdx < ctx.stagedFieldLocals.length
+                                    && ctx.stagedFieldLocals[mIdx] >= 0) {
+                                c.localTee(ctx.stagedFieldLocals[mIdx]);
+                            }
+                            return;
+                        }
+                        var sub = ctx.linearOwnerSpec.ownedSub(mIdx);
+                        if (sub != null
+                                && sub.subSpec().isActive()
+                                && d.value() instanceof HirExpr.DirectNew dn) {
+                            fn.members().emitLinearRecordNew(dn, sub.subSpec());
+                            if (ctx.stagedFieldLocals != null
+                                    && mIdx < ctx.stagedFieldLocals.length
+                                    && ctx.stagedFieldLocals[mIdx] >= 0) {
+                                c.localTee(ctx.stagedFieldLocals[mIdx]);
+                            } else {
+                                int tmpSub =
+                                        ctx.newLocal(
+                                                "$mSubVal",
+                                                WasmValType.ref(sub.subSpec().ci().structTypeIdx));
+                                c.localTee(tmpSub);
+                                c.localGet(ctx.thisLocal)
+                                        .refAsNonNull()
+                                        .localGet(tmpSub)
+                                        .structSet(ci.structTypeIdx, fi);
+                            }
+                            ctx.stackKind = PrimitiveKind.NONE;
+                            return;
+                        }
+                    }
                     if (ctx.stagedFieldLocals != null
                             && mIdx >= 0
                             && mIdx < ctx.stagedFieldLocals.length
@@ -403,16 +439,35 @@ final class WasmVarAndDefEmitter {
         if (d.var() != null) {
             org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot linSlot =
                     ctx.linearArrays.get(d.var().id());
-            if (linSlot != null
-                    && d.value() instanceof HirExpr.ArrayCreate ac
-                    && ac.linearStackEligible()) {
+            if (linSlot != null && d.value() instanceof HirExpr.ArrayCreate ac) {
                 org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitLinearArrayDef(
                         fn, linSlot, ac);
                 return;
             }
+            if (linSlot != null && d.value() instanceof HirExpr.SliceOp so) {
+                org.babblelang.runtime.wasm.WasmLinearCompareAndSliceEmitter.emitLinearSliceDef(
+                        fn, linSlot, so);
+                return;
+            }
+            if (linSlot != null
+                    && org.babblelang.runtime.wasm.WasmLinearArrayEmitter.isLinearExpr(
+                            ctx, d.value())) {
+                var srcSlot =
+                        org.babblelang.runtime.wasm.WasmLinearArrayEmitter.materializeSlot(
+                                fn, d.value());
+                c.localGet(srcSlot.ptrLocal()).localSet(linSlot.ptrLocal());
+                c.localGet(srcSlot.lenLocal()).localSet(linSlot.lenLocal());
+                c.refNull(ts.anyType);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return;
+            }
             allocateLocalVar(d.var());
             WasmFuncEmitter.VarSlot slot = ctx.vars.get(d.var().id());
-            if (d.value() != null) {
+            var ownedSpec = ctx.ownedLinearVars.get(d.var().id());
+            if (ownedSpec != null && d.value() instanceof HirExpr.DirectNew dn) {
+                fn.members().emitLinearRecordNew(dn, ownedSpec);
+                ctx.stackKind = PrimitiveKind.NONE;
+            } else if (d.value() != null) {
                 fn.emitAndWiden(d.value());
                 fn.widenStackRank(d.meta().wideningRank(), d.meta().line());
                 fn.convertStack(ctx.stackKind, slot.kind(), d.meta().line());

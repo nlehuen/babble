@@ -132,3 +132,124 @@ def capArr = fn volatile (): int -> (
 def eqArr = fn (): bool -> (def a = array of int (2); def b = array of int (2); a == b)
 assert(retArr().getI32LE(0) == 42 and capArr() == 7 and eqArr())
 ```
+
+## Interprocedural borrowed linear specialization and mixed linear/GC calls (`BIP089-D11`)
+
+```babble
+def add = fn (d: mut array of byte, s: array of byte): int -> (
+    var t = 0
+    for i in 0..<16 do (d.at(i) = byte.wrap(int(s.get(i)) + 1); t += int(d.get(i)))
+    t
+)
+def run = fn (g: array of byte): int -> (
+    def a = array of byte (16); def b = array of byte (16)
+    g.copyTo(a, 0, 0, 16); add(b, a) + add(b, g)
+)
+def g = array of byte (16); g.fill(byte(2))
+assert(run(g) == 96)
+```
+
+## SIMD byte mismatch and equals across every lane and tail length (`BIP089-D11`)
+
+```babble
+def chk = fn (n: int, d: int): int -> (
+    def a = array of byte (n); def b = array of byte (n)
+    for i in 0..<n do (def v = byte.wrap(i * 7 + 3); a.at(i) = v; b.at(i) = v)
+    if d >= 0 then (b.at(d) = byte.wrap(int(b.get(d)) ^ 1))
+    assert(a.equals(b) == (d < 0))
+    a.sliceLen(0, n).mismatch(b.sliceLen(0, n))
+)
+assert(chk(0, -1) == -1 and chk(16, 15) == 15 and chk(33, 32) == 32)
+```
+
+## Scalarized local linear slice views and copyTo (`BIP089-D11`)
+
+```babble
+def f = fn (e: mut array of byte): int -> (
+  def a = array of byte (32); def b = array of byte (32)
+  for i in 0..<32 do (a.at(i) = byte(i + 1))
+  def s1 = a.sliceLen(4, 16); def s2 = b.sliceLen(2, 16)
+  s1.copyTo(b, 2); assert(s1.equals(s2) and s1.mismatch(s2) == -1)
+  s2.copyTo(e, 0); s1.getI32LE(0)
+)
+def o = array of byte (16)
+assert(f(o) == 0x08070605 and o.getI32LE(0) == 0x08070605)
+```
+
+## Local owner object linear fields with copyOf realloc (`BIP089-D12`)
+
+```babble
+def B = class () (
+  private var d: mut array of byte = array of byte (4)
+  private var n = 0
+  def put = fn mut (b: byte) -> (
+    if this.n == this.d.size() then (this.d = this.d.copyOf(this.n * 2))
+    this.d.at(this.n) = b; this.n += 1
+  )
+  def snap = fn () -> (this.d.copyOf(this.n))
+)
+def r = (def s = B(); for i in 0..<25 do (s.put(byte(i))); s.snap())
+assert(r.get(24) == byte(24))
+```
+
+## Local owner with nested owned sub-object lowers transitively (`BIP089-D12`)
+
+```babble
+def A = class () (
+  private var d: mut array of int = array of int (2)
+  def put = fn mut (i: int, v: int): void -> (if i >= this.d.size() then (this.d = this.d.copyOf(8)); this.d.at(i) = v)
+  def get = fn (i: int): int -> (this.d.get(i))
+)
+def B = class () (
+  private def s: mut A = A()
+  def go = fn mut (): int -> (this.s.put(5, 42); this.s.get(5))
+)
+assert((def o = B(); o.go()) == 42)
+```
+
+## Local owner exception unwind mid-constructor and mid-method leaks zero memory (`BIP089-D12`)
+
+```babble
+def B = class (fi: bool) (
+  private var a: mut array of byte = array of byte (4096)
+  init (if fi then (throw exception("c")))
+  def go = fn mut (fw: bool): int -> (
+    this.a = this.a.copyOf(8192); this.a.setI32LE(0, 7)
+    if fw then (throw exception("w"))
+    this.a.getI32LE(0)
+  )
+)
+var c = 0
+for i in 0..<200 do (try (def x = B(i % 2 == 0); x.go(true)) catch _ (c += 1))
+assert(c == 200)
+```
+
+## Escaping owner stays GC and stale alias across copyOf preserves old-array semantics (`BIP089-D12`)
+
+```babble
+def Buf = class () (
+    private var arr: mut array of int = array of int (4)
+    def staleRead = fn mut (): int -> (
+        this.arr.at(0) = 11
+        def old = this.arr
+        this.arr = this.arr.copyOf(8)
+        this.arr.at(0) = 99
+        old.get(0) + this.arr.get(0)
+    )
+)
+def run = fn (): int -> (def b = Buf(); b.staleRead())
+assert(run() == 110)
+```
+
+## 64-bit unrolled linear copyTo/copyFrom across unaligned lengths and offsets (`BIP089-D13`)
+
+```babble
+def rt = fn (n: int, o: int): bool -> (
+    def a = array of byte (n + o); def b = array of byte (n + o)
+    for i in 0..<n do (a.at(o + i) = byte.wrap(i * 13 + 5))
+    def lin = array of byte (n); a.copyTo(lin, 0, o, n); lin.copyTo(b, o, 0, n)
+    a.sliceLen(o, n).equals(b.sliceLen(o, n))
+)
+for n in 0..20 do (assert(rt(n, 0) and rt(n, 3)))
+assert(rt(31, 1) and rt(32, 0) and rt(33, 5))
+```

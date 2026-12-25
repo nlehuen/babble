@@ -27,16 +27,27 @@ import org.babblelang.opt.HirRewriter;
  * guarantees exception-safe {@code $g_sp} restoration and overflow freeing via {@code try_table}.
  */
 public final class WasmLinearArrayEmitter {
-    /** Per-variable shadow-stack slot allocated at function entry. */
+    /** Per-variable shadow-stack or borrowed-parameter linear slot. */
     public record LinearArraySlot(
-            int varId, int ptrLocal, int lenLocal, PrimitiveKind elemKind, int elemShift) {}
+            int varId,
+            int ptrLocal,
+            int lenLocal,
+            PrimitiveKind elemKind,
+            int elemShift,
+            boolean owned) {
+        public LinearArraySlot(
+                int varId, int ptrLocal, int lenLocal, PrimitiveKind elemKind, int elemShift) {
+            this(varId, ptrLocal, lenLocal, elemKind, elemShift, true);
+        }
+    }
 
     private WasmLinearArrayEmitter() {}
 
     /**
-     * Pre-scans {@code hf} for eligible {@link HirExpr.ArrayCreate} defs and allocates their {@code
-     * ($ptr, $len)} locals + {@code $linSavedSp} in {@code ctx}. Returns {@code true} if the
-     * function contains at least one shadow-stack linear array.
+     * Pre-scans {@code hf} for eligible {@link HirExpr.ArrayCreate} defs (and interprocedurally
+     * promoted local arrays/slices) and allocates their {@code ($ptr, $len)} locals + {@code
+     * $linSavedSp} in {@code ctx}. Returns {@code true} if the function owns at least one
+     * shadow-stack linear array requiring exit/unwind cleanup.
      */
     public static boolean prepareFunction(
             WasmProgramLinker linker, WasmFuncEmitter.EmitCtx ctx, HirFunction hf) {
@@ -44,22 +55,137 @@ public final class WasmLinearArrayEmitter {
         for (HirExpr stmt : hf.body()) {
             findEligibleDefs(stmt, found);
         }
-        if (found.isEmpty()) {
+        var spec = linker.linearSpecializer();
+        if (spec != null && ctx.funcInfo != null) {
+            found.putAll(spec.extraLocalDefs(ctx.funcInfo));
+            Map<Integer, PrimitiveKind> slices = spec.linearSliceDefs(ctx.funcInfo);
+            for (Map.Entry<Integer, PrimitiveKind> se : slices.entrySet()) {
+                int vid = se.getKey();
+                if (ctx.linearArrays.containsKey(vid) || found.containsKey(vid)) continue;
+                PrimitiveKind ek = se.getValue();
+                int ptrLocal = ctx.newLocal("$linSlPtr_" + vid, WasmValType.I32);
+                int lenLocal = ctx.newLocal("$linSlLen_" + vid, WasmValType.I32);
+                ctx.linearArrays.put(
+                        vid,
+                        new LinearArraySlot(vid, ptrLocal, lenLocal, ek, elemShift(ek), false));
+            }
+        }
+        var ownSpec = linker.linearOwnerSpecializer();
+        if (ownSpec != null && ctx.funcInfo != null) {
+            for (var lod : ownSpec.localOwners(ctx.funcInfo).values()) {
+                if (lod.spec().isActive()) {
+                    ctx.ownedLinearVars.put(lod.varId(), lod.spec());
+                }
+            }
+        }
+        if (ctx.linearOwnerSpec != null
+                || !ctx.ownedLinearVars.isEmpty()
+                || !ctx.borrowedLinearOwnerVars.isEmpty()) {
+            boolean subChanged = true;
+            while (subChanged) {
+                subChanged = false;
+                for (HirExpr stmt : hf.body()) {
+                    if (findLinearSubAliases(ctx, stmt)) {
+                        subChanged = true;
+                    }
+                }
+            }
+            Map<Integer, PrimitiveKind> aliases = new LinkedHashMap<>();
+            for (HirExpr stmt : hf.body()) {
+                findLinearFieldAliases(ctx, stmt, aliases);
+            }
+            for (Map.Entry<Integer, PrimitiveKind> ae : aliases.entrySet()) {
+                int vid = ae.getKey();
+                if (ctx.linearArrays.containsKey(vid) || found.containsKey(vid)) continue;
+                PrimitiveKind ek = ae.getValue();
+                int ptrLocal = ctx.newLocal("$linFaPtr_" + vid, WasmValType.I32);
+                int lenLocal = ctx.newLocal("$linFaLen_" + vid, WasmValType.I32);
+                ctx.linearArrays.put(
+                        vid,
+                        new LinearArraySlot(vid, ptrLocal, lenLocal, ek, elemShift(ek), false));
+            }
+        }
+        if (found.isEmpty() && ctx.ownedLinearVars.isEmpty()) {
             return false;
         }
         WasmLinearMemoryGen lin = linker.linearMem();
         lin.ensureLocalMemory();
-        ctx.linearSavedSpLocal = ctx.newLocal("$linSavedSp", WasmValType.I32);
-        ctx.code.globalGet(lin.spGlobal()).localSet(ctx.linearSavedSpLocal);
-        for (Map.Entry<Integer, PrimitiveKind> e : found.entrySet()) {
-            int vid = e.getKey();
-            PrimitiveKind ek = e.getValue();
-            int ptrLocal = ctx.newLocal("$linPtr_" + vid, WasmValType.I32);
-            int lenLocal = ctx.newLocal("$linLen_" + vid, WasmValType.I32);
-            ctx.linearArrays.put(
-                    vid, new LinearArraySlot(vid, ptrLocal, lenLocal, ek, elemShift(ek)));
+        if (!found.isEmpty()) {
+            ctx.linearSavedSpLocal = ctx.newLocal("$linSavedSp", WasmValType.I32);
+            ctx.code.globalGet(lin.spGlobal()).localSet(ctx.linearSavedSpLocal);
+            for (Map.Entry<Integer, PrimitiveKind> e : found.entrySet()) {
+                int vid = e.getKey();
+                PrimitiveKind ek = e.getValue();
+                int ptrLocal = ctx.newLocal("$linPtr_" + vid, WasmValType.I32);
+                int lenLocal = ctx.newLocal("$linLen_" + vid, WasmValType.I32);
+                ctx.linearArrays.put(
+                        vid, new LinearArraySlot(vid, ptrLocal, lenLocal, ek, elemShift(ek), true));
+            }
         }
         return true;
+    }
+
+    private static boolean findLinearSubAliases(WasmFuncEmitter.EmitCtx ctx, HirExpr expr) {
+        if (expr == null || expr instanceof HirExpr.Literally) {
+            return false;
+        }
+        boolean[] added = {false};
+        if (expr instanceof HirExpr.Def d
+                && d.var() != null
+                && !d.var().cell()
+                && !d.var().isCaptured()
+                && (d.target() == null || d.target().kind() == LoweringTargets.DefKind.LEXICAL)
+                && !ctx.ownedLinearVars.containsKey(d.var().id())
+                && !ctx.borrowedLinearOwnerVars.containsKey(d.var().id())
+                && d.value() instanceof HirExpr.ThisFieldGet) {
+            var subSpec =
+                    org.babblelang.backend.wasm.WasmLinearSpecializer.resolveLinearOwnerExpr(
+                            ctx, d.value());
+            if (subSpec != null && subSpec.isActive()) {
+                ctx.borrowedLinearOwnerVars.put(d.var().id(), subSpec);
+                added[0] = true;
+            }
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    if (findLinearSubAliases(ctx, child)) {
+                        added[0] = true;
+                    }
+                    return child;
+                });
+        return added[0];
+    }
+
+    private static void findLinearFieldAliases(
+            WasmFuncEmitter.EmitCtx ctx, HirExpr expr, Map<Integer, PrimitiveKind> out) {
+        if (expr == null || expr instanceof HirExpr.Literally) {
+            return;
+        }
+        if (expr instanceof HirExpr.Def d
+                && d.var() != null
+                && !d.var().cell()
+                && !d.var().isCaptured()
+                && (d.target() == null || d.target().kind() == LoweringTargets.DefKind.LEXICAL)
+                && d.value() instanceof HirExpr.ThisFieldGet g) {
+            var ownerSpec =
+                    org.babblelang.backend.wasm.WasmLinearSpecializer.resolveLinearOwnerExpr(
+                            ctx, g.receiver());
+            if (ownerSpec != null
+                    && org.babblelang.backend.wasm.WasmLinearOwnerSpecializer.matchesClassField(
+                            g.classId(), g.memberIndex(), g.memberName(), ownerSpec.ci())) {
+                var lf = ownerSpec.linearField(g.memberIndex());
+                if (lf != null) {
+                    out.put(d.var().id(), lf.elemKind());
+                }
+            }
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    findLinearFieldAliases(ctx, child, out);
+                    return child;
+                });
     }
 
     private static void findEligibleDefs(HirExpr expr, Map<Integer, PrimitiveKind> out) {
@@ -80,17 +206,41 @@ public final class WasmLinearArrayEmitter {
                 });
     }
 
+    /** Returns whether {@code ctx} owns linear arrays or linear-owner objects needing cleanup. */
+    public static boolean hasLinearCleanup(WasmFuncEmitter.EmitCtx ctx) {
+        return ctx.linearSavedSpLocal >= 0 || !ctx.ownedLinearVars.isEmpty();
+    }
+
     /**
-     * Emits net-zero-stack cleanup freeing any heap-fallback overflow pointers and restoring {@code
-     * $g_sp = $linSavedSp} ({@code BIP089-D7}).
+     * Emits net-zero-stack cleanup freeing any heap-fallback overflow pointers, restoring {@code
+     * $g_sp = $linSavedSp}, and dropping any owned linear-field objects ({@code BIP089-D7}, {@code
+     * BIP089-D12}).
      */
     public static void emitCleanup(WasmFuncEmitter.EmitCtx ctx, WasmLinearMemoryGen lin) {
+        WasmCodeBuilder c = ctx.code;
+        if (!ctx.ownedLinearVars.isEmpty()) {
+            for (var e : ctx.ownedLinearVars.entrySet()) {
+                WasmFuncEmitter.VarSlot vs = ctx.vars.get(e.getKey());
+                if (vs != null && vs.localIdx() >= 0) {
+                    int stType = e.getValue().ci().structTypeIdx;
+                    c.localGet(vs.localIdx())
+                            .refTest(stType)
+                            .if_()
+                            .localGet(vs.localIdx())
+                            .refCastNull(stType)
+                            .call(e.getValue().dropFuncIdx())
+                            .refNull(stType)
+                            .localSet(vs.localIdx())
+                            .end();
+                }
+            }
+        }
         if (ctx.linearSavedSpLocal < 0) {
             return;
         }
-        WasmCodeBuilder c = ctx.code;
         int fFree = lin.ensureHeapFree();
         for (LinearArraySlot slot : ctx.linearArrays.values()) {
+            if (!slot.owned()) continue;
             c.localGet(slot.ptrLocal())
                     .i32Const(WasmLinearMemoryGen.HEAP_BASE)
                     .op(SimpleOp.I32_GE_U)
@@ -158,21 +308,69 @@ public final class WasmLinearArrayEmitter {
         return null;
     }
 
+    /** Pure predicate: whether {@code expr} is a linear local/param or linear-owner field read. */
+    public static boolean isLinearExpr(WasmFuncEmitter.EmitCtx ctx, HirExpr expr) {
+        if (slotOf(ctx, expr) != null) {
+            return true;
+        }
+        if (expr instanceof HirExpr.ThisFieldGet g) {
+            var ownerSpec =
+                    org.babblelang.backend.wasm.WasmLinearSpecializer.resolveLinearOwnerExpr(
+                            ctx, g.receiver());
+            if (ownerSpec != null
+                    && org.babblelang.backend.wasm.WasmLinearOwnerSpecializer.matchesClassField(
+                            g.classId(), g.memberIndex(), g.memberName(), ownerSpec.ci())) {
+                return ownerSpec.linearField(g.memberIndex()) != null;
+            }
+        }
+        return false;
+    }
+
     /**
-     * Intercepts {@link HirExpr.ArrayOp} when its receiver (or {@code COPY_TO} destination) is a
-     * shadow-stack linear array.
+     * Materializes a {@link LinearArraySlot} for {@code expr} (zero instructions for local/param
+     * {@code VarRead}; loads {@code (ptr, len)} into locals for linear-owner {@code ThisFieldGet}).
+     */
+    public static LinearArraySlot materializeSlot(WasmFuncEmitter fe, HirExpr expr) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        LinearArraySlot direct = slotOf(ctx, expr);
+        if (direct != null) {
+            return direct;
+        }
+        if (expr instanceof HirExpr.ThisFieldGet g) {
+            var ownerSpec =
+                    org.babblelang.backend.wasm.WasmLinearSpecializer.resolveLinearOwnerExpr(
+                            ctx, g.receiver());
+            if (ownerSpec != null
+                    && org.babblelang.backend.wasm.WasmLinearOwnerSpecializer.matchesClassField(
+                            g.classId(), g.memberIndex(), g.memberName(), ownerSpec.ci())) {
+                var lf = ownerSpec.linearField(g.memberIndex());
+                if (lf != null) {
+                    return WasmLinearOwnerEmitter.loadFieldSlot(fe, g.receiver(), ownerSpec, lf);
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Intercepts {@link HirExpr.ArrayOp} when its receiver (or {@code COPY_TO}/{@code
+     * EQUALS}/{@code MISMATCH} operand) is a linear local/param array or linear-owner field.
      */
     public static boolean tryEmitArrayOp(
             WasmFuncEmitter fe, HirExpr.ArrayOp op, WasmArrayOpsGen arrOps) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
-        LinearArraySlot recvSlot = slotOf(ctx, op.receiver());
-        LinearArraySlot dstSlot =
-                op.kind() == LoweringTargets.ArrayOpKind.COPY_TO && !op.args().isEmpty()
-                        ? slotOf(ctx, op.args().get(0))
-                        : null;
-        if (recvSlot == null && dstSlot == null) {
+        boolean recvLin = isLinearExpr(ctx, op.receiver());
+        boolean twoArgArray =
+                (op.kind() == LoweringTargets.ArrayOpKind.COPY_TO
+                                || op.kind() == LoweringTargets.ArrayOpKind.EQUALS
+                                || op.kind() == LoweringTargets.ArrayOpKind.MISMATCH)
+                        && !op.args().isEmpty();
+        boolean dstLin = twoArgArray && isLinearExpr(ctx, op.args().get(0));
+        if (!recvLin && !dstLin) {
             return false;
         }
+        LinearArraySlot recvSlot = recvLin ? materializeSlot(fe, op.receiver()) : null;
+        LinearArraySlot dstSlot = dstLin ? materializeSlot(fe, op.args().get(0)) : null;
         WasmCodeBuilder c = ctx.code;
         WasmProgramLinker linker = fe.linker();
         WasmTypeSystem ts = linker.types();
@@ -182,6 +380,18 @@ public final class WasmLinearArrayEmitter {
 
         if (op.kind() == LoweringTargets.ArrayOpKind.COPY_TO) {
             emitCopyTo(fe, op, recvSlot, dstSlot, arrOps);
+            return true;
+        }
+        if (op.kind() == LoweringTargets.ArrayOpKind.EQUALS) {
+            WasmLinearCompareAndSliceEmitter.emitArrayEquals(fe, op, recvSlot, dstSlot, arrOps);
+            return true;
+        }
+        if (op.kind() == LoweringTargets.ArrayOpKind.MISMATCH) {
+            WasmLinearCompareAndSliceEmitter.emitArrayMismatch(fe, op, recvSlot, dstSlot, arrOps);
+            return true;
+        }
+        if (op.kind() == LoweringTargets.ArrayOpKind.COPY_OF) {
+            WasmLinearOwnerEmitter.emitCopyOfToGc(fe, op, recvSlot, arrOps);
             return true;
         }
 
@@ -323,6 +533,9 @@ public final class WasmLinearArrayEmitter {
      */
     public static boolean tryEmitSliceOp(
             WasmFuncEmitter fe, HirExpr.SliceOp op, WasmSliceOpsGen sliceOps) {
+        if (WasmLinearCompareAndSliceEmitter.tryEmitLinearOrScalarizedSliceOp(fe, op, sliceOps)) {
+            return true;
+        }
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmProgramLinker linker = fe.linker();
@@ -742,238 +955,12 @@ public final class WasmLinearArrayEmitter {
 
     private static void emitByteBinaryRead(
             WasmFuncEmitter fe, HirExpr.ArrayOp op, LinearArraySlot slot, int mem) {
-        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
-        WasmCodeBuilder c = ctx.code;
-        WasmProgramLinker linker = fe.linker();
-        int line = op.meta().line();
-        int width = byteOpWidth(op.kind());
-        int off = ctx.newLocal("$lbOff", WasmValType.I32);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-        c.localSet(off);
-        if (!op.inBounds()) {
-            emitByteWidthCheck(linker, c, off, width, slot.lenLocal(), line);
-        }
-        int addr = ctx.newLocal("$lbAddr", WasmValType.I32);
-        c.localGet(slot.ptrLocal()).localGet(off).op(SimpleOp.I32_ADD).localSet(addr);
-        switch (op.kind()) {
-            case GET_U8 -> {
-                c.localGet(addr).memOp(MemOpKind.I32_LOAD8_U, 0, 0, mem);
-                ctx.stackKind = PrimitiveKind.INT;
-            }
-            case GET_U16_LE -> {
-                c.localGet(addr).memOp(MemOpKind.I32_LOAD16_U, 0, 0, mem);
-                ctx.stackKind = PrimitiveKind.INT;
-            }
-            case GET_I16_LE -> {
-                c.localGet(addr).memOp(MemOpKind.I32_LOAD16_S, 0, 0, mem);
-                ctx.stackKind = PrimitiveKind.INT;
-            }
-            case GET_I32_LE -> {
-                c.localGet(addr).i32Load(0, 0, mem);
-                ctx.stackKind = PrimitiveKind.INT;
-            }
-            case GET_I64_LE -> {
-                c.localGet(addr).i64Load(0, 0, mem);
-                ctx.stackKind = PrimitiveKind.LONG;
-            }
-            case GET_F32_LE -> {
-                c.localGet(addr).memOp(MemOpKind.F32_LOAD, 0, 0, mem);
-                ctx.stackKind = PrimitiveKind.FLOAT;
-            }
-            case GET_F64_LE -> {
-                c.localGet(addr).memOp(MemOpKind.F64_LOAD, 0, 0, mem);
-                ctx.stackKind = PrimitiveKind.DOUBLE;
-            }
-            case GET_U16_BE -> {
-                emitLoadU16BE(c, addr, mem);
-                ctx.stackKind = PrimitiveKind.INT;
-            }
-            case GET_I16_BE -> {
-                emitLoadU16BE(c, addr, mem);
-                c.op(SimpleOp.I32_EXTEND16_S);
-                ctx.stackKind = PrimitiveKind.INT;
-            }
-            case GET_I32_BE -> {
-                emitLoadI32BE(c, addr, mem);
-                ctx.stackKind = PrimitiveKind.INT;
-            }
-            case GET_I64_BE -> {
-                emitLoadI64BE(c, addr, mem);
-                ctx.stackKind = PrimitiveKind.LONG;
-            }
-            case GET_F32_BE -> {
-                emitLoadI32BE(c, addr, mem);
-                c.op(SimpleOp.F32_REINTERPRET_I32);
-                ctx.stackKind = PrimitiveKind.FLOAT;
-            }
-            case GET_F64_BE -> {
-                emitLoadI64BE(c, addr, mem);
-                c.op(SimpleOp.F64_REINTERPRET_I64);
-                ctx.stackKind = PrimitiveKind.DOUBLE;
-            }
-            default -> throw new IllegalStateException("Unexpected read op: " + op.kind());
-        }
+        WasmLinearByteIoEmitter.emitByteBinaryRead(fe, op, slot, mem);
     }
 
     private static void emitByteBinaryWrite(
             WasmFuncEmitter fe, HirExpr.ArrayOp op, LinearArraySlot slot, int mem) {
-        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
-        WasmCodeBuilder c = ctx.code;
-        WasmProgramLinker linker = fe.linker();
-        WasmTypeSystem ts = linker.types();
-        int line = op.meta().line();
-        int width = byteOpWidth(op.kind());
-        int off = ctx.newLocal("$lbOff", WasmValType.I32);
-        fe.emitAs(op.args().get(0), PrimitiveKind.INT);
-        c.localSet(off);
-
-        PrimitiveKind valKind =
-                switch (op.kind()) {
-                    case SET_I64_LE, SET_I64_BE -> PrimitiveKind.LONG;
-                    case SET_F32_LE, SET_F32_BE -> PrimitiveKind.FLOAT;
-                    case SET_F64_LE, SET_F64_BE -> PrimitiveKind.DOUBLE;
-                    default -> PrimitiveKind.INT;
-                };
-        int val = ctx.newLocal("$lbVal", ts.valTypeFor(valKind));
-        fe.emitAs(op.args().get(1), valKind);
-        c.localSet(val);
-
-        if (!op.inBounds()) {
-            boolean prefixWrite =
-                    op.kind() == LoweringTargets.ArrayOpKind.SET_I16_LE
-                            || op.kind() == LoweringTargets.ArrayOpKind.SET_I32_LE
-                            || op.kind() == LoweringTargets.ArrayOpKind.SET_I64_LE;
-            if (prefixWrite) {
-                emitLePrefixWriteOnOob(
-                        ctx,
-                        linker,
-                        c,
-                        slot,
-                        off,
-                        val,
-                        valKind == PrimitiveKind.LONG,
-                        width,
-                        mem,
-                        line);
-            } else {
-                emitByteWidthCheck(linker, c, off, width, slot.lenLocal(), line);
-            }
-        }
-        int addr = ctx.newLocal("$lbAddr", WasmValType.I32);
-        c.localGet(slot.ptrLocal()).localGet(off).op(SimpleOp.I32_ADD).localSet(addr);
-        switch (op.kind()) {
-            case SET_I16_LE ->
-                    c.localGet(addr).localGet(val).memOp(MemOpKind.I32_STORE16, 0, 0, mem);
-            case SET_I32_LE -> c.localGet(addr).localGet(val).i32Store(0, 0, mem);
-            case SET_I64_LE -> c.localGet(addr).localGet(val).i64Store(0, 0, mem);
-            case SET_F32_LE -> c.localGet(addr).localGet(val).memOp(MemOpKind.F32_STORE, 0, 0, mem);
-            case SET_F64_LE -> c.localGet(addr).localGet(val).memOp(MemOpKind.F64_STORE, 0, 0, mem);
-            case SET_I16_BE -> {
-                c.localGet(addr)
-                        .localGet(val)
-                        .i32Const(8)
-                        .op(SimpleOp.I32_SHR_U)
-                        .memOp(MemOpKind.I32_STORE8, 0, 0, mem);
-                c.localGet(addr).localGet(val).memOp(MemOpKind.I32_STORE8, 0, 1, mem);
-            }
-            case SET_I32_BE -> emitStoreI32BE(c, addr, val, mem);
-            case SET_I64_BE -> emitStoreI64BE(c, addr, val, mem);
-            case SET_F32_BE -> {
-                int bits = ctx.newLocal("$lbF32B", WasmValType.I32);
-                c.localGet(val).op(SimpleOp.I32_REINTERPRET_F32).localSet(bits);
-                emitStoreI32BE(c, addr, bits, mem);
-            }
-            case SET_F64_BE -> {
-                int bits = ctx.newLocal("$lbF64B", WasmValType.I64);
-                c.localGet(val).op(SimpleOp.I64_REINTERPRET_F64).localSet(bits);
-                emitStoreI64BE(c, addr, bits, mem);
-            }
-            default -> throw new IllegalStateException("Unexpected write op: " + op.kind());
-        }
-        c.refNull(ts.anyType);
-        ctx.stackKind = PrimitiveKind.NONE;
-    }
-
-    private static void emitLoadU16BE(WasmCodeBuilder c, int addr, int mem) {
-        c.localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 0, mem)
-                .i32Const(8)
-                .op(SimpleOp.I32_SHL)
-                .localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 1, mem)
-                .op(SimpleOp.I32_OR);
-    }
-
-    private static void emitLoadI32BE(WasmCodeBuilder c, int addr, int mem) {
-        c.localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 0, mem)
-                .i32Const(24)
-                .op(SimpleOp.I32_SHL)
-                .localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 1, mem)
-                .i32Const(16)
-                .op(SimpleOp.I32_SHL)
-                .op(SimpleOp.I32_OR)
-                .localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 2, mem)
-                .i32Const(8)
-                .op(SimpleOp.I32_SHL)
-                .op(SimpleOp.I32_OR)
-                .localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 3, mem)
-                .op(SimpleOp.I32_OR);
-    }
-
-    private static void emitLoadI64BE(WasmCodeBuilder c, int addr, int mem) {
-        emitLoadI32BE(c, addr, mem);
-        c.op(SimpleOp.I64_EXTEND_I32_U).i64Const(32).op(SimpleOp.I64_SHL);
-        c.localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 4, mem)
-                .i32Const(24)
-                .op(SimpleOp.I32_SHL)
-                .localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 5, mem)
-                .i32Const(16)
-                .op(SimpleOp.I32_SHL)
-                .op(SimpleOp.I32_OR)
-                .localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 6, mem)
-                .i32Const(8)
-                .op(SimpleOp.I32_SHL)
-                .op(SimpleOp.I32_OR)
-                .localGet(addr)
-                .memOp(MemOpKind.I32_LOAD8_U, 0, 7, mem)
-                .op(SimpleOp.I32_OR)
-                .op(SimpleOp.I64_EXTEND_I32_U)
-                .op(SimpleOp.I64_OR);
-    }
-
-    private static void emitStoreI32BE(WasmCodeBuilder c, int addr, int val, int mem) {
-        c.localGet(addr)
-                .localGet(val)
-                .i32Const(24)
-                .op(SimpleOp.I32_SHR_U)
-                .memOp(MemOpKind.I32_STORE8, 0, 0, mem);
-        c.localGet(addr)
-                .localGet(val)
-                .i32Const(16)
-                .op(SimpleOp.I32_SHR_U)
-                .memOp(MemOpKind.I32_STORE8, 0, 1, mem);
-        c.localGet(addr)
-                .localGet(val)
-                .i32Const(8)
-                .op(SimpleOp.I32_SHR_U)
-                .memOp(MemOpKind.I32_STORE8, 0, 2, mem);
-        c.localGet(addr).localGet(val).memOp(MemOpKind.I32_STORE8, 0, 3, mem);
-    }
-
-    private static void emitStoreI64BE(WasmCodeBuilder c, int addr, int val, int mem) {
-        for (int b = 0; b < 8; b++) {
-            int shift = (7 - b) * 8;
-            c.localGet(addr).localGet(val);
-            if (shift > 0) c.i64Const(shift).op(SimpleOp.I64_SHR_U);
-            c.op(SimpleOp.I32_WRAP_I64).memOp(MemOpKind.I32_STORE8, 0, b, mem);
-        }
+        WasmLinearByteIoEmitter.emitByteBinaryWrite(fe, op, slot, mem);
     }
 
     private static void emitFillLoop(
@@ -1031,80 +1018,6 @@ public final class WasmLinearArrayEmitter {
                 .op(SimpleOp.I32_OR)
                 .if_();
         linker.runtime().emitStringLit(c, "Array fill range out of bounds");
-        c.i32Const(line).call(linker.runtime().fnThrowMsg).unreachable().end();
-    }
-
-    private static void emitLePrefixWriteOnOob(
-            WasmFuncEmitter.EmitCtx ctx,
-            WasmProgramLinker linker,
-            WasmCodeBuilder c,
-            LinearArraySlot slot,
-            int off,
-            int val,
-            boolean isLong,
-            int width,
-            int mem,
-            int line) {
-        c.localGet(off)
-                .i32Const(0)
-                .op(SimpleOp.I32_LT_S)
-                .localGet(off)
-                .localGet(slot.lenLocal())
-                .i32Const(width)
-                .op(SimpleOp.I32_SUB)
-                .op(SimpleOp.I32_GT_S)
-                .op(SimpleOp.I32_OR)
-                .if_();
-        // Match HirArrayIdiomPass prefix-write semantics: write in-bounds bytes 0..k-1 before
-        // throwing on the first OOB byte (BIP064-I4, BIP032).
-        int k = ctx.newLocal("$lbK", WasmValType.I32);
-        c.localGet(off).i32Const(0).op(SimpleOp.I32_GE_S).if_();
-        c.i32Const(0).localSet(k);
-        c.block().loop();
-        c.localGet(k).i32Const(width).op(SimpleOp.I32_GE_S).brIf(1);
-        c.localGet(off)
-                .localGet(k)
-                .op(SimpleOp.I32_ADD)
-                .localGet(slot.lenLocal())
-                .op(SimpleOp.I32_GE_S)
-                .brIf(1);
-        c.localGet(slot.ptrLocal())
-                .localGet(off)
-                .localGet(k)
-                .op(SimpleOp.I32_ADD)
-                .op(SimpleOp.I32_ADD);
-        if (isLong) {
-            c.localGet(val)
-                    .localGet(k)
-                    .i32Const(3)
-                    .op(SimpleOp.I32_SHL)
-                    .op(SimpleOp.I64_EXTEND_I32_U)
-                    .op(SimpleOp.I64_SHR_U)
-                    .op(SimpleOp.I32_WRAP_I64);
-        } else {
-            c.localGet(val).localGet(k).i32Const(3).op(SimpleOp.I32_SHL).op(SimpleOp.I32_SHR_U);
-        }
-        c.memOp(MemOpKind.I32_STORE8, 0, 0, mem);
-        c.localGet(k).i32Const(1).op(SimpleOp.I32_ADD).localSet(k).br(0);
-        c.end().end();
-        c.end();
-        linker.runtime().emitStringLit(c, "Array index out of bounds");
-        c.i32Const(line).call(linker.runtime().fnThrowMsg).unreachable().end();
-    }
-
-    private static void emitByteWidthCheck(
-            WasmProgramLinker linker, WasmCodeBuilder c, int off, int width, int arrLen, int line) {
-        c.localGet(off)
-                .i32Const(0)
-                .op(SimpleOp.I32_LT_S)
-                .localGet(off)
-                .localGet(arrLen)
-                .i32Const(width)
-                .op(SimpleOp.I32_SUB)
-                .op(SimpleOp.I32_GT_S)
-                .op(SimpleOp.I32_OR)
-                .if_();
-        linker.runtime().emitStringLit(c, "Array index out of bounds");
         c.i32Const(line).call(linker.runtime().fnThrowMsg).unreachable().end();
     }
 
@@ -1167,29 +1080,53 @@ public final class WasmLinearArrayEmitter {
         };
     }
 
-    private static int byteOpWidth(LoweringTargets.ArrayOpKind kind) {
-        return switch (kind) {
-            case GET_U8 -> 1;
-            case GET_I16_LE, GET_U16_LE, GET_I16_BE, GET_U16_BE, SET_I16_LE, SET_I16_BE -> 2;
-            case GET_I32_LE,
-                    GET_I32_BE,
-                    GET_F32_LE,
-                    GET_F32_BE,
-                    SET_I32_LE,
-                    SET_I32_BE,
-                    SET_F32_LE,
-                    SET_F32_BE ->
-                    4;
-            case GET_I64_LE,
-                    GET_I64_BE,
-                    GET_F64_LE,
-                    GET_F64_BE,
-                    SET_I64_LE,
-                    SET_I64_BE,
-                    SET_F64_LE,
-                    SET_F64_BE ->
-                    8;
-            default -> throw new IllegalStateException("Not a byte binary op: " + kind);
-        };
+    static void emitAddrPublic(WasmCodeBuilder c, LinearArraySlot slot, int idxLocal, int shift) {
+        emitAddr(c, slot, idxLocal, shift);
+    }
+
+    static void emitLoadElemPublic(WasmCodeBuilder c, PrimitiveKind ek, int mem) {
+        emitLoadElem(c, ek, mem);
+    }
+
+    static void emitStoreElemPublic(WasmCodeBuilder c, PrimitiveKind ek, int mem) {
+        emitStoreElem(c, ek, mem);
+    }
+
+    static void emitGcArrayGetPublic(WasmCodeBuilder c, PrimitiveKind ek, int backingType) {
+        emitGcArrayGet(c, ek, backingType);
+    }
+
+    static void emitByteBinaryReadPublic(
+            WasmFuncEmitter fe, HirExpr.ArrayOp op, LinearArraySlot slot, int mem) {
+        emitByteBinaryRead(fe, op, slot, mem);
+    }
+
+    static void emitByteBinaryWritePublic(
+            WasmFuncEmitter fe, HirExpr.ArrayOp op, LinearArraySlot slot, int mem) {
+        emitByteBinaryWrite(fe, op, slot, mem);
+    }
+
+    static void emitFillLoopPublic(
+            WasmFuncEmitter.EmitCtx ctx,
+            WasmCodeBuilder c,
+            LinearArraySlot slot,
+            int off,
+            int len,
+            int val,
+            int mem) {
+        emitFillLoop(ctx, c, slot, off, len, val, mem);
+    }
+
+    static void emitCopyToPublic(
+            WasmFuncEmitter fe,
+            HirExpr.ArrayOp op,
+            LinearArraySlot srcSlot,
+            LinearArraySlot dstSlot,
+            WasmArrayOpsGen arrOps) {
+        emitCopyTo(fe, op, srcSlot, dstSlot, arrOps);
+    }
+
+    public static int elemShiftPublic(PrimitiveKind ek) {
+        return elemShift(ek);
     }
 }

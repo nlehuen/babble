@@ -26,14 +26,26 @@ public final class WasmCompiler {
             boolean dumpWat,
             boolean wasmOpt,
             boolean debug,
-            boolean embedSourcesContent) {
+            boolean embedSourcesContent,
+            int optLevel) {
+        public Options(
+                CompilationTarget target,
+                boolean verify,
+                boolean debugNames,
+                boolean dumpWat,
+                boolean wasmOpt,
+                boolean debug,
+                boolean embedSourcesContent) {
+            this(target, verify, debugNames, dumpWat, wasmOpt, debug, embedSourcesContent, 1);
+        }
+
         public Options(
                 CompilationTarget target,
                 boolean verify,
                 boolean debugNames,
                 boolean dumpWat,
                 boolean wasmOpt) {
-            this(target, verify, debugNames, dumpWat, wasmOpt, false, true);
+            this(target, verify, debugNames, dumpWat, wasmOpt, false, true, 1);
         }
 
         public static Options defaults(CompilationTarget target) {
@@ -41,7 +53,7 @@ public final class WasmCompiler {
             boolean debugNames = Boolean.getBoolean("babble.wasmDebugNames");
             String dumpWasm = System.getProperty("babble.dumpWasm", "");
             boolean dumpWat = "wat".equalsIgnoreCase(dumpWasm) || "true".equalsIgnoreCase(dumpWasm);
-            return new Options(target, verify, debugNames, dumpWat, false, false, true);
+            return new Options(target, verify, debugNames, dumpWat, false, false, true, 1);
         }
     }
 
@@ -86,7 +98,8 @@ public final class WasmCompiler {
         }
 
         WasmProgramLinker.LinkResult linked =
-                WasmProgramLinker.linkWithMetadata(modules, options.target(), options.debug());
+                WasmProgramLinker.linkWithMetadata(
+                        modules, options.target(), options.debug(), options.optLevel());
         WasmModule wasmMod = linked.module();
         if (options.verify()) {
             WasmVerifier.verify(wasmMod);
