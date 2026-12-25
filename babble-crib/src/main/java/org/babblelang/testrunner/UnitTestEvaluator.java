@@ -394,7 +394,14 @@ public final class UnitTestEvaluator {
                     WasmCompiler.compile(
                             inputs,
                             new WasmCompiler.Options(
-                                    CompilationTarget.WASM_JS, true, false, false, false),
+                                    CompilationTarget.WASM_JS,
+                                    true,
+                                    false,
+                                    false,
+                                    false,
+                                    false,
+                                    true,
+                                    mode.optLevel()),
                             "$babble_test_harness.wasm");
             if (!compiled.ok()) {
                 return new SingleModeRun(

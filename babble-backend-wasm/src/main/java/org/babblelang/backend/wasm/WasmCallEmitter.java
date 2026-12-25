@@ -77,8 +77,30 @@ public final class WasmCallEmitter {
         } else if (call.callee() != null && !isGuaranteedDefinedPureRef(call.callee())) {
             fe.emitVoid(call.callee());
         }
-        emitBoundDirectArgs(fi, envTemp, call.args(), null, call.binding(), call.meta().line());
-        c.call(fi.directFuncIdx);
+        int linMask =
+                linker.linearSpecializer() != null
+                        ? linker.linearSpecializer()
+                                .callLinearMask(ctx, fi, call.args(), null, call.binding())
+                        : 0;
+        int ownerParamMask =
+                linker.linearSpecializer() != null
+                        ? linker.linearSpecializer()
+                                .callOwnerParamMask(ctx, fi, call.args(), null, call.binding())
+                        : 0;
+        WasmLinearSpecializer.CloneInfo linClone =
+                (linMask != 0 || ownerParamMask != 0)
+                        ? linker.linearSpecializer()
+                                .requestClone(fi, linMask, false, ownerParamMask)
+                        : null;
+        emitBoundDirectArgs(
+                fi,
+                envTemp,
+                call.args(),
+                null,
+                call.binding(),
+                call.meta().line(),
+                linClone != null ? linMask : 0);
+        c.call(linClone != null ? linClone.funcIdx() : fi.directFuncIdx);
         ctx.stackKind = fi.hir.returnKind();
     }
 
@@ -147,8 +169,24 @@ public final class WasmCallEmitter {
         } else if (call.receiver() != null && !isGuaranteedDefinedPureRef(call.receiver())) {
             fe.emitVoid(call.receiver());
         }
-        emitBoundDirectArgs(fi, -1, call.args(), null, call.binding(), line);
-        c.call(fi.directFuncIdx);
+        int linMask =
+                linker.linearSpecializer() != null
+                        ? linker.linearSpecializer()
+                                .callLinearMask(ctx, fi, call.args(), null, call.binding())
+                        : 0;
+        int ownerParamMask =
+                linker.linearSpecializer() != null
+                        ? linker.linearSpecializer()
+                                .callOwnerParamMask(ctx, fi, call.args(), null, call.binding())
+                        : 0;
+        WasmLinearSpecializer.CloneInfo linClone =
+                (linMask != 0 || ownerParamMask != 0)
+                        ? linker.linearSpecializer()
+                                .requestClone(fi, linMask, false, ownerParamMask)
+                        : null;
+        emitBoundDirectArgs(
+                fi, -1, call.args(), null, call.binding(), line, linClone != null ? linMask : 0);
+        c.call(linClone != null ? linClone.funcIdx() : fi.directFuncIdx);
         ctx.stackKind = fi.hir.returnKind();
     }
 
@@ -182,9 +220,32 @@ public final class WasmCallEmitter {
     public void emitSelfRecurseCall(HirExpr.SelfRecurseCall call) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmProgramLinker.FuncInfo fi = ctx.modInfo.functions.get(call.functionId());
+        int linMask =
+                linker.linearSpecializer() != null
+                        ? linker.linearSpecializer()
+                                .callLinearMask(ctx, fi, call.args(), null, call.binding())
+                        : 0;
+        int ownerParamMask =
+                linker.linearSpecializer() != null
+                        ? linker.linearSpecializer()
+                                .callOwnerParamMask(ctx, fi, call.args(), null, call.binding())
+                        : 0;
+        boolean ownerThis =
+                ctx.linearOwnerSpec != null && ctx.linearOwnerSpec.ci() == fi.ownerClass;
+        WasmLinearSpecializer.CloneInfo linClone =
+                (linMask != 0 || ownerThis || ownerParamMask != 0)
+                        ? linker.linearSpecializer()
+                                .requestClone(fi, linMask, ownerThis, ownerParamMask)
+                        : null;
         emitBoundDirectArgs(
-                fi, ctx.envLocal, call.args(), null, call.binding(), call.meta().line());
-        ctx.code.call(fi.directFuncIdx);
+                fi,
+                ctx.envLocal,
+                call.args(),
+                null,
+                call.binding(),
+                call.meta().line(),
+                linClone != null ? linMask : 0);
+        ctx.code.call(linClone != null ? linClone.funcIdx() : fi.directFuncIdx);
         ctx.stackKind = fi.hir.returnKind();
     }
 
@@ -195,13 +256,36 @@ public final class WasmCallEmitter {
     public void emitSelfTailCall(HirExpr.SelfTailCall call) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmProgramLinker.FuncInfo fi = ctx.modInfo.functions.get(call.functionId());
+        int linMask =
+                linker.linearSpecializer() != null
+                        ? linker.linearSpecializer()
+                                .callLinearMask(ctx, fi, null, call.args(), call.binding())
+                        : 0;
+        int ownerParamMask =
+                linker.linearSpecializer() != null
+                        ? linker.linearSpecializer()
+                                .callOwnerParamMask(ctx, fi, null, call.args(), call.binding())
+                        : 0;
+        boolean ownerThis =
+                ctx.linearOwnerSpec != null && ctx.linearOwnerSpec.ci() == fi.ownerClass;
+        WasmLinearSpecializer.CloneInfo linClone =
+                (linMask != 0 || ownerThis || ownerParamMask != 0)
+                        ? linker.linearSpecializer()
+                                .requestClone(fi, linMask, ownerThis, ownerParamMask)
+                        : null;
         emitBoundDirectArgs(
-                fi, ctx.envLocal, null, call.args(), call.binding(), call.meta().line());
-        if (ctx.linearSavedSpLocal >= 0) {
+                fi,
+                ctx.envLocal,
+                null,
+                call.args(),
+                call.binding(),
+                call.meta().line(),
+                linClone != null ? linMask : 0);
+        if (org.babblelang.runtime.wasm.WasmLinearArrayEmitter.hasLinearCleanup(ctx)) {
             org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitCleanup(
                     ctx, fe.linker().linearMem());
         }
-        ctx.code.returnCall(fi.directFuncIdx);
+        ctx.code.returnCall(linClone != null ? linClone.funcIdx() : fi.directFuncIdx);
         ctx.stackKind = fi.hir.returnKind();
     }
 
@@ -217,6 +301,17 @@ public final class WasmCallEmitter {
             List<HirCallArg> callArgs,
             LoweringTargets.ArgumentBinding binding,
             int line) {
+        emitBoundDirectArgs(fi, envLocal, plainArgs, callArgs, binding, line, 0);
+    }
+
+    private void emitBoundDirectArgs(
+            WasmProgramLinker.FuncInfo fi,
+            int envLocal,
+            List<HirExpr> plainArgs,
+            List<HirCallArg> callArgs,
+            LoweringTargets.ArgumentBinding binding,
+            int line,
+            int linMask) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         HirFunction hf = fi.hir;
@@ -234,7 +329,12 @@ public final class WasmCallEmitter {
                 HirParam hp = hf.params().get(p);
                 boolean boxedOpt = fi.hasBoxedMissingOptParams && hp.defaultValue() != null;
                 if (p < srcCount) {
-                    if (boxedOpt) {
+                    if (linMask != 0 && (linMask & (1 << p)) != 0) {
+                        var slot =
+                                org.babblelang.runtime.wasm.WasmLinearArrayEmitter.materializeSlot(
+                                        fe, argAt(plainArgs, callArgs, p));
+                        c.localGet(slot.ptrLocal()).localGet(slot.lenLocal());
+                    } else if (boxedOpt) {
                         fe.emitBoxed(argAt(plainArgs, callArgs, p));
                     } else {
                         fe.emitAs(argAt(plainArgs, callArgs, p), hp.kind());

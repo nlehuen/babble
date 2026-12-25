@@ -41,7 +41,8 @@ public class WasmCompilerTestCase {
                         .toList();
         boolean dumpWat = WasmCompiler.Options.defaults(target).dumpWat();
         WasmCompiler.Options opts =
-                new WasmCompiler.Options(target, true, debugNames, dumpWat, false);
+                new WasmCompiler.Options(
+                        target, true, debugNames, dumpWat, false, false, true, optLevel);
         return WasmCompiler.compile(inputs, opts, "test.wasm");
     }
 

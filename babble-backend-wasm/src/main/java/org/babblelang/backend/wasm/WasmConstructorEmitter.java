@@ -445,8 +445,24 @@ public final class WasmConstructorEmitter {
         }
     }
 
+    /** Emits a {@code BIP089-D12} linear-owner root constructor ({@code $C$new__lin}). */
+    public void emitLinearRootConstructor(
+            WasmObjectSystem.ClassInfo ci,
+            CtorInfo ctor,
+            WasmLinearOwnerSpecializer.OwnerClassSpec ownerSpec,
+            WasmModule.FuncDef targetFnDef) {
+        emitRootConstructorInternal(ci, ctor, ownerSpec, targetFnDef);
+    }
+
     private void emitRootConstructor(WasmObjectSystem.ClassInfo ci, CtorInfo ctor) {
-        WasmModule.FuncDef fn = ctor.directDef;
+        emitRootConstructorInternal(ci, ctor, null, ctor.directDef);
+    }
+
+    private void emitRootConstructorInternal(
+            WasmObjectSystem.ClassInfo ci,
+            CtorInfo ctor,
+            WasmLinearOwnerSpecializer.OwnerClassSpec ownerSpec,
+            WasmModule.FuncDef fn) {
         int paramIdx = 0;
         int vtableParamIdx = ci.perEvalVTable() ? paramIdx++ : -1;
         int capStart = paramIdx;
@@ -460,6 +476,7 @@ public final class WasmConstructorEmitter {
                 new WasmFuncEmitter.EmitCtx(
                         ci.modInfo, null, fn, paramIdx, PrimitiveKind.NONE, -1, optMaskLocal);
         cctx.ownerClass = ci;
+        cctx.linearOwnerSpec = ownerSpec;
         cctx.currentTopLevelStmtIdx =
                 ci.modInfo.classOwnerTopLevelStmtIdx.getOrDefault(ci.hir.id(), -1);
         fe.setCtx(cctx);
@@ -489,6 +506,31 @@ public final class WasmConstructorEmitter {
 
             int thisLocal = cctx.newLocal("$this", WasmValType.refNull(ci.structTypeIdx));
             cctx.thisLocal = thisLocal;
+
+            int[] stagedPtrs = null;
+            int[] stagedLens = null;
+            if (ownerSpec != null && ci.localStagedCtor) {
+                int mc = ci.shape.memberCount();
+                stagedPtrs = new int[mc];
+                stagedLens = new int[mc];
+                Arrays.fill(stagedPtrs, -1);
+                Arrays.fill(stagedLens, -1);
+                for (var lf : ownerSpec.linearFields().values()) {
+                    stagedPtrs[lf.memberIndex()] =
+                            cctx.newLocal("$slfP_" + lf.memberIndex(), WasmValType.I32);
+                    stagedLens[lf.memberIndex()] =
+                            cctx.newLocal("$slfL_" + lf.memberIndex(), WasmValType.I32);
+                }
+                cctx.stagedLinearPtrLocals = stagedPtrs;
+                cctx.stagedLinearLenLocals = stagedLens;
+            }
+
+            if (ownerSpec != null) {
+                cctx.pushBlock("ctor_lin_catch");
+                c.block(WasmValType.EXNREF);
+                cctx.pushBlock("ctor_lin_try");
+                c.tryTable(List.of(WasmInstr.CatchClause.catchAllRef(0)));
+            }
 
             List<HirExpr> initBody = ctor.hir != null ? ctor.hir.body() : List.of();
             if (ci.localStagedCtor) {
@@ -520,7 +562,42 @@ public final class WasmConstructorEmitter {
                         line);
             }
 
-            c.localGet(thisLocal).refAsNonNull();
+            if (ownerSpec != null) {
+                c.end(); // end try_table
+                cctx.popBlock(); // pop ctor_lin_try
+                c.localGet(thisLocal).refAsNonNull().return_();
+                c.end(); // end block(exnref)
+                cctx.popBlock(); // pop ctor_lin_catch
+                int exnTmp = cctx.newLocal("$ctorExn", WasmValType.EXNREF);
+                c.localSet(exnTmp);
+                c.localGet(thisLocal).refIsNull().if_();
+                if (stagedPtrs != null) {
+                    int fFree = linker.linearMem().ensureHeapFree();
+                    for (var lf : ownerSpec.linearFields().values()) {
+                        int pl = stagedPtrs[lf.memberIndex()];
+                        c.localGet(pl).if_().localGet(pl).call(fFree).end();
+                    }
+                    if (cctx.stagedFieldLocals != null) {
+                        for (var sub : ownerSpec.ownedSubs().values()) {
+                            int sl = cctx.stagedFieldLocals[sub.memberIndex()];
+                            if (sl >= 0) {
+                                int subType = sub.subSpec().ci().structTypeIdx;
+                                c.localGet(sl)
+                                        .refTest(subType)
+                                        .if_()
+                                        .localGet(sl)
+                                        .refCastNull(subType)
+                                        .call(sub.subSpec().dropFuncIdx())
+                                        .end();
+                            }
+                        }
+                    }
+                }
+                c.else_().localGet(thisLocal).call(ownerSpec.dropFuncIdx()).end();
+                c.localGet(exnTmp).throwRef();
+            } else {
+                c.localGet(thisLocal).refAsNonNull();
+            }
         } finally {
             fe.setCtx(prev);
         }
@@ -609,9 +686,23 @@ public final class WasmConstructorEmitter {
             c.localGet(capStart + i);
         }
         pushHiddenCellsForStructNew(cctx, ci, line);
+        if (ci.linearExtraI32Fields > 0) {
+            if (cctx.linearOwnerSpec != null && cctx.stagedLinearPtrLocals != null) {
+                for (var lf : cctx.linearOwnerSpec.linearFields().values()) {
+                    c.localGet(cctx.stagedLinearPtrLocals[lf.memberIndex()]);
+                    c.localGet(cctx.stagedLinearLenLocals[lf.memberIndex()]);
+                }
+            } else {
+                for (int e = 0; e < ci.linearExtraI32Fields; e++) {
+                    c.i32Const(0);
+                }
+            }
+        }
         c.structNew(ci.structTypeIdx).localSet(thisLocal);
 
         cctx.stagedFieldLocals = null;
+        cctx.stagedLinearPtrLocals = null;
+        cctx.stagedLinearLenLocals = null;
         bindThisDeclaredVars(cctx, ci.hir.declaredVars(), thisLocal);
         if (ctor.hir != null) {
             bindThisDeclaredVars(cctx, ctor.hir.declaredVars(), thisLocal);
@@ -679,6 +770,9 @@ public final class WasmConstructorEmitter {
             c.localGet(capStart + i);
         }
         pushHiddenCellsForStructNew(cctx, ci, line);
+        for (int e = 0; e < ci.linearExtraI32Fields; e++) {
+            c.i32Const(0);
+        }
         c.structNew(ci.structTypeIdx).localSet(thisLocal);
 
         allocateDeclaredVars(cctx, ci.hir.declaredVars(), thisLocal);

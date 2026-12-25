@@ -893,7 +893,14 @@ public final class CribEvaluator {
                             .toList();
             WasmCompiler.Options opts =
                     new WasmCompiler.Options(
-                            CompilationTarget.WASM_JS, req.verify(), false, false, false);
+                            CompilationTarget.WASM_JS,
+                            req.verify(),
+                            false,
+                            false,
+                            false,
+                            false,
+                            true,
+                            mode.optLevel());
             WasmCompiler.CompileResult compiled = WasmCompiler.compile(inputs, opts, "case.wasm");
             if (!compiled.ok()) {
                 boolean expectsWat =

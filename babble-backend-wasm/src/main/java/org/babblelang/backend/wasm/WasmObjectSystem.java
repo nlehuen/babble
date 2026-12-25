@@ -146,6 +146,9 @@ public final class WasmObjectSystem {
         public int classValStructType;
         public int staticInitDoneGlobalIdx = -1;
 
+        /** Count of appended {@code (ptr, len)} i32 fields for {@code BIP089-D12} linear owners. */
+        public int linearExtraI32Fields;
+
         public final List<WasmConstructorEmitter.CtorInfo> ctors = new ArrayList<>();
         public WasmModule.FuncDef directCtorDef;
         public int directCtorIdx;

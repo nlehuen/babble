@@ -582,7 +582,7 @@ public final class WasmLinearMemoryGen {
 
     /**
      * Copies {@code len} bytes from WasmGC {@code $I8Arr} into {@code $mem_local} at {@code
-     * dstPtr}.
+     * dstPtr}, packing 8 bytes per {@code i64.store} ({@code BIP089-D13}).
      */
     public int ensureBytesCopyToMem() {
         if (fnBytesCopyToMem >= 0) return fnBytesCopyToMem;
@@ -600,39 +600,18 @@ public final class WasmLinearMemoryGen {
         int s = fn.addLocal("s", i32, 4);
         WasmCodeBuilder c = fn.code();
 
-        c.localGet(3).i32Const(3).op(SimpleOp.I32_SUB).localSet(lim);
+        c.localGet(3).i32Const(7).op(SimpleOp.I32_SUB).localSet(lim);
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(lim).op(SimpleOp.I32_GE_S).brIf(1);
         c.localGet(1).localGet(i).op(SimpleOp.I32_ADD).localSet(s);
         c.localGet(2).localGet(i).op(SimpleOp.I32_ADD);
-        c.localGet(0).localGet(s).arrayGetU(ts.i8ArrType);
-        c.localGet(0)
-                .localGet(s)
-                .i32Const(1)
-                .op(SimpleOp.I32_ADD)
-                .arrayGetU(ts.i8ArrType)
-                .i32Const(8)
-                .op(SimpleOp.I32_SHL)
-                .op(SimpleOp.I32_OR);
-        c.localGet(0)
-                .localGet(s)
-                .i32Const(2)
-                .op(SimpleOp.I32_ADD)
-                .arrayGetU(ts.i8ArrType)
-                .i32Const(16)
-                .op(SimpleOp.I32_SHL)
-                .op(SimpleOp.I32_OR);
-        c.localGet(0)
-                .localGet(s)
-                .i32Const(3)
-                .op(SimpleOp.I32_ADD)
-                .arrayGetU(ts.i8ArrType)
-                .i32Const(24)
-                .op(SimpleOp.I32_SHL)
-                .op(SimpleOp.I32_OR);
-        c.memOp(MemOpKind.I32_STORE, 0, 0, m);
-        c.localGet(i).i32Const(4).op(SimpleOp.I32_ADD).localSet(i);
+        emitPack4BytesI32(c, s, 0);
+        c.op(SimpleOp.I64_EXTEND_I32_U);
+        emitPack4BytesI32(c, s, 4);
+        c.op(SimpleOp.I64_EXTEND_I32_U).i64Const(32).op(SimpleOp.I64_SHL).op(SimpleOp.I64_OR);
+        c.i64Store(0, 0, m);
+        c.localGet(i).i32Const(8).op(SimpleOp.I32_ADD).localSet(i);
         c.br(0).end().end();
 
         c.block().loop();
@@ -645,9 +624,25 @@ public final class WasmLinearMemoryGen {
         return fnBytesCopyToMem;
     }
 
+    private void emitPack4BytesI32(WasmCodeBuilder c, int baseLocal, int baseOff) {
+        c.localGet(0).localGet(baseLocal);
+        if (baseOff > 0) c.i32Const(baseOff).op(SimpleOp.I32_ADD);
+        c.arrayGetU(ts.i8ArrType);
+        for (int k = 1; k < 4; k++) {
+            c.localGet(0)
+                    .localGet(baseLocal)
+                    .i32Const(baseOff + k)
+                    .op(SimpleOp.I32_ADD)
+                    .arrayGetU(ts.i8ArrType)
+                    .i32Const(k * 8)
+                    .op(SimpleOp.I32_SHL)
+                    .op(SimpleOp.I32_OR);
+        }
+    }
+
     /**
      * Copies {@code len} bytes from {@code $mem_local} at {@code srcPtr} into WasmGC {@code
-     * $I8Arr}.
+     * $I8Arr}, unpacking 8 bytes per {@code i64.load} ({@code BIP089-D13}).
      */
     public int ensureBytesCopyFromMem() {
         if (fnBytesCopyFromMem >= 0) return fnBytesCopyFromMem;
@@ -663,45 +658,21 @@ public final class WasmLinearMemoryGen {
         int i = fn.addLocal("i", i32, 4);
         int lim = fn.addLocal("lim", i32, 4);
         int d = fn.addLocal("d", i32, 4);
+        int w64 = fn.addLocal("w64", WasmValType.I64, 4);
         int w = fn.addLocal("w", i32, 4);
         WasmCodeBuilder c = fn.code();
 
-        c.localGet(3).i32Const(3).op(SimpleOp.I32_SUB).localSet(lim);
+        c.localGet(3).i32Const(7).op(SimpleOp.I32_SUB).localSet(lim);
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(lim).op(SimpleOp.I32_GE_S).brIf(1);
         c.localGet(1).localGet(i).op(SimpleOp.I32_ADD).localSet(d);
-        c.localGet(2)
-                .localGet(i)
-                .op(SimpleOp.I32_ADD)
-                .memOp(MemOpKind.I32_LOAD, 0, 0, m)
-                .localSet(w);
-        c.localGet(0).localGet(d).localGet(w).arraySet(ts.i8ArrType);
-        c.localGet(0)
-                .localGet(d)
-                .i32Const(1)
-                .op(SimpleOp.I32_ADD)
-                .localGet(w)
-                .i32Const(8)
-                .op(SimpleOp.I32_SHR_U)
-                .arraySet(ts.i8ArrType);
-        c.localGet(0)
-                .localGet(d)
-                .i32Const(2)
-                .op(SimpleOp.I32_ADD)
-                .localGet(w)
-                .i32Const(16)
-                .op(SimpleOp.I32_SHR_U)
-                .arraySet(ts.i8ArrType);
-        c.localGet(0)
-                .localGet(d)
-                .i32Const(3)
-                .op(SimpleOp.I32_ADD)
-                .localGet(w)
-                .i32Const(24)
-                .op(SimpleOp.I32_SHR_U)
-                .arraySet(ts.i8ArrType);
-        c.localGet(i).i32Const(4).op(SimpleOp.I32_ADD).localSet(i);
+        c.localGet(2).localGet(i).op(SimpleOp.I32_ADD).i64Load(0, 0, m).localTee(w64);
+        c.op(SimpleOp.I32_WRAP_I64).localSet(w);
+        emitUnpack4BytesI32(c, d, w, 0);
+        c.localGet(w64).i64Const(32).op(SimpleOp.I64_SHR_U).op(SimpleOp.I32_WRAP_I64).localSet(w);
+        emitUnpack4BytesI32(c, d, w, 4);
+        c.localGet(i).i32Const(8).op(SimpleOp.I32_ADD).localSet(i);
         c.br(0).end().end();
 
         c.block().loop();
@@ -718,6 +689,16 @@ public final class WasmLinearMemoryGen {
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i);
         c.br(0).end().end();
         return fnBytesCopyFromMem;
+    }
+
+    private void emitUnpack4BytesI32(WasmCodeBuilder c, int dstLocal, int wordLocal, int baseOff) {
+        for (int k = 0; k < 4; k++) {
+            c.localGet(0).localGet(dstLocal);
+            if (baseOff + k > 0) c.i32Const(baseOff + k).op(SimpleOp.I32_ADD);
+            c.localGet(wordLocal);
+            if (k > 0) c.i32Const(k * 8).op(SimpleOp.I32_SHR_U);
+            c.arraySet(ts.i8ArrType);
+        }
     }
 
     /** Copies {@code count} f32 elements from WasmGC {@code $F32Arr} into {@code $mem_local}. */

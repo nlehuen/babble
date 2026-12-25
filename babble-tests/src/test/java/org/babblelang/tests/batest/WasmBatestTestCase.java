@@ -303,7 +303,14 @@ public class WasmBatestTestCase {
                         || testCase.expectedDiagnostic() != null;
         WasmCompiler.Options opts =
                 new WasmCompiler.Options(
-                        CompilationTarget.WASM_JS, true, false, false, false, needsDebug, true);
+                        CompilationTarget.WASM_JS,
+                        true,
+                        false,
+                        false,
+                        false,
+                        needsDebug,
+                        true,
+                        activeOpt);
         WasmCompiler.CompileResult compiled = WasmCompiler.compile(inputs, opts, "case.wasm");
         if (!compiled.ok()) {
             boolean expectsWat =

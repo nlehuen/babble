@@ -357,6 +357,47 @@ public final class WasmModule {
         return addType(name, isFinal, superTypeIndex, new WasmTypeDef.StructType(fields));
     }
 
+    /**
+     * Appends extra fields to an already-declared {@link WasmTypeDef.StructType} before Phase 2
+     * function body emission ({@code BIP089-D12}). Returns the starting field index of the appended
+     * fields.
+     */
+    public int appendStructFields(int structTypeIdx, List<WasmTypeDef.Field> extraFields) {
+        WasmTypeDef.SubType existing = flatTypes.get(structTypeIdx);
+        if (existing == null || !(existing.body() instanceof WasmTypeDef.StructType st)) {
+            throw new IllegalArgumentException(
+                    "Type index " + structTypeIdx + " is not a struct type");
+        }
+        int startIdx = st.fields().size();
+        if (extraFields.isEmpty()) {
+            return startIdx;
+        }
+        List<WasmTypeDef.Field> merged = new ArrayList<>(startIdx + extraFields.size());
+        merged.addAll(st.fields());
+        merged.addAll(extraFields);
+        WasmTypeDef.SubType updated =
+                new WasmTypeDef.SubType(
+                        existing.index(),
+                        existing.name(),
+                        existing.isFinal(),
+                        existing.superTypeIndex(),
+                        new WasmTypeDef.StructType(merged));
+        flatTypes.set(structTypeIdx, updated);
+        for (int g = 0; g < recGroups.size(); g++) {
+            WasmTypeDef.RecGroup rg = recGroups.get(g);
+            List<WasmTypeDef.SubType> subs = rg.types();
+            for (int i = 0; i < subs.size(); i++) {
+                if (subs.get(i).index() == structTypeIdx) {
+                    List<WasmTypeDef.SubType> newSubs = new ArrayList<>(subs);
+                    newSubs.set(i, updated);
+                    recGroups.set(g, new WasmTypeDef.RecGroup(newSubs));
+                    return startIdx;
+                }
+            }
+        }
+        return startIdx;
+    }
+
     public int addArrayType(String name, WasmValType elementType, boolean mutable) {
         return addType(
                 name,

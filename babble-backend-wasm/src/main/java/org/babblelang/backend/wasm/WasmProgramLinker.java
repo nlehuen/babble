@@ -216,6 +216,7 @@ public final class WasmProgramLinker {
     private final List<ModuleInput> inputs;
     private final CompilationTarget target;
     private final boolean debug;
+    private final int optLevel;
     private final WasmSpanTableGen spanTable;
     private final Map<Integer, String[]> userFuncSymbols = new LinkedHashMap<>();
     private final WasmModule mod;
@@ -225,7 +226,10 @@ public final class WasmProgramLinker {
     private final WasmRuntimeGen rt;
     private final org.babblelang.runtime.wasm.WasmLinearMemoryGen linearMem;
     private final org.babblelang.runtime.wasm.WasmSimdKernelsGen simdKernels;
+    private final org.babblelang.runtime.wasm.WasmLinearByteKernelsGen linearByteKernels;
     private final org.babblelang.runtime.wasm.WasmSharedMemGen sharedMem;
+    private WasmLinearSpecializer linearSpecializer;
+    private WasmLinearOwnerSpecializer linearOwnerSpecializer;
     private final WasmRuntimeOpsGen ops;
     private final WasmArrayOpsGen arrOps;
     private final WasmStringOpsGen strOps;
@@ -243,10 +247,12 @@ public final class WasmProgramLinker {
     private final WasmModule.FuncDef fnInitSingletonsDef;
     private final List<WasmModulePruner.SingletonInit> pendingSingletons = new ArrayList<>();
 
-    private WasmProgramLinker(List<ModuleInput> inputs, CompilationTarget target, boolean debug) {
+    private WasmProgramLinker(
+            List<ModuleInput> inputs, CompilationTarget target, boolean debug, int optLevel) {
         this.inputs = List.copyOf(inputs);
         this.target = target;
         this.debug = debug;
+        this.optLevel = optLevel;
         this.spanTable = new WasmSpanTableGen(debug);
         String modName = inputs.isEmpty() ? "babble" : sanitizeName(inputs.get(0).displayName());
         this.mod = new WasmModule(modName);
@@ -256,6 +262,8 @@ public final class WasmProgramLinker {
         this.rt = new WasmRuntimeGen(mod, ts, target);
         this.linearMem = new org.babblelang.runtime.wasm.WasmLinearMemoryGen(mod, ts, rt);
         this.simdKernels = new org.babblelang.runtime.wasm.WasmSimdKernelsGen(mod, ts, linearMem);
+        this.linearByteKernels =
+                new org.babblelang.runtime.wasm.WasmLinearByteKernelsGen(mod, ts, linearMem);
         this.sharedMem = new org.babblelang.runtime.wasm.WasmSharedMemGen(mod, ts);
         this.ops = new WasmRuntimeOpsGen(mod, ts, rt, target);
         this.arrOps = new WasmArrayOpsGen(mod, ts, rt, ops);
@@ -346,7 +354,12 @@ public final class WasmProgramLinker {
 
     public static LinkResult linkWithMetadata(
             List<ModuleInput> inputs, CompilationTarget target, boolean debug) {
-        WasmProgramLinker linker = new WasmProgramLinker(inputs, target, debug);
+        return linkWithMetadata(inputs, target, debug, 1);
+    }
+
+    public static LinkResult linkWithMetadata(
+            List<ModuleInput> inputs, CompilationTarget target, boolean debug, int optLevel) {
+        WasmProgramLinker linker = new WasmProgramLinker(inputs, target, debug, optLevel);
         linker.build();
         linker.mod.pruneUnusedLocals();
         return new LinkResult(linker.mod, linker.spanTable, linker.userFuncSymbols);
@@ -403,6 +416,22 @@ public final class WasmProgramLinker {
 
     public org.babblelang.runtime.wasm.WasmSimdKernelsGen simdKernels() {
         return simdKernels;
+    }
+
+    public org.babblelang.runtime.wasm.WasmLinearByteKernelsGen linearByteKernels() {
+        return linearByteKernels;
+    }
+
+    public WasmLinearSpecializer linearSpecializer() {
+        return linearSpecializer;
+    }
+
+    public WasmLinearOwnerSpecializer linearOwnerSpecializer() {
+        return linearOwnerSpecializer;
+    }
+
+    public int optLevel() {
+        return optLevel;
     }
 
     public org.babblelang.runtime.wasm.WasmSharedMemGen sharedMem() {
@@ -577,6 +606,12 @@ public final class WasmProgramLinker {
             }
         }
         indexImmutableStaticBindings();
+        if (optLevel >= 2) {
+            this.linearSpecializer = WasmLinearSpecializer.analyze(this);
+            this.linearOwnerSpecializer =
+                    WasmLinearOwnerSpecializer.analyze(this, this.linearSpecializer);
+            this.linearSpecializer.setOwnerSpecializer(this.linearOwnerSpecializer);
+        }
 
         // Phase 2: Emit all function/method bodies, constructors, vtable hooks, itables, and module
         // inits
@@ -600,6 +635,20 @@ public final class WasmProgramLinker {
 
         for (ModuleLinkInfo info : linkedModules) {
             funcEmitter.emitModuleInit(info);
+        }
+
+        while ((this.linearSpecializer != null && this.linearSpecializer.hasPendingClones())
+                || (this.linearOwnerSpecializer != null
+                        && this.linearOwnerSpecializer.hasPendingCtors())) {
+            if (this.linearSpecializer != null) {
+                this.linearSpecializer.emitPendingClones(funcEmitter);
+            }
+            if (this.linearOwnerSpecializer != null) {
+                this.linearOwnerSpecializer.emitDropsAndPendingCtors(funcEmitter.constructors());
+            }
+        }
+        if (this.linearOwnerSpecializer != null) {
+            this.linearOwnerSpecializer.emitDropsAndPendingCtors(funcEmitter.constructors());
         }
 
         // Phase 3: Emit entry-point exports (_start stub, _babble_run, and result/error readers)
