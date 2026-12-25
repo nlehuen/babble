@@ -66,7 +66,7 @@ public final class BabbleFormatHost {
         return res != null ? res.toString() : null;
     }
 
-    /** Formats only lines {@code [startLine..endLine]} (0-based inclusive) ({@code BIP086-P8}). */
+    /** Formats only lines {@code [startLine..endLine]} (0-based inclusive) ({@code BIP086-I8}). */
     public static String formatRangePureBabble(String source, int startLine, int endLine) {
         CompiledModules m = load();
         Object res =

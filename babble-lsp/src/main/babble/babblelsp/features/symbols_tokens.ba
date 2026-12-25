@@ -1,4 +1,4 @@
-# LSP documentSymbol, workspace/symbol, foldingRange, selectionRange, semanticTokens, inlayHint, and codeAction (BIP086-P2).
+# LSP documentSymbol, workspace/symbol, foldingRange, selectionRange, semanticTokens, inlayHint, and codeAction (BIP086-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")

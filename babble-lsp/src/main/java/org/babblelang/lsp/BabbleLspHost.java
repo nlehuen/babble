@@ -111,7 +111,7 @@ public final class BabbleLspHost implements AutoCloseable {
                 };
 
         // Lock-free snapshot reader so BabbleCoreOracle never re-enters synchronized host methods
-        // (BIP086-D8, BIP086-P11).
+        // (BIP086-D8, BIP086-I11).
         BabbleCoreOracle[] oracleBox = new BabbleCoreOracle[1];
         Function<String, String> overlayReader = openDocsSnapshot::get;
 

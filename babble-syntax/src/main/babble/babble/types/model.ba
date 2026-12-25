@@ -1,4 +1,4 @@
-# Algebraic Hierarchy-1 type representation for babble/types (BIP035-P6, BIP086-D5).
+# Algebraic Hierarchy-1 type representation for babble/types (BIP035-I6, BIP086-D5).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")

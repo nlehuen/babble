@@ -1,4 +1,4 @@
-# TypeAst resolution, nominal member/hierarchy registration, and call/overload solver for babble/types (BIP035-P6, BIP086-D5).
+# TypeAst resolution, nominal member/hierarchy registration, and call/overload solver for babble/types (BIP035-I6, BIP086-D5).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")
@@ -301,7 +301,7 @@ export def lookupMember = fn volatile (
             if memberName == "name" then (return m.MemberSig("name", m.T_STRING, false))
             if memberName == "ordinal" then (return m.MemberSig("ordinal", m.T_INT, false))
             if memberName == "value" and info.enumValueType != null then (
-                return m.MemberSig("value", info.enumValueType!, false)
+                return m.MemberSig("value", info.enumValueType, false)
             )
             if memberName == "compareTo" then (
                 return m.MemberSig("compareTo", m.TFn(list(), list(m.TFnParam("other", core)), -1, m.T_INT), true)

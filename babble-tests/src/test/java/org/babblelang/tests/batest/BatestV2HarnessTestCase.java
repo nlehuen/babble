@@ -104,7 +104,7 @@ public class BatestV2HarnessTestCase {
         Assertions.assertEquals(5, file.cases().size());
         Assertions.assertEquals("Silent assert case", file.cases().get(0).name());
 
-        // Case 3 asserts a static TypeChecker error (erased in BABBLEBABBLE before BIP035-P6).
+        // Case 3 asserts a static TypeChecker error (erased in BABBLEBABBLE before BIP035-I6).
         for (Mode mode : List.of(Mode.INTERPRET, Mode.COMPILE)) {
             // Case 0: silent assert
             var o0 = BatestRunner.run(file, file.cases().get(0), mode);

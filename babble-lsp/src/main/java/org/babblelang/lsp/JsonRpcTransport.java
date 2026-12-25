@@ -79,7 +79,7 @@ public final class JsonRpcTransport {
                     break;
                 }
                 // Opt-in custom command: babble/reloadClasspath (async on virtual thread with
-                // $/progress notifications, BIP086-D8 / BIP086-P11)
+                // $/progress notifications, BIP086-D8 / BIP086-I11)
                 if ("babble/reloadClasspath".equals(method) && idObj != null) {
                     Object reqId = idObj;
                     oraclePool.execute(() -> handleReloadClasspathAsync(reqId, out));

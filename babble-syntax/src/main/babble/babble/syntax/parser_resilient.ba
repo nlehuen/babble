@@ -1,4 +1,4 @@
-# Resilient parser entrypoint & lex-error classification for babble/syntax (BIP086-P1).
+# Resilient parser entrypoint & lex-error classification for babble/syntax (BIP086-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")

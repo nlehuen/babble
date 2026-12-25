@@ -1,4 +1,4 @@
-# LSP hover, definition, declaration, typeDefinition, implementation, references, highlight, and rename (BIP086-P2).
+# LSP hover, definition, declaration, typeDefinition, implementation, references, highlight, and rename (BIP086-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")
@@ -140,7 +140,7 @@ export def computeHover = fn io (
             sb.append(oh.detail)
         )
     ) else (
-        # Tier-2 inferred type from babble/types (BIP086-P10, works on WasmGC & --no-oracle)
+        # Tier-2 inferred type from babble/types (BIP086-I10, works on WasmGC & --no-oracle)
         var inferred: tm.TType? = null
         if target != null and target.uri == uri then (
             inferred = doc.typeRes.exprTypes.get(target.symbol.span.start)

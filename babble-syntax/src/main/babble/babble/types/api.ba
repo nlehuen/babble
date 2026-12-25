@@ -1,4 +1,4 @@
-# Public API for the pure-Babble Hierarchy-1 type & BIP066 hygiene checker (BIP035-P6, BIP086-D5).
+# Public API for the pure-Babble Hierarchy-1 type & BIP066 hygiene checker (BIP035-I6, BIP086-D5).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")

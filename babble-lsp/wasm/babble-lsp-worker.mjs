@@ -91,7 +91,7 @@ async function initRuntime() {
     instance.exports._start();
   }
 
-  // Mount std/*.ba and explain-bundle.json alongside the worker (BIP086-P12)
+  // Mount std/*.ba and explain-bundle.json alongside the worker (BIP086-I12)
   const bundle = await fetchJsonOptional("std-bundle.json");
   if (bundle && typeof bundle === "object") {
     for (const [key, content] of Object.entries(bundle)) {

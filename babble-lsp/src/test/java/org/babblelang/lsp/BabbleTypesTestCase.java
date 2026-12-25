@@ -11,7 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Verifies pure-Babble {@code babble/types/} Hierarchy-1 type checking, {@code BIP066} hygiene
- * warnings, and Tier-2 hover in oracle-free mode ({@code BIP086-P10}, {@code BIP035-P6}).
+ * warnings, and Tier-2 hover in oracle-free mode ({@code BIP086-I10}, {@code BIP035-I6}).
  */
 class BabbleTypesTestCase {
 

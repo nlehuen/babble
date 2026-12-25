@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Tests {@code BIP086-P12} IDE features, offline {@code explain-bundle.json}, multi-root workspace
+ * Tests {@code BIP086-I12} IDE features, offline {@code explain-bundle.json}, multi-root workspace
  * discovery, hardened read-only MCP, and CM6 playground keyword parity.
  */
 final class LspIdeFeaturesP12TestCase {

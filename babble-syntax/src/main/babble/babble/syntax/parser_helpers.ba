@@ -181,7 +181,7 @@ export def parseDefDestrPat = fn volatile (c: mut pt.Cursor): shared ast.DefDest
     ast.DefDestrRecord(freeze(fnames), freeze(elems), pt.spanFrom(startSpan, closeTok.span()), freeze(argSpans), restSpan)
 )
 
-# --- Patterns (BIP038 + BIP051-D21 nonOrExpr + BIP086-P9 ErrorPattern recovery) ---
+# --- Patterns (BIP038 + BIP051-D21 nonOrExpr + BIP086-I9 ErrorPattern recovery) ---
 
 export def parsePattern = fn volatile (
     c: mut pt.Cursor,

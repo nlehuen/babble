@@ -1,4 +1,4 @@
-# Read-only Model Context Protocol (MCP 2025-03-26) JSON-RPC 2.0 dispatcher (BIP086-D9, BIP086-P12).
+# Read-only Model Context Protocol (MCP 2025-03-26) JSON-RPC 2.0 dispatcher (BIP086-D9, BIP086-I12).
 # Exposes 9 strictly read-only semantic & pure-transform tools; never mutates disk, never pollutes openDocs,
 # and never executes user code. Pure portable Babble (WASM_BARE-clean).
 
@@ -128,7 +128,7 @@ def normalizeUriArg = fn (raw: string?): string? -> (
     vfsMod.pathToUri(raw)
 )
 
-# Snapshot of pre-existing state for a URI so inline `source` never mutates `ws.vfs.openDocs` (BIP086-P12).
+# Snapshot of pre-existing state for a URI so inline `source` never mutates `ws.vfs.openDocs` (BIP086-I12).
 def EphemeralSnapshot = record (
     uri: string,
     active: bool,
@@ -274,7 +274,7 @@ export def dispatchMcp = fn io (
         if name == "babble_diagnostics" then (
             def srcArg = j.getStr(args, "source")
             def uriArg = normalizeUriArg(j.getStr(args, "uri"))
-            # Workspace-wide diagnostics when both uri and source are omitted (BIP086-P12)
+            # Workspace-wide diagnostics when both uri and source are omitted (BIP086-I12)
             if uriArg == null and srcArg == null then (
                 ws.ensureAllIndexed()
                 def allEntries = list of j.JsonVal ()

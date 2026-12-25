@@ -26,7 +26,7 @@ import org.babblelang.common.SourceSpan;
 /**
  * Extracts narrowest-span type, effect, {@code BIP053} capability, and Java-interop metadata from a
  * {@link TypedProgramTree} for IDE hover and completion queries, sorted for binary-search lookup
- * ({@code BIP086-D5}, {@code BIP086-P11}).
+ * ({@code BIP086-D5}, {@code BIP086-I11}).
  */
 final class TypedTreeOffsetIndex {
     record HoverHit(String typeText, String effectText, String capabilityText, String detail) {}

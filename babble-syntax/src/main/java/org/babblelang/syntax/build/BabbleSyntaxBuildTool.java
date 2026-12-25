@@ -20,7 +20,7 @@ import org.babblelang.compiler.AotResult;
  * {@code babble/syntax/*.ba}, {@code babble/format/*.ba}, and (when present) {@code
  * babble/types/*.ba} at {@code -O2} into loose JVM {@code .class} files and {@code
  * babble/modules.index}, skipping recompilation when the SHA-256 input fingerprint is unchanged
- * ({@code BIP086-P7}).
+ * ({@code BIP086-I7}).
  */
 public final class BabbleSyntaxBuildTool {
     private static final String STAMP_NAME = ".babble-syntax-jvm.sha256";

@@ -59,7 +59,7 @@ public final class WorkspaceDiscovery {
         }
 
         // Standard Babble / Maven source roots, multi-module pom.xml, and babble-test.json
-        // (BIP086-D7, BIP086-P12)
+        // (BIP086-D7, BIP086-I12)
         discoverDirectory(normRoot, search, cp, 0);
 
         return new WorkspaceLayout(normRoot, List.copyOf(search), List.copyOf(cp));

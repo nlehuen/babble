@@ -1,4 +1,4 @@
-# Token cursor, parse errors, and resilient recovery helpers for babble/syntax (BIP086-P9).
+# Token cursor, parse errors, and resilient recovery helpers for babble/syntax (BIP086-I9).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")

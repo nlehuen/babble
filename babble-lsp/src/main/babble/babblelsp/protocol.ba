@@ -1,4 +1,4 @@
-# LSP 3.17 JSON-RPC 2.0 protocol dispatcher & server capabilities (BIP086-P2).
+# LSP 3.17 JSON-RPC 2.0 protocol dispatcher & server capabilities (BIP086-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def j = import("json.ba")

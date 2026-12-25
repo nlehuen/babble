@@ -23,7 +23,7 @@ import org.babblelang.diagnostics.ExplainLoader;
 
 /**
  * Build-time driver executed during {@code babble-lsp} {@code process-classes} ({@code BIP086-D4},
- * {@code BIP086-P7}): compiles {@code babblelsp/jvm_main.ba} (-O2 JVM), {@code
+ * {@code BIP086-I7}): compiles {@code babblelsp/jvm_main.ba} (-O2 JVM), {@code
  * babblelsp/wasm_main.ba} (-O2 WasmGC), and {@code std-bundle.json}, skipping unchanged steps via
  * SHA-256 input fingerprints.
  */
@@ -134,7 +134,7 @@ public final class BabbleLspBuildTool {
         }
 
         // 3. Generate out-of-band std-bundle.json and explain-bundle.json for Wasm VFS & JVM
-        // resource classpath (BIP086-P12)
+        // resource classpath (BIP086-I12)
         Path wasmStdBundle = wasmOutDir.resolve("std-bundle.json");
         Path clsStdBundle = classesDir.resolve("babble-lsp/std-bundle.json");
         writeStdBundle(stdDir, wasmStdBundle, clsStdBundle);
