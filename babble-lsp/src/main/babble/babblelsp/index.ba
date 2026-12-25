@@ -104,8 +104,6 @@ export def ScopeEntry = record (
     parentId: int,
     ownerSymId: int,
     span: Span,
-    # Type symbol whose members are in scope unqualified, or -1.
-    membersOf: int,
     locals: map of (string, int)
 )
 
@@ -177,11 +175,11 @@ def IndexBuilder = class (
     def exportsByName: mut map of (string, int) = map()
     def membersByOwner: mut map of (int, mut list of int) = map()
 
-    private def pushScope = fn mut (parentId: int, ownerSymId: int, span: Span, membersOf: int = -1): int -> (
+    private def pushScope = fn mut (parentId: int, ownerSymId: int, span: Span): int -> (
         def id = this.scopes.size()
         def locals = map of (string, int) ()
         this.scopeLocals.add(locals)
-        this.scopes.add(ScopeEntry(id, parentId, ownerSymId, span, membersOf, map()))
+        this.scopes.add(ScopeEntry(id, parentId, ownerSymId, span, map()))
         id
     )
 
@@ -190,20 +188,7 @@ def IndexBuilder = class (
         while cur >= 0 and cur < this.scopes.size() do (
             def hit = this.scopeLocals.get(cur).get(name)
             if hit != null then (return hit)
-            def member = this.memberIdOf(this.scopes.get(cur).membersOf, name)
-            if member >= 0 then (return member)
             cur = this.scopes.get(cur).parentId
-        )
-        -1
-    )
-
-    private def memberIdOf = fn (ownerId: int, name: string): int -> (
-        if ownerId < 0 then (return -1)
-        def mems = this.membersByOwner.get(ownerId)
-        if mems != null then (
-            for mid in mems do (
-                if this.symbols.get(mid).name == name then (return mid)
-            )
         )
         -1
     )
@@ -1097,15 +1082,18 @@ def IndexBuilder = class (
     )
 
     private def walkClass = fn mut volatile (c: ast.ClassExpr, scopeId: int, typeSymId: int): void -> (
-        def cScope = this.pushScope(scopeId, typeSymId, c.span, typeSymId)
+        def cScope = this.pushScope(scopeId, typeSymId, c.span)
         for p in c.params do (
             def pt = if p.paramType != null then (tl.formatTypeAst(p.paramType)) else (null)
             def nSpan = this.nameSpanIn(p.span, p.name)
-            # Header params are in scope in the class body AND become fields when record or def/var
             this.addSymbol(p.name, SymKind.PARAM, p.isVar, false, p.isPrivate, false, -1, cScope, pt, null, p.span, nSpan, null)
             if typeSymId >= 0 and (c.isRecord or p.hasBinding) then (
                 this.addSymbol(p.name, SymKind.FIELD, p.isVar, false, p.isPrivate, false, typeSymId, cScope, pt, null, p.span, nSpan, null)
             )
+        )
+        # A parameter that declares a field is a member: like the others, it binds no unqualified name.
+        for p in c.params do (
+            if c.isRecord or p.hasBinding then (this.scopeLocals.get(cScope).remove(p.name))
         )
         for p in c.params do (
             this.walkType(p.paramType, cScope)
@@ -1118,7 +1106,7 @@ def IndexBuilder = class (
 
     private def walkInterface = fn mut volatile (ie: ast.InterfaceExpr, scopeId: int, typeSymId: int): void -> (
         for ext in ie.extendsList do (this.walkType(ext, scopeId))
-        def iScope = this.pushScope(scopeId, typeSymId, ie.span, typeSymId)
+        def iScope = this.pushScope(scopeId, typeSymId, ie.span)
         this.walkExprList(ie.body.exprs, iScope, typeSymId, typeSymId, false, false, true)
         this.walkStaticBody(ie.staticBody, scopeId, typeSymId)
     )
@@ -1126,14 +1114,32 @@ def IndexBuilder = class (
     private def walkEnum = fn mut volatile (ee: ast.EnumExpr, scopeId: int, typeSymId: int): void -> (
         this.walkType(ee.valueType, scopeId)
         for imp in ee.implementsList do (this.walkType(imp, scopeId))
-        def eScope = this.pushScope(scopeId, typeSymId, ee.span, typeSymId)
+        def eScope = this.pushScope(scopeId, typeSymId, ee.span)
         this.walkExprList(ee.body.exprs, eScope, typeSymId, typeSymId, false, false, true)
+        # `def D = A` makes `D` an alias of the constant `A`, the one place that names a member unqualified.
+        for m in ee.body.exprs do (
+            if m is ast.DefExpr and m.value is ast.IdentExpr then (this.bindToMember(m.value, typeSymId))
+        )
         this.walkStaticBody(ee.staticBody, scopeId, typeSymId)
+    )
+
+    private def bindToMember = fn mut (e: ast.IdentExpr, ownerId: int): void -> (
+        def mems = this.membersByOwner.get(ownerId)
+        if mems == null then (return)
+        var i = this.refs.size() - 1
+        while i >= 0 and this.refs.get(i).span.start != e.span.start do (i -= 1)
+        for id in mems do (
+            if i >= 0 and this.symbols.get(id).name == e.name then (
+                def r = this.refs.get(i)
+                this.refs.set(i, RefSite(r.name, r.span, id, r.isWrite, null, null, false, r.scopeId))
+            )
+        )
+        null
     )
 
     private def walkStaticBody = fn mut volatile (body: ast.BlockExpr?, scopeId: int, typeSymId: int): void -> (
         if body == null then (return)
-        def sScope = this.pushScope(scopeId, typeSymId, body.span, typeSymId)
+        def sScope = this.pushScope(scopeId, typeSymId, body.span)
         this.walkExprList(body.exprs, sScope, typeSymId, typeSymId, true, false, true)
     )
 
@@ -1179,7 +1185,7 @@ def IndexBuilder = class (
             for le in this.scopeLocals.get(i).entrySet() do (
                 locCopy.put(le.getKey(), le.getValue())
             )
-            frozenScopes.add(ScopeEntry(sc.id, sc.parentId, sc.ownerSymId, sc.span, sc.membersOf, freeze(locCopy)))
+            frozenScopes.add(ScopeEntry(sc.id, sc.parentId, sc.ownerSymId, sc.span, freeze(locCopy)))
             i += 1
         )
         def frozenMembers = map of (int, list of int) ()

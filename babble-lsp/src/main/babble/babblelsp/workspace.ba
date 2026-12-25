@@ -27,9 +27,10 @@ def VfsModuleResolver = record (
             null
         )
         if stdKey != null then (
-            def content = this.stdFiles.get(stdKey)
-            if content == null then (return null)
-            return types.LoadedAst(vfsMod.STD_SCHEME + stdKey, pr.parseResilient(content).file)
+            def mounted = vfsMod.mountedStdKey(this.stdFiles, stdKey)
+            def content = if mounted != null then (this.stdFiles.get(mounted)) else (null)
+            if mounted == null or content == null then (return null)
+            return types.LoadedAst(vfsMod.STD_SCHEME + mounted, pr.parseResilient(content).file)
         )
         def cands = list of string ()
         if fromPath != null and fromPath.length() > 0 then (

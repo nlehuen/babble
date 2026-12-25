@@ -271,6 +271,7 @@ export def Checker = class (
             )
             def tp = scope.lookupType(expr.name)
             if tp != null then (
+                if tp is m.TTypeVar and tp.bound == m.T_DIM then (return this.recordExprType(expr.span, m.T_INT))
                 return this.recordExprType(expr.span, m.TTypeValue(tp))
             )
             # Java package roots (java, javax, org, com) and the root of `axiom wasm.*` host imports
@@ -551,7 +552,7 @@ export def Checker = class (
         def val = e.value
         # Already hoisted nominal/fn/alias? Check its body!
         if val is ast.ClassExpr then (
-            def existing = scope.lookupBinding(e.name)
+            def existing = scope.bindings.get(e.name)
             var nomId: string? = null
             if existing != null then (
                 def ety = existing.ty
@@ -563,7 +564,7 @@ export def Checker = class (
             return this.recordExprType(e.span, if existing != null then (existing.ty) else (m.T_UNKNOWN))
         )
         if val is ast.CallExpr and val.callee is ast.IdentExpr and val.callee.name == "import" then (
-            def existing = scope.lookupBinding(e.name)
+            def existing = scope.bindings.get(e.name)
             if existing != null then (
                 return this.recordExprType(e.span, existing.ty)
             )
@@ -575,11 +576,11 @@ export def Checker = class (
             )
         )
         if val is ast.InterfaceExpr or val is ast.EnumExpr or val is ast.TypeAliasExpr then (
-            def existing = scope.lookupBinding(e.name)
+            def existing = scope.bindings.get(e.name)
             return this.recordExprType(e.span, existing?.ty otherwise m.T_UNKNOWN)
         )
         if val is ast.FnExpr then (
-            def existing = scope.lookupBinding(e.name)
+            def existing = scope.bindings.get(e.name)
             var annT: shared m.TType? = null
             if e.typeAnn != null then (
                 def annScope = env.TypeScope(scope)
@@ -750,7 +751,7 @@ export def Checker = class (
             if cp.defaultValue != null then (
                 this.checkExpr(cp.defaultValue, cScope, if m.isUnknown(pt) then (null) else (pt))
             )
-            cScope.defineLocal(env.Binding(cp.name, pt, cp.isVar, false, cp.isPrivate, cp.span, "parameter", true, true))
+            cScope.defineLocal(env.Binding(cp.name, pt, cp.isVar, false, cp.isPrivate, cp.span, if ce.isRecord or cp.hasBinding then ("field") else ("parameter"), true, true))
         )
         this.hoistDeclarations(ce.body.exprs, cScope, false)
         for st in ce.body.exprs do (
@@ -917,6 +918,8 @@ export def Checker = class (
         if this.resolver == null then (return this.recordExprType(e.span, m.T_UNKNOWN))
         def loaded = this.resolver.resolveAst(spec, this.sourcePath)
         if loaded == null then (
+            # Anything but a path to a `.ba` file is a Java package, which only the compiler can look up.
+            if not spec.endsWith(".ba") and spec.indexOf("/") < 0 then (return this.recordExprType(e.span, m.T_UNKNOWN))
             this.addErr("E0110", "Module not found: " + spec, a0.span, "module not found")
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
@@ -988,12 +991,14 @@ export def Checker = class (
             )
         ) else if e.lhs is ast.MemberExpr then (
             lhsT = this.checkMemberExpr(e.lhs, scope)
-            def recT = this.exprTypes.get(e.lhs.target.span.start)
+            def recT = this.receiverTypes.get(e.lhs.span.end)
             if recT != null then (
                 def sig = tr.lookupMember(recT, e.lhs.member, this.hierarchy)
                 if sig != null and not sig.isVar and not sig.isMethod then (
                     this.addErr("E0213", "Cannot assign to read-only member '" + e.lhs.member + "'", e.lhs.span, "read-only field")
                 )
+                # A narrowed member accepts any value of its declared type again.
+                if sig != null and not e.lhs.safe then (lhsT = sig.ty)
             )
         ) else (
             lhsT = this.checkExpr(e.lhs, scope, null)

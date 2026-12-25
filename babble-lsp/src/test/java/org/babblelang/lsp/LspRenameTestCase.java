@@ -234,6 +234,53 @@ class LspRenameTestCase {
                         """));
     }
 
+    /** A member binds no unqualified name, except in an enum body, where an alias names it. */
+    @Test
+    void bareNamesInsideOfTypes() throws Exception {
+        assertRenames(
+                Map.of(
+                        "outer.ba",
+                        """
+                        def «size» = fn (n: int): int -> (n * 2)
+                        def C = class (def n: int) (
+                            def size = fn (): int -> («size»(this.n))
+                        )
+                        println(C(1).size() + «size»(3))
+                        """));
+        assertRenames(
+                Map.of(
+                        "member.ba",
+                        """
+                        def size = fn (n: int): int -> (n * 2)
+                        def C = class (def n: int) (
+                            def «size» = fn (): int -> (size(this.n))
+                        )
+                        println(C(1).«size»() + size(3))
+                        """));
+        assertRenames(
+                Map.of(
+                        "header.ba",
+                        """
+                        def C = class («width»: int, def height: int = 2) (
+                            def width = «width» * 2
+                            def area = fn (): int -> («width» * this.height + this.width)
+                            def scaled = fn (width: int): int -> (width)
+                        )
+                        println(C(«width»: 3).area() + C(1).width + C(1).scaled(width: 2))
+                        """));
+        assertRenames(
+                Map.of(
+                        "alias.ba",
+                        """
+                        def Level = enum of int (
+                            def «Low» = 1
+                            def High = 2
+                            def Lowest = «Low»
+                        )
+                        println(Level.«Low».value + Level.Lowest.value)
+                        """));
+    }
+
     @Test
     void refusesWithAReason() throws Exception {
         String shapes =
@@ -281,6 +328,20 @@ class LspRenameTestCase {
                 """,
                 "y",
                 "already");
+        assertRefuses(
+                """
+                def C = class («w»: int, def v: int) (def f = fn (): int -> (w + this.v))
+                println(C(1, 2).f())
+                """,
+                "v",
+                "already a parameter");
+        assertRefuses(
+                """
+                def Color = enum (def «Red»; def Blue)
+                println(Color.Red != Color.Blue)
+                """,
+                "Blue",
+                "already has a member");
     }
 
     private void assertRenames(Map<String, String> marked) throws Exception {

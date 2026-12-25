@@ -173,6 +173,10 @@ public final class BabbleLspBuildTool {
         }
     }
 
+    /**
+     * Bundles the portable std modules and their JVM overlays, which export everything that the
+     * Wasm overlays do.
+     */
     private static void writeStdBundle(Path stdDir, Path outJson, Path clsOutJson)
             throws IOException {
         Map<String, String> entries = new TreeMap<>();
@@ -181,7 +185,6 @@ public final class BabbleLspBuildTool {
                 List<Path> files =
                         walk.filter(Files::isRegularFile)
                                 .filter(p -> p.toString().endsWith(".ba"))
-                                .filter(p -> !p.getFileName().toString().contains(".jvm."))
                                 .filter(p -> !p.getFileName().toString().contains(".wasm-"))
                                 .sorted()
                                 .toList();

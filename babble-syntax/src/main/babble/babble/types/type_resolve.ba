@@ -185,6 +185,7 @@ def resolveSimpleType = fn volatile (
     if nm == "Send" or nm == "Sync" or nm == "Comparable" or nm == "Comparator" or nm == "AutoCloseable" or nm == "Throwable" or nm == "Appendable" or nm == "Closer" or nm == "Allocator" or nm == "Object" or nm == "shape" then (
         return applyNullMod(m.TGeneric(nm, list()), ta.nullMod)
     )
+    if nm == "MemoryBuffer" then (return applyNullMod(m.T_UNKNOWN, ta.nullMod))
     diags.add(env.TypeDiag(
         "E0203",
         false,
