@@ -228,7 +228,6 @@ def instantiateNominal = fn volatile (
     base
 )
 
-# Resolves member lookup across built-ins, modules, and user-defined nominals
 # The member that a nominal type inherits from a built-in interface such as `Closer`.
 def inheritedBuiltin = fn volatile (id: string, memberName: string, h: sub.NominalHierarchy, depth: int): m.MemberSig? -> (
     def info = h.lookup(id)
@@ -240,6 +239,7 @@ def inheritedBuiltin = fn volatile (id: string, memberName: string, h: sub.Nomin
     null
 )
 
+# Resolves member lookup across built-ins, modules, and user-defined nominals
 export def lookupMember = fn volatile (
     receiver: shared m.TType,
     memberName: string,
