@@ -46,6 +46,11 @@
         </dependency>
         <dependency>
             <groupId>org.babblelang</groupId>
+            <artifactId>babble-syntax</artifactId>
+            <version>${babble.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.babblelang</groupId>
             <artifactId>babble-core</artifactId>
             <version>${babble.version}</version>
         </dependency>
@@ -92,13 +97,6 @@
                 <directory>src/main/babble</directory>
                 <includes>
                     <include>babblebabble/**/*.ba</include>
-                </includes>
-            </resource>
-            <!-- Package shared babble/syntax/*.ba sources from babble-lsp (BIP086-D3). -->
-            <resource>
-                <directory>${project.basedir}/../../babble-lsp/src/main/babble</directory>
-                <includes>
-                    <include>babble/syntax/**/*.ba</include>
                 </includes>
             </resource>
         </resources>
@@ -216,9 +214,6 @@
                 <version>${babble.version}</version>
                 <configuration>
                     <optLevel>2</optLevel>
-                    <searchPaths>
-                        <searchPath>${project.basedir}/../../babble-lsp/src/main/babble</searchPath>
-                    </searchPaths>
                 </configuration>
                 <executions>
                     <execution>

@@ -188,6 +188,38 @@ public record AotRequest(
             boolean wasmOpt,
             List<Path> searchPaths,
             Boolean allowStdOverride) {
+        return wasmModule(
+                target,
+                mainScript,
+                sourceRoot,
+                outputWasm,
+                context,
+                optLevel,
+                debug,
+                embedSourcesContent,
+                wasmOpt,
+                searchPaths,
+                allowStdOverride,
+                null);
+    }
+
+    /**
+     * Creates a WebAssembly 3.0 AOT compilation request with explicit debug/source-map options and
+     * an optional classpath loader for resolving library {@code .ba} modules.
+     */
+    public static AotRequest wasmModule(
+            CompilationTarget target,
+            Path mainScript,
+            Path sourceRoot,
+            Path outputWasm,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            boolean wasmOpt,
+            List<Path> searchPaths,
+            Boolean allowStdOverride,
+            ClassLoader targetClassLoader) {
         return new AotRequest(
                 target,
                 Mode.WASM_MODULE,
@@ -202,7 +234,7 @@ public record AotRequest(
                 wasmOpt,
                 searchPaths,
                 allowStdOverride,
-                null,
+                targetClassLoader,
                 List.of(),
                 null,
                 null);

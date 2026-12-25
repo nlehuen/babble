@@ -1,10 +1,11 @@
-package org.babblelang.lsp;
+package org.babblelang.syntax;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import org.babblelang.format.BabbleFormatHost;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -24,7 +25,7 @@ class ResilientParserTestCase {
                 )
                 def p = Point(3, 4)
                 """;
-        String summary = BabbleLspHost.parseResilientSummary(src);
+        String summary = BabbleFormatHost.parseResilientSummary(src);
         String[] parts = summary.split(":");
         assertEquals(3, parts.length);
         int exprs = Integer.parseInt(parts[0]);
@@ -66,7 +67,7 @@ class ResilientParserTestCase {
         for (String full : corpora) {
             for (int len = 0; len <= full.length(); len++) {
                 String prefix = full.substring(0, len);
-                String summary = BabbleLspHost.parseResilientSummary(prefix);
+                String summary = BabbleFormatHost.parseResilientSummary(prefix);
                 assertNotNull(summary, "Null summary at prefix len " + len);
                 String[] parts = summary.split(":");
                 assertEquals(3, parts.length, "Malformed summary: " + summary);
@@ -84,7 +85,7 @@ class ResilientParserTestCase {
                 def b = a.
                 def c: int = 42
                 """;
-        String summary = BabbleLspHost.parseResilientSummary(broken);
+        String summary = BabbleFormatHost.parseResilientSummary(broken);
         String[] parts = summary.split(":");
         int exprs = Integer.parseInt(parts[0]);
         int errors = Integer.parseInt(parts[1]);

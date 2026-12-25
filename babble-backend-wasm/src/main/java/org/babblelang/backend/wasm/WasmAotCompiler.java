@@ -10,6 +10,7 @@ import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
+import org.babblelang.engine.ClassPathModuleSource;
 import org.babblelang.engine.FileModuleSource;
 import org.babblelang.engine.TypeCheckException;
 
@@ -77,6 +78,35 @@ public final class WasmAotCompiler {
             List<Path> searchPath,
             Boolean allowStdOverride)
             throws ScriptException, IOException {
+        return compile(
+                main,
+                root,
+                outWasm,
+                target,
+                context,
+                optLevel,
+                debug,
+                embedSourcesContent,
+                wasmOpt,
+                searchPath,
+                allowStdOverride,
+                null);
+    }
+
+    public static int compile(
+            Path main,
+            Path root,
+            Path outWasm,
+            CompilationTarget target,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            boolean wasmOpt,
+            List<Path> searchPath,
+            Boolean allowStdOverride,
+            ClassLoader targetClassLoader)
+            throws ScriptException, IOException {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.setContext(context);
@@ -85,8 +115,17 @@ public final class WasmAotCompiler {
         if (optLevel != null) {
             engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
         }
-        if (searchPath != null && !searchPath.isEmpty()) {
-            engine.put(BabbleScriptEngine.MODULE_PATH, searchPath);
+        ClassPathModuleSource cpSource =
+                targetClassLoader != null ? new ClassPathModuleSource(targetClassLoader, "") : null;
+        if ((searchPath != null && !searchPath.isEmpty()) || cpSource != null) {
+            List<Object> modulePath = new java.util.ArrayList<>();
+            if (searchPath != null) {
+                modulePath.addAll(searchPath);
+            }
+            if (cpSource != null) {
+                modulePath.add(cpSource);
+            }
+            engine.put(BabbleScriptEngine.MODULE_PATH, modulePath);
         }
         if (allowStdOverride != null) {
             engine.put(BabbleScriptEngine.ALLOW_STD_OVERRIDE, allowStdOverride);
@@ -108,7 +147,17 @@ public final class WasmAotCompiler {
                         srcText = read.text();
                     }
                 } catch (IOException | RuntimeException ignored) {
-                    // Fall back to embedded stdlib source lookup below.
+                    // Fall back to classpath / embedded stdlib source lookup below.
+                }
+                if (srcText == null && cpSource != null) {
+                    try {
+                        var read = cpSource.read(m.id());
+                        if (read != null) {
+                            srcText = read.text();
+                        }
+                    } catch (IOException | RuntimeException ignored) {
+                        // Fall back to embedded stdlib source lookup below.
+                    }
                 }
                 if (srcText == null) {
                     srcText = stdLookup.sourceText(m.id().displayName()).orElse(null);

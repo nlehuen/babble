@@ -15,6 +15,7 @@ import javax.script.ScriptException;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.ClassPathModuleSource;
+import org.babblelang.format.BabbleFormatHost;
 import org.babblelang.runtime.jvm.Callable;
 import org.babblelang.runtime.jvm.Launcher;
 import org.babblelang.runtime.jvm.Members;
@@ -234,18 +235,14 @@ public final class BabbleLspHost {
         return res instanceof Number n ? n.intValue() : 0;
     }
 
-    /** Formats Babble source directly via pure-Babble {@code features/formatter.ba}. */
+    /** Formats Babble source directly via pure-Babble {@code babble/format/formatter.ba}. */
     public static String formatPureBabble(String source) {
-        CompiledLsp m = loadCompiledModule();
-        Object res = m.formatSource.call(m.runtime, new Object[] {source}, NO_NAMES, null);
-        return res != null ? res.toString() : null;
+        return BabbleFormatHost.formatPureBabble(source);
     }
 
     /** Runs the resilient pure-Babble Pratt parser and returns {@code exprs:errors:comments}. */
     public static String parseResilientSummary(String source) {
-        CompiledLsp m = loadCompiledModule();
-        Object res = m.parseResilientSummary.call(m.runtime, new Object[] {source}, NO_NAMES, null);
-        return res != null ? res.toString() : "0:0:0";
+        return BabbleFormatHost.parseResilientSummary(source);
     }
 
     private synchronized String getOpenFileTextInternal(Object handle, String uri) {

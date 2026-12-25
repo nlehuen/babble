@@ -173,6 +173,7 @@ jobs:
           babble-core/target/
           babble-backend-jvm/target/
           babble-backend-wasm/target/
+          babble-syntax/target/
           babble-lsp/target/
           babble-cli/target/
           babble-crib/target/

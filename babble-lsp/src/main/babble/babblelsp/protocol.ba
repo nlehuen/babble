@@ -9,7 +9,7 @@ def diagsMod = import("features/diagnostics.ba")
 def navMod = import("features/nav_hover.ba")
 def compMod = import("features/completion_sig.ba")
 def symMod = import("features/symbols_tokens.ba")
-def fmtMod = import("features/formatter.ba")
+def fmtMod = import("babble/format/formatter.ba")
 
 export def jsonRpcResponse = fn volatile (idVal: j.JsonVal, result: j.JsonVal): string -> (
     def m = map of (string, j.JsonVal) ()

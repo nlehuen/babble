@@ -20,6 +20,7 @@
         <module>babble-core</module>
         <module>babble-backend-jvm</module>
         <module>babble-backend-wasm</module>
+        <module>babble-syntax</module>
         <module>babble-lsp</module>
         <module>babble-crib</module>
         <module>babble-cli</module>
@@ -139,6 +140,11 @@
             <dependency>
                 <groupId>org.babblelang</groupId>
                 <artifactId>babble-backend-wasm</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.babblelang</groupId>
+                <artifactId>babble-syntax</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

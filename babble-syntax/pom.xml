@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.babblelang</groupId>
+        <artifactId>babble-parent</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>babble-syntax</artifactId>
+    <name>Babble Pure-Babble Syntax Parser &amp; Formatter</name>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.babblelang</groupId>
+            <artifactId>babble-runtime</artifactId>
+        </dependency>
+        <!-- Build-time dependencies for BabbleSyntaxBuildTool only; not leaked to consumers. -->
+        <dependency>
+            <groupId>org.babblelang</groupId>
+            <artifactId>babble-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.babblelang</groupId>
+            <artifactId>babble-backend-jvm</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <resources>
+            <!-- Package shared pure-Babble syntax and formatter sources so babble-lsp,
+                 babble-maven-plugin, and examples/babblebabble resolve them from classpath. -->
+            <resource>
+                <directory>src/main/babble</directory>
+                <includes>
+                    <include>babble/syntax/**/*.ba</include>
+                    <include>babble/format/**/*.ba</include>
+                </includes>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <executions>
+                    <!-- Precompile pure-Babble syntax & formatter modules to -O2 JVM classes. -->
+                    <execution>
+                        <id>compile-babble-syntax</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>org.babblelang.syntax.build.BabbleSyntaxBuildTool</mainClass>
+                            <arguments>
+                                <argument>${project.basedir}/src/main/babble</argument>
+                                <argument>${project.build.outputDirectory}</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <Automatic-Module-Name>org.babblelang.syntax</Automatic-Module-Name>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <profile>
+            <id>batest</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>prepare-agent-unit</id>
+                                <phase>process-test-classes</phase>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                                <configuration>
+                                    <propertyName>jacocoUnitArgLine</propertyName>
+                                    <destFile>${project.build.directory}/jacoco-unit-part.exec</destFile>
+                                    <append>false</append>
+                                    <includes>
+                                        <include>org.babblelang.*</include>
+                                        <include>babble.std.*</include>
+                                    </includes>
+                                    <excludes>
+                                        <exclude>org.babblelang.generated.*</exclude>
+                                        <exclude>org.babblelang.parser.*</exclude>
+                                        <exclude>org.babblelang.format.*</exclude>
+                                        <exclude>org.babblelang.syntax.*</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <argLine>${jacocoUnitArgLine} ${surefire.jvmArgs}</argLine>
+                            <testFailureIgnore>true</testFailureIgnore>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>unit-coverage</id>
+                                <phase>none</phase>
+                                <goals>
+                                    <goal>test</goal>
+                                </goals>
+                                <configuration>
+                                    <argLine>${jacocoUnitArgLine} ${surefire.jvmArgs}</argLine>
+                                    <reportsDirectory>${project.build.directory}/surefire-reports-unit-coverage</reportsDirectory>
+                                    <testFailureIgnore>true</testFailureIgnore>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

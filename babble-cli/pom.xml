@@ -25,6 +25,10 @@
         </dependency>
         <dependency>
             <groupId>org.babblelang</groupId>
+            <artifactId>babble-syntax</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.babblelang</groupId>
             <artifactId>babble-lsp</artifactId>
         </dependency>
         <dependency>
