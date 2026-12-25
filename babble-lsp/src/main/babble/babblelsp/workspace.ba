@@ -46,14 +46,7 @@ export def Workspace = class (
             if s != null then (s!.remove(uri))
         )
         for d in newDeps do (
-            var s = this.revDeps.get(d)
-            if s == null then (
-                def fresh = set of string ()
-                fresh.add(uri)
-                this.revDeps.put(d, fresh)
-            ) else (
-                s!.add(uri)
-            )
+            this.revDeps.getOrFill(d, fn () -> (set of string ())).add(uri)
         )
         null
     )

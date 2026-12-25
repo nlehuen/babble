@@ -657,8 +657,9 @@ export def renderRich = fn (
             sb.appendChar(':')
             sb.append(string(hsp.column))
         )
-        if sources.containsKey(fileName) then (
-            def lines = splitLines(sources.get(fileName)!)
+        def src = sources.get(fileName)
+        if src != null then (
+            def lines = splitLines(src)
             if renderFileSpans(sb, lines, spans, gutter, pad, sevColor, ansi) then (
                 renderedSourceBlock = true
             )

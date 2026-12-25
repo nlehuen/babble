@@ -251,9 +251,7 @@ def BabbleFormatter = class (
             this.nlKinds.set(i, NL_CONTINUES)
             def t = this.tokens.get(i)
             if t.kind != tok.TokenKind.TK_COMMENT and t.kind != tok.TokenKind.TK_EOF then (
-                if not this.startToIdx.containsKey(t.start) then (
-                    this.startToIdx.put(t.start, i)
-                )
+                def _ = this.startToIdx.getOrFill(t.start, fn () -> (i))
             )
             if t.kind == tok.TokenKind.TK_LPAREN then (
                 stack.add(i)

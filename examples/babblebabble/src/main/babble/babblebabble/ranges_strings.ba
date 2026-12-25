@@ -226,8 +226,8 @@ def allocIter = fn io (st: mut shared IterState): int -> (
 
 def TableGuestIter = record (id: int) implements vals.GuestIterator (
     def hasNext = fn shared io (): bool -> (
-        if not iterTable.containsKey(this.id) then (return false)
-        def st = iterTable.get(this.id)!
+        def st = iterTable.get(this.id)
+        if st == null then (return false)
         def more = match st.kind
             case IterKind.INT or IterKind.CHAR or IterKind.BYTE or IterKind.SHORT or IterKind.ENUM then (
                 if st.descending then (st.curLong >= st.endLong) else (st.curLong <= st.endLong)

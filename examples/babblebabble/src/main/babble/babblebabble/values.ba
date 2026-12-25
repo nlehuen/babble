@@ -186,24 +186,23 @@ var nextBufferId: int = 1
 
 export def BufferSink = record (id: int) implements OutputSink (
     def writeText = fn shared io (text: string): void -> (
-        if bufferHeap.containsKey(this.id) then (
-            bufferHeap.get(this.id)!.add(text)
-        )
+        def buf = bufferHeap.get(this.id)
+        if buf != null then (buf.add(text))
     )
 
     def contents = fn io (): string -> (
-        if not bufferHeap.containsKey(this.id) then (return "")
+        def buf = bufferHeap.get(this.id)
+        if buf == null then (return "")
         var out = ""
-        for c in bufferHeap.get(this.id)! do (
+        for c in buf do (
             out = out + c
         )
         out
     )
 
     def clear = fn io (): void -> (
-        if bufferHeap.containsKey(this.id) then (
-            bufferHeap.get(this.id)!.clear()
-        )
+        def buf = bufferHeap.get(this.id)
+        if buf != null then (buf.clear())
     )
 
     def close = fn io (): void -> (
@@ -238,21 +237,17 @@ export def MapModuleLoader = record (id: int) implements ModuleLoader (
     def loadSource = fn shared io (spec: string, fromPath: string?): LoadedModule? -> (
         def files = mapLoaderHeap.get(this.id)!
         def resolved = resolveRelative(spec, fromPath)
-        if files.containsKey(resolved) then (
-            return LoadedModule(resolved, files.get(resolved)!)
-        )
-        if files.containsKey(spec) then (
-            return LoadedModule(spec, files.get(spec)!)
-        )
+        def s1 = files.get(resolved)
+        if s1 != null then (return LoadedModule(resolved, s1))
+        def s2 = files.get(spec)
+        if s2 != null then (return LoadedModule(spec, s2))
         if not spec.endsWith(".ba") then (
             def withExt = resolved + ".ba"
-            if files.containsKey(withExt) then (
-                return LoadedModule(withExt, files.get(withExt)!)
-            )
+            def s3 = files.get(withExt)
+            if s3 != null then (return LoadedModule(withExt, s3))
             def directExt = spec + ".ba"
-            if files.containsKey(directExt) then (
-                return LoadedModule(directExt, files.get(directExt)!)
-            )
+            def s4 = files.get(directExt)
+            if s4 != null then (return LoadedModule(directExt, s4))
         )
         null
     )

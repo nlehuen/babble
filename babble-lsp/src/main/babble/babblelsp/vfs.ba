@@ -159,8 +159,7 @@ export def OverlayVfs = class (
     )
 
     def versionOf = fn (uri: string): int -> (
-        def v = this.openVersions.get(uri)
-        if v != null then (v!) else (0)
+        this.openVersions.getOrDefault(uri, 0)
     )
 
     def readUri = fn io (uri: string): string? -> (

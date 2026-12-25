@@ -507,7 +507,7 @@ export def Tokenizer = class (
                 if spId != null then (
                     ids.add(spId)
                 ) else (
-                    ids.add(this.tokenToId.get(ch) otherwise 0)
+                    ids.add(this.tokenToId.getOrDefault(ch, 0))
                 )
                 pos = pos + 1
             )

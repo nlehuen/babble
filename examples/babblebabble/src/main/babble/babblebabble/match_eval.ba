@@ -124,8 +124,8 @@ def matchDestructure = fn io (
             def pa = argPats.get(i)
             def fieldVal: shared Val = if pa.label != null then (
                 def fname = pa.label
-                if not cls.fieldIndex.containsKey(fname) then (return null)
-                def fi = cls.fieldIndex.get(fname)!
+                def fi = cls.fieldIndex.get(fname)
+                if fi == null then (return null)
                 if not vals.instIsFieldSet(target, fi) then (return null)
                 vals.instGetField(target, fi)
             ) else (
