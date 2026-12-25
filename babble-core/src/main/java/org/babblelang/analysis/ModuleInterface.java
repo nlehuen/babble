@@ -1,5 +1,6 @@
 package org.babblelang.analysis;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -12,16 +13,39 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Front-end wrapper around an AST-free {@link ModuleDescriptor}: pairs the module's export and
- * compilation metadata with its front-end {@link TypeChecks} and {@link TypedModuleSummary} (BIP005
- * §8.1, {@code BIP053} §6.4).
+ * compilation metadata with its AST-detached {@link ExportTable} and {@link TypedModuleSummary}
+ * (BIP005 §8.1, {@code BIP053} §6.4).
  *
- * <p>An interface is complete once the file's {@link TypeChecks} have run. Before that, which a
- * file importing it back in a cycle observes, only its exported names are known.
+ * <p>An interface is complete once the file's {@link TypeChecks} have run and published its {@link
+ * ExportTable}, releasing {@link TypeChecks}, {@link BlockScopes}, {@link ScopeAnalysis}, and the
+ * parse tree. Before that, which a file importing it back in a cycle observes, only its exported
+ * names are known.
  */
 public final class ModuleInterface {
+    /**
+     * AST-free classification of a static module export reachable via {@code implements}/{@code
+     * extends} or module chaining.
+     */
+    sealed interface ExportTarget {
+        record Interface(TypeNode node) implements ExportTarget {}
+
+        record JavaPackage(String packageName) implements ExportTarget {}
+
+        record ModuleMember(ModuleInterface module, String memberName) implements ExportTarget {}
+
+        record Module(ModuleInterface module) implements ExportTarget {}
+    }
+
+    /** Immutable AST-free export resolution snapshot published at the end of {@link TypeChecks}. */
+    record ExportTable(Map<String, ExportTarget> targets) {
+        ExportTable {
+            targets = targets != null ? Map.copyOf(targets) : Map.of();
+        }
+    }
+
     private final ModuleDescriptor descriptor;
     private final Set<ModuleInterface> dependencies = new LinkedHashSet<>();
-    private TypeChecks checks;
+    private ExportTable exportTable;
     private TypedModuleSummary summary;
 
     ModuleInterface(BlockScopes pass) {
@@ -104,8 +128,8 @@ public final class ModuleInterface {
         descriptor.setTypeHierarchies(hierarchies);
     }
 
-    void complete(TypeChecks checks) {
-        this.checks = checks;
+    void complete(ExportTable exportTable) {
+        this.exportTable = exportTable;
     }
 
     /** Publishes the file's AST-detached type and effect summary once analysis finishes. */
@@ -129,15 +153,70 @@ public final class ModuleInterface {
      * or a Java interface class.
      */
     Object resolveType(
-            List<String> path, int index, BabbleParser.TypeContext type, boolean forInterface) {
-        if (checks == null) {
+            List<String> path,
+            int index,
+            BabbleParser.TypeContext type,
+            boolean forInterface,
+            ClassLoader loader) {
+        return resolveType(path, index, type, forInterface, loader, 0);
+    }
+
+    private Object resolveType(
+            List<String> path,
+            int index,
+            BabbleParser.TypeContext type,
+            boolean forInterface,
+            ClassLoader loader,
+            int depth) {
+        if (exportTable == null) {
             throw new AnalysisException(
                     "implements needs a statically known interface: "
                             + name()
                             + " is still being analysed (an import cycle)",
                     type.getStart().getLine());
         }
-        return checks.resolveExport(path, index, type, forInterface);
+        if (depth > 16 || index >= path.size()) {
+            throw TypeChecks.notStatic(type);
+        }
+        String name = path.get(index);
+        ExportTarget target = exportTable.targets().get(name);
+        if (target == null) {
+            throw TypeChecks.notStatic(type);
+        }
+        int nextIndex = index + 1;
+        return switch (target) {
+            case ExportTarget.Interface(TypeNode node) -> {
+                if (nextIndex == path.size()) {
+                    yield node;
+                }
+                throw TypeChecks.notStatic(type);
+            }
+            case ExportTarget.JavaPackage(String packageName) -> {
+                if (nextIndex < path.size()) {
+                    yield TypeChecks.loadJava(
+                            packageName
+                                    + "."
+                                    + String.join(".", path.subList(nextIndex, path.size())),
+                            type,
+                            forInterface,
+                            loader);
+                }
+                throw TypeChecks.notStatic(type);
+            }
+            case ExportTarget.ModuleMember(ModuleInterface module, String memberName) -> {
+                List<String> rest = new ArrayList<>(1 + path.size() - nextIndex);
+                rest.add(memberName);
+                rest.addAll(path.subList(nextIndex, path.size()));
+                yield module.resolveType(rest, 0, type, forInterface, loader, depth + 1);
+            }
+            case ExportTarget.Module(ModuleInterface module) -> {
+                if (nextIndex < path.size()) {
+                    yield module.resolveType(
+                            path, nextIndex, type, forInterface, loader, depth + 1);
+                }
+                throw TypeChecks.notStatic(type);
+            }
+        };
     }
 
     /**
@@ -145,6 +224,14 @@ public final class ModuleInterface {
      * import("m.ba")}.
      */
     ModuleInterface exportedModule(String export, int depth) {
-        return checks == null ? null : checks.exportedModule(export, depth);
+        if (exportTable == null || depth > 16) {
+            return null;
+        }
+        return switch (exportTable.targets().get(export)) {
+            case ExportTarget.Module(ModuleInterface module) -> module;
+            case ExportTarget.ModuleMember(ModuleInterface module, String memberName) ->
+                    module.exportedModule(memberName, depth + 1);
+            case null, default -> null;
+        };
     }
 }

@@ -298,7 +298,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         }
         TypeChecks checks = new TypeChecks(pass);
         checks.run();
-        self.complete(checks);
+        self.complete(checks.exportTable());
         pass.analysis.setModuleInterface(self);
         if (!pass.analysis.typeDiagnostics().isEmpty()) {
             return pass.analysis;

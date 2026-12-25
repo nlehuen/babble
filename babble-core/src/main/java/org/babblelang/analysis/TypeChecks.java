@@ -25,38 +25,28 @@ import org.babblelang.runtime.jvm.JavaTypes;
 final class TypeChecks {
     /**
      * A default method: a Babble one, or a Java one. Two providers are the same default when owner
-     * and name match.
+     * and name match. Holds no AST references so detached {@link TypeNode}s never pin parse trees.
      */
     record Provider(
             Object owner,
             String name,
-            BabbleParser.FunctionLiteralContext function,
             boolean hasFunction,
             int minParams,
             int maxParams,
             int line,
             boolean isOverload) {
-        Provider(Object owner, String name, BabbleParser.FunctionLiteralContext function) {
-            this(
-                    owner,
-                    name,
-                    function,
-                    function != null,
-                    0,
-                    0,
-                    function != null ? function.getStart().getLine() : 0,
-                    false);
+        Provider(Object owner, String name) {
+            this(owner, name, false, 0, 0, 0, false);
         }
 
         Provider(
                 Object owner,
                 String name,
-                BabbleParser.FunctionLiteralContext function,
                 boolean hasFunction,
                 int minParams,
                 int maxParams,
                 int line) {
-            this(owner, name, function, hasFunction, minParams, maxParams, line, false);
+            this(owner, name, hasFunction, minParams, maxParams, line, false);
         }
 
         String ownerName() {
@@ -212,7 +202,8 @@ final class TypeChecks {
                 return loadJava(preludeJava.getName(), type, forInterface);
             }
             if (pass.preludeAtoms != null && BlockScopes.isPreludeAtomType(path.get(0))) {
-                return pass.preludeAtoms.resolveType(path, 0, type, forInterface);
+                return pass.preludeAtoms.resolveType(
+                        path, 0, type, forInterface, pass.hostEffects.classLoader());
             }
         }
         if (path.get(0).equals("java") || path.get(0).equals("javax")) {
@@ -259,7 +250,8 @@ final class TypeChecks {
                 List<String> rest = new ArrayList<>();
                 rest.add(ScopeAnalysis.selectorName(selector));
                 rest.addAll(path.subList(index, path.size()));
-                return module.resolveType(rest, 0, type, forInterface);
+                return module.resolveType(
+                        rest, 0, type, forInterface, pass.hostEffects.classLoader());
             }
         }
         // def Shape = Other, an immutable alias.
@@ -271,26 +263,65 @@ final class TypeChecks {
         }
         ModuleInterface module = moduleOf(value, scope, depth + 1);
         if (module != null && index < path.size()) {
-            return module.resolveType(path, index, type, forInterface);
+            return module.resolveType(
+                    path, index, type, forInterface, pass.hostEffects.classLoader());
         }
         throw notStatic(type);
     }
 
     /**
-     * For a file imported statically: the interface {@code path[index…]} names among its exports.
-     * Only exported names are reachable.
+     * Builds an AST-free {@link ModuleInterface.ExportTable} capturing every statically exported
+     * interface, Java package, module, or module-member alias so {@link ModuleInterface} can
+     * release this {@link TypeChecks} instance and the parse tree.
      */
-    Object resolveExport(
-            List<String> path, int index, BabbleParser.TypeContext type, boolean forInterface) {
-        String name = path.get(index);
-        if (!analysis.exportsName(name)) {
-            throw notStatic(type);
+    ModuleInterface.ExportTable exportTable() {
+        Map<String, ModuleInterface.ExportTarget> targets = new LinkedHashMap<>();
+        for (String export : analysis.exports()) {
+            ParserRuleContext definition = pass.fileScope.names.get(export);
+            ModuleInterface.ExportTarget target = classifyExport(definition, 0);
+            if (target != null) {
+                targets.put(export, target);
+            }
         }
-        ParserRuleContext definition = pass.fileScope.names.get(name);
-        if (definition != null) {
-            return resolveDefinition(definition, path, index + 1, type, forInterface, 0);
+        return new ModuleInterface.ExportTable(targets);
+    }
+
+    private ModuleInterface.ExportTarget classifyExport(ParserRuleContext definition, int depth) {
+        if (!(definition instanceof BabbleParser.DefExpressionContext def)
+                || ScopeAnalysis.isVar(def)
+                || def.value == null
+                || depth > 16) {
+            return null;
         }
-        throw notStatic(type);
+        ParserRuleContext value = ScopeAnalysis.unwrap(def.value);
+        if (value instanceof BabbleParser.InterfaceExpressionContext iface) {
+            TypeNode node = pass.typeNodes.get(iface);
+            return node != null ? new ModuleInterface.ExportTarget.Interface(node) : null;
+        }
+        String imported = importedPackage(value);
+        if (imported != null) {
+            return new ModuleInterface.ExportTarget.JavaPackage(imported);
+        }
+        ScopeNode scope = pass.definitionScopes.get(def);
+        if (value instanceof BabbleParser.SelectorContext selector
+                && selector.nonOrExpr() != null) {
+            ModuleInterface module = moduleOf(selector.nonOrExpr(), scope, depth + 1);
+            if (module != null) {
+                return new ModuleInterface.ExportTarget.ModuleMember(
+                        module, ScopeAnalysis.selectorName(selector));
+            }
+        }
+        if (value instanceof BabbleParser.SelectorContext alias && alias.nonOrExpr() == null) {
+            ParserRuleContext target = resolveName(alias.ident().getText(), scope);
+            if (target != null) {
+                return classifyExport(target, depth + 1);
+            }
+        }
+        ModuleInterface module = moduleOf(value, scope, depth + 1);
+        if (module != null) {
+            return new ModuleInterface.ExportTarget.Module(module);
+        }
+        return null;
     }
 
     /**
@@ -320,19 +351,6 @@ final class TypeChecks {
         return null;
     }
 
-    /** For a file imported statically: the module one of its exports holds, or null. */
-    ModuleInterface exportedModule(String export, int depth) {
-        if (!analysis.exportsName(export)) {
-            return null;
-        }
-        ParserRuleContext definition = pass.fileScope.names.get(export);
-        if (definition instanceof BabbleParser.DefExpressionContext def
-                && !ScopeAnalysis.isVar(def)) {
-            return moduleOf(def.value, pass.definitionScopes.get(def), depth + 1);
-        }
-        return null;
-    }
-
     /** The literal argument of {@code import("…")}, or null. */
     private static String importedPackage(ParserRuleContext value) {
         value = ScopeAnalysis.unwrap(value);
@@ -351,7 +369,14 @@ final class TypeChecks {
     }
 
     private Class<?> loadJava(String name, BabbleParser.TypeContext type, boolean forInterface) {
-        ClassLoader configured = pass.hostEffects.classLoader();
+        return loadJava(name, type, forInterface, pass.hostEffects.classLoader());
+    }
+
+    static Class<?> loadJava(
+            String name,
+            BabbleParser.TypeContext type,
+            boolean forInterface,
+            ClassLoader configured) {
         ClassLoader loader = configured != null ? configured : TypeChecks.class.getClassLoader();
         String candidate = name;
         while (true) {
@@ -376,7 +401,7 @@ final class TypeChecks {
         }
     }
 
-    private static AnalysisException notStatic(BabbleParser.TypeContext type) {
+    static AnalysisException notStatic(BabbleParser.TypeContext type) {
         return new AnalysisException(
                 "implements needs a statically known interface", type.getStart().getLine());
     }
@@ -453,7 +478,6 @@ final class TypeChecks {
                         new Provider(
                                 iface,
                                 member.name,
-                                member.function,
                                 true,
                                 min,
                                 max,
@@ -464,7 +488,6 @@ final class TypeChecks {
                         new Provider(
                                 iface,
                                 member.name,
-                                null,
                                 true,
                                 0,
                                 Integer.MAX_VALUE,
@@ -486,7 +509,7 @@ final class TypeChecks {
             if (method.isDefault()) {
                 result.putIfAbsent(
                         method.getName(),
-                        new Provider(method.getDeclaringClass(), method.getName(), null));
+                        new Provider(method.getDeclaringClass(), method.getName()));
             }
         }
         return result;
