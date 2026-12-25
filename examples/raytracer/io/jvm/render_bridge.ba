@@ -5,6 +5,7 @@
 def math = import("std/math")
 def core = import("../../core/core.ba")
 def png = import("png.ba")
+def Color = core.Color
 def Vec3 = core.Vec3
 def Camera = core.Camera
 def Scene = core.Scene
@@ -55,9 +56,9 @@ export def renderTarget = fn io (
     pitchDeg: double,
     orbitDist: double,
     bgMode: int,
-    bgR: double,
-    bgG: double,
-    bgB: double,
+    bgR: float,
+    bgG: float,
+    bgB: float,
     adaptiveTolerance: double,
     adaptiveMinSamples: int
 ): mut shared java.awt.image.BufferedImage -> (
@@ -134,7 +135,7 @@ export def renderTarget = fn io (
     def effBg = if bgMode == 1 then (
         SkyBackground()
     ) else if bgMode == 2 then (
-        SolidBackground(Vec3(bgR, bgG, bgB))
+        SolidBackground(Color(bgR, bgG, bgB))
     ) else (
         baseCam.background
     )
@@ -182,7 +183,7 @@ export def renderTarget = fn io (
 # Small 16x16 warmup render exercising BVH, SDF sphere tracing, and Toon/Lambertian shading
 # so HotSpot C2 JIT is warm before the first HTTP request arrives.
 export def warmupBridge = fn io (threads: int = 4): java.awt.image.BufferedImage -> (
-    def mat = core.Toon(Vec3(0.8, 0.4, 0.7), Vec3(0.4, 0.2, 0.35), Vec3(0.3, 0.6, 0.8), 0.05)
+    def mat = core.Toon(Color(0.8f, 0.4f, 0.7f), Color(0.4f, 0.2f, 0.35f), Vec3(0.3, 0.6, 0.8), 0.05)
     def sdf = core.SdfSmoothUnion(
         core.SdfSphere(Vec3(-0.3, 0.0, 0.0), 0.5),
         core.SdfRoundBox.fromOuter(Vec3(0.4, 0.4, 0.4), 0.1),
@@ -190,7 +191,7 @@ export def warmupBridge = fn io (threads: int = 4): java.awt.image.BufferedImage
     )
     def world = HittableList()
     world.add(core.RaymarchedSdf(sdf, mat, maxSteps: 64))
-    world.add(core.Sphere(Vec3(0.6, 0.0, -0.5), 0.35, core.Lambertian(Vec3(0.3, 0.6, 0.8))))
+    world.add(core.Sphere(Vec3(0.6, 0.0, -0.5), 0.35, core.Lambertian(Color(0.3f, 0.6f, 0.8f))))
     def cam: Camera = Camera(
         aspectRatio: 1.0,
         imageWidth: 16,
@@ -201,7 +202,7 @@ export def warmupBridge = fn io (threads: int = 4): java.awt.image.BufferedImage
         lookAt: Vec3.zero,
         defocusAngle: 0.0,
         focusDist: 5.0,
-        background: SolidBackground(Vec3.one)
+        background: SolidBackground(Color.white)
     )
     png.renderBufferedImage(Scene("warmup", BVHNode.fromList(world), cam, 1), threads, 1)
 )

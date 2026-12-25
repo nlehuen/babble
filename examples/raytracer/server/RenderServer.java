@@ -644,9 +644,9 @@ public final class RenderServer implements Closeable {
             double pitchDeg,
             double orbitDist,
             int bgMode,
-            double bgR,
-            double bgG,
-            double bgB,
+            float bgR,
+            float bgG,
+            float bgB,
             double adaptiveTolerance,
             int adaptiveMinSamples,
             List<TurntableView> turntable,
@@ -677,9 +677,9 @@ public final class RenderServer implements Closeable {
         double pitch = 0.0;
         double dist = 0.0;
         int bgMode = 0;
-        double bgR = 1.0;
-        double bgG = 1.0;
-        double bgB = 1.0;
+        float bgR = 1.0f;
+        float bgG = 1.0f;
+        float bgB = 1.0f;
         double adaptiveTolerance = 0.0;
         int adaptiveMinSamples = 16;
         List<TurntableView> turntable = List.of();
@@ -744,22 +744,22 @@ public final class RenderServer implements Closeable {
                             case "sky" -> bgMode = 1;
                             case "white" -> {
                                 bgMode = 2;
-                                bgR = 1.0;
-                                bgG = 1.0;
-                                bgB = 1.0;
+                                bgR = 1.0f;
+                                bgG = 1.0f;
+                                bgB = 1.0f;
                             }
                             case "black" -> {
                                 bgMode = 2;
-                                bgR = 0.0;
-                                bgG = 0.0;
-                                bgB = 0.0;
+                                bgR = 0.0f;
+                                bgG = 0.0f;
+                                bgB = 0.0f;
                             }
                             default -> {
                                 double[] rgb = parseVec3(v, k);
                                 bgMode = 2;
-                                bgR = rgb[0];
-                                bgG = rgb[1];
-                                bgB = rgb[2];
+                                bgR = (float) rgb[0];
+                                bgG = (float) rgb[1];
+                                bgB = (float) rgb[2];
                             }
                         }
                     }

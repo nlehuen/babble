@@ -14,6 +14,7 @@ def Light = import("interfaces.ba").Light
 def Background = import("background.ba").Background
 def SkyBackground = import("background.ba").SkyBackground
 def color = import("color.ba")
+def Color = color.Color
 
 # Adaptive sampling (`adaptiveTolerance` > 0) spends samples where the image is still noisy.
 # Each scanline is sampled in rounds of `adaptiveMinSamples` samples per pixel: a pixel takes
@@ -46,7 +47,7 @@ export def Camera = class (
     def adaptiveMinSamples: int = 16
 ) (
     def imageHeight: int
-    private def pixelSamplesScale: double
+    private def pixelSamplesScale: float
     private def center: Vec3
 
     # Orthonormal camera basis vectors (u, v, w)
@@ -71,7 +72,7 @@ export def Camera = class (
             throw exception("adaptiveMinSamples must be >= 2: " + this.adaptiveMinSamples)
         )
         this.imageHeight = math.max(1, int(this.imageWidth / this.aspectRatio))
-        this.pixelSamplesScale = 1.0 / this.samplesPerPixel
+        this.pixelSamplesScale = 1.0f / this.samplesPerPixel
         this.center = this.lookFrom
 
         # Viewport dimensions
@@ -132,9 +133,9 @@ export def Camera = class (
         world: Hittable,
         rng: mut Rng,
         includeEmission: bool
-    ): Vec3 -> (
+    ): Color -> (
         if depth <= 0 then (
-            return Vec3.zero
+            return Color.black
         )
         def rec: HitRecord? = world.hit(r, 0.001, math.INFINITY)
         if rec == null then (
@@ -142,9 +143,9 @@ export def Camera = class (
         )
         def scatter: Scatter? = rec.mat.scatter(r, rec, rng)
         if scatter == null then (
-            return Vec3.zero
+            return Color.black
         )
-        def emitted: Vec3 = if includeEmission then (scatter.emission) else (Vec3.zero)
+        def emitted: Color = if includeEmission then (scatter.emission) else (Color.black)
         def nextRay: Ray? = scatter.scattered
         if nextRay == null then (
             return emitted
@@ -156,21 +157,21 @@ export def Camera = class (
         if depth <= 1 then (
             return emitted
         )
-        var direct: Vec3 = Vec3.zero
+        var direct: Color = Color.black
         for light in lights do (
             def sample: DirectSample? = light.sampleDirect(rec.p, rec.normal, rng)
             if sample != null then (
                 def shadowRay: Ray = Ray(rec.p, sample.dir)
                 def blocker: HitRecord? = world.hit(shadowRay, 0.001, sample.dist - 0.001)
                 if blocker == null then (
-                    direct += scatter.attenuation * sample.emission * sample.weight
+                    direct += scatter.attenuation * sample.emission * float(sample.weight)
                 )
             )
         )
         emitted + direct + scatter.attenuation * recurse(nextRay, depth - 1, world, rng, false)
     )
 
-    def rayColor = fn (r: Ray, depth: int, world: Hittable, rng: mut Rng): Vec3 -> (
+    def rayColor = fn (r: Ray, depth: int, world: Hittable, rng: mut Rng): Color -> (
         this.traceRay(r, depth, world, rng, true)
     )
 
@@ -255,13 +256,16 @@ export def Camera = class (
                         this.samplesPerPixel - samples.get(i)
                     )
                     for _ in 0..<batch do (
-                        def c: Vec3 = this.rayColor(this.getRay(i, j, rng), this.maxDepth, world, rng)
-                        colors.set(3 * i, colors.get(3 * i) + c.x)
-                        colors.set(3 * i + 1, colors.get(3 * i + 1) + c.y)
-                        colors.set(3 * i + 2, colors.get(3 * i + 2) + c.z)
-                        sumSquares.set(3 * i, sumSquares.get(3 * i) + c.x * c.x)
-                        sumSquares.set(3 * i + 1, sumSquares.get(3 * i + 1) + c.y * c.y)
-                        sumSquares.set(3 * i + 2, sumSquares.get(3 * i + 2) + c.z * c.z)
+                        def c: Color = this.rayColor(this.getRay(i, j, rng), this.maxDepth, world, rng)
+                        def cr: double = c.r
+                        def cg: double = c.g
+                        def cb: double = c.b
+                        colors.set(3 * i, colors.get(3 * i) + cr)
+                        colors.set(3 * i + 1, colors.get(3 * i + 1) + cg)
+                        colors.set(3 * i + 2, colors.get(3 * i + 2) + cb)
+                        sumSquares.set(3 * i, sumSquares.get(3 * i) + cr * cr)
+                        sumSquares.set(3 * i + 1, sumSquares.get(3 * i + 1) + cg * cg)
+                        sumSquares.set(3 * i + 2, sumSquares.get(3 * i + 2) + cb * cb)
                     )
                     samples.set(i, samples.get(i) + batch)
                     errors.set(i, this.errorRatio(i, colors, sumSquares, samples))
@@ -291,8 +295,8 @@ export def Camera = class (
 
     # Estimates pixel (i, j) with exactly `samplesPerPixel` samples (adaptive sampling is a
     # per-scanline decision, made by `renderRow` and `renderRowRgb`).
-    def renderPixel = fn (i: int, j: int, world: Hittable, rng: mut Rng): Vec3 -> (
-        var pixelColor: Vec3 = Vec3.zero
+    def renderPixel = fn (i: int, j: int, world: Hittable, rng: mut Rng): Color -> (
+        var pixelColor: Color = Color.black
         for _ in 0..<this.samplesPerPixel do (
             def r: Ray = this.getRay(i, j, rng)
             pixelColor += this.rayColor(r, this.maxDepth, world, rng)
@@ -306,7 +310,7 @@ export def Camera = class (
         j: int,
         world: Hittable,
         seed: int,
-        emit: fn (x: int, y: int, r: int, g: int, b: int): any?
+        emit: fn (x: int, y: int, r: int(0..255), g: int(0..255), b: int(0..255)): any?
     ): void -> (
         if this.isAdaptive() then (
             def colors = array of double (3 * this.imageWidth)
@@ -315,17 +319,17 @@ export def Camera = class (
                 emit(
                     i,
                     j,
-                    color.toByte(colors.get(3 * i)),
-                    color.toByte(colors.get(3 * i + 1)),
-                    color.toByte(colors.get(3 * i + 2))
+                    color.toByte(float(colors.get(3 * i))),
+                    color.toByte(float(colors.get(3 * i + 1))),
+                    color.toByte(float(colors.get(3 * i + 2)))
                 )
             )
             return
         )
         def rng = Rng.forRow(seed, j)
         for i in 0..<this.imageWidth do (
-            def c: Vec3 = this.renderPixel(i, j, world, rng)
-            emit(i, j, color.toByte(c.x), color.toByte(c.y), color.toByte(c.z))
+            def c: Color = this.renderPixel(i, j, world, rng)
+            emit(i, j, color.toByte(c.r), color.toByte(c.g), color.toByte(c.b))
         )
     )
 
@@ -340,9 +344,9 @@ export def Camera = class (
                 row.set(
                     i,
                     color.packRgb(
-                        color.toByte(colors.get(3 * i)),
-                        color.toByte(colors.get(3 * i + 1)),
-                        color.toByte(colors.get(3 * i + 2))
+                        color.toByte(float(colors.get(3 * i))),
+                        color.toByte(float(colors.get(3 * i + 1))),
+                        color.toByte(float(colors.get(3 * i + 2)))
                     )
                 )
             )
@@ -350,8 +354,8 @@ export def Camera = class (
         )
         def rng = Rng.forRow(seed, j)
         for i in 0..<this.imageWidth do (
-            def c: Vec3 = this.renderPixel(i, j, world, rng)
-            row.set(i, color.packRgb(color.toByte(c.x), color.toByte(c.y), color.toByte(c.z)))
+            def c: Color = this.renderPixel(i, j, world, rng)
+            row.set(i, c.packRgb())
         )
         row
     )

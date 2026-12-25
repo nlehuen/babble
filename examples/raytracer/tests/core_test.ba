@@ -6,6 +6,7 @@ def Rng = import("std/sys").Lcg32
 def func = import("std/func")
 def core = import("../core/core.ba")
 def color = core.color
+def Color = core.Color
 def Vec3 = core.Vec3
 def Ray = core.Ray
 def Interval = core.Interval
@@ -13,15 +14,43 @@ def AABB = core.AABB
 def threeSpheres = import("../scenes/three_spheres.ba")
 
 export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): void -> (
-    s.test("color conversion and packing", fn (t: mut test.Context): void -> (
-        t.assertEq(color.toByte(0.0), 0)
-        t.assertEq(color.toByte(0.25), 128)
-        t.assertEq(color.toByte(2.0), 255)
-        t.assertEq(color.formatPpm(Vec3(0.0, 0.25, 1.0)), "0 128 255")
+    s.test("Color semantics, operators, conversion, and packing", fn (t: mut test.Context): void -> (
+        t.assertEq(color.toByte(0.0f), 0)
+        t.assertEq(color.toByte(0.25f), 128)
+        t.assertEq(color.toByte(2.0f), 255)
+        t.assertEq(Color(0.0f, 0.25f, 1.0f).toPpm(), "0 128 255")
+        t.assertEq(Color(0.0f, 0.25f, 1.0f).packRgb(), color.packRgb(0, 128, 255))
         t.assertEq(color.packRgb(1, 2, 3), 66051)
+
+        def c1: Color = Color(0.25f, 0.5f, 1.0f)
+        def c2: Color = Color(0.25f, 0.5f, 1.0f)
+        t.assertEq(c1, c2)
+        t.assertTrue(same(c1, c2), "same() should be true for equal Color records")
+        literally (t.assertTrue(c1 is Color and classof(c1) == Color, "is / classof on Color"))
+        t.assertEq(c1 + Color(0.5f, 0.25f, 0.0f), Color(0.75f, 0.75f, 1.0f))
+        t.assertEq(c1 - Color(0.25f, 0.25f, 0.5f), Color(0.0f, 0.25f, 0.5f))
+        t.assertEq(c1 * 2.0f, Color(0.5f, 1.0f, 2.0f))
+        t.assertEq(c1 * Color(2.0f, 0.5f, 0.25f), Color(0.5f, 0.25f, 0.25f))
+        t.assertEq(c1 / 2.0f, Color(0.125f, 0.25f, 0.5f))
+        t.assertEq(Color(-0.5f, 0.25f, -1.0f).abs(), Color(0.5f, 0.25f, 1.0f))
+        t.assertEq(Color(0.25f, 0.75f, 0.5f).maxComp(), 0.75f)
+        t.assertEq(Color(0.25f, 0.75f, 0.5f).minComp(), 0.25f)
+        t.assertEq(Color.black.lerp(Color.white, 0.5f), Color(0.5f, 0.5f, 0.5f))
+        t.assertEq(Color.srgb(0, 255, 0), Color(0.0f, 1.0f, 0.0f))
+        def crng = Rng(42)
+        def rc: Color = Color.random(crng)
+        t.assertTrue(
+            rc.r >= 0.0f and rc.r < 1.0f and rc.g >= 0.0f and rc.g < 1.0f and rc.b >= 0.0f and rc.b < 1.0f,
+            "Color.random bounds"
+        )
+        def rcr: Color = Color.randomRange(crng, 0.5f, 1.0f)
+        t.assertTrue(
+            rcr.r >= 0.5f and rcr.r < 1.0f and rcr.g >= 0.5f and rcr.g < 1.0f and rcr.b >= 0.5f and rcr.b < 1.0f,
+            "Color.randomRange bounds"
+        )
     ))
 
-    s.test("Vec3 semantics, operators, and sRGB helper", fn (t: mut test.Context): void -> (
+    s.test("Vec3 semantics and operators", fn (t: mut test.Context): void -> (
         def v1: Vec3 = Vec3(1.0, 2.0, 3.0)
         def v2: Vec3 = Vec3(1, 2, 3)
         t.assertEq(v1, v2)
@@ -32,7 +61,6 @@ export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): v
         t.assertEq(Vec3(1.0, 0.0, 0.0).cross(Vec3(0.0, 1.0, 0.0)), Vec3(0.0, 0.0, 1.0))
         t.assertEq(Vec3(3.0, 4.0, 0.0).length(), 5.0)
         t.assertEq(Vec3(1.0, -1.0, 0.0).reflect(Vec3(0.0, 1.0, 0.0)), Vec3(1.0, 1.0, 0.0))
-        t.assertEq(Vec3.srgb(0, 255, 0), Vec3(0.0, 1.0, 0.0))
         t.assertEq(Vec3(-1.0, 2.0, -3.0).abs(), Vec3(1.0, 2.0, 3.0))
         t.assertEq(Vec3(1.0, 5.0, 3.0).maxComp(), 5.0)
         t.assertEq(Vec3(1.0, 5.0, 3.0).minComp(), 1.0)
@@ -70,13 +98,13 @@ export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): v
 
     s.test("geometries and transforms", fn (t: mut test.Context): void -> (
         def r: Ray = Ray(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
-        def lamMat = core.Lambertian(Vec3(0.8, 0.3, 0.3))
+        def lamMat = core.Lambertian(Color(0.8f, 0.3f, 0.3f))
         def sphere: core.Sphere = core.Sphere(Vec3(0.0, 0.0, -1.0), 0.5, lamMat)
         literally (
             t.assertTrue(sphere is core.Hittable and sphere is core.Describable, "Sphere interfaces")
         )
         t.assertEq(sphere.describe(), "<sphere>(r=0.5)")
-        t.assertEq(lamMat.describe(), "<lambertian>(Vec3(x: 0.8, y: 0.3, z: 0.3))")
+        t.assertEq(lamMat.describe(), "<lambertian>(Color(r: 0.8, g: 0.3, b: 0.3))")
 
         def hit: core.HitRecord? = sphere.hit(r, 0.001, math.INFINITY)
         t.assertNotNull(hit)
@@ -100,7 +128,7 @@ export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): v
         if coneHit != null then (t.assertNear(coneHit.t, 1.75, 0.000001))
 
         def lobeCoeffs = freeze((array of double).of(0.5, 0.0, 0.0))
-        def inkMat = core.Emissive(Vec3.zero)
+        def inkMat = core.Emissive(Color.black)
         def lobe: core.SculptedLobe = core.SculptedLobe(
             Vec3(0.1, 0.0, -2.0), 0.5, 1.0, lobeCoeffs, 0.6, lamMat, inkMat, 0.02
         )
@@ -157,7 +185,7 @@ export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): v
 
     s.test("all 6 materials and orthonormal basis", fn (t: mut test.Context): void -> (
         def r: Ray = Ray(Vec3.zero, Vec3(0.0, 0.0, -1.0))
-        def lamMat = core.Lambertian(Vec3(0.8, 0.3, 0.3))
+        def lamMat = core.Lambertian(Color(0.8f, 0.3f, 0.3f))
         def sphere: core.Sphere = core.Sphere(Vec3(0.0, 0.0, -1.0), 0.5, lamMat)
         def hit: core.HitRecord? = sphere.hit(r, 0.001, math.INFINITY)
         t.assertNotNull(hit)
@@ -167,42 +195,42 @@ export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): v
         def sLam: core.Scatter? = lamMat.scatter(r, hit, rng)
         t.assertNotNull(sLam)
         if sLam != null then (
-            t.assertEq(sLam.attenuation, Vec3(0.8, 0.3, 0.3))
+            t.assertEq(sLam.attenuation, Color(0.8f, 0.3f, 0.3f))
             t.assertNotNull(sLam.scattered)
         )
 
-        def metalMat = core.Metal(Vec3(0.7, 0.6, 0.5), 0.1)
+        def metalMat = core.Metal(Color(0.7f, 0.6f, 0.5f), 0.1)
         def sMetal: core.Scatter? = metalMat.scatter(r, hit, rng)
         t.assertNotNull(sMetal)
-        if sMetal != null then (t.assertEq(sMetal.attenuation, Vec3(0.7, 0.6, 0.5)))
+        if sMetal != null then (t.assertEq(sMetal.attenuation, Color(0.7f, 0.6f, 0.5f)))
 
         def glassMat = core.Dielectric(1.5)
         def sGlass: core.Scatter? = glassMat.scatter(r, hit, rng)
         t.assertNotNull(sGlass)
-        if sGlass != null then (t.assertEq(sGlass.attenuation, Vec3.one))
+        if sGlass != null then (t.assertEq(sGlass.attenuation, Color.white))
 
-        def emMat = core.Emissive(Vec3(0.2, 0.4, 0.6))
+        def emMat = core.Emissive(Color(0.2f, 0.4f, 0.6f))
         def sEm: core.Scatter? = emMat.scatter(r, hit, rng)
         t.assertNotNull(sEm)
         if sEm != null then (
             t.assertNull(sEm.scattered)
-            t.assertEq(sEm.emission, Vec3(0.2, 0.4, 0.6))
+            t.assertEq(sEm.emission, Color(0.2f, 0.4f, 0.6f))
         )
 
-        def toonMat = core.Toon(Vec3(0.9, 0.5, 0.7), Vec3(0.4, 0.2, 0.3), Vec3(0.0, 0.0, 1.0), 0.0)
+        def toonMat = core.Toon(Color(0.9f, 0.5f, 0.7f), Color(0.4f, 0.2f, 0.3f), Vec3(0.0, 0.0, 1.0), 0.0)
         def sToon: core.Scatter? = toonMat.scatter(r, hit, rng)
         t.assertNotNull(sToon)
         if sToon != null then (
             t.assertNull(sToon.scattered)
-            t.assertEq(sToon.emission, Vec3(0.9, 0.5, 0.7))
+            t.assertEq(sToon.emission, Color(0.9f, 0.5f, 0.7f))
         )
 
-        def cosMat = core.CosineLambertian(Vec3(0.8, 0.3, 0.3))
+        def cosMat = core.CosineLambertian(Color(0.8f, 0.3f, 0.3f))
         def sCos: core.Scatter? = cosMat.scatter(r, hit, rng)
         t.assertNotNull(sCos)
         if sCos != null then (
             t.assertTrue(sCos.isDiffuse, "CosineLambertian isDiffuse")
-            t.assertEq(sCos.attenuation, Vec3(0.8, 0.3, 0.3))
+            t.assertEq(sCos.attenuation, Color(0.8f, 0.3f, 0.3f))
             def cosRay: Ray? = sCos.scattered
             t.assertNotNull(cosRay)
             if cosRay != null then (
@@ -265,9 +293,9 @@ export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): v
     ))
 
     s.test("SphereLight solid-angle cone NEE and occlusion", fn (t: mut test.Context): void -> (
-        def cosMat = core.CosineLambertian(Vec3(0.8, 0.3, 0.3))
+        def cosMat = core.CosineLambertian(Color(0.8f, 0.3f, 0.3f))
         def sLightRng = Rng(19)
-        def sLight = core.SphereLight(Vec3(0.0, 5.0, 0.0), 1.5, Vec3(10.0, 6.0, 3.0))
+        def sLight = core.SphereLight(Vec3(0.0, 5.0, 0.0), 1.5, Color(10.0f, 6.0f, 3.0f))
         def sLightSphere: core.Sphere = core.Sphere.fromLight(sLight)
 
         def frontLightHit: core.HitRecord? = sLightSphere.hit(
@@ -282,7 +310,7 @@ export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): v
             t.assertNotNull(frontScatter)
             if frontScatter != null then (
                 t.assertNull(frontScatter.scattered)
-                t.assertEq(frontScatter.emission, Vec3(10.0, 6.0, 3.0))
+                t.assertEq(frontScatter.emission, Color(10.0f, 6.0f, 3.0f))
             )
         )
 
@@ -330,7 +358,7 @@ export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): v
             vup: Vec3(0.0, 0.0, -1.0),
             defocusAngle: 0.0,
             focusDist: 1.0,
-            background: core.SolidBackground(Vec3.zero),
+            background: core.SolidBackground(Color.black),
             lights: freeze(lightList)
         )
         def camBrute = core.Camera(
@@ -344,30 +372,30 @@ export def suite = test.suite("raytracer.core", fn (s: mut test.SuiteBuilder): v
             vup: Vec3(0.0, 0.0, -1.0),
             defocusAngle: 0.0,
             focusDist: 1.0,
-            background: core.SolidBackground(Vec3.zero),
+            background: core.SolidBackground(Color.black),
             lights: null
         )
         def probeRay = Ray(Vec3(0.0, 1.0, 0.0), Vec3(0.0, -1.0, 0.0))
         def neeRng = Rng(101)
-        var neeSum: Vec3 = Vec3.zero
+        var neeSum: Color = Color.black
         for _ in 0..<256 do (
             neeSum += camNee.rayColor(probeRay, 2, lightWorld, neeRng)
         )
-        def neeAvg: Vec3 = neeSum / 256.0
-        def expectedSinSq: double = (1.5 / 5.0) * (1.5 / 5.0)
-        def analyticRadiance: Vec3 = Vec3(0.8, 0.3, 0.3) * Vec3(10.0, 6.0, 3.0) * expectedSinSq
-        t.assertTrue((neeAvg - analyticRadiance).abs().maxComp() < 0.04, "NEE analytic mismatch")
+        def neeAvg: Color = neeSum / 256.0f
+        def expectedSinSq: float = (1.5f / 5.0f) * (1.5f / 5.0f)
+        def analyticRadiance: Color = Color(0.8f, 0.3f, 0.3f) * Color(10.0f, 6.0f, 3.0f) * expectedSinSq
+        t.assertTrue((neeAvg - analyticRadiance).abs().maxComp() < 0.04f, "NEE analytic mismatch")
 
         def bruteRng = Rng(202)
-        var bruteSum: Vec3 = Vec3.zero
+        var bruteSum: Color = Color.black
         for _ in 0..<1024 do (
             bruteSum += camBrute.rayColor(probeRay, 2, lightWorld, bruteRng)
         )
-        def bruteAvg: Vec3 = bruteSum / 1024.0
-        t.assertTrue((neeAvg - bruteAvg).abs().maxComp() < 0.06, "NEE vs brute-force mismatch")
+        def bruteAvg: Color = bruteSum / 1024.0f
+        t.assertTrue((neeAvg - bruteAvg).abs().maxComp() < 0.06f, "NEE vs brute-force mismatch")
 
-        lightWorld.add(core.Sphere(Vec3(0.0, 2.0, 0.0), 1.8, core.CosineLambertian(Vec3.zero)))
+        lightWorld.add(core.Sphere(Vec3(0.0, 2.0, 0.0), 1.8, core.CosineLambertian(Color.black)))
         def occRng = Rng(303)
-        t.assertEq(camNee.rayColor(probeRay, 2, lightWorld, occRng), Vec3.zero)
+        t.assertEq(camNee.rayColor(probeRay, 2, lightWorld, occRng), Color.black)
     ))
 ))

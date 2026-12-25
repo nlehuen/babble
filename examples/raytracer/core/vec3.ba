@@ -1,4 +1,4 @@
-# 3D vectors, points, and RGB colors.
+# 3D vectors and points.
 
 def math = import("std/math")
 def Rng = import("std/sys").Lcg32
@@ -150,14 +150,5 @@ export def Vec3 = record (x: double, y: double, z: double) (
             )
         )
         this.zero
-    )
-
-    # Converts 8-bit sRGB channels [0, 255] into gamma-2 linear color space
-    # (matching Color.linearToGamma's sqrt encoding).
-    def srgb = fn (r: int, g: int, b: int): Vec3 -> (
-        def rf: double = r / 255.0
-        def gf: double = g / 255.0
-        def bf: double = b / 255.0
-        this(rf * rf, gf * gf, bf * bf)
     )
 )

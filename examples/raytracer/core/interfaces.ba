@@ -2,6 +2,7 @@
 
 def math = import("std/math")
 def Rng = import("std/sys").Lcg32
+def Color = import("color.ba").Color
 def Vec3 = import("vec3.ba").Vec3
 def Onb = import("onb.ba").Onb
 def Ray = import("ray.ba").Ray
@@ -17,14 +18,14 @@ export def Describable = interface (
 # What a material does with a ray: optional scattered ray + attenuation, and optional
 # emitted radiance. Returning null absorbs the ray completely (no emission, no bounce).
 export def Scatter = record (
-    attenuation: Vec3,
+    attenuation: Color,
     scattered: Ray?,
-    emission: Vec3 = Vec3.zero,
+    emission: Color = Color.black,
     isDiffuse: bool = false
 ) static (
     # Pure emission: terminates the ray directly with constant radiance.
-    def emit = fn (emission: Vec3): Scatter -> (
-        this(Vec3.zero, null, emission, false)
+    def emit = fn (emission: Color): Scatter -> (
+        this(Color.black, null, emission, false)
     )
 )
 
@@ -35,7 +36,7 @@ export def DirectSample = record (
     dir: Vec3,
     dist: double,
     weight: double,
-    emission: Vec3
+    emission: Color
 )
 
 export def Light = interface extends Send, Sync (
@@ -48,7 +49,7 @@ export def AreaLight = record (
     q: Vec3,
     u: Vec3,
     v: Vec3,
-    emission: Vec3
+    emission: Color
 ) implements Light (
     def normal: Vec3
     def area: double
@@ -86,7 +87,7 @@ export def AreaLight = record (
 export def SphereLight = record (
     center: Vec3,
     radius: double,
-    emission: Vec3
+    emission: Color
 ) implements Light (
     def sampleDirect = fn (p: Vec3, surfaceNormal: Vec3, rng: mut Rng): DirectSample? -> (
         def toCenter: Vec3 = this.center - p

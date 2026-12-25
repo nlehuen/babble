@@ -53,8 +53,8 @@ public final class Benchmarks {
                 for j in 0..<cam.imageHeight do (
                     def rng = Rng.forRow(scene.defaultSeed, j)
                     for i in 0..<cam.imageWidth do (
-                        def c: core.Vec3 = cam.renderPixel(i, j, scene.world, rng)
-                        sum += c.x + c.y + c.z
+                        def c: core.Color = cam.renderPixel(i, j, scene.world, rng)
+                        sum += c.r + c.g + c.b
                     )
                 )
                 sum

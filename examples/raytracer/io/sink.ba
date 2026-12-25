@@ -4,7 +4,7 @@ def Scene = import("../core/scene.ba").Scene
 
 export def PixelSink = interface (
     def begin: fn mut io (width: int, height: int): void
-    def setPixel: fn mut io (x: int, y: int, r: int, g: int, b: int): void
+    def setPixel: fn mut io (x: int, y: int, r: int(0..255), g: int(0..255), b: int(0..255)): void
     def endRow = fn mut io (y: int): void -> (null)
     def finish = fn mut io (): void -> (null)
 )
@@ -16,7 +16,7 @@ export def renderSequential = fn io (
 ): void -> (
     def cam = scene.camera
     sink.begin(cam.imageWidth, cam.imageHeight)
-    def onPixel = fn io (x: int, y: int, r: int, g: int, b: int): void -> (
+    def onPixel = fn io (x: int, y: int, r: int(0..255), g: int(0..255), b: int(0..255)): void -> (
         sink.setPixel(x, y, r, g, b)
     )
     for j in 0..<cam.imageHeight do (

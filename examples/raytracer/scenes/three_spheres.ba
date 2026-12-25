@@ -1,15 +1,16 @@
 # Book 1 Chapter 13 scene: hollow glass sphere, matte Lambertian center, brushed metal right.
 
 def rt = import("raytracer.ba")
+def Color = rt.Color
 def Vec3 = rt.Vec3
 
 export def buildList = fn (): mut unique rt.HittableList -> (
     def world = rt.HittableList()
-    world.add(rt.Sphere(Vec3(0.0, -100.5, -1.0), 100.0, rt.Lambertian(Vec3(0.8, 0.8, 0.0))))
-    world.add(rt.Sphere(Vec3(0.0, 0.0, -1.2), 0.5, rt.Lambertian(Vec3(0.1, 0.2, 0.5))))
+    world.add(rt.Sphere(Vec3(0.0, -100.5, -1.0), 100.0, rt.Lambertian(Color(0.8f, 0.8f, 0.0f))))
+    world.add(rt.Sphere(Vec3(0.0, 0.0, -1.2), 0.5, rt.Lambertian(Color(0.1f, 0.2f, 0.5f))))
     world.add(rt.Sphere(Vec3(-1.0, 0.0, -1.0), 0.5, rt.Dielectric(1.50)))
     world.add(rt.Sphere(Vec3(-1.0, 0.0, -1.0), 0.4, rt.Dielectric(1.00 / 1.50)))
-    world.add(rt.Sphere(Vec3(1.0, 0.0, -1.0), 0.5, rt.Metal(Vec3(0.8, 0.6, 0.2), 1.0)))
+    world.add(rt.Sphere(Vec3(1.0, 0.0, -1.0), 0.5, rt.Metal(Color(0.8f, 0.6f, 0.2f), 1.0)))
     world
 )
 
