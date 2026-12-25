@@ -1,90 +1,97 @@
 # Babble Refactoring Invariants & Verification Reference
 
-Read this reference before designing decompositions in Phase 2 or executing edits in Phase 4.
+Read this reference before designing architectural options in Phase 2 or executing edits in Phase 4.
 
 ## 1. Architecture Boundaries (`ArchitectureBoundaryTestCase`)
 
-`src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` enforces bytecode-level architectural boundaries on every test run:
+`babble-tests/src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java` enforces bytecode-level architectural boundaries across all 9 production reactor modules (`babble-runtime`, `babble-core`, `babble-backend-jvm`, `babble-backend-wasm`, `babble-lsp`, `babble-cli`, `babble-crib`, `babble-maven-plugin`, plus `babble-tests` for test bytecode checks):
 
-- **No reverse dependencies into interpreter**: `analysis`, `ir`, `opt`, `compiler`, `backend.jvm`, `backend.wasm`, and `runtime.wasm` must never reference `org.babblelang.engine.impl.*`.
-- **AST isolation**: Zero `org.antlr.*` or `org.babblelang.parser.*` references in:
-  - `org.babblelang.ir.*` (except `HirBuilder`, `HirDeclLowerer`, `HirCallLowerer`, `HirMatchLowerer`),
+- **Zero split packages (`noSplitPackagesAcrossProductionModules`)**: No Java package may span more than one production Maven module.
+- **No reverse dependencies into interpreter (`noReverseDependencyIntoInterpreterOrEngineImpl`)**: `analysis`, `ir`, `opt`, `compiler`, `backend.jvm`, `backend.wasm`, and `runtime.wasm` must never reference `org.babblelang.engine.impl.*`.
+- **AST isolation (`astIsolatedFromIrOptCompilerAndAnalysisCores`)**: Zero `org.antlr.*` or `org.babblelang.parser.*` references in:
+  - `org.babblelang.ir.*` (100% AST-free since `BIP053-I1`: `HirBuilder` and its collaborators consume `TypedProgramTree`),
   - `org.babblelang.opt.*`,
-  - `org.babblelang.compiler.*` (except `BabbleCompiler`),
+  - `org.babblelang.compiler.*` (except `HIR_BRIDGE_CLASSES`, currently only `org.babblelang.compiler.BabbleCompiler`),
   - `org.babblelang.backend.jvm.*`,
   - `org.babblelang.backend.wasm.*` and `org.babblelang.runtime.wasm.*`,
-  - any class listed in `AST_FREE_ANALYSIS_CORES`.
-  - *Implication for refactoring `HirBuilder`*: any extracted helper that touches parse-tree (AST) nodes must stay out of AST-free packages or be explicitly accounted for without weakening AST isolation for the rest of `ir`.
-- **`ScopeAnalysis` isolation**: Zero `ScopeAnalysis` references in `ir` (except HIR bridge), `opt`, `compiler` (except `BabbleCompiler`), `backend.jvm`, `backend.wasm`, or `runtime.wasm`.
-- **`EffectChecker` reflection isolation**: `EffectChecker` must not reference `java.lang.reflect.*` directly (keep reflection in `JavaEffectResolver` / `BytecodeEffectAnalyzer`).
-- **Backend & zero-ASM isolation**:
-  - Zero `org.objectweb.asm.*` references anywhere in Babble production or test bytecode across all 8 reactor modules (`noAsmReferencesInProductionOrTestBytecode`; JDK 25 `java.lang.classfile` is used everywhere).
-  - `org.babblelang.backend.wasm.*` and `org.babblelang.runtime.wasm.*` must never reference `org.babblelang.backend.jvm.*` or `org.babblelang.runtime.jvm.*`.
-  - `org.babblelang.backend.jvm.*` and `org.babblelang.runtime.jvm.*` must never reference `org.babblelang.backend.wasm.*` or `org.babblelang.runtime.wasm.*`.
-- **Hard 2,000-LOC ratchet**: Every `*.java`, `*.g4`, `*.ba` file under `src/main` must be `<= 2,000` physical LOC, except files pinned in `GRANDFATHERED_CEILINGS`. When refactoring shrinks a grandfathered file:
-  - If still `> 2,000` LOC: lower its recorded ceiling in `GRANDFATHERED_CEILINGS` to the new line count (slack `> 50` lines fails the test).
-  - If `<= 2,000` LOC: delete its entry from `GRANDFATHERED_CEILINGS` (the test fails on stale exemptions).
-- **Adjacent-layer sharing vs. forbidden leaks**: The rules above forbid *reverse* or *leaky* dependencies (parse trees past `HirBuilder`, JVM types in `wasm`, compiler types in `runtime`, etc.), not intentional sharing across adjacent pipeline interfaces. When refactoring a layer (e.g., HIR or MIR), check the layers immediately above and below—improving or sharing clean data structures over the interface between adjacent layers is an acceptable trade-off when it eliminates redundant copying or translation boilerplate.
+  - `org.babblelang.analysis.typed.*`, `org.babblelang.analysis.model.*`, and every class listed in `AST_FREE_ANALYSIS_CORES`.
+  - *Implication for refactoring analysis cores*: New classes extracted from or replacing AST-free analysis cores should stay AST-free and be registered in `AST_FREE_ANALYSIS_CORES` (or placed in `analysis.model` / `analysis.typed` when appropriate).
+- **Transitive `TypedTree` & model isolation (`typedTreeAndModelAreTransitivelyAstIsolated`)**: `org.babblelang.analysis.typed.*` and `org.babblelang.analysis.model.*` must be transitively isolated from AST (`org.antlr.*`, `org.babblelang.parser.*`), `org.babblelang.engine.*`, and front-end `org.babblelang.analysis.*` classes outside `analysis.typed` and `analysis.model`.
+- **`ScopeAnalysis` isolation (`scopeAnalysisIsolatedFromIrOptAndCompiler`)**: Zero `ScopeAnalysis` references in `ir`, `opt`, `compiler` (except `BabbleCompiler`), `backend.jvm`, `backend.wasm`, or `runtime.wasm`.
+- **`EffectChecker` reflection isolation (`effectCheckerIsolatesReflection`)**: `EffectChecker`, `CoreEffectAnalyzer`, `AssignEffectAnalyzer`, `CallableSummary`, `JavaCallProfile`, `MemberReadEffectAnalyzer`, `BorrowLiveness`, `EffectFlowState`, `EffectEscapeRules`, `EffectDiagnosticPort`, `CallContract`, `CallTransfer`, `CallbackTransfer`, and `CallTargetResolver` must never reference `java.lang.reflect.*` directly (keep reflection isolated in `JavaCallLowering` / `JavaEffectResolver` / `BytecodeEffectAnalyzer`).
+- **Zero-ASM & backend/core isolation**:
+  - Zero `org.objectweb.asm.*` references anywhere in Babble production or test bytecode across all reactor modules (`noAsmReferencesInProductionOrTestBytecode`; JDK 25 `java.lang.classfile` is used everywhere).
+  - `org.babblelang.engine.*` and `org.babblelang.compiler.*` must never reference `backend.jvm`, `backend.wasm`, `runtime.wasm`, or `babblebabble` (`coreEngineAndCompilerFreeOfBackendsAndBabbleBabble`; backends wire via `ServiceLoader` SPIs).
+  - `babble-backend-jvm` and `babble-backend-wasm` are isolated at compile time by Maven's reactor DAG.
+- **`@TestOnly` hygiene (`testOnlyMembersCalledFromTestsOnly`)**: Members annotated `@TestOnly` (`org.babblelang.common.TestOnly`) may never be called from production code outside another `@TestOnly` member. Prefer moving pure test helpers to a same-package class under `babble-tests/src/test/java` (or the owning module's `src/test/java`).
+- **Hard 2,000-LOC ceiling (`productionSourcesRespectHardSizeCeiling`)**: Every `*.java`, `*.g4`, and `*.ba` file under `<module>/src/main` must be `<= 2,000` physical LOC (`GRANDFATHERED_CEILINGS` is currently empty). If a legacy ceiling ever exists, tighten it (slack `> 50` fails) or remove it once `<= 2,000`.
+- **Adjacent-layer sharing vs. forbidden leaks**: The rules above forbid *reverse* or *leaky* dependencies (parse trees past `TypedTree`, `ScopeAnalysis` in HIR/backends, JVM types in Wasm, compiler types in runtime, etc.), not intentional redesign or sharing across adjacent pipeline interfaces. When redesigning a layer (e.g., `TypedTree` → `HirBuilder` → `opt/hir` → backends), inspect the layers immediately above and below — unifying representations or sharing clean data structures over explicit layer interfaces is encouraged when it eliminates redundant copying, side-table threading, or translation boilerplate.
 
 ## 2. Runtime & AOT Boundary (`RuntimeBoundaryTestCase`)
 
-- `org.babblelang.runtime.jvm.*` and `org.babblelang.common.*` are packaged into standalone `babblec` AOT jars (`-target jvm`) and must remain free of compiler, analysis, ANTLR, ASM, backend.wasm, and interpreter dependencies.
-- Run `mvn -q test -Dtest=ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase` after any cross-package move or class extraction.
+- `babble-runtime` (`org.babblelang.runtime.jvm.*`, `org.babblelang.runtime.tensor.*`, and `org.babblelang.common.*`) is a `java.base`-only JPMS module packaged into standalone `babblec` AOT jars (`-target jvm`) and must remain free of compiler, analysis, ANTLR, ASM, backend, and interpreter dependencies.
+- Run `./src/tools/ci_gate.sh --skip-build --mode O1 --test ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase` after any cross-package move or class extraction.
 
 ## 3. Axioms Rule (`AxiomsTestCase`)
 
-- Built-in assumptions about Java classes/methods/constructors, nullability annotations, optimizer `foldable`/`idempotent` methods, and Babble built-ins belong strictly in `babble-core/src/main/java/org/babblelang/axioms/`—never hardcoded in `analysis`, `opt`, or `compiler`.
+- Built-in assumptions about Java classes/methods/constructors, nullability annotations, optimizer `foldable`/`idempotent` methods, and Babble built-ins belong strictly in `babble-core/src/main/java/org/babblelang/axioms/` — never hardcoded in `analysis`, `opt`, or `compiler` (`AxiomsTestCase` enforces `BuiltinAxioms.EMPTY`).
 
 ## 4. Performance-Sensitive Hot Paths
 
-Treat these subsystems as performance-sensitive when simplifying or decomposing:
+Treat these subsystems as performance-sensitive when simplifying or redesigning:
 
 - **Interpreter**: `org.babblelang.engine.impl.Interpreter`
-- **IR lowering & codegen**: `HirBuilder`, `HirEmitter`, `WasmFuncEmitter`
-- **Runtime dispatch & collections**: `org.babblelang.runtime.jvm.*` and `org.babblelang.common.*`
+- **IR lowering & codegen**: `HirBuilder`, `HirEmitter`, `WasmFuncEmitter`, `WasmMemberEmitter`, `WasmRuntimeOpsGen`
+- **Runtime dispatch, collections & tensors**: `org.babblelang.runtime.jvm.*`, `org.babblelang.runtime.tensor.*`, and `org.babblelang.common.*`
 
 Avoid introducing unnecessary boxing, extra per-node/per-call allocations, deep virtual/megamorphic dispatch layers, or redundant map lookups inside hot loops. When restructuring compiler/IR/runtime hot paths:
 
 - Verify `examples/raytracer/assets/scene.ppm` still renders byte-for-byte identically.
 - Spot-check `org.babblelang.bench.Benchmarks` if hot-loop structure changed significantly.
 
-## 5. Tiered Verification Ladder
+## 5. Tiered Verification Ladder (CPU-Aware)
 
 ### Fast inner loop (after each incremental step)
 
-```bash
-# Boundary & architecture checks
-mvn -q -pl babble-tests test -Dtest=ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase
+1. Build once (`mvn -q install -DskipTests -Dspotless.check.skip=true`) and recycle `-crib` if running (`POST /recycle`, checking `GET /health`'s `"root"` matches `pwd` when concurrent worktrees are active).
+2. Run targeted `.batest.md` neighbor specs across all modes (`interpret`, `-O0`, `-O1`, `-O2`, `wasm-O1`, `wasm-O2`) via `-crib` (`POST /crib?modes=all&fresh=true&strict=true`) — or filtered `BatestTestCase` (`-Dbatest.filter=<dir>/<file>.batest.md`, comma-separated, never `|`).
+3. Run single-leg boundary and unit checks (avoids tripling wall time across Surefire's 3 legs):
 
-# Targeted .batest.md specs across interpret, -O0, -O1, -O2, and Wasm
-mvn -q -pl babble-tests test -PO2 -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=<topic-or-file>
+   ```bash
+   ./src/tools/ci_gate.sh --skip-build --mode O1 --test ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase,<AffectedTestCase>
+   ```
+4. Confirm oracle protection:
 
-# Affected focused JUnit tests
-mvn -q -pl babble-tests test -Dtest=<AffectedTestCase>
+   ```bash
+   git status -- babble-tests/src/test/batest
+   ```
 
-# Confirm babble-tests/src/test/batest is completely untouched
-git status -- babble-tests/src/test/batest
-```
+   On Track B/C this must be completely empty. On Track A (when executing a signed-off refactoring BIP), any diff must be strictly limited to explicitly authorized `hir`/`wat` blocks under `babble-tests/src/test/batest/compiler/` with zero changes to `stdout`/`error` assertions.
 
-### Milestone / PR gate (end of weekly session)
+### Milestone / PR gate (end of session)
 
-```bash
-# One-command full local parallel CI gate (cached JDK 21 + Node 24 container + 7-scope JaCoCo gate; add --argon for raytracer check)
-./src/tools/ci_gate.sh --full --protect-batest
+- **Multi-core workstations (`>= 8` CPUs)**: run the fast local parallel gate (plus `--argon` / `--dogfood` if touched) and let GitHub Actions enforce the 100% 7-scope JaCoCo + 11-engine (`BIP067`) matrix (or pass `--full --protect-batest` for local container parity inside `babble-ci:jdk25-node24`):
 
-# Or individual steps:
-# Hard-limit & net-LOC audit
-python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit
+  ```bash
+  ./src/tools/ci_gate.sh --protect-batest
+  ```
+- **Low-CPU hosts (`<= 2` CPUs, e.g., cloud devboxes)**: do **not** run broad local `./src/tools/ci_gate.sh` sweeps, full multi-mode `batest`, or standalone dogfood builds locally (they routinely hit 10-minute timeouts). Verify locally with `-crib` neighbor specs, single-leg unit/boundary tests, Spotless, `-format -check`, `audit_file_sizes.py --check-hard-limit`, and `scene.ppm`, then open a PR and watch GitHub Actions (`gh pr checks <N> --watch`).
+- **Checklist commands**:
 
-# Immutable oracle check (must produce no output)
-git status -- babble-tests/src/test/batest
+  ```bash
+  # Hard-limit & net-LOC audit
+  python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit
 
-# Full 4-mode JVM + Wasm build & test suite
-mvn -B package -PO2
+  # Spotless (Java, C11, Markdown)
+  mvn -q spotless:apply && mvn -q spotless:check
 
-# 7-scope >= 80% line & branch JaCoCo aggregate coverage gate
-mvn -q verify -Pbatest
+  # Formatter cleanliness on repository .ba files
+  java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check \
+      examples \
+      babble-core/src/main/java/org/babblelang/axioms \
+      babble-core/src/main/resources/org/babblelang/std \
+      babble-lsp/src/main/babble
 
-# Formatter cleanliness on repository .ba files
-java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std
-```
+  # BIP link/folder integrity (mandatory for Track A BIP deliverables)
+  python3 src/tools/move_bip.py --check
+  ```

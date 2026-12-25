@@ -21,6 +21,7 @@ from pathlib import Path
 
 SOFT_LIMIT = 1_250
 NEAR_LIMIT = 1_100
+CEILING_PRESSURE_LIMIT = 1_850
 HARD_LIMIT = 2_000
 MAX_GRANDFATHERED_SLACK = 50
 SOURCE_EXTENSIONS = {".java", ".g4", ".ba"}
@@ -187,6 +188,8 @@ def scan_sources(repo_root: Path, since: str | None) -> list[FileMetric]:
 def package_key(rel_path: str) -> str:
     p = Path(rel_path)
     parts = p.parts
+    if len(parts) >= 5 and parts[1:4] == ("src", "main", "java"):
+        return ".".join(parts[4:-1]) or "(default)"
     if len(parts) >= 4 and parts[:3] == ("src", "main", "java"):
         return ".".join(parts[3:-1]) or "(default)"
     return "/".join(parts[:-1])
@@ -230,6 +233,7 @@ def format_markdown(metrics: list[FileMetric], since: str | None) -> str:
     hard = [m for m in metrics if m.tier == "hard"]
     soft = [m for m in metrics if m.tier == "soft"]
     near = [m for m in metrics if m.tier == "near"]
+    ceiling_hugging = [m for m in metrics if m.lines >= CEILING_PRESSURE_LIMIT]
 
     out: list[str] = []
     out.append("# `src/main` File-Size Audit")
@@ -237,6 +241,7 @@ def format_markdown(metrics: list[FileMetric], since: str | None) -> str:
     out.append(f"- **Total production source files**: {total_files}")
     out.append(f"- **Total physical LOC**: {total_loc:,}")
     out.append(f"- **Hard limit (> {HARD_LIMIT:,} LOC)**: {len(hard)}")
+    out.append(f"- **Ceiling-hugging (>= {CEILING_PRESSURE_LIMIT:,} LOC)**: {len(ceiling_hugging)}")
     out.append(f"- **Soft limit ({SOFT_LIMIT + 1:,}–{HARD_LIMIT:,} LOC)**: {len(soft)}")
     out.append(f"- **Near threshold ({NEAR_LIMIT:,}–{SOFT_LIMIT:,} LOC)**: {len(near)}")
     if since:
@@ -269,18 +274,25 @@ def format_markdown(metrics: list[FileMetric], since: str | None) -> str:
     render_table(f"Soft Limit Exceeded ({SOFT_LIMIT + 1:,}–{HARD_LIMIT:,} LOC)", soft)
     render_table(f"Near Threshold ({NEAR_LIMIT:,}–{SOFT_LIMIT:,} LOC)", near)
 
-    pkg_totals: dict[str, tuple[int, int]] = defaultdict(lambda: (0, 0))
+    pkg_totals: dict[str, tuple[int, int, int, int]] = defaultdict(lambda: (0, 0, 0, 0))
     for m in metrics:
         pkg = package_key(m.path)
-        files_n, loc_n = pkg_totals[pkg]
-        pkg_totals[pkg] = (files_n + 1, loc_n + m.lines)
+        files_n, loc_n, soft_n, ceil_n = pkg_totals[pkg]
+        pkg_totals[pkg] = (
+            files_n + 1,
+            loc_n + m.lines,
+            soft_n + (1 if m.lines > SOFT_LIMIT else 0),
+            ceil_n + (1 if m.lines >= CEILING_PRESSURE_LIMIT else 0),
+        )
 
-    out.append("## Package LOC Rollup (Top 10)")
+    out.append("## Package LOC Rollup (Top 15)")
     out.append("")
-    out.append("| Package | Files | Total LOC |")
-    out.append("| :--- | ---: | ---: |")
-    for pkg, (files_n, loc_n) in sorted(pkg_totals.items(), key=lambda kv: (-kv[1][1], kv[0]))[:10]:
-        out.append(f"| `{pkg}` | {files_n} | {loc_n:,} |")
+    out.append(f"| Package | Files | Total LOC | > {SOFT_LIMIT:,} | >= {CEILING_PRESSURE_LIMIT:,} |")
+    out.append("| :--- | ---: | ---: | ---: | ---: |")
+    for pkg, (files_n, loc_n, soft_n, ceil_n) in sorted(
+        pkg_totals.items(), key=lambda kv: (-kv[1][1], kv[0])
+    )[:15]:
+        out.append(f"| `{pkg}` | {files_n} | {loc_n:,} | {soft_n} | {ceil_n} |")
     out.append("")
     return "\n".join(out)
 
