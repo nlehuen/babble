@@ -106,16 +106,27 @@ def paramOf = fn (doc: wsMod.DocState, sym: idxMod.Symbol, name: string): idxMod
     best
 )
 
-# Whether a label may name a parameter of an `init` rather than of the class header.
+# Whether an `init` of the type also has a parameter `name`, which a label may refer to instead.
 def hasInitParam = fn (doc: wsMod.DocState, sym: idxMod.Symbol, name: string): bool -> (
-    var named = 0
-    for p in doc.index.symbols do (
-        if p.kind == idxMod.SymKind.PARAM and p.name == name and p.span.start >= sym.span.start and p.span.end <= sym.span.end then (named += 1)
-    )
-    if named == 0 then (return false)
-    for t in doc.parseRes.tokens do (
-        if t.start >= sym.span.end then (break)
-        if t.start >= sym.span.start and t.text == "init" then (return true)
+    def toks = doc.parseRes.tokens
+    var depth = -1
+    var i = 0
+    while i + 1 < toks.size() and toks.get(i).start < sym.span.end do (
+        def t = toks.get(i)
+        def next = toks.get(i + 1)
+        if t.start < sym.span.start then (
+            depth = -1
+        ) else if depth < 0 then (
+            if t.text == "init" and next.kind == tok.TokenKind.TK_LPAREN then (depth = 0)
+        ) else if t.kind == tok.TokenKind.TK_LPAREN then (
+            depth += 1
+        ) else if t.kind == tok.TokenKind.TK_RPAREN then (
+            depth -= 1
+            if depth == 0 then (depth = -1)
+        ) else if t.text == name and next.kind == tok.TokenKind.TK_COLON then (
+            return true
+        )
+        i += 1
     )
     false
 )

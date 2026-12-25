@@ -123,11 +123,23 @@ def addAncestors = fn (key: string, supers: map of (string, set of string), out:
     null
 )
 
+# Members that the language calls without naming them: `a * b` calls `a.times(b)`.
+def isImplicitlyCalled = fn (name: string): bool -> (
+    match name
+        case "plus" or "minus" or "times" or "div" or "floorDiv" or "mod" or "neg" then (true)
+        case "bitAnd" or "bitOr" or "bitXor" or "bitNot" or "shl" or "shr" or "ushr" then (true)
+        case "toString" or "equals" or "hashCode" then (true)
+        else (false)
+)
+
 # Finds the members that override or implement one another with `member`; they keep one name.
 def familyOf = fn io (ws: mut wsMod.Workspace, start: Decl, member: idxMod.Symbol, newName: string): Family -> (
     def name = member.name
     def owner = start.doc.index.symbolById(member.ownerId)
     if owner == null then (return Family(list(), "its type is unknown"))
+    if member.kind == idxMod.SymKind.METHOD and isImplicitlyCalled(name) then (
+        return Family(list(), "the language calls it without naming it")
+    )
     if memberNamed(start.doc, member.ownerId, newName) != null then (
         return Family(list(), "'" + owner.name + "' already has a member '" + newName + "'")
     )

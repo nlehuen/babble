@@ -234,6 +234,18 @@ class LspRenameTestCase {
                         """));
     }
 
+    @Test
+    void axiomParametersAreInert() throws Exception {
+        assertRenames(
+                Map.of(
+                        "axiom.ba",
+                        """
+                        axiom java.util.Objects.hash: fn (item: any?): int
+                        def twice = fn («item»: int): int -> («item» * 2)
+                        println(twice(«item»: 2))
+                        """));
+    }
+
     /** A member binds no unqualified name, except in an enum body, where an alias names it. */
     @Test
     void bareNamesInsideOfTypes() throws Exception {
@@ -335,6 +347,24 @@ class LspRenameTestCase {
                 """,
                 "v",
                 "already a parameter");
+        assertRefuses(
+                """
+                def V = record (x: int) (def «times» = fn (k: int): V -> (V(this.x * k)))
+                println((V(2) * 3).x)
+                """,
+                "scaled",
+                "the language calls it");
+        assertRefuses(
+                """
+                def C = class («w»: int) (
+                    def area: int
+                    init (this.area = w * w)
+                    init (w: int, h: int) -> (this(w * h))
+                )
+                println(C(w: 1).area + C(w: 1, h: 2).area)
+                """,
+                "width",
+                "cannot tell whether 'w'");
         assertRefuses(
                 """
                 def Color = enum (def «Red»; def Blue)
