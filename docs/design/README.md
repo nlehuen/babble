@@ -98,6 +98,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP091** | [Orthogonal core HIR and pass unification](02-decided/bip091_orthogonal-core-hir-and-pass-unification.md)                                    | 2026-12-25 | Decided (`BIP091-D1`–`D7` settled; `BIP091-P1`–`P6` planned)                             | Behavior-preserving architectural redesign of Babble's single structured `HIR` (`BIP039`) and optimizer infrastructure (`-8,000` to `-12,000` projected net LOC) de-risking `BIP082-P2`, `BIP018-P2b`, `BIP026-P5`, `BIP071-P5`, and `BIP050`: compresses `74` flat `HirExpr` variants to `~32` orthogonal sealed nodes (`Call(HirCallTarget)`, `Intrinsic(HirIntrinsic)`, `Coerce`/`Annotation`, `FieldGet`/`FieldSet`), puts copy-on-write `forEachChild`/`mapChildren` directly on `HirExpr` (retiring `HirTreeRewrite`/`HirRewriter` duplication and manual 74-arm walkers such as `WasmProgramLinker`), merges `HirPurity` into `HirEffectAnalysis`, unifies `HirPrinter` + `HirCanonicalPrinter`, and decomposes ceiling-hugging `HirSccpPass` (`1,999` LOC) + `HirSccpBounds` (`1,999` LOC) around a shared `HirIntrinsicFolder`/`IntBounds` transfer registry reused by `HirConstFolder` and `HirAeGraphPass`.                                                                                                                                                                                                                                                                                                                                                  |
 | **BIP092** | [Compute GPU as a tensor backend (WebGPU / WGSL & native GPU SPI)](02-decided/bip092_gpu-compute-tensor-backend.md)                          | 2026-12-25 | Decided (`BIP092-D1`–`D13` settled; `BIP092-Q1`–`Q8` resolved; `BIP092-P1`–`P6` planned) | Opt-in compute GPU execution backend for `BIP033` tensors sharing a portable pure-Java WGSL kernel and AOT `TensorFusedKernel` shader generator (`WgslFusedKernelGen`) across WebAssembly 3.0 (`-target wasm-js --gpu=none\|auto\|webgpu`, self-contained `.wasm` passive WGSL data segments, `BIP089`'s `$mem_local` DMA slab, lazy `$GpuTensorStorage` residency, `BIP053` `const unique` VRAM buffer donation, and JSPI `WebAssembly.Suspending` readback) and an optional JVM `ServiceLoader` `TensorBackend` module (`babble-gpu-wgpu` over JDK 25 FFM `webgpu.h` / `wgpu-native` / Dawn with hybrid `--gpu-layers` pinning + LRU `FfmMappedRegion` weight caching), plus a minimal portable 6-function `std/gpu` module, zero-repack GGML quantized (`Q4_0`/`Q8_0`/`Q4_K`/`Q5_K`/`Q6_K`/`MXFP4`), single-pass `matmulIndexed` MoE, FlashAttention/paged-GQA kernels, and headless Chrome/SwiftShader + Lavapipe CI verification while keeping default 11-engine CPU execution strictly bit-exact and zero-overhead.                                                                                                                                                                                                                                               |
 | **BIP093** | [Pure-Babble browser 3D game engine (Wasm 3.0 + WebGPU / WebGL2 with `BIP092` compute interop)](02-decided/bip093_browser-3d-game-engine.md) | 2026-12-25 | Decided (`BIP093-D1`–`D12` settled; `BIP093-Q1`–`Q8` resolved; `BIP093-P1`–`P6` planned) | Reusable, target-neutral pure-Babble 3D game engine (`babble-engine3d/`, standalone root Maven project + separate `examples/engine3d/` showcase + `examples/babblebabble` playground preset) combining `-target wasm-js -O2` speed (`BIP089` `$mem_local` `LinearBumpArena` frame slabs, zero-copy `LinearMemoryBuffer` `(ptr, len)` host marshaling, `BIP061` `<= 6`-field unboxed `Vec3`/`Quat`/`Aabb` records, handle-based SoA `World` + generic `ComponentTable of T`, level-sorted transforms, frustum culling, `64`-bit sort keys with O(N) radix sort, auto-instancing, fixed-`60` Hz capsule/BVH physics, spatial 3D Web Audio, and pure-Babble glTF 2.0 `.glb` loading) with a **1-call-per-frame packed binary command buffer** (`submitFrame`) driving reusable ES modules (`babble-engine3d/web/`, main-thread default + opt-in `OffscreenCanvas` Worker) that plug directly into `BIP092`'s `WasmJsGlueGen` WebGPU runtime (`{ device, queue, getEncoder, resolveTensorBuf }`) for zero-copy Compute→Render VRAM interop (`CMD_BIND_TENSOR_STORAGE`, `100,000+` GPU particles with `0` CPU readback and `0` JSPI awaits) plus a WebGL2 fallback executor and headless mock recorder over ~8 built-in PBR/`2048×2048` PCF shadow/HDR ACES/4× MSAA shaders. |
+| **BIP094** | [Progressive programming curriculum and interactive browser labs](02-decided/bip094_progressive-curriculum-and-browser-labs.md)              | 2026-12-25 | Decided (`BIP094-D1`–`BIP094-D10` settled; `BIP094-P1`–`BIP094-P6` planned)              | Structural and architectural blueprint for Babble's zero-install progressive programming curriculum: a 10-section, 4-stage arc from middle-school zero-prerequisite foundations (`BIP069`/`BIP081` `( )`-only syntax, `assert`, `--explain` diagnostic cards) through data structures (`slice of T`, `std/collections`, `std/text`), algebraic modeling (`record`, `tuple`, `enum`, `match`, `O(1)` `recurse`), modular OOP & `std/test` (`BIP088`), Hierarchy 1 types/bounded scalars/variadic packs/`--deny-warnings`, 2×3 reference capabilities & verified `parallel` (`BIP043`, `BIP053`, `BIP078`), binary systems & Optimization Zoo (`std/binary`, `BIP045`, `BIP089`), path-dependent tensors & LLM inference (`BIP033`, `BIP075`, `BIP079`, `BIP090`), and a Level-2 meta-circular interpreter (*MicroBabble*), delivered through 10 cohesive browser projects (`50` cumulative exercises) running client-side inside `examples/babblebabble` + `babble-lsp.wasm` (`/workspace` CodeMirror 6 IDE, pure-Babble `lab/{turtle,canvas,board,tensor}.ba` visual/SIMD-tensor modules, two-stage dynamic + static grading, and a CI multi-engine curriculum parity gate).                                                                                            |
 
 ### In progress (`03-in-progress/`)
 
@@ -309,6 +310,7 @@ flowchart BT
     BIP091["BIP091\nOrthogonal core HIR & pass unification"]
     BIP092["BIP092\nCompute GPU tensor backend (WebGPU/WGSL)"]
     BIP093["BIP093\nBrowser 3D game engine (Wasm + WebGPU/WebGL2)"]
+    BIP094["BIP094\nProgressive curriculum & browser labs"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -470,6 +472,8 @@ flowchart BT
     BIP093 -.->|amends| BIP051
     BIP093 -.->|amends| BIP089
     BIP093 -.->|amends| BIP092
+    BIP094 -.->|amends| BIP035
+    BIP094 -.->|amends| BIP086
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -644,6 +648,10 @@ flowchart BT
     BIP092 --> BIP089
     BIP092 --> BIP090
     BIP093 --> BIP080
+    BIP094 --> BIP078
+    BIP094 --> BIP088
+    BIP094 --> BIP089
+    BIP094 --> BIP090
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -654,7 +662,7 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP079,BIP080,BIP081,BIP083,BIP084,BIP085,BIP086,BIP087,BIP088,BIP089,BIP090 implemented
     class BIP018,BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
-    class BIP082,BIP091,BIP092,BIP093 decided
+    class BIP082,BIP091,BIP092,BIP093,BIP094 decided
     class BIP015,BIP050,BIP072 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP036,BIP037,BIP039,BIP049,BIP058,BIP068 archived
     class BIP044,BIP045 reference
@@ -753,6 +761,7 @@ flowchart BT
     click BIP091 "02-decided/bip091_orthogonal-core-hir-and-pass-unification.md"
     click BIP092 "02-decided/bip092_gpu-compute-tensor-backend.md"
     click BIP093 "02-decided/bip093_browser-3d-game-engine.md"
+    click BIP094 "02-decided/bip094_progressive-curriculum-and-browser-labs.md"
 ```
 
 ## Milestones done
