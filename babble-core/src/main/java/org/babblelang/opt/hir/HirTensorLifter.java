@@ -958,6 +958,7 @@ final class HirTensorLifter {
         return switch (to.plan().kind()) {
             case OP_MATMUL,
                     OP_MATMUL_ACCUM,
+                    OP_MATMUL_INDEXED,
                     OP_MATMUL_NT,
                     OP_MATMUL_TN,
                     OP_MATMUL_BIAS,

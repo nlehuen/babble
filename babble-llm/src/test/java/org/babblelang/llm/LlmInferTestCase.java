@@ -831,6 +831,36 @@ final class LlmInferTestCase {
         return new TensorSpec(name, ggufDims, 8, buf.array());
     }
 
+    private static TensorSpec q40Tensor(String name, long[] ggufDims, int seed) {
+        int count = 1;
+        for (long d : ggufDims) count *= (int) d;
+        int blocks = count / 32;
+        ByteBuffer buf = ByteBuffer.allocate(blocks * 18).order(ByteOrder.LITTLE_ENDIAN);
+        for (int b = 0; b < blocks; b++) {
+            short scaleF16 = (short) (0x2400 + (((seed + b + (b >>> 4)) % 4) << 10));
+            buf.putShort(scaleF16);
+            int rowMix = (b >>> 4) * 3 + b * 7;
+            for (int j = 0; j < 16; j++) {
+                int lo = (seed * 7 + rowMix + j * 5) & 0x0F;
+                int hi = (seed * 11 + rowMix * 3 + j * 7) & 0x0F;
+                buf.put((byte) (lo | (hi << 4)));
+            }
+        }
+        return new TensorSpec(name, ggufDims, 2, buf.array());
+    }
+
+    private static TensorSpec bf16Tensor(String name, long[] ggufDims, int seed) {
+        int count = 1;
+        for (long d : ggufDims) count *= (int) d;
+        ByteBuffer buf = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < count; i++) {
+            float v = (((seed * 29 + i * 19) % 27) - 13) * 0.04f;
+            short bf = (short) (Float.floatToRawIntBits(v) >>> 16);
+            buf.putShort(bf);
+        }
+        return new TensorSpec(name, ggufDims, 30, buf.array());
+    }
+
     private static TensorSpec mxfp4Tensor(String name, long[] ggufDims, int seed) {
         int count = 1;
         for (long d : ggufDims) count *= (int) d;
@@ -1869,6 +1899,180 @@ final class LlmInferTestCase {
                             batchMulti[2],
                             isNativeQuant,
                             "matmulMulti3[2] N=" + n);
+                }
+            }
+        }
+
+        // 1b. BIP090-I1 native GEMM/GEMV parity across non-16-aligned M (1, 15, 16, 17, 63, 64,
+        // 65) and N (1, 2, 7, 8, 16, 33, 64) for Q8_0, MXFP4, Q4_0, MMAP_F32, MMAP_BF16
+        Path edgeGguf = tempDir.resolve("kernels-bip090-edge.gguf");
+        int kEdge = 256;
+        int mEdge = 65;
+        List<TensorSpec> edgeSpecs =
+                List.of(
+                        q80Tensor("e_q80", new long[] {kEdge, mEdge}, 701),
+                        mxfp4Tensor("e_mxfp4", new long[] {kEdge, mEdge}, 702),
+                        q40Tensor("e_q40", new long[] {kEdge, mEdge}, 703),
+                        f32Tensor("e_f32", new long[] {kEdge, mEdge}, 704),
+                        bf16Tensor("e_bf16", new long[] {kEdge, mEdge}, 705));
+        writeGguf(edgeGguf, kv, edgeSpecs);
+        try (var mf = org.babblelang.runtime.jvm.mmap.FfmMappedRegion.openRead(edgeGguf)) {
+            long off = findGgufDataOffset(edgeGguf);
+            long[] offs = new long[edgeSpecs.size()];
+            for (int i = 0; i < edgeSpecs.size(); i++) {
+                offs[i] = off;
+                off += align32(edgeSpecs.get(i).data().length);
+            }
+            org.babblelang.runtime.tensor.StorageFormat[] fmts = {
+                org.babblelang.runtime.tensor.StorageFormat.Q8_0,
+                org.babblelang.runtime.tensor.StorageFormat.MXFP4,
+                org.babblelang.runtime.tensor.StorageFormat.Q4_0,
+                org.babblelang.runtime.tensor.StorageFormat.MMAP_F32,
+                org.babblelang.runtime.tensor.StorageFormat.MMAP_BF16
+            };
+            for (int m : new int[] {1, 15, 16, 17, 63, 64, 65}) {
+                org.babblelang.runtime.tensor.Tensor[] mats =
+                        new org.babblelang.runtime.tensor.Tensor[fmts.length];
+                for (int f = 0; f < fmts.length; f++) {
+                    mats[f] =
+                            org.babblelang.runtime.tensor.Tensor.fromMapped(
+                                    mf,
+                                    offs[f],
+                                    fmts[f],
+                                    org.babblelang.runtime.tensor.DType.FLOAT,
+                                    new int[] {m, kEdge});
+                }
+                for (int n : new int[] {1, 2, 7, 8, 16, 33, 64}) {
+                    float[] rhsData = new float[kEdge * n];
+                    for (int i = 0; i < rhsData.length; i++) {
+                        rhsData[i] = ((i * 23 % 97) - 48) * 0.01f;
+                    }
+                    var rhs =
+                            n == 1
+                                    ? org.babblelang.runtime.tensor.Tensor.fromFloatArray(
+                                            rhsData, new int[] {kEdge})
+                                    : org.babblelang.runtime.tensor.Tensor.fromFloatArray(
+                                            rhsData, new int[] {kEdge, n});
+                    for (int f = 0; f < fmts.length; f++) {
+                        boolean quantTol =
+                                isNativeQuant
+                                        && fmts[f]
+                                                != org.babblelang.runtime.tensor.StorageFormat
+                                                        .MMAP_F32
+                                        && fmts[f]
+                                                != org.babblelang.runtime.tensor.StorageFormat
+                                                        .MMAP_BF16;
+                        assertMatmulClose(
+                                ref.matmul(mats[f], rhs, null),
+                                active.matmul(mats[f], rhs, null),
+                                quantTol,
+                                fmts[f] + " M=" + m + " N=" + n);
+                    }
+                }
+            }
+        }
+
+        // 1c. BIP090-I3 native matmulIndexed parity across 1-D/2-D broadcast & per-slot forms
+        Path idxGguf = tempDir.resolve("kernels-bip090-indexed.gguf");
+        int eIdx = 6;
+        int mIdx = 48;
+        int kIdx = 512;
+        List<TensorSpec> idxSpecs =
+                List.of(
+                        mxfp4Tensor("ix_mxfp4", new long[] {kIdx, mIdx, eIdx}, 801),
+                        q80Tensor("ix_q80", new long[] {kIdx, mIdx, eIdx}, 802),
+                        q40Tensor("ix_q40", new long[] {kIdx, mIdx, eIdx}, 803),
+                        q4kTensor("ix_q4k", new long[] {kIdx, mIdx, eIdx}, 804),
+                        f32Tensor("ix_f32", new long[] {kIdx, mIdx, eIdx}, 805),
+                        bf16Tensor("ix_bf16", new long[] {kIdx, mIdx, eIdx}, 806));
+        writeGguf(idxGguf, kv, idxSpecs);
+        try (var mf = org.babblelang.runtime.jvm.mmap.FfmMappedRegion.openRead(idxGguf)) {
+            long off = findGgufDataOffset(idxGguf);
+            org.babblelang.runtime.tensor.StorageFormat[] idxFmts = {
+                org.babblelang.runtime.tensor.StorageFormat.MXFP4,
+                org.babblelang.runtime.tensor.StorageFormat.Q8_0,
+                org.babblelang.runtime.tensor.StorageFormat.Q4_0,
+                org.babblelang.runtime.tensor.StorageFormat.Q4_K,
+                org.babblelang.runtime.tensor.StorageFormat.MMAP_F32,
+                org.babblelang.runtime.tensor.StorageFormat.MMAP_BF16
+            };
+            var ids1dDistinct =
+                    org.babblelang.runtime.tensor.Tensor.fromArray(
+                            org.babblelang.runtime.tensor.DType.INT, new int[] {5, 1, 3, 0}, 4);
+            var ids1dDup =
+                    org.babblelang.runtime.tensor.Tensor.fromArray(
+                            org.babblelang.runtime.tensor.DType.INT, new int[] {2, 2, 0, 2}, 4);
+            int[] ids2dArr = new int[3 * 12];
+            for (int i = 0; i < ids2dArr.length; i++) {
+                ids2dArr[i] = (i * 5 + 1) % eIdx;
+            }
+            var ids2d =
+                    org.babblelang.runtime.tensor.Tensor.fromArray(
+                            org.babblelang.runtime.tensor.DType.INT, ids2dArr, 3, 12);
+            float[] x1dData = new float[kIdx];
+            float[] x2dPData = new float[kIdx * 4];
+            float[] x2dBData = new float[kIdx * 12];
+            float[] x3dData = new float[kIdx * 3 * 12];
+            for (int i = 0; i < x1dData.length; i++) x1dData[i] = ((i * 17 % 97) - 48) * 0.01f;
+            for (int i = 0; i < x2dPData.length; i++) x2dPData[i] = ((i * 19 % 97) - 48) * 0.01f;
+            for (int i = 0; i < x2dBData.length; i++) x2dBData[i] = ((i * 23 % 97) - 48) * 0.01f;
+            for (int i = 0; i < x3dData.length; i++) x3dData[i] = ((i * 29 % 97) - 48) * 0.01f;
+            var x1d =
+                    org.babblelang.runtime.tensor.Tensor.fromFloatArray(x1dData, new int[] {kIdx});
+            var x2dP =
+                    org.babblelang.runtime.tensor.Tensor.fromFloatArray(
+                            x2dPData, new int[] {kIdx, 4});
+            var x2dB =
+                    org.babblelang.runtime.tensor.Tensor.fromFloatArray(
+                            x2dBData, new int[] {kIdx, 12});
+            var x3d =
+                    org.babblelang.runtime.tensor.Tensor.fromFloatArray(
+                            x3dData, new int[] {kIdx, 3, 12});
+
+            for (int f = 0; f < idxFmts.length; f++) {
+                var w3d =
+                        org.babblelang.runtime.tensor.Tensor.fromMapped(
+                                mf,
+                                off,
+                                idxFmts[f],
+                                org.babblelang.runtime.tensor.DType.FLOAT,
+                                new int[] {eIdx, mIdx, kIdx});
+                off += align32(idxSpecs.get(f).data().length);
+                boolean quantTol =
+                        isNativeQuant
+                                && idxFmts[f]
+                                        != org.babblelang.runtime.tensor.StorageFormat.MMAP_F32
+                                && idxFmts[f]
+                                        != org.babblelang.runtime.tensor.StorageFormat.MMAP_BF16;
+                assertMatmulClose(
+                        ref.matmulIndexed(w3d, ids1dDistinct, x1d, null),
+                        active.matmulIndexed(w3d, ids1dDistinct, x1d, null),
+                        quantTol,
+                        idxFmts[f] + " matmulIndexed 1D broadcast");
+                assertMatmulClose(
+                        ref.matmulIndexed(w3d, ids1dDup, x2dP, null),
+                        active.matmulIndexed(w3d, ids1dDup, x2dP, null),
+                        quantTol,
+                        idxFmts[f] + " matmulIndexed 1D dup per-slot");
+                assertMatmulClose(
+                        ref.matmulIndexed(w3d, ids2d, x2dB, null),
+                        active.matmulIndexed(w3d, ids2d, x2dB, null),
+                        quantTol,
+                        idxFmts[f] + " matmulIndexed 2D broadcast");
+                assertMatmulClose(
+                        ref.matmulIndexed(w3d, ids2d, x3d, null),
+                        active.matmulIndexed(w3d, ids2d, x3d, null),
+                        quantTol,
+                        idxFmts[f] + " matmulIndexed 2D per-slot");
+                if (f == 0) {
+                    var badIds =
+                            org.babblelang.runtime.tensor.Tensor.fromArray(
+                                    org.babblelang.runtime.tensor.DType.INT,
+                                    new int[] {0, eIdx},
+                                    2);
+                    Assertions.assertThrows(
+                            org.babblelang.runtime.tensor.TensorShapeException.class,
+                            () -> active.matmulIndexed(w3d, badIds, x1d, null));
                 }
             }
         }

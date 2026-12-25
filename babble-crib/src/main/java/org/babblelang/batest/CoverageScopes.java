@@ -178,7 +178,8 @@ public final class CoverageScopes {
                 || "org.babblelang.ir.hir.IrEffect".equals(topClass)
                 || "org.babblelang.ir.hir.HirTensorSymMeta".equals(topClass)
                 || "org.babblelang.backend.jvm.HirSlotAllocator".equals(topClass)
-                || "org.babblelang.backend.jvm.JvmTensorOptEmitter".equals(topClass)) {
+                || "org.babblelang.backend.jvm.JvmTensorOptEmitter".equals(topClass)
+                || "org.babblelang.backend.jvm.JvmFusedTensorKernelGen".equals(topClass)) {
             return Scope.OPTIMIZER;
         }
         if (qualifiedClass.startsWith("org.babblelang.runtime.jvm.")) {

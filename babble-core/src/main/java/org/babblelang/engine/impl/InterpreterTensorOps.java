@@ -233,6 +233,12 @@ final class InterpreterTensorOps {
             case OP_MATMUL_ACCUM ->
                     TensorRuntimeBridge.matmulAccum(
                             (Tensor) recv, (Tensor) args[0], plan.accumDtypeName());
+            case OP_MATMUL_INDEXED ->
+                    TensorRuntimeBridge.matmulIndexed(
+                            (Tensor) recv,
+                            (Tensor) args[0],
+                            (Tensor) args[1],
+                            plan.accumDtypeName());
             case OP_MATMUL_MULTI,
                     OP_MATMUL_MULTI_GET,
                     OP_RMS_NORM,

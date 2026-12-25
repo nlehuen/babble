@@ -96,6 +96,7 @@ final class TensorTypes {
                     "gather",
                     // Contractions
                     "matmul",
+                    "matmulIndexed",
                     "dot",
                     "dotScalar");
 
@@ -194,7 +195,9 @@ final class TensorTypes {
             BabbleParser.TypeArgumentsContext ta,
             ParserRuleContext site) {
         ScopeNode scope = checker.scopeOf(site);
-        if ("cast".equals(methodName) || "matmulAccum".equals(methodName)) {
+        if ("cast".equals(methodName)
+                || "matmulAccum".equals(methodName)
+                || "matmulIndexed".equals(methodName)) {
             List<Type> args = checker.annotator.resolveTypeArguments(ta, scope);
             if (args.size() != 1) {
                 checker.warn(

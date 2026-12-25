@@ -15,6 +15,9 @@ final class JvmTensorOptEmitter {
     private JvmTensorOptEmitter() {}
 
     static void emitTensorFusedKernel(JvmTensorEmitter base, HirExpr.TensorFusedKernel fk) {
+        if (JvmFusedTensorKernelGen.tryEmitSpecializedFloat(base, fk)) {
+            return;
+        }
         HirEmitter emitter = base.emitter();
         MethodEmitContext mc = emitter.ctx;
         JvmCodeWriter mv = mc.mv;
@@ -31,15 +34,18 @@ final class JvmTensorOptEmitter {
             mv.ldc(fk.steps().get(i).op());
             mv.aastore();
         }
-        // int[] leftRefs
+        // int[] leftRefs, rightRefs, thirdRefs
         int[] lefts = new int[nSteps];
         int[] rights = new int[nSteps];
+        int[] thirds = new int[nSteps];
         for (int i = 0; i < nSteps; i++) {
             lefts[i] = fk.steps().get(i).leftRef();
             rights[i] = fk.steps().get(i).rightRef();
+            thirds[i] = fk.steps().get(i).thirdRef();
         }
         base.emitConstIntArray(lefts);
         base.emitConstIntArray(rights);
+        base.emitConstIntArray(thirds);
         // boolean[] isUnary
         mv.loadConstant(nSteps);
         mv.newarray(TypeKind.BOOLEAN);
@@ -54,7 +60,7 @@ final class JvmTensorOptEmitter {
         mv.invokestatic(
                 JvmTensorEmitter.BRIDGE,
                 "evalFusedKernel",
-                "(Ljava/lang/String;[Ljava/lang/String;[I[I[Z[Ljava/lang/Object;Z)"
+                "(Ljava/lang/String;[Ljava/lang/String;[I[I[I[Z[Ljava/lang/Object;Z)"
                         + JvmTensorEmitter.TENSOR_DESC);
         mc.stackKind = PrimitiveKind.NONE;
     }

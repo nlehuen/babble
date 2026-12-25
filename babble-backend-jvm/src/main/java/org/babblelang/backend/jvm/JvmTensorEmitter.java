@@ -4,7 +4,9 @@ import static org.babblelang.backend.jvm.JvmPrimitives.*;
 
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
@@ -23,6 +25,7 @@ final class JvmTensorEmitter {
     private static final String TUPLE_DESC = "Lorg/babblelang/runtime/jvm/Tuple;";
 
     private final HirEmitter emitter;
+    final Map<String, String> fusedKernelMethods = new HashMap<>();
 
     JvmTensorEmitter(HirEmitter emitter) {
         this.emitter = emitter;
@@ -439,6 +442,25 @@ final class JvmTensorEmitter {
                         BRIDGE,
                         "matmulAccum",
                         "(" + TENSOR_DESC + TENSOR_DESC + "Ljava/lang/String;)" + TENSOR_DESC);
+            }
+            case OP_MATMUL_INDEXED -> {
+                emitTensor(op.target());
+                emitTensor(op.args().get(0));
+                emitTensor(op.args().get(1));
+                if (plan.accumDtypeName() != null) {
+                    mv.ldc(plan.accumDtypeName());
+                } else {
+                    mv.aconst_null();
+                }
+                mv.invokestatic(
+                        BRIDGE,
+                        "matmulIndexed",
+                        "("
+                                + TENSOR_DESC
+                                + TENSOR_DESC
+                                + TENSOR_DESC
+                                + "Ljava/lang/String;)"
+                                + TENSOR_DESC);
             }
             case OP_MATMUL_MULTI -> JvmTensorO2Emitter.emitMatmulMulti(this, op, plan);
             case OP_MATMUL_MULTI_GET -> JvmTensorO2Emitter.emitMatmulMultiGet(this, op);

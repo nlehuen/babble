@@ -468,6 +468,7 @@ final class CpuFloatKernels {
             String[] ops,
             int[] leftRefs,
             int[] rightRefs,
+            int[] thirdRefs,
             boolean[] isUnary,
             float[][] inArrs,
             float[] scalarInputs,
@@ -477,164 +478,36 @@ final class CpuFloatKernels {
             int[] shape,
             int len) {
         float[] outArr = outStore.floatArray();
-        if (!tryFastFloatFused(
-                ops,
-                leftRefs,
-                rightRefs,
-                isUnary,
-                inArrs,
-                scalarInputs,
-                isScalarInput,
-                outArr,
-                len)) {
-            int nInputs = inArrs.length;
-            int nSteps = ops.length;
-            dispatch1D(
-                    len,
-                    PARALLEL_UNARY_EXP_THRESHOLD,
-                    (lo, hi) -> {
-                        double[] regs = new double[nInputs + nSteps];
-                        for (int idx = lo; idx < hi; idx++) {
-                            for (int i = 0; i < nInputs; i++) {
-                                regs[i] = isScalarInput[i] ? scalarInputs[i] : inArrs[i][idx];
-                            }
-                            for (int s = 0; s < nSteps; s++) {
-                                float lv = (float) regs[leftRefs[s]];
-                                if (isUnary[s]) {
-                                    regs[nInputs + s] = evalFloatUnaryOp(ops[s], lv);
-                                } else {
-                                    float rv = (float) regs[rightRefs[s]];
-                                    regs[nInputs + s] = evalFloatBinaryOp(ops[s], lv, rv);
-                                }
-                            }
-                            outArr[idx] = (float) regs[nInputs + nSteps - 1];
+        int nInputs = inArrs.length;
+        int nSteps = ops.length;
+        dispatch1D(
+                len,
+                PARALLEL_UNARY_EXP_THRESHOLD,
+                (lo, hi) -> {
+                    float[] regs = new float[nInputs + nSteps];
+                    for (int idx = lo; idx < hi; idx++) {
+                        for (int i = 0; i < nInputs; i++) {
+                            regs[i] = isScalarInput[i] ? scalarInputs[i] : inArrs[i][idx];
                         }
-                    });
-        }
+                        for (int s = 0; s < nSteps; s++) {
+                            float lv = regs[leftRefs[s]];
+                            if (isUnary[s]) {
+                                regs[nInputs + s] = evalFloatUnaryOp(ops[s], lv);
+                            } else if (thirdRefs != null && thirdRefs[s] >= 0) {
+                                float loB = regs[rightRefs[s]];
+                                float hiB = regs[thirdRefs[s]];
+                                regs[nInputs + s] = lv < loB ? loB : (lv > hiB ? hiB : lv);
+                            } else {
+                                float rv = regs[rightRefs[s]];
+                                regs[nInputs + s] = evalFloatBinaryOp(ops[s], lv, rv);
+                            }
+                        }
+                        outArr[idx] = regs[nInputs + nSteps - 1];
+                    }
+                });
         return reusedTarget != null
                 ? reusedTarget
                 : new Tensor(outStore, 0L, shape, Tensor.contiguousStrides(shape), true, false);
-    }
-
-    static boolean tryFastFloatFused(
-            String[] ops,
-            int[] leftRefs,
-            int[] rightRefs,
-            boolean[] isUnary,
-            float[][] inArrs,
-            float[] scalarFloats,
-            boolean[] isScalarInput,
-            float[] outArr,
-            int len) {
-        int nInputs = inArrs.length;
-        if (ops.length == 2) {
-            // Pattern 1: (a * s) * b  (Llama/Qwen RMSNorm: x * inv * w)
-            if (!isUnary[0]
-                    && !isUnary[1]
-                    && "MUL".equals(ops[0])
-                    && "MUL".equals(ops[1])
-                    && nInputs == 3
-                    && leftRefs[0] == 0
-                    && rightRefs[0] == 1
-                    && !isScalarInput[0]
-                    && isScalarInput[1]
-                    && leftRefs[1] == 3
-                    && rightRefs[1] == 2
-                    && !isScalarInput[2]) {
-                float[] a0 = inArrs[0];
-                float s1 = scalarFloats[1];
-                float[] a2 = inArrs[2];
-                dispatch1D(
-                        len,
-                        PARALLEL_BINARY_THRESHOLD,
-                        (lo, hi) -> {
-                            for (int i = lo; i < hi; i++) {
-                                outArr[i] = (a0[i] * s1) * a2[i];
-                            }
-                        });
-                return true;
-            }
-            // Pattern 2: silu(a) * b  (SwiGLU FFN)
-            if (isUnary[0]
-                    && !isUnary[1]
-                    && "SILU".equals(ops[0])
-                    && "MUL".equals(ops[1])
-                    && nInputs == 2
-                    && leftRefs[0] == 0
-                    && !isScalarInput[0]
-                    && leftRefs[1] == 2
-                    && rightRefs[1] == 1
-                    && !isScalarInput[1]) {
-                float[] a0 = inArrs[0];
-                float[] a1 = inArrs[1];
-                dispatch1D(
-                        len,
-                        PARALLEL_UNARY_EXP_THRESHOLD,
-                        (lo, hi) -> {
-                            for (int i = lo; i < hi; i++) {
-                                outArr[i] = fastSiluFloat(a0[i]) * a1[i];
-                            }
-                        });
-                return true;
-            }
-            // Pattern 3: (a - s).exp() — strict Math.exp preserved
-            if (!isUnary[0]
-                    && isUnary[1]
-                    && "SUB".equals(ops[0])
-                    && "EXP".equals(ops[1])
-                    && nInputs == 2
-                    && leftRefs[0] == 0
-                    && rightRefs[0] == 1
-                    && !isScalarInput[0]
-                    && isScalarInput[1]
-                    && leftRefs[1] == 2) {
-                float[] a0 = inArrs[0];
-                float s1 = scalarFloats[1];
-                dispatch1D(
-                        len,
-                        PARALLEL_UNARY_EXP_THRESHOLD,
-                        (lo, hi) -> {
-                            for (int i = lo; i < hi; i++) {
-                                outArr[i] = (float) Math.exp(a0[i] - s1);
-                            }
-                        });
-                return true;
-            }
-        } else if (ops.length == 3) {
-            // Pattern 4: (a * s1) * (b + s3)  (Gemma RMSNorm: x * inv * (w + 1.0f))
-            if (!isUnary[0]
-                    && !isUnary[1]
-                    && !isUnary[2]
-                    && "MUL".equals(ops[0])
-                    && "ADD".equals(ops[1])
-                    && "MUL".equals(ops[2])
-                    && nInputs == 4
-                    && leftRefs[0] == 0
-                    && rightRefs[0] == 1
-                    && !isScalarInput[0]
-                    && isScalarInput[1]
-                    && leftRefs[1] == 2
-                    && rightRefs[1] == 3
-                    && !isScalarInput[2]
-                    && isScalarInput[3]
-                    && leftRefs[2] == 4
-                    && rightRefs[2] == 5) {
-                float[] a0 = inArrs[0];
-                float s1 = scalarFloats[1];
-                float[] a2 = inArrs[2];
-                float s3 = scalarFloats[3];
-                dispatch1D(
-                        len,
-                        PARALLEL_BINARY_THRESHOLD,
-                        (lo, hi) -> {
-                            for (int i = lo; i < hi; i++) {
-                                outArr[i] = (a0[i] * s1) * (a2[i] + s3);
-                            }
-                        });
-                return true;
-            }
-        }
-        return false;
     }
 
     static void runBroadcast2DNormFloat(

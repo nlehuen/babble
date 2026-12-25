@@ -1624,8 +1624,20 @@ public sealed interface HirExpr
         }
     }
 
-    /** One elementwise instruction inside a fused tensor kernel ({@code BIP033-I5}). */
-    record FusedTensorStep(String op, int leftRef, int rightRef, boolean isUnary) {}
+    /**
+     * One elementwise instruction inside a fused tensor kernel ({@code BIP033-I5}, {@code
+     * BIP090-I2}). Supports unary ({@code isUnary == true}), binary ({@code thirdRef < 0}), and
+     * ternary ({@code thirdRef >= 0}, e.g. {@code CLAMP}) operations.
+     */
+    record FusedTensorStep(String op, int leftRef, int rightRef, int thirdRef, boolean isUnary) {
+        public FusedTensorStep(String op, int leftRef, int rightRef, boolean isUnary) {
+            this(op, leftRef, rightRef, -1, isUnary);
+        }
+
+        public boolean isTernary() {
+            return thirdRef >= 0;
+        }
+    }
 
     /**
      * Fused chain of elementwise tensor operations emitted by {@code TensorFusionPass} ({@code
