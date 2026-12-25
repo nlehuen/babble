@@ -261,7 +261,7 @@ public final class WatPrinter {
             sb.append(' ').append(formatType(module, loc.type())).append(")\n");
         }
         int indent = 2;
-        for (WasmInstr ins : fn.code().build()) {
+        for (WasmInstr ins : fn.code().instructionsView()) {
             if (ins instanceof WasmInstr.Simple s
                     && (s.op() == WasmInstr.SimpleOp.END || s.op() == WasmInstr.SimpleOp.ELSE)) {
                 indent = Math.max(2, indent - 1);

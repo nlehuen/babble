@@ -7,6 +7,8 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.runtime.wasm.WasmJsGlueGen;
@@ -19,6 +21,8 @@ import org.babblelang.runtime.wasm.WasmJsGlueGen;
  * module glue emission ({@link WasmJsGlueGen}) ({@code BIP025-I1}, {@code BIP062-D9}).
  */
 public final class WasmCompiler {
+    private static final Set<String> VERIFIED_RUNTIME_KEYS = ConcurrentHashMap.newKeySet();
+
     public record Options(
             CompilationTarget target,
             boolean verify,
@@ -27,7 +31,33 @@ public final class WasmCompiler {
             boolean wasmOpt,
             boolean debug,
             boolean embedSourcesContent,
-            int optLevel) {
+            int optLevel,
+            boolean emitJsGlue,
+            boolean omitNameSection,
+            boolean verifyUserOnly) {
+        public Options(
+                CompilationTarget target,
+                boolean verify,
+                boolean debugNames,
+                boolean dumpWat,
+                boolean wasmOpt,
+                boolean debug,
+                boolean embedSourcesContent,
+                int optLevel) {
+            this(
+                    target,
+                    verify,
+                    debugNames,
+                    dumpWat,
+                    wasmOpt,
+                    debug,
+                    embedSourcesContent,
+                    optLevel,
+                    true,
+                    false,
+                    false);
+        }
+
         public Options(
                 CompilationTarget target,
                 boolean verify,
@@ -36,7 +66,18 @@ public final class WasmCompiler {
                 boolean wasmOpt,
                 boolean debug,
                 boolean embedSourcesContent) {
-            this(target, verify, debugNames, dumpWat, wasmOpt, debug, embedSourcesContent, 1);
+            this(
+                    target,
+                    verify,
+                    debugNames,
+                    dumpWat,
+                    wasmOpt,
+                    debug,
+                    embedSourcesContent,
+                    1,
+                    true,
+                    false,
+                    false);
         }
 
         public Options(
@@ -45,7 +86,52 @@ public final class WasmCompiler {
                 boolean debugNames,
                 boolean dumpWat,
                 boolean wasmOpt) {
-            this(target, verify, debugNames, dumpWat, wasmOpt, false, true, 1);
+            this(target, verify, debugNames, dumpWat, wasmOpt, false, true, 1, true, false, false);
+        }
+
+        public Options withEmitJsGlue(boolean emitJsGlue) {
+            return new Options(
+                    target,
+                    verify,
+                    debugNames,
+                    dumpWat,
+                    wasmOpt,
+                    debug,
+                    embedSourcesContent,
+                    optLevel,
+                    emitJsGlue,
+                    omitNameSection,
+                    verifyUserOnly);
+        }
+
+        public Options withOmitNameSection(boolean omitNameSection) {
+            return new Options(
+                    target,
+                    verify,
+                    debugNames,
+                    dumpWat,
+                    wasmOpt,
+                    debug,
+                    embedSourcesContent,
+                    optLevel,
+                    emitJsGlue,
+                    omitNameSection,
+                    verifyUserOnly);
+        }
+
+        public Options withVerifyUserOnly(boolean verifyUserOnly) {
+            return new Options(
+                    target,
+                    verify,
+                    debugNames,
+                    dumpWat,
+                    wasmOpt,
+                    debug,
+                    embedSourcesContent,
+                    optLevel,
+                    emitJsGlue,
+                    omitNameSection,
+                    verifyUserOnly);
         }
 
         public static Options defaults(CompilationTarget target) {
@@ -53,7 +139,8 @@ public final class WasmCompiler {
             boolean debugNames = Boolean.getBoolean("babble.wasmDebugNames");
             String dumpWasm = System.getProperty("babble.dumpWasm", "");
             boolean dumpWat = "wat".equalsIgnoreCase(dumpWasm) || "true".equalsIgnoreCase(dumpWasm);
-            return new Options(target, verify, debugNames, dumpWat, false, false, true, 1);
+            return new Options(
+                    target, verify, debugNames, dumpWat, false, false, true, 1, true, false, false);
         }
     }
 
@@ -64,14 +151,42 @@ public final class WasmCompiler {
             String jsGlue,
             String sourceMapJson,
             List<WasmSpanTableGen.SiteEntry> siteEntries,
-            List<WasmPortabilityChecker.Diagnostic> portabilityErrors) {
+            List<WasmPortabilityChecker.Diagnostic> portabilityErrors,
+            WasmJsGlueGen.DebugMetadata debugMetadata) {
+        public CompileResult(
+                WasmModule module,
+                byte[] wasmBytes,
+                String wat,
+                String jsGlue,
+                String sourceMapJson,
+                List<WasmSpanTableGen.SiteEntry> siteEntries,
+                List<WasmPortabilityChecker.Diagnostic> portabilityErrors) {
+            this(
+                    module,
+                    wasmBytes,
+                    wat,
+                    jsGlue,
+                    sourceMapJson,
+                    siteEntries,
+                    portabilityErrors,
+                    WasmJsGlueGen.DebugMetadata.EMPTY);
+        }
+
         public CompileResult(
                 WasmModule module,
                 byte[] wasmBytes,
                 String wat,
                 String jsGlue,
                 List<WasmPortabilityChecker.Diagnostic> portabilityErrors) {
-            this(module, wasmBytes, wat, jsGlue, null, List.of(), portabilityErrors);
+            this(
+                    module,
+                    wasmBytes,
+                    wat,
+                    jsGlue,
+                    null,
+                    List.of(),
+                    portabilityErrors,
+                    WasmJsGlueGen.DebugMetadata.EMPTY);
         }
 
         public boolean ok() {
@@ -102,7 +217,12 @@ public final class WasmCompiler {
                         modules, options.target(), options.debug(), options.optLevel());
         WasmModule wasmMod = linked.module();
         if (options.verify()) {
-            WasmVerifier.verify(wasmMod);
+            boolean skipRuntime = false;
+            if (options.verifyUserOnly()) {
+                String rtKey = options.target().cliName() + ":O" + options.optLevel();
+                skipRuntime = !VERIFIED_RUNTIME_KEYS.add(rtKey);
+            }
+            WasmVerifier.verify(wasmMod, skipRuntime);
         }
 
         String wat = options.dumpWat() ? WatPrinter.print(wasmMod) : null;
@@ -115,7 +235,9 @@ public final class WasmCompiler {
         WasmWriter.NameSectionMode nameMode =
                 (options.debug() || options.debugNames())
                         ? WasmWriter.NameSectionMode.FULL
-                        : WasmWriter.NameSectionMode.FUNCTIONS_ONLY;
+                        : options.omitNameSection()
+                                ? WasmWriter.NameSectionMode.NONE
+                                : WasmWriter.NameSectionMode.FUNCTIONS_ONLY;
         WasmWriter.EncodedBinary encoded =
                 WasmWriter.encodeWithMetadata(wasmMod, nameMode, sourceMapFile);
 
@@ -133,13 +255,16 @@ public final class WasmCompiler {
         }
 
         String jsGlue = null;
+        WasmJsGlueGen.DebugMetadata debugMeta = WasmJsGlueGen.DebugMetadata.EMPTY;
         if (options.target() == CompilationTarget.WASM_JS) {
-            WasmJsGlueGen.DebugMetadata debugMeta =
+            debugMeta =
                     new WasmJsGlueGen.DebugMetadata(
                             linked.spanTable().toJson(),
                             encodeFuncSymbolsJson(linked.userFuncSymbols()),
                             sourceMapFile);
-            jsGlue = WasmJsGlueGen.generate(effectiveWasmName, debugMeta);
+            if (options.emitJsGlue()) {
+                jsGlue = WasmJsGlueGen.generate(effectiveWasmName, debugMeta);
+            }
         }
         return new CompileResult(
                 wasmMod,
@@ -148,7 +273,8 @@ public final class WasmCompiler {
                 jsGlue,
                 sourceMapJson,
                 linked.spanTable().entries(),
-                List.of());
+                List.of(),
+                debugMeta);
     }
 
     private static String encodeFuncSymbolsJson(Map<Integer, String[]> symbols) {

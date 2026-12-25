@@ -303,14 +303,17 @@ public class WasmBatestTestCase {
                         || testCase.expectedDiagnostic() != null;
         WasmCompiler.Options opts =
                 new WasmCompiler.Options(
-                        CompilationTarget.WASM_JS,
-                        true,
-                        false,
-                        false,
-                        false,
-                        needsDebug,
-                        true,
-                        activeOpt);
+                                CompilationTarget.WASM_JS,
+                                true,
+                                false,
+                                false,
+                                false,
+                                needsDebug,
+                                true,
+                                activeOpt)
+                        .withEmitJsGlue(false)
+                        .withOmitNameSection(!needsDebug)
+                        .withVerifyUserOnly(true);
         WasmCompiler.CompileResult compiled = WasmCompiler.compile(inputs, opts, "case.wasm");
         if (!compiled.ok()) {
             boolean expectsWat =
@@ -330,11 +333,11 @@ public class WasmBatestTestCase {
             return "not portable: " + compiled.portabilityErrors().get(0).detail();
         }
 
-        // 3. Execute in persistent Node.js V8 worker
+        // 3. Execute in persistent Node.js V8 worker using the shared static JS loader
         NodeWasmRunner.RunOutcome run =
                 NodeWasmRunner.runJs(
                         compiled.wasmBytes(),
-                        compiled.jsGlue(),
+                        compiled.debugMetadata(),
                         List.of(),
                         null,
                         compiled.sourceMapJson());

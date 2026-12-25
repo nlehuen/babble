@@ -1,14 +1,13 @@
 package org.babblelang.runtime.wasm;
 
 import com.fasterxml.jackson.jr.ob.JSON;
+import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,33 +42,47 @@ public final class WasmExecWorker implements Closeable {
         }
     }
 
+    private static final byte[] STATIC_LOADER_BYTES =
+            WasmJsGlueGen.staticLoader().getBytes(StandardCharsets.UTF_8);
+
     private static final String WORKER_JS =
             """
-            const readline = require('readline');
-            const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
             const mjsCache = new Map();
             const MAX_MJS_CACHE = 64;
+            let staticMod = null;
 
-            async function handleRequest(req) {
-              const bytes = Buffer.from(req.wasmBase64, 'base64');
+            async function handleRequest(req, payloadBytes) {
+              if (req.initLoader) {
+                const b64 = payloadBytes.toString('base64');
+                staticMod = await import('data:text/javascript;base64,' + b64);
+                return { ok: true, stdout: '', stderr: '', error: null };
+              }
+              const bytes = payloadBytes;
               const stdoutChunks = [];
               const stderrChunks = [];
               const args = Array.isArray(req.args) ? req.args : [];
               try {
-                let mod = mjsCache.get(req.mjsSource);
-                if (!mod) {
-                  if (mjsCache.size >= MAX_MJS_CACHE) {
-                    const oldest = mjsCache.keys().next().value;
-                    mjsCache.delete(oldest);
+                let mod;
+                if (req.useStaticLoader) {
+                  mod = staticMod;
+                } else {
+                  mod = mjsCache.get(req.mjsSource);
+                  if (!mod) {
+                    if (mjsCache.size >= MAX_MJS_CACHE) {
+                      const oldest = mjsCache.keys().next().value;
+                      mjsCache.delete(oldest);
+                    }
+                    const b64 = Buffer.from(req.mjsSource, 'utf8').toString('base64');
+                    mod = await import('data:text/javascript;base64,' + b64);
+                    mjsCache.set(req.mjsSource, mod);
                   }
-                  const b64 = Buffer.from(req.mjsSource, 'utf8').toString('base64');
-                  mod = await import('data:text/javascript;base64,' + b64);
-                  mjsCache.set(req.mjsSource, mod);
                 }
                 await mod.runWasmBytes(bytes, {
                   args,
                   stdout: (s) => stdoutChunks.push(String(s)),
                   stderr: (s) => stderrChunks.push(String(s)),
+                  siteTable: req.siteTable || undefined,
+                  funcSymbols: req.funcSymbols || undefined,
                 });
                 return {
                   ok: true,
@@ -93,16 +106,51 @@ public final class WasmExecWorker implements Closeable {
             }
 
             (async () => {
-              for await (const line of rl) {
-                if (!line.trim()) continue;
-                let resp;
-                try {
-                  const req = JSON.parse(line);
-                  resp = await handleRequest(req);
-                } catch (e) {
-                  resp = { ok: false, stdout: '', stderr: '', error: String(e) };
+              let chunks = [];
+              let bufferedLen = 0;
+              function peekHeader() {
+                if (chunks.length > 1 && chunks[0].length < 8) {
+                  chunks = [Buffer.concat(chunks, bufferedLen)];
                 }
-                process.stdout.write(JSON.stringify(resp) + '\\n');
+                return [chunks[0].readUInt32BE(0), chunks[0].readUInt32BE(4)];
+              }
+              function takeBytes(n) {
+                if (chunks.length === 1 && chunks[0].length === n) {
+                  const buf = chunks[0];
+                  chunks = [];
+                  bufferedLen = 0;
+                  return buf;
+                }
+                const full = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, bufferedLen);
+                const out = full.subarray(0, n);
+                if (full.length === n) {
+                  chunks = [];
+                  bufferedLen = 0;
+                } else {
+                  chunks = [full.subarray(n)];
+                  bufferedLen = full.length - n;
+                }
+                return out;
+              }
+              for await (const chunk of process.stdin) {
+                chunks.push(chunk);
+                bufferedLen += chunk.length;
+                while (bufferedLen >= 8) {
+                  const [headerLen, payloadLen] = peekHeader();
+                  const totalLen = 8 + headerLen + payloadLen;
+                  if (bufferedLen < totalLen) break;
+                  const frame = takeBytes(totalLen);
+                  const headerStr = frame.subarray(8, 8 + headerLen).toString('utf8');
+                  const payloadBytes = payloadLen > 0 ? frame.subarray(8 + headerLen, totalLen) : Buffer.alloc(0);
+                  let resp;
+                  try {
+                    const req = JSON.parse(headerStr);
+                    resp = await handleRequest(req, payloadBytes);
+                  } catch (e) {
+                    resp = { ok: false, stdout: '', stderr: '', error: String(e) };
+                  }
+                  process.stdout.write(JSON.stringify(resp) + '\\n');
+                }
               }
             })();
             """;
@@ -117,8 +165,9 @@ public final class WasmExecWorker implements Closeable {
                 return t;
             });
     private Process process;
-    private BufferedWriter in;
+    private BufferedOutputStream in;
     private BufferedReader out;
+    private boolean staticLoaderInitialized;
 
     public static boolean isNodeAvailable() {
         Boolean cached = nodeAvailable;
@@ -182,17 +231,57 @@ public final class WasmExecWorker implements Closeable {
 
     public synchronized RunOutcome runJs(
             byte[] wasmBytes, String mjsSource, List<String> args, long timeoutMs) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        boolean useStatic = mjsSource == null || mjsSource.isEmpty();
+        if (useStatic) {
+            request.put("useStaticLoader", true);
+        } else {
+            request.put("mjsSource", mjsSource);
+        }
+        request.put("args", args != null ? args : List.of());
+        return sendFrame(request, wasmBytes, useStatic, timeoutMs);
+    }
+
+    public synchronized RunOutcome runJs(
+            byte[] wasmBytes,
+            WasmJsGlueGen.DebugMetadata debugMetadata,
+            List<String> args,
+            long timeoutMs) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("useStaticLoader", true);
+        if (debugMetadata != null) {
+            String siteTable = debugMetadata.siteTableJson();
+            if (siteTable != null && !siteTable.isEmpty() && !"[]".equals(siteTable)) {
+                request.put("siteTable", siteTable);
+            }
+            String funcSymbols = debugMetadata.funcSymbolsJson();
+            if (funcSymbols != null && !funcSymbols.isEmpty() && !"{}".equals(funcSymbols)) {
+                request.put("funcSymbols", funcSymbols);
+            }
+        }
+        request.put("args", args != null ? args : List.of());
+        return sendFrame(request, wasmBytes, true, timeoutMs);
+    }
+
+    private RunOutcome sendFrame(
+            Map<String, Object> request,
+            byte[] wasmBytes,
+            boolean needsStaticLoader,
+            long timeoutMs) {
         try {
             ensureAlive();
-            Map<String, Object> request = new LinkedHashMap<>();
-            request.put("wasmBase64", Base64.getEncoder().encodeToString(wasmBytes));
-            request.put("mjsSource", mjsSource);
-            request.put("args", args != null ? args : List.of());
+            if (needsStaticLoader && !staticLoaderInitialized) {
+                writeFrame(in, "{\"initLoader\":true}", STATIC_LOADER_BYTES);
+                String initLine = readLineWithTimeout(timeoutMs);
+                if (initLine == null) {
+                    destroyProcess();
+                    return new RunOutcome(
+                            false, false, "", "", "Wasm worker failed during static loader init");
+                }
+                staticLoaderInitialized = true;
+            }
             String json = JSON.std.asString(request);
-
-            in.write(json);
-            in.write('\n');
-            in.flush();
+            writeFrame(in, json, wasmBytes);
 
             BufferedReader currentOut = out;
             Future<String> readFuture = readerExec.submit(currentOut::readLine);
@@ -273,6 +362,43 @@ public final class WasmExecWorker implements Closeable {
         return null;
     }
 
+    private String readLineWithTimeout(long timeoutMs) throws IOException {
+        BufferedReader currentOut = out;
+        Future<String> readFuture = readerExec.submit(currentOut::readLine);
+        try {
+            return readFuture.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException te) {
+            readFuture.cancel(true);
+            return null;
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            readFuture.cancel(true);
+            return null;
+        } catch (ExecutionException ee) {
+            throw new IOException("Wasm worker I/O error: " + ee.getCause(), ee.getCause());
+        }
+    }
+
+    private static void writeFrame(OutputStream out, String headerJson, byte[] payload)
+            throws IOException {
+        byte[] headerBytes = headerJson.getBytes(StandardCharsets.UTF_8);
+        int payloadLen = payload != null ? payload.length : 0;
+        writeIntBE(out, headerBytes.length);
+        writeIntBE(out, payloadLen);
+        out.write(headerBytes);
+        if (payloadLen > 0) {
+            out.write(payload);
+        }
+        out.flush();
+    }
+
+    private static void writeIntBE(OutputStream out, int v) throws IOException {
+        out.write((v >>> 24) & 0xFF);
+        out.write((v >>> 16) & 0xFF);
+        out.write((v >>> 8) & 0xFF);
+        out.write(v & 0xFF);
+    }
+
     private void ensureAlive() throws IOException {
         if (process != null && process.isAlive()) {
             return;
@@ -281,21 +407,21 @@ public final class WasmExecWorker implements Closeable {
         ProcessBuilder pb = new ProcessBuilder(resolveNodeCommand());
         pb.redirectError(ProcessBuilder.Redirect.DISCARD);
         this.process = pb.start();
-        this.in =
-                new BufferedWriter(
-                        new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
+        this.in = new BufferedOutputStream(process.getOutputStream(), 65536);
         this.out =
                 new BufferedReader(
                         new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+        this.staticLoaderInitialized = false;
     }
 
     private void destroyProcess() {
         Process p = process;
         process = null;
-        BufferedWriter w = in;
+        BufferedOutputStream w = in;
         in = null;
         BufferedReader r = out;
         out = null;
+        staticLoaderInitialized = false;
         if (p != null) {
             if (p.isAlive()) {
                 p.destroyForcibly();

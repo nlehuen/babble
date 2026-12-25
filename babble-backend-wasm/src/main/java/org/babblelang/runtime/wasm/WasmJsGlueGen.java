@@ -18,7 +18,19 @@ public final class WasmJsGlueGen {
         public static final DebugMetadata EMPTY = new DebugMetadata("[]", "{}", null);
     }
 
+    private static final String STATIC_LOADER = generate("app.wasm", DebugMetadata.EMPTY);
+
     private WasmJsGlueGen() {}
+
+    /**
+     * Returns the reusable static ES module loader with empty embedded debug tables, intended for
+     * persistent Node.js runners that pass per-case {@code siteTable} and {@code funcSymbols}
+     * through {@code runWasmBytes(bytes, options)} instead of re-importing a fresh ESM module per
+     * program.
+     */
+    public static String staticLoader() {
+        return STATIC_LOADER;
+    }
 
     /** Generates the ES module glue referencing the sibling {@code wasmFileName}. */
     public static String generate(String wasmFileName) {
@@ -789,7 +801,8 @@ public final class WasmJsGlueGen {
               return null;
             }
 
-            function _parseWasmFrames(rawStack, decodedMap, siteEntry) {
+            function _parseWasmFrames(rawStack, decodedMap, siteEntry, funcSymbols) {
+              const symbols = funcSymbols || FUNC_SYMBOLS;
               const frames = [];
               const re = /wasm-function\\[(\\d+)\\]:0x([0-9a-fA-F]+)/g;
               const rawMatches = [];
@@ -801,7 +814,7 @@ public final class WasmJsGlueGen {
               }
               let expandedInnermost = false;
               for (const rm of rawMatches) {
-                const meta = FUNC_SYMBOLS[String(rm.funcIdx)];
+                const meta = symbols[String(rm.funcIdx)];
                 if (!meta) continue;
                 if (!expandedInnermost) {
                   expandedInnermost = true;
@@ -835,9 +848,15 @@ public final class WasmJsGlueGen {
             function _buildBabbleError(instance, debugState, msg, rawStack, options) {
               const siteId = typeof instance.exports._babble_error_site === "function"
                 ? (instance.exports._babble_error_site() | 0) : 0;
-              const siteEntry = siteId > 0 && siteId <= SITE_TABLE.length ? SITE_TABLE[siteId - 1] : null;
+              const siteTable = (options && options.siteTable)
+                ? (typeof options.siteTable === "string" ? JSON.parse(options.siteTable) : options.siteTable)
+                : SITE_TABLE;
+              const funcSymbols = (options && options.funcSymbols)
+                ? (typeof options.funcSymbols === "string" ? JSON.parse(options.funcSymbols) : options.funcSymbols)
+                : FUNC_SYMBOLS;
+              const siteEntry = siteId > 0 && siteId <= siteTable.length ? siteTable[siteId - 1] : null;
               const decodedMap = _loadSiblingSourceMap(options);
-              const frames = _parseWasmFrames(rawStack || debugState.capturedStack, decodedMap, siteEntry);
+              const frames = _parseWasmFrames(rawStack || debugState.capturedStack, decodedMap, siteEntry, funcSymbols);
               const span = siteEntry
                 ? { file: siteEntry[0], line: siteEntry[1], column: siteEntry[2], endLine: siteEntry[3], endColumn: siteEntry[4] }
                 : (frames.length > 0 ? { file: frames[0].module, line: frames[0].line, column: 0, endLine: frames[0].line, endColumn: 0 } : null);
