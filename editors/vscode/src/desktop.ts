@@ -203,6 +203,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(outputChannel, statusBar);
 
   context.subscriptions.push(
+    vscode.workspace.registerTextDocumentContentProvider("babble-std", {
+      async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+        if (!client) return "";
+        try {
+          const res = await client.sendRequest<{ content?: string | null }>(
+            "babble/readVirtualFile",
+            { uri: uri.toString() }
+          );
+          return res?.content ?? "";
+        } catch {
+          return "";
+        }
+      },
+    }),
     vscode.commands.registerCommand("babble.restartServer", async () => {
       try {
         await startClient(context, outputChannel);

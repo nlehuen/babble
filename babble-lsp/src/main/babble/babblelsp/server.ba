@@ -96,6 +96,10 @@ export def LspServer = class (
         this.pendingNotifications.clear()
         freeze(out)
     )
+
+    def drainAffectedUris = fn mut (): list of string -> (
+        this.workspace.drainAffectedUris()
+    )
 )
 
 export def createServer = fn (

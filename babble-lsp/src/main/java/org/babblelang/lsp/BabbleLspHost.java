@@ -55,6 +55,7 @@ public final class BabbleLspHost {
             Callable handleMcpMessage,
             Callable mergeOracleDiagnosticsJson,
             Callable drainNotificationsJson,
+            Callable drainAffectedUrisJson,
             Callable getOpenFileText,
             Callable getDocumentVersion,
             Callable getEarlyCutoffHits,
@@ -225,6 +226,29 @@ public final class BabbleLspHost {
         }
     }
 
+    public synchronized List<String> drainAffectedUris() {
+        Object raw = call(mod.drainAffectedUrisJson, serverHandle);
+        if (raw == null) {
+            return List.of();
+        }
+        try {
+            List<Object> arr = JSON.std.listFrom(raw.toString());
+            List<String> out = new ArrayList<>(arr.size());
+            for (Object item : arr) {
+                if (item != null) {
+                    out.add(item.toString());
+                }
+            }
+            return out;
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    public synchronized boolean isDocumentOpen(String uri) {
+        return getOpenFileTextInternal(serverHandle, uri) != null;
+    }
+
     public synchronized int getDocumentVersion(String uri) {
         Object res = call(mod.getDocumentVersion, serverHandle, uri);
         return res instanceof Number n ? n.intValue() : 0;
@@ -252,6 +276,20 @@ public final class BabbleLspHost {
 
     private void mountEmbeddedStd() {
         ClassLoader cl = BabbleLspHost.class.getClassLoader();
+        try (InputStream bundleIn = cl.getResourceAsStream("babble-lsp/std-bundle.json")) {
+            if (bundleIn != null) {
+                String json = new String(bundleIn.readAllBytes(), StandardCharsets.UTF_8);
+                Map<String, Object> entries = JSON.std.mapFrom(json);
+                for (Map.Entry<String, Object> e : entries.entrySet()) {
+                    if (e.getValue() != null) {
+                        registerStdFile(e.getKey(), e.getValue().toString());
+                    }
+                }
+                return;
+            }
+        } catch (IOException ignored) {
+            // Fall back to direct std resource list below
+        }
         for (String name : STD_MODULES) {
             try (InputStream in = cl.getResourceAsStream("org/babblelang/std/" + name)) {
                 if (in != null) {
@@ -326,6 +364,7 @@ public final class BabbleLspHost {
                 select(module, "handleMcpMessage"),
                 select(module, "mergeOracleDiagnosticsJson"),
                 select(module, "drainNotificationsJson"),
+                select(module, "drainAffectedUrisJson"),
                 select(module, "getOpenFileText"),
                 select(module, "getDocumentVersion"),
                 select(module, "getEarlyCutoffHits"),

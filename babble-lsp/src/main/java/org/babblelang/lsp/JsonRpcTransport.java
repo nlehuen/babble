@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
  * document-version staleness cancellation and {@code $/cancelRequest} tracking.
  */
 public final class JsonRpcTransport {
-    private static final long DEFAULT_DEBOUNCE_MS = 80L;
+    static final long DEFAULT_DEBOUNCE_MS = 80L;
 
     private final BabbleLspHost host;
     private final Path workspaceRoot;
@@ -46,9 +46,13 @@ public final class JsonRpcTransport {
     private final ExecutorService oraclePool = Executors.newVirtualThreadPerTaskExecutor();
 
     public JsonRpcTransport(BabbleLspHost host, Path workspaceRoot, boolean noDebounce) {
+        this(host, workspaceRoot, noDebounce ? 0L : DEFAULT_DEBOUNCE_MS);
+    }
+
+    public JsonRpcTransport(BabbleLspHost host, Path workspaceRoot, long debounceMs) {
         this.host = host;
         this.workspaceRoot = workspaceRoot;
-        this.debounceMs = noDebounce ? 0L : DEFAULT_DEBOUNCE_MS;
+        this.debounceMs = Math.max(0L, debounceMs);
     }
 
     /** Serves LSP 3.17 Content-Length framed messages until EOF or {@code exit}. */
@@ -84,10 +88,16 @@ public final class JsonRpcTransport {
                     continue;
                 }
 
-                // Track URI on document changes for async BabbleCoreOracle enrichment
+                // Track URI(s) on document & watched-file changes for async BabbleCoreOracle
+                // enrichment
                 String changedUri = extractChangedUri(method, msg);
                 if (changedUri != null && host.isOracleEnabled()) {
                     host.oracle().invalidate(changedUri);
+                }
+                if ("workspace/didChangeWatchedFiles".equals(method) && host.isOracleEnabled()) {
+                    for (String wu : extractWatchedUris(msg)) {
+                        host.oracle().invalidate(wu);
+                    }
                 }
 
                 String response = host.handleLspMessage(payload);
@@ -100,8 +110,21 @@ public final class JsonRpcTransport {
                     writeLspFrame(out, response);
                 }
 
-                if (changedUri != null && host.isOracleEnabled()) {
-                    scheduleOracleAnalysis(changedUri, out);
+                List<String> affected = host.drainAffectedUris();
+                if (host.isOracleEnabled()) {
+                    Set<String> toSchedule = new java.util.LinkedHashSet<>();
+                    if (changedUri != null) {
+                        toSchedule.add(changedUri);
+                    }
+                    for (String au : affected) {
+                        host.oracle().invalidate(au);
+                        if (host.isDocumentOpen(au)) {
+                            toSchedule.add(au);
+                        }
+                    }
+                    for (String targetUri : toSchedule) {
+                        scheduleOracleAnalysis(targetUri, out);
+                    }
                 }
             }
         } finally {
@@ -261,5 +284,21 @@ public final class JsonRpcTransport {
             return uri;
         }
         return null;
+    }
+
+    private static List<String> extractWatchedUris(Map<String, Object> msg) {
+        if (msg == null || !(msg.get("params") instanceof Map<?, ?> params)) {
+            return List.of();
+        }
+        if (!(params.get("changes") instanceof List<?> changes)) {
+            return List.of();
+        }
+        List<String> out = new java.util.ArrayList<>(changes.size());
+        for (Object item : changes) {
+            if (item instanceof Map<?, ?> m && m.get("uri") instanceof String u) {
+                out.add(u);
+            }
+        }
+        return out;
     }
 }

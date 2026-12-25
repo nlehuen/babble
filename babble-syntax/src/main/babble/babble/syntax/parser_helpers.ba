@@ -4,6 +4,7 @@
 def tok = import("babble/syntax/token.ba")
 def strs = import("babble/syntax/strings.ba")
 def ast = import("babble/syntax/ast.ba")
+def pc = import("babble/syntax/parser_cursor.ba")
 def pt = import("babble/syntax/parser_types.ba")
 def pb = import("babble/syntax/parser_bounds.ba")
 
@@ -176,6 +177,199 @@ export def parseDefDestrPat = fn volatile (c: mut pt.Cursor): shared ast.DefDest
             break
         )
     )
-    def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
+    def closeTok = c.expectRparenResilient(startSpan)
     ast.DefDestrRecord(freeze(fnames), freeze(elems), pt.spanFrom(startSpan, closeTok.span()), freeze(argSpans), restSpan)
+)
+
+# --- Patterns (BIP038 + BIP051-D21 nonOrExpr + BIP086-P9 ErrorPattern recovery) ---
+
+export def parsePattern = fn volatile (
+    c: mut pt.Cursor,
+    parseNonOrExprFn: fn volatile (mut pt.Cursor): shared ast.Expr
+): shared ast.PatternAst -> (
+    def first = parseAtomicPattern(c, parseNonOrExprFn)
+    if c.curKind() != tok.TokenKind.TK_OR then (
+        first
+    ) else (
+        def startSpan = first.span
+        var endSpan = startSpan
+        def alts = list of ast.PatternAst ()
+        alts.add(first)
+        while c.curKind() == tok.TokenKind.TK_OR do (
+            def orTok = c.advance()
+            c.skipNls()
+            if not c.resilient then (
+                def next = parseAtomicPattern(c, parseNonOrExprFn)
+                endSpan = next.span
+                alts.add(next)
+            ) else (
+                def before = c.pos
+                try (
+                    def next = parseAtomicPattern(c, parseNonOrExprFn)
+                    endSpan = next.span
+                    alts.add(next)
+                ) catch e: pt.ParseBail (
+                    c.recordError(e.error)
+                    c.syncToCaseBoundary(before)
+                    def ep = ast.ErrorPattern(e.error.message, e.error.code, pt.spanFrom(orTok.span(), c.cur().span()))
+                    endSpan = ep.span
+                    alts.add(ep)
+                )
+            )
+        )
+        ast.OrPattern(freeze(alts), pt.spanFrom(startSpan, endSpan))
+    )
+)
+
+def parseAtomicPattern = fn volatile (
+    c: mut pt.Cursor,
+    parseNonOrExprFn: fn volatile (mut pt.Cursor): shared ast.Expr
+): shared ast.PatternAst -> (
+    def k = c.curKind()
+    if k == tok.TokenKind.TK_DEF then (
+        def startSpan = c.advance().span()
+        def nameTok = c.expectIdentResilient()
+        var endSpan = nameTok.span()
+        var btype: shared ast.TypeAst? = null
+        var pargs: ast.PatternArgsAst? = null
+        if c.curKind() == tok.TokenKind.TK_COLON then (
+            def col = c.advance()
+            def t = pt.parseTypeResilient(c, col.span())
+            btype = t
+            endSpan = t.span
+            if c.curKind() == tok.TokenKind.TK_LPAREN then (
+                def pa = parsePatternArgs(c, parseNonOrExprFn)
+                pargs = pa
+                endSpan = pa.span
+            )
+        )
+        return ast.BindingPattern(nameTok.text, btype, pargs, pt.spanFrom(startSpan, endSpan))
+    )
+    if k == tok.TokenKind.TK_IS then (
+        def startSpan = c.advance().span()
+        c.skipNls()
+        def ptype = pt.parseTypeResilient(c, startSpan)
+        var endSpan = ptype.span
+        var pargs: ast.PatternArgsAst? = null
+        if c.curKind() == tok.TokenKind.TK_LPAREN then (
+            def pa = parsePatternArgs(c, parseNonOrExprFn)
+            pargs = pa
+            endSpan = pa.span
+        )
+        return ast.TypeOrDestructurePattern(ptype, pargs, pt.spanFrom(startSpan, endSpan))
+    )
+    if k == tok.TokenKind.TK_LT or k == tok.TokenKind.TK_LTE or k == tok.TokenKind.TK_GT or
+        k == tok.TokenKind.TK_GTE or k == tok.TokenKind.TK_EQ or k == tok.TokenKind.TK_NEQ then (
+        def opTok = c.advance()
+        c.skipNls()
+        def rhs = parseNonOrExprFn(c)
+        return ast.RelationalPattern(ast.BinOp.fromValue(opTok.text)!, rhs, pt.spanFrom(opTok.span(), rhs.span))
+    )
+    if k == tok.TokenKind.TK_IN then (
+        def startSpan = c.advance().span()
+        c.skipNls()
+        def container = parseNonOrExprFn(c)
+        return ast.MembershipPattern(container, pt.spanFrom(startSpan, container.span))
+    )
+    def expr = parseNonOrExprFn(c)
+    ast.ValuePattern(expr, expr.span)
+)
+
+def parsePatternArgs = fn volatile (
+    c: mut pt.Cursor,
+    parseNonOrExprFn: fn volatile (mut pt.Cursor): shared ast.Expr
+): ast.PatternArgsAst -> (
+    def openTok = c.expect(tok.TokenKind.TK_LPAREN)
+    c.skipNls()
+    def args = list of ast.PatternArgAst ()
+    var rest: ast.RestPatternAst? = null
+    if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
+        rest = parseRestPattern(c)
+        c.skipNls()
+        if c.curKind() == tok.TokenKind.TK_COMMA then (
+            c.advance()
+            c.skipNls()
+        )
+    ) else if c.curKind() != tok.TokenKind.TK_RPAREN and (not c.resilient or c.curKind() != tok.TokenKind.TK_EOF) then (
+        if not c.resilient then (
+            args.add(parsePatternArg(c, parseNonOrExprFn))
+            c.skipNls()
+            while c.curKind() == tok.TokenKind.TK_COMMA do (
+                c.advance()
+                c.skipNls()
+                if c.curKind() == tok.TokenKind.TK_RPAREN then (
+                    break
+                )
+                if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
+                    rest = parseRestPattern(c)
+                    c.skipNls()
+                    if c.curKind() == tok.TokenKind.TK_COMMA then (
+                        c.advance()
+                        c.skipNls()
+                    )
+                    break
+                )
+                args.add(parsePatternArg(c, parseNonOrExprFn))
+                c.skipNls()
+            )
+        ) else (
+            while c.curKind() != tok.TokenKind.TK_RPAREN and c.curKind() != tok.TokenKind.TK_EOF and not pc.isStmtStarter(c.curKind()) do (
+                if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
+                    rest = parseRestPattern(c)
+                    c.skipNls()
+                    if c.curKind() == tok.TokenKind.TK_COMMA then (
+                        c.advance()
+                        c.skipNls()
+                    )
+                    break
+                )
+                def before = c.pos
+                def sp0 = c.cur().span()
+                try (
+                    args.add(parsePatternArg(c, parseNonOrExprFn))
+                ) catch e: pt.ParseBail (
+                    c.recordError(e.error)
+                    c.syncToCommaOrRparen(before)
+                    def ep = ast.ErrorPattern(e.error.message, e.error.code, pt.spanFrom(sp0, c.cur().span()))
+                    args.add(ast.PatternArgAst(null, ep, ep.span))
+                )
+                c.skipNls()
+                if c.curKind() == tok.TokenKind.TK_COMMA then (
+                    c.advance()
+                    c.skipNls()
+                ) else (
+                    break
+                )
+            )
+        )
+    )
+    def closeTok = c.expectRparenResilient(openTok.span())
+    ast.PatternArgsAst(freeze(args), rest, pt.spanFrom(openTok.span(), closeTok.span()))
+)
+
+def parsePatternArg = fn volatile (
+    c: mut pt.Cursor,
+    parseNonOrExprFn: fn volatile (mut pt.Cursor): shared ast.Expr
+): ast.PatternArgAst -> (
+    def startSpan = c.cur().span()
+    var label: string? = null
+    if tok.isMemberName(c.curKind()) and c.peek(1).kind == tok.TokenKind.TK_COLON then (
+        label = c.advance().text
+        c.advance()
+    )
+    def pat = parsePattern(c, parseNonOrExprFn)
+    ast.PatternArgAst(label, pat, pt.spanFrom(startSpan, pat.span))
+)
+
+def parseRestPattern = fn volatile (c: mut pt.Cursor): ast.RestPatternAst -> (
+    def startSpan = c.expect(tok.TokenKind.TK_ELLIPSIS).span()
+    var endSpan = startSpan
+    var bname: string? = null
+    if c.curKind() == tok.TokenKind.TK_DEF then (
+        c.advance()
+        def idTok = c.expectIdentResilient()
+        bname = idTok.text
+        endSpan = idTok.span()
+    )
+    ast.RestPatternAst(bname, pt.spanFrom(startSpan, endSpan))
 )

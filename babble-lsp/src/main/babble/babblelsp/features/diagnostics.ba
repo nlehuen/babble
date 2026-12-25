@@ -57,7 +57,7 @@ export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared lis
     )
 
     # 2. Authoritative HostSemanticOracle diagnostics (BabbleCoreOracle on JVM)
-    def hasOracle = not doc.oracleDiags.isEmpty()
+    def hasOracle = doc.oracleVersion == doc.version
     for od in doc.oracleDiags do (
         if od.uri != doc.uri and od.uri.length() > 0 then (
             continue

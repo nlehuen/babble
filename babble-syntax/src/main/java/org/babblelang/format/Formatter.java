@@ -35,4 +35,12 @@ public final class Formatter {
         }
         return outcome.formatted();
     }
+
+    /**
+     * Formats only lines {@code [startLine..endLine]} (0-based inclusive) while preserving the rest
+     * of the file ({@code BIP086-P8}).
+     */
+    public static String formatRange(String source, int startLine, int endLine) {
+        return BabbleFormatHost.formatRangePureBabble(source, startLine, endLine);
+    }
 }

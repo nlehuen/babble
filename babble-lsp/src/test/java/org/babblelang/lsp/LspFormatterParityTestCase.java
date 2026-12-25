@@ -85,6 +85,8 @@ class LspFormatterParityTestCase {
             assertEquals(formatted, BabbleLspHost.formatPureBabble(src));
         }
         assertNull(BabbleLspHost.formatPureBabble("#@ bad:on\ndef x = 1\n"));
+        String multi = "def  a=1+2\ndef  b=3+4\ndef  c=5+6\n";
+        assertEquals("def  a=1+2\ndef b = 3 + 4\ndef  c=5+6\n", Formatter.formatRange(multi, 1, 1));
     }
 
     @Test

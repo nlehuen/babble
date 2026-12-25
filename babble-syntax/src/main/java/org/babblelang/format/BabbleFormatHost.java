@@ -29,6 +29,7 @@ public final class BabbleFormatHost {
     private record CompiledModules(
             Callable formatSourceDetailed,
             Callable formatSource,
+            Callable formatRange,
             Callable parseResilient,
             ScriptRuntime runtime) {}
 
@@ -62,6 +63,15 @@ public final class BabbleFormatHost {
     public static String formatPureBabble(String source) {
         CompiledModules m = load();
         Object res = m.formatSource.call(m.runtime, new Object[] {source}, NO_NAMES, null);
+        return res != null ? res.toString() : null;
+    }
+
+    /** Formats only lines {@code [startLine..endLine]} (0-based inclusive) ({@code BIP086-P8}). */
+    public static String formatRangePureBabble(String source, int startLine, int endLine) {
+        CompiledModules m = load();
+        Object res =
+                m.formatRange.call(
+                        m.runtime, new Object[] {source, startLine, endLine}, NO_NAMES, null);
         return res != null ? res.toString() : null;
     }
 
@@ -102,6 +112,7 @@ public final class BabbleFormatHost {
                                 (Callable)
                                         Members.select(fmtMod, "formatSourceDetailed", "formatter"),
                                 (Callable) Members.select(fmtMod, "formatSource", "formatter"),
+                                (Callable) Members.select(fmtMod, "formatRange", "formatter"),
                                 (Callable)
                                         Members.select(prMod, "parseResilient", "parser_resilient"),
                                 rt);

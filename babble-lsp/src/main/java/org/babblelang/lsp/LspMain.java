@@ -27,6 +27,7 @@ public final class LspMain {
               --classpath <cp>     Add Java interop classpath entries (path-separator delimited)
               --no-std-override    Lock std/... imports to the embedded standard library
               --no-oracle          Disable JVM babble-core oracle (pure-Babble Tier-2 mode only)
+              --debounce-ms <ms>   Set oracle diagnostic debounce delay in milliseconds (default: 80)
               --no-debounce        Disable 80 ms diagnostic debounce (synchronous test mode)
               -help, --help        Print this usage message
             """;
@@ -55,7 +56,7 @@ public final class LspMain {
         List<Path> extraCp = new ArrayList<>();
         boolean allowStdOverride = true;
         boolean oracleEnabled = true;
-        boolean noDebounce = false;
+        long debounceMs = JsonRpcTransport.DEFAULT_DEBOUNCE_MS;
 
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -101,7 +102,14 @@ public final class LspMain {
                 }
                 case "--no-std-override" -> allowStdOverride = false;
                 case "--no-oracle" -> oracleEnabled = false;
-                case "--no-debounce" -> noDebounce = true;
+                case "--debounce-ms" -> {
+                    if (i + 1 >= args.length) {
+                        logErr.println("Missing milliseconds after --debounce-ms");
+                        return 2;
+                    }
+                    debounceMs = Math.max(0L, Long.parseLong(args[++i]));
+                }
+                case "--no-debounce" -> debounceMs = 0L;
                 case "-help", "--help", "-h" -> {
                     logErr.print(USAGE);
                     return 0;
@@ -123,7 +131,7 @@ public final class LspMain {
             WorkspaceDiscovery.WorkspaceLayout layout =
                     WorkspaceDiscovery.discover(root, extraSearch, extraCp);
             BabbleLspHost host = new BabbleLspHost(layout, oracleEnabled, allowStdOverride);
-            JsonRpcTransport transport = new JsonRpcTransport(host, layout.root(), noDebounce);
+            JsonRpcTransport transport = new JsonRpcTransport(host, layout.root(), debounceMs);
 
             if (tcpPort >= 0) {
                 try (ServerSocket serverSocket =
