@@ -40,14 +40,17 @@ export def TFnParam = record (
     name: string,
     paramType: TType,
     hasDefault: bool = false,
-    restKind: ast.RestKind = ast.RestKind.NONE
+    restKind: ast.RestKind = ast.RestKind.NONE,
+    cap: string = ""
 )
 
 export def TFn = record (
     typeParams: list of TTypeParam,
     params: list of TFnParam,
     kwOnlyStart: int,
-    ret: TType
+    ret: TType,
+    retCap: string = "",
+    mutThis: bool = false
 ) implements TType
 
 export def TOverload = record (alts: list of TFn) implements TType
@@ -85,7 +88,9 @@ export def MemberSig = record (
     isVar: bool = false,
     isPrivate: bool = false,
     isStatic: bool = false,
-    doc: string = ""
+    doc: string = "",
+    cap: string = "",
+    isMutMethod: bool = false
 )
 
 # Canonical singleton primitives (concrete immutable records, deeply const)
@@ -469,9 +474,9 @@ export def substitute = fn (t: shared TType, subst: map of (string, shared TType
         case is TFn then (
             def ps = list of TFnParam ()
             for p in t.params do (
-                ps.add(TFnParam(p.name, substitute(p.paramType, subst), p.hasDefault, p.restKind))
+                ps.add(TFnParam(p.name, substitute(p.paramType, subst), p.hasDefault, p.restKind, p.cap))
             )
-            TFn(t.typeParams, freeze(ps), t.kwOnlyStart, substitute(t.ret, subst))
+            TFn(t.typeParams, freeze(ps), t.kwOnlyStart, substitute(t.ret, subst), t.retCap, t.mutThis)
         )
         case is TOverload then (
             def alts = list of TFn ()

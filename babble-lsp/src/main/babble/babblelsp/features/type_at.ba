@@ -110,3 +110,35 @@ export def typeAt = fn io (doc: wsMod.DocState, declared: wsMod.ResolvedSymbol?,
     )
     if declared != null and declared.uri == doc.uri then (declaredType(doc, declared.symbol)) else (null)
 )
+
+# Capability string (e.g. `const shared`, `mut unique`) at `offset` from the portable capability pass (BIP095-P3).
+export def capabilityAt = fn (doc: wsMod.DocState, declared: wsMod.ResolvedSymbol?, offset: int): string? -> (
+    def tokens = doc.parseRes.tokens
+    var at = tokenBefore(doc, offset + 1)
+    if at < 0 or tokens.get(at).end < offset then (return null)
+    if at > 0 and tokens.get(at).start == offset and not tok.isMemberName(tokens.get(at).kind) and tokens.get(at - 1).end == offset then (at -= 1)
+    def t = tokens.get(at)
+    def isDeclaration = declared != null and declared.uri == doc.uri and declared.symbol.nameSpan.start == t.start
+    if not isDeclaration and endsExpression(doc, at) then (
+        def ec = doc.typeRes.exprCaps.get(t.start)
+        if ec != null then (return ec)
+    )
+    if declared != null and declared.uri == doc.uri then (
+        return doc.typeRes.bindingCaps.get(declared.symbol.nameSpan.start) otherwise doc.typeRes.bindingCaps.get(declared.symbol.span.start)
+    )
+    doc.typeRes.exprCaps.get(t.start)
+)
+
+# Effect summary string at `offset` from the portable effect pass (BIP095-P4).
+export def effectAt = fn (doc: wsMod.DocState, declared: wsMod.ResolvedSymbol?, offset: int): string? -> (
+    def tokens = doc.parseRes.tokens
+    var at = tokenBefore(doc, offset + 1)
+    if at < 0 or tokens.get(at).end < offset then (return null)
+    if at > 0 and tokens.get(at).start == offset and not tok.isMemberName(tokens.get(at).kind) and tokens.get(at - 1).end == offset then (at -= 1)
+    def t = tokens.get(at)
+    if declared != null and declared.uri == doc.uri then (
+        def be = doc.typeRes.bindingEffects.get(declared.symbol.nameSpan.start) otherwise doc.typeRes.bindingEffects.get(declared.symbol.span.start)
+        if be != null then (return be)
+    )
+    doc.typeRes.exprEffects.get(t.start)
+)

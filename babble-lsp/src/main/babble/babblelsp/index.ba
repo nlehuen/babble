@@ -238,6 +238,7 @@ def IndexBuilder = class (
             for a in t.typeArgs do (this.walkType(a, scopeId))
             return nameAt
         )
+        if t is ast.QualTypeAst then (return this.walkType(t.inner, scopeId))
         if t is ast.ParenTypeAst then (return this.walkType(t.inner, scopeId))
         if t is ast.UnionTypeAst then (
             for mt in t.members do (this.walkType(mt, scopeId))

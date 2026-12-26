@@ -1,0 +1,171 @@
+# Unified 2x3 reference capability lattice ({const, mut} x {unique, borrowed, shared}) (BIP053, BIP095-P3).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+
+export def Capability = enum of string (
+    def CONST_UNIQUE = "const unique"
+    def MUT_UNIQUE = "mut unique"
+    def CONST_BORROWED = "const borrowed"
+    def MUT_BORROWED = "mut borrowed"
+    def CONST_SHARED = "const shared"
+    def MUT_SHARED = "mut shared"
+)
+
+export def TransferKind = enum (
+    def MOVE
+    def DEMOTE
+    def LOAN
+    def COPY
+    def FREEZE
+)
+
+export def CapPos = enum (
+    def PARAM
+    def RETURN
+    def ANNOTATED_LOCAL
+    def STORED
+    def BORROWED_VIEW_ARG
+)
+
+export def display = fn (c: Capability): string -> (c.value)
+
+export def isMut = fn (c: Capability): bool -> (
+    c == Capability.MUT_UNIQUE or c == Capability.MUT_BORROWED or c == Capability.MUT_SHARED
+)
+
+export def isConst = fn (c: Capability): bool -> (not isMut(c))
+
+export def isUnique = fn (c: Capability): bool -> (
+    c == Capability.CONST_UNIQUE or c == Capability.MUT_UNIQUE
+)
+
+export def isBorrowed = fn (c: Capability): bool -> (
+    c == Capability.CONST_BORROWED or c == Capability.MUT_BORROWED
+)
+
+export def isShared = fn (c: Capability): bool -> (
+    c == Capability.CONST_SHARED or c == Capability.MUT_SHARED
+)
+
+export def guaranteesDeepImmutability = fn (c: Capability): bool -> (
+    c == Capability.CONST_UNIQUE or c == Capability.CONST_SHARED
+)
+
+# Ownership rank: UNIQUE (0) <= SHARED (1) <= BORROWED (2).
+export def ownRank = fn (c: Capability): int -> (
+    match c
+        case Capability.CONST_UNIQUE or Capability.MUT_UNIQUE then (0)
+        case Capability.CONST_SHARED or Capability.MUT_SHARED then (1)
+        else (2)
+)
+
+export def ofAxes = fn (mutFlag: bool, rank: int): Capability -> (
+    match rank
+        case 0 then (if mutFlag then (Capability.MUT_UNIQUE) else (Capability.CONST_UNIQUE))
+        case 1 then (if mutFlag then (Capability.MUT_SHARED) else (Capability.CONST_SHARED))
+        else (if mutFlag then (Capability.MUT_BORROWED) else (Capability.CONST_BORROWED))
+)
+
+export def fromDisplay = fn (s: string): Capability? -> (
+    match s
+        case "const unique" then (Capability.CONST_UNIQUE)
+        case "mut unique" then (Capability.MUT_UNIQUE)
+        case "const borrowed" then (Capability.CONST_BORROWED)
+        case "mut borrowed" then (Capability.MUT_BORROWED)
+        case "const shared" then (Capability.CONST_SHARED)
+        case "mut shared" then (Capability.MUT_SHARED)
+        else (null)
+)
+
+# Implicit binding-point transfer relation (s => t without freeze, BIP053 §4.3.1).
+export def implicitTransfer = fn (src: Capability, tgt: Capability): TransferKind? -> (
+    if ownRank(src) > ownRank(tgt) then (return null)
+    def mutOk = isMut(src) == isMut(tgt) or (isMut(src) and tgt == Capability.CONST_BORROWED)
+    if not mutOk then (return null)
+    if isBorrowed(tgt) then (return TransferKind.LOAN)
+    if isUnique(src) then (
+        return if isUnique(tgt) then (TransferKind.MOVE) else (TransferKind.DEMOTE)
+    )
+    TransferKind.COPY
+)
+
+# Full binding-point transfer relation including freeze (BIP053 §4.3.1).
+export def transfer = fn (src: Capability, tgt: Capability): TransferKind? -> (
+    if src == Capability.MUT_UNIQUE and (tgt == Capability.CONST_UNIQUE or tgt == Capability.CONST_SHARED) then (
+        return TransferKind.FREEZE
+    )
+    implicitTransfer(src, tgt)
+)
+
+# Under-constructor view relation (s <=: t, BIP053 §4.3.2).
+export def view = fn (src: Capability, tgt: Capability): bool -> (
+    if src == tgt then (return true)
+    isBorrowed(tgt) and (isMut(src) == isMut(tgt) or isConst(tgt))
+)
+
+# Branch/reassignment join (a |_| b, BIP053 §4.3.3).
+export def join = fn (a: Capability, b: Capability): Capability -> (
+    if a == b then (return a)
+    if isMut(a) != isMut(b) then (return Capability.CONST_BORROWED)
+    def ra = ownRank(a)
+    def rb = ownRank(b)
+    ofAxes(isMut(a), if ra >= rb then (ra) else (rb))
+)
+
+# Viewpoint adaptation for field and collection-element reads (base |> member, BIP053 §4.4).
+export def adapt = fn (base: Capability, member: Capability): Capability -> (
+    match member
+        case Capability.CONST_SHARED or Capability.CONST_UNIQUE then (Capability.CONST_SHARED)
+        case Capability.CONST_BORROWED then (Capability.CONST_BORROWED)
+        else (
+            if isMut(base) then (
+                Capability.MUT_SHARED
+            ) else if base == Capability.CONST_BORROWED then (
+                Capability.CONST_BORROWED
+            ) else (
+                Capability.CONST_SHARED
+            )
+        )
+)
+
+# Surface syntax position defaults (BIP053 §4.7). Returns null when illegal in `pos`.
+export def resolve = fn (pos: CapPos, mutVal: ast.CapMut, ownVal: ast.CapOwn): Capability? -> (
+    def isM = mutVal == ast.CapMut.MUT
+    match pos
+        case CapPos.PARAM or CapPos.RETURN or CapPos.ANNOTATED_LOCAL then (
+            def r = match ownVal
+                case ast.CapOwn.UNIQUE then (0)
+                case ast.CapOwn.SHARED then (1)
+                else (2)
+            ofAxes(isM, r)
+        )
+        case CapPos.STORED then (
+            if ownVal == ast.CapOwn.UNIQUE or ownVal == ast.CapOwn.BORROWED then (return null)
+            if isM then (Capability.MUT_SHARED) else (Capability.CONST_SHARED)
+        )
+        case CapPos.BORROWED_VIEW_ARG then (
+            if ownVal == ast.CapOwn.UNIQUE or (isM and ownVal == ast.CapOwn.BORROWED) then (return null)
+            if isM then (return Capability.MUT_SHARED)
+            if ownVal == ast.CapOwn.SHARED then (Capability.CONST_SHARED) else (Capability.CONST_BORROWED)
+        )
+)
+
+export def defaultForPos = fn (pos: CapPos): Capability -> (
+    match pos
+        case CapPos.STORED then (Capability.CONST_SHARED)
+        else (Capability.CONST_BORROWED)
+)
+
+# Resolves explicit capability prefix (if any) on a TypeAst at `pos`, or returns null if illegal.
+export def resolveAstCap = fn (pos: CapPos, ta: ast.TypeAst?): Capability? -> (
+    if ta == null then (return defaultForPos(pos))
+    if ta is ast.QualTypeAst then (
+        return resolve(pos, ta.mutability, ta.ownership)
+    )
+    defaultForPos(pos)
+)
+
+export def hasExplicitQual = fn (ta: ast.TypeAst?): bool -> (
+    ta != null and ta is ast.QualTypeAst
+)

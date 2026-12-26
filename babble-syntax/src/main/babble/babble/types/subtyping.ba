@@ -150,7 +150,98 @@ export def widenNumeric = fn (a: m.TType, b: m.TType): const shared m.TType? -> 
     m.T_BYTE
 )
 
-export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
+export def isSendType = fn volatile (t: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
+    if depth > 24 or m.isUnknown(t) or m.isNothingType(t) or m.isNullType(t) or m.isVoidType(t) then (return true)
+    match t
+        case is m.TPrim then (t.name != "any")
+        case is m.TNullable then (isSendType(t.inner, h, depth + 1))
+        case is m.TUnion then (
+            for mem in t.members do (if not isSendType(mem, h, depth + 1) then (return false))
+            true
+        )
+        case is m.TIntersection then (
+            for mem in t.members do (if isSendType(mem, h, depth + 1) then (return true))
+            false
+        )
+        case is m.TGeneric then (
+            match t.base
+                case "Send" or "Sync" or "flagset" or "tensor" then (true)
+                case "array" or "slice" or "list" or "set" or "sortedset" or "map" or "sortedmap" or "entry" or "range" or "tuple" then (
+                    for a in t.args do (if not isSendType(a, h, depth + 1) then (return false))
+                    true
+                )
+                else (false)
+        )
+        case is m.TNominal then (
+            if t.kind == m.NominalKind.ENUM then (return true)
+            if t.kind == m.NominalKind.INTERFACE then (return h.isNominalSubtype(t.id, "Send") or h.isNominalSubtype(t.id, "Sync"))
+            def info = h.lookup(t.id) otherwise (return true)
+            def subst = map of (string, shared m.TType) ()
+            if not t.typeArgs.isEmpty() then (
+                def n = if info.typeParams.size() < t.typeArgs.size() then (info.typeParams.size()) else (t.typeArgs.size())
+                for i in 0..<n do (subst.put(info.typeParams.get(i).name, t.typeArgs.get(i)))
+            )
+            for mem in info.members.values() do (
+                if not mem.isMethod then (
+                    def mt = if subst.isEmpty() then (mem.ty) else (m.substitute(mem.ty, subst))
+                    if not isSendType(mt, h, depth + 1) then (return false)
+                )
+            )
+            true
+        )
+        case is m.TTypeVar then (if t.bound != null then (isSendType(t.bound, h, depth + 1)) else (false))
+        else (true)
+)
+
+export def isSyncType = fn volatile (t: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
+    if depth > 24 or m.isUnknown(t) or m.isNothingType(t) or m.isNullType(t) or m.isVoidType(t) then (return true)
+    match t
+        case is m.TPrim then (t.name != "any" and t.name != "exception")
+        case is m.TNullable then (isSyncType(t.inner, h, depth + 1))
+        case is m.TUnion then (
+            for mem in t.members do (if not isSyncType(mem, h, depth + 1) then (return false))
+            true
+        )
+        case is m.TIntersection then (
+            for mem in t.members do (if isSyncType(mem, h, depth + 1) then (return true))
+            false
+        )
+        case is m.TGeneric then (
+            match t.base
+                case "Sync" or "flagset" or "tensor" then (true)
+                case "range" or "tuple" or "entry" then (
+                    for a in t.args do (if not isSyncType(a, h, depth + 1) then (return false))
+                    true
+                )
+                else (false)
+        )
+        case is m.TNominal then (
+            if t.kind == m.NominalKind.ENUM then (return true)
+            if t.kind == m.NominalKind.INTERFACE then (return h.isNominalSubtype(t.id, "Sync"))
+            def info = h.lookup(t.id) otherwise (return false)
+            def subst = map of (string, shared m.TType) ()
+            if not t.typeArgs.isEmpty() then (
+                def n = if info.typeParams.size() < t.typeArgs.size() then (info.typeParams.size()) else (t.typeArgs.size())
+                for i in 0..<n do (subst.put(info.typeParams.get(i).name, t.typeArgs.get(i)))
+            )
+            for mem in info.members.values() do (
+                if mem.isMethod then (
+                    if t.kind != m.NominalKind.RECORD and mem.isMutMethod then (return false)
+                    continue
+                )
+                if mem.isVar then (return false)
+                def mt = if subst.isEmpty() then (mem.ty) else (m.substitute(mem.ty, subst))
+                if mem.cap == "mut shared" and not isSyncType(mt, h, depth + 1) then (return false)
+                if not isSendType(mt, h, depth + 1) then (return false)
+            )
+            true
+        )
+        case is m.TFn | m.TOverload | m.TModule | m.TTypeValue then (true)
+        case is m.TTypeVar then (if t.bound != null then (isSyncType(t.bound, h, depth + 1)) else (false))
+        else (false)
+)
+
+export def isSubtype = fn volatile (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
     if depth > 24 then (return true)
     if m.isUnknown(sub) or m.isUnknown(sup) then (return true)
     if m.isNothingType(sub) then (return true)
@@ -195,7 +286,13 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
         return isSubtype(sub, sup.inner, h, depth + 1)
     )
     # Built-in marker interfaces (Send, Sync, Comparable, AutoCloseable, Throwable, Closer, Allocator)
-    if sup is m.TGeneric and (sup.base == "Send" or sup.base == "Sync" or sup.base == "Throwable" or sup.base == "AutoCloseable" or sup.base == "Closer" or sup.base == "Allocator" or sup.base == "Appendable" or sup.base == "Object") then (
+    if sup is m.TGeneric and sup.base == "Send" then (
+        return isSendType(sub, h, depth + 1)
+    )
+    if sup is m.TGeneric and sup.base == "Sync" then (
+        return isSyncType(sub, h, depth + 1)
+    )
+    if sup is m.TGeneric and (sup.base == "Throwable" or sup.base == "AutoCloseable" or sup.base == "Closer" or sup.base == "Allocator" or sup.base == "Appendable" or sup.base == "Object") then (
         return true
     )
     if sup is m.TTypeVar and sup.bound == null then (

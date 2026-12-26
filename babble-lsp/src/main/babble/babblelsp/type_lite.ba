@@ -85,6 +85,13 @@ export def formatTypeAst = fn (t: ast.TypeAst): string -> (
         )
         return sb.toString()
     )
+    if t is ast.QualTypeAst then (
+        def sb = text.StringBuilder()
+        if t.mutability != ast.CapMut.NONE then (sb.append(t.mutability.value); sb.append(" "))
+        if t.ownership != ast.CapOwn.NONE then (sb.append(t.ownership.value); sb.append(" "))
+        sb.append(formatTypeAst(t.inner))
+        return sb.toString()
+    )
     if t is ast.ParenTypeAst then (
         return "(" + formatTypeAst(t.inner) + ")" + formatNullMod(t.nullMod)
     )

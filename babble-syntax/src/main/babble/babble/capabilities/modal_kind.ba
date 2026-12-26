@@ -1,0 +1,226 @@
+# Greatest-fixpoint modal kinds: isDeeplyImmutable, hasValueIdentity, isSend, isSync (BIP027, BIP043, BIP053, BIP095-P3).
+# Pure portable Babble (WASM_BARE-clean).
+
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+
+def isDeeplyImmutableRec = fn volatile (
+    t: shared m.TType,
+    h: sub.NominalHierarchy,
+    inProgress: mut set of string,
+    depth: int
+): bool -> (
+    if depth > 24 or m.isUnknown(t) then (return false)
+    if m.isNothingType(t) or m.isNullType(t) or m.isVoidType(t) then (return true)
+    match t
+        case is m.TPrim then (t.name != "any" and t.name != "exception")
+        case is m.TNullable then (isDeeplyImmutableRec(t.inner, h, inProgress, depth + 1))
+        case is m.TUnion then (
+            for mem in t.members do (
+                if not isDeeplyImmutableRec(mem, h, inProgress, depth + 1) then (return false)
+            )
+            true
+        )
+        case is m.TIntersection then (
+            for mem in t.members do (
+                if isDeeplyImmutableRec(mem, h, inProgress, depth + 1) then (return true)
+            )
+            false
+        )
+        case is m.TGeneric then (
+            match t.base
+                case "flagset" or "tensor" then (true)
+                case "range" or "tuple" or "entry" then (
+                    for a in t.args do (
+                        if not isDeeplyImmutableRec(a, h, inProgress, depth + 1) then (return false)
+                    )
+                    true
+                )
+                else (false)
+        )
+        case is m.TNominal then (
+            if t.kind == m.NominalKind.ENUM then (return true)
+            if t.kind == m.NominalKind.INTERFACE then (return false)
+            if inProgress.contains(t.id) then (return true)
+            def info = h.lookup(t.id) otherwise (return false)
+            def subst = map of (string, shared m.TType) ()
+            if not t.typeArgs.isEmpty() then (
+                def n = if info.typeParams.size() < t.typeArgs.size() then (info.typeParams.size()) else (t.typeArgs.size())
+                for i in 0..<n do (subst.put(info.typeParams.get(i).name, t.typeArgs.get(i)))
+            )
+            inProgress.add(t.id)
+            var ok = true
+            for mem in info.members.values() do (
+                if mem.isMethod then (
+                    if t.kind != m.NominalKind.RECORD and mem.isMutMethod then (ok = false; break)
+                    continue
+                )
+                if mem.isVar then (ok = false; break)
+                if mem.cap == "mut shared" then (
+                    def mt = if subst.isEmpty() then (mem.ty) else (m.substitute(mem.ty, subst))
+                    if not isDeeplyImmutableRec(mt, h, inProgress, depth + 1) then (ok = false; break)
+                )
+                # Under BIP053 §4.9, a `def` field with stored `const shared` capability guarantees deep immutability of its referent!
+            )
+            inProgress.remove(t.id)
+            ok
+        )
+        case is m.TTypeVar then (
+            if t.bound != null then (isDeeplyImmutableRec(t.bound, h, inProgress, depth + 1)) else (false)
+        )
+        else (false)
+)
+
+export def isDeeplyImmutable = fn volatile (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    def inProgress = set of string ()
+    isDeeplyImmutableRec(t, h, inProgress, 0)
+)
+
+# Value identity (strictly stronger than deep immutability: records/scalars/enums/flagsets/ranges/tuples of value types).
+export def hasValueIdentity = fn volatile (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if m.isUnknown(t) or m.isNothingType(t) or m.isNullType(t) or m.isVoidType(t) then (return true)
+    match t
+        case is m.TPrim then (t.name != "any" and t.name != "exception")
+        case is m.TNullable then (hasValueIdentity(t.inner, h))
+        case is m.TUnion then (
+            for mem in t.members do (if not hasValueIdentity(mem, h) then (return false))
+            true
+        )
+        case is m.TGeneric then (
+            match t.base
+                case "flagset" then (true)
+                case "range" or "tuple" then (
+                    for a in t.args do (if not hasValueIdentity(a, h) then (return false))
+                    true
+                )
+                else (false)
+        )
+        case is m.TNominal then (
+            if t.kind == m.NominalKind.ENUM then (return true)
+            if t.kind != m.NominalKind.RECORD then (return false)
+            isDeeplyImmutable(t, h)
+        )
+        else (false)
+)
+
+def isSendRec = fn volatile (
+    t: shared m.TType,
+    h: sub.NominalHierarchy,
+    inProgress: mut set of string,
+    depth: int
+): bool -> (
+    if depth > 24 then (return true)
+    if m.isUnknown(t) or m.isNothingType(t) or m.isNullType(t) or m.isVoidType(t) then (return true)
+    match t
+        case is m.TPrim then (t.name != "any")
+        case is m.TNullable then (isSendRec(t.inner, h, inProgress, depth + 1))
+        case is m.TUnion then (
+            for mem in t.members do (
+                if not isSendRec(mem, h, inProgress, depth + 1) then (return false)
+            )
+            true
+        )
+        case is m.TIntersection then (
+            for mem in t.members do (
+                if isSendRec(mem, h, inProgress, depth + 1) then (return true)
+            )
+            false
+        )
+        case is m.TGeneric then (
+            match t.base
+                case "Send" or "Sync" or "flagset" or "tensor" then (true)
+                case "array" or "slice" or "list" or "set" or "sortedset" or "map" or "sortedmap" or "entry" or "range" or "tuple" then (
+                    for a in t.args do (
+                        if not isSendRec(a, h, inProgress, depth + 1) then (return false)
+                    )
+                    true
+                )
+                else (false)
+        )
+        case is m.TNominal then (
+            if t.kind == m.NominalKind.ENUM then (return true)
+            if t.kind == m.NominalKind.INTERFACE then (
+                return h.isNominalSubtype(t.id, "Send") or h.isNominalSubtype(t.id, "Sync")
+            )
+            if inProgress.contains(t.id) then (return true)
+            def info = h.lookup(t.id) otherwise (return true)
+            inProgress.add(t.id)
+            var ok = true
+            for mem in info.members.values() do (
+                if mem.isMethod then (continue)
+                if not isSendRec(mem.ty, h, inProgress, depth + 1) then (ok = false; break)
+            )
+            inProgress.remove(t.id)
+            ok
+        )
+        case is m.TTypeVar then (
+            if t.bound != null then (isSendRec(t.bound, h, inProgress, depth + 1)) else (false)
+        )
+        case is m.TModule | m.TTypeValue then (true)
+        else (true)
+)
+
+export def isSend = fn volatile (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    def inProgress = set of string ()
+    isSendRec(t, h, inProgress, 0)
+)
+
+def isSyncRec = fn volatile (
+    t: shared m.TType,
+    h: sub.NominalHierarchy,
+    inProgress: mut set of string,
+    depth: int
+): bool -> (
+    if depth > 24 then (return true)
+    if isDeeplyImmutable(t, h) then (return true)
+    match t
+        case is m.TNullable then (isSyncRec(t.inner, h, inProgress, depth + 1))
+        case is m.TUnion then (
+            for mem in t.members do (
+                if not isSyncRec(mem, h, inProgress, depth + 1) then (return false)
+            )
+            true
+        )
+        case is m.TIntersection then (
+            for mem in t.members do (
+                if isSyncRec(mem, h, inProgress, depth + 1) then (return true)
+            )
+            false
+        )
+        case is m.TGeneric then (
+            t.base == "Sync" or t.base == "flagset" or t.base == "tensor"
+        )
+        case is m.TNominal then (
+            if t.kind == m.NominalKind.ENUM then (return true)
+            if t.kind == m.NominalKind.INTERFACE then (return h.isNominalSubtype(t.id, "Sync"))
+            if inProgress.contains(t.id) then (return true)
+            def info = h.lookup(t.id) otherwise (return false)
+            inProgress.add(t.id)
+            var ok = true
+            for mem in info.members.values() do (
+                if mem.isMethod then (continue)
+                if mem.isVar then (ok = false; break)
+                if not isSendRec(mem.ty, h, inProgress, depth + 1) then (ok = false; break)
+            )
+            inProgress.remove(t.id)
+            ok
+        )
+        case is m.TFn | m.TOverload | m.TModule | m.TTypeValue then (true)
+        case is m.TTypeVar then (
+            if t.bound != null then (isSyncRec(t.bound, h, inProgress, depth + 1)) else (false)
+        )
+        else (false)
+)
+
+export def isSync = fn volatile (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    def inProgress = set of string ()
+    isSyncRec(t, h, inProgress, 0)
+)
+
+export def isQualSync = fn volatile (t: shared m.TType, cap: cm.Capability?, h: sub.NominalHierarchy): bool -> (
+    if cap != null and cm.guaranteesDeepImmutability(cap) then (
+        return isSend(t, h)
+    )
+    isSync(t, h)
+)

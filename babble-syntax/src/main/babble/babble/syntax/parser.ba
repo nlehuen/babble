@@ -252,7 +252,8 @@ def parseFnParam = fn (c: mut Cursor): ast.ParamAst -> (
         endSpan = t.span
         if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
             endSpan = c.advance().span()
-            restKind = if t is ast.SimpleTypeAst and c.isVariadicParam(t.name) then (
+            def baseT = ast.stripQualType(t)
+            restKind = if baseT is ast.SimpleTypeAst and c.isVariadicParam(baseT.name) then (
                 ast.RestKind.PACK_VARIADIC
             ) else (
                 ast.RestKind.VARIADIC

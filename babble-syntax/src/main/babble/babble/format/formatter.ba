@@ -360,6 +360,7 @@ def BabbleFormatter = class (
             )
             return
         )
+        if t is ast.QualTypeAst then (this.walkType(t.inner); return)
         if t is ast.ParenTypeAst then (
             def openIdx = this.idxAt(t.span.start)
             if openIdx >= 0 then (this.markListParen(openIdx))

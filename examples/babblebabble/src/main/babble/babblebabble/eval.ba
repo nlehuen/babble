@@ -528,8 +528,9 @@ def widenSlotVal = fn io (slot: mut shared Slot, v: shared Val): shared Val -> (
 
 def isVoidReturnType = fn (rt: shared ast.TypeAst?): bool -> (
     if rt == null then (return false)
-    if rt is ast.SimpleTypeAst then (
-        rt.name == "void" and rt.nullMod == ast.NullMod.NONE and not rt.hasTypeArgs
+    def core = ast.stripQualType(rt)
+    if core is ast.SimpleTypeAst then (
+        core.name == "void" and core.nullMod == ast.NullMod.NONE and not core.hasTypeArgs
     ) else (
         false
     )

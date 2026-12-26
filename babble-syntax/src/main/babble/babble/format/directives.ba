@@ -470,6 +470,7 @@ def ListCollector = class (
             for a in t.typeArgs do (this.walkType(a))
             return
         )
+        if t is ast.QualTypeAst then (this.walkType(t.inner); return)
         if t is ast.ParenTypeAst then (this.walkType(t.inner); return)
         if t is ast.UnionTypeAst then (for m in t.members do (this.walkType(m)); return)
         if t is ast.IntersectionTypeAst then (for m in t.members do (this.walkType(m)); return)
