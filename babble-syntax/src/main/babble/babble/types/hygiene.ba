@@ -99,9 +99,9 @@ export def checkBlockUnreachable = fn (blk: ast.BlockExpr, diags: mut shared lis
             diags.add(env.TypeDiag(
                 "W0015",
                 true,
-                "Unreachable statement",
+                "Unreachable statement after diverging control flow",
                 st.span,
-                "unreachable code"
+                "never executed"
             ))
             return
         )
@@ -295,6 +295,36 @@ def isConcreteDisjointType = fn (t: shared m.TType): bool -> (
         else (true)
 )
 
+def isBitwiseOrShiftOp = fn (op: string): bool -> (
+    op == "&" or op == "|" or op == "^" or op == "<<" or op == ">>" or op == ">>>"
+)
+
+def isArithPrecOp = fn (op: string): bool -> (
+    op == "+" or op == "-" or op == "*" or op == "/" or op == "//" or op == "%"
+)
+
+def isConfusingBinPair = fn (parentOp: string, childOp: string): bool -> (
+    if parentOp == childOp then (return false)
+    if (parentOp == "&" or parentOp == "|" or parentOp == "^") and (childOp == "&" or childOp == "|" or childOp == "^") then (
+        return true
+    )
+    if (parentOp == "<<" or parentOp == ">>" or parentOp == ">>>") and isArithPrecOp(childOp) then (return true)
+    if (parentOp == "&" or parentOp == "|" or parentOp == "^") and isArithPrecOp(childOp) then (return true)
+    false
+)
+
+def checkBinPrecChild = fn (parentOp: string, child: ast.Expr, diags: mut shared list of env.TypeDiag): void -> (
+    if child is ast.BinaryExpr and isConfusingBinPair(parentOp, child.op) then (
+        diags.add(env.TypeDiag(
+            "W0012",
+            true,
+            "Add explicit parentheses to clarify precedence between '" + child.op + "' and '" + parentOp + "'",
+            child.span,
+            "wrap in '(...)' inside '" + parentOp + "'"
+        ))
+    )
+)
+
 export def checkBinaryHygiene = fn (
     e: ast.BinaryExpr,
     lt: shared m.TType,
@@ -392,6 +422,12 @@ export def checkBinaryHygiene = fn (
     )
 
     if not emitWarnings or inLiterally then (return)
+
+    # W0012: Confusing bitwise / shift / arithmetic precedence
+    if isBitwiseOrShiftOp(op) then (
+        checkBinPrecChild(op, e.left, diags)
+        checkBinPrecChild(op, e.right, diags)
+    )
 
     # W0004: Redundant / impossible container size comparison with 0
     if op == ">=" or op == "<" or op == "<=" or op == ">" then (
@@ -611,13 +647,22 @@ export def checkBoolOpHygiene = fn (e: ast.BoolOpExpr, diags: mut shared list of
     if inLiterally then (return)
     # W0012: Unparenthesized mixing of 'and' and 'or'
     def otherOp = if e.op == "and" then ("or") else ("and")
-    if (e.left is ast.BoolOpExpr and e.left.op == otherOp) or (e.right is ast.BoolOpExpr and e.right.op == otherOp) then (
+    if e.left is ast.BoolOpExpr and e.left.op == otherOp then (
         diags.add(env.TypeDiag(
             "W0012",
             true,
-            "Add explicit parentheses to clarify precedence between 'and' and 'or'",
-            e.span,
-            "unparenthesized '" + e.op + "' / '" + otherOp + "'"
+            "Add explicit parentheses to clarify precedence between '" + otherOp + "' and '" + e.op + "'",
+            e.left.span,
+            "wrap in '(...)' inside '" + e.op + "'"
+        ))
+    )
+    if e.right is ast.BoolOpExpr and e.right.op == otherOp then (
+        diags.add(env.TypeDiag(
+            "W0012",
+            true,
+            "Add explicit parentheses to clarify precedence between '" + otherOp + "' and '" + e.op + "'",
+            e.right.span,
+            "wrap in '(...)' inside '" + e.op + "'"
         ))
     )
     if not isConstantOnlyExpr(e.left, m.T_BOOL) then (
@@ -806,6 +851,18 @@ export def checkSwappedCallArgs = fn (
     )
 )
 
+def isUncheckedArrayTarget = fn (src: shared m.TType, tgt: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    def tc = m.stripNullable(tgt)
+    if not (tc is m.TGeneric) or tc.base != "array" or tc.args.size() != 1 then (return false)
+    def elem = m.stripNullable(tc.args.get(0))
+    if elem is m.TPrim and elem.name != "any" and elem.name != "exception" then (return false)
+    def sc = m.stripNullable(src)
+    if sc is m.TGeneric and sc.base == "array" and sc.args.size() == 1 and sub.isSubtype(sc.args.get(0), tc.args.get(0), h) then (
+        return false
+    )
+    true
+)
+
 export def checkIsHygiene = fn (
     expr: ast.IsExpr,
     lt: shared m.TType,
@@ -819,6 +876,10 @@ export def checkIsHygiene = fn (
         (expr.targetType is ast.SimpleTypeAst and not expr.targetType.dimRefinements.isEmpty())
     def isStub = tt is m.TGeneric and (tt.base == "Send" or tt.base == "Sync" or tt.base == "Throwable" or tt.base == "AutoCloseable" or tt.base == "Closer" or tt.base == "Allocator" or tt.base == "Appendable" or tt.base == "Object" or (tt.base == "Comparable" and lt is m.TGeneric and lt.base == "tuple"))
     if hasRef or isStub then (return)
+    if isUncheckedArrayTarget(lt, tt, h) then (
+        diags.add(env.TypeDiag("W0003", true, "Unchecked cast: " + m.formatType(tt), expr.span))
+        return
+    )
     if sub.isSubtype(lt, tt, h) then (
         diags.add(env.TypeDiag("W0004", true, "Redundant type test: " + m.formatType(lt) + " is always " + m.formatType(tt), expr.span, "always true"))
     ) else if not sub.typesOverlap(lt, tt, h) and not m.isAnyType(m.stripNullable(lt)) and not m.isAnyType(m.stripNullable(tt)) then (
@@ -841,6 +902,77 @@ export def checkAsHygiene = fn (
     if hasRef then (return)
     if sub.isSubtype(lt, tgtT, h) and not (m.isNumeric(lt) and m.isNumeric(tgtT) and m.typeKey(lt) != m.typeKey(tgtT)) then (
         diags.add(env.TypeDiag("W0004", true, "Redundant cast: " + m.formatType(tgtT), expr.span))
+    ) else if isUncheckedArrayTarget(lt, tgtT, h) then (
+        diags.add(env.TypeDiag("W0003", true, "Unchecked cast: " + m.formatType(tgtT), expr.span))
+    )
+)
+
+export def checkForIterable = fn (
+    itT: shared m.TType,
+    itSpan: tok.Span,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    if m.isUnknown(itT) or m.isAnyType(itT) or m.isNothingType(itT) or itT is m.TTypeVar then (return)
+    if m.isNullable(itT) then (
+        diags.add(env.TypeDiag("E0201", false, "Not iterable: " + m.formatType(itT), itSpan))
+        return
+    )
+    match itT
+        case is m.TPrim then (
+            diags.add(env.TypeDiag("E0201", false, "Not iterable: " + m.formatType(itT), itSpan))
+        )
+        case is m.TGeneric then (
+            match itT.base
+                case "range" then (
+                    if itT.args.size() == 1 then (
+                        def el = itT.args.get(0)
+                        def isDisc = m.isUnknown(el) or el is m.TTypeVar or
+                            (el is m.TPrim and (bnd.isDiscreteName(el.name) or el.name == "dim")) or
+                            (el is m.TNominal and el.kind == m.NominalKind.ENUM)
+                        if not isDisc then (
+                            diags.add(env.TypeDiag("E0230", false, "Not iterable: " + m.formatType(itT) + " is not discrete", itSpan))
+                        )
+                    )
+                )
+                case "map" or "sortedmap" or "entry" then (
+                    diags.add(env.TypeDiag("E0201", false, "Not iterable: " + m.formatType(itT), itSpan))
+                )
+                else ()
+        )
+        case is m.TNominal then (
+            def info = h.lookup(itT.id)
+            if info != null and not info.members.containsKey("iterator") and not h.isNominalSubtype(itT.id, "Iterable") and not h.isNominalSubtype(itT.id, "Iterator") then (
+                if itT.kind != m.NominalKind.INTERFACE then (
+                    diags.add(env.TypeDiag("E0201", false, "Not iterable: " + m.formatType(itT), itSpan))
+                )
+            )
+        )
+        else ()
+)
+
+export def checkInRhs = fn (
+    rt: shared m.TType,
+    rhsSpan: tok.Span,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    if m.isUnknown(rt) or m.isAnyType(rt) or m.isNothingType(rt) or rt is m.TTypeVar then (return)
+    def ok = not m.isNullable(rt) and (
+        match rt
+            case is m.TGeneric then (
+                match rt.base
+                    case "range" or "list" or "set" or "sortedset" or "map" or "sortedmap" or "array" or "slice" or "flagset" or "Iterable" then (true)
+                    else (false)
+            )
+            case is m.TNominal then (
+                def info = h.lookup(rt.id)
+                info == null or info.members.containsKey("contains") or h.isNominalSubtype(rt.id, "Iterable")
+            )
+            else (false)
+    )
+    if not ok then (
+        diags.add(env.TypeDiag("E0232", false, "Type error: expected range, collection, map, or array, got " + m.formatType(rt), rhsSpan))
     )
 )
 

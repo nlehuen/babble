@@ -186,7 +186,9 @@ export def CapChecker = class (
         if effTa is ast.QualTypeAst then (
             def rc = cm.resolve(pos, effTa.mutability, effTa.ownership)
             if rc == null then (
-                if pos == cm.CapPos.STORED then (
+                if pos == cm.CapPos.STORED and effTa.ownership == ast.CapOwn.BORROWED then (
+                    this.addErr("E0306", "Stored position cannot be borrowed: " + cm.formatCapTypeAst(effTa.inner), effTa.capSpan)
+                ) else if pos == cm.CapPos.STORED then (
                     this.addErr("E0312", "Capability '" + effTa.ownership.value + "' is not allowed in a stored position", effTa.capSpan)
                 ) else (
                     this.addErr("E0312", "Invalid capability qualifier in this position", effTa.capSpan)
@@ -295,7 +297,8 @@ export def CapChecker = class (
                     if reason.startsWith("field assignment .") then (
                         def fieldSuffix = reason.substring(17, reason.length())
                         def msg = "Cannot assign to field " + fieldSuffix + " through " + tCap + " reference"
-                        this.addErr("E0306", msg, errSpan, ch.helpListFor(msg, this.inClosure, false, this.enclosingMethodMut, true))
+                        def code = if this.thisShared then ("E0313") else ("E0306")
+                        this.addErr(code, msg, errSpan, ch.helpListFor(msg, this.inClosure, false, this.enclosingMethodMut, true))
                     )
                 )
             )
@@ -310,7 +313,8 @@ export def CapChecker = class (
                         this.addErr("E0303", "Cannot mutate parameter " + target.name + " (" + reason + "): mark parameter as mut " + target.name, errSpan)
                         if reason.startsWith("field assignment .") then (
                             def fieldSuffix = reason.substring(17, reason.length())
-                            this.addErr("E0306", "Cannot assign to field " + fieldSuffix + " through " + cm.display(ecap) + " reference", errSpan)
+                            def code = if ecap == cm.Capability.CONST_SHARED then ("E0313") else ("E0306")
+                            this.addErr(code, "Cannot assign to field " + fieldSuffix + " through " + cm.display(ecap) + " reference", errSpan)
                         )
                         return
                     )
@@ -646,11 +650,12 @@ export def CapChecker = class (
                 if expr.value != null then (
                     def vc = this.checkExpr(expr.value, scope, false)
                     def vt = this.exprTypeOf(expr.value.span)
-                    if vc != null and this.currentRetCap != null and not mk.isDeeplyImmutable(vt, this.hierarchy) and not m.isUnknown(vt) and not m.isNothingType(vt) and not m.isNullType(vt) then (
-                        if cm.transfer(vc, this.currentRetCap) == null then (
-                            def msg = "Cannot transfer " + cm.display(vc) + " to " + cm.display(this.currentRetCap) + " (return)"
+                    def curRetCap = this.currentRetCap
+                    if vc != null and curRetCap != null and not mk.isDeeplyImmutable(vt, this.hierarchy) and not m.isUnknown(vt) and not m.isNothingType(vt) and not m.isNullType(vt) then (
+                        if cm.transfer(vc, curRetCap) == null then (
+                            def msg = "Cannot transfer " + cm.display(vc) + " to " + cm.display(curRetCap) + " (return)"
                             def bc = this.resolveBorrowedCallee(expr.value, scope)
-                            this.addErr("E0312", msg, expr.value.span, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false, bc))
+                            this.addErr(ch.transferErrorCode(vc, curRetCap), msg, expr.value.span, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false, bc))
                         )
                     )
                 )
@@ -774,14 +779,7 @@ export def CapChecker = class (
         ) else (
             null
         )
-        if e.typeAnn != null and e.typeAnn is ast.QualTypeAst and e.typeAnn.mutability == ast.CapMut.MUT and not m.isUnknown(bTy) and mk.isDeeplyImmutable(bTy, this.hierarchy) then (
-            def coreB = m.stripNullable(bTy)
-            if coreB is m.TGeneric and coreB.base == "tensor" then (
-                this.addErr("E0303", "Tensor is immutable and cannot be mut: " + m.formatType(bTy), e.typeAnn.capSpan)
-            ) else (
-                this.addErr("E0303", "Capability modifier 'mut' not allowed on deeply immutable type: " + m.formatType(bTy), e.typeAnn.capSpan)
-            )
-        )
+        ch.checkQualOnDeeplyImmutable(e.typeAnn, bTy, this.hierarchy, this.diags)
         var valCap: cm.Capability? = cm.Capability.CONST_SHARED
         var valRef: ah.ValueRef = ah.EMPTY_REF
         if e.value != null then (
@@ -798,6 +796,16 @@ export def CapChecker = class (
                 else (
                     valCap = this.checkExpr(val, scope, false)
                     valRef = this.lastExprRef
+                    def valT = this.exprTypeOf(val.span)
+                    def isNullVal = val is ast.NullLit or m.isNullType(valT) or m.isNothingType(valT)
+                    def isTv = m.stripNullable(bTy) is m.TTypeVar
+                    if annCap != null and valCap != null and not isNullVal and not isTv and not m.isUnknown(bTy) and not m.isNullType(bTy) and not m.isNothingType(bTy) and not mk.isDeeplyImmutable(bTy, this.hierarchy) then (
+                        if cm.transfer(valCap, annCap) == null then (
+                            def msg = "Cannot transfer " + cm.display(valCap) + " to " + cm.display(annCap) + " (variable " + e.name + ")"
+                            def bc = this.resolveBorrowedCallee(val, scope)
+                            this.addErr(ch.transferErrorCode(valCap, annCap), msg, val.span, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false, bc))
+                        )
+                    )
                 )
         )
         if not mk.isDeeplyImmutable(bTy, this.hierarchy) and ah.isEmptyRef(valRef) then (
@@ -841,14 +849,7 @@ export def CapChecker = class (
             def p = f.params.get(pi)
             def pCap = this.validateTypeAst(p.paramType, cm.CapPos.PARAM)
             def pTy = this.bindingTypeOf(p.span)
-            if p.paramType != null and p.paramType is ast.QualTypeAst and p.paramType.mutability == ast.CapMut.MUT and not m.isUnknown(pTy) and mk.isDeeplyImmutable(pTy, this.hierarchy) then (
-                def coreP = m.stripNullable(pTy)
-                if coreP is m.TGeneric and coreP.base == "tensor" then (
-                    this.addErr("E0303", "Tensor is immutable and cannot be mut: " + m.formatType(pTy), p.paramType.capSpan)
-                ) else (
-                    this.addErr("E0303", "Capability modifier 'mut' not allowed on deeply immutable type: " + m.formatType(pTy), p.paramType.capSpan)
-                )
-            )
+            ch.checkQualOnDeeplyImmutable(p.paramType, pTy, this.hierarchy, this.diags)
             def effCap = if mk.isDeeplyImmutable(pTy, this.hierarchy) then (cm.Capability.CONST_SHARED) else (pCap)
             this.recordBindingCap(p.span, effCap)
             def pRef = if mk.isDeeplyImmutable(pTy, this.hierarchy) then (
@@ -888,7 +889,7 @@ export def CapChecker = class (
                 if cm.transfer(bodyCap, retCap) == null then (
                     def msg = "Cannot transfer " + cm.display(bodyCap) + " to " + cm.display(retCap) + " (return)"
                     def bc = this.resolveBorrowedCallee(lastStmt, fnScope)
-                    this.addErr("E0312", msg, lastStmt.span, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false, bc))
+                    this.addErr(ch.transferErrorCode(bodyCap, retCap), msg, lastStmt.span, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false, bc))
                 )
             )
         )

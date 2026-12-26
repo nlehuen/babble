@@ -529,6 +529,9 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
         def n = if sub.params.size() < sup.params.size() then (sub.params.size()) else (sup.params.size())
         var i = 0
         while i < n do (
+            if sup.params.get(i).hasDefault and not sub.params.get(i).hasDefault then (
+                return false
+            )
             if not isSubtype(sup.params.get(i).paramType, sub.params.get(i).paramType, h, depth + 1) then (
                 return false
             )

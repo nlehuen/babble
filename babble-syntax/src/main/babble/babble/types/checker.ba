@@ -579,7 +579,7 @@ export def Checker = class (
                     return this.recordExprType(expr.span, ot)
                 )
                 if not m.isUnknown(ot) and not m.isNumeric(ot) and not (ot is m.TNominal) and not (ot is m.TUnion) and not (ot is m.TTypeVar) then (
-                    this.addErr("E0208", "Unary '-' requires a numeric operand, got '" + m.formatType(ot) + "'", expr.span, "invalid operand type")
+                    this.addErr("E0208", "Not a number: " + df.compactExpr(expr.operand), expr.operand.span)
                 )
                 this.recordExprType(expr.span, if ot is m.TPrim then (m.TPrim(ot.name)) else (ot))
             )
@@ -589,7 +589,7 @@ export def Checker = class (
                     return this.recordExprType(expr.span, ot)
                 )
                 if not m.isUnknown(ot) and not m.isIntegral(ot) and not (ot is m.TNominal) and not (ot is m.TUnion) and not (ot is m.TTypeVar) then (
-                    this.addErr("E0208", "Bitwise '~' requires an integral operand, got '" + m.formatType(ot) + "'", expr.span, "invalid operand type")
+                    this.addErr("E0201", "Not an integer: " + df.compactExpr(expr.operand), expr.operand.span)
                 )
                 this.recordExprType(expr.span, if ot is m.TNominal then (m.T_UNKNOWN) else if ot is m.TPrim then (m.TPrim(ot.name)) else (ot))
             )
@@ -613,6 +613,14 @@ export def Checker = class (
             case is ast.RangeExpr then (
                 def lt = this.checkExpr(expr.lo, scope, null)
                 def rt = this.checkExpr(expr.hi, scope, null)
+                if not m.isUnknown(lt) and m.isNullable(lt) then (
+                    this.addErr("E0205", "Range bound cannot be null: " + m.formatType(lt), expr.lo.span)
+                    return this.recordExprType(expr.span, m.T_UNKNOWN)
+                )
+                if not m.isUnknown(rt) and m.isNullable(rt) then (
+                    this.addErr("E0205", "Range bound cannot be null: " + m.formatType(rt), expr.hi.span)
+                    return this.recordExprType(expr.span, m.T_UNKNOWN)
+                )
                 def elem = sub.lub(lt, rt, this.hierarchy)
                 def okRange = m.isUnknown(elem) or m.isNumeric(elem) or
                     (elem is m.TPrim and (elem.name == "char" or elem.name == "string")) or
@@ -634,7 +642,8 @@ export def Checker = class (
             )
             case is ast.InExpr then (
                 this.checkExpr(expr.left, scope, null)
-                this.checkExpr(expr.right, scope, null)
+                def rt = this.checkExpr(expr.right, scope, null)
+                hyg.checkInRhs(rt, expr.right.span, this.hierarchy, this.diags)
                 this.recordExprType(expr.span, m.T_BOOL)
             )
             case is ast.IsExpr then (
@@ -681,6 +690,7 @@ export def Checker = class (
             )
             case is ast.ForExpr then (
                 def itT = this.checkExpr(expr.iterable, scope, null)
+                hyg.checkForIterable(itT, expr.iterable.span, this.hierarchy, this.diags)
                 def elemT = tr.extractIterableElem(itT)
                 def varT = if expr.varType != null then (
                     tr.resolveTypeAst(expr.varType, scope, this.hierarchy, this.diags, this.resilient)
@@ -818,12 +828,7 @@ export def Checker = class (
         this.receiverTypes.put(e.span.end, recT)
         if m.isUnknown(recT) then (return this.recordExprType(e.span, m.T_UNKNOWN))
         if m.isNullable(recT) and not e.safe then (
-            this.addErr(
-                "E0212",
-                "Cannot access member '" + e.member + "' on nullable type '" + m.formatType(recT) + "'",
-                e.span,
-                "receiver may be null; use '?.' or check for null"
-            )
+            this.addErr("E0212", "Not a scope: " + df.compactExpr(e.target), e.span)
         ) else if not m.isNullable(recT) and not m.isVoidType(recT) and not m.isNothingType(recT) and not (recT is m.TTypeVar and recT.bound == null) and e.safe then (
             this.addWarn("W0004", "Redundant safe navigation '?.' on non-nullable type '" + m.formatType(recT) + "'", e.span, "never null")
         )
@@ -945,6 +950,9 @@ export def Checker = class (
                         )
                     )
                 )
+            ) else if mn == "of" or mn == "get" then (
+                def specRes = cc.checkSpecialMemberCall(e, mn, callRecvT, argList, this.hierarchy, this.diags)
+                if specRes != null then (return this.recordExprType(e.span, specRes))
             ) else if mn == "matmul" and argList.size() == 1 then (
                 def rt = this.receiverTypes.get(e.callee.span.end)
                 def rc = if rt != null then (m.stripNullable(rt)) else (m.T_UNKNOWN)
@@ -1181,7 +1189,7 @@ export def Checker = class (
                             this.addErr("E0103", "Cannot assign method: " + e.lhs.member, e.span)
                             lhsErr = true
                         ) else if sig != null and not sig.isVar and not (e.lhs.target is ast.ThisExpr) then (
-                            this.addErr("E0213", "Cannot assign to read-only member '" + e.lhs.member + "'", e.lhs.span, "read-only field")
+                            this.addErr("E0201", "Cannot assign to def member: " + e.lhs.member, e.lhs.span)
                             lhsErr = true
                         )
                         if sig != null then (lhsT = sig.ty)

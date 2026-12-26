@@ -226,9 +226,8 @@ export def checkFnCall = fn io (
                     diags.add(env.TypeDiag(
                         "E0220",
                         false,
-                        "Unknown named argument '" + a.label + "'",
-                        a.span,
-                        "unknown parameter"
+                        "No such parameter: " + a.label,
+                        callSpan
                     ))
                 )
             ) else if bound.get(found) then (
@@ -237,9 +236,8 @@ export def checkFnCall = fn io (
                     diags.add(env.TypeDiag(
                         "E0220",
                         false,
-                        "Duplicate argument for parameter '" + a.label + "'",
-                        a.span,
-                        "duplicate argument"
+                        "Duplicate parameter: " + a.label,
+                        callSpan
                     ))
                 )
             ) else (
@@ -349,9 +347,8 @@ export def checkFnCall = fn io (
                     diags.add(env.TypeDiag(
                         "E0220",
                         false,
-                        "Too many arguments: expected at most " + string(params.size()) + ", got " + string(args.size()),
-                        a.span,
-                        "unexpected argument"
+                        "Too many parameters: " + string(params.size()) + " declared, " + string(args.size()) + " given",
+                        callSpan
                     ))
                 )
             )
@@ -367,9 +364,8 @@ export def checkFnCall = fn io (
                     diags.add(env.TypeDiag(
                         "E0220",
                         false,
-                        "Missing required argument for parameter '" + p.name + "'",
-                        callSpan,
-                        "missing argument '" + p.name + "'"
+                        "Missing parameter: " + p.name,
+                        callSpan
                     ))
                 )
             )
@@ -424,6 +420,43 @@ export def checkFnCall = fn io (
         retT = m.TNominal(retT.id, retT.name, retT.kind, retT.typeArgs, freeze(ctorRefs))
     )
     retT
+)
+
+export def checkSpecialMemberCall = fn (
+    e: ast.CallExpr,
+    mn: string,
+    recvT: shared m.TType?,
+    argList: shared list of m.TType,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType? -> (
+    if e.callee is ast.MemberExpr then (
+        if mn == "of" and e.callee.target is ast.CoreCollectionRef and e.callee.target.kind == ast.CoreCollectionKind.ARRAY then (
+            var el: shared m.TType = m.T_UNKNOWN
+            for at in argList do (
+                el = if m.isUnknown(el) then (at) else (sub.lub(el, at, h))
+            )
+            return m.TGeneric("array", list(el))
+        )
+        if mn == "get" and argList.size() == 1 and recvT != null then (
+            def rc = m.stripNullable(recvT)
+            if rc is m.TGeneric and rc.base == "tuple" then (
+                if rc.args.isEmpty() then (
+                    diags.add(env.TypeDiag("E0209", false, "Cannot index empty tuple of ()", e.span))
+                    return m.T_UNKNOWN
+                )
+                def iv = se.evalConstChecked(e.args.get(0).value)
+                if iv.ok and not iv.overflowed then (
+                    if iv.val < 0L or iv.val >= long(rc.args.size()) then (
+                        diags.add(env.TypeDiag("E0209", false, "Tuple index out of bounds: " + string(iv.val) + " for " + m.formatType(rc), e.span))
+                        return m.T_UNKNOWN
+                    )
+                    return rc.args.get(int(iv.val))
+                )
+            )
+        )
+    )
+    null
 )
 
 export def resolveOverloadCall = fn io (

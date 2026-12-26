@@ -4,6 +4,8 @@
 def ast = import("babble/syntax/ast.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def cm = import("babble/capabilities/cap_model.ba")
 def mk = import("babble/capabilities/modal_kind.ba")
 
 def isCoreCollectionBase = fn (base: string): bool -> (
@@ -147,4 +149,47 @@ export def helpListFor = fn (
 
 export def isConstSharedMethod = fn (calleeT: m.TFn): bool -> (
     calleeT.effects.indexOf("shared") >= 0
+)
+
+def isBuiltinScalarOrNull = fn (ty: shared m.TType): bool -> (
+    def core = m.stripNullable(ty)
+    core is m.TPrim and core.name != "any" and core.name != "exception" and core.name != "void" and core.name != "nothing"
+)
+
+# Reject explicit capability qualifiers on builtin scalars / null / tensor / mut on deeply immutable types (BIP053 §4.9).
+export def checkQualOnDeeplyImmutable = fn (
+    ta: ast.TypeAst?,
+    ty: shared m.TType,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    if ta == null or not (ta is ast.QualTypeAst) or m.isUnknown(ty) then (return)
+    def core = m.stripNullable(ty)
+    if ta.mutability == ast.CapMut.MUT and core is m.TGeneric and core.base == "tensor" then (
+        diags.add(env.TypeDiag("E0303", false, "Tensor is immutable and cannot be mut: " + m.formatType(ty), ta.capSpan))
+        return
+    )
+    if isBuiltinScalarOrNull(ty) then (
+        def modName = if ta.mutability != ast.CapMut.NONE then (
+            ta.mutability.value
+        ) else if ta.ownership != ast.CapOwn.NONE then (
+            ta.ownership.value
+        ) else (
+            ""
+        )
+        if modName.length() == 0 then (return)
+        def code = match modName
+            case "borrowed" then ("E0306")
+            case "shared" or "unique" then ("E0312")
+            else ("E0303")
+        diags.add(env.TypeDiag(code, false, "Capability modifier '" + modName + "' not allowed on deeply immutable type: " + m.formatType(ty), ta.capSpan))
+        return
+    )
+    if ta.mutability == ast.CapMut.MUT and mk.isDeeplyImmutable(ty, h) then (
+        diags.add(env.TypeDiag("E0303", false, "Capability modifier 'mut' not allowed on deeply immutable type: " + m.formatType(ty), ta.capSpan))
+    )
+)
+
+export def transferErrorCode = fn (src: cm.Capability, dst: cm.Capability): string -> (
+    if cm.isBorrowed(src) or dst == cm.Capability.MUT_BORROWED then ("E0306") else ("E0312")
 )

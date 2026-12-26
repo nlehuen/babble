@@ -237,6 +237,33 @@ export def subtractType = fn (base: shared m.TType, excluded: shared m.TType, h:
         )
 )
 
+def collectAssignedVars = fn (e: ast.Expr, out: mut set of string): void -> (
+    match e
+        case is ast.AssignExpr then (
+            if e.lhs is ast.IdentExpr then (out.add(e.lhs.name))
+            collectAssignedVars(e.value, out)
+        )
+        case is ast.BlockExpr then (for st in e.exprs do (collectAssignedVars(st, out)))
+        case is ast.IfExpr then (
+            collectAssignedVars(e.test, out)
+            collectAssignedVars(e.thenBlock, out)
+            if e.elseBranch != null then (collectAssignedVars(e.elseBranch, out))
+        )
+        case is ast.BoolOpExpr then (
+            collectAssignedVars(e.left, out)
+            collectAssignedVars(e.right, out)
+        )
+        case is ast.BinaryExpr then (
+            collectAssignedVars(e.left, out)
+            collectAssignedVars(e.right, out)
+        )
+        case is ast.CallExpr then (
+            collectAssignedVars(e.callee, out)
+            for a in e.args do (collectAssignedVars(a.value, out))
+        )
+        else ()
+)
+
 export def applyConditionNarrowing = fn io (
     cond: ast.Expr,
     truthy: bool,
@@ -256,6 +283,9 @@ export def applyConditionNarrowing = fn io (
         case is ast.BoolOpExpr then (
             if (truthy and cond.op == "and") or (not truthy and cond.op == "or") then (
                 applyConditionNarrowing(cond.left, truthy, targetScope, h, diags)
+                def reassignedInRight = set of string ()
+                collectAssignedVars(cond.right, reassignedInRight)
+                for nm in reassignedInRight do (targetScope.clearNarrowed(nm))
                 applyConditionNarrowing(cond.right, truthy, targetScope, h, diags)
             )
         )
