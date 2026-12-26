@@ -205,9 +205,8 @@ def resolveSimpleType = fn volatile (
             diags.add(env.TypeDiag(
                 "E0204",
                 false,
-                "Type '" + nm + "' expects " + string(reqArity) + " type argument(s), got " + string(args.size()),
-                ta.span,
-                "wrong number of type arguments"
+                "Wrong number of type arguments: expected " + string(reqArity) + ", got " + string(args.size()),
+                ta.span
             ))
         )
         return applyNullMod(m.TGeneric(nm, freeze(args), null, freeze(argCaps)), ta.nullMod)
@@ -680,6 +679,7 @@ export def registerClassSkeleton = fn volatile (
     )
     def members = map of (string, m.MemberSig) ()
     def ctorParams = list of m.TFnParam ()
+    def memberSpans = map of (string, Span) ()
     for cp in ce.params do (
         def pt = if cp.paramType != null then (
             resolveTypeAst(cp.paramType, cScope, h, diags, resilient)
@@ -697,6 +697,7 @@ export def registerClassSkeleton = fn volatile (
         ctorParams.add(m.TFnParam(cp.name, pt, cp.defaultValue != null, ast.RestKind.NONE, pCap))
         if ce.isRecord or cp.hasBinding then (
             members.put(cp.name, m.MemberSig(cp.name, pt, false, cp.isVar, cp.isPrivate, false, "", pCap, false))
+            memberSpans.put(cp.name, cp.span)
         )
     )
     def whereDims = list of dims.DimConstraint ()
@@ -707,6 +708,20 @@ export def registerClassSkeleton = fn volatile (
     )
     for st in ce.body.exprs do (
         if st is ast.DefExpr then (
+            def prevSp = memberSpans.get(st.name)
+            if prevSp != null then (
+                diags.add(env.TypeDiag(
+                    "E0102",
+                    false,
+                    "Member already defined: " + st.name,
+                    st.nameSpan otherwise st.span,
+                    "",
+                    list(),
+                    list(env.RelatedSpan(prevSp, "previous definition of '" + st.name + "' here"))
+                ))
+            ) else (
+                memberSpans.put(st.name, st.span)
+            )
             def isMeth = not st.isVar and (st.value is ast.FnExpr or st.value is ast.OverloadExpr)
             def mt: shared m.TType = if st.typeAnn != null then (
                 resolveTypeAst(st.typeAnn, cScope, h, diags, resilient)
@@ -959,6 +974,10 @@ export def resolveBinaryResult = fn (
     if tensBin != null then (return tensBin)
     def wid = sub.widenNumeric(lt, rt)
     if wid != null then (
+        if (op == "//" or op == "%") and not (m.isIntegral(lt) and m.isIntegral(rt)) then (
+            diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(leftExpr), span))
+            return m.T_INT
+        )
         if op == "<<" or op == ">>" or op == ">>>" then (
             if not (m.isIntegral(lt) and m.isIntegral(rt)) then (
                 diags.add(env.TypeDiag("E0208", false, "Bitwise operator '" + op + "' requires integral operands", span))
@@ -970,8 +989,16 @@ export def resolveBinaryResult = fn (
         )
         return if wid is m.TPrim then (m.TPrim(wid.name)) else (wid)
     )
+    if lt is m.TGeneric and (lt.base == "range" or lt.base == "list" or lt.base == "set" or lt.base == "map" or lt.base == "array" or lt.base == "tuple") then (
+        diags.add(env.TypeDiag("E0124", false, "Operator " + op + ": " + m.formatType(lt) + " and " + m.formatType(rt), span))
+        return m.T_UNKNOWN
+    )
     if lt is m.TNominal or rt is m.TNominal or lt is m.TTypeVar or rt is m.TTypeVar or lt is m.TGeneric or rt is m.TGeneric or lt is m.TUnion or rt is m.TUnion then (
         return m.T_UNKNOWN
+    )
+    if op == "//" or op == "%" then (
+        diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(leftExpr), span))
+        return m.T_INT
     )
     diags.add(env.TypeDiag("E0208", false, "Operator '" + op + "' cannot be applied to '" + m.formatType(lt) + "' and '" + m.formatType(rt) + "'", span))
     m.T_UNKNOWN
