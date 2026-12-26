@@ -185,7 +185,6 @@ error[E0306]: Cannot call mut method on const borrowed value
 ## A fn mut closure changes this through a synchronous higher-order function
 
 ```babble
-# skip interpreter-lean: static type error
 def each = fn calling f (n: int, f: fn (int): void): void -> (for i in 0..<n do (f(i)))
 def Counter = class (var total: int) (
     private def step = fn mut (i: int): void -> (this.total += i)
