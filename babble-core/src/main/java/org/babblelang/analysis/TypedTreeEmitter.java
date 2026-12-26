@@ -47,7 +47,7 @@ import org.babblelang.runtime.jvm.Operators;
 
 /**
  * Canonical AST-to-{@link TypedProgramTree} emitter invoked directly by {@link TypeChecker} ({@code
- * BIP053-I1}, {@code BIP015-P4}).
+ * BIP053-I1}, {@code BIP015-I4}).
  */
 final class TypedTreeEmitter {
 
@@ -627,7 +627,6 @@ final class TypedTreeEmitter {
                 && stmts.size() == 1
                 && !opensScope
                 && frameBindings.isEmpty()
-                && !results.widened.containsKey(block)
                 && !results.samTargets.containsKey(block)
                 && !results.overloadSelections.containsKey(block)
                 && !results.callChecks.containsKey(block)) {

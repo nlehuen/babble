@@ -23,7 +23,7 @@ import org.babblelang.parser.TokenKind;
 
 /**
  * The analysis run on every file before either mode executes it. This first pass walks the scopes
- * over the pure-Java AST ({@code BIP015-P4}); {@link TypeChecks} then resolves what needs the whole
+ * over the pure-Java AST ({@code BIP015-I4}); {@link TypeChecks} then resolves what needs the whole
  * file.
  *
  * <ul>

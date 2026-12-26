@@ -78,7 +78,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>

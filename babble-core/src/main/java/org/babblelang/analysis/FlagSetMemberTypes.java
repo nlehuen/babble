@@ -11,7 +11,7 @@ import org.babblelang.ast.AstNode;
 
 /**
  * Built-in static and instance member types, operator rules, and effect signatures for {@code
- * flagset of E} ({@code BIP082-D2}, {@code BIP082-D3}, {@code BIP082-D4}, {@code BIP015-P4}).
+ * flagset of E} ({@code BIP082-D2}, {@code BIP082-D3}, {@code BIP082-D4}, {@code BIP015-I4}).
  */
 final class FlagSetMemberTypes {
     private FlagSetMemberTypes() {}

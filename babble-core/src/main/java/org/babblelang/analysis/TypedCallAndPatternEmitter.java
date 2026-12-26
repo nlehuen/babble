@@ -22,7 +22,7 @@ import org.babblelang.common.SourceSpan;
 
 /**
  * Call-dispatch and match-pattern emitter for {@link TypingPass} / {@link TypedTreeEmitter} ({@code
- * BIP053-I1}, {@code BIP015-P4}).
+ * BIP053-I1}, {@code BIP015-I4}).
  */
 final class TypedCallAndPatternEmitter {
     private final TypedTreeEmitter b;

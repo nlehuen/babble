@@ -173,7 +173,6 @@
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
                                         <exclude>babble.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
@@ -202,7 +201,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
@@ -225,7 +223,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
@@ -249,7 +246,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
@@ -273,7 +269,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
@@ -297,7 +292,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
@@ -321,7 +315,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
@@ -344,7 +337,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
@@ -543,7 +535,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-interpret</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -569,7 +560,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-compile</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -655,7 +645,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-compile-O0</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -724,7 +713,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-unit</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -745,7 +733,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-combined-interpret</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -771,7 +758,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-combined-compile</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -857,7 +843,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-combined-compile-O0</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -926,7 +911,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-all-engines</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -947,7 +931,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-combined-all-engines</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -968,7 +951,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-compiler</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>
@@ -989,7 +971,6 @@
                                     </dataFileIncludes>
                                     <outputDirectory>${project.build.directory}/site/jacoco-combined-compiler</outputDirectory>
                                     <excludes>
-                                        <exclude>org/babblelang/parser/**</exclude>
                                         <exclude>org/babblelang/batest/**</exclude>
                                         <exclude>org/babblelang/crib/**</exclude>
                                         <exclude>org/babblelang/devserver/**</exclude>

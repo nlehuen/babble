@@ -17,7 +17,7 @@ import org.babblelang.ast.AstNode;
 
 /**
  * Pure type/dimension path substitutions, variance-aware widening, and path/parameter inspection
- * utilities for {@link PathDimResolver} ({@code BIP079-D4}, {@code BIP015-P4}).
+ * utilities for {@link PathDimResolver} ({@code BIP079-D4}, {@code BIP015-I4}).
  */
 final class PathDimTransforms {
     private PathDimTransforms() {}

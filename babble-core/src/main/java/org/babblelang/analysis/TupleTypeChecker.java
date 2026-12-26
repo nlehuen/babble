@@ -21,7 +21,7 @@ import org.babblelang.parser.NumericLiterals;
  * Type checking for {@code tuple(...)} literals, {@code t.get(i)} literal narrowing, {@code
  * t.size()} / {@code Iterable} / {@code Comparable} members, {@code f(...t)} tuple spreads, and
  * calls to {@code packRest} functions ({@code BIP059-D1}, {@code BIP059-D4}–{@code D8}, {@code
- * BIP015-P4}).
+ * BIP015-I4}).
  */
 final class TupleTypeChecker {
     static final EffectSet TUPLE_SIZE_EFFECTS = OperatorTypes.PURE_DET_NOTHROW;

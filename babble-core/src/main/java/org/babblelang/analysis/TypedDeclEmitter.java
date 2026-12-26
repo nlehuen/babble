@@ -30,7 +30,7 @@ import org.babblelang.runtime.jvm.Float16;
 
 /**
  * Declaration, callable, and effect-prefix emitter for {@link TypingPass} / {@link
- * TypedTreeEmitter} ({@code BIP053-I1}, {@code BIP015-P4}).
+ * TypedTreeEmitter} ({@code BIP053-I1}, {@code BIP015-I4}).
  */
 final class TypedDeclEmitter {
     private final TypedTreeEmitter b;

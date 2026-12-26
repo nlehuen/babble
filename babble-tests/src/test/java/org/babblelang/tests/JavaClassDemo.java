@@ -697,4 +697,14 @@ public class JavaClassDemo {
         }
         return s;
     }
+
+    public static final class GenericPair<A, B> {
+        public final A a;
+        public final B b;
+
+        public GenericPair(A a, B b) {
+            this.a = a;
+            this.b = b;
+        }
+    }
 }

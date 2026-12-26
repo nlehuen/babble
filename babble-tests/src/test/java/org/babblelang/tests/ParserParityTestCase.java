@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Parser sweep, {@link SourceClassifier}, and deep-nesting guard tests for the pure-Java {@link
- * AstParser} ({@code BIP015-P1}).
+ * AstParser} ({@code BIP015-I1}).
  */
 public class ParserParityTestCase {
 

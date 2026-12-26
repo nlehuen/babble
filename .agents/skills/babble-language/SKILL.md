@@ -12,7 +12,7 @@ description: >-
 
 # Babble Language Guide for Coding Agents
 
-Ground-truth guide synchronized with [`Babble.g4`](../../../babble-core/src/main/antlr4/org/babblelang/parser/Babble.g4), [`BIP044`](../../../docs/design/05-reference/bip044_babble-hierarchies.md), [`BIP045`](../../../docs/design/05-reference/bip045_the-optimization-zoo.md), all implemented BIPs, and `std/`.
+Ground-truth guide synchronized with [`docs/GRAMMAR.md`](../../../docs/GRAMMAR.md), [`BIP044`](../../../docs/design/05-reference/bip044_babble-hierarchies.md), [`BIP045`](../../../docs/design/05-reference/bip045_the-optimization-zoo.md), all implemented BIPs, and `std/`.
 
 ## Progressive Reference Map
 
@@ -104,7 +104,7 @@ def sql = """
 
 ### 1.4 Operator Precedence & Assignments
 
-From **tightest** to **loosest** (exact [`Babble.g4`](../../../babble-core/src/main/antlr4/org/babblelang/parser/Babble.g4) order):
+From **tightest** to **loosest** (exact [`docs/GRAMMAR.md`](../../../docs/GRAMMAR.md) order):
 
 | Level |                                                                               Operators                                                                               |                                                                         Associativity / Notes                                                                         |
 |-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|

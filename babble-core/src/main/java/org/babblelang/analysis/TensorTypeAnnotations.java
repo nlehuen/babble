@@ -18,7 +18,7 @@ import org.babblelang.parser.NumericLiterals;
 /**
  * Parses {@code tensor of (...)}, kinded {@code dim}/{@code shape} type parameters, algebraic
  * dimension expressions, and {@code dim} equality constraints ({@code BIP033-D2}, {@code D3},
- * {@code D5}, {@code D6}, {@code BIP015-P4}).
+ * {@code D5}, {@code D6}, {@code BIP015-I4}).
  */
 final class TensorTypeAnnotations {
     private TensorTypeAnnotations() {}

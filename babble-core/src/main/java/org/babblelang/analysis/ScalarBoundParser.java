@@ -15,7 +15,7 @@ import org.babblelang.parser.StringLiterals;
 /**
  * Parses and validates Layer 2 {@code scalarBounds} AST clauses ({@code int(> 0, != 5)}, {@code
  * char('a'..'z')}, {@code int(!= 0..100)}) into canonical {@link IntBounds} and {@link Type}
- * instances ({@code BIP047-D9}, {@code BIP047-D10}, {@code BIP015-P4}).
+ * instances ({@code BIP047-D9}, {@code BIP047-D10}, {@code BIP015-I4}).
  */
 final class ScalarBoundParser {
 

@@ -7,7 +7,7 @@ import org.babblelang.ast.AstType;
 
 /**
  * Type annotation and capability rules for core borrowed {@code slice of T} ({@code BIP078-D2},
- * {@code BIP015-P4}).
+ * {@code BIP015-I4}).
  *
  * <p>A {@code slice of T} is always {@code borrowed} (never {@code unique}, never {@code shared},
  * and never stored in a class/record/object/static field or escaping collection element).

@@ -137,12 +137,11 @@ error[E0221]: No applicable overload of java.util.List.addAll for (list(int)?)
    | ^^^^^^^^^^^^^^^
 ```
 
-## Generic Java class hierarchy scan inspects public generic fields on ANTLR Pair
+## Generic Java class hierarchy scan inspects public generic fields on GenericPair
 
 ```babble
 # skip wasm: not portable: Java package import: org.babblelang.tests
-def misc = import("org.antlr.v4.runtime.misc")
-def p: misc.Pair of (int, string) = misc.Pair(7, "ok")
+def p: Demo.GenericPair of (int, string) = Demo.GenericPair(7, "ok")
 assert(p.a == 7 and p.b == "ok")
 ```
 

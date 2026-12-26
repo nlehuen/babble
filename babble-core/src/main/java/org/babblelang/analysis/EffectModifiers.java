@@ -21,7 +21,7 @@ import org.babblelang.effects.Effect;
 /**
  * AST syntax adapter for effect prefixes, parameter modifiers, {@code calling(...)} clauses, and
  * {@code axiom} declarations owned by {@link TypeChecker} ({@code BIP027-I3}, decoupled from {@link
- * EffectChecker} in {@code BIP053-I1}, {@code BIP015-P4}).
+ * EffectChecker} in {@code BIP053-I1}, {@code BIP015-I4}).
  */
 final class EffectModifiers {
     enum ParseContext {

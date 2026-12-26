@@ -150,6 +150,7 @@ public class BabblecTestCase {
                 Assertions.assertFalse(
                         name.startsWith("org/antlr/")
                                 || name.startsWith("org/objectweb/")
+                                || name.startsWith("org/babblelang/ast/")
                                 || name.startsWith("org/babblelang/parser/")
                                 || name.startsWith("org/babblelang/analysis/")
                                 || name.startsWith("org/babblelang/compiler/")

@@ -54,6 +54,12 @@ public class BatestCoverageReporterTestCase {
 
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.FRONT_END,
+                BatestCoverageReporter.scopeOf("org.babblelang.parser.AstParser"));
+        Assertions.assertEquals(
+                BatestCoverageReporter.Scope.FRONT_END,
+                BatestCoverageReporter.scopeOf("org.babblelang.ast.AstExpr"));
+        Assertions.assertEquals(
+                BatestCoverageReporter.Scope.FRONT_END,
                 BatestCoverageReporter.scopeOf("org.babblelang.analysis.TypeChecker"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.FRONT_END,
@@ -107,9 +113,6 @@ public class BatestCoverageReporterTestCase {
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.EXCLUDED,
                 BatestCoverageReporter.scopeOf("org.babblelang.engine.FileModuleSource"));
-        Assertions.assertEquals(
-                BatestCoverageReporter.Scope.EXCLUDED,
-                BatestCoverageReporter.scopeOf("org.babblelang.parser.BabbleParser"));
     }
 
     @Test

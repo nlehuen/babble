@@ -14,7 +14,7 @@ import org.babblelang.ast.AstType;
 /**
  * Type-annotation resolution and validation for {@link Type.Tuple} and variadic type parameter
  * packs ({@code BIP059-D2}, {@code BIP059-D3}, {@code BIP059-D4}, {@code BIP059-D6}, {@code
- * BIP015-P4}).
+ * BIP015-I4}).
  */
 final class TupleTypeAnnotations {
     private TupleTypeAnnotations() {}

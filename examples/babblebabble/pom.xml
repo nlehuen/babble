@@ -321,7 +321,6 @@
                                     <excludes>
                                         <exclude>org.babblelang.babblebabble.*</exclude>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.batest.*</exclude>
                                         <exclude>org.babblelang.crib.*</exclude>
                                     </excludes>

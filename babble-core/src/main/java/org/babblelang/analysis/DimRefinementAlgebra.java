@@ -17,7 +17,7 @@ import org.babblelang.ast.AstType;
  * Parses and checks named {@code dim}-field type refinements ({@code ModelConfig of (hiddenDim =
  * 4096)}, {@code Box of (float, D = 4096)}) across annotations, subtyping, and runtime {@code
  * is}/{@code as} narrowing ({@code BIP079-D3}), plus dependent function type resolution ({@code
- * BIP079-D4}, {@code BIP015-P4}).
+ * BIP079-D4}, {@code BIP015-I4}).
  */
 final class DimRefinementAlgebra {
     private DimRefinementAlgebra() {}

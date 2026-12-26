@@ -45,9 +45,10 @@ import org.junit.jupiter.api.Test;
  * <ol>
  *   <li>Zero reverse dependencies from {@code analysis}, {@code ir}, {@code opt}, or {@code
  *       compiler} into {@code org.babblelang.engine.impl} (e.g. {@code Interpreter}).
- *   <li>AST isolation: zero {@code org.antlr} or {@code org.babblelang.parser} references in {@code
- *       ir} (outside {@code HirBuilder}), {@code opt}, {@code compiler} (outside the {@code
- *       BabbleCompiler} entry point), and AST-free {@code analysis} core classes.
+ *   <li>AST isolation: zero {@code org.babblelang.ast}, {@code org.babblelang.parser}, or {@code
+ *       org.antlr} references in {@code ir} (outside {@code HirBuilder}), {@code opt}, {@code
+ *       compiler} (outside the {@code BabbleCompiler} entry point), and AST-free {@code analysis}
+ *       core classes.
  *   <li>{@code ScopeAnalysis} isolation: zero {@code ScopeAnalysis} references in {@code ir}
  *       (outside {@code HirBuilder}), {@code opt}, or {@code compiler} (outside {@code
  *       BabbleCompiler}).
@@ -234,6 +235,7 @@ public class ArchitectureBoundaryTestCase {
 
     private static boolean isAstReference(String internalName) {
         return internalName.startsWith("org/antlr/")
+                || internalName.startsWith("org/babblelang/ast/")
                 || internalName.startsWith("org/babblelang/parser/");
     }
 
@@ -580,6 +582,50 @@ public class ArchitectureBoundaryTestCase {
                 List.of(),
                 violations.stream().sorted().toList(),
                 "Babble production and test bytecode must use java.lang.classfile (JEP 484), not ASM");
+    }
+
+    @Test
+    public void noAntlrReferencesInProductionOrTestBytecode() throws Exception {
+        List<Path> moduleDirs = new ArrayList<>(RepoPaths.existingModuleDirs());
+        Path testsDir = RepoPaths.resolve("babble-tests");
+        if (Files.isDirectory(testsDir)) {
+            moduleDirs.add(testsDir);
+        }
+        int scanned = 0;
+        List<String> violations = new ArrayList<>();
+        for (Path modDir : moduleDirs) {
+            String modName = modDir.getFileName().toString();
+            for (String outputDir : List.of("target/classes", "target/test-classes")) {
+                Path classesRoot = modDir.resolve(outputDir);
+                if (!Files.isDirectory(classesRoot)) {
+                    continue;
+                }
+                try (Stream<Path> files = Files.walk(classesRoot)) {
+                    for (Path f :
+                            files.filter(Files::isRegularFile)
+                                    .filter(p -> p.toString().endsWith(".class"))
+                                    .toList()) {
+                        scanned++;
+                        String rel = classesRoot.relativize(f).toString().replace('\\', '/');
+                        String internal = rel.substring(0, rel.length() - ".class".length());
+                        try (InputStream in = Files.newInputStream(f)) {
+                            for (String ref : referencedClasses(in)) {
+                                if (ref.startsWith("org/antlr/")) {
+                                    violations.add(
+                                            modName + "/" + outputDir + ": " + internal + " -> "
+                                                    + ref);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Assertions.assertTrue(scanned > 0, "Expected compiled classes to scan");
+        Assertions.assertEquals(
+                List.of(),
+                violations.stream().sorted().toList(),
+                "Babble production and test bytecode must use org.babblelang.parser/ast (BIP015), not ANTLR4");
     }
 
     @Test

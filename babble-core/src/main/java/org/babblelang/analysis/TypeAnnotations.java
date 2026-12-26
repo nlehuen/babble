@@ -26,7 +26,7 @@ import org.babblelang.ast.IdentityKey;
  * Type annotations: what an {@link AstType} denotes (builtins, nullables, unions, function types,
  * classes and interfaces with their type arguments, Java classes, and classes reached through
  * modules and packages), the type variables generic defs and classes declare, and the annotation a
- * def or parameter carries. Resolved once per walk and cached ({@code BIP015-P4}).
+ * def or parameter carries. Resolved once per walk and cached ({@code BIP015-I4}).
  */
 final class TypeAnnotations {
     private record QualKey(IdentityKey<AstType> type, Capability.Position pos) {}

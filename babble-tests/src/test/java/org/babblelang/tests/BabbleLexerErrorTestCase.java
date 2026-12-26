@@ -5,9 +5,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * A character the grammar doesn't define must abort compilation. ANTLR's default lexer behaviour is
- * to print to stderr, skip the character and carry on, so the engine used to evaluate a mangled
- * token stream and return normally.
+ * A character the grammar doesn't define must abort compilation cleanly with a lexical error rather
+ * than skipping unknown characters and evaluating a mangled token stream.
  */
 public class BabbleLexerErrorTestCase extends BabbleTestBase {
     private ScriptException assertRejected(String script) {
