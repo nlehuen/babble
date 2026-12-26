@@ -963,7 +963,7 @@ error[E0121]: Bad does not implement ReAbstracted.val
 ## Prelude Babble interface Closer can be implemented without explicit import
 
 ```babble
-# skip babblebabble, interpreter-lean: prelude std/atoms Closer interface
+# skip interpreter-lean: prelude std/atoms Closer interface
 def Res = class (var closed: bool = false) implements Closer (
     def close = fn mut io (): void -> (this.closed = true)
 )

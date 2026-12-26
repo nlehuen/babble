@@ -1036,6 +1036,11 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                             }
 
                             @Override
+                            public String sourceName() {
+                                return srcName;
+                            }
+
+                            @Override
                             public void started(ModuleInterface module) {
                                 module.setName(srcName);
                                 inProg.put(id.key(), module);
