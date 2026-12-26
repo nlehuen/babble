@@ -42,7 +42,7 @@ export def toCoreDiagnostic = env.toCoreDiagnostic
 export def checkFile = fn io (
     file: ast.FileAst,
     sourcePath: string = "<input>",
-    resolver: shared ModuleResolver? = null,
+    resolver: mut shared ModuleResolver? = null,
     resilient: bool = false,
     emitWarnings: bool = true
 ): CheckResult -> (
@@ -53,7 +53,7 @@ export def checkFile = fn io (
 
 # Persistent session type-checker for REPL / multi-input sessions in babblebabble.
 export def TypeSession = class (
-    private def resolver: shared ModuleResolver?,
+    private def resolver: mut shared ModuleResolver?,
     private def emitWarnings: bool = true
 ) (
     private def rootScope: mut shared env.TypeScope = env.TypeScope(null)
@@ -80,7 +80,7 @@ export def TypeSession = class (
 export def checkSource = fn io (
     source: string,
     sourcePath: string = "<input>",
-    resolver: shared ModuleResolver? = null,
+    resolver: mut shared ModuleResolver? = null,
     emitWarnings: bool = true
 ): CheckResult? -> (
     def pr = parser.parseFile(source)

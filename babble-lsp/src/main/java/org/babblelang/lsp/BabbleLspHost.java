@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import javax.script.ScriptException;
+import org.babblelang.common.TestOnly;
 import org.babblelang.diagnostics.ExplainLoader;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
@@ -65,6 +66,7 @@ public final class BabbleLspHost implements AutoCloseable {
             Callable getOpenFileText,
             Callable getDocumentVersion,
             Callable getEarlyCutoffHits,
+            Callable getCheckCount,
             Callable formatSource,
             Callable parseResilientSummary,
             ScriptRuntime runtime) {}
@@ -325,6 +327,13 @@ public final class BabbleLspHost implements AutoCloseable {
         return res instanceof Number n ? n.intValue() : 0;
     }
 
+    /** How many times a module was checked, but for those that import each other. */
+    @TestOnly
+    public synchronized int getCheckCount() {
+        Object res = call(mod.getCheckCount, serverHandle);
+        return res instanceof Number n ? n.intValue() : 0;
+    }
+
     /** Formats Babble source directly via pure-Babble {@code babble/format/formatter.ba}. */
     public static String formatPureBabble(String source) {
         return BabbleFormatHost.formatPureBabble(source);
@@ -458,6 +467,7 @@ public final class BabbleLspHost implements AutoCloseable {
                 select(module, "getOpenFileText"),
                 select(module, "getDocumentVersion"),
                 select(module, "getEarlyCutoffHits"),
+                select(module, "getCheckCount"),
                 select(module, "formatSource"),
                 select(module, "parseResilientSummary"),
                 rt);

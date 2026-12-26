@@ -246,6 +246,10 @@ export def getEarlyCutoffHits = fn (s: srv.LspServer): int -> (
     s.getEarlyCutoffHits()
 )
 
+export def getCheckCount = fn (s: srv.LspServer): int -> (
+    s.getCheckCount()
+)
+
 export def formatSource = fn io (source: string): string? -> (
     fmtMod.formatSource(source)
 )

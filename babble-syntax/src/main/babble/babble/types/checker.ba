@@ -14,7 +14,7 @@ def Span = tok.Span
 
 export def Checker = class (
     private def sourcePath: string,
-    private def resolver: shared env.ModuleResolver?,
+    private def resolver: mut shared env.ModuleResolver?,
     private def resilient: bool = false,
     private def emitWarnings: bool = true
 ) (
@@ -25,8 +25,11 @@ export def Checker = class (
     def exports: mut map of (string, shared m.TType) = map()
     def exportedTypes: mut map of (string, shared m.TType) = map()
     def hierarchy: mut shared sub.NominalHierarchy = sub.NominalHierarchy()
-    def moduleCache: mut shared map of (string, m.TModule) = map()
+    # Modules with their results, by path and by `importKey`.
+    def moduleCache: mut shared map of (string, env.LoadedAst) = map()
     def loadingModules: mut shared set of string = set()
+    # Whether an import led back to a module that was being checked: what follows may lack types.
+    var isCyclic: bool = false
     private var nextNomSeq: int = 1
     private var currentReturnType: shared m.TType? = null
     private def loopBreakStack: mut list of (shared m.TType?) = list()
@@ -76,7 +79,7 @@ export def Checker = class (
                     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
                         this.exports.put(e.name, modT)
                     )
-                ) else if val is ast.MemberExpr then (
+                ) else if val is ast.MemberExpr and e.typeAnn == null then (
                     var modT: shared m.TType? = null
                     if val.target is ast.CallExpr and val.target.callee is ast.IdentExpr and val.target.callee.name == "import" then (
                         modT = this.checkImportCall(val.target, scope)
@@ -569,6 +572,7 @@ export def Checker = class (
         if val is ast.MemberExpr then (
             def existing = scope.bindings.get(e.name)
             if existing != null and existing.kind == "alias" then (
+                this.checkExpr(val, scope, null)
                 return this.recordExprType(e.span, existing.ty)
             )
         )
@@ -918,13 +922,9 @@ export def Checker = class (
             this.addErr("E0112", "Unknown standard library module: " + spec, a0.span, "unknown std module")
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
-        def key = env.moduleKey(spec, this.sourcePath)
-        def cached = this.moduleCache.get(key)
-        if cached != null then (return this.recordExprType(e.span, cached))
-        if this.loadingModules.contains(key) then (
-            this.addErr("E0120", "Cyclic module import: " + spec, a0.span, "cyclic import")
-            return this.recordExprType(e.span, m.T_UNKNOWN)
-        )
+        def key = env.importKey(spec, this.sourcePath)
+        def known = this.moduleCache.get(key)
+        if known != null then (return this.recordExprType(e.span, this.useModule(spec, known)))
         if this.resolver == null then (return this.recordExprType(e.span, m.T_UNKNOWN))
         def loaded = this.resolver.resolveAst(spec, this.sourcePath)
         if loaded == null then (
@@ -933,20 +933,40 @@ export def Checker = class (
             this.addErr("E0110", "Module not found: " + spec, a0.span, "module not found")
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
-        this.loadingModules.add(key)
-        def subChecker = Checker(loaded.path, this.resolver, true, false)
-        for lm in this.loadingModules do (subChecker.loadingModules.add(lm))
-        for mc in this.moduleCache.entrySet() do (subChecker.moduleCache.put(mc.getKey(), mc.getValue()))
-        def subRoot = env.TypeScope(null)
-        def subRes = subChecker.checkFileInScope(loaded.file, subRoot)
-        this.loadingModules.remove(key)
-        for mc in subChecker.moduleCache.entrySet() do (this.moduleCache.put(mc.getKey(), mc.getValue()))
-        for ent in subRes.nominals.entrySet() do (
+        if this.loadingModules.contains(loaded.path) then (
+            this.isCyclic = true
+            this.addErr("E0120", "Cyclic module import: " + spec, a0.span, "cyclic import")
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        def module = this.moduleCache.get(loaded.path) otherwise this.checkModule(this.resolver, spec, loaded)
+        this.moduleCache.put(key, module)
+        this.moduleCache.put(loaded.path, module)
+        this.recordExprType(e.span, this.useModule(spec, module))
+    )
+
+    # The type of an imported module. Registers its classes here even when another module imported it first.
+    private def useModule = fn mut shared (spec: string, module: env.LoadedAst): shared m.TType -> (
+        def res = module.checked
+        if res == null then (return m.T_UNKNOWN)
+        for ent in res.nominals.entrySet() do (
             this.hierarchy.register(ent.getValue())
         )
-        def modT = m.TModule(spec, subRes.exports, loaded.path)
-        this.moduleCache.put(key, modT)
-        this.recordExprType(e.span, modT)
+        m.TModule(spec, res.exports, module.path)
+    )
+
+    private def checkModule = fn mut shared io (resolver: mut shared env.ModuleResolver, spec: string, loaded: env.LoadedAst): shared env.LoadedAst -> (
+        if loaded.checked != null then (return loaded)
+        this.loadingModules.add(loaded.path)
+        def subChecker = Checker(loaded.path, resolver, true, this.emitWarnings)
+        subChecker.isCyclic = this.isCyclic
+        for lm in this.loadingModules do (subChecker.loadingModules.add(lm))
+        for mc in this.moduleCache.entrySet() do (subChecker.moduleCache.put(mc.getKey(), mc.getValue()))
+        def subRes = subChecker.checkFileInScope(loaded.file, env.TypeScope(null))
+        this.loadingModules.remove(loaded.path)
+        for mc in subChecker.moduleCache.entrySet() do (this.moduleCache.put(mc.getKey(), mc.getValue()))
+        this.isCyclic = subChecker.isCyclic
+        if not this.isCyclic then (resolver.onChecked(spec, this.sourcePath, subRes))
+        env.LoadedAst(loaded.path, loaded.file, subRes)
     )
 
     private def checkCollectionCall = fn mut shared io (
