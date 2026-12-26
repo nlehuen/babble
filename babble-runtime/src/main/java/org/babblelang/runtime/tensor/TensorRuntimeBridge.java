@@ -115,6 +115,15 @@ public final class TensorRuntimeBridge {
         return TensorBackend.current().matmulMulti(weights, x, acc);
     }
 
+    public static Tensor[] matmulMultiBias(
+            Tensor[] weights, Tensor x, Tensor[] biases, String accumDtype) {
+        DType acc =
+                (accumDtype == null || accumDtype.isEmpty())
+                        ? null
+                        : DType.fromBabbleName(accumDtype);
+        return TensorBackend.current().matmulMulti(weights, x, biases, acc);
+    }
+
     public static Tensor rmsNorm(
             Tensor x,
             Tensor weight,
@@ -333,6 +342,10 @@ public final class TensorRuntimeBridge {
         } else {
             fn.run(0, len);
         }
+    }
+
+    public static float fastTanh(float v) {
+        return CpuFloatKernels.fastTanhFloat(v);
     }
 
     public static float fastSigmoid(float v) {

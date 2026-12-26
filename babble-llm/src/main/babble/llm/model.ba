@@ -376,39 +376,37 @@ export def runForwardStep = fn (
         var xNorm: shared tensor of (float, dModel) = applyNorm(x, model.layers.at(0).attnNorm, rmsEps, rmsAddsOne)
         for l in 0..<cfg.numLayers do (
             def lw = model.layers.at(l)
-            def qFlat = lw.wq.matmul(xNorm)
-            def kFlat = lw.wk.matmul(xNorm)
-            def vFlat = lw.wv.matmul(xNorm)
-            def bqOpt = lw.bq
-            def bkOpt = lw.bk
-            def bvOpt = lw.bv
+            # Sibling Q/K/V projections auto-fused into OP_MATMUL_MULTI (with L1-hot bias epilogue)
+            def (qFlat, kFlat, vFlat) = if lw.bq != null and lw.bk != null and lw.bv != null then (
+                def bq = lw.bq
+                def bk = lw.bk
+                def bv = lw.bv
+                def q0 = lw.wq.matmul(xNorm) + bq
+                def k0 = lw.wk.matmul(xNorm) + bk
+                def v0 = lw.wv.matmul(xNorm) + bv
+                tuple(q0, k0, v0)
+            ) else (
+                var q0: shared tensor of (float, nHeads * hDim) = lw.wq.matmul(xNorm)
+                var k0: shared tensor of (float, nKv * hDim) = lw.wk.matmul(xNorm)
+                var v0: shared tensor of (float, nKv * hDim) = lw.wv.matmul(xNorm)
+                if lw.bq != null then (q0 = q0 + lw.bq)
+                if lw.bk != null then (k0 = k0 + lw.bk)
+                if lw.bv != null then (v0 = v0 + lw.bv)
+                tuple(q0, k0, v0)
+            )
 
             def cosSlice = (if lw.isGlobal then (globalCos) else (localCos)).asSlice()
             def sinSlice = (if lw.isGlobal then (globalSin) else (localSin)).asSlice()
             def cache = kvCaches.at(l)
 
-            # Copy + fused optional bias + optional QK-norm + RoPE directly into paged KV cache and qRot
+            # Copy + optional QK-norm + RoPE directly into head-major paged KV cache and qRot
             for kh in 0..<nKv do (
                 def srcBase = kh * hDim
                 def ktSlice = cache.kTails.at(kh).sliceLenMut(dstBase, hDim)
                 def vtSlice = cache.vTails.at(kh).sliceLenMut(dstBase, hDim)
-                if bkOpt != null then (
-                    for d in 0..<hDim do (
-                        ktSlice.at(d) = kFlat.get(srcBase + d) + bkOpt.get(srcBase + d)
-                    )
-                ) else (
-                    for d in 0..<hDim do (
-                        ktSlice.at(d) = kFlat.get(srcBase + d)
-                    )
-                )
-                if bvOpt != null then (
-                    for d in 0..<hDim do (
-                        vtSlice.at(d) = vFlat.get(srcBase + d) + bvOpt.get(srcBase + d)
-                    )
-                ) else (
-                    for d in 0..<hDim do (
-                        vtSlice.at(d) = vFlat.get(srcBase + d)
-                    )
+                for d in 0..<hDim do (
+                    ktSlice.at(d) = kFlat.get(srcBase + d)
+                    vtSlice.at(d) = vFlat.get(srcBase + d)
                 )
                 if lw.kNorm != null then (
                     applyHeadRmsNorm(ktSlice, lw.kNorm, rmsEps, rmsAddsOne)
@@ -418,14 +416,8 @@ export def runForwardStep = fn (
             for h in 0..<nHeads do (
                 def hBase = h * hDim
                 def qSlice = qRot.sliceLenMut(hBase, hDim)
-                if bqOpt != null then (
-                    for d in 0..<hDim do (
-                        qSlice.at(d) = qFlat.get(hBase + d) + bqOpt.get(hBase + d)
-                    )
-                ) else (
-                    for d in 0..<hDim do (
-                        qSlice.at(d) = qFlat.get(hBase + d)
-                    )
+                for d in 0..<hDim do (
+                    qSlice.at(d) = qFlat.get(hBase + d)
                 )
                 if lw.qNorm != null then (
                     applyHeadRmsNorm(qSlice, lw.qNorm, rmsEps, rmsAddsOne)
@@ -450,10 +442,10 @@ export def runForwardStep = fn (
             x = move(x) + move(attnProj)
             def ffnIn = applyNorm(x, ffnW, rmsEps, rmsAddsOne)
 
-            # Fused Gate/Up GEMV + FBIP in-place SwiGLU/GeGLU + residual rotated with next-layer attnNorm
+            # Fused Gate/Up GEMV + SwiGLU/GeGLU (FbipReusePass reuses gateRaw in place)
             def gateRaw = lw.wGate.matmul(ffnIn)
             def upRaw = lw.wUp.matmul(ffnIn)
-            def gated = if cfg.useSilu then (move(gateRaw).silu() * upRaw) else (move(gateRaw).gelu() * upRaw)
+            def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
             var ffnOut = lw.wDown.matmul(gated)
             if lw.postFfnNorm != null then (
                 ffnOut = applyNorm(ffnOut, lw.postFfnNorm, rmsEps, rmsAddsOne)
@@ -558,12 +550,24 @@ export def runPrefillBatch = fn (
         var xNorm: shared tensor of (float, dModel, batch) = applyNormBatch(xMat, model.layers.at(0).attnNorm, eps, addsOne)
         for l in 0..<cfg.numLayers do (
             def lw = model.layers.at(l)
-            def qRef: shared tensor of (float, nHeads * hDim, batch) = lw.wq.matmul(xNorm)
-            def kRef: shared tensor of (float, nKv * hDim, batch) = lw.wk.matmul(xNorm)
-            def vRef: shared tensor of (float, nKv * hDim, batch) = lw.wv.matmul(xNorm)
-            def bqOpt = lw.bq
-            def bkOpt = lw.bk
-            def bvOpt = lw.bv
+            # Sibling Q/K/V projections auto-fused into OP_MATMUL_MULTI (with L1-hot bias epilogue)
+            def (qRef, kRef, vRef) = if lw.bq != null and lw.bk != null and lw.bv != null then (
+                def bqB = lw.bq.unsqueeze(1).broadcast of (nHeads * hDim, batch) ()
+                def bkB = lw.bk.unsqueeze(1).broadcast of (nKv * hDim, batch) ()
+                def bvB = lw.bv.unsqueeze(1).broadcast of (nKv * hDim, batch) ()
+                def q0: shared tensor of (float, nHeads * hDim, batch) = lw.wq.matmul(xNorm) + bqB
+                def k0: shared tensor of (float, nKv * hDim, batch) = lw.wk.matmul(xNorm) + bkB
+                def v0: shared tensor of (float, nKv * hDim, batch) = lw.wv.matmul(xNorm) + bvB
+                tuple(q0, k0, v0)
+            ) else (
+                var q0: shared tensor of (float, nHeads * hDim, batch) = lw.wq.matmul(xNorm)
+                var k0: shared tensor of (float, nKv * hDim, batch) = lw.wk.matmul(xNorm)
+                var v0: shared tensor of (float, nKv * hDim, batch) = lw.wv.matmul(xNorm)
+                if lw.bq != null then (q0 = q0 + lw.bq.unsqueeze(1).broadcast of (nHeads * hDim, batch) ())
+                if lw.bk != null then (k0 = k0 + lw.bk.unsqueeze(1).broadcast of (nKv * hDim, batch) ())
+                if lw.bv != null then (v0 = v0 + lw.bv.unsqueeze(1).broadcast of (nKv * hDim, batch) ())
+                tuple(q0, k0, v0)
+            )
 
             def cosArr = if lw.isGlobal then (globalCos) else (localCos)
             def sinArr = if lw.isGlobal then (globalSin) else (localSin)
@@ -571,21 +575,15 @@ export def runPrefillBatch = fn (
             def kNormOpt = lw.kNorm
             def interleaved = cfg.interleavedRope
 
-            # Parallel fused bias + RoPE across tokens for Q, and for K/V when batch work justifies a barrier
+            # Parallel RoPE across tokens for Q, and for K/V when batch work justifies a barrier
             par.forEachChunkMut(qAll, qTokElems, fn threadsafe (m: int, qmSlice: mut slice of float): void -> (
                 def cosS = cosArr.sliceLen(m * half, half)
                 def sinS = sinArr.sliceLen(m * half, half)
                 for h in 0..<nHeads do (
                     def hBase = h * hDim
                     def qHead = qmSlice.sliceLenMut(hBase, hDim)
-                    if bqOpt != null then (
-                        for d in 0..<hDim do (
-                            qHead.at(d) = qRef.get(hBase + d, m) + bqOpt.get(hBase + d)
-                        )
-                    ) else (
-                        for d in 0..<hDim do (
-                            qHead.at(d) = qRef.get(hBase + d, m)
-                        )
+                    for d in 0..<hDim do (
+                        qHead.at(d) = qRef.get(hBase + d, m)
                     )
                     if qNormOpt != null then (
                         applyHeadRmsNorm(qHead, qNormOpt, eps, addsOne)
@@ -601,23 +599,9 @@ export def runPrefillBatch = fn (
                         def hBase = kh * hDim
                         def kHead = kvSlice.sliceLenMut(hBase, hDim)
                         def vHead = kvSlice.sliceLenMut(kvTokElems + hBase, hDim)
-                        if bkOpt != null then (
-                            for d in 0..<hDim do (
-                                kHead.at(d) = kRef.get(hBase + d, m) + bkOpt.get(hBase + d)
-                            )
-                        ) else (
-                            for d in 0..<hDim do (
-                                kHead.at(d) = kRef.get(hBase + d, m)
-                            )
-                        )
-                        if bvOpt != null then (
-                            for d in 0..<hDim do (
-                                vHead.at(d) = vRef.get(hBase + d, m) + bvOpt.get(hBase + d)
-                            )
-                        ) else (
-                            for d in 0..<hDim do (
-                                vHead.at(d) = vRef.get(hBase + d, m)
-                            )
+                        for d in 0..<hDim do (
+                            kHead.at(d) = kRef.get(hBase + d, m)
+                            vHead.at(d) = vRef.get(hBase + d, m)
                         )
                         if kNormOpt != null then (
                             applyHeadRmsNorm(kHead, kNormOpt, eps, addsOne)
@@ -634,23 +618,9 @@ export def runPrefillBatch = fn (
                         def hBase = kh * hDim
                         def kHead = kvByTok.sliceLenMut(mBase + hBase, hDim)
                         def vHead = kvByTok.sliceLenMut(mBase + kvTokElems + hBase, hDim)
-                        if bkOpt != null then (
-                            for d in 0..<hDim do (
-                                kHead.at(d) = kRef.get(hBase + d, m) + bkOpt.get(hBase + d)
-                            )
-                        ) else (
-                            for d in 0..<hDim do (
-                                kHead.at(d) = kRef.get(hBase + d, m)
-                            )
-                        )
-                        if bvOpt != null then (
-                            for d in 0..<hDim do (
-                                vHead.at(d) = vRef.get(hBase + d, m) + bvOpt.get(hBase + d)
-                            )
-                        ) else (
-                            for d in 0..<hDim do (
-                                vHead.at(d) = vRef.get(hBase + d, m)
-                            )
+                        for d in 0..<hDim do (
+                            kHead.at(d) = kRef.get(hBase + d, m)
+                            vHead.at(d) = vRef.get(hBase + d, m)
                         )
                         if kNormOpt != null then (
                             applyHeadRmsNorm(kHead, kNormOpt, eps, addsOne)
@@ -692,7 +662,7 @@ export def runPrefillBatch = fn (
 
             def gateRaw = lw.wGate.matmul(ffnIn)
             def upRaw = lw.wUp.matmul(ffnIn)
-            def gated = if cfg.useSilu then (move(gateRaw).silu() * upRaw) else (move(gateRaw).gelu() * upRaw)
+            def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
             var ffnOut = lw.wDown.matmul(gated)
             if lw.postFfnNorm != null then (
                 ffnOut = applyNormBatch(ffnOut, lw.postFfnNorm, eps, addsOne)

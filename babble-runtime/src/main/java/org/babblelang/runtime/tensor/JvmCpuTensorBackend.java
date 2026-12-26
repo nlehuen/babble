@@ -808,11 +808,20 @@ public final class JvmCpuTensorBackend implements TensorBackend {
 
     @Override
     public Tensor[] matmulMulti(Tensor[] weights, Tensor x, DType accumDType) {
+        return matmulMulti(weights, x, null, accumDType);
+    }
+
+    @Override
+    public Tensor[] matmulMulti(Tensor[] weights, Tensor x, Tensor[] biases, DType accumDType) {
         if (weights == null || weights.length == 0) {
             return new Tensor[0];
         }
         if (weights.length == 1) {
-            return new Tensor[] {matmul(weights[0], x, accumDType)};
+            Tensor mm = matmul(weights[0], x, accumDType);
+            if (biases != null && biases[0] != null) {
+                mm = elementwiseBinary(BinaryOp.ADD, mm, biases[0], true);
+            }
+            return new Tensor[] {mm};
         }
         // Validate all shapes and dtypes strictly left-to-right before parallel dispatch.
         for (Tensor w : weights) {
@@ -821,14 +830,18 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         if (x.dtype() == DType.FLOAT
                 && (accumDType == null || accumDType == DType.FLOAT)
                 && (x.rank() == 1 || x.rank() == 2)) {
-            Tensor[] fast = CpuFloatKernels.tryQuantizedMatmulMulti(weights, x);
+            Tensor[] fast = CpuFloatKernels.tryQuantizedMatmulMulti(weights, x, biases);
             if (fast != null) {
                 return fast;
             }
         }
         Tensor[] outs = new Tensor[weights.length];
         for (int i = 0; i < weights.length; i++) {
-            outs[i] = matmul(weights[i], x, accumDType);
+            Tensor mm = matmul(weights[i], x, accumDType);
+            if (biases != null && biases[i] != null) {
+                mm = elementwiseBinary(BinaryOp.ADD, mm, biases[i], true);
+            }
+            outs[i] = mm;
         }
         return outs;
     }
@@ -1184,6 +1197,10 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         Tensor bc = b2.contiguous();
         float[] af = ac.storage().floatArray();
         float[] bf = bc.storage().floatArray();
+        if (batchTotal == 1 && m > 0 && m <= 8 && k > 0 && k <= 8 && n > 0) {
+            CpuFloatKernels.matmulFloatTinyMK(af, bf, out, m, k, n);
+            return;
+        }
         int[] batchA = Arrays.copyOf(ac.shapeInternal(), ac.shapeInternal().length - 2);
         int[] batchB = Arrays.copyOf(bc.shapeInternal(), bc.shapeInternal().length - 2);
         long[] aBatchStrides = broadcastBatchStrides(batchA, batchOut, (long) m * k);

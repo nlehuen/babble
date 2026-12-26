@@ -82,6 +82,22 @@ public interface TensorBackend {
     }
 
     /**
+     * Fused sibling multi-output matrix multiplication with optional per-output bias epilogues
+     * ({@code w_i @ x + b_i} where {@code biases[i]} may be {@code null}).
+     */
+    default Tensor[] matmulMulti(Tensor[] weights, Tensor x, Tensor[] biases, DType accumDType) {
+        Tensor[] outs = matmulMulti(weights, x, accumDType);
+        if (biases != null) {
+            for (int i = 0; i < outs.length; i++) {
+                if (biases[i] != null) {
+                    outs[i] = elementwiseBinary(BinaryOp.ADD, outs[i], biases[i], true);
+                }
+            }
+        }
+        return outs;
+    }
+
+    /**
      * Indexed expert / grouped contraction {@code W.matmulIndexed(ids, x)} over a rank-3 weight
      * bank {@code W: (E, M, K)} ({@code BIP090-I3}).
      */
