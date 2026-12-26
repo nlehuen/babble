@@ -152,7 +152,7 @@ public class ModuleSourcesTestCase {
                 new MemorySource()
                         .put(
                                 "/lib/registry.ba",
-                                "export def values: java.util.List of int = java.util.ArrayList()")
+                                "export def values: mut java.util.List of int = java.util.ArrayList()")
                         .put("/lib/data.ba", "import(\"registry.ba\").values.add(7)")
                         .put(
                                 "/lib/loader.ba",

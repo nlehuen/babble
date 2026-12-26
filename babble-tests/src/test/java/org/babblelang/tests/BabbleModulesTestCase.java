@@ -93,7 +93,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
     public void aModuleRunsOncePerEval() throws Exception {
         file(
                 "lib.ba",
-                "println(\"loading\")\nexport def counter: java.util.List of int = java.util.ArrayList()");
+                "println(\"loading\")\nexport def counter: mut java.util.List of int = java.util.ArrayList()");
         file(
                 "user.ba",
                 "def lib = import(\"lib.ba\")\nexport def add = fn io (v: int) -> ( lib.counter.add(v) )");
