@@ -30,7 +30,7 @@ def Actions = class (def utf8: bool) (
     def items: mut list of j.JsonVal = list()
     private def titles: mut set of string = set()
 
-    def addEdit = fn mut volatile (site: Site, title: string, edit: shared j.JsonVal): void -> (
+    def addEdit = fn mut (site: Site, title: string, edit: shared j.JsonVal): void -> (
         if this.titles.contains(title) then (return)
         this.titles.add(title)
         def act = map of (string, j.JsonVal) ()
@@ -43,7 +43,7 @@ def Actions = class (def utf8: bool) (
     )
 
     # Adds an action that edits `doc`.
-    def add = fn mut volatile (site: Site, title: string, doc: wsMod.DocState, edits: list of TextEdit): void -> (
+    def add = fn mut (site: Site, title: string, doc: wsMod.DocState, edits: list of TextEdit): void -> (
         def arr = list of j.JsonVal ()
         for e in edits do (
             def start = pos.offsetToLspPos(doc.lineIndex, e.start, this.utf8)
@@ -146,7 +146,7 @@ def closingBrace = fn (doc: wsMod.DocState, open: int): int -> (
     -1
 )
 
-def fixSyntax = fn volatile (site: Site, out: mut Actions): void -> (
+def fixSyntax = fn (site: Site, out: mut Actions): void -> (
     def src = site.doc.text
     if src.startsWith("==", site.start) then (
         if isDefinitionSign(site.doc, tokenFrom(site.doc, site.start)) then (
@@ -228,7 +228,7 @@ def declaredAt = fn (site: Site): idxMod.Symbol? -> (
     null
 )
 
-def fixVar = fn volatile (site: Site, out: mut Actions): void -> (
+def fixVar = fn (site: Site, out: mut Actions): void -> (
     def sym = declaredAt(site)
     if sym == null then (return)
     def var_ = declKeyword(site.doc, sym, tok.TokenKind.TK_VAR)
@@ -277,7 +277,7 @@ def enclosingFn = fn (doc: wsMod.DocState, offset: int): int -> (
     best
 )
 
-def fixEffect = fn volatile (site: Site, out: mut Actions): void -> (
+def fixEffect = fn (site: Site, out: mut Actions): void -> (
     def msg = site.message
     def isThis = site.doc.text.startsWith("this", site.start)
     def word = if msg.indexOf("mark function as io") >= 0 then ("io") else if msg.indexOf("mark function as volatile") >= 0 then ("volatile") else if msg.indexOf("not declared mut") >= 0 or (site.code == "E0306" and isThis) then ("mut") else (null)
@@ -328,7 +328,7 @@ def missingCases = fn (scrutinee: tm.TType, doc: wsMod.DocState, covered: set of
     freeze(out)
 )
 
-def fixMatch = fn volatile (site: Site, out: mut Actions): void -> (
+def fixMatch = fn (site: Site, out: mut Actions): void -> (
     def doc = site.doc
     def tokens = doc.parseRes.tokens
     def matchAt = tokenFrom(doc, site.start)

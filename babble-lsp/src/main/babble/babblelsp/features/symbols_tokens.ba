@@ -39,7 +39,7 @@ def toLspSymbolKind = fn (k: idxMod.SymKind): int -> (
         case idxMod.SymKind.TYPE_PARAM then (SK_TYPE_PARAMETER)
 )
 
-def buildDocSymNode = fn volatile (doc: wsMod.DocState, sym: idxMod.Symbol, utf8: bool): shared j.JsonVal -> (
+def buildDocSymNode = fn (doc: wsMod.DocState, sym: idxMod.Symbol, utf8: bool): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("name", j.JsonStr(sym.name))
     if sym.sigText != null then (
@@ -64,7 +64,7 @@ def buildDocSymNode = fn volatile (doc: wsMod.DocState, sym: idxMod.Symbol, utf8
     j.JsonObjFromMap(m)
 )
 
-export def computeDocumentSymbols = fn volatile (doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
+export def computeDocumentSymbols = fn (doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
     def out = list of j.JsonVal ()
     for sym in doc.index.symbols do (
         if sym.ownerId < 0 and sym.scopeId == 0 and sym.kind != idxMod.SymKind.PARAM then (
@@ -129,7 +129,7 @@ export def computeFoldingRanges = fn (doc: wsMod.DocState): shared j.JsonVal -> 
     j.JsonArr(freeze(out))
 )
 
-export def computeSelectionRanges = fn volatile (doc: wsMod.DocState, positions: list of pos.LspPos, utf8: bool): shared j.JsonVal -> (
+export def computeSelectionRanges = fn (doc: wsMod.DocState, positions: list of pos.LspPos, utf8: bool): shared j.JsonVal -> (
     def out = list of j.JsonVal ()
     for p in positions do (
         def off = pos.lspPosToOffset(doc.lineIndex, p.line, p.character, utf8)
@@ -214,7 +214,7 @@ def classifySymTokenType = fn (sym: idxMod.Symbol): int -> (
         else (TT_VARIABLE)
 )
 
-export def computeSemanticTokens = fn volatile (doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
+export def computeSemanticTokens = fn (doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
     def raw = list of SemTok ()
     # Index symbol declarations by start offset for fast lookup
     def declByStart = map of (int, idxMod.Symbol) ()

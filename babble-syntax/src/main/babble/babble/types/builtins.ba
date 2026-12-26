@@ -78,7 +78,7 @@ export def preludeType = fn (name: string): shared m.TType? -> (
 )
 
 # Built-in members of core types (string, list, set, map, array, slice, range, entry, tuple, tensor, exception, scalars)
-export def builtinMembers = fn volatile (t: shared m.TType): list of m.MemberSig -> (
+export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
     def core = m.stripNullable(t)
     def out = list of m.MemberSig ()
     if core is m.TPrim then (
@@ -405,7 +405,7 @@ export def builtinMembers = fn volatile (t: shared m.TType): list of m.MemberSig
     freeze(out)
 )
 
-export def lookupBuiltinMember = fn volatile (t: shared m.TType, memberName: string): m.MemberSig? -> (
+export def lookupBuiltinMember = fn (t: shared m.TType, memberName: string): m.MemberSig? -> (
     for sig in builtinMembers(t) do (
         if sig.name == memberName then (return sig)
     )

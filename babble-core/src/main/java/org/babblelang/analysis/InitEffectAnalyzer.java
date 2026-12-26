@@ -49,10 +49,16 @@ final class InitEffectAnalyzer {
     }
 
     static ValueRef recordConstructingFieldStore(
-            CoreEffectAnalyzer w, ValueRef rhs, Type valueType, String fieldName, Object siteKey) {
+            CoreEffectAnalyzer w,
+            ValueRef rhs,
+            Capability rhsCap,
+            Type valueType,
+            String fieldName,
+            Object siteKey) {
         w.markStoredIntoField(
                 ValueRef.THIS,
                 rhs,
+                rhsCap,
                 valueType,
                 fieldName,
                 w.isEncapsulatedPrivateField(fieldName),
@@ -557,15 +563,54 @@ final class InitEffectAnalyzer {
                     (scopedParallel && !mutThis && w.thisCap != null && w.thisCap.isMut())
                             ? Capability.CONST_BORROWED
                             : w.thisCap;
-            capturedSlots.add(
-                    new CaptureInfo.CapturedSlot(
-                            Set.of(NodeId.This.INSTANCE),
-                            mutThis,
-                            shallowThis,
-                            thisSlotCap,
-                            "this"));
-            if (!frameLocal) {
-                capturedElements.add(NodeId.This.INSTANCE);
+            CallableSummary.ThisFieldFootprint fp =
+                    innerSum != null ? innerSum.thisFootprint() : null;
+            boolean fieldDisjoint =
+                    fp != null
+                            && !fp.wholeThisMutated()
+                            && !fp.wholeThisRead()
+                            && (!fp.mutatedFields().isEmpty() || !fp.readFields().isEmpty());
+            if (fieldDisjoint) {
+                for (String f : fp.mutatedFields()) {
+                    ValueRef fRef =
+                            w.readFieldRef(ValueRef.THIS, f, w.isEncapsulatedPrivateField(f));
+                    capturedSlots.add(
+                            new CaptureInfo.CapturedSlot(
+                                    fRef.nodes(), true, shallowThis, thisSlotCap, "this." + f));
+                    if (!frameLocal) {
+                        capturedElements.addAll(fRef.nodes());
+                    }
+                }
+                for (String f : fp.readFields()) {
+                    if (fp.mutatedFields().contains(f)) {
+                        continue;
+                    }
+                    ValueRef fRef =
+                            w.readFieldRef(ValueRef.THIS, f, w.isEncapsulatedPrivateField(f));
+                    capturedSlots.add(
+                            new CaptureInfo.CapturedSlot(
+                                    fRef.nodes(), false, false, thisSlotCap, "this." + f));
+                    if (!frameLocal) {
+                        capturedElements.addAll(fRef.nodes());
+                    }
+                }
+            } else {
+                capturedSlots.add(
+                        new CaptureInfo.CapturedSlot(
+                                Set.of(NodeId.This.INSTANCE),
+                                mutThis,
+                                shallowThis,
+                                thisSlotCap,
+                                "this"));
+                if (!frameLocal) {
+                    capturedElements.add(NodeId.This.INSTANCE);
+                }
+            }
+            if (innerSum != null && !w.flow.constructingSelf) {
+                if (innerSum.readsThis()) {
+                    w.accum.readsThis = true;
+                }
+                w.accum.mergeThisFootprint(innerSum.thisFootprint());
             }
             if (innerSum != null && innerSum.effects().mutThis() && !w.accum.mutThis) {
                 if (w.config.inferMut()) {
@@ -1491,6 +1536,17 @@ final class InitEffectAnalyzer {
         if (kind == org.babblelang.analysis.model.LoweringTargets.DefKind.STATIC
                 && w.ownerTypeDecl != null) {
             w.ec.recordStaticFieldCap(w.ownerTypeDecl.typeDescriptor().id, def.name(), globalCap);
+            if (def.declaredCapability() == null) {
+                TypeDescriptor.Member sm = w.ownerTypeDecl.typeDescriptor().statics.get(def.name());
+                if (sm != null) {
+                    sm.capability =
+                            globalCap.isUnique()
+                                    ? (globalCap.isConst()
+                                            ? Capability.CONST_SHARED
+                                            : Capability.MUT_SHARED)
+                                    : globalCap;
+                }
+            }
         }
         if (init.sourceBinding() != null && w.flow.heap.isOwnedShell(init)) {
             EffectEscapeRules.demoteToShared(w.state, init);

@@ -29,7 +29,7 @@ export def parseIntLit = fn (raw: string): long? -> (
 )
 
 # Deterministic pure expression fingerprint for W0013 / W0014 checks; returns null if impure/call.
-export def pureExprKey = fn volatile (e: ast.Expr): string? -> (
+export def pureExprKey = fn (e: ast.Expr): string? -> (
     if e is ast.IdentExpr then (return "id:" + e.name)
     if e is ast.ThisExpr then (return "this")
     if e is ast.IntLit then (return "int:" + e.text)
@@ -78,7 +78,7 @@ export def pureExprKey = fn volatile (e: ast.Expr): string? -> (
     null
 )
 
-export def isDefinitelyAbrupt = fn volatile (e: ast.Expr): bool -> (
+export def isDefinitelyAbrupt = fn (e: ast.Expr): bool -> (
     if e is ast.ReturnExpr or e is ast.BreakExpr or e is ast.ContinueExpr or e is ast.ThrowExpr then (
         return true
     )
@@ -95,7 +95,7 @@ export def isDefinitelyAbrupt = fn volatile (e: ast.Expr): bool -> (
     false
 )
 
-export def checkBlockUnreachable = fn volatile (blk: ast.BlockExpr, diags: mut shared list of env.TypeDiag): void -> (
+export def checkBlockUnreachable = fn (blk: ast.BlockExpr, diags: mut shared list of env.TypeDiag): void -> (
     var abrupt = false
     for st in blk.exprs do (
         if abrupt then (
@@ -142,7 +142,7 @@ export def checkNegateZero = fn (e: ast.NegateExpr, diags: mut shared list of en
     null
 )
 
-export def checkBinaryHygiene = fn volatile (
+export def checkBinaryHygiene = fn (
     e: ast.BinaryExpr,
     lt: shared m.TType,
     rt: shared m.TType,
@@ -285,7 +285,7 @@ export def checkBinaryHygiene = fn volatile (
     null
 )
 
-export def checkBoolOpHygiene = fn volatile (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag): void -> (
+export def checkBoolOpHygiene = fn (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag): void -> (
     def lk = pureExprKey(e.left)
     def rk = pureExprKey(e.right)
     if lk != null and rk != null and lk == rk then (
@@ -300,7 +300,7 @@ export def checkBoolOpHygiene = fn volatile (e: ast.BoolOpExpr, diags: mut share
     null
 )
 
-export def checkAssignHygiene = fn volatile (e: ast.AssignExpr, diags: mut shared list of env.TypeDiag): void -> (
+export def checkAssignHygiene = fn (e: ast.AssignExpr, diags: mut shared list of env.TypeDiag): void -> (
     if e.op == "=" then (
         def lk = pureExprKey(e.lhs)
         def rk = pureExprKey(e.value)
@@ -317,7 +317,7 @@ export def checkAssignHygiene = fn volatile (e: ast.AssignExpr, diags: mut share
     null
 )
 
-export def checkIfHygiene = fn volatile (e: ast.IfExpr, diags: mut shared list of env.TypeDiag): void -> (
+export def checkIfHygiene = fn (e: ast.IfExpr, diags: mut shared list of env.TypeDiag): void -> (
     if e.elseBranch != null and e.elseBranch is ast.BlockExpr then (
         def tk = pureExprKey(e.thenBlock)
         def ek = pureExprKey(e.elseBranch)
@@ -334,7 +334,7 @@ export def checkIfHygiene = fn volatile (e: ast.IfExpr, diags: mut shared list o
     null
 )
 
-export def checkCollectionDupes = fn volatile (
+export def checkCollectionDupes = fn (
     kind: ast.CoreCollectionKind,
     args: list of ast.CallArgAst,
     diags: mut shared list of env.TypeDiag

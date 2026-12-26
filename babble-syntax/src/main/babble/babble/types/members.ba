@@ -24,11 +24,11 @@ def Names = class () (
     )
 )
 
-def addBuiltins = fn volatile (t: shared m.TType, out: mut Names): void -> (
+def addBuiltins = fn (t: shared m.TType, out: mut Names): void -> (
     for sig in bi.builtinMembers(t) do (out.add(sig.name))
 )
 
-def addNominal = fn volatile (id: string, h: sub.NominalHierarchy, out: mut Names, depth: int): void -> (
+def addNominal = fn (id: string, h: sub.NominalHierarchy, out: mut Names, depth: int): void -> (
     def info = h.lookup(id)
     if info == null or depth > 32 then (return)
     for name in info.members.keySet() do (out.add(name))
@@ -38,7 +38,7 @@ def addNominal = fn volatile (id: string, h: sub.NominalHierarchy, out: mut Name
     null
 )
 
-def addNames = fn volatile (t: shared m.TType, h: sub.NominalHierarchy, out: mut Names): void -> (
+def addNames = fn (t: shared m.TType, h: sub.NominalHierarchy, out: mut Names): void -> (
     def core = m.stripNullable(t)
     if core is m.TModule then (
         for name in core.exports.keySet() do (out.add(name))
@@ -76,7 +76,7 @@ def addNames = fn volatile (t: shared m.TType, h: sub.NominalHierarchy, out: mut
     null
 )
 
-export def listMembers = fn volatile (receiver: shared m.TType, h: sub.NominalHierarchy): list of m.MemberSig -> (
+export def listMembers = fn (receiver: shared m.TType, h: sub.NominalHierarchy): list of m.MemberSig -> (
     def names = Names()
     addNames(receiver, h, names)
     def out = list of m.MemberSig ()

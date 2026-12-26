@@ -28,7 +28,7 @@ def refuse = fn (why: string): RenameResult -> (RenameResult(j.JNULL, why))
 
 def isStd = fn (uri: string): bool -> (uri.startsWith(vfsMod.STD_SCHEME))
 
-def isIdentifier = fn volatile (name: string): bool -> (
+def isIdentifier = fn (name: string): bool -> (
     def toks = pr.parseResilient(name).tokens
     if toks.isEmpty() or name == "_" then (return false)
     def first = toks.get(0)

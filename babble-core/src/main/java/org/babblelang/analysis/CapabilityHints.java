@@ -67,7 +67,8 @@ final class CapabilityHints {
         while (outer != null && isClosure(outer)) {
             outer = w.tree.callable(outer.enclosingCallableId());
         }
-        return outer != null && outer.declaredEffects().receiverCapability().isMut();
+        return outer != null
+                && (outer.isConstructor() || outer.declaredEffects().receiverCapability().isMut());
     }
 
     private static boolean isClosure(TypedCallable callable) {

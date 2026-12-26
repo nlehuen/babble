@@ -72,6 +72,102 @@ public final class DiagnosticHints {
                     "freeze",
                     "clone");
 
+    /**
+     * Public exports of {@code std/math} ({@code BIP101-D5}). Kept in sync with {@code std/math.ba}
+     * by {@code DiagnosticHintsStdMathTestCase}.
+     */
+    private static final Set<String> STD_MATH_EXPORTS =
+            Set.of(
+                    "DOUBLE_MAX",
+                    "E",
+                    "FLOAT_MAX",
+                    "HALF_PI",
+                    "INFINITY",
+                    "INT_MAX",
+                    "INT_MIN",
+                    "LONG_MAX",
+                    "LONG_MIN",
+                    "NAN",
+                    "NEG_INFINITY",
+                    "PI",
+                    "SQRT2",
+                    "TAU",
+                    "U32_MAX",
+                    "abs",
+                    "acos",
+                    "alignUp",
+                    "angleDiff",
+                    "approxEqual",
+                    "asin",
+                    "atan",
+                    "atan2",
+                    "bilerp",
+                    "bitCount",
+                    "bitLength",
+                    "bitsToDouble",
+                    "bitsToFloat",
+                    "cbrt",
+                    "ceil",
+                    "ceilDiv",
+                    "clamp",
+                    "compareUnsigned",
+                    "copySign",
+                    "cos",
+                    "cosh",
+                    "doubleToBits",
+                    "doubleToRawBits",
+                    "exp",
+                    "expm1",
+                    "fastExp",
+                    "floatToBits",
+                    "floatToRawBits",
+                    "floor",
+                    "floorDiv",
+                    "floorMod",
+                    "fma",
+                    "fract",
+                    "highestBit",
+                    "hypot",
+                    "isFinite",
+                    "isInfinite",
+                    "isNaN",
+                    "isPowerOfTwo",
+                    "leadingZeros",
+                    "lerp",
+                    "log",
+                    "log10",
+                    "log1p",
+                    "log2",
+                    "max",
+                    "min",
+                    "nextPowerOfTwo",
+                    "pow",
+                    "rint",
+                    "rotateLeft",
+                    "rotateRight",
+                    "round",
+                    "rsqrt",
+                    "saturate",
+                    "signum",
+                    "sin",
+                    "sinh",
+                    "smootherstep",
+                    "smoothstep",
+                    "sqrt",
+                    "tan",
+                    "tanh",
+                    "toDegrees",
+                    "toRadians",
+                    "trailingZeros",
+                    "trunc",
+                    "wrapAngle",
+                    "wrapAnglePositive");
+
+    /** Returns the unmodifiable set of {@code std/math} exports recognized for {@code E0101}. */
+    public static Set<String> stdMathExports() {
+        return STD_MATH_EXPORTS;
+    }
+
     private DiagnosticHints() {}
 
     /** Builds an enriched structured {@link Diagnostic} for a type-checker error at an AST node. */
@@ -285,6 +381,16 @@ public final class DiagnosticHints {
 
     private static void suggestName(
             String missing, AstNode at, TypeChecker checker, Diagnostic.Builder b) {
+        if (STD_MATH_EXPORTS.contains(missing)) {
+            b.help(
+                    "'"
+                            + missing
+                            + "' is in std/math; add 'def math = import(\"std/math\")' and use"
+                            + " 'math."
+                            + missing
+                            + "'");
+            return;
+        }
         Set<String> candidates = new LinkedHashSet<>(BUILTIN_NAMES);
         ScopeNode scope = checker.occurrenceScopeOf(at);
         while (scope != null) {

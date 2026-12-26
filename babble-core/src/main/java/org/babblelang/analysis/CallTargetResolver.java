@@ -1029,6 +1029,9 @@ final class CallTargetResolver {
         if (decl != null) {
             w.flow.env.put(decl, ValueRef.MOVED);
         }
+        if (!ref.isEmpty()) {
+            w.flow.heap = w.flow.heap.markFrozen(ref.nodes(), Set.of());
+        }
         return EvalResult.of(ref.withoutSourceBinding(), Capability.CONST_UNIQUE);
     }
 
@@ -1310,7 +1313,7 @@ final class CallTargetResolver {
                         || calleeExpr instanceof TypedExpr.SuperRef
                         || isSuperSel;
         if (isFieldFunctionCall && receiverExpr != null) {
-            w.recordTargetRead(recvRef, w.effectiveType(receiverExpr));
+            recordFieldFunctionReceiverRead(call, calleeExpr, receiverExpr, recvRef);
         }
         CallContract joinedContract = null;
         List<CallTransfer.CallArg> joinedArgs = null;
@@ -1464,6 +1467,28 @@ final class CallTargetResolver {
         return foundField;
     }
 
+    private void recordFieldFunctionReceiverRead(
+            TypedExpr call, TypedExpr calleeExpr, TypedExpr receiverExpr, ValueRef recvRef) {
+        String fieldName =
+                call instanceof TypedExpr.CallMethod cm
+                        ? cm.methodName()
+                        : (calleeExpr != null
+                                ? selectorMemberName(unwrapParensAndTypeApply(calleeExpr))
+                                : null);
+        boolean directThisFieldFn =
+                fieldName != null && InitEffectAnalyzer.isDirectThisExpr(receiverExpr);
+        if (directThisFieldFn && !w.flow.constructingSelf) {
+            w.accum.recordThisFieldRead(fieldName);
+        }
+        EffectEscapeRules.recordTargetRead(
+                w.state,
+                recvRef,
+                w.effectiveType(receiverExpr),
+                w.capOf(receiverExpr),
+                directThisFieldFn,
+                w);
+    }
+
     private EvalResult evalBabbleCallableMember(
             TypedExpr call,
             TypedExpr calleeExpr,
@@ -1489,7 +1514,7 @@ final class CallTargetResolver {
                         || calleeExpr instanceof TypedExpr.SuperRef
                         || isSuperSel;
         if (isFieldFunctionCall && receiverExpr != null) {
-            w.recordTargetRead(recvRef, w.effectiveType(receiverExpr));
+            recordFieldFunctionReceiverRead(call, calleeExpr, receiverExpr, recvRef);
         }
         ValueRef effectiveRecvRef = isSuperSel ? ValueRef.THIS : recvRef;
         int targetCid = w.tree.typingFacts().functionLiteralId(fn);

@@ -26,7 +26,77 @@ record CallableSummary(
         boolean returnKnown,
         BitSet ctorStoredParams,
         boolean throwsJavaError,
-        Capability returnCapability) {
+        Capability returnCapability,
+        CallableSummary.ThisFieldFootprint thisFootprint) {
+
+    /**
+     * Bounded per-field summary of {@code this} accesses performed by a callable (direct {@code
+     * this.f} accesses and transitive intra-class {@code this.helper(...)} calls, {@code
+     * BIP101-D4}). Falls back to {@code wholeThisRead}/{@code wholeThisMutated} whenever bare
+     * {@code this} escapes, dispatches through an interface/external target, or exceeds {@link
+     * #MAX_FIELDS}.
+     */
+    record ThisFieldFootprint(
+            Set<String> readFields,
+            Set<String> mutatedFields,
+            boolean wholeThisRead,
+            boolean wholeThisMutated) {
+        static final int MAX_FIELDS = 16;
+        static final ThisFieldFootprint EMPTY =
+                new ThisFieldFootprint(Set.of(), Set.of(), false, false);
+
+        ThisFieldFootprint {
+            readFields =
+                    wholeThisRead || readFields == null || readFields.isEmpty()
+                            ? Set.of()
+                            : Set.copyOf(readFields);
+            mutatedFields =
+                    wholeThisMutated || mutatedFields == null || mutatedFields.isEmpty()
+                            ? Set.of()
+                            : Set.copyOf(mutatedFields);
+        }
+
+        boolean isEmpty() {
+            return !wholeThisRead
+                    && !wholeThisMutated
+                    && readFields.isEmpty()
+                    && mutatedFields.isEmpty();
+        }
+
+        static ThisFieldFootprint join(ThisFieldFootprint a, ThisFieldFootprint b) {
+            if (a == null || a.isEmpty()) {
+                return b != null ? b : EMPTY;
+            }
+            if (b == null || b.isEmpty()) {
+                return a;
+            }
+            boolean wholeR = a.wholeThisRead || b.wholeThisRead;
+            boolean wholeM = a.wholeThisMutated || b.wholeThisMutated;
+            Set<String> r = Set.of();
+            if (!wholeR) {
+                java.util.LinkedHashSet<String> merged =
+                        new java.util.LinkedHashSet<>(a.readFields);
+                merged.addAll(b.readFields);
+                if (merged.size() > MAX_FIELDS) {
+                    wholeR = true;
+                } else {
+                    r = Set.copyOf(merged);
+                }
+            }
+            Set<String> m = Set.of();
+            if (!wholeM) {
+                java.util.LinkedHashSet<String> merged =
+                        new java.util.LinkedHashSet<>(a.mutatedFields);
+                merged.addAll(b.mutatedFields);
+                if (merged.size() > MAX_FIELDS) {
+                    wholeM = true;
+                } else {
+                    m = Set.copyOf(merged);
+                }
+            }
+            return new ThisFieldFootprint(r, m, wholeR, wholeM);
+        }
+    }
 
     static final BitSet EMPTY_BITS = new BitSet(0);
 
@@ -37,6 +107,36 @@ record CallableSummary(
                         : (effects != null && effects.uniqueResult()
                                 ? Capability.MUT_UNIQUE
                                 : Capability.CONST_BORROWED);
+        thisFootprint = thisFootprint != null ? thisFootprint : ThisFieldFootprint.EMPTY;
+    }
+
+    CallableSummary(
+            EffectSet effects,
+            CallContract.SlotMode receiverMode,
+            CallContract.SlotMode[] paramModes,
+            Set<Object> frameReadOwners,
+            Set<Object> frameWriteOwners,
+            BitSet returnParams,
+            boolean returnThis,
+            boolean returnExternal,
+            boolean returnKnown,
+            BitSet ctorStoredParams,
+            boolean throwsJavaError,
+            Capability returnCapability) {
+        this(
+                effects,
+                receiverMode,
+                paramModes,
+                frameReadOwners,
+                frameWriteOwners,
+                returnParams,
+                returnThis,
+                returnExternal,
+                returnKnown,
+                ctorStoredParams,
+                throwsJavaError,
+                returnCapability,
+                ThisFieldFootprint.EMPTY);
     }
 
     CallableSummary(
@@ -255,7 +355,8 @@ record CallableSummary(
                 && Objects.equals(frameWriteOwners, that.frameWriteOwners)
                 && Objects.equals(returnParams, that.returnParams)
                 && Objects.equals(ctorStoredParams, that.ctorStoredParams)
-                && returnCapability == that.returnCapability;
+                && returnCapability == that.returnCapability
+                && Objects.equals(thisFootprint, that.thisFootprint);
     }
 
     @Override
@@ -272,7 +373,8 @@ record CallableSummary(
                         returnKnown,
                         ctorStoredParams,
                         throwsJavaError,
-                        returnCapability);
+                        returnCapability,
+                        thisFootprint);
         return 31 * result + Arrays.hashCode(paramModes);
     }
 }

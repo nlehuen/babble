@@ -566,7 +566,7 @@ for e in m.entrySet() do (e.setValue(42))
 ```
 
 ```diagnostic
-error[E0306]: Cannot call mut method setValue on const borrowed value
+error[E0312]: Cannot call mut method setValue on const shared value
   --> <input>:10:27
    |
 10 | for e in m.entrySet() do (e.setValue(42))

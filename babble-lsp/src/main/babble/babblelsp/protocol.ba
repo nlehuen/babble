@@ -14,7 +14,7 @@ def actMod = import("features/code_actions.ba")
 def ideExtra = import("features/ide_extra.ba")
 def fmtMod = import("babble/format/formatter.ba")
 
-export def jsonRpcResponse = fn volatile (idVal: shared j.JsonVal, result: shared j.JsonVal): string -> (
+export def jsonRpcResponse = fn (idVal: shared j.JsonVal, result: shared j.JsonVal): string -> (
     def m = map of (string, j.JsonVal) ()
     m.put("jsonrpc", j.JsonStr("2.0"))
     m.put("id", idVal)
@@ -22,7 +22,7 @@ export def jsonRpcResponse = fn volatile (idVal: shared j.JsonVal, result: share
     j.stringify(j.JsonObj(freeze(m)))
 )
 
-export def jsonRpcError = fn volatile (idVal: shared j.JsonVal, code: int, message: string): string -> (
+export def jsonRpcError = fn (idVal: shared j.JsonVal, code: int, message: string): string -> (
     def err = map of (string, j.JsonVal) ()
     err.put("code", j.JsonInt(long(code)))
     err.put("message", j.JsonStr(message))
@@ -34,7 +34,7 @@ export def jsonRpcError = fn volatile (idVal: shared j.JsonVal, code: int, messa
 )
 
 # Publishes the diagnostics of `uris`, which were just analyzed.
-def publishFor = fn volatile (ws: wsMod.Workspace, uris: list of string, notifications: mut list of string): void -> (
+def publishFor = fn (ws: wsMod.Workspace, uris: list of string, notifications: mut list of string): void -> (
     for uri in uris do (
         def st = ws.docs.get(uri)
         if st != null then (notifications.add(diagsMod.publishDiagnosticsNotification(st, ws.utf8Positions)))
@@ -43,7 +43,7 @@ def publishFor = fn volatile (ws: wsMod.Workspace, uris: list of string, notific
 )
 
 # Asks the client to report changes of Babble files on disk.
-def watchFilesRequest = fn volatile (): string -> (
+def watchFilesRequest = fn (): string -> (
     def watcher = map of (string, j.JsonVal) ()
     watcher.put("globPattern", j.JsonStr("**/*.ba"))
     def options = map of (string, j.JsonVal) ()
@@ -62,7 +62,7 @@ def watchFilesRequest = fn volatile (): string -> (
     j.stringify(j.JsonObjFromMap(msg))
 )
 
-def buildCapabilities = fn volatile (utf8: bool, hasPull: bool): shared j.JsonVal -> (
+def buildCapabilities = fn (utf8: bool, hasPull: bool): shared j.JsonVal -> (
     def caps = map of (string, j.JsonVal) ()
     caps.put("positionEncoding", j.JsonStr(if utf8 then ("utf-8") else ("utf-16")))
 

@@ -479,7 +479,7 @@ println(fm.get("a"))
 ```
 
 ```diagnostic
-error[E0306]: Cannot call mut method setValue on const borrowed value
+error[E0312]: Cannot call mut method setValue on const shared value
   --> <input>:4:1
    |
  4 | e.setValue(999)

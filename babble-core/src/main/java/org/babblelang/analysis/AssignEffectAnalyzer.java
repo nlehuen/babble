@@ -294,7 +294,7 @@ final class AssignEffectAnalyzer {
             w.recordPrivateFieldWrite(tn, assignedName, rhs);
             ValueRef stored =
                     InitEffectAnalyzer.recordConstructingFieldStore(
-                            w, rhs, rhsType, assignedName, assign);
+                            w, rhs, rhsCap, rhsType, assignedName, assign);
             return EvalResult.of(stored, rhsCap);
         }
         if (isDirectThis) {
@@ -333,9 +333,18 @@ final class AssignEffectAnalyzer {
         boolean writesRef =
                 !w.ec.javaResolver.isDeeplyImmutable(rhsType)
                         && !(encapThis && w.isUnattachedUniqueOrImmutable(rhs, rhsType, assign));
+        if (isDirectThis && !w.flow.constructingSelf) {
+            w.accum.recordThisFieldMutated(assignedName);
+        }
         w.recordTargetMutation(
-                recvRef, recv, "field assignment ." + assignedName, assign, true, writesRef);
-        w.markStoredIntoField(recvRef, rhs, rhsType, assignedName, encapThis, assign);
+                recvRef,
+                recv,
+                "field assignment ." + assignedName,
+                assign,
+                true,
+                writesRef,
+                isDirectThis);
+        w.markStoredIntoField(recvRef, rhs, rhsCap, rhsType, assignedName, encapThis, assign);
         return EvalResult.of(rhs, rhsCap);
     }
 
@@ -389,7 +398,10 @@ final class AssignEffectAnalyzer {
         boolean writesRef = !w.ec.javaResolver.isDeeplyImmutable(rhsType);
         w.recordTargetMutation(
                 recvRef, iw.receiver(), "indexed assignment .at()", iw, true, writesRef);
-        if (writesRef) {
+        if (writesRef
+                && !(rhsCap != null
+                        && rhsCap.guaranteesDeepImmutability()
+                        && w.flow.heap.captureOf(rhs) == null)) {
             w.markStoredRef(rhs, ".at() element", iw);
         }
         return EvalResult.of(rhs, rhsCap);

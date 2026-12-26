@@ -114,7 +114,7 @@ export def appendEscaped = fn (sb: mut text.StringBuilder, s: string): void -> (
     null
 )
 
-def writeVal = fn volatile (sb: mut text.StringBuilder, v: JsonVal): void -> (
+def writeVal = fn (sb: mut text.StringBuilder, v: JsonVal): void -> (
     if v is JNull then (
         sb.append("null")
     ) else if v is JBool then (
@@ -151,13 +151,13 @@ def writeVal = fn volatile (sb: mut text.StringBuilder, v: JsonVal): void -> (
     null
 )
 
-export def stringify = fn volatile (v: JsonVal): string -> (
+export def stringify = fn (v: JsonVal): string -> (
     def sb = text.StringBuilder()
     writeVal(sb, v)
     sb.toString()
 )
 
-export def JsonObjFromMap = fn volatile (fields: map of (string, JsonVal)): shared JsonVal -> (
+export def JsonObjFromMap = fn (fields: map of (string, JsonVal)): shared JsonVal -> (
     def sb = text.StringBuilder()
     sb.append("{")
     var first = true
@@ -172,7 +172,7 @@ export def JsonObjFromMap = fn volatile (fields: map of (string, JsonVal)): shar
     JRaw(sb.toString())
 )
 
-export def JsonArrFromList = fn volatile (items: list of JsonVal): shared JsonVal -> (
+export def JsonArrFromList = fn (items: list of JsonVal): shared JsonVal -> (
     def sb = text.StringBuilder()
     sb.append("[")
     var first = true
@@ -312,7 +312,7 @@ def JsonParser = class (private def src: string) (
         )
     )
 
-    def parseVal = fn mut volatile (): shared JsonVal -> (
+    def parseVal = fn mut (): shared JsonVal -> (
         this.skipWs()
         if this.pos >= this.len then (
             this.failed = true
@@ -410,7 +410,7 @@ def JsonParser = class (private def src: string) (
     )
 )
 
-export def parse = fn volatile (src: string): shared JsonVal? -> (
+export def parse = fn (src: string): shared JsonVal? -> (
     def p = JsonParser(src)
     def v = p.parseVal()
     if p.failed or not p.atEnd() then (null) else (v)

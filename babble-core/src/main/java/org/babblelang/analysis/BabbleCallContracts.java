@@ -108,6 +108,13 @@ final class BabbleCallContracts {
                 summary.effects().isHermetic()
                         && effectiveBorrowRecv
                         && summary.purity().mutatesNothing();
+        CallableSummary.ThisFieldFootprint concreteThisFootprint = null;
+        if (isMethodCall && targetCid > 0 && ec.currentTree != null) {
+            TypedCallable targetCallable = ec.currentTree.callable(targetCid);
+            if (targetCallable != null && !targetCallable.isInterfaceMember()) {
+                concreteThisFootprint = summary.thisFootprint();
+            }
+        }
         return new CallContract(
                 summary.effects(),
                 summary.throwsJavaError(),
@@ -121,7 +128,10 @@ final class BabbleCallContracts {
                 false,
                 cbs,
                 recipe,
-                localFreshRecvConfined);
+                localFreshRecvConfined,
+                false,
+                false,
+                concreteThisFootprint);
     }
 
     CallContract buildConstructorContract(

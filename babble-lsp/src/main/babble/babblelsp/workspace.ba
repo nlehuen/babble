@@ -27,7 +27,7 @@ export def DocState = record (
     revision: int
 )
 
-def appendMembers = fn volatile (sb: mut text.StringBuilder, members: map of (string, types.MemberSig)): void -> (
+def appendMembers = fn (sb: mut text.StringBuilder, members: map of (string, types.MemberSig)): void -> (
     for sig in members.values() do (
         if sig.isPrivate then (continue)
         sb.append(if sig.isVar then ("{var ") else ("{"))
@@ -41,7 +41,7 @@ def appendMembers = fn volatile (sb: mut text.StringBuilder, members: map of (st
 
 # Everything a module that imports `uri` can depend on: the exports as they are written, the types inferred for them,
 # and the types the module declares, which an export can lead to without naming them.
-def fingerprintOf = fn volatile (uri: string, index: idxMod.ModuleIndex, res: types.CheckResult): string -> (
+def fingerprintOf = fn (uri: string, index: idxMod.ModuleIndex, res: types.CheckResult): string -> (
     def sb = text.StringBuilder()
     sb.append(index.exportFingerprint)
     for imp in index.imports do (

@@ -98,7 +98,7 @@ export def buildLexParseError = fn (lexErr: strs.LexError): pt.ParseError -> (
     )
 )
 
-export def parseDefDestrPat = fn volatile (c: mut pt.Cursor): shared ast.DefDestrPat -> (
+export def parseDefDestrPat = fn (c: mut pt.Cursor): shared ast.DefDestrPat -> (
     def startSpan = c.cur().span()
     if c.curKind() == tok.TokenKind.TK_LPAREN then (
         c.advance()
@@ -183,9 +183,9 @@ export def parseDefDestrPat = fn volatile (c: mut pt.Cursor): shared ast.DefDest
 
 # --- Patterns (BIP038 + BIP051-D21 nonOrExpr + BIP086-I9 ErrorPattern recovery) ---
 
-export def parsePattern = fn volatile (
+export def parsePattern = fn (
     c: mut pt.Cursor,
-    parseNonOrExprFn: fn volatile (mut pt.Cursor): shared ast.Expr
+    parseNonOrExprFn: fn (mut pt.Cursor): shared ast.Expr
 ): shared ast.PatternAst -> (
     def first = parseAtomicPattern(c, parseNonOrExprFn)
     if c.curKind() != tok.TokenKind.TK_OR then (
@@ -221,9 +221,9 @@ export def parsePattern = fn volatile (
     )
 )
 
-def parseAtomicPattern = fn volatile (
+def parseAtomicPattern = fn (
     c: mut pt.Cursor,
-    parseNonOrExprFn: fn volatile (mut pt.Cursor): shared ast.Expr
+    parseNonOrExprFn: fn (mut pt.Cursor): shared ast.Expr
 ): shared ast.PatternAst -> (
     def k = c.curKind()
     if k == tok.TokenKind.TK_DEF then (
@@ -275,9 +275,9 @@ def parseAtomicPattern = fn volatile (
     ast.ValuePattern(expr, expr.span)
 )
 
-def parsePatternArgs = fn volatile (
+def parsePatternArgs = fn (
     c: mut pt.Cursor,
-    parseNonOrExprFn: fn volatile (mut pt.Cursor): shared ast.Expr
+    parseNonOrExprFn: fn (mut pt.Cursor): shared ast.Expr
 ): ast.PatternArgsAst -> (
     def openTok = c.expect(tok.TokenKind.TK_LPAREN)
     c.skipNls()
@@ -350,9 +350,9 @@ def parsePatternArgs = fn volatile (
     ast.PatternArgsAst(freeze(args), rest, pt.spanFrom(openTok.span(), closeTok.span()))
 )
 
-def parsePatternArg = fn volatile (
+def parsePatternArg = fn (
     c: mut pt.Cursor,
-    parseNonOrExprFn: fn volatile (mut pt.Cursor): shared ast.Expr
+    parseNonOrExprFn: fn (mut pt.Cursor): shared ast.Expr
 ): ast.PatternArgAst -> (
     def startSpan = c.cur().span()
     var label: string? = null
@@ -364,7 +364,7 @@ def parsePatternArg = fn volatile (
     ast.PatternArgAst(label, pat, pt.spanFrom(startSpan, pat.span))
 )
 
-def parseRestPattern = fn volatile (c: mut pt.Cursor): ast.RestPatternAst -> (
+def parseRestPattern = fn (c: mut pt.Cursor): ast.RestPatternAst -> (
     def startSpan = c.expect(tok.TokenKind.TK_ELLIPSIS).span()
     var endSpan = startSpan
     var bname: string? = null

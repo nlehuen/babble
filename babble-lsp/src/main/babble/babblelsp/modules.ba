@@ -114,10 +114,10 @@ def ModuleLoader = class (
         kept
     )
 
-    def parse = fn mut shared volatile (source: Source): pr.ResilientParseResult -> (
+    def parse = fn mut shared (source: Source): pr.ResilientParseResult -> (
         def kept = this.cache.modules.get(source.path)
         if kept != null and kept.text == source.text then (return kept.parseRes)
-        this.parsed.getOrFill(source.path, fn volatile () -> (pr.parseResilient(source.text)))
+        this.parsed.getOrFill(source.path, fn () -> (pr.parseResilient(source.text)))
     )
 
     # Keeps a check, unless an import has none that holds: modules that import each other are checked every time.
@@ -158,7 +158,7 @@ def ModuleLoader = class (
     )
 )
 
-def makeLoader = fn volatile (vfs: vfsMod.OverlayVfs, cache: mut shared ModuleCache): mut shared ModuleLoader -> (
+def makeLoader = fn (vfs: vfsMod.OverlayVfs, cache: mut shared ModuleCache): mut shared ModuleLoader -> (
     def open = map of (string, string) ()
     for e in vfs.openDocs.entrySet() do (open.put(e.getKey(), e.getValue()))
     def std = map of (string, string) ()
@@ -172,7 +172,7 @@ def makeLoader = fn volatile (vfs: vfsMod.OverlayVfs, cache: mut shared ModuleCa
 export def Analysis = record (parseRes: pr.ResilientParseResult, typeRes: types.CheckResult, checkId: int)
 
 # Makes a function that parses and checks the document at a URI with a text. It remembers what it checked.
-export def newAnalyzer = fn volatile (): mut shared fn io (vfsMod.OverlayVfs, string, string): shared Analysis -> (
+export def newAnalyzer = fn (): mut shared fn io (vfsMod.OverlayVfs, string, string): shared Analysis -> (
     def cache: mut shared ModuleCache = ModuleCache()
     fn io (vfs: vfsMod.OverlayVfs, uri: string, content: string): shared Analysis -> (
         def loader = makeLoader(vfs, cache)

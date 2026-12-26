@@ -445,6 +445,71 @@ final class EffectFlowState {
         final Map<Object, Boolean> mutatedOuterDecls = new HashMap<>();
         final Set<Object> escapedOuterDecls = new HashSet<>();
         final Map<Object, CaptureInfo.AssignedVarEffect> assignedOuterVars = new LinkedHashMap<>();
+        final Set<String> thisReadFields = new java.util.LinkedHashSet<>();
+        final Set<String> thisMutatedFields = new java.util.LinkedHashSet<>();
+        boolean wholeThisRead;
+        boolean wholeThisMutated;
+
+        void recordThisFieldRead(String field) {
+            if (wholeThisRead || field == null) {
+                return;
+            }
+            if (thisReadFields.size() >= CallableSummary.ThisFieldFootprint.MAX_FIELDS
+                    && !thisReadFields.contains(field)) {
+                wholeThisRead = true;
+                thisReadFields.clear();
+            } else {
+                thisReadFields.add(field);
+            }
+        }
+
+        void recordThisFieldMutated(String field) {
+            if (wholeThisMutated || field == null) {
+                return;
+            }
+            if (thisMutatedFields.size() >= CallableSummary.ThisFieldFootprint.MAX_FIELDS
+                    && !thisMutatedFields.contains(field)) {
+                wholeThisMutated = true;
+                thisMutatedFields.clear();
+            } else {
+                thisMutatedFields.add(field);
+            }
+        }
+
+        void markWholeThisRead() {
+            wholeThisRead = true;
+            thisReadFields.clear();
+        }
+
+        void markWholeThisMutated() {
+            wholeThisMutated = true;
+            thisMutatedFields.clear();
+        }
+
+        void mergeThisFootprint(CallableSummary.ThisFieldFootprint fp) {
+            if (fp == null || fp.isEmpty()) {
+                return;
+            }
+            if (fp.wholeThisRead()) {
+                markWholeThisRead();
+            } else {
+                for (String f : fp.readFields()) {
+                    recordThisFieldRead(f);
+                }
+            }
+            if (fp.wholeThisMutated()) {
+                markWholeThisMutated();
+            } else {
+                for (String f : fp.mutatedFields()) {
+                    recordThisFieldMutated(f);
+                }
+            }
+        }
+
+        CallableSummary.ThisFieldFootprint toThisFootprint() {
+            return new CallableSummary.ThisFieldFootprint(
+                    thisReadFields, thisMutatedFields, wholeThisRead, wholeThisMutated);
+        }
 
         EffectAccum(
                 boolean[] mutParams,

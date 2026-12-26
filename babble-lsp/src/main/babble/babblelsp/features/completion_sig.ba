@@ -33,7 +33,7 @@ def symToCompletionKind = fn (k: idxMod.SymKind): int -> (
         case idxMod.SymKind.IMPORT then (tl.CK_MODULE)
 )
 
-def makeCompletionItem = fn volatile (
+def makeCompletionItem = fn (
     label: string,
     kind: int,
     detail: string?,
@@ -101,7 +101,7 @@ def isInText = fn (doc: wsMod.DocState, offset: int): bool -> (
     doc.text.substring(at, offset).indexOf("\"") >= 0
 )
 
-def editJson = fn volatile (doc: wsMod.DocState, start: int, end: int, newText: string, utf8: bool): shared j.JsonVal -> (
+def editJson = fn (doc: wsMod.DocState, start: int, end: int, newText: string, utf8: bool): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("range", pos.rangeToJson(pos.LspRange(
         pos.offsetToLspPos(doc.lineIndex, start, utf8),
@@ -316,7 +316,7 @@ export def computeCompletion = fn io (
     wrapCompletionList(items)
 )
 
-def wrapCompletionList = fn volatile (items: list of j.JsonVal, isIncomplete: bool = false): shared j.JsonVal -> (
+def wrapCompletionList = fn (items: list of j.JsonVal, isIncomplete: bool = false): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     m.put("isIncomplete", j.JsonBool(isIncomplete))
     m.put("items", j.JsonArrFromList(items))
@@ -372,7 +372,7 @@ def openCallAt = fn (doc: wsMod.DocState, offset: int): OpenCall? -> (
 
 def Signature = record (label: string, params: list of string, names: list of string, doc: string?)
 
-def signatureOfSymbol = fn volatile (sym: idxMod.Symbol): shared Signature -> (
+def signatureOfSymbol = fn (sym: idxMod.Symbol): shared Signature -> (
     def params = list of string ()
     for i in 0..<sym.paramNames.size() do (
         params.add(sym.paramNames.get(i) + ": " + (if i < sym.paramTypes.size() then (sym.paramTypes.get(i)) else ("any")))
@@ -381,7 +381,7 @@ def signatureOfSymbol = fn volatile (sym: idxMod.Symbol): shared Signature -> (
 )
 
 # The signatures of a value that can be called.
-def signaturesOfType = fn volatile (name: string, t: shared tm.TType, h: sub.NominalHierarchy, out: mut list of Signature): void -> (
+def signaturesOfType = fn (name: string, t: shared tm.TType, h: sub.NominalHierarchy, out: mut list of Signature): void -> (
     def core = tm.stripNullable(t)
     if core is tm.TFn then (
         def params = list of string ()

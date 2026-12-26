@@ -483,7 +483,7 @@ def applyLevel = fn (
 )
 
 # Sorts every keep-sorted slice bottom-up (deepest nesting level first).
-export def sort = fn volatile (source: string): string -> (
+export def sort = fn (source: string): string -> (
     var current = source
     def lex0 = lexMod.lexResilient(current)
     def tokens0 = ft.mergeTokensAndComments(lex0.tokens, lex0.comments)

@@ -386,9 +386,21 @@ final class CallTransfer {
         boolean keepFreshRecv = false;
         if (input.hasReceiver() && contract.receiverMode() != null) {
             CallContract.SlotMode rm = contract.receiverMode();
+            boolean useConcreteThisFootprint =
+                    contract.thisFootprint() != null
+                            && recvRef.nodes().size() == 1
+                            && recvRef.nodes().contains(NodeId.This.INSTANCE);
+            if (useConcreteThisFootprint && !state.flow.constructingSelf) {
+                state.accum.mergeThisFootprint(contract.thisFootprint());
+            }
             if (rm.read()) {
                 EffectEscapeRules.recordTargetRead(
-                        state, recvRef, input.receiverType(), input.receiverCap(), port);
+                        state,
+                        recvRef,
+                        input.receiverType(),
+                        input.receiverCap(),
+                        useConcreteThisFootprint,
+                        port);
             }
             effectiveMutRecv =
                     rm.mut()
@@ -501,6 +513,7 @@ final class CallTransfer {
                             rm.shallow(),
                             rm.mayWriteRef(),
                             input.receiverType(),
+                            useConcreteThisFootprint,
                             port);
                 } finally {
                     state.activeThreadsafeCall = prevTs;
@@ -517,7 +530,17 @@ final class CallTransfer {
                                 && contract.effects().isHermetic()
                                 && state.flow.heap.isOwnedShell(recvRef)
                                 && recvShellOwners.isEmpty();
-                if (keepFreshRecv) {
+                boolean confinedHermeticRecv =
+                        contract.isJavaCall()
+                                && contract.effects().isHermetic()
+                                && rm.shallow()
+                                && !(contract.returnRecipe()
+                                                instanceof CallContract.ReturnRecipe.BorrowView
+                                        || contract.returnRecipe()
+                                                instanceof CallContract.ReturnRecipe.CursorView)
+                                && state.flow.heap.isConfinedToEncapsulatedThis(
+                                        recvRef.nodes(), true, port::isEncapsulatedPrivateField);
+                if (keepFreshRecv || confinedHermeticRecv) {
                     EffectEscapeRules.demoteKeepLocalFresh(state, recvRef);
                 } else if (state.flow.heap.isOwnedShell(recvRef)) {
                     EffectEscapeRules.demoteToShared(state, recvRef);
@@ -532,7 +555,8 @@ final class CallTransfer {
                         recvRef,
                         dest,
                         input.callKey(),
-                        false,
+                        confinedHermeticRecv,
+                        !confinedHermeticRecv,
                         true,
                         escapeRecvToExternal,
                         port);
@@ -545,17 +569,60 @@ final class CallTransfer {
                                             && !rm.unique()))
                             ? ValueRef.EMPTY
                             : recvRef;
-            participants.add(
-                    new ExclusivityParticipant(
-                            exclRecv,
-                            (effectiveMutRecv && rm.borrow()) || rm.unique(),
-                            rm.shallow(),
-                            input.receiverSiteKey() != null
-                                    ? input.receiverSiteKey()
-                                    : input.callKey(),
-                            input.receiverLabel() != null ? input.receiverLabel() : "this",
-                            -1,
-                            nextOrder++));
+            CallableSummary.ThisFieldFootprint recvFp =
+                    useConcreteThisFootprint ? contract.thisFootprint() : null;
+            Object recvSite =
+                    input.receiverSiteKey() != null ? input.receiverSiteKey() : input.callKey();
+            if (recvFp != null
+                    && !exclRecv.isEmpty()
+                    && !rm.unique()
+                    && !recvFp.wholeThisMutated()
+                    && !recvFp.wholeThisRead()) {
+                boolean mutExcl = effectiveMutRecv && rm.borrow();
+                for (String f : recvFp.mutatedFields()) {
+                    ReadResult rr =
+                            preCallHeap.readField(
+                                    ValueRef.THIS, f, port.isEncapsulatedPrivateField(f));
+                    preCallHeap = rr.heap();
+                    participants.add(
+                            new ExclusivityParticipant(
+                                    rr.value(),
+                                    mutExcl,
+                                    rm.shallow(),
+                                    recvSite,
+                                    "this." + f,
+                                    -1,
+                                    nextOrder++));
+                }
+                for (String f : recvFp.readFields()) {
+                    if (recvFp.mutatedFields().contains(f)) {
+                        continue;
+                    }
+                    ReadResult rr =
+                            preCallHeap.readField(
+                                    ValueRef.THIS, f, port.isEncapsulatedPrivateField(f));
+                    preCallHeap = rr.heap();
+                    participants.add(
+                            new ExclusivityParticipant(
+                                    rr.value(),
+                                    false,
+                                    false,
+                                    recvSite,
+                                    "this." + f,
+                                    -1,
+                                    nextOrder++));
+                }
+            } else {
+                participants.add(
+                        new ExclusivityParticipant(
+                                exclRecv,
+                                (effectiveMutRecv && rm.borrow()) || rm.unique(),
+                                rm.shallow(),
+                                recvSite,
+                                input.receiverLabel() != null ? input.receiverLabel() : "this",
+                                -1,
+                                nextOrder++));
+            }
         }
 
         // Step 4: Argument slot transfers.
@@ -679,6 +746,8 @@ final class CallTransfer {
                     }
                 } else if (tk == Capability.TransferKind.FREEZE && !arg.effectiveRef().isEmpty()) {
                     checkDeepFreezeGate(arg.effectiveRef(), arg.siteKey(), state, port);
+                    state.flow.heap =
+                            state.flow.heap.markFrozen(arg.effectiveRef().nodes(), Set.of());
                 } else if (tk == Capability.TransferKind.DEMOTE
                         && arg.effectiveRef().sourceBinding() != null) {
                     state.flow.setBindingCap(

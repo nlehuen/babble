@@ -25,7 +25,7 @@ def FnParamsResult = record (params: list of ast.ParamAst, kwOnlyStart: int, end
 def ClassParamsResult = record (params: list of ast.ClassParamAst, kwOnlyStart: int, endSpan: Span)
 def CallParamsSpan = record (args: list of ast.CallArgAst, endSpan: Span)
 
-export def parseFileAst = fn volatile (c: mut Cursor): ast.FileAst -> (
+export def parseFileAst = fn (c: mut Cursor): ast.FileAst -> (
     c.skipSeps()
     def exprs = list of ast.Expr ()
     if not c.resilient then (
@@ -70,7 +70,7 @@ export def parseFileAst = fn volatile (c: mut Cursor): ast.FileAst -> (
     ast.FileAst(freeze(exprs), c.source)
 )
 
-def parseBlock = fn volatile (c: mut Cursor): ast.BlockExpr -> (
+def parseBlock = fn (c: mut Cursor): ast.BlockExpr -> (
     def openTok = c.expect(tok.TokenKind.TK_LPAREN)
     c.skipSeps()
     def exprs = list of ast.Expr ()
@@ -114,7 +114,7 @@ def parseBlock = fn volatile (c: mut Cursor): ast.BlockExpr -> (
     ast.BlockExpr(freeze(exprs), pt.spanFrom(openTok.span(), closeTok.span()))
 )
 
-def parseExprResilient = fn volatile (c: mut Cursor, fallbackSpan: Span): shared ast.Expr -> (
+def parseExprResilient = fn (c: mut Cursor, fallbackSpan: Span): shared ast.Expr -> (
     if not c.resilient then (return parseExpr(c))
     try (parseExpr(c)) catch e: ParseBail (
         c.recordError(e.error)
@@ -122,7 +122,7 @@ def parseExprResilient = fn volatile (c: mut Cursor, fallbackSpan: Span): shared
     )
 )
 
-def parseBlockResilient = fn volatile (c: mut Cursor, fallbackSpan: Span): ast.BlockExpr -> (
+def parseBlockResilient = fn (c: mut Cursor, fallbackSpan: Span): ast.BlockExpr -> (
     if not c.resilient or c.curKind() == tok.TokenKind.TK_LPAREN then (
         return parseBlock(c)
     )
@@ -147,7 +147,7 @@ def parseBlockResilient = fn volatile (c: mut Cursor, fallbackSpan: Span): ast.B
 
 # --- Parameter lists ---
 
-def parseFnParameters = fn volatile (c: mut Cursor): FnParamsResult -> (
+def parseFnParameters = fn (c: mut Cursor): FnParamsResult -> (
     if c.resilient and c.curKind() != tok.TokenKind.TK_LPAREN then (
         def syn = c.expectResilient(tok.TokenKind.TK_LPAREN)
         return FnParamsResult(list(), -1, syn.span())
@@ -225,7 +225,7 @@ def parseFnParameters = fn volatile (c: mut Cursor): FnParamsResult -> (
     FnParamsResult(freeze(params), kwOnlyStart, closeTok.span())
 )
 
-def parseFnParam = fn volatile (c: mut Cursor): ast.ParamAst -> (
+def parseFnParam = fn (c: mut Cursor): ast.ParamAst -> (
     def startSpan = c.cur().span()
     var isVar = false
     if c.curKind() == tok.TokenKind.TK_VAR then (
@@ -265,7 +265,7 @@ def parseFnParam = fn volatile (c: mut Cursor): ast.ParamAst -> (
     ast.ParamAst(isVar, freeze(mods), idTok.text, ptype, restKind, defVal, pt.spanFrom(startSpan, endSpan))
 )
 
-def parseClassParameters = fn volatile (c: mut Cursor): ClassParamsResult -> (
+def parseClassParameters = fn (c: mut Cursor): ClassParamsResult -> (
     if c.resilient and c.curKind() != tok.TokenKind.TK_LPAREN then (
         def syn = c.expectResilient(tok.TokenKind.TK_LPAREN)
         return ClassParamsResult(list(), -1, syn.span())
@@ -343,7 +343,7 @@ def parseClassParameters = fn volatile (c: mut Cursor): ClassParamsResult -> (
     ClassParamsResult(freeze(params), kwOnlyStart, closeTok.span())
 )
 
-def parseClassParam = fn volatile (c: mut Cursor): ast.ClassParamAst -> (
+def parseClassParam = fn (c: mut Cursor): ast.ClassParamAst -> (
     def startSpan = c.cur().span()
     var isPrivate = false
     if c.curKind() == tok.TokenKind.TK_PRIVATE then (
@@ -381,7 +381,7 @@ def parseClassParam = fn volatile (c: mut Cursor): ast.ClassParamAst -> (
     ast.ClassParamAst(isPrivate, hasBinding, isVar, freeze(mods), idTok.text, ptype, defVal, pt.spanFrom(startSpan, endSpan))
 )
 
-def parseCallParameters = fn volatile (c: mut Cursor): CallParamsSpan -> (
+def parseCallParameters = fn (c: mut Cursor): CallParamsSpan -> (
     def openTok = c.expect(tok.TokenKind.TK_LPAREN)
     c.skipNls()
     def args = list of ast.CallArgAst ()
@@ -421,7 +421,7 @@ def parseCallParameters = fn volatile (c: mut Cursor): CallParamsSpan -> (
     CallParamsSpan(freeze(args), closeTok.span())
 )
 
-def parseCallParam = fn volatile (c: mut Cursor): ast.CallArgAst -> (
+def parseCallParam = fn (c: mut Cursor): ast.CallArgAst -> (
     def startSpan = c.cur().span()
     var label: string? = null
     if tok.isMemberName(c.curKind()) and c.peek(1).kind == tok.TokenKind.TK_COLON then (
@@ -439,7 +439,7 @@ def parseCallParam = fn volatile (c: mut Cursor): ast.CallArgAst -> (
 
 # --- Control flow & declaration forms ---
 
-def parseIfExpr = fn volatile (c: mut Cursor): ast.IfExpr -> (
+def parseIfExpr = fn (c: mut Cursor): ast.IfExpr -> (
     def startSpan = c.expect(tok.TokenKind.TK_IF).span()
     def test = parseExprResilient(c, startSpan)
     def thenTok = c.expectResilient(tok.TokenKind.TK_THEN)
@@ -464,7 +464,7 @@ def parseIfExpr = fn volatile (c: mut Cursor): ast.IfExpr -> (
     ast.IfExpr(test, thenBlock, elseBranch, pt.spanFrom(startSpan, endSpan))
 )
 
-def parseMatchExpr = fn volatile (c: mut Cursor): ast.MatchExpr -> (
+def parseMatchExpr = fn (c: mut Cursor): ast.MatchExpr -> (
     def startSpan = c.expect(tok.TokenKind.TK_MATCH).span()
     c.skipNls()
     def scrutinee = parseExprResilient(c, startSpan)
@@ -494,7 +494,7 @@ def parseMatchExpr = fn volatile (c: mut Cursor): ast.MatchExpr -> (
     ast.MatchExpr(scrutinee, freeze(cases), elseClause, pt.spanFrom(startSpan, endSpan))
 )
 
-def parseCaseClause = fn volatile (c: mut Cursor): ast.CaseClauseAst -> (
+def parseCaseClause = fn (c: mut Cursor): ast.CaseClauseAst -> (
     def startSpan = c.expect(tok.TokenKind.TK_CASE).span()
     c.skipNls()
     def pat: shared ast.PatternAst = if not c.resilient then (
@@ -524,7 +524,7 @@ def parseCaseClause = fn volatile (c: mut Cursor): ast.CaseClauseAst -> (
     ast.CaseClauseAst(pat, guard, body, pt.spanFrom(startSpan, body.span))
 )
 
-def parseElseClause = fn volatile (c: mut Cursor): ast.ElseClauseAst -> (
+def parseElseClause = fn (c: mut Cursor): ast.ElseClauseAst -> (
     def startSpan = c.expect(tok.TokenKind.TK_ELSE).span()
     var bindingName: string? = null
     if c.peekAfterNls().kind == tok.TokenKind.TK_DEF then (
@@ -537,7 +537,7 @@ def parseElseClause = fn volatile (c: mut Cursor): ast.ElseClauseAst -> (
     ast.ElseClauseAst(bindingName, body, pt.spanFrom(startSpan, body.span))
 )
 
-def parseDefDestrExpr = fn volatile (c: mut Cursor, startSpan: Span): ast.DefDestrExpr -> (
+def parseDefDestrExpr = fn (c: mut Cursor, startSpan: Span): ast.DefDestrExpr -> (
     c.expect(tok.TokenKind.TK_DEF)
     def pat = ph.parseDefDestrPat(c)
     c.expect(tok.TokenKind.TK_ASSIGN)
@@ -546,7 +546,7 @@ def parseDefDestrExpr = fn volatile (c: mut Cursor, startSpan: Span): ast.DefDes
     ast.DefDestrExpr(pat, v, pt.spanFrom(startSpan, v.span))
 )
 
-def parseDefExpr = fn volatile (c: mut Cursor, vis: ast.Visibility, startSpan: Span): ast.DefExpr -> (
+def parseDefExpr = fn (c: mut Cursor, vis: ast.Visibility, startSpan: Span): ast.DefExpr -> (
     def kw = c.cur()
     var isVar = false
     if kw.kind == tok.TokenKind.TK_VAR then (
@@ -602,7 +602,7 @@ def parseDefExpr = fn volatile (c: mut Cursor, vis: ast.Visibility, startSpan: S
     )
 )
 
-def parseInitExpr = fn volatile (c: mut Cursor, isPrivate: bool, startSpan: Span): ast.InitExpr -> (
+def parseInitExpr = fn (c: mut Cursor, isPrivate: bool, startSpan: Span): ast.InitExpr -> (
     c.expect(tok.TokenKind.TK_INIT)
     def effects = pt.tryParseEffectPrefix(c)
     var params: shared list? of ast.ParamAst = null
@@ -618,7 +618,7 @@ def parseInitExpr = fn volatile (c: mut Cursor, isPrivate: bool, startSpan: Span
     ast.InitExpr(isPrivate, effects, params, kwOnlyStart, body, pt.spanFrom(startSpan, body.span))
 )
 
-def parseTryExpr = fn volatile (c: mut Cursor): ast.TryExpr -> (
+def parseTryExpr = fn (c: mut Cursor): ast.TryExpr -> (
     def startSpan = c.expect(tok.TokenKind.TK_TRY).span()
     c.skipNls()
     def tryBlock = parseBlock(c)
@@ -647,7 +647,7 @@ def parseTryExpr = fn volatile (c: mut Cursor): ast.TryExpr -> (
     ast.TryExpr(tryBlock, freeze(catches), finallyBlock, pt.spanFrom(startSpan, endSpan))
 )
 
-def parseCatchClause = fn volatile (c: mut Cursor): ast.CatchAst -> (
+def parseCatchClause = fn (c: mut Cursor): ast.CatchAst -> (
     def startSpan = c.expect(tok.TokenKind.TK_CATCH).span()
     var name: string? = null
     if tok.isIdent(c.peekAfterNls().kind) then (
@@ -664,7 +664,7 @@ def parseCatchClause = fn volatile (c: mut Cursor): ast.CatchAst -> (
     ast.CatchAst(name, catchType, body, pt.spanFrom(startSpan, body.span))
 )
 
-def parseClassExpr = fn volatile (c: mut Cursor): ast.ClassExpr -> (
+def parseClassExpr = fn (c: mut Cursor): ast.ClassExpr -> (
     def kw = c.advance()
     def isRecord = kw.kind == tok.TokenKind.TK_RECORD
     def cp = parseClassParameters(c)
@@ -710,7 +710,7 @@ def parseClassExpr = fn volatile (c: mut Cursor): ast.ClassExpr -> (
     )
 )
 
-def parseInterfaceExpr = fn volatile (c: mut Cursor, isSealed: bool = false): ast.InterfaceExpr -> (
+def parseInterfaceExpr = fn (c: mut Cursor, isSealed: bool = false): ast.InterfaceExpr -> (
     def startSpan = if isSealed then (
         def s = c.advance().span()
         c.expect(tok.TokenKind.TK_INTERFACE)
@@ -744,7 +744,7 @@ def parseInterfaceExpr = fn volatile (c: mut Cursor, isSealed: bool = false): as
     ast.InterfaceExpr(exts, body, staticBody, pt.spanFrom(startSpan, endSpan), whereCons, isSealed)
 )
 
-def parseEnumExpr = fn volatile (c: mut Cursor): ast.EnumExpr -> (
+def parseEnumExpr = fn (c: mut Cursor): ast.EnumExpr -> (
     def startSpan = c.expect(tok.TokenKind.TK_ENUM).span()
     var valueType: shared ast.TypeAst? = null
     if c.curKind() == tok.TokenKind.TK_OF then (
@@ -772,7 +772,7 @@ def parseEnumExpr = fn volatile (c: mut Cursor): ast.EnumExpr -> (
     ast.EnumExpr(valueType, impls, body, staticBody, pt.spanFrom(startSpan, endSpan))
 )
 
-def parseFnExpr = fn volatile (c: mut Cursor): ast.FnExpr -> (
+def parseFnExpr = fn (c: mut Cursor): ast.FnExpr -> (
     def startSpan = c.expect(tok.TokenKind.TK_FN).span()
     var tparams: shared list of ast.TypeParamAst = list()
     if c.curKind() == tok.TokenKind.TK_OF then (
@@ -800,7 +800,7 @@ def parseFnExpr = fn volatile (c: mut Cursor): ast.FnExpr -> (
     )
 )
 
-def parseOverloadExpr = fn volatile (c: mut Cursor): ast.OverloadExpr -> (
+def parseOverloadExpr = fn (c: mut Cursor): ast.OverloadExpr -> (
     def startSpan = c.expect(tok.TokenKind.TK_OVERLOAD).span()
     c.expect(tok.TokenKind.TK_LPAREN)
     c.skipNls()
@@ -822,7 +822,7 @@ def parseOverloadExpr = fn volatile (c: mut Cursor): ast.OverloadExpr -> (
 
 # --- Pratt expression parser (expression vs nonOrExpr) ---
 
-def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
+def parseNonOrPrefix = fn (c: mut Cursor): shared ast.Expr -> (
     def t = c.cur()
     def k = t.kind
     match k
@@ -955,7 +955,7 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
         )
 )
 
-def parsePratt = fn volatile (c: mut Cursor, minPrec: int): shared ast.Expr -> (
+def parsePratt = fn (c: mut Cursor, minPrec: int): shared ast.Expr -> (
     var left = parseNonOrPrefix(c)
     while true do (
         def prec = ph.infixPrec(c)
@@ -1107,7 +1107,7 @@ def parsePratt = fn volatile (c: mut Cursor, minPrec: int): shared ast.Expr -> (
     left
 )
 
-def parseExpr = fn volatile (c: mut Cursor): shared ast.Expr -> (
+def parseExpr = fn (c: mut Cursor): shared ast.Expr -> (
     # Declaration and control-jump forms are statement-level only (cannot serve as
     # operands of 'or' or assignment, matching Babble.g4's expression / assignOrExpr split).
     def t = c.cur()
@@ -1173,11 +1173,11 @@ def parseExpr = fn volatile (c: mut Cursor): shared ast.Expr -> (
         else (parsePratt(c, 0))
 )
 
-def parseNonOrExpr = fn volatile (c: mut Cursor): shared ast.Expr -> (
+def parseNonOrExpr = fn (c: mut Cursor): shared ast.Expr -> (
     parsePratt(c, 6)
 )
 
-export def parseFile = fn volatile (source: string): ParseResult -> (
+export def parseFile = fn (source: string): ParseResult -> (
     def lexRes = lexMod.lex(source)
     def lexErr = lexRes.error
     if lexErr != null then (

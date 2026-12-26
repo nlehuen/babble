@@ -146,8 +146,13 @@ final class TypeCheckerEffectHost implements EffectHost {
 
     @Override
     public boolean isModuleExportImmutable(ModuleDescriptor mod, String fieldName, Type resType) {
-        return checker.effectChecker != null
-                && checker.effectChecker.isImmutableConstantValue(resType);
+        if (checker.effectChecker != null
+                && checker.effectChecker.isImmutableConstantValue(resType)) {
+            return true;
+        }
+        return mod != null
+                && fieldName != null
+                && mod.exportedCapability(fieldName).guaranteesDeepImmutability();
     }
 
     @Override
