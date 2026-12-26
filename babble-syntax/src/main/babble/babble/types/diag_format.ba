@@ -115,10 +115,10 @@ export def levenshteinDistance = fn (a: string, b: string, maxDist: int): int ->
 )
 
 # Closest candidate within edit distance 2 (1 for 1-2 char targets), breaking ties alphabetically.
-export def suggest = fn volatile (target: string, candidates: Iterable of string): string? -> (
+export def suggest = fn (target: string, candidates: set of string): string? -> (
     if target.isEmpty() then (return null)
     def effectiveMax = if target.length() <= 2 then (1) else (DEFAULT_MAX_DISTANCE)
-    def lowerTarget = target.toLowerCase()
+    def lowerTarget = text.toAsciiLower(target)
     var best: string? = null
     var bestDist = effectiveMax + 1
     var bestCaseOnly = false
@@ -126,7 +126,7 @@ export def suggest = fn volatile (target: string, candidates: Iterable of string
         if candidate.isEmpty() or candidate == target or candidate.startsWith("$") then (
             continue
         )
-        def lowerCand = candidate.toLowerCase()
+        def lowerCand = text.toAsciiLower(candidate)
         def caseOnly = lowerCand == lowerTarget
         def d = if caseOnly then (1) else (levenshteinDistance(lowerTarget, lowerCand, effectiveMax))
         if d > effectiveMax then (continue)
@@ -141,12 +141,12 @@ export def suggest = fn volatile (target: string, candidates: Iterable of string
     best
 )
 
-export def suggestHelp = fn volatile (target: string, candidates: Iterable of string): shared list of string -> (
+export def suggestHelp = fn (target: string, candidates: set of string): shared list of string -> (
     def hit = suggest(target, candidates)
     if hit != null then (list("did you mean '" + hit + "'?")) else (list())
 )
 
-export def suggestMemberHelp = fn volatile (
+export def suggestMemberHelp = fn (
     missing: string,
     recvT: shared m.TType,
     h: sub.NominalHierarchy
@@ -174,7 +174,7 @@ export def suggestMemberHelp = fn volatile (
 )
 
 # Compact source representation matching org.babblelang.ast.AstText.compact for diagnostics.
-export def compactExpr = fn volatile (e: ast.Expr): string -> (
+export def compactExpr = fn (e: ast.Expr): string -> (
     match e
         case is ast.IdentExpr then (e.name)
         case is ast.ThisExpr then ("this")

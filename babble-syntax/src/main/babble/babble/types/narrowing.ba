@@ -15,7 +15,7 @@ def mk = import("babble/capabilities/modal_kind.ba")
 #   0 = not narrowable (interface receiver, method, non-Babble field)
 #   1 = Tier 1 (bare local, def-only chain, or const shared/unique/deeply-immutable root)
 #   2 = Tier 2 (concrete Babble var-field chain with mutable/borrowed root; alias-evicted)
-export def classifyFieldChain = fn volatile (
+export def classifyFieldChain = fn (
     e: ast.Expr,
     scope: env.TypeScope,
     h: sub.NominalHierarchy
@@ -67,7 +67,7 @@ export def classifyFieldChain = fn volatile (
     if sawVar and not rootDeeplyImmut then (2) else (1)
 )
 
-export def setNonNullForExpr = fn volatile (
+export def setNonNullForExpr = fn (
     targetExpr: ast.Expr,
     targetScope: mut shared env.TypeScope,
     h: sub.NominalHierarchy
@@ -92,7 +92,7 @@ def isPrimitiveOrStringArg = fn (t: shared m.TType): bool -> (
     t.name != "any" and t.name != "exception" and t.name != "null" and t.name != "void" and t.name != "nothing"
 )
 
-def isCoreMutationFreeMethod = fn volatile (recvT: shared m.TType, methodName: string): bool -> (
+def isCoreMutationFreeMethod = fn (recvT: shared m.TType, methodName: string): bool -> (
     if cm.isBuiltinMutMethod(recvT, methodName) then (return false)
     match methodName
         case "removeIf" or "forEach" or "replaceAll" or "compute" or "computeIfAbsent" or "computeIfPresent" or "merge" or "getOrBuild" or "getOrFill" then (false)
@@ -100,7 +100,7 @@ def isCoreMutationFreeMethod = fn volatile (recvT: shared m.TType, methodName: s
 )
 
 # Conservative soundness predicate for Tier-2 var-field narrowing across calls (BIP099-D5, BIP100-D2).
-export def isMutationFreeCallForVarFields = fn volatile (
+export def isMutationFreeCallForVarFields = fn (
     call: ast.CallExpr,
     calleeT: shared m.TType,
     recvT: shared m.TType?,
@@ -152,7 +152,7 @@ export def isMutationFreeCallForVarFields = fn volatile (
     false
 )
 
-export def exprChainKey = fn volatile (e: ast.Expr): string? -> (
+export def exprChainKey = fn (e: ast.Expr): string? -> (
     match e
         case is ast.BlockExpr then (
             if e.exprs.size() == 1 then (exprChainKey(e.exprs.get(0))) else (null)
@@ -167,7 +167,7 @@ export def exprChainKey = fn volatile (e: ast.Expr): string? -> (
         else (null)
 )
 
-export def subtractType = fn volatile (base: shared m.TType, excluded: shared m.TType, h: sub.NominalHierarchy): shared m.TType -> (
+export def subtractType = fn (base: shared m.TType, excluded: shared m.TType, h: sub.NominalHierarchy): shared m.TType -> (
     if m.isUnknown(base) or m.isAnyType(base) then (return base)
     if m.isNullType(excluded) then (
         return m.stripNullable(base)
@@ -378,7 +378,7 @@ export def applyConditionNarrowing = fn io (
         else ()
 )
 
-def lookupChainType = fn volatile (e: ast.Expr, key: string, scope: env.TypeScope): shared m.TType? -> (
+def lookupChainType = fn (e: ast.Expr, key: string, scope: env.TypeScope): shared m.TType? -> (
     def nt = scope.lookupNarrowed(key)
     if nt != null then (return nt)
     if e is ast.IdentExpr then (

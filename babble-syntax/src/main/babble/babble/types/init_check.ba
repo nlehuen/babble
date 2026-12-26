@@ -15,11 +15,7 @@ def InitState = class (
     var unreachable: bool = false
 ) (
     def copy = fn (): mut shared InitState -> (
-        def nda = set of string ()
-        for s in this.da do (nda.add(s))
-        def ndu = set of string ()
-        for s in this.du do (ndu.add(s))
-        InitState(nda, ndu, this.unreachable)
+        InitState(this.da.copy(), this.du.copy(), this.unreachable)
     )
 )
 
@@ -37,7 +33,7 @@ def isDirectThisCall = fn (e: ast.Expr): bool -> (
     e is ast.CallExpr and e.callee is ast.ThisExpr
 )
 
-def containsThisCall = fn volatile (e: ast.Expr?): bool -> (
+def containsThisCall = fn (e: ast.Expr?): bool -> (
     if e == null then (return false)
     match e
         case is ast.CallExpr then (

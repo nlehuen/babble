@@ -5,7 +5,7 @@ def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 
-def isDeeplyImmutableRec = fn volatile (
+def isDeeplyImmutableRec = fn (
     t: shared m.TType,
     h: sub.NominalHierarchy,
     inProgress: mut set of string,
@@ -85,13 +85,13 @@ def isDeeplyImmutableRec = fn volatile (
         else (false)
 )
 
-export def isDeeplyImmutable = fn volatile (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+export def isDeeplyImmutable = fn (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
     def inProgress = set of string ()
     isDeeplyImmutableRec(t, h, inProgress, 0)
 )
 
 # Value identity (strictly stronger than deep immutability: records/scalars/enums/flagsets/ranges/tuples of value types).
-export def hasValueIdentity = fn volatile (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+export def hasValueIdentity = fn (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
     if m.isUnknown(t) or m.isNothingType(t) or m.isNullType(t) or m.isVoidType(t) then (return true)
     match t
         case is m.TPrim then (t.name != "any" and t.name != "exception")
@@ -117,7 +117,7 @@ export def hasValueIdentity = fn volatile (t: shared m.TType, h: sub.NominalHier
         else (false)
 )
 
-def isSendRec = fn volatile (
+def isSendRec = fn (
     t: shared m.TType,
     h: sub.NominalHierarchy,
     inProgress: mut set of string,
@@ -186,12 +186,12 @@ def isSendRec = fn volatile (
         else (true)
 )
 
-export def isSend = fn volatile (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+export def isSend = fn (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
     def inProgress = set of string ()
     isSendRec(t, h, inProgress, 0)
 )
 
-def isSyncRec = fn volatile (
+def isSyncRec = fn (
     t: shared m.TType,
     h: sub.NominalHierarchy,
     inProgress: mut set of string,
@@ -238,12 +238,12 @@ def isSyncRec = fn volatile (
         else (false)
 )
 
-export def isSync = fn volatile (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+export def isSync = fn (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
     def inProgress = set of string ()
     isSyncRec(t, h, inProgress, 0)
 )
 
-export def isQualSync = fn volatile (t: shared m.TType, cap: cm.Capability?, h: sub.NominalHierarchy): bool -> (
+export def isQualSync = fn (t: shared m.TType, cap: cm.Capability?, h: sub.NominalHierarchy): bool -> (
     if cap != null and cm.guaranteesDeepImmutability(cap) then (
         return isSend(t, h)
     )

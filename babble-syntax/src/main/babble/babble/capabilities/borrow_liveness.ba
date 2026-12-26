@@ -13,7 +13,7 @@ export def BorrowConflict = record (
 )
 
 # Collect all identifier references in an expression tree for backward liveness analysis.
-export def collectIdents = fn volatile (expr: ast.Expr, out: mut set of string): void -> (
+export def collectIdents = fn (expr: ast.Expr, out: mut set of string): void -> (
     match expr
         case is ast.IdentExpr then (out.add(expr.name))
         case is ast.BlockExpr then (for st in expr.exprs do (collectIdents(st, out)))
@@ -78,20 +78,17 @@ export def collectIdents = fn volatile (expr: ast.Expr, out: mut set of string):
 )
 
 # Compute backward live-after sets for each statement index in a block (liveAfter[i] = names used in stmts[i+1..n-1] union outerLive).
-export def computeBlockLiveness = fn volatile (
+export def computeBlockLiveness = fn (
     stmts: list of ast.Expr,
     outerLive: set of string
 ): shared list of (set of string) -> (
     def n = stmts.size()
     if n == 0 then (return list())
     def rev = list of (set of string) ()
-    def live = set of string ()
-    for nm in outerLive do (live.add(nm))
+    def live = outerLive.copy()
     var i = n - 1
     while i >= 0 do (
-        def snap = set of string ()
-        for nm in live do (snap.add(nm))
-        rev.add(freeze(snap))
+        rev.add(freeze(live.copy()))
         def st = stmts.get(i)
         # If statement defines a new local `def x = ...`, remove `x` before collecting RHS uses
         if st is ast.DefExpr then (live.remove(st.name))

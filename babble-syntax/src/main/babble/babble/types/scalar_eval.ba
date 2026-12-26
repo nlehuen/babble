@@ -20,7 +20,7 @@ export def makeBoundedType = fn (baseName: string, iv: shared list of long): sha
     m.TPrim(baseName, ast.ScalarBoundsAst(iv))
 )
 
-export def containsBoundedScalar = fn volatile (t: shared m.TType): bool -> (
+export def containsBoundedScalar = fn (t: shared m.TType): bool -> (
     match t
         case is m.TPrim then (t.bounds != null)
         case is m.TNullable then (containsBoundedScalar(t.inner))
@@ -35,7 +35,7 @@ export def containsBoundedScalar = fn volatile (t: shared m.TType): bool -> (
         else (false)
 )
 
-export def unwrapSingleBlock = fn volatile (e: ast.Expr): ast.Expr -> (
+export def unwrapSingleBlock = fn (e: ast.Expr): ast.Expr -> (
     var cur = e
     while cur is ast.BlockExpr and cur.exprs.size() == 1 do (
         cur = cur.exprs.get(0)
@@ -43,7 +43,7 @@ export def unwrapSingleBlock = fn volatile (e: ast.Expr): ast.Expr -> (
     cur
 )
 
-def exprChainKeyLocal = fn volatile (e: ast.Expr): string? -> (
+def exprChainKeyLocal = fn (e: ast.Expr): string? -> (
     def cur = unwrapSingleBlock(e)
     match cur
         case is ast.IdentExpr then (cur.name)
@@ -56,7 +56,7 @@ def exprChainKeyLocal = fn volatile (e: ast.Expr): string? -> (
         else (null)
 )
 
-def inferStaticExprKind = fn volatile (e: ast.Expr, scope: env.TypeScope): string? -> (
+def inferStaticExprKind = fn (e: ast.Expr, scope: env.TypeScope): string? -> (
     def cur = unwrapSingleBlock(e)
     match cur
         case is ast.IntLit then ("int")
@@ -89,7 +89,7 @@ def inferStaticExprKind = fn volatile (e: ast.Expr, scope: env.TypeScope): strin
         else (null)
 )
 
-def evalBoundsRec = fn volatile (
+def evalBoundsRec = fn (
     rawExpr: ast.Expr,
     scope: env.TypeScope,
     h: sub.NominalHierarchy,
@@ -229,7 +229,7 @@ def evalBoundsRec = fn volatile (
         else (return null)
 )
 
-export def evalExprBounds = fn volatile (
+export def evalExprBounds = fn (
     expr: ast.Expr,
     scope: env.TypeScope,
     h: sub.NominalHierarchy,
@@ -244,7 +244,7 @@ export def evalExprBounds = fn volatile (
 )
 
 # Refines `actual` using static bounds of `site` when `expected` contains a bounded scalar (BIP047-D10).
-export def refineForTarget = fn volatile (
+export def refineForTarget = fn (
     site: ast.Expr,
     actual: shared m.TType,
     expected: shared m.TType,
@@ -263,7 +263,7 @@ export def refineForTarget = fn volatile (
 )
 
 # Unwraps `(lo..hi)` or `(lo..hi).reversed()` to the underlying RangeExpr.
-export def unwrapRangeExpr = fn volatile (expr: ast.Expr): ast.RangeExpr? -> (
+export def unwrapRangeExpr = fn (expr: ast.Expr): ast.RangeExpr? -> (
     var cur = unwrapSingleBlock(expr)
     if cur is ast.CallExpr and cur.callee is ast.MemberExpr and not cur.callee.safe and cur.callee.member == "reversed" and cur.args.isEmpty() then (
         cur = unwrapSingleBlock(cur.callee.target)
@@ -272,7 +272,7 @@ export def unwrapRangeExpr = fn volatile (expr: ast.Expr): ast.RangeExpr? -> (
 )
 
 # Returns exact `[lo, hi]` if `rangeExpr` is an unstepped discrete range literal with constant endpoints.
-export def exactUnsteppedRange = fn volatile (
+export def exactUnsteppedRange = fn (
     rangeExpr: ast.Expr,
     scope: env.TypeScope,
     h: sub.NominalHierarchy,
@@ -297,7 +297,7 @@ export def ConstIntEval = record (
     overflowIsLong: bool = false
 )
 
-export def evalConstChecked = fn volatile (expr: ast.Expr, isLongHint: bool = false): ConstIntEval -> (
+export def evalConstChecked = fn (expr: ast.Expr, isLongHint: bool = false): ConstIntEval -> (
     def cur = unwrapSingleBlock(expr)
     match cur
         case is ast.IntLit then (

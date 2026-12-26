@@ -25,7 +25,7 @@ def WILD: shared Pat = PWild()
 def OPAQUE: shared Pat = POpaque()
 def EMPTY_IV: shared list of long = list of long ()
 
-def expandOr = fn volatile (p: shared Pat): shared list of Pat -> (
+def expandOr = fn (p: shared Pat): shared list of Pat -> (
     if p is POr then (
         def out = list of Pat ()
         for a in p.alts do (
@@ -38,7 +38,7 @@ def expandOr = fn volatile (p: shared Pat): shared list of Pat -> (
     freeze(single)
 )
 
-def typeCovers = fn volatile (patT: shared m.TType, scrutT: shared m.TType, h: sub.NominalHierarchy): bool -> (
+def typeCovers = fn (patT: shared m.TType, scrutT: shared m.TType, h: sub.NominalHierarchy): bool -> (
     if m.isUnknown(patT) or m.isUnknown(scrutT) then (return false)
     if patT is m.TPrim and patT.bounds != null then (return false)
     # Match erased raw record/nominal pattern (e.g. `case is Cons(...)` against `Cons of A`)
@@ -49,7 +49,7 @@ def typeCovers = fn volatile (patT: shared m.TType, scrutT: shared m.TType, h: s
 )
 
 # Checks if a pattern covers a single atomic domain element (bool, null, enum variant, union member).
-def patCoversNull = fn volatile (p: Pat, h: sub.NominalHierarchy): bool -> (
+def patCoversNull = fn (p: Pat, h: sub.NominalHierarchy): bool -> (
     match p
         case is PWild | PNull then (true)
         case is PType then (m.isNullType(p.target) or m.isNullable(p.target))
@@ -60,7 +60,7 @@ def patCoversNull = fn volatile (p: Pat, h: sub.NominalHierarchy): bool -> (
         else (false)
 )
 
-def patCoversBool = fn volatile (p: Pat, val: bool, h: sub.NominalHierarchy): bool -> (
+def patCoversBool = fn (p: Pat, val: bool, h: sub.NominalHierarchy): bool -> (
     match p
         case is PWild then (true)
         case is PBool then (p.value == val)
@@ -72,7 +72,7 @@ def patCoversBool = fn volatile (p: Pat, val: bool, h: sub.NominalHierarchy): bo
         else (false)
 )
 
-def patCoversEnum = fn volatile (p: Pat, nomT: m.TNominal, variant: string, h: sub.NominalHierarchy): bool -> (
+def patCoversEnum = fn (p: Pat, nomT: m.TNominal, variant: string, h: sub.NominalHierarchy): bool -> (
     match p
         case is PWild then (true)
         case is PEnum then (p.variant == variant and (p.enumId == nomT.id or p.enumId == ""))
@@ -84,7 +84,7 @@ def patCoversEnum = fn volatile (p: Pat, nomT: m.TNominal, variant: string, h: s
         else (false)
 )
 
-def patCoversType = fn volatile (p: Pat, scrutT: shared m.TType, h: sub.NominalHierarchy): bool -> (
+def patCoversType = fn (p: Pat, scrutT: shared m.TType, h: sub.NominalHierarchy): bool -> (
     match p
         case is PWild then (true)
         case is PNull then (m.isNullType(scrutT))
@@ -113,7 +113,7 @@ def patCoversType = fn volatile (p: Pat, scrutT: shared m.TType, h: sub.NominalH
         else (false)
 )
 
-def collectDiscreteIntervals = fn volatile (
+def collectDiscreteIntervals = fn (
     p: Pat,
     kind: string,
     h: sub.NominalHierarchy
@@ -147,7 +147,7 @@ def collectDiscreteIntervals = fn volatile (
         else (EMPTY_IV)
 )
 
-def hasOpaquePat = fn volatile (p: Pat): bool -> (
+def hasOpaquePat = fn (p: Pat): bool -> (
     match p
         case is POpaque then (true)
         case is POr then (
@@ -158,7 +158,7 @@ def hasOpaquePat = fn volatile (p: Pat): bool -> (
 )
 
 # True when exhaustiveness was achieved purely through scalar interval partitioning (suppresses W0002).
-export def isIntervalOnlyExhaustive = fn volatile (
+export def isIntervalOnlyExhaustive = fn (
     pats: shared list of Pat,
     scrutT: shared m.TType,
     h: sub.NominalHierarchy
@@ -170,7 +170,7 @@ export def isIntervalOnlyExhaustive = fn volatile (
     missingWitness(pats, scrutT, h) == null
 )
 # Multi-column Maranget exhaustiveness over a matrix of pattern rows and column types.
-def missingWitnessMatrix = fn volatile (
+def missingWitnessMatrix = fn (
     rows: shared list of (list of Pat),
     colTypes: shared list of m.TType,
     h: sub.NominalHierarchy,
@@ -227,7 +227,7 @@ def missingWitnessMatrix = fn volatile (
     m.formatType(t0)
 )
 
-def isSealedLeafCompatible = fn volatile (
+def isSealedLeafCompatible = fn (
     leaf: sub.NominalInfo,
     scrutT: m.TNominal,
     h: sub.NominalHierarchy
@@ -249,7 +249,7 @@ def isSealedLeafCompatible = fn volatile (
 )
 
 # Returns a counterexample witness string if `pats` do NOT exhaust `scrutT`, or `null` if exhaustive.
-export def missingWitness = fn volatile (
+export def missingWitness = fn (
     pats: shared list of Pat,
     scrutT: shared m.TType,
     h: sub.NominalHierarchy,
@@ -347,8 +347,7 @@ export def missingWitness = fn volatile (
             for p in pats do (
                 for ep in expandOr(p) do (
                     if ep is PDestr and typeCovers(ep.target, scrutT, h) then (
-                        def padded = list of Pat ()
-                        for sp in ep.subPats do (padded.add(sp))
+                        def padded = ep.subPats.copy()
                         while padded.size() < arity do (padded.add(WILD))
                         if padded.size() == arity then (rows.add(freeze(padded)))
                     )
@@ -382,7 +381,7 @@ export def missingWitness = fn volatile (
 )
 
 # Validates OR-pattern binding rules (E0412: Pattern binding not allowed in OR-pattern).
-def checkNoOrBindings = fn volatile (host: mut shared env.CheckerHost, pat: ast.PatternAst): bool -> (
+def checkNoOrBindings = fn (host: mut shared env.CheckerHost, pat: ast.PatternAst): bool -> (
     var bad = false
     match pat
         case is ast.BindingPattern then (
@@ -561,7 +560,7 @@ def checkPatternArgs = fn io (
 )
 
 # Checks whether an individual pattern arm is already completely covered by previous unguarded arms (E0411).
-export def isPatternRedundant = fn volatile (
+export def isPatternRedundant = fn (
     prevPats: shared list of Pat,
     curPat: shared Pat,
     scrutT: shared m.TType,
@@ -599,7 +598,7 @@ export def isPatternRedundant = fn volatile (
         else (false)
 )
 
-def lowerDiscreteValuePat = fn volatile (
+def lowerDiscreteValuePat = fn (
     expr: ast.Expr,
     kind: string,
     scope: env.TypeScope,

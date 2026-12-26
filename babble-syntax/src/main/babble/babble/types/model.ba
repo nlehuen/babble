@@ -225,8 +225,7 @@ export def makeNullable = fn (t: shared TType): shared TType -> (
     if isNullable(t) then (return t)
     if isNothingType(t) then (return T_NULL)
     if t is TUnion then (
-        def out = list of TType ()
-        for m in t.members do (out.add(m))
+        def out = t.members.copy()
         out.add(T_NULL)
         return TUnion(freeze(out))
     )
@@ -412,7 +411,7 @@ export def formatType = fn (t: TType): string -> (
     "any"
 )
 
-export def makeUnion = fn volatile (parts: shared list of TType): shared TType -> (
+export def makeUnion = fn (parts: shared list of TType): shared TType -> (
     def flat = list of TType ()
     def seen = set of string ()
     var sawNull = false
@@ -533,7 +532,7 @@ export def baseHeadName = fn (t: shared TType): string? -> (
     null
 )
 
-export def substituteDims = fn volatile (
+export def substituteDims = fn (
     t: shared TType,
     dimEnv: map of (string, dims.DimExpr),
     shapeEnv: map of (string, dims.TensorShape),

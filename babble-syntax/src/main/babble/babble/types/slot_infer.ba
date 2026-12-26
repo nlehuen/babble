@@ -7,7 +7,7 @@ def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 
 # Quick shallow type guess for call-site arguments during pre-pass slot inference (no diagnostics).
-def quickArgType = fn volatile (e: ast.Expr, scope: mut shared env.TypeScope): shared m.TType -> (
+def quickArgType = fn (e: ast.Expr, scope: mut shared env.TypeScope): shared m.TType -> (
     match e
         case is ast.IntLit then (m.T_INT)
         case is ast.LongLit then (m.T_LONG)
@@ -175,7 +175,7 @@ export def inferLocalFnParams = fn io (
 )
 
 # Extracts expected TFn for argument index `ai` when calling a TFn (enables bidirectional lambda param inference).
-export def expectedArgTypeForCall = fn volatile (
+export def expectedArgTypeForCall = fn (
     calleeT: shared m.TType,
     argIdx: int,
     label: string?

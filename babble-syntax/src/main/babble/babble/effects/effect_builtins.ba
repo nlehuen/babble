@@ -50,7 +50,7 @@ export def preludeEffect = fn (name: string, argTypes: list of m.TType): em.Effe
 )
 
 # Built-in member effect contracts on core scalars, collections, arrays, slices, ranges, flagsets, tuples, tensors.
-export def builtinMemberEffect = fn volatile (recvT: shared m.TType, methodName: string): em.EffectFlags? -> (
+export def builtinMemberEffect = fn (recvT: shared m.TType, methodName: string): em.EffectFlags? -> (
     def core = m.stripNullable(recvT)
     match core
         case is m.TPrim then (
