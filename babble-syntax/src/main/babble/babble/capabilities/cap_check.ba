@@ -360,7 +360,6 @@ export def CapChecker = class (
             )
             case is ast.DefDestrTuple then (for el in pat.elems do (this.bindDestrCaps(el, sc)))
             case is ast.DefDestrRecord then (for el in pat.elems do (this.bindDestrCaps(el, sc)))
-            else ()
     )
 
     private def bindPatternCaps = fn mut shared io (pat: ast.PatternAst, sc: mut shared CapScope): void -> (
@@ -631,8 +630,8 @@ export def CapChecker = class (
                     def vc = this.checkExpr(expr.value, scope, false)
                     def vt = this.exprTypeOf(expr.value.span)
                     if vc != null and this.currentRetCap != null and not mk.isDeeplyImmutable(vt, this.hierarchy) and not m.isUnknown(vt) and not m.isNothingType(vt) and not m.isNullType(vt) then (
-                        if cm.transfer(vc, this.currentRetCap!) == null then (
-                            this.addErr("E0312", "Cannot transfer " + cm.display(vc) + " to " + cm.display(this.currentRetCap!) + " (return)", expr.value.span)
+                        if cm.transfer(vc, this.currentRetCap) == null then (
+                            this.addErr("E0312", "Cannot transfer " + cm.display(vc) + " to " + cm.display(this.currentRetCap) + " (return)", expr.value.span)
                         )
                     )
                 )

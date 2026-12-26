@@ -552,7 +552,7 @@ def ListCollector = class (
                 if closeIdx > openIdx then (
                     def spans = list of tok.Span ()
                     for el in pat.elems do (
-                        if el is ast.DefDestrBind then (spans.add(el.span)) else if el is ast.DefDestrTuple then (spans.add(el.span)) else if el is ast.DefDestrRecord then (spans.add(el.span))
+                        spans.add(el.span)
                     )
                     this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, closeIdx, freeze(spans))
                 )
@@ -560,19 +560,15 @@ def ListCollector = class (
             for el in pat.elems do (this.walkDestr(el))
             return
         )
-        if pat is ast.DefDestrRecord then (
-            def openIdx = this.findFirstAfterOffset(pat.span.start, tok.TokenKind.TK_LPAREN, pat.span.end)
-            if openIdx >= 0 then (
-                def closeIdx = this.matchParen.get(openIdx)
-                def endIdx = if pat.restSpan != null then (this.startTokOf(pat.restSpan)) else (closeIdx)
-                if endIdx > openIdx then (
-                    this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, endIdx, pat.argSpans)
-                )
+        def openIdx = this.findFirstAfterOffset(pat.span.start, tok.TokenKind.TK_LPAREN, pat.span.end)
+        if openIdx >= 0 then (
+            def closeIdx = this.matchParen.get(openIdx)
+            def endIdx = if pat.restSpan != null then (this.startTokOf(pat.restSpan)) else (closeIdx)
+            if endIdx > openIdx then (
+                this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, endIdx, pat.argSpans)
             )
-            for el in pat.elems do (this.walkDestr(el))
-            return
         )
-        null
+        for el in pat.elems do (this.walkDestr(el))
     )
 
     private def walkBlock = fn mut (blk: ast.BlockExpr): void -> (

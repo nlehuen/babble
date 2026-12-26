@@ -15,7 +15,8 @@ export def NominalInfo = record (
     staticMembers: map of (string, m.MemberSig),
     ctor: m.TType?,
     enumVariants: list of string = list(),
-    enumValueType: m.TType? = null
+    enumValueType: m.TType? = null,
+    isSealed: bool = false
 )
 
 export def NominalHierarchy = class () (
@@ -31,7 +32,39 @@ export def NominalHierarchy = class () (
         this.byId.get(nameOrId) otherwise this.byName.get(nameOrId)
     )
 
-    def isNominalSubtype = fn (subId: string, supId: string, depth: int = 0): bool -> (
+    def sealedLeaves = fn volatile (nomId: string, depth: int = 0): list of NominalInfo -> (
+        if depth > 16 then (return list())
+        def info = this.lookup(nomId) otherwise (return list())
+        if not info.isSealed then (return list())
+        def out = list of NominalInfo ()
+        def seen = set of string ()
+        for cand in this.byId.values() do (
+            if cand.id == info.id then (continue)
+            var isDirectSub = false
+            for s in cand.supers do (
+                if s is m.TNominal and (s.id == info.id or s.name == info.name) then (
+                    isDirectSub = true
+                    break
+                )
+            )
+            if isDirectSub then (
+                if cand.kind == m.NominalKind.INTERFACE and cand.isSealed then (
+                    for leaf in this.sealedLeaves(cand.id, depth + 1) do (
+                        if not seen.contains(leaf.id) then (
+                            seen.add(leaf.id)
+                            out.add(leaf)
+                        )
+                    )
+                ) else if not seen.contains(cand.id) then (
+                    seen.add(cand.id)
+                    out.add(cand)
+                )
+            )
+        )
+        freeze(out)
+    )
+
+    def isNominalSubtype = fn volatile (subId: string, supId: string, depth: int = 0): bool -> (
         if subId == supId then (return true)
         if depth > 32 then (return false)
         def info = this.lookup(subId)
@@ -174,7 +207,19 @@ export def isSendType = fn volatile (t: m.TType, h: NominalHierarchy, depth: int
         )
         case is m.TNominal then (
             if t.kind == m.NominalKind.ENUM then (return true)
-            if t.kind == m.NominalKind.INTERFACE then (return h.isNominalSubtype(t.id, "Send") or h.isNominalSubtype(t.id, "Sync"))
+            if t.kind == m.NominalKind.INTERFACE then (
+                if h.isNominalSubtype(t.id, "Send") or h.isNominalSubtype(t.id, "Sync") then (return true)
+                def sInfo = h.lookup(t.id)
+                if sInfo != null and sInfo.isSealed then (
+                    def leaves = h.sealedLeaves(t.id)
+                    if leaves.isEmpty() then (return false)
+                    for leaf in leaves do (
+                        if not isSendType(m.TNominal(leaf.id, leaf.name, leaf.kind), h, depth + 1) then (return false)
+                    )
+                    return true
+                )
+                return false
+            )
             def info = h.lookup(t.id) otherwise (return true)
             def subst = map of (string, shared m.TType) ()
             if not t.typeArgs.isEmpty() then (
@@ -217,7 +262,19 @@ export def isSyncType = fn volatile (t: m.TType, h: NominalHierarchy, depth: int
         )
         case is m.TNominal then (
             if t.kind == m.NominalKind.ENUM then (return true)
-            if t.kind == m.NominalKind.INTERFACE then (return h.isNominalSubtype(t.id, "Sync"))
+            if t.kind == m.NominalKind.INTERFACE then (
+                if h.isNominalSubtype(t.id, "Sync") then (return true)
+                def sInfo = h.lookup(t.id)
+                if sInfo != null and sInfo.isSealed then (
+                    def leaves = h.sealedLeaves(t.id)
+                    if leaves.isEmpty() then (return false)
+                    for leaf in leaves do (
+                        if not isSyncType(m.TNominal(leaf.id, leaf.name, leaf.kind), h, depth + 1) then (return false)
+                    )
+                    return true
+                )
+                return false
+            )
             def info = h.lookup(t.id) otherwise (return false)
             def subst = map of (string, shared m.TType) ()
             if not t.typeArgs.isEmpty() then (

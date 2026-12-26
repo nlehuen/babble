@@ -12,7 +12,7 @@ export def NominalKind = enum (
     def ENUM
 )
 
-export def TType = interface ()
+export def TType = sealed interface ()
 
 export def TPrim = record (
     name: string,

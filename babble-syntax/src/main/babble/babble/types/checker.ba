@@ -663,10 +663,10 @@ export def Checker = class (
                 if expr.value != null then (
                     def vt = this.checkExpr(expr.value, scope, this.currentReturnType)
                     this.recordInferredReturn(vt)
-                    if this.currentReturnType != null and not m.isVoidType(this.currentReturnType!) then (
-                        def effVt = se.refineForTarget(expr.value, vt, this.currentReturnType!, scope, this.hierarchy)
-                        if not sub.isSubtype(effVt, this.currentReturnType!, this.hierarchy) and not cc.isIntLitForTarget(expr.value, this.currentReturnType!) then (
-                            this.addErr("E0201", "Type error: expected " + m.formatType(this.currentReturnType!) + ", got " + m.formatType(vt), expr.value.span)
+                    if this.currentReturnType != null and not m.isVoidType(this.currentReturnType) then (
+                        def effVt = se.refineForTarget(expr.value, vt, this.currentReturnType, scope, this.hierarchy)
+                        if not sub.isSubtype(effVt, this.currentReturnType, this.hierarchy) and not cc.isIntLitForTarget(expr.value, this.currentReturnType) then (
+                            this.addErr("E0201", "Type error: expected " + m.formatType(this.currentReturnType) + ", got " + m.formatType(vt), expr.value.span)
                         )
                     )
                 ) else (
@@ -727,7 +727,6 @@ export def Checker = class (
                 )
                 this.recordExprType(expr.span, m.T_VOID)
             )
-            else (this.recordExprType(expr.span, m.T_UNKNOWN))
     )
 
     def checkBlock = fn mut shared io (
