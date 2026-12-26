@@ -61,6 +61,7 @@ export def checkMatchExpr = fn io (
 ): shared m.TType -> (
     def h = host.getHierarchy()
     def diags = host.getDiags()
+    if host.shouldEmitWarnings() then (hyg.checkDuplicateMatchArms(e, diags))
     def st = host.checkExpr(e.scrutinee, scope, null)
     def scrutName: string? = nar.exprChainKey(e.scrutinee)
     var remT: shared m.TType = st
@@ -271,21 +272,61 @@ export def checkTryExpr = fn io (
             def hasComment = cc.body.span.start >= 0 and cc.body.span.end <= srcText.length() and
                 srcText.substring(cc.body.span.start, cc.body.span.end).indexOf("#") >= 0
             if not hasComment then (
-                host.addWarn("W0015", "Empty catch block silently swallows exceptions", cc.body.span, "empty catch")
+                host.addWarn(
+                    "W0015",
+                    "Empty 'catch' block silently swallows exceptions",
+                    cc.span,
+                    "swallows caught exception silently",
+                    list("document why the exception is ignored with a '#' comment inside the block or call 'discard(...)'")
+                )
             )
         )
         def cScope = env.TypeScope(scope)
         if cc.name != null then (
-            host.define(cScope, env.Binding(cc.name, ct, false, false, false, cc.span, "catch variable", true, true))
+            host.define(cScope, env.Binding(cc.name, ct, false, false, false, cc.span, "catch variable", true, cc.name.startsWith("_")))
         )
         def bt = host.checkBlock(cc.body, cScope, expected)
+        if host.shouldEmitWarnings() then (hyg.checkScopeExitWarnings(cScope, false, diags))
         resT = sub.lub(resT, bt, h)
     )
     if e.finallyBlock != null then (
-        if host.shouldEmitWarnings() and hyg.isDefinitelyAbrupt(e.finallyBlock) then (
-            host.addWarn("W0015", "Abrupt completion in 'finally' block masks exceptions", e.finallyBlock.span, "abrupt finally")
+        if host.shouldEmitWarnings() then (
+            def thr = findUncaughtThrow(e.finallyBlock)
+            if thr != null then (
+                host.addWarn(
+                    "W0015",
+                    "Throwing an exception from a 'finally' block discards any active exception from the 'try' block",
+                    thr.span,
+                    "abrupt 'throw' inside 'finally'"
+                )
+            )
         )
         host.checkBlock(e.finallyBlock, scope, null)
     )
     host.recordExprType(e.span, resT)
+)
+
+def findUncaughtThrow = fn (expr: ast.Expr): ast.ThrowExpr? -> (
+    match expr
+        case is ast.ThrowExpr then (expr)
+        case is ast.BlockExpr then (
+            for st in expr.exprs do (
+                def t = findUncaughtThrow(st)
+                if t != null then (return t)
+            )
+            null
+        )
+        case is ast.IfExpr then (
+            def t1 = findUncaughtThrow(expr.thenBlock)
+            if t1 != null then (return t1)
+            if expr.elseBranch != null then (findUncaughtThrow(expr.elseBranch)) else (null)
+        )
+        case is ast.TryExpr then (
+            if expr.catches.isEmpty() then (
+                def t1 = findUncaughtThrow(expr.tryBlock)
+                if t1 != null then (return t1)
+            )
+            if expr.finallyBlock != null then (findUncaughtThrow(expr.finallyBlock)) else (null)
+        )
+        else (null)
 )

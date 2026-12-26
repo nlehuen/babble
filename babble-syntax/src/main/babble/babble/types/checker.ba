@@ -365,7 +365,10 @@ export def Checker = class (
                 )
                 this.recordExprType(expr.span, m.T_NULL)
             )
-            case is ast.IntLit then (this.recordExprType(expr.span, m.T_INT))
+            case is ast.IntLit then (
+                hyg.checkIntLitRange(expr.text, false, expr.span, this.diags)
+                this.recordExprType(expr.span, m.T_INT)
+            )
             case is ast.LongLit then (this.recordExprType(expr.span, m.T_LONG))
             case is ast.Float16Lit then (this.recordExprType(expr.span, m.T_FLOAT16))
             case is ast.BFloat16Lit then (this.recordExprType(expr.span, m.T_BFLOAT16))
@@ -484,7 +487,7 @@ export def Checker = class (
             case is ast.NonNullExpr then (
                 def t = this.checkExpr(expr.target, scope, null)
                 if not m.isUnknown(t) and not m.isNullable(t) and not m.isVoidType(t) and not m.isNothingType(t) and not (t is m.TTypeVar and t.bound == null) then (
-                    this.addWarn("W0004", "Redundant non-null assertion '!' on non-nullable type '" + m.formatType(t) + "'", expr.span, "already non-nullable")
+                    this.addWarn("W0004", "Redundant non-null assertion: " + m.formatType(t), expr.span)
                 )
                 this.recordExprType(expr.span, m.stripNullable(t))
             )
@@ -562,7 +565,11 @@ export def Checker = class (
             )
             case is ast.CallExpr then (this.checkCallExpr(expr, scope, expected))
             case is ast.NegateExpr then (
-                if this.shouldEmitWarnings() then (hyg.checkNegateZero(expr, this.diags))
+                if this.shouldEmitWarnings() then (hyg.checkNegateZero(expr, this.diags, this.literallyDepth > 0))
+                if expr.operand is ast.IntLit then (
+                    hyg.checkIntLitRange(expr.operand.text, true, expr.span, this.diags)
+                    return this.recordExprType(expr.span, m.T_INT)
+                )
                 def ot = this.checkExpr(expr.operand, scope, null)
                 if ot is m.TGeneric and ot.base == "tensor" then (
                     if not ot.args.isEmpty() and ot.args.get(0) is m.TPrim and (ot.args.get(0) as m.TPrim).name == "bool" then (
@@ -591,7 +598,7 @@ export def Checker = class (
                 this.recordExprType(expr.span, m.T_BOOL)
             )
             case is ast.BoolOpExpr then (
-                if this.shouldEmitWarnings() then (hyg.checkBoolOpHygiene(expr, this.diags))
+                if this.shouldEmitWarnings() then (hyg.checkBoolOpHygiene(expr, this.diags, this.literallyDepth > 0))
                 def lt = this.checkExpr(expr.left, scope, null)
                 def rhsScope = env.TypeScope(scope)
                 if expr.op == "and" then (nar.applyConditionNarrowing(expr.left, true, rhsScope, this.hierarchy, this.diags))
@@ -633,17 +640,13 @@ export def Checker = class (
             case is ast.IsExpr then (
                 def lt = this.checkExpr(expr.expr, scope, null)
                 def tt = tr.resolveTypeAst(expr.targetType, scope, this.hierarchy, this.diags, this.resilient)
-                def hasRefinement = (tt is m.TPrim and (tt.bounds != null or tt.name == "dim")) or
-                    (expr.targetType is ast.SimpleTypeAst and not expr.targetType.dimRefinements.isEmpty())
-                def isStubMarker = tt is m.TGeneric and (tt.base == "Send" or tt.base == "Sync" or tt.base == "Throwable" or tt.base == "AutoCloseable" or tt.base == "Closer" or tt.base == "Allocator" or tt.base == "Appendable" or tt.base == "Object" or (tt.base == "Comparable" and lt is m.TGeneric and lt.base == "tuple"))
-                if this.shouldEmitWarnings() and not hasRefinement and not isStubMarker and not m.isUnknown(lt) and not m.isUnknown(tt) and not (lt is m.TTypeVar) and sub.isSubtype(lt, tt, this.hierarchy) then (
-                    this.addWarn("W0004", "Type test is always true: '" + m.formatType(lt) + "' is already a subtype of '" + m.formatType(tt) + "'", expr.span, "always true")
-                )
+                if this.shouldEmitWarnings() then (hyg.checkIsHygiene(expr, lt, tt, this.hierarchy, this.diags, this.literallyDepth > 0))
                 this.recordExprType(expr.span, m.T_BOOL)
             )
             case is ast.AsExpr then (
-                this.checkExpr(expr.expr, scope, null)
+                def lt = this.checkExpr(expr.expr, scope, null)
                 def tgtT = tr.resolveTypeAst(expr.targetType, scope, this.hierarchy, this.diags, this.resilient)
+                if this.shouldEmitWarnings() then (hyg.checkAsHygiene(expr, lt, tgtT, this.hierarchy, this.diags, this.literallyDepth > 0))
                 this.recordExprType(expr.span, tgtT)
             )
             case is ast.AssignExpr then (this.checkAssignExpr(expr, scope))
@@ -686,9 +689,10 @@ export def Checker = class (
                 )
                 def loopScope = env.TypeScope(scope, false, true)
                 loopScope.evictAllVarFields()
-                this.define(loopScope, env.Binding(expr.varName, varT, false, false, false, expr.span, "loop variable", true, true))
+                this.define(loopScope, env.Binding(expr.varName, varT, false, false, false, expr.span, "loop variable", true, expr.varName.startsWith("_")))
                 this.loopBreakStack.add(null)
                 def bodyT = this.checkBlock(expr.body, loopScope, null)
+                if this.shouldEmitWarnings() then (hyg.checkScopeExitWarnings(loopScope, false, this.diags))
                 def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
                 def combined: shared m.TType = if bt != null then (
                     if m.isVoidType(bodyT) or m.isNothingType(bodyT) then (m.makeNullable(bt)) else (m.makeNullable(sub.lub(bodyT, bt, this.hierarchy)))
@@ -1123,7 +1127,7 @@ export def Checker = class (
         def lt = this.checkExpr(e.left, scope, null)
         def rt = this.checkExpr(e.right, scope, null)
         if isIntBin then (this.integralBinDepth -= 1)
-        hyg.checkBinaryHygiene(e, lt, rt, this.hierarchy, this.diags, this.shouldEmitWarnings(), this.literallyDepth > 0)
+        hyg.checkBinaryHygiene(e, lt, rt, this.hierarchy, this.diags, this.shouldEmitWarnings(), this.literallyDepth > 0, this.receiverTypes)
         def resT = tr.resolveBinaryResult(e.op, lt, rt, e.left, e.span, this.hierarchy, this.diags)
         if outermost then (
             hyg.checkConstantOverflow(e, resT, this.diags, this.literallyDepth > 0)
@@ -1198,7 +1202,7 @@ export def Checker = class (
                 this.addErr("E0103", "Cannot assign to expression", e.lhs.span)
                 lhsErr = true
             )
-        if not lhsErr and this.shouldEmitWarnings() then (hyg.checkAssignHygiene(e, this.diags))
+        if not lhsErr and this.shouldEmitWarnings() then (hyg.checkAssignHygiene(e, this.diags, this.literallyDepth > 0))
         def rhsT = this.checkExpr(e.value, scope, if m.isUnknown(lhsT) then (null) else (lhsT))
         if lhsBinding != null and lhsBinding.isVar and e.lhs is ast.IdentExpr then (
             scope.clearNarrowed(e.lhs.name)
