@@ -460,42 +460,46 @@ export def makeIntersection = fn (parts: shared list of TType): shared TType -> 
 
 export def substitute = fn (t: shared TType, subst: map of (string, shared TType)): shared TType -> (
     if subst.isEmpty() then (return t)
-    if t is TTypeVar then (
-        def hit = subst.get(t.name)
-        return if hit != null then (hit) else (t)
-    )
-    if t is TNullable then (
-        return makeNullable(substitute(t.inner, subst))
-    )
-    if t is TUnion then (
-        def out = list of TType ()
-        for m in t.members do (out.add(substitute(m, subst)))
-        return makeUnion(freeze(out))
-    )
-    if t is TIntersection then (
-        def out = list of TType ()
-        for m in t.members do (out.add(substitute(m, subst)))
-        return makeIntersection(freeze(out))
-    )
-    if t is TGeneric then (
-        def out = list of TType ()
-        for a in t.args do (out.add(substitute(a, subst)))
-        return TGeneric(t.base, freeze(out))
-    )
-    if t is TNominal then (
-        if t.typeArgs.isEmpty() then (return t)
-        def out = list of TType ()
-        for a in t.typeArgs do (out.add(substitute(a, subst)))
-        return TNominal(t.id, t.name, t.kind, freeze(out))
-    )
-    if t is TFn then (
-        def ps = list of TFnParam ()
-        for p in t.params do (
-            ps.add(TFnParam(p.name, substitute(p.paramType, subst), p.hasDefault, p.restKind))
+    match t
+        case is TTypeVar then (subst.get(t.name) otherwise t)
+        case is TNullable then (makeNullable(substitute(t.inner, subst)))
+        case is TUnion then (
+            def out = list of TType ()
+            for mem in t.members do (out.add(substitute(mem, subst)))
+            makeUnion(freeze(out))
         )
-        return TFn(t.typeParams, freeze(ps), t.kwOnlyStart, substitute(t.ret, subst))
-    )
-    t
+        case is TIntersection then (
+            def out = list of TType ()
+            for mem in t.members do (out.add(substitute(mem, subst)))
+            makeIntersection(freeze(out))
+        )
+        case is TGeneric then (
+            def out = list of TType ()
+            for a in t.args do (out.add(substitute(a, subst)))
+            TGeneric(t.base, freeze(out))
+        )
+        case is TNominal then (
+            if t.typeArgs.isEmpty() then (return t)
+            def out = list of TType ()
+            for a in t.typeArgs do (out.add(substitute(a, subst)))
+            TNominal(t.id, t.name, t.kind, freeze(out))
+        )
+        case is TFn then (
+            def ps = list of TFnParam ()
+            for p in t.params do (
+                ps.add(TFnParam(p.name, substitute(p.paramType, subst), p.hasDefault, p.restKind))
+            )
+            TFn(t.typeParams, freeze(ps), t.kwOnlyStart, substitute(t.ret, subst))
+        )
+        case is TOverload then (
+            def alts = list of TFn ()
+            for alt in t.alts do (
+                def subAlt = substitute(alt, subst)
+                if subAlt is TFn then (alts.add(subAlt))
+            )
+            TOverload(freeze(alts))
+        )
+        else (t)
 )
 
 export def baseHeadName = fn (t: shared TType): string? -> (

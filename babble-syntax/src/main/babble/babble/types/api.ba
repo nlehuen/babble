@@ -61,7 +61,6 @@ export def TypeSession = class (
 
     def defineGlobal = fn mut shared (name: string): void -> (
         this.rootScope.defineLocal(env.Binding(name, m.T_UNKNOWN, false, false, false, import("babble/syntax/token.ba").Span(0, 0, 0, 0, 0, 0), "global", true, true))
-        null
     )
 
     def checkInput = fn mut shared io (file: ast.FileAst, sourcePath: string = "<input>"): CheckResult -> (

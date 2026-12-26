@@ -182,7 +182,7 @@ public class BabbleBabbleWasmEngineTestCase {
                 BatestRunner.CaseOutcome outcome = outcome(result);
                 BabbleBabbleEngines.record(
                         writer, ENGINE, entry, outcome, ((Number) result.get("ms")).doubleValue());
-                boolean passed = BatestRunner.evaluateBehavioral(entry.testCase(), outcome) == null;
+                boolean passed = BabbleBabbleEngines.evaluate(entry, outcome) == null;
                 counts[passed ? 0 : 1]++;
                 next = id + 1;
             }
@@ -193,18 +193,54 @@ public class BabbleBabbleWasmEngineTestCase {
         return next;
     }
 
-    /** The driver's result as the outcome {@link BatestRunner#evaluateBehavioral} judges. */
+    /** The driver's result as the outcome {@link BabbleBabbleEngines#evaluate} judges. */
     private static BatestRunner.CaseOutcome outcome(Map<String, Object> result) {
         String stdout = BatestRunner.normalizeStdout((String) result.get("out"));
+        String rawErr = result.get("err") != null ? String.valueOf(result.get("err")) : "";
+        String normWarn = rawErr.replace("--> <playground>:", "--> <input>:").strip();
+        boolean hasWarns = normWarn.contains("warning[W");
         Object error = result.get("error");
         if (error == null) {
             return new BatestRunner.CaseOutcome(
-                    BatestRunner.Kind.OK, stdout, stdout, "", null, null);
+                    BatestRunner.Kind.OK,
+                    stdout,
+                    stdout,
+                    "",
+                    null,
+                    null,
+                    hasWarns ? normWarn : "",
+                    List.of(),
+                    false,
+                    hasWarns);
         }
-        String first = ((String) error).strip().lines().findFirst().orElse("");
+        String rawRendered =
+                String.valueOf(error).replace("--> <playground>:", "--> <input>:").strip();
+        String first = rawRendered.lines().findFirst().orElse("");
         String message = BatestRunner.normalizeMessage(ERROR_CODE.matcher(first).replaceFirst(""));
+        boolean isRuntimeTrace =
+                rawRendered.contains("\n    at ")
+                        || rawRendered.contains("thrown here")
+                        || rawRendered.contains("runtime error");
+        boolean isCompileErr =
+                !isRuntimeTrace
+                        && (rawRendered.startsWith("error[E00")
+                                || rawRendered.startsWith("error[E01")
+                                || rawRendered.startsWith("error[E02")
+                                || rawRendered.startsWith("error[E03")
+                                || rawRendered.startsWith("error[E04")
+                                || rawRendered.startsWith("error[E05")
+                                || rawRendered.contains("\nerror[E0"));
         return new BatestRunner.CaseOutcome(
-                BatestRunner.Kind.USER_ERROR, message, stdout, "", message, null);
+                BatestRunner.Kind.USER_ERROR,
+                message,
+                stdout,
+                "",
+                message,
+                null,
+                rawRendered,
+                List.of(),
+                isCompileErr,
+                hasWarns || rawRendered.contains("warning[W"));
     }
 
     /** Reads the driver's result lines on its own thread, so a stalled case can time out. */

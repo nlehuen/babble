@@ -578,12 +578,6 @@ def IndexBuilder = class (
                 def isExp = e.visibility == ast.Visibility.EXPORT
                 def isPriv = e.visibility == ast.Visibility.PRIVATE
                 def nSpan = e.nameSpan otherwise e.span
-                if isExp and not allowExport then (
-                    this.diags.add(ScopeDiag("E0109", 1, "Export is only allowed at top level", nSpan))
-                )
-                if isPriv and not allowPrivate then (
-                    this.diags.add(ScopeDiag("E0109", 1, "Private is only allowed inside a class, record, or interface body", nSpan))
-                )
                 def impSpec = extractImportSpec(e.value)
                 var kind = if e.isVar then (SymKind.VAR) else (SymKind.DEF)
                 var typeText: string? = if e.typeAnn != null then (tl.formatTypeAst(e.typeAnn!)) else (null)
@@ -742,281 +736,230 @@ def IndexBuilder = class (
         ownerId: int,
         declSymId: int
     ): void -> (
-        if e == null then (return)
-        def expr = e!
-        if expr is ast.DefExpr then (
-            def defScope = this.pushTypeParams(expr.typeParams, scopeId, ownerId, expr.span)
-            this.walkType(expr.typeAnn, defScope)
-            if expr.value != null then (
-                def valExpr = expr.value
-                if valExpr is ast.ClassExpr then (
-                    this.walkClass(valExpr, defScope, declSymId)
-                ) else if valExpr is ast.InterfaceExpr then (
-                    this.walkInterface(valExpr, defScope, declSymId)
-                ) else if valExpr is ast.EnumExpr then (
-                    this.walkEnum(valExpr, defScope, declSymId)
-                ) else if valExpr is ast.FnExpr then (
-                    this.walkFn(valExpr, defScope, ownerId)
-                ) else (
-                    this.walkExpr(valExpr, defScope, ownerId, -1)
-                )
-                # Fill inferred type on unannotated DefExpr
-                if declSymId >= 0 then (
-                    def curSym = this.symbols.get(declSymId)
-                    if curSym.typeText == null then (
-                        def inferred = this.inferExprType(valExpr, scopeId, ownerId)
-                        if inferred != null then (
-                            this.symbols.set(declSymId, Symbol(
-                                curSym.id, curSym.name, curSym.kind, curSym.isVar,
-                                curSym.isExport, curSym.isPrivate, curSym.isStatic,
-                                curSym.ownerId, curSym.scopeId, inferred, curSym.sigText,
-                                curSym.doc, curSym.span, curSym.nameSpan, curSym.importSpec,
-                                curSym.parents, curSym.paramNames, curSym.paramTypes,
-                                curSym.aliasOffset
-                            ))
+        def expr = e otherwise (return)
+        match expr
+            case is ast.DefExpr then (
+                def defScope = this.pushTypeParams(expr.typeParams, scopeId, ownerId, expr.span)
+                this.walkType(expr.typeAnn, defScope)
+                if expr.value != null then (
+                    def valExpr = expr.value
+                    match valExpr
+                        case is ast.ClassExpr then (this.walkClass(valExpr, defScope, declSymId))
+                        case is ast.InterfaceExpr then (this.walkInterface(valExpr, defScope, declSymId))
+                        case is ast.EnumExpr then (this.walkEnum(valExpr, defScope, declSymId))
+                        case is ast.FnExpr then (this.walkFn(valExpr, defScope, ownerId))
+                        else (this.walkExpr(valExpr, defScope, ownerId, -1))
+                    if declSymId >= 0 then (
+                        def curSym = this.symbols.get(declSymId)
+                        if curSym.typeText == null then (
+                            def inferred = this.inferExprType(valExpr, scopeId, ownerId)
+                            if inferred != null then (
+                                this.symbols.set(declSymId, Symbol(
+                                    curSym.id, curSym.name, curSym.kind, curSym.isVar,
+                                    curSym.isExport, curSym.isPrivate, curSym.isStatic,
+                                    curSym.ownerId, curSym.scopeId, inferred, curSym.sigText,
+                                    curSym.doc, curSym.span, curSym.nameSpan, curSym.importSpec,
+                                    curSym.parents, curSym.paramNames, curSym.paramTypes,
+                                    curSym.aliasOffset
+                                ))
+                            )
                         )
                     )
                 )
             )
-            return
-        )
-        if expr is ast.DefDestrExpr then (
-            this.walkExpr(expr.value, scopeId, ownerId, -1)
-            this.walkDestrPat(expr.pat, scopeId)
-            return
-        )
-        if expr is ast.AxiomExpr then (
-            def at = this.tokenIndexAt(expr.span.start)
-            var i = at
-            var isTarget = true
-            # The target names a Java or host member, and the parameters of its type name nothing outside of it.
-            while i + 1 < this.tokens.size() and this.tokens.get(i).start < expr.span.end do (
-                def isLabel = this.tokens.get(i + 1).kind == tok.TokenKind.TK_COLON
-                if isTarget or isLabel then (this.inertNames.add(this.tokens.get(i).start))
-                if isLabel then (isTarget = false)
-                i += 1
+            case is ast.DefDestrExpr then (
+                this.walkExpr(expr.value, scopeId, ownerId, -1)
+                this.walkDestrPat(expr.pat, scopeId)
             )
-            def aScope = this.pushTypeParams(expr.typeParams, scopeId, -1, expr.span)
-            for at0 in expr.axiomTypes do (this.walkType(at0, aScope))
-            return
-        )
-        if expr is ast.TypeAliasExpr then (this.walkType(expr.aliased, scopeId); return)
-        if expr is ast.SuperExpr then (this.walkType(expr.qualifier, scopeId); return)
-        if expr is ast.IdentExpr then (
-            def tid = this.lookupScope(scopeId, expr.name)
-            this.refs.add(RefSite(expr.name, expr.span, tid, false, null, null, false, scopeId))
-            return
-        )
-        if expr is ast.MemberExpr then (
-            this.walkExpr(expr.target, scopeId, ownerId, -1)
-            def recT = this.inferExprType(expr.target, scopeId, ownerId)
-            def recName = if expr.target is ast.IdentExpr then (expr.target.name) else (null)
-            # Compute tight span of the member name at end of MemberExpr
-            def mLen = expr.member.length()
-            def mStart = if expr.span.end - mLen >= expr.span.start then (expr.span.end - mLen) else (expr.span.start)
-            def mCol = if expr.span.endCol - mLen >= 0 then (expr.span.endCol - mLen) else (expr.span.col)
-            def mSpan = Span(expr.span.endLine, mCol, mStart, expr.span.end, expr.span.endLine, expr.span.endCol)
-            this.refs.add(RefSite(expr.member, mSpan, -1, false, recT, recName, true, scopeId))
-            return
-        )
-        if expr is ast.IncompleteSelectExpr then (
-            this.walkExpr(expr.receiver, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.CallExpr then (
-            def impSpec = extractImportSpec(expr)
-            if impSpec != null and declSymId < 0 then (
-                def sSpan = extractImportSpecSpan(expr) otherwise expr.span
-                this.imports.add(ImportSite(impSpec!, -1, sSpan, expr.span))
-            )
-            this.walkExpr(expr.callee, scopeId, ownerId, -1)
-            def argSpans = list of Span ()
-            for a in expr.args do (
-                argSpans.add(a.span)
-                if a.label != null then (this.addLabel(a.label, a.span, this.calleeNameOffset(expr.callee)))
-                this.walkExpr(a.value, scopeId, ownerId, -1)
-            )
-            if expr.callee is ast.IdentExpr then (
-                this.callSites.add(CallSiteInfo(expr.callee.name, null, null, freeze(argSpans), expr.span, scopeId))
-            ) else if expr.callee is ast.MemberExpr then (
-                def rt = this.inferExprType(expr.callee.target, scopeId, ownerId)
-                def rn = if expr.callee.target is ast.IdentExpr then (expr.callee.target.name) else (null)
-                this.callSites.add(CallSiteInfo(expr.callee.member, rn, rt, freeze(argSpans), expr.span, scopeId))
-            )
-            return
-        )
-        if expr is ast.BlockExpr then (
-            def child = this.pushScope(scopeId, ownerId, expr.span)
-            this.walkExprList(expr.exprs, child, -1, ownerId, false, false, false)
-            return
-        )
-        if expr is ast.FnExpr then (
-            this.walkFn(expr, scopeId, ownerId)
-            return
-        )
-        if expr is ast.ClassExpr then (
-            this.walkClass(expr, scopeId, declSymId)
-            return
-        )
-        if expr is ast.InterfaceExpr then (
-            this.walkInterface(expr, scopeId, declSymId)
-            return
-        )
-        if expr is ast.EnumExpr then (
-            this.walkEnum(expr, scopeId, declSymId)
-            return
-        )
-        if expr is ast.IfExpr then (
-            this.walkExpr(expr.test, scopeId, ownerId, -1)
-            this.walkExpr(expr.thenBlock, scopeId, ownerId, -1)
-            this.walkExpr(expr.elseBranch, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.WhileExpr then (
-            this.walkExpr(expr.test, scopeId, ownerId, -1)
-            this.walkExpr(expr.body, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.ForExpr then (
-            this.walkExpr(expr.iterable, scopeId, ownerId, -1)
-            def child = this.pushScope(scopeId, ownerId, expr.body.span)
-            if expr.varName != "_" then (
-                def vt = if expr.varType != null then (tl.formatTypeAst(expr.varType!)) else (null)
-                this.addSymbol(expr.varName, SymKind.DEF, false, false, false, false, -1, child, vt, null, expr.span, this.nameSpanIn(expr.span, expr.varName), null)
-            )
-            this.walkType(expr.varType, scopeId)
-            this.walkExprList(expr.body.exprs, child, -1, ownerId, false, false, false)
-            return
-        )
-        if expr is ast.MatchExpr then (
-            this.walkExpr(expr.scrutinee, scopeId, ownerId, -1)
-            for c in expr.cases do (
-                def cScope = this.pushScope(scopeId, ownerId, c.span)
-                this.walkPattern(c.pattern, cScope, ownerId)
-                this.walkExpr(c.guard, cScope, ownerId, -1)
-                this.walkExprList(c.body.exprs, cScope, -1, ownerId, false, false, false)
-            )
-            if expr.elseClause != null then (
-                def ec = expr.elseClause!
-                def eScope = this.pushScope(scopeId, ownerId, ec.span)
-                if ec.bindingName != null and ec.bindingName != "_" then (
-                    this.addSymbol(ec.bindingName, SymKind.DEF, false, false, false, false, -1, eScope, null, null, ec.span, this.nameSpanIn(ec.span, ec.bindingName), null)
+            case is ast.AxiomExpr then (
+                var i = this.tokenIndexAt(expr.span.start)
+                var isTarget = true
+                # The target names a Java or host member, and the parameters of its type name nothing outside of it.
+                while i + 1 < this.tokens.size() and this.tokens.get(i).start < expr.span.end do (
+                    def isLabel = this.tokens.get(i + 1).kind == tok.TokenKind.TK_COLON
+                    if isTarget or isLabel then (this.inertNames.add(this.tokens.get(i).start))
+                    if isLabel then (isTarget = false)
+                    i += 1
                 )
-                this.walkExprList(ec.body.exprs, eScope, -1, ownerId, false, false, false)
+                def aScope = this.pushTypeParams(expr.typeParams, scopeId, -1, expr.span)
+                for at0 in expr.axiomTypes do (this.walkType(at0, aScope))
             )
-            return
-        )
-        if expr is ast.TryExpr then (
-            this.walkExpr(expr.tryBlock, scopeId, ownerId, -1)
-            for ct in expr.catches do (
-                def cScope = this.pushScope(scopeId, ownerId, ct.span)
-                this.walkType(ct.catchType, scopeId)
-                if ct.name != null and ct.name != "_" then (
-                    def tt = if ct.catchType != null then (tl.formatTypeAst(ct.catchType!)) else ("exception")
-                    this.addSymbol(ct.name, SymKind.DEF, false, false, false, false, -1, cScope, tt, null, ct.span, this.nameSpanIn(ct.span, ct.name), null)
+            case is ast.TypeAliasExpr then (this.walkType(expr.aliased, scopeId))
+            case is ast.SuperExpr then (this.walkType(expr.qualifier, scopeId))
+            case is ast.IdentExpr then (
+                def tid = this.lookupScope(scopeId, expr.name)
+                this.refs.add(RefSite(expr.name, expr.span, tid, false, null, null, false, scopeId))
+            )
+            case is ast.MemberExpr then (
+                this.walkExpr(expr.target, scopeId, ownerId, -1)
+                def recT = this.inferExprType(expr.target, scopeId, ownerId)
+                def recName = if expr.target is ast.IdentExpr then (expr.target.name) else (null)
+                def mLen = expr.member.length()
+                def mStart = if expr.span.end - mLen >= expr.span.start then (expr.span.end - mLen) else (expr.span.start)
+                def mCol = if expr.span.endCol - mLen >= 0 then (expr.span.endCol - mLen) else (expr.span.col)
+                def mSpan = Span(expr.span.endLine, mCol, mStart, expr.span.end, expr.span.endLine, expr.span.endCol)
+                this.refs.add(RefSite(expr.member, mSpan, -1, false, recT, recName, true, scopeId))
+            )
+            case is ast.IncompleteSelectExpr then (this.walkExpr(expr.receiver, scopeId, ownerId, -1))
+            case is ast.CallExpr then (
+                def impSpec = extractImportSpec(expr)
+                if impSpec != null and declSymId < 0 then (
+                    def sSpan = extractImportSpecSpan(expr) otherwise expr.span
+                    this.imports.add(ImportSite(impSpec!, -1, sSpan, expr.span))
                 )
-                this.walkExprList(ct.body.exprs, cScope, -1, ownerId, false, false, false)
+                this.walkExpr(expr.callee, scopeId, ownerId, -1)
+                def argSpans = list of Span ()
+                for a in expr.args do (
+                    argSpans.add(a.span)
+                    if a.label != null then (this.addLabel(a.label, a.span, this.calleeNameOffset(expr.callee)))
+                    this.walkExpr(a.value, scopeId, ownerId, -1)
+                )
+                if expr.callee is ast.IdentExpr then (
+                    this.callSites.add(CallSiteInfo(expr.callee.name, null, null, freeze(argSpans), expr.span, scopeId))
+                ) else if expr.callee is ast.MemberExpr then (
+                    def rt = this.inferExprType(expr.callee.target, scopeId, ownerId)
+                    def rn = if expr.callee.target is ast.IdentExpr then (expr.callee.target.name) else (null)
+                    this.callSites.add(CallSiteInfo(expr.callee.member, rn, rt, freeze(argSpans), expr.span, scopeId))
+                )
             )
-            this.walkExpr(expr.finallyBlock, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.ParallelExpr then (
-            def pScope = this.pushScope(scopeId, ownerId, expr.span)
-            this.walkExprList(expr.parallelBlock.exprs, pScope, -1, ownerId, false, false, false)
-            if expr.joinBlock != null then (
-                this.walkExprList(expr.joinBlock.exprs, pScope, -1, ownerId, false, false, false)
+            case is ast.BlockExpr then (
+                def child = this.pushScope(scopeId, ownerId, expr.span)
+                this.walkExprList(expr.exprs, child, -1, ownerId, false, false, false)
             )
-            return
-        )
-        if expr is ast.AssignExpr then (
-            if expr.lhs is ast.IdentExpr then (
-                def tid = this.lookupScope(scopeId, expr.lhs.name)
-                this.refs.add(RefSite(expr.lhs.name, expr.lhs.span, tid, true, null, null, false, scopeId))
-            ) else (
-                this.walkExpr(expr.lhs, scopeId, ownerId, -1)
+            case is ast.FnExpr then (this.walkFn(expr, scopeId, ownerId))
+            case is ast.ClassExpr then (this.walkClass(expr, scopeId, declSymId))
+            case is ast.InterfaceExpr then (this.walkInterface(expr, scopeId, declSymId))
+            case is ast.EnumExpr then (this.walkEnum(expr, scopeId, declSymId))
+            case is ast.IfExpr then (
+                this.walkExpr(expr.test, scopeId, ownerId, -1)
+                this.walkExpr(expr.thenBlock, scopeId, ownerId, -1)
+                this.walkExpr(expr.elseBranch, scopeId, ownerId, -1)
             )
-            this.walkExpr(expr.value, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.BinaryExpr then (
-            this.walkExpr(expr.left, scopeId, ownerId, -1)
-            this.walkExpr(expr.right, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.BoolOpExpr then (
-            this.walkExpr(expr.left, scopeId, ownerId, -1)
-            this.walkExpr(expr.right, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.RangeExpr then (
-            this.walkExpr(expr.lo, scopeId, ownerId, -1)
-            this.walkExpr(expr.hi, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.NullCoalesceExpr then (
-            this.walkExpr(expr.left, scopeId, ownerId, -1)
-            this.walkExpr(expr.right, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.InExpr then (
-            this.walkExpr(expr.left, scopeId, ownerId, -1)
-            this.walkExpr(expr.right, scopeId, ownerId, -1)
-            return
-        )
-        if expr is ast.NegateExpr then (this.walkExpr(expr.operand, scopeId, ownerId, -1); return)
-        if expr is ast.BitNotExpr then (this.walkExpr(expr.operand, scopeId, ownerId, -1); return)
-        if expr is ast.NotExpr then (this.walkExpr(expr.operand, scopeId, ownerId, -1); return)
-        if expr is ast.AsExpr then (this.walkExpr(expr.expr, scopeId, ownerId, -1); this.walkType(expr.targetType, scopeId); return)
-        if expr is ast.IsExpr then (this.walkExpr(expr.expr, scopeId, ownerId, -1); this.walkType(expr.targetType, scopeId); return)
-        if expr is ast.NonNullExpr then (this.walkExpr(expr.target, scopeId, ownerId, -1); return)
-        if expr is ast.TypeApplyExpr then (
-            this.walkExpr(expr.target, scopeId, ownerId, -1)
-            for ta in expr.typeArgs do (this.walkType(ta, scopeId))
-            return
-        )
-        if expr is ast.ReturnExpr then (this.walkExpr(expr.value, scopeId, ownerId, -1); return)
-        if expr is ast.BreakExpr then (this.walkExpr(expr.value, scopeId, ownerId, -1); return)
-        if expr is ast.ThrowExpr then (this.walkExpr(expr.value, scopeId, ownerId, -1); return)
-        if expr is ast.ForeverExpr then (this.walkExpr(expr.body, scopeId, ownerId, -1); return)
-        if expr is ast.LiterallyExpr then (this.walkExpr(expr.body, scopeId, ownerId, -1); return)
-        if expr is ast.OverloadExpr then (
-            for a in expr.alts do (this.walkExpr(a, scopeId, ownerId, -1))
-            return
-        )
-        if expr is ast.InitExpr then (
-            def iScope = this.pushScope(scopeId, ownerId, expr.span)
-            if expr.params != null then (
-                this.walkParams(expr.params, iScope, ownerId)
+            case is ast.WhileExpr then (
+                this.walkExpr(expr.test, scopeId, ownerId, -1)
+                this.walkExpr(expr.body, scopeId, ownerId, -1)
             )
-            this.walkEffects(expr.effects, iScope)
-            this.walkExprList(expr.body.exprs, iScope, -1, ownerId, false, false, false)
-            return
-        )
-        if expr is ast.ErrorExpr then (
-            this.walkExpr(expr.partial, scopeId, ownerId, -1)
-        )
-        null
+            case is ast.ForExpr then (
+                this.walkExpr(expr.iterable, scopeId, ownerId, -1)
+                def child = this.pushScope(scopeId, ownerId, expr.body.span)
+                if expr.varName != "_" then (
+                    def vt = if expr.varType != null then (tl.formatTypeAst(expr.varType!)) else (null)
+                    this.addSymbol(expr.varName, SymKind.DEF, false, false, false, false, -1, child, vt, null, expr.span, this.nameSpanIn(expr.span, expr.varName), null)
+                )
+                this.walkType(expr.varType, scopeId)
+                this.walkExprList(expr.body.exprs, child, -1, ownerId, false, false, false)
+            )
+            case is ast.MatchExpr then (
+                this.walkExpr(expr.scrutinee, scopeId, ownerId, -1)
+                for c in expr.cases do (
+                    def cScope = this.pushScope(scopeId, ownerId, c.span)
+                    this.walkPattern(c.pattern, cScope, ownerId)
+                    this.walkExpr(c.guard, cScope, ownerId, -1)
+                    this.walkExprList(c.body.exprs, cScope, -1, ownerId, false, false, false)
+                )
+                if expr.elseClause != null then (
+                    def ec = expr.elseClause!
+                    def eScope = this.pushScope(scopeId, ownerId, ec.span)
+                    if ec.bindingName != null and ec.bindingName != "_" then (
+                        this.addSymbol(ec.bindingName, SymKind.DEF, false, false, false, false, -1, eScope, null, null, ec.span, this.nameSpanIn(ec.span, ec.bindingName), null)
+                    )
+                    this.walkExprList(ec.body.exprs, eScope, -1, ownerId, false, false, false)
+                )
+            )
+            case is ast.TryExpr then (
+                this.walkExpr(expr.tryBlock, scopeId, ownerId, -1)
+                for ct in expr.catches do (
+                    def cScope = this.pushScope(scopeId, ownerId, ct.span)
+                    this.walkType(ct.catchType, scopeId)
+                    if ct.name != null and ct.name != "_" then (
+                        def tt = if ct.catchType != null then (tl.formatTypeAst(ct.catchType!)) else ("exception")
+                        this.addSymbol(ct.name, SymKind.DEF, false, false, false, false, -1, cScope, tt, null, ct.span, this.nameSpanIn(ct.span, ct.name), null)
+                    )
+                    this.walkExprList(ct.body.exprs, cScope, -1, ownerId, false, false, false)
+                )
+                this.walkExpr(expr.finallyBlock, scopeId, ownerId, -1)
+            )
+            case is ast.ParallelExpr then (
+                def pScope = this.pushScope(scopeId, ownerId, expr.span)
+                this.walkExprList(expr.parallelBlock.exprs, pScope, -1, ownerId, false, false, false)
+                if expr.joinBlock != null then (
+                    this.walkExprList(expr.joinBlock.exprs, pScope, -1, ownerId, false, false, false)
+                )
+            )
+            case is ast.AssignExpr then (
+                if expr.lhs is ast.IdentExpr then (
+                    def tid = this.lookupScope(scopeId, expr.lhs.name)
+                    this.refs.add(RefSite(expr.lhs.name, expr.lhs.span, tid, true, null, null, false, scopeId))
+                ) else (
+                    this.walkExpr(expr.lhs, scopeId, ownerId, -1)
+                )
+                this.walkExpr(expr.value, scopeId, ownerId, -1)
+            )
+            case is ast.BinaryExpr then (
+                this.walkExpr(expr.left, scopeId, ownerId, -1)
+                this.walkExpr(expr.right, scopeId, ownerId, -1)
+            )
+            case is ast.BoolOpExpr then (
+                this.walkExpr(expr.left, scopeId, ownerId, -1)
+                this.walkExpr(expr.right, scopeId, ownerId, -1)
+            )
+            case is ast.RangeExpr then (
+                this.walkExpr(expr.lo, scopeId, ownerId, -1)
+                this.walkExpr(expr.hi, scopeId, ownerId, -1)
+            )
+            case is ast.NullCoalesceExpr then (
+                this.walkExpr(expr.left, scopeId, ownerId, -1)
+                this.walkExpr(expr.right, scopeId, ownerId, -1)
+            )
+            case is ast.InExpr then (
+                this.walkExpr(expr.left, scopeId, ownerId, -1)
+                this.walkExpr(expr.right, scopeId, ownerId, -1)
+            )
+            case is ast.NegateExpr then (this.walkExpr(expr.operand, scopeId, ownerId, -1))
+            case is ast.BitNotExpr then (this.walkExpr(expr.operand, scopeId, ownerId, -1))
+            case is ast.NotExpr then (this.walkExpr(expr.operand, scopeId, ownerId, -1))
+            case is ast.AsExpr then (this.walkExpr(expr.expr, scopeId, ownerId, -1); this.walkType(expr.targetType, scopeId))
+            case is ast.IsExpr then (this.walkExpr(expr.expr, scopeId, ownerId, -1); this.walkType(expr.targetType, scopeId))
+            case is ast.NonNullExpr then (this.walkExpr(expr.target, scopeId, ownerId, -1))
+            case is ast.TypeApplyExpr then (
+                this.walkExpr(expr.target, scopeId, ownerId, -1)
+                for ta in expr.typeArgs do (this.walkType(ta, scopeId))
+            )
+            case is ast.ReturnExpr then (this.walkExpr(expr.value, scopeId, ownerId, -1))
+            case is ast.BreakExpr then (this.walkExpr(expr.value, scopeId, ownerId, -1))
+            case is ast.ThrowExpr then (this.walkExpr(expr.value, scopeId, ownerId, -1))
+            case is ast.ForeverExpr then (this.walkExpr(expr.body, scopeId, ownerId, -1))
+            case is ast.LiterallyExpr then (this.walkExpr(expr.body, scopeId, ownerId, -1))
+            case is ast.OverloadExpr then (for a in expr.alts do (this.walkExpr(a, scopeId, ownerId, -1)))
+            case is ast.InitExpr then (
+                def iScope = this.pushScope(scopeId, ownerId, expr.span)
+                if expr.params != null then (this.walkParams(expr.params, iScope, ownerId))
+                this.walkEffects(expr.effects, iScope)
+                this.walkExprList(expr.body.exprs, iScope, -1, ownerId, false, false, false)
+            )
+            case is ast.ErrorExpr then (this.walkExpr(expr.partial, scopeId, ownerId, -1))
+            else ()
     )
 
-    private def walkPattern = fn mut (pat: ast.PatternAst, scopeId: int, ownerId: int): void -> (
-        if pat is ast.BindingPattern then (
-            if pat.name != "_" then (
-                def tt = if pat.bindingType != null then (tl.formatTypeAst(pat.bindingType)) else (null)
-                this.addSymbol(pat.name, SymKind.DEF, false, false, false, false, -1, scopeId, tt, null, pat.span, this.nameSpanIn(pat.span, pat.name), null)
+    private def walkPattern = fn mut volatile (pat: ast.PatternAst, scopeId: int, ownerId: int): void -> (
+        match pat
+            case is ast.BindingPattern then (
+                if pat.name != "_" then (
+                    def tt = if pat.bindingType != null then (tl.formatTypeAst(pat.bindingType)) else (null)
+                    this.addSymbol(pat.name, SymKind.DEF, false, false, false, false, -1, scopeId, tt, null, pat.span, this.nameSpanIn(pat.span, pat.name), null)
+                )
+                this.walkPatternArgs(pat.args, this.walkType(pat.bindingType, scopeId), scopeId, ownerId)
             )
-            this.walkPatternArgs(pat.args, this.walkType(pat.bindingType, scopeId), scopeId, ownerId)
-        ) else if pat is ast.TypeOrDestructurePattern then (
-            this.walkPatternArgs(pat.args, this.walkType(pat.targetType, scopeId), scopeId, ownerId)
-        ) else if pat is ast.OrPattern then (
-            for alt in pat.alternatives do (this.walkPattern(alt, scopeId, ownerId))
-        ) else if pat is ast.ValuePattern then (
-            this.walkExpr(pat.expr, scopeId, ownerId, -1)
-        ) else if pat is ast.RelationalPattern then (
-            this.walkExpr(pat.rhs, scopeId, ownerId, -1)
-        ) else if pat is ast.MembershipPattern then (
-            this.walkExpr(pat.container, scopeId, ownerId, -1)
-        )
-        null
+            case is ast.TypeOrDestructurePattern then (
+                this.walkPatternArgs(pat.args, this.walkType(pat.targetType, scopeId), scopeId, ownerId)
+            )
+            case is ast.OrPattern then (
+                for alt in pat.alternatives do (this.walkPattern(alt, scopeId, ownerId))
+            )
+            case is ast.ValuePattern then (this.walkExpr(pat.expr, scopeId, ownerId, -1))
+            case is ast.RelationalPattern then (this.walkExpr(pat.rhs, scopeId, ownerId, -1))
+            case is ast.MembershipPattern then (this.walkExpr(pat.container, scopeId, ownerId, -1))
+            else ()
     )
 
     private def walkPatternArgs = fn mut (args: ast.PatternArgsAst?, typeName: int, scopeId: int, ownerId: int): void -> (
@@ -1031,7 +974,6 @@ def IndexBuilder = class (
                 this.addSymbol(rest.bindingName, SymKind.DEF, false, false, false, false, -1, scopeId, null, null, rest.span, this.nameSpanIn(rest.span, rest.bindingName), null)
             )
         )
-        null
     )
 
     private def walkParams = fn mut (params: list of ast.ParamAst, scopeId: int, ownerId: int): void -> (
@@ -1043,7 +985,6 @@ def IndexBuilder = class (
             this.walkType(p.paramType, scopeId)
             this.walkExpr(p.defaultValue, scopeId, ownerId, -1)
         )
-        null
     )
 
     private def walkFn = fn mut (f: ast.FnExpr, scopeId: int, ownerId: int): void -> (
@@ -1053,7 +994,6 @@ def IndexBuilder = class (
         this.walkEffects(f.effects, fScope)
         this.walkType(f.returnType, fScope)
         this.walkExprList(f.body.exprs, fScope, -1, ownerId, false, false, false)
-        null
     )
 
     private def walkClass = fn mut (c: ast.ClassExpr, scopeId: int, typeSymId: int): void -> (

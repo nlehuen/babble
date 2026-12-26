@@ -9,7 +9,9 @@ export def LexError = record (
     col: int,
     atEnd: bool,
     code: string = "",
-    help: string? = null
+    help: string? = null,
+    endCol: int = 0,
+    isMultiline: bool = false
 ) (
     def formattedMessage = fn (): string -> (
         "Lexical error at line " + this.line + ":" + this.col + ": " + this.message
@@ -337,21 +339,21 @@ export def validateMultiline = fn (tokenText: string, line: int, col: int, raw: 
     def openLen = if raw then (4) else (3)
     def firstNl = normalized.indexOf("\n", openLen)
     if firstNl < 0 or not isHorizontalWhitespaceOnly(normalized, openLen, firstNl) then (
-        return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false)
+        return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false, "E0001", null, 0, true)
     )
     def body = normalized.substring(firstNl + 1, normalized.length() - 3)
     def lines = text.splitLines(body)
     def blank = (array of bool)(lines.size())
     def minIndent = computeMinIndent(lines, blank)
     if minIndent < 0 then (
-        return LexError("mixed tabs and spaces in multiline string indentation", line, col, false)
+        return LexError("mixed tabs and spaces in multiline string indentation", line, col, false, "E0001", null, 0, true)
     )
     if not raw then (
         def dedented = dedent(lines, blank, minIndent)
         def escapeError = findEscapeError(dedented, true, false)
         if escapeError != null then (
             def isCp = escapeError.startsWith("invalid Unicode code point") or escapeError.startsWith("character literal code point")
-            return LexError(escapeError, line, col, false, if isCp then ("E0008") else ("E0003"))
+            return LexError(escapeError, line, col, false, if isCp then ("E0008") else ("E0003"), null, 0, true)
         )
     )
     null
@@ -373,12 +375,12 @@ export def validateUnterminated = fn (tokenText: string, line: int, col: int, ra
     def firstNl = normalized.indexOf("\n", openLen)
     if firstNl < 0 then (
         if isHorizontalWhitespaceOnly(normalized, openLen, normalized.length()) then (
-            return LexError("unterminated multiline string", line, col, true)
+            return LexError("unterminated multiline string", line, col, true, "E0002", null, 0, true)
         )
-        return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false)
+        return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false, "E0001", null, 0, true)
     )
     if not isHorizontalWhitespaceOnly(normalized, openLen, firstNl) then (
-        return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false)
+        return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false, "E0001", null, 0, true)
     )
     def body = normalized.substring(firstNl + 1, normalized.length())
     def lines = text.splitLines(body)
@@ -402,7 +404,7 @@ export def validateUnterminated = fn (tokenText: string, line: int, col: int, ra
             i += 1
         )
         if hasSpace and hasTab then (
-            return LexError("mixed tabs and spaces in multiline string indentation", line, col, false)
+            return LexError("mixed tabs and spaces in multiline string indentation", line, col, false, "E0001", null, 0, true)
         )
     )
     if not raw then (
@@ -428,10 +430,11 @@ export def validateUnterminated = fn (tokenText: string, line: int, col: int, ra
         )
         def escapeError = findEscapeError(normalizedCompleted.toString(), true, true)
         if escapeError != null then (
-            return LexError(escapeError, line, col, false)
+            def isCp = escapeError.startsWith("invalid Unicode code point") or escapeError.startsWith("character literal code point")
+            return LexError(escapeError, line, col, false, if isCp then ("E0008") else ("E0003"), null, 0, true)
         )
     )
-    LexError("unterminated multiline string", line, col, true)
+    LexError("unterminated multiline string", line, col, true, "E0002", null, 0, true)
 )
 
 export def decodeString = fn (tokenText: string): string -> (

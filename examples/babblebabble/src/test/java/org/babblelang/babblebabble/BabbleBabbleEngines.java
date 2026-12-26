@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.babblelang.batest.BatestBlockParsers;
 import org.babblelang.batest.BatestEngine;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestOutcomeWriter;
@@ -172,6 +173,34 @@ final class BabbleBabbleEngines {
         return BatestRunner.run(entry.file(), entry.testCase(), BabbleScriptEngine.Mode.INTERPRET);
     }
 
+    /** Evaluates behavioral + exact static golden diagnostic parity ({@code BIP095-D8}). */
+    static String evaluate(Entry entry, BatestRunner.CaseOutcome outcome) {
+        String mismatch = BatestRunner.evaluateBehavioral(entry.testCase(), outcome);
+        if (mismatch != null) {
+            return mismatch;
+        }
+        var expDiag = entry.testCase().expectedDiagnostic();
+        if (expDiag != null && isStaticDiagnosticCheck(expDiag, outcome)) {
+            for (BatestBlockParsers.GoldenMismatch gm :
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(
+                            entry.testCase(), outcome, -1, false)) {
+                if (gm.isDiagnostic()) {
+                    return gm.message();
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isStaticDiagnosticCheck(
+            BatestFile.DiagnosticExpectation expDiag, BatestRunner.CaseOutcome outcome) {
+        if (outcome.compileTimeError() || outcome.hasCompilerWarnings() || expDiag.hasWarnings()) {
+            return true;
+        }
+        String raw = expDiag.expected();
+        return raw == null || !raw.contains("error[E06");
+    }
+
     /** The record of {@code outcome} judged against {@code entry}'s expectations. */
     static void record(
             BatestOutcomeWriter writer,
@@ -179,7 +208,7 @@ final class BabbleBabbleEngines {
             Entry entry,
             BatestRunner.CaseOutcome outcome,
             double durationMs) {
-        String mismatch = BatestRunner.evaluateBehavioral(entry.testCase(), outcome);
+        String mismatch = evaluate(entry, outcome);
         writer.write(
                 engine,
                 entry.relativePath(),

@@ -1,0 +1,208 @@
+# Diagnostic formatting, secondary spans, and Levenshtein typo suggestions for babble/types (BIP062-D13, BIP095-P0).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+
+def Span = tok.Span
+
+export def RelatedSpan = record (
+    span: Span,
+    label: string,
+    sourcePath: string = ""
+)
+
+export def BUILTIN_TYPES: list of string = list(
+    "any",
+    "bool",
+    "byte",
+    "char",
+    "double",
+    "float",
+    "int",
+    "long",
+    "null",
+    "short",
+    "float16",
+    "bfloat16",
+    "string",
+    "list",
+    "set",
+    "map",
+    "array",
+    "tuple",
+    "range",
+)
+
+export def BUILTIN_NAMES: list of string = list(
+    "print",
+    "println",
+    "assert",
+    "import",
+    "same",
+    "classof",
+    "exception",
+    "true",
+    "false",
+    "null",
+    "int",
+    "long",
+    "double",
+    "float",
+    "byte",
+    "short",
+    "bool",
+    "char",
+    "string",
+    "list",
+    "set",
+    "map",
+    "array",
+    "tuple",
+    "range",
+    "move",
+    "freeze",
+    "clone",
+)
+
+def DEFAULT_MAX_DISTANCE = 2
+
+def minInt = fn (a: int, b: int): int -> (
+    if a < b then (a) else (b)
+)
+
+def maxInt = fn (a: int, b: int): int -> (
+    if a > b then (a) else (b)
+)
+
+def absInt = fn (a: int): int -> (
+    if a < 0 then (-a) else (a)
+)
+
+# Bounded Levenshtein edit distance (1:1 port of org.babblelang.diagnostics.Levenshtein.distance).
+export def levenshteinDistance = fn (a: string, b: string, maxDist: int): int -> (
+    if maxDist < 0 then (return maxDist + 1)
+    def lenA = a.length()
+    def lenB = b.length()
+    if absInt(lenA - lenB) > maxDist then (return maxDist + 1)
+    if lenA == 0 then (return lenB)
+    if lenB == 0 then (return lenA)
+    def prev = array of int (lenB + 1)
+    def curr = array of int (lenB + 1)
+    for j in 0..lenB do (
+        prev.at(j) = j
+    )
+    for i in 1..lenA do (
+        curr.at(0) = i
+        var rowMin = i
+        def ca = a.charAt(i - 1)
+        for j in 1..lenB do (
+            def cost = if ca == b.charAt(j - 1) then (0) else (1)
+            def ins = curr.at(j - 1) + 1
+            def del = prev.at(j) + 1
+            def rep = prev.at(j - 1) + cost
+            def val = minInt(minInt(ins, del), rep)
+            curr.at(j) = val
+            if val < rowMin then (rowMin = val)
+        )
+        if rowMin > maxDist then (return maxDist + 1)
+        curr.copyTo(prev)
+    )
+    prev.at(lenB)
+)
+
+# Closest candidate within edit distance 2 (1 for 1-2 char targets), breaking ties alphabetically.
+export def suggest = fn volatile (target: string, candidates: Iterable of string): string? -> (
+    if target.isEmpty() then (return null)
+    def effectiveMax = if target.length() <= 2 then (1) else (DEFAULT_MAX_DISTANCE)
+    def lowerTarget = target.toLowerCase()
+    var best: string? = null
+    var bestDist = effectiveMax + 1
+    var bestCaseOnly = false
+    for candidate in candidates do (
+        if candidate.isEmpty() or candidate == target or candidate.startsWith("$") then (
+            continue
+        )
+        def lowerCand = candidate.toLowerCase()
+        def caseOnly = lowerCand == lowerTarget
+        def d = if caseOnly then (1) else (levenshteinDistance(lowerTarget, lowerCand, effectiveMax))
+        if d > effectiveMax then (continue)
+        if d >= maxInt(target.length(), candidate.length()) then (continue)
+        if best == null or (caseOnly and not bestCaseOnly) or
+            (caseOnly == bestCaseOnly and (d < bestDist or (d == bestDist and candidate.compareTo(best) < 0))) then (
+            best = candidate
+            bestDist = d
+            bestCaseOnly = caseOnly
+        )
+    )
+    best
+)
+
+export def suggestHelp = fn volatile (target: string, candidates: Iterable of string): shared list of string -> (
+    def hit = suggest(target, candidates)
+    if hit != null then (list("did you mean '" + hit + "'?")) else (list())
+)
+
+export def suggestMemberHelp = fn volatile (
+    missing: string,
+    recvT: shared m.TType,
+    h: sub.NominalHierarchy
+): shared list of string -> (
+    def core = m.stripNullable(recvT)
+    def cands = set of string ()
+    match core
+        case is m.TNominal then (
+            def info = h.lookup(core.id)
+            if info != null then (
+                for k in info.members.keySet() do (cands.add(k))
+            )
+        )
+        case is m.TTypeValue then (
+            if core.target is m.TNominal then (
+                def info = h.lookup(core.target.id)
+                if info != null then (
+                    for k in info.staticMembers.keySet() do (cands.add(k))
+                )
+            )
+        )
+        else ()
+    if cands.isEmpty() then (return list())
+    suggestHelp(missing, cands)
+)
+
+# Compact source representation matching org.babblelang.ast.AstText.compact for diagnostics.
+export def compactExpr = fn volatile (e: ast.Expr): string -> (
+    match e
+        case is ast.IdentExpr then (e.name)
+        case is ast.ThisExpr then ("this")
+        case is ast.SuperExpr then ("super")
+        case is ast.IntLit then (e.text)
+        case is ast.LongLit then (e.text)
+        case is ast.FloatLit then (e.text)
+        case is ast.DoubleLit then (e.text)
+        case is ast.BoolLit then (if e.value then ("true") else ("false"))
+        case is ast.NullLit then ("null")
+        case is ast.StringLit then ("\"" + e.value + "\"")
+        case is ast.MemberExpr then (compactExpr(e.target) + (if e.safe then ("?.") else (".")) + e.member)
+        case is ast.CallExpr then (
+            def sb = text.StringBuilder()
+            sb.append(compactExpr(e.callee))
+            sb.append("(")
+            for i in 0..<e.args.size() do (
+                if i > 0 then (sb.append(", "))
+                def a = e.args.get(i)
+                if a.label != null then (sb.append(a.label); sb.append(": "))
+                if a.spread then (sb.append("..."))
+                sb.append(compactExpr(a.value))
+            )
+            sb.append(")")
+            sb.toString()
+        )
+        case is ast.BlockExpr then (
+            if e.exprs.size() == 1 then ("(" + compactExpr(e.exprs.get(0)) + ")") else ("(...)")
+        )
+        else ("<expr>")
+)

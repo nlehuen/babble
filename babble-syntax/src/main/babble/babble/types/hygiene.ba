@@ -29,70 +29,63 @@ export def parseIntLit = fn (raw: string): long? -> (
 )
 
 # Deterministic pure expression fingerprint for W0013 / W0014 checks; returns null if impure/call.
-export def pureExprKey = fn (e: ast.Expr): string? -> (
-    if e is ast.IdentExpr then (return "id:" + e.name)
-    if e is ast.ThisExpr then (return "this")
-    if e is ast.IntLit then (return "int:" + e.text)
-    if e is ast.LongLit then (return "long:" + e.text)
-    if e is ast.FloatLit then (return "float:" + e.text)
-    if e is ast.DoubleLit then (return "double:" + e.text)
-    if e is ast.BoolLit then (return if e.value then ("bool:true") else ("bool:false"))
-    if e is ast.CharLit then (return "char:" + string(int(e.value)))
-    if e is ast.StringLit then (return "str:" + e.value)
-    if e is ast.NullLit then (return "null")
-    if e is ast.MemberExpr then (
-        def tk = pureExprKey(e.target)
-        if tk == null then (return null)
-        return tk + (if e.safe then ("?.") else (".")) + e.member
-    )
-    if e is ast.NegateExpr then (
-        def ok = pureExprKey(e.operand)
-        if ok == null then (return null)
-        return "neg(" + ok + ")"
-    )
-    if e is ast.NotExpr then (
-        def ok = pureExprKey(e.operand)
-        if ok == null then (return null)
-        return "not(" + ok + ")"
-    )
-    if e is ast.BinaryExpr then (
-        def lk = pureExprKey(e.left)
-        def rk = pureExprKey(e.right)
-        if lk == null or rk == null then (return null)
-        return "(" + lk + e.op + rk + ")"
-    )
-    if e is ast.BlockExpr then (
-        def sb = text.StringBuilder()
-        sb.append("{")
-        var i = 0
-        while i < e.exprs.size() do (
-            if i > 0 then (sb.append(";"))
-            def ek = pureExprKey(e.exprs.get(i))
-            if ek == null then (return null)
-            sb.append(ek)
-            i += 1
+export def pureExprKey = fn volatile (e: ast.Expr): string? -> (
+    match e
+        case is ast.IdentExpr then ("id:" + e.name)
+        case is ast.ThisExpr then ("this")
+        case is ast.IntLit then ("int:" + e.text)
+        case is ast.LongLit then ("long:" + e.text)
+        case is ast.FloatLit then ("float:" + e.text)
+        case is ast.DoubleLit then ("double:" + e.text)
+        case is ast.BoolLit then (if e.value then ("bool:true") else ("bool:false"))
+        case is ast.CharLit then ("char:" + string(int(e.value)))
+        case is ast.StringLit then ("str:" + e.value)
+        case is ast.NullLit then ("null")
+        case is ast.MemberExpr then (
+            def tk = pureExprKey(e.target) otherwise (return null)
+            tk + (if e.safe then ("?.") else (".")) + e.member
         )
-        sb.append("}")
-        return sb.toString()
-    )
-    null
+        case is ast.NegateExpr then (
+            def ok = pureExprKey(e.operand) otherwise (return null)
+            "neg(" + ok + ")"
+        )
+        case is ast.NotExpr then (
+            def ok = pureExprKey(e.operand) otherwise (return null)
+            "not(" + ok + ")"
+        )
+        case is ast.BinaryExpr then (
+            def lk = pureExprKey(e.left) otherwise (return null)
+            def rk = pureExprKey(e.right) otherwise (return null)
+            "(" + lk + e.op + rk + ")"
+        )
+        case is ast.BlockExpr then (
+            def sb = text.StringBuilder()
+            sb.append("{")
+            for i in 0..<e.exprs.size() do (
+                if i > 0 then (sb.append(";"))
+                def ek = pureExprKey(e.exprs.get(i)) otherwise (return null)
+                sb.append(ek)
+            )
+            sb.append("}")
+            sb.toString()
+        )
+        else (null)
 )
 
-export def isDefinitelyAbrupt = fn (e: ast.Expr): bool -> (
-    if e is ast.ReturnExpr or e is ast.BreakExpr or e is ast.ContinueExpr or e is ast.ThrowExpr then (
-        return true
-    )
-    if e is ast.BlockExpr then (
-        for st in e.exprs do (
-            if isDefinitelyAbrupt(st) then (return true)
+export def isDefinitelyAbrupt = fn volatile (e: ast.Expr): bool -> (
+    match e
+        case is ast.ReturnExpr then (not (e.value is ast.LiterallyExpr))
+        case is ast.BreakExpr | ast.ContinueExpr | ast.ThrowExpr then (true)
+        case is ast.BlockExpr then (
+            for st in e.exprs do (
+                if isDefinitelyAbrupt(st) then (return true)
+            )
+            false
         )
-        return false
-    )
-    if e is ast.IfExpr then (
-        if e.elseBranch == null then (return false)
-        return isDefinitelyAbrupt(e.thenBlock) and isDefinitelyAbrupt(e.elseBranch)
-    )
-    false
+        case is ast.IfExpr then (
+            e.elseBranch != null and isDefinitelyAbrupt(e.thenBlock) and isDefinitelyAbrupt(e.elseBranch)
+        )
+        else (false)
 )
 
 export def checkBlockUnreachable = fn (blk: ast.BlockExpr, diags: mut shared list of env.TypeDiag): void -> (
@@ -106,40 +99,72 @@ export def checkBlockUnreachable = fn (blk: ast.BlockExpr, diags: mut shared lis
                 st.span,
                 "unreachable code"
             ))
-            return null
+            return
         )
         if isDefinitelyAbrupt(st) then (
             abrupt = true
         )
     )
-    null
 )
 
 export def checkNegateZero = fn (e: ast.NegateExpr, diags: mut shared list of env.TypeDiag): void -> (
-    if e.operand is ast.IntLit then (
-        def v = parseIntLit(e.operand.text)
-        if v != null and v == 0L then (
-            diags.add(env.TypeDiag(
-                "W0008",
-                true,
-                "Negative integer zero literal '-0' has no distinct representation from '0'",
-                e.span,
-                "negative integer zero"
-            ))
+    match e.operand
+        case is ast.IntLit then (
+            def v = parseIntLit(e.operand.text)
+            if v != null and v == 0L then (
+                diags.add(env.TypeDiag(
+                    "W0008",
+                    true,
+                    "Negative integer zero literal '-0' has no distinct representation from '0'",
+                    e.span,
+                    "negative integer zero"
+                ))
+            )
         )
-    ) else if e.operand is ast.LongLit then (
-        def v = parseIntLit(e.operand.text)
-        if v != null and v == 0L then (
-            diags.add(env.TypeDiag(
-                "W0008",
-                true,
-                "Negative integer zero literal '-0L' has no distinct representation from '0L'",
-                e.span,
-                "negative integer zero"
-            ))
+        case is ast.LongLit then (
+            def v = parseIntLit(e.operand.text)
+            if v != null and v == 0L then (
+                diags.add(env.TypeDiag(
+                    "W0008",
+                    true,
+                    "Negative integer zero literal '-0L' has no distinct representation from '0L'",
+                    e.span,
+                    "negative integer zero"
+                ))
+            )
         )
-    )
-    null
+        else ()
+)
+
+def isConstantOnlyExpr = fn volatile (e: ast.Expr, lt: shared m.TType): bool -> (
+    match e
+        case is ast.IntLit | ast.LongLit | ast.Float16Lit | ast.BFloat16Lit | ast.FloatLit | ast.DoubleLit | ast.BoolLit | ast.CharLit | ast.StringLit | ast.NullLit then (true)
+        case is ast.NegateExpr then (isConstantOnlyExpr(e.operand, lt))
+        case is ast.NotExpr then (isConstantOnlyExpr(e.operand, lt))
+        case is ast.BitNotExpr then (isConstantOnlyExpr(e.operand, lt))
+        case is ast.BinaryExpr then (isConstantOnlyExpr(e.left, lt) and isConstantOnlyExpr(e.right, lt))
+        case is ast.BlockExpr then (e.exprs.size() == 1 and isConstantOnlyExpr(e.exprs.get(0), lt))
+        case is ast.MemberExpr then (lt is m.TNominal and lt.kind == m.NominalKind.ENUM)
+        else (false)
+)
+
+def parseConstShift = fn volatile (e: ast.Expr): long? -> (
+    match e
+        case is ast.IntLit then (parseIntLit(e.text))
+        case is ast.LongLit then (parseIntLit(e.text))
+        case is ast.NegateExpr then (
+            def inner = parseConstShift(e.operand) otherwise (return null)
+            -inner
+        )
+        case is ast.BlockExpr then (
+            if e.exprs.size() == 1 then (parseConstShift(e.exprs.get(0))) else (null)
+        )
+        else (null)
+)
+
+def isFloatScalarType = fn volatile (t: shared m.TType): bool -> (
+    def core = m.stripNullable(t)
+    core is m.TPrim and m.isFloatName(core.name)
 )
 
 export def checkBinaryHygiene = fn (
@@ -153,28 +178,29 @@ export def checkBinaryHygiene = fn (
     def op = e.op
     # E0237: Shift distance out of range for constant shift amounts
     if op == "<<" or op == ">>" or op == ">>>" then (
-        if e.right is ast.IntLit then (
-            def sv = parseIntLit(e.right.text)
-            if sv != null then (
-                def maxBits = if m.isUnknown(lt) or (lt is m.TPrim and lt.name == "long") then (64L) else (32L)
-                if sv < 0L or sv >= maxBits then (
-                    diags.add(env.TypeDiag(
-                        "E0237",
-                        false,
-                        "Shift distance " + string(sv) + " is out of range 0..<" + string(maxBits),
-                        e.right.span,
-                        "shift distance out of range"
-                    ))
+        def d = parseConstShift(e.right)
+        if d != null and not m.isUnknown(lt) and m.isIntegral(lt) then (
+            def isLong = lt is m.TPrim and lt.name == "long"
+            def width = if isLong then (64L) else (32L)
+            if d < 0L or d >= width then (
+                def mask = width - 1L
+                def effective = d & mask
+                def typeLabel = if isLong then ("64-bit long") else ("32-bit int")
+                def msg = "Shift distance " + string(d) + " is out of range 0.." + string(mask) +
+                    " for " + typeLabel + " '" + op + "' (masked at runtime to " + string(effective) + ")"
+                def helps = list of string ()
+                if not isLong and d >= 32L and d < 64L then (
+                    helps.add("widen the left operand to long (e.g. '1L " + op + " " + string(d) + "')")
                 )
+                diags.add(env.TypeDiag(
+                    "E0237",
+                    false,
+                    msg,
+                    e.span,
+                    "valid shift distance is 0.." + string(mask),
+                    freeze(helps)
+                ))
             )
-        ) else if e.right is ast.NegateExpr and e.right.operand is ast.IntLit then (
-            diags.add(env.TypeDiag(
-                "E0237",
-                false,
-                "Negative shift distance is out of range",
-                e.right.span,
-                "negative shift distance"
-            ))
         )
     )
 
@@ -182,7 +208,9 @@ export def checkBinaryHygiene = fn (
     if op == "==" or op == "!=" then (
         def lNull = m.isNullType(lt)
         def rNull = m.isNullType(rt)
-        if lNull and not rNull and not m.isUnknown(rt) and not m.isNullable(rt) then (
+        def lCanNull = m.isNullable(lt) or m.isVoidType(lt) or m.isNothingType(lt) or (lt is m.TTypeVar and lt.bound == null)
+        def rCanNull = m.isNullable(rt) or m.isVoidType(rt) or m.isNothingType(rt) or (rt is m.TTypeVar and rt.bound == null)
+        if lNull and not rNull and not m.isUnknown(rt) and not rCanNull then (
             if emitWarnings then (
                 diags.add(env.TypeDiag(
                     "W0004",
@@ -192,7 +220,7 @@ export def checkBinaryHygiene = fn (
                     "expression is non-nullable"
                 ))
             )
-        ) else if rNull and not lNull and not m.isUnknown(lt) and not m.isNullable(lt) then (
+        ) else if rNull and not lNull and not m.isUnknown(lt) and not lCanNull then (
             if emitWarnings then (
                 diags.add(env.TypeDiag(
                     "W0004",
@@ -202,7 +230,7 @@ export def checkBinaryHygiene = fn (
                     "expression is non-nullable"
                 ))
             )
-        ) else if not lNull and not rNull and not sub.typesOverlap(lt, rt, h) then (
+        ) else if not lNull and not rNull and not m.isVoidType(lt) and not m.isVoidType(rt) and not sub.typesOverlap(lt, rt, h) then (
             # Only flag incompatible equality as a warning when non-overlapping (or skip for overloaded nominal/collection comparisons)
             def lCore = m.stripNullable(lt)
             def rCore = m.stripNullable(rt)
@@ -238,21 +266,24 @@ export def checkBinaryHygiene = fn (
         )
     )
 
-    if not emitWarnings then (return null)
+    if not emitWarnings then (return)
 
-    # W0013: Self-comparison / identical operands
+    # W0013: Self-comparison / identical operands (exempts constants, IEEE-754 float - and /)
     if op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">=" or
         op == "-" or op == "/" or op == "//" or op == "%" or op == "&" or op == "|" or op == "^" then (
-        def lk = pureExprKey(e.left)
-        def rk = pureExprKey(e.right)
-        if lk != null and rk != null and lk == rk and not (e.left is ast.IntLit or e.left is ast.LongLit or e.left is ast.DoubleLit or e.left is ast.FloatLit or e.left is ast.StringLit or e.left is ast.BoolLit or e.left is ast.CharLit) then (
-            diags.add(env.TypeDiag(
-                "W0013",
-                true,
-                "Identical operands on both sides of '" + op + "'",
-                e.span,
-                "identical operands"
-            ))
+        def fpExempt = (op == "-" or op == "/") and (isFloatScalarType(lt) or isFloatScalarType(rt))
+        if not fpExempt and not isConstantOnlyExpr(e.left, lt) then (
+            def lk = pureExprKey(e.left)
+            def rk = pureExprKey(e.right)
+            if lk != null and rk != null and lk == rk then (
+                diags.add(env.TypeDiag(
+                    "W0013",
+                    true,
+                    "Identical operands on both sides of '" + op + "'",
+                    e.span,
+                    "identical operands"
+                ))
+            )
         )
     )
 
@@ -282,7 +313,6 @@ export def checkBinaryHygiene = fn (
             ))
         )
     )
-    null
 )
 
 export def checkBoolOpHygiene = fn (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag): void -> (
@@ -297,7 +327,6 @@ export def checkBoolOpHygiene = fn (e: ast.BoolOpExpr, diags: mut shared list of
             "identical operands"
         ))
     )
-    null
 )
 
 export def checkAssignHygiene = fn (e: ast.AssignExpr, diags: mut shared list of env.TypeDiag): void -> (
@@ -314,7 +343,6 @@ export def checkAssignHygiene = fn (e: ast.AssignExpr, diags: mut shared list of
             ))
         )
     )
-    null
 )
 
 export def checkIfHygiene = fn (e: ast.IfExpr, diags: mut shared list of env.TypeDiag): void -> (
@@ -331,7 +359,6 @@ export def checkIfHygiene = fn (e: ast.IfExpr, diags: mut shared list of env.Typ
             ))
         )
     )
-    null
 )
 
 export def checkCollectionDupes = fn (
@@ -339,38 +366,19 @@ export def checkCollectionDupes = fn (
     args: list of ast.CallArgAst,
     diags: mut shared list of env.TypeDiag
 ): void -> (
-    if kind == ast.CoreCollectionKind.SET or kind == ast.CoreCollectionKind.SORTED_SET then (
-        def seen = set of string ()
-        for a in args do (
-            def k = pureExprKey(a.value)
-            if k != null and (a.value is ast.IntLit or a.value is ast.LongLit or a.value is ast.StringLit or a.value is ast.CharLit or a.value is ast.BoolLit) then (
-                if seen.contains(k) then (
-                    diags.add(env.TypeDiag(
-                        "W0007",
-                        true,
-                        "Duplicate constant element in set literal",
-                        a.span,
-                        "duplicate element"
-                    ))
-                ) else (
-                    seen.add(k)
-                )
-            )
-        )
-    ) else if kind == ast.CoreCollectionKind.MAP or kind == ast.CoreCollectionKind.SORTED_MAP then (
-        def seen = set of string ()
-        for a in args do (
-            if a.value is ast.CallExpr and a.value.callee is ast.CoreCollectionRef and a.value.callee.kind == ast.CoreCollectionKind.ENTRY and a.value.args.size() >= 1 then (
-                def kExpr = a.value.args.get(0).value
-                def k = pureExprKey(kExpr)
-                if k != null and (kExpr is ast.IntLit or kExpr is ast.LongLit or kExpr is ast.StringLit or kExpr is ast.CharLit or kExpr is ast.BoolLit) then (
+    match kind
+        case ast.CoreCollectionKind.SET or ast.CoreCollectionKind.SORTED_SET then (
+            def seen = set of string ()
+            for a in args do (
+                def k = pureExprKey(a.value)
+                if k != null and (a.value is ast.IntLit or a.value is ast.LongLit or a.value is ast.StringLit or a.value is ast.CharLit or a.value is ast.BoolLit) then (
                     if seen.contains(k) then (
                         diags.add(env.TypeDiag(
                             "W0007",
                             true,
-                            "Duplicate constant key in map literal",
-                            kExpr.span,
-                            "duplicate key"
+                            "Duplicate constant element in set literal",
+                            a.span,
+                            "duplicate element"
                         ))
                     ) else (
                         seen.add(k)
@@ -378,8 +386,29 @@ export def checkCollectionDupes = fn (
                 )
             )
         )
-    )
-    null
+        case ast.CoreCollectionKind.MAP or ast.CoreCollectionKind.SORTED_MAP then (
+            def seen = set of string ()
+            for a in args do (
+                if a.value is ast.CallExpr and a.value.callee is ast.CoreCollectionRef and a.value.callee.kind == ast.CoreCollectionKind.ENTRY and a.value.args.size() >= 1 then (
+                    def kExpr = a.value.args.get(0).value
+                    def k = pureExprKey(kExpr)
+                    if k != null and (kExpr is ast.IntLit or kExpr is ast.LongLit or kExpr is ast.StringLit or kExpr is ast.CharLit or kExpr is ast.BoolLit) then (
+                        if seen.contains(k) then (
+                            diags.add(env.TypeDiag(
+                                "W0007",
+                                true,
+                                "Duplicate constant key in map literal",
+                                kExpr.span,
+                                "duplicate key"
+                            ))
+                        ) else (
+                            seen.add(k)
+                        )
+                    )
+                )
+            )
+        )
+        else ()
 )
 
 export def checkScopeExitWarnings = fn (
@@ -394,7 +423,7 @@ export def checkScopeExitWarnings = fn (
     )
     for ent in scope.bindings.entrySet() do (
         def b = ent.getValue()
-        if b.name.startsWith("_") or b.isExport then (continue)
+        if b.name.startsWith("_") or b.isExport or b.kind == "type" then (continue)
         if not b.used then (
             if b.kind == "import" or b.isPrivate then (
                 if not isTopLevel or (b.kind == "import" and not isScript) then (
@@ -425,5 +454,4 @@ export def checkScopeExitWarnings = fn (
             ))
         )
     )
-    null
 )

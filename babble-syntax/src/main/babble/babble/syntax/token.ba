@@ -343,3 +343,21 @@ export def isMemberName = fn (k: TokenKind): bool -> (
     k == TokenKind.TK_ID or k == TokenKind.TK_BOOLEAN or
         (k >= TokenKind.TK_IF and k <= TokenKind.TK_VOID)
 )
+
+export def canStartExpression = fn (k: TokenKind): bool -> (
+    match k
+        case TokenKind.TK_EXPORT or TokenKind.TK_PRIVATE or TokenKind.TK_DEF or TokenKind.TK_VAR or
+        TokenKind.TK_INIT or TokenKind.TK_AXIOM or TokenKind.TK_TYPE or TokenKind.TK_RETURN or
+        TokenKind.TK_BREAK or TokenKind.TK_CONTINUE or TokenKind.TK_THROW or TokenKind.TK_IF or
+        TokenKind.TK_MATCH or TokenKind.TK_WHILE or TokenKind.TK_FOR or TokenKind.TK_FOREVER or
+        TokenKind.TK_LITERALLY or TokenKind.TK_PARALLEL or TokenKind.TK_TRY or TokenKind.TK_CLASS or
+        TokenKind.TK_RECORD or TokenKind.TK_INTERFACE or TokenKind.TK_ENUM or TokenKind.TK_FN or
+        TokenKind.TK_OVERLOAD or TokenKind.TK_THIS or TokenKind.TK_SUPER or TokenKind.TK_ID or
+        TokenKind.TK_IO or TokenKind.TK_EXCEPTION or TokenKind.TK_LPAREN or TokenKind.TK_MINUS or
+        TokenKind.TK_TILDE or TokenKind.TK_NOT or TokenKind.TK_NULL or TokenKind.TK_BOOLEAN or
+        TokenKind.TK_RECURSE or TokenKind.TK_LONG or TokenKind.TK_INT or TokenKind.TK_FLOAT16 or
+        TokenKind.TK_BFLOAT16 or TokenKind.TK_FLOAT or TokenKind.TK_DOUBLE or TokenKind.TK_CHAR or
+        TokenKind.TK_STRING or TokenKind.TK_MULTILINE_STRING or TokenKind.TK_RAW_STRING or
+        TokenKind.TK_RAW_MULTILINE_STRING then (true)
+        else (isCoreCollectionKeyword(k) or isCoreScalarKeyword(k))
+)

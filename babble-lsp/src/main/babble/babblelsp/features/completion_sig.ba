@@ -191,8 +191,6 @@ def completeMember = fn io (
     if recT != null and not tm.isUnknown(recT) and not tm.isAnyType(tm.stripNullable(recT)) then (
         def core = tm.stripNullable(recT)
         def isThis = dotAt > 0 and tokens.get(dotAt - 1).text == "this"
-        def docs = map of (string, string) ()
-        for bm in tl.builtinMembersOf(tm.formatType(core)) do (docs.put(bm.name, bm.doc))
         def h = types.hierarchyOf(doc)
         for sig in members.listMembers(core, h) do (
             if not sig.name.startsWith(prefix) or (sig.isPrivate and not isThis) then (continue)
@@ -207,7 +205,8 @@ def completeMember = fn io (
                     "0_"
                 ))
             ) else (
-                items.add(makeCompletionItem(sig.name, memberKind(sig, core), tm.formatType(sig.ty), docs.get(sig.name), "0_"))
+                def docStr: string? = if sig.doc.length() > 0 then (sig.doc) else (null)
+                items.add(makeCompletionItem(sig.name, memberKind(sig, core), tm.formatType(sig.ty), docStr, "0_"))
             )
         )
         if not items.isEmpty() then (return wrapCompletionList(items))

@@ -4,13 +4,6 @@
 def text = import("std/text")
 def ast = import("babble/syntax/ast.ba")
 
-export def BuiltinMember = record (
-    name: string,
-    kind: int,
-    detail: string,
-    doc: string
-)
-
 # LSP CompletionItemKind constants
 export def CK_METHOD: int = 2
 export def CK_FUNCTION: int = 3
@@ -270,132 +263,6 @@ export def firstTypeArg = fn (typeText: string): string? -> (
     if arg.length() == 0 then (null) else (arg)
 )
 
-# Core built-in member tables for zero-JVM WasmGC & JVM dot-completion and hover.
-export def builtinMembersOf = fn (typeText: string): list of BuiltinMember -> (
-    def head = baseTypeName(typeText)
-    def out = list of BuiltinMember ()
-    match head
-        case "string" then (
-            out.add(BuiltinMember("length", CK_METHOD, "fn (): int", "Number of UTF-16 code units in this string."))
-            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when length() == 0."))
-            out.add(BuiltinMember("charAt", CK_METHOD, "fn (index: int): char", "Returns the char at 0-based index."))
-            out.add(BuiltinMember("substring", CK_METHOD, "fn (start: int, end: int): string", "Returns the slice [start, end)."))
-            out.add(BuiltinMember("indexOf", CK_METHOD, "fn (sub: string, from: int = 0): int", "Returns first index of sub, or -1."))
-            out.add(BuiltinMember("lastIndexOf", CK_METHOD, "fn (sub: string): int", "Returns last index of sub, or -1."))
-            out.add(BuiltinMember("startsWith", CK_METHOD, "fn (prefix: string): bool", "Tests whether this string begins with prefix."))
-            out.add(BuiltinMember("endsWith", CK_METHOD, "fn (suffix: string): bool", "Tests whether this string ends with suffix."))
-            out.add(BuiltinMember("contains", CK_METHOD, "fn (sub: string): bool", "Tests whether sub occurs in this string."))
-            out.add(BuiltinMember("trim", CK_METHOD, "fn (): string", "Removes leading and trailing ASCII whitespace."))
-            out.add(BuiltinMember("toLowerCase", CK_METHOD, "fn (): string", "Converts to lowercase."))
-            out.add(BuiltinMember("toUpperCase", CK_METHOD, "fn (): string", "Converts to uppercase."))
-            out.add(BuiltinMember("replace", CK_METHOD, "fn (old: string, new: string): string", "Replaces all literal occurrences."))
-            out.add(BuiltinMember("split", CK_METHOD, "fn (sep: string): list of string", "Splits on literal separator."))
-            out.add(BuiltinMember("repeat", CK_METHOD, "fn (n: int): string", "Repeats this string n times."))
-            out.add(BuiltinMember("toBytes", CK_METHOD, "fn (): array of byte", "Encodes as UTF-8 bytes."))
-        )
-        case "list" then (
-            def elem = firstTypeArg(typeText) otherwise "T"
-            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Number of elements."))
-            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when size() == 0."))
-            out.add(BuiltinMember("get", CK_METHOD, "fn (index: int): " + elem, "Reads element at index."))
-            out.add(BuiltinMember("at", CK_METHOD, "fn (index: int): " + elem, "Assignable l-value indexing (BIP077)."))
-            out.add(BuiltinMember("set", CK_METHOD, "fn mut (index: int, value: " + elem + "): " + elem, "Replaces element at index."))
-            out.add(BuiltinMember("add", CK_METHOD, "fn mut (value: " + elem + "): bool", "Appends value to the end."))
-            out.add(BuiltinMember("addAll", CK_METHOD, "fn mut (other: Iterable of " + elem + "): bool", "Appends all elements from other."))
-            out.add(BuiltinMember("remove", CK_METHOD, "fn mut (index: int): " + elem, "Removes element at index."))
-            out.add(BuiltinMember("clear", CK_METHOD, "fn mut (): void", "Removes all elements."))
-            out.add(BuiltinMember("contains", CK_METHOD, "fn (value: " + elem + "): bool", "Linear membership test."))
-            out.add(BuiltinMember("indexOf", CK_METHOD, "fn (value: " + elem + "): int", "First index of value, or -1."))
-            out.add(BuiltinMember("slice", CK_METHOD, "fn (from: int, to: int): list of " + elem, "Returns sublist copy [from, to)."))
-            out.add(BuiltinMember("snapshot", CK_METHOD, "fn (): list of " + elem, "Creates an immutable copy."))
-            out.add(BuiltinMember("iterator", CK_METHOD, "fn (): Iterator of " + elem, "Returns an element iterator."))
-        )
-        case "set" or "sortedset" then (
-            def elem = firstTypeArg(typeText) otherwise "T"
-            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Number of elements."))
-            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when empty."))
-            out.add(BuiltinMember("contains", CK_METHOD, "fn (value: " + elem + "): bool", "Tests membership."))
-            out.add(BuiltinMember("add", CK_METHOD, "fn mut (value: " + elem + "): bool", "Inserts value; returns true if added."))
-            out.add(BuiltinMember("remove", CK_METHOD, "fn mut (value: " + elem + "): bool", "Removes value; returns true if present."))
-            out.add(BuiltinMember("clear", CK_METHOD, "fn mut (): void", "Removes all elements."))
-            out.add(BuiltinMember("toList", CK_METHOD, "fn (): list of " + elem, "Copies elements to a list."))
-        )
-        case "map" or "sortedmap" then (
-            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Number of entries."))
-            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when empty."))
-            out.add(BuiltinMember("get", CK_METHOD, "fn (key: K): V?", "Looks up key, returning null if absent."))
-            out.add(BuiltinMember("getOrDefault", CK_METHOD, "fn (key: K, defaultValue: V): V", "Returns the value for key, or defaultValue when absent."))
-            out.add(BuiltinMember("getOrBuild", CK_METHOD, "fn calling builder (key: K, builder: fn (): V | fn (K): V): V", "Returns the non-null value for key, or computes one lazily without inserting."))
-            out.add(BuiltinMember("getOrFill", CK_METHOD, "fn mut calling builder (key: K, builder: fn (): V | fn (K): V): V", "Returns the non-null value for key, or computes, inserts (if non-null), and returns one lazily."))
-            out.add(BuiltinMember("put", CK_METHOD, "fn mut (key: K, value: V): V?", "Associates key with value."))
-            out.add(BuiltinMember("remove", CK_METHOD, "fn mut (key: K): V?", "Removes key."))
-            out.add(BuiltinMember("containsKey", CK_METHOD, "fn (key: K): bool", "Tests whether key is present."))
-            out.add(BuiltinMember("keys", CK_METHOD, "fn (): list of K", "Snapshot list of keys."))
-            out.add(BuiltinMember("values", CK_METHOD, "fn (): list of V", "Snapshot list of values."))
-            out.add(BuiltinMember("entries", CK_METHOD, "fn (): list of entry of (K, V)", "Snapshot list of key/value entries."))
-            out.add(BuiltinMember("clear", CK_METHOD, "fn mut (): void", "Removes all entries."))
-        )
-        case "array" or "slice" then (
-            def elem = firstTypeArg(typeText) otherwise "T"
-            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Length of this " + head + "."))
-            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when size() == 0."))
-            out.add(BuiltinMember("get", CK_METHOD, "fn (index: int): " + elem, "Reads element at index."))
-            out.add(BuiltinMember("at", CK_METHOD, "fn (index: int): " + elem, "Assignable l-value indexing (BIP077)."))
-            out.add(BuiltinMember("set", CK_METHOD, "fn mut (index: int, value: " + elem + "): void", "Writes element at index."))
-            out.add(BuiltinMember("fill", CK_METHOD, "fn mut (value: " + elem + "): void", "Fills elements with value."))
-            out.add(BuiltinMember("slice", CK_METHOD, "fn (from: int, to: int): borrowed slice of " + elem, "Borrowed 1-D view [from, to) (BIP078)."))
-            out.add(BuiltinMember("copyOf", CK_METHOD, "fn (newLen: int): unique array of " + elem, "Copies into a new array."))
-            out.add(BuiltinMember("copyTo", CK_METHOD, "fn (dst: mut array of " + elem + ", dstOffset: int = 0): void", "Bulk copies into dst."))
-            if head == "slice" then (
-                out.add(BuiltinMember("splitAt", CK_METHOD, "fn (mid: int): tuple of (slice of " + elem + ", slice of " + elem + ")", "Splits view at mid."))
-                out.add(BuiltinMember("chunksMut", CK_METHOD, "fn mut (chunkSize: int): list of mut slice of " + elem, "Disjoint mutable chunks."))
-            )
-            if elem == "byte" then (
-                out.add(BuiltinMember("getIntLE", CK_METHOD, "fn (offset: int): int", "Reads 32-bit little-endian int."))
-                out.add(BuiltinMember("getLongLE", CK_METHOD, "fn (offset: int): long", "Reads 64-bit little-endian long."))
-                out.add(BuiltinMember("getShortLE", CK_METHOD, "fn (offset: int): short", "Reads 16-bit little-endian short."))
-                out.add(BuiltinMember("setIntLE", CK_METHOD, "fn mut (offset: int, value: int): void", "Writes 32-bit little-endian int."))
-            )
-        )
-        case "tensor" then (
-            out.add(BuiltinMember("shape", CK_METHOD, "fn (): tuple", "Runtime shape dimensions."))
-            out.add(BuiltinMember("rank", CK_METHOD, "fn (): int", "Number of axes."))
-            out.add(BuiltinMember("numel", CK_METHOD, "fn (): long", "Total element count."))
-            out.add(BuiltinMember("matmul", CK_METHOD, "fn (rhs: tensor): tensor", "Matrix multiplication."))
-            out.add(BuiltinMember("transpose", CK_METHOD, "fn (a: int, b: int): tensor", "Zero-copy axis swap."))
-            out.add(BuiltinMember("reshape", CK_METHOD, "fn (dims...): tensor", "Reshapes tensor view."))
-            out.add(BuiltinMember("sum", CK_METHOD, "fn (axis: int = -1): tensor", "Sum reduction."))
-            out.add(BuiltinMember("softmax", CK_METHOD, "fn (axis: int = -1): tensor", "Numerically stable softmax."))
-        )
-        case "range" then (
-            def elem = firstTypeArg(typeText) otherwise "int"
-            out.add(BuiltinMember("start", CK_METHOD, "fn (): " + elem, "Start bound."))
-            out.add(BuiltinMember("end", CK_METHOD, "fn (): " + elem, "End bound."))
-            out.add(BuiltinMember("step", CK_METHOD, "fn (s: int): range of " + elem, "Creates a stepped range."))
-            out.add(BuiltinMember("contains", CK_METHOD, "fn (x: " + elem + "): bool", "Tests membership in range."))
-            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when range has no elements."))
-        )
-        case "flagset" then (
-            def elem = firstTypeArg(typeText) otherwise "any"
-            out.add(BuiltinMember("bits", CK_FIELD, "int", "Underlying bitmask value (int or long)."))
-            out.add(BuiltinMember("has", CK_METHOD, "fn (flag: " + elem + "): bool", "Returns true if flag is set."))
-            out.add(BuiltinMember("hasAll", CK_METHOD, "fn (other: " + typeText + "): bool", "Returns true if all flags in other are set."))
-            out.add(BuiltinMember("hasAny", CK_METHOD, "fn (other: " + typeText + "): bool", "Returns true if any flag in other is set."))
-            out.add(BuiltinMember("with", CK_METHOD, "fn (flag: " + elem + "): " + typeText, "Returns flagset with flag added."))
-            out.add(BuiltinMember("without", CK_METHOD, "fn (flag: " + elem + "): " + typeText, "Returns flagset with flag removed."))
-            out.add(BuiltinMember("isEmpty", CK_METHOD, "fn (): bool", "Returns true when no flags are set."))
-            out.add(BuiltinMember("size", CK_METHOD, "fn (): int", "Number of set flags (popcount)."))
-            out.add(BuiltinMember("toString", CK_METHOD, "fn (): string", "Canonical string representation."))
-            out.add(BuiltinMember("hashCode", CK_METHOD, "fn (): int", "Value hash code."))
-            out.add(BuiltinMember("equals", CK_METHOD, "fn (other: any?): bool", "Value equality test."))
-        )
-        case "exception" then (
-            out.add(BuiltinMember("getMessage", CK_METHOD, "fn (): string?", "Returns the exception message."))
-        )
-        else (null)
-    freeze(out)
-)
-
 # Returns the return type of a known built-in member call, if statically known.
 export def builtinMemberReturnType = fn (receiverType: string, memberName: string): string? -> (
     def head = baseTypeName(receiverType)
@@ -418,9 +285,9 @@ export def builtinMemberReturnType = fn (receiverType: string, memberName: strin
                 case "get" or "at" or "set" or "remove" then (elem)
                 case "slice" then (if head == "list" then ("list of " + elem) else ("slice of " + elem))
                 case "snapshot" then ("list of " + elem)
-                case "getIntLE" then ("int")
-                case "getLongLE" then ("long")
-                case "getShortLE" then ("short")
+                case "getI32LE" or "getI32BE" then ("int")
+                case "getI64LE" or "getI64BE" then ("long")
+                case "getI16LE" or "getI16BE" then ("short")
                 else (null)
         )
         case "set" or "sortedset" then (

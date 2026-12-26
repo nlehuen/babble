@@ -61,6 +61,9 @@ export def runPlayground = fn io (): void -> (
         sess.close()
     )
     if res.ok then (
+        if res.renderedWarnings.length() > 0 then (
+            print(res.renderedWarnings + "\n", to: STDERR)
+        )
         wasm.playground.writeResult(res.formatted)
     ) else (
         def err = if res.renderedError.length() > 0 then (res.renderedError) else (res.error otherwise "Runtime error")

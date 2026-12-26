@@ -49,7 +49,11 @@ if args.size() >= 1 then (
             guestArgs,
             if fileName != null then (fileName.toString()) else (args.get(idx))
         )
-        if not res.ok then (
+        if res.ok then (
+            if res.renderedWarnings.length() > 0 then (
+                println(res.renderedWarnings, to: STDERR)
+            )
+        ) else (
             if errFmt == "json" and res.diagnostic != null then (
                 println(api.renderJson(res.diagnostic, res.frames))
             ) else if errFmt == "plain" and res.diagnostic != null then (

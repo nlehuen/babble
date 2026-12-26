@@ -130,9 +130,7 @@ class LspIncrementalTestCase {
             assertEquals(List.of(), messages(host, "lib/b.ba"));
             write("lib/a.ba", "export def z = 1\n");
             watched(host, "lib/a.ba", CREATED);
-            assertEquals(
-                    List.of("No such member 'x' on type 'module(a.ba)'"),
-                    messages(host, "lib/b.ba"));
+            assertEquals(List.of("No such member: x"), messages(host, "lib/b.ba"));
             assertSameAsFresh(host, "main.ba");
             Files.delete(tmp.resolve("lib/a.ba"));
             watched(host, "lib/a.ba", DELETED);
@@ -160,7 +158,7 @@ class LspIncrementalTestCase {
     void aFileCreatedWhileItIsOpenIsFound() throws Exception {
         write("main.ba", "def a = import(\"a.ba\")\nprintln(a.x)\n");
         try (BabbleLspHost host = host()) {
-            assertEquals(List.of("Module not found: a.ba"), messages(host, "main.ba"));
+            assertEquals(List.of("Cannot import a.ba: no such module"), messages(host, "main.ba"));
             write("a.ba", "export def x = 1\n");
             open(host, "a.ba", "export def x = 1\n");
             watched(host, "a.ba", CREATED);

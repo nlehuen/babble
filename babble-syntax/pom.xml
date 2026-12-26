@@ -41,9 +41,7 @@
             <resource>
                 <directory>src/main/babble</directory>
                 <includes>
-                    <include>babble/syntax/**/*.ba</include>
-                    <include>babble/format/**/*.ba</include>
-                    <include>babble/types/**/*.ba</include>
+                    <include>babble/**/*.ba</include>
                 </includes>
             </resource>
         </resources>

@@ -1,0 +1,277 @@
+# Declaration, function, and nominal body checking for babble/types (BIP095-P0).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def tr = import("babble/types/type_resolve.ba")
+def cc = import("babble/types/call_check.ba")
+
+export def checkVisibility = fn (
+    host: mut shared env.CheckerHost,
+    e: ast.DefExpr,
+    scope: env.TypeScope,
+    isTopLevel: bool
+): void -> (
+    if e.visibility == ast.Visibility.EXPORT and e.isVar then (
+        host.addErr("E0109", "Cannot export a var: " + e.name, e.span)
+    ) else if e.visibility == ast.Visibility.EXPORT and not isTopLevel then (
+        host.addErr("E0111", "export only applies to the top-level definitions of a file: " + e.name, e.span)
+    )
+    if e.visibility == ast.Visibility.PRIVATE and not scope.isClass then (
+        host.addErr("E0201", "private only applies to members", e.span)
+    )
+)
+
+export def checkDefExpr = fn io (
+    host: mut shared env.CheckerHost,
+    e: ast.DefExpr,
+    scope: mut shared env.TypeScope,
+    isTopLevel: bool
+): shared m.TType -> (
+    def nSpan = e.nameSpan otherwise e.span
+    def val = e.value
+    def h = host.getHierarchy()
+    def diags = host.getDiags()
+    def resilient = host.isResilient()
+    # Already hoisted nominal/fn/alias? Check its body!
+    if val != null then (
+        match val
+            case is ast.ClassExpr then (
+                def existing = scope.bindings.get(e.name)
+                var nomId: string? = null
+                if existing != null then (
+                    def ety = existing.ty
+                    if ety is m.TTypeValue and ety.target is m.TNominal then (
+                        nomId = ety.target.id
+                    )
+                )
+                checkClassBody(host, val, nomId, scope)
+                return host.recordExprType(e.span, if existing != null then (existing.ty) else (m.T_UNKNOWN))
+            )
+            case is ast.CallExpr then (
+                if val.callee is ast.IdentExpr and val.callee.name == "import" then (
+                    def existing = scope.bindings.get(e.name)
+                    if existing != null then (
+                        return host.recordExprType(e.span, existing.ty)
+                    )
+                )
+            )
+            case is ast.MemberExpr then (
+                def existing = scope.bindings.get(e.name)
+                if existing != null and existing.kind == "alias" then (
+                    host.checkExpr(val, scope, null)
+                    return host.recordExprType(e.span, existing.ty)
+                )
+            )
+            case is ast.InterfaceExpr | ast.EnumExpr | ast.TypeAliasExpr then (
+                def existing = scope.bindings.get(e.name)
+                return host.recordExprType(e.span, existing?.ty otherwise m.T_UNKNOWN)
+            )
+            case is ast.FnExpr then (
+                def existing = scope.bindings.get(e.name)
+                var annT: shared m.TType? = null
+                if e.typeAnn != null then (
+                    def annScope = env.TypeScope(scope)
+                    for tp in e.typeParams do (
+                        def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, annScope, h, diags, resilient)) else (null)
+                        annScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+                    )
+                    annT = tr.resolveTypeAst(e.typeAnn, annScope, h, diags, resilient)
+                )
+                def ft = checkFnExpr(host, val, e.typeParams, scope, annT)
+                def finalFnT: shared m.TType = annT otherwise ft
+                if existing != null then (
+                    existing.ty = finalFnT
+                    if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                        host.putExport(e.name, finalFnT)
+                    )
+                )
+                return host.recordExprType(e.span, finalFnT)
+            )
+            else ()
+    )
+    var annT: shared m.TType? = null
+    if e.typeAnn != null then (
+        annT = tr.resolveTypeAst(e.typeAnn, scope, h, diags, resilient)
+    )
+    def existingB: mut shared env.Binding? = if e.name != "_" then (scope.bindings.get(e.name)) else (null)
+    def binding: mut shared env.Binding = if existingB != null then (
+        existingB
+    ) else (
+        def nb = env.Binding(
+            e.name,
+            annT otherwise m.T_UNKNOWN,
+            e.isVar,
+            e.visibility == ast.Visibility.EXPORT,
+            e.visibility == ast.Visibility.PRIVATE,
+            nSpan,
+            if e.isVar then ("variable") else ("value"),
+            true
+        )
+        if not isTopLevel and env.isDisallowedLocalName(e.name) then (
+            host.addErr("E0126", "Keyword '" + e.name + "' cannot be used as a local variable name", nSpan)
+        )
+        host.define(scope, nb)
+        nb
+    )
+    var finalT: shared m.TType = annT otherwise m.T_UNKNOWN
+    if val != null then (
+        def vt = host.checkExpr(val, scope, annT)
+        if annT != null then (
+            if not sub.isSubtype(vt, annT, h) and not cc.isIntLitForTarget(val, annT) then (
+                def sec: shared list of env.RelatedSpan = if e.typeAnn != null then (list(env.RelatedSpan(e.typeAnn.span, "expected type declared here"))) else (list())
+                host.addErr(
+                    "E0201",
+                    "Type mismatch: cannot assign '" + m.formatType(vt) + "' to '" + m.formatType(annT) + "'",
+                    val.span,
+                    "",
+                    list(),
+                    sec
+                )
+            )
+            finalT = annT
+        ) else (
+            finalT = vt
+        )
+    )
+    binding.ty = finalT
+    binding.initialized = true
+    if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+        host.putExport(e.name, finalT)
+    )
+    host.recordExprType(e.span, finalT)
+)
+
+export def checkFnExpr = fn io (
+    host: mut shared env.CheckerHost,
+    f: ast.FnExpr,
+    outerTParams: list of ast.TypeParamAst,
+    scope: mut shared env.TypeScope,
+    expected: shared m.TType?
+): shared m.TType -> (
+    def h = host.getHierarchy()
+    def diags = host.getDiags()
+    def resilient = host.isResilient()
+    def fnScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal())
+    def tps = list of m.TTypeParam ()
+    for tp in outerTParams do (
+        def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, fnScope, h, diags, resilient)) else (null)
+        fnScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+    )
+    for tp in f.typeParams do (
+        def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, fnScope, h, diags, resilient)) else (null)
+        fnScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+    )
+    def expFn: m.TFn? = if expected != null and expected is m.TFn then (expected) else (null)
+    def ps = list of m.TFnParam ()
+    # Pre-bind parameter names so forward references in default expressions resolve
+    for pi in 0..<f.params.size() do (
+        def p = f.params.get(pi)
+        def pt: shared m.TType = if p.paramType != null then (
+            tr.resolveTypeAst(p.paramType, fnScope, h, diags, resilient)
+        ) else if expFn != null and pi < expFn.params.size() then (
+            expFn.params.get(pi).paramType
+        ) else (
+            m.T_UNKNOWN
+        )
+        def localT: shared m.TType = if p.restKind == ast.RestKind.PACK_VARIADIC then (
+            m.TGeneric("tuple", list(pt))
+        ) else if p.restKind != ast.RestKind.NONE then (
+            def elemT = if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (m.makeNullable(pt)) else (pt)
+            m.TGeneric("list", list(elemT))
+        ) else (
+            pt
+        )
+        host.define(fnScope, env.Binding(p.name, localT, p.isVar, false, false, p.span, "parameter", true, false, false, true))
+        ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind))
+    )
+    for pi in 0..<f.params.size() do (
+        def p = f.params.get(pi)
+        if p.defaultValue != null then (
+            def curP = ps.get(pi)
+            def dvt = host.checkExpr(p.defaultValue, fnScope, if m.isUnknown(curP.paramType) then (null) else (curP.paramType))
+            if m.isUnknown(curP.paramType) and not m.isNullType(dvt) then (
+                def pb = fnScope.bindings.get(p.name)
+                if pb != null then (pb.ty = dvt)
+            )
+        )
+    )
+    def declRet: shared m.TType? = if f.returnType != null then (
+        tr.resolveTypeAst(f.returnType, fnScope, h, diags, resilient)
+    ) else if expFn != null then (
+        expFn.ret
+    ) else (
+        null
+    )
+    def prevRet = host.getCurrentReturnType()
+    host.setCurrentReturnType(declRet)
+    host.pushInferredReturn()
+    def bodyT = host.checkBlock(f.body, fnScope, declRet)
+    def inferredRet = host.popInferredReturn()
+    host.setCurrentReturnType(prevRet)
+    if declRet != null and not m.isVoidType(declRet) and not m.isUnknown(declRet) and not m.isNothingType(bodyT) then (
+        if not sub.isSubtype(bodyT, declRet, h) then (
+            host.addErr(
+                "E0201",
+                "Type mismatch: function body has type '" + m.formatType(bodyT) + "', expected '" + m.formatType(declRet) + "'",
+                f.body.span
+            )
+        )
+    )
+    def effBodyT: shared m.TType = if inferredRet != null then (
+        if m.isNothingType(bodyT) then (inferredRet) else (sub.lub(inferredRet, bodyT, h))
+    ) else (
+        bodyT
+    )
+    def ret = declRet otherwise effBodyT
+    host.recordExprType(f.span, m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret))
+)
+
+export def checkClassBody = fn io (
+    host: mut shared env.CheckerHost,
+    ce: ast.ClassExpr,
+    nomId: string?,
+    scope: mut shared env.TypeScope
+): shared m.TType -> (
+    def h = host.getHierarchy()
+    def diags = host.getDiags()
+    def resilient = host.isResilient()
+    def effNomId = nomId otherwise host.nextAnonNomId()
+    def cScope = env.TypeScope(scope, false, false, true, effNomId)
+    def info = h.lookup(effNomId)
+    if info != null then (
+        for tp in info.typeParams do (
+            cScope.defineType(tp.name, m.TTypeVar(tp.name, tp.bound, tp.variadic))
+        )
+    )
+    for cp in ce.params do (
+        def pt = if cp.paramType != null then (
+            tr.resolveTypeAst(cp.paramType, cScope, h, diags, resilient)
+        ) else (
+            m.T_UNKNOWN
+        )
+        if cp.defaultValue != null then (
+            host.checkExpr(cp.defaultValue, cScope, if m.isUnknown(pt) then (null) else (pt))
+        )
+        host.define(cScope, env.Binding(cp.name, pt, cp.isVar, false, cp.isPrivate, cp.span, if ce.isRecord or cp.hasBinding then ("field") else ("parameter"), true, true))
+    )
+    host.hoistDeclarations(ce.body.exprs, cScope, false)
+    for st in ce.body.exprs do (
+        host.checkExpr(st, cScope, null, false)
+    )
+    if ce.staticBody != null then (
+        def sScope = env.TypeScope(scope, false, false, true, effNomId, true)
+        host.hoistDeclarations(ce.staticBody.exprs, sScope, false)
+        for st in ce.staticBody.exprs do (
+            host.checkExpr(st, sScope, null, false)
+        )
+    )
+    if info != null then (
+        return host.recordExprType(ce.span, m.TTypeValue(m.TNominal(info.id, info.name, info.kind)))
+    )
+    host.recordExprType(ce.span, m.T_UNKNOWN)
+)

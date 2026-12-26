@@ -79,7 +79,7 @@ public class BabbleBabbleJvmEngineTestCase {
             }
             double ms = (System.nanoTime() - start) / 1e6;
             BabbleBabbleEngines.record(writer, ENGINE, entry, outcome, ms);
-            if (BatestRunner.evaluateBehavioral(entry.testCase(), outcome) == null) {
+            if (BabbleBabbleEngines.evaluate(entry, outcome) == null) {
                 pass++;
             } else {
                 fail++;
