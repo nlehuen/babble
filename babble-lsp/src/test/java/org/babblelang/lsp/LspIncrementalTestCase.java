@@ -101,8 +101,7 @@ class LspIncrementalTestCase {
                 """);
         try (BabbleLspHost host = host()) {
             assertEquals(
-                    List.of("Type mismatch: cannot assign 'int' to 'string'"),
-                    messages(host, "main.ba"));
+                    List.of("Type error: expected string, got int"), messages(host, "main.ba"));
         }
     }
 
@@ -114,7 +113,7 @@ class LspIncrementalTestCase {
         write("c.ba", "def b = import(\"b.ba\")\nexport def s: string = b.y\n");
         write("d.ba", "def b = import(\"b.ba\")\nexport def s: string = b.z\n");
         try (BabbleLspHost host = host()) {
-            List<String> mismatch = List.of("Type mismatch: cannot assign 'int' to 'string'");
+            List<String> mismatch = List.of("Type error: expected string, got int");
             assertEquals(List.of(), messages(host, "b.ba"));
             assertEquals(mismatch, messages(host, "c.ba"));
             assertEquals(mismatch, messages(host, "d.ba"));
@@ -148,8 +147,7 @@ class LspIncrementalTestCase {
             write("a.ba", "export def x = 1\n");
             watched(host, "a.ba", CREATED);
             assertEquals(
-                    List.of("Type mismatch: cannot assign 'int' to 'string'"),
-                    messages(host, "main.ba"));
+                    List.of("Type error: expected string, got int"), messages(host, "main.ba"));
         }
     }
 

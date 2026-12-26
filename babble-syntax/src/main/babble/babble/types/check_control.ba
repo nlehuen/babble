@@ -9,6 +9,7 @@ def hyg = import("babble/types/hygiene.ba")
 def tr = import("babble/types/type_resolve.ba")
 def nar = import("babble/types/narrowing.ba")
 def mc = import("babble/types/match_check.ba")
+def se = import("babble/types/scalar_eval.ba")
 
 export def checkIfExpr = fn io (
     host: mut shared env.CheckerHost,
@@ -22,14 +23,21 @@ export def checkIfExpr = fn io (
     host.checkExpr(e.test, scope, null)
     def thenScope = env.TypeScope(scope)
     nar.applyConditionNarrowing(e.test, true, thenScope, h, diags)
-    def tt = host.checkBlock(e.thenBlock, thenScope, expected)
+    var tt = host.checkBlock(e.thenBlock, thenScope, expected)
     if e.elseBranch == null then (
         def resT = if m.isVoidType(tt) or m.isNothingType(tt) then (m.T_NULL) else (m.makeNullable(tt))
         return host.recordExprType(e.span, resT)
     )
     def elseScope = env.TypeScope(scope)
     nar.applyConditionNarrowing(e.test, false, elseScope, h, diags)
-    def et = host.checkExpr(e.elseBranch, elseScope, expected)
+    var et = host.checkExpr(e.elseBranch, elseScope, expected)
+    if expected != null and se.containsBoundedScalar(expected) then (
+        def tSite: ast.Expr = if not e.thenBlock.exprs.isEmpty() then (e.thenBlock.exprs.get(e.thenBlock.exprs.size() - 1)) else (e.thenBlock)
+        tt = se.refineForTarget(tSite, tt, expected, thenScope, h)
+        def eBranch = e.elseBranch
+        def eSite: ast.Expr = if eBranch is ast.BlockExpr and not eBranch.exprs.isEmpty() then (eBranch.exprs.get(eBranch.exprs.size() - 1)) else (eBranch)
+        et = se.refineForTarget(eSite, et, expected, elseScope, h)
+    )
     host.recordExprType(e.span, sub.lub(tt, et, h))
 )
 
@@ -52,7 +60,7 @@ export def checkMatchExpr = fn io (
         if scrutName != null and remT != st then (armScope.setNarrowed(scrutName, remT))
         def loweredPat = mc.lowerAndCheckPattern(host, cc.pattern, remT, armScope, true)
         if mc.isPatternRedundant(unguardedPats, loweredPat, st, h) then (
-            host.addErr("E0411", "Unreachable case in match", cc.span, "unreachable case")
+            host.addErr("E0411", "Unreachable case: already matched by earlier case", cc.span)
         )
         if scrutName != null then (
             match cc.pattern
@@ -92,13 +100,18 @@ export def checkMatchExpr = fn io (
             )
             nar.applyConditionNarrowing(cc.guard, true, armScope, h, diags)
         )
-        def bt = host.checkBlock(cc.body, armScope, expected)
+        var bt = host.checkBlock(cc.body, armScope, expected)
+        if expected != null and se.containsBoundedScalar(expected) then (
+            def bSite: ast.Expr = if not cc.body.exprs.isEmpty() then (cc.body.exprs.get(cc.body.exprs.size() - 1)) else (cc.body)
+            bt = se.refineForTarget(bSite, bt, expected, armScope, h)
+        )
         resT = sub.lub(resT, bt, h)
     )
     def missing = mc.missingWitness(unguardedPats, st, h)
     def exhaustiveWithoutElse = missing == null
+    def intervalOnly = exhaustiveWithoutElse and mc.isIntervalOnlyExhaustive(unguardedPats, st, h)
     if e.elseClause != null then (
-        if exhaustiveWithoutElse and not hasRangeOrRel then (
+        if exhaustiveWithoutElse and not hasRangeOrRel and not intervalOnly then (
             host.addWarn("W0002", "Redundant else: match is already exhaustive", e.elseClause.span, "redundant else")
         )
         def eScope = env.TypeScope(scope)
@@ -106,19 +119,25 @@ export def checkMatchExpr = fn io (
         if e.elseClause.bindingName != null then (
             host.define(eScope, env.Binding(e.elseClause.bindingName, remT, false, false, false, e.elseClause.span, "binding", true, true))
         )
-        def et = host.checkBlock(e.elseClause.body, eScope, expected)
+        var et = host.checkBlock(e.elseClause.body, eScope, expected)
+        if expected != null and se.containsBoundedScalar(expected) then (
+            def eSite: ast.Expr = if not e.elseClause.body.exprs.isEmpty() then (e.elseClause.body.exprs.get(e.elseClause.body.exprs.size() - 1)) else (e.elseClause.body)
+            et = se.refineForTarget(eSite, et, expected, eScope, h)
+        )
         resT = sub.lub(resT, et, h)
-    ) else if missing != null and not missing.startsWith("<") and not hasRangeOrRel and expected != null and not m.isVoidType(expected) then (
-        def isClosed = (st is m.TPrim and st.name == "bool") or
+    ) else if missing != null then (
+        def isClosed = (st is m.TPrim and (st.name == "bool" or st.bounds != null)) or
             (st is m.TNominal and st.kind == m.NominalKind.ENUM) or
             (st is m.TNullable) or
             (st is m.TUnion)
-        if isClosed then (
+        if isClosed and missing == "<opaque>" then (
+            host.addErr("E0410", "Non-exhaustive match: add an else branch", e.span)
+        ) else if isClosed and not missing.startsWith("<") and (not hasRangeOrRel or (st is m.TPrim and st.bounds != null)) then (
             host.addErr(
                 "E0410",
                 "Non-exhaustive match: missing " + missing,
                 e.span,
-                "missing " + missing,
+                "",
                 freeze(list("add a matching arm for " + missing + " or an 'else' branch"))
             )
         )

@@ -3,20 +3,43 @@
 
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
+def se = import("babble/types/scalar_eval.ba")
 
 def Span = tok.Span
 
 export def isIntLitForTarget = fn volatile (e: ast.Expr, target: shared m.TType): bool -> (
     def core = m.stripNullable(target)
     if not (core is m.TPrim) then (return false)
-    if e is ast.IntLit or (e is ast.NegateExpr and e.operand is ast.IntLit) then (
-        return m.isNumericName(core.name) or core.name == "dim"
+    def cur = se.unwrapSingleBlock(e)
+    if cur is ast.IntLit or (cur is ast.NegateExpr and se.unwrapSingleBlock(cur.operand) is ast.IntLit) then (
+        if core.name == "dim" or m.isFloatName(core.name) then (return true)
+        if bnd.isDiscreteName(core.name) and core.name != "char" then (
+            def neg = cur is ast.NegateExpr
+            def lit = if cur is ast.NegateExpr then (se.unwrapSingleBlock(cur.operand)) else (cur)
+            if lit is ast.IntLit then (
+                def v = bnd.parseCheckedLong(lit.text, neg) otherwise (return false)
+                def targetIv = se.effectiveBounds(core) otherwise (return true)
+                if bnd.contains(targetIv, v) then (return true)
+                # Contextual unsigned hex/bin/oct bit-pattern literals for byte (0..255) and short (0..65535)
+                def isNonDec = lit.text.length() > 2 and lit.text.charAt(0) == '0' and (
+                    lit.text.charAt(1) == 'x' or lit.text.charAt(1) == 'X' or
+                        lit.text.charAt(1) == 'b' or lit.text.charAt(1) == 'B' or
+                        lit.text.charAt(1) == 'o' or lit.text.charAt(1) == 'O'
+                )
+                if not neg and isNonDec and ((core.name == "byte" and v >= 0L and v <= 255L) or (core.name == "short" and v >= 0L and v <= 65535L)) then (
+                    return bnd.contains(targetIv, bnd.wrap(v, core.name))
+                )
+                return false
+            )
+        )
+        return false
     )
-    if e is ast.DoubleLit or (e is ast.NegateExpr and e.operand is ast.DoubleLit) then (
+    if cur is ast.DoubleLit or (cur is ast.NegateExpr and se.unwrapSingleBlock(cur.operand) is ast.DoubleLit) then (
         return m.isFloatName(core.name)
     )
     false
@@ -80,6 +103,7 @@ export def checkFnCall = fn io (
     args: list of ast.CallArgAst,
     argTypes: shared list of m.TType,
     callSpan: Span,
+    scope: env.TypeScope,
     h: sub.NominalHierarchy,
     diags: mut shared list of env.TypeDiag,
     report: bool
@@ -143,15 +167,15 @@ export def checkFnCall = fn io (
                 if not a.spread then (
                     inferTypeVars(pt, at, subst, h)
                     def expT = m.substitute(pt, subst)
-                    if not sub.isSubtype(at, expT, h) and not isIntLitForTarget(a.value, expT) then (
+                    def effAt = se.refineForTarget(a.value, at, expT, scope, h)
+                    if not sub.isSubtype(effAt, expT, h) and not isIntLitForTarget(a.value, expT) then (
                         ok = false
                         if report then (
                             diags.add(env.TypeDiag(
                                 "E0201",
                                 false,
-                                "Type mismatch: expected '" + m.formatType(expT) + "', got '" + m.formatType(at) + "'",
-                                a.span,
-                                "expected '" + m.formatType(expT) + "'"
+                                "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at),
+                                a.span
                             ))
                         )
                     )
@@ -189,15 +213,15 @@ export def checkFnCall = fn io (
                         def elemTarget: shared m.TType = if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (m.makeNullable(p.paramType)) else (p.paramType)
                         inferTypeVars(elemTarget, at, subst, h)
                         def expT = m.substitute(elemTarget, subst)
-                        if not sub.isSubtype(at, expT, h) and not isIntLitForTarget(a.value, expT) then (
+                        def effAt = se.refineForTarget(a.value, at, expT, scope, h)
+                        if not sub.isSubtype(effAt, expT, h) and not isIntLitForTarget(a.value, expT) then (
                             ok = false
                             if report then (
                                 diags.add(env.TypeDiag(
                                     "E0201",
                                     false,
-                                    "Type mismatch: expected '" + m.formatType(expT) + "', got '" + m.formatType(at) + "'",
-                                    a.span,
-                                    "expected '" + m.formatType(expT) + "'"
+                                    "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at),
+                                    a.span
                                 ))
                             )
                         )
@@ -207,15 +231,15 @@ export def checkFnCall = fn io (
                     if not a.spread then (
                         inferTypeVars(p.paramType, at, subst, h)
                         def expT = m.substitute(p.paramType, subst)
-                        if not sub.isSubtype(at, expT, h) and not isIntLitForTarget(a.value, expT) then (
+                        def effAt = se.refineForTarget(a.value, at, expT, scope, h)
+                        if not sub.isSubtype(effAt, expT, h) and not isIntLitForTarget(a.value, expT) then (
                             ok = false
                             if report then (
                                 diags.add(env.TypeDiag(
                                     "E0201",
                                     false,
-                                    "Type mismatch: expected '" + m.formatType(expT) + "', got '" + m.formatType(at) + "'",
-                                    a.span,
-                                    "expected '" + m.formatType(expT) + "'"
+                                    "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at),
+                                    a.span
                                 ))
                             )
                         )
@@ -281,11 +305,12 @@ export def resolveOverloadCall = fn io (
     args: list of ast.CallArgAst,
     argList: shared list of m.TType,
     callSpan: Span,
+    scope: env.TypeScope,
     h: sub.NominalHierarchy,
     diags: mut shared list of env.TypeDiag
 ): shared m.TType -> (
     for alt in ov.alts do (
-        def r = checkFnCall(alt, args, argList, callSpan, h, diags, false)
+        def r = checkFnCall(alt, args, argList, callSpan, scope, h, diags, false)
         if r != null then (return r)
     )
     var hasDynArg = false
@@ -306,6 +331,7 @@ export def resolveCtorCall = fn io (
     args: list of ast.CallArgAst,
     argList: shared list of m.TType,
     callSpan: Span,
+    scope: env.TypeScope,
     h: sub.NominalHierarchy,
     diags: mut shared list of env.TypeDiag
 ): shared m.TType -> (
@@ -319,12 +345,12 @@ export def resolveCtorCall = fn io (
             def ctorT = info.ctor
             match ctorT
                 case is m.TFn then (
-                    def ret = checkFnCall(ctorT, args, argList, callSpan, h, diags, true)
+                    def ret = checkFnCall(ctorT, args, argList, callSpan, scope, h, diags, true)
                     return if tgt.typeArgs.isEmpty() then (ret otherwise tgt) else (tgt)
                 )
                 case is m.TOverload then (
                     for alt in ctorT.alts do (
-                        def r = checkFnCall(alt, args, argList, callSpan, h, diags, false)
+                        def r = checkFnCall(alt, args, argList, callSpan, scope, h, diags, false)
                         if r != null then (
                             return if tgt.typeArgs.isEmpty() then (r) else (tgt)
                         )

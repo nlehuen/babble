@@ -116,7 +116,29 @@ class LspOracleParityTestCase {
                                 "match_or_binding.ba",
                                 "def f = fn (x: int): int -> (\n"
                                         + "    match x case def a or 2 then (1) else (0)\n"
-                                        + ")\n"));
+                                        + ")\n"),
+                        // BIP095-P2: Bounded scalar algebra, E0238, E0239, bounded match
+                        Map.entry("bound_const_reject.ba", "def x: int(> 0) = 0\n"),
+                        Map.entry("bound_empty_disjoint.ba", "def x: int(<= 5, >= 10) = 7\n"),
+                        Map.entry("bound_bad_char.ba", "def x: int(> 'a') = 1\n"),
+                        Map.entry("bound_overflow_byte.ba", "def x: byte(0..300) = 1\n"),
+                        Map.entry("bound_non_discrete.ba", "def x: float(0..10) = 1.0f\n"),
+                        Map.entry("bound_empty_range.ba", "def z = 5..<5\n"),
+                        Map.entry(
+                                "bound_match_missing.ba",
+                                "def f = fn (d: int(0..2)): string -> (\n"
+                                        + "    match d case 0 then (\"zero\") case 1 then"
+                                        + " (\"one\")\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "bound_match_dup.ba",
+                                "def f = fn (d: int(0..2)): int -> (\n"
+                                        + "    match d case 0 then (1) case 0 then (2) else (3)\n"
+                                        + ")\n"),
+                        Map.entry("const_overflow_int.ba", "def x = 24 * 60 * 60 * 1000 * 1000\n"),
+                        Map.entry(
+                                "out_of_range_cmp.ba",
+                                "def f = fn (b: byte): bool -> (b == 200)\n"));
         for (var entry : cases.entrySet()) {
             List<String> portable =
                     signatures(diagnosticsFor(entry.getKey(), entry.getValue(), false));

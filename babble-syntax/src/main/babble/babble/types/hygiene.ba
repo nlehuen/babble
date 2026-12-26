@@ -2,10 +2,14 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")
+def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
+def df = import("babble/types/diag_format.ba")
+def se = import("babble/types/scalar_eval.ba")
 
 export def parseIntLit = fn (raw: string): long? -> (
     def clean = raw.replace("_", "")
@@ -173,7 +177,8 @@ export def checkBinaryHygiene = fn (
     rt: shared m.TType,
     h: sub.NominalHierarchy,
     diags: mut shared list of env.TypeDiag,
-    emitWarnings: bool
+    emitWarnings: bool,
+    inLiterally: bool = false
 ): void -> (
     def op = e.op
     # E0237: Shift distance out of range for constant shift amounts
@@ -247,22 +252,10 @@ export def checkBinaryHygiene = fn (
         )
     )
 
-    # E0238: Out-of-range scalar comparison on byte / short
-    if op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">=" then (
-        if lt is m.TPrim and (lt.name == "byte" or lt.name == "short") and e.right is ast.IntLit then (
-            def v = parseIntLit(e.right.text)
-            if v != null then (
-                def maxV = if lt.name == "byte" then (127L) else (32767L)
-                if v > maxV then (
-                    diags.add(env.TypeDiag(
-                        "E0238",
-                        false,
-                        "Constant " + string(v) + " is out of range for '" + lt.name + "'",
-                        e.span,
-                        "out-of-range comparison"
-                    ))
-                )
-            )
+    # E0238: Out-of-range scalar comparison on byte / short / int (both operand orders, BIP066-I2)
+    if not inLiterally and (op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">=") then (
+        if not checkOutOfRangeSide(op, false, e.span, e.left, lt, e.right, rt, diags) then (
+            checkOutOfRangeSide(op, true, e.span, e.right, rt, e.left, lt, diags)
         )
     )
 
@@ -313,6 +306,103 @@ export def checkBinaryHygiene = fn (
             ))
         )
     )
+)
+
+export def isIntegralBinaryOp = fn (op: string): bool -> (
+    match op
+        case "+" or "-" or "*" or "//" or "%" or "&" or "|" or "^" or "<<" or ">>" or ">>>" then (true)
+        else (false)
+)
+
+def containsAddSubMul = fn volatile (expr: ast.Expr): bool -> (
+    def cur = se.unwrapSingleBlock(expr)
+    if cur is ast.BinaryExpr then (
+        def op = cur.op
+        if op == "+" or op == "-" or op == "*" then (return true)
+        return containsAddSubMul(cur.left) or containsAddSubMul(cur.right)
+    )
+    false
+)
+
+# E0238: Constant integer overflow on outermost integral binary expression (BIP066-I2).
+export def checkConstantOverflow = fn volatile (
+    e: ast.BinaryExpr,
+    resT: shared m.TType,
+    diags: mut shared list of env.TypeDiag,
+    inLiterally: bool
+): void -> (
+    if inLiterally then (return)
+    if not (resT is m.TPrim) or (resT.name != "int" and resT.name != "long") then (return)
+    if e.op != "+" and e.op != "-" and e.op != "*" and not containsAddSubMul(e) then (return)
+    def ev = se.evalConstChecked(e, resT.name == "long")
+    if ev.overflowed then (
+        def domain = if ev.overflowIsLong then ("64-bit long") else ("32-bit int")
+        def msg = "Constant integer overflow: expression '" + df.compactExpr(e) + "' overflows " + domain
+        def helps: shared list of string = if not ev.overflowIsLong then (
+            list("use a long literal suffix ('L') if 64-bit arithmetic was intended")
+        ) else (
+            list()
+        )
+        diags.add(env.TypeDiag(
+            "E0238",
+            false,
+            msg,
+            e.span,
+            "overflows " + domain + " at compile time",
+            helps
+        ))
+    )
+)
+
+def checkOutOfRangeSide = fn volatile (
+    op: string,
+    swapped: bool,
+    span: tok.Span,
+    narrowAt: ast.Expr,
+    narrowType: shared m.TType,
+    constAt: ast.Expr,
+    constType: shared m.TType,
+    diags: mut shared list of env.TypeDiag
+): bool -> (
+    if not (narrowType is m.TPrim) or not (constType is m.TPrim) then (return false)
+    var minV = 0L
+    var maxV = 0L
+    if narrowType.name == "byte" and (constType.name == "short" or constType.name == "int" or constType.name == "long") then (
+        minV = -128L
+        maxV = 127L
+    ) else if narrowType.name == "short" and (constType.name == "int" or constType.name == "long") then (
+        minV = -32768L
+        maxV = 32767L
+    ) else if narrowType.name == "int" and constType.name == "long" then (
+        minV = bnd.INT_MIN
+        maxV = bnd.INT_MAX
+    ) else (
+        return false
+    )
+    if se.evalConstChecked(narrowAt, narrowType.name == "long").ok then (return false)
+    def cEval = se.evalConstChecked(constAt, constType.name == "long")
+    if not cEval.ok then (return false)
+    def cv = cEval.val
+    if cv >= minV and cv <= maxV then (return false)
+    def effOp = if swapped then (bnd.swapCmpOp(op)) else (op)
+    def outcome = match effOp
+        case "==" then (false)
+        case "!=" then (true)
+        case "<" or "<=" then (cv > maxV)
+        case ">" or ">=" then (cv < minV)
+        else (false)
+    def outcomeStr = if outcome then ("true") else ("false")
+    def narrowDisp = m.formatType(narrowType)
+    def msg = "Out-of-range comparison: " + narrowDisp + " (range " + string(minV) + ".." + string(maxV) +
+        ") compared with " + string(cv) + " using '" + op + "' is always " + outcomeStr
+    diags.add(env.TypeDiag(
+        "E0238",
+        false,
+        msg,
+        span,
+        "'" + narrowDisp + "' is always in " + string(minV) + ".." + string(maxV) + " (always " + outcomeStr + ")"
+    ))
+    true
 )
 
 export def checkBoolOpHygiene = fn volatile (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag): void -> (

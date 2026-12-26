@@ -9,6 +9,7 @@ def env = import("babble/types/env.ba")
 def tr = import("babble/types/type_resolve.ba")
 def cc = import("babble/types/call_check.ba")
 def ic = import("babble/types/init_check.ba")
+def se = import("babble/types/scalar_eval.ba")
 
 export def checkVisibility = fn (
     host: mut shared env.CheckerHost,
@@ -138,12 +139,14 @@ export def checkDefExpr = fn io (
     var finalT: shared m.TType = annT otherwise m.T_UNKNOWN
     if val != null then (
         def vt = host.checkExpr(val, scope, annT)
+        if not e.isVar then (binding.initExpr = val)
         if annT != null then (
-            if not sub.isSubtype(vt, annT, h) and not cc.isIntLitForTarget(val, annT) then (
+            def effVt = se.refineForTarget(val, vt, annT, scope, h)
+            if not sub.isSubtype(effVt, annT, h) and not cc.isIntLitForTarget(val, annT) then (
                 def sec: shared list of env.RelatedSpan = if e.typeAnn != null then (list(env.RelatedSpan(e.typeAnn.span, "expected type declared here"))) else (list())
                 host.addErr(
                     "E0201",
-                    "Type mismatch: cannot assign '" + m.formatType(vt) + "' to '" + m.formatType(annT) + "'",
+                    "Type error: expected " + m.formatType(annT) + ", got " + m.formatType(vt),
                     val.span,
                     "",
                     list(),
@@ -243,11 +246,13 @@ export def checkFnExpr = fn io (
     def inferredRet = host.popInferredReturn()
     host.setCurrentReturnType(prevRet)
     if declRet != null and not m.isVoidType(declRet) and not m.isUnknown(declRet) and not m.isNothingType(bodyT) then (
-        if not sub.isSubtype(bodyT, declRet, h) then (
+        def retSite: ast.Expr = if not f.body.exprs.isEmpty() then (f.body.exprs.get(f.body.exprs.size() - 1)) else (f.body)
+        def effBodyRet = se.refineForTarget(retSite, bodyT, declRet, fnScope, h)
+        if not sub.isSubtype(effBodyRet, declRet, h) and not cc.isIntLitForTarget(retSite, declRet) then (
             host.addErr(
                 "E0201",
-                "Type mismatch: function body has type '" + m.formatType(bodyT) + "', expected '" + m.formatType(declRet) + "'",
-                f.body.span
+                "Type error: expected " + m.formatType(declRet) + ", got " + m.formatType(bodyT),
+                retSite.span
             )
         )
     )

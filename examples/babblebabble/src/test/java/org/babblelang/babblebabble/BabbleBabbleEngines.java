@@ -141,6 +141,8 @@ final class BabbleBabbleEngines {
                             "E0203",
                             "E0214",
                             "E0237",
+                            "E0238",
+                            "E0239",
                             "E0402" ->
                             true;
                     default -> false;

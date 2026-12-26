@@ -184,8 +184,13 @@ export def compactExpr = fn volatile (e: ast.Expr): string -> (
         case is ast.FloatLit then (e.text)
         case is ast.DoubleLit then (e.text)
         case is ast.BoolLit then (if e.value then ("true") else ("false"))
+        case is ast.CharLit then ("'" + string(e.value) + "'")
         case is ast.NullLit then ("null")
         case is ast.StringLit then ("\"" + e.value + "\"")
+        case is ast.NegateExpr then ("-" + compactExpr(e.operand))
+        case is ast.BitNotExpr then ("~" + compactExpr(e.operand))
+        case is ast.BinaryExpr then (compactExpr(e.left) + e.op + compactExpr(e.right))
+        case is ast.RangeExpr then (compactExpr(e.lo) + (if e.inclusive then ("..") else ("..<")) + compactExpr(e.hi))
         case is ast.MemberExpr then (compactExpr(e.target) + (if e.safe then ("?.") else (".")) + e.member)
         case is ast.CallExpr then (
             def sb = text.StringBuilder()

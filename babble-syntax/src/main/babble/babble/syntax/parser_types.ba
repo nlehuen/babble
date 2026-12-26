@@ -249,61 +249,169 @@ def startsScalarBounds = fn (c: Cursor): bool -> (
 )
 
 def ParsedBounds = record (bounds: ast.ScalarBoundsAst, endSpan: Span)
+def ParsedScalarLit = record (val: long?, text: string, span: Span, ok: bool)
 
-def scalarLit = fn (c: mut Cursor): long -> (
+def isNonDecimalDigits = fn (s: string): bool -> (
+    if s.length() <= 2 or s.charAt(0) != '0' then (return false)
+    def p = s.charAt(1)
+    p == 'x' or p == 'X' or p == 'b' or p == 'B' or p == 'o' or p == 'O'
+)
+
+def scalarLitChecked = fn (
+    c: mut Cursor,
+    name: string,
+    allowExclPlusOne: bool,
+    errs: mut list of ast.ScalarBoundErrorAst
+): ParsedScalarLit -> (
+    def startSpan = c.cur().span()
     var neg = false
     if c.curKind() == tok.TokenKind.TK_MINUS then (
         c.advance()
         neg = true
     )
     def t = c.advance()
+    def fullSpan = spanFrom(startSpan, t.span())
+    def raw = (if neg then ("-") else ("")) + t.text
     if t.kind == tok.TokenKind.TK_CHAR then (
-        return long(int(strs.decodeChar(t.text)))
+        if pb.isDiscreteScalarName(name) and name != "char" then (
+            errs.add(ast.ScalarBoundErrorAst("Invalid scalar bound: character literal " + raw + " is not valid for " + name, fullSpan))
+            return ParsedScalarLit(null, raw, fullSpan, false)
+        )
+        return ParsedScalarLit(long(int(strs.decodeChar(t.text))), raw, fullSpan, true)
     )
     if t.kind != tok.TokenKind.TK_INT and t.kind != tok.TokenKind.TK_LONG then (c.failAt(t))
-    pb.parseIntOrLongDigits(t.kind, t.text, neg)
+    if not pb.isDiscreteScalarName(name) then (
+        return ParsedScalarLit(0L, raw, fullSpan, true)
+    )
+    if name == "char" then (
+        errs.add(ast.ScalarBoundErrorAst("Invalid scalar bound: char bound requires a character literal, got " + raw, fullSpan))
+        return ParsedScalarLit(null, raw, fullSpan, false)
+    )
+    if t.kind == tok.TokenKind.TK_LONG then (
+        if name != "long" then (
+            errs.add(ast.ScalarBoundErrorAst("Invalid scalar bound: long literal " + raw + " is not valid for " + name, fullSpan))
+            return ParsedScalarLit(null, raw, fullSpan, false)
+        )
+        if not isNonDecimalDigits(t.text) then (
+            def parsed = pb.parseDecimalLongChecked(t.text, neg)
+            if parsed == null then (
+                errs.add(ast.ScalarBoundErrorAst("Invalid scalar bound: literal " + raw + " overflows long", fullSpan))
+                return ParsedScalarLit(null, raw, fullSpan, false)
+            )
+            return ParsedScalarLit(parsed, raw, fullSpan, true)
+        )
+        return ParsedScalarLit(pb.parseIntOrLongDigits(t.kind, t.text, neg), raw, fullSpan, true)
+    )
+    def kMin = pb.kindMin(name)
+    def kMax = pb.kindMax(name)
+    var val: long? = null
+    if isNonDecimalDigits(t.text) then (
+        def rawMag = pb.parseIntOrLongDigits(tok.TokenKind.TK_LONG, t.text + "L", false)
+        if not neg and allowExclPlusOne and name != "long" and rawMag == kMax + 1L then (
+            return ParsedScalarLit(rawMag, raw, fullSpan, true)
+        )
+        val = pb.parseIntOrLongDigits(t.kind, t.text, neg)
+    ) else (
+        val = pb.parseDecimalLongChecked(t.text, neg)
+        if val == null then (
+            errs.add(ast.ScalarBoundErrorAst("Invalid scalar bound: literal " + raw + " overflows " + name, fullSpan))
+            return ParsedScalarLit(null, raw, fullSpan, false)
+        )
+    )
+    def v = val!
+    if v < kMin or v > kMax then (
+        if allowExclPlusOne and name != "long" and v == kMax + 1L then (
+            return ParsedScalarLit(v, raw, fullSpan, true)
+        )
+        errs.add(ast.ScalarBoundErrorAst("Invalid scalar bound: literal " + raw + " is out of range for " + name + " (" + string(kMin) + ".." + string(kMax) + ")", fullSpan))
+        return ParsedScalarLit(null, raw, fullSpan, false)
+    )
+    ParsedScalarLit(v, raw, fullSpan, true)
 )
 
 def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
     def kMin = pb.kindMin(name)
     def kMax = pb.kindMax(name)
+    def isDiscrete = pb.isDiscreteScalarName(name)
     var cur: mut unique list of long = list of long (kMin, kMax)
     def openTok = c.expect(tok.TokenKind.TK_LPAREN)
     c.skipNls()
     def cSpans = list of Span ()
+    def errs = list of ast.ScalarBoundErrorAst ()
+    var rawText = ""
     var more = true
     while more do (
         def itemStart = c.cur().span()
         var clause: list of long = list of long ()
+        var clauseText = ""
+        var clauseOk = true
         def k = c.curKind()
         if k == tok.TokenKind.TK_NEQ then (
             c.advance()
-            def lo = scalarLit(c)
+            def loRes = scalarLitChecked(c, name, false, errs)
             if pb.isRangeOpKind(c.curKind()) then (
                 def incl = c.advance().kind == tok.TokenKind.TK_RANGE
-                def hi = scalarLit(c)
-                clause = pb.excludedRange(lo, if incl then (hi) else (hi - 1L), kMin, kMax)
+                def hiRes = scalarLitChecked(c, name, not incl, errs)
+                clauseText = "!= " + loRes.text + (if incl then ("..") else ("..<")) + hiRes.text
+                if loRes.ok and hiRes.ok then (
+                    def lo = loRes.val!
+                    def hi = hiRes.val!
+                    if isDiscrete and ((incl and lo > hi) or (not incl and lo >= hi)) then (
+                        def itemEndTok = c.prevNonTrivial(c.pos)
+                        def iSp = spanFrom(itemStart, if itemEndTok != null then (itemEndTok.span()) else (itemStart))
+                        errs.add(ast.ScalarBoundErrorAst("Invalid scalar bound: empty excluded range " + clauseText, iSp))
+                        clauseOk = false
+                    ) else (
+                        clause = pb.excludedRange(lo, if incl then (hi) else (hi - 1L), kMin, kMax)
+                    )
+                ) else (
+                    clauseOk = false
+                )
             ) else (
-                clause = pb.excludedRange(lo, lo, kMin, kMax)
+                clauseText = "!= " + loRes.text
+                if loRes.ok then (
+                    def lo = loRes.val!
+                    clause = pb.excludedRange(lo, lo, kMin, kMax)
+                ) else (
+                    clauseOk = false
+                )
             )
         ) else if pb.isRelOpKind(k) then (
-            c.advance()
-            def b = scalarLit(c)
-            clause = match k
-                case tok.TokenKind.TK_LT then (if b <= kMin then (list of long ()) else (list of long (kMin, b - 1L)))
-                case tok.TokenKind.TK_LTE then (list of long (kMin, b))
-                case tok.TokenKind.TK_GT then (if b >= kMax then (list of long ()) else (list of long (b + 1L, kMax)))
-                case tok.TokenKind.TK_GTE then (list of long (b, kMax))
-                else (list of long (b, b))
+            def opTok = c.advance()
+            def bRes = scalarLitChecked(c, name, false, errs)
+            clauseText = opTok.text + " " + bRes.text
+            if bRes.ok then (
+                def b = bRes.val!
+                clause = match k
+                    case tok.TokenKind.TK_LT then (if b <= kMin then (list of long ()) else (list of long (kMin, b - 1L)))
+                    case tok.TokenKind.TK_LTE then (list of long (kMin, b))
+                    case tok.TokenKind.TK_GT then (if b >= kMax then (list of long ()) else (list of long (b + 1L, kMax)))
+                    case tok.TokenKind.TK_GTE then (list of long (b, kMax))
+                    else (list of long (b, b))
+            ) else (
+                clauseOk = false
+            )
         ) else (
-            def lo = scalarLit(c)
+            def loRes = scalarLitChecked(c, name, false, errs)
             def incl = c.advance().kind == tok.TokenKind.TK_RANGE
-            def hi = scalarLit(c)
-            def effHi = if incl then (hi) else (hi - 1L)
-            if lo <= effHi then (clause = list of long (lo, effHi))
+            def hiRes = scalarLitChecked(c, name, not incl, errs)
+            clauseText = loRes.text + (if incl then ("..") else ("..<")) + hiRes.text
+            if loRes.ok and hiRes.ok then (
+                def lo = loRes.val!
+                def hi = hiRes.val!
+                def effHi = if incl then (hi) else (hi - 1L)
+                if lo <= effHi then (clause = list of long (lo, effHi))
+            ) else (
+                clauseOk = false
+            )
         )
         def itemEndTok = c.prevNonTrivial(c.pos)
-        cSpans.add(spanFrom(itemStart, if itemEndTok != null then (itemEndTok.span()) else (itemStart)))
+        def itemSpan = spanFrom(itemStart, if itemEndTok != null then (itemEndTok.span()) else (itemStart))
+        cSpans.add(itemSpan)
+        if rawText.length() > 0 then (rawText = rawText + ", " + clauseText) else (rawText = clauseText)
+        if clauseOk and isDiscrete and clause.isEmpty() then (
+            errs.add(ast.ScalarBoundErrorAst("Empty scalar bound: " + clauseText, itemSpan))
+        )
         cur = pb.meetIntervals(cur, pb.meetIntervals(clause, list of long (kMin, kMax)))
         c.skipNls()
         if c.curKind() == tok.TokenKind.TK_COMMA then (
@@ -318,7 +426,7 @@ def parseScalarBounds = fn (c: mut Cursor, name: string): ParsedBounds -> (
     )
     # Empty bounds still parse, as in Babble.g4; the host type checker reports them (E0239).
     def endTok = c.expect(tok.TokenKind.TK_RPAREN)
-    ParsedBounds(ast.ScalarBoundsAst(freeze(cur), openTok.span(), endTok.span(), freeze(cSpans)), endTok.span())
+    ParsedBounds(ast.ScalarBoundsAst(freeze(cur), openTok.span(), endTok.span(), freeze(cSpans), freeze(errs), rawText), endTok.span())
 )
 
 def parseTypeName = fn (c: mut Cursor): NameSpan -> (

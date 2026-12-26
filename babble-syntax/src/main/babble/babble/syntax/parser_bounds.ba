@@ -63,6 +63,33 @@ export def excludedRange = fn (lo: long, hi: long, kMin: long, kMax: long): mut 
     out
 )
 
+export def isDiscreteScalarName = fn (n: string): bool -> (
+    n == "byte" or n == "short" or n == "char" or n == "int" or n == "long"
+)
+
+export def parseDecimalLongChecked = fn (text: string, neg: bool): long? -> (
+    def raw = if text.endsWith("L") or text.endsWith("l") then (text.substring(0, text.length() - 1)) else (text)
+    def LONG_MIN = -9223372036854775807L - 1L
+    def LONG_MAX = 9223372036854775807L
+    def limit = if neg then (LONG_MIN) else (-LONG_MAX)
+    def multMin = -922337203685477580L
+    var acc = 0L
+    var sawDigit = false
+    for i in 0..<raw.length() do (
+        def ch = raw.charAt(i)
+        if ch == '_' then (continue)
+        if ch < '0' or ch > '9' then (return null)
+        sawDigit = true
+        def d = long(int(ch) - int('0'))
+        if acc < multMin then (return null)
+        acc = acc * 10L
+        if acc < limit + d then (return null)
+        acc = acc - d
+    )
+    if not sawDigit then (return null)
+    if neg then (acc) else (-acc)
+)
+
 export def parseIntOrLongDigits = fn (kind: tok.TokenKind, text: string, neg: bool): long -> (
     def raw = if kind == tok.TokenKind.TK_LONG then (text.substring(0, text.length() - 1)) else (text)
     var rdx = 10

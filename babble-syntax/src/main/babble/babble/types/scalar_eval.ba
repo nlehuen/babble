@@ -1,0 +1,417 @@
+# Static scalar bound evaluation, target refinement, and constant-overflow evaluation (BIP047, BIP095-P2).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+
+export def effectiveBounds = fn (t: shared m.TType): shared list? of long -> (
+    if t is m.TPrim and bnd.isDiscreteName(t.name) then (
+        return if t.bounds != null then (t.bounds.intervals) else (bnd.fullIntervals(t.name))
+    )
+    null
+)
+
+export def makeBoundedType = fn (baseName: string, iv: shared list of long): shared m.TType -> (
+    if bnd.isEmpty(iv) then (return m.T_NOTHING)
+    if bnd.isFull(iv, baseName) then (return m.primByName(baseName) otherwise m.T_INT)
+    m.TPrim(baseName, ast.ScalarBoundsAst(iv))
+)
+
+export def containsBoundedScalar = fn volatile (t: shared m.TType): bool -> (
+    match t
+        case is m.TPrim then (t.bounds != null)
+        case is m.TNullable then (containsBoundedScalar(t.inner))
+        case is m.TUnion then (
+            for mem in t.members do (if containsBoundedScalar(mem) then (return true))
+            false
+        )
+        case is m.TIntersection then (
+            for mem in t.members do (if containsBoundedScalar(mem) then (return true))
+            false
+        )
+        else (false)
+)
+
+export def unwrapSingleBlock = fn volatile (e: ast.Expr): ast.Expr -> (
+    var cur = e
+    while cur is ast.BlockExpr and cur.exprs.size() == 1 do (
+        cur = cur.exprs.get(0)
+    )
+    cur
+)
+
+def exprChainKeyLocal = fn volatile (e: ast.Expr): string? -> (
+    def cur = unwrapSingleBlock(e)
+    match cur
+        case is ast.IdentExpr then (cur.name)
+        case is ast.ThisExpr then ("this")
+        case is ast.MemberExpr then (
+            if cur.safe then (return null)
+            def pk = exprChainKeyLocal(cur.target) otherwise (return null)
+            pk + "." + cur.member
+        )
+        else (null)
+)
+
+def inferStaticExprKind = fn volatile (e: ast.Expr, scope: env.TypeScope): string? -> (
+    def cur = unwrapSingleBlock(e)
+    match cur
+        case is ast.IntLit then ("int")
+        case is ast.LongLit then ("long")
+        case is ast.CharLit then ("char")
+        case is ast.NegateExpr then (inferStaticExprKind(cur.operand, scope))
+        case is ast.BitNotExpr then (inferStaticExprKind(cur.operand, scope))
+        case is ast.IdentExpr then (
+            def nt = scope.lookupNarrowed(cur.name)
+            if nt != null and nt is m.TPrim and bnd.isDiscreteName(nt.name) then (return nt.name)
+            def b = scope.lookupBindingConst(cur.name)
+            if b != null then (
+                def bt = b.ty
+                if bt is m.TPrim and bnd.isDiscreteName(bt.name) then (return bt.name)
+            )
+            null
+        )
+        case is ast.BinaryExpr then (
+            def lk = inferStaticExprKind(cur.left, scope)
+            def rk = inferStaticExprKind(cur.right, scope)
+            if lk == "long" or rk == "long" then (return "long")
+            if lk != null or rk != null then (return "int")
+            null
+        )
+        case is ast.CallExpr then (
+            if cur.callee is ast.IdentExpr and bnd.isDiscreteName(cur.callee.name) then (return cur.callee.name)
+            if cur.callee is ast.CoreScalarRef and bnd.isDiscreteName(cur.callee.kind.value) then (return cur.callee.kind.value)
+            null
+        )
+        else (null)
+)
+
+def evalBoundsRec = fn volatile (
+    rawExpr: ast.Expr,
+    scope: env.TypeScope,
+    h: sub.NominalHierarchy,
+    hintKind: string,
+    activeNames: mut set of string,
+    depth: int
+): shared list? of long -> (
+    if depth > 16 then (return null)
+    def cur = unwrapSingleBlock(rawExpr)
+    match cur
+        case is ast.IntLit then (
+            def v = bnd.parseCheckedLong(cur.text, false) otherwise (return null)
+            return bnd.exactIntervals(v)
+        )
+        case is ast.LongLit then (
+            def v = bnd.parseCheckedLong(cur.text, false) otherwise (return null)
+            return bnd.exactIntervals(v)
+        )
+        case is ast.CharLit then (
+            return bnd.exactIntervals(long(int(cur.value)))
+        )
+        case is ast.NegateExpr then (
+            def op = unwrapSingleBlock(cur.operand)
+            if op is ast.IntLit then (
+                def v = bnd.parseCheckedLong(op.text, true) otherwise (return null)
+                return bnd.exactIntervals(v)
+            )
+            if op is ast.LongLit then (
+                def v = bnd.parseCheckedLong(op.text, true) otherwise (return null)
+                return bnd.exactIntervals(v)
+            )
+            def effKind = inferStaticExprKind(op, scope) otherwise hintKind
+            def inner = evalBoundsRec(op, scope, h, effKind, activeNames, depth + 1) otherwise (return null)
+            return bnd.negate(inner, if effKind == "long" then ("long") else ("int"))
+        )
+        case is ast.BitNotExpr then (
+            def effKind = inferStaticExprKind(cur.operand, scope) otherwise hintKind
+            def inner = evalBoundsRec(cur.operand, scope, h, effKind, activeNames, depth + 1) otherwise (return null)
+            return bnd.bitNot(inner, if effKind == "long" then ("long") else ("int"))
+        )
+        case is ast.BinaryExpr then (
+            def op = cur.op
+            def lk = inferStaticExprKind(cur.left, scope)
+            def rk = inferStaticExprKind(cur.right, scope)
+            def effKind = if lk == "long" or rk == "long" or hintKind == "long" then ("long") else ("int")
+            def lb = evalBoundsRec(cur.left, scope, h, effKind, activeNames, depth + 1) otherwise (return null)
+            def rb = evalBoundsRec(cur.right, scope, h, effKind, activeNames, depth + 1) otherwise (return null)
+            def res: shared list? of long = match op
+                case "+" then (bnd.add(lb, rb, effKind))
+                case "-" then (bnd.sub(lb, rb, effKind))
+                case "*" then (bnd.mul(lb, rb, effKind))
+                case "//" then (bnd.floorDiv(lb, rb, effKind))
+                case "%" then (bnd.floorMod(lb, rb, effKind))
+                case "&" then (bnd.bitAnd(lb, rb, effKind))
+                case "|" then (bnd.bitOr(lb, rb, effKind))
+                case "^" then (bnd.bitXor(lb, rb, effKind))
+                case "<<" then (bnd.shl(lb, rb, effKind))
+                case ">>" then (bnd.shr(lb, rb, effKind))
+                case ">>>" then (bnd.ushr(lb, rb, effKind))
+                else (null)
+            return if res != null and not bnd.isEmpty(res) then (res) else (null)
+        )
+        case is ast.IdentExpr then (
+            def nt = scope.lookupNarrowed(cur.name)
+            def b = scope.lookupBindingConst(cur.name)
+            def typeT: shared m.TType? = nt otherwise (if b != null then (b.ty) else (null))
+            var curB: shared list? of long = if typeT != null then (effectiveBounds(typeT)) else (null)
+            if b != null and not b.isVar and not b.reassigned and not activeNames.contains(cur.name) then (
+                def initE = b.initExpr
+                if initE != null then (
+                    activeNames.add(cur.name)
+                    def initK = if typeT != null and typeT is m.TPrim and bnd.isDiscreteName(typeT.name) then (typeT.name) else (hintKind)
+                    def initB = evalBoundsRec(initE, scope, h, initK, activeNames, depth + 1)
+                    activeNames.remove(cur.name)
+                    if initB != null then (
+                        if curB != null then (
+                            def met = bnd.meet(curB, initB)
+                            if not bnd.isEmpty(met) then (curB = met)
+                        ) else (
+                            curB = initB
+                        )
+                    )
+                )
+            )
+            return curB
+        )
+        case is ast.MemberExpr then (
+            def ck = exprChainKeyLocal(cur)
+            if ck != null then (
+                def nt = scope.lookupNarrowed(ck)
+                if nt != null then (return effectiveBounds(nt))
+            )
+            if cur.member == "ordinal" then (
+                return bnd.rangeIntervals(0L, bnd.INT_MAX)
+            )
+            return null
+        )
+        case is ast.CallExpr then (
+            # Scalar conversions: byte(x), short(x), char(x), int(x), long(x)
+            def convName: string? = if cur.callee is ast.CoreScalarRef then (
+                cur.callee.kind.value
+            ) else if cur.callee is ast.IdentExpr then (
+                cur.callee.name
+            ) else (
+                null
+            )
+            if convName != null and bnd.isDiscreteName(convName) and cur.args.size() == 1 and cur.args.get(0).label == null and not cur.args.get(0).spread then (
+                def inner = evalBoundsRec(cur.args.get(0).value, scope, h, convName, activeNames, depth + 1) otherwise (return null)
+                def conv = bnd.convert(inner, convName)
+                return if not bnd.isEmpty(conv) then (conv) else (null)
+            )
+            if cur.callee is ast.MemberExpr and not cur.callee.safe and cur.args.isEmpty() then (
+                def mem = cur.callee.member
+                if mem == "size" or mem == "length" then (
+                    return bnd.rangeIntervals(0L, bnd.INT_MAX)
+                )
+                if mem == "toUnsignedInt" then (
+                    def rk = inferStaticExprKind(cur.callee.target, scope)
+                    if rk == "byte" then (return bnd.rangeIntervals(0L, 255L))
+                    if rk == "short" then (return bnd.rangeIntervals(0L, 65535L))
+                    return bnd.rangeIntervals(0L, 65535L)
+                )
+                if mem == "toUnsignedLong" then (
+                    return bnd.rangeIntervals(0L, 4294967295L)
+                )
+            )
+            return null
+        )
+        case is ast.IfExpr then (
+            if cur.elseBranch != null then (
+                def tb = evalBoundsRec(cur.thenBlock, scope, h, hintKind, activeNames, depth + 1) otherwise (return null)
+                def eb = evalBoundsRec(cur.elseBranch, scope, h, hintKind, activeNames, depth + 1) otherwise (return null)
+                return bnd.join(tb, eb)
+            )
+            return null
+        )
+        else (return null)
+)
+
+export def evalExprBounds = fn volatile (
+    expr: ast.Expr,
+    scope: env.TypeScope,
+    h: sub.NominalHierarchy,
+    targetKind: string
+): shared list? of long -> (
+    if not bnd.isDiscreteName(targetKind) then (return null)
+    def active = set of string ()
+    def raw = evalBoundsRec(expr, scope, h, targetKind, active, 0) otherwise (return null)
+    if bnd.isEmpty(raw) then (return null)
+    def clamped = bnd.meet(raw, bnd.fullIntervals(targetKind))
+    if bnd.isEmpty(clamped) then (null) else (clamped)
+)
+
+# Refines `actual` using static bounds of `site` when `expected` contains a bounded scalar (BIP047-D10).
+export def refineForTarget = fn volatile (
+    site: ast.Expr,
+    actual: shared m.TType,
+    expected: shared m.TType,
+    scope: env.TypeScope,
+    h: sub.NominalHierarchy
+): shared m.TType -> (
+    if m.isUnknown(actual) or m.isUnknown(expected) or not containsBoundedScalar(expected) then (
+        return actual
+    )
+    if sub.isSubtype(actual, expected, h) then (return actual)
+    if not (actual is m.TPrim) or not bnd.isDiscreteName(actual.name) then (return actual)
+    def computed = evalExprBounds(site, scope, h, actual.name) otherwise (return actual)
+    def candidate = makeBoundedType(actual.name, computed)
+    if m.isNothingType(candidate) then (return actual)
+    if sub.isSubtype(candidate, expected, h) then (candidate) else (actual)
+)
+
+# Unwraps `(lo..hi)` or `(lo..hi).reversed()` to the underlying RangeExpr.
+export def unwrapRangeExpr = fn volatile (expr: ast.Expr): ast.RangeExpr? -> (
+    var cur = unwrapSingleBlock(expr)
+    if cur is ast.CallExpr and cur.callee is ast.MemberExpr and not cur.callee.safe and cur.callee.member == "reversed" and cur.args.isEmpty() then (
+        cur = unwrapSingleBlock(cur.callee.target)
+    )
+    if cur is ast.RangeExpr then (cur) else (null)
+)
+
+# Returns exact `[lo, hi]` if `rangeExpr` is an unstepped discrete range literal with constant endpoints.
+export def exactUnsteppedRange = fn volatile (
+    rangeExpr: ast.Expr,
+    scope: env.TypeScope,
+    h: sub.NominalHierarchy,
+    elemKind: string
+): shared list? of long -> (
+    def r = unwrapRangeExpr(rangeExpr) otherwise (return null)
+    if not bnd.isDiscreteName(elemKind) then (return null)
+    def loB = evalExprBounds(r.lo, scope, h, elemKind) otherwise (return null)
+    def hiB = evalExprBounds(r.hi, scope, h, elemKind) otherwise (return null)
+    if not bnd.isConstant(loB) or not bnd.isConstant(hiB) then (return null)
+    def lo = bnd.minVal(loB)
+    def hi = if r.inclusive then (bnd.minVal(hiB)) else (bnd.minVal(hiB) - 1L)
+    if lo <= hi then (bnd.rangeIntervals(lo, hi)) else (null)
+)
+
+# Checked constant integer evaluator for E0238 (ConstantOverflow and OutOfRangeComparison).
+export def ConstIntEval = record (
+    ok: bool,
+    val: long = 0L,
+    isLong: bool = false,
+    overflowed: bool = false,
+    overflowIsLong: bool = false
+)
+
+export def evalConstChecked = fn volatile (expr: ast.Expr, isLongHint: bool = false): ConstIntEval -> (
+    def cur = unwrapSingleBlock(expr)
+    match cur
+        case is ast.IntLit then (
+            def v = bnd.parseCheckedLong(cur.text, false)
+            if v == null then (return ConstIntEval(false))
+            if not isLongHint and (v < bnd.INT_MIN or v > bnd.INT_MAX) then (
+                return ConstIntEval(true, bnd.wrap(v, "int"), false)
+            )
+            return ConstIntEval(true, v, isLongHint)
+        )
+        case is ast.LongLit then (
+            def v = bnd.parseCheckedLong(cur.text, false)
+            if v == null then (return ConstIntEval(false))
+            return ConstIntEval(true, v, true)
+        )
+        case is ast.NegateExpr then (
+            def op = unwrapSingleBlock(cur.operand)
+            if op is ast.IntLit then (
+                def v = bnd.parseCheckedLong(op.text, true)
+                if v == null then (return ConstIntEval(false))
+                return ConstIntEval(true, v, isLongHint)
+            )
+            if op is ast.LongLit then (
+                def v = bnd.parseCheckedLong(op.text, true)
+                if v == null then (return ConstIntEval(false))
+                return ConstIntEval(true, v, true)
+            )
+            def s = evalConstChecked(cur.operand, isLongHint)
+            if not s.ok then (return s)
+            def nv = if s.isLong then (-s.val) else (long(-int.wrap(s.val)))
+            return ConstIntEval(true, nv, s.isLong)
+        )
+        case is ast.BitNotExpr then (
+            def s = evalConstChecked(cur.operand, isLongHint)
+            if not s.ok then (return s)
+            def nv = if s.isLong then (~s.val) else (long(~int.wrap(s.val)))
+            return ConstIntEval(true, nv, s.isLong)
+        )
+        case is ast.BinaryExpr then (
+            def l = evalConstChecked(cur.left, false)
+            if l.overflowed then (return l)
+            def r = evalConstChecked(cur.right, false)
+            if r.overflowed then (return r)
+            if not l.ok or not r.ok then (return ConstIntEval(false))
+            def op = cur.op
+            if op == "<<" or op == ">>" or op == ">>>" then (
+                def useLong = l.isLong or isLongHint
+                def res = match op
+                    case "<<" then (if useLong then (l.val << int.wrap(r.val)) else (long(int.wrap(l.val) << int.wrap(r.val))))
+                    case ">>" then (if useLong then (l.val >> int.wrap(r.val)) else (long(int.wrap(l.val) >> int.wrap(r.val))))
+                    else (if useLong then (l.val >>> int.wrap(r.val)) else (long(int.wrap(l.val) >>> int.wrap(r.val))))
+                return ConstIntEval(true, res, useLong)
+            )
+            def useLong = l.isLong or r.isLong or isLongHint
+            if useLong then (
+                def lv = l.val
+                def rv = r.val
+                match op
+                    case "+" then (
+                        if bnd.addOverflowsLong(lv, rv) then (return ConstIntEval(false, 0L, true, true, true))
+                        return ConstIntEval(true, lv + rv, true)
+                    )
+                    case "-" then (
+                        if bnd.subOverflowsLong(lv, rv) then (return ConstIntEval(false, 0L, true, true, true))
+                        return ConstIntEval(true, lv - rv, true)
+                    )
+                    case "*" then (
+                        if bnd.mulOverflowsLong(lv, rv) then (return ConstIntEval(false, 0L, true, true, true))
+                        return ConstIntEval(true, lv * rv, true)
+                    )
+                    case "//" then (
+                        if rv == 0L then (return ConstIntEval(false))
+                        return ConstIntEval(true, lv // rv, true)
+                    )
+                    case "%" then (
+                        if rv == 0L then (return ConstIntEval(false))
+                        return ConstIntEval(true, lv % rv, true)
+                    )
+                    case "&" then (return ConstIntEval(true, lv & rv, true))
+                    case "|" then (return ConstIntEval(true, lv | rv, true))
+                    case "^" then (return ConstIntEval(true, lv ^ rv, true))
+                    else (return ConstIntEval(false))
+            ) else (
+                def lv = l.val
+                def rv = r.val
+                match op
+                    case "+" then (
+                        def s = lv + rv
+                        if s < bnd.INT_MIN or s > bnd.INT_MAX then (return ConstIntEval(false, 0L, false, true, false))
+                        return ConstIntEval(true, s, false)
+                    )
+                    case "-" then (
+                        def s = lv - rv
+                        if s < bnd.INT_MIN or s > bnd.INT_MAX then (return ConstIntEval(false, 0L, false, true, false))
+                        return ConstIntEval(true, s, false)
+                    )
+                    case "*" then (
+                        def s = lv * rv
+                        if s < bnd.INT_MIN or s > bnd.INT_MAX then (return ConstIntEval(false, 0L, false, true, false))
+                        return ConstIntEval(true, s, false)
+                    )
+                    case "//" then (
+                        if rv == 0L then (return ConstIntEval(false))
+                        return ConstIntEval(true, long(int.wrap(lv) // int.wrap(rv)), false)
+                    )
+                    case "%" then (
+                        if rv == 0L then (return ConstIntEval(false))
+                        return ConstIntEval(true, long(int.wrap(lv) % int.wrap(rv)), false)
+                    )
+                    case "&" then (return ConstIntEval(true, long(int.wrap(lv) & int.wrap(rv)), false))
+                    case "|" then (return ConstIntEval(true, long(int.wrap(lv) | int.wrap(rv)), false))
+                    case "^" then (return ConstIntEval(true, long(int.wrap(lv) ^ int.wrap(rv)), false))
+                    else (return ConstIntEval(false))
+            )
+        )
+        else (return ConstIntEval(false))
+)

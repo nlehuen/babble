@@ -55,7 +55,7 @@ assert(bounded == 171 and lHex == 15L)
 ## Out-of-range hex scalar bound fails with E0239
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad: byte(0x00..0x100) = 0
 ```
 

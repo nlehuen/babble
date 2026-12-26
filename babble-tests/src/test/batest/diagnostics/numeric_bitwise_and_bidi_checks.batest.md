@@ -59,7 +59,7 @@ error[E0237]: Shift distance -1 is out of range 0..63 for 64-bit long '>>' (mask
 ## Constant 32-bit int multiplication overflow reports E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def micros = 24 * 60 * 60 * 1000 * 1000
 println(micros)
 ```
@@ -77,7 +77,7 @@ error[E0238]: Constant integer overflow: expression '24*60*60*1000*1000' overflo
 ## Constant 64-bit long addition overflow reports E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def over = 9223372036854775807L + 1L
 println(over)
 ```
@@ -93,7 +93,7 @@ error[E0238]: Constant integer overflow: expression '9223372036854775807L+1L' ov
 ## Constant subtraction overflow reports E0238 while literally opts out
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def ok = literally (2147483647 + 1)
 def bad = -2147483647 - 2
 println(ok + bad)
@@ -112,7 +112,7 @@ error[E0238]: Constant integer overflow: expression '-2147483647-2' overflows 32
 ## Out-of-range equality comparison on byte reports E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (b: byte): bool -> (b == 200)
 assert(not bad(byte(1)))
 ```
@@ -128,7 +128,7 @@ error[E0238]: Out-of-range comparison: byte (range -128..127) compared with 200 
 ## Out-of-range relational comparison on byte reports E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def check = fn (b: byte): bool -> (b < 200)
 assert(check(byte(1)))
 ```
@@ -144,7 +144,7 @@ error[E0238]: Out-of-range comparison: byte (range -128..127) compared with 200 
 ## Out-of-range relational comparison on int versus long literal reports E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def check = fn (n: int): bool -> (5000000000L > n)
 assert(check(3))
 ```
@@ -454,7 +454,7 @@ warning[W0012]: Add explicit parentheses to clarify precedence between '+' and '
 ## Constant int overflow across bitwise, shift, unary, floor-div, and mod subexpressions reports E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = ((1 << 29) | (16 >> 1) | (32 >>> 1) | (~0 & 3) | (7 ^ 2) + (-1) + (10 // 3) + (9 % 4)) * 8
 println(bad)
 ```
@@ -472,7 +472,7 @@ error[E0238]: Constant integer overflow: expression '((1<<29)|(16>>1)|(32>>>1)|(
 ## Constant long overflow across bitwise, shift, and unary subexpressions reports E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def badL = ((1L << 61) | (16L >> 1) | (32L >>> 1) | (~0L & 3L) + (-1L)) * 8L
 println(badL)
 ```
@@ -488,7 +488,7 @@ error[E0238]: Constant integer overflow: expression '((1L<<61)|(16L>>1)|(32L>>>1
 ## Out-of-range byte and short comparisons across !=, >, <, >=, and <= report E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def chk = fn (b: byte, s: short): bool -> (
     (b != 300) and (b > -200) and (-200 < b) and (300 >= b) and (-40000 <= s)
 )

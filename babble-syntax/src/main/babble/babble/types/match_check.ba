@@ -2,10 +2,12 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def tr = import("babble/types/type_resolve.ba")
+def se = import("babble/types/scalar_eval.ba")
 
 # Pattern IR for Maranget matrix specialization.
 export def Pat = interface ()
@@ -13,6 +15,7 @@ def PWild = record () implements Pat
 def PNull = record () implements Pat
 def PBool = record (value: bool) implements Pat
 def PEnum = record (enumId: string, variant: string) implements Pat
+def PDiscrete = record (kind: string, intervals: list of long) implements Pat
 def PType = record (target: m.TType) implements Pat
 def PDestr = record (target: m.TType, subPats: list of Pat, hasRest: bool) implements Pat
 def POr = record (alts: list of Pat) implements Pat
@@ -20,6 +23,7 @@ def POpaque = record () implements Pat
 
 def WILD: shared Pat = PWild()
 def OPAQUE: shared Pat = POpaque()
+def EMPTY_IV: shared list of long = list of long ()
 
 def expandOr = fn volatile (p: shared Pat): shared list of Pat -> (
     if p is POr then (
@@ -109,6 +113,62 @@ def patCoversType = fn volatile (p: Pat, scrutT: shared m.TType, h: sub.NominalH
         else (false)
 )
 
+def collectDiscreteIntervals = fn volatile (
+    p: Pat,
+    kind: string,
+    h: sub.NominalHierarchy
+): shared list of long -> (
+    match p
+        case is PWild then (bnd.fullIntervals(kind))
+        case is PDiscrete then (
+            if p.kind == kind or (p.kind != "char" and kind != "char") then (
+                bnd.meet(p.intervals, bnd.fullIntervals(kind))
+            ) else (
+                EMPTY_IV
+            )
+        )
+        case is PType then (
+            def pt = m.stripNullable(p.target)
+            if pt is m.TPrim and pt.name == kind then (
+                return if pt.bounds != null then (bnd.join(pt.bounds.intervals, EMPTY_IV)) else (bnd.fullIntervals(kind))
+            )
+            if sub.isSubtype(m.primByName(kind) otherwise m.T_INT, p.target, h) then (
+                return bnd.fullIntervals(kind)
+            )
+            EMPTY_IV
+        )
+        case is POr then (
+            var acc: shared list of long = EMPTY_IV
+            for a in p.alts do (
+                acc = bnd.join(acc, collectDiscreteIntervals(a, kind, h))
+            )
+            acc
+        )
+        else (EMPTY_IV)
+)
+
+def hasOpaquePat = fn volatile (p: Pat): bool -> (
+    match p
+        case is POpaque then (true)
+        case is POr then (
+            for a in p.alts do (if hasOpaquePat(a) then (return true))
+            false
+        )
+        else (false)
+)
+
+# True when exhaustiveness was achieved purely through scalar interval partitioning (suppresses W0002).
+export def isIntervalOnlyExhaustive = fn volatile (
+    pats: shared list of Pat,
+    scrutT: shared m.TType,
+    h: sub.NominalHierarchy
+): bool -> (
+    if not (scrutT is m.TPrim) or not bnd.isDiscreteName(scrutT.name) then (return false)
+    for p in pats do (
+        if patCoversType(p, scrutT, h) then (return false)
+    )
+    missingWitness(pats, scrutT, h) == null
+)
 # Multi-column Maranget exhaustiveness over a matrix of pattern rows and column types.
 def missingWitnessMatrix = fn volatile (
     rows: shared list of (list of Pat),
@@ -220,8 +280,25 @@ export def missingWitness = fn volatile (
             return null
         )
     )
-    # Bounded scalars (BIP047): defer exact interval exhaustiveness to BIP095-P2
-    if scrutT is m.TPrim and scrutT.bounds != null then (return "<bounded>")
+    # Bounded / discrete scalars (BIP047-I6): exact interval subtraction
+    if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
+        def domain = se.effectiveBounds(scrutT)
+        if domain != null then (
+            var rem: shared list of long = domain
+            var sawOpaque = false
+            for p in pats do (
+                if hasOpaquePat(p) then (sawOpaque = true)
+                def cov = collectDiscreteIntervals(p, scrutT.name, h)
+                if not bnd.isEmpty(cov) then (rem = bnd.subtract(rem, cov))
+            )
+            if bnd.isEmpty(rem) then (return null)
+            if scrutT.bounds != null then (
+                if sawOpaque then (return "<opaque>")
+                return bnd.formatBoundValue(bnd.minVal(rem), scrutT.name)
+            )
+            return m.formatType(scrutT)
+        )
+    )
     # Record destructuring: multi-column Maranget matrix over constructor fields
     if scrutT is m.TNominal and scrutT.kind == m.NominalKind.RECORD then (
         def info = h.lookup(scrutT.id)
@@ -337,6 +414,15 @@ export def lowerAndCheckPattern = fn io (
             if pat.expr is ast.NullLit then (return PNull())
             if pat.expr is ast.BoolLit then (return PBool(pat.expr.value))
             def vt = host.checkExpr(pat.expr, scope, null)
+            def scrutKind: string = if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
+                scrutT.name
+            ) else if vt is m.TPrim and bnd.isDiscreteName(vt.name) then (
+                vt.name
+            ) else (
+                ""
+            )
+            def discPat = lowerDiscreteValuePat(pat.expr, scrutKind, scope, h)
+            if discPat != null then (return discPat)
             if pat.expr is ast.MemberExpr then (
                 if vt is m.TNominal and vt.kind == m.NominalKind.ENUM then (
                     return PEnum(vt.id, pat.expr.member)
@@ -346,11 +432,29 @@ export def lowerAndCheckPattern = fn io (
             OPAQUE
         )
         case is ast.RelationalPattern then (
-            host.checkExpr(pat.rhs, scope, null)
+            def rt = host.checkExpr(pat.rhs, scope, null)
+            def scrutKind: string = if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
+                scrutT.name
+            ) else if rt is m.TPrim and bnd.isDiscreteName(rt.name) then (
+                rt.name
+            ) else (
+                ""
+            )
+            if scrutKind.length() > 0 then (
+                def rhsB = se.evalExprBounds(pat.rhs, scope, h, scrutKind)
+                if rhsB != null and bnd.isConstant(rhsB) then (
+                    def iv = bnd.refineLeft(pat.op.value, bnd.fullIntervals(scrutKind), rhsB, true, scrutKind)
+                    return PDiscrete(scrutKind, iv)
+                )
+            )
             OPAQUE
         )
         case is ast.MembershipPattern then (
             host.checkExpr(pat.container, scope, null)
+            if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
+                def dp = lowerDiscreteValuePat(pat.container, scrutT.name, scope, h)
+                if dp != null then (return dp)
+            )
             OPAQUE
         )
         case is ast.OrPattern then (
@@ -447,5 +551,88 @@ export def isPatternRedundant = fn volatile (
             )
             false
         )
+        case is PDiscrete then (
+            if bnd.isEmpty(curPat.intervals) then (return false)
+            var rem: shared list of long = curPat.intervals
+            for p in prevPats do (
+                def cov = collectDiscreteIntervals(p, curPat.kind, h)
+                if not bnd.isEmpty(cov) then (rem = bnd.subtract(rem, cov))
+            )
+            bnd.isEmpty(rem)
+        )
         else (false)
+)
+
+def lowerDiscreteValuePat = fn volatile (
+    expr: ast.Expr,
+    kind: string,
+    scope: env.TypeScope,
+    h: sub.NominalHierarchy
+): shared Pat? -> (
+    if kind.length() == 0 then (return null)
+    def cur = se.unwrapSingleBlock(expr)
+    match cur
+        case is ast.IntLit then (
+            def v = bnd.parseCheckedLong(cur.text, false) otherwise (return null)
+            return PDiscrete(kind, bnd.exactIntervals(v))
+        )
+        case is ast.LongLit then (
+            def v = bnd.parseCheckedLong(cur.text, false) otherwise (return null)
+            return PDiscrete(kind, bnd.exactIntervals(v))
+        )
+        case is ast.CharLit then (
+            return PDiscrete(kind, bnd.exactIntervals(long(int(cur.value))))
+        )
+        case is ast.NegateExpr then (
+            def op = se.unwrapSingleBlock(cur.operand)
+            if op is ast.IntLit then (
+                def v = bnd.parseCheckedLong(op.text, true) otherwise (return null)
+                return PDiscrete(kind, bnd.exactIntervals(v))
+            )
+            if op is ast.LongLit then (
+                def v = bnd.parseCheckedLong(op.text, true) otherwise (return null)
+                return PDiscrete(kind, bnd.exactIntervals(v))
+            )
+            return null
+        )
+        case is ast.RangeExpr then (
+            def loB = se.evalExprBounds(cur.lo, scope, h, kind) otherwise (return null)
+            def hiB = se.evalExprBounds(cur.hi, scope, h, kind) otherwise (return null)
+            if bnd.isConstant(loB) and bnd.isConstant(hiB) then (
+                def lo = bnd.minVal(loB)
+                def hi = if cur.inclusive then (bnd.minVal(hiB)) else (bnd.minVal(hiB) - 1L)
+                if lo <= hi then (return PDiscrete(kind, bnd.rangeIntervals(lo, hi)))
+            )
+            return null
+        )
+        case is ast.CallExpr then (
+            # Stepped discrete range: (lo..hi).step(k) — exact iff element count <= MAX_INTERVALS (16)
+            if cur.callee is ast.MemberExpr and not cur.callee.safe and cur.callee.member == "step" and cur.args.size() == 1 then (
+                def rExpr = se.unwrapRangeExpr(cur.callee.target) otherwise (return null)
+                def loB = se.evalExprBounds(rExpr.lo, scope, h, kind) otherwise (return null)
+                def hiB = se.evalExprBounds(rExpr.hi, scope, h, kind) otherwise (return null)
+                def stepKind = if kind == "long" then ("long") else ("int")
+                def stB = se.evalExprBounds(cur.args.get(0).value, scope, h, stepKind) otherwise (return null)
+                if bnd.isConstant(loB) and bnd.isConstant(hiB) and bnd.isConstant(stB) and bnd.minVal(stB) > 0L then (
+                    def a = bnd.minVal(loB)
+                    def hi = if rExpr.inclusive then (bnd.minVal(hiB)) else (bnd.minVal(hiB) - 1L)
+                    def s = bnd.minVal(stB)
+                    if a <= hi and not bnd.subOverflowsLong(hi, a) then (
+                        def count = (hi - a) // s + 1L
+                        if count <= long(bnd.MAX_INTERVALS) then (
+                            def pairs = list of long ()
+                            var v = a
+                            for _ in 0..<int.wrap(count) do (
+                                pairs.add(v)
+                                pairs.add(v)
+                                v += s
+                            )
+                            return PDiscrete(kind, freeze(pairs))
+                        )
+                    )
+                )
+            )
+            return null
+        )
+        else (return null)
 )
