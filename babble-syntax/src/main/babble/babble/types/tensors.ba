@@ -1,0 +1,1084 @@
+# Tensor type checking, shape/axis/dtype validation, Einsum/Contract checker,
+# and path-dependent dimension / refinement resolution (BIP033, BIP079, BIP095-P6).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def dims = import("babble/types/dims.ba")
+def env = import("babble/types/env.ba")
+def sub = import("babble/types/subtyping.ba")
+
+def Span = tok.Span
+
+export def isValidTensorDType = fn (t: m.TType): bool -> (
+    if m.isUnknown(t) or t is m.TTypeVar then (return true)
+    if t is m.TPrim then (
+        return match t.name
+            case "byte" or "short" or "int" or "long" or "float16" or "bfloat16" or "float" or "double" or "bool" then (true)
+            else (false)
+    )
+    false
+)
+
+export def isDimCompatibleType = fn (t: m.TType): bool -> (
+    if m.isUnknown(t) then (return true)
+    if t is m.TTypeVar and (t.kind == dims.TypeParamKind.DIM or t.bound == m.T_DIM) then (return true)
+    if t is m.TPrim then (
+        if t.name == "dim" then (return true)
+        if t.name == "int" then (
+            if t.bounds == null then (return false)
+            # Every interval lower bound must be >= 0
+            def ivs = t.bounds.intervals
+            if ivs.isEmpty() then (return false)
+            return ivs.get(0) >= 0L
+        )
+    )
+    false
+)
+
+def isLetter = fn (ch: char): bool -> (
+    (ch >= 'a' and ch <= 'z') or (ch >= 'A' and ch <= 'Z')
+)
+
+def lookupDimRefinement = fn (nom: m.TNominal, fieldName: string): dims.DimExpr? -> (
+    for dr in nom.dimRefinements do (
+        if dr.field == fieldName then (return dr.dim)
+    )
+    null
+)
+
+def walkDimPathFields = fn volatile (
+    rootName: string,
+    baseType: m.TType,
+    fields: shared list of string,
+    own: bool,
+    span: Span,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): dims.DimExpr? -> (
+    var curType: shared m.TType = baseType
+    def accFields = list of string ()
+    for i in 0..<fields.size() do (
+        def f = fields.get(i)
+        if m.isUnknown(curType) then (return dims.DIM_DYN)
+        if m.isNullable(curType) then (
+            diags.add(env.TypeDiag(
+                "E0244",
+                false,
+                "Path-dependent dimension cannot traverse nullable receiver: " + dims.formatPath(rootName, freeze(accFields)),
+                span
+            ))
+            return null
+        )
+        if not (curType is m.TNominal) then (
+            diags.add(env.TypeDiag(
+                "E0244",
+                false,
+                "Cannot select dimension field '" + f + "' on non-record type " + m.formatType(curType),
+                span
+            ))
+            return null
+        )
+        # If this nominal carries an explicit dim refinement for `f` at the leaf, substitute it
+        if i == fields.size() - 1 then (
+            def refined = lookupDimRefinement(curType, f)
+            if refined != null then (return refined)
+        )
+        def mem = h.lookupMember(curType.id, f, false)
+        if mem == null then (
+            diags.add(env.TypeDiag(
+                "E0244",
+                false,
+                "No such dimension field '" + f + "' on " + curType.name,
+                span
+            ))
+            return null
+        )
+        if mem.isVar then (
+            diags.add(env.TypeDiag(
+                "E0244",
+                false,
+                "Path-dependent dimension cannot traverse mutable var field: " + f,
+                span
+            ))
+            return null
+        )
+        if mem.isMethod then (
+            diags.add(env.TypeDiag(
+                "E0244",
+                false,
+                "Path-dependent dimension cannot reference method: " + f,
+                span
+            ))
+            return null
+        )
+        if mem.isPrivate and not own then (
+            diags.add(env.TypeDiag("E0211", false, f + " is private", span))
+            return null
+        )
+        accFields.add(f)
+        curType = mem.ty
+    )
+    if not m.isUnknown(curType) and not isDimCompatibleType(curType) then (
+        diags.add(env.TypeDiag(
+            "E0244",
+            false,
+            "Path-dependent dimension '" + dims.formatPath(rootName, fields) + "' must have dim (int(>= 0)) type, got " + m.formatType(curType),
+            span
+        ))
+        return null
+    )
+    dims.DimPath(rootName, fields)
+)
+
+export def resolveDimPathParts = fn volatile (
+    root: string,
+    fields: shared list of string,
+    span: Span,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    localDimNames: set of string,
+    allowUnknownAsDim: bool = false
+): dims.DimExpr? -> (
+    if fields.isEmpty() and root == "dyn" then (return dims.DIM_DYN)
+    if root == "this" then (
+        def enc = scope.enclosingNominal()
+        if enc == null then (
+            diags.add(env.TypeDiag("E0244", false, "Cannot use 'this' in dimension outside a class or interface", span))
+            return null
+        )
+        if fields.isEmpty() then (
+            diags.add(env.TypeDiag("E0244", false, "Dimension path 'this' must select a dim field", span))
+            return null
+        )
+        def info = h.lookup(enc)
+        if info == null then (return dims.DimPath("this", fields))
+        return walkDimPathFields("this", m.TNominal(info.id, info.name, info.kind), fields, true, span, h, diags)
+    )
+    if fields.isEmpty() then (
+        if localDimNames.contains(root) then (return dims.DimVar(root))
+        def tInScope = scope.lookupType(root)
+        if tInScope != null and tInScope is m.TTypeVar then (
+            if tInScope.kind == dims.TypeParamKind.DIM or tInScope.bound == m.T_DIM then (
+                return dims.DimVar(root)
+            )
+            diags.add(env.TypeDiag("E0243", false, "Expected dim parameter in dimension expression, got " + root, span))
+            return null
+        )
+    )
+    def b = scope.lookupDimBinding(root)
+    if b != null then (
+        b.used = true
+        if b.isVar then (
+            diags.add(env.TypeDiag("E0244", false, "Path-dependent dimension requires immutable def binding, got var: " + root, span))
+            return null
+        )
+        # Inside a record/class header, an earlier header field is canonically rooted at `this.<field>`.
+        def isOwnHeaderField = scope.isClass and scope.bindings.containsKey(root) and b.kind == "field"
+        if fields.isEmpty() then (
+            if not m.isUnknown(b.ty) and not isDimCompatibleType(b.ty) then (
+                diags.add(env.TypeDiag(
+                    "E0244",
+                    false,
+                    "Path-dependent dimension '" + root + "' must have dim (int(>= 0)) type, got " + m.formatType(b.ty),
+                    span
+                ))
+                return null
+            )
+            if isOwnHeaderField then (return dims.DimPath("this", list(root)))
+            return dims.DimPath(root, list())
+        )
+        def rootTy = scope.lookupNarrowed(root) otherwise b.ty
+        if isOwnHeaderField then (
+            def walked = walkDimPathFields(root, rootTy, fields, true, span, h, diags)
+            if walked is dims.DimPath then (
+                def allFields = list of string ()
+                allFields.add(walked.root)
+                for f in walked.fields do (allFields.add(f))
+                return dims.DimPath("this", freeze(allFields))
+            )
+            return walked
+        )
+        return walkDimPathFields(root, rootTy, fields, false, span, h, diags)
+    )
+    # Implicit enclosing `this` member inside a record/class/interface header/where clause
+    def encId = scope.enclosingNominal()
+    if encId != null then (
+        def info = h.lookup(encId)
+        if info != null and h.lookupMember(encId, root, false) != null then (
+            def allFields = list of string ()
+            allFields.add(root)
+            for f in fields do (allFields.add(f))
+            return walkDimPathFields("this", m.TNominal(info.id, info.name, info.kind), freeze(allFields), true, span, h, diags)
+        )
+    )
+    if allowUnknownAsDim then (return dims.DimVar(dims.formatPath(root, fields)))
+    def full = dims.formatPath(root, fields)
+    if fields.isEmpty() then (
+        diags.add(env.TypeDiag("E0243", false, "Unknown dimension parameter: " + root, span))
+    ) else (
+        diags.add(env.TypeDiag("E0243", false, "Unknown dimension in tensor shape: " + full, span))
+    )
+    null
+)
+
+def resolveDimAstNode = fn volatile (
+    d: ast.DimExprAst,
+    span: Span,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    localDimNames: set of string,
+    allowUnknown: bool
+): dims.DimExpr? -> (
+    match d
+        case is ast.DimConstAst then (
+            if d.value < 0 then (
+                diags.add(env.TypeDiag("E0240", false, "Negative tensor dimension: " + string(d.value), span))
+                return null
+            )
+            dims.DimConst(long(d.value))
+        )
+        case is ast.DimPathAst then (
+            resolveDimPathParts(d.root, d.fields, span, scope, h, diags, localDimNames, allowUnknown)
+        )
+        case is ast.DimBinAst then (
+            def lhs = resolveDimAstNode(d.left, span, scope, h, diags, localDimNames, allowUnknown)
+            if lhs == null then (return null)
+            def rhs = resolveDimAstNode(d.right, span, scope, h, diags, localDimNames, allowUnknown)
+            if rhs == null then (return null)
+            dims.DimBin(d.op, lhs, rhs)
+        )
+)
+
+export def resolveDimExprAst = fn volatile (
+    d: ast.DimExprAst,
+    span: Span,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    localDimNames: set of string = set(),
+    allowUnknown: bool = false
+): dims.DimExpr? -> (
+    def res = resolveDimAstNode(d, span, scope, h, diags, localDimNames, allowUnknown)
+    if res == null then (return null)
+    def err = dims.validateDim(res)
+    if err != null then (
+        diags.add(env.TypeDiag("E0240", false, err, span))
+        return null
+    )
+    dims.simplifyDim(res)
+)
+
+def splitDotPath = fn (name: string): list of string -> (
+    def out = list of string ()
+    var start = 0
+    for i in 0..<name.length() do (
+        if name.charAt(i) == '.' then (
+            out.add(name.substring(start, i))
+            start = i + 1
+        )
+    )
+    out.add(name.substring(start, name.length()))
+    freeze(out)
+)
+
+export def parseShapeArgs = fn volatile (
+    shapeArgs: list of ast.TypeAst,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    localDimNames: set of string = set()
+): dims.TensorShape? -> (
+    if shapeArgs.isEmpty() then (return dims.SCALAR_SHAPE)
+    def items = list of dims.ShapeItem ()
+    def seenLabels = set of string ()
+    var seenSpread = false
+    for rawArg in shapeArgs do (
+        def arg = ast.stripQualType(rawArg)
+        match arg
+            case is ast.DimArgTypeAst then (
+                if arg.label != null then (
+                    if seenLabels.contains(arg.label) then (
+                        diags.add(env.TypeDiag("E0102", false, "Duplicate axis label in tensor shape: " + arg.label, arg.span))
+                        return null
+                    )
+                    seenLabels.add(arg.label)
+                )
+                def d = resolveDimExprAst(arg.dim, arg.span, scope, h, diags, localDimNames, false)
+                if d == null then (return null)
+                items.add(dims.AxisItem(arg.label, d))
+            )
+            case is ast.SimpleTypeAst then (
+                def nm = arg.name
+                if arg.isSpread then (
+                    if seenSpread then (
+                        diags.add(env.TypeDiag("E0240", false, "At most one shape spread (...) is allowed in a tensor shape", arg.span))
+                        return null
+                    )
+                    seenSpread = true
+                    if nm == "dyn" then (
+                        items.add(dims.SpreadItem(null))
+                        continue
+                    )
+                    def sv = scope.lookupType(nm)
+                    if sv != null and sv is m.TTypeVar and sv.kind == dims.TypeParamKind.SHAPE then (
+                        items.add(dims.SpreadItem(nm))
+                        continue
+                    )
+                    diags.add(env.TypeDiag("E0243", false, "Expected shape parameter or 'dyn' before '...' in tensor shape, got " + nm + "...", arg.span))
+                    return null
+                )
+                if nm == "dyn" then (
+                    items.add(dims.AxisItem(null, dims.DIM_DYN))
+                    continue
+                )
+                if nm.indexOf(".") < 0 then (
+                    if localDimNames.contains(nm) then (
+                        items.add(dims.AxisItem(null, dims.DimVar(nm)))
+                        continue
+                    )
+                    def tv = scope.lookupType(nm)
+                    if tv != null and tv is m.TTypeVar then (
+                        if tv.kind == dims.TypeParamKind.DIM or tv.bound == m.T_DIM then (
+                            items.add(dims.AxisItem(null, dims.DimVar(nm)))
+                            continue
+                        )
+                        if tv.kind == dims.TypeParamKind.SHAPE then (
+                            diags.add(env.TypeDiag("E0243", false, "Shape parameter " + tv.name + " must be spread with '...' in tensor shape", arg.span))
+                            return null
+                        )
+                        diags.add(env.TypeDiag("E0243", false, "Expected dim parameter or integer constant in tensor shape, got type parameter " + tv.name, arg.span))
+                        return null
+                    )
+                )
+                def parts = splitDotPath(nm)
+                if not parts.isEmpty() then (
+                    def root = parts.get(0)
+                    def rest = list of string ()
+                    for j in 1..<parts.size() do (rest.add(parts.get(j)))
+                    def pd = resolveDimPathParts(root, freeze(rest), arg.span, scope, h, diags, localDimNames, false)
+                    if pd == null then (return null)
+                    items.add(dims.AxisItem(null, pd))
+                    continue
+                )
+                diags.add(env.TypeDiag("E0243", false, "Unknown dimension in tensor shape: " + nm, arg.span))
+                return null
+            )
+            else (
+                diags.add(env.TypeDiag("E0243", false, "Unknown dimension in tensor shape", arg.span))
+                return null
+            )
+    )
+    dims.TensorShape(freeze(items))
+)
+
+export def validateTensorType = fn volatile (
+    ta: ast.SimpleTypeAst,
+    dtype: shared m.TType?,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType -> (
+    if not ta.hasTypeArgs or ta.typeArgs.isEmpty() or dtype == null then (
+        diags.add(env.TypeDiag("E0240", false, "tensor requires at least a dtype argument: tensor of (T, ...)", ta.span))
+        return m.T_UNKNOWN
+    )
+    if m.isUnknown(dtype) then (return m.TGeneric("tensor", list(dtype), dims.DYN_RANK_SHAPE))
+    def firstArg = ta.typeArgs.get(0)
+    if firstArg is ast.DimArgTypeAst or (firstArg is ast.SimpleTypeAst and firstArg.isSpread) then (
+        diags.add(env.TypeDiag("E0242", false, "Invalid tensor dtype: expected scalar dtype as first argument of tensor of (...)", firstArg.span))
+        return m.T_UNKNOWN
+    )
+    if not isValidTensorDType(dtype) then (
+        diags.add(env.TypeDiag(
+            "E0242",
+            false,
+            "Invalid tensor dtype: " + m.formatType(dtype) + " (expected byte, short, int, long, float16, bfloat16, float, double, or bool)",
+            firstArg.span
+        ))
+        return m.T_UNKNOWN
+    )
+    if ta.typeArgs.size() == 1 then (
+        return m.TGeneric("tensor", list(dtype), dims.SCALAR_SHAPE)
+    )
+    def shapeArgs = list of ast.TypeAst ()
+    for i in 1..<ta.typeArgs.size() do (shapeArgs.add(ta.typeArgs.get(i)))
+    def shape = parseShapeArgs(freeze(shapeArgs), scope, h, diags)
+    if shape == null then (return m.T_UNKNOWN)
+    m.TGeneric("tensor", list(dtype), shape)
+)
+
+export def validateDimRefinements = fn volatile (
+    nom: m.TNominal,
+    ta: ast.SimpleTypeAst,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): m.TNominal -> (
+    if ta.dimRefinements.isEmpty() then (return nom)
+    if ta.hasPosAfterRefinement then (
+        diags.add(env.TypeDiag("E0244", false, "Positional type arguments must come before named dim refinements", ta.span))
+        return nom
+    )
+    def seen = set of string ()
+    def out = list of dims.DimRefinement ()
+    for dr in ta.dimRefinements do (
+        if seen.contains(dr.field) then (
+            diags.add(env.TypeDiag("E0244", false, "Duplicate dim refinement for field: " + dr.field, ta.span))
+            return nom
+        )
+        seen.add(dr.field)
+        def mem = h.lookupMember(nom.id, dr.field, false)
+        if mem == null then (
+            diags.add(env.TypeDiag("E0244", false, "No such field for dim refinement on " + nom.name + ": " + dr.field, ta.span))
+            return nom
+        )
+        if mem.isVar or mem.isMethod then (
+            diags.add(env.TypeDiag("E0244", false, "Dim refinement requires an immutable def field of type dim: " + dr.field, ta.span))
+            return nom
+        )
+        if not m.isUnknown(mem.ty) and not isDimCompatibleType(mem.ty) then (
+            diags.add(env.TypeDiag(
+                "E0244",
+                false,
+                "Dim refinement field '" + dr.field + "' must have dim (int(>= 0)) type, got " + m.formatType(mem.ty),
+                ta.span
+            ))
+            return nom
+        )
+        def resolvedDim = resolveDimExprAst(dr.dim, ta.span, scope, h, diags)
+        if resolvedDim == null then (return nom)
+        out.add(dims.DimRefinement(dr.field, resolvedDim))
+    )
+    m.TNominal(nom.id, nom.name, nom.kind, nom.typeArgs, freeze(out))
+)
+
+export def resolveTypeParamConstraints = fn volatile (
+    tparams: list of ast.TypeParamAst,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): shared list of dims.DimConstraint -> (
+    def localDims = set of string ()
+    for tp in tparams do (
+        if tp.name != "_dimConstraint" and tp.bound is ast.SimpleTypeAst and tp.bound.name == "dim" then (
+            localDims.add(tp.name)
+        )
+    )
+    def out = list of dims.DimConstraint ()
+    for tp in tparams do (
+        if tp.name == "_dimConstraint" and tp.constraintLeft != null and tp.constraintRight != null then (
+            def l = resolveDimExprAst(tp.constraintLeft, tp.span, scope, h, diags, localDims, false)
+            def r = resolveDimExprAst(tp.constraintRight, tp.span, scope, h, diags, localDims, false)
+            if l != null and r != null then (out.add(dims.DimConstraint(l, r)))
+        ) else if tp.boundEqDim != null then (
+            if not localDims.contains(tp.name) then (
+                diags.add(env.TypeDiag(
+                    "E0243",
+                    false,
+                    "Dimension equality constraint '==' requires a ': dim' parameter: " + tp.name,
+                    tp.span
+                ))
+            ) else (
+                def r = resolveDimExprAst(tp.boundEqDim, tp.span, scope, h, diags, localDims, false)
+                if r != null then (out.add(dims.DimConstraint(dims.DimVar(tp.name), r)))
+            )
+        )
+    )
+    freeze(out)
+)
+
+# ---------------------------------------------------------------- Binary & Method Tensor Ops
+
+export def isHalfFloatMix = fn (lt: m.TType, rt: m.TType): bool -> (
+    if lt is m.TPrim and rt is m.TPrim then (
+        return (lt.name == "float16" and rt.name == "bfloat16") or
+            (lt.name == "bfloat16" and rt.name == "float16")
+    )
+    false
+)
+
+export def checkTensorBinaryOp = fn volatile (
+    op: string,
+    lt: shared m.TType,
+    rt: shared m.TType,
+    span: Span,
+    constraints: list of dims.DimConstraint,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType? -> (
+    def lTens = lt is m.TGeneric and lt.base == "tensor"
+    def rTens = rt is m.TGeneric and rt.base == "tensor"
+    if not lTens and not rTens then (return null)
+    if op != "+" and op != "-" and op != "*" and op != "/" then (
+        diags.add(env.TypeDiag("E0208", false, "Unsupported tensor operator '" + op + "'", span))
+        return m.T_UNKNOWN
+    )
+    if lTens and rTens then (
+        def lG = lt as m.TGeneric
+        def rG = rt as m.TGeneric
+        def lElem = if lG.args.isEmpty() then (m.T_UNKNOWN) else (lG.args.get(0))
+        def rElem = if rG.args.isEmpty() then (m.T_UNKNOWN) else (rG.args.get(0))
+        if lElem is m.TPrim and lElem.name == "bool" then (
+            diags.add(env.TypeDiag("E0208", false, "Arithmetic operator not allowed on bool tensor", span))
+            return m.T_UNKNOWN
+        )
+        if not m.isUnknown(lElem) and not m.isUnknown(rElem) and lElem != rElem then (
+            diags.add(env.TypeDiag(
+                "E0242",
+                false,
+                "Tensor dtype mismatch: " + m.formatType(lElem) + " vs " + m.formatType(rElem) + " (use .cast of " + m.formatType(lElem) + " ())",
+                span
+            ))
+            return m.T_UNKNOWN
+        )
+        if lG.shape != null and rG.shape != null then (
+            def bc = dims.broadcastShapes(lG.shape, rG.shape, constraints)
+            if not bc.ok then (
+                diags.add(env.TypeDiag(bc.code, false, bc.error, span))
+                return m.T_UNKNOWN
+            )
+            return m.TGeneric("tensor", list(lElem), bc.shape)
+        )
+        return m.TGeneric("tensor", list(lElem), lG.shape otherwise rG.shape)
+    )
+    def tG = if lTens then (lt as m.TGeneric) else (rt as m.TGeneric)
+    def sc = if lTens then (rt) else (lt)
+    def elem = if tG.args.isEmpty() then (m.T_UNKNOWN) else (tG.args.get(0))
+    if elem is m.TPrim and elem.name == "bool" then (
+        diags.add(env.TypeDiag("E0208", false, "Arithmetic operator '" + op + "' not allowed on bool tensor", span))
+        return m.T_UNKNOWN
+    )
+    if isHalfFloatMix(elem, sc) then (
+        diags.add(env.TypeDiag("E0242", false, "Cannot mix float16 and bfloat16: convert explicitly", span))
+        return m.T_UNKNOWN
+    )
+    tG
+)
+
+export def applyTensorMethodTypes = fn volatile (
+    recv: m.TGeneric,
+    methodName: string,
+    typeArgs: list of ast.TypeAst,
+    resolvedDType: shared m.TType?,
+    span: Span,
+    constraints: list of dims.DimConstraint,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType? -> (
+    def elem = if recv.args.isEmpty() then (m.T_UNKNOWN) else (recv.args.get(0))
+    if methodName == "cast" or methodName == "matmulAccum" or methodName == "matmulIndexed" then (
+        if typeArgs.size() != 1 then (
+            diags.add(env.TypeDiag("E0204", false, "Wrong number of type arguments for " + methodName + ": expected 1, got " + string(typeArgs.size()), span))
+            return m.T_UNKNOWN
+        )
+        def dt = resolvedDType otherwise m.T_UNKNOWN
+        if not m.isUnknown(dt) and not isValidTensorDType(dt) then (
+            diags.add(env.TypeDiag("E0242", false, "Invalid tensor dtype: " + m.formatType(dt), span))
+            return m.T_UNKNOWN
+        )
+        if methodName == "cast" then (
+            return m.TFn(list(), list(), -1, m.TGeneric("tensor", list(dt), recv.shape))
+        )
+        return m.TFn(list(), list(m.TFnParam("args", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, m.TGeneric("tensor", list(dt), dims.DYN_RANK_SHAPE))
+    )
+    if methodName == "relabel" then (
+        def target = parseShapeArgs(typeArgs, scope, h, diags)
+        if target == null then (return m.T_UNKNOWN)
+        if recv.shape != null then (
+            def chk = dims.checkShapeSubtype(dims.stripShapeLabels(recv.shape), dims.stripShapeLabels(target), constraints)
+            if not chk.ok then (
+                diags.add(env.TypeDiag("E0240", false, "Invalid relabel: " + chk.reason, span))
+                return m.T_UNKNOWN
+            )
+        )
+        return m.TFn(list(), list(), -1, m.TGeneric("tensor", list(elem), target))
+    )
+    if methodName == "reshape" then (
+        def target = parseShapeArgs(typeArgs, scope, h, diags)
+        if target == null then (return m.T_UNKNOWN)
+        if recv.shape != null and not dims.shapeHasDyn(recv.shape) and not dims.shapeHasDyn(target) then (
+            if not dims.productsEqual(recv.shape, target, constraints) then (
+                diags.add(env.TypeDiag(
+                    "E0240",
+                    false,
+                    "Tensor reshape element-count mismatch: cannot reshape " + dims.formatShape(recv.shape) + " to " + dims.formatShape(target),
+                    span
+                ))
+                return m.T_UNKNOWN
+            )
+        )
+        return m.TFn(list(), list(), -1, m.TGeneric("tensor", list(elem), target))
+    )
+    if methodName == "broadcast" then (
+        def target = parseShapeArgs(typeArgs, scope, h, diags)
+        if target == null then (return m.T_UNKNOWN)
+        if recv.shape != null and not dims.canBroadcast(recv.shape, target, constraints) then (
+            diags.add(env.TypeDiag(
+                "E0240",
+                false,
+                "Cannot broadcast tensor shape " + dims.formatShape(recv.shape) + " to " + dims.formatShape(target),
+                span
+            ))
+            return m.T_UNKNOWN
+        )
+        return m.TFn(list(), list(), -1, m.TGeneric("tensor", list(elem), target))
+    )
+    null
+)
+
+export def checkMatmul = fn volatile (
+    lhs: m.TGeneric,
+    rhs: m.TGeneric,
+    constraints: list of dims.DimConstraint,
+    span: Span,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType -> (
+    def lElem = if lhs.args.isEmpty() then (m.T_UNKNOWN) else (lhs.args.get(0))
+    def rElem = if rhs.args.isEmpty() then (m.T_UNKNOWN) else (rhs.args.get(0))
+    if not m.isUnknown(lElem) and not m.isUnknown(rElem) and lElem != rElem then (
+        diags.add(env.TypeDiag("E0242", false, "Tensor dtype mismatch in matmul: " + m.formatType(lElem) + " vs " + m.formatType(rElem), span))
+        return m.T_UNKNOWN
+    )
+    def ls = lhs.shape
+    def rs = rhs.shape
+    if ls == null or rs == null then (
+        return m.TGeneric("tensor", list(lElem))
+    )
+    if not dims.shapeIsFixedRank(ls) or not dims.shapeIsFixedRank(rs) then (
+        return m.TGeneric("tensor", list(lElem), dims.DYN_RANK_SHAPE)
+    )
+    def lr = ls.items.size()
+    def rr = rs.items.size()
+    if lr < 1 or rr < 1 then (
+        diags.add(env.TypeDiag("E0201", false, "matmul requires operands of rank >= 1", span))
+        return m.T_UNKNOWN
+    )
+    def ka = ls.items.get(lr - 1) as dims.AxisItem
+    def kbIdx = if rr == 1 then (0) else (rr - 2)
+    def kb = rs.items.get(kbIdx) as dims.AxisItem
+    if ka.label != null and kb.label != null and ka.label != kb.label then (
+        diags.add(env.TypeDiag("E0201", false, "matmul inner axis label mismatch: '" + ka.label + "' vs '" + kb.label + "'", span))
+        return m.T_UNKNOWN
+    )
+    if not (ka.dim is dims.DimDyn) and not (kb.dim is dims.DimDyn) and not dims.areEquivalent(ka.dim, kb.dim, constraints) then (
+        diags.add(env.TypeDiag("E0201", false, "matmul inner dimension mismatch: " + dims.formatDim(ka.dim) + " vs " + dims.formatDim(kb.dim), span))
+        return m.T_UNKNOWN
+    )
+    # Synthesize result shape
+    def outItems = list of dims.ShapeItem ()
+    if lr == 1 and rr == 1 then (
+        return m.TGeneric("tensor", list(lElem), dims.SCALAR_SHAPE)
+    )
+    if lr >= 2 and rr == 1 then (
+        for i in 0..<(lr - 1) do (outItems.add(ls.items.get(i)))
+        return m.TGeneric("tensor", list(lElem), dims.TensorShape(freeze(outItems)))
+    )
+    if lr == 1 and rr >= 2 then (
+        for i in 0..<(rr - 2) do (outItems.add(rs.items.get(i)))
+        outItems.add(rs.items.get(rr - 1))
+        return m.TGeneric("tensor", list(lElem), dims.TensorShape(freeze(outItems)))
+    )
+    # Both rank >= 2: compare batch prefixes if equal rank
+    def lBatch = lr - 2
+    def rBatch = rr - 2
+    if lBatch == rBatch then (
+        for i in 0..<lBatch do (
+            def la = ls.items.get(i) as dims.AxisItem
+            def ra = rs.items.get(i) as dims.AxisItem
+            if not (la.dim is dims.DimDyn) and not (ra.dim is dims.DimDyn) and not dims.areEquivalent(la.dim, ra.dim, constraints) then (
+                diags.add(env.TypeDiag("E0201", false, "matmul batch shape mismatch: Dimension mismatch: expected " + dims.formatDim(la.dim) + ", got " + dims.formatDim(ra.dim), span))
+                return m.T_UNKNOWN
+            )
+            outItems.add(la)
+        )
+    ) else if lBatch > 0 and rBatch > 0 then (
+        diags.add(env.TypeDiag("E0201", false, "matmul batch rank mismatch: " + dims.formatShape(ls) + " vs " + dims.formatShape(rs), span))
+        return m.T_UNKNOWN
+    ) else if lBatch > 0 then (
+        for i in 0..<lBatch do (outItems.add(ls.items.get(i)))
+    ) else (
+        for i in 0..<rBatch do (outItems.add(rs.items.get(i)))
+    )
+    outItems.add(ls.items.get(lr - 2))
+    outItems.add(rs.items.get(rr - 1))
+    m.TGeneric("tensor", list(lElem), dims.TensorShape(freeze(outItems)))
+)
+
+# ---------------------------------------------------------------- Einsum & Contract Checker
+
+def stripSpaces = fn (s: string): string -> (
+    def sb = text.StringBuilder()
+    for i in 0..<s.length() do (
+        if s.charAt(i) != ' ' then (sb.append(s.substring(i, i + 1)))
+    )
+    sb.toString()
+)
+
+def splitBy = fn (s: string, sep: string): list of string -> (
+    def out = list of string ()
+    var start = 0
+    while true do (
+        def idx = s.indexOf(sep, start)
+        if idx < 0 then (
+            out.add(s.substring(start, s.length()))
+            break
+        )
+        out.add(s.substring(start, idx))
+        start = idx + sep.length()
+    )
+    freeze(out)
+)
+
+def bindEinsumLetter = fn (
+    ch: string,
+    axis: dims.AxisItem,
+    letterDims: mut map of (string, dims.DimExpr),
+    letterLabels: mut map of (string, string),
+    letterCounts: mut map of (string, int),
+    constraints: list of dims.DimConstraint
+): string? -> (
+    letterCounts.put(ch, (letterCounts.get(ch) otherwise 0) + 1)
+    if axis.label != null then (
+        def prevLbl = letterLabels.get(ch)
+        if prevLbl != null and prevLbl != axis.label then (
+            return "Einsum subscript '" + ch + "' axis label mismatch: '" + prevLbl + "' vs '" + axis.label + "'"
+        )
+        letterLabels.put(ch, axis.label)
+    )
+    def prevDim = letterDims.get(ch)
+    if prevDim == null then (
+        letterDims.put(ch, axis.dim)
+        return null
+    )
+    if prevDim is dims.DimDyn then (
+        if not (axis.dim is dims.DimDyn) then (letterDims.put(ch, axis.dim))
+        return null
+    )
+    if axis.dim is dims.DimDyn then (return null)
+    if not dims.areEquivalent(prevDim, axis.dim, constraints) then (
+        return "Einsum subscript '" + ch + "' dimension mismatch: " + dims.formatDim(prevDim) + " vs " + dims.formatDim(axis.dim)
+    )
+    null
+)
+
+export def checkEinsum = fn volatile (
+    spec: string,
+    inputs: list of m.TGeneric,
+    constraints: list of dims.DimConstraint,
+    span: Span,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType -> (
+    def elem = if inputs.isEmpty() or inputs.get(0).args.isEmpty() then (m.T_UNKNOWN) else (inputs.get(0).args.get(0))
+    def cleaned = stripSpaces(spec)
+    if cleaned.length() == 0 then (
+        diags.add(env.TypeDiag("E0201", false, "Einsum specification must be a non-empty constant string", span))
+        return m.T_UNKNOWN
+    )
+    def arrow = splitBy(cleaned, "->")
+    if arrow.size() > 2 then (
+        diags.add(env.TypeDiag("E0201", false, "Malformed einsum specification (multiple '->'): " + spec, span))
+        return m.T_UNKNOWN
+    )
+    def lhsParts = splitBy(arrow.get(0), ",")
+    if lhsParts.size() != inputs.size() then (
+        diags.add(env.TypeDiag(
+            "E0201",
+            false,
+            "Einsum expects " + string(lhsParts.size()) + " tensor operand(s) for '" + spec + "', got " + string(inputs.size()),
+            span
+        ))
+        return m.T_UNKNOWN
+    )
+    # Check dtype compatibility across operands
+    for i in 1..<inputs.size() do (
+        def ie = if inputs.get(i).args.isEmpty() then (m.T_UNKNOWN) else (inputs.get(i).args.get(0))
+        if not m.isUnknown(elem) and not m.isUnknown(ie) and elem != ie then (
+            diags.add(env.TypeDiag("E0242", false, "Tensor dtype mismatch: " + m.formatType(elem) + " vs " + m.formatType(ie), span))
+            return m.T_UNKNOWN
+        )
+    )
+    def letterDims = map of (string, dims.DimExpr) ()
+    def letterLabels = map of (string, string) ()
+    def letterCounts = map of (string, int) ()
+    var ellipsisItems: shared list? of dims.ShapeItem = null
+    var hasEllipsis = false
+    for idx in 0..<lhsParts.size() do (
+        def term = lhsParts.get(idx)
+        def shape = inputs.get(idx).shape otherwise dims.DYN_RANK_SHAPE
+        def ellPos = term.indexOf("...")
+        if ellPos >= 0 and term.indexOf("...", ellPos + 3) >= 0 then (
+            diags.add(env.TypeDiag("E0201", false, "Einsum term has multiple ellipses: " + term, span))
+            return m.T_UNKNOWN
+        )
+        def prefix = if ellPos >= 0 then (term.substring(0, ellPos)) else (term)
+        def suffix = if ellPos >= 0 then (term.substring(ellPos + 3, term.length())) else ("")
+        for c in 0..<prefix.length() do (
+            if not isLetter(prefix.charAt(c)) then (
+                diags.add(env.TypeDiag("E0201", false, "Invalid einsum subscript character '" + prefix.substring(c, c + 1) + "'", span))
+                return m.T_UNKNOWN
+            )
+        )
+        for c in 0..<suffix.length() do (
+            if not isLetter(suffix.charAt(c)) then (
+                diags.add(env.TypeDiag("E0201", false, "Invalid einsum subscript character '" + suffix.substring(c, c + 1) + "'", span))
+                return m.T_UNKNOWN
+            )
+        )
+        if dims.shapeIsDynRank(shape) then (
+            for c in 0..<prefix.length() do (
+                def ch = prefix.substring(c, c + 1)
+                letterCounts.put(ch, (letterCounts.get(ch) otherwise 0) + 1)
+                if not letterDims.containsKey(ch) then (letterDims.put(ch, dims.DIM_DYN))
+            )
+            for c in 0..<suffix.length() do (
+                def ch = suffix.substring(c, c + 1)
+                letterCounts.put(ch, (letterCounts.get(ch) otherwise 0) + 1)
+                if not letterDims.containsKey(ch) then (letterDims.put(ch, dims.DIM_DYN))
+            )
+            if ellPos >= 0 then (hasEllipsis = true)
+            continue
+        )
+        if ellPos < 0 then (
+            if not dims.shapeIsFixedRank(shape) then (
+                diags.add(env.TypeDiag("E0201", false, "Einsum term '" + term + "' without '...' cannot match rank-polymorphic shape " + dims.formatShape(shape), span))
+                return m.T_UNKNOWN
+            )
+            if shape.items.size() != term.length() then (
+                diags.add(env.TypeDiag(
+                    "E0201",
+                    false,
+                    "Einsum operand " + string(idx) + " rank mismatch: '" + term + "' expects rank " + string(term.length()) + ", got " + dims.formatShape(shape),
+                    span
+                ))
+                return m.T_UNKNOWN
+            )
+            for a in 0..<term.length() do (
+                def err = bindEinsumLetter(term.substring(a, a + 1), shape.items.get(a) as dims.AxisItem, letterDims, letterLabels, letterCounts, constraints)
+                if err != null then (
+                    diags.add(env.TypeDiag("E0201", false, err, span))
+                    return m.T_UNKNOWN
+                )
+            )
+        ) else (
+            hasEllipsis = true
+            def fixedNeeded = prefix.length() + suffix.length()
+            if dims.shapeIsFixedRank(shape) then (
+                def rank = shape.items.size()
+                if rank < fixedNeeded then (
+                    diags.add(env.TypeDiag("E0201", false, "Einsum operand " + string(idx) + " rank too small for '" + term + "': got " + dims.formatShape(shape), span))
+                    return m.T_UNKNOWN
+                )
+                def ellLen = rank - fixedNeeded
+                for a in 0..<prefix.length() do (
+                    def err = bindEinsumLetter(prefix.substring(a, a + 1), shape.items.get(a) as dims.AxisItem, letterDims, letterLabels, letterCounts, constraints)
+                    if err != null then (diags.add(env.TypeDiag("E0201", false, err, span)); return m.T_UNKNOWN)
+                )
+                def curEll = list of dims.ShapeItem ()
+                for a in 0..<ellLen do (curEll.add(shape.items.get(prefix.length() + a)))
+                if ellipsisItems == null then (ellipsisItems = freeze(curEll))
+                for a in 0..<suffix.length() do (
+                    def err = bindEinsumLetter(suffix.substring(a, a + 1), shape.items.get(prefix.length() + ellLen + a) as dims.AxisItem, letterDims, letterLabels, letterCounts, constraints)
+                    if err != null then (diags.add(env.TypeDiag("E0201", false, err, span)); return m.T_UNKNOWN)
+                )
+            )
+        )
+    )
+    var rhs = ""
+    if arrow.size() == 2 then (
+        rhs = arrow.get(1)
+    ) else (
+        def sb = text.StringBuilder()
+        if hasEllipsis then (sb.append("..."))
+        def singles = list of string ()
+        for ent in letterCounts.entrySet() do (
+            if ent.getValue() == 1 then (singles.add(ent.getKey()))
+        )
+        for i in 1..<singles.size() do (
+            def cur = singles.get(i)
+            var j = i - 1
+            while j >= 0 and singles.get(j).compareTo(cur) > 0 do (
+                singles.set(j + 1, singles.get(j))
+                j -= 1
+            )
+            singles.set(j + 1, cur)
+        )
+        for s in singles do (sb.append(s))
+        rhs = sb.toString()
+    )
+    def seenOut = set of string ()
+    def outItems = list of dims.ShapeItem ()
+    def rEll = rhs.indexOf("...")
+    if rEll >= 0 and rhs.indexOf("...", rEll + 3) >= 0 then (
+        diags.add(env.TypeDiag("E0201", false, "Einsum output has multiple ellipses: " + rhs, span))
+        return m.T_UNKNOWN
+    )
+    var i = 0
+    while i < rhs.length() do (
+        if i == rEll then (
+            if ellipsisItems != null then (
+                for ei in ellipsisItems do (outItems.add(ei))
+            ) else (
+                outItems.add(dims.SpreadItem(null))
+            )
+            i += 3
+            continue
+        )
+        def ch = rhs.substring(i, i + 1)
+        i += 1
+        if not isLetter(ch.charAt(0)) then (
+            diags.add(env.TypeDiag("E0201", false, "Invalid einsum output subscript '" + ch + "'", span))
+            return m.T_UNKNOWN
+        )
+        if seenOut.contains(ch) then (
+            diags.add(env.TypeDiag("E0201", false, "Duplicate einsum output subscript '" + ch + "'", span))
+            return m.T_UNKNOWN
+        )
+        seenOut.add(ch)
+        def d = letterDims.get(ch)
+        if d == null then (
+            diags.add(env.TypeDiag("E0201", false, "Einsum output subscript '" + ch + "' not present in inputs", span))
+            return m.T_UNKNOWN
+        )
+        outItems.add(dims.AxisItem(letterLabels.get(ch), d))
+    )
+    m.TGeneric("tensor", list(elem), dims.TensorShape(freeze(outItems)))
+)
+
+export def checkContract = fn volatile (
+    a: m.TGeneric,
+    b: m.TGeneric,
+    contractLabels: list of string,
+    constraints: list of dims.DimConstraint,
+    span: Span,
+    diags: mut shared list of env.TypeDiag
+): shared m.TType -> (
+    def ashp = a.shape otherwise dims.DYN_RANK_SHAPE
+    def bshp = b.shape otherwise dims.DYN_RANK_SHAPE
+    if not dims.shapeIsFixedRank(ashp) or not dims.shapeIsFixedRank(bshp) then (
+        diags.add(env.TypeDiag("E0243", false, "tensor.contract requires fixed-rank labeled tensors", span))
+        return m.T_UNKNOWN
+    )
+    if contractLabels.isEmpty() then (
+        diags.add(env.TypeDiag("E0243", false, "tensor.contract requires at least one axis label", span))
+        return m.T_UNKNOWN
+    )
+    def aMap = map of (string, dims.AxisItem) ()
+    for item in ashp.items do (
+        def ax = item as dims.AxisItem
+        if ax.label == null then (
+            diags.add(env.TypeDiag("E0241", false, "tensor.contract requires labeled axes on left operand: " + dims.formatShape(ashp), span))
+            return m.T_UNKNOWN
+        )
+        aMap.put(ax.label, ax)
+    )
+    def bMap = map of (string, dims.AxisItem) ()
+    for item in bshp.items do (
+        def ax = item as dims.AxisItem
+        if ax.label == null then (
+            diags.add(env.TypeDiag("E0241", false, "tensor.contract requires labeled axes on right operand: " + dims.formatShape(bshp), span))
+            return m.T_UNKNOWN
+        )
+        bMap.put(ax.label, ax)
+    )
+    def contracted = set of string ()
+    for lbl in contractLabels do (
+        contracted.add(lbl)
+        if not aMap.containsKey(lbl) then (
+            diags.add(env.TypeDiag("E0241", false, "Unknown axis label '" + lbl + "' on left operand " + dims.formatShape(ashp), span))
+            return m.T_UNKNOWN
+        )
+        if not bMap.containsKey(lbl) then (
+            diags.add(env.TypeDiag("E0241", false, "Unknown axis label '" + lbl + "' on right operand " + dims.formatShape(bshp), span))
+            return m.T_UNKNOWN
+        )
+    )
+    # Build canonical einsum spec and delegate
+    def labelToLetter = map of (string, string) ()
+    def letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    var nextIdx = 0
+    def lhsA = text.StringBuilder()
+    for item in ashp.items do (
+        def lbl = (item as dims.AxisItem).label!
+        def prev = labelToLetter.get(lbl)
+        def ch: string = if prev != null then (
+            prev
+        ) else (
+            def nc = letters.substring(nextIdx, nextIdx + 1)
+            nextIdx += 1
+            labelToLetter.put(lbl, nc)
+            nc
+        )
+        lhsA.append(ch)
+    )
+    def lhsB = text.StringBuilder()
+    for item in bshp.items do (
+        def lbl = (item as dims.AxisItem).label!
+        def prev = labelToLetter.get(lbl)
+        def ch: string = if prev != null then (
+            prev
+        ) else (
+            def nc = letters.substring(nextIdx, nextIdx + 1)
+            nextIdx += 1
+            labelToLetter.put(lbl, nc)
+            nc
+        )
+        lhsB.append(ch)
+    )
+    def rhs = text.StringBuilder()
+    def emitted = set of string ()
+    for item in ashp.items do (
+        def lbl = (item as dims.AxisItem).label!
+        if not contracted.contains(lbl) and not emitted.contains(lbl) then (
+            emitted.add(lbl)
+            rhs.append(labelToLetter.get(lbl)!)
+        )
+    )
+    for item in bshp.items do (
+        def lbl = (item as dims.AxisItem).label!
+        if not contracted.contains(lbl) and not emitted.contains(lbl) then (
+            emitted.add(lbl)
+            rhs.append(labelToLetter.get(lbl)!)
+        )
+    )
+    checkEinsum(lhsA.toString() + "," + lhsB.toString() + "->" + rhs.toString(), list(a, b), constraints, span, diags)
+)
+
+# Emits specific E0240/E0241/E0242 when assigning one tensor type to another fails; returns true if emitted.
+export def tryReportTensorMismatch = fn volatile (
+    actual: shared m.TType,
+    expected: shared m.TType,
+    span: Span,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): bool -> (
+    def ac = m.stripNullable(actual)
+    def ec = m.stripNullable(expected)
+    if not (ac is m.TGeneric and ac.base == "tensor" and ec is m.TGeneric and ec.base == "tensor") then (
+        return false
+    )
+    if m.isNullable(actual) and not m.isNullable(expected) then (return false)
+    def aElem = if ac.args.isEmpty() then (m.T_UNKNOWN) else (ac.args.get(0))
+    def eElem = if ec.args.isEmpty() then (m.T_UNKNOWN) else (ec.args.get(0))
+    if not m.isUnknown(aElem) and not m.isUnknown(eElem) and aElem != eElem then (
+        diags.add(env.TypeDiag(
+            "E0242",
+            false,
+            "Tensor dtype mismatch: expected " + m.formatType(eElem) + ", got " + m.formatType(aElem),
+            span
+        ))
+        return true
+    )
+    if ac.shape != null and ec.shape != null then (
+        def chk = dims.checkShapeSubtype(ac.shape, ec.shape, h.snapshotDimConstraints())
+        if not chk.ok then (
+            diags.add(env.TypeDiag(chk.code, false, chk.reason, span))
+            return true
+        )
+    )
+    false
+)

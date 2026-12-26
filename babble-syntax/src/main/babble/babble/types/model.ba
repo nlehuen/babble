@@ -4,6 +4,7 @@
 def text = import("std/text")
 def ast = import("babble/syntax/ast.ba")
 def bnd = import("babble/types/bounds.ba")
+def dims = import("babble/types/dims.ba")
 
 export def NominalKind = enum (
     def CLASS
@@ -27,13 +28,15 @@ export def TIntersection = record (members: list of TType) implements TType
 
 export def TGeneric = record (
     base: string,
-    args: list of TType
+    args: list of TType,
+    shape: dims.TensorShape? = null
 ) implements TType
 
 export def TTypeParam = record (
     name: string,
     bound: TType? = null,
-    variadic: bool = false
+    variadic: bool = false,
+    kind: dims.TypeParamKind = dims.TypeParamKind.TYPE
 )
 
 export def TFnParam = record (
@@ -51,7 +54,8 @@ export def TFn = record (
     ret: TType,
     retCap: string = "",
     mutThis: bool = false,
-    effects: string = ""
+    effects: string = "",
+    dimConstraints: list of dims.DimConstraint = list()
 ) implements TType
 
 export def TOverload = record (alts: list of TFn) implements TType
@@ -60,13 +64,15 @@ export def TNominal = record (
     id: string,
     name: string,
     kind: NominalKind,
-    typeArgs: list of TType = list()
+    typeArgs: list of TType = list(),
+    dimRefinements: list of dims.DimRefinement = list()
 ) implements TType
 
 export def TTypeVar = record (
     name: string,
     bound: TType? = null,
-    variadic: bool = false
+    variadic: bool = false,
+    kind: dims.TypeParamKind = dims.TypeParamKind.TYPE
 ) implements TType
 
 # `path` is where the module was loaded from: `spec` is relative to the module that imports it.
@@ -281,6 +287,26 @@ export def formatType = fn (t: TType): string -> (
         return sb.toString()
     )
     if t is TGeneric then (
+        if t.base == "tensor" and not t.args.isEmpty() then (
+            def elemStr = formatType(t.args.get(0))
+            if t.shape == null or dims.shapeIsScalar(t.shape) then (
+                return "tensor of " + elemStr
+            )
+            def sb = text.StringBuilder()
+            sb.append("tensor of (")
+            sb.append(elemStr)
+            for item in t.shape.items do (
+                sb.append(", ")
+                match item
+                    case is dims.AxisItem then (sb.append(dims.formatAxis(item)))
+                    case is dims.SpreadItem then (
+                        sb.append(item.varName otherwise "dyn")
+                        sb.append("...")
+                    )
+            )
+            sb.append(")")
+            return sb.toString()
+        )
         if t.args.isEmpty() then (return t.base)
         def sb = text.StringBuilder()
         sb.append(t.base)
@@ -296,18 +322,26 @@ export def formatType = fn (t: TType): string -> (
         return sb.toString()
     )
     if t is TNominal then (
-        if t.typeArgs.isEmpty() then (return t.name)
+        if t.typeArgs.isEmpty() and t.dimRefinements.isEmpty() then (return t.name)
         def sb = text.StringBuilder()
         sb.append(t.name)
         sb.append(" of ")
-        if t.typeArgs.size() > 1 then (sb.append("("))
-        var i = 0
-        while i < t.typeArgs.size() do (
-            if i > 0 then (sb.append(", "))
-            sb.append(formatType(t.typeArgs.get(i)))
-            i += 1
+        def totalArgs = t.typeArgs.size() + t.dimRefinements.size()
+        if totalArgs > 1 or not t.dimRefinements.isEmpty() then (sb.append("("))
+        var first = true
+        for a in t.typeArgs do (
+            if not first then (sb.append(", "))
+            first = false
+            sb.append(formatType(a))
         )
-        if t.typeArgs.size() > 1 then (sb.append(")"))
+        for dr in t.dimRefinements do (
+            if not first then (sb.append(", "))
+            first = false
+            sb.append(dr.field)
+            sb.append(" = ")
+            sb.append(dims.formatDim(dr.dim))
+        )
+        if totalArgs > 1 or not t.dimRefinements.isEmpty() then (sb.append(")"))
         return sb.toString()
     )
     if t is TTypeVar then (
@@ -464,20 +498,20 @@ export def substitute = fn (t: shared TType, subst: map of (string, shared TType
         case is TGeneric then (
             def out = list of TType ()
             for a in t.args do (out.add(substitute(a, subst)))
-            TGeneric(t.base, freeze(out))
+            TGeneric(t.base, freeze(out), t.shape)
         )
         case is TNominal then (
             if t.typeArgs.isEmpty() then (return t)
             def out = list of TType ()
             for a in t.typeArgs do (out.add(substitute(a, subst)))
-            TNominal(t.id, t.name, t.kind, freeze(out))
+            TNominal(t.id, t.name, t.kind, freeze(out), t.dimRefinements)
         )
         case is TFn then (
             def ps = list of TFnParam ()
             for p in t.params do (
                 ps.add(TFnParam(p.name, substitute(p.paramType, subst), p.hasDefault, p.restKind, p.cap))
             )
-            TFn(t.typeParams, freeze(ps), t.kwOnlyStart, substitute(t.ret, subst), t.retCap, t.mutThis)
+            TFn(t.typeParams, freeze(ps), t.kwOnlyStart, substitute(t.ret, subst), t.retCap, t.mutThis, t.effects, t.dimConstraints)
         )
         case is TOverload then (
             def alts = list of TFn ()
@@ -496,4 +530,70 @@ export def baseHeadName = fn (t: shared TType): string? -> (
     if core is TGeneric then (return core.base)
     if core is TNominal then (return core.name)
     null
+)
+
+export def substituteDims = fn volatile (
+    t: shared TType,
+    dimEnv: map of (string, dims.DimExpr),
+    shapeEnv: map of (string, dims.TensorShape),
+    rootMap: map of (string, string) = map()
+): shared TType -> (
+    if dimEnv.isEmpty() and shapeEnv.isEmpty() and rootMap.isEmpty() then (return t)
+    match t
+        case is TNullable then (makeNullable(substituteDims(t.inner, dimEnv, shapeEnv, rootMap)))
+        case is TUnion then (
+            def out = list of TType ()
+            for mem in t.members do (out.add(substituteDims(mem, dimEnv, shapeEnv, rootMap)))
+            makeUnion(freeze(out))
+        )
+        case is TIntersection then (
+            def out = list of TType ()
+            for mem in t.members do (out.add(substituteDims(mem, dimEnv, shapeEnv, rootMap)))
+            makeIntersection(freeze(out))
+        )
+        case is TGeneric then (
+            def out = list of TType ()
+            for a in t.args do (out.add(substituteDims(a, dimEnv, shapeEnv, rootMap)))
+            def s0 = t.shape
+            var shp: dims.TensorShape? = s0
+            if s0 != null then (
+                var cur = s0
+                if not dimEnv.isEmpty() or not shapeEnv.isEmpty() then (
+                    cur = dims.substituteShape(cur, dimEnv, shapeEnv)
+                )
+                if not rootMap.isEmpty() then (
+                    cur = dims.reRootShape(cur, rootMap)
+                )
+                shp = cur
+            )
+            TGeneric(t.base, freeze(out), shp)
+        )
+        case is TNominal then (
+            def outArgs = list of TType ()
+            for a in t.typeArgs do (outArgs.add(substituteDims(a, dimEnv, shapeEnv, rootMap)))
+            def outRefs = list of dims.DimRefinement ()
+            for dr in t.dimRefinements do (
+                var d = dr.dim
+                if not dimEnv.isEmpty() then (d = dims.simplifyDim(dims.substituteDim(d, dimEnv)))
+                if not rootMap.isEmpty() then (d = dims.simplifyDim(dims.reRootDim(d, rootMap)))
+                outRefs.add(dims.DimRefinement(dr.field, d))
+            )
+            TNominal(t.id, t.name, t.kind, freeze(outArgs), freeze(outRefs))
+        )
+        case is TFn then (
+            def ps = list of TFnParam ()
+            for p in t.params do (
+                ps.add(TFnParam(p.name, substituteDims(p.paramType, dimEnv, shapeEnv, rootMap), p.hasDefault, p.restKind, p.cap))
+            )
+            TFn(t.typeParams, freeze(ps), t.kwOnlyStart, substituteDims(t.ret, dimEnv, shapeEnv, rootMap), t.retCap, t.mutThis, t.effects, t.dimConstraints)
+        )
+        case is TOverload then (
+            def alts = list of TFn ()
+            for alt in t.alts do (
+                def subAlt = substituteDims(alt, dimEnv, shapeEnv, rootMap)
+                if subAlt is TFn then (alts.add(subAlt))
+            )
+            TOverload(freeze(alts))
+        )
+        else (t)
 )

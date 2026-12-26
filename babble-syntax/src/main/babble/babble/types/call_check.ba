@@ -4,11 +4,14 @@
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def bnd = import("babble/types/bounds.ba")
+def dims = import("babble/types/dims.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
 def se = import("babble/types/scalar_eval.ba")
+def nar = import("babble/types/narrowing.ba")
+def tens = import("babble/types/tensors.ba")
 
 def Span = tok.Span
 
@@ -49,6 +52,8 @@ def inferTypeVars = fn io (
     paramT: shared m.TType,
     argT: shared m.TType,
     subst: mut map of (string, shared m.TType),
+    dimSubst: mut map of (string, dims.DimExpr),
+    shapeSubst: mut map of (string, dims.TensorShape),
     h: sub.NominalHierarchy
 ): void -> (
     if m.isUnknown(argT) then (return)
@@ -64,7 +69,7 @@ def inferTypeVars = fn io (
         )
         case is m.TNullable then (
             def innerArg = if argT is m.TNullable then (argT.inner) else (argT)
-            inferTypeVars(paramT.inner, innerArg, subst, h)
+            inferTypeVars(paramT.inner, innerArg, subst, dimSubst, shapeSubst, h)
         )
         case is m.TGeneric then (
             if not (argT is m.TGeneric) then (return)
@@ -75,7 +80,10 @@ def inferTypeVars = fn io (
             if sameOrIter then (
                 def n = if paramT.args.size() < argT.args.size() then (paramT.args.size()) else (argT.args.size())
                 for i in 0..<n do (
-                    inferTypeVars(paramT.args.get(i), argT.args.get(i), subst, h)
+                    inferTypeVars(paramT.args.get(i), argT.args.get(i), subst, dimSubst, shapeSubst, h)
+                )
+                if paramT.base == "tensor" and paramT.shape != null and argT.shape != null then (
+                    dims.unifyShape(paramT.shape, argT.shape, dimSubst, shapeSubst, h.snapshotDimConstraints())
                 )
             )
         )
@@ -83,18 +91,92 @@ def inferTypeVars = fn io (
             if not (argT is m.TNominal) or paramT.id != argT.id then (return)
             def n = if paramT.typeArgs.size() < argT.typeArgs.size() then (paramT.typeArgs.size()) else (argT.typeArgs.size())
             for i in 0..<n do (
-                inferTypeVars(paramT.typeArgs.get(i), argT.typeArgs.get(i), subst, h)
+                inferTypeVars(paramT.typeArgs.get(i), argT.typeArgs.get(i), subst, dimSubst, shapeSubst, h)
+            )
+            for req in paramT.dimRefinements do (
+                for act in argT.dimRefinements do (
+                    if act.field == req.field then (
+                        dims.unifyDim(req.dim, act.dim, dimSubst, h.snapshotDimConstraints())
+                    )
+                )
             )
         )
         case is m.TFn then (
             if not (argT is m.TFn) then (return)
-            inferTypeVars(paramT.ret, argT.ret, subst, h)
+            inferTypeVars(paramT.ret, argT.ret, subst, dimSubst, shapeSubst, h)
             def n = if paramT.params.size() < argT.params.size() then (paramT.params.size()) else (argT.params.size())
             for i in 0..<n do (
-                inferTypeVars(paramT.params.get(i).paramType, argT.params.get(i).paramType, subst, h)
+                inferTypeVars(paramT.params.get(i).paramType, argT.params.get(i).paramType, subst, dimSubst, shapeSubst, h)
             )
         )
         else ()
+)
+
+def recordDepArg = fn volatile (
+    paramName: string,
+    paramT: shared m.TType,
+    argExpr: ast.Expr,
+    argT: shared m.TType,
+    dimSubst: mut map of (string, dims.DimExpr),
+    rootMap: mut map of (string, string),
+    ctorRefs: mut list of dims.DimRefinement
+): void -> (
+    def coreArgT = m.stripNullable(argT)
+    def chain = nar.exprChainKey(argExpr)
+    if chain != null then (
+        rootMap.put(paramName, chain)
+        rootMap.put("this." + paramName, chain)
+    )
+    if coreArgT is m.TNominal and not coreArgT.dimRefinements.isEmpty() then (
+        for dr in coreArgT.dimRefinements do (
+            dimSubst.put(paramName + "." + dr.field, dr.dim)
+            dimSubst.put("this." + paramName + "." + dr.field, dr.dim)
+        )
+    )
+    if tens.isDimCompatibleType(paramT) then (
+        def inner = se.unwrapSingleBlock(argExpr)
+        if inner is ast.IntLit then (
+            def v = bnd.parseCheckedLong(inner.text, false)
+            if v != null and v >= 0L then (
+                def cd = dims.DimConst(v)
+                dimSubst.put(paramName, cd)
+                dimSubst.put("this." + paramName, cd)
+                ctorRefs.add(dims.DimRefinement(paramName, cd))
+                return
+            )
+        )
+        if chain != null then (
+            def dot = chain.indexOf(".")
+            def pd: dims.DimExpr = if dot < 0 then (
+                dims.DimPath(chain, list())
+            ) else (
+                def fs = list of string ()
+                var st = dot + 1
+                for i in st..<chain.length() do (
+                    if chain.charAt(i) == '.' then (
+                        fs.add(chain.substring(st, i))
+                        st = i + 1
+                    )
+                )
+                fs.add(chain.substring(st, chain.length()))
+                dims.DimPath(chain.substring(0, dot), freeze(fs))
+            )
+            dimSubst.put(paramName, pd)
+            dimSubst.put("this." + paramName, pd)
+            ctorRefs.add(dims.DimRefinement(paramName, pd))
+        )
+    )
+)
+
+def applyCallSubst = fn volatile (
+    ty: shared m.TType,
+    subst: map of (string, shared m.TType),
+    dimSubst: map of (string, dims.DimExpr),
+    shapeSubst: map of (string, dims.TensorShape),
+    rootMap: map of (string, string)
+): shared m.TType -> (
+    def t1 = m.substitute(ty, subst)
+    m.substituteDims(t1, dimSubst, shapeSubst, rootMap)
 )
 
 # Binds call arguments against a single TFn, emitting E0220 / E0201 / E0205 if `report` is true.
@@ -110,6 +192,10 @@ export def checkFnCall = fn io (
 ): shared m.TType? -> (
     def params = fnType.params
     def subst = map of (string, shared m.TType) ()
+    def dimSubst = map of (string, dims.DimExpr) ()
+    def shapeSubst = map of (string, dims.TensorShape) ()
+    def rootMap = map of (string, string) ()
+    def ctorRefs = list of dims.DimRefinement ()
     var hasVarArg = false
     var hasSpread = false
     for a in args do (if a.spread then (hasSpread = true))
@@ -163,20 +249,24 @@ export def checkFnCall = fn io (
                 ) else (
                     seenOutOfOrderNamed = true
                 )
-                def pt = params.get(found).paramType
+                def fp = params.get(found)
                 if not a.spread then (
-                    inferTypeVars(pt, at, subst, h)
-                    def expT = m.substitute(pt, subst)
+                    recordDepArg(fp.name, fp.paramType, a.value, at, dimSubst, rootMap, ctorRefs)
+                    def ptPre = applyCallSubst(fp.paramType, subst, dimSubst, shapeSubst, rootMap)
+                    inferTypeVars(ptPre, at, subst, dimSubst, shapeSubst, h)
+                    def expT = applyCallSubst(fp.paramType, subst, dimSubst, shapeSubst, rootMap)
                     def effAt = se.refineForTarget(a.value, at, expT, scope, h)
                     if not sub.isSubtype(effAt, expT, h) and not isIntLitForTarget(a.value, expT) then (
                         ok = false
                         if report then (
-                            diags.add(env.TypeDiag(
-                                "E0201",
-                                false,
-                                "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at),
-                                a.span
-                            ))
+                            if not tens.tryReportTensorMismatch(effAt, expT, a.span, h, diags) then (
+                                diags.add(env.TypeDiag(
+                                    "E0201",
+                                    false,
+                                    "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at),
+                                    a.span
+                                ))
+                            )
                         )
                     )
                 )
@@ -211,36 +301,43 @@ export def checkFnCall = fn io (
                     bound.set(posIdx, true)
                     if not a.spread then (
                         def elemTarget: shared m.TType = if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (m.makeNullable(p.paramType)) else (p.paramType)
-                        inferTypeVars(elemTarget, at, subst, h)
-                        def expT = m.substitute(elemTarget, subst)
+                        def ptPre = applyCallSubst(elemTarget, subst, dimSubst, shapeSubst, rootMap)
+                        inferTypeVars(ptPre, at, subst, dimSubst, shapeSubst, h)
+                        def expT = applyCallSubst(elemTarget, subst, dimSubst, shapeSubst, rootMap)
                         def effAt = se.refineForTarget(a.value, at, expT, scope, h)
                         if not sub.isSubtype(effAt, expT, h) and not isIntLitForTarget(a.value, expT) then (
                             ok = false
                             if report then (
-                                diags.add(env.TypeDiag(
-                                    "E0201",
-                                    false,
-                                    "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at),
-                                    a.span
-                                ))
+                                if not tens.tryReportTensorMismatch(effAt, expT, a.span, h, diags) then (
+                                    diags.add(env.TypeDiag(
+                                        "E0201",
+                                        false,
+                                        "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at),
+                                        a.span
+                                    ))
+                                )
                             )
                         )
                     )
                 ) else (
                     bound.set(posIdx, true)
                     if not a.spread then (
-                        inferTypeVars(p.paramType, at, subst, h)
-                        def expT = m.substitute(p.paramType, subst)
+                        recordDepArg(p.name, p.paramType, a.value, at, dimSubst, rootMap, ctorRefs)
+                        def ptPre = applyCallSubst(p.paramType, subst, dimSubst, shapeSubst, rootMap)
+                        inferTypeVars(ptPre, at, subst, dimSubst, shapeSubst, h)
+                        def expT = applyCallSubst(p.paramType, subst, dimSubst, shapeSubst, rootMap)
                         def effAt = se.refineForTarget(a.value, at, expT, scope, h)
                         if not sub.isSubtype(effAt, expT, h) and not isIntLitForTarget(a.value, expT) then (
                             ok = false
                             if report then (
-                                diags.add(env.TypeDiag(
-                                    "E0201",
-                                    false,
-                                    "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at),
-                                    a.span
-                                ))
+                                if not tens.tryReportTensorMismatch(effAt, expT, a.span, h, diags) then (
+                                    diags.add(env.TypeDiag(
+                                        "E0201",
+                                        false,
+                                        "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at),
+                                        a.span
+                                    ))
+                                )
                             )
                         )
                     )
@@ -296,8 +393,37 @@ export def checkFnCall = fn io (
             )
         )
     )
+    # Check dim constraints (E0243) when all participating dim vars are bound
+    if not fnType.dimConstraints.isEmpty() and not dimSubst.isEmpty() then (
+        def activeCons = h.snapshotDimConstraints()
+        for dc in fnType.dimConstraints do (
+            def sl = dims.simplifyDim(dims.substituteDim(dc.left, dimSubst))
+            def sr = dims.simplifyDim(dims.substituteDim(dc.right, dimSubst))
+            if not dims.hasDyn(sl) and not dims.hasDyn(sr) then (
+                def lc = dims.tryConstEval(sl)
+                def rc = dims.tryConstEval(sr)
+                if lc != null and rc != null and lc != rc then (
+                    ok = false
+                    if report then (
+                        diags.add(env.TypeDiag(
+                            "E0243",
+                            false,
+                            "Dimension constraint failed: " + dims.formatDim(sl) + " == " + dims.formatDim(sr),
+                            callSpan
+                        ))
+                    )
+                ) else if not dims.areEquivalent(sl, sr, activeCons) and lc != null and rc != null then (
+                    ok = false
+                )
+            )
+        )
+    )
     if not ok and not report then (return null)
-    m.substitute(fnType.ret, subst)
+    var retT = applyCallSubst(fnType.ret, subst, dimSubst, shapeSubst, rootMap)
+    if retT is m.TNominal and retT.dimRefinements.isEmpty() and not ctorRefs.isEmpty() then (
+        retT = m.TNominal(retT.id, retT.name, retT.kind, retT.typeArgs, freeze(ctorRefs))
+    )
+    retT
 )
 
 export def resolveOverloadCall = fn io (

@@ -21,7 +21,8 @@ export def TypeArgsSpan = record (
     dimRefinements: list of ast.DimRefinementAst = list(),
     openSpan: Span? = null,
     closeSpan: Span? = null,
-    argSpans: list of Span = list()
+    argSpans: list of Span = list(),
+    hasPosAfterRefinement: bool = false
 )
 export def WhereClauseResult = record (constraints: list of ast.DimConstraintAst, endSpan: Span)
 def DimExprSpan = record (dim: ast.DimExprAst, endSpan: Span)
@@ -228,6 +229,7 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
     var taClose: Span? = null
     var taSpans: shared list of Span = list()
     var hasTypeArgs = false
+    var posAfterRef = false
     if c.curKind() == tok.TokenKind.TK_OF then (
         hasTypeArgs = true
         c.advance()
@@ -237,6 +239,7 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
         taOpen = ta.openSpan
         taClose = ta.closeSpan
         taSpans = ta.argSpans
+        posAfterRef = ta.hasPosAfterRefinement
         endSpan = ta.endSpan
     )
     ast.SimpleTypeAst(
@@ -250,7 +253,9 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
         dimRefs,
         taOpen,
         taClose,
-        taSpans
+        taSpans,
+        false,
+        posAfterRef
     )
 )
 
@@ -587,10 +592,6 @@ def parseDimExprFull = fn (c: mut Cursor): DimExprSpan -> (
     cur
 )
 
-def parseDimExpr = fn (c: mut Cursor): Span -> (
-    parseDimExprFull(c).endSpan
-)
-
 def parseDimConstraintOne = fn (c: mut Cursor): ast.DimConstraintAst -> (
     def startTok = c.cur()
     def lhs = parseDimExprFull(c)
@@ -635,16 +636,6 @@ def isDimOp = fn (k: tok.TokenKind): bool -> (
         k == tok.TokenKind.TK_MUL or k == tok.TokenKind.TK_DIV
 )
 
-def parseDimTail = fn (c: mut Cursor, startSpan: Span): Span -> (
-    var endSpan = startSpan
-    while isDimOp(c.curKind()) do (
-        c.advance()
-        c.skipNls()
-        endSpan = parseDimAtom(c).endSpan
-    )
-    endSpan
-)
-
 def parseTypeParam = fn (c: mut Cursor): ast.TypeParamAst -> (
     def startTok = c.cur()
     # Standalone dim constraint: dimExpr '==' dimExpr (BIP033-I2)
@@ -653,14 +644,23 @@ def parseTypeParam = fn (c: mut Cursor): ast.TypeParamAst -> (
         (startTok.kind == tok.TokenKind.TK_ID and
                 (isDimOp(c.peek(1).kind) or c.peek(1).kind == tok.TokenKind.TK_EQ))
     if startsDimConstraint then (
-        parseDimExpr(c)
+        def lhs = parseDimExprFull(c)
         c.expect(tok.TokenKind.TK_EQ)
         c.skipNls()
-        def endSpan = parseDimExpr(c)
-        return ast.TypeParamAst("_dimConstraint", null, spanFrom(startTok.span(), endSpan), false)
+        def rhs = parseDimExprFull(c)
+        return ast.TypeParamAst(
+            "_dimConstraint",
+            null,
+            spanFrom(startTok.span(), rhs.endSpan),
+            false,
+            null,
+            lhs.dim,
+            rhs.dim
+        )
     )
     def idTok = c.expect(tok.TokenKind.TK_ID)
     var bound: shared ast.TypeAst? = null
+    var boundEqDim: ast.DimExprAst? = null
     var endSpan = idTok.span()
     var variadic = false
     if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
@@ -675,14 +675,12 @@ def parseTypeParam = fn (c: mut Cursor): ast.TypeParamAst -> (
         if c.curKind() == tok.TokenKind.TK_EQ then (
             c.advance()
             c.skipNls()
-            endSpan = parseDimExpr(c)
+            def eqRes = parseDimExprFull(c)
+            boundEqDim = eqRes.dim
+            endSpan = eqRes.endSpan
         )
     )
-    ast.TypeParamAst(idTok.text, bound, spanFrom(idTok.span(), endSpan), variadic)
-)
-
-def makeDimTypeAst = fn (name: string, sp: Span): shared ast.TypeAst -> (
-    ast.SimpleTypeAst(name, list(), ast.NullMod.NONE, sp, false, null, ast.classifyBuiltinType(name))
+    ast.TypeParamAst(idTok.text, bound, spanFrom(idTok.span(), endSpan), variadic, boundEqDim)
 )
 
 def parseTypeArg = fn (c: mut Cursor): shared ast.TypeAst -> (
@@ -692,13 +690,15 @@ def parseTypeArg = fn (c: mut Cursor): shared ast.TypeAst -> (
         c.advance()
         c.advance()
         c.skipNls()
-        def endSpan = parseDimExpr(c)
-        return makeDimTypeAst(t.text, spanFrom(t.span(), endSpan))
+        def ds = parseDimExprFull(c)
+        def raw = c.source.substring(t.start, ds.endSpan.end)
+        return ast.DimArgTypeAst(t.text, ds.dim, raw, spanFrom(t.span(), ds.endSpan))
     )
     # Leading INT or THIS dim expr (e.g. 3, 2 * 4, this.D, this.H * this.K)
     if t.kind == tok.TokenKind.TK_INT or t.kind == tok.TokenKind.TK_THIS then (
-        def endSpan = parseDimExpr(c)
-        return makeDimTypeAst(t.text, spanFrom(t.span(), endSpan))
+        def ds = parseDimExprFull(c)
+        def raw = c.source.substring(t.start, ds.endSpan.end)
+        return ast.DimArgTypeAst(null, ds.dim, raw, spanFrom(t.span(), ds.endSpan))
     )
     # Parenthesized dim expr starting with INT or dim arithmetic inside/after parens
     if t.kind == tok.TokenKind.TK_LPAREN then (
@@ -723,17 +723,38 @@ def parseTypeArg = fn (c: mut Cursor): shared ast.TypeAst -> (
             scan = scan + 1
         )
         if isDim then (
-            def endSpan = parseDimExpr(c)
-            return makeDimTypeAst("_dim", spanFrom(t.span(), endSpan))
+            def ds = parseDimExprFull(c)
+            def raw = c.source.substring(t.start, ds.endSpan.end)
+            return ast.DimArgTypeAst(null, ds.dim, raw, spanFrom(t.span(), ds.endSpan))
         )
     )
+    def savedPos = c.pos
     def ty = parseType(c)
     if isDimOp(c.curKind()) then (
-        def endSpan = parseDimTail(c, ty.span)
-        return makeDimTypeAst("_dim", spanFrom(t.span(), endSpan))
+        c.pos = savedPos
+        def ds = parseDimExprFull(c)
+        def raw = c.source.substring(t.start, ds.endSpan.end)
+        return ast.DimArgTypeAst(null, ds.dim, raw, spanFrom(t.span(), ds.endSpan))
     )
     if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
         c.advance()
+        if ty is ast.SimpleTypeAst then (
+            return ast.SimpleTypeAst(
+                ty.name,
+                ty.typeArgs,
+                ty.nullMod,
+                ty.span,
+                ty.hasTypeArgs,
+                ty.bounds,
+                ty.builtinKind,
+                ty.dimRefinements,
+                ty.typeArgsOpenSpan,
+                ty.typeArgsCloseSpan,
+                ty.typeArgSpans,
+                true,
+                ty.hasPosAfterRefinement
+            )
+        )
     )
     ty
 )
@@ -742,6 +763,7 @@ export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
     def args = list of ast.TypeAst ()
     def dimRefs = list of ast.DimRefinementAst ()
     def argSpans = list of Span ()
+    var posAfterRef = false
     if c.curKind() == tok.TokenKind.TK_LPAREN then (
         def openTok = c.advance()
         c.skipNls()
@@ -776,6 +798,7 @@ export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
                     dimRefs.add(ast.DimRefinementAst(fTok.text, ds.dim))
                     argSpans.add(spanFrom(fTok.span(), ds.endSpan))
                 ) else (
+                    if not dimRefs.isEmpty() then (posAfterRef = true)
                     def a = parseTypeArg(c)
                     args.add(a)
                     def prevT = c.prevNonTrivial(c.pos)
@@ -785,16 +808,17 @@ export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
             )
         )
         def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
-        TypeArgsSpan(freeze(args), closeTok.span(), freeze(dimRefs), openTok.span(), closeTok.span(), freeze(argSpans))
+        TypeArgsSpan(freeze(args), closeTok.span(), freeze(dimRefs), openTok.span(), closeTok.span(), freeze(argSpans), posAfterRef)
     ) else if c.curKind() == tok.TokenKind.TK_INT then (
         def intTok = c.advance()
-        args.add(makeDimTypeAst(intTok.text, intTok.span()))
+        args.add(ast.DimArgTypeAst(null, ast.DimConstAst(parseIntDimText(intTok.text)), intTok.text, intTok.span()))
         TypeArgsSpan(freeze(args), intTok.span())
     ) else if c.curKind() == tok.TokenKind.TK_THIS then (
         def thisTok = c.cur()
-        def endSpan = parseDimAtom(c).endSpan
-        args.add(makeDimTypeAst(thisTok.text, spanFrom(thisTok.span(), endSpan)))
-        TypeArgsSpan(freeze(args), endSpan)
+        def ds = parseDimAtom(c)
+        def raw = c.source.substring(thisTok.start, ds.endSpan.end)
+        args.add(ast.DimArgTypeAst(null, ds.dim, raw, spanFrom(thisTok.span(), ds.endSpan)))
+        TypeArgsSpan(freeze(args), ds.endSpan)
     ) else (
         def capS = parseCapPrefix(c)
         def single = wrapQual(capS, parseNonParenNullableType(c))

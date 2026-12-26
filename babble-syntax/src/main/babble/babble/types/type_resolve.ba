@@ -4,16 +4,26 @@
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def bnd = import("babble/types/bounds.ba")
+def dims = import("babble/types/dims.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def bi = import("babble/types/builtins.ba")
 def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
+def tens = import("babble/types/tensors.ba")
 
 def Span = tok.Span
 
-export def resolveTypeAst = fn (
+export def typeParamKindOf = fn (tp: ast.TypeParamAst): dims.TypeParamKind -> (
+    if tp.bound is ast.SimpleTypeAst and tp.bound.typeArgs.isEmpty() and tp.bound.nullMod == ast.NullMod.NONE and tp.bound.bounds == null then (
+        if tp.bound.name == "dim" then (return dims.TypeParamKind.DIM)
+        if tp.bound.name == "shape" then (return dims.TypeParamKind.SHAPE)
+    )
+    dims.TypeParamKind.TYPE
+)
+
+export def resolveTypeAst = fn volatile (
     ta: ast.TypeAst,
     scope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
@@ -23,6 +33,10 @@ export def resolveTypeAst = fn (
     match ta
         case is ast.ErrorType then (m.T_UNKNOWN)
         case is ast.NullTypeAst then (m.T_NULL)
+        case is ast.DimArgTypeAst then (
+            markDimExprUsed(ta.dim, scope)
+            m.T_DIM
+        )
         case is ast.QualTypeAst then (resolveTypeAst(ta.inner, scope, h, diags, resilient))
         case is ast.ParenTypeAst then (
             applyNullMod(resolveTypeAst(ta.inner, scope, h, diags, resilient), ta.nullMod)
@@ -41,13 +55,20 @@ export def resolveTypeAst = fn (
             def fnScope: mut shared env.TypeScope = env.TypeScope(scope)
             def tps = list of m.TTypeParam ()
             for tp in ta.typeParams do (
+                if tp.name == "_dimConstraint" then (continue)
+                def kind = typeParamKindOf(tp)
                 def b = if tp.bound != null then (resolveTypeAst(tp.bound, fnScope, h, diags, resilient)) else (null)
-                fnScope.defineType(tp.name, m.TTypeVar(tp.name, b, tp.variadic))
-                tps.add(m.TTypeParam(tp.name, b, tp.variadic))
+                fnScope.defineType(tp.name, m.TTypeVar(tp.name, b, tp.variadic, kind))
+                tps.add(m.TTypeParam(tp.name, b, tp.variadic, kind))
             )
+            def dcons = tens.resolveTypeParamConstraints(ta.typeParams, fnScope, h, diags)
             def ps = list of m.TFnParam ()
             for p in ta.params do (
                 def pt = resolveTypeAst(p.paramType, fnScope, h, diags, resilient)
+                if p.name != null and p.name.length() > 0 then (
+                    def pb: mut shared env.Binding = env.Binding(p.name, pt, false, false, false, p.span, "parameter", true, true, false, true)
+                    fnScope.bindings.put(p.name, pb)
+                )
                 def pc = cm.display(cm.resolveAstCap(cm.CapPos.PARAM, p.paramType) otherwise cm.Capability.CONST_BORROWED)
                 ps.add(m.TFnParam(p.name otherwise "", pt, p.optional, p.restKind, pc))
             )
@@ -60,7 +81,7 @@ export def resolveTypeAst = fn (
             )
             var hasMut = false
             if ta.effects != null then (for w in ta.effects.words do (if w == "mut" then (hasMut = true)))
-            m.TFn(freeze(tps), freeze(ps), ta.kwOnlyStart, ret, rc, hasMut, formatEffectWords(ta.effects))
+            m.TFn(freeze(tps), freeze(ps), ta.kwOnlyStart, ret, rc, hasMut, formatEffectWords(ta.effects), dcons)
         )
         case is ast.OverloadTypeAst then (
             def alts = list of m.TFn ()
@@ -164,15 +185,16 @@ def resolveSimpleType = fn volatile (
     if nm == "list" or nm == "set" or nm == "sortedset" or nm == "map" or nm == "sortedmap" or
         nm == "entry" or nm == "array" or nm == "slice" or nm == "flagset" or nm == "range" or nm == "tuple" or
         nm == "tensor" or nm == "Iterable" or nm == "Iterator" then (
-        def args = list of m.TType ()
         if nm == "tensor" then (
-            # First arg of tensor is dtype; remaining args are shape/axis dim expressions
-            if not ta.typeArgs.isEmpty() then (
-                args.add(resolveTypeAst(ta.typeArgs.get(0), scope, h, diags, resilient))
+            def dtype: shared m.TType? = if not ta.typeArgs.isEmpty() then (
+                resolveTypeAst(ta.typeArgs.get(0), scope, h, diags, resilient)
+            ) else (
+                null
             )
-        ) else (
-            for a in ta.typeArgs do (args.add(resolveTypeAst(a, scope, h, diags, resilient)))
+            return applyNullMod(tens.validateTensorType(ta, dtype, scope, h, diags), ta.nullMod)
         )
+        def args = list of m.TType ()
+        for a in ta.typeArgs do (args.add(resolveTypeAst(a, scope, h, diags, resilient)))
         def reqArity = expectedGenericArity(nm)
         if ta.hasTypeArgs and reqArity >= 0 and args.size() != reqArity then (
             diags.add(env.TypeDiag(
@@ -215,7 +237,10 @@ def resolveSimpleType = fn volatile (
     if localT != null then (
         def ub = scope.lookupBinding(nm)
         if ub != null then (ub.used = true)
-        def resolved = instantiateNominal(localT, ta.typeArgs, scope, h, diags, resilient)
+        var resolved = instantiateNominal(localT, ta.typeArgs, scope, h, diags, resilient)
+        if resolved is m.TNominal and (not ta.dimRefinements.isEmpty() or ta.hasPosAfterRefinement) then (
+            resolved = tens.validateDimRefinements(resolved, ta, scope, h, diags)
+        )
         return applyNullMod(resolved, ta.nullMod)
     )
     # Check nominal hierarchy by name
@@ -223,7 +248,10 @@ def resolveSimpleType = fn volatile (
     if nomInfo != null then (
         def ub = scope.lookupBinding(nm)
         if ub != null then (ub.used = true)
-        def resolved = instantiateNominal(m.TNominal(nomInfo.id, nomInfo.name, nomInfo.kind), ta.typeArgs, scope, h, diags, resilient)
+        var resolved = instantiateNominal(m.TNominal(nomInfo.id, nomInfo.name, nomInfo.kind), ta.typeArgs, scope, h, diags, resilient)
+        if resolved is m.TNominal and (not ta.dimRefinements.isEmpty() or ta.hasPosAfterRefinement) then (
+            resolved = tens.validateDimRefinements(resolved, ta, scope, h, diags)
+        )
         return applyNullMod(resolved, ta.nullMod)
     )
     # Check value bindings that hold a type value (e.g. def MyT = record (...))
@@ -232,7 +260,11 @@ def resolveSimpleType = fn volatile (
         valB.used = true
         def vty = valB.ty
         if vty is m.TTypeValue then (
-            return applyNullMod(instantiateNominal(vty.target, ta.typeArgs, scope, h, diags, resilient), ta.nullMod)
+            var resolved = instantiateNominal(vty.target, ta.typeArgs, scope, h, diags, resilient)
+            if resolved is m.TNominal and (not ta.dimRefinements.isEmpty() or ta.hasPosAfterRefinement) then (
+                resolved = tens.validateDimRefinements(resolved, ta, scope, h, diags)
+            )
+            return applyNullMod(resolved, ta.nullMod)
         )
         if vty is m.TPrim and vty.name == "dim" then (
             return applyNullMod(m.T_DIM, ta.nullMod)
@@ -394,7 +426,17 @@ def lookupStaticMember = fn volatile (
                 return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("elems", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, tgt), true)
             )
             if tgt.base == "tensor" then (
-                return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("args", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, m.TGeneric("tensor", list(elem))), true)
+                if memberName == "builder" then (
+                    return m.MemberSig("builder", m.TFn(list(), list(), -1, m.TGeneric("tensorBuilder", list(elem), tgt.shape)), true)
+                )
+                return match memberName
+                    case "zeros" or "ones" or "eye" or "full" or "of" or "rand" or "fromArray" or "fromUnique" or "fromMmap" then (
+                        m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("args", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, tgt), true)
+                    )
+                    case "arange" or "concat" or "stack" or "where" or "einsum" or "contract" then (
+                        m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("args", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, m.TGeneric("tensor", list(elem))), true)
+                    )
+                    else (null)
             )
             if tgt.base == "flagset" then (
                 return match memberName
@@ -425,6 +467,7 @@ def lookupNominalMember = fn volatile (
 ): m.MemberSig? -> (
     def hit = h.lookupMember(core.id, memberName, false)
     if hit != null then (
+        var ty: shared m.TType = hit.ty
         def info = h.lookup(core.id)
         if info != null and not info.typeParams.isEmpty() and not core.typeArgs.isEmpty() then (
             def subst = map of (string, shared m.TType) ()
@@ -432,7 +475,18 @@ def lookupNominalMember = fn volatile (
             for i in 0..<n do (
                 subst.put(info.typeParams.get(i).name, core.typeArgs.get(i))
             )
-            return m.MemberSig(hit.name, m.substitute(hit.ty, subst), hit.isMethod, hit.isVar, hit.isPrivate, hit.isStatic, hit.doc, hit.cap, hit.isMutMethod)
+            ty = m.substitute(ty, subst)
+        )
+        if not core.dimRefinements.isEmpty() then (
+            def dimEnv = map of (string, dims.DimExpr) ()
+            for dr in core.dimRefinements do (
+                dimEnv.put("this." + dr.field, dr.dim)
+                dimEnv.put(dr.field, dr.dim)
+            )
+            ty = m.substituteDims(ty, freeze(dimEnv), map())
+        )
+        if ty != hit.ty then (
+            return m.MemberSig(hit.name, ty, hit.isMethod, hit.isVar, hit.isPrivate, hit.isStatic, hit.doc, hit.cap, hit.isMutMethod)
         )
         return hit
     )
@@ -477,15 +531,22 @@ export def extractFnHeader = fn volatile (
     def hdrScope: mut shared env.TypeScope = env.TypeScope(scope)
     def tps = list of m.TTypeParam ()
     for tp in outerTParams do (
+        if tp.name == "_dimConstraint" then (continue)
+        def kind = typeParamKindOf(tp)
         def bd = if tp.bound != null then (resolveTypeAst(tp.bound, hdrScope, h, diags, resilient)) else (null)
-        hdrScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
-        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+        hdrScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic, kind))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic, kind))
     )
     for tp in f.typeParams do (
+        if tp.name == "_dimConstraint" then (continue)
+        def kind = typeParamKindOf(tp)
         def bd = if tp.bound != null then (resolveTypeAst(tp.bound, hdrScope, h, diags, resilient)) else (null)
-        hdrScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
-        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+        hdrScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic, kind))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic, kind))
     )
+    def dcons = list of dims.DimConstraint ()
+    for dc in tens.resolveTypeParamConstraints(outerTParams, hdrScope, h, diags) do (dcons.add(dc))
+    for dc in tens.resolveTypeParamConstraints(f.typeParams, hdrScope, h, diags) do (dcons.add(dc))
     def ps = list of m.TFnParam ()
     for p in f.params do (
         def pt = if p.paramType != null then (
@@ -493,6 +554,8 @@ export def extractFnHeader = fn volatile (
         ) else (
             m.T_UNKNOWN
         )
+        def pb: mut shared env.Binding = env.Binding(p.name, pt, p.isVar, false, false, p.span, "parameter", true, true, false, true)
+        hdrScope.bindings.put(p.name, pb)
         def pc = cm.display(cm.resolveAstCap(cm.CapPos.PARAM, p.paramType) otherwise cm.Capability.CONST_BORROWED)
         ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind, pc))
     )
@@ -509,7 +572,7 @@ export def extractFnHeader = fn volatile (
     )
     var hasMut = false
     if f.effects != null then (for w in f.effects.words do (if w == "mut" then (hasMut = true)))
-    m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret, rc, hasMut, formatEffectWords(f.effects))
+    m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret, rc, hasMut, formatEffectWords(f.effects), freeze(dcons))
 )
 
 def quickLiteralType = fn (v: ast.Expr?): shared m.TType -> (
@@ -597,12 +660,14 @@ export def registerClassSkeleton = fn volatile (
     diags: mut shared list of env.TypeDiag,
     resilient: bool
 ): void -> (
-    def cScope: mut shared env.TypeScope = env.TypeScope(scope)
+    def cScope: mut shared env.TypeScope = env.TypeScope(scope, false, false, true, nomId)
     def tps = list of m.TTypeParam ()
     for tp in typeParams do (
+        if tp.name == "_dimConstraint" then (continue)
+        def kind = typeParamKindOf(tp)
         def bd = if tp.bound != null then (resolveTypeAst(tp.bound, cScope, h, diags, resilient)) else (null)
-        cScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
-        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+        cScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic, kind))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic, kind))
     )
     def supers = list of m.TType ()
     for im in ce.implementsList do (
@@ -616,6 +681,8 @@ export def registerClassSkeleton = fn volatile (
         ) else (
             m.T_UNKNOWN
         )
+        def fb: mut shared env.Binding = env.Binding(cp.name, pt, cp.isVar, false, cp.isPrivate, cp.span, "field", true, true)
+        cScope.bindings.put(cp.name, fb)
         def ptCore = m.stripNullable(pt)
         def pCap = if cp.paramType != null and (cm.hasExplicitQual(cp.paramType) or not (ptCore is m.TTypeVar)) then (
             cm.display(cm.resolveAstCap(if ce.isRecord or cp.hasBinding then (cm.CapPos.STORED) else (cm.CapPos.PARAM), cp.paramType) otherwise cm.Capability.CONST_SHARED)
@@ -626,6 +693,12 @@ export def registerClassSkeleton = fn volatile (
         if ce.isRecord or cp.hasBinding then (
             members.put(cp.name, m.MemberSig(cp.name, pt, false, cp.isVar, cp.isPrivate, false, "", pCap, false))
         )
+    )
+    def whereDims = list of dims.DimConstraint ()
+    for wc in ce.whereConstraints do (
+        def wl = tens.resolveDimExprAst(wc.left, ce.span, cScope, h, diags)
+        def wr = tens.resolveDimExprAst(wc.right, ce.span, cScope, h, diags)
+        if wl != null and wr != null then (whereDims.add(dims.DimConstraint(wl, wr)))
     )
     for st in ce.body.exprs do (
         if st is ast.DefExpr then (
@@ -673,7 +746,7 @@ export def registerClassSkeleton = fn volatile (
         )
     )
     def ctor: shared m.TType = if allCtors.size() == 1 then (primaryCtor) else (m.TOverload(freeze(allCtors)))
-    h.register(sub.NominalInfo(nomId, name, nomT.kind, primaryCtor.typeParams, freeze(supers), freeze(members), statics, ctor))
+    h.register(sub.NominalInfo(nomId, name, nomT.kind, primaryCtor.typeParams, freeze(supers), freeze(members), statics, ctor, list(), null, false, freeze(whereDims)))
 )
 
 export def registerInterfaceSkeleton = fn (
@@ -870,6 +943,12 @@ export def resolveBinaryResult = fn volatile (
         if rt is m.TGeneric and rt.base == "flagset" then (return rt)
     )
     if m.isUnknown(lt) or m.isUnknown(rt) then (return m.T_UNKNOWN)
+    if tens.isHalfFloatMix(lt, rt) then (
+        diags.add(env.TypeDiag("E0242", false, "Cannot mix float16 and bfloat16: convert explicitly", span))
+        return m.T_UNKNOWN
+    )
+    def tensBin = tens.checkTensorBinaryOp(op, lt, rt, span, h.snapshotDimConstraints(), diags)
+    if tensBin != null then (return tensBin)
     def wid = sub.widenNumeric(lt, rt)
     if wid != null then (
         if op == "<<" or op == ">>" or op == ">>>" then (

@@ -232,7 +232,53 @@ class LspOracleParityTestCase {
                                         + "parallel (\n"
                                         + "    def a = move(xs)\n"
                                         + "    def b = move(xs)\n"
-                                        + ") then (a.size() + b.size())\n"));
+                                        + ") then (a.size() + b.size())\n"),
+                        // BIP095-P6: Tensor & dimension algebra, Einsum, dependent records
+                        Map.entry(
+                                "p6_tensor_invalid_dtype.ba",
+                                "def f = fn (x: tensor of (string, 2)): int -> (x.rank())\n"),
+                        Map.entry(
+                                "p6_tensor_half_float_mix.ba",
+                                "def f = fn (a: float16, b: bfloat16): float -> (a + b)\n"),
+                        Map.entry(
+                                "p6_tensor_dtype_mismatch.ba",
+                                "def f = fn (a: tensor of (float, 2), b: tensor of (double, 2)): any -> (a + b)\n"),
+                        Map.entry(
+                                "p6_tensor_dup_label.ba",
+                                "def f = fn (x: tensor of (float, b: 2, b: 3)): int -> (x.rank())\n"),
+                        Map.entry(
+                                "p6_tensor_label_mismatch.ba",
+                                "def f = fn (a: tensor of (float, batch: 2)): tensor of (float, seq: 2) -> (a)\n"),
+                        Map.entry(
+                                "p6_tensor_dim_mismatch.ba",
+                                "def f = fn (a: tensor of (float, 2, 3)): tensor of (float, 2, 4) -> (a)\n"),
+                        Map.entry(
+                                "p6_tensor_reshape_mismatch.ba",
+                                "def f = fn (a: tensor of (float, 2, 3)): any -> (a.reshape of (2, 4) ())\n"),
+                        Map.entry(
+                                "p6_tensor_broadcast_mismatch.ba",
+                                "def f = fn (a: tensor of (float, 2, 3), b: tensor of (float, 2, 4)): any -> (a + b)\n"),
+                        Map.entry(
+                                "p6_tensor_matmul_mismatch.ba",
+                                "def f = fn (a: tensor of (float, 2, 3), b: tensor of (float, 4, 5)): any -> (a.matmul(b))\n"),
+                        Map.entry(
+                                "p6_tensor_einsum_bad_out.ba",
+                                "def f = fn (a: tensor of (float, 2, 3), b: tensor of (float, 3, 4)): any -> (tensor.einsum(\"ij,jk->iz\", a, b))\n"),
+                        Map.entry(
+                                "p6_tensor_path_var_root.ba",
+                                "def f = fn (): int -> (\n"
+                                        + "    var n: dim = 4 as dim\n"
+                                        + "    n = 5 as dim\n"
+                                        + "    def t = (tensor of (float, n)).zeros()\n"
+                                        + "    t.rank()\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "p6_tensor_dim_refinement_bad.ba",
+                                "def Cfg = record (d: dim)\n"
+                                        + "def f = fn (c: Cfg of (missing = 4)): int -> (c.d)\n"),
+                        Map.entry(
+                                "p6_tensor_mut_reject.ba",
+                                "def f = fn (x: mut tensor of (float, 2)): int -> (x.rank())\n"));
         for (var entry : cases.entrySet()) {
             List<String> portable =
                     signatures(diagnosticsFor(entry.getKey(), entry.getValue(), false));
