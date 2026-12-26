@@ -39,7 +39,6 @@ error[E0212]: Not nullable: xs
 ## Unresolved name in pure function emits only E0101 without cascading determinism errors
 
 ```babble
-# skip babblebabble: static type error
 # skip interpreter-lean: static type error
 def inner = fn (a: int, b: int): int -> (missingMin(a, b))
 def outer = fn (a: int, b: int): int -> (inner(a, b))

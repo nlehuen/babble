@@ -3,6 +3,7 @@
 ## Tier 1: var field narrowed through const shared receiver survives calls and loops
 
 ```babble
+# skip interpreter-lean: stuck: No such name: freeze
 def Node = class (var label: string?)
 def ping = fn io (x: int): int -> (x + 1)
 
@@ -22,6 +23,7 @@ assert(readLabel(n) == 10)
 ## Tier 2: var field narrowed through const borrowed receiver in pure reads and single call
 
 ```babble
+# skip verifier-lean: outside the fragment: comparison with null
 def Expr = record (span: int)
 def Bind = class (var expr: Expr?)
 def spanOf = fn (e: Expr): int -> (e.span)

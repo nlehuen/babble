@@ -1001,6 +1001,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throws ScriptException {
         Map<String, ModuleInterface> interfaces = new LinkedHashMap<>();
         Map<String, ModuleInterface> inProg = new HashMap<>();
+        Map<String, ScriptException> failed = new HashMap<>();
         Map<String, String> knownIfaces = new LinkedHashMap<>();
         Map<String, String> knownClasses = new LinkedHashMap<>();
         Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlines = new LinkedHashMap<>();
@@ -1029,6 +1030,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             ModuleInterface buildModule(String reqName, ModuleId id) throws ScriptException {
                 if (interfaces.containsKey(id.key())) {
                     return interfaces.get(id.key());
+                }
+                ScriptException priorFailure = failed.get(id.key());
+                if (priorFailure != null) {
+                    throw priorFailure;
                 }
                 if (existingNodes != null && existingNodes.containsKey(id.key())) {
                     seedExisting(id.key(), new java.util.HashSet<>());
@@ -1106,7 +1111,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                 } catch (BabbleException e) {
                                     throw new AnalysisException(e.getMessage(), line);
                                 } catch (ScriptException e) {
-                                    throw new AnalysisException(withoutClassName(e), line);
+                                    throw new AnalysisException(
+                                            withoutClassName(e),
+                                            line,
+                                            e instanceof TypeCheckException);
                                 }
                             }
                         };
@@ -1121,6 +1129,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                     loader,
                                     false,
                                     isEmbeddedStd(effective, id));
+                } catch (ScriptException e) {
+                    failed.put(id.key(), e);
+                    throw e;
                 } finally {
                     inProg.remove(id.key());
                 }
