@@ -105,6 +105,10 @@ export def checkDefExpr = fn io (
                     null
                 )
                 def ft = checkFnExpr(host, val, e.typeParams, scope, preInferred)
+                if annT != null and not m.isUnknown(annT) and not sub.isSubtype(ft, annT, h) then (
+                    def code = if annT is m.TFn and ft is m.TFn then ("E0222") else ("E0201")
+                    host.addErr(code, "Type error: expected " + m.formatType(annT) + ", got " + m.formatType(ft), val.span)
+                )
                 def finalFnT: shared m.TType = annT otherwise ft
                 if existing != null then (
                     existing.ty = finalFnT

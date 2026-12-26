@@ -915,6 +915,7 @@ export def resolveBinaryResult = fn (
     lt: shared m.TType,
     rt: shared m.TType,
     leftExpr: ast.Expr,
+    rightExpr: ast.Expr,
     span: Span,
     h: sub.NominalHierarchy,
     diags: mut shared list of env.TypeDiag
@@ -975,17 +976,20 @@ export def resolveBinaryResult = fn (
     def wid = sub.widenNumeric(lt, rt)
     if wid != null then (
         if (op == "//" or op == "%") and not (m.isIntegral(lt) and m.isIntegral(rt)) then (
-            diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(leftExpr), span))
+            def badE: ast.Expr = if not m.isIntegral(lt) then (leftExpr) else (rightExpr)
+            diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(badE), badE.span))
             return m.T_INT
         )
         if op == "<<" or op == ">>" or op == ">>>" then (
             if not (m.isIntegral(lt) and m.isIntegral(rt)) then (
-                diags.add(env.TypeDiag("E0208", false, "Bitwise operator '" + op + "' requires integral operands", span))
+                def badE: ast.Expr = if not m.isIntegral(lt) then (leftExpr) else (rightExpr)
+                diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(badE), badE.span))
             )
             return if lt is m.TPrim then (m.TPrim(lt.name)) else (lt)
         )
         if (op == "&" or op == "|" or op == "^") and not (m.isIntegral(lt) and m.isIntegral(rt)) then (
-            diags.add(env.TypeDiag("E0208", false, "Bitwise operator '" + op + "' requires integral operands", span))
+            def badE: ast.Expr = if not m.isIntegral(lt) then (leftExpr) else (rightExpr)
+            diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(badE), badE.span))
         )
         return if wid is m.TPrim then (m.TPrim(wid.name)) else (wid)
     )
@@ -996,9 +1000,15 @@ export def resolveBinaryResult = fn (
     if lt is m.TNominal or rt is m.TNominal or lt is m.TTypeVar or rt is m.TTypeVar or lt is m.TGeneric or rt is m.TGeneric or lt is m.TUnion or rt is m.TUnion then (
         return m.T_UNKNOWN
     )
-    if op == "//" or op == "%" then (
-        diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(leftExpr), span))
+    if op == "//" or op == "%" or op == "<<" or op == ">>" or op == ">>>" or op == "&" or op == "|" or op == "^" then (
+        def badE: ast.Expr = if not m.isIntegral(lt) then (leftExpr) else (rightExpr)
+        diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(badE), badE.span))
         return m.T_INT
+    )
+    if op == "+" or op == "-" or op == "*" or op == "/" then (
+        def badE: ast.Expr = if not m.isNumeric(lt) then (leftExpr) else (rightExpr)
+        diags.add(env.TypeDiag("E0208", false, "Not a number: " + df.compactExpr(badE), badE.span))
+        return m.T_UNKNOWN
     )
     diags.add(env.TypeDiag("E0208", false, "Operator '" + op + "' cannot be applied to '" + m.formatType(lt) + "' and '" + m.formatType(rt) + "'", span))
     m.T_UNKNOWN
