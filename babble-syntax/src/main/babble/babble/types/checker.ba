@@ -14,6 +14,8 @@ def cc = import("babble/types/call_check.ba")
 def nar = import("babble/types/narrowing.ba")
 def decls = import("babble/types/check_decls.ba")
 def ctrl = import("babble/types/check_control.ba")
+def hier = import("babble/types/hierarchy.ba")
+def si = import("babble/types/slot_infer.ba")
 
 def Span = tok.Span
 
@@ -119,13 +121,15 @@ export def Checker = class (
     def checkFileInScope = fn mut shared io (file: ast.FileAst, rootScope: mut shared env.TypeScope): env.CheckResult -> (
         this.sourceText = file.source
         this.hoistDeclarations(file.exprs, rootScope, true)
+        si.inferLocalFnParams(file.exprs, rootScope, this.hierarchy)
         for e in file.exprs do (
             this.checkExpr(e, rootScope, null, true)
         )
+        hier.checkExposedPrivateTypes(this, file, rootScope)
         if this.emitWarnings then (
             hyg.checkScopeExitWarnings(rootScope, true, this.diags)
         )
-        env.snapshotCheckResult(this.diags, this.exprTypes, this.receiverTypes, this.declared, this.exports, this.exportedTypes, this.hierarchy.byId)
+        env.snapshotCheckResult(this.diags, this.exprTypes, this.receiverTypes, this.declared, this.exports, this.exportedTypes, this.hierarchy.byId, not this.resilient)
     )
 
     def hoistDeclarations = fn mut shared io (
@@ -185,7 +189,7 @@ export def Checker = class (
             def e = exprs.get(idx)
             if e is ast.DefExpr then (
                 def nSpan = e.nameSpan otherwise e.span
-                if not isTopLevel and env.isDisallowedLocalName(e.name) then (
+                if not isTopLevel and not scope.isClass and env.isDisallowedLocalName(e.name) then (
                     this.addErr("E0126", "Keyword '" + e.name + "' cannot be used as a local variable name", nSpan)
                 )
                 def val = e.value
@@ -205,7 +209,7 @@ export def Checker = class (
                     def tv = m.TTypeValue(nomT)
                     def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
                     if not this.define(scope, b) then (
-                        this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                        this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
                     )
                     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
                         this.exports.put(e.name, tv)
@@ -238,7 +242,7 @@ export def Checker = class (
                     def tv = m.TTypeValue(aliased)
                     def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
                     if not this.define(scope, b) then (
-                        this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                        this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
                     )
                     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
                         this.exports.put(e.name, tv)
@@ -248,7 +252,7 @@ export def Checker = class (
                     def fnSig = tr.extractFnHeader(e.typeParams, val, scope, this.hierarchy, this.diags, this.resilient)
                     def b = env.Binding(e.name, fnSig, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "function")
                     if not this.define(scope, b) then (
-                        this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                        this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
                     )
                     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
                         this.exports.put(e.name, fnSig)
@@ -258,7 +262,7 @@ export def Checker = class (
                     def annT = if e.typeAnn != null then (tr.resolveTypeAst(e.typeAnn, scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
                     def b = env.Binding(e.name, annT, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, if e.isVar then ("variable") else ("value"), true, false, false, false, e.typeAnn != null)
                     if not this.define(scope, b) then (
-                        this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
+                        this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
                     )
                 )
             ) else if e is ast.AxiomExpr and e.target.indexOf(".") < 0 then (
@@ -275,9 +279,11 @@ export def Checker = class (
         isTopLevel: bool = false
     ): shared m.TType -> (
         match expr
-            case is ast.ErrorExpr | ast.TypeAliasExpr | ast.RecurseExpr | ast.InterfaceExpr | ast.EnumExpr then (
+            case is ast.ErrorExpr | ast.TypeAliasExpr | ast.RecurseExpr then (
                 this.recordExprType(expr.span, m.T_UNKNOWN)
             )
+            case is ast.InterfaceExpr then (hier.checkInterfaceBody(this, expr, null, scope))
+            case is ast.EnumExpr then (hier.checkEnumBody(this, expr, null, scope))
             case is ast.AxiomExpr then (
                 if expr.target.indexOf(".") < 0 and not scope.bindings.containsKey(expr.target) then (
                     def axT = if expr.axiomTypes.size() == 1 then (tr.resolveTypeAst(expr.axiomTypes.get(0), scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
@@ -346,7 +352,24 @@ export def Checker = class (
                 this.literallyDepth -= 1
                 this.recordExprType(expr.span, lt)
             )
-            case is ast.DefExpr then (decls.checkDefExpr(this, expr, scope, isTopLevel))
+            case is ast.DefExpr then (
+                def existing = scope.bindings.get(expr.name)
+                def existingTy: shared m.TType? = existing?.ty
+                def nomId: string? = if existingTy != null and existingTy is m.TTypeValue and existingTy.target is m.TNominal then (existingTy.target.id) else (null)
+                if expr.value is ast.InterfaceExpr then (
+                    hier.checkInterfaceBody(this, expr.value, nomId, scope)
+                    return this.recordExprType(expr.span, existingTy otherwise m.T_UNKNOWN)
+                )
+                if expr.value is ast.EnumExpr then (
+                    hier.checkEnumBody(this, expr.value, nomId, scope)
+                    return this.recordExprType(expr.span, existingTy otherwise m.T_UNKNOWN)
+                )
+                if expr.value is ast.ClassExpr then (
+                    hier.checkClassHierarchy(this, expr.value, nomId, scope)
+                )
+                hier.checkTypeParamShadowing(this, expr.typeParams, scope, expr.name)
+                decls.checkDefExpr(this, expr, scope, isTopLevel)
+            )
             case is ast.DefDestrExpr then (
                 def vt = this.checkExpr(expr.value, scope, null)
                 nar.bindDestrPat(expr.pat, vt, scope, this.hierarchy, this.diags, this.resilient)
@@ -366,6 +389,9 @@ export def Checker = class (
             )
             case is ast.ClassExpr then (decls.checkClassBody(this, expr, null, scope))
             case is ast.InitExpr then (
+                if not scope.isClass then (
+                    this.addErr("E0403", "init is only allowed in a class, record, or object body", expr.span)
+                )
                 def initScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal())
                 if expr.params != null then (
                     for p in expr.params do (
@@ -489,12 +515,16 @@ export def Checker = class (
             )
             case is ast.AsExpr then (
                 this.checkExpr(expr.expr, scope, null)
-                this.recordExprType(expr.span, tr.resolveTypeAst(expr.targetType, scope, this.hierarchy, this.diags, this.resilient))
+                def tgtT = tr.resolveTypeAst(expr.targetType, scope, this.hierarchy, this.diags, this.resilient)
+                this.recordExprType(expr.span, tgtT)
             )
             case is ast.AssignExpr then (this.checkAssignExpr(expr, scope))
             case is ast.IfExpr then (ctrl.checkIfExpr(this, expr, scope, expected))
             case is ast.MatchExpr then (ctrl.checkMatchExpr(this, expr, scope, expected))
             case is ast.WhileExpr then (
+                if expr.test is ast.DefExpr then (
+                    this.addErr("E0107", "Definition in a while test: " + expr.test.name, expr.test.nameSpan otherwise expr.test.span)
+                )
                 this.checkExpr(expr.test, scope, null)
                 def loopScope = env.TypeScope(scope, false, true)
                 nar.applyConditionNarrowing(expr.test, true, loopScope, this.hierarchy, this.diags)
@@ -541,7 +571,7 @@ export def Checker = class (
             )
             case is ast.ReturnExpr then (
                 if not scope.inFunction() then (
-                    this.addErr("E0104", "'return' outside of function", expr.span, "outside function")
+                    this.addErr("E0104", "return outside of a function", expr.span, "outside function")
                 )
                 if expr.value != null then (
                     def vt = this.checkExpr(expr.value, scope, this.currentReturnType)
@@ -556,7 +586,7 @@ export def Checker = class (
             )
             case is ast.BreakExpr then (
                 if not scope.inLoop() then (
-                    this.addErr("E0104", "'break' outside of loop", expr.span, "outside loop")
+                    this.addErr("E0104", "break outside of a loop", expr.span, "outside loop")
                 )
                 if expr.value != null then (
                     def vt = this.checkExpr(expr.value, scope, null)
@@ -570,12 +600,15 @@ export def Checker = class (
             )
             case is ast.ContinueExpr then (
                 if not scope.inLoop() then (
-                    this.addErr("E0104", "'continue' outside of loop", expr.span, "outside loop")
+                    this.addErr("E0104", "continue outside of a loop", expr.span, "outside loop")
                 )
                 this.recordExprType(expr.span, m.T_NOTHING)
             )
             case is ast.ThrowExpr then (
-                this.checkExpr(expr.value, scope, null)
+                def tv = this.checkExpr(expr.value, scope, null)
+                if not ctrl.isValidThrowableType(tv) then (
+                    this.addErr("E0231", "Cannot throw value of type " + m.formatType(tv), expr.value.span)
+                )
                 this.recordExprType(expr.span, m.T_NOTHING)
             )
             case is ast.TryExpr then (ctrl.checkTryExpr(this, expr, scope, expected))
@@ -616,6 +649,7 @@ export def Checker = class (
         if blk.exprs.isEmpty() then (return this.recordExprType(blk.span, m.T_VOID))
         def sc = env.TypeScope(parentScope)
         this.hoistDeclarations(blk.exprs, sc, false)
+        si.inferLocalFnParams(blk.exprs, sc, this.hierarchy)
         var lastT: shared m.TType = m.T_VOID
         for i in 0..<blk.exprs.size() do (
             def st = blk.exprs.get(i)
@@ -716,12 +750,17 @@ export def Checker = class (
             )
         )
         def rawCalleeT = this.checkExpr(e.callee, scope, null)
+        def isSafeCall = e.callee is ast.MemberExpr and e.callee.safe
+        def effCalleeT: shared m.TType = if isSafeCall then (m.stripNullable(rawCalleeT)) else (rawCalleeT)
         def argTypes = list of m.TType ()
-        for a in e.args do (argTypes.add(this.checkExpr(a.value, scope, null)))
+        for ai in 0..<e.args.size() do (
+            def a = e.args.get(ai)
+            def expArgT = if a.value is ast.FnExpr then (si.expectedArgTypeForCall(effCalleeT, ai, a.label)) else (null)
+            argTypes.add(this.checkExpr(a.value, scope, expArgT))
+        )
         def argList = freeze(argTypes)
         if m.isUnknown(rawCalleeT) then (return this.recordExprType(e.span, m.T_UNKNOWN))
-        def isSafeCall = e.callee is ast.MemberExpr and e.callee.safe
-        def calleeT: shared m.TType = if isSafeCall then (m.stripNullable(rawCalleeT)) else (rawCalleeT)
+        def calleeT: shared m.TType = effCalleeT
         if m.isNothingType(calleeT) then (return this.recordExprType(e.span, m.T_NOTHING))
         if m.isNullable(calleeT) then (
             this.addErr("E0214", df.compactExpr(e.callee) + " is not callable", e.span)
@@ -746,6 +785,7 @@ export def Checker = class (
                 this.recordExprType(e.span, if isSafeCall then (m.makeNullable(res)) else (res))
             )
             case is m.TFn then (
+                if this.shouldEmitWarnings() then (hyg.checkSwappedCallArgs(calleeT, e.args, this.diags))
                 def ret = cc.checkFnCall(calleeT, e.args, argList, e.span, this.hierarchy, this.diags, true) otherwise calleeT.ret
                 this.recordExprType(e.span, if isSafeCall then (m.makeNullable(ret)) else (ret))
             )
@@ -937,6 +977,9 @@ export def Checker = class (
             )
         if not lhsErr and this.shouldEmitWarnings() then (hyg.checkAssignHygiene(e, this.diags))
         def rhsT = this.checkExpr(e.value, scope, if m.isUnknown(lhsT) then (null) else (lhsT))
+        if lhsBinding != null and lhsBinding.isVar and e.lhs is ast.IdentExpr then (
+            scope.clearNarrowed(e.lhs.name)
+        )
         if e.op == "=" and not m.isUnknown(lhsT) and not m.isUnknown(rhsT) then (
             if not sub.isSubtype(rhsT, lhsT, this.hierarchy) and not cc.isIntLitForTarget(e.value, lhsT) then (
                 if lhsBinding != null and not lhsBinding.hasExplicitType then (

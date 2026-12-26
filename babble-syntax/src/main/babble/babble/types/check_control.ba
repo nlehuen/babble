@@ -8,6 +8,7 @@ def env = import("babble/types/env.ba")
 def hyg = import("babble/types/hygiene.ba")
 def tr = import("babble/types/type_resolve.ba")
 def nar = import("babble/types/narrowing.ba")
+def mc = import("babble/types/match_check.ba")
 
 export def checkIfExpr = fn io (
     host: mut shared env.CheckerHost,
@@ -44,19 +45,15 @@ export def checkMatchExpr = fn io (
     def scrutName: string? = nar.exprChainKey(e.scrutinee)
     var remT: shared m.TType = st
     var resT: shared m.TType = m.T_NOTHING
-    def coveredVariants = set of string ()
-    var coveredTrue = false
-    var coveredFalse = false
-    var hasWildcard = false
+    var unguardedPats: shared list of mc.Pat = list()
     var hasRangeOrRel = false
     for cc in e.cases do (
-        if hasWildcard then (
-            host.addErr("E0411", "Unreachable match arm", cc.span, "unreachable case")
-        )
         def armScope = env.TypeScope(scope)
         if scrutName != null and remT != st then (armScope.setNarrowed(scrutName, remT))
-        def armCov = set of string ()
-        checkPattern(host, cc.pattern, remT, armScope, armCov)
+        def loweredPat = mc.lowerAndCheckPattern(host, cc.pattern, remT, armScope, true)
+        if mc.isPatternRedundant(unguardedPats, loweredPat, st, h) then (
+            host.addErr("E0411", "Unreachable case in match", cc.span, "unreachable case")
+        )
         if scrutName != null then (
             match cc.pattern
                 case is ast.TypeOrDestructurePattern then (
@@ -81,45 +78,28 @@ export def checkMatchExpr = fn io (
                 else ()
         )
         if cc.guard == null then (
-            for tag in armCov do (
-                match tag
-                    case "*" then (hasWildcard = true)
-                    case "true" then (coveredTrue = true)
-                    case "false" then (coveredFalse = true)
-                    case "range" then (hasRangeOrRel = true)
-                    else (
-                        if tag.startsWith("enum:") then (coveredVariants.add(tag.substring(5, tag.length())))
-                    )
+            def nextPats = list of mc.Pat ()
+            for p in unguardedPats do (nextPats.add(p))
+            nextPats.add(loweredPat)
+            unguardedPats = freeze(nextPats)
+            if cc.pattern is ast.RelationalPattern or cc.pattern is ast.MembershipPattern then (
+                hasRangeOrRel = true
             )
         ) else (
             def gt = host.checkExpr(cc.guard, armScope, m.T_BOOL)
             if not m.isUnknown(gt) and not sub.isSubtype(gt, m.T_BOOL, h) then (
-                host.addErr("E0201", "Match guard must be 'bool', got '" + m.formatType(gt) + "'", cc.guard.span, "expected 'bool'")
+                host.addErr("E0201", "Type error: expected bool, got " + m.formatType(gt), cc.guard.span)
             )
             nar.applyConditionNarrowing(cc.guard, true, armScope, h, diags)
         )
         def bt = host.checkBlock(cc.body, armScope, expected)
         resT = sub.lub(resT, bt, h)
     )
-    # Check enum / bool exhaustiveness (E0410 / W0002)
-    var exhaustiveWithoutElse = hasWildcard or hasRangeOrRel
-    if not exhaustiveWithoutElse then (
-        if st is m.TPrim and st.name == "bool" and coveredTrue and coveredFalse then (
-            exhaustiveWithoutElse = true
-        ) else if st is m.TNominal and st.kind == m.NominalKind.ENUM then (
-            def info = h.lookup(st.id)
-            if info != null and not info.enumVariants.isEmpty() then (
-                var allCov = true
-                for v in info.enumVariants do (
-                    if not coveredVariants.contains(v) then (allCov = false; break)
-                )
-                exhaustiveWithoutElse = allCov
-            )
-        )
-    )
+    def missing = mc.missingWitness(unguardedPats, st, h)
+    def exhaustiveWithoutElse = missing == null
     if e.elseClause != null then (
         if exhaustiveWithoutElse and not hasRangeOrRel then (
-            host.addWarn("W0002", "Redundant 'else' arm in exhaustive 'match'", e.elseClause.span, "redundant else")
+            host.addWarn("W0002", "Redundant else: match is already exhaustive", e.elseClause.span, "redundant else")
         )
         def eScope = env.TypeScope(scope)
         if scrutName != null and remT != st then (eScope.setNarrowed(scrutName, remT))
@@ -128,88 +108,32 @@ export def checkMatchExpr = fn io (
         )
         def et = host.checkBlock(e.elseClause.body, eScope, expected)
         resT = sub.lub(resT, et, h)
-    ) else if not exhaustiveWithoutElse and expected != null and not m.isVoidType(expected) then (
-        if (st is m.TPrim and st.name == "bool") or (st is m.TNominal and st.kind == m.NominalKind.ENUM) then (
-            host.addErr("E0410", "Non-exhaustive 'match' expression on '" + m.formatType(st) + "'", e.span, "missing cases")
+    ) else if missing != null and not missing.startsWith("<") and not hasRangeOrRel and expected != null and not m.isVoidType(expected) then (
+        def isClosed = (st is m.TPrim and st.name == "bool") or
+            (st is m.TNominal and st.kind == m.NominalKind.ENUM) or
+            (st is m.TNullable) or
+            (st is m.TUnion)
+        if isClosed then (
+            host.addErr(
+                "E0410",
+                "Non-exhaustive match: missing " + missing,
+                e.span,
+                "missing " + missing,
+                freeze(list("add a matching arm for " + missing + " or an 'else' branch"))
+            )
         )
     )
     host.recordExprType(e.span, if m.isNothingType(resT) and e.cases.isEmpty() and e.elseClause == null then (m.T_VOID) else (resT))
 )
 
-def checkPattern = fn io (
-    host: mut shared env.CheckerHost,
-    pat: ast.PatternAst,
-    scrutT: shared m.TType,
-    scope: mut shared env.TypeScope,
-    covered: mut shared set of string
-): void -> (
-    def h = host.getHierarchy()
-    def diags = host.getDiags()
-    def resilient = host.isResilient()
-    match pat
-        case is ast.ErrorPattern then ()
-        case is ast.BindingPattern then (
-            def bt = if pat.bindingType != null then (
-                tr.resolveTypeAst(pat.bindingType, scope, h, diags, resilient)
-            ) else (
-                scrutT
-            )
-            host.define(scope, env.Binding(pat.name, bt, false, false, false, pat.span, "binding", true, true))
-            if pat.args != null then (checkPatternArgs(host, pat.args, bt, scope))
-            if pat.bindingType == null and pat.args == null then (covered.add("*"))
-        )
-        case is ast.TypeOrDestructurePattern then (
-            def tt = tr.resolveTypeAst(pat.targetType, scope, h, diags, resilient)
-            def isBounded = tt is m.TPrim and tt.bounds != null
-            if pat.args != null then (
-                checkPatternArgs(host, pat.args, tt, scope)
-            ) else if not isBounded and sub.isSubtype(scrutT, tt, h) then (
-                covered.add("*")
-            )
-        )
-        case is ast.ValuePattern then (
-            if pat.expr is ast.BoolLit then (
-                covered.add(if pat.expr.value then ("true") else ("false"))
-            ) else if pat.expr is ast.MemberExpr then (
-                host.checkExpr(pat.expr, scope, null)
-                covered.add("enum:" + pat.expr.member)
-            ) else (
-                host.checkExpr(pat.expr, scope, null)
-            )
-        )
-        case is ast.RelationalPattern then (
-            host.checkExpr(pat.rhs, scope, null)
-            covered.add("range")
-        )
-        case is ast.MembershipPattern then (
-            host.checkExpr(pat.container, scope, null)
-            covered.add("range")
-        )
-        case is ast.OrPattern then (
-            for a in pat.alternatives do (checkPattern(host, a, scrutT, scope, covered))
-        )
-        else ()
-)
-
-def checkPatternArgs = fn io (
-    host: mut shared env.CheckerHost,
-    pargs: ast.PatternArgsAst,
-    ownerT: shared m.TType,
-    scope: mut shared env.TypeScope
-): void -> (
-    def h = host.getHierarchy()
-    for pa in pargs.args do (
-        var ft: shared m.TType = m.T_UNKNOWN
-        if pa.label != null then (
-            def sig = tr.lookupMember(ownerT, pa.label, h)
-            if sig != null then (ft = sig.ty)
-        )
-        def subCov = set of string ()
-        checkPattern(host, pa.pattern, ft, scope, subCov)
+export def isValidThrowableType = fn volatile (t: shared m.TType): bool -> (
+    if m.isUnknown(t) or m.isNothingType(t) or m.isAnyType(t) then (return true)
+    if m.isNullType(t) or m.isNullable(t) then (return false)
+    if t is m.TPrim then (return t.name == "exception")
+    if t is m.TGeneric then (
+        return t.base != "array" and t.base != "slice" and t.base != "range" and t.base != "flagset" and t.base != "tuple" and t.base != "tensor"
     )
-    if pargs.rest != null and pargs.rest.bindingName != null then (
-        host.define(scope, env.Binding(pargs.rest.bindingName, m.T_UNKNOWN, false, false, false, pargs.rest.span, "binding", true, true))
-    )
+    true
 )
 
 export def checkTryExpr = fn io (
@@ -223,15 +147,28 @@ export def checkTryExpr = fn io (
     def resilient = host.isResilient()
     var resT = host.checkBlock(e.tryBlock, scope, expected)
     var seenCatchAll = false
+    def priorCatchTypes = list of m.TType ()
     for cc in e.catches do (
         if seenCatchAll then (
-            host.addWarn("W0005", "Dead catch arm: previous catch already handles all exceptions", cc.span, "unreachable catch")
+            host.addErr("E0411", "Unreachable catch clause: catch-all is already caught by earlier catch", cc.span)
         )
         def ct = if cc.catchType != null then (
-            tr.resolveTypeAst(cc.catchType, scope, h, diags, resilient)
+            def resolved = tr.resolveTypeAst(cc.catchType, scope, h, diags, resilient)
+            if not isValidThrowableType(resolved) then (
+                host.addErr("E0231", "Cannot catch type " + m.formatType(resolved), cc.catchType.span)
+            ) else if not seenCatchAll then (
+                for prev in priorCatchTypes do (
+                    if not m.isUnknown(prev) and not m.isUnknown(resolved) and sub.isSubtype(resolved, prev, h) then (
+                        host.addErr("E0411", "Unreachable catch clause: " + m.formatType(resolved) + " is already caught by earlier catch", cc.span)
+                        break
+                    )
+                )
+                priorCatchTypes.add(resolved)
+            )
+            resolved
         ) else (
             seenCatchAll = true
-            m.T_ANY_Q
+            m.T_ANY
         )
         if cc.body.exprs.isEmpty() then (
             def srcText = host.getSourceText()

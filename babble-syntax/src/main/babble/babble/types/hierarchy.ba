@@ -1,0 +1,533 @@
+# Nominal hierarchy validation, interface/enum body checking, and declaration hygiene (BIP095-P1).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def tr = import("babble/types/type_resolve.ba")
+def cc = import("babble/types/call_check.ba")
+def decls = import("babble/types/check_decls.ba")
+
+def Span = tok.Span
+
+# Check if a nominal type transitively inherits itself (cycle in implements/extends).
+def hasInheritanceCycle = fn volatile (startId: string, curId: string, h: sub.NominalHierarchy, visited: mut set of string): bool -> (
+    def info = h.lookup(curId) otherwise (return false)
+    for s in info.supers do (
+        if s is m.TNominal then (
+            if s.id == startId then (return true)
+            if not visited.contains(s.id) then (
+                visited.add(s.id)
+                if hasInheritanceCycle(startId, s.id, h, visited) then (return true)
+            )
+        )
+    )
+    false
+)
+
+# Operator method expected parameter counts (BIP002 / E0124).
+def expectedOpArity = fn (name: string): int -> (
+    match name
+        case "neg" or "bitNot" then (0)
+        case "plus" or "minus" or "times" or "div" or "floorDiv" or "mod" or
+        "bitAnd" or "bitOr" or "bitXor" or "shl" or "shr" or "ushr" then (1)
+        else (-1)
+)
+
+def checkOperatorSignature = fn volatile (
+    host: mut shared env.CheckerHost,
+    st: ast.DefExpr,
+    sig: m.MemberSig
+): void -> (
+    def expArity = expectedOpArity(st.name)
+    if expArity < 0 or not sig.isMethod then (return)
+    match sig.ty
+        case is m.TFn then (
+            if sig.ty.params.size() != expArity then (
+                var hasVarOrDef = false
+                for p in sig.ty.params do (
+                    if p.hasDefault or p.restKind != ast.RestKind.NONE then (hasVarOrDef = true)
+                )
+                if not hasVarOrDef then (
+                    host.addErr(
+                        "E0124",
+                        "Operator method '" + st.name + "' must take " + string(expArity) + " parameter(s), got " + string(sig.ty.params.size()),
+                        st.nameSpan otherwise st.span
+                    )
+                )
+            )
+        )
+        case is m.TOverload then (
+            for alt in sig.ty.alts do (
+                if alt.params.size() != expArity then (
+                    var hasVarOrDef = false
+                    for p in alt.params do (
+                        if p.hasDefault or p.restKind != ast.RestKind.NONE then (hasVarOrDef = true)
+                    )
+                    if not hasVarOrDef then (
+                        host.addErr(
+                            "E0124",
+                            "Operator method '" + st.name + "' must take " + string(expArity) + " parameter(s), got " + string(alt.params.size()),
+                            st.nameSpan otherwise st.span
+                        )
+                        return
+                    )
+                )
+            )
+        )
+        else ()
+)
+
+# Collects all transitively inherited interface members (separating required vs defaulted).
+def collectInterfaceMembers = fn volatile (
+    ifaceId: string,
+    h: sub.NominalHierarchy,
+    visited: mut set of string,
+    required: mut map of (string, string),
+    defaultOwners: mut map of (string, mut list of string)
+): void -> (
+    if visited.contains(ifaceId) then (return)
+    visited.add(ifaceId)
+    def info = h.lookup(ifaceId) otherwise (return)
+    for ent in info.members.entrySet() do (
+        def mName = ent.getKey()
+        def ms = ent.getValue()
+        if ms.isMethod then (
+            # Default method if it has a body (stored as doc == "<default>")
+            if ms.doc == "<default>" then (
+                def owners = defaultOwners.get(mName)
+                if owners == null then (
+                    def nl = list of string ()
+                    nl.add(info.id)
+                    defaultOwners.put(mName, nl)
+                ) else (
+                    var seen = false
+                    for o in owners do (if o == info.id then (seen = true))
+                    if not seen then (owners.add(info.id))
+                )
+            ) else (
+                if not required.containsKey(mName) then (
+                    required.put(mName, info.name)
+                )
+            )
+        ) else (
+            if not required.containsKey(mName) then (
+                required.put(mName, info.name)
+            )
+        )
+    )
+    for s in info.supers do (
+        if s is m.TNominal then (
+            collectInterfaceMembers(s.id, h, visited, required, defaultOwners)
+        )
+    )
+)
+
+# Validates class/record implements list, required interface conformance, record var fields, W0001, E0124.
+export def checkClassHierarchy = fn io (
+    host: mut shared env.CheckerHost,
+    ce: ast.ClassExpr,
+    nomId: string?,
+    scope: env.TypeScope
+): void -> (
+    def h = host.getHierarchy()
+    def info = if nomId != null then (h.lookup(nomId)) else (null)
+    def clsName = info?.name otherwise "<anonymous>"
+    # Record rules (E0123): records cannot declare `var` fields
+    if ce.isRecord then (
+        for cp in ce.params do (
+            if cp.isVar then (
+                host.addErr("E0123", "Record field cannot be var: " + cp.name, cp.span)
+            )
+        )
+        for st in ce.body.exprs do (
+            if st is ast.DefExpr and st.isVar then (
+                host.addErr("E0123", "Record field cannot be var: " + st.name, st.nameSpan otherwise st.span)
+            )
+        )
+    )
+    # Check `equals` on non-record class (W0001)
+    if not ce.isRecord and host.shouldEmitWarnings() then (
+        for st in ce.body.exprs do (
+            if st is ast.DefExpr and st.name == "equals" and not st.isVar and st.value is ast.FnExpr then (
+                host.addWarn(
+                    "W0001",
+                    "equals has no effect on ==: use a value class",
+                    st.nameSpan otherwise st.span,
+                    "ignored by =="
+                )
+            )
+        )
+    )
+    # Check operator method signatures (E0124)
+    if info != null then (
+        for st in ce.body.exprs do (
+            if st is ast.DefExpr then (
+                def ms = info.members.get(st.name)
+                if ms != null then (checkOperatorSignature(host, st, ms))
+            )
+        )
+    )
+    if info == null or info.supers.isEmpty() then (return)
+    # Check implements targets are interfaces (E0122) & no cycles (E0120)
+    def required = map of (string, string) ()
+    def defaultOwners = map of (string, mut list of string) ()
+    def visited = set of string ()
+    for i in 0..<info.supers.size() do (
+        def sup = info.supers.get(i)
+        def sp = if i < ce.implementsList.size() then (ce.implementsList.get(i).span) else (ce.span)
+        if sup is m.TNominal then (
+            if sup.kind != m.NominalKind.INTERFACE then (
+                host.addErr("E0122", "implements needs an interface, got " + sup.name, sp)
+            ) else (
+                if hasInheritanceCycle(info.id, sup.id, h, set of string ()) then (
+                    host.addErr("E0120", "Inheritance cycle involving " + info.name, sp)
+                ) else (
+                    collectInterfaceMembers(sup.id, h, visited, required, defaultOwners)
+                )
+            )
+        )
+    )
+    # Check every required interface member is implemented and non-private (E0121)
+    for ent in required.entrySet() do (
+        def mName = ent.getKey()
+        def ifaceName = ent.getValue()
+        def own = info.members.get(mName)
+        def hasDefault = defaultOwners.containsKey(mName)
+        if own == null then (
+            if not hasDefault then (
+                host.addErr("E0121", clsName + " does not implement " + ifaceName + "." + mName, ce.span)
+            )
+        ) else if own.isPrivate then (
+            host.addErr("E0121", clsName + "." + mName + " is private and cannot implement " + ifaceName + "." + mName, ce.span)
+        )
+    )
+    # Check conflicting default methods when class does not override (filter to most-specific owners, E0121)
+    for dent in defaultOwners.entrySet() do (
+        def mName = dent.getKey()
+        def owners = dent.getValue()
+        if owners.size() > 1 and not info.members.containsKey(mName) then (
+            def mostSpecific = list of string ()
+            for oid in owners do (
+                var dominated = false
+                for otherId in owners do (
+                    if otherId != oid and h.isNominalSubtype(otherId, oid) then (
+                        dominated = true
+                        break
+                    )
+                )
+                if not dominated then (mostSpecific.add(oid))
+            )
+            if mostSpecific.size() > 1 then (
+                def n0 = h.lookup(mostSpecific.get(0))?.name otherwise mostSpecific.get(0)
+                def n1 = h.lookup(mostSpecific.get(1))?.name otherwise mostSpecific.get(1)
+                host.addErr(
+                    "E0121",
+                    clsName + " inherits conflicting default methods for " + mName + " from " + n0 + " and " + n1,
+                    ce.span
+                )
+            )
+        )
+    )
+)
+
+# Type-checks an InterfaceExpr body (extends cycle, default method bodies, required annotations).
+export def checkInterfaceBody = fn io (
+    host: mut shared env.CheckerHost,
+    ie: ast.InterfaceExpr,
+    nomId: string?,
+    scope: mut shared env.TypeScope
+): shared m.TType -> (
+    def h = host.getHierarchy()
+    def diags = host.getDiags()
+    def resilient = host.isResilient()
+    def effNomId = nomId otherwise host.nextAnonNomId()
+    def info = h.lookup(effNomId)
+    def iScope = env.TypeScope(scope, false, false, true, effNomId)
+    if info != null then (
+        for tp in info.typeParams do (
+            iScope.defineType(tp.name, m.TTypeVar(tp.name, tp.bound, tp.variadic))
+        )
+        for i in 0..<info.supers.size() do (
+            def sup = info.supers.get(i)
+            def sp = if i < ie.extendsList.size() then (ie.extendsList.get(i).span) else (ie.span)
+            if sup is m.TNominal then (
+                if sup.kind != m.NominalKind.INTERFACE then (
+                    host.addErr("E0122", "extends needs an interface, got " + sup.name, sp)
+                ) else if sup.id == info.id or hasInheritanceCycle(info.id, sup.id, h, set of string ()) then (
+                    host.addErr("E0120", "Interface " + info.name + " extends itself", sp)
+                )
+            )
+        )
+    )
+    for st in ie.body.exprs do (
+        if st is ast.DefExpr then (
+            if st.isVar then (
+                host.addErr("E0121", "Interface member cannot be var: " + st.name, st.nameSpan otherwise st.span)
+            )
+            if st.value == null and st.typeAnn == null then (
+                host.addErr("E0202", "Missing type: " + st.name, st.nameSpan otherwise st.span)
+            ) else if st.value != null then (
+                def val = st.value
+                match val
+                    case is ast.FnExpr then (
+                        decls.checkFnExpr(host, val, st.typeParams, iScope, null)
+                    )
+                    case is ast.OverloadExpr then (
+                        for a in val.alts do (
+                            if a is ast.FnExpr then (
+                                decls.checkFnExpr(host, a, list(), iScope, null)
+                            ) else (
+                                host.checkExpr(a, iScope, null, false)
+                            )
+                        )
+                    )
+                    else (host.checkExpr(val, iScope, null, false))
+            ) else if st.typeAnn != null then (
+                tr.resolveTypeAst(st.typeAnn, iScope, h, diags, resilient)
+            )
+        )
+    )
+    if info != null then (
+        return host.recordExprType(ie.span, m.TTypeValue(m.TNominal(info.id, info.name, info.kind)))
+    )
+    host.recordExprType(ie.span, m.T_UNKNOWN)
+)
+
+# Type-checks an EnumExpr body (value-type validity, variant initializers, enum methods, static body).
+export def checkEnumBody = fn io (
+    host: mut shared env.CheckerHost,
+    ee: ast.EnumExpr,
+    nomId: string?,
+    scope: mut shared env.TypeScope
+): shared m.TType -> (
+    def h = host.getHierarchy()
+    def diags = host.getDiags()
+    def resilient = host.isResilient()
+    def effNomId = nomId otherwise host.nextAnonNomId()
+    def info = h.lookup(effNomId)
+    def eScope = env.TypeScope(scope, false, false, true, effNomId)
+    var valT: shared m.TType? = null
+    if ee.valueType != null then (
+        def resolvedValT = tr.resolveTypeAst(ee.valueType, eScope, h, diags, resilient)
+        valT = resolvedValT
+        if resolvedValT is m.TPrim and m.isFloatName(resolvedValT.name) then (
+            host.addErr("E0123", "Enum value type cannot be floating-point: " + resolvedValT.name, ee.valueType.span)
+        )
+    )
+    def definedConsts = set of string ()
+    def constInitScope = env.TypeScope(scope, false, false, false, effNomId)
+    for st in ee.body.exprs do (
+        if st is ast.DefExpr then (
+            if st.isVar then (
+                host.addErr("E0123", "Enum member cannot be var: " + st.name, st.nameSpan otherwise st.span)
+            )
+            if st.value is ast.FnExpr then (
+                decls.checkFnExpr(host, st.value, st.typeParams, eScope, null)
+            ) else if st.value is ast.OverloadExpr then (
+                for a in st.value.alts do (
+                    if a is ast.FnExpr then (decls.checkFnExpr(host, a, list(), eScope, null)) else (host.checkExpr(a, eScope, null, false))
+                )
+            ) else (
+                if st.value != null then (
+                    def isAlias = st.value is ast.IdentExpr and definedConsts.contains(st.value.name)
+                    if not isAlias then (
+                        def vt = host.checkExpr(st.value, constInitScope, valT)
+                        if valT != null and not m.isUnknown(vt) and not m.isUnknown(valT) and not sub.isSubtype(vt, valT, h) and not cc.isIntLitForTarget(st.value, valT) then (
+                            host.addErr("E0201", "Type error: expected " + m.formatType(valT) + ", got " + m.formatType(vt), st.value.span)
+                        )
+                    )
+                )
+                definedConsts.add(st.name)
+                if info != null then (
+                    def constT = m.TNominal(info.id, info.name, m.NominalKind.ENUM)
+                    host.define(constInitScope, env.Binding(st.name, constT, false, false, false, st.nameSpan otherwise st.span, "enum constant", true, true))
+                )
+            )
+        )
+    )
+    if ee.staticBody != null then (
+        def sScope = env.TypeScope(constInitScope, false, false, true, effNomId, true)
+        host.hoistDeclarations(ee.staticBody.exprs, sScope, false)
+        for st in ee.staticBody.exprs do (
+            host.checkExpr(st, sScope, null, false)
+        )
+    )
+    if info != null then (
+        return host.recordExprType(ee.span, m.TTypeValue(m.TNominal(info.id, info.name, info.kind)))
+    )
+    host.recordExprType(ee.span, m.T_UNKNOWN)
+)
+
+# Finds the first file-local non-exported nominal type reachable from `ty` (E0125).
+def findUnexportedLocal = fn volatile (
+    ty: shared m.TType,
+    localNonExported: map of (string, Span),
+    depth: int = 0
+): m.TNominal? -> (
+    if depth > 16 then (return null)
+    match ty
+        case is m.TNominal then (
+            if localNonExported.containsKey(ty.id) then (return ty)
+            for a in ty.typeArgs do (
+                def hit = findUnexportedLocal(a, localNonExported, depth + 1)
+                if hit != null then (return hit)
+            )
+            null
+        )
+        case is m.TNullable then (findUnexportedLocal(ty.inner, localNonExported, depth + 1))
+        case is m.TGeneric then (
+            for a in ty.args do (
+                def hit = findUnexportedLocal(a, localNonExported, depth + 1)
+                if hit != null then (return hit)
+            )
+            null
+        )
+        case is m.TUnion then (
+            for mem in ty.members do (
+                def hit = findUnexportedLocal(mem, localNonExported, depth + 1)
+                if hit != null then (return hit)
+            )
+            null
+        )
+        case is m.TIntersection then (
+            for mem in ty.members do (
+                def hit = findUnexportedLocal(mem, localNonExported, depth + 1)
+                if hit != null then (return hit)
+            )
+            null
+        )
+        case is m.TFn then (
+            for p in ty.params do (
+                def hit = findUnexportedLocal(p.paramType, localNonExported, depth + 1)
+                if hit != null then (return hit)
+            )
+            findUnexportedLocal(ty.ret, localNonExported, depth + 1)
+        )
+        case is m.TOverload then (
+            for alt in ty.alts do (
+                def hit = findUnexportedLocal(alt, localNonExported, depth + 1)
+                if hit != null then (return hit)
+            )
+            null
+        )
+        case is m.TTypeValue then (findUnexportedLocal(ty.target, localNonExported, depth + 1))
+        else (null)
+)
+
+# Checks E0125 (ExposedPrivateType) on top-level exported declarations matching DeclarationHygieneChecks.java.
+export def checkExposedPrivateTypes = fn volatile (
+    host: mut shared env.CheckerHost,
+    file: ast.FileAst,
+    rootScope: env.TypeScope
+): void -> (
+    def localNonExported = map of (string, Span) ()
+    def srcPrefix = host.getSourcePath() + "#"
+    for e in file.exprs do (
+        if e is ast.DefExpr and e.visibility != ast.Visibility.EXPORT then (
+            def ev = e.value
+            if ev != null and (ev is ast.ClassExpr or ev is ast.InterfaceExpr or ev is ast.EnumExpr) then (
+                def b = rootScope.bindings.get(e.name)
+                if b != null then (
+                    def bty = b.ty
+                    if bty is m.TTypeValue and bty.target is m.TNominal and bty.target.id.startsWith(srcPrefix) then (
+                        localNonExported.put(bty.target.id, ev.span)
+                    )
+                )
+            )
+        )
+    )
+    if localNonExported.isEmpty() then (return)
+    def h = host.getHierarchy()
+    for e in file.exprs do (
+        if e is ast.DefExpr and e.visibility == ast.Visibility.EXPORT then (
+            def b = rootScope.bindings.get(e.name)
+            if b == null then (continue)
+            def bty = b.ty
+            var exposed: m.TNominal? = null
+            var primarySp = e.span
+            if bty is m.TTypeValue and bty.target is m.TNominal then (
+                def info = h.lookup(bty.target.id)
+                if info != null then (
+                    if e.value is ast.ClassExpr then (
+                        for st in e.value.body.exprs do (
+                            if st is ast.DefExpr and st.visibility != ast.Visibility.PRIVATE then (
+                                def ms = info.members.get(st.name)
+                                if ms != null then (
+                                    exposed = findUnexportedLocal(ms.ty, localNonExported)
+                                    if exposed != null then (primarySp = st.span; break)
+                                )
+                            )
+                        )
+                    )
+                    if exposed == null then (
+                        for ms in info.members.values() do (
+                            if not ms.isPrivate then (
+                                exposed = findUnexportedLocal(ms.ty, localNonExported)
+                                if exposed != null then (break)
+                            )
+                        )
+                    )
+                )
+            ) else (
+                exposed = findUnexportedLocal(bty, localNonExported)
+            )
+            if exposed != null then (
+                def declSp = localNonExported.get(exposed.id)
+                def secList = list of env.RelatedSpan ()
+                if declSp != null then (
+                    secList.add(env.RelatedSpan(declSp, "'" + exposed.name + "' is declared here without 'export'"))
+                )
+                host.addErr(
+                    "E0125",
+                    "Exported declaration '" + e.name + "' exposes non-exported type '" + exposed.name + "' in its public signature",
+                    primarySp,
+                    "exposes non-exported type '" + exposed.name + "'",
+                    freeze(list("export '" + exposed.name + "' as well or widen the signature to an exported interface or type")),
+                    freeze(secList)
+                )
+            )
+        )
+    )
+)
+
+# Checks W0021 (TypeParameterShadowing) on type parameter declarations.
+export def checkTypeParamShadowing = fn io (
+    host: mut shared env.CheckerHost,
+    tparams: list of ast.TypeParamAst,
+    outerScope: mut shared env.TypeScope,
+    selfName: string?
+): void -> (
+    if not host.shouldEmitWarnings() or tparams.isEmpty() then (return)
+    for tp in tparams do (
+        if tp.name.startsWith("_") then (continue)
+        def existingT = outerScope.lookupType(tp.name)
+        if existingT != null then (
+            if existingT is m.TTypeVar then (
+                host.addWarn(
+                    "W0021",
+                    "Type parameter '" + tp.name + "' shadows enclosing type parameter '" + tp.name + "'",
+                    tp.span,
+                    "shadows enclosing type parameter '" + tp.name + "'",
+                    freeze(list("rename this type parameter so '" + tp.name + "' stays distinct"))
+                )
+            ) else if selfName == null or tp.name != selfName then (
+                def b = outerScope.lookupBinding(tp.name)
+                def secList = list of env.RelatedSpan ()
+                if b != null then (
+                    secList.add(env.RelatedSpan(b.span, "type '" + tp.name + "' is declared here"))
+                )
+                host.addWarn(
+                    "W0021",
+                    "Type parameter '" + tp.name + "' shadows in-scope type '" + tp.name + "'",
+                    tp.span,
+                    "shadows type '" + tp.name + "'",
+                    freeze(list("choose a distinct type parameter name")),
+                    freeze(secList)
+                )
+            )
+        )
+    )
+)

@@ -394,7 +394,7 @@ error[E0401]: Field used before initialization: x
 ## Class constructor initializing `def` field twice is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def x: int
     init () -> (

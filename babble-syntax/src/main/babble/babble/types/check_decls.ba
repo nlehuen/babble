@@ -1,12 +1,14 @@
 # Declaration, function, and nominal body checking for babble/types (BIP095-P0).
 # Pure portable Babble (WASM_BARE-clean).
 
+def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def tr = import("babble/types/type_resolve.ba")
 def cc = import("babble/types/call_check.ba")
+def ic = import("babble/types/init_check.ba")
 
 export def checkVisibility = fn (
     host: mut shared env.CheckerHost,
@@ -15,7 +17,17 @@ export def checkVisibility = fn (
     isTopLevel: bool
 ): void -> (
     if e.visibility == ast.Visibility.EXPORT and e.isVar then (
-        host.addErr("E0109", "Cannot export a var: " + e.name, e.span)
+        def src = host.getSourceText()
+        def varIdx = if e.span.start >= 0 and e.span.end <= src.length() then (
+            src.indexOf("var", e.span.start)
+        ) else (-1)
+        def sp = if varIdx >= e.span.start and varIdx + 3 <= e.span.end then (
+            def delta = varIdx - e.span.start
+            tok.Span(e.span.line, e.span.col + delta, varIdx, varIdx + 3, e.span.line, e.span.col + delta + 3)
+        ) else (
+            e.span
+        )
+        host.addErr("E0109", "Cannot export a var: " + e.name, sp)
     ) else if e.visibility == ast.Visibility.EXPORT and not isTopLevel then (
         host.addErr("E0111", "export only applies to the top-level definitions of a file: " + e.name, e.span)
     )
@@ -65,7 +77,7 @@ export def checkDefExpr = fn io (
                     return host.recordExprType(e.span, existing.ty)
                 )
             )
-            case is ast.InterfaceExpr | ast.EnumExpr | ast.TypeAliasExpr then (
+            case is ast.TypeAliasExpr then (
                 def existing = scope.bindings.get(e.name)
                 return host.recordExprType(e.span, existing?.ty otherwise m.T_UNKNOWN)
             )
@@ -80,7 +92,14 @@ export def checkDefExpr = fn io (
                     )
                     annT = tr.resolveTypeAst(e.typeAnn, annScope, h, diags, resilient)
                 )
-                def ft = checkFnExpr(host, val, e.typeParams, scope, annT)
+                def preInferred: shared m.TType? = if annT != null then (
+                    annT
+                ) else if existing != null and existing.ty is m.TFn then (
+                    existing.ty
+                ) else (
+                    null
+                )
+                def ft = checkFnExpr(host, val, e.typeParams, scope, preInferred)
                 def finalFnT: shared m.TType = annT otherwise ft
                 if existing != null then (
                     existing.ty = finalFnT
@@ -110,7 +129,7 @@ export def checkDefExpr = fn io (
             if e.isVar then ("variable") else ("value"),
             true
         )
-        if not isTopLevel and env.isDisallowedLocalName(e.name) then (
+        if not isTopLevel and not scope.isClass and env.isDisallowedLocalName(e.name) then (
             host.addErr("E0126", "Keyword '" + e.name + "' cannot be used as a local variable name", nSpan)
         )
         host.define(scope, nb)
@@ -169,8 +188,18 @@ export def checkFnExpr = fn io (
     def expFn: m.TFn? = if expected != null and expected is m.TFn then (expected) else (null)
     def ps = list of m.TFnParam ()
     # Pre-bind parameter names so forward references in default expressions resolve
+    var seenVariadic = false
     for pi in 0..<f.params.size() do (
         def p = f.params.get(pi)
+        if p.restKind != ast.RestKind.NONE then (
+            if seenVariadic then (
+                host.addErr("E0209", "More than one variadic parameter: " + p.name, p.span)
+            )
+            seenVariadic = true
+            if p.defaultValue != null then (
+                host.addErr("E0220", "Variadic parameter with a default: " + p.name, p.span)
+            )
+        )
         def pt: shared m.TType = if p.paramType != null then (
             tr.resolveTypeAst(p.paramType, fnScope, h, diags, resilient)
         ) else if expFn != null and pi < expFn.params.size() then (
@@ -202,7 +231,7 @@ export def checkFnExpr = fn io (
     )
     def declRet: shared m.TType? = if f.returnType != null then (
         tr.resolveTypeAst(f.returnType, fnScope, h, diags, resilient)
-    ) else if expFn != null then (
+    ) else if expFn != null and not m.isUnknown(expFn.ret) then (
         expFn.ret
     ) else (
         null
@@ -263,6 +292,7 @@ export def checkClassBody = fn io (
     for st in ce.body.exprs do (
         host.checkExpr(st, cScope, null, false)
     )
+    ic.checkClassInits(host, ce)
     if ce.staticBody != null then (
         def sScope = env.TypeScope(scope, false, false, true, effNomId, true)
         host.hoistDeclarations(ce.staticBody.exprs, sScope, false)

@@ -79,19 +79,44 @@ class LspOracleParityTestCase {
     @Test
     void exactDiagnosticParityOnCoreStaticErrors() throws Exception {
         Map<String, String> cases =
-                Map.of(
-                        "undef.ba",
-                        "def alpha = 1\ndef y = alphb\n",
-                        "unknown_type.ba",
-                        "def x: Strng = 1\n",
-                        "immutable_assign.ba",
-                        "def x = 1\nx = 2\n",
-                        "not_callable.ba",
-                        "def x = 1\nx()\n",
-                        "private_outside.ba",
-                        "private def x = 1\n",
-                        "export_nested.ba",
-                        "def f = fn (): void -> (\n    export def x = 1\n)\n");
+                Map.ofEntries(
+                        Map.entry("undef.ba", "def alpha = 1\ndef y = alphb\n"),
+                        Map.entry("unknown_type.ba", "def x: Strng = 1\n"),
+                        Map.entry("immutable_assign.ba", "def x = 1\nx = 2\n"),
+                        Map.entry("not_callable.ba", "def x = 1\nx()\n"),
+                        Map.entry("private_outside.ba", "private def x = 1\n"),
+                        Map.entry(
+                                "export_nested.ba",
+                                "def f = fn (): void -> (\n    export def x = 1\n)\n"),
+                        Map.entry("while_def.ba", "while def x = 1 do ()\n"),
+                        Map.entry("export_var.ba", "export var count = 0\n"),
+                        Map.entry(
+                                "exposed_private.ba",
+                                "def Secret = record (code: int)\n"
+                                        + "export def makeSecret = fn (c: int): Secret ->"
+                                        + " (Secret(c))\n"),
+                        Map.entry(
+                                "uninit_field.ba",
+                                "def C = class () (\n    def x: int\n    init ()\n)\n"),
+                        Map.entry(
+                                "double_def_init.ba",
+                                "def C = class () (\n"
+                                        + "    def x: int\n"
+                                        + "    init (\n"
+                                        + "        this.x = 1\n"
+                                        + "        this.x = 2\n"
+                                        + "    )\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "match_non_exhaustive.ba",
+                                "def f = fn (b: bool): int -> (\n"
+                                        + "    match b case true then (1)\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "match_or_binding.ba",
+                                "def f = fn (x: int): int -> (\n"
+                                        + "    match x case def a or 2 then (1) else (0)\n"
+                                        + ")\n"));
         for (var entry : cases.entrySet()) {
             List<String> portable =
                     signatures(diagnosticsFor(entry.getKey(), entry.getValue(), false));

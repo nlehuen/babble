@@ -5,7 +5,7 @@ References: `BIP066-I4`, `BIP066-I5`, `E0125` (`ExposedPrivateType`), `W0016`–
 ## Exported function exposing unexported local record reports E0125
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Secret = record (code: int)
 export def makeSecret = fn (c: int): Secret -> (Secret(c))
 ```
@@ -25,7 +25,7 @@ error[E0125]: Exported declaration 'makeSecret' exposes non-exported type 'Secre
 ## Exported type alias exposing unexported local class reports E0125
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Hidden = class (def x: int)
 export def PublicAlias = type list of Hidden
 ```
@@ -434,7 +434,7 @@ warning[W0022]: Field 's' on 'Nest' hides field 's' of enclosing type 'Out'
 ## Exported class exposing unexported field type reports E0125
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def PrivI = interface (def tag: fn (): int)
 export def BadObj = class () (def f: PrivI? = null)
 ```

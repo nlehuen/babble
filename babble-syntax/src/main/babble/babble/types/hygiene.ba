@@ -315,16 +315,27 @@ export def checkBinaryHygiene = fn (
     )
 )
 
-export def checkBoolOpHygiene = fn (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag): void -> (
+export def checkBoolOpHygiene = fn volatile (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag): void -> (
+    # W0012: Unparenthesized mixing of 'and' and 'or'
+    def otherOp = if e.op == "and" then ("or") else ("and")
+    if (e.left is ast.BoolOpExpr and e.left.op == otherOp) or (e.right is ast.BoolOpExpr and e.right.op == otherOp) then (
+        diags.add(env.TypeDiag(
+            "W0012",
+            true,
+            "Add explicit parentheses to clarify precedence between 'and' and 'or'",
+            e.span,
+            "unparenthesized '" + e.op + "' / '" + otherOp + "'"
+        ))
+    )
     def lk = pureExprKey(e.left)
     def rk = pureExprKey(e.right)
     if lk != null and rk != null and lk == rk then (
         diags.add(env.TypeDiag(
             "W0013",
             true,
-            "Identical operands on both sides of '" + e.op + "'",
+            "Identical operands on '" + e.op + "'",
             e.span,
-            "identical operands"
+            "duplicate '" + e.op + "' operand"
         ))
     )
 )
@@ -409,6 +420,53 @@ export def checkCollectionDupes = fn (
             )
         )
         else ()
+)
+
+def isSymmetricParamName = fn (s: string): bool -> (
+    match s
+        case "lhs" or "rhs" or "left" or "right" or "first" or "second" or "other" or "that" then (true)
+        else (s.length() <= 1)
+)
+
+# W0023: Detects swapped positional arguments whose variable names match another formal parameter name.
+export def checkSwappedCallArgs = fn volatile (
+    fnType: m.TFn,
+    args: list of ast.CallArgAst,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    def n = if args.size() < fnType.params.size() then (args.size()) else (fnType.params.size())
+    if n < 2 then (return)
+    var i = 0
+    while i < n do (
+        def ai = args.get(i)
+        if ai.label != null or ai.spread then (return)
+        if ai.value is ast.IdentExpr then (
+            def argNameI = ai.value.name
+            def paramNameI = fnType.params.get(i).name
+            if argNameI != paramNameI and not isSymmetricParamName(argNameI) and not isSymmetricParamName(paramNameI) then (
+                var j = i + 1
+                while j < n do (
+                    def aj = args.get(j)
+                    if aj.label == null and not aj.spread and aj.value is ast.IdentExpr then (
+                        def argNameJ = aj.value.name
+                        def paramNameJ = fnType.params.get(j).name
+                        if argNameI == paramNameJ and argNameJ == paramNameI then (
+                            diags.add(env.TypeDiag(
+                                "W0023",
+                                true,
+                                "Arguments '" + argNameI + "' and '" + argNameJ + "' appear swapped for parameters '" + paramNameI + "' and '" + paramNameJ + "'",
+                                ai.span,
+                                "matches parameter '" + paramNameJ + "'"
+                            ))
+                            return
+                        )
+                    )
+                    j += 1
+                )
+            )
+        )
+        i += 1
+    )
 )
 
 export def checkScopeExitWarnings = fn (

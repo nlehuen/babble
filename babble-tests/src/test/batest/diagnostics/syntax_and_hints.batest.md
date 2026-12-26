@@ -318,7 +318,6 @@ error[E0203]: Unknown type: strng
 ## Duplicate def field initialization provenance
 
 ```babble
-# skip babblebabble: expects a front-end error
 def Point = class () (
     def x: int
     init () -> (

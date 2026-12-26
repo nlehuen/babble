@@ -1,0 +1,451 @@
+# Maranget pattern-matching exhaustiveness, reachability, and destructuring validation (BIP038, BIP069, BIP095-P1).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def tr = import("babble/types/type_resolve.ba")
+
+# Pattern IR for Maranget matrix specialization.
+export def Pat = interface ()
+def PWild = record () implements Pat
+def PNull = record () implements Pat
+def PBool = record (value: bool) implements Pat
+def PEnum = record (enumId: string, variant: string) implements Pat
+def PType = record (target: m.TType) implements Pat
+def PDestr = record (target: m.TType, subPats: list of Pat, hasRest: bool) implements Pat
+def POr = record (alts: list of Pat) implements Pat
+def POpaque = record () implements Pat
+
+def WILD: shared Pat = PWild()
+def OPAQUE: shared Pat = POpaque()
+
+def expandOr = fn volatile (p: shared Pat): shared list of Pat -> (
+    if p is POr then (
+        def out = list of Pat ()
+        for a in p.alts do (
+            for ea in expandOr(a) do (out.add(ea))
+        )
+        return freeze(out)
+    )
+    def single = list of Pat ()
+    single.add(p)
+    freeze(single)
+)
+
+def typeCovers = fn volatile (patT: shared m.TType, scrutT: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if m.isUnknown(patT) or m.isUnknown(scrutT) then (return false)
+    if patT is m.TPrim and patT.bounds != null then (return false)
+    # Match erased raw record/nominal pattern (e.g. `case is Cons(...)` against `Cons of A`)
+    if patT is m.TNominal and scrutT is m.TNominal and patT.id == scrutT.id and patT.typeArgs.isEmpty() then (
+        return true
+    )
+    sub.isSubtype(scrutT, patT, h)
+)
+
+# Checks if a pattern covers a single atomic domain element (bool, null, enum variant, union member).
+def patCoversNull = fn volatile (p: Pat, h: sub.NominalHierarchy): bool -> (
+    match p
+        case is PWild | PNull then (true)
+        case is PType then (m.isNullType(p.target) or m.isNullable(p.target))
+        case is POr then (
+            for a in p.alts do (if patCoversNull(a, h) then (return true))
+            false
+        )
+        else (false)
+)
+
+def patCoversBool = fn volatile (p: Pat, val: bool, h: sub.NominalHierarchy): bool -> (
+    match p
+        case is PWild then (true)
+        case is PBool then (p.value == val)
+        case is PType then (typeCovers(p.target, m.T_BOOL, h))
+        case is POr then (
+            for a in p.alts do (if patCoversBool(a, val, h) then (return true))
+            false
+        )
+        else (false)
+)
+
+def patCoversEnum = fn volatile (p: Pat, nomT: m.TNominal, variant: string, h: sub.NominalHierarchy): bool -> (
+    match p
+        case is PWild then (true)
+        case is PEnum then (p.variant == variant and (p.enumId == nomT.id or p.enumId == ""))
+        case is PType then (typeCovers(p.target, nomT, h))
+        case is POr then (
+            for a in p.alts do (if patCoversEnum(a, nomT, variant, h) then (return true))
+            false
+        )
+        else (false)
+)
+
+def patCoversType = fn volatile (p: Pat, scrutT: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    match p
+        case is PWild then (true)
+        case is PNull then (m.isNullType(scrutT))
+        case is PType then (typeCovers(p.target, scrutT, h))
+        case is PDestr then (
+            if not typeCovers(p.target, scrutT, h) then (return false)
+            # Variable-length sequences (list/array) are ONLY covered by `list(...rest)` / `array(...rest)` with 0 fixed elements!
+            def core = m.stripNullable(p.target)
+            if core is m.TGeneric and (core.base == "list" or core.base == "array" or core.base == "slice") then (
+                return p.subPats.isEmpty() and p.hasRest
+            )
+            if core is m.TGeneric and core.base == "tuple" and scrutT is m.TGeneric and scrutT.base == "tuple" and not scrutT.args.isEmpty() then (
+                if not p.hasRest and p.subPats.size() != scrutT.args.size() then (return false)
+                if p.hasRest and p.subPats.size() > scrutT.args.size() then (return false)
+            )
+            # Record/tuple destructure covers if all sub-patterns are wildcards
+            for sp in p.subPats do (
+                if not (sp is PWild) then (return false)
+            )
+            true
+        )
+        case is POr then (
+            for a in p.alts do (if patCoversType(a, scrutT, h) then (return true))
+            false
+        )
+        else (false)
+)
+
+# Multi-column Maranget exhaustiveness over a matrix of pattern rows and column types.
+def missingWitnessMatrix = fn volatile (
+    rows: shared list of (list of Pat),
+    colTypes: shared list of m.TType,
+    h: sub.NominalHierarchy,
+    depth: int
+): string? -> (
+    if colTypes.isEmpty() then (
+        return if rows.isEmpty() then ("") else (null)
+    )
+    if rows.isEmpty() then (
+        return m.formatType(colTypes.get(0))
+    )
+    def col0 = list of Pat ()
+    for r in rows do (if not r.isEmpty() then (col0.add(r.get(0))))
+    def t0 = colTypes.get(0)
+    def restTypes = list of m.TType ()
+    for i in 1..<colTypes.size() do (restTypes.add(colTypes.get(i)))
+    def frozenRestTypes = freeze(restTypes)
+    # Single-column base case
+    if frozenRestTypes.isEmpty() then (
+        return missingWitness(freeze(col0), t0, h, depth + 1)
+    )
+    # Split on bool column 0
+    if t0 is m.TPrim and t0.name == "bool" then (
+        def trueRows = list of (list of Pat) ()
+        def falseRows = list of (list of Pat) ()
+        for r in rows do (
+            def h0 = r.get(0)
+            def tail = list of Pat ()
+            for i in 1..<r.size() do (tail.add(r.get(i)))
+            def ft = freeze(tail)
+            if patCoversBool(h0, true, h) then (trueRows.add(ft))
+            if patCoversBool(h0, false, h) then (falseRows.add(ft))
+        )
+        def wt = missingWitnessMatrix(freeze(trueRows), frozenRestTypes, h, depth + 1)
+        if wt != null then (return "true, " + wt)
+        def wf = missingWitnessMatrix(freeze(falseRows), frozenRestTypes, h, depth + 1)
+        if wf != null then (return "false, " + wf)
+        return null
+    )
+    # Default specialization (rows whose col 0 covers t0)
+    def defRows = list of (list of Pat) ()
+    for r in rows do (
+        if patCoversType(r.get(0), t0, h) then (
+            def tail = list of Pat ()
+            for i in 1..<r.size() do (tail.add(r.get(i)))
+            defRows.add(freeze(tail))
+        )
+    )
+    if not defRows.isEmpty() then (
+        def wd = missingWitnessMatrix(freeze(defRows), frozenRestTypes, h, depth + 1)
+        if wd == null then (return null)
+        return "_, " + wd
+    )
+    m.formatType(t0)
+)
+
+# Returns a counterexample witness string if `pats` do NOT exhaust `scrutT`, or `null` if exhaustive.
+export def missingWitness = fn volatile (
+    pats: shared list of Pat,
+    scrutT: shared m.TType,
+    h: sub.NominalHierarchy,
+    depth: int = 0
+): string? -> (
+    if depth > 8 or m.isUnknown(scrutT) or m.isNothingType(scrutT) then (return "<open>")
+    # Any wildcard or full-coverage type pattern makes it exhaustive
+    for p in pats do (
+        if patCoversType(p, scrutT, h) then (return null)
+    )
+    # Nullable T?: must cover both `null` and non-null `T`
+    if scrutT is m.TNullable then (
+        var hasNull = false
+        for p in pats do (if patCoversNull(p, h) then (hasNull = true; break))
+        if not hasNull then (return "null")
+        return missingWitness(pats, scrutT.inner, h, depth + 1)
+    )
+    # Union A | B: every member must be covered
+    if scrutT is m.TUnion then (
+        for mem in scrutT.members do (
+            def w = missingWitness(pats, mem, h, depth + 1)
+            if w != null then (return w)
+        )
+        return null
+    )
+    # Bool: must cover both true and false
+    if scrutT is m.TPrim and scrutT.name == "bool" then (
+        var hasT = false
+        var hasF = false
+        for p in pats do (
+            if patCoversBool(p, true, h) then (hasT = true)
+            if patCoversBool(p, false, h) then (hasF = true)
+        )
+        if not hasT then (return "true")
+        if not hasF then (return "false")
+        return null
+    )
+    # Enum: every canonical variant must be covered
+    if scrutT is m.TNominal and scrutT.kind == m.NominalKind.ENUM then (
+        def info = h.lookup(scrutT.id)
+        if info != null and not info.enumVariants.isEmpty() then (
+            for v in info.enumVariants do (
+                var cov = false
+                for p in pats do (
+                    if patCoversEnum(p, scrutT, v, h) then (cov = true; break)
+                )
+                if not cov then (return scrutT.name + "." + v)
+            )
+            return null
+        )
+    )
+    # Bounded scalars (BIP047): defer exact interval exhaustiveness to BIP095-P2
+    if scrutT is m.TPrim and scrutT.bounds != null then (return "<bounded>")
+    # Record destructuring: multi-column Maranget matrix over constructor fields
+    if scrutT is m.TNominal and scrutT.kind == m.NominalKind.RECORD then (
+        def info = h.lookup(scrutT.id)
+        if info != null and info.ctor is m.TFn and not info.ctor.params.isEmpty() then (
+            def arity = info.ctor.params.size()
+            def colTypes = list of m.TType ()
+            for p in info.ctor.params do (colTypes.add(p.paramType))
+            def rows = list of (list of Pat) ()
+            for p in pats do (
+                for ep in expandOr(p) do (
+                    if ep is PDestr and typeCovers(ep.target, scrutT, h) then (
+                        def padded = list of Pat ()
+                        for sp in ep.subPats do (padded.add(sp))
+                        while padded.size() < arity do (padded.add(WILD))
+                        if padded.size() == arity then (rows.add(freeze(padded)))
+                    )
+                )
+            )
+            if not rows.isEmpty() then (
+                def w = missingWitnessMatrix(freeze(rows), freeze(colTypes), h, depth + 1)
+                if w == null then (return null)
+                return scrutT.name + "(" + w + ")"
+            )
+        )
+    )
+    # Tuple destructuring: multi-column Maranget matrix over element types
+    if scrutT is m.TGeneric and scrutT.base == "tuple" and not scrutT.args.isEmpty() then (
+        def arity = scrutT.args.size()
+        def rows = list of (list of Pat) ()
+        for p in pats do (
+            for ep in expandOr(p) do (
+                if ep is PDestr and ep.target is m.TGeneric and ep.target.base == "tuple" and ep.subPats.size() == arity then (
+                    rows.add(ep.subPats)
+                )
+            )
+        )
+        if not rows.isEmpty() then (
+            def w = missingWitnessMatrix(freeze(rows), scrutT.args, h, depth + 1)
+            if w == null then (return null)
+            return "tuple(" + w + ")"
+        )
+    )
+    m.formatType(scrutT)
+)
+
+# Validates OR-pattern binding rules (E0412: Pattern binding not allowed in OR-pattern).
+def checkNoOrBindings = fn volatile (host: mut shared env.CheckerHost, pat: ast.PatternAst): bool -> (
+    var bad = false
+    match pat
+        case is ast.BindingPattern then (
+            if pat.name != "_" then (
+                host.addErr("E0412", "Pattern binding not allowed in OR-pattern: " + pat.name, pat.span)
+                bad = true
+            )
+        )
+        case is ast.OrPattern then (
+            for a in pat.alternatives do (if checkNoOrBindings(host, a) then (bad = true))
+        )
+        case is ast.TypeOrDestructurePattern then (
+            if pat.args != null then (
+                for pa in pat.args.args do (if checkNoOrBindings(host, pa.pattern) then (bad = true))
+                if pat.args.rest != null and pat.args.rest.bindingName != null and pat.args.rest.bindingName != "_" then (
+                    host.addErr("E0412", "Pattern binding not allowed in OR-pattern: " + pat.args.rest.bindingName, pat.args.rest.span)
+                    bad = true
+                )
+            )
+        )
+        else ()
+    bad
+)
+
+# Translates a checked AST pattern into Maranget Pat IR while validating E0412 rules and binding pattern vars.
+export def lowerAndCheckPattern = fn io (
+    host: mut shared env.CheckerHost,
+    pat: ast.PatternAst,
+    scrutT: shared m.TType,
+    scope: mut shared env.TypeScope,
+    isTopLevel: bool
+): shared Pat -> (
+    def h = host.getHierarchy()
+    def diags = host.getDiags()
+    def resilient = host.isResilient()
+    match pat
+        case is ast.ErrorPattern then (OPAQUE)
+        case is ast.BindingPattern then (
+            if isTopLevel and pat.name == "_" and pat.bindingType == null and pat.args == null then (
+                host.addErr("E0412", "Wildcard _ is not allowed as a top-level case: use else (...)", pat.span)
+            )
+            def bt = if pat.bindingType != null then (
+                tr.resolveTypeAst(pat.bindingType, scope, h, diags, resilient)
+            ) else (
+                scrutT
+            )
+            if pat.name != "_" then (
+                host.define(scope, env.Binding(pat.name, bt, false, false, false, pat.span, "binding", true, true))
+            )
+            if pat.args != null then (
+                def subPats = checkPatternArgs(host, pat.args, bt, scope)
+                return PDestr(bt, subPats, pat.args.rest != null)
+            )
+            if pat.bindingType == null then (WILD) else (PType(bt))
+        )
+        case is ast.TypeOrDestructurePattern then (
+            def tt = tr.resolveTypeAst(pat.targetType, scope, h, diags, resilient)
+            if pat.args != null then (
+                def subPats = checkPatternArgs(host, pat.args, tt, scope)
+                return PDestr(tt, subPats, pat.args.rest != null)
+            )
+            PType(tt)
+        )
+        case is ast.ValuePattern then (
+            if pat.expr is ast.IdentExpr and pat.expr.name == "_" then (return WILD)
+            if pat.expr is ast.NullLit then (return PNull())
+            if pat.expr is ast.BoolLit then (return PBool(pat.expr.value))
+            def vt = host.checkExpr(pat.expr, scope, null)
+            if pat.expr is ast.MemberExpr then (
+                if vt is m.TNominal and vt.kind == m.NominalKind.ENUM then (
+                    return PEnum(vt.id, pat.expr.member)
+                )
+                return PEnum("", pat.expr.member)
+            )
+            OPAQUE
+        )
+        case is ast.RelationalPattern then (
+            host.checkExpr(pat.rhs, scope, null)
+            OPAQUE
+        )
+        case is ast.MembershipPattern then (
+            host.checkExpr(pat.container, scope, null)
+            OPAQUE
+        )
+        case is ast.OrPattern then (
+            var hasBad = false
+            for a in pat.alternatives do (if checkNoOrBindings(host, a) then (hasBad = true))
+            if hasBad then (return OPAQUE)
+            def alts = list of Pat ()
+            for a in pat.alternatives do (
+                alts.add(lowerAndCheckPattern(host, a, scrutT, scope, false))
+            )
+            POr(freeze(alts))
+        )
+        else (OPAQUE)
+)
+
+def checkPatternArgs = fn io (
+    host: mut shared env.CheckerHost,
+    pargs: ast.PatternArgsAst,
+    ownerT: shared m.TType,
+    scope: mut shared env.TypeScope
+): shared list of Pat -> (
+    def h = host.getHierarchy()
+    def core = m.stripNullable(ownerT)
+    def subPats = list of Pat ()
+    # Resolve positional field types from record constructor or tuple elements
+    var posFieldTypes: shared list of m.TType = list()
+    var restElemT: shared m.TType = m.T_UNKNOWN
+    if core is m.TNominal then (
+        def info = h.lookup(core.id)
+        if info != null and info.ctor is m.TFn then (
+            def fts = list of m.TType ()
+            for p in info.ctor.params do (fts.add(p.paramType))
+            posFieldTypes = freeze(fts)
+        )
+    ) else if core is m.TGeneric then (
+        if core.base == "tuple" then (
+            posFieldTypes = core.args
+        ) else if not core.args.isEmpty() then (
+            restElemT = core.args.get(0)
+        )
+    )
+    for i in 0..<pargs.args.size() do (
+        def pa = pargs.args.get(i)
+        var ft: shared m.TType = m.T_UNKNOWN
+        if pa.label != null then (
+            def sig = tr.lookupMember(ownerT, pa.label, h)
+            if sig != null then (
+                ft = sig.ty
+            ) else if core is m.TNominal then (
+                host.addErr("E0412", "Unknown field '" + pa.label + "' in pattern for " + core.name, pa.span)
+            )
+        ) else if i < posFieldTypes.size() then (
+            ft = posFieldTypes.get(i)
+        ) else if not m.isUnknown(restElemT) then (
+            ft = restElemT
+        )
+        subPats.add(lowerAndCheckPattern(host, pa.pattern, ft, scope, false))
+    )
+    if pargs.rest != null and pargs.rest.bindingName != null and pargs.rest.bindingName != "_" then (
+        def rT: shared m.TType = if core is m.TGeneric and (core.base == "list" or core.base == "array") and not core.args.isEmpty() then (
+            m.TGeneric(core.base, list(core.args.get(0)))
+        ) else (
+            m.T_UNKNOWN
+        )
+        host.define(scope, env.Binding(pargs.rest.bindingName, rT, false, false, false, pargs.rest.span, "binding", true, true))
+    )
+    freeze(subPats)
+)
+
+# Checks whether an individual pattern arm is already completely covered by previous unguarded arms (E0411).
+export def isPatternRedundant = fn volatile (
+    prevPats: shared list of Pat,
+    curPat: shared Pat,
+    scrutT: shared m.TType,
+    h: sub.NominalHierarchy
+): bool -> (
+    if prevPats.isEmpty() then (return false)
+    for p in prevPats do (
+        if p is PWild then (return true)
+        if patCoversType(p, scrutT, h) then (return true)
+    )
+    match curPat
+        case is PNull then (
+            for p in prevPats do (if patCoversNull(p, h) then (return true))
+            false
+        )
+        case is PBool then (
+            for p in prevPats do (if patCoversBool(p, curPat.value, h) then (return true))
+            false
+        )
+        case is PEnum then (
+            if scrutT is m.TNominal and scrutT.kind == m.NominalKind.ENUM then (
+                for p in prevPats do (if patCoversEnum(p, scrutT, curPat.variant, h) then (return true))
+            )
+            false
+        )
+        else (false)
+)

@@ -1,0 +1,195 @@
+# Call-site parameter inference and bidirectional lambda argument inference (BIP095-P1).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+
+# Quick shallow type guess for call-site arguments during pre-pass slot inference (no diagnostics).
+def quickArgType = fn volatile (e: ast.Expr, scope: mut shared env.TypeScope): shared m.TType -> (
+    match e
+        case is ast.IntLit then (m.T_INT)
+        case is ast.LongLit then (m.T_LONG)
+        case is ast.Float16Lit then (m.T_FLOAT16)
+        case is ast.BFloat16Lit then (m.T_BFLOAT16)
+        case is ast.FloatLit then (m.T_FLOAT)
+        case is ast.DoubleLit then (m.T_DOUBLE)
+        case is ast.BoolLit then (m.T_BOOL)
+        case is ast.CharLit then (m.T_CHAR)
+        case is ast.StringLit then (m.T_STRING)
+        case is ast.NullLit then (m.T_NULL)
+        case is ast.IdentExpr then (
+            def b = scope.lookupBinding(e.name)
+            if b != null then (b.ty) else (m.T_UNKNOWN)
+        )
+        case is ast.NegateExpr then (quickArgType(e.operand, scope))
+        case is ast.BlockExpr then (
+            if not e.exprs.isEmpty() then (quickArgType(e.exprs.get(e.exprs.size() - 1), scope)) else (m.T_VOID)
+        )
+        else (m.T_UNKNOWN)
+)
+
+# Scans sibling statements for calls `fnName(a0, a1, ...)` to infer unannotated local function parameters.
+def scanCallsInExpr = fn io (
+    e: ast.Expr?,
+    targetNames: set of string,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy,
+    out: mut shared map of (string, mut shared list of (shared m.TType))
+): void -> (
+    if e == null then (return)
+    match e
+        case is ast.CallExpr then (
+            if e.callee is ast.IdentExpr and targetNames.contains(e.callee.name) then (
+                def fnName = e.callee.name
+                var slots = out.get(fnName)
+                if slots == null then (
+                    def nl = list of (shared m.TType) ()
+                    out.put(fnName, nl)
+                    slots = nl
+                )
+                for i in 0..<e.args.size() do (
+                    def a = e.args.get(i)
+                    if a.label != null or a.spread then (break)
+                    def at = quickArgType(a.value, scope)
+                    while slots!.size() <= i do (slots!.add(m.T_UNKNOWN))
+                    if not m.isUnknown(at) then (
+                        def prev = slots!.get(i)
+                        slots!.set(i, if m.isUnknown(prev) then (at) else (sub.lub(prev, at, h)))
+                    )
+                )
+            )
+            scanCallsInExpr(e.callee, targetNames, scope, h, out)
+            for a in e.args do (scanCallsInExpr(a.value, targetNames, scope, h, out))
+        )
+        case is ast.BlockExpr then (for s in e.exprs do (scanCallsInExpr(s, targetNames, scope, h, out)))
+        case is ast.DefExpr then (scanCallsInExpr(e.value, targetNames, scope, h, out))
+        case is ast.DefDestrExpr then (scanCallsInExpr(e.value, targetNames, scope, h, out))
+        case is ast.AssignExpr then (
+            scanCallsInExpr(e.lhs, targetNames, scope, h, out)
+            scanCallsInExpr(e.value, targetNames, scope, h, out)
+        )
+        case is ast.BinaryExpr then (
+            scanCallsInExpr(e.left, targetNames, scope, h, out)
+            scanCallsInExpr(e.right, targetNames, scope, h, out)
+        )
+        case is ast.BoolOpExpr then (
+            scanCallsInExpr(e.left, targetNames, scope, h, out)
+            scanCallsInExpr(e.right, targetNames, scope, h, out)
+        )
+        case is ast.IfExpr then (
+            scanCallsInExpr(e.test, targetNames, scope, h, out)
+            scanCallsInExpr(e.thenBlock, targetNames, scope, h, out)
+            scanCallsInExpr(e.elseBranch, targetNames, scope, h, out)
+        )
+        case is ast.MatchExpr then (
+            scanCallsInExpr(e.scrutinee, targetNames, scope, h, out)
+            for cc in e.cases do (
+                scanCallsInExpr(cc.guard, targetNames, scope, h, out)
+                scanCallsInExpr(cc.body, targetNames, scope, h, out)
+            )
+            if e.elseClause != null then (scanCallsInExpr(e.elseClause.body, targetNames, scope, h, out))
+        )
+        case is ast.WhileExpr then (
+            scanCallsInExpr(e.test, targetNames, scope, h, out)
+            scanCallsInExpr(e.body, targetNames, scope, h, out)
+        )
+        case is ast.ForExpr then (
+            scanCallsInExpr(e.iterable, targetNames, scope, h, out)
+            scanCallsInExpr(e.body, targetNames, scope, h, out)
+        )
+        case is ast.ReturnExpr then (scanCallsInExpr(e.value, targetNames, scope, h, out))
+        case is ast.FnExpr then (scanCallsInExpr(e.body, targetNames, scope, h, out))
+        case is ast.MemberExpr then (scanCallsInExpr(e.target, targetNames, scope, h, out))
+        case is ast.NonNullExpr then (scanCallsInExpr(e.target, targetNames, scope, h, out))
+        case is ast.NullCoalesceExpr then (
+            scanCallsInExpr(e.left, targetNames, scope, h, out)
+            scanCallsInExpr(e.right, targetNames, scope, h, out)
+        )
+        case is ast.TryExpr then (
+            scanCallsInExpr(e.tryBlock, targetNames, scope, h, out)
+            for cc in e.catches do (scanCallsInExpr(cc.body, targetNames, scope, h, out))
+            scanCallsInExpr(e.finallyBlock, targetNames, scope, h, out)
+        )
+        case is ast.ParallelExpr then (
+            scanCallsInExpr(e.parallelBlock, targetNames, scope, h, out)
+            scanCallsInExpr(e.joinBlock, targetNames, scope, h, out)
+        )
+        case is ast.LiterallyExpr then (scanCallsInExpr(e.body, targetNames, scope, h, out))
+        else ()
+)
+
+# Pre-populates unannotated local `def f = fn (a, b) -> (...)` parameter types from call sites in `exprs`.
+export def inferLocalFnParams = fn io (
+    exprs: list of ast.Expr,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy
+): void -> (
+    def targets = set of string ()
+    def fnExprs = map of (string, ast.FnExpr) ()
+    for e in exprs do (
+        if e is ast.DefExpr and e.visibility != ast.Visibility.EXPORT and e.value is ast.FnExpr then (
+            var hasUnann = false
+            for p in e.value.params do (if p.paramType == null then (hasUnann = true))
+            if hasUnann then (
+                targets.add(e.name)
+                fnExprs.put(e.name, e.value)
+            )
+        )
+    )
+    if targets.isEmpty() then (return)
+    def inferred = map of (string, mut shared list of (shared m.TType)) ()
+    for e in exprs do (
+        scanCallsInExpr(e, targets, scope, h, inferred)
+    )
+    def keys = list of string ()
+    for k in inferred.keySet() do (keys.add(k))
+    for fnName in keys do (
+        def argSlots = inferred.get(fnName) otherwise (continue)
+        def b = scope.bindings.get(fnName)
+        def fe = fnExprs.get(fnName)
+        if b != null then (
+            def oldFn = b.ty
+            if oldFn is m.TFn then (
+                def newParams = list of m.TFnParam ()
+                for i in 0..<oldFn.params.size() do (
+                    def op = oldFn.params.get(i)
+                    var nt: shared m.TType = if m.isUnknown(op.paramType) and i < argSlots.size() and not m.isUnknown(argSlots.get(i)) then (
+                        argSlots.get(i)
+                    ) else (
+                        op.paramType
+                    )
+                    if fe != null and i < fe.params.size() then (
+                        def dv = fe.params.get(i).defaultValue
+                        if dv != null and dv is ast.NullLit and not m.isUnknown(nt) then (
+                            nt = m.makeNullable(nt)
+                        )
+                    )
+                    newParams.add(m.TFnParam(op.name, nt, op.hasDefault, op.restKind))
+                )
+                b.ty = m.TFn(oldFn.typeParams, freeze(newParams), oldFn.kwOnlyStart, oldFn.ret)
+            )
+        )
+    )
+)
+
+# Extracts expected TFn for argument index `ai` when calling a TFn (enables bidirectional lambda param inference).
+export def expectedArgTypeForCall = fn volatile (
+    calleeT: shared m.TType,
+    argIdx: int,
+    label: string?
+): shared m.TType? -> (
+    if calleeT is m.TFn then (
+        if label != null then (
+            for p in calleeT.params do (
+                if p.name == label then (return p.paramType)
+            )
+            return null
+        )
+        if argIdx < calleeT.params.size() then (
+            return calleeT.params.get(argIdx).paramType
+        )
+    )
+    null
+)
