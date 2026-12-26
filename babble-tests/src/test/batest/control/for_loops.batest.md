@@ -66,6 +66,18 @@ assert(len == 7)
 assert(msum == 7)
 ```
 
+## `setValue` on an iterated entry writes through to the map
+
+```babble
+# skip interpreter-lean: unsupported: 'map'
+def m = map(entry("a", 1), entry("b", 2))
+for e in m.entrySet() do (
+    def old = e.setValue(e.getValue() * 10)
+    assert(e.getValue() == old * 10)
+)
+assert(m.get("a") == 10 and m.get("b") == 20)
+```
+
 ## Case 5
 
 ```babble
