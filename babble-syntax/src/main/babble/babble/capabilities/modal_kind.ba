@@ -154,7 +154,19 @@ def isSendRec = fn volatile (
         case is m.TNominal then (
             if t.kind == m.NominalKind.ENUM then (return true)
             if t.kind == m.NominalKind.INTERFACE then (
-                return h.isNominalSubtype(t.id, "Send") or h.isNominalSubtype(t.id, "Sync")
+                if h.isNominalSubtype(t.id, "Send") or h.isNominalSubtype(t.id, "Sync") then (return true)
+                if inProgress.contains(t.id) then (return true)
+                def sInfo = h.lookup(t.id) otherwise (return false)
+                if not sInfo.isSealed then (return false)
+                def leaves = h.sealedLeaves(t.id)
+                if leaves.isEmpty() then (return false)
+                inProgress.add(t.id)
+                var ok = true
+                for leaf in leaves do (
+                    if not isSendRec(m.TNominal(leaf.id, leaf.name, leaf.kind), h, inProgress, depth + 1) then (ok = false; break)
+                )
+                inProgress.remove(t.id)
+                return ok
             )
             if inProgress.contains(t.id) then (return true)
             def info = h.lookup(t.id) otherwise (return true)

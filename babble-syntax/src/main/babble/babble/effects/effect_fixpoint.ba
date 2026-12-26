@@ -105,7 +105,7 @@ export def collectCallNames = fn volatile (expr: ast.Expr, out: mut shared set o
         case is ast.LiterallyExpr then (collectCallNames(expr.body, out))
         case is ast.ForeverExpr then (collectCallNames(expr.body, out))
         case is ast.DefExpr then (
-            if expr.value != null and not (expr.value is ast.FnExpr) and not (expr.value is ast.ClassExpr) then (
+            if expr.value != null and not (expr.value is ast.ClassExpr) then (
                 collectCallNames(expr.value, out)
             )
         )

@@ -377,6 +377,10 @@ export def CapChecker = class (
 
     private def joinOpt = fn (a: cm.Capability?, b: cm.Capability?): cm.Capability? -> (
         if a == null or b == null then (return null)
+        # BIP099-D3: fresh unique branch freezes to const shared when joined with const shared
+        if (cm.isUnique(a) and b == cm.Capability.CONST_SHARED) or (a == cm.Capability.CONST_SHARED and cm.isUnique(b)) then (
+            return cm.Capability.CONST_SHARED
+        )
         cm.join(a, b)
     )
 

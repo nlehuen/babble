@@ -32,12 +32,17 @@ export def checkIfExpr = fn io (
     def elseScope = env.TypeScope(scope)
     nar.applyConditionNarrowing(e.test, false, elseScope, h, diags)
     var et = host.checkExpr(e.elseBranch, elseScope, expected)
+    def tSite: ast.Expr = if not e.thenBlock.exprs.isEmpty() then (e.thenBlock.exprs.get(e.thenBlock.exprs.size() - 1)) else (e.thenBlock)
+    def eBranch = e.elseBranch
+    def eSite: ast.Expr = if eBranch is ast.BlockExpr and not eBranch.exprs.isEmpty() then (eBranch.exprs.get(eBranch.exprs.size() - 1)) else (eBranch)
     if expected != null and se.containsBoundedScalar(expected) then (
-        def tSite: ast.Expr = if not e.thenBlock.exprs.isEmpty() then (e.thenBlock.exprs.get(e.thenBlock.exprs.size() - 1)) else (e.thenBlock)
         tt = se.refineForTarget(tSite, tt, expected, thenScope, h)
-        def eBranch = e.elseBranch
-        def eSite: ast.Expr = if eBranch is ast.BlockExpr and not eBranch.exprs.isEmpty() then (eBranch.exprs.get(eBranch.exprs.size() - 1)) else (eBranch)
         et = se.refineForTarget(eSite, et, expected, elseScope, h)
+    ) else if tt is m.TPrim and et is m.TPrim and tt.name == et.name and bnd.isDiscreteName(tt.name) then (
+        def tb = se.evalExprBounds(tSite, thenScope, h, tt.name)
+        if tb != null then (tt = se.makeBoundedType(tt.name, tb))
+        def eb = se.evalExprBounds(eSite, elseScope, h, et.name)
+        if eb != null then (et = se.makeBoundedType(et.name, eb))
     )
     host.recordExprType(e.span, sub.lub(tt, et, h))
 )
@@ -112,9 +117,12 @@ export def checkMatchExpr = fn io (
             nar.applyConditionNarrowing(cc.guard, true, armScope, h, diags)
         )
         var bt = host.checkBlock(cc.body, armScope, expected)
+        def bSite: ast.Expr = if not cc.body.exprs.isEmpty() then (cc.body.exprs.get(cc.body.exprs.size() - 1)) else (cc.body)
         if expected != null and se.containsBoundedScalar(expected) then (
-            def bSite: ast.Expr = if not cc.body.exprs.isEmpty() then (cc.body.exprs.get(cc.body.exprs.size() - 1)) else (cc.body)
             bt = se.refineForTarget(bSite, bt, expected, armScope, h)
+        ) else if bt is m.TPrim and bnd.isDiscreteName(bt.name) then (
+            def bb = se.evalExprBounds(bSite, armScope, h, bt.name)
+            if bb != null then (bt = se.makeBoundedType(bt.name, bb))
         )
         resT = sub.lub(resT, bt, h)
     )
@@ -131,9 +139,12 @@ export def checkMatchExpr = fn io (
             host.define(eScope, env.Binding(e.elseClause.bindingName, remT, false, false, false, e.elseClause.span, "binding", true, true))
         )
         var et = host.checkBlock(e.elseClause.body, eScope, expected)
+        def eSite: ast.Expr = if not e.elseClause.body.exprs.isEmpty() then (e.elseClause.body.exprs.get(e.elseClause.body.exprs.size() - 1)) else (e.elseClause.body)
         if expected != null and se.containsBoundedScalar(expected) then (
-            def eSite: ast.Expr = if not e.elseClause.body.exprs.isEmpty() then (e.elseClause.body.exprs.get(e.elseClause.body.exprs.size() - 1)) else (e.elseClause.body)
             et = se.refineForTarget(eSite, et, expected, eScope, h)
+        ) else if et is m.TPrim and bnd.isDiscreteName(et.name) then (
+            def eb = se.evalExprBounds(eSite, eScope, h, et.name)
+            if eb != null then (et = se.makeBoundedType(et.name, eb))
         )
         resT = sub.lub(resT, et, h)
     ) else if missing != null then (
