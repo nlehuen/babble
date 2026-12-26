@@ -33,17 +33,38 @@ export def FnTypeParamsResult = record (
     kwSepSpan: Span? = null
 )
 
-def skipCapPrefix = fn (c: mut Cursor): void -> (
+def CapPrefixRes = record (mutability: ast.CapMut, ownership: ast.CapOwn, span: Span)
+
+def parseCapPrefix = fn (c: mut Cursor): CapPrefixRes? -> (
     def k = c.curKind()
     if k == tok.TokenKind.TK_CONST or k == tok.TokenKind.TK_MUT then (
-        c.advance()
+        def t1 = c.advance()
+        def mutVal = if k == tok.TokenKind.TK_MUT then (ast.CapMut.MUT) else (ast.CapMut.CONST)
         def k2 = c.curKind()
         if k2 == tok.TokenKind.TK_UNIQUE or k2 == tok.TokenKind.TK_BORROWED or k2 == tok.TokenKind.TK_SHARED then (
-            c.advance()
+            def t2 = c.advance()
+            def ownVal = match k2
+                case tok.TokenKind.TK_UNIQUE then (ast.CapOwn.UNIQUE)
+                case tok.TokenKind.TK_BORROWED then (ast.CapOwn.BORROWED)
+                else (ast.CapOwn.SHARED)
+            return CapPrefixRes(mutVal, ownVal, spanFrom(t1.span(), t2.span()))
         )
-    ) else if k == tok.TokenKind.TK_UNIQUE or k == tok.TokenKind.TK_BORROWED or k == tok.TokenKind.TK_SHARED then (
-        c.advance()
+        return CapPrefixRes(mutVal, ast.CapOwn.NONE, t1.span())
     )
+    if k == tok.TokenKind.TK_UNIQUE or k == tok.TokenKind.TK_BORROWED or k == tok.TokenKind.TK_SHARED then (
+        def t1 = c.advance()
+        def ownVal = match k
+            case tok.TokenKind.TK_UNIQUE then (ast.CapOwn.UNIQUE)
+            case tok.TokenKind.TK_BORROWED then (ast.CapOwn.BORROWED)
+            else (ast.CapOwn.SHARED)
+        return CapPrefixRes(ast.CapMut.NONE, ownVal, t1.span())
+    )
+    null
+)
+
+def wrapQual = fn (cap: CapPrefixRes?, inner: shared ast.TypeAst): shared ast.TypeAst -> (
+    if cap == null then (return inner)
+    ast.QualTypeAst(cap.mutability, cap.ownership, inner, cap.span, spanFrom(cap.span, inner.span))
 )
 
 export def parseTypeResilient = fn (c: mut Cursor, fallbackSpan: Span): shared ast.TypeAst -> (
@@ -60,8 +81,8 @@ export def parseTypeResilient = fn (c: mut Cursor, fallbackSpan: Span): shared a
 )
 
 export def parseType = fn (c: mut Cursor): shared ast.TypeAst -> (
-    skipCapPrefix(c)
-    def first = parseIntersectionType(c)
+    def cap0 = parseCapPrefix(c)
+    def first = wrapQual(cap0, parseIntersectionType(c))
     if c.curKind() != tok.TokenKind.TK_PIPE then (
         first
     ) else (
@@ -72,8 +93,8 @@ export def parseType = fn (c: mut Cursor): shared ast.TypeAst -> (
         while c.curKind() == tok.TokenKind.TK_PIPE do (
             c.advance()
             c.skipNls()
-            skipCapPrefix(c)
-            def next = parseIntersectionType(c)
+            def capN = parseCapPrefix(c)
+            def next = wrapQual(capN, parseIntersectionType(c))
             endSpan = next.span
             members.add(next)
         )
@@ -93,8 +114,8 @@ export def parseIntersectionType = fn (c: mut Cursor): shared ast.TypeAst -> (
         while c.curKind() == tok.TokenKind.TK_AMP do (
             c.advance()
             c.skipNls()
-            skipCapPrefix(c)
-            def next = parseNullableType(c)
+            def capN = parseCapPrefix(c)
+            def next = wrapQual(capN, parseNullableType(c))
             endSpan = next.span
             members.add(next)
         )
@@ -775,8 +796,8 @@ export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
         args.add(makeDimTypeAst(thisTok.text, spanFrom(thisTok.span(), endSpan)))
         TypeArgsSpan(freeze(args), endSpan)
     ) else (
-        skipCapPrefix(c)
-        def single = parseNonParenNullableType(c)
+        def capS = parseCapPrefix(c)
+        def single = wrapQual(capS, parseNonParenNullableType(c))
         def endSpan = single.span
         args.add(single)
         TypeArgsSpan(freeze(args), endSpan)
@@ -1001,13 +1022,13 @@ def parseAxiomType = fn (
         )
         return endSpan
     )
-    skipCapPrefix(c)
+    parseCapPrefix(c)
     var endSpan = parseAxiomValueHead(c, axiomTypes)
     while c.curKind() == tok.TokenKind.TK_PIPE or c.curKind() == tok.TokenKind.TK_AMP do (
         c.advance()
         c.skipNls()
-        skipCapPrefix(c)
-        def nt = parseNullableType(c)
+        def capA = parseCapPrefix(c)
+        def nt = wrapQual(capA, parseNullableType(c))
         axiomTypes.add(nt)
         endSpan = nt.span
     )

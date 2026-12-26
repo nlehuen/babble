@@ -18,6 +18,7 @@ def ctrl = import("babble/types/check_control.ba")
 def hier = import("babble/types/hierarchy.ba")
 def si = import("babble/types/slot_infer.ba")
 def se = import("babble/types/scalar_eval.ba")
+def capChk = import("babble/capabilities/cap_check.ba")
 
 def Span = tok.Span
 
@@ -32,6 +33,7 @@ export def Checker = class (
 ) implements env.CheckerHost (
     def diags: mut shared list of env.TypeDiag = list()
     def exprTypes: mut map of (int, shared m.TType) = map()
+    def spanTypes: mut map of (string, shared m.TType) = map()
     # Receiver type of each member access, by the end offset of the member name.
     def receiverTypes: mut map of (int, shared m.TType) = map()
     private def declared: mut list of (mut shared env.Binding) = list()
@@ -47,6 +49,7 @@ export def Checker = class (
     private var currentReturnType: shared m.TType? = null
     private def inferredRetStack: mut list of (shared m.TType?) = list()
     private def loopBreakStack: mut list of (shared m.TType?) = list()
+    def moduleExportCaps: mut map of (string, string) = map()
 
     def getSourcePath = fn (): string -> (this.sourcePath)
     def getSourceText = fn (): string -> (this.sourceText)
@@ -83,6 +86,7 @@ export def Checker = class (
     def recordExprType = fn mut shared (sp: Span, ty: shared m.TType): shared m.TType -> (
         if sp.start >= 0 then (
             this.exprTypes.put(sp.start, ty)
+            this.spanTypes.put(string(sp.start) + ":" + string(sp.end), ty)
         )
         ty
     )
@@ -129,10 +133,53 @@ export def Checker = class (
             this.checkExpr(e, rootScope, null, true)
         )
         hier.checkExposedPrivateTypes(this, file, rootScope)
+        def bindingCaps = map of (int, string) ()
+        def exprCaps = map of (int, string) ()
+        def exportCaps = map of (string, string) ()
+        def bindingTypesSnap = map of (int, m.TType) ()
+        for b in this.declared do (bindingTypesSnap.put(b.span.start, b.ty))
+        def modExpCaps = map of (string, string) ()
+        for ent in this.moduleExportCaps.entrySet() do (
+            modExpCaps.put(ent.getKey(), ent.getValue())
+        )
+        for ent in this.moduleCache.entrySet() do (
+            def chk = ent.getValue().checked
+            if chk != null then (
+                def mp = ent.getValue().path
+                for ce in chk.exportCaps.entrySet() do (
+                    modExpCaps.put(mp + "\n" + ce.getKey(), ce.getValue())
+                    this.moduleExportCaps.put(mp + "\n" + ce.getKey(), ce.getValue())
+                )
+            )
+        )
+        def ccPass = capChk.CapChecker(
+            this.hierarchy,
+            this.spanTypes,
+            this.receiverTypes,
+            freeze(bindingTypesSnap),
+            this.diags,
+            bindingCaps,
+            exprCaps,
+            exportCaps,
+            freeze(modExpCaps)
+        )
+        ccPass.checkFile(file)
         if this.emitWarnings then (
             hyg.checkScopeExitWarnings(rootScope, true, this.diags)
         )
-        env.snapshotCheckResult(this.diags, this.exprTypes, this.receiverTypes, this.declared, this.exports, this.exportedTypes, this.hierarchy.byId, not this.resilient)
+        env.snapshotCheckResult(
+            this.diags,
+            this.exprTypes,
+            this.receiverTypes,
+            this.declared,
+            this.exports,
+            this.exportedTypes,
+            this.hierarchy.byId,
+            not this.resilient,
+            bindingCaps,
+            exprCaps,
+            exportCaps
+        )
     )
 
     def hoistDeclarations = fn mut shared io (
@@ -897,6 +944,9 @@ export def Checker = class (
         def res = module.checked
         if res == null then (return m.T_UNKNOWN)
         for info in res.nominals.values() do (this.hierarchy.register(info))
+        for ce in res.exportCaps.entrySet() do (
+            this.moduleExportCaps.put(module.path + "\n" + ce.getKey(), ce.getValue())
+        )
         m.TModule(spec, res.exports, module.path)
     )
 

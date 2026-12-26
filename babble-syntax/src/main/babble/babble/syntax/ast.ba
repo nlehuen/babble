@@ -32,6 +32,32 @@ export def NullMod = enum (
     def NONNULL
 )
 
+# Reference capability qualifiers preserved on AST types (BIP053, BIP095-D5).
+export def CapMut = enum of string (
+    def NONE = ""
+    def CONST = "const"
+    def MUT = "mut"
+)
+
+export def CapOwn = enum of string (
+    def NONE = ""
+    def UNIQUE = "unique"
+    def BORROWED = "borrowed"
+    def SHARED = "shared"
+)
+
+export def QualTypeAst = record (
+    mutability: CapMut,
+    ownership: CapOwn,
+    inner: TypeAst,
+    capSpan: Span,
+    span: Span
+) implements TypeAst
+
+export def stripQualType = fn (t: shared TypeAst): shared TypeAst -> (
+    if t is QualTypeAst then (t.inner) else (t)
+)
+
 # Rest parameter kind for ParamAst / FnTypeParamAst
 export def RestKind = enum (
     def NONE

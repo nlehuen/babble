@@ -143,9 +143,17 @@ class LspCursorTestCase {
     void hoverDoesNotWaitForTheCompiler() throws Exception {
         String text = "def two = 2.5\nprintln(two)\n";
         String now = serveHover(0L, text);
-        assertTrue(now.contains("double") && now.contains("Capability"), now);
+        assertTrue(
+                now.contains("double")
+                        && now.contains("Inferred type")
+                        && now.contains("Capability"),
+                now);
         String later = serveHover(600_000L, text);
-        assertTrue(later.contains("double") && !later.contains("Capability"), later);
+        assertTrue(
+                later.contains("double")
+                        && !later.contains("Inferred type")
+                        && later.contains("Capability"),
+                later);
     }
 
     @Test

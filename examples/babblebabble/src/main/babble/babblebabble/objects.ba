@@ -62,6 +62,7 @@ export def resolveNamedType = fn io (name: string, env: Env): shared Val? -> (
 )
 
 export def makeArrayCtor = fn io (elemType: shared ast.TypeAst, env: Env): vals.ArrayCtorVal -> (
+    if elemType is ast.QualTypeAst then (return makeArrayCtor(elemType.inner, env))
     if elemType is ast.SimpleTypeAst then (
         def nullable = elemType.nullMod == ast.NullMod.NULLABLE
         if elemType.name == "array" and not elemType.typeArgs.isEmpty() then (
@@ -91,6 +92,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
     if t is ast.NullTypeAst then (
         return v is vals.NullVal
     )
+    if t is ast.QualTypeAst then (return checkType(v, t.inner, env))
     if t is ast.ParenTypeAst then (
         if t.nullMod == ast.NullMod.NULLABLE and v is vals.NullVal then (return true)
         return checkType(v, t.inner, env)
@@ -335,6 +337,7 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
         if t.nullMod == ast.NullMod.NULLABLE then (s = s + "?")
         return s
     )
+    if t is ast.QualTypeAst then (return typeDisplayName(t.inner))
     if t is ast.ParenTypeAst then (
         return "(" + typeDisplayName(t.inner) + ")" + (if t.nullMod == ast.NullMod.NULLABLE then ("?") else (""))
     )
@@ -449,6 +452,7 @@ def checkDimRefinements = fn io (
 )
 
 def targetNumericRank = fn (t: ast.TypeAst): vals.NumericRank -> (
+    if t is ast.QualTypeAst then (return targetNumericRank(t.inner))
     if t is ast.SimpleTypeAst then (
         if t.name == "dim" then (return vals.NumericRank.INT)
         return match ast.simpleBuiltinKind(t)
@@ -493,7 +497,8 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
     if ops.canWidenRank(vr, tr) then (
         def widened = ops.widenNumericToRank(v, tr)
         # Bounded targets check the widened value too (BIP047-I7): byte(-1) as int(> 0) fails.
-        if not (t is ast.SimpleTypeAst and (t.bounds != null or t.name == "dim")) or checkType(widened, t, env) then (
+        def coreT = ast.stripQualType(t)
+        if not (coreT is ast.SimpleTypeAst and (coreT.bounds != null or coreT.name == "dim")) or checkType(widened, t, env) then (
             return widened
         )
     )
@@ -522,6 +527,7 @@ def findRestIndex = fn (params: list of ast.ParamAst): int -> (
 )
 
 def contextualNumericRank = fn io (t: ast.TypeAst, env: Env): vals.NumericRank -> (
+    if t is ast.QualTypeAst then (return contextualNumericRank(t.inner, env))
     if t is ast.ParenTypeAst then (
         return contextualNumericRank(t.inner, env)
     )
@@ -555,6 +561,7 @@ def contextualNumericRank = fn io (t: ast.TypeAst, env: Env): vals.NumericRank -
 )
 
 def widenAnnotatedInner = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
+    if t is ast.QualTypeAst then (return widenAnnotatedInner(v, t.inner, env))
     if t is ast.ParenTypeAst then (
         return widenAnnotatedInner(v, t.inner, env)
     )
@@ -653,6 +660,7 @@ export def maybeWrapAdaptedFn = fn io (v: shared Val, t: shared ast.TypeAst, env
     if not isCallableVal(v) then (
         return v
     )
+    if t is ast.QualTypeAst then (return maybeWrapAdaptedFn(v, t.inner, env))
     if t is ast.ParenTypeAst then (
         return maybeWrapAdaptedFn(v, t.inner, env)
     )
@@ -678,6 +686,7 @@ export def maybeWrapAdaptedFn = fn io (v: shared Val, t: shared ast.TypeAst, env
 )
 
 export def resolveArrayCtorForType = fn io (t: shared ast.TypeAst, env: Env): vals.ArrayCtorVal? -> (
+    if t is ast.QualTypeAst then (return resolveArrayCtorForType(t.inner, env))
     if t is ast.ParenTypeAst then (
         return resolveArrayCtorForType(t.inner, env)
     )
@@ -696,6 +705,7 @@ export def resolveArrayCtorForType = fn io (t: shared ast.TypeAst, env: Env): va
 )
 
 def unionSize = fn io (t: ast.TypeAst, env: Env): int -> (
+    if t is ast.QualTypeAst then (return unionSize(t.inner, env))
     if t is ast.ParenTypeAst then (return unionSize(t.inner, env))
     if t is ast.UnionTypeAst then (
         var sum = 0
@@ -713,6 +723,7 @@ def unionSize = fn io (t: ast.TypeAst, env: Env): int -> (
 
 def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
     if pt == null then (return 10)
+    if pt is ast.QualTypeAst then (return scoreArgType(v, pt.inner, env))
     if pt is ast.ParenTypeAst then (
         if pt.nullMod == ast.NullMod.NULLABLE and v is vals.NullVal then (return 90)
         return scoreArgType(v, pt.inner, env)
@@ -1210,6 +1221,7 @@ export def createIndexedCallEnv = fn io (
 )
 
 def unwrapType = fn io (t: shared ast.TypeAst, env: Env): shared ast.TypeAst -> (
+    if t is ast.QualTypeAst then (return unwrapType(t.inner, env))
     if t is ast.ParenTypeAst then (return unwrapType(t.inner, env))
     if t is ast.SimpleTypeAst and ast.simpleBuiltinKind(t) == ast.BuiltinKind.USER then (
         def resolved = resolveNamedType(t.name, env)

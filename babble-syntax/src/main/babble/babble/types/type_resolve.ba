@@ -4,6 +4,7 @@
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def bnd = import("babble/types/bounds.ba")
+def cm = import("babble/capabilities/cap_model.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def bi = import("babble/types/builtins.ba")
@@ -22,6 +23,7 @@ export def resolveTypeAst = fn (
     match ta
         case is ast.ErrorType then (m.T_UNKNOWN)
         case is ast.NullTypeAst then (m.T_NULL)
+        case is ast.QualTypeAst then (resolveTypeAst(ta.inner, scope, h, diags, resilient))
         case is ast.ParenTypeAst then (
             applyNullMod(resolveTypeAst(ta.inner, scope, h, diags, resilient), ta.nullMod)
         )
@@ -46,10 +48,19 @@ export def resolveTypeAst = fn (
             def ps = list of m.TFnParam ()
             for p in ta.params do (
                 def pt = resolveTypeAst(p.paramType, fnScope, h, diags, resilient)
-                ps.add(m.TFnParam(p.name otherwise "", pt, p.optional, p.restKind))
+                def pc = cm.display(cm.resolveAstCap(cm.CapPos.PARAM, p.paramType) otherwise cm.Capability.CONST_BORROWED)
+                ps.add(m.TFnParam(p.name otherwise "", pt, p.optional, p.restKind, pc))
             )
             def ret = if ta.returnType != null then (resolveTypeAst(ta.returnType, fnScope, h, diags, resilient)) else (m.T_VOID)
-            m.TFn(freeze(tps), freeze(ps), ta.kwOnlyStart, ret)
+            def retCore = m.stripNullable(ret)
+            def rc = if ta.returnType != null and (cm.hasExplicitQual(ta.returnType) or not (retCore is m.TTypeVar)) then (
+                cm.display(cm.resolveAstCap(cm.CapPos.RETURN, ta.returnType) otherwise cm.Capability.CONST_BORROWED)
+            ) else (
+                ""
+            )
+            var hasMut = false
+            if ta.effects != null then (for w in ta.effects.words do (if w == "mut" then (hasMut = true)))
+            m.TFn(freeze(tps), freeze(ps), ta.kwOnlyStart, ret, rc, hasMut)
         )
         case is ast.OverloadTypeAst then (
             def alts = list of m.TFn ()
@@ -422,7 +433,7 @@ def lookupNominalMember = fn volatile (
             for i in 0..<n do (
                 subst.put(info.typeParams.get(i).name, core.typeArgs.get(i))
             )
-            return m.MemberSig(hit.name, m.substitute(hit.ty, subst), hit.isMethod, hit.isVar, hit.isPrivate, hit.isStatic, hit.doc)
+            return m.MemberSig(hit.name, m.substitute(hit.ty, subst), hit.isMethod, hit.isVar, hit.isPrivate, hit.isStatic, hit.doc, hit.cap, hit.isMutMethod)
         )
         return hit
     )
@@ -473,14 +484,23 @@ export def extractFnHeader = fn (
         ) else (
             m.T_UNKNOWN
         )
-        ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind))
+        def pc = cm.display(cm.resolveAstCap(cm.CapPos.PARAM, p.paramType) otherwise cm.Capability.CONST_BORROWED)
+        ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind, pc))
     )
     def ret = if f.returnType != null then (
         resolveTypeAst(f.returnType, hdrScope, h, diags, resilient)
     ) else (
         m.T_UNKNOWN
     )
-    m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret)
+    def retCore = m.stripNullable(ret)
+    def rc = if f.returnType != null and (cm.hasExplicitQual(f.returnType) or not (retCore is m.TTypeVar)) then (
+        cm.display(cm.resolveAstCap(cm.CapPos.RETURN, f.returnType) otherwise cm.Capability.CONST_BORROWED)
+    ) else (
+        ""
+    )
+    var hasMut = false
+    if f.effects != null then (for w in f.effects.words do (if w == "mut" then (hasMut = true)))
+    m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret, rc, hasMut)
 )
 
 def quickLiteralType = fn (v: ast.Expr?): shared m.TType -> (
@@ -587,9 +607,15 @@ export def registerClassSkeleton = fn volatile (
         ) else (
             m.T_UNKNOWN
         )
-        ctorParams.add(m.TFnParam(cp.name, pt, cp.defaultValue != null, ast.RestKind.NONE))
+        def ptCore = m.stripNullable(pt)
+        def pCap = if cp.paramType != null and (cm.hasExplicitQual(cp.paramType) or not (ptCore is m.TTypeVar)) then (
+            cm.display(cm.resolveAstCap(if ce.isRecord or cp.hasBinding then (cm.CapPos.STORED) else (cm.CapPos.PARAM), cp.paramType) otherwise cm.Capability.CONST_SHARED)
+        ) else (
+            ""
+        )
+        ctorParams.add(m.TFnParam(cp.name, pt, cp.defaultValue != null, ast.RestKind.NONE, pCap))
         if ce.isRecord or cp.hasBinding then (
-            members.put(cp.name, m.MemberSig(cp.name, pt, false, cp.isVar, cp.isPrivate, false))
+            members.put(cp.name, m.MemberSig(cp.name, pt, false, cp.isVar, cp.isPrivate, false, "", pCap, false))
         )
     )
     for st in ce.body.exprs do (
@@ -604,11 +630,22 @@ export def registerClassSkeleton = fn volatile (
             ) else (
                 quickLiteralType(st.value)
             )
-            members.put(st.name, m.MemberSig(st.name, mt, isMeth, st.isVar, st.visibility == ast.Visibility.PRIVATE, false))
+            def mtCore = m.stripNullable(mt)
+            def fCap = if st.typeAnn != null and (cm.hasExplicitQual(st.typeAnn) or not (mtCore is m.TTypeVar)) then (
+                cm.display(cm.resolveAstCap(cm.CapPos.STORED, st.typeAnn) otherwise cm.Capability.CONST_SHARED)
+            ) else (
+                ""
+            )
+            var isMutM = false
+            if mt is m.TFn and mt.mutThis then (isMutM = true)
+            if mt is m.TOverload then (for alt in mt.alts do (if alt.mutThis then (isMutM = true)))
+            members.put(st.name, m.MemberSig(st.name, mt, isMeth, st.isVar, st.visibility == ast.Visibility.PRIVATE, false, "", fCap, isMutM))
         )
     )
     def statics = collectStaticMembers(ce.staticBody, cScope, h, diags, resilient)
-    def nomT = m.TNominal(nomId, name, if ce.isRecord then (m.NominalKind.RECORD) else (m.NominalKind.CLASS))
+    def tpArgs = list of m.TType ()
+    for tp in tps do (tpArgs.add(m.TTypeVar(tp.name, tp.bound, tp.variadic)))
+    def nomT = m.TNominal(nomId, name, if ce.isRecord then (m.NominalKind.RECORD) else (m.NominalKind.CLASS), freeze(tpArgs))
     def primaryCtor = m.TFn(freeze(tps), freeze(ctorParams), ce.kwOnlyStart, nomT)
     def allCtors = list of m.TFn ()
     allCtors.add(primaryCtor)

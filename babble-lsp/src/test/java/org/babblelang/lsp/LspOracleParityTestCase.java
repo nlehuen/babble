@@ -138,7 +138,33 @@ class LspOracleParityTestCase {
                         Map.entry("const_overflow_int.ba", "def x = 24 * 60 * 60 * 1000 * 1000\n"),
                         Map.entry(
                                 "out_of_range_cmp.ba",
-                                "def f = fn (b: byte): bool -> (b == 200)\n"));
+                                "def f = fn (b: byte): bool -> (b == 200)\n"),
+                        // BIP095-P3: Capability lattice, QualTypeAst, mutability & stored checks
+                        Map.entry("cap_mut_no_this.ba", "def f = fn mut (): void -> ()\n"),
+                        Map.entry("cap_mut_on_immut.ba", "def f = fn (x: mut int): int -> (x)\n"),
+                        Map.entry(
+                                "cap_mut_this_field.ba",
+                                "def Box = class (var v: int) (\n"
+                                        + "    def bump = fn (): void -> (this.v = 1)\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "cap_mut_param_field.ba",
+                                "def Box = class (var v: int)\n"
+                                        + "def bump = fn (p: Box): void -> (p.v = 1)\n"),
+                        Map.entry(
+                                "cap_mut_method_const_shared.ba",
+                                "def xs: shared list of int = list(1, 2)\n" + "xs.add(3)\n"),
+                        Map.entry(
+                                "cap_pass_const_to_mut.ba",
+                                "def addOne = fn (xs: mut list of int): void -> (xs.add(1))\n"
+                                        + "def xs: shared list of int = list(1)\n"
+                                        + "addOne(xs)\n"),
+                        Map.entry(
+                                "cap_slice_stored.ba",
+                                "def Holder = class (def s: slice of int)\n"),
+                        Map.entry(
+                                "cap_sync_reject_class.ba",
+                                "def Box = class (var v: int)\ndef x: Sync = Box(1)\n"));
         for (var entry : cases.entrySet()) {
             List<String> portable =
                     signatures(diagnosticsFor(entry.getKey(), entry.getValue(), false));
@@ -149,5 +175,82 @@ class LspOracleParityTestCase {
                     portable,
                     "Mismatch between portable checker and BabbleCoreOracle on " + entry.getKey());
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private String hoverFor(String name, String source, int line, int ch, boolean oracle)
+            throws Exception {
+        Path file = tmp.resolve(name);
+        Files.writeString(file, source);
+        String uri = file.toUri().toString();
+        WorkspaceDiscovery.WorkspaceLayout layout =
+                WorkspaceDiscovery.discover(tmp, List.of(), List.of());
+        try (BabbleLspHost host = new BabbleLspHost(layout, oracle, true)) {
+            host.handleLspMessage(
+                    """
+                    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+                    """);
+            host.handleLspMessage(
+                    JSON.std.asString(
+                            Map.of(
+                                    "jsonrpc",
+                                    "2.0",
+                                    "method",
+                                    "textDocument/didOpen",
+                                    "params",
+                                    Map.of(
+                                            "textDocument",
+                                            Map.of(
+                                                    "uri",
+                                                    uri,
+                                                    "languageId",
+                                                    "babble",
+                                                    "version",
+                                                    1,
+                                                    "text",
+                                                    source)))));
+            if (oracle) {
+                host.drainNotifications();
+                host.mergeOracleDiagnosticsJson(uri, 1, host.oracle().analyzeDocumentJson(uri));
+            }
+            String resp =
+                    host.handleLspMessage(
+                            JSON.std.asString(
+                                    Map.of(
+                                            "jsonrpc",
+                                            "2.0",
+                                            "id",
+                                            2,
+                                            "method",
+                                            "textDocument/hover",
+                                            "params",
+                                            Map.of(
+                                                    "textDocument",
+                                                    Map.of("uri", uri),
+                                                    "position",
+                                                    Map.of("line", line, "character", ch)))));
+            Map<String, Object> m = JSON.std.mapFrom(resp);
+            Map<String, Object> result = (Map<String, Object>) m.get("result");
+            Map<String, Object> contents = (Map<String, Object>) result.get("contents");
+            return String.valueOf(contents.get("value"));
+        }
+    }
+
+    @Test
+    void hoverCapabilityParityWithOracle() throws Exception {
+        String src = "def f = fn (xs: mut list of int): int -> (xs.size())\n";
+        String portable = hoverFor("hover_cap.ba", src, 0, 13, false);
+        String oracle = hoverFor("hover_cap.ba", src, 0, 13, true);
+        assertEquals(
+                true,
+                oracle.contains("**Capability:** `mut borrowed`"),
+                "Oracle hover should show mut borrowed; oracle=" + oracle);
+        assertEquals(
+                true,
+                portable.contains("**Capability:** `mut borrowed`"),
+                "Portable hover should match oracle capability; portable="
+                        + portable
+                        + " oracle="
+                        + oracle);
     }
 }

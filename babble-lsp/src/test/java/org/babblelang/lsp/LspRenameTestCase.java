@@ -421,7 +421,7 @@ class LspRenameTestCase {
         List<String> names = List.copyOf(files.keySet());
         int renamed = 0;
         try (BabbleLspHost host = host(false)) {
-            for (int i = 0; i < 40; i++) {
+            for (int i = 0; i < 50; i++) {
                 String name = names.get(random.nextInt(names.size()));
                 String text = files.get(name);
                 List<Integer> words = new ArrayList<>();

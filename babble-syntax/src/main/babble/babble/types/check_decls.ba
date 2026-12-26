@@ -10,6 +10,7 @@ def tr = import("babble/types/type_resolve.ba")
 def cc = import("babble/types/call_check.ba")
 def ic = import("babble/types/init_check.ba")
 def se = import("babble/types/scalar_eval.ba")
+def cm = import("babble/capabilities/cap_model.ba")
 
 export def checkVisibility = fn (
     host: mut shared env.CheckerHost,
@@ -219,7 +220,8 @@ export def checkFnExpr = fn io (
             pt
         )
         host.define(fnScope, env.Binding(p.name, localT, p.isVar, false, false, p.span, "parameter", true, false, false, true))
-        ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind))
+        def pc = cm.display(cm.resolveAstCap(cm.CapPos.PARAM, p.paramType) otherwise cm.Capability.CONST_BORROWED)
+        ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind, pc))
     )
     for pi in 0..<f.params.size() do (
         def p = f.params.get(pi)
@@ -262,7 +264,15 @@ export def checkFnExpr = fn io (
         bodyT
     )
     def ret = declRet otherwise effBodyT
-    host.recordExprType(f.span, m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret))
+    def retCore = m.stripNullable(ret)
+    def rc = if f.returnType != null and (cm.hasExplicitQual(f.returnType) or not (retCore is m.TTypeVar)) then (
+        cm.display(cm.resolveAstCap(cm.CapPos.RETURN, f.returnType) otherwise cm.Capability.CONST_BORROWED)
+    ) else (
+        ""
+    )
+    var hasMut = false
+    if f.effects != null then (for w in f.effects.words do (if w == "mut" then (hasMut = true)))
+    host.recordExprType(f.span, m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret, rc, hasMut))
 )
 
 export def checkClassBody = fn io (

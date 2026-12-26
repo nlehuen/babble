@@ -58,6 +58,7 @@ export def TypeSession = class (
 ) (
     private def rootScope: mut shared env.TypeScope = env.TypeScope(null)
     private def sharedHierarchy: mut shared sub.NominalHierarchy = sub.NominalHierarchy()
+    private def sharedExportCaps: mut map of (string, string) = map()
 
     def defineGlobal = fn mut shared (name: string): void -> (
         this.rootScope.defineLocal(env.Binding(name, m.T_UNKNOWN, false, false, false, import("babble/syntax/token.ba").Span(0, 0, 0, 0, 0, 0), "global", true, true))
@@ -68,9 +69,15 @@ export def TypeSession = class (
         for ent in this.sharedHierarchy.byId.entrySet() do (
             checker.hierarchy.register(ent.getValue())
         )
+        for ent in this.sharedExportCaps.entrySet() do (
+            checker.moduleExportCaps.put(ent.getKey(), ent.getValue())
+        )
         def res = checker.checkFileInScope(file, this.rootScope)
         for ent in res.nominals.entrySet() do (
             this.sharedHierarchy.register(ent.getValue())
+        )
+        for ent in checker.moduleExportCaps.entrySet() do (
+            this.sharedExportCaps.put(ent.getKey(), ent.getValue())
         )
         res
     )
