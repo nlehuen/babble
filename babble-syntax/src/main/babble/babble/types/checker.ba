@@ -16,7 +16,10 @@ export def Checker = class (
     private def sourcePath: string,
     private def resolver: mut shared env.ModuleResolver?,
     private def resilient: bool = false,
-    private def emitWarnings: bool = true
+    private def emitWarnings: bool = true,
+    # Shared with the checkers of imported modules. Modules with their results, by path and by `importKey`.
+    private def moduleCache: mut shared map of (string, env.LoadedAst) = map(),
+    private def loadingModules: mut shared set of string = set()
 ) (
     def diags: mut shared list of env.TypeDiag = list()
     def exprTypes: mut map of (int, shared m.TType) = map()
@@ -25,9 +28,6 @@ export def Checker = class (
     def exports: mut map of (string, shared m.TType) = map()
     def exportedTypes: mut map of (string, shared m.TType) = map()
     def hierarchy: mut shared sub.NominalHierarchy = sub.NominalHierarchy()
-    # Modules with their results, by path and by `importKey`.
-    def moduleCache: mut shared map of (string, env.LoadedAst) = map()
-    def loadingModules: mut shared set of string = set()
     # Whether an import led back to a module that was being checked: what follows may lack types.
     var isCyclic: bool = false
     private var nextNomSeq: int = 1
@@ -948,22 +948,17 @@ export def Checker = class (
     private def useModule = fn mut shared (spec: string, module: env.LoadedAst): shared m.TType -> (
         def res = module.checked
         if res == null then (return m.T_UNKNOWN)
-        for ent in res.nominals.entrySet() do (
-            this.hierarchy.register(ent.getValue())
-        )
+        for info in res.nominals.values() do (this.hierarchy.register(info))
         m.TModule(spec, res.exports, module.path)
     )
 
     private def checkModule = fn mut shared io (resolver: mut shared env.ModuleResolver, spec: string, loaded: env.LoadedAst): shared env.LoadedAst -> (
         if loaded.checked != null then (return loaded)
         this.loadingModules.add(loaded.path)
-        def subChecker = Checker(loaded.path, resolver, true, this.emitWarnings)
+        def subChecker = Checker(loaded.path, resolver, true, this.emitWarnings, this.moduleCache, this.loadingModules)
         subChecker.isCyclic = this.isCyclic
-        for lm in this.loadingModules do (subChecker.loadingModules.add(lm))
-        for mc in this.moduleCache.entrySet() do (subChecker.moduleCache.put(mc.getKey(), mc.getValue()))
         def subRes = subChecker.checkFileInScope(loaded.file, env.TypeScope(null))
         this.loadingModules.remove(loaded.path)
-        for mc in subChecker.moduleCache.entrySet() do (this.moduleCache.put(mc.getKey(), mc.getValue()))
         this.isCyclic = subChecker.isCyclic
         if not this.isCyclic then (resolver.onChecked(spec, this.sourcePath, subRes))
         env.LoadedAst(loaded.path, loaded.file, subRes)
