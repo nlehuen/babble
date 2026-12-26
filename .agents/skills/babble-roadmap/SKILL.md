@@ -10,7 +10,7 @@ description: >-
 
 # Deciding the Next Roadmap Milestones
 
-The roadmap is the `## Roadmap` section of [`docs/design/README.md`](../../../docs/design/README.md), whose `## Conventions` govern BIP folders, `BIP###-P#`/`I#`/`Q#`/`D#` identifiers and `RM###` references. Read both before anything else; where this skill and that page disagree, the page wins.
+The roadmap is the `## Roadmap` section of [`docs/design/README.md`](../../../docs/design/README.md), whose `## Conventions` govern BIP folders, `BIP###-P#`/`I#`/`Q#`/`D#` identifiers and `RM###` references. Read both before anything else; where this skill and that page disagree, the page wins. The conventions, Git and pull request rules in [`AGENTS.md`](../../../AGENTS.md) apply throughout and are not repeated here.
 
 A session has two parts. Phases 1 to 3 are read-only and end with a proposal. Phase 4 edits the README, and only after the user agrees.
 
@@ -65,7 +65,7 @@ Rule out candidates with an unmet hard prerequisite or a standing hold. Compare 
 4. **Value:** what a Babble user, or a dogfood project in this repository, can do afterwards.
 5. **Cost and risk:** number of layers and engines touched, IR goldens to re-bless, new CI time.
 
-Then check the top candidates against each other. Two milestones may run in parallel only if their footprints do not share a file near the hard limit or change the same representation. A language change also has to reach the parser, `babble-syntax`, `babblebabble`, `babble-lsp` and `formal/`, so avoid scheduling it alongside a rewrite of those.
+Then check the top candidates against each other. Two milestones may run in parallel only if their footprints do not share a file near the hard limit or change the same representation. A language change goes through every stage listed under "A language change" in `AGENTS.md`, and a grammar change also reaches `docs/GRAMMAR.md`, `babble-syntax` and `formal/`, so avoid scheduling either alongside a rewrite of one of those.
 
 A phase that changes semantics goes before one that ports or mirrors them, so the port is written once: `BIP096-P3` changes how `nothrow` is inferred, and `BIP095-P4` ports that inference to `babble-syntax`.
 
@@ -85,12 +85,12 @@ Keep it to about a page:
 
 ## Phase 4: Update the Roadmap
 
-Work on a branch. This is a documentation change: do not start implementing a milestone in it.
+Work on a branch, and prefix commit subjects as `AGENTS.md` asks. This is a documentation change: do not start implementing a milestone in it.
 
 1. In `docs/design/README.md`, keep every view of the roadmap in step: the opening list of milestones and phases, the sequencing principles, the Mermaid graph (solid arrows for hard prerequisites, dashed for complementary ones), the summary table, and one `### RM###` section per open milestone (**Spans**, **Depends on**, **Decision first** when questions are open, **Deliverables**, **Exit criteria**).
-2. Move a landed milestone from `## Roadmap` to `## Milestones done`, in the style of its neighbours, and remove it from the other views. Move a BIP whose phases have all landed with `python3 src/tools/move_bip.py`. Dry-run it first.
+2. Move a landed milestone from `## Roadmap` to `## Milestones done`, in the style of its neighbours, and remove it from the other views. If a landed phase is still written `BIP###-P#`, promote it with `python3 src/tools/mark_bip_implemented.py`. Move a BIP whose phases have all landed with `python3 src/tools/move_bip.py`, then correct its status row, its index row and its node in the BIP relationship graph. Dry-run both scripts first.
 3. Leave volatile figures out of the roadmap (line counts, test counts): they go stale within days, and the scripts report them.
-4. Do not name an unimplemented `RM###` outside this README, except in the pull request that implements it. In BIPs, code and other docs, write `BIP###-P#`.
+4. Do not name an unimplemented `RM###` outside this README, except in the commit or pull request description that implements it. In BIPs, code and other docs, write `BIP###-P#`.
 5. Verify, then review the diff:
 
    ```bash
