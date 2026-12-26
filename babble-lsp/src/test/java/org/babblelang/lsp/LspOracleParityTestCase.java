@@ -206,7 +206,33 @@ class LspOracleParityTestCase {
                                         + "def Line = record (len: int) implements Shape\n"
                                         + "def area = fn (s: Shape): int -> (\n"
                                         + "    match s case is Dot then (0)\n"
-                                        + ")\n"));
+                                        + ")\n"),
+                        // BIP095-P5: AliasHeap, BorrowLiveness (E0305), CallTransfer exclusivity
+                        // (E0306), parallel DRF
+                        Map.entry(
+                                "p5_use_after_move.ba",
+                                "def f = fn (): int -> (\n"
+                                        + "    def xs = list(1, 2)\n"
+                                        + "    def ys = move(xs)\n"
+                                        + "    xs.size() + ys.size()\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "p5_mut_exclusivity.ba",
+                                "def Box = class (var v: int)\n"
+                                        + "def swap = fn (a: mut Box, b: mut Box): void -> (\n"
+                                        + "    def tmp = a.v\n"
+                                        + "    a.v = b.v\n"
+                                        + "    b.v = tmp\n"
+                                        + ")\n"
+                                        + "def b = Box(1)\n"
+                                        + "swap(b, b)\n"),
+                        Map.entry(
+                                "p5_parallel_double_move.ba",
+                                "def xs = list(1, 2)\n"
+                                        + "parallel (\n"
+                                        + "    def a = move(xs)\n"
+                                        + "    def b = move(xs)\n"
+                                        + ") then (a.size() + b.size())\n"));
         for (var entry : cases.entrySet()) {
             List<String> portable =
                     signatures(diagnosticsFor(entry.getKey(), entry.getValue(), false));

@@ -2,6 +2,7 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
 
 export def Capability = enum of string (
     def CONST_UNIQUE = "const unique"
@@ -168,4 +169,83 @@ export def resolveAstCap = fn (pos: CapPos, ta: ast.TypeAst?): Capability? -> (
 
 export def hasExplicitQual = fn (ta: ast.TypeAst?): bool -> (
     ta != null and ta is ast.QualTypeAst
+)
+
+# Built-in mutating methods on core mutable collections / buffers / iterators (BIP052, BIP053).
+export def isBuiltinMutMethod = fn volatile (recv: shared m.TType, methodName: string): bool -> (
+    def core = m.stripNullable(recv)
+    if core is m.TGeneric then (
+        return match core.base
+            case "list" then (
+                match methodName
+                    case "add" or "addAll" or "set" or "remove" or "removeAt" or "removeFirst" or "removeLast" or "clear" or "sort" or "reverse" or "push" or "pop" or "retainAll" then (true)
+                    else (false)
+            )
+            case "set" or "sortedset" then (
+                match methodName
+                    case "add" or "addAll" or "remove" or "clear" or "retainAll" or "removeAll" then (true)
+                    else (false)
+            )
+            case "map" or "sortedmap" then (
+                match methodName
+                    case "put" or "putAll" or "putIfAbsent" or "remove" or "clear" or "getOrFill" or "replace" then (true)
+                    else (false)
+            )
+            case "array" or "slice" then (
+                match methodName
+                    case "fill" or "sort" or "swap" or "copyFrom" or "set" then (true)
+                    else (false)
+            )
+            case "Iterator" then (
+                methodName == "next" or methodName == "remove"
+            )
+            else (false)
+    )
+    false
+)
+
+export def hasEffectWord = fn (eff: ast.EffectPrefixAst?, word: string): bool -> (
+    if eff == null then (return false)
+    for w in eff.words do (if w == word then (return true))
+    false
+)
+
+export def isSliceTypeAst = fn volatile (ta: ast.TypeAst): bool -> (
+    match ta
+        case is ast.QualTypeAst then (isSliceTypeAst(ta.inner))
+        case is ast.ParenTypeAst then (isSliceTypeAst(ta.inner))
+        case is ast.SimpleTypeAst then (ta.name == "slice")
+        else (false)
+)
+
+export def isStoredContainerName = fn (nm: string): bool -> (
+    match nm
+        case "list" or "set" or "sortedset" or "map" or "sortedmap" or "array" or "entry" then (true)
+        else (false)
+)
+
+export def formatCapTypeAst = fn volatile (ta: ast.TypeAst): string -> (
+    match ta
+        case is ast.QualTypeAst then (
+            var p = ""
+            if ta.mutability != ast.CapMut.NONE then (p = ta.mutability.value)
+            if ta.ownership != ast.CapOwn.NONE then (
+                if p.length() > 0 then (p = p + " ")
+                p = p + ta.ownership.value
+            )
+            p + " " + formatCapTypeAst(ta.inner)
+        )
+        case is ast.SimpleTypeAst then (
+            if ta.typeArgs.isEmpty() then (return ta.name)
+            var out = ta.name + " of "
+            if ta.typeArgs.size() > 1 then (out = out + "(")
+            for i in 0..<ta.typeArgs.size() do (
+                if i > 0 then (out = out + ", ")
+                out = out + formatCapTypeAst(ta.typeArgs.get(i))
+            )
+            if ta.typeArgs.size() > 1 then (out = out + ")")
+            out
+        )
+        case is ast.ParenTypeAst then ("(" + formatCapTypeAst(ta.inner) + ")")
+        else ("<type>")
 )

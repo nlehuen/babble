@@ -1,0 +1,209 @@
+# Intra-procedural borrow liveness, move consumption (E0305), live-borrow conflicts (E0306),
+# and closure/return borrowed-escape verification (E0304) (BIP053, BIP095-P5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def ah = import("babble/capabilities/alias_heap.ba")
+
+export def BorrowConflict = record (
+    conflictingBinding: string?,
+    inFlightOperand: bool,
+    witnessPath: string
+)
+
+# Collect all identifier references in an expression tree for backward liveness analysis.
+export def collectIdents = fn volatile (expr: ast.Expr, out: mut set of string): void -> (
+    match expr
+        case is ast.IdentExpr then (out.add(expr.name))
+        case is ast.BlockExpr then (for st in expr.exprs do (collectIdents(st, out)))
+        case is ast.LiterallyExpr then (collectIdents(expr.body, out))
+        case is ast.ForeverExpr then (collectIdents(expr.body, out))
+        case is ast.DefExpr then (if expr.value != null then (collectIdents(expr.value, out)))
+        case is ast.DefDestrExpr then (collectIdents(expr.value, out))
+        case is ast.AssignExpr then (
+            collectIdents(expr.lhs, out)
+            collectIdents(expr.value, out)
+        )
+        case is ast.CallExpr then (
+            collectIdents(expr.callee, out)
+            for a in expr.args do (collectIdents(a.value, out))
+        )
+        case is ast.MemberExpr then (collectIdents(expr.target, out))
+        case is ast.TypeApplyExpr then (collectIdents(expr.target, out))
+        case is ast.BinaryExpr then (collectIdents(expr.left, out); collectIdents(expr.right, out))
+        case is ast.BoolOpExpr then (collectIdents(expr.left, out); collectIdents(expr.right, out))
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (collectIdents(expr.operand, out))
+        case is ast.NonNullExpr then (collectIdents(expr.target, out))
+        case is ast.NullCoalesceExpr then (collectIdents(expr.left, out); collectIdents(expr.right, out))
+        case is ast.AsExpr then (collectIdents(expr.expr, out))
+        case is ast.IsExpr then (collectIdents(expr.expr, out))
+        case is ast.RangeExpr then (collectIdents(expr.lo, out); collectIdents(expr.hi, out))
+        case is ast.InExpr then (collectIdents(expr.left, out); collectIdents(expr.right, out))
+        case is ast.IfExpr then (
+            collectIdents(expr.test, out)
+            collectIdents(expr.thenBlock, out)
+            if expr.elseBranch != null then (collectIdents(expr.elseBranch, out))
+        )
+        case is ast.MatchExpr then (
+            collectIdents(expr.scrutinee, out)
+            for cc in expr.cases do (
+                if cc.guard != null then (collectIdents(cc.guard, out))
+                collectIdents(cc.body, out)
+            )
+            if expr.elseClause != null then (collectIdents(expr.elseClause.body, out))
+        )
+        case is ast.WhileExpr then (collectIdents(expr.test, out); collectIdents(expr.body, out))
+        case is ast.ForExpr then (collectIdents(expr.iterable, out); collectIdents(expr.body, out))
+        case is ast.TryExpr then (
+            collectIdents(expr.tryBlock, out)
+            for cc in expr.catches do (collectIdents(cc.body, out))
+            if expr.finallyBlock != null then (collectIdents(expr.finallyBlock, out))
+        )
+        case is ast.ParallelExpr then (
+            collectIdents(expr.parallelBlock, out)
+            if expr.joinBlock != null then (collectIdents(expr.joinBlock, out))
+        )
+        case is ast.ReturnExpr then (if expr.value != null then (collectIdents(expr.value, out)))
+        case is ast.BreakExpr then (if expr.value != null then (collectIdents(expr.value, out)))
+        case is ast.ThrowExpr then (collectIdents(expr.value, out))
+        case is ast.FnExpr then (collectIdents(expr.body, out))
+        case is ast.OverloadExpr then (for a in expr.alts do (collectIdents(a, out)))
+        case is ast.ClassExpr then (
+            collectIdents(expr.body, out)
+            if expr.staticBody != null then (collectIdents(expr.staticBody, out))
+        )
+        case is ast.InitExpr then (collectIdents(expr.body, out))
+        else ()
+)
+
+# Compute backward live-after sets for each statement index in a block (liveAfter[i] = names used in stmts[i+1..n-1] union outerLive).
+export def computeBlockLiveness = fn volatile (
+    stmts: list of ast.Expr,
+    outerLive: set of string
+): shared list of (set of string) -> (
+    def n = stmts.size()
+    if n == 0 then (return list())
+    def rev = list of (set of string) ()
+    def live = set of string ()
+    for nm in outerLive do (live.add(nm))
+    var i = n - 1
+    while i >= 0 do (
+        def snap = set of string ()
+        for nm in live do (snap.add(nm))
+        rev.add(freeze(snap))
+        def st = stmts.get(i)
+        # If statement defines a new local `def x = ...`, remove `x` before collecting RHS uses
+        if st is ast.DefExpr then (live.remove(st.name))
+        collectIdents(st, live)
+        i -= 1
+    )
+    def out = list of (set of string) ()
+    var j = rev.size() - 1
+    while j >= 0 do (
+        out.add(rev.get(j))
+        j -= 1
+    )
+    freeze(out)
+)
+
+# Owned-reachable subset of nodes belonging to target (excluding pre-existing SHARED/Param/This/External roots).
+def ownedReachable = fn (heap: ah.AliasHeap, targetRoots: list of string): set of string -> (
+    def rootSet = set of string ()
+    for r in targetRoots do (rootSet.add(r))
+    def all = heap.reachable(targetRoots, false)
+    def owned = set of string ()
+    for k in all do (
+        if rootSet.contains(k) then (
+            owned.add(k)
+            continue
+        )
+        def node = heap.nodes.get(k)
+        if node != null and node.ownership != ah.Ownership.SHARED and (node.id is ah.AllocSite or node.id is ah.FieldProj) then (
+            owned.add(k)
+        )
+    )
+    freeze(owned)
+)
+
+# BFS shortest path from `starts` into `targetReach`, returning human-readable field path witness if overlapping.
+def findOverlapWitness = fn (
+    heap: ah.AliasHeap,
+    starts: list of string,
+    targetReach: set of string
+): string? -> (
+    def visited = set of string ()
+    def queueNodes = list of string ()
+    def queuePaths = list of string ()
+    for s in starts do (
+        if targetReach.contains(s) then (return "")
+        if not visited.contains(s) then (
+            visited.add(s)
+            queueNodes.add(s)
+            queuePaths.add("")
+        )
+    )
+    var head = 0
+    while head < queueNodes.size() do (
+        def cur = queueNodes.get(head)
+        def path = queuePaths.get(head)
+        head += 1
+        def node = heap.nodes.get(cur)
+        if node == null then (continue)
+        for ent in node.fields.entrySet() do (
+            def nextPath = if path.length() == 0 then ("." + ent.getKey()) else (path + "." + ent.getKey())
+            for t in ah.splitKeys(ent.getValue()) do (
+                if targetReach.contains(t) then (return nextPath)
+                if not visited.contains(t) then (
+                    visited.add(t)
+                    queueNodes.add(t)
+                    queuePaths.add(nextPath)
+                )
+            )
+        )
+        for e in node.elemNodes do (
+            def nextPath = path + "[*]"
+            if targetReach.contains(e) then (return nextPath)
+            if not visited.contains(e) then (
+                visited.add(e)
+                queueNodes.add(e)
+                queuePaths.add(nextPath)
+            )
+        )
+    )
+    null
+)
+
+# Verify that no live borrowed binding or in-flight operand overlaps target's owned reachable graph (BIP053 §4.5-§4.6).
+export def checkNotBorrowed = fn (
+    heap: ah.AliasHeap,
+    targetRef: ah.ValueRef,
+    targetBinding: string?,
+    liveAfter: set of string,
+    bindingRefs: map of (string, ah.ValueRef),
+    bindingCaps: map of (string, cm.Capability),
+    inFlightRefs: list of ah.ValueRef
+): BorrowConflict? -> (
+    if targetRef.moved or targetRef.nodes.isEmpty() then (return null)
+    def targetReach = ownedReachable(heap, targetRef.nodes)
+    if targetReach.isEmpty() then (return null)
+    for other in liveAfter do (
+        if targetBinding != null and other == targetBinding then (continue)
+        def cap = bindingCaps.get(other)
+        if cap == null or not cm.isBorrowed(cap) then (continue)
+        def oRef = bindingRefs.get(other)
+        if oRef == null or oRef.moved or oRef.nodes.isEmpty() then (continue)
+        def witness = findOverlapWitness(heap, oRef.nodes, targetReach)
+        if witness != null then (
+            return BorrowConflict(other, false, witness)
+        )
+    )
+    for inflight in inFlightRefs do (
+        if inflight.moved or inflight.nodes.isEmpty() then (continue)
+        def witness = findOverlapWitness(heap, inflight.nodes, targetReach)
+        if witness != null then (
+            return BorrowConflict(null, true, witness)
+        )
+    )
+    null
+)

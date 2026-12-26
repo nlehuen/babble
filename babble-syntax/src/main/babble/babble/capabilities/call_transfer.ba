@@ -1,0 +1,116 @@
+# Unified CallContract and CallTransfer exclusivity / aliasing enforcement (BIP052, BIP053, BIP095-P5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def env = import("babble/types/env.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def ah = import("babble/capabilities/alias_heap.ba")
+
+def Span = tok.Span
+
+export def SlotMode = enum (
+    def BORROW_CONST
+    def BORROW_MUT
+    def SHARE_CONST
+    def SHARE_MUT
+    def TAKE_UNIQUE
+    def MUT_UNIQUE_SLOT
+)
+
+export def slotModeFromCap = fn (cap: cm.Capability): SlotMode -> (
+    match cap
+        case cm.Capability.CONST_BORROWED then (SlotMode.BORROW_CONST)
+        case cm.Capability.MUT_BORROWED then (SlotMode.BORROW_MUT)
+        case cm.Capability.CONST_SHARED then (SlotMode.SHARE_CONST)
+        case cm.Capability.MUT_SHARED then (SlotMode.SHARE_MUT)
+        case cm.Capability.CONST_UNIQUE then (SlotMode.TAKE_UNIQUE)
+        case cm.Capability.MUT_UNIQUE then (SlotMode.MUT_UNIQUE_SLOT)
+)
+
+export def ReturnRecipe = sealed interface ()
+export def RetImmutable = record () implements ReturnRecipe
+export def RetFresh = record () implements ReturnRecipe
+export def RetBorrowView = record () implements ReturnRecipe
+export def RetPassThrough = record (paramIndex: int) implements ReturnRecipe
+export def RetCursorView = record () implements ReturnRecipe
+
+export def ExclusivityParticipant = record (
+    ref: ah.ValueRef,
+    exclusive: bool,
+    shallow: bool,
+    label: string,
+    siteSpan: Span,
+    slotIndex: int,
+    parallelCapture: bool = false
+)
+
+# Enforce shallow call-site mut disjointness (BIP053 §5.2):
+# no `mut` target (receiver or argument) may alias another argument or receiver in the same call.
+export def checkExclusivity = fn (
+    heap: ah.AliasHeap,
+    participants: list of ExclusivityParticipant,
+    diags: mut shared list of env.TypeDiag
+): bool -> (
+    def n = participants.size()
+    if n < 2 then (return true)
+    for i in 0..<n do (
+        def a = participants.get(i)
+        if not a.exclusive or a.ref.nodes.isEmpty() then (continue)
+        for j in 0..<n do (
+            def b = participants.get(j)
+            if a.slotIndex == b.slotIndex or b.ref.nodes.isEmpty() then (continue)
+            def aliases = if a.parallelCapture or b.parallelCapture then (
+                heap.mayAlias(a.ref, b.ref)
+            ) else (
+                heap.staticallyAliases(a.ref, a.shallow, b.ref, b.shallow)
+            )
+            if aliases then (
+                def reportSpan = if a.slotIndex >= b.slotIndex then (a.siteSpan) else (b.siteSpan)
+                diags.add(
+                    env.TypeDiag(
+                        "E0306",
+                        false,
+                        "Exclusivity error: mut target " + a.label + " aliases argument " + b.label,
+                        reportSpan
+                    )
+                )
+                return false
+            )
+        )
+    )
+    true
+)
+
+# Apply post-call AliasHeap effects for mutating/storing arguments and return value construction.
+export def applyHeapTransfer = fn (
+    heap: mut shared ah.AliasHeap,
+    recvRef: ah.ValueRef?,
+    argRefs: list of ah.ValueRef,
+    argModes: list of SlotMode,
+    recipe: ReturnRecipe,
+    callSiteId: int
+): ah.ValueRef -> (
+    def n = if argRefs.size() < argModes.size() then (argRefs.size()) else (argModes.size())
+    for i in 0..<n do (
+        def mode = argModes.get(i)
+        def ref = argRefs.get(i)
+        if mode == SlotMode.SHARE_CONST or mode == SlotMode.SHARE_MUT then (
+            heap.demoteToShared(ref)
+        )
+        if recvRef != null and (mode == SlotMode.SHARE_CONST or mode == SlotMode.SHARE_MUT) then (
+            heap.writeElem(recvRef, ref)
+        )
+    )
+    match recipe
+        case is RetImmutable then (ah.EMPTY_REF)
+        case is RetFresh then (heap.allocate(callSiteId, ah.Ownership.UNIQUE))
+        case is RetBorrowView then (recvRef otherwise ah.EMPTY_REF)
+        case is RetCursorView then (heap.allocate(callSiteId, ah.Ownership.LOCAL_FRESH))
+        case is RetPassThrough then (
+            if recipe.paramIndex >= 0 and recipe.paramIndex < argRefs.size() then (
+                argRefs.get(recipe.paramIndex)
+            ) else (
+                ah.EMPTY_REF
+            )
+        )
+)
