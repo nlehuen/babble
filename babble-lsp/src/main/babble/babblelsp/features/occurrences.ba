@@ -57,7 +57,8 @@ export def typeSymbolsNamed = fn (doc: wsMod.DocState, name: string): list of id
     freeze(out)
 )
 
-def resolveOnType = fn io (ws: mut wsMod.Workspace, t: shared tm.TType, member: string): Resolution -> (
+# The declaration of a member of `t`.
+export def resolveOnType = fn io (ws: mut wsMod.Workspace, t: shared tm.TType, member: string): Resolution -> (
     def core = tm.stripNullable(t)
     if core is tm.TTypeValue then (return resolveOnType(ws, core.target, member))
     if core is tm.TNominal then (

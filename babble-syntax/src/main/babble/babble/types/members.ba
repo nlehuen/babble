@@ -1,0 +1,88 @@
+# Lists the members of a type: every name that `lookupMember` finds and an editor should offer (BIP086-I15).
+# Pure portable Babble (WASM_BARE-clean).
+
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def bi = import("babble/types/builtins.ba")
+def tr = import("babble/types/type_resolve.ba")
+
+def Names = class () (
+    private def seen: mut set of string = set()
+    private def order: mut list of string = list()
+
+    def add = fn mut (name: string): void -> (
+        if this.seen.contains(name) then (return)
+        this.seen.add(name)
+        this.order.add(name)
+        null
+    )
+
+    def all = fn (): list of string -> (
+        def out = list of string ()
+        for n in this.order do (out.add(n))
+        freeze(out)
+    )
+)
+
+def addBuiltins = fn volatile (t: shared m.TType, out: mut Names): void -> (
+    for sig in bi.builtinMembers(t) do (out.add(sig.name))
+)
+
+def addNominal = fn volatile (id: string, h: sub.NominalHierarchy, out: mut Names, depth: int): void -> (
+    def info = h.lookup(id)
+    if info == null or depth > 32 then (return)
+    for name in info.members.keySet() do (out.add(name))
+    for s in info.supers do (
+        if s is m.TNominal then (addNominal(s.id, h, out, depth + 1)) else (addBuiltins(s, out))
+    )
+    null
+)
+
+def addNames = fn volatile (t: shared m.TType, h: sub.NominalHierarchy, out: mut Names): void -> (
+    def core = m.stripNullable(t)
+    if core is m.TModule then (
+        for name in core.exports.keySet() do (out.add(name))
+    ) else if core is m.TNominal then (
+        addNominal(core.id, h, out, 0)
+        def info = h.lookup(core.id)
+        if info != null and info.kind == m.NominalKind.ENUM then (
+            for name in list("name", "ordinal", "value", "compareTo") do (out.add(name))
+        )
+        for name in list("toString", "hashCode", "equals") do (out.add(name))
+    ) else if core is m.TTypeValue then (
+        def target = core.target
+        if target is m.TNominal then (
+            def info = h.lookup(target.id)
+            if info == null then (return)
+            for name in info.staticMembers.keySet() do (out.add(name))
+            if info.kind == m.NominalKind.ENUM then (
+                for name in list("values", "fromValue") do (out.add(name))
+            )
+        ) else if target is m.TGeneric and target.base == "flagset" then (
+            for name in list("empty", "all", "of", "fromBits", "fromBitsTruncating") do (out.add(name))
+        ) else if target is m.TGeneric then (
+            for name in list("of", "empty") do (out.add(name))
+        ) else if target is m.TPrim and m.isNumericName(target.name) then (
+            for name in list("MIN_VALUE", "MAX_VALUE", "BYTES") do (out.add(name))
+        )
+    ) else if core is m.TUnion then (
+        # Only what all alternatives have: `lookupMember` tells.
+        for alt in core.members do (addNames(alt, h, out))
+    ) else if core is m.TIntersection then (
+        for part in core.members do (addNames(part, h, out))
+    ) else (
+        addBuiltins(core, out)
+    )
+    null
+)
+
+export def listMembers = fn volatile (receiver: shared m.TType, h: sub.NominalHierarchy): list of m.MemberSig -> (
+    def names = Names()
+    addNames(receiver, h, names)
+    def out = list of m.MemberSig ()
+    for name in names.all() do (
+        def sig = tr.lookupMember(receiver, name, h)
+        if sig != null then (out.add(sig))
+    )
+    freeze(out)
+)

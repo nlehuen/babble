@@ -1,5 +1,7 @@
 package org.babblelang.lsp;
 
+import java.util.stream.Stream;
+import java.util.function.Predicate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -40,7 +42,6 @@ final class TypedTreeOffsetIndex {
             int endLine,
             int endCol,
             int size,
-            String bindingName,
             Type rawType,
             String typeText,
             String effectText,
@@ -93,7 +94,7 @@ final class TypedTreeOffsetIndex {
             if (td.span() != null && td.span().hasLocation()) {
                 String kindStr = td.kind().name().toLowerCase(Locale.ROOT);
                 index.addEntry(
-                        td.span(), td.name(), null, td.name(), "", "", kindStr + " " + td.name());
+                        td.span(), null, td.name(), "", "", kindStr + " " + td.name());
             }
             for (TypedFieldDecl f : td.fields()) {
                 if (seenBindings.add(f.binding())) {
@@ -113,7 +114,7 @@ final class TypedTreeOffsetIndex {
                             ? c.signature().effects().toString()
                             : "";
             if (c.span() != null && c.span().hasLocation() && !sigText.isEmpty()) {
-                index.addEntry(c.span(), null, c.signature(), sigText, effText, "", "");
+                index.addEntry(c.span(), c.signature(), sigText, effText, "", "");
             }
             for (TypedParam p : c.params()) {
                 if (seenBindings.add(p.binding())) {
@@ -138,7 +139,6 @@ final class TypedTreeOffsetIndex {
 
     private void addEntry(
             SourceSpan sp,
-            String bindingName,
             Type rawType,
             String typeText,
             String effectText,
@@ -160,7 +160,6 @@ final class TypedTreeOffsetIndex {
                         el,
                         ec,
                         spanSize(sp),
-                        bindingName,
                         rawType,
                         typeText,
                         effectText,
@@ -187,8 +186,7 @@ final class TypedTreeOffsetIndex {
             eff = fn.effects().toString();
         }
         String capText = formatCapability(explicitCap, info.isVar());
-        String bName = info.id() != null ? info.id().name() : null;
-        addEntry(info.span(), bName, t, typeStr, eff, capText, "");
+        addEntry(info.span(), t, typeStr, eff, capText, "");
     }
 
     private static String formatCapability(Capability cap, boolean isVar) {
@@ -217,7 +215,7 @@ final class TypedTreeOffsetIndex {
             if (t instanceof Type.Function fn && fn.effects() != null) {
                 eff = fn.effects().toString();
             }
-            addEntry(sp, null, t, typeStr, eff, "", "");
+            addEntry(sp, t, typeStr, eff, "", "");
         }
         TypedTreeWalk.forEachChild(expr, this::walkExpr);
     }
@@ -234,60 +232,44 @@ final class TypedTreeOffsetIndex {
                 best.typeText(), best.effectText(), best.capabilityText(), best.detail());
     }
 
-    /**
-     * Looks up a Java interop receiver type at 1-based {@code (line, col)} (either an instance
-     * {@link Type.JavaInstance} or class value {@link Type.JavaClassValue}).
-     */
-    JavaTypeHit javaTypeAt(int line, int col) {
-        Entry best = findBestEntry(line, col);
-        if (best == null || best.rawType() == null) {
-            return null;
-        }
-        Type t = unwrapNullable(best.rawType());
-        if (t instanceof Type.JavaInstance ji) {
-            return new JavaTypeHit(ji.type(), false);
-        }
-        if (t instanceof Type.JavaClassValue jc) {
-            return new JavaTypeHit(jc.type(), true);
-        }
-        return null;
+    /** The Java type of the smallest expression whose last character is at {@code stopIndex}. */
+    JavaTypeHit javaTypeEndingAt(int stopIndex) {
+        return bestJavaType(
+                e -> e.span().stopIndex() == stopIndex, Comparator.comparingInt(e -> -e.size()));
     }
 
     /**
-     * Looks up a Java interop type by identifier name in recorded entries (for receiver
-     * completions).
+     * The Java type of the last expression on or before {@code line} that reads {@code receiver} in
+     * {@code text}, the source this index was built from.
      */
-    JavaTypeHit javaTypeByBindingName(String name, int line, int col) {
-        // First check narrowest entry just before the dot at (line, col - 1)
-        JavaTypeHit direct = javaTypeAt(line, Math.max(1, col - 1));
-        if (direct != null) {
-            return direct;
-        }
-        if (name == null || name.isBlank()) {
+    JavaTypeHit javaTypeOfText(String text, String receiver, int line) {
+        return bestJavaType(
+                e -> {
+                    int start = e.span().startIndex();
+                    return e.startLine() <= line
+                            && e.span().stopIndex() + 1 - start == receiver.length()
+                            && text.startsWith(receiver, start);
+                },
+                Comparator.comparingInt(Entry::startLine));
+    }
+
+    private JavaTypeHit bestJavaType(Predicate<Entry> matches, Comparator<Entry> order) {
+        return Stream.concat(entries.stream(), multilineEntries.stream())
+                .filter(e -> javaType(e) != null && matches.test(e))
+                .max(order)
+                .map(TypedTreeOffsetIndex::javaType)
+                .orElse(null);
+    }
+
+    private static JavaTypeHit javaType(Entry e) {
+        if (e.rawType() == null) {
             return null;
         }
-        // Fallback: scan entries matching `name` on or before `line` with a Java type
-        Entry best = null;
-        for (Entry e : entries) {
-            if (e.startLine() <= line && name.equals(e.bindingName()) && e.rawType() != null) {
-                Type t = unwrapNullable(e.rawType());
-                if (t instanceof Type.JavaInstance || t instanceof Type.JavaClassValue) {
-                    if (best == null || e.startLine() >= best.startLine()) {
-                        best = e;
-                    }
-                }
-            }
-        }
-        if (best != null) {
-            Type t = unwrapNullable(best.rawType());
-            if (t instanceof Type.JavaInstance ji) {
-                return new JavaTypeHit(ji.type(), false);
-            }
-            if (t instanceof Type.JavaClassValue jc) {
-                return new JavaTypeHit(jc.type(), true);
-            }
-        }
-        return null;
+        return switch (unwrapNullable(e.rawType())) {
+            case Type.JavaInstance instance -> new JavaTypeHit(instance.type(), false);
+            case Type.JavaClassValue value -> new JavaTypeHit(value.type(), true);
+            default -> null;
+        };
     }
 
     private static Type unwrapNullable(Type t) {

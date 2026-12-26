@@ -67,15 +67,6 @@ export def LabelSite = record (
     calleeOffset: int
 )
 
-export def IncompleteSelectSite = record (
-    receiverText: string,
-    receiverType: string?,
-    receiverSymId: int,
-    safe: bool,
-    dotSpan: Span,
-    scopeId: int
-)
-
 export def ImportSite = record (
     spec: string,
     bindingSymId: int,
@@ -114,7 +105,6 @@ export def ModuleIndex = record (
     refs: list of RefSite,
     labels: list of LabelSite,
     inertNames: set of int,
-    incompleteSelects: list of IncompleteSelectSite,
     imports: list of ImportSite,
     callSites: list of CallSiteInfo,
     diags: list of ScopeDiag,
@@ -168,7 +158,6 @@ def IndexBuilder = class (
     def refs: mut list of RefSite = list()
     def labels: mut list of LabelSite = list()
     def inertNames: mut set of int = set()
-    def incompleteSelects: mut list of IncompleteSelectSite = list()
     def imports: mut list of ImportSite = list()
     def callSites: mut list of CallSiteInfo = list()
     def diags: mut list of ScopeDiag = list()
@@ -840,16 +829,6 @@ def IndexBuilder = class (
         )
         if expr is ast.IncompleteSelectExpr then (
             this.walkExpr(expr.receiver, scopeId, ownerId, -1)
-            def recT = this.inferExprType(expr.receiver, scopeId, ownerId)
-            def recSid = if expr.receiver is ast.IdentExpr then (this.lookupScope(scopeId, expr.receiver.name)) else (-1)
-            this.incompleteSelects.add(IncompleteSelectSite(
-                exprText(this.source, expr.receiver.span),
-                recT,
-                recSid,
-                expr.safe,
-                expr.dotSpan,
-                scopeId
-            ))
             return
         )
         if expr is ast.CallExpr then (
@@ -1210,8 +1189,6 @@ def IndexBuilder = class (
         for lb in this.labels do (labelCopy.add(lb))
         def inertCopy = set of int ()
         for at in this.inertNames do (inertCopy.add(at))
-        def incCopy = list of IncompleteSelectSite ()
-        for inc in this.incompleteSelects do (incCopy.add(inc))
         def impCopy = list of ImportSite ()
         for imp in this.imports do (impCopy.add(imp))
         def csCopy = list of CallSiteInfo ()
@@ -1225,7 +1202,6 @@ def IndexBuilder = class (
             freeze(refCopy),
             freeze(labelCopy),
             freeze(inertCopy),
-            freeze(incCopy),
             freeze(impCopy),
             freeze(csCopy),
             freeze(dgCopy),

@@ -315,7 +315,7 @@ export def Checker = class (
             return this.recordExprType(expr.span, m.T_VOID)
         )
         if expr is ast.MemberExpr then (return this.checkMemberExpr(expr, scope))
-        if expr is ast.IncompleteSelectExpr then (this.checkExpr(expr.receiver, scope, null); return this.recordExprType(expr.span, m.T_UNKNOWN))
+        if expr is ast.IncompleteSelectExpr then (this.receiverTypes.put(expr.span.end, this.checkExpr(expr.receiver, scope, null)); return this.recordExprType(expr.span, m.T_UNKNOWN))
         if expr is ast.NonNullExpr then (
             def t = this.checkExpr(expr.target, scope, null)
             if not m.isUnknown(t) and not m.isNullable(t) then (

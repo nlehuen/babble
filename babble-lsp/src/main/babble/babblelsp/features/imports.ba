@@ -1,0 +1,109 @@
+# How a module is imported from another one: import paths and `import` statements to insert (BIP086-I15).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def tok = import("babble/syntax/token.ba")
+def pos = import("../positions.ba")
+def vfsMod = import("../vfs.ba")
+def wsMod = import("../workspace.ba")
+
+# A module that `name = import(spec)` could bind.
+export def Importable = record (name: string, spec: string, uri: string)
+
+def baseName = fn (path: string): string -> (
+    def file = path.substring(path.lastIndexOf("/") + 1, path.length())
+    if file.endsWith(".ba") then (file.substring(0, file.length() - 3)) else (file)
+)
+
+export def relativePath = fn (dir: string, path: string): string -> (
+    def from = dir.split("/")
+    def to = path.split("/")
+    var shared_ = 0
+    while shared_ < from.size() and shared_ < to.size() - 1 and from.get(shared_) == to.get(shared_) do (shared_ += 1)
+    def sb = text.StringBuilder()
+    for _ in shared_..<from.size() do (sb.append("../"))
+    for i in shared_..<to.size() do (
+        sb.append(to.get(i))
+        if i + 1 < to.size() then (sb.append("/"))
+    )
+    sb.toString()
+)
+
+# The import path that names `targetUri` in `fromUri`, or null. Files of one source root name each other relative to
+# themselves; a file of another root, such as the main sources of a test, is named from that root.
+export def specFor = fn io (ws: wsMod.Workspace, fromUri: string, targetUri: string): string? -> (
+    def fromPath = vfsMod.uriToPath(fromUri)
+    def path = vfsMod.uriToPath(targetUri)
+    def dir = vfsMod.dirName(fromPath)
+    var root = ""
+    for r in ws.vfs.searchRoots do (
+        if r.length() > root.length() and vfsMod.isUnder(r, path) then (root = r)
+    )
+    def cands = list of string ()
+    def fromRoot = if root.length() > 0 then (path.substring(root.length() + 1, path.length())) else (null)
+    if fromRoot != null and not vfsMod.isUnder(root, fromPath) then (cands.add(fromRoot))
+    if dir.startsWith("/") or dir.indexOf(":/") > 0 then (cands.add(relativePath(dir, path)))
+    if fromRoot != null then (cands.add(fromRoot))
+    for c in cands do (
+        if ws.vfs.resolveImport(fromUri, c) == targetUri then (return c)
+    )
+    null
+)
+
+# Modules named `prefix...` that `doc` can import, standard modules first.
+export def importables = fn io (ws: wsMod.Workspace, doc: wsMod.DocState, prefix: string): list of Importable -> (
+    def out = list of Importable ()
+    for std in ws.vfs.listStdModules() do (
+        def name = baseName(std)
+        if name.startsWith(prefix) then (out.add(Importable(name, std, vfsMod.STD_SCHEME + std + ".ba")))
+    )
+    for uri in ws.vfs.listWorkspaceFiles() do (
+        def name = baseName(vfsMod.uriToPath(uri))
+        if uri == doc.uri or not name.startsWith(prefix) or not isIdentifier(name) then (continue)
+        def spec = specFor(ws, doc.uri, uri)
+        if spec != null then (out.add(Importable(name, spec, uri)))
+    )
+    freeze(out)
+)
+
+def isIdentifier = fn (name: string): bool -> (
+    if name.length() == 0 or (name.charAt(0) >= '0' and name.charAt(0) <= '9') then (return false)
+    for i in 0..<name.length() do (
+        if not (text.isAsciiAlnum(name.charAt(i)) or name.charAt(i) == '_') then (return false)
+    )
+    true
+)
+
+# Text to insert at an offset.
+export def Insertion = record (offset: int, text: string)
+
+# Inserts `def name = import("spec")` after the imports at the top level of `doc`, or else before its first statement,
+# but after a comment that describes the file.
+export def importStatement = fn (doc: wsMod.DocState, name: string, spec: string): Insertion -> (
+    def stmt = "def " + name + " = import(\"" + spec + "\")\n"
+    var after = -1
+    for imp in doc.index.imports do (
+        def binding = doc.index.symbolById(imp.bindingSymId)
+        if binding != null and binding.scopeId == 0 and imp.callSpan.end > after then (after = imp.callSpan.end)
+    )
+    if after >= 0 then (
+        def nl = doc.text.indexOf("\n", after)
+        return if nl < 0 then (Insertion(doc.text.length(), "\n" + stmt)) else (Insertion(nl + 1, stmt))
+    )
+    var first = doc.text.length()
+    for t in doc.parseRes.tokens do (
+        if t.kind != tok.TokenKind.TK_NL then (first = t.start; break)
+    )
+    def blank = doc.text.indexOf("\n\n")
+    if blank >= 0 and blank + 2 <= first and doc.text.startsWith("#") then (Insertion(blank + 2, stmt + "\n")) else (Insertion(0, stmt))
+)
+
+# Whether a name is bound at the top level of `doc`.
+export def isBound = fn (doc: wsMod.DocState, name: string): bool -> (
+    doc.index.scopes.get(0).locals.containsKey(name)
+)
+
+export def pointRange = fn (doc: wsMod.DocState, offset: int, utf8: bool): pos.LspRange -> (
+    def p = pos.offsetToLspPos(doc.lineIndex, offset, utf8)
+    pos.LspRange(p, p)
+)
