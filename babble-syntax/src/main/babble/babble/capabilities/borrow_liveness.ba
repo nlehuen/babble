@@ -152,7 +152,7 @@ def findOverlapWitness = fn (
         if node == null then (continue)
         for ent in node.fields.entrySet() do (
             def nextPath = if path.length() == 0 then ("." + ent.getKey()) else (path + "." + ent.getKey())
-            for t in ah.splitKeys(ent.getValue()) do (
+            for t in ent.getValue() do (
                 if targetReach.contains(t) then (return nextPath)
                 if not visited.contains(t) then (
                     visited.add(t)
