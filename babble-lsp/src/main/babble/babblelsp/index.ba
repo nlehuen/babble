@@ -942,7 +942,7 @@ def IndexBuilder = class (
             else ()
     )
 
-    private def walkPattern = fn mut volatile (pat: ast.PatternAst, scopeId: int, ownerId: int): void -> (
+    private def walkPattern = fn mut (pat: ast.PatternAst, scopeId: int, ownerId: int): void -> (
         match pat
             case is ast.BindingPattern then (
                 if pat.name != "_" then (
