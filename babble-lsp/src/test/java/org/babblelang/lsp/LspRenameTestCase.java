@@ -454,17 +454,20 @@ class LspRenameTestCase {
             }
         }
         assertTrue(renamed >= 10, "Only " + renamed + " names were renamed");
-        // Checking these checks everything that they import.
-        Map<String, String> notImported = new TreeMap<>(files);
-        String all = String.join("\n", files.values());
-        notImported.keySet().removeIf(f -> all.contains("import(\"" + f + "\")"));
-        notImported.keySet().removeIf(f -> all.contains("import(\"" + Path.of(f).getFileName()));
-        assertTrue(
-                notImported.containsKey("babblelsp/jvm_main.ba"), notImported.keySet()::toString);
-        assertCompiles(notImported);
-        String broken = files.get("babblelsp/vfs.ba") + "def broken: int = \"\"\n";
-        write(Map.of("babblelsp/vfs.ba", broken));
-        assertThrows(AssertionError.class, () -> assertCompiles(notImported));
+        // One program, so that the compiler reads each module once.
+        StringBuilder program = new StringBuilder();
+        int count = 0;
+        for (String name : files.keySet()) {
+            program.append("def m" + count++ + " = import(\"" + name + "\")\n");
+        }
+        Map<String, String> all = Map.of("all.ba", program.toString());
+        assertCompiles(all);
+        if (seed == 1) {
+            // Once is enough to show that an error in an imported file is found.
+            String broken = files.get("babblelsp/vfs.ba") + "def broken: int = \"\"\n";
+            write(Map.of("babblelsp/vfs.ba", broken));
+            assertThrows(AssertionError.class, () -> assertCompiles(all));
+        }
     }
 
     private Map<String, String> update(

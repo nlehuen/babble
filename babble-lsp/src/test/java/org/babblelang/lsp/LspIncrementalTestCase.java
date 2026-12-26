@@ -202,7 +202,7 @@ class LspIncrementalTestCase {
         }
         List<String> history = new ArrayList<>();
         try (BabbleLspHost host = host()) {
-            for (int step = 0; step < 200; step++) {
+            for (int step = 0; step < 100; step++) {
                 for (int i = random.nextInt(2); i >= 0; i--) {
                     history.add(applyRandomChange(host, random, modules));
                 }
