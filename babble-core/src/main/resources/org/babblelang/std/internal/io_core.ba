@@ -666,6 +666,10 @@ export def Fs = interface (
     def isFile: fn io (p: Path | string): bool
     def isDir: fn io (p: Path | string): bool
     def listDir: fn io (p: Path | string): list of string
+    # Creates one directory in a single step. Returns false if something already has this name, so that of all who
+    # try at the same time, one gets true.
+    def mkdir: fn io (p: Path | string): bool
+    # Creates a directory and its parents, unless they exist.
     def mkdirs: fn io (p: Path | string): void
     def remove: fn io (p: Path | string): bool
     def rename: fn io (from: Path | string, to: Path | string): void

@@ -558,6 +558,11 @@ public final class WasmJsGlueGen {
                   if (!fs) return "ERR:UNSUPPORTED: fs unavailable";
                   try { return fs.readdirSync(String(p)).join("\\n"); } catch (e) { return "ERR:" + _fsErr(e); }
                 },
+                fs_mkdir: (p) => {
+                  const fs = _getNodeMod("node:fs");
+                  if (!fs) return "UNSUPPORTED: fs unavailable";
+                  try { fs.mkdirSync(String(p)); return ""; } catch (e) { return _fsErr(e); }
+                },
                 fs_mkdirs: (p) => {
                   const fs = _getNodeMod("node:fs");
                   if (!fs) return "UNSUPPORTED: fs unavailable";
@@ -566,7 +571,11 @@ public final class WasmJsGlueGen {
                 fs_remove: (p) => {
                   const fs = _getNodeMod("node:fs");
                   if (!fs) return 0;
-                  try { fs.rmSync(String(p), { recursive: false, force: false }); return 1; } catch { return 0; }
+                  try {
+                    if (fs.lstatSync(String(p)).isDirectory()) fs.rmdirSync(String(p));
+                    else fs.unlinkSync(String(p));
+                    return 1;
+                  } catch { return 0; }
                 },
                 fs_rename: (from, to) => {
                   const fs = _getNodeMod("node:fs");

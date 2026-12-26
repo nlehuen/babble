@@ -14,11 +14,24 @@ export def suite = test.suite("std.host", fn (s: mut test.SuiteBuilder): void ->
         def sub = base + "/nested/dir"
         io.fs.mkdirs(sub)
         t.assertTrue(io.fs.isDir(sub), "nested dir created")
+        io.fs.mkdirs(sub)
+        t.assertFalse(io.fs.mkdir(sub), "mkdir reports an existing dir")
+        t.assertTrue(io.fs.mkdir(sub + "/one") and io.fs.isDir(sub + "/one"), "mkdir creates a dir")
+        t.assertTrue(io.fs.remove(sub + "/one"), "empty dir removed")
+        var needsParent = false
+        try (def _ = io.fs.mkdir(sub + "/no/parent")) catch e (
+            if e is io.IoError and e.kind == io.IoErrorKind.NOT_FOUND then (needsParent = true)
+        )
+        t.assertTrue(needsParent, "mkdir does not create parents")
 
         def file = sub + "/hello.txt"
         io.fs.writeText(file, "Hello Babble\nLine 2")
         t.assertTrue(io.fs.exists(file), "file exists")
         t.assertTrue(io.fs.isFile(file), "isFile")
+        t.assertFalse(io.fs.mkdir(file), "mkdir reports an existing file")
+        var rejectedFile = false
+        try (io.fs.mkdirs(file)) catch e (if e is io.IoError then (rejectedFile = true))
+        t.assertTrue(rejectedFile, "mkdirs does not take a file for a dir")
         t.assertEq(io.fs.readText(file), "Hello Babble\nLine 2")
 
         def st = io.fs.stat(file)

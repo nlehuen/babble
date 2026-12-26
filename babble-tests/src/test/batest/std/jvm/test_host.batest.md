@@ -43,6 +43,18 @@ def rep = run1(fn io (t: mut C): void -> (
 assert(rep.ok and created.length() > 0 and not io.fs.exists(created))
 ```
 
+## TempDir skips the names that are taken
+
+```babble
+def core = import("std/internal/test_host_core")
+assert(run1(fn io (t: mut C): void -> (
+    def d = host.tempDir(t); def clk = time.FakeClock(7L, 0L)
+    for i in 0..<9 do (t.assertTrue(io.fs.mkdir(d + "/babble-test-7-" + i)))
+    t.assertEq(core.createTempDir(io.fs, clk, d), d + "/babble-test-7-9")
+    t.assertEq(io.fs.listDir(d).size(), 10)
+)).ok)
+```
+
 ## Text snapshot create, match, and normalize newlines
 
 ```babble
