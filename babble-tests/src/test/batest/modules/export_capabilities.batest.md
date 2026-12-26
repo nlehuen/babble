@@ -37,6 +37,10 @@ def lib = import("xc_lib.ba")
 def facade = import("xc_facade.ba")
 ```
 
+```skip
+interpreter-lean: virtual modules
+```
+
 ## A read-only export goes to a `shared` parameter, directly and through a re-export
 
 ```babble
@@ -61,7 +65,7 @@ assert(lib.branchBox.v == 8)
 ## A read-only list export cannot be mutated by an importer
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 lib.xs.add(2)
 ```
 
@@ -76,7 +80,7 @@ error[E0312]: Cannot call mut method add on const shared value
 ## A read-only export cannot be mutated by an importer
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 lib.frozenBox.set(2)
 ```
 
@@ -91,7 +95,7 @@ error[E0312]: Cannot call mut method on const shared value
 ## A read-only export cannot be mutated through a re-export
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 facade.frozenBox.set(2)
 ```
 
@@ -106,7 +110,7 @@ error[E0312]: Cannot call mut method on const shared value
 ## A read-only export cannot be bound as `mut`
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 def b: mut lib.Box = lib.frozenBox
 b.set(2)
 ```
@@ -122,7 +126,7 @@ error[E0306]: Cannot transfer const shared to mut borrowed (local b)
 ## A `mut` export cannot go to a `shared` parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 def r = lib.keep(lib.mutBox)
 ```
 
