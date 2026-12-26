@@ -184,3 +184,36 @@ for (int opt = 0; opt <= 2; opt++) {
         }
     }
 }
+
+// 5. A failed compile must not wedge later builds: once the source is fixed, a normal compile
+//    (no clean) must succeed and reproduce the same outputs.
+File topFile = new File(srcDir, "top.ba");
+String goodTop = new String(Files.readAllBytes(topFile.toPath()), "UTF-8");
+Map beforeFailure = snapshotOutputs(classesDir);
+writeUtf8(topFile, goodTop + "\ndef broken: int = \"not an int\"\n");
+for (int attempt = 1; attempt <= 2; attempt++) {
+    String failure = null;
+    try {
+        runMvn(new String[] { "compile", "-Dbabble.opt=2" });
+    } catch (RuntimeException e) {
+        failure = e.getMessage();
+    }
+    if (failure == null) {
+        throw new RuntimeException("Expected broken top.ba to fail the build, attempt " + attempt);
+    }
+    if (!failure.contains("expected int, got string")) {
+        throw new RuntimeException("Expected the type error on attempt " + attempt + ":\n" + failure);
+    }
+}
+writeUtf8(topFile, goodTop);
+runMvn(new String[] { "compile", "-Dbabble.opt=2" });
+Map afterFix = snapshotOutputs(classesDir);
+if (!new ArrayList(beforeFailure.keySet()).equals(new ArrayList(afterFix.keySet()))) {
+    throw new RuntimeException("File sets differ after recovering from a failed compile: before="
+            + beforeFailure.keySet() + " after=" + afterFix.keySet());
+}
+for (Object rel : beforeFailure.keySet()) {
+    if (!Arrays.equals((byte[]) beforeFailure.get(rel), (byte[]) afterFix.get(rel))) {
+        throw new RuntimeException("Byte mismatch after recovering from a failed compile for " + rel);
+    }
+}

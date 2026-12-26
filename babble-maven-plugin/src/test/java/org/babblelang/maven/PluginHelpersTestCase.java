@@ -236,4 +236,29 @@ class PluginHelpersTestCase {
                 CompileManifest.PlanKind.FULL_RECOMPILE,
                 CompileManifest.plan(loaded, changedOpt, allSources, outDir).kind());
     }
+
+    @Test
+    void pruneFilesToleratesDirectoriesRemovedByAnEarlierFailedBuild(@TempDir Path outDir)
+            throws Exception {
+        Path sibling = outDir.resolve("babble/demo/sibling/SiblingBa.class");
+        Files.createDirectories(sibling.getParent());
+        Files.writeString(sibling, "sibling");
+        Path top = outDir.resolve("babble/demo/top/TopBa.class");
+        Files.createDirectories(top.getParent());
+        Files.writeString(top, "top");
+
+        // A failed compile leaves the manifest unchanged, so the next build prunes the same files.
+        List<String> stale = List.of("babble/demo/top/TopBa.class");
+        CompileManifest.pruneFiles(outDir, stale);
+        assertFalse(Files.exists(top.getParent()));
+        CompileManifest.pruneFiles(outDir, stale);
+        assertTrue(Files.exists(sibling));
+
+        // Parents left empty above a missing directory are still removed.
+        Files.delete(sibling);
+        Files.delete(sibling.getParent());
+        CompileManifest.pruneFiles(outDir, stale);
+        assertFalse(Files.exists(outDir.resolve("babble")));
+        assertTrue(Files.isDirectory(outDir));
+    }
 }

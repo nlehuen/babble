@@ -486,6 +486,11 @@ final class CompileManifest {
             Files.deleteIfExists(file);
             Path dir = file.getParent();
             while (dir != null && !dir.equals(normalizedRoot) && dir.startsWith(normalizedRoot)) {
+                if (!Files.isDirectory(dir)) {
+                    // Already pruned, e.g. by an earlier build whose compilation then failed.
+                    dir = dir.getParent();
+                    continue;
+                }
                 try (var stream = Files.list(dir)) {
                     if (stream.findAny().isPresent()) {
                         break;
