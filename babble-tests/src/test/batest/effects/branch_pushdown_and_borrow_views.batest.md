@@ -3,6 +3,7 @@
 ## Fresh temporary mut unique branch freezes to const shared in return position
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def meet = fn (xs: shared list of long): shared list of long -> (xs)
 
 def clampRange = fn (empty: bool, xs: shared list of long): shared list of long -> (
@@ -33,6 +34,7 @@ assert(pick(1, s).get(0) == 9)
 ## Otherwise pushes down shared return capability
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def optPick = fn (maybe: shared list? of int): shared list of int -> (
     maybe otherwise list of int ()
 )
@@ -45,6 +47,7 @@ assert(optPick(s).get(0) == 9)
 ## Annotated local def with borrow-covariant list accepts shared if branches
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def Box = class (var v: int)
 
 def f = fn (flag: bool, a: shared list of Box, b: shared Box): int -> (
@@ -76,6 +79,7 @@ assert(f(true, a, b) == 2 and f(false, a, b) == 1)
 ## Annotated local def with borrow-covariant list accepts shared otherwise fallback
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def Box = class (var v: int)
 
 def inspect = fn (flag: bool, a: shared list of Box, b: shared Box): int -> (

@@ -1208,11 +1208,15 @@ final class TypeChecker {
     }
 
     Type check(AstNode ctx, Type expected) {
-        return type(ctx, expected, Role.VALUE, false);
+        return check(ctx, expected, false);
     }
 
     Type checkBorrow(AstNode ctx, Type expected) {
-        return type(ctx, expected, Role.VALUE, true);
+        return check(ctx, expected, true);
+    }
+
+    private Type check(AstNode ctx, Type expected, boolean borrowExpected) {
+        return type(ctx, expected, Role.VALUE, borrowExpected);
     }
 
     /** Types {@code ctx} using {@code hint} only as an unverified contextual inference hint. */

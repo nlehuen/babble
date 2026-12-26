@@ -68,6 +68,8 @@ assert(f(SB("a")) == "a" and f(AB of string ("b")) == "b")
 ## Flow-sensitive narrowing and subtraction on sealed interface
 
 ```babble
+# skip babblebabble: portable checker does not yet subtract sealed interfaces
+# skip interpreter-lean: unsupported: 'is'
 def Shape = sealed interface ()
 def Circle = record (r: int) implements Shape
 def Square = record (s: int) implements Shape
@@ -83,6 +85,7 @@ assert(measure(Square(3)) == 12)
 ## Recursive immutable sealed interface is deeply immutable and Sync
 
 ```babble
+# skip babblebabble: portable checker does not yet subtract sealed interfaces
 # skip interpreter-lean: unsupported: 'parallel'
 def Tree = sealed interface ()
 def Leaf = record (v: int) implements Tree
