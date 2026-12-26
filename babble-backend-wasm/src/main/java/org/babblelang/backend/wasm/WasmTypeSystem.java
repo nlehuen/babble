@@ -663,7 +663,9 @@ public final class WasmTypeSystem {
                                         // Hash index of an insertion-ordered set (BIP025)
                                         field("index", WasmValType.refNull(i32ArrType), true),
                                         // Hash of each key when it was added, as HashMap keeps
-                                        field("hashes", WasmValType.refNull(i32ArrType), true)))));
+                                        field("hashes", WasmValType.refNull(i32ArrType), true),
+                                        // Whether a view of parentMap holds entries, not keys
+                                        field("entries", WasmValType.I32, false)))));
         rec.add(
                 new WasmTypeDef.SubType(
                         entryType,

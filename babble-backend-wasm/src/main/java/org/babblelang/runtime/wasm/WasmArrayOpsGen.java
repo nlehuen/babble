@@ -1249,6 +1249,7 @@ public final class WasmArrayOpsGen {
                         .if_()
                         .localGet(src)
                         .refCast(ts.setType)
+                        .call(fe.linker().collections().fnSetSync)
                         .structGet(ts.setType, 0)
                         .localSet(srcArr)
                         .localGet(src)

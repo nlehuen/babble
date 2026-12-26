@@ -1694,7 +1694,7 @@ public final class WasmCallEmitter {
             ctx.pushBlock("sc_emp_set");
             c.localGet(recv)
                     .refCast(ts.setType)
-                    .structGet(ts.setType, 1)
+                    .call(linker.collections().fnSetSize)
                     .op(WasmInstr.SimpleOp.I32_EQZ)
                     .call(rt.fnBoxBool)
                     .else_()
@@ -1732,7 +1732,7 @@ public final class WasmCallEmitter {
             ctx.pushBlock("sc_sz_set");
             c.localGet(recv)
                     .refCast(ts.setType)
-                    .structGet(ts.setType, 1)
+                    .call(linker.collections().fnSetSize)
                     .call(rt.fnBoxInt)
                     .else_()
                     .localGet(recv)

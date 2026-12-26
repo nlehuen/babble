@@ -15,8 +15,7 @@ import org.babblelang.backend.wasm.WasmValType;
  * when it was added (the {@code hashes} array, parallel to the keys), and finds a key only where
  * that stored hash equals the probe's hash and {@code java_equals} holds. A key mutated after
  * insertion is therefore missed, as on the JVM. Sorted collections compare keys instead and never
- * hash them. A {@code map.entrySet()} starts without {@code hashes}: its first lookup fills them,
- * so that iterating it never hashes the map's values.
+ * hash them. Map views have no hashes of their own: see {@link WasmMapViewGen}.
  *
  * <p>A key hashes as {@code java_hash} does, except that values compared by reference, {@code
  * $IdObject} class instances and arrays, take an identity hash: a counter value stored in the
@@ -40,7 +39,7 @@ final class WasmHashIndexGen {
     // Map: keys = 0, size = 2, sorted = 3, index = 4, hashes = 5.
     static final int MAP_INDEX = 4;
     static final int MAP_HASHES = 5;
-    // Set: arr = 0, size = 1, sorted = 2, parentMap = 3, index = 4, hashes = 5.
+    // Set: arr = 0, size = 1, sorted = 2, parentMap = 3, index = 4, hashes = 5, entries = 6.
     static final int SET_INDEX = 4;
     static final int SET_HASHES = 5;
 
@@ -563,7 +562,7 @@ final class WasmHashIndexGen {
     /**
      * {@code map_find(m, k, h)} / {@code set_find(s, k, h)}: the position of the key of an
      * insertion-ordered collection stored with hash {@code h} that {@code java_equals} {@code k},
-     * or -1. Fills the {@code hashes} array first when the collection has none yet.
+     * or -1.
      */
     private void emitStructFind(
             WasmModule.FuncDef fn,
@@ -580,22 +579,7 @@ final class WasmHashIndexGen {
         int i = fn.addLocal("i", WasmValType.I32, 3);
         c.localGet(0).structGet(structType, keysField).localSet(ks);
         c.localGet(0).structGet(structType, sizeField).localSet(sz);
-        c.localGet(0).structGet(structType, hashesField).localTee(hs).refIsNull().if_();
-        c.localGet(ks).refAsNonNull().arrayLen().arrayNewDefault(ts.i32ArrType).localSet(hs);
-        c.i32Const(0).localSet(i);
-        c.loop().localGet(i).localGet(sz).op(WasmInstr.SimpleOp.I32_LT_S).if_();
-        c.localGet(hs)
-                .refAsNonNull()
-                .localGet(i)
-                .localGet(ks)
-                .refAsNonNull()
-                .localGet(i)
-                .arrayGet(ts.anyArrType)
-                .call(fnKeyHash)
-                .arraySet(ts.i32ArrType);
-        c.localGet(i).i32Const(1).op(WasmInstr.SimpleOp.I32_ADD).localSet(i).br(1).end().end();
-        c.localGet(0).localGet(hs).structSet(structType, hashesField);
-        c.end();
+        c.localGet(0).structGet(structType, hashesField).localSet(hs);
         c.localGet(sz).i32Const(MIN_INDEXED_SIZE).op(WasmInstr.SimpleOp.I32_GE_S).if_();
         c.localGet(0).structGet(structType, indexField).localTee(idx).refIsNull().if_();
         c.localGet(hs).localGet(sz).call(fnBuild).localSet(idx);

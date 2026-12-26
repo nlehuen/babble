@@ -136,7 +136,7 @@ flowchart TD
 **Proposal (`BIP073-D3`).**
 
 - Replace all 6 scalar `$AnyArr` shift loops with `array.copy`, clear vacated slots with `array.fill null`, and fix `subList.clear()` to a single shift + fill.
-- Use direct `array.copy` / pre-sized allocation for `list_slice`, `list_snapshot`, `list_addAll` (from `$List`/`$Set`/`$Tuple`/`$RefArray`), `map_values`, and `map_entrySet` (skipping re-hashing/deduplication on `map_entrySet`, whose stored hashes are filled by the first lookup, so iteration never hashes a value), and pass `capacity` through to `set_new`/`map_new`.
+- Use direct `array.copy` / pre-sized allocation for `list_slice`, `list_snapshot`, `list_addAll` (from `$List`/`$Set`/`$Tuple`/`$RefArray`), `map_values`, and `map_entrySet` (skipping re-hashing/deduplication on `map_entrySet`, a live view that looks entries up through its map, so iteration never hashes a value), and pass `capacity` through to `set_new`/`map_new`.
 - Switch `sortedset`/`sortedmap` lookup and insertion search to binary search, maintain the hash index across `remove` (`BIP073-Q6`), hoist `(arr, offset)` out of `list_indexOf`/`list_lastIndexOf`/`col_equals`/`col_hashCode`, and replace `fnMapContainsKey` + `fnMapGet` in `col_equals` with a single `fnMapFind`.
 
 ---
