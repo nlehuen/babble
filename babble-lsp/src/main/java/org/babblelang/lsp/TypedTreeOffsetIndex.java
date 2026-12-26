@@ -1,7 +1,5 @@
 package org.babblelang.lsp;
 
-import java.util.stream.Stream;
-import java.util.function.Predicate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -10,6 +8,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.TypeDisplay;
 import org.babblelang.analysis.model.Capability;
@@ -93,8 +93,7 @@ final class TypedTreeOffsetIndex {
         for (TypedTypeDecl td : tree.types()) {
             if (td.span() != null && td.span().hasLocation()) {
                 String kindStr = td.kind().name().toLowerCase(Locale.ROOT);
-                index.addEntry(
-                        td.span(), null, td.name(), "", "", kindStr + " " + td.name());
+                index.addEntry(td.span(), null, td.name(), "", "", kindStr + " " + td.name());
             }
             for (TypedFieldDecl f : td.fields()) {
                 if (seenBindings.add(f.binding())) {
