@@ -742,9 +742,8 @@ final class TypeChecker {
         }
         // The converged results of self-recursive functions are slots too.
         slots.results()
-                .forEach(
-                        (literal, result) ->
-                                shapes.put(literal, result != null ? shape(result) : Type.ERROR));
+                .forEach((literal, result) ->
+                        shapes.put(literal, result != null ? shape(result) : Type.ERROR));
         return shapes;
     }
 
