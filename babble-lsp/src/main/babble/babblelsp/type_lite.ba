@@ -67,7 +67,7 @@ export def formatEffects = fn (eff: ast.EffectPrefixAst?): string -> (
     sb.toString()
 )
 
-export def formatTypeAst = fn volatile (t: ast.TypeAst): string -> (
+export def formatTypeAst = fn (t: ast.TypeAst): string -> (
     if t is ast.DimArgTypeAst then (return t.rawText)
     if t is ast.SimpleTypeAst then (
         def sb = text.StringBuilder()
