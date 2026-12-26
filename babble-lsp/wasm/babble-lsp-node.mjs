@@ -353,6 +353,30 @@ function handleOrReportError(rawJson, handler) {
 
 async function runLspStdio(runtime) {
   let buf = Buffer.alloc(0);
+  const nextMessage = () => {
+    while (true) {
+      const headerEnd = buf.indexOf("\r\n\r\n");
+      if (headerEnd < 0) return null;
+      const headerStr = buf.subarray(0, headerEnd).toString("ascii");
+      let contentLen = -1;
+      for (const line of headerStr.split("\r\n")) {
+        const lower = line.toLowerCase();
+        if (lower.startsWith("content-length:")) {
+          contentLen = parseInt(line.slice("content-length:".length).trim(), 10);
+        }
+      }
+      if (!(contentLen >= 0)) {
+        buf = buf.subarray(headerEnd + 4);
+        continue;
+      }
+      const totalNeeded = headerEnd + 4 + contentLen;
+      if (buf.length < totalNeeded) return null;
+      const bodyStr = buf.subarray(headerEnd + 4, totalNeeded).toString("utf8");
+      buf = buf.subarray(totalNeeded);
+      return bodyStr;
+    }
+  };
+
   // Every complete message is read before the first is handled: a cancellation overtakes the requests that wait.
   const processBuffer = () => {
     const messages = [];
@@ -383,30 +407,6 @@ async function runLspStdio(runtime) {
       if (parsed?.method === "exit") {
         process.exit(0);
       }
-    }
-  };
-
-  const nextMessage = () => {
-    while (true) {
-      const headerEnd = buf.indexOf("\r\n\r\n");
-      if (headerEnd < 0) return null;
-      const headerStr = buf.subarray(0, headerEnd).toString("ascii");
-      let contentLen = -1;
-      for (const line of headerStr.split("\r\n")) {
-        const lower = line.toLowerCase();
-        if (lower.startsWith("content-length:")) {
-          contentLen = parseInt(line.slice("content-length:".length).trim(), 10);
-        }
-      }
-      if (!(contentLen >= 0)) {
-        buf = buf.subarray(headerEnd + 4);
-        continue;
-      }
-      const totalNeeded = headerEnd + 4 + contentLen;
-      if (buf.length < totalNeeded) return null;
-      const bodyStr = buf.subarray(headerEnd + 4, totalNeeded).toString("utf8");
-      buf = buf.subarray(totalNeeded);
-      return bodyStr;
     }
   };
 
