@@ -29,8 +29,17 @@ final class CpuFusedTensorKernels {
 
     private CpuFusedTensorKernels() {}
 
+    private static int preferredThreads() {
+        String pre = System.getProperty("babble.vector.prefillThreads");
+        String all = System.getProperty("babble.vector.threads");
+        if ((pre != null && !pre.isBlank()) || (all != null && !all.isBlank())) {
+            return SpinPool.INSTANCE.prefillThreads();
+        }
+        return SpinPool.INSTANCE.nativeDecodeThreads();
+    }
+
     private static void dispatch1D(int n, int threshold, RangeAction action) {
-        int threads = SpinPool.INSTANCE.prefillThreads();
+        int threads = preferredThreads();
         if (n >= threshold && threads > 1) {
             SpinPool.INSTANCE.run(
                     Math.min(n, threads),
@@ -253,15 +262,87 @@ final class CpuFusedTensorKernels {
             boolean addsOne,
             boolean divMode) {
         double invRows = 1.0 / rows;
-        int threshold =
-                ((long) rows * cols >= PARALLEL_THRESHOLD && cols >= 16) ? 1 : Integer.MAX_VALUE;
-        dispatch1D(
+        float[] dstH = hArr != null ? hArr : outArr;
+        int threads = preferredThreads();
+        if ((long) rows * cols >= PARALLEL_THRESHOLD && rows >= 64 && cols <= 4096 && threads > 1) {
+            int nt = Math.min(threads, rows / 16);
+            double[][] partialSums = new double[nt][];
+            int[] used = new int[1];
+            SpinPool.INSTANCE.run(
+                    nt,
+                    (wid, active) -> {
+                        if (wid == 0) {
+                            used[0] = active;
+                        }
+                        int r0 = (wid * rows) / active;
+                        int r1 = ((wid + 1) * rows) / active;
+                        double[] localSum = new double[cols];
+                        for (int row = r0; row < r1; row++) {
+                            int base = row * cols;
+                            for (int c = 0; c < cols; c++) {
+                                float hv = xArr[base + c] + rArr[base + c];
+                                dstH[base + c] = hv;
+                                float sq = hv * hv;
+                                localSum[c] += sq;
+                            }
+                        }
+                        partialSums[wid] = localSum;
+                    });
+            int active = used[0];
+            double[] sumSq = partialSums[0];
+            for (int w = 1; w < active; w++) {
+                double[] pw = partialSums[w];
+                for (int c = 0; c < cols; c++) {
+                    sumSq[c] += pw[c];
+                }
+            }
+            float[] scales = new float[cols];
+            for (int c = 0; c < cols; c++) {
+                float meanSq = (float) (sumSq[c] * invRows);
+                float denomArg = meanSq + epsF;
+                scales[c] =
+                        divMode ? (float) Math.sqrt(denomArg) : (float) (1.0 / Math.sqrt(denomArg));
+            }
+            SpinPool.INSTANCE.run(
+                    active,
+                    (wid, act) -> {
+                        int r0 = (wid * rows) / act;
+                        int r1 = ((wid + 1) * rows) / act;
+                        for (int row = r0; row < r1; row++) {
+                            int base = row * cols;
+                            if (wArr == null) {
+                                if (divMode) {
+                                    for (int c = 0; c < cols; c++) {
+                                        outArr[base + c] = dstH[base + c] / scales[c];
+                                    }
+                                } else {
+                                    for (int c = 0; c < cols; c++) {
+                                        outArr[base + c] = dstH[base + c] * scales[c];
+                                    }
+                                }
+                            } else {
+                                float wv = addsOne ? (wArr[row] + 1.0f) : wArr[row];
+                                if (divMode) {
+                                    for (int c = 0; c < cols; c++) {
+                                        outArr[base + c] = (dstH[base + c] / scales[c]) * wv;
+                                    }
+                                } else {
+                                    for (int c = 0; c < cols; c++) {
+                                        outArr[base + c] = (dstH[base + c] * scales[c]) * wv;
+                                    }
+                                }
+                            }
+                        }
+                    });
+            return;
+        }
+        CpuFloatKernels.dispatchAlignedCols(
                 cols,
-                threshold,
+                (long) rows * cols,
+                PARALLEL_THRESHOLD,
                 (c0, c1) -> {
                     int span = c1 - c0;
                     double[] sumSq = new double[span];
-                    float[] dstH = hArr != null ? hArr : outArr;
                     // Pass 1: fused residual add + sum-of-squares while stripe stays hot in cache
                     for (int row = 0; row < rows; row++) {
                         int base = row * cols + c0;

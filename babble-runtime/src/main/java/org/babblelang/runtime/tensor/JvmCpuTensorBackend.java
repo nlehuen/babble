@@ -499,6 +499,27 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                     outStore, 0L, outShape, Tensor.contiguousStrides(outShape), true, false);
         }
 
+        // Fast contiguous 3-D float[] axis-1 reduction (SUM or MEAN), e.g. MoE (M, K, B).sum(1).
+        if (rank == 3
+                && !reduced[0]
+                && reduced[1]
+                && !reduced[2]
+                && (op == ReduceOp.SUM || op == ReduceOp.MEAN)
+                && x.dtype() == DType.FLOAT
+                && x.isContiguous()
+                && x.storage().isMutableDenseArray()
+                && x.offset() == 0L) {
+            CpuFloatKernels.reduceAxis1Of3DFloat(
+                    op,
+                    x.storage().floatArray(),
+                    outStore.floatArray(),
+                    inShape[0],
+                    inShape[1],
+                    inShape[2]);
+            return new Tensor(
+                    outStore, 0L, outShape, Tensor.contiguousStrides(outShape), true, false);
+        }
+
         if (op == ReduceOp.ARGMAX) {
             int targetAxis =
                     axes == null || axes.length == 0 ? -1 : Tensor.normalizeAxis(axes[0], rank);

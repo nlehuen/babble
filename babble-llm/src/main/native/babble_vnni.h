@@ -52,6 +52,8 @@ _Static_assert(sizeof(babble_q8_0_act) == 40, "babble_q8_0_act must be 40 bytes"
 
 BABBLE_EXPORT int babble_vnni_active_isa(void);
 
+BABBLE_EXPORT void babble_madvise_hugepage(void *addr, int64_t len);
+
 BABBLE_EXPORT void babble_quantize_q8_k(const float *rhs_row_major, int k, int n, int col_start,
         int col_end, babble_q8_k *dst);
 

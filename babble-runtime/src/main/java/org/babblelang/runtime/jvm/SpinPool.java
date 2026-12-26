@@ -24,9 +24,10 @@ public final class SpinPool {
 
     public static final SpinPool INSTANCE = new SpinPool();
 
-    private static final int SPIN_ITERS = 2_000;
+    private static final int SPIN_ITERS = 16_000;
     private static final long PARK_NANOS = 50_000L;
     private static final long BARRIER_PARK_NANOS = 10_000L;
+    private static final int PARKED_STRIDE = 16;
 
     private static final class SpinWorker extends Thread {
         final SpinPool pool;
@@ -38,20 +39,32 @@ public final class SpinPool {
         }
     }
 
+    private static final class Dispatch {
+        final int epoch;
+        final int activeWorkers;
+        final Task task;
+        final AtomicInteger doneCount = new AtomicInteger(0);
+        final AtomicReference<Throwable> workerFailure = new AtomicReference<>();
+
+        Dispatch(int epoch, int activeWorkers, Task task) {
+            this.epoch = epoch;
+            this.activeWorkers = activeWorkers;
+            this.task = task;
+        }
+    }
+
     private final int maxThreads;
     private final int decodeThreads;
     private final int nativeDecodeThreads;
     private final int prefillThreads;
     private final SpinWorker[] workers;
     private final AtomicIntegerArray parked;
-    private final AtomicInteger epoch = new AtomicInteger(0);
-    private final AtomicInteger doneCount = new AtomicInteger(0);
-    private final AtomicReference<Throwable> workerFailure = new AtomicReference<>();
+    private final AtomicInteger parkedCount = new AtomicInteger(0);
     private final ReentrantLock dispatchLock = new ReentrantLock();
 
     private int spawnedCount;
-    private volatile Task currentTask;
-    private volatile int activeWorkers;
+    private int epochCounter;
+    private volatile Dispatch currentDispatch;
 
     private SpinPool() {
         this(
@@ -70,7 +83,7 @@ public final class SpinPool {
         this.maxThreads = clampedAvail;
 
         this.workers = new SpinWorker[clampedAvail - 1];
-        this.parked = new AtomicIntegerArray(clampedAvail);
+        this.parked = new AtomicIntegerArray(clampedAvail * PARKED_STRIDE);
     }
 
     static int[] resolveThreadCounts(int avail, String allProp, String decProp, String preProp) {
@@ -154,7 +167,7 @@ public final class SpinPool {
                 || !dispatchLock.tryLock()) {
             return false;
         }
-        boolean dispatched = false;
+        Dispatch dispatch = null;
         int target = n - 1;
         Throwable callerFailure = null;
         boolean interrupted = false;
@@ -162,10 +175,12 @@ public final class SpinPool {
             if (cancelOnInterrupt && Thread.currentThread().isInterrupted()) {
                 throw PlatformRuntime.interruptedError();
             }
-            int curEpoch = epoch.get();
+            int prevEpoch = this.epochCounter;
+            int nextEpoch = prevEpoch + 1;
+            this.epochCounter = nextEpoch;
             for (int i = spawnedCount; i < target; i++) {
                 final int id = i + 1;
-                final int initEpoch = curEpoch;
+                final int initEpoch = prevEpoch;
                 SpinWorker w =
                         new SpinWorker(this, () -> workerLoop(id, initEpoch), "babble-spin-" + id);
                 workers[i] = w;
@@ -175,16 +190,14 @@ public final class SpinPool {
                 spawnedCount = target;
             }
 
-            this.currentTask = task;
-            this.activeWorkers = n;
-            this.doneCount.set(0);
-            this.workerFailure.set(null);
-            this.epoch.incrementAndGet();
-            dispatched = true;
+            dispatch = new Dispatch(nextEpoch, n, task);
+            this.currentDispatch = dispatch;
 
-            for (int i = 0; i < target; i++) {
-                if (parked.get(i + 1) != 0) {
-                    LockSupport.unpark(workers[i]);
+            if (parkedCount.get() > 0) {
+                for (int i = 0; i < target; i++) {
+                    if (parked.get((i + 1) * PARKED_STRIDE) != 0) {
+                        LockSupport.unpark(workers[i]);
+                    }
                 }
             }
             try {
@@ -194,10 +207,10 @@ public final class SpinPool {
             }
         } finally {
             try {
-                if (dispatched) {
+                if (dispatch != null) {
                     boolean workersInterrupted = false;
                     int waitSpin = 0;
-                    while (doneCount.get() < target) {
+                    while (dispatch.doneCount.get() < target) {
                         if (Thread.interrupted()) {
                             interrupted = true;
                             if (cancelOnInterrupt && !workersInterrupted) {
@@ -218,7 +231,7 @@ public final class SpinPool {
                     }
                 }
             } finally {
-                this.currentTask = null;
+                this.currentDispatch = null;
                 dispatchLock.unlock();
             }
         }
@@ -226,14 +239,13 @@ public final class SpinPool {
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
+        Throwable wf = dispatch != null ? dispatch.workerFailure.get() : null;
         if (callerFailure != null) {
-            Throwable wf = workerFailure.getAndSet(null);
             if (wf != null && wf != callerFailure) {
                 callerFailure.addSuppressed(wf);
             }
             throw sneakyThrow(callerFailure);
         }
-        Throwable wf = workerFailure.getAndSet(null);
         if (wf != null) {
             throw sneakyThrow(wf);
         }
@@ -245,42 +257,58 @@ public final class SpinPool {
 
     private void workerLoop(int id, int initialEpoch) {
         int myEpoch = initialEpoch;
+        int parkSlot = id * PARKED_STRIDE;
+        int spin = 0;
         while (true) {
-            int spin = 0;
-            int cur;
-            while ((cur = epoch.get()) == myEpoch) {
+            Dispatch d;
+            while ((d = this.currentDispatch) == null || d.epoch == myEpoch) {
                 if (++spin < SPIN_ITERS) {
                     Thread.onSpinWait();
                 } else if (spin < SPIN_ITERS + 64) {
-                    parked.set(id, 1);
-                    if (epoch.get() == myEpoch) {
-                        Thread.interrupted();
-                        LockSupport.parkNanos(PARK_NANOS);
+                    parked.set(parkSlot, 1);
+                    parkedCount.incrementAndGet();
+                    try {
+                        Dispatch check = this.currentDispatch;
+                        if (check == null || check.epoch == myEpoch) {
+                            Thread.interrupted();
+                            LockSupport.parkNanos(PARK_NANOS);
+                        }
+                    } finally {
+                        parked.set(parkSlot, 0);
+                        parkedCount.decrementAndGet();
                     }
-                    parked.set(id, 0);
                 } else {
-                    parked.set(id, 1);
-                    if (epoch.get() == myEpoch) {
-                        Thread.interrupted();
-                        LockSupport.park(this);
+                    parked.set(parkSlot, 1);
+                    parkedCount.incrementAndGet();
+                    try {
+                        Dispatch check = this.currentDispatch;
+                        if (check == null || check.epoch == myEpoch) {
+                            Thread.interrupted();
+                            LockSupport.park(this);
+                        }
+                    } finally {
+                        parked.set(parkSlot, 0);
+                        parkedCount.decrementAndGet();
                     }
-                    parked.set(id, 0);
                 }
             }
-            myEpoch = cur;
-            int n = activeWorkers;
-            if (id < n) {
-                Task task = currentTask;
+            myEpoch = d.epoch;
+            if (id < d.activeWorkers) {
+                spin = 0;
                 try {
-                    if (task != null) {
-                        task.run(id, n);
-                    }
+                    d.task.run(id, d.activeWorkers);
                 } catch (Throwable t) {
-                    workerFailure.compareAndSet(null, t);
+                    d.workerFailure.compareAndSet(null, t);
                 } finally {
                     Thread.interrupted();
-                    doneCount.incrementAndGet();
+                    d.doneCount.incrementAndGet();
                 }
+            } else if (id >= nativeDecodeThreads) {
+                // Excess SMT worker beyond the physical-core hot set: park immediately instead of
+                // burning spin cycles on active cores. Keep physical-core workers (id <
+                // nativeDecodeThreads) spinning so narrow dispatches (e.g. GQA attention) never
+                // force futex unpark storms on the next wide GEMM.
+                spin = SPIN_ITERS + 64;
             }
         }
     }
