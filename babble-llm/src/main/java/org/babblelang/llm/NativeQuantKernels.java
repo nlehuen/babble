@@ -16,6 +16,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.babblelang.runtime.jvm.SpinPool;
 import org.babblelang.runtime.jvm.mmap.MappedRegion;
@@ -46,6 +48,44 @@ public final class NativeQuantKernels {
     private static final ThreadLocal<float[]> COL_MAJOR_SCRATCH = new ThreadLocal<>();
     private static final ThreadLocal<float[]> PACKED_FLOAT_SCRATCH = new ThreadLocal<>();
 
+    private static final long HUGEPAGE_MIN_BYTES = 256L * 1024L * 1024L;
+    private static final Set<Long> ADVISED_SEGMENTS = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Optimal prefill thread count for native AVX-512/VNNI kernels: matches physical core count
+     * ({@link SpinPool#nativeDecodeThreads()}) to avoid SMT L1d/port contention unless explicitly
+     * overridden via {@code -Dbabble.vector.prefillThreads} or {@code -Dbabble.vector.threads}.
+     */
+    private static int nativePrefillThreads() {
+        String pre = System.getProperty("babble.vector.prefillThreads");
+        String all = System.getProperty("babble.vector.threads");
+        if ((pre != null && !pre.isBlank()) || (all != null && !all.isBlank())) {
+            return SpinPool.INSTANCE.prefillThreads();
+        }
+        return SpinPool.INSTANCE.nativeDecodeThreads();
+    }
+
+    /** Guided 16-row-aligned tile chunking: larger tiles early, 16-row tiles in the tail. */
+    private static long claimGuidedRange(AtomicInteger nextRow, int m, int maxTile, int active) {
+        for (; ; ) {
+            int cur = nextRow.get();
+            if (cur >= m) {
+                return -1L;
+            }
+            int rem = m - cur;
+            int step =
+                    rem <= (m >>> 2)
+                            ? 16
+                            : Math.min(
+                                    maxTile,
+                                    Math.max(16, ((rem / Math.max(1, active * 2)) / 16) * 16));
+            int end = Math.min(m, cur + step);
+            if (nextRow.compareAndSet(cur, end)) {
+                return (((long) cur) << 32) | (end & 0xFFFFFFFFL);
+            }
+        }
+    }
+
     /** Dynamic 16-row-aligned tile size balancing asymmetric cores (X3D/P+E) and page faults. */
     private static int dynamicRowTile(int m, int n, int activeThreads) {
         int base = (n <= 4) ? 64 : 32;
@@ -68,6 +108,7 @@ public final class NativeQuantKernels {
 
     private final int activeIsa;
     private final String isaName;
+    private final MethodHandle madviseHugepage;
     private final MethodHandle quantizeQ8K;
     private final MethodHandle quantizeQ80;
     private final MethodHandle matmulQ4K;
@@ -81,6 +122,7 @@ public final class NativeQuantKernels {
 
     private NativeQuantKernels(
             int activeIsa,
+            MethodHandle madviseHugepage,
             MethodHandle quantizeQ8K,
             MethodHandle quantizeQ80,
             MethodHandle matmulQ4K,
@@ -93,6 +135,7 @@ public final class NativeQuantKernels {
             MethodHandle matmulBf16) {
         this.activeIsa = activeIsa;
         this.isaName = formatIsaName(activeIsa);
+        this.madviseHugepage = madviseHugepage;
         this.quantizeQ8K = quantizeQ8K;
         this.quantizeQ80 = quantizeQ80;
         this.matmulQ4K = matmulQ4K;
@@ -135,6 +178,14 @@ public final class NativeQuantKernels {
                             lookup.findOrThrow("babble_vnni_active_isa"),
                             FunctionDescriptor.of(ValueLayout.JAVA_INT),
                             critical);
+            MethodHandle madviseHandle =
+                    lookup.find("babble_madvise_hugepage")
+                            .map(sym ->
+                                    linker.downcallHandle(
+                                            sym,
+                                            FunctionDescriptor.ofVoid(
+                                                    ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)))
+                            .orElse(null);
             FunctionDescriptor quantDesc =
                     FunctionDescriptor.ofVoid(
                             ValueLayout.ADDRESS,
@@ -187,7 +238,18 @@ public final class NativeQuantKernels {
 
             int isa = (int) activeIsaHandle.invokeExact();
             return new NativeQuantKernels(
-                    isa, q8k, q80, mQ4K, mQ6K, mQ5K, mQ40, mQ80, mMxfp4, mF32, mBf16);
+                    isa,
+                    madviseHandle,
+                    q8k,
+                    q80,
+                    mQ4K,
+                    mQ6K,
+                    mQ5K,
+                    mQ40,
+                    mQ80,
+                    mMxfp4,
+                    mF32,
+                    mBf16);
         } catch (Throwable t) {
             if (force) {
                 throw new IllegalStateException("Failed to load native VNNI library", t);
@@ -330,6 +392,24 @@ public final class NativeQuantKernels {
         };
     }
 
+    private void maybeAdviseHugepage(MemorySegment seg) {
+        if (madviseHugepage == null || !seg.isNative()) {
+            return;
+        }
+        long size = seg.byteSize();
+        if (size < HUGEPAGE_MIN_BYTES) {
+            return;
+        }
+        long addr = seg.address();
+        if (ADVISED_SEGMENTS.add(addr)) {
+            try {
+                madviseHugepage.invokeExact(MemorySegment.ofAddress(addr), size);
+            } catch (Throwable ignored) {
+                // Best-effort OS hint; ignore on unsupported kernels/containers.
+            }
+        }
+    }
+
     private MemorySegment prepareRhsSegment(float[] rhs, int k, int n, int aKind) {
         if (aKind == 0) {
             if (n == 1) {
@@ -365,7 +445,7 @@ public final class NativeQuantKernels {
         MemorySegment xQSeg = MemorySegment.ofArray(xQ);
         MethodHandle qh = kQuant ? quantizeQ8K : quantizeQ80;
         if (n >= 4 && (long) k * n >= 32_768L) {
-            int nt = Math.min(n, SpinPool.INSTANCE.prefillThreads());
+            int nt = Math.min(n, nativePrefillThreads());
             SpinPool.INSTANCE.run(
                     nt,
                     (wid, active) -> {
@@ -473,6 +553,7 @@ public final class NativeQuantKernels {
             if (seg == null) {
                 return null;
             }
+            maybeAdviseHugepage(seg);
             long startByte =
                     w.storage().mappedByteOffset()
                             + (w.offset() / fmt.blockElements()) * fmt.blockBytes();
@@ -489,47 +570,75 @@ public final class NativeQuantKernels {
         MemorySegment xQSeg = prepareRhsSegment(xFloat, k, n, firstActKind);
         final int totR = totalRows;
 
-        if ((long) totR * (long) n * (long) k >= PARALLEL_WORK_THRESHOLD && totR >= 64) {
-            int nt =
-                    n == 1
-                            ? SpinPool.INSTANCE.nativeDecodeThreads()
-                            : SpinPool.INSTANCE.prefillThreads();
-            int tile = dynamicRowTile(totR, n, nt);
-            int[] offsets = new int[nMat + 1];
-            int totalTiles = 0;
-            for (int gi = 0; gi < nMat; gi++) {
-                offsets[gi] = totalTiles;
-                totalTiles += (ms[gi] + tile - 1) / tile;
+        long work = (long) totR * (long) n * (long) k;
+        if (work >= PARALLEL_WORK_THRESHOLD && totR >= 64) {
+            int maxNt = n == 1 ? SpinPool.INSTANCE.nativeDecodeThreads() : nativePrefillThreads();
+            if (n == 1 && work < 6_000_000L && maxNt > 8) {
+                maxNt = Math.max(8, maxNt / 2);
             }
-            offsets[nMat] = totalTiles;
-            final int nTiles = totalTiles;
-            AtomicInteger nextTile = new AtomicInteger(0);
-            SpinPool.INSTANCE.run(
-                    nt,
-                    (wid, active) -> {
-                        for (; ; ) {
-                            int t = nextTile.getAndIncrement();
-                            if (t >= nTiles) {
-                                break;
+            int nt = Math.min(maxNt, Math.max(1, (totR + 15) / 16));
+            if (n == 1) {
+                // Static contiguous per-matrix row split for decode: zero atomic contention and
+                // sequential hardware-prefetcher-friendly streaming per physical core.
+                SpinPool.INSTANCE.run(
+                        nt,
+                        (wid, active) -> {
+                            for (int gi = 0; gi < nMat; gi++) {
+                                int m = ms[gi];
+                                int r0 = (wid * m) / active;
+                                int r1 = ((wid + 1) * m) / active;
+                                if (r0 < r1) {
+                                    invokeMatmulChunked(
+                                            handles[gi],
+                                            wBases[gi],
+                                            rowBytesArr[gi],
+                                            r0,
+                                            r1,
+                                            k,
+                                            1,
+                                            xQSeg,
+                                            outSegs[gi]);
+                                }
                             }
-                            int gi = 0;
-                            while (gi + 1 < nMat && t >= offsets[gi + 1]) {
-                                gi++;
+                        });
+            } else {
+                final int tile = (totR <= 2048) ? 16 : dynamicRowTile(totR, n, nt);
+                int[] offsets = new int[nMat + 1];
+                int totalTiles = 0;
+                for (int gi = 0; gi < nMat; gi++) {
+                    offsets[gi] = totalTiles;
+                    totalTiles += (ms[gi] + tile - 1) / tile;
+                }
+                offsets[nMat] = totalTiles;
+                final int nTiles = totalTiles;
+                AtomicInteger nextTile = new AtomicInteger(0);
+                SpinPool.INSTANCE.run(
+                        nt,
+                        (wid, active) -> {
+                            for (; ; ) {
+                                int t = nextTile.getAndIncrement();
+                                if (t >= nTiles) {
+                                    break;
+                                }
+                                int gi = 0;
+                                while (gi + 1 < nMat && t >= offsets[gi + 1]) {
+                                    gi++;
+                                }
+                                int r0 = (t - offsets[gi]) * tile;
+                                int r1 = Math.min(ms[gi], r0 + tile);
+                                invokeMatmulChunked(
+                                        handles[gi],
+                                        wBases[gi],
+                                        rowBytesArr[gi],
+                                        r0,
+                                        r1,
+                                        k,
+                                        n,
+                                        xQSeg,
+                                        outSegs[gi]);
                             }
-                            int r0 = (t - offsets[gi]) * tile;
-                            int r1 = Math.min(ms[gi], r0 + tile);
-                            invokeMatmulChunked(
-                                    handles[gi],
-                                    wBases[gi],
-                                    rowBytesArr[gi],
-                                    r0,
-                                    r1,
-                                    k,
-                                    n,
-                                    xQSeg,
-                                    outSegs[gi]);
-                        }
-                    });
+                        });
+            }
         } else {
             for (int gi = 0; gi < nMat; gi++) {
                 invokeMatmulChunked(
@@ -589,6 +698,7 @@ public final class NativeQuantKernels {
         if (seg == null) {
             return null;
         }
+        maybeAdviseHugepage(seg);
 
         CpuIndexedMatmulKernels.Plan plan = CpuIndexedMatmulKernels.validateAndExtract(w, ids, x);
         int e = plan.e();
@@ -600,40 +710,107 @@ public final class NativeQuantKernels {
         int uniqueCols = plan.xBroadcast() ? (plan.is1DIds() ? 1 : plan.dim1()) : totalSlots;
         float[] xFlat = x.contiguous().storage().floatArray();
 
-        // 1. Flat int[] expert bucketing (zero boxing)
+        // 1. Flat int[] expert bucketing (zero boxing; fast O(P^2) path for small distinct decode)
         int[] eids = plan.expertIds();
-        int[] counts = new int[e];
-        int nActive = 0;
-        for (int s = 0; s < totalSlots; s++) {
-            int eid = eids[s];
-            if (counts[eid] == 0) {
-                nActive++;
-            }
-            counts[eid]++;
-        }
-        int[] activeExperts = new int[nActive];
-        int[] activeCounts = new int[nActive];
-        int[] activeStarts = new int[nActive];
-        int[] expToActive = new int[e];
-        java.util.Arrays.fill(expToActive, -1);
-        int aiCursor = 0;
-        int slotCursor = 0;
-        for (int eid = 0; eid < e; eid++) {
-            int c = counts[eid];
-            if (c > 0) {
-                expToActive[eid] = aiCursor;
-                activeExperts[aiCursor] = eid;
-                activeCounts[aiCursor] = c;
-                activeStarts[aiCursor] = slotCursor;
-                slotCursor += c;
-                aiCursor++;
+        boolean fastDistinct = (totalSlots <= 16 && uniqueCols == 1);
+        if (fastDistinct) {
+            for (int i = 0; i < totalSlots && fastDistinct; i++) {
+                int ei = eids[i];
+                for (int j = i + 1; j < totalSlots; j++) {
+                    if (eids[j] == ei) {
+                        fastDistinct = false;
+                        break;
+                    }
+                }
             }
         }
-        int[] bucketFill = activeStarts.clone();
-        int[] bucketSlots = new int[totalSlots];
-        for (int s = 0; s < totalSlots; s++) {
-            int ai = expToActive[eids[s]];
-            bucketSlots[bucketFill[ai]++] = s;
+        int nActive;
+        int[] activeExperts;
+        int[] activeCounts;
+        int[] activeStarts;
+        int[] bucketSlots;
+        if (fastDistinct) {
+            nActive = totalSlots;
+            activeExperts = eids;
+            activeCounts = new int[nActive];
+            activeStarts = new int[nActive];
+            bucketSlots = new int[nActive];
+            for (int i = 0; i < nActive; i++) {
+                activeCounts[i] = 1;
+                activeStarts[i] = i;
+                bucketSlots[i] = i;
+            }
+        } else {
+            int[] counts = new int[e];
+            int act = 0;
+            int maxCnt = 0;
+            for (int s = 0; s < totalSlots; s++) {
+                int eid = eids[s];
+                int nc = ++counts[eid];
+                if (nc == 1) {
+                    act++;
+                }
+                if (nc > maxCnt) {
+                    maxCnt = nc;
+                }
+            }
+            nActive = act;
+            activeExperts = new int[nActive];
+            activeCounts = new int[nActive];
+            activeStarts = new int[nActive];
+            int[] expToActive = new int[e];
+            java.util.Arrays.fill(expToActive, -1);
+            // Order active experts descending by token count (LPT scheduling) to eliminate tail
+            // stragglers when sparse MoE prefill dispatches ~450 experts with unequal batch sizes.
+            if (maxCnt > 1 && nActive > 16) {
+                int[] freq = new int[maxCnt + 1];
+                for (int eid = 0; eid < e; eid++) {
+                    int c = counts[eid];
+                    if (c > 0) {
+                        freq[c]++;
+                    }
+                }
+                int[] posByCnt = new int[maxCnt + 1];
+                int cur = 0;
+                for (int c = maxCnt; c >= 1; c--) {
+                    posByCnt[c] = cur;
+                    cur += freq[c];
+                }
+                for (int eid = 0; eid < e; eid++) {
+                    int c = counts[eid];
+                    if (c > 0) {
+                        int ai = posByCnt[c]++;
+                        expToActive[eid] = ai;
+                        activeExperts[ai] = eid;
+                        activeCounts[ai] = c;
+                    }
+                }
+                int slotCursor = 0;
+                for (int ai = 0; ai < nActive; ai++) {
+                    activeStarts[ai] = slotCursor;
+                    slotCursor += activeCounts[ai];
+                }
+            } else {
+                int aiCursor = 0;
+                int slotCursor = 0;
+                for (int eid = 0; eid < e; eid++) {
+                    int c = counts[eid];
+                    if (c > 0) {
+                        expToActive[eid] = aiCursor;
+                        activeExperts[aiCursor] = eid;
+                        activeCounts[aiCursor] = c;
+                        activeStarts[aiCursor] = slotCursor;
+                        slotCursor += c;
+                        aiCursor++;
+                    }
+                }
+            }
+            int[] bucketFill = activeStarts.clone();
+            bucketSlots = new int[totalSlots];
+            for (int s = 0; s < totalSlots; s++) {
+                int ai = expToActive[eids[s]];
+                bucketSlots[bucketFill[ai]++] = s;
+            }
         }
 
         // 2. Quantize unique input columns ONCE and pack contiguous per-expert slices
@@ -740,7 +917,7 @@ public final class NativeQuantKernels {
             int nt =
                     totalSlots <= 16
                             ? SpinPool.INSTANCE.nativeDecodeThreads()
-                            : SpinPool.INSTANCE.prefillThreads();
+                            : nativePrefillThreads();
             int targetTiles = nt * 12;
             int perExp = Math.max(1, (targetTiles + nActive - 1) / nActive);
             int rawTile = (m + perExp - 1) / perExp;
@@ -789,7 +966,7 @@ public final class NativeQuantKernels {
         // 5. Scatter per-expert outputs into [M, totalSlots]
         float[] out = new float[m * totalSlots];
         if ((long) m * (long) totalSlots >= 65_536L && m >= 16) {
-            int nt = Math.min(m, SpinPool.INSTANCE.prefillThreads());
+            int nt = Math.min(m, nativePrefillThreads());
             final int nAct = nActive;
             SpinPool.INSTANCE.run(
                     nt,
@@ -875,6 +1052,7 @@ public final class NativeQuantKernels {
         if (seg == null) {
             return null;
         }
+        maybeAdviseHugepage(seg);
         long startByte =
                 a2.storage().mappedByteOffset()
                         + (aElemOff / fmt.blockElements()) * fmt.blockBytes();
@@ -889,24 +1067,40 @@ public final class NativeQuantKernels {
 
         long work = (long) m * (long) n * (long) k;
         if (work >= PARALLEL_WORK_THRESHOLD && m >= 64) {
-            int nt =
-                    n == 1
-                            ? SpinPool.INSTANCE.nativeDecodeThreads()
-                            : SpinPool.INSTANCE.prefillThreads();
-            int tile = dynamicRowTile(m, n, nt);
-            AtomicInteger nextRow = new AtomicInteger(0);
-            SpinPool.INSTANCE.run(
-                    nt,
-                    (wid, active) -> {
-                        for (; ; ) {
-                            int r0 = nextRow.getAndAdd(tile);
-                            if (r0 >= m) {
-                                break;
+            int maxNt = n == 1 ? SpinPool.INSTANCE.nativeDecodeThreads() : nativePrefillThreads();
+            if (n == 1 && work < 6_000_000L && maxNt > 8) {
+                maxNt = Math.max(8, maxNt / 2);
+            }
+            int nt = Math.min(maxNt, Math.max(1, (m + 15) / 16));
+            if (n == 1) {
+                SpinPool.INSTANCE.run(
+                        nt,
+                        (wid, active) -> {
+                            int r0 = (wid * m) / active;
+                            int r1 = ((wid + 1) * m) / active;
+                            if (r0 < r1) {
+                                invokeMatmulChunked(
+                                        mh, wBase, rowBytes, r0, r1, k, 1, xQSeg, outSeg);
                             }
-                            int r1 = Math.min(m, r0 + tile);
-                            invokeMatmulChunked(mh, wBase, rowBytes, r0, r1, k, n, xQSeg, outSeg);
-                        }
-                    });
+                        });
+            } else {
+                int maxTile = (m <= 2048) ? 16 : dynamicRowTile(m, n, nt);
+                AtomicInteger nextRow = new AtomicInteger(0);
+                SpinPool.INSTANCE.run(
+                        nt,
+                        (wid, active) -> {
+                            for (; ; ) {
+                                long range = claimGuidedRange(nextRow, m, maxTile, active);
+                                if (range < 0L) {
+                                    break;
+                                }
+                                int r0 = (int) (range >>> 32);
+                                int r1 = (int) range;
+                                invokeMatmulChunked(
+                                        mh, wBase, rowBytes, r0, r1, k, n, xQSeg, outSeg);
+                            }
+                        });
+            }
         } else {
             invokeMatmulChunked(mh, wBase, rowBytes, 0, m, k, n, xQSeg, outSeg);
         }
@@ -961,21 +1155,20 @@ public final class NativeQuantKernels {
 
         long work = (long) m * (long) n * (long) k;
         if (work >= PARALLEL_WORK_THRESHOLD && n >= 64) {
-            int nt =
-                    m == 1
-                            ? SpinPool.INSTANCE.nativeDecodeThreads()
-                            : SpinPool.INSTANCE.prefillThreads();
-            int tile = dynamicRowTile(n, m, nt);
+            int maxNt = m == 1 ? SpinPool.INSTANCE.nativeDecodeThreads() : nativePrefillThreads();
+            int nt = Math.min(maxNt, Math.max(1, (n + 15) / 16));
+            int maxTile = dynamicRowTile(n, m, nt);
             AtomicInteger nextRow = new AtomicInteger(0);
             SpinPool.INSTANCE.run(
                     nt,
                     (wid, active) -> {
                         for (; ; ) {
-                            int r0 = nextRow.getAndAdd(tile);
-                            if (r0 >= n) {
+                            long range = claimGuidedRange(nextRow, n, maxTile, active);
+                            if (range < 0L) {
                                 break;
                             }
-                            int r1 = Math.min(n, r0 + tile);
+                            int r0 = (int) (range >>> 32);
+                            int r1 = (int) range;
                             invokeMatmulChunked(mh, wBase, rowBytes, r0, r1, k, m, xQSeg, outTSeg);
                         }
                     });

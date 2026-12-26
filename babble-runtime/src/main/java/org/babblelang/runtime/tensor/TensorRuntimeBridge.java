@@ -318,7 +318,8 @@ public final class TensorRuntimeBridge {
 
     /** Dispatches a compiled {@code $fusedLoop$N} range callback across {@link SpinPool}. */
     public static void dispatchFusedFloat(int len, FloatRangeFn fn) {
-        int threads = SpinPool.INSTANCE.prefillThreads();
+        int maxThreads = SpinPool.INSTANCE.nativeDecodeThreads();
+        int threads = Math.min(maxThreads, Math.max(1, len / 1024));
         if (threads > 1) {
             SpinPool.INSTANCE.run(
                     Math.min(len, threads),

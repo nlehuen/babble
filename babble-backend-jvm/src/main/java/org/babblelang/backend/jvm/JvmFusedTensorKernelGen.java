@@ -38,7 +38,7 @@ final class JvmFusedTensorKernelGen {
             "org/babblelang/runtime/tensor/TensorRuntimeBridge$FloatRangeFn";
     private static final String RANGE_FN_DESC = "L" + RANGE_FN + ";";
     private static final int PARALLEL_ARITH_THRESHOLD = 65_536;
-    private static final int PARALLEL_TRANSCENDENTAL_THRESHOLD = 32_768;
+    private static final int PARALLEL_TRANSCENDENTAL_THRESHOLD = 4_096;
 
     private JvmFusedTensorKernelGen() {}
 

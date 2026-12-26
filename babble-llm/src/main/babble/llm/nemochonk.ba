@@ -122,9 +122,9 @@ export def NemoChonkModel = record (
     ))
 )
 
-def makeEmptySsmStates = fn (nHeads: int, vDim: int, dDim: int): mut shared list of (shared array of float) -> (
+def makeEmptyBuffers = fn (nHeads: int, bufLen: int): mut shared list of (shared array of float) -> (
     list of (shared array of float) (nHeads, fn (_: int): shared array of float -> (
-        freeze(array of float (vDim * dDim))
+        freeze(array of float (bufLen))
     ))
 )
 
@@ -132,14 +132,15 @@ export def GdpLayerState = class (channels: int, convHist: int, nHeads: int, vDi
     def nChannels: int = channels
     def histLen: int = convHist
     def numHeads: int = nHeads
+    def perHeadChannels: int = channels // nHeads
     def vHeadDim: int = vDim
     def dState: int = dDim
-    var convState: mut array of float = array of float (channels * convHist)
-    def ssmStates: mut list of (shared array of float) = makeEmptySsmStates(nHeads, vDim, dDim)
+    def convStates: mut list of (shared array of float) = makeEmptyBuffers(nHeads, (channels // nHeads) * convHist)
+    def ssmStates: mut list of (shared array of float) = makeEmptyBuffers(nHeads, vDim * dDim)
 
     def reset = fn mut (): void -> (
-        this.convState = array of float (this.nChannels * this.histLen)
         for h in 0..<this.numHeads do (
+            this.convStates.set(h, freeze(array of float (this.perHeadChannels * this.histLen)))
             this.ssmStates.set(h, freeze(array of float (this.vHeadDim * this.dState)))
         )
     )
@@ -539,9 +540,10 @@ def applyLayerNormBatch of (D: dim, B: dim) = fn (
         b.unsqueeze(1).broadcast of (D, B) ()
 )
 
-# Clamped squared ReLU: relu(limit * tanh(x / limit))^2 (matches llama.cpp build_relu_clamp + sqr)
+# Clamped squared ReLU: relu(limit * tanh(x / limit))^2 via tanh(t) = 2*sigmoid(2*t) - 1
+# so TensorOptPass + JvmFusedTensorKernelGen compile it to branchless auto-vectorizable fastSigmoid.
 def clampedReluSqr1D = fn (x: tensor of (float, dyn), limit: float): shared tensor of (float, dyn) -> (
-    def c = ((x * (1.0f / limit)).tanh() * limit).clamp(0.0f, limit)
+    def c = ((x * (2.0f / limit)).sigmoid() * (2.0f * limit) - limit).clamp(0.0f, limit)
     c * c
 )
 
@@ -549,7 +551,7 @@ def clampedReluSqrBatch of (B: dim) = fn (
     xMat: tensor of (float, dyn, B),
     limit: float
 ): shared tensor of (float, dyn, B) -> (
-    def c = ((xMat * (1.0f / limit)).tanh() * limit).clamp(0.0f, limit)
+    def c = ((xMat * (2.0f / limit)).sigmoid() * (2.0f * limit) - limit).clamp(0.0f, limit)
     c * c
 )
 
@@ -557,12 +559,12 @@ def clampedReluSqr3D of (T: dim, B: dim) = fn (
     xMat: tensor of (float, dyn, T, B),
     limit: float
 ): shared tensor of (float, dyn, T, B) -> (
-    def c = ((xMat * (1.0f / limit)).tanh() * limit).clamp(0.0f, limit)
+    def c = ((xMat * (2.0f / limit)).sigmoid() * (2.0f * limit) - limit).clamp(0.0f, limit)
     c * c
 )
 
 def siluScalar = fn threadsafe (x: float): float -> (
-    x / (1.0f + math.exp(-x))
+    x / (1.0f + math.fastExp(-x))
 )
 
 def softplusScalar = fn (x: float): float -> (
@@ -599,6 +601,18 @@ def hcWrite1D of (D: dim) = fn (
     update: shared tensor of (float, D)
 ): void -> (
     def nS = streams.size()
+    if nS == 3 then (
+        def s0 = streams.get(0)
+        def s1 = streams.get(1)
+        def s2 = streams.get(2)
+        def n0 = update * weights.get(0) + s0 * mix.get(0) + s1 * mix.get(1) + s2 * mix.get(2)
+        def n1 = update * weights.get(1) + s0 * mix.get(3) + s1 * mix.get(4) + s2 * mix.get(5)
+        def n2 = update * weights.get(2) + s0 * mix.get(6) + s1 * mix.get(7) + s2 * mix.get(8)
+        streams.set(0, n0)
+        streams.set(1, n1)
+        streams.set(2, n2)
+        return
+    )
     def next = list of (shared tensor of (float, D)) ()
     for dst in 0..<nS do (
         var acc = update * weights.get(dst)
@@ -644,6 +658,18 @@ def hcWriteBatch of (D: dim, B: dim) = fn (
     update: shared tensor of (float, D, B)
 ): void -> (
     def nS = streams.size()
+    if nS == 3 then (
+        def s0 = streams.get(0)
+        def s1 = streams.get(1)
+        def s2 = streams.get(2)
+        def n0 = update * weights.get(0) + s0 * mix.get(0) + s1 * mix.get(1) + s2 * mix.get(2)
+        def n1 = update * weights.get(1) + s0 * mix.get(3) + s1 * mix.get(4) + s2 * mix.get(5)
+        def n2 = update * weights.get(2) + s0 * mix.get(6) + s1 * mix.get(7) + s2 * mix.get(8)
+        streams.set(0, n0)
+        streams.set(1, n1)
+        streams.set(2, n2)
+        return
+    )
     def next = list of (shared tensor of (float, D, B)) ()
     for dst in 0..<nS do (
         var acc = update * weights.get(dst)
@@ -663,11 +689,108 @@ def hcWriteBatch of (D: dim, B: dim) = fn (
 
 # ---- Gated DeltaProduct (GDP) Linear Attention ----
 
-# Runs `batch` tokens through one GDP head `ih`, returning packed [out(batch * v) | newState(v * d)].
-def runGdpHead = fn threadsafe (
+# Runs causal depthwise conv1d + fastSiLU for one head channel across `batch` tokens,
+# writing outputs to `dst[t * dstStride + dstCol]` and updated history into `res[convOutOff + lc * histLen..]`.
+def conv1dChannelBatch of (B: dim) = fn threadsafe (
+    src: shared tensor of (float, dyn, B),
+    srcRow: int,
+    convW: shared array of float,
+    wOff: int,
+    prevConv: shared array of float,
+    lc: int,
+    histLen: int,
+    batch: int,
+    dst: mut array of float,
+    dstStride: int,
+    dstCol: int,
+    res: mut array of float,
+    convOutOff: int
+): void -> (
+    def hOff = lc * histLen
+    if histLen == 3 then (
+        var h0 = prevConv.at(hOff)
+        var h1 = prevConv.at(hOff + 1)
+        var h2 = prevConv.at(hOff + 2)
+        def w0 = convW.at(wOff)
+        def w1 = convW.at(wOff + 1)
+        def w2 = convW.at(wOff + 2)
+        def w3 = convW.at(wOff + 3)
+        for t in 0..<batch do (
+            def xv = src.get(srcRow, t)
+            def sum = w0 * h0 + w1 * h1 + w2 * h2 + w3 * xv
+            h0 = h1
+            h1 = h2
+            h2 = xv
+            dst.at(t * dstStride + dstCol) = siluScalar(sum)
+        )
+        res.at(convOutOff + hOff) = h0
+        res.at(convOutOff + hOff + 1) = h1
+        res.at(convOutOff + hOff + 2) = h2
+    ) else (
+        def hBuf = array of float (histLen)
+        for j in 0..<histLen do (hBuf.at(j) = prevConv.at(hOff + j))
+        for t in 0..<batch do (
+            def xv = src.get(srcRow, t)
+            var sum = convW.at(wOff + histLen) * xv
+            for j in 0..<histLen do (
+                sum = sum + convW.at(wOff + j) * hBuf.at(j)
+            )
+            for j in 0..<(histLen - 1) do (
+                hBuf.at(j) = hBuf.at(j + 1)
+            )
+            if histLen > 0 then (
+                hBuf.at(histLen - 1) = xv
+            )
+            dst.at(t * dstStride + dstCol) = siluScalar(sum)
+        )
+        for j in 0..<histLen do (res.at(convOutOff + hOff + j) = hBuf.at(j))
+    )
+)
+
+# Runs causal depthwise conv1d + fastSiLU for one head channel on a single decode token.
+def conv1dChannelStep = fn threadsafe (
+    xv: float,
+    convW: shared array of float,
+    wOff: int,
+    prevConv: shared array of float,
+    lc: int,
+    histLen: int,
+    res: mut array of float,
+    convOutOff: int
+): float -> (
+    def hOff = lc * histLen
+    if histLen == 3 then (
+        def h0 = prevConv.at(hOff)
+        def h1 = prevConv.at(hOff + 1)
+        def h2 = prevConv.at(hOff + 2)
+        def sum = convW.at(wOff) * h0 + convW.at(wOff + 1) * h1 + convW.at(wOff + 2) * h2 + convW.at(wOff + 3) * xv
+        res.at(convOutOff + hOff) = h1
+        res.at(convOutOff + hOff + 1) = h2
+        res.at(convOutOff + hOff + 2) = xv
+        return siluScalar(sum)
+    )
+    var sum = convW.at(wOff + histLen) * xv
+    for j in 0..<histLen do (
+        sum = sum + convW.at(wOff + j) * prevConv.at(hOff + j)
+    )
+    for j in 0..<(histLen - 1) do (
+        res.at(convOutOff + hOff + j) = prevConv.at(hOff + j + 1)
+    )
+    if histLen > 0 then (
+        res.at(convOutOff + hOff + histLen - 1) = xv
+    )
+    siluScalar(sum)
+)
+
+# Runs `batch` tokens through one GDP head `ih` using per-head L2-resident qSeq/kSeq/vSeq,
+# with fused u==0 decay and 4-row-unrolled Householder updates and reads.
+def runGdpRecurrence = fn threadsafe (
     ih: int,
-    prevState: shared array of float,
-    mixed: shared array of float,
+    res: mut array of float,
+    outLen: int,
+    qSeq: array of float,
+    kSeq: array of float,
+    vSeq: array of float,
     gArr: shared array of float,
     betaArr: shared array of float,
     batch: int,
@@ -675,109 +798,302 @@ def runGdpHead = fn threadsafe (
     d: int,
     v: int,
     r: int
-): shared array of float -> (
-    def channels = h * (d + r * (d + v))
-    def stateLen = v * d
-    def outLen = batch * v
-    def res = array of float (outLen + stateLen)
-    prevState.copyTo(res, outLen)
+): void -> (
     def qBuf = array of float (d)
     def kBuf = array of float (d)
     def qScale = float(math.rsqrt(double(d)))
-    def kBaseOff = h * d
-    def vBaseOff = h * d * (1 + r)
+    def rd = r * d
+    def rv = r * v
 
     for t in 0..<batch do (
-        def mBase = t * channels
         # L2-normalize q[ih] with eps = 1e-6 (matches build_gdn_l2_norm)
-        def qOff = mBase + ih * d
+        def qOff = t * d
         var qSq = 0.0f
         for i in 0..<d do (
-            def qv = mixed.get(qOff + i)
-            qBuf.set(i, qv)
+            def qv = qSeq.at(qOff + i)
+            qBuf.at(i) = qv
             qSq = qSq + qv * qv
         )
         def qInv = float(math.rsqrt(double(qSq) + double(GDN_L2_EPS)))
         for i in 0..<d do (
-            qBuf.set(i, qBuf.get(i) * qInv)
+            qBuf.at(i) = qBuf.at(i) * qInv
         )
 
-        # r Householder updates: decay on u == 0, read after u == r - 1
-        def decay = float(math.exp(double(gArr.get(t * h + ih))))
+        # r Householder updates: fuse decay into u == 0, 4-row unroll j to share kBuf loads 4x
+        def decay = math.fastExp(gArr.at(t * h + ih))
         for u in 0..<r do (
-            if u == 0 then (
-                var idx = 0
-                while idx < stateLen do (
-                    res.set(outLen + idx, res.get(outLen + idx) * decay)
-                    idx = idx + 1
-                )
-            )
-            def kOff = mBase + kBaseOff + (u * h + ih) * d
+            def kOff = t * rd + u * d
             var kSq = 0.0f
             for i in 0..<d do (
-                def kv = mixed.get(kOff + i)
-                kBuf.set(i, kv)
+                def kv = kSeq.at(kOff + i)
+                kBuf.at(i) = kv
                 kSq = kSq + kv * kv
             )
             def kInv = float(math.rsqrt(double(kSq) + double(GDN_L2_EPS)))
             for i in 0..<d do (
-                kBuf.set(i, kBuf.get(i) * kInv)
+                kBuf.at(i) = kBuf.at(i) * kInv
             )
 
-            def vOff = mBase + vBaseOff + (u * h + ih) * v
-            def bVal = betaArr.get((t * r + u) * h + ih)
+            def vOff = t * rv + u * v
+            def bVal = betaArr.at((t * r + u) * h + ih)
 
-            for j in 0..<v do (
-                def rowBase = outLen + j * d
-                var s0 = 0.0f
-                var s1 = 0.0f
-                var s2 = 0.0f
-                var s3 = 0.0f
-                var i = 0
-                while i + 3 < d do (
-                    s0 = s0 + res.get(rowBase + i) * kBuf.get(i)
-                    s1 = s1 + res.get(rowBase + i + 1) * kBuf.get(i + 1)
-                    s2 = s2 + res.get(rowBase + i + 2) * kBuf.get(i + 2)
-                    s3 = s3 + res.get(rowBase + i + 3) * kBuf.get(i + 3)
-                    i = i + 4
+            var j = 0
+            if u == 0 then (
+                while j + 3 < v do (
+                    def rb0 = outLen + j * d
+                    def rb1 = rb0 + d
+                    def rb2 = rb1 + d
+                    def rb3 = rb2 + d
+                    var p0 = 0.0f
+                    var p1 = 0.0f
+                    var p2 = 0.0f
+                    var p3 = 0.0f
+                    for i in 0..<d do (
+                        def kv = kBuf.at(i)
+                        def s0 = res.at(rb0 + i) * decay
+                        def s1 = res.at(rb1 + i) * decay
+                        def s2 = res.at(rb2 + i) * decay
+                        def s3 = res.at(rb3 + i) * decay
+                        res.at(rb0 + i) = s0
+                        res.at(rb1 + i) = s1
+                        res.at(rb2 + i) = s2
+                        res.at(rb3 + i) = s3
+                        p0 = p0 + s0 * kv
+                        p1 = p1 + s1 * kv
+                        p2 = p2 + s2 * kv
+                        p3 = p3 + s3 * kv
+                    )
+                    def d0 = (vSeq.at(vOff + j) - p0) * bVal
+                    def d1 = (vSeq.at(vOff + j + 1) - p1) * bVal
+                    def d2 = (vSeq.at(vOff + j + 2) - p2) * bVal
+                    def d3 = (vSeq.at(vOff + j + 3) - p3) * bVal
+                    for i in 0..<d do (
+                        def kv = kBuf.at(i)
+                        res.at(rb0 + i) = res.at(rb0 + i) + d0 * kv
+                        res.at(rb1 + i) = res.at(rb1 + i) + d1 * kv
+                        res.at(rb2 + i) = res.at(rb2 + i) + d2 * kv
+                        res.at(rb3 + i) = res.at(rb3 + i) + d3 * kv
+                    )
+                    j = j + 4
                 )
-                while i < d do (
-                    s0 = s0 + res.get(rowBase + i) * kBuf.get(i)
-                    i = i + 1
+                while j < v do (
+                    def rowBase = outLen + j * d
+                    var pred = 0.0f
+                    for i in 0..<d do (
+                        def sv = res.at(rowBase + i) * decay
+                        res.at(rowBase + i) = sv
+                        pred = pred + sv * kBuf.at(i)
+                    )
+                    def delta = (vSeq.at(vOff + j) - pred) * bVal
+                    for i in 0..<d do (
+                        res.at(rowBase + i) = res.at(rowBase + i) + delta * kBuf.at(i)
+                    )
+                    j = j + 1
                 )
-                def pred = (s0 + s1) + (s2 + s3)
-                def delta = (mixed.get(vOff + j) - pred) * bVal
-                i = 0
-                while i < d do (
-                    res.set(rowBase + i, res.get(rowBase + i) + delta * kBuf.get(i))
-                    i = i + 1
+            ) else (
+                while j + 3 < v do (
+                    def rb0 = outLen + j * d
+                    def rb1 = rb0 + d
+                    def rb2 = rb1 + d
+                    def rb3 = rb2 + d
+                    var p0 = 0.0f
+                    var p1 = 0.0f
+                    var p2 = 0.0f
+                    var p3 = 0.0f
+                    for i in 0..<d do (
+                        def kv = kBuf.at(i)
+                        p0 = p0 + res.at(rb0 + i) * kv
+                        p1 = p1 + res.at(rb1 + i) * kv
+                        p2 = p2 + res.at(rb2 + i) * kv
+                        p3 = p3 + res.at(rb3 + i) * kv
+                    )
+                    def d0 = (vSeq.at(vOff + j) - p0) * bVal
+                    def d1 = (vSeq.at(vOff + j + 1) - p1) * bVal
+                    def d2 = (vSeq.at(vOff + j + 2) - p2) * bVal
+                    def d3 = (vSeq.at(vOff + j + 3) - p3) * bVal
+                    for i in 0..<d do (
+                        def kv = kBuf.at(i)
+                        res.at(rb0 + i) = res.at(rb0 + i) + d0 * kv
+                        res.at(rb1 + i) = res.at(rb1 + i) + d1 * kv
+                        res.at(rb2 + i) = res.at(rb2 + i) + d2 * kv
+                        res.at(rb3 + i) = res.at(rb3 + i) + d3 * kv
+                    )
+                    j = j + 4
+                )
+                while j < v do (
+                    def rowBase = outLen + j * d
+                    var pred = 0.0f
+                    for i in 0..<d do (
+                        pred = pred + res.at(rowBase + i) * kBuf.at(i)
+                    )
+                    def delta = (vSeq.at(vOff + j) - pred) * bVal
+                    for i in 0..<d do (
+                        res.at(rowBase + i) = res.at(rowBase + i) + delta * kBuf.at(i)
+                    )
+                    j = j + 1
                 )
             )
         )
 
-        # Read output at u = r - 1
+        # Read output at u = r - 1 (4-row unrolled to share qBuf loads 4x)
         def oBase = t * v
-        for j in 0..<v do (
+        var j = 0
+        while j + 3 < v do (
+            def rb0 = outLen + j * d
+            def rb1 = rb0 + d
+            def rb2 = rb1 + d
+            def rb3 = rb2 + d
+            var p0 = 0.0f
+            var p1 = 0.0f
+            var p2 = 0.0f
+            var p3 = 0.0f
+            for i in 0..<d do (
+                def qv = qBuf.at(i)
+                p0 = p0 + res.at(rb0 + i) * qv
+                p1 = p1 + res.at(rb1 + i) * qv
+                p2 = p2 + res.at(rb2 + i) * qv
+                p3 = p3 + res.at(rb3 + i) * qv
+            )
+            res.at(oBase + j) = p0 * qScale
+            res.at(oBase + j + 1) = p1 * qScale
+            res.at(oBase + j + 2) = p2 * qScale
+            res.at(oBase + j + 3) = p3 * qScale
+            j = j + 4
+        )
+        while j < v do (
             def rowBase = outLen + j * d
-            var s0 = 0.0f
-            var s1 = 0.0f
-            var s2 = 0.0f
-            var s3 = 0.0f
-            var i = 0
-            while i + 3 < d do (
-                s0 = s0 + res.get(rowBase + i) * qBuf.get(i)
-                s1 = s1 + res.get(rowBase + i + 1) * qBuf.get(i + 1)
-                s2 = s2 + res.get(rowBase + i + 2) * qBuf.get(i + 2)
-                s3 = s3 + res.get(rowBase + i + 3) * qBuf.get(i + 3)
-                i = i + 4
+            var pred = 0.0f
+            for i in 0..<d do (
+                pred = pred + res.at(rowBase + i) * qBuf.at(i)
             )
-            while i < d do (
-                s0 = s0 + res.get(rowBase + i) * qBuf.get(i)
-                i = i + 1
-            )
-            res.set(oBase + j, ((s0 + s1) + (s2 + s3)) * qScale)
+            res.at(oBase + j) = pred * qScale
+            j = j + 1
         )
     )
+)
+
+# Runs single-token conv1d + fastSiLU + GDP recurrence for head `ih` in one parallel task.
+def runGdpHeadStep = fn threadsafe (
+    ih: int,
+    prevState: shared array of float,
+    prevConv: shared array of float,
+    qRaw: shared tensor of (float, dyn),
+    kRaw: shared tensor of (float, dyn),
+    vRaw: shared tensor of (float, dyn),
+    convW: shared array of float,
+    gArr: shared array of float,
+    betaArr: shared array of float,
+    kConv: int,
+    h: int,
+    d: int,
+    v: int,
+    r: int
+): shared array of float -> (
+    def histLen = kConv - 1
+    def perHead = d + r * (d + v)
+    def stateLen = v * d
+    def convLen = perHead * histLen
+    def outLen = v
+    def convOutOff = outLen + stateLen
+    def res = array of float (outLen + stateLen + convLen)
+    prevState.copyTo(res, outLen)
+
+    def qSeq = array of float (d)
+    def kSeq = array of float (r * d)
+    def vSeq = array of float (r * v)
+    def qLen = h * d
+    def kLen = h * d * r
+
+    def qRowBase = ih * d
+    for i in 0..<d do (
+        def row = qRowBase + i
+        qSeq.at(i) = conv1dChannelStep(qRaw.get(row), convW, row * kConv, prevConv, i, histLen, res, convOutOff)
+    )
+    for u in 0..<r do (
+        def kRowBase = (u * h + ih) * d
+        def kGlobBase = qLen + kRowBase
+        def lcBase = d + u * d
+        for i in 0..<d do (
+            kSeq.at(u * d + i) = conv1dChannelStep(
+                kRaw.get(kRowBase + i), convW, (kGlobBase + i) * kConv, prevConv, lcBase + i, histLen, res, convOutOff
+            )
+        )
+        def vRowBase = (u * h + ih) * v
+        def vGlobBase = qLen + kLen + vRowBase
+        def vLcBase = d * (1 + r) + u * v
+        for j in 0..<v do (
+            vSeq.at(u * v + j) = conv1dChannelStep(
+                vRaw.get(vRowBase + j), convW, (vGlobBase + j) * kConv, prevConv, vLcBase + j, histLen, res, convOutOff
+            )
+        )
+    )
+
+    runGdpRecurrence(ih, res, outLen, qSeq, kSeq, vSeq, gArr, betaArr, 1, h, d, v, r)
+    freeze(res)
+)
+
+# Runs batched conv1d + fastSiLU + GDP recurrence for head `ih` in one parallel task (zero global mixedBuf).
+def runGdpHeadBatch of (B: dim) = fn threadsafe (
+    ih: int,
+    prevState: shared array of float,
+    prevConv: shared array of float,
+    qMat: shared tensor of (float, dyn, B),
+    kMat: shared tensor of (float, dyn, B),
+    vMat: shared tensor of (float, dyn, B),
+    convW: shared array of float,
+    gArr: shared array of float,
+    betaArr: shared array of float,
+    batch: int,
+    kConv: int,
+    h: int,
+    d: int,
+    v: int,
+    r: int
+): shared array of float -> (
+    def histLen = kConv - 1
+    def perHead = d + r * (d + v)
+    def stateLen = v * d
+    def convLen = perHead * histLen
+    def outLen = batch * v
+    def convOutOff = outLen + stateLen
+    def res = array of float (outLen + stateLen + convLen)
+    prevState.copyTo(res, outLen)
+
+    def rd = r * d
+    def rv = r * v
+    def qSeq = array of float (batch * d)
+    def kSeq = array of float (batch * rd)
+    def vSeq = array of float (batch * rv)
+    def qLen = h * d
+    def kLen = h * d * r
+
+    def qRowBase = ih * d
+    for i in 0..<d do (
+        def row = qRowBase + i
+        conv1dChannelBatch(qMat, row, convW, row * kConv, prevConv, i, histLen, batch, qSeq, d, i, res, convOutOff)
+    )
+    for u in 0..<r do (
+        def kRowBase = (u * h + ih) * d
+        def kGlobBase = qLen + kRowBase
+        def lcBase = d + u * d
+        for i in 0..<d do (
+            conv1dChannelBatch(
+                kMat, kRowBase + i, convW, (kGlobBase + i) * kConv, prevConv, lcBase + i, histLen,
+                batch, kSeq, rd, u * d + i, res, convOutOff
+            )
+        )
+        def vRowBase = (u * h + ih) * v
+        def vGlobBase = qLen + kLen + vRowBase
+        def vLcBase = d * (1 + r) + u * v
+        for j in 0..<v do (
+            conv1dChannelBatch(
+                vMat, vRowBase + j, convW, (vGlobBase + j) * kConv, prevConv, vLcBase + j, histLen,
+                batch, vSeq, rv, u * v + j, res, convOutOff
+            )
+        )
+    )
+
+    runGdpRecurrence(ih, res, outLen, qSeq, kSeq, vSeq, gArr, betaArr, batch, h, d, v, r)
     freeze(res)
 )
 
@@ -793,7 +1109,6 @@ def runGdpStep = fn (
     def r = cfg.ssmHouseholderCount
     def kConv = cfg.ssmConvKernel
     def histLen = kConv - 1
-    def channels = h * (d + r * (d + v))
 
     # Sibling projections on x (auto-fused into OP_MATMUL_MULTI at -O2)
     def qRaw = lw.wq.matmul(x)
@@ -802,36 +1117,6 @@ def runGdpStep = fn (
     def gGate = lw.wg!.matmul(x)
     def alphaRaw = lw.ssmAlpha!.matmul(x)
     def betaRaw = lw.ssmBeta!.matmul(x)
-
-    # Depthwise causal conv1d + SiLU over concat(qRaw, kRaw, vRaw)
-    def convW = lw.ssmConv1d!
-    def convSt = st.convState
-    def mixedBuf = array of float (channels)
-    def qLen = h * d
-    def kLen = h * d * r
-    for c in 0..<channels do (
-        def curVal = if c < qLen then (
-            qRaw.get(c)
-        ) else if c < qLen + kLen then (
-            kRaw.get(c - qLen)
-        ) else (
-            vRaw.get(c - qLen - kLen)
-        )
-        def hOff = c * histLen
-        def wOff = c * kConv
-        var sum = convW.get(wOff + histLen) * curVal
-        for j in 0..<histLen do (
-            sum = sum + convW.get(wOff + j) * convSt.get(hOff + j)
-        )
-        for j in 0..<(histLen - 1) do (
-            convSt.set(hOff + j, convSt.get(hOff + j + 1))
-        )
-        if histLen > 0 then (
-            convSt.set(hOff + histLen - 1, curVal)
-        )
-        mixedBuf.set(c, siluScalar(sum))
-    )
-    def mixed = freeze(mixedBuf)
 
     def ssmA = lw.ssmA!
     def ssmDtBias = lw.ssmDtBias!
@@ -847,19 +1132,25 @@ def runGdpStep = fn (
     def gArr = freeze(gBuf)
 
     def betaArr = freeze(betaRaw.sigmoid().toArray())
+    def convW = lw.ssmConv1d!
 
-    # BIP078-D1: scoped const borrowed capture of st.ssmStates retires prevStates defensive clone
+    # BIP078-D1: fused per-head conv1d + fastSiLU + GDP recurrence in ONE parallel barrier
     def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
-        runGdpHead(ih, st.ssmStates.at(ih), mixed, gArr, betaArr, 1, h, d, v, r)
+        runGdpHeadStep(
+            ih, st.ssmStates.at(ih), st.convStates.at(ih), qRaw, kRaw, vRaw, convW,
+            gArr, betaArr, kConv, h, d, v, r
+        )
     ))
 
     def gateSilu = gGate.silu()
     def ssmNorm = lw.ssmNorm!
     def outArr = array of float (v * h)
     def stateLen = v * d
+    def convLen = st.perHeadChannels * histLen
     for ih in 0..<h do (
         def hr = headResults.at(ih)
         st.ssmStates.at(ih) = freeze(hr.sliceLen(v, stateLen).toArray())
+        st.convStates.at(ih) = freeze(hr.sliceLen(v + stateLen, convLen).toArray())
 
         def hOff = ih * v
         var sq = 0.0f
@@ -890,7 +1181,6 @@ def runGdpBatch of (B: dim) = fn (
     def r = cfg.ssmHouseholderCount
     def kConv = cfg.ssmConvKernel
     def histLen = kConv - 1
-    def channels = h * (d + r * (d + v))
 
     def qMat = lw.wq.matmul(xMat)
     def kMat = lw.wk.matmul(xMat)
@@ -898,38 +1188,6 @@ def runGdpBatch of (B: dim) = fn (
     def gGateMat = lw.wg!.matmul(xMat)
     def alphaMat = lw.ssmAlpha!.matmul(xMat)
     def betaMat = lw.ssmBeta!.matmul(xMat)
-
-    def convW = lw.ssmConv1d!
-    def convSt = st.convState
-    def mixedBuf = array of float (batch * channels)
-    def qLen = h * d
-    def kLen = h * d * r
-    for t in 0..<batch do (
-        def mBase = t * channels
-        for c in 0..<channels do (
-            def curVal = if c < qLen then (
-                qMat.get(c, t)
-            ) else if c < qLen + kLen then (
-                kMat.get(c - qLen, t)
-            ) else (
-                vMat.get(c - qLen - kLen, t)
-            )
-            def hOff = c * histLen
-            def wOff = c * kConv
-            var sum = convW.get(wOff + histLen) * curVal
-            for j in 0..<histLen do (
-                sum = sum + convW.get(wOff + j) * convSt.get(hOff + j)
-            )
-            for j in 0..<(histLen - 1) do (
-                convSt.set(hOff + j, convSt.get(hOff + j + 1))
-            )
-            if histLen > 0 then (
-                convSt.set(hOff + histLen - 1, curVal)
-            )
-            mixedBuf.set(mBase + c, siluScalar(sum))
-        )
-    )
-    def mixed = freeze(mixedBuf)
 
     def ssmA = lw.ssmA!
     def ssmDtBias = lw.ssmDtBias!
@@ -947,10 +1205,14 @@ def runGdpBatch of (B: dim) = fn (
     def gArr = freeze(gBuf)
 
     def betaArr = freeze(betaMat.sigmoid().transpose(0, 1).toArray())
+    def convW = lw.ssmConv1d!
 
-    # BIP078-D1: scoped const borrowed capture of st.ssmStates retires prevStates defensive clone
+    # BIP078-D1: fused per-head contiguous conv1d + fastSiLU + GDP recurrence in ONE parallel barrier
     def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
-        runGdpHead(ih, st.ssmStates.at(ih), mixed, gArr, betaArr, batch, h, d, v, r)
+        runGdpHeadBatch(
+            ih, st.ssmStates.at(ih), st.convStates.at(ih), qMat, kMat, vMat, convW,
+            gArr, betaArr, batch, kConv, h, d, v, r
+        )
     ))
 
     def gateSilu = gGateMat.silu()
@@ -959,9 +1221,11 @@ def runGdpBatch of (B: dim) = fn (
     def outBuf = array of float (innerDim * batch)
     def outLen = batch * v
     def stateLen = v * d
+    def convLen = st.perHeadChannels * histLen
     for ih in 0..<h do (
         def hr = headResults.at(ih)
         st.ssmStates.at(ih) = freeze(hr.sliceLen(outLen, stateLen).toArray())
+        st.convStates.at(ih) = freeze(hr.sliceLen(outLen + stateLen, convLen).toArray())
 
         def hOff = ih * v
         for t in 0..<batch do (
@@ -1140,6 +1404,7 @@ def runMqaStep = fn (
     def qFlat = lw.wq.matmul(x)
     def kFlat = lw.wk.matmul(x)
     def vFlat = lw.wv.matmul(x)
+    def idxKRaw = lw.indexerAttnK!.matmul(x)
 
     # Store K and V into paged KV cache (NoPE: no RoPE)
     def slot = pos % KV_PAGE_SIZE
@@ -1152,7 +1417,6 @@ def runMqaStep = fn (
     )
 
     # Always compute & cache lightning indexer key k = LayerNorm(indexer_attn_k @ x)
-    def idxKRaw = lw.indexerAttnK!.matmul(x)
     def idxKNorm = applyLayerNorm1D(idxKRaw, lw.indexerKNorm!, lw.indexerKNormB!, cfg.layerNormEps)
     idxCache.append(idxKNorm.toArray(), 0)
 

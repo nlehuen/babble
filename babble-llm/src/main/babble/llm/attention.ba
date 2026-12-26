@@ -155,12 +155,77 @@ def computeDecodePageTiled = fn threadsafe (
                 scores.at(2 * tk + j) = d2 * scale
                 scores.at(3 * tk + j) = d3 * scale
             )
-        ) else (
+        ) else if groupSize == 6 then (
+            def q0 = qGroupBase
+            def q1 = qGroupBase + hDim
+            def q2 = qGroupBase + 2 * hDim
+            def q3 = qGroupBase + 3 * hDim
+            def q4 = qGroupBase + 4 * hDim
+            def q5 = qGroupBase + 5 * hDim
             for j in 0..<tk do (
-                def kVec = kp.sliceLen((slot + j) * hDim, hDim)
-                for g in 0..<groupSize do (
-                    scores.at(g * tk + j) = qRot.sliceLen(qGroupBase + g * hDim, hDim).dot(kVec) * scale
+                def kOff = (slot + j) * hDim
+                var d0 = 0.0f
+                var d1 = 0.0f
+                var d2 = 0.0f
+                var d3 = 0.0f
+                var d4 = 0.0f
+                var d5 = 0.0f
+                for d in 0..<hDim do (
+                    def kvVal = kp.at(kOff + d)
+                    d0 = d0 + qRot.at(q0 + d) * kvVal
+                    d1 = d1 + qRot.at(q1 + d) * kvVal
+                    d2 = d2 + qRot.at(q2 + d) * kvVal
+                    d3 = d3 + qRot.at(q3 + d) * kvVal
+                    d4 = d4 + qRot.at(q4 + d) * kvVal
+                    d5 = d5 + qRot.at(q5 + d) * kvVal
                 )
+                scores.at(j) = d0 * scale
+                scores.at(tk + j) = d1 * scale
+                scores.at(2 * tk + j) = d2 * scale
+                scores.at(3 * tk + j) = d3 * scale
+                scores.at(4 * tk + j) = d4 * scale
+                scores.at(5 * tk + j) = d5 * scale
+            )
+        ) else (
+            var g = 0
+            while g + 3 < groupSize do (
+                def q0 = qGroupBase + g * hDim
+                def q1 = q0 + hDim
+                def q2 = q1 + hDim
+                def q3 = q2 + hDim
+                def s0Off = g * tk
+                for j in 0..<tk do (
+                    def kOff = (slot + j) * hDim
+                    var d0 = 0.0f
+                    var d1 = 0.0f
+                    var d2 = 0.0f
+                    var d3 = 0.0f
+                    for d in 0..<hDim do (
+                        def kvVal = kp.at(kOff + d)
+                        d0 = d0 + qRot.at(q0 + d) * kvVal
+                        d1 = d1 + qRot.at(q1 + d) * kvVal
+                        d2 = d2 + qRot.at(q2 + d) * kvVal
+                        d3 = d3 + qRot.at(q3 + d) * kvVal
+                    )
+                    scores.at(s0Off + j) = d0 * scale
+                    scores.at(s0Off + tk + j) = d1 * scale
+                    scores.at(s0Off + 2 * tk + j) = d2 * scale
+                    scores.at(s0Off + 3 * tk + j) = d3 * scale
+                )
+                g = g + 4
+            )
+            while g < groupSize do (
+                def qg = qGroupBase + g * hDim
+                def sgOff = g * tk
+                for j in 0..<tk do (
+                    def kOff = (slot + j) * hDim
+                    var dg = 0.0f
+                    for d in 0..<hDim do (
+                        dg = dg + qRot.at(qg + d) * kp.at(kOff + d)
+                    )
+                    scores.at(sgOff + j) = dg * scale
+                )
+                g = g + 1
             )
         )
         for g in 0..<groupSize do (
@@ -303,7 +368,7 @@ export def computeLayerAttention = fn (
         )
         return attnOutArr
     )
-    def nChunks = if seqLen >= 256 and nKv <= 4 then (4) else if seqLen >= 256 and nKv <= 8 then (2) else (1)
+    def nChunks = if seqLen >= 128 and nKv <= 2 then (4) else if seqLen >= 256 and nKv <= 4 then (4) else if seqLen >= 256 and nKv <= 8 then (2) else (1)
     if nChunks == 1 then (
         # Zero-copy parallel decode: directly writes disjoint slices of attnOutArr while borrowing
         # qRot and cache as scoped const borrowed (zero snapshotHeads, zero qCopy, zero scatter).
@@ -715,10 +780,10 @@ export def computePrefillAttention = fn (
     scale: float
 ): mut unique array of float -> (
     def groupSize = nHeads // nKv
-    def bq = if groupSize >= 16 then (4) else if groupSize >= 8 then (8) else (16)
+    def bq = if groupSize >= 16 then (4) else if groupSize >= 8 or nKv <= 4 then (8) else (16)
     def nMBlocks = (batch + bq - 1) // bq
-    def targetTasks = 24
-    def stripesPerKv = math.min(nMBlocks, math.max(1, (targetTasks + nKv - 1) // nKv))
+    def targetTasks = 16
+    def stripesPerKv = math.min(nMBlocks, math.max(1, targetTasks // nKv))
     def totalTasks = nKv * stripesPerKv
     def tailStart = cache.count - (cache.count % kv.KV_PAGE_SIZE)
     # Direct scoped const borrowed reads of qAll and cache (zero snapshotHeads / zero freeze).
@@ -747,28 +812,57 @@ export def computePrefillAttention = fn (
         )
     ))
     def attnMatBuf = array of float (nHeads * hDim * batch)
-    for kh in 0..<nKv do (
-        def h0 = kh * groupSize
-        for stripe in 0..<stripesPerKv do (
-            def sOut = stripeOuts.at(kh * stripesPerKv + stripe)
-            var tokOff = 0
-            var mBlock = stripe
-            while mBlock < nMBlocks do (
-                def mStart = mBlock * bq
-                def mEnd = math.min(mStart + bq, batch)
-                def mCount = mEnd - mStart
-                def blockOutBase = tokOff * groupSize * hDim
-                for g in 0..<groupSize do (
-                    def hBase = (h0 + g) * hDim
-                    def gBase = blockOutBase + g * hDim * mCount
+    if nHeads * hDim * batch >= 65536 then (
+        par.forEachChunkMut(attnMatBuf, hDim * batch, fn threadsafe (h: int, headSlice: mut slice of float): void -> (
+            def kh = h // groupSize
+            def g = h - kh * groupSize
+            for stripe in 0..<stripesPerKv do (
+                def sOut = stripeOuts.at(kh * stripesPerKv + stripe)
+                var tokOff = 0
+                var mBlock = stripe
+                while mBlock < nMBlocks do (
+                    def mStart = mBlock * bq
+                    def mEnd = math.min(mStart + bq, batch)
+                    def mCount = mEnd - mStart
+                    def gBase = tokOff * groupSize * hDim + g * hDim * mCount
                     for d in 0..<hDim do (
-                        sOut.sliceLen(gBase + d * mCount, mCount).copyTo(
-                            attnMatBuf, (hBase + d) * batch + mStart
+                        def srcBase = gBase + d * mCount
+                        def dstBase = d * batch + mStart
+                        for mOff in 0..<mCount do (
+                            headSlice.at(dstBase + mOff) = sOut.at(srcBase + mOff)
                         )
                     )
+                    tokOff = tokOff + mCount
+                    mBlock = mBlock + stripesPerKv
                 )
-                tokOff = tokOff + mCount
-                mBlock = mBlock + stripesPerKv
+            )
+        ))
+    ) else (
+        for kh in 0..<nKv do (
+            def h0 = kh * groupSize
+            for stripe in 0..<stripesPerKv do (
+                def sOut = stripeOuts.at(kh * stripesPerKv + stripe)
+                var tokOff = 0
+                var mBlock = stripe
+                while mBlock < nMBlocks do (
+                    def mStart = mBlock * bq
+                    def mEnd = math.min(mStart + bq, batch)
+                    def mCount = mEnd - mStart
+                    def blockOutBase = tokOff * groupSize * hDim
+                    for g in 0..<groupSize do (
+                        def hBase = (h0 + g) * hDim
+                        def gBase = blockOutBase + g * hDim * mCount
+                        for d in 0..<hDim do (
+                            def srcBase = gBase + d * mCount
+                            def dstBase = (hBase + d) * batch + mStart
+                            for mOff in 0..<mCount do (
+                                attnMatBuf.at(dstBase + mOff) = sOut.at(srcBase + mOff)
+                            )
+                        )
+                    )
+                    tokOff = tokOff + mCount
+                    mBlock = mBlock + stripesPerKv
+                )
             )
         )
     )

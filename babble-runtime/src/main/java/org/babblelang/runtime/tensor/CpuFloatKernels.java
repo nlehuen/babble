@@ -16,14 +16,23 @@ final class CpuFloatKernels {
     private static final long PARALLEL_MATMUL_WORK_THRESHOLD = 131_072L;
 
     @FunctionalInterface
-    private interface RangeAction {
+    interface RangeAction {
         void run(int lo, int hi);
     }
 
     private CpuFloatKernels() {}
 
+    private static int preferredThreads() {
+        String pre = System.getProperty("babble.vector.prefillThreads");
+        String all = System.getProperty("babble.vector.threads");
+        if ((pre != null && !pre.isBlank()) || (all != null && !all.isBlank())) {
+            return SpinPool.INSTANCE.prefillThreads();
+        }
+        return SpinPool.INSTANCE.nativeDecodeThreads();
+    }
+
     private static void dispatch1D(int n, int threshold, RangeAction action) {
-        int threads = SpinPool.INSTANCE.prefillThreads();
+        int threads = preferredThreads();
         if (n >= threshold && threads > 1) {
             SpinPool.INSTANCE.run(
                     Math.min(n, threads),
@@ -39,6 +48,31 @@ final class CpuFloatKernels {
         }
     }
 
+    /**
+     * Dispatches 2-D axis-0 column work in 16-float (64-byte cache-line) aligned column stripes so
+     * concurrent threads never false-share cache lines on small-batch prefill ({@code cols < 64}).
+     */
+    static void dispatchAlignedCols(int cols, long totalElems, int threshold, RangeAction action) {
+        int threads = preferredThreads();
+        int blocks = cols / 16;
+        if (totalElems >= threshold && blocks >= 4 && threads > 1) {
+            int nt = Math.min(blocks, threads);
+            SpinPool.INSTANCE.run(
+                    nt,
+                    (wid, active) -> {
+                        int b0 = (wid * blocks) / active;
+                        int b1 = ((wid + 1) * blocks) / active;
+                        int c0 = b0 * 16;
+                        int c1 = (wid + 1 == active) ? cols : (b1 * 16);
+                        if (c0 < c1) {
+                            action.run(c0, c1);
+                        }
+                    });
+        } else {
+            action.run(0, cols);
+        }
+    }
+
     // ---------------------------------------------------------------- shared fastExpFloat
 
     /**
@@ -48,24 +82,21 @@ final class CpuFloatKernels {
      * scaling so {@code x in [88.38f, 88.72284f)} never overflows prematurely to {@code +Infinity}.
      */
     static float fastExpFloat(float x) {
-        float xc = Math.max(-104.0f, Math.min(88.72284f, x));
+        float xc = x < -104.0f ? -104.0f : (x > 89.0f ? 89.0f : x);
         float nf = (xc * 1.442695f + 12582912.0f) - 12582912.0f;
         int nInt = (int) nf;
         float r = xc + nf * -0.69314575f;
         r = r + nf * -0.0000014286068f;
-        float p =
-                (((((0.0013888889f * r + 0.008333334f) * r + 0.041666668f) * r + 0.16666667f) * r
-                                                        + 0.5f)
-                                                * r
-                                        + 1.0f)
-                                * r
-                        + 1.0f;
+        float r2 = r * r;
+        float p01 = 1.0f + r;
+        float p23 = 0.5f + 0.16666667f * r;
+        float p45 = 0.041666668f + 0.008333334f * r;
+        float p = (p01 + p23 * r2) + (p45 + 0.0013888889f * r2) * (r2 * r2);
         int k1 = nInt >> 1;
         int k2 = nInt - k1;
         float s1 = Float.intBitsToFloat((k1 + 127) << 23);
         float s2 = Float.intBitsToFloat((k2 + 127) << 23);
-        float res = (p * s1) * s2;
-        return x == Float.POSITIVE_INFINITY ? Float.POSITIVE_INFINITY : res;
+        return (p * s1) * s2;
     }
 
     static float fastTanhFloat(float y) {
@@ -127,15 +158,42 @@ final class CpuFloatKernels {
         return true;
     }
 
+    private static boolean isBroadcast2DRow(Tensor t, int rows, int cols) {
+        int[] s = t.shapeInternal();
+        if (s[0] == 1 && s[1] == cols && t.isContiguous()) {
+            return true;
+        }
+        long[] st = t.stridesInternal();
+        return s[0] == rows && s[1] == cols && st[0] == 0L && st[1] == 1L;
+    }
+
+    private static boolean isBroadcast2DCol(Tensor t, int rows, int cols) {
+        int[] s = t.shapeInternal();
+        if (s[0] == rows && s[1] == 1 && t.isContiguous()) {
+            return true;
+        }
+        long[] st = t.stridesInternal();
+        return s[0] == rows && s[1] == cols && st[0] == 1L && st[1] == 0L;
+    }
+
+    private static boolean isBroadcast3DAxis0(Tensor t, int d0, int d1, int d2) {
+        int[] s = t.shapeInternal();
+        if (s[0] == 1 && s[1] == d1 && s[2] == d2 && t.isContiguous()) {
+            return true;
+        }
+        long[] st = t.stridesInternal();
+        return s[0] == d0
+                && s[1] == d1
+                && s[2] == d2
+                && st[0] == 0L
+                && st[1] == (long) d2
+                && st[2] == 1L;
+    }
+
     static boolean tryBinaryBroadcast2DFloat(
             TensorBackend.BinaryOp op, Tensor a, Tensor b, TensorStorage outStore, int[] outShape) {
-        if (outShape.length != 2
-                || a.dtype() != DType.FLOAT
+        if (a.dtype() != DType.FLOAT
                 || b.dtype() != DType.FLOAT
-                || a.rank() != 2
-                || b.rank() != 2
-                || !a.isContiguous()
-                || !b.isContiguous()
                 || !a.storage().isMutableDenseArray()
                 || !b.storage().isMutableDenseArray()
                 || a.offset() != 0L
@@ -148,6 +206,41 @@ final class CpuFloatKernels {
                 && op != TensorBackend.BinaryOp.DIV) {
             return false;
         }
+        if (outShape.length == 3 && a.rank() == 3 && b.rank() == 3) {
+            int d0 = outShape[0];
+            int d1 = outShape[1];
+            int d2 = outShape[2];
+            int[] sa = a.shapeInternal();
+            int[] sb = b.shapeInternal();
+            boolean aFull = a.isContiguous() && sa[0] == d0 && sa[1] == d1 && sa[2] == d2;
+            boolean bFull = b.isContiguous() && sb[0] == d0 && sb[1] == d1 && sb[2] == d2;
+            if (aFull && isBroadcast3DAxis0(b, d0, d1, d2)) {
+                runBroadcast2DRow(
+                        op,
+                        a.storage().floatArray(),
+                        b.storage().floatArray(),
+                        outStore.floatArray(),
+                        d0,
+                        d1 * d2,
+                        false);
+                return true;
+            }
+            if (bFull && isBroadcast3DAxis0(a, d0, d1, d2)) {
+                runBroadcast2DRow(
+                        op,
+                        b.storage().floatArray(),
+                        a.storage().floatArray(),
+                        outStore.floatArray(),
+                        d0,
+                        d1 * d2,
+                        true);
+                return true;
+            }
+            return false;
+        }
+        if (outShape.length != 2 || a.rank() != 2 || b.rank() != 2) {
+            return false;
+        }
         int rows = outShape[0];
         int cols = outShape[1];
         int[] sa = a.shapeInternal();
@@ -155,22 +248,22 @@ final class CpuFloatKernels {
         float[] fa = a.storage().floatArray();
         float[] fb = b.storage().floatArray();
         float[] fo = outStore.floatArray();
-        boolean aFull = sa[0] == rows && sa[1] == cols;
-        boolean bFull = sb[0] == rows && sb[1] == cols;
+        boolean aFull = a.isContiguous() && sa[0] == rows && sa[1] == cols;
+        boolean bFull = b.isContiguous() && sb[0] == rows && sb[1] == cols;
 
-        if (aFull && sb[0] == 1 && sb[1] == cols) {
+        if (aFull && isBroadcast2DRow(b, rows, cols)) {
             runBroadcast2DRow(op, fa, fb, fo, rows, cols, false);
             return true;
         }
-        if (bFull && sa[0] == 1 && sa[1] == cols) {
+        if (bFull && isBroadcast2DRow(a, rows, cols)) {
             runBroadcast2DRow(op, fb, fa, fo, rows, cols, true);
             return true;
         }
-        if (aFull && sb[0] == rows && sb[1] == 1) {
+        if (aFull && isBroadcast2DCol(b, rows, cols)) {
             runBroadcast2DCol(op, fa, fb, fo, rows, cols, false);
             return true;
         }
-        if (bFull && sa[0] == rows && sa[1] == 1) {
+        if (bFull && isBroadcast2DCol(a, rows, cols)) {
             runBroadcast2DCol(op, fb, fa, fo, rows, cols, true);
             return true;
         }
@@ -564,39 +657,93 @@ final class CpuFloatKernels {
     static void reduceAxis0Float(
             TensorBackend.ReduceOp op, float[] fa, float[] fo, int rows, int cols) {
         double invRows = (op == TensorBackend.ReduceOp.MEAN && rows > 0) ? (1.0 / rows) : 1.0;
-        if ((long) rows * cols >= PARALLEL_BINARY_THRESHOLD && cols >= 16) {
-            dispatch1D(
-                    cols,
-                    1,
-                    (c0, c1) -> {
-                        int span = c1 - c0;
-                        double[] colAcc = new double[span];
-                        for (int r = 0; r < rows; r++) {
-                            int base = r * cols + c0;
-                            for (int k = 0; k < span; k++) {
-                                colAcc[k] += fa[base + k];
+        int threads = preferredThreads();
+        if ((long) rows * cols >= PARALLEL_BINARY_THRESHOLD
+                && rows >= 64
+                && cols <= 4096
+                && threads > 1) {
+            int nt = Math.min(threads, rows / 16);
+            double[][] partialSums = new double[nt][];
+            int[] used = new int[1];
+            SpinPool.INSTANCE.run(
+                    nt,
+                    (wid, active) -> {
+                        if (wid == 0) {
+                            used[0] = active;
+                        }
+                        int r0 = (wid * rows) / active;
+                        int r1 = ((wid + 1) * rows) / active;
+                        double[] localSum = new double[cols];
+                        for (int r = r0; r < r1; r++) {
+                            int base = r * cols;
+                            for (int c = 0; c < cols; c++) {
+                                localSum[c] += fa[base + c];
                             }
                         }
-                        for (int k = 0; k < span; k++) {
-                            fo[c0 + k] = (float) (colAcc[k] * invRows);
-                        }
+                        partialSums[wid] = localSum;
                     });
+            int active = used[0];
+            double[] sum = partialSums[0];
+            for (int w = 1; w < active; w++) {
+                double[] pw = partialSums[w];
+                for (int c = 0; c < cols; c++) {
+                    sum[c] += pw[c];
+                }
+            }
+            for (int c = 0; c < cols; c++) {
+                fo[c] = (float) (sum[c] * invRows);
+            }
             return;
         }
-        double[] colAcc = new double[cols];
-        for (int r = 0; r < rows; r++) {
-            int base = r * cols;
-            for (int c = 0; c < cols; c++) {
-                colAcc[c] += fa[base + c];
-            }
-        }
-        for (int c = 0; c < cols; c++) {
-            fo[c] = (float) (colAcc[c] * invRows);
-        }
+        dispatchAlignedCols(
+                cols,
+                (long) rows * cols,
+                PARALLEL_BINARY_THRESHOLD,
+                (c0, c1) -> {
+                    int span = c1 - c0;
+                    double[] colAcc = new double[span];
+                    for (int r = 0; r < rows; r++) {
+                        int base = r * cols + c0;
+                        for (int k = 0; k < span; k++) {
+                            colAcc[k] += fa[base + k];
+                        }
+                    }
+                    for (int k = 0; k < span; k++) {
+                        fo[c0 + k] = (float) (colAcc[k] * invRows);
+                    }
+                });
+    }
+
+    static void reduceAxis1Of3DFloat(
+            TensorBackend.ReduceOp op, float[] fa, float[] fo, int d0, int d1, int d2) {
+        double invD1 = (op == TensorBackend.ReduceOp.MEAN && d1 > 0) ? (1.0 / d1) : 1.0;
+        int plane = d1 * d2;
+        int threshold =
+                (long) d0 * plane >= PARALLEL_BINARY_THRESHOLD && d0 > 1 ? 1 : Integer.MAX_VALUE;
+        dispatch1D(
+                d0,
+                threshold,
+                (r0, r1) -> {
+                    double[] acc = new double[d2];
+                    for (int i = r0; i < r1; i++) {
+                        int inBase = i * plane;
+                        java.util.Arrays.fill(acc, 0.0);
+                        for (int j = 0; j < d1; j++) {
+                            int rowOff = inBase + j * d2;
+                            for (int k = 0; k < d2; k++) {
+                                acc[k] += fa[rowOff + k];
+                            }
+                        }
+                        int outBase = i * d2;
+                        for (int k = 0; k < d2; k++) {
+                            fo[outBase + k] = (float) (acc[k] * invD1);
+                        }
+                    }
+                });
     }
 
     static int argmaxContiguousFloat(float[] fa, int n) {
-        int threads = SpinPool.INSTANCE.prefillThreads();
+        int threads = preferredThreads();
         if (n >= PARALLEL_BINARY_THRESHOLD && threads > 1) {
             int activeMax = Math.min(n, threads);
             float[] bestVals = new float[activeMax];
@@ -777,13 +924,85 @@ final class CpuFloatKernels {
             boolean addsOne,
             boolean divMode) {
         double invRows = 1.0 / rows;
-        int threshold =
-                ((long) rows * cols >= PARALLEL_BINARY_THRESHOLD && cols >= 16)
-                        ? 1
-                        : Integer.MAX_VALUE;
-        dispatch1D(
+        int threads = preferredThreads();
+        if ((long) rows * cols >= PARALLEL_BINARY_THRESHOLD
+                && rows >= 64
+                && cols <= 4096
+                && threads > 1) {
+            int nt = Math.min(threads, rows / 16);
+            double[][] partialSums = new double[nt][];
+            int[] used = new int[1];
+            SpinPool.INSTANCE.run(
+                    nt,
+                    (wid, active) -> {
+                        if (wid == 0) {
+                            used[0] = active;
+                        }
+                        int r0 = (wid * rows) / active;
+                        int r1 = ((wid + 1) * rows) / active;
+                        double[] localSum = new double[cols];
+                        for (int r = r0; r < r1; r++) {
+                            int base = r * cols;
+                            for (int c = 0; c < cols; c++) {
+                                float xv = xArr[base + c];
+                                float sq = xv * xv;
+                                localSum[c] += sq;
+                            }
+                        }
+                        partialSums[wid] = localSum;
+                    });
+            int active = used[0];
+            double[] colAcc = partialSums[0];
+            for (int w = 1; w < active; w++) {
+                double[] pw = partialSums[w];
+                for (int c = 0; c < cols; c++) {
+                    colAcc[c] += pw[c];
+                }
+            }
+            float[] scales = new float[cols];
+            for (int c = 0; c < cols; c++) {
+                float sqFloat = (float) (colAcc[c] * invRows);
+                float denomArg = sqFloat + epsF;
+                scales[c] =
+                        divMode ? (float) Math.sqrt(denomArg) : (float) (1.0 / Math.sqrt(denomArg));
+            }
+            SpinPool.INSTANCE.run(
+                    active,
+                    (wid, act) -> {
+                        int r0 = (wid * rows) / act;
+                        int r1 = ((wid + 1) * rows) / act;
+                        for (int r = r0; r < r1; r++) {
+                            int base = r * cols;
+                            if (wArr == null) {
+                                if (divMode) {
+                                    for (int c = 0; c < cols; c++) {
+                                        outArr[base + c] = xArr[base + c] / scales[c];
+                                    }
+                                } else {
+                                    for (int c = 0; c < cols; c++) {
+                                        outArr[base + c] = xArr[base + c] * scales[c];
+                                    }
+                                }
+                            } else {
+                                float wr = addsOne ? (wArr[r] + 1.0f) : wArr[r];
+                                if (divMode) {
+                                    for (int c = 0; c < cols; c++) {
+                                        outArr[base + c] = (xArr[base + c] / scales[c]) * wr;
+                                    }
+                                } else {
+                                    for (int c = 0; c < cols; c++) {
+                                        outArr[base + c] = (xArr[base + c] * scales[c]) * wr;
+                                    }
+                                }
+                            }
+                        }
+                    });
+            return;
+        }
+        dispatchAlignedCols(
                 cols,
-                threshold,
+                (long) rows * cols,
+                PARALLEL_BINARY_THRESHOLD,
                 (c0, c1) -> {
                     int span = c1 - c0;
                     double[] colAcc = new double[span];

@@ -298,9 +298,13 @@ public interface PlatformRuntime {
                 awaitTasks(handles, cancelled, true);
             } else if (!SpinPool.INSTANCE.isCurrentThreadWorker()) {
                 ScriptRuntime parentRuntime = ScriptRuntime.currentOrNull();
+                int spinWorkers =
+                        Runtime.getRuntime().availableProcessors() >= 16
+                                ? Math.min(workers, SpinPool.INSTANCE.nativeDecodeThreads())
+                                : workers;
                 boolean ranOnSpinPool =
                         SpinPool.INSTANCE.tryRun(
-                                workers,
+                                spinWorkers,
                                 true,
                                 (wid, active) -> {
                                     if (wid == 0) {

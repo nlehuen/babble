@@ -387,6 +387,14 @@ public final class Tensor implements Iterable<Object> {
             Object scalar,
             boolean scalarOnLeft,
             boolean reuseTensor) {
+        if (scalar instanceof Number num) {
+            DType dt = tensor.dtype();
+            if (dt.isFloating() || dt == DType.INT || dt == DType.SHORT || dt == DType.BYTE) {
+                return TensorBackend.current()
+                        .elementwiseBinaryScalar(
+                                op, tensor, num.doubleValue(), scalarOnLeft, reuseTensor);
+            }
+        }
         Tensor sc = full(tensor.dtype(), scalar, new int[0]).broadcast(tensor.shape);
         if (scalarOnLeft) {
             return TensorBackend.current().elementwiseBinary(op, sc, tensor, false);
