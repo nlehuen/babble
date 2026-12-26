@@ -2,8 +2,6 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +40,7 @@ final class FileFacts {
     }
 
     static FileFacts collect(BlockScopes pass, BabbleParser.FileContext file, TypeChecker checker) {
-        Map<ParserRuleContext, ScopeNode> occScopes = new HashMap<>();
+        Map<ParserRuleContext, ScopeNode> occScopes = new IdentityHashMap<>();
         if (pass.session != null) {
             occScopes.putAll(pass.session.occurrenceScopes);
         }
@@ -50,7 +48,7 @@ final class FileFacts {
             occScopes.put(occurrence.ctx(), occurrence.scope());
         }
 
-        Set<ParserRuleContext> capReassigned = new HashSet<>();
+        Set<ParserRuleContext> capReassigned = Collections.newSetFromMap(new IdentityHashMap<>());
         for (BlockScopes.PendingAssignment assignment : pass.assignments) {
             if (TypeChecker.resolveName(null, assignment.name(), assignment.scope())
                     instanceof ParserRuleContext declaration) {

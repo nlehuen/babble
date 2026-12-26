@@ -1,9 +1,9 @@
 package org.babblelang.analysis;
 
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTreeProperty;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
@@ -14,11 +14,11 @@ import org.babblelang.parser.BabbleParser;
  */
 public final class HierarchyMetadata {
     private final ScopeAnalysis owner;
-    private final ParseTreeProperty<ClassShape> shapes = new ParseTreeProperty<>();
-    private final ParseTreeProperty<BabbleParser.TypeContext> superTargets =
-            new ParseTreeProperty<>();
-    private final ParseTreeProperty<LoweringTargets.SuperTargetInfo> superTargetInfos =
-            new ParseTreeProperty<>();
+    private final Map<ParserRuleContext, ClassShape> shapes = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, BabbleParser.TypeContext> superTargets =
+            new IdentityHashMap<>();
+    private final Map<ParserRuleContext, LoweringTargets.SuperTargetInfo> superTargetInfos =
+            new IdentityHashMap<>();
     private final Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies =
             new LinkedHashMap<>();
 

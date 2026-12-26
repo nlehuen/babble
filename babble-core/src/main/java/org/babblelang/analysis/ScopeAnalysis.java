@@ -2,13 +2,14 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
-import org.antlr.v4.runtime.tree.ParseTreeProperty;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.parser.BabbleLexer;
@@ -26,8 +27,8 @@ public final class ScopeAnalysis {
     /** A warning or diagnostic, at a line, and at a column (from 1) when it has one, else -1. */
     public record Warning(String message, int line, int column) {}
 
-    private final ParseTreeProperty<String[]> declared = new ParseTreeProperty<>();
-    private final ParseTreeProperty<boolean[]> declaredFinals = new ParseTreeProperty<>();
+    private final Map<ParserRuleContext, String[]> declared = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, boolean[]> declaredFinals = new IdentityHashMap<>();
     private final Set<String> exports = new LinkedHashSet<>();
     private final List<Warning> warnings = new ArrayList<>();
     private final List<Warning> typeDiagnostics = new ArrayList<>();

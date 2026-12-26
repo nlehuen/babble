@@ -28,7 +28,7 @@ final class TypeAnnotations {
     private record QualKey(BabbleParser.TypeContext type, Capability.Position pos) {}
 
     final TypeChecker checker;
-    private final Map<BabbleParser.TypeContext, Type> annotations = new HashMap<>();
+    private final Map<BabbleParser.TypeContext, Type> annotations = new IdentityHashMap<>();
     private final Set<BabbleParser.DefExpressionContext> referencedTypeDefs =
             Collections.newSetFromMap(new IdentityHashMap<>());
 

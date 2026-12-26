@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTreeProperty;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.parser.BabbleParser;
@@ -43,15 +42,15 @@ public final class CallMetadata {
         }
     }
 
-    private final ParseTreeProperty<String[]> parameters = new ParseTreeProperty<>();
-    private final ParseTreeProperty<Integer> requiredParameters = new ParseTreeProperty<>();
-    private final ParseTreeProperty<Integer> keywordOnlyStarts = new ParseTreeProperty<>();
-    private final ParseTreeProperty<Integer> restIndices = new ParseTreeProperty<>();
-    private final ParseTreeProperty<Integer> packRestIndices = new ParseTreeProperty<>();
-    private final ParseTreeProperty<LoweringTargets.ArgumentBinding> argumentBindings =
-            new ParseTreeProperty<>();
-    private final ParseTreeProperty<LoweringTargets.SpreadAdapt[]> callSpreadAdapts =
-            new ParseTreeProperty<>();
+    private final Map<ParserRuleContext, String[]> parameters = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, Integer> requiredParameters = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, Integer> keywordOnlyStarts = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, Integer> restIndices = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, Integer> packRestIndices = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, LoweringTargets.ArgumentBinding> argumentBindings =
+            new IdentityHashMap<>();
+    private final Map<ParserRuleContext, LoweringTargets.SpreadAdapt[]> callSpreadAdapts =
+            new IdentityHashMap<>();
     private final Map<
                     BabbleParser.OverloadExpressionContext,
                     List<LoweringTargets.OverloadAltMetaInfo>>

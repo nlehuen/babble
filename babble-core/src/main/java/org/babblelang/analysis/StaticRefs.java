@@ -1,6 +1,6 @@
 package org.babblelang.analysis;
 
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.parser.BabbleParser;
@@ -114,7 +114,7 @@ final class StaticRefs {
      * for the session.
      */
     Map<ParserRuleContext, Object> frozenSingletons() {
-        Map<ParserRuleContext, Object> frozen = new HashMap<>();
+        Map<ParserRuleContext, Object> frozen = new IdentityHashMap<>();
         for (ParserRuleContext decl : pass.definitionScopes.keySet()) {
             if (checker.inFile(decl)
                     && decl instanceof BabbleParser.DefExpressionContext def

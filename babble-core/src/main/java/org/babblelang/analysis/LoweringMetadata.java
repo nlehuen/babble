@@ -1,14 +1,12 @@
 package org.babblelang.analysis;
 
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTreeProperty;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.parser.BabbleParser;
@@ -19,25 +17,26 @@ import org.babblelang.parser.BabbleParser;
  * emission, and AST-level unit tests; compiler lowering reads {@code TypedLoweringData} instead.
  */
 public final class LoweringMetadata {
-    private final ParseTreeProperty<LoweringTargets.ForLoopTarget> forLoopTargets =
-            new ParseTreeProperty<>();
-    private final ParseTreeProperty<LoweringTargets.DefTarget> defTargets =
-            new ParseTreeProperty<>();
-    private final ParseTreeProperty<LoweringTargets.IsTarget> isTargets = new ParseTreeProperty<>();
+    private final Map<ParserRuleContext, LoweringTargets.ForLoopTarget> forLoopTargets =
+            new IdentityHashMap<>();
+    private final Map<ParserRuleContext, LoweringTargets.DefTarget> defTargets =
+            new IdentityHashMap<>();
+    private final Map<ParserRuleContext, LoweringTargets.IsTarget> isTargets =
+            new IdentityHashMap<>();
     private final Map<ParserRuleContext, LoweringTargets.JavaSamTarget> javaSamTargets =
             new IdentityHashMap<>();
     private final Map<BabbleParser.ForExpressionContext, LoweringTargets.JavaSamTarget>
             forElemSamTargets = new IdentityHashMap<>();
     private final Map<ParserRuleContext, LoweringTargets.JavaSamTarget> asSamTargets =
             new IdentityHashMap<>();
-    private final ParseTreeProperty<LoweringTargets.InterfaceCallTarget> interfaceCallTargets =
-            new ParseTreeProperty<>();
-    private final ParseTreeProperty<String> checkedTypes = new ParseTreeProperty<>();
-    private final ParseTreeProperty<String> isBuiltins = new ParseTreeProperty<>();
+    private final Map<ParserRuleContext, LoweringTargets.InterfaceCallTarget> interfaceCallTargets =
+            new IdentityHashMap<>();
+    private final Map<ParserRuleContext, String> checkedTypes = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, String> isBuiltins = new IdentityHashMap<>();
     private final Map<ParserRuleContext, Integer> numericWidenings = new IdentityHashMap<>();
     private final Map<ParserRuleContext, Object> resolvedLiterals = new IdentityHashMap<>();
-    private final ParseTreeProperty<LoweringTargets.JavaCallTarget> javaCallTargets =
-            new ParseTreeProperty<>();
+    private final Map<ParserRuleContext, LoweringTargets.JavaCallTarget> javaCallTargets =
+            new IdentityHashMap<>();
     private final Map<ParserRuleContext, LoweringTargets.ArrayCreationTarget> arrayCreationTargets =
             new IdentityHashMap<>();
     private final Map<ParserRuleContext, LoweringTargets.ArrayOpTarget> arrayOpTargets =
@@ -45,7 +44,7 @@ public final class LoweringMetadata {
     private final Map<ParserRuleContext, LoweringTargets.SliceOpTarget> sliceOpTargets =
             new IdentityHashMap<>();
     private final Map<BabbleParser.NonNullAssertionContext, String> nonNullAssertionTargets =
-            new HashMap<>();
+            new IdentityHashMap<>();
     private final Map<BabbleParser.CatchClauseContext, LoweringTargets.CatchTarget> catchTargets =
             new IdentityHashMap<>();
     private final Set<ParserRuleContext> logicRightNarrowed =

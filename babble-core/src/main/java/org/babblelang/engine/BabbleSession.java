@@ -4,12 +4,11 @@ import java.util.SortedSet;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.Token;
 import org.babblelang.analysis.AnalysisSession;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.compiler.CompiledJvmScript;
-import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.SourceClassifier;
 import org.babblelang.runtime.jvm.Modules;
 import org.babblelang.runtime.jvm.Namespace;
 import org.babblelang.runtime.jvm.ScriptRuntime;
@@ -66,35 +65,11 @@ public final class BabbleSession {
      * parentheses or a string, or after a token that calls for a continuation.
      */
     public static Input classify(String source) {
-        try {
-            BabbleScriptEngine.parse(CharStreams.fromString(source));
-            return Input.COMPLETE;
-        } catch (ParseFailure e) {
-            if (!e.atEnd()) {
-                return Input.COMPLETE;
-            }
-            return hasTokens(source) ? Input.INCOMPLETE : Input.EMPTY;
-        }
-    }
-
-    private static boolean hasTokens(String source) {
-        BabbleLexer lexer = BabbleScriptEngine.lexer(CharStreams.fromString(source));
-        try {
-            for (Token token = lexer.nextToken();
-                    token.getType() != Token.EOF;
-                    token = lexer.nextToken()) {
-                // Comments are tokens too, on a channel the parser does not read.
-                if (token.getChannel() == Token.DEFAULT_CHANNEL
-                        && token.getType() != BabbleLexer.NL
-                        && token.getType() != BabbleLexer.SEMICOLON) {
-                    return true;
-                }
-            }
-            return false;
-        } catch (ParseFailure e) {
-            // An unfinished string.
-            return true;
-        }
+        return switch (SourceClassifier.classify(source)) {
+            case EMPTY -> Input.EMPTY;
+            case INCOMPLETE -> Input.INCOMPLETE;
+            case COMPLETE -> Input.COMPLETE;
+        };
     }
 
     /**
