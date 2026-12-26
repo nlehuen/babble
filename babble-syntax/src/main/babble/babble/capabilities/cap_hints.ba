@@ -48,7 +48,7 @@ export def isCollectionViewMethod = fn (recvT: shared m.TType, methodName: strin
     if not (core is m.TGeneric) then (return false)
     if isCoreCollectionBase(core.base) then (
         return match methodName
-            case "keySet" or "entrySet" or "values" or "subList" or "iterator" or "listIterator" or "headSet" or "tailSet" or "subSet" then (true)
+            case "keySet" or "entrySet" or "values" or "subList" or "iterator" or "listIterator" or "headSet" or "tailSet" or "subSet" or "headMap" or "tailMap" or "subMap" or "reversed" then (true)
             else (false)
     )
     core.base == "Iterator" and methodName == "next"

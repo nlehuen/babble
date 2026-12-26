@@ -23,7 +23,7 @@ export def typeParamKindOf = fn (tp: ast.TypeParamAst): dims.TypeParamKind -> (
     dims.TypeParamKind.TYPE
 )
 
-export def resolveTypeAst = fn volatile (
+export def resolveTypeAst = fn (
     ta: ast.TypeAst,
     scope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
@@ -125,7 +125,7 @@ def markDimExprUsed = fn (d: ast.DimExprAst, scope: mut shared env.TypeScope): v
         else ()
 )
 
-def resolveSimpleType = fn volatile (
+def resolveSimpleType = fn (
     ta: ast.SimpleTypeAst,
     scope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
@@ -531,7 +531,7 @@ export def formatEffectWords = fn (eff: ast.EffectPrefixAst?): string -> (
     out
 )
 
-export def extractFnHeader = fn volatile (
+export def extractFnHeader = fn (
     outerTParams: list of ast.TypeParamAst,
     f: ast.FnExpr,
     scope: mut shared env.TypeScope,
@@ -602,7 +602,7 @@ def quickLiteralType = fn (v: ast.Expr?): shared m.TType -> (
         else (m.T_UNKNOWN)
 )
 
-def collectOverloadAlts = fn volatile (
+def collectOverloadAlts = fn (
     ov: ast.OverloadExpr,
     cScope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
@@ -622,7 +622,7 @@ def collectOverloadAlts = fn volatile (
     freeze(out)
 )
 
-def extractOverloadType = fn volatile (
+def extractOverloadType = fn (
     ov: ast.OverloadExpr,
     cScope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
@@ -634,7 +634,7 @@ def extractOverloadType = fn volatile (
     m.TOverload(alts)
 )
 
-def collectStaticMembers = fn volatile (
+def collectStaticMembers = fn (
     staticBody: ast.BlockExpr?,
     cScope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
@@ -661,7 +661,7 @@ def collectStaticMembers = fn volatile (
     freeze(out)
 )
 
-export def registerClassSkeleton = fn volatile (
+export def registerClassSkeleton = fn (
     nomId: string,
     name: string,
     typeParams: list of ast.TypeParamAst,

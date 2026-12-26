@@ -52,14 +52,6 @@ export def preludeType = fn (name: string): shared m.TType? -> (
             def tv = m.TTypeVar("T")
             return m.TFn(list(m.TTypeParam("T")), list(p("x", tv)), -1, tv)
         )
-        case "min" or "max" then (
-            def tv = m.TTypeVar("T")
-            return m.TFn(list(m.TTypeParam("T")), list(p("a", tv), p("b", tv)), -1, tv)
-        )
-        case "abs" then (
-            def tv = m.TTypeVar("T")
-            return m.TFn(list(m.TTypeParam("T")), list(p("x", tv)), -1, tv)
-        )
         case "int" then (return mkFn(list(p("x", m.T_ANY_Q)), m.T_INT))
         case "long" then (return mkFn(list(p("x", m.T_ANY_Q)), m.T_LONG))
         case "short" then (return mkFn(list(p("x", m.T_ANY_Q)), m.T_SHORT))

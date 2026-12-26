@@ -122,7 +122,9 @@ export def Checker = class (
         scope.defineLocal(b)
     )
 
-    private def suggestNameHelp = fn volatile (missing: string, scope: env.TypeScope): shared list of string -> (
+    private def suggestNameHelp = fn (missing: string, scope: env.TypeScope): shared list of string -> (
+        def mathHint = df.stdMathHint(missing)
+        if mathHint != null then (return list(mathHint))
         def cands = set of string ()
         for bn in df.BUILTIN_NAMES do (cands.add(bn))
         scope.collectNames(cands)
