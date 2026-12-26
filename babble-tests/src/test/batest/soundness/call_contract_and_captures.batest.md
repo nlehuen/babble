@@ -778,7 +778,7 @@ error[E0301]: Function bad violates pure guarantee (performs I/O or external mut
  1 | def bad = fn (xs: list of java.lang.StringBuilder): int -> ( sortedset(from: xs).size() )
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0306]: Type error: expected java.lang.Iterable(java.lang.StringBuilder), got list(borrowed java.lang.StringBuilder)
+error[E0306]: Type error: expected java.lang.Iterable(shared java.lang.StringBuilder), got list(borrowed java.lang.StringBuilder)
   --> <input>:1:78
    |
  1 | def bad = fn (xs: list of java.lang.StringBuilder): int -> ( sortedset(from: xs).size() )
@@ -799,7 +799,7 @@ error[E0301]: Function bad violates pure guarantee (performs I/O or external mut
  1 | def bad = fn (m: map of (java.lang.StringBuilder, int)): int -> ( sortedmap(from: m).size() )
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0306]: Type error: expected map(java.lang.StringBuilder, int), got map(borrowed java.lang.StringBuilder, int)
+error[E0306]: Type error: expected map(shared java.lang.StringBuilder, int), got map(borrowed java.lang.StringBuilder, int)
   --> <input>:1:83
    |
  1 | def bad = fn (m: map of (java.lang.StringBuilder, int)): int -> ( sortedmap(from: m).size() )

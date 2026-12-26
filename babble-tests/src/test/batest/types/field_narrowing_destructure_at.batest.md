@@ -29,23 +29,23 @@ assert(g(Layer(10, 3)) == 13 and g(Layer(null, 3)) == 3)
 assert(Box(7).f(0) == 8 and Box(null).f(42) == 42)
 ```
 
-## Mutable var field is not narrowed
+## Mutable var field narrowing is evicted by field write
 
 ```babble
 # skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def Mut = class (var x: int?)
-def f = fn (m: Mut): int -> (
-    if m.x != null then (m.x + 1) else (0)
+def f = fn (m: Mut, m2: mut Mut): int -> (
+    if m.x != null then (m2.x = null; m.x + 1) else (0)
 )
 ```
 
 ```diagnostic
 error[E0208]: Not a number: m.x
-  --> <input>:3:26
+  --> <input>:3:39
    |
- 3 |     if m.x != null then (m.x + 1) else (0)
-   |                          ^^^
+ 3 |     if m.x != null then (m2.x = null; m.x + 1) else (0)
+   |                                       ^^^
 ```
 
 ## Reassigning var root evicts field-chain narrowing
@@ -606,23 +606,23 @@ error[E0403]: Executable statements in a class body must be inside an init block
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
-## Field-chain narrowing does not narrow mutable fields or reassigned roots
+## Field-chain narrowing evicts mutable fields after write
 
 ```babble
 # skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def Holder = class (var x: int?) ()
 def h = Holder(1)
-if h.x != null then (def _v: int = h.x)
+if h.x != null then (h.x = null; def _v: int = h.x)
 ```
 
 ```diagnostic
 error[E0201]: Type error: expected int, got int?
-  --> <input>:3:36
+  --> <input>:3:48
    |
- 3 | if h.x != null then (def _v: int = h.x)
-   |                              --- expected type declared here
-   |                                    ^^^
+ 3 | if h.x != null then (h.x = null; def _v: int = h.x)
+   |                                          --- expected type declared here
+   |                                                ^^^
 ```
 
 ## Local class SROA with parallel branches and join body

@@ -629,7 +629,7 @@ def IndexBuilder = class (
                 ) else if e.value is ast.InterfaceExpr then (
                     def ie = e.value
                     kind = SymKind.INTERFACE
-                    sigText = "interface " + e.name + tl.formatTypeParams(e.typeParams)
+                    sigText = (if ie.isSealed then ("sealed interface ") else ("interface ")) + e.name + tl.formatTypeParams(e.typeParams)
                     typeText = e.name
                     for ext in ie.extendsList do (
                         parents.add(tl.baseTypeName(tl.formatTypeAst(ext)))

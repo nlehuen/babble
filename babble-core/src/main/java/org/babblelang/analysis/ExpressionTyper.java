@@ -51,14 +51,14 @@ final class ExpressionTyper {
         record Implicit(Type currentType) implements LValue {}
     }
 
-    Type typeOf(AstExpr expr, Type expected, TypeChecker.Role role) {
+    Type typeOf(AstExpr expr, Type expected, TypeChecker.Role role, boolean borrowExpected) {
         return switch (expr) {
-            case AstExpr.If c -> visitIfExpr(c, expected, role);
-            case AstExpr.Match c -> checker.matchTyper.typeMatch(c, expected, role);
+            case AstExpr.If c -> visitIfExpr(c, expected, role, borrowExpected);
+            case AstExpr.Match c -> checker.matchTyper.typeMatch(c, expected, role, borrowExpected);
             case AstExpr.Def c -> visitDefExpression(c);
             case AstExpr.DefDestructure c -> DefDestructureTyper.typeDefDestructure(checker, c);
             case AstExpr.Init c -> visitInitExpression(c);
-            case AstExpr.While c -> visitWhileExpression(c, expected, role);
+            case AstExpr.While c -> visitWhileExpression(c, expected, role, borrowExpected);
             case AstExpr.TypeAlias c -> visitTypeAlias(c);
             case AstExpr.Axiom c -> {
                 if (AxiomParser.isWasmImportAxiom(c)) {
@@ -68,8 +68,8 @@ final class ExpressionTyper {
                 }
                 yield Type.NULL;
             }
-            case AstExpr.For c -> visitForExpression(c, expected, role);
-            case AstExpr.Try c -> checker.exceptionTyper.typeTry(c, expected, role);
+            case AstExpr.For c -> visitForExpression(c, expected, role, borrowExpected);
+            case AstExpr.Try c -> checker.exceptionTyper.typeTry(c, expected, role, borrowExpected);
             case AstExpr.Parallel c -> visitParallelExpression(c, expected, role);
             case AstExpr.ClassDef c -> visitClassExpression(c);
             case AstExpr.InterfaceDef c -> visitInterfaceExpression(c);
@@ -83,8 +83,12 @@ final class ExpressionTyper {
             case AstExpr.CoreCollection c -> new Type.CoreCollection(c.kind().keyword());
             case AstExpr.CoreException ignored -> new Type.JavaClassValue(BabbleException.class);
             case AstExpr.TypeApply c -> visitTypeApply(c);
-            case AstExpr.Call c -> visitCall(c, expected);
-            case AstExpr.Block c -> visitBlock(c, expected, role);
+            case AstExpr.Call c -> {
+                Type callType = visitCall(c, expected);
+                checker.narrowing.afterCall(c);
+                yield callType;
+            }
+            case AstExpr.Block c -> visitBlock(c, expected, role, borrowExpected);
             case AstExpr.Negate c -> visitNegate(c, expected);
             case AstExpr.BitNot c -> visitBitNot(c);
             case AstExpr.Not c -> {
@@ -94,7 +98,7 @@ final class ExpressionTyper {
             case AstExpr.Binary c ->
                     checker.operators.binaryOp(
                             c, checker.synth(c.left()), checker.synth(c.right()));
-            case AstExpr.NullCoalesce c -> visitNullCoalesce(c, expected, role);
+            case AstExpr.NullCoalesce c -> visitNullCoalesce(c, expected, role, borrowExpected);
             case AstExpr.Range c -> visitRangeExpression(c, expected);
             case AstExpr.Is c -> visitIsExpression(c);
             case AstExpr.In c -> checker.matchTyper.typeInExpression(c);
@@ -117,21 +121,24 @@ final class ExpressionTyper {
             case AstExpr.CharLit ignored -> Type.CHAR;
             case AstExpr.StringLit ignored -> Type.STRING;
             case AstExpr.Return c -> visitReturnExpression(c);
-            case AstExpr.Forever c -> checker.type(c.body(), expected, blockRole(c.body(), role));
-            case AstExpr.Literally c -> checker.type(c.body(), expected, blockRole(c.body(), role));
+            case AstExpr.Forever c ->
+                    checker.type(c.body(), expected, blockRole(c.body(), role), borrowExpected);
+            case AstExpr.Literally c ->
+                    checker.type(c.body(), expected, blockRole(c.body(), role), borrowExpected);
             case AstExpr.Break c -> visitBreakExpression(c);
             case AstExpr.Continue ignored -> Type.NOTHING;
             case AstExpr.Throw c -> checker.exceptionTyper.typeThrow(c, expected, role);
         };
     }
 
-    private Type visitIfExpr(AstExpr.If ctx, Type expected, TypeChecker.Role role) {
+    private Type visitIfExpr(
+            AstExpr.If ctx, Type expected, TypeChecker.Role role, boolean borrowExpected) {
         checker.synth(ctx.test());
         TypeEnv.Refinement refinement = checker.narrowing.extractRefinement(ctx.test());
         TypeEnv baseEnv = checker.walk.env;
 
         checker.walk.env = baseEnv.apply(refinement.whenTrue(), refinement.whenTrueDims());
-        Type thenType = checker.type(ctx.thenBlock(), expected, role);
+        Type thenType = checker.type(ctx.thenBlock(), expected, role, borrowExpected);
         TypeEnv thenEnv = checker.walk.env;
 
         AstExpr otherwise = ctx.elseBranch();
@@ -139,7 +146,7 @@ final class ExpressionTyper {
         TypeEnv elseEnv;
         if (otherwise != null) {
             checker.walk.env = baseEnv.apply(refinement.whenFalse(), refinement.whenFalseDims());
-            elseType = checker.type(otherwise, expected, role);
+            elseType = checker.type(otherwise, expected, role, borrowExpected);
             elseEnv = checker.walk.env;
         } else {
             elseType = Type.NULL;
@@ -165,15 +172,31 @@ final class ExpressionTyper {
 
         boolean used = role.isUsed();
         if (expected != null && expected != Type.ERROR && used) {
-            checker.subsumes(ctx.thenBlock(), thenType, expected);
+            if (borrowExpected) {
+                checker.subsumesBorrow(ctx.thenBlock(), thenType, expected);
+            } else {
+                checker.subsumes(ctx.thenBlock(), thenType, expected);
+            }
             if (otherwise != null) {
-                checker.subsumes(otherwise, elseType, expected);
+                if (borrowExpected) {
+                    checker.subsumesBorrow(otherwise, elseType, expected);
+                } else {
+                    checker.subsumes(otherwise, elseType, expected);
+                }
             } else if (!checker.algebra.assignable(Type.NULL, expected)) {
                 checker.warn("Type error: expected " + expected + ", got null", ctx);
             }
             return expected;
         }
-        Type joined = checker.algebra.join(thenType, elseType);
+        Type joinThen =
+                StaticScalarBounds.refineForBranchJoin(
+                        checker, ctx.thenBlock(), thenType, elseType, thenEnv);
+        Type joinElse =
+                otherwise != null
+                        ? StaticScalarBounds.refineForBranchJoin(
+                                checker, otherwise, elseType, thenType, elseEnv)
+                        : elseType;
+        Type joined = checker.algebra.join(joinThen, joinElse);
         if (joined == null) {
             if (!used) {
                 return Type.NULL;
@@ -248,7 +271,12 @@ final class ExpressionTyper {
         if (kind == LoweringTargets.DefKind.MEMBER && ctx.value() == null) {
             return declared != null ? declared : Type.ERROR;
         }
-        Type value = ctx.value() != null ? checker.check(ctx.value(), declared) : Type.NULL;
+        Type value =
+                ctx.value() != null
+                        ? ((declaredCap != null && declaredCap.isConst())
+                                ? checker.checkBorrow(ctx.value(), declared)
+                                : checker.check(ctx.value(), declared))
+                        : Type.NULL;
         AstNode errorSite = ctx.value() != null ? ctx.value() : ctx;
         if (declared != null) {
             AstExpr val = ctx.value();
@@ -327,8 +355,9 @@ final class ExpressionTyper {
         return value;
     }
 
-    private Type visitWhileExpression(AstExpr.While ctx, Type expected, TypeChecker.Role role) {
-        checker.walk.env = checker.walk.env.evictAll(checker.narrowing.assignedLocals(ctx));
+    private Type visitWhileExpression(
+            AstExpr.While ctx, Type expected, TypeChecker.Role role, boolean borrowExpected) {
+        checker.walk.env = checker.narrowing.evictForLoop(checker.walk.env, ctx);
         checker.synth(ctx.test());
         TypeEnv afterTest = checker.walk.env;
         TypeEnv.Refinement refinement = checker.narrowing.extractRefinement(ctx.test());
@@ -343,16 +372,17 @@ final class ExpressionTyper {
         checker.walk.loopStack.push(loop);
         Type bodyType;
         try {
-            bodyType = checker.type(ctx.body(), blockExpected, role);
+            bodyType = checker.type(ctx.body(), blockExpected, role, borrowExpected);
         } finally {
             checker.walk.loopStack.pop();
         }
         checker.walk.env =
                 TypeEnv.joinBranches(afterTest, checker.walk.env, afterTest, checker.algebra);
-        return finishLoop(ctx, ctx.body(), "while", bodyType, loop, expected, role);
+        return finishLoop(ctx, ctx.body(), "while", bodyType, loop, expected, role, borrowExpected);
     }
 
-    private Type visitForExpression(AstExpr.For ctx, Type expected, TypeChecker.Role role) {
+    private Type visitForExpression(
+            AstExpr.For ctx, Type expected, TypeChecker.Role role, boolean borrowExpected) {
         Type iterType = checker.synth(ctx.iterable());
         TypeChecker.ForIterableInfo info = resolveIterableInfo(iterType, ctx);
         if (info != null) {
@@ -383,7 +413,7 @@ final class ExpressionTyper {
             }
         }
         checker.walk.declarationTypes.put(ctx, loopVarType);
-        checker.walk.env = checker.walk.env.evictAll(checker.narrowing.assignedLocals(ctx));
+        checker.walk.env = checker.narrowing.evictForLoop(checker.walk.env, ctx);
         TypeEnv beforeLoop = checker.walk.env;
         Type blockExpected =
                 (expected == Type.ANY || expected == Type.NULLABLE_ANY) ? expected : null;
@@ -395,13 +425,13 @@ final class ExpressionTyper {
         checker.walk.loopStack.push(loop);
         Type bodyType;
         try {
-            bodyType = checker.type(ctx.body(), blockExpected, role);
+            bodyType = checker.type(ctx.body(), blockExpected, role, borrowExpected);
         } finally {
             checker.walk.loopStack.pop();
         }
         checker.walk.env =
                 TypeEnv.joinBranches(beforeLoop, checker.walk.env, beforeLoop, checker.algebra);
-        return finishLoop(ctx, ctx.body(), "for", bodyType, loop, expected, role);
+        return finishLoop(ctx, ctx.body(), "for", bodyType, loop, expected, role, borrowExpected);
     }
 
     private Type finishLoop(
@@ -411,14 +441,24 @@ final class ExpressionTyper {
             Type bodyType,
             TypeChecker.LoopContext loop,
             Type expected,
-            TypeChecker.Role role) {
+            TypeChecker.Role role,
+            boolean borrowExpected) {
         boolean used = role.isUsed();
         if (expected != null && expected != Type.ERROR && used) {
             if (bodyType != Type.NOTHING) {
-                checker.subsumes(loopBlock, bodyType, expected);
+                if (borrowExpected) {
+                    checker.subsumesBorrow(loopBlock, bodyType, expected);
+                } else {
+                    checker.subsumes(loopBlock, bodyType, expected);
+                }
             }
             for (int i = 0; i < loop.breaks.size(); i++) {
-                checker.subsumes(loop.breaks.get(i).value(), loop.breakTypes.get(i), expected);
+                if (borrowExpected) {
+                    checker.subsumesBorrow(
+                            loop.breaks.get(i).value(), loop.breakTypes.get(i), expected);
+                } else {
+                    checker.subsumes(loop.breaks.get(i).value(), loop.breakTypes.get(i), expected);
+                }
             }
             if (!checker.algebra.assignable(Type.NULL, expected)) {
                 checker.warn("Type error: expected " + expected + ", got null", loopCtx);
@@ -845,7 +885,8 @@ final class ExpressionTyper {
                         : TypeChecker.Role.VALUE);
     }
 
-    private Type visitBlock(AstExpr.Block ctx, Type expected, TypeChecker.Role role) {
+    private Type visitBlock(
+            AstExpr.Block ctx, Type expected, TypeChecker.Role role, boolean borrowExpected) {
         List<AstExpr> statements = ctx.expressions();
         if (statements.isEmpty()) {
             return Type.NULL;
@@ -858,7 +899,7 @@ final class ExpressionTyper {
                 AstExpr statement = statements.get(i);
                 type =
                         i == statements.size() - 1
-                                ? checker.type(statement, expected, lastRole)
+                                ? checker.type(statement, expected, lastRole, borrowExpected)
                                 : checker.stmt(statement);
                 if (i < statements.size() - 1 && statement instanceof AstExpr.If ifCtx) {
                     Type thenType = checker.walk.types.getOrDefault(ifCtx.thenBlock(), Type.ERROR);
@@ -1021,28 +1062,33 @@ final class ExpressionTyper {
         return OperatorTypes.integralUnaryResult(operand);
     }
 
-    private Type visitNullCoalesce(AstExpr.NullCoalesce ctx, Type expected, TypeChecker.Role role) {
+    private Type visitNullCoalesce(
+            AstExpr.NullCoalesce ctx,
+            Type expected,
+            TypeChecker.Role role,
+            boolean borrowExpected) {
         boolean used = role.isUsed();
         Type rightExpected =
                 expected != null && expected != Type.ERROR && expected != Type.NOTHING && used
                         ? expected
                         : null;
         Type leftExpected = rightExpected != null ? Type.nullable(rightExpected) : null;
-        Type leftType = checker.type(ctx.left(), leftExpected, TypeChecker.Role.VALUE);
+        Type leftType =
+                checker.type(ctx.left(), leftExpected, TypeChecker.Role.VALUE, borrowExpected);
         TypeEnv baseEnv = checker.walk.env;
         if (leftType == Type.NOTHING) {
-            checker.type(ctx.right(), rightExpected, role);
+            checker.type(ctx.right(), rightExpected, role, borrowExpected);
             checker.walk.env = baseEnv;
             return Type.NOTHING;
         }
         if (leftType == Type.ERROR) {
-            checker.type(ctx.right(), rightExpected, role);
+            checker.type(ctx.right(), rightExpected, role, borrowExpected);
             checker.walk.env = baseEnv;
             return Type.ERROR;
         }
         if (!canBeNull(leftType)) {
             checker.warn("Not nullable: " + AstText.compact(ctx.left()), ctx);
-            checker.type(ctx.right(), rightExpected, role);
+            checker.type(ctx.right(), rightExpected, role, borrowExpected);
             checker.walk.env = baseEnv;
             return Type.ERROR;
         }
@@ -1054,7 +1100,7 @@ final class ExpressionTyper {
         if (lhsPath != null && leftType != Type.NULL) {
             checker.walk.env = baseEnv.apply(Map.of(lhsPath, Type.NULL));
         }
-        Type rightType = checker.type(ctx.right(), rightExpected, role);
+        Type rightType = checker.type(ctx.right(), rightExpected, role, borrowExpected);
         TypeEnv rightEnv = checker.walk.env;
 
         Type nonNullLeft = leftType == Type.NULL ? Type.NOTHING : Type.withoutNull(leftType);
@@ -1074,9 +1120,17 @@ final class ExpressionTyper {
         }
         if (expected != null && expected != Type.ERROR && used) {
             if (leftType != Type.NULL) {
-                checker.subsumes(ctx.left(), nonNullLeft, expected);
+                if (borrowExpected) {
+                    checker.subsumesBorrow(ctx.left(), nonNullLeft, expected);
+                } else {
+                    checker.subsumes(ctx.left(), nonNullLeft, expected);
+                }
             }
-            checker.subsumes(ctx.right(), rightType, expected);
+            if (borrowExpected) {
+                checker.subsumesBorrow(ctx.right(), rightType, expected);
+            } else {
+                checker.subsumes(ctx.right(), rightType, expected);
+            }
             return expected;
         }
         if (leftType == Type.NULL) {
@@ -1375,6 +1429,8 @@ final class ExpressionTyper {
                     && (ctx.returnType() == null || checker.results.isEmpty())) {
                 if (CallableTyper.isExplicitVoidReturn(ctx)) {
                     checker.synth(ctx.body(), TypeChecker.Role.STATEMENT);
+                } else if (checker.callableTyper.expectedReturnIsBorrow(ctx)) {
+                    checker.checkBorrow(ctx.body(), checker.callableTyper.expectedReturnType(ctx));
                 } else {
                     checker.check(ctx.body(), checker.callableTyper.expectedReturnType(ctx));
                 }
@@ -1475,7 +1531,11 @@ final class ExpressionTyper {
             if (CallableTyper.isExplicitVoidReturn(lit)) {
                 checker.synth(lit.body(), TypeChecker.Role.STATEMENT);
             } else {
-                checker.check(lit.body(), checker.callableTyper.expectedReturnType(lit));
+                if (checker.callableTyper.expectedReturnIsBorrow(lit)) {
+                    checker.checkBorrow(lit.body(), checker.callableTyper.expectedReturnType(lit));
+                } else {
+                    checker.check(lit.body(), checker.callableTyper.expectedReturnType(lit));
+                }
             }
         } finally {
             if (!dimCons.isEmpty()) {
@@ -1604,6 +1664,7 @@ final class ExpressionTyper {
     private void writeLValue(AstExpr.Assign ctx, LValue target, Type value, AstNode errorSite) {
         switch (target) {
             case LValue.JavaField jf -> {
+                checker.walk.env = checker.walk.env.evictVarField(ScopeAnalysis.assignName(ctx));
                 String error = jf.field().functionError(value, ScopeAnalysis.assignName(ctx));
                 if (error != null) {
                     checker.warn(error, errorSite);
@@ -1627,6 +1688,7 @@ final class ExpressionTyper {
                 checker.walk.env = checker.walk.env.evict(local.declaration());
             }
             case LValue.Member member -> {
+                checker.walk.env = checker.walk.env.evictVarField(ScopeAnalysis.assignName(ctx));
                 if (member.declaredType() != null) {
                     checker.subsumes(errorSite, ctx, value, member.declaredType());
                 } else if (member.inferred() && member.declaration() != null) {
@@ -1838,7 +1900,13 @@ final class ExpressionTyper {
         AstExpr.Fn function = checker.enclosingFunction(ctx);
         Type returnType =
                 function != null ? checker.callableTyper.expectedReturnType(function) : null;
-        Type value = ctx.value() != null ? checker.check(ctx.value(), returnType) : Type.NULL;
+        boolean borrowRet = checker.callableTyper.expectedReturnIsBorrow(function);
+        Type value =
+                ctx.value() != null
+                        ? (borrowRet
+                                ? checker.checkBorrow(ctx.value(), returnType)
+                                : checker.check(ctx.value(), returnType))
+                        : Type.NULL;
         if (function != null && function.returnType() != null) {
             QualType qt =
                     checker.annotator.qualAnnotation(

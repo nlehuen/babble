@@ -479,7 +479,8 @@ export def InterfaceExpr = record (
     body: BlockExpr,
     staticBody: BlockExpr?,
     span: Span,
-    whereConstraints: list of DimConstraintAst = list()
+    whereConstraints: list of DimConstraintAst = list(),
+    isSealed: bool = false
 ) implements Expr
 
 export def EnumExpr = record (

@@ -469,8 +469,8 @@ export def Checker = class (
             )
             if expr.value != null then (
                 def vt = this.checkExpr(expr.value, scope, this.currentReturnType)
-                if this.currentReturnType != null and not m.isVoidType(this.currentReturnType!) and not sub.isSubtype(vt, this.currentReturnType!, this.hierarchy) then (
-                    this.addErr("E0201", "Type mismatch in return: expected '" + m.formatType(this.currentReturnType!) + "', got '" + m.formatType(vt) + "'", expr.value.span, "expected '" + m.formatType(this.currentReturnType!) + "'")
+                if this.currentReturnType != null and not m.isVoidType(this.currentReturnType) and not sub.isSubtype(vt, this.currentReturnType, this.hierarchy) then (
+                    this.addErr("E0201", "Type mismatch in return: expected '" + m.formatType(this.currentReturnType) + "', got '" + m.formatType(vt) + "'", expr.value.span, "expected '" + m.formatType(this.currentReturnType) + "'")
                 )
             )
             return this.recordExprType(expr.span, m.T_NOTHING)

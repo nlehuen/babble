@@ -144,6 +144,13 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     private final Map<String, InProgress> inProgress = new HashMap<>();
 
     /**
+     * Failed module compilations memoized for the duration of a single compilation pass ({@code
+     * BIP099-D9}), preventing diamond/fan-in transitive imports from re-parsing and re-reporting
+     * the same leaf error.
+     */
+    private Map<String, ScriptException> failedModulesInPass;
+
+    /**
      * The identity of each module compiled, by the source name it was compiled with: what an import
      * inside it, which only knows its file's source name, is resolved from.
      */
@@ -640,6 +647,33 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             ModuleSource source, String name, ModuleId id, ScriptContext context)
             throws ScriptException {
         synchronized (moduleLock) {
+            boolean ownsPass = failedModulesInPass == null;
+            if (ownsPass) {
+                failedModulesInPass = new HashMap<>();
+            }
+            try {
+                ScriptException priorFailure = failedModulesInPass.get(id.key());
+                if (priorFailure != null) {
+                    throw priorFailure;
+                }
+                return compiledModuleLocked(source, name, id, context);
+            } catch (ScriptException e) {
+                if (failedModulesInPass != null) {
+                    failedModulesInPass.putIfAbsent(id.key(), e);
+                }
+                throw e;
+            } finally {
+                if (ownsPass) {
+                    failedModulesInPass = null;
+                }
+            }
+        }
+    }
+
+    private CompiledModule compiledModuleLocked(
+            ModuleSource source, String name, ModuleId id, ScriptContext context)
+            throws ScriptException {
+        synchronized (moduleLock) {
             Mode mode = getMode();
             int optLevel = mode == Mode.COMPILE ? BabbleCompiler.resolveOptLevel(this) : -1;
             CompiledModule cached = moduleCache.get(id.key());
@@ -786,28 +820,38 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         ModuleSource effective =
                 getEffectiveModuleSource(source, org.babblelang.analysis.CompilationTarget.JVM);
         synchronized (moduleLock) {
-            Map<String, ModuleId> allIds = new java.util.TreeMap<>();
-            for (String entryName : entryNames) {
-                ModuleId id = effective.identify(entryName);
-                if (id == null) {
-                    throw new ScriptException(
-                            "Cannot compile " + entryName + ": not a module of " + source);
+            boolean ownsPass = failedModulesInPass == null;
+            if (ownsPass) {
+                failedModulesInPass = new HashMap<>();
+            }
+            try {
+                Map<String, ModuleId> allIds = new java.util.TreeMap<>();
+                for (String entryName : entryNames) {
+                    ModuleId id = effective.identify(entryName);
+                    if (id == null) {
+                        throw new ScriptException(
+                                "Cannot compile " + entryName + ": not a module of " + source);
+                    }
+                    CompiledModule compiled;
+                    try {
+                        compiled = compiledModule(effective, entryName, id, getContext());
+                    } catch (BabbleException e) {
+                        throw new ScriptException(e.getMessage());
+                    }
+                    for (ModuleId dep : compiled.versions().keySet()) {
+                        allIds.putIfAbsent(dep.key(), dep);
+                    }
                 }
-                CompiledModule compiled;
-                try {
-                    compiled = compiledModule(effective, entryName, id, getContext());
-                } catch (BabbleException e) {
-                    throw new ScriptException(e.getMessage());
+                List<ProgramModule> result = new ArrayList<>(allIds.size());
+                for (ModuleId id : allIds.values()) {
+                    result.add(programModule(id, moduleCache.get(id.key())));
                 }
-                for (ModuleId dep : compiled.versions().keySet()) {
-                    allIds.putIfAbsent(dep.key(), dep);
+                return result;
+            } finally {
+                if (ownsPass) {
+                    failedModulesInPass = null;
                 }
             }
-            List<ProgramModule> result = new ArrayList<>(allIds.size());
-            for (ModuleId id : allIds.values()) {
-                result.add(programModule(id, moduleCache.get(id.key())));
-            }
-            return result;
         }
     }
 
@@ -1249,8 +1293,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     throw new AnalysisException(e.getMessage(), line);
                 } catch (ScriptException e) {
                     // The message ends with the module's name and line; the importing file adds
-                    // its own.
-                    throw new AnalysisException(withoutClassName(e), line);
+                    // its own. TypeCheckException already printed its real diagnostics via
+                    // report().
+                    throw new AnalysisException(
+                            withoutClassName(e), line, e instanceof TypeCheckException);
                 }
             }
         }

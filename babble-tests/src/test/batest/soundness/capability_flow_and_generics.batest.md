@@ -421,13 +421,11 @@ println("ESCAPE:" + fxs.get(1).v)
 ```
 
 ```diagnostic
-error[E0306]: Cannot transfer const borrowed to mut shared (local leaked)
-  --> <input>:4:1
+error[E0312]: Cannot transfer const shared to mut shared (local leaked)
+  --> <input>:5:43
    |
- 4 | | def leaked: mut shared Box = match fxs
- 5 | |     case is list(def h, ...def rest) then (rest.get(0))
- 6 | |     else (Box(0))
-   | |^
+ 5 |     case is list(def h, ...def rest) then (rest.get(0))
+   |                                           ^^^^^^^^^^^^^
 ```
 
 ## Nested closure capturing outer mut shared parameter gets const shared capability
@@ -756,14 +754,10 @@ discard(bad)
 
 ```diagnostic
 error[E0306]: Cannot transfer const borrowed to mut shared (return)
-  --> <input>:2:55
+  --> <input>:4:47
    |
- 2 | | def bad = fn (xs: list of mut Box): mut shared Box -> (
- 3 | |     match xs
- 4 | |         case is list(def h, ...def rest) then (rest.get(0))
- 5 | |         else (Box(0))
- 6 | | )
-   | |^
+ 4 |         case is list(def h, ...def rest) then (rest.get(0))
+   |                                               ^^^^^^^^^^^^^
 ```
 
 ## Breaking const borrowed value out of while loop cannot escape as shared

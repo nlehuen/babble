@@ -19,10 +19,10 @@ def b: mut Box? = if a is Box then ( a ) else ( null )
 
 ```diagnostic
 error[E0306]: Cannot transfer const shared to mut borrowed (local b)
-  --> <input>:5:1
+  --> <input>:5:36
    |
  5 | def b: mut Box? = if a is Box then ( a ) else ( null )
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                    ^^^^^
 ```
 
 ## BIP007-D7: narrowing frozen any via `is MyRecord` preserves frozen

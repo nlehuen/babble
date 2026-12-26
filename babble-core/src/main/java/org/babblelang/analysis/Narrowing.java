@@ -7,12 +7,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstPattern;
 import org.babblelang.ast.AstWalk;
+import org.babblelang.effects.Effect;
 
 /**
  * Flow-sensitive narrowing ({@code BIP010} §4.4): the {@link TypeEnv.Refinement} a test implies
@@ -55,6 +57,119 @@ final class Narrowing {
             }
         }
         AstWalk.forEachChild(tree, child -> collectAssignedLocals(child, assigned));
+    }
+
+    private record LoopMutationSummary(
+            Set<AstNode> assignedLocals, Set<String> mutatedFields, boolean hasMutatingCall) {}
+
+    private final Map<AstNode, LoopMutationSummary> loopMutations = new IdentityHashMap<>();
+
+    TypeEnv evictForLoop(TypeEnv env, AstNode ctx) {
+        env = env.evictAll(assignedLocals(ctx));
+        if (!env.hasVarFieldNarrowings()) {
+            return env;
+        }
+        LoopMutationSummary summary = loopMutationSummary(ctx);
+        if (summary.hasMutatingCall()) {
+            return env.evictAllVarFields();
+        }
+        for (String f : summary.mutatedFields()) {
+            env = env.evictVarField(f);
+        }
+        return env;
+    }
+
+    void afterCall(AstExpr.Call ctx) {
+        if (!checker.walk.env.hasVarFieldNarrowings()) {
+            return;
+        }
+        if (!isMutationFreeCallForVarFields(ctx)) {
+            checker.walk.env = checker.walk.env.evictAllVarFields();
+        }
+    }
+
+    private LoopMutationSummary loopMutationSummary(AstNode ctx) {
+        return loopMutations.computeIfAbsent(
+                ctx,
+                node -> {
+                    Set<String> fields = new java.util.HashSet<>();
+                    boolean[] hasMutCall = {false};
+                    collectLoopVarFieldMutations(node, fields, hasMutCall);
+                    return new LoopMutationSummary(
+                            assignedLocals(node), Set.copyOf(fields), hasMutCall[0]);
+                });
+    }
+
+    private void collectLoopVarFieldMutations(
+            AstNode tree, Set<String> mutatedFields, boolean[] hasMutCall) {
+        if (tree instanceof AstExpr.Fn
+                || tree instanceof AstExpr.ClassDef
+                || tree instanceof AstExpr.InterfaceDef
+                || tree instanceof AstExpr.EnumDef) {
+            return;
+        }
+        if (tree instanceof AstExpr.Assign assign && ScopeAnalysis.assignReceiver(assign) != null) {
+            String fieldName = ScopeAnalysis.assignName(assign);
+            if (fieldName != null) {
+                mutatedFields.add(fieldName);
+            } else {
+                hasMutCall[0] = true;
+            }
+        } else if (tree instanceof AstExpr.Call call && !isMutationFreeCallForVarFields(call)) {
+            hasMutCall[0] = true;
+        }
+        AstWalk.forEachChild(
+                tree, child -> collectLoopVarFieldMutations(child, mutatedFields, hasMutCall));
+    }
+
+    /**
+     * Conservative {@code BIP032}-sound predicate: returns {@code true} only when {@code call}
+     * cannot mutate any Babble {@code var} field reachable from scope ({@code BIP099-D5}).
+     */
+    private boolean isMutationFreeCallForVarFields(AstExpr.Call call) {
+        AstExpr callee = call.callee();
+        while (callee instanceof AstExpr.TypeApply ta) {
+            callee = ta.target();
+        }
+        if (callee instanceof AstExpr.CoreScalar || callee instanceof AstExpr.CoreCollection) {
+            return true;
+        }
+        Type calleeType = checker.walk.types.get(callee);
+        if (calleeType instanceof Type.ClassValue cv && cv.descriptor().isRecord()) {
+            return true;
+        }
+        if (!(calleeType instanceof Type.Function fn)) {
+            return false;
+        }
+        if (!fn.effects().isHermetic() || fn.effects().has(Effect.MUT)) {
+            return false;
+        }
+        for (Type.Parameter p : fn.parameters()) {
+            if (p.mut()) {
+                return false;
+            }
+        }
+        if (callee instanceof AstExpr.Ident id) {
+            ScopeNode scope = checker.occurrenceScope(id);
+            Object resolved = scope != null ? TypeChecker.resolveName(id, id.name(), scope) : null;
+            if (resolved instanceof AstExpr.Def def) {
+                ScopeNode defScope = checker.scopeOf(def);
+                return defScope != null && defScope.kind == ScopeNode.Kind.FILE;
+            }
+            return resolved == null; // prelude / builtin function
+        }
+        if (callee instanceof AstExpr.Select sel && !sel.safe()) {
+            Type recvType = checker.walk.types.get(sel.target());
+            if (recvType instanceof Type.Module || recvType instanceof Type.ClassValue) {
+                return true;
+            }
+            if (recvType instanceof Type.Instance inst
+                    && !inst.descriptor().isInterface()
+                    && inst.descriptor().fileScope) {
+                return true;
+            }
+        }
+        return false;
     }
 
     Type narrowedType(AstNode declaration) {
@@ -113,6 +228,14 @@ final class Narrowing {
             Set<AstNode> rightAssigned = assignedLocals(opCtx.right());
             if (!rightAssigned.isEmpty()) {
                 left = left.without(rightAssigned);
+            }
+            LoopMutationSummary rightMuts = loopMutationSummary(opCtx.right());
+            if (rightMuts.hasMutatingCall()) {
+                left = left.withoutAllVarFields();
+            } else {
+                for (String f : rightMuts.mutatedFields()) {
+                    left = left.withoutVarField(f);
+                }
             }
             return opCtx.op() == AstExpr.BoolOp.AND
                     ? left.and(right, this::preferMoreSpecific)
@@ -220,11 +343,11 @@ final class Narrowing {
     }
 
     /**
-     * Resolves {@code expr} to a narrowable {@link TypeEnv.PathKey} ({@code BIP077-D2}): either a
-     * bare narrowable local declaration or an immutable {@code def} field chain {@code a.f1.f2...}
-     * (or {@code this.f1.f2...}) where every step resolves to a non-mutable, non-method {@code def}
-     * field on a concrete Babble {@code record}, {@code class}, {@code object}, or {@code enum}
-     * (never a {@code var} field, interface getter, or Java field).
+     * Resolves {@code expr} to a narrowable {@link TypeEnv.PathKey} ({@code BIP077-D2}, {@code
+     * BIP099-D5}): a bare narrowable local declaration, an immutable {@code def} field chain, or a
+     * concrete Babble {@code var}-field chain (Tier 1 unconditional when the root is {@code const
+     * shared}/{@code const unique} or deeply immutable; Tier 2 flow-sensitive with alias-safe
+     * eviction otherwise). Never narrows interface getters or Java fields.
      */
     TypeEnv.PathKey narrowablePath(AstNode expr) {
         expr = unwrapExpr(expr);
@@ -236,6 +359,7 @@ final class Narrowing {
             return null;
         }
         List<String> reversedFields = new ArrayList<>(4);
+        boolean sawVarField = false;
         AstNode cur = sel;
         while (cur instanceof AstExpr.Select step && !step.safe()) {
             AstExpr recvExpr = step.target();
@@ -249,8 +373,11 @@ final class Narrowing {
             }
             String fieldName = step.member();
             TypeDescriptor.Member member = desc.members.get(fieldName);
-            if (member == null || member.isMutable() || member.isMethod() || member.hasFunction) {
+            if (member == null || member.isMethod() || member.hasFunction) {
                 return null;
+            }
+            if (member.isMutable()) {
+                sawVarField = true;
             }
             reversedFields.add(fieldName);
             cur = unwrapExpr(recvExpr);
@@ -259,6 +386,7 @@ final class Narrowing {
             return null;
         }
         AstNode rootDecl;
+        boolean rootDeeplyImmutable = false;
         if (cur instanceof AstExpr.This thisExpr) {
             ScopeNode scope = checker.occurrenceScope(thisExpr);
             TypeNode owner = null;
@@ -272,14 +400,49 @@ final class Narrowing {
                 return null;
             }
             rootDecl = owner.ctx;
+            AstExpr.Fn enclosingFn = checker.enclosingFunction(thisExpr);
+            if (enclosingFn != null
+                    && enclosingFn.effects() != null
+                    && enclosingFn.effects().sharing() != null
+                    && "shared".equals(enclosingFn.effects().sharing().text())
+                    && (enclosingFn.effects().mutability() == null
+                            || !"mut".equals(enclosingFn.effects().mutability().text()))) {
+                rootDeeplyImmutable = true;
+            }
         } else {
             rootDecl = narrowableDeclaration(cur);
             if (rootDecl == null) {
                 return null;
             }
+            Capability rootCap = rootCapability(rootDecl);
+            if (rootCap == Capability.CONST_SHARED || rootCap == Capability.CONST_UNIQUE) {
+                rootDeeplyImmutable = true;
+            } else {
+                Type rootType = checker.walk.types.get(cur);
+                if (rootType != null && checker.isDeeplyImmutable(rootType)) {
+                    rootDeeplyImmutable = true;
+                }
+            }
         }
         Collections.reverse(reversedFields);
-        return TypeEnv.PathKey.ofFields(rootDecl, reversedFields);
+        boolean hasVarStep = sawVarField && !rootDeeplyImmutable;
+        return TypeEnv.PathKey.ofFields(rootDecl, reversedFields, hasVarStep);
+    }
+
+    private Capability rootCapability(AstNode decl) {
+        Capability cap = checker.walk.declaredCapabilities.get(decl);
+        if (cap != null) {
+            return cap;
+        }
+        if (ScopeAnalysis.isParamDecl(decl) && ScopeAnalysis.paramType(decl) != null) {
+            return checker.annotator
+                    .qualAnnotation(
+                            ScopeAnalysis.paramType(decl),
+                            checker.scopeOf(decl),
+                            Capability.Position.PARAM)
+                    .capability();
+        }
+        return null;
     }
 
     /**

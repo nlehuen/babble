@@ -262,7 +262,7 @@ push(constBoxes, Box(2))
 ```
 
 ```diagnostic
-error[E0303]: Type error: expected list(mut Box), got list(Box)
+error[E0312]: Type error: expected list(mut Box), got list(shared Box)
   --> <input>:11:6
    |
 11 | push(constBoxes, Box(2))

@@ -34,9 +34,9 @@ final class ExceptionTyper {
         return Type.NOTHING;
     }
 
-    Type typeTry(AstExpr.Try ctx, Type expected, TypeChecker.Role role) {
+    Type typeTry(AstExpr.Try ctx, Type expected, TypeChecker.Role role, boolean borrowExpected) {
         TypeEnv beforeTry = checker.walk.env;
-        Type tryType = checker.type(ctx.tryBlock(), expected, role);
+        Type tryType = checker.type(ctx.tryBlock(), expected, role, borrowExpected);
         TypeEnv afterTry = checker.walk.env;
         TypeEnv catchEntryEnv =
                 beforeTry.evictAll(checker.narrowing.assignedLocals(ctx.tryBlock()));
@@ -126,7 +126,7 @@ final class ExceptionTyper {
             }
             checker.walk.declarationTypes.put(clause, boundType);
             checker.walk.env = catchEntryEnv;
-            Type catchType = checker.type(clause.body(), expected, role);
+            Type catchType = checker.type(clause.body(), expected, role, borrowExpected);
             branchTypes.add(catchType);
             branchNodes.add(clause.body());
             branchEnvs.add(checker.walk.env);
@@ -175,7 +175,11 @@ final class ExceptionTyper {
         if (expected != null && expected != Type.ERROR && used) {
             for (int i = 0; i < branchTypes.size(); i++) {
                 if (branchTypes.get(i) != Type.NOTHING) {
-                    checker.subsumes(branchNodes.get(i), branchTypes.get(i), expected);
+                    if (borrowExpected) {
+                        checker.subsumesBorrow(branchNodes.get(i), branchTypes.get(i), expected);
+                    } else {
+                        checker.subsumes(branchNodes.get(i), branchTypes.get(i), expected);
+                    }
                 }
             }
             return expected;

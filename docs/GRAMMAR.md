@@ -29,7 +29,7 @@ IDENT ::= [a-zA-Z_$] [a-zA-Z0-9_$]*
 | Built-in scalars & containers | `byte`, `short`, `int`, `long`, `float16`, `bfloat16`, `float`, `double`, `bool`, `char`, `string`, `void`, `any`, `exception`, `list`, `set`, `map`, `sortedset`, `sortedmap`, `entry`, `array`, `range`, `tuple`, `tensor` |
 | Effects & capabilities        | `pure`, `nothrow`, `volatile`, `mut`, `const`, `unique`, `borrowed`, `shared`, `calling`, `threadsafe`, `idempotent`, `commutative`, `associative`, `monotone`, `injective`                                                  |
 
-**Contextual words** are ordinary identifiers except where a type, effect, axiom, or dimension is expected: `io`, `slice`, `flagset`, `send`, `sync`, `exact`, `notnull`, `immutable`, `unordered`, `nonneg`, `positive`, `nonzero`, `foldable`, `dyn`, `dim`, `shape`.
+**Contextual words** are ordinary identifiers except where a type, declaration, effect, axiom, or dimension is expected: `io`, `sealed` (immediately before `interface`), `slice`, `flagset`, `send`, `sync`, `exact`, `notnull`, `immutable`, `unordered`, `nonneg`, `positive`, `nonzero`, `foldable`, `dyn`, `dim`, `shape`.
 
 ### 1.3 Literals
 
@@ -123,7 +123,7 @@ initExpr    ::= 'private'? 'init' effectPrefix? ('(' fnParams? ')' '->' NL* bloc
 classExpr   ::= ('class' | 'record') ('of' typeParams)? '(' classParams? ')'
                 ('implements' NL* typeList)? whereClause? NL* block?
                 (NL* 'static' NL* block)?
-ifaceExpr   ::= 'interface' ('of' typeParams)? ('extends' NL* typeList)? whereClause? NL* block
+ifaceExpr   ::= 'sealed'? 'interface' ('of' typeParams)? ('extends' NL* typeList)? whereClause? NL* block
 enumExpr    ::= 'enum' (':' type)? ('implements' NL* typeList)? NL* block (NL* 'static' NL* block)?
 
 whereClause ::= 'where' NL* dimConstraint (',' NL* dimConstraint)*

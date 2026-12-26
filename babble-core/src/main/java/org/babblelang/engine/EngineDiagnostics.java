@@ -104,8 +104,10 @@ public final class EngineDiagnostics {
         List<Diagnostic> collectedWarnings = collector.warnings();
         List<Diagnostic> collectedErrors = collector.errors();
 
+        boolean cascadedImportError =
+                scopes.importDiagnosticsAlreadyReported() && collectedWarnings.isEmpty();
         String suppressed = collector.suppressedSummary();
-        if (context != null) {
+        if (context != null && !cascadedImportError) {
             Object capObj = context.getAttribute(DIAGNOSTIC_CAPTURE);
             if (capObj instanceof List<?> rawList) {
                 List<Diagnostic> capture = (List<Diagnostic>) rawList;
@@ -126,7 +128,10 @@ public final class EngineDiagnostics {
         }
 
         boolean suppressWriter =
-                context != null && Boolean.TRUE.equals(context.getAttribute(SUPPRESS_ERROR_WRITER));
+                cascadedImportError
+                        || (context != null
+                                && Boolean.TRUE.equals(
+                                        context.getAttribute(SUPPRESS_ERROR_WRITER)));
         Writer writer = (!suppressWriter && context != null) ? context.getErrorWriter() : null;
         if (writer != null) {
             DiagnosticFormat format = resolveFormat(context);

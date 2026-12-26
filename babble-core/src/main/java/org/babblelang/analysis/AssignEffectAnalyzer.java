@@ -23,12 +23,34 @@ final class AssignEffectAnalyzer {
         String compoundOp = assign.compoundOp();
         String assignedName = assign.name();
         BindingId decl = assign.binding();
+        BindingInfo info = decl != null ? w.tree.bindingInfo(decl) : null;
+        boolean pushedVarTransfer = false;
+        Capability pushCap = null;
+        Type pushType = null;
+        String pushDesc = null;
+        if (compoundOp == null && decl != null) {
+            if (w.config.paramIndex().containsKey(decl)) {
+                pushCap = w.flow.bindingCap(decl);
+                pushType = info != null ? info.type() : assign.type();
+                pushDesc = "parameter " + assignedName;
+                pushedVarTransfer = pushCap != null;
+            } else if (w.isOwnedScopeLocal(decl, info)
+                    && info != null
+                    && info.declaredType() != null) {
+                pushCap = w.flow.bindingCaps.get(decl);
+                pushType = info.type();
+                pushDesc = "variable " + assignedName;
+                pushedVarTransfer = pushCap != null;
+            }
+        }
         boolean prevNothrow = w.accum.nothrow;
         w.accum.nothrow = true;
-        EvalResult rhsEval = w.eval(assign.rhs());
+        EvalResult rhsEval =
+                pushedVarTransfer
+                        ? w.evalForTransfer(assign.rhs(), pushCap, pushType, pushDesc, assign)
+                        : w.eval(assign.rhs());
         MatchEffectAnalyzer.checkCaseVarAssign(w, decl, assignedName, assign);
         EvalResult assignedEval = rhsEval;
-        BindingInfo info = decl != null ? w.tree.bindingInfo(decl) : null;
         if (compoundOp != null) {
             ValueRef lhsRef =
                     decl != null ? w.flow.env.getOrDefault(decl, ValueRef.EMPTY) : ValueRef.EMPTY;
@@ -69,7 +91,7 @@ final class AssignEffectAnalyzer {
             if (w.config.paramIndex().containsKey(decl)) {
                 Type pType = info != null ? info.type() : assign.type();
                 Capability pCap = w.flow.bindingCap(decl);
-                if (pCap != null) {
+                if (pCap != null && !pushedVarTransfer) {
                     w.checkTransfer(
                             assignedVal,
                             rhsCap,
@@ -89,14 +111,16 @@ final class AssignEffectAnalyzer {
                 Type dType = info != null ? info.type() : assign.type();
                 Capability curCap = w.flow.bindingCaps.get(decl);
                 if (info != null && info.declaredType() != null && curCap != null) {
-                    w.checkTransfer(
-                            assignedVal,
-                            rhsCap,
-                            curCap,
-                            rhsType,
-                            dType,
-                            "variable " + assignedName,
-                            assign);
+                    if (!pushedVarTransfer) {
+                        w.checkTransfer(
+                                assignedVal,
+                                rhsCap,
+                                curCap,
+                                rhsType,
+                                dType,
+                                "variable " + assignedName,
+                                assign);
+                    }
                 } else {
                     Capability boundCap = curCap != null ? Capability.join(curCap, rhsCap) : rhsCap;
                     if (assignedVal != null

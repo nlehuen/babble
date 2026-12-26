@@ -424,8 +424,8 @@ def ListCollector = class (
     private def collectEffectPrefix = fn mut (eff: ast.EffectPrefixAst?): void -> (
         if eff == null then (return)
         if eff.callingOpenSpan != null and eff.callingCloseSpan != null then (
-            def openIdx = this.startTokOf(eff.callingOpenSpan!)
-            def closeIdx = this.startTokOf(eff.callingCloseSpan!)
+            def openIdx = this.startTokOf(eff.callingOpenSpan)
+            def closeIdx = this.startTokOf(eff.callingCloseSpan)
             if openIdx >= 0 and closeIdx > openIdx then (
                 this.spansToLists(ast.SyntaxListKind.COMMA, false, false, openIdx + 1, closeIdx, eff.callingArgSpans)
             )

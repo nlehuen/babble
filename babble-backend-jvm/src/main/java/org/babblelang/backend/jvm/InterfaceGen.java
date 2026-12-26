@@ -42,6 +42,9 @@ final class InterfaceGen {
         emitter.registerLocalInnerClassIfNeeded(
                 this.writer, name, ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
         this.writer.source(emitter.sourceFile, emitter.debugEmitter.smap());
+        if (iface.isSealed() && !iface.permittedSubtypeJvmNames().isEmpty()) {
+            this.writer.permittedSubclasses(iface.permittedSubtypeJvmNames());
+        }
         this.writer.babbleTypeId(shape.id());
     }
 

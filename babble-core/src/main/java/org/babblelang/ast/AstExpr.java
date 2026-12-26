@@ -352,6 +352,7 @@ public sealed interface AstExpr extends AstNode
             implements AstExpr {}
 
     record InterfaceDef(
+            boolean isSealed,
             List<AstType> extendsList,
             List<AstType.DimConstraint> whereConstraints,
             Block body,

@@ -34,6 +34,9 @@ final class MemberReadEffectAnalyzer {
         Capability recvCap = recvEval.cap();
         Type recvType = w.effectiveType(recvExpr);
         Type resType = sel.type();
+        if (recvType == Type.ERROR || resType == Type.ERROR) {
+            return EvalResult.EMPTY_CONST_SHARED;
+        }
         boolean immRes = ec.javaResolver.isDeeplyImmutable(resType);
 
         LoweringTargets.JavaFieldTarget jft =

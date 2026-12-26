@@ -730,7 +730,7 @@ export def tickWeapons = fn (
         player.weaponY += 8.0
         if player.weaponY >= 96.0 then (
             if player.pendingWeapon != null then (
-                player.curWeapon = player.pendingWeapon!
+                player.curWeapon = player.pendingWeapon
                 player.pendingWeapon = null
             )
             player.weaponState = 2

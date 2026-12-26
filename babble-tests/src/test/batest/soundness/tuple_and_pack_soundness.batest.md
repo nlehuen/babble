@@ -46,7 +46,7 @@ error[E0306]: Cannot transfer mut borrowed to const shared (local ct)
  5 | def ct: shared tuple of (Box) = mt
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0209]: Type error: expected tuple of (Box), got tuple of (mut Box)
+error[E0209]: Type error: expected tuple of (shared Box), got tuple of (mut Box)
   --> <input>:5:33
    |
  5 | def ct: shared tuple of (Box) = mt
@@ -70,7 +70,7 @@ error[E0312]: Cannot freeze: reaches a non-unique value
  5 | def ct: shared tuple of (Box) = tuple(...mt)
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0209]: Type error: expected tuple of (Box), got tuple of (mut Box)
+error[E0209]: Type error: expected tuple of (shared Box), got tuple of (mut Box)
   --> <input>:5:33
    |
  5 | def ct: shared tuple of (Box) = tuple(...mt)

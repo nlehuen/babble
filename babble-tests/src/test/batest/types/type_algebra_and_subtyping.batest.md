@@ -313,7 +313,7 @@ def b: array of (java.lang.Comparable of int) = a
 ```
 
 ```diagnostic
-error[E0306]: Type error: expected array of borrowed (java.lang.Comparable(int)), got array of (array of int)
+error[E0306]: Type error: expected array of borrowed (java.lang.Comparable(int)), got array of shared (array of int)
   --> <input>:19:49
    |
 19 | def b: array of (java.lang.Comparable of int) = a

@@ -88,6 +88,17 @@ final class BoundedScalarAlgebra {
             if (algebra.runtimeSubtype(member, target)) {
                 continue;
             }
+            if (member instanceof Type.Instance inst
+                    && inst.descriptor().isSealed
+                    && !inst.descriptor().permittedSubtypes.isEmpty()) {
+                List<Type> leaves = SealedSubtypes.flattenSealedLeaves(inst, algebra);
+                for (Type leaf : leaves) {
+                    if (!algebra.runtimeSubtype(leaf, target)) {
+                        remaining.add(leaf);
+                    }
+                }
+                continue;
+            }
             if (isDiscreteScalarAtom(member)) {
                 Type mBase = Type.unrefined(member);
                 IntBounds cur = Type.effectiveIntBounds(member);
@@ -112,6 +123,19 @@ final class BoundedScalarAlgebra {
             remaining.add(member);
         }
         return remaining.isEmpty() ? Type.NOTHING : Type.union(remaining);
+    }
+
+    /**
+     * Joins two bounded scalars sharing the same discrete base ({@code int(0..10)} and {@code
+     * int(20..30)} give {@code int(0..10, 20..30)}, {@code BIP099-D6}); null when not applicable.
+     */
+    static Type joinBoundedScalars(Type a, Type b) {
+        if (a instanceof Type.BoundedScalar ba
+                && b instanceof Type.BoundedScalar bb
+                && ba.base() == bb.base()) {
+            return Type.bounded(ba.base(), IntBounds.join(ba.bounds(), bb.bounds()));
+        }
+        return null;
     }
 
     /**

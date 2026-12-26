@@ -256,18 +256,6 @@ error[E0120]: Missing type: A (import cycle with cyc_a.ba)
    |
  2 | export def B = class (x: a.A)
    |                          ^^^
-
-error[E0120]: Missing type: A (import cycle with cyc_a.ba) in cyc_b.ba at line number 2 at column number 26
-  --> cyc_a.ba:1:9
-   |
- 1 | def b = import("cyc_b.ba")
-   |         ^^^^^^^^^^^^^^^^^^
-
-error[E0120]: Missing type: A (import cycle with cyc_a.ba) in cyc_b.ba at line number 2 at column number 26 in cyc_a.ba at line number 1
-  --> <input>:10:9
-   |
-10 | def a = import("cyc_a.ba")
-   |         ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Nested overload type annotation flattens cleanly

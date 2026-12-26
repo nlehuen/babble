@@ -396,12 +396,10 @@ def leak = fn (x: mut shared any): mut array? of string? -> (
 
 ```diagnostic
 error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
-  --> <input>:1:61
+  --> <input>:2:35
    |
- 1 | | def leak = fn (x: mut shared any): mut array? of string? -> (
- 2 | |     if x is array of string? then (x) else (null)
- 3 | | )
-   | |^
+ 2 |     if x is array of string? then (x) else (null)
+   |                                   ^^^
 ```
 
 ## Match pattern is array of nullable must reject mutation of erased narrowed array (BIP032 round 22)

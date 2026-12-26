@@ -881,13 +881,21 @@ final class EffectChecker {
                 InitEffectAnalyzer.bindDefaultParam(analyzer, p, i, p.defaultValue(), p.name());
             }
         }
-        EvalResult bodyResult = analyzer.evalBlockExpr(fn.body(), false);
+        Capability declaredRet = fn.declaredReturnCapability();
+        Type retType = fn.signature() != null ? fn.signature().result() : Type.ANY;
+        boolean pushedRet = declaredRet != null && fn.body() != null;
+        EvalResult bodyResult =
+                pushedRet
+                        ? analyzer.evalForTransfer(
+                                fn.body(), declaredRet, retType, "return", fn.body())
+                        : analyzer.evalBlockExpr(fn.body(), false);
         analyzer.recordReturnRef(
                 bodyResult.ref(),
                 fn.body() != null ? bodyResult.cap() : Capability.CONST_SHARED,
                 fn.body(),
                 false,
-                fn.body() != null ? fn.body() : fn.span());
+                fn.body() != null ? fn.body() : fn.span(),
+                pushedRet);
         if (emitDiagnostics || verifyCasePurity) {
             nodeCapabilities.putAll(analyzer.exprCaps);
         }

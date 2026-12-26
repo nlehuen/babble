@@ -21,17 +21,23 @@ final class TypeEnv {
     static final TypeEnv EMPTY = new TypeEnv(Collections.emptyMap(), List.of());
 
     /**
-     * Occurrence-typing key: either a bare local declaration ({@code fields} empty) or an immutable
-     * {@code def} field chain {@code root.f1.f2...} ({@code BIP077-D2}). Uses identity equality on
-     * {@code root} and value equality on {@code fields}.
+     * Occurrence-typing key: either a bare local declaration ({@code fields} empty) or a field
+     * chain {@code root.f1.f2...} ({@code BIP077-D2}, {@code BIP099-D5}). Uses identity equality on
+     * {@code root} and value equality on {@code fields}; {@code hasVarStep} marks Tier-2
+     * mutable-field chains subject to flow-sensitive eviction on field writes and mutating calls.
      */
-    record PathKey(AstNode root, List<String> fields) {
+    record PathKey(AstNode root, List<String> fields, boolean hasVarStep) {
         static PathKey ofDecl(AstNode root) {
-            return new PathKey(root, List.of());
+            return new PathKey(root, List.of(), false);
         }
 
         static PathKey ofFields(AstNode root, List<String> fields) {
-            return new PathKey(root, fields.isEmpty() ? List.of() : List.copyOf(fields));
+            return ofFields(root, fields, false);
+        }
+
+        static PathKey ofFields(AstNode root, List<String> fields, boolean hasVarStep) {
+            return new PathKey(
+                    root, fields.isEmpty() ? List.of() : List.copyOf(fields), hasVarStep);
         }
 
         boolean isBareDecl() {
@@ -102,6 +108,66 @@ final class TypeEnv {
                 return this;
             }
             return new Refinement(nextTrue, nextFalse, whenTrueDims, whenFalseDims);
+        }
+
+        Refinement withoutVarField(String fieldName) {
+            if (fieldName == null || (whenTrue.isEmpty() && whenFalse.isEmpty())) {
+                return this;
+            }
+            Map<PathKey, Type> nextTrue = stripVarField(whenTrue, fieldName);
+            Map<PathKey, Type> nextFalse = stripVarField(whenFalse, fieldName);
+            if (nextTrue == whenTrue && nextFalse == whenFalse) {
+                return this;
+            }
+            return new Refinement(nextTrue, nextFalse, whenTrueDims, whenFalseDims);
+        }
+
+        Refinement withoutAllVarFields() {
+            if (whenTrue.isEmpty() && whenFalse.isEmpty()) {
+                return this;
+            }
+            Map<PathKey, Type> nextTrue = stripAllVarFields(whenTrue);
+            Map<PathKey, Type> nextFalse = stripAllVarFields(whenFalse);
+            if (nextTrue == whenTrue && nextFalse == whenFalse) {
+                return this;
+            }
+            return new Refinement(nextTrue, nextFalse, whenTrueDims, whenFalseDims);
+        }
+
+        private static Map<PathKey, Type> stripVarField(Map<PathKey, Type> map, String fieldName) {
+            if (map.isEmpty()) {
+                return map;
+            }
+            Map<PathKey, Type> copy = null;
+            for (PathKey key : map.keySet()) {
+                if (key.hasVarStep() && key.fields().contains(fieldName)) {
+                    if (copy == null) {
+                        copy = new HashMap<>(map);
+                    }
+                    copy.remove(key);
+                }
+            }
+            return copy == null
+                    ? map
+                    : (copy.isEmpty() ? Map.of() : Collections.unmodifiableMap(copy));
+        }
+
+        private static Map<PathKey, Type> stripAllVarFields(Map<PathKey, Type> map) {
+            if (map.isEmpty()) {
+                return map;
+            }
+            Map<PathKey, Type> copy = null;
+            for (PathKey key : map.keySet()) {
+                if (key.hasVarStep()) {
+                    if (copy == null) {
+                        copy = new HashMap<>(map);
+                    }
+                    copy.remove(key);
+                }
+            }
+            return copy == null
+                    ? map
+                    : (copy.isEmpty() ? Map.of() : Collections.unmodifiableMap(copy));
         }
 
         private static List<DimConstraint> concat(List<DimConstraint> a, List<DimConstraint> b) {
@@ -250,6 +316,65 @@ final class TypeEnv {
                 : new TypeEnv(Collections.unmodifiableMap(next), dimConstraints);
     }
 
+    boolean hasVarFieldNarrowings() {
+        for (PathKey key : narrowings.keySet()) {
+            if (key.hasVarStep()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Evicts every Tier-2 {@code var}-field chain mentioning {@code fieldName} ({@code BIP099-D5}).
+     */
+    TypeEnv evictVarField(String fieldName) {
+        if (fieldName == null || narrowings.isEmpty()) {
+            return this;
+        }
+        boolean changed = false;
+        Map<PathKey, Type> next = null;
+        for (PathKey key : narrowings.keySet()) {
+            if (key.hasVarStep() && key.fields().contains(fieldName)) {
+                if (!changed) {
+                    next = new HashMap<>(narrowings);
+                    changed = true;
+                }
+                next.remove(key);
+            }
+        }
+        if (!changed) {
+            return this;
+        }
+        return next.isEmpty() && dimConstraints.isEmpty()
+                ? EMPTY
+                : new TypeEnv(Collections.unmodifiableMap(next), dimConstraints);
+    }
+
+    /** Evicts all Tier-2 {@code var}-field chains ({@code BIP099-D5}). */
+    TypeEnv evictAllVarFields() {
+        if (narrowings.isEmpty()) {
+            return this;
+        }
+        boolean changed = false;
+        Map<PathKey, Type> next = null;
+        for (PathKey key : narrowings.keySet()) {
+            if (key.hasVarStep()) {
+                if (!changed) {
+                    next = new HashMap<>(narrowings);
+                    changed = true;
+                }
+                next.remove(key);
+            }
+        }
+        if (!changed) {
+            return this;
+        }
+        return next.isEmpty() && dimConstraints.isEmpty()
+                ? EMPTY
+                : new TypeEnv(Collections.unmodifiableMap(next), dimConstraints);
+    }
+
     TypeEnv enterCallable() {
         if (narrowings.isEmpty()) {
             return this;
@@ -257,7 +382,7 @@ final class TypeEnv {
         boolean changed = false;
         Map<PathKey, Type> next = null;
         for (PathKey key : narrowings.keySet()) {
-            if (ScopeAnalysis.isVar(key.root())) {
+            if (ScopeAnalysis.isVar(key.root()) || key.hasVarStep()) {
                 if (!changed) {
                     next = new HashMap<>(narrowings);
                     changed = true;

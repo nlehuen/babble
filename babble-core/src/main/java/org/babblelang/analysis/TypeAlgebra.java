@@ -137,7 +137,7 @@ final class TypeAlgebra {
 
     private static final Coercion ID = Coercion.IDENTITY;
 
-    private final Env env;
+    final Env env;
 
     TypeAlgebra(Env env) {
         this.env = env;
@@ -1459,6 +1459,10 @@ final class TypeAlgebra {
         Type numJoined = HalfFloatTypes.numericWideningJoin(a, b);
         if (numJoined != null) {
             return numJoined;
+        }
+        Type bsJoin = BoundedScalarAlgebra.joinBoundedScalars(a, b);
+        if (bsJoin != null) {
+            return bsJoin;
         }
         Type rangeJoin = BoundedScalarAlgebra.joinRanges(a, b);
         return rangeJoin != null ? rangeJoin : Type.union(a, b);

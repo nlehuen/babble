@@ -246,6 +246,20 @@ public final class TypeDescriptor {
     public final List<Object> parents = new ArrayList<>();
 
     /**
+     * Whether this interface is a same-module closed {@code sealed interface} ({@code BIP099-D1}).
+     */
+    public boolean isSealed;
+
+    /** Module key (or source identity) where this type was declared ({@code BIP099-D1}). */
+    public String declaringModuleKey;
+
+    /**
+     * Direct same-module subtypes of a {@code sealed interface}, in declaration order ({@code
+     * BIP099-D1}); preserved across {@code detachAst()} for cross-module exhaustiveness.
+     */
+    public final List<TypeDescriptor> permittedSubtypes = new ArrayList<>();
+
+    /**
      * Erased {@code Send}/{@code Sync} marker obligations declared via {@code extends}/{@code
      * implements} ({@code BIP043-D2}).
      */

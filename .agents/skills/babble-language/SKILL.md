@@ -54,7 +54,7 @@ flowchart LR
 - **Statements** are separated by newlines or `;`. Newlines are ignored after continuation tokens (operators, commas, `=`, `->`, `then`, `do`, `else`, `otherwise`, etc.) and before `.` / `?.` (for multi-line chains) or `otherwise`. A newline before `(` is **not** ignored—it ends the statement (`foo\n(bar)` is two statements, not a call `foo(bar)`).
 - **Comments:** `# single-line` and `#( multi-line #)`. Line 1 may start with `#!/usr/bin/env babble`.
 - **Trailing commas:** Allowed in every comma-separated `(...)` list (except directly after a bare `...` keyword-only separator). Keep trailing commas on multi-line lists.
-- **Contextual names:** `io`, `slice`, `flagset`, `dim`, `shape`, `dyn`, `Send`, and `Sync` work as ordinary names where expected (`def io = import("std/io")`, `def flagset = 1`). After `.` / `?.`, in named arguments (`from: xs`), and on `export def` / class members, **any** keyword is a valid `memberName` (e.g., `tensor.where(...)`).
+- **Contextual names:** `io`, `sealed` (before `interface`), `slice`, `flagset`, `dim`, `shape`, `dyn`, `Send`, and `Sync` work as ordinary names where expected (`def io = import("std/io")`, `def sealed = 1`, `def flagset = 1`). After `.` / `?.`, in named arguments (`from: xs`), and on `export def` / class members, **any** keyword is a valid `memberName` (e.g., `tensor.where(...)`).
 
 ### 1.2 `def` vs. `var` & Discard Bindings (`BIP034`, `BIP066`)
 
@@ -205,7 +205,7 @@ def renderTitle = fn (cfg: AppConfig?): string -> (
 
 - `lhs otherwise rhs` evaluates `lhs` once, short-circuits `rhs`, and narrows `lhs` to non-null after diverging fallbacks (`otherwise (return)` / `otherwise (throw ...)`).
 - `?.` and `otherwise` are compile errors on provably non-null receivers (`W0004` warns when `lhs` is statically `null`).
-- **Immutable `def` field-chain narrowing (`BIP077`):** `if obj.a.b != null` or `obj.a.b otherwise (return)` narrows `obj.a.b` whenever the root is non-reassigned and every step is a Babble `def` field (not `var` fields, interface getters, or Java fields).
+- **Field-chain narrowing (`BIP077`, `BIP099`):** `if obj.a.b != null` or `obj.a.b otherwise (return)` narrows `def` field chains unconditionally (until a `var` root is reassigned), and also narrows Babble `var` fields in two sound tiers: unconditionally through `const shared`/`const unique`/deeply-immutable receivers (Tier 1), and flow-sensitively through `const borrowed`/`mut` receivers until a field write to that field name, potentially-mutating call, loop, or nested closure (Tier 2). Interface getters and Java fields are not narrowed.
 - Use postfix `e!` only when an invariant guarantees non-null (throws `E0602` on `null`).
 
 ### 2.5 Self Tail Calls & `forever (...)` (`BIP024`, `BIP048`)
@@ -357,14 +357,14 @@ Every `.ba` file is a module executed **once per evaluation** (`same(import("a.b
 
 ### 4.1 Choosing the Right Construct
 
-|     Construct      |                                       Choose When                                        |                                    Equality / `same()`                                    |                                                                      Mutability & Performance                                                                       |
-|--------------------|------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`record`**       | Immutable value data (`Vec3`, `Ray`, `Config`, error payloads)                           | Structural `==` & `hashCode` (incl. `private` fields); `same()` by value; auto `toString` | All fields `def`. Unlocks scalar replacement (SROA), unboxed `$u0` interface bridges (`<= 6` primitive fields), payload-only JVM classes, immutable WasmGC structs. |
-| **`class`**        | Mutable state, buffers, handles, caches, identity-bearing entities, Java interface impls | Reference identity (`==` ignores custom `equals`!)                                        | Supports `var` fields, `mut` methods, multiple `init` constructors. Non-escaping classes also get scalar replacement (`BIP077`).                                    |
-| **`interface`**    | Polymorphism, traits/reuse (no class inheritance), Java interface facades                | Nominal (`implements`/`extends`)                                                          | Stateless: required `def` members + default methods (`super` / `super(I)`). Cheap `i64` bitmask `is` on Wasm; single-impl devirtualizes.                            |
-| **`enum`**         | Closed finite nominal set or wire-tag mapping (`enum of T`)                              | Singleton identity; `<`..`>` by declaration order                                         | Deeply immutable (`const shared`, `Send & Sync`), exhaustive `match` (`TABLESWITCH`/`br_table`), `EnumRange` progressions.                                          |
-| **`flagset of E`** | Compact zero-allocation bitmask over a Babble `enum` (`<= 64` flags)                     | Bitmask value equality (distinct enums never equal; never equals raw `int`/`long`)        | Deeply immutable (`const shared`, `Send & Sync`, rejects `mut`), single unboxed `int`/`long`, zero-alloc bit-scan `for e in fs`, `size(): int(0..N)`.               |
-| **`tuple`**        | Unnamed multi-value return or `Args...` pack                                             | Structural `==`, `Comparable`                                                             | Minimal surface (`.get(i)`, `def (a, b) = t`, `...t`). Use `record` once fields deserve names.                                                                      |
+|     Construct      |                                                                     Choose When                                                                      |                                    Equality / `same()`                                    |                                                                                                                                        Mutability & Performance                                                                                                                                        |
+|--------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`record`**       | Immutable value data (`Vec3`, `Ray`, `Config`, error payloads)                                                                                       | Structural `==` & `hashCode` (incl. `private` fields); `same()` by value; auto `toString` | All fields `def`. Unlocks scalar replacement (SROA), unboxed `$u0` interface bridges (`<= 6` primitive fields), payload-only JVM classes, immutable WasmGC structs.                                                                                                                                    |
+| **`class`**        | Mutable state, buffers, handles, caches, identity-bearing entities, Java interface impls                                                             | Reference identity (`==` ignores custom `equals`!)                                        | Supports `var` fields, `mut` methods, multiple `init` constructors. Non-escaping classes also get scalar replacement (`BIP077`).                                                                                                                                                                       |
+| **`interface`**    | Polymorphism, traits/reuse (no class inheritance), Java interface facades; prefix with **`sealed interface`** (`BIP099`) for closed same-module ADTs | Nominal (`implements`/`extends`)                                                          | Stateless: required `def` members + default methods (`super` / `super(I)`). Cheap `i64` bitmask `is` on Wasm; single-impl devirtualizes. `sealed interface` unlocks exhaustive `match`, subtraction, JVM `PermittedSubclassesAttribute`, and deep immutability/`Sync` when all variants are immutable. |
+| **`enum`**         | Closed finite nominal set or wire-tag mapping (`enum of T`)                                                                                          | Singleton identity; `<`..`>` by declaration order                                         | Deeply immutable (`const shared`, `Send & Sync`), exhaustive `match` (`TABLESWITCH`/`br_table`), `EnumRange` progressions.                                                                                                                                                                             |
+| **`flagset of E`** | Compact zero-allocation bitmask over a Babble `enum` (`<= 64` flags)                                                                                 | Bitmask value equality (distinct enums never equal; never equals raw `int`/`long`)        | Deeply immutable (`const shared`, `Send & Sync`, rejects `mut`), single unboxed `int`/`long`, zero-alloc bit-scan `for e in fs`, `size(): int(0..N)`.                                                                                                                                                  |
+| **`tuple`**        | Unnamed multi-value return or `Args...` pack                                                                                                         | Structural `==`, `Comparable`                                                             | Minimal surface (`.get(i)`, `def (a, b) = t`, `...t`). Use `record` once fields deserve names.                                                                                                                                                                                                         |
 
 ### 4.2 `record` & Operator Overloading (`BIP002`)
 
@@ -418,9 +418,23 @@ export def Ring = class (def cap: int(> 0)) (
 )
 ```
 
-### 4.4 `interface` & `super`
+### 4.4 `interface`, `sealed interface` (`BIP099`) & `super`
 
 Reuse behavior via `interface` defaults (`extends` / `implements`); disambiguate conflicting defaults with `super(InterfaceName).m()` (`InterfaceName` must be a **directly** `implements`/`extends` parent, not a grandparent, and `super` must be called directly—never used as a value). Interface default methods (including arms inside `overload (...)`) must be inline `fn` literals (not references to existing function variables). For one-off anonymous instances, invoke an anonymous class/record inline: `def origin = (record () (def x = 0; def y = 0))()`.
+
+Use **`sealed interface`** for closed algebraic data types (ADTs): all direct subtypes must live in the same declaring module (exported if the sealed interface is `export`ed, with no open sub-interfaces and no local/anonymous implementations of top-level sealed interfaces). `sealed interface`s support exhaustive `match` (including generic subtype specialization/pruning and nested `sealed interface` flattening), `if x is A then ... else ...` subtraction, and greatest-fixpoint deep immutability / `Send` / `Sync` for recursive immutable hierarchies:
+
+```babble
+export def Expr = sealed interface ()
+export def Num = record (value: int) implements Expr
+export def Add = record (left: Expr, right: Expr) implements Expr
+
+def eval = fn (e: Expr): int -> (
+    match e
+    case is Num(def v) then (v)
+    case is Add(def l, def r) then (eval(l) + eval(r))
+)
+```
 
 ```babble
 export def Shape = interface (

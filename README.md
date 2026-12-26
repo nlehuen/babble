@@ -493,6 +493,24 @@ assert(Square(2) is Shape)
 A class that forgets a required member, or that inherits two different defaults with the
 same name, is rejected before the script runs.
 
+Prefixing an interface with `sealed` closes its subtypes to the declaring module (same-module
+`record`, `class`, `enum`, and nested `sealed interface` variants), enabling exhaustive `match`
+without a catch-all `else`, flow-sensitive subtraction, and automatic deep immutability / `Sync`
+when every variant is immutable (`BIP099`):
+
+```
+def Expr = sealed interface ()
+def Num = record (value: int) implements Expr
+def Add = record (left: Expr, right: Expr) implements Expr
+
+def eval = fn (e: Expr): int -> (
+    match e
+    case is Num(def v) then (v)
+    case is Add(def l, def r) then (eval(l) + eval(r))
+)
+assert(eval(Add(Num(10), Num(32))) == 42)
+```
+
 ### Java interop
 
 Java packages are reachable from `java` and `javax`, and any other one through

@@ -1315,6 +1315,28 @@ final class HirDeclLowerer {
             for (TypedExpr e : decl.bodyStatements()) {
                 body.add(builder.lowerExpr(e));
             }
+            boolean isSealed = decl.typeDescriptor() != null && decl.typeDescriptor().isSealed;
+            List<String> permittedJvm = List.of();
+            if (isSealed && !decl.typeDescriptor().permittedSubtypes.isEmpty()) {
+                List<String> names = new ArrayList<>();
+                boolean allResolved = true;
+                String ifacePkg = jvmPackageOf(jvmName);
+                for (org.babblelang.analysis.model.TypeDescriptor sub :
+                        decl.typeDescriptor().permittedSubtypes) {
+                    String subJvm =
+                            sub.isInterface()
+                                    ? builder.allInterfaceJvmNames.get(sub.id)
+                                    : builder.allClassJvmNames.get(sub.id);
+                    if (subJvm == null || !ifacePkg.equals(jvmPackageOf(subJvm))) {
+                        allResolved = false;
+                        break;
+                    }
+                    names.add(subJvm);
+                }
+                if (allResolved && !names.isEmpty()) {
+                    permittedJvm = List.copyOf(names);
+                }
+            }
             return new HirInterface(
                     id,
                     shape,
@@ -1326,7 +1348,9 @@ final class HirDeclLowerer {
                     body,
                     lowerStaticBlock(decl),
                     interfaceFieldDescriptors(decl),
-                    decl.span().line());
+                    decl.span().line(),
+                    isSealed,
+                    permittedJvm);
         } finally {
             builder.currentCallableId = savedFn;
         }
@@ -1337,6 +1361,11 @@ final class HirDeclLowerer {
      * declares, when that type is a {@code string}, class, enum, interface or array type ({@code
      * BIP071-D13}).
      */
+    private static String jvmPackageOf(String internalName) {
+        int slash = internalName != null ? internalName.lastIndexOf('/') : -1;
+        return slash >= 0 ? internalName.substring(0, slash) : "";
+    }
+
     private static Map<String, String> interfaceFieldDescriptors(TypedTypeDecl decl) {
         Map<String, String> out = new LinkedHashMap<>();
         for (TypedFieldDecl field : decl.fields()) {

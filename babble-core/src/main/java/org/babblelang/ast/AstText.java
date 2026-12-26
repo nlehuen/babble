@@ -185,7 +185,8 @@ public final class AstText {
                 sb.append(')');
             }
             case AstExpr.ClassDef c -> sb.append(c.isRecord() ? "record(...)" : "class(...)");
-            case AstExpr.InterfaceDef ignored -> sb.append("interface(...)");
+            case AstExpr.InterfaceDef iface ->
+                    sb.append(iface.isSealed() ? "sealed interface(...)" : "interface(...)");
             case AstExpr.EnumDef ignored -> sb.append("enum(...)");
             default -> sb.append(expr.getClass().getSimpleName());
         }
