@@ -278,7 +278,61 @@ class LspOracleParityTestCase {
                                         + "def f = fn (c: Cfg of (missing = 4)): int -> (c.d)\n"),
                         Map.entry(
                                 "p6_tensor_mut_reject.ba",
-                                "def f = fn (x: mut tensor of (float, 2)): int -> (x.rank())\n"));
+                                "def f = fn (x: mut tensor of (float, 2)): int -> (x.rank())\n"),
+                        // BIP100: frozen element reads (D1), pure-call var-field narrowing (D2),
+                        // and actionable capability help lines (D3)
+                        Map.entry(
+                                "bip100_frozen_elem_ok.ba",
+                                "def build = fn (src: shared list of string): shared map of (string, list of string) -> (\n"
+                                        + "    def fields = map of (string, list of string) ()\n"
+                                        + "    fields.put(\"a\", src)\n"
+                                        + "    def first = fields.get(\"a\")\n"
+                                        + "    if first != null then (fields.put(\"b\", first))\n"
+                                        + "    freeze(fields)\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "bip100_live_keyset_blocks_freeze.ba",
+                                "def bad = fn (p: shared list of string): int -> (\n"
+                                        + "    def m = map of (string, list of string) ()\n"
+                                        + "    m.put(\"a\", p)\n"
+                                        + "    def keys = m.keySet()\n"
+                                        + "    def first = m.get(\"a\")!\n"
+                                        + "    m.put(\"b\", first)\n"
+                                        + "    def f: shared map of (string, list of string) = freeze(m)\n"
+                                        + "    keys.clear()\n"
+                                        + "    f.size()\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "bip100_hint_closure_mut_this.ba",
+                                "def each = fn calling f (n: int, f: fn (int): void): void -> (for i in 0..<n do (f(i)))\n"
+                                        + "def Counter = class (var total: int) (\n"
+                                        + "    def step = fn mut (i: int): void -> (this.total += i)\n"
+                                        + "    def run = fn mut io (n: int): void -> (each(n, fn (i: int) -> (this.step(i))))\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "bip100_hint_borrowed_return.ba",
+                                "def names = fn (): list of string -> (freeze(list(\"a\")))\n"
+                                        + "def Holder = class (def xs: list of string)\n"
+                                        + "def direct = fn (): shared Holder -> (Holder(names()))\n"
+                                        + "def named = fn (): shared Holder -> (\n"
+                                        + "    def ns = names()\n"
+                                        + "    Holder(ns)\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "bip100_hint_const_shared_on_mut_shared.ba",
+                                "def Scope = class (def names: mut list of string) (\n"
+                                        + "    def size = fn shared (): int -> (this.names.size())\n"
+                                        + ")\n"
+                                        + "def read = fn (s: mut shared Scope): int -> (s.size())\n"),
+                        Map.entry(
+                                "bip100_var_field_pure_java_ok.ba",
+                                "def Cell = class (var cap: string?)\n"
+                                        + "def j = fn (a: int?, b: string): string -> (\"\" + a + b)\n"
+                                        + "def f = fn (c: Cell, s: string, m: map of (string, int), xs: list of int): string -> (\n"
+                                        + "    if c.cap != null then (\n"
+                                        + "        j(s.length(), c.cap) + j(m.get(s), c.cap) + j(xs.size(), c.cap)\n"
+                                        + "    ) else (\"\")\n"
+                                        + ")\n"));
         for (var entry : cases.entrySet()) {
             List<String> portable =
                     signatures(diagnosticsFor(entry.getKey(), entry.getValue(), false));

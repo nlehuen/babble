@@ -1,0 +1,150 @@
+# BIP100 frozen element reads, collection view classification, and actionable capability help lines (BIP100-D1, BIP100-D3).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def mk = import("babble/capabilities/modal_kind.ba")
+
+def isCoreCollectionBase = fn (base: string): bool -> (
+    match base
+        case "list" or "set" or "sortedset" or "map" or "sortedmap" then (true)
+        else (false)
+)
+
+# Whether a call on a core collection hands out one of its `const shared` elements (BIP100-D1):
+# e.g., `m.get(k)` or the previous value returned by `m.put(k, v)`.
+# Entries, iterators, views, and mutable elements do not qualify and stay tied to the container.
+export def readsFrozenElement = fn volatile (
+    recvT: shared m.TType,
+    resultT: shared m.TType,
+    h: sub.NominalHierarchy
+): bool -> (
+    if m.isUnknown(resultT) or m.isVoidType(resultT) or m.isNothingType(resultT) then (return false)
+    def core = m.stripNullable(recvT)
+    if not (core is m.TGeneric) or not isCoreCollectionBase(core.base) then (return false)
+    if core.args.isEmpty() then (return false)
+    def resKey = m.typeKey(m.stripNullable(resultT))
+    var isElem = false
+    for i in 0..<core.args.size() do (
+        def elem = core.args.get(i)
+        def argCap = if i < core.argCaps.size() then (core.argCaps.get(i)) else ("const shared")
+        def capIsConstShared = argCap.length() == 0 or argCap == "const shared"
+        if not capIsConstShared and not mk.isDeeplyImmutable(elem, h) then (return false)
+        if m.typeKey(m.stripNullable(elem)) == resKey then (isElem = true)
+    )
+    isElem
+)
+
+export def isCoreCollectionType = fn volatile (recvT: shared m.TType): bool -> (
+    def core = m.stripNullable(recvT)
+    core is m.TGeneric and isCoreCollectionBase(core.base)
+)
+
+export def isCollectionViewMethod = fn volatile (recvT: shared m.TType, methodName: string): bool -> (
+    def core = m.stripNullable(recvT)
+    if not (core is m.TGeneric) then (return false)
+    if isCoreCollectionBase(core.base) then (
+        return match methodName
+            case "keySet" or "entrySet" or "values" or "subList" or "iterator" or "listIterator" or "headSet" or "tailSet" or "subSet" then (true)
+            else (false)
+    )
+    core.base == "Iterator" and methodName == "next"
+)
+
+export def isCollectionStoreMethod = fn volatile (recvT: shared m.TType, methodName: string): bool -> (
+    def core = m.stripNullable(recvT)
+    if not (core is m.TGeneric) or not isCoreCollectionBase(core.base) then (return false)
+    match methodName
+        case "add" or "addAll" or "set" or "put" or "putAll" or "putIfAbsent" or "replace" or "push" then (true)
+        else (false)
+)
+
+export def hasMutArgCap = fn volatile (recvT: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    def core = m.stripNullable(recvT)
+    if not (core is m.TGeneric) or not isCoreCollectionBase(core.base) then (return false)
+    for i in 0..<core.args.size() do (
+        def argCap = if i < core.argCaps.size() then (core.argCaps.get(i)) else ("")
+        if argCap == "mut shared" and not mk.isDeeplyImmutable(core.args.get(i), h) then (
+            return true
+        )
+    )
+    false
+)
+
+export def unwrapTransparent = fn (e: ast.Expr): ast.Expr -> (
+    var cur = e
+    var steps = 0
+    while steps < 16 do (
+        steps += 1
+        match cur
+            case is ast.BlockExpr then (
+                if cur.exprs.size() == 1 then (cur = cur.exprs.get(0)) else (return cur)
+            )
+            case is ast.NonNullExpr then (cur = cur.target)
+            else (return cur)
+    )
+    cur
+)
+
+def fnReturnsBorrowed = fn (calleeT: shared m.TType): bool -> (
+    calleeT is m.TFn and calleeT.retCap == "const borrowed"
+)
+
+# Name of the Babble function/method whose declared return type made `site` const borrowed (BIP100-D3).
+export def borrowedCalleeName = fn (
+    site: ast.Expr,
+    resolvedInit: ast.Expr?,
+    spanTypes: map of (string, m.TType)
+): string? -> (
+    def raw = unwrapTransparent(site)
+    def value: ast.Expr = if raw is ast.IdentExpr and resolvedInit != null then (
+        unwrapTransparent(resolvedInit)
+    ) else (
+        raw
+    )
+    if value is ast.CallExpr then (
+        def cKey = string(value.callee.span.start) + ":" + string(value.callee.span.end)
+        def cT = spanTypes.get(cKey) otherwise m.T_UNKNOWN
+        if fnReturnsBorrowed(cT) then (
+            def callee = value.callee
+            if callee is ast.IdentExpr then (return callee.name)
+            if callee is ast.MemberExpr then (return callee.member)
+        )
+    )
+    null
+)
+
+# Actionable `help:` line for capability diagnostics (BIP100-D3), matching CapabilityHints.java byte-for-byte.
+export def helpListFor = fn (
+    msg: string,
+    inClosure: bool,
+    thisMut: bool,
+    enclosingMethodMut: bool,
+    isThisReceiver: bool,
+    borrowedCallee: string? = null
+): shared list of string -> (
+    if msg.startsWith("Cannot call mut method") or msg.startsWith("Cannot assign to field") then (
+        if inClosure and not thisMut and enclosingMethodMut and isThisReceiver then (
+            return freeze(list("write 'fn mut' on this closure to let it change 'this'"))
+        )
+        return list()
+    )
+    if msg.startsWith("Cannot call const shared method") and msg.endsWith("on mut shared value") then (
+        return freeze(list("a method that only reads needs no 'shared': a plain 'fn' method accepts any receiver"))
+    )
+    if msg.startsWith("Cannot pass const borrowed value to const shared") or
+        msg.startsWith("Cannot pass const borrowed value to non-borrow Java") or
+        msg.startsWith("Cannot transfer const borrowed to const shared") then (
+        if borrowedCallee != null then (
+            return freeze(list(
+                "'" + borrowedCallee + "' returns a const borrowed value, which cannot be stored; if it returns a new or shared value, write ': shared ...' as its return type"
+            ))
+        )
+    )
+    list()
+)
+
+export def isConstSharedMethod = fn (calleeT: m.TFn): bool -> (
+    calleeT.effects.indexOf("shared") >= 0
+)
