@@ -14,6 +14,7 @@ def vfsMod = import("../vfs.ba")
 def wsMod = import("../workspace.ba")
 def tl = import("../type_lite.ba")
 def imports = import("imports.ba")
+def kwMod = import("keywords.ba")
 def occ = import("occurrences.ba")
 def types = import("type_at.ba")
 
@@ -257,41 +258,46 @@ export def computeCompletion = fn io (
         if kind == tok.TokenKind.TK_DOT or kind == tok.TokenKind.TK_SAFE_DOT then (
             return completeMember(ws, doc, before, prefix, offset)
         )
-        # The name of a new definition.
-        if kind == tok.TokenKind.TK_DEF or kind == tok.TokenKind.TK_VAR then (return wrapCompletionList(items))
     )
 
+    def kwCtx = kwMod.keywordContextAt(doc, tokens, before)
     def seen = set of string ()
-    var scopeId = types.scopeAt(doc.index, offset)
-    var depth = 0
-    while scopeId >= 0 and scopeId < doc.index.scopes.size() do (
-        def sc = doc.index.scopes.get(scopeId)
-        for e in sc.locals.entrySet() do (
-            def name = e.getKey()
-            def sym = doc.index.symbolById(e.getValue())
-            if sym == null or not name.startsWith(prefix) or seen.contains(name) then (continue)
-            # The name being typed declares nothing, and a variable cannot be used before the end of its definition.
-            def isVariable = sym.kind == idxMod.SymKind.DEF or sym.kind == idxMod.SymKind.VAR
-            def isLater = isVariable and sym.span.end > start and (scopeId != 0 or sym.span.start < start)
-            if isLater or sym.nameSpan.start == start then (continue)
-            seen.add(name)
-            items.add(makeCompletionItem(
-                name,
-                symToCompletionKind(sym.kind),
-                sym.sigText otherwise sym.typeText,
-                sym.doc,
-                if depth == 0 then ("0_") else ("1_")
-            ))
-        )
-        scopeId = sc.parentId
-        depth += 1
-    )
-    for kw in tl.ALL_KEYWORDS do (
-        if kw.startsWith(prefix) and not seen.contains(kw) then (
-            seen.add(kw)
-            items.add(makeCompletionItem(kw, tl.CK_KEYWORD, "keyword", null, "3_"))
+    if kwCtx.allowNames then (
+        var scopeId = types.scopeAt(doc.index, offset)
+        var depth = 0
+        while scopeId >= 0 and scopeId < doc.index.scopes.size() do (
+            def sc = doc.index.scopes.get(scopeId)
+            for e in sc.locals.entrySet() do (
+                def name = e.getKey()
+                def sym = doc.index.symbolById(e.getValue())
+                if sym == null or not name.startsWith(prefix) or seen.contains(name) then (continue)
+                # The name being typed declares nothing, and a variable cannot be used before the end of its definition.
+                def isVariable = sym.kind == idxMod.SymKind.DEF or sym.kind == idxMod.SymKind.VAR
+                def isLater = isVariable and sym.span.end > start and (scopeId != 0 or sym.span.start < start)
+                if isLater or sym.nameSpan.start == start then (continue)
+                seen.add(name)
+                items.add(makeCompletionItem(
+                    name,
+                    symToCompletionKind(sym.kind),
+                    sym.sigText otherwise sym.typeText,
+                    sym.doc,
+                    if depth == 0 then ("0_") else ("1_")
+                ))
+            )
+            scopeId = sc.parentId
+            depth += 1
         )
     )
+    # Only suggest keywords when at most 3 are valid at the current position.
+    if kwCtx.keywords.size() <= 3 then (
+        for kw in kwCtx.keywords do (
+            if kw.startsWith(prefix) and not seen.contains(kw) then (
+                seen.add(kw)
+                items.add(makeCompletionItem(kw, tl.CK_KEYWORD, "keyword", null, "3_"))
+            )
+        )
+    )
+    if not kwCtx.allowNames then (return wrapCompletionList(items))
     for builtin in list("print", "println", "assert", "import", "same", "classof", "freeze", "move") do (
         if builtin.startsWith(prefix) and not seen.contains(builtin) then (
             seen.add(builtin)

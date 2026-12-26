@@ -1,0 +1,899 @@
+# Contextual keyword completion: only offers keywords when at most 3 are valid at the cursor.
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def wsMod = import("../workspace.ba")
+
+export def KeywordContext = record (
+    keywords: list of string,
+    allowNames: bool
+)
+
+def ParenKind = enum (
+    def OTHER
+    def FN_PARAMS
+    def CLASS_PARAMS
+    def RECORD_PARAMS
+    def CLASS_BODY
+    def RECORD_BODY
+    def INTERFACE_BODY
+    def ENUM_BODY
+    def STATIC_BODY
+    def AXIOM_BODY
+    def PATTERN_ARGS
+    def TYPE_LIST
+)
+
+def prevNonNl = fn (tokens: list of tok.Token, idx: int): int -> (
+    var i = idx
+    while i >= 0 and tokens.get(i).kind == tok.TokenKind.TK_NL do (i -= 1)
+    i
+)
+
+def nextNonNl = fn (tokens: list of tok.Token, idx: int): int -> (
+    var i = idx
+    while i < tokens.size() and tokens.get(i).kind == tok.TokenKind.TK_NL do (i += 1)
+    if i < tokens.size() then (i) else (-1)
+)
+
+def matchOpenParen = fn (tokens: list of tok.Token, closeIdx: int): int -> (
+    var depth = 0
+    var i = closeIdx
+    while i >= 0 do (
+        def k = tokens.get(i).kind
+        if k == tok.TokenKind.TK_RPAREN then (
+            depth += 1
+        ) else if k == tok.TokenKind.TK_LPAREN then (
+            depth -= 1
+            if depth == 0 then (return i)
+        )
+        i -= 1
+    )
+    -1
+)
+
+def matchCloseParen = fn (tokens: list of tok.Token, openIdx: int): int -> (
+    var depth = 0
+    var i = openIdx
+    while i < tokens.size() do (
+        def k = tokens.get(i).kind
+        if k == tok.TokenKind.TK_LPAREN then (
+            depth += 1
+        ) else if k == tok.TokenKind.TK_RPAREN then (
+            depth -= 1
+            if depth == 0 then (return i)
+        )
+        i += 1
+    )
+    -1
+)
+
+def enclosingOpenParen = fn (tokens: list of tok.Token, fromIdx: int): int -> (
+    var depth = 0
+    var i = fromIdx
+    while i >= 0 do (
+        def k = tokens.get(i).kind
+        if k == tok.TokenKind.TK_RPAREN then (
+            depth += 1
+        ) else if k == tok.TokenKind.TK_LPAREN then (
+            if depth == 0 then (return i)
+            depth -= 1
+        )
+        i -= 1
+    )
+    -1
+)
+
+def canEndExpr = fn (k: tok.TokenKind): bool -> (
+    k == tok.TokenKind.TK_ID or k == tok.TokenKind.TK_IO or
+        k == tok.TokenKind.TK_INT or k == tok.TokenKind.TK_LONG or
+        k == tok.TokenKind.TK_FLOAT16 or k == tok.TokenKind.TK_BFLOAT16 or
+        k == tok.TokenKind.TK_FLOAT or k == tok.TokenKind.TK_DOUBLE or
+        k == tok.TokenKind.TK_CHAR or k == tok.TokenKind.TK_STRING or
+        k == tok.TokenKind.TK_RAW_STRING or k == tok.TokenKind.TK_MULTILINE_STRING or
+        k == tok.TokenKind.TK_RAW_MULTILINE_STRING or k == tok.TokenKind.TK_BOOLEAN or
+        k == tok.TokenKind.TK_NULL or k == tok.TokenKind.TK_THIS or
+        k == tok.TokenKind.TK_SUPER or k == tok.TokenKind.TK_RECURSE or
+        k == tok.TokenKind.TK_RPAREN or k == tok.TokenKind.TK_BANG or
+        tok.isCoreScalarKeyword(k) or tok.isCoreCollectionKeyword(k) or
+        k == tok.TokenKind.TK_EXCEPTION
+)
+
+def isContinuationToken = fn (k: tok.TokenKind): bool -> (
+    match k
+        case tok.TokenKind.TK_LPAREN or tok.TokenKind.TK_COMMA or tok.TokenKind.TK_COLON or
+        tok.TokenKind.TK_ASSIGN or tok.TokenKind.TK_PLUS_ASSIGN or tok.TokenKind.TK_MINUS_ASSIGN or
+        tok.TokenKind.TK_MUL_ASSIGN or tok.TokenKind.TK_DIV_ASSIGN or tok.TokenKind.TK_FLOOR_DIV_ASSIGN or
+        tok.TokenKind.TK_REM_ASSIGN or tok.TokenKind.TK_AMP_ASSIGN or tok.TokenKind.TK_PIPE_ASSIGN or
+        tok.TokenKind.TK_CARET_ASSIGN or tok.TokenKind.TK_SHL_ASSIGN or tok.TokenKind.TK_SHR_ASSIGN or
+        tok.TokenKind.TK_USHR_ASSIGN or tok.TokenKind.TK_ARROW or tok.TokenKind.TK_OTHERWISE or
+        tok.TokenKind.TK_AND or tok.TokenKind.TK_OR or tok.TokenKind.TK_NOT or
+        tok.TokenKind.TK_PLUS or tok.TokenKind.TK_MINUS or tok.TokenKind.TK_MUL or
+        tok.TokenKind.TK_DIV or tok.TokenKind.TK_FLOOR_DIV or tok.TokenKind.TK_REM or
+        tok.TokenKind.TK_SHL or tok.TokenKind.TK_SHR or tok.TokenKind.TK_USHR or
+        tok.TokenKind.TK_AMP or tok.TokenKind.TK_PIPE or tok.TokenKind.TK_CARET or
+        tok.TokenKind.TK_TILDE or tok.TokenKind.TK_EQ or tok.TokenKind.TK_NEQ or
+        tok.TokenKind.TK_LT or tok.TokenKind.TK_LTE or tok.TokenKind.TK_GT or
+        tok.TokenKind.TK_GTE or tok.TokenKind.TK_RANGE or tok.TokenKind.TK_RANGE_EXCL or
+        tok.TokenKind.TK_THEN or tok.TokenKind.TK_ELSE or tok.TokenKind.TK_DO or
+        tok.TokenKind.TK_TRY or tok.TokenKind.TK_CATCH or tok.TokenKind.TK_FINALLY or
+        tok.TokenKind.TK_IN or tok.TokenKind.TK_IS or tok.TokenKind.TK_AS or
+        tok.TokenKind.TK_OF or tok.TokenKind.TK_WHERE or tok.TokenKind.TK_EXTENDS or
+        tok.TokenKind.TK_IMPLEMENTS or tok.TokenKind.TK_CASE or tok.TokenKind.TK_PARALLEL or
+        tok.TokenKind.TK_FOREVER or tok.TokenKind.TK_LITERALLY or tok.TokenKind.TK_STATIC or
+        tok.TokenKind.TK_IF or tok.TokenKind.TK_WHILE or tok.TokenKind.TK_FOR or
+        tok.TokenKind.TK_MATCH or tok.TokenKind.TK_DEF or tok.TokenKind.TK_VAR or
+        tok.TokenKind.TK_EXPORT or tok.TokenKind.TK_PRIVATE or tok.TokenKind.TK_TYPE or
+        tok.TokenKind.TK_AXIOM or tok.TokenKind.TK_THROW or tok.TokenKind.TK_DOT or
+        tok.TokenKind.TK_SAFE_DOT then (true)
+        else (false)
+)
+
+def isGenericBuiltinType = fn (name: string): bool -> (
+    match name
+        case "list" or "set" or "sortedset" or "map" or "sortedmap" or
+        "entry" or "tuple" or "array" or "tensor" or "range" or
+        "slice" or "flagset" then (true)
+        else (false)
+)
+
+def canTakeTypeArgs = fn (doc: wsMod.DocState, tokens: list of tok.Token, idx: int): bool -> (
+    var i = idx
+    if i < 0 then (return false)
+    def k = tokens.get(i).kind
+    if k == tok.TokenKind.TK_QUESTION or k == tok.TokenKind.TK_BANG then (
+        if i == 0 or tokens.get(i - 1).kind == tok.TokenKind.TK_NL then (return false)
+        i -= 1
+    )
+    def t = tokens.get(i)
+    if isGenericBuiltinType(t.text) then (return true)
+    if not tok.isIdent(t.kind) then (return false)
+    # Check whether a known nominal type with this name has type parameters.
+    for info in doc.typeRes.nominals.values() do (
+        if info.name == t.text and not info.typeParams.isEmpty() then (return true)
+    )
+    false
+)
+
+# Walks backward from `idx` over a single type expression (stopping before its introducer token).
+# Returns the token index immediately before the type, or -2 if no type ends at `idx`.
+def skipTypeBackward = fn (tokens: list of tok.Token, idx: int): int -> (
+    var i = idx
+    var progressed = false
+    while i >= 0 do (
+        def k = tokens.get(i).kind
+        if k == tok.TokenKind.TK_QUESTION or k == tok.TokenKind.TK_BANG then (
+            i = prevNonNl(tokens, i - 1)
+            continue
+        )
+        if k == tok.TokenKind.TK_RPAREN then (
+            def open = matchOpenParen(tokens, i)
+            if open < 0 then (return -2)
+            progressed = true
+            i = prevNonNl(tokens, open - 1)
+        ) else if tok.isCoreTypeKeyword(k) or tok.isIdent(k) or k == tok.TokenKind.TK_NULL then (
+            progressed = true
+            i -= 1
+            while i >= 1 and tokens.get(i).kind == tok.TokenKind.TK_DOT and tok.isMemberName(tokens.get(i - 1).kind) do (
+                i -= 2
+            )
+            i = prevNonNl(tokens, i)
+        ) else (
+            break
+        )
+        while i >= 0 and tok.isCapWord(tokens.get(i).kind) do (
+            i = prevNonNl(tokens, i - 1)
+        )
+        if i >= 0 then (
+            def sep = tokens.get(i).kind
+            if sep == tok.TokenKind.TK_OF then (
+                def beforeOf = prevNonNl(tokens, i - 1)
+                if beforeOf >= 0 and tokens.get(beforeOf).kind != tok.TokenKind.TK_ENUM then (
+                    i = beforeOf
+                    continue
+                )
+            ) else if sep == tok.TokenKind.TK_PIPE or sep == tok.TokenKind.TK_AMP then (
+                i = prevNonNl(tokens, i - 1)
+                continue
+            )
+            if sep == tok.TokenKind.TK_FN or sep == tok.TokenKind.TK_OVERLOAD then (
+                i = prevNonNl(tokens, i - 1)
+                continue
+            )
+        )
+        break
+    )
+    if progressed then (i) else (-2)
+)
+
+# Walks backward over a comma-separated type list (as in `implements A, B` or `extends A, B`).
+def skipTypeListBackward = fn (tokens: list of tok.Token, idx: int): int -> (
+    var cur = skipTypeBackward(tokens, idx)
+    if cur == -2 then (return -2)
+    while cur >= 0 and tokens.get(cur).kind == tok.TokenKind.TK_COMMA do (
+        def next = skipTypeBackward(tokens, prevNonNl(tokens, cur - 1))
+        if next == -2 then (return -2)
+        cur = next
+    )
+    cur
+)
+
+# Walks backward over a `where` clause (either `where (a == b)` or `where a == b`).
+# Returns the token index before `TK_WHERE`, or -2 if `idx` does not end a `where` clause.
+def skipWhereBackward = fn (tokens: list of tok.Token, idx: int): int -> (
+    if idx < 0 then (return -2)
+    if tokens.get(idx).kind == tok.TokenKind.TK_RPAREN then (
+        def open = matchOpenParen(tokens, idx)
+        if open > 0 then (
+            def before = prevNonNl(tokens, open - 1)
+            if before >= 0 and tokens.get(before).kind == tok.TokenKind.TK_WHERE then (
+                return prevNonNl(tokens, before - 1)
+            )
+        )
+        return -2
+    )
+    # Bare `where dimExpr == dimExpr` on the same line.
+    var i = idx
+    var seenEq = false
+    while i >= 0 do (
+        def k = tokens.get(i).kind
+        if k == tok.TokenKind.TK_WHERE then (
+            return if seenEq then (prevNonNl(tokens, i - 1)) else (-2)
+        )
+        if k == tok.TokenKind.TK_EQ then (
+            seenEq = true
+            i = prevNonNl(tokens, i - 1)
+        ) else if k == tok.TokenKind.TK_RPAREN then (
+            def open = matchOpenParen(tokens, i)
+            if open < 0 then (return -2)
+            i = prevNonNl(tokens, open - 1)
+        ) else if k == tok.TokenKind.TK_INT or k == tok.TokenKind.TK_ID or k == tok.TokenKind.TK_THIS or
+            k == tok.TokenKind.TK_DOT or k == tok.TokenKind.TK_PLUS or k == tok.TokenKind.TK_MINUS or
+            k == tok.TokenKind.TK_MUL or k == tok.TokenKind.TK_DIV then (
+            i = prevNonNl(tokens, i - 1)
+        ) else (
+            return -2
+        )
+    )
+    -2
+)
+
+# Whether `classIdx` is the `class` keyword of an `axiom Name: class ...` declaration.
+def isAxiomClass = fn (tokens: list of tok.Token, classIdx: int): bool -> (
+    def before = prevNonNl(tokens, classIdx - 1)
+    if before < 0 or tokens.get(before).kind != tok.TokenKind.TK_COLON then (return false)
+    var i = prevNonNl(tokens, before - 1)
+    if i >= 0 and tokens.get(i).kind == tok.TokenKind.TK_RPAREN then (
+        def open = matchOpenParen(tokens, i)
+        if open < 0 then (return false)
+        i = prevNonNl(tokens, open - 1)
+    ) else if i >= 0 and tok.isIdent(tokens.get(i).kind) then (
+        def prev = prevNonNl(tokens, i - 1)
+        if prev >= 0 and tokens.get(prev).kind == tok.TokenKind.TK_OF then (i = prev)
+    )
+    if i >= 0 and tokens.get(i).kind == tok.TokenKind.TK_OF then (i = prevNonNl(tokens, i - 1))
+    while i >= 0 and (tok.isMemberName(tokens.get(i).kind) or tokens.get(i).kind == tok.TokenKind.TK_DOT) do (
+        if tokens.get(i).kind == tok.TokenKind.TK_AXIOM then (return true)
+        i = prevNonNl(tokens, i - 1)
+    )
+    false
+)
+
+# Walks backward from `idx` across a class/record/interface/enum header (before its body `(`).
+# Returns `TK_CLASS`, `TK_RECORD`, `TK_INTERFACE`, `TK_ENUM`, or `TK_EOF` if not a header.
+def headerKindEndingAt = fn (tokens: list of tok.Token, idx: int): tok.TokenKind -> (
+    var i = idx
+    if i < 0 then (return tok.TokenKind.TK_EOF)
+    # Optional `where ...`
+    def beforeWhere = skipWhereBackward(tokens, i)
+    if beforeWhere != -2 then (i = beforeWhere)
+    # Optional `implements ...` or `extends ...`
+    def beforeTl = skipTypeListBackward(tokens, i)
+    if beforeTl >= 0 then (
+        def kw = tokens.get(beforeTl).kind
+        if kw == tok.TokenKind.TK_IMPLEMENTS then (
+            i = prevNonNl(tokens, beforeTl - 1)
+        ) else if kw == tok.TokenKind.TK_EXTENDS then (
+            def b = prevNonNl(tokens, beforeTl - 1)
+            return if b >= 0 and tokens.get(b).kind == tok.TokenKind.TK_INTERFACE then (
+                tok.TokenKind.TK_INTERFACE
+            ) else (
+                tok.TokenKind.TK_EOF
+            )
+        )
+    )
+    if i < 0 then (return tok.TokenKind.TK_EOF)
+    # `enum` or `enum of <type>`
+    if tokens.get(i).kind == tok.TokenKind.TK_ENUM then (return tok.TokenKind.TK_ENUM)
+    if tokens.get(i).kind == tok.TokenKind.TK_INTERFACE then (return tok.TokenKind.TK_INTERFACE)
+    def beforeEnumType = skipTypeBackward(tokens, i)
+    if beforeEnumType >= 0 and tokens.get(beforeEnumType).kind == tok.TokenKind.TK_OF then (
+        def beforeOf = prevNonNl(tokens, beforeEnumType - 1)
+        if beforeOf >= 0 and tokens.get(beforeOf).kind == tok.TokenKind.TK_ENUM then (
+            return tok.TokenKind.TK_ENUM
+        )
+    )
+    # `class (...)` or `record (...)`
+    if tokens.get(i).kind == tok.TokenKind.TK_RPAREN then (
+        def open = matchOpenParen(tokens, i)
+        if open > 0 then (
+            def beforeOpen = prevNonNl(tokens, open - 1)
+            if beforeOpen >= 0 then (
+                def k = tokens.get(beforeOpen).kind
+                if k == tok.TokenKind.TK_CLASS and not isAxiomClass(tokens, beforeOpen) then (
+                    return tok.TokenKind.TK_CLASS
+                )
+                if k == tok.TokenKind.TK_RECORD then (return tok.TokenKind.TK_RECORD)
+            )
+        )
+    )
+    tok.TokenKind.TK_EOF
+)
+
+# Walks backward from the token just before `(` past optional effect prefix and `of typeParams` to find `fn` or `init`.
+def fnOrInitBeforeParen = fn (tokens: list of tok.Token, openIdx: int): int -> (
+    var i = prevNonNl(tokens, openIdx - 1)
+    if i < 0 then (return -1)
+    # Optional `calling (...)` or `calling ident`
+    if tokens.get(i).kind == tok.TokenKind.TK_RPAREN then (
+        def co = matchOpenParen(tokens, i)
+        if co > 0 then (
+            def bc = prevNonNl(tokens, co - 1)
+            if bc >= 0 and tokens.get(bc).kind == tok.TokenKind.TK_CALLING then (
+                i = prevNonNl(tokens, bc - 1)
+            )
+        )
+    ) else if tok.isIdent(tokens.get(i).kind) then (
+        def bc = prevNonNl(tokens, i - 1)
+        if bc >= 0 and tokens.get(bc).kind == tok.TokenKind.TK_CALLING then (
+            i = prevNonNl(tokens, bc - 1)
+        )
+    )
+    while i >= 0 and tok.isEffectWord(tokens.get(i).kind) do (
+        i = prevNonNl(tokens, i - 1)
+    )
+    if i < 0 then (return -1)
+    if tokens.get(i).kind == tok.TokenKind.TK_INIT then (return i)
+    if tokens.get(i).kind == tok.TokenKind.TK_FN then (return i)
+    # Optional `of T` or `of (T, ...)` after `fn`
+    if tokens.get(i).kind == tok.TokenKind.TK_RPAREN then (
+        def to = matchOpenParen(tokens, i)
+        if to > 0 then (
+            def bo = prevNonNl(tokens, to - 1)
+            if bo >= 0 and tokens.get(bo).kind == tok.TokenKind.TK_OF then (
+                def bf = prevNonNl(tokens, bo - 1)
+                if bf >= 0 and tokens.get(bf).kind == tok.TokenKind.TK_FN then (return bf)
+            )
+        )
+    ) else if tok.isIdent(tokens.get(i).kind) then (
+        def bo = prevNonNl(tokens, i - 1)
+        if bo >= 0 and tokens.get(bo).kind == tok.TokenKind.TK_OF then (
+            def bf = prevNonNl(tokens, bo - 1)
+            if bf >= 0 and tokens.get(bf).kind == tok.TokenKind.TK_FN then (return bf)
+        )
+    )
+    -1
+)
+
+def isFnTypeContext = fn (tokens: list of tok.Token, fnIdx: int, openIdx: int): bool -> (
+    def closeIdx = matchCloseParen(tokens, openIdx)
+    if closeIdx >= 0 then (
+        var after = nextNonNl(tokens, closeIdx + 1)
+        if after >= 0 and tokens.get(after).kind == tok.TokenKind.TK_ARROW then (return false)
+        if after >= 0 and tokens.get(after).kind == tok.TokenKind.TK_COLON then (
+            # Scan forward at depth 0 for `->` before statement end or `,` / `)`.
+            var j = after + 1
+            var depth = 0
+            while j < tokens.size() do (
+                def k = tokens.get(j).kind
+                if k == tok.TokenKind.TK_LPAREN then (
+                    depth += 1
+                ) else if k == tok.TokenKind.TK_RPAREN then (
+                    if depth == 0 then (break)
+                    depth -= 1
+                ) else if depth == 0 then (
+                    if k == tok.TokenKind.TK_ARROW then (return false)
+                    if k == tok.TokenKind.TK_NL or k == tok.TokenKind.TK_SEMICOLON or k == tok.TokenKind.TK_COMMA or k == tok.TokenKind.TK_ASSIGN then (break)
+                )
+                j += 1
+            )
+            return true
+        )
+    )
+    def beforeFn = prevNonNl(tokens, fnIdx - 1)
+    if beforeFn < 0 then (return false)
+    match tokens.get(beforeFn).kind
+        case tok.TokenKind.TK_COLON or tok.TokenKind.TK_PIPE or tok.TokenKind.TK_AMP or
+        tok.TokenKind.TK_OF or tok.TokenKind.TK_TYPE or tok.TokenKind.TK_IS or
+        tok.TokenKind.TK_AS or tok.TokenKind.TK_IMPLEMENTS or tok.TokenKind.TK_EXTENDS then (true)
+        else (false)
+)
+
+# Whether `openIdx` is a pattern argument list such as `case is Point(...)` or `case def p: Point(...)`.
+def isPatternArgsParen = fn (tokens: list of tok.Token, openIdx: int): bool -> (
+    def p = prevNonNl(tokens, openIdx - 1)
+    if p < 0 then (return false)
+    def beforeType = skipTypeBackward(tokens, p)
+    if beforeType < 0 then (return false)
+    def bk = tokens.get(beforeType).kind
+    if bk == tok.TokenKind.TK_IS then (
+        # Must belong to a `case` clause (not an expression `x is T`).
+        var i = prevNonNl(tokens, beforeType - 1)
+        if i >= 0 and (tokens.get(i).kind == tok.TokenKind.TK_CASE or tokens.get(i).kind == tok.TokenKind.TK_OR or
+                tokens.get(i).kind == tok.TokenKind.TK_LPAREN or tokens.get(i).kind == tok.TokenKind.TK_COMMA) then (
+            return true
+        )
+    )
+    if bk == tok.TokenKind.TK_COLON then (
+        def nm = prevNonNl(tokens, beforeType - 1)
+        if nm > 0 and tok.isIdent(tokens.get(nm).kind) and tokens.get(nm - 1).kind == tok.TokenKind.TK_DEF then (
+            def bd = prevNonNl(tokens, nm - 2)
+            if bd >= 0 and (tokens.get(bd).kind == tok.TokenKind.TK_CASE or tokens.get(bd).kind == tok.TokenKind.TK_OR or
+                    tokens.get(bd).kind == tok.TokenKind.TK_LPAREN or tokens.get(bd).kind == tok.TokenKind.TK_COMMA) then (
+                return true
+            )
+        )
+    )
+    false
+)
+
+def classifyParen = fn (tokens: list of tok.Token, openIdx: int): ParenKind -> (
+    if openIdx < 0 then (return ParenKind.OTHER)
+    def p = prevNonNl(tokens, openIdx - 1)
+    if p < 0 then (return ParenKind.OTHER)
+    def pk = tokens.get(p).kind
+    if pk == tok.TokenKind.TK_CLASS then (
+        return if isAxiomClass(tokens, p) then (ParenKind.AXIOM_BODY) else (ParenKind.CLASS_PARAMS)
+    )
+    if pk == tok.TokenKind.TK_RECORD then (return ParenKind.RECORD_PARAMS)
+    if pk == tok.TokenKind.TK_STATIC then (
+        def beforeStatic = prevNonNl(tokens, p - 1)
+        if beforeStatic >= 0 and tokens.get(beforeStatic).kind == tok.TokenKind.TK_RPAREN then (
+            def bodyOpen = matchOpenParen(tokens, beforeStatic)
+            if bodyOpen >= 0 and classifyParen(tokens, bodyOpen) == ParenKind.AXIOM_BODY then (
+                return ParenKind.AXIOM_BODY
+            )
+        )
+        var scan = beforeStatic
+        while scan >= 0 and tokens.get(scan).kind == tok.TokenKind.TK_ID do (scan = prevNonNl(tokens, scan - 1))
+        if scan >= 0 and tokens.get(scan).kind == tok.TokenKind.TK_CLASS and isAxiomClass(tokens, scan) then (
+            return ParenKind.AXIOM_BODY
+        )
+        return ParenKind.STATIC_BODY
+    )
+    if pk == tok.TokenKind.TK_ID then (
+        var scan = p
+        while scan >= 0 and tokens.get(scan).kind == tok.TokenKind.TK_ID do (scan = prevNonNl(tokens, scan - 1))
+        if scan >= 0 and tokens.get(scan).kind == tok.TokenKind.TK_CLASS and isAxiomClass(tokens, scan) then (
+            return ParenKind.AXIOM_BODY
+        )
+    )
+    if pk == tok.TokenKind.TK_OF then (return ParenKind.TYPE_LIST)
+    def hk = headerKindEndingAt(tokens, p)
+    match hk
+        case tok.TokenKind.TK_CLASS then (return ParenKind.CLASS_BODY)
+        case tok.TokenKind.TK_RECORD then (return ParenKind.RECORD_BODY)
+        case tok.TokenKind.TK_INTERFACE then (return ParenKind.INTERFACE_BODY)
+        case tok.TokenKind.TK_ENUM then (return ParenKind.ENUM_BODY)
+        else ()
+    def fnIdx = fnOrInitBeforeParen(tokens, openIdx)
+    if fnIdx >= 0 then (
+        if tokens.get(fnIdx).kind == tok.TokenKind.TK_FN then (
+            return if isFnTypeContext(tokens, fnIdx, openIdx) then (ParenKind.OTHER) else (ParenKind.FN_PARAMS)
+        )
+        # `init (...) -> (...)` is a parameter list only when followed by `->`.
+        def closeIdx = matchCloseParen(tokens, openIdx)
+        if closeIdx >= 0 then (
+            def after = nextNonNl(tokens, closeIdx + 1)
+            if after >= 0 and tokens.get(after).kind == tok.TokenKind.TK_ARROW then (
+                return ParenKind.FN_PARAMS
+            )
+        )
+        return ParenKind.OTHER
+    )
+    if isPatternArgsParen(tokens, openIdx) then (return ParenKind.PATTERN_ARGS)
+    ParenKind.OTHER
+)
+
+# Walks backward from `thenIdx` at depth 0 to distinguish `case ... then` from `if ... then`.
+def isCaseThen = fn (tokens: list of tok.Token, thenIdx: int): bool -> (
+    var i = thenIdx - 1
+    while i >= 0 do (
+        def k = tokens.get(i).kind
+        if k == tok.TokenKind.TK_RPAREN then (
+            def open = matchOpenParen(tokens, i)
+            if open < 0 then (return false)
+            i = open - 1
+            continue
+        )
+        if k == tok.TokenKind.TK_CASE then (return true)
+        if k == tok.TokenKind.TK_IF then (
+            # Could be a `case <pat> if <guard> then`: keep checking for `case` before any boundary.
+            var j = i - 1
+            while j >= 0 do (
+                def jk = tokens.get(j).kind
+                if jk == tok.TokenKind.TK_RPAREN then (
+                    def open = matchOpenParen(tokens, j)
+                    if open < 0 then (return false)
+                    j = open - 1
+                    continue
+                )
+                if jk == tok.TokenKind.TK_CASE then (return true)
+                if jk == tok.TokenKind.TK_IF or jk == tok.TokenKind.TK_LPAREN or
+                    jk == tok.TokenKind.TK_SEMICOLON or jk == tok.TokenKind.TK_ASSIGN or
+                    jk == tok.TokenKind.TK_ARROW or jk == tok.TokenKind.TK_THEN or
+                    jk == tok.TokenKind.TK_DO or jk == tok.TokenKind.TK_ELSE or
+                    jk == tok.TokenKind.TK_MATCH then (return false)
+                j -= 1
+            )
+            return false
+        )
+        if k == tok.TokenKind.TK_LPAREN or k == tok.TokenKind.TK_SEMICOLON or
+            k == tok.TokenKind.TK_ASSIGN or k == tok.TokenKind.TK_ARROW or
+            k == tok.TokenKind.TK_THEN or k == tok.TokenKind.TK_DO or
+            k == tok.TokenKind.TK_ELSE or k == tok.TokenKind.TK_MATCH then (return false)
+        i -= 1
+    )
+    false
+)
+
+# Whether `elseIdx` belongs to a `match` expression (vs an `if` expression).
+def isMatchElse = fn (tokens: list of tok.Token, elseIdx: int): bool -> (
+    def before = prevNonNl(tokens, elseIdx - 1)
+    if before < 0 or tokens.get(before).kind != tok.TokenKind.TK_RPAREN then (return false)
+    def open = matchOpenParen(tokens, before)
+    if open < 0 then (return false)
+    def beforeOpen = prevNonNl(tokens, open - 1)
+    if beforeOpen < 0 or tokens.get(beforeOpen).kind != tok.TokenKind.TK_THEN then (return false)
+    isCaseThen(tokens, beforeOpen)
+)
+
+# Whether `prev` ends `for <ident>` or `for <ident>: <type>`. Returns: 0 = no, 1 = `in` only, 2 = `of` + `in`.
+def forHeaderState = fn (doc: wsMod.DocState, tokens: list of tok.Token, prev: int): int -> (
+    if prev >= 1 and tok.isIdent(tokens.get(prev).kind) and tokens.get(prev - 1).kind == tok.TokenKind.TK_FOR then (
+        return 1
+    )
+    def beforeType = skipTypeBackward(tokens, prev)
+    if beforeType >= 2 and tokens.get(beforeType).kind == tok.TokenKind.TK_COLON then (
+        def nm = beforeType - 1
+        if tok.isIdent(tokens.get(nm).kind) and tokens.get(nm - 1).kind == tok.TokenKind.TK_FOR then (
+            return if canTakeTypeArgs(doc, tokens, prev) then (2) else (1)
+        )
+    )
+    0
+)
+
+# Whether `prev` ends a `match <expr>` scrutinee with no `case` clause yet.
+def isAfterMatchScrutinee = fn (tokens: list of tok.Token, prev: int): bool -> (
+    var i = prev
+    while i >= 0 do (
+        def k = tokens.get(i).kind
+        if k == tok.TokenKind.TK_RPAREN then (
+            def open = matchOpenParen(tokens, i)
+            if open < 0 then (return false)
+            i = open - 1
+            continue
+        )
+        if k == tok.TokenKind.TK_MATCH then (return true)
+        if k == tok.TokenKind.TK_NL then (
+            # Only `otherwise`, `.`, or `?.` can continue an expression across a newline.
+            def after = nextNonNl(tokens, i + 1)
+            if after >= 0 and (tokens.get(after).kind == tok.TokenKind.TK_OTHERWISE or
+                    tokens.get(after).kind == tok.TokenKind.TK_DOT or
+                    tokens.get(after).kind == tok.TokenKind.TK_SAFE_DOT) then (
+                i -= 1
+                continue
+            )
+            return false
+        )
+        if k == tok.TokenKind.TK_LPAREN or k == tok.TokenKind.TK_SEMICOLON or
+            k == tok.TokenKind.TK_THEN or k == tok.TokenKind.TK_DO or
+            k == tok.TokenKind.TK_ELSE or k == tok.TokenKind.TK_ASSIGN or
+            k == tok.TokenKind.TK_ARROW or k == tok.TokenKind.TK_DEF or
+            k == tok.TokenKind.TK_VAR or k == tok.TokenKind.TK_CASE then (return false)
+        i -= 1
+    )
+    false
+)
+
+# Checks whether `prev` ends a `case` pattern (no `if` guard or `then` yet).
+# Returns: 0 = no, 1 = non-value pattern (`def`/`is`), 2 = value pattern.
+def casePatternState = fn (tokens: list of tok.Token, prev: int): int -> (
+    # Check if `prev` itself ends a `def x [: T]` or `is T [(...)]` atomic pattern.
+    var isNonValue = false
+    var scan = prev
+    if tokens.get(scan).kind == tok.TokenKind.TK_RPAREN then (
+        def open = matchOpenParen(tokens, scan)
+        if open >= 0 and isPatternArgsParen(tokens, open) then (
+            isNonValue = true
+            scan = prevNonNl(tokens, open - 1)
+        )
+    )
+    if not isNonValue then (
+        if scan >= 1 and tok.isIdent(tokens.get(scan).kind) and tokens.get(scan - 1).kind == tok.TokenKind.TK_DEF then (
+            isNonValue = true
+        ) else (
+            def bt = skipTypeBackward(tokens, scan)
+            if bt >= 0 and tokens.get(bt).kind == tok.TokenKind.TK_IS then (
+                isNonValue = true
+            ) else if bt >= 2 and tokens.get(bt).kind == tok.TokenKind.TK_COLON and
+                tok.isIdent(tokens.get(bt - 1).kind) and tokens.get(bt - 2).kind == tok.TokenKind.TK_DEF then (
+                isNonValue = true
+            )
+        )
+    )
+    # Walk back at depth 0 to verify we are directly inside a `case` pattern (before `if`/`then`).
+    var i = prev
+    while i >= 0 do (
+        def k = tokens.get(i).kind
+        if k == tok.TokenKind.TK_RPAREN then (
+            def open = matchOpenParen(tokens, i)
+            if open < 0 then (return 0)
+            i = open - 1
+            continue
+        )
+        if k == tok.TokenKind.TK_CASE then (
+            return if isNonValue then (1) else (2)
+        )
+        if k == tok.TokenKind.TK_IF or k == tok.TokenKind.TK_THEN or
+            k == tok.TokenKind.TK_LPAREN or k == tok.TokenKind.TK_SEMICOLON or
+            k == tok.TokenKind.TK_DO or k == tok.TokenKind.TK_ELSE or
+            k == tok.TokenKind.TK_ASSIGN or k == tok.TokenKind.TK_ARROW or
+            k == tok.TokenKind.TK_MATCH then (return 0)
+        if k == tok.TokenKind.TK_NL then (
+            def before = prevNonNl(tokens, i - 1)
+            if before >= 0 and (tokens.get(before).kind == tok.TokenKind.TK_CASE or
+                    tokens.get(before).kind == tok.TokenKind.TK_OR or
+                    tokens.get(before).kind == tok.TokenKind.TK_IS or
+                    tokens.get(before).kind == tok.TokenKind.TK_IN) then (
+                i -= 1
+                continue
+            )
+            return 0
+        )
+        i -= 1
+    )
+    0
+)
+
+# Keywords valid on the same line right after a `class`/`record`/`interface`/`enum` header or body.
+def typeDeclClauses = fn (doc: wsMod.DocState, tokens: list of tok.Token, prev: int): shared list of string -> (
+    # 1. Right after a body `(...)` of `class`/`record`/`interface`/`enum` -> `static`.
+    if tokens.get(prev).kind == tok.TokenKind.TK_RPAREN then (
+        def open = matchOpenParen(tokens, prev)
+        if open >= 0 then (
+            def pk = classifyParen(tokens, open)
+            if pk == ParenKind.CLASS_BODY or pk == ParenKind.RECORD_BODY or
+                pk == ParenKind.INTERFACE_BODY or pk == ParenKind.ENUM_BODY or pk == ParenKind.AXIOM_BODY then (
+                return list("static")
+            )
+            if pk == ParenKind.CLASS_PARAMS or pk == ParenKind.RECORD_PARAMS then (
+                return list("implements", "where", "static")
+            )
+        )
+    )
+    # 2. After `where ...` on class/record -> `static`; on interface -> nothing (only `(`).
+    def beforeWhere = skipWhereBackward(tokens, prev)
+    if beforeWhere != -2 then (
+        def hk = headerKindEndingAt(tokens, beforeWhere)
+        if hk == tok.TokenKind.TK_CLASS or hk == tok.TokenKind.TK_RECORD then (
+            return list("static")
+        )
+        return list of string ()
+    )
+    # 3. After `implements <typeList>` or `extends <typeList>`
+    def beforeTl = skipTypeListBackward(tokens, prev)
+    if beforeTl >= 0 then (
+        def kw = tokens.get(beforeTl).kind
+        if kw == tok.TokenKind.TK_IMPLEMENTS then (
+            def hk = headerKindEndingAt(tokens, prevNonNl(tokens, beforeTl - 1))
+            if hk == tok.TokenKind.TK_CLASS or hk == tok.TokenKind.TK_RECORD then (
+                return if canTakeTypeArgs(doc, tokens, prev) then (list("of", "where", "static")) else (list("where", "static"))
+            )
+            if hk == tok.TokenKind.TK_ENUM then (
+                return if canTakeTypeArgs(doc, tokens, prev) then (list("of")) else (list of string ())
+            )
+        ) else if kw == tok.TokenKind.TK_EXTENDS then (
+            def b = prevNonNl(tokens, beforeTl - 1)
+            if b >= 0 and tokens.get(b).kind == tok.TokenKind.TK_INTERFACE then (
+                return if canTakeTypeArgs(doc, tokens, prev) then (list("of", "where")) else (list("where"))
+            )
+        )
+    )
+    # 4. After `enum of <type>`
+    def beforeEnumT = skipTypeBackward(tokens, prev)
+    if beforeEnumT >= 0 and tokens.get(beforeEnumT).kind == tok.TokenKind.TK_OF then (
+        def b = prevNonNl(tokens, beforeEnumT - 1)
+        if b >= 0 and tokens.get(b).kind == tok.TokenKind.TK_ENUM then (
+            return if canTakeTypeArgs(doc, tokens, prev) then (list("of", "implements")) else (list("implements"))
+        )
+    )
+    list of string ()
+)
+
+# Whether `prev` is a generic type name in a pure type position (where only `of` can follow as a keyword).
+def isGenericTypeAwaitingOf = fn (doc: wsMod.DocState, tokens: list of tok.Token, prev: int, openIdx: int): bool -> (
+    if not canTakeTypeArgs(doc, tokens, prev) then (return false)
+    var nameIdx = prev
+    if tokens.get(nameIdx).kind == tok.TokenKind.TK_QUESTION or tokens.get(nameIdx).kind == tok.TokenKind.TK_BANG then (
+        nameIdx -= 1
+    )
+    var intro = nameIdx - 1
+    while intro >= 1 and tokens.get(intro).kind == tok.TokenKind.TK_DOT and tok.isMemberName(tokens.get(intro - 1).kind) do (
+        intro -= 2
+    )
+    intro = prevNonNl(tokens, intro)
+    while intro >= 0 and tok.isCapWord(tokens.get(intro).kind) do (
+        intro = prevNonNl(tokens, intro - 1)
+    )
+    if intro < 0 then (return false)
+    def ik = tokens.get(intro).kind
+    if ik == tok.TokenKind.TK_TYPE or ik == tok.TokenKind.TK_OF or
+        ik == tok.TokenKind.TK_IMPLEMENTS or ik == tok.TokenKind.TK_EXTENDS then (return true)
+    if ik == tok.TokenKind.TK_COLON then (
+        # Distinguish type colon from named-argument colon inside a call `f(x: expr)`.
+        if openIdx >= 0 then (
+            def pk = classifyParen(tokens, openIdx)
+            if pk == ParenKind.FN_PARAMS or pk == ParenKind.CLASS_PARAMS or
+                pk == ParenKind.RECORD_PARAMS or pk == ParenKind.TYPE_LIST then (return true)
+            # Could still be a return type colon `): list` or `def x: list` inside a block.
+            def beforeCol = prevNonNl(tokens, intro - 1)
+            if beforeCol >= 0 and tokens.get(beforeCol).kind == tok.TokenKind.TK_RPAREN then (return true)
+            if beforeCol >= 1 and tok.isDefName(tokens.get(beforeCol).kind) then (
+                def b2 = tokens.get(beforeCol - 1).kind
+                if b2 == tok.TokenKind.TK_DEF or b2 == tok.TokenKind.TK_VAR or b2 == tok.TokenKind.TK_CATCH then (return true)
+            )
+            return false
+        )
+        return true
+    )
+    if (ik == tok.TokenKind.TK_LPAREN or ik == tok.TokenKind.TK_COMMA) and openIdx >= 0 then (
+        return classifyParen(tokens, openIdx) == ParenKind.TYPE_LIST
+    )
+    false
+)
+
+def isAxiomTargetName = fn (tokens: list of tok.Token, prev: int): bool -> (
+    var i = prev
+    if not tok.isMemberName(tokens.get(i).kind) then (return false)
+    while i >= 2 and tokens.get(i - 1).kind == tok.TokenKind.TK_DOT and tok.isMemberName(tokens.get(i - 2).kind) do (
+        i -= 2
+    )
+    i >= 1 and tokens.get(i - 1).kind == tok.TokenKind.TK_AXIOM
+)
+
+# Computes the keyword completions valid at `start` (before the partial word at `start..offset`).
+# Only returns keywords when at most 3 are grammatically possible at this position.
+export def keywordContextAt = fn (doc: wsMod.DocState, tokens: list of tok.Token, before: int): KeywordContext -> (
+    def prev = prevNonNl(tokens, before)
+    if prev < 0 then (return KeywordContext(list(), true))
+    def crossedNl = prev != before
+    def pk = tokens.get(prev).kind
+    def openIdx = enclosingOpenParen(tokens, before)
+    def openKind = classifyParen(tokens, openIdx)
+
+    # 1. Binding name or mandatory `(` block positions: neither keywords nor scope names apply.
+    if pk == tok.TokenKind.TK_DEF or pk == tok.TokenKind.TK_VAR or
+        pk == tok.TokenKind.TK_FOR or pk == tok.TokenKind.TK_CATCH or
+        pk == tok.TokenKind.TK_THEN or pk == tok.TokenKind.TK_DO or
+        pk == tok.TokenKind.TK_TRY or pk == tok.TokenKind.TK_FINALLY or
+        pk == tok.TokenKind.TK_FOREVER or pk == tok.TokenKind.TK_LITERALLY or
+        pk == tok.TokenKind.TK_STATIC or pk == tok.TokenKind.TK_ARROW then (
+        return KeywordContext(list(), false)
+    )
+
+    # 2. Direct single-token keyword prefixes with <= 3 valid continuations.
+    if pk == tok.TokenKind.TK_EXPORT and not crossedNl then (
+        return KeywordContext(list("def", "axiom"), false)
+    )
+    if pk == tok.TokenKind.TK_PRIVATE and not crossedNl then (
+        def kws = match openKind
+            case ParenKind.CLASS_PARAMS or ParenKind.STATIC_BODY then (list("def", "var"))
+            case ParenKind.RECORD_PARAMS then (list of string ())
+            case ParenKind.ENUM_BODY then (list("def"))
+            case ParenKind.RECORD_BODY then (list("def", "init"))
+            else (list("def", "var", "init"))
+        return KeywordContext(freeze(kws), false)
+    )
+    if pk == tok.TokenKind.TK_ELSE then (
+        return if isMatchElse(tokens, prev) then (
+            KeywordContext(list("def"), false)
+        ) else (
+            KeywordContext(list("if"), false)
+        )
+    )
+    if pk == tok.TokenKind.TK_INTERFACE then (
+        return if not crossedNl then (KeywordContext(list("extends", "where"), false)) else (KeywordContext(list(), false))
+    )
+    if pk == tok.TokenKind.TK_ENUM then (
+        return if not crossedNl then (KeywordContext(list("of", "implements"), false)) else (KeywordContext(list(), false))
+    )
+    if pk == tok.TokenKind.TK_NOT and not crossedNl and prev > 0 and
+        tokens.get(prev - 1).kind != tok.TokenKind.TK_NL and canEndExpr(tokens.get(prev - 1).kind) then (
+        return KeywordContext(list("in"), false)
+    )
+    if pk == tok.TokenKind.TK_ELLIPSIS and openKind == ParenKind.PATTERN_ARGS then (
+        return KeywordContext(list("def"), false)
+    )
+
+    # 3. Parameter list positions (fn / class / record).
+    if openIdx >= 0 and (prev == openIdx or pk == tok.TokenKind.TK_COMMA) then (
+        match openKind
+            case ParenKind.FN_PARAMS then (return KeywordContext(list("var"), false))
+            case ParenKind.CLASS_PARAMS then (return KeywordContext(list("private", "def", "var"), false))
+            case ParenKind.RECORD_PARAMS then (return KeywordContext(list("private"), false))
+            else ()
+    )
+
+    # 4. Declarative bodies (interface / enum / record / axiom class) at statement start.
+    if openIdx >= 0 and (prev == openIdx or pk == tok.TokenKind.TK_SEMICOLON or (crossedNl and not isContinuationToken(pk))) then (
+        match openKind
+            case ParenKind.INTERFACE_BODY or ParenKind.AXIOM_BODY then (return KeywordContext(list("def"), false))
+            case ParenKind.ENUM_BODY then (return KeywordContext(list("def", "private"), false))
+            case ParenKind.RECORD_BODY then (return KeywordContext(list("def", "private", "init"), false))
+            case ParenKind.CLASS_BODY then (return KeywordContext(list(), false))
+            else ()
+    )
+
+    # 5. Mandatory `catch` / `finally` immediately after `try (...)` (same line or next line).
+    if pk == tok.TokenKind.TK_RPAREN then (
+        def mOpen = matchOpenParen(tokens, prev)
+        if mOpen > 0 then (
+            def beforeOpen = prevNonNl(tokens, mOpen - 1)
+            if beforeOpen >= 0 and tokens.get(beforeOpen).kind == tok.TokenKind.TK_TRY then (
+                return KeywordContext(list("catch", "finally"), false)
+            )
+        )
+    )
+
+    # 6. `match <expr>\n|` before the first `case` clause.
+    if crossedNl and not isContinuationToken(pk) and isAfterMatchScrutinee(tokens, prev) then (
+        return KeywordContext(list("case", "otherwise"), false)
+    )
+
+    # 7. `case` pattern continuations.
+    def cp = casePatternState(tokens, prev)
+    if cp == 1 then (
+        return if crossedNl then (
+            KeywordContext(list("if", "then"), false)
+        ) else (
+            KeywordContext(list("or", "if", "then"), false)
+        )
+    )
+    if cp == 2 and crossedNl and not isContinuationToken(pk) then (
+        return KeywordContext(list("if", "then", "otherwise"), false)
+    )
+
+    if crossedNl then (return KeywordContext(list(), true))
+
+    # 8. Same-line `for x [: T] |`.
+    def fh = forHeaderState(doc, tokens, prev)
+    if fh == 1 then (return KeywordContext(list("in"), false))
+    if fh == 2 then (return KeywordContext(list("of", "in"), false))
+
+    # 9. Same-line `def name |` and `axiom name |`.
+    if tok.isDefName(pk) and prev >= 1 and tokens.get(prev - 1).kind == tok.TokenKind.TK_DEF then (
+        def beforeDef = prevNonNl(tokens, prev - 2)
+        def isSpecialDef = openKind == ParenKind.CLASS_PARAMS or openKind == ParenKind.RECORD_PARAMS or
+            openKind == ParenKind.PATTERN_ARGS or openKind == ParenKind.AXIOM_BODY or
+            (beforeDef >= 0 and (tokens.get(beforeDef).kind == tok.TokenKind.TK_ELSE or
+                    tokens.get(beforeDef).kind == tok.TokenKind.TK_CASE or
+                    tokens.get(beforeDef).kind == tok.TokenKind.TK_ELLIPSIS))
+        if not isSpecialDef then (return KeywordContext(list("of"), false))
+        if beforeDef >= 0 and tokens.get(beforeDef).kind == tok.TokenKind.TK_ELSE then (
+            return KeywordContext(list(), false)
+        )
+    )
+    if isAxiomTargetName(tokens, prev) then (return KeywordContext(list("of"), false))
+
+    # 10. Same-line `class`/`record`/`interface`/`enum` clauses.
+    def clauses = typeDeclClauses(doc, tokens, prev)
+    if not clauses.isEmpty() then (return KeywordContext(clauses, false))
+
+    # 11. Same-line generic type name awaiting `of`.
+    if isGenericTypeAwaitingOf(doc, tokens, prev, openIdx) then (
+        return KeywordContext(list("of"), false)
+    )
+
+    KeywordContext(list(), true)
+)

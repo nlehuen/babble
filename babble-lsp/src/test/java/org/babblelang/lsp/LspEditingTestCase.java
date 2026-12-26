@@ -301,10 +301,129 @@ class LspEditingTestCase {
                         "# ab|\n",
                         "#( ab| #)\n",
                         "def ab|\n")) {
-            assertEquals(Set.of(), labels(false, "def abc = 1\n" + text), text);
+            assertEquals(Set.of(), allLabels(false, "def abc = 1\n" + text), text);
         }
         assertHides("def f = fn (): int -> (\n    def aa = a|\n    def ab = 2\n    ab\n)\n", "aa");
         assertHides("def f = fn (): int -> (\n    def aa = a|\n    def ab = 2\n    ab\n)\n", "ab");
+    }
+
+    @Test
+    void completionOnlyOffersKeywordsWhenAtMostThreeArePossible() throws Exception {
+        // Positions where >3 keywords are valid never offer keywords, even when a short prefix
+        // matches <= 3 keywords.
+        for (String marked :
+                List.of(
+                        "|",
+                        "re|",
+                        "def x = 1\n|",
+                        "def x = 1\nre|",
+                        "def x = |",
+                        "def x = tr|",
+                        "def x = fo|",
+                        "def res = 1\nprintln(|)\n",
+                        "def res = 1\nprintln(re|)\n",
+                        "def x: |",
+                        "def x: in|",
+                        "def x: int |",
+                        "def x: list of int |",
+                        "def f = fn |",
+                        "def f = fn pu|",
+                        "def f: fn (|): int",
+                        "def C = class () (init (|))",
+                        "def C = class () (\n    |\n)",
+                        "def a = true\nif a |",
+                        "def a = true\nif a th|",
+                        "def a = true\nwhile a |",
+                        "def xs = list(1)\nfor x in xs |",
+                        "def a = 1\nif not |",
+                        "def x = 1\nmatch x\n    case |",
+                        "try (1) catch (2)\n|",
+                        "def a = true\nif a then (1)\n|",
+                        "def C = class (x: int)\n|",
+                        "def Point = record (x: int)\ndef p: Point |")) {
+            assertEquals(Set.of(), keywords(marked), marked);
+        }
+
+        // Positions where <= 3 keywords are valid offer exactly those keywords (and no stray
+        // locals in keyword-only slots).
+        String prelude = "def delta = 1\ndef alpha = 2\ndef index = 3\ndef items = 4\n";
+        assertEquals(Set.of("def", "axiom"), allLabels(false, prelude + "export |"));
+        assertEquals(Set.of("def"), allLabels(false, prelude + "export d|"));
+        assertEquals(Set.of("def", "var", "init"), allLabels(false, prelude + "private |"));
+        assertEquals(
+                Set.of("def", "init"),
+                allLabels(false, prelude + "def R = record (x: int) (private |)"));
+        assertEquals(Set.of("def"), allLabels(false, prelude + "def E = enum (private |)"));
+        assertEquals(Set.of("def", "var"), allLabels(false, prelude + "def C = class (private |)"));
+        assertEquals(
+                Set.of("private", "def", "var"), allLabels(false, prelude + "def C = class (|)"));
+        assertEquals(
+                Set.of("private", "def", "var"),
+                allLabels(false, prelude + "def C = class (x: int, |)"));
+        assertEquals(Set.of("private"), allLabels(false, prelude + "def R = record (|)"));
+        assertEquals(Set.of("var"), allLabels(false, prelude + "def f = fn (|)"));
+        assertEquals(Set.of("var"), allLabels(false, prelude + "def f = fn (x: int, |)"));
+        assertEquals(
+                Set.of("var"), allLabels(false, prelude + "def C = class () (init (|) -> ())"));
+        assertEquals(Set.of("def"), allLabels(false, prelude + "def I = interface (|)"));
+        assertEquals(Set.of("def", "private"), allLabels(false, prelude + "def E = enum (|)"));
+        assertEquals(
+                Set.of("def", "private", "init"),
+                allLabels(false, prelude + "def R = record (x: int) (\n    def a = 1\n    |\n)"));
+        assertEquals(Set.of("catch", "finally"), allLabels(false, prelude + "try (1) |"));
+        assertEquals(Set.of("catch", "finally"), allLabels(false, prelude + "try (1)\n|"));
+        assertEquals(Set.of("finally"), allLabels(false, prelude + "try (1) f|"));
+        assertEquals(Set.of("if"), allLabels(false, prelude + "if true then (1) else |"));
+        assertEquals(
+                Set.of("def"),
+                allLabels(false, prelude + "match 1\n    case 1 then (1)\n    else |"));
+        assertEquals(
+                Set.of("def"),
+                allLabels(false, prelude + "match 1\n    case 1 if true then (1)\n    else |"));
+        assertEquals(Set.of("case", "otherwise"), allLabels(false, prelude + "match 1\n    |"));
+        assertEquals(Set.of("in"), allLabels(false, prelude + "for x |"));
+        assertEquals(Set.of("in"), allLabels(false, prelude + "for x: int |"));
+        assertEquals(Set.of("of", "in"), allLabels(false, prelude + "for x: list |"));
+        assertEquals(Set.of("extends", "where"), allLabels(false, prelude + "def I = interface |"));
+        assertEquals(
+                Set.of("where"),
+                allLabels(false, prelude + "def A = interface ()\ndef I = interface extends A |"));
+        assertEquals(Set.of("static"), allLabels(false, prelude + "def I = interface () |"));
+        assertEquals(Set.of("of", "implements"), allLabels(false, prelude + "def E = enum |"));
+        assertEquals(Set.of("implements"), allLabels(false, prelude + "def E = enum of int |"));
+        assertEquals(
+                Set.of("of", "implements"), allLabels(false, prelude + "def E = enum of list |"));
+        assertEquals(
+                Set.of("implements"), allLabels(false, prelude + "def E = enum of list of int |"));
+        assertEquals(Set.of("static"), allLabels(false, prelude + "def E = enum () |"));
+        assertEquals(
+                Set.of("implements", "where", "static"),
+                allLabels(false, prelude + "def C = class (x: int) |"));
+        assertEquals(
+                Set.of("where", "static"),
+                allLabels(
+                        false,
+                        prelude + "def A = interface ()\ndef C = class (x: int) implements A |"));
+        assertEquals(Set.of("static"), allLabels(false, prelude + "def C = class (x: int) () |"));
+        assertEquals(Set.of("of"), allLabels(false, prelude + "def foo |"));
+        assertEquals(Set.of("of"), allLabels(false, prelude + "axiom java.lang.Math |"));
+        assertEquals(Set.of("in"), allLabels(false, prelude + "if delta not |"));
+        assertEquals(
+                Set.of("def"), allLabels(false, prelude + "match list(1)\n    case is list(...|)"));
+        assertEquals(
+                Set.of("or", "if", "then"),
+                allLabels(false, prelude + "match 1\n    case def y |"));
+        assertEquals(
+                Set.of("or", "if", "then"),
+                allLabels(false, prelude + "match 1\n    case is int |"));
+        assertEquals(
+                Set.of("if", "then", "otherwise"),
+                allLabels(false, prelude + "match 1\n    case 1\n        |"));
+        assertEquals(Set.of("of"), allLabels(false, prelude + "def xs: list |"));
+        assertEquals(Set.of("of"), allLabels(false, prelude + "def xs: list? |"));
+        assertEquals(
+                Set.of("of"),
+                allLabels(false, prelude + "def Box of T = record (v: T)\ndef b: Box |"));
     }
 
     @Test
@@ -490,6 +609,19 @@ class LspEditingTestCase {
     private Set<String> labels(boolean isCompiler, String marked) throws Exception {
         return completions(isCompiler, marked).stream()
                 .filter(i -> !"keyword".equals(i.get("detail")))
+                .map(i -> String.valueOf(i.get("label")))
+                .collect(Collectors.toSet());
+    }
+
+    private Set<String> allLabels(boolean isCompiler, String marked) throws Exception {
+        return completions(isCompiler, marked).stream()
+                .map(i -> String.valueOf(i.get("label")))
+                .collect(Collectors.toSet());
+    }
+
+    private Set<String> keywords(String marked) throws Exception {
+        return completions(false, marked).stream()
+                .filter(i -> "keyword".equals(i.get("detail")))
                 .map(i -> String.valueOf(i.get("label")))
                 .collect(Collectors.toSet());
     }

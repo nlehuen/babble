@@ -470,17 +470,3 @@ export def isPreludeName = fn (name: string): bool -> (
         "Send" or "Sync" or "affiche" or "afficherc" or "suppose" or "importe" then (true)
         else (false)
 )
-
-export def ALL_KEYWORDS: list of string = list(
-    "def", "var", "export", "private", "static", "fn", "overload", "of",
-    "class", "record", "interface", "enum", "init", "implements", "extends", "type", "axiom",
-    "if", "then", "else", "otherwise", "match", "case", "while", "for", "in", "do",
-    "try", "catch", "finally", "throw", "return", "break", "continue", "recurse",
-    "parallel", "forever", "literally", "and", "or", "not", "is", "as",
-    "this", "super", "null", "true", "false",
-    "const", "mut", "unique", "borrowed", "shared",
-    "pure", "volatile", "io", "nothrow", "threadsafe", "calling",
-    "byte", "short", "int", "long", "float16", "bfloat16", "float", "double",
-    "bool", "char", "string", "void", "any",
-    "list", "set", "sortedset", "map", "sortedmap", "entry", "tuple", "array", "slice", "tensor", "range", "exception"
-)
