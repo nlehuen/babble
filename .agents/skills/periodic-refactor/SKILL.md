@@ -12,7 +12,7 @@ description: >-
 
 # Periodic Architectural Review & Refactoring
 
-Use this skill for periodical (typically weekly) architectural reviews and structural refactorings of Babble's production source tree under `babble-*/src/main` (`*.java`, `*.g4`, `*.ba`; generated sources under `target/` are excluded).
+Use this skill for periodical (typically weekly) architectural reviews and structural refactorings of Babble's production source tree under `babble-*/src/main` (`*.java`, `*.ba`; generated sources under `target/` are excluded).
 
 **Core principle:** *Make the upcoming change easy, then make the easy change.* Refactoring sessions start from **decided and in-progress BIPs** and **macro-architectural health** (package sprawl, ceiling-hugging clusters, co-change shotgun surgery, cross-layer duplication, coupling) — never from mechanically slicing the single longest file into sibling helpers.
 
@@ -155,7 +155,7 @@ Ensure all work happens on a dedicated branch created from fresh `origin/master`
 2. Run the CPU-aware final verification ladder (details in [references/babble-invariants.md](./references/babble-invariants.md)):
    - `python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit` and report before/after **file count**, per-file LOC, and **net `src/main` LOC**.
    - `git status -- babble-tests/src/test/batest` (must be empty).
-   - `mvn -q spotless:check` and repository `.ba` formatter check (`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std babble-lsp/src/main/babble`).
+   - `mvn -q spotless:check` and repository `.ba` formatter check (`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std babble-syntax/src/main/babble babble-lsp/src/main/babble`).
    - If compiler/IR/runtime hot paths were touched, verify `examples/raytracer/raytracer_ppm.ba` matches `examples/raytracer/assets/scene.ppm` byte-for-byte (and spot-check `org.babblelang.bench.Benchmarks` if hot-loop structure changed).
    - **Multi-core workstations (`>= 8` CPUs):** run `./src/tools/ci_gate.sh --protect-batest` (plus `--argon`/`--dogfood` if touched) and let GitHub Actions enforce the 100% 7-scope JaCoCo + 11-engine matrix.
    - **Low-CPU hosts (`<= 2` CPUs):** skip broad local sweeps and open a PR once `-crib`, single-leg unit/boundary tests, Spotless, `-format -check`, and `scene.ppm` pass; watch GitHub Actions (`gh pr checks <N> --watch`).

@@ -4,7 +4,7 @@ This document is the authoritative lexical and syntactic specification of the Ba
 
 ## 1. Lexical Grammar
 
-Source files are UTF-8. Bidirectional control characters (`U+202A`–`U+202E`, `U+2066`–`U+2069`, `U+200E`, `U+200F`, `U+061C`) are rejected anywhere in a file with `E0008` (Trojan Source defense).
+Source files are UTF-8. Bidirectional control characters (`U+202A`–`U+202E`, `U+2066`–`U+2069`, `U+200E`, `U+200F`, `U+061C`) are rejected anywhere in a file with `E0005` (Trojan Source defense).
 
 ### 1.1 Whitespace, Newlines, and Comments
 
@@ -21,15 +21,15 @@ IDENT ::= [a-zA-Z_$] [a-zA-Z0-9_$]*
 
 **Reserved keywords** (cannot be used as bare variable names, though every alphabetic keyword is accepted as a `memberName` after `.`, in named call arguments `kw: expr`, and in `def kw = ...` declarations per `BIP069-D10`, with `init` rejected as a binding name by semantic analysis `E0126`):
 
-|              Category               |                                                                                                                                                      Keywords                                                                                                                                                      |
-|-------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Declarations & types                | `def`, `var`, `export`, `private`, `type`, `class`, `record`, `interface`, `enum`, `extends`, `implements`, `static`, `init`, `fn`, `overload`, `axiom`, `of`, `where`                                                                                                                                             |
-| Control flow                        | `if`, `then`, `else`, `while`, `for`, `in`, `do`, `break`, `continue`, `return`, `match`, `case`, `try`, `catch`, `finally`, `throw`, `parallel`, `forever`, `literally`                                                                                                                                           |
-| Operators & literals                | `and`, `or`, `not`, `is`, `as`, `this`, `super`, `recurse`, `true`, `false`, `null`                                                                                                                                                                                                                                |
-| Built-in scalars & containers       | `byte`, `short`, `int`, `long`, `float16`, `bfloat16`, `float`, `double`, `bool`, `char`, `string`, `void`, `any`, `exception`, `list`, `set`, `map`, `sortedset`, `sortedmap`, `entry`, `array`, `slice`, `range`, `tuple`, `tensor`, `flagset`                                                                   |
-| Effects & capabilities (contextual) | `pure`, `nothrow`, `volatile`, `io`, `mut`, `const`, `unique`, `borrowed`, `shared`, `calling`, `threadsafe`, `send`, `sync`, `exact`, `notnull`, `immutable`, `nonneg`, `positive`, `nonzero`, `idempotent`, `commutative`, `associative`, `monotone`, `injective`, `foldable`, `dyn`, `dim`, `shape`, `readonly` |
+|           Category            |                                                                                                           Keywords                                                                                                           |
+|-------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Declarations & types          | `def`, `var`, `export`, `private`, `type`, `class`, `record`, `interface`, `enum`, `extends`, `implements`, `static`, `init`, `fn`, `overload`, `axiom`, `of`, `where`                                                       |
+| Control flow                  | `if`, `then`, `else`, `while`, `for`, `in`, `do`, `break`, `continue`, `return`, `match`, `case`, `try`, `catch`, `finally`, `throw`, `parallel`, `forever`, `literally`                                                     |
+| Operators & literals          | `and`, `or`, `not`, `otherwise`, `is`, `as`, `this`, `super`, `recurse`, `true`, `false`, `null`                                                                                                                             |
+| Built-in scalars & containers | `byte`, `short`, `int`, `long`, `float16`, `bfloat16`, `float`, `double`, `bool`, `char`, `string`, `void`, `any`, `exception`, `list`, `set`, `map`, `sortedset`, `sortedmap`, `entry`, `array`, `range`, `tuple`, `tensor` |
+| Effects & capabilities        | `pure`, `nothrow`, `volatile`, `mut`, `const`, `unique`, `borrowed`, `shared`, `calling`, `threadsafe`, `idempotent`, `commutative`, `associative`, `monotone`, `injective`                                                  |
 
-Contextual effect/capability/dimension words remain ordinary identifiers in value positions unless parsed in a capability, effect, axiom, or type-parameter header.
+**Contextual words** are ordinary identifiers except where a type, effect, axiom, or dimension is expected: `io`, `slice`, `flagset`, `send`, `sync`, `exact`, `notnull`, `immutable`, `unordered`, `nonneg`, `positive`, `nonzero`, `foldable`, `dyn`, `dim`, `shape`.
 
 ### 1.3 Literals
 
@@ -37,13 +37,14 @@ Contextual effect/capability/dimension words remain ordinary identifiers in valu
 INT       ::= '0' [xX] HEX_DIGITS
             | '0' [bB] BIN_DIGITS
             | '0' [oO] OCT_DIGITS
-            | [0-9] [0-9_]*          # Leading zero on multi-digit decimal (e.g. 0755) is E0005
+            | [0-9] [0-9_]*          # Leading zero on multi-digit decimal (e.g. 0755) is E0007
 
-LONG      ::= INT [lL]
-FLOAT16   ::= DEC_FLOAT 'h' | 'H'    # IEEE 754 binary16
-BFLOAT16  ::= DEC_FLOAT 'bf' | 'BF'  # Brain float16
-FLOAT     ::= (DEC_FLOAT | HEX_FLOAT) [fF]
+LONG      ::= INT 'L'
+FLOAT16   ::= (DIGITS | DEC_FLOAT | HEX_FLOAT) [fF] '16'       # IEEE 754 binary16
+BFLOAT16  ::= (DIGITS | DEC_FLOAT | HEX_FLOAT) [bB] [fF] '16'  # Brain float16
+FLOAT     ::= (DIGITS | DEC_FLOAT | HEX_FLOAT) [fF]
 DOUBLE    ::= (DEC_FLOAT | HEX_FLOAT) [dD]?
+            | DIGITS [dD]
 DEC_FLOAT ::= DIGITS '.' DIGITS ([eE] [+-]? DIGITS)?
             | DIGITS [eE] [+-]? DIGITS
 HEX_FLOAT ::= '0' [xX] HEX_DIGITS ('.' HEX_DIGITS?)? [pP] [+-]? DIGITS
@@ -63,13 +64,13 @@ Supported escapes in `STRING`, `CHAR`, and `ML_STR`: `\n`, `\r`, `\t`, `\b`, `\f
 - **Arithmetic & bitwise**: `+`, `-`, `*`, `/`, `//`, `%`, `~`, `&`, `^`, `|`, `<<`, `>>`, `>>>`
 - **Comparison**: `==`, `!=`, `<`, `<=`, `>`, `>=`
 - **Assignment**: `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=`, `>>>=`
-- **Null-coalescing**: `??`
+- **Null-coalescing**: `otherwise` (`BIP081`)
 
 ## 2. Significant-Newline Rules
 
 1. Inside a file or parenthesized block `( ... )`, expressions are separated by one or more `;` or `NL` tokens.
-2. Newlines are skipped automatically after opening delimiters `(`, `,`, `:`, `=`, `+=`..`>>>=`, `->`, `??`, `&&`/`and`, `or`, binary/relational/range operators, `then`, `else`, `do`, `try`, `catch`, `finally`, `in`, `is`, `as`, `of`, `where`, `extends`, `implements`, `case`, and `parallel`.
-3. A postfix continuation (`.` / `?.`, `(`, `of`, `!`, or infix operator) does **not** cross a newline unless wrapped in parentheses `( ... )` (except `else` after `if ... then (...)`, `case`/`else` in `match`, and `catch`/`finally` after `try (...)`).
+2. Newlines are skipped automatically after opening delimiters `(`, `,`, `:`, `=`, `+=`..`>>>=`, `->`, `otherwise`, `and`, `or`, binary/relational/range operators, `then`, `else`, `do`, `try`, `catch`, `finally`, `in`, `is`, `as`, `of`, `where`, `extends`, `implements`, `case`, and `parallel`.
+3. A line may start with `.`, `?.`, or `otherwise`, which continue the expression of the previous line. No other postfix or infix continuation (`(`, `of`, `!`, or another infix operator) crosses a newline, not even inside a parenthesized block (except `else` after `if ... then (...)`, `case`/`else` in `match`, and `catch`/`finally` after `try (...)`).
 
 ## 3. Expression Precedence (18-Level Pratt Table)
 
@@ -83,15 +84,15 @@ Binding powers increase from lowest (`1`, `or`) to highest (`18`, postfix). Ever
 |     3 | `not`                                                                             | Prefix unary                              | Binds looser than predicates (`not x is int`, `not a == b`)                                              |
 |     4 | `==`, `!=`, `<`, `<=`, `>`, `>=`, `is T`, `in`, `not in`                          | Infix / postfix-type, **non-associative** | Chaining any two level-4 predicates raises `E0006`                                                       |
 |     5 | `..`, `..<`                                                                       | Infix, **non-associative**                | Inclusive / half-open range; chaining raises `E0006`                                                     |
-|     6 | `\|`                                                                              | Infix, left-associative                   | Bitwise OR                                                                                               |
-|     7 | `^`                                                                               | Infix, left-associative                   | Bitwise XOR                                                                                              |
-|     8 | `&`                                                                               | Infix, left-associative                   | Bitwise AND                                                                                              |
-|     9 | `<<`, `>>`, `>>>`                                                                 | Infix, left-associative                   | Bit shifts                                                                                               |
-|    10 | `+`, `-`                                                                          | Infix, left-associative                   | Addition / concatenation, subtraction                                                                    |
-|    11 | `*`, `/`, `//`, `%`                                                               | Infix, left-associative                   | Multiply, float/exact divide, floor divide, remainder                                                    |
-|    12 | `as T`                                                                            | Postfix type cast, left-associative       | Binds tighter than `*`/`+`, looser than unary `-` (`-2 as double` = `(-2) as double`)                    |
-|    13 | `-`, `~`                                                                          | Prefix unary                              | Arithmetic negation, bitwise NOT                                                                         |
-|    14 | `??`                                                                              | Infix, right-associative                  | Null-coalescing (`a ?? b ?? c` = `a ?? (b ?? c)`)                                                        |
+|     6 | `otherwise`                                                                       | Infix, right-associative                  | Null-coalescing (`a otherwise b otherwise c` = `a otherwise (b otherwise c)`, `BIP081`)                  |
+|     7 | `\|`                                                                              | Infix, left-associative                   | Bitwise OR                                                                                               |
+|     8 | `^`                                                                               | Infix, left-associative                   | Bitwise XOR                                                                                              |
+|     9 | `&`                                                                               | Infix, left-associative                   | Bitwise AND                                                                                              |
+|    10 | `<<`, `>>`, `>>>`                                                                 | Infix, left-associative                   | Bit shifts                                                                                               |
+|    11 | `+`, `-`                                                                          | Infix, left-associative                   | Addition / concatenation, subtraction                                                                    |
+|    12 | `*`, `/`, `//`, `%`                                                               | Infix, left-associative                   | Multiply, float/exact divide, floor divide, remainder                                                    |
+|    13 | `as T`                                                                            | Postfix type cast, left-associative       | Binds tighter than `*`/`+`, looser than unary `-` (`-2 as double` = `(-2) as double`)                    |
+|    14 | `-`, `~`                                                                          | Prefix unary                              | Arithmetic negation, bitwise NOT                                                                         |
 | 15–18 | `.member`, `?.member`, `of TypeArgs`, `(Args)`, `!`                               | Postfix, left-associative                 | Member access, generic type application, call, non-null assertion                                        |
 
 Prefix statement/block expressions (`if`, `while`, `for`, `match`, `try`, `throw`, `return`, `break`, `continue`, `parallel`, `forever`, `literally`, `def`, `var`, `axiom`, `fn`, `overload`, `class`, `record`, `interface`, `enum`, `init`, `type`) parse as primary or top-level expressions according to their syntactic form.

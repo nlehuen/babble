@@ -44,7 +44,7 @@ Follow [`docs/design/03-in-progress/bip032_the-great-escape.md`](../../../docs/d
    - Verify every modified `soundness/*.batest.md` file in `-crib?modes=all&fresh=true&strict=true`.
    - Update round and suite counts in `docs/design/03-in-progress/bip032_the-great-escape.md`.
 7. **Format before testing/committing**:
-   - Format touched `.ba` files (`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -w <files>`) and run `-format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std`.
+   - Format touched `.ba` files (`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -w <files>`) and run `-format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std babble-syntax/src/main/babble babble-lsp/src/main/babble`.
    - Run `mvn -q spotless:apply`.
    - Stop the `-crib` daemon before running Maven tests.
 
@@ -55,6 +55,6 @@ Follow [`docs/design/03-in-progress/bip032_the-great-escape.md`](../../../docs/d
 - **Raytracer parity**: whenever compiler, optimizer, stdlib, or runtime code changes, verify `examples/raytracer/raytracer_ppm.ba` matches `examples/raytracer/assets/scene.ppm` byte-for-byte.
 - **On low-CPU hosts (`<= 2` CPUs, e.g., cloud devboxes)**:
   - **Do not** run broad local `./src/tools/ci_gate.sh` sweeps, full multi-mode `batest` runs, or standalone dogfood Maven builds locally—they routinely exceed 10-minute command timeouts on 2 CPUs.
-  - Once `-crib` (all promoted suites + neighbor specs), single-leg targeted unit tests, Spotless, `-format -check`, and `scene.ppm` pass, commit, push, open the PR immediately, and watch GitHub Actions (`gh pr checks <N> --watch`), which runs all 21 jobs (including all 8 batest shards, dogfood, plugin ITs, and the 7-scope JaCoCo gate) in parallel in ~9–10 minutes.
+  - Once `-crib` (all promoted suites + neighbor specs), single-leg targeted unit tests, Spotless, `-format -check`, and `scene.ppm` pass, commit, push, open the PR immediately, and watch GitHub Actions (`gh pr checks <N> --watch`), which runs all 26 jobs (including all 8 batest shards, dogfood, plugin ITs, and the 7-scope JaCoCo gate) in parallel in ~9–10 minutes.
 - **On multi-core workstations (`>= 8` CPUs)**: run fast `./src/tools/ci_gate.sh` locally before opening the PR and let GitHub Actions run the full 7-scope JaCoCo matrix (use `--coverage-scope <scope>` if remote CI flags a coverage gap).
 - **Watch & fix**: always subscribe to PR CI (`gh pr checks <N> --watch`) and fix any failure without waiting; merge with `gh pr merge <N> --rebase` once green and approved.

@@ -1,14 +1,14 @@
 # `babblebabble`: Self-Hosted Pure-Babble Interpreter (`examples/babblebabble`)
 
-`babblebabble` is a complete Babble interpreter written in **100% portable pure Babble** ([`BIP035`](../../docs/design/03-in-progress/bip035_babblebabble.md), `BIP035-I1`–`I5`) and packaged as a standalone Maven project dogfooding `org.babblelang:babble-maven-plugin` ([`BIP055`](../../docs/design/04-implemented/bip055_multi-module-maven-and-babble-plugin.md)).
+`babblebabble` is a complete Babble interpreter written in **100% portable pure Babble** ([`BIP035`](../../docs/design/03-in-progress/bip035_babblebabble.md), `BIP035-I1`–`I6`) and packaged as a standalone Maven project dogfooding `org.babblelang:babble-maven-plugin` ([`BIP055`](../../docs/design/04-implemented/bip055_multi-module-maven-and-babble-plugin.md)).
 
-Its 19 core modules have **zero `java.*` imports**, pass `WasmPortabilityChecker` (`WASM_BARE`-clean), dogfood `std/text`, and run unmodified on both the JVM (pre-compiled at `-O2` to bytecode) and WebAssembly 3.0 (`WasmGC`) directly in the browser or Node.js.
+Its 16 core modules, and the `babble-syntax` lexer, parser and type checker they import, have **zero `java.*` imports**, pass `WasmPortabilityChecker` (`WASM_BARE`-clean), dogfood `std/text`, and run unmodified on both the JVM (pre-compiled at `-O2` to bytecode) and WebAssembly 3.0 (`WasmGC`) directly in the browser or Node.js.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Core["src/main/babble/babblebabble/<br/>19 pure-Babble core modules (WASM_BARE)<br/>lexer, strings, token, parser, ast, scopes,<br/>values, env, eval, session, api"]
+    Core["src/main/babble/babblebabble/<br/>16 pure-Babble core modules (WASM_BARE)<br/>scopes, values, env, eval, session, api"]
     JVMBridge["jvm_bridge.ba + org.babblelang.babblebabble<br/>SelfHostedEngineBackend SPI (Launcher.open)"]
     JVMCli["jvm_cli.ba<br/>Standalone CLI JAR (babble:package-jar)"]
     WasmPlay["wasm_playground.ba + playground.html<br/>axiom wasm.playground.* (babble:compile-wasm)"]
@@ -28,10 +28,10 @@ flowchart LR
 
 ### Layers
 
-- **Portable core (`src/main/babble/babblebabble/`, 19 modules, `WASM_BARE`-clean)**:
-  - **Lexing & strings**: `token.ba`, `strings.ba` (strict JEP 378 multiline & raw string decoding), `lexer.ba`.
-  - **Parsing & scopes**: `ast.ba`, `parser_types.ba`, `parser.ba` (hand-written LL(1)/LL(2) recursive-descent + Pratt parser covering `Babble.g4` without ANTLR4), `scopes.ba`.
-  - **Evaluation & sessions**: `values.ba`, `env.ba`, `operators.ba`, `ranges_strings.ba`, `collections.ba`, `objects.ba`, `builtins.ba`, `match_eval.ba`, `class_eval.ba`, `eval.ba`, `session.ba`, `api.ba`.
+- **Portable core (`src/main/babble/babblebabble/`, 16 modules, `WASM_BARE`-clean)**:
+  - **Scopes**: `scopes.ba`.
+  - **Evaluation & sessions**: `values.ba`, `env.ba`, `operators.ba`, `ranges_strings.ba`, `collections.ba`, `objects.ba`, `byte_binary.ba`, `slice_ops.ba`, `flagset_ops.ba`, `builtins.ba`, `match_eval.ba`, `class_eval.ba`, `eval.ba`, `session.ba`, `api.ba`.
+  - **Imported from `babble-syntax`**: the lexer, string decoder, and LL(1)/LL(2) recursive-descent + Pratt parser of [`docs/GRAMMAR.md`](../../docs/GRAMMAR.md) with its AST and diagnostics (`babble/syntax/`), and the static type and hygiene checker (`babble/types/`).
 - **Thin host adapters**:
   - **JVM engine SPI**: `jvm_bridge.ba` + `src/main/java/org/babblelang/babblebabble/` (`BabbleBabbleEngineBackend`, `BabbleBabbleHost`, `BabbleBabbleScript`, `BabbleBabbleSession`) registering `org.babblelang.engine.SelfHostedEngineBackend` via `META-INF/services`.
   - **Standalone JVM CLI**: `jvm_cli.ba` packaged into an executable JAR (`target/babblebabble-cli.jar`).
@@ -58,7 +58,7 @@ Then build `examples/babblebabble`:
 mvn -B -f examples/babblebabble/pom.xml package -DskipTests
 
 # Full build + all JUnit unit tests & packaged/headless-Chrome playground integration tests
-# (portability, ANTLR4 parse parity, portable .batest.md parity, M2 raytracer scene.ppm
+# (portability, parse parity with the Java parser, portable .batest.md parity, M2 raytracer scene.ppm
 # parity, M3 Level-2 meta-circular self-hosting, and M5 Wasm playground + CSP browser gate)
 mvn -B -f examples/babblebabble/pom.xml verify
 ```

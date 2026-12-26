@@ -4,7 +4,7 @@ This guide applies to all `.batest.md` specification files under `babble-tests/s
 
 ## Why small, readable cases matter: multi-backend oracle plus manual review
 
-Every `.batest.md` case is checked automatically by a **multi-backend execution oracle** — `interpret`, `compile -O0`, `compile -O1`, `compile -O2` (under `-PO2` and `-Pbatest`, with `HirVerifier` and `java.lang.classfile` `ClassFile.verify`, plus any `hir` IR golden blocks matching the active optimization level), and **WebAssembly 3.0** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`, plus `wat` blocks for portable cases) — matched against its expected `stdout`, `stderr`, `error`, `diagnostic`, and `stacktrace` blocks, and checked for pure-`SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
+Every `.batest.md` case is checked automatically by a **multi-backend execution oracle** — `interpret`, `compile -O0`, `compile -O1`, `compile -O2` (under `-PO2` and `-Pbatest`, with `HirVerifier` and `java.lang.classfile` `ClassFile.verify`, plus any `hir` IR golden blocks matching the active optimization level), and **WebAssembly 3.0** (`WasmBatestTestCase`, `wasm-js -O0`, `-O1`, and `-O2`, plus `wat` blocks for portable cases) — matched against its expected `stdout`, `stderr`, `error`, `diagnostic`, and `stacktrace` blocks, and checked for clean parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
 
 That automated oracle catches regressions and disagreements *between* backends, **not** shared bugs where the interpreter and compiler make the same mistake, or tests whose expectations were silently wrong from the start. We therefore require a **4th level of verification: manual validation by a human or an LLM reviewer**.
 
@@ -60,7 +60,7 @@ Each `.batest.md` file should test **one coherent aspect of the language** and l
 - `java/`: Java packages, classes, overloads, bridges, SAM adapters, linker, nullability, concurrent axioms (omit redundant `java_` filename prefix)
 - `std/`: Standard library (`std/*`) behavioral contracts, portable overlays, and parity specs (`std/jvm/` for JVM-only overlays; omit redundant `std_` filename prefix)
 - `diagnostics/`: Rich diagnostic rendering, syntax hints, scalar bound errors, and `BIP066` static bug/hygiene warnings
-- `debug/`: Runtime error code goldens (`E0601`–`E0610`), local variable tables, and logical/inlined stack-trace parity
+- `debug/`: Runtime error code goldens (`E0601`–`E0611`), local variable tables, and logical/inlined stack-trace parity
 - `runtime/`: Shared runtime helpers, inline caches, dynamic argument binding, proxies, host `MappedFile`, and backend divergences (omit redundant `runtime_` filename prefix)
 - `compiler/`: JVM interface lowering, Java bridges, HIR optimizer passes & IR goldens, `wat`/`jvm` goldens, bytecode lowering
 - `zoo/`: The exhibits of the `BIP045` Optimization Zoo, one file per enclosure: Before as the case, After as its `babble equivalent` block (`BIP045-I1`); each case is anchored `<a id="<id>"></a>` and links back to its exhibit, which `docs/design/05-reference/bip045_the-optimization-zoo.md` describes and links to instead of copying the code; each file opens and closes with a link to the previous enclosure, BIP045 and the next one (`OptimizationZooTestCase` checks the links)
@@ -186,7 +186,7 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
 - **Error normalization and `Kind`** ([`BatestRunner`](../../../../babble-crib/src/main/java/org/babblelang/batest/BatestRunner.java)):
   - Wrapper prefixes (`BabbleException:`, `ScriptException:`), trailing `in <src> at line number N`, embedded line coordinates, dynamic type IDs (`expected T#, got T#`), OS-locale `FileNotFoundException` reasons (`(<OS error>)`), JDK 22+ reflective receiver wording, and `InvocationTargetException` wrappers are normalized; `StackOverflowError` becomes `Stack overflow`.
   - `INTERNAL_CRASH` (`VerifyError`, uncaught internal NPE/ISE) fails unconditionally.
-- **SLL grammar & formatter checks**: `ParserGrammarTestCase` parses every valid `.batest.md` snippet with pure `PredictionMode.SLL`, and `FormatterTestCase` verifies idempotent formatting across every valid `.batest.md` snippet.
+- **Grammar & formatter checks**: `ParserGrammarTestCase` parses every valid `.batest.md` snippet, and `FormatterTestCase` verifies idempotent formatting across every valid `.batest.md` snippet.
 - **Determinism**: never rely on default `ClassName@<identityHash>`, timestamps, unordered `HashMap`/`HashSet` iteration order, host paths, or multiple threads.
 - **Watch `-O1` constant folding**: if a case aims to test runtime execution rather than constant folding, feed inputs through a function parameter or mutable variable.
 - **Repo conventions**: follow English punctuation in messages and prose, with no space before a colon (`Feature: detail`), and never mention unimplemented `RM###` identifiers in prose or filenames (use `BIP###` instead).
@@ -199,7 +199,7 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
 - [ ] **Silent `assert(...)`**: happy-path cases omit `stdout`/`stderr`/`error`/`diagnostic` unless directly testing output, warnings, or errors.
 - [ ] **Backend divergences**: every `backend:` block pair documents a real, explained JVM / WebAssembly difference (fixing the backend is preferred), and no case loosens an expectation with `regex` to paper over one.
 - [ ] **Negative-case & soundness precision**: every `diagnostic` / `error` case fails for the intended reason and cannot pass by printing text to `stdout`. For guard-elision / soundness tests, never wrap an already-throwing dereference in a blanket `try (s!.length()) catch e (true)` (it passes even if `!` is elided); use a guard-distinguishing sink (e.g., `"" + s!`) or assert the exact error type/message, and verify every tested branch is actually reached (note that `==` on `float` and `double` is IEEE-754, even through `any` or `double?`: `-0.0 == 0.0` is `true` and `NaN == NaN` is `false`; `==` on records and lists, `same()` and `match` patterns compare floating-point components by total order instead, so `-0.0` differs from `0.0` and `NaN` equals `NaN`, `BIP061-D4`).
-- [ ] **Determinism & SLL hygiene**: passes `ParserGrammarTestCase` pure SLL and has no unimplemented `RM###` references.
+- [ ] **Determinism & grammar hygiene**: passes `ParserGrammarTestCase` and has no unimplemented `RM###` references.
 
 ## Commands
 
@@ -224,7 +224,7 @@ Bless stale exact-golden IR blocks on behaviorally-passing cases (inspect `git d
 mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=compiler/ -Dbatest.updateIr=true
 ```
 
-Verify pure `PredictionMode.SLL` parsing across all `.batest.md` files:
+Verify parsing across all `.batest.md` files:
 
 ```bash
 mvn -q -pl babble-tests test -Dtest=ParserGrammarTestCase

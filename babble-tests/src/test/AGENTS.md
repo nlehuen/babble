@@ -9,9 +9,9 @@ This file is the authoritative guide for authoring, organizing, and verifying te
 A single `.batest.md` case automatically verifies:
 
 1. **All 4 JVM execution modes** (`interpret`, `compile -O0`, `compile -O1`, and `compile -O2` under `-PO2`/`-Pbatest`) with `HirVerifier` and `java.lang.classfile` (`ClassFile.verify`).
-2. **WebAssembly 3.0 parity** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`) for every portable case, plus optional `wat` golden checks (`BIP025-I5`, `BIP039`); compiled JVM runs also check optional `jvm` blocks, the JVM names (packages, classes, members) a module compiles to (`BIP065-D7`).
+2. **WebAssembly 3.0 parity** (`WasmBatestTestCase`, `wasm-js -O0`, `-O1`, and `-O2`) for every portable case, plus optional `wat` golden checks (`BIP025-I5`, `BIP039`); compiled JVM runs also check optional `jvm` blocks, the JVM names (packages, classes, members) a module compiles to (`BIP065-D7`).
 3. **Canonical compiler IR invariants** (`hir -O0`, `hir -O1`, `hir -O2` `before`/`final`/`after:<Pass>`) verifying inferred types, effects, algebraic properties, optimizations, and lowering (`BIP029`, `BIP039`).
-4. **Grammar & formatter hygiene** — pure `PredictionMode.SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
+4. **Grammar & formatter hygiene** — clean LL(1)/Pratt parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
 5. **7-scope JaCoCo coverage gating** (`>= 80%` line and `>= 80%` branch from `.batest.md` alone across interpreter, `-O0`, `-O1`, `-O2`, shared front end, shared runtime, and stdlib via `mvn -q verify -Pbatest`, and `>= 90%` combined with the Java unit tests).
 
 ## Where coverage comes from: `.batest.md` first, Java unit tests for what Babble cannot express
@@ -42,7 +42,7 @@ When writing a bytecode/reflection or Java-API test, **keep it strictly focused 
 
 ## Legacy suites & anti-patterns
 
-- **Never recreate `src/test/babble/`** or add standalone `.ba` test scripts; end-to-end language tests live in `babble-tests/src/test/batest/` (`BIP037-D2`).
+- **Never add standalone `.ba` test scripts**: end-to-end language tests live in `babble-tests/src/test/batest/` (`BIP037-D2`). `babble-tests/src/test/babble/` only holds pure-Babble `std/test` unit suites (`*_test.ba`, `BIP088`), such as the stdlib host capability tests.
 - **Do not embed Babble programs in Java tests** to check behavior, IR, Wasm, diagnostics, or effects: that is a `.batest.md` case (see above). Existing inline-Babble suites are legacy; migrate cases out of them rather than adding to them.
 - **Do not add new behavioral/feature tests to legacy JUnit suites** (`DifferentialTestCase` inline snippets, legacy `Babble*TestCase` behavioral classes such as `BabbleExpressionsTestCase` / `BabbleFunctionsTestCase` / `BabbleObjectModelTestCase`, or old phase-named `Bip###P#*` / `Rm###P#*` classes). Put new behavioral and IR-verifiable tests in `babble-tests/src/test/batest/`.
 - **Name files and classes after features or subsystems**, never after implementation phases (`Bip020P1*`, `Rm003P2*`), grab-bag buckets (`*_edges`), or numbered chunks (`*_1`, `*_2`). Never mention unimplemented `RM###` identifiers in test code, comments, filenames, or prose.
@@ -51,13 +51,14 @@ When writing a bytecode/reflection or Java-API test, **keep it strictly focused 
 
 - `babble-tests/src/test/batest/`: primary specification corpus (`syntax/`, `primitives/`, `control/`, `functions/`, `objects/`, `types/`, `tensors/`, `effects/`, `modules/`, `sessions/`, `java/`, `std/`, `diagnostics/`, `debug/`, `runtime/`, `compiler/`, `zoo/`, `soundness/`, `jailbreaks/`). See [`batest/AGENTS.md`](batest/AGENTS.md).
 - `babble-*/src/test/java/`: module-local package-private unit tests (e.g., `babble-core/src/test/java/org/babblelang/analysis/...`, `babble-crib/src/test/java/...`).
-- `babble-tests/src/test/java/org/babblelang/backend/jvm/` & `compiler/`: JVM bytecode/reflection & compiler internals (`CompilerClassLoaderAndLcaTestCase`, `JvmClassAndInterfaceBytecodeTestCase`).
-- `babble-tests/src/test/java/org/babblelang/analysis/`: direct unit tests of isolated front-end analysis cores (`TypeAlgebra`, `EffectCore`, `ModalKinds`, `JavaTypeBridge`, `AxiomData`, `AlgebraicAndTermination`).
-- `babble-tests/src/test/java/org/babblelang/opt/hir/`: package-private optimizer internals (`HirSccpBoundsTestCase`: CVRP lattice, flow join/widening, condition refinement on hand-built HIR).
-- `babble-tests/src/test/java/org/babblelang/backend/wasm/`: linker tests on hand-built `HirModule`s for what `.batest.md` cannot reach (`WasmProgramLinkerTestCase`); linking of real programs is specified in `batest/compiler/wasm_linking.batest.md`.
+- `babble-backend-jvm/src/test/java/org/babblelang/backend/jvm/`: JVM bytecode/reflection & compiler internals (`CompilerClassLoaderAndLcaTestCase`, `JvmClassAndInterfaceBytecodeTestCase`).
+- `babble-core/src/test/java/org/babblelang/analysis/`: direct unit tests of isolated front-end analysis cores (`TypeAlgebra`, `EffectCore`, `ModalKinds`, `JavaTypeBridge`, `AxiomData`, `AlgebraicAndTermination`).
+- `babble-tests/src/test/java/org/babblelang/analysis/`: analysis tests of capabilities, bounded scalars, tensors, curated axioms, and source tokens (`CapabilityVerifierTestCase`, `BoundedScalarAlgebraTestCase`, `TensorAlgebraTestCase`, `SourceTokensParityTestCase`).
+- `babble-core/src/test/java/org/babblelang/opt/hir/`: package-private optimizer internals (`HirSccpBoundsTestCase`: CVRP lattice, flow join/widening, condition refinement on hand-built HIR).
+- `babble-backend-wasm/src/test/java/org/babblelang/backend/wasm/`: linker tests on hand-built `HirModule`s for what `.batest.md` cannot reach (`WasmProgramLinkerTestCase`); linking of real programs is specified in `batest/compiler/wasm_linking.batest.md`.
 - `babble-tests/src/test/java/org/babblelang/tests/batest/`: `.batest.md` parser, runner, IR assertion checker, updater, Wasm parity runner (`WasmBatestTestCase`), coverage reporter (`BatestCoverageReporter`), and harness tests.
-- `babble-tests/src/test/java/org/babblelang/tests/`: focused Java-API, CLI/AOT/REPL, formatter, parser-SLL, boundary, axiom, printer, stdlib property/contract, and legacy suites, plus test fixtures (`JavaClassDemo`, `NodeWasmRunner`, `BabbleTestBase`).
-- `babble-tests/src/test/java/org/babblelang/repl/`: terminal line-editing & completion tests (`TerminalInputTestCase`).
+- `babble-tests/src/test/java/org/babblelang/tests/`: focused Java-API, AOT, formatter, parser grammar, boundary, axiom, printer, stdlib property/contract, and legacy suites, plus test fixtures (`JavaClassDemo`, `NodeWasmRunner`, `BabbleTestBase`).
+- `babble-cli/src/test/java/org/babblelang/repl/`: terminal line-editing & completion tests (`TerminalInputTestCase`).
 - `babble-tests/src/test/java/org/babblelang/bench/`: microbenchmarks (`Benchmarks`, not a JUnit test).
 - `babble-tests/src/test/coverage-gate.properties`: per-scope settings of the combined (`.batest.md` + unit tests) gate (`combined.target.interpreter=98.0` and ratcheted branch floors; raise with `-Dbatest.updateCoverageFloors=true`, never lower).
 - `babble-tests/src/test/resources/`: JUnit Jupiter concurrency config (`junit-platform.properties`) and test fixtures.
@@ -72,7 +73,7 @@ When writing a bytecode/reflection or Java-API test, **keep it strictly focused 
 
 ## Fast inner loop vs full verification
 
-**Iterate on one narrow failing scope at a time** — never run the full CI gate on every edit. Skip Spotless during rapid edit/test cycles (`--skip-spotless` or `-Dspotless.check.skip=true`), and run `mvn spotless:apply` before committing. On multi-core hosts, **default fast `./src/tools/ci_gate.sh`** is the standard pre-PR local gate (reserve `--full` for explicit requests or offline full parity checks, and let GitHub Actions enforce the 100% 7-scope JaCoCo gate). When hill-climbing a failing coverage scope, use `./src/tools/ci_gate.sh --coverage-scope <scope> --inspect <Classes>` instead of looping `--full`. Note that plain `mvn test -pl babble-tests` runs 3 sequential Surefire legs (`interpret`, `-O1`, `-O0`), so prefer single-leg `./src/tools/ci_gate.sh --skip-build --mode O1 --test ...` while iterating, and separate multiple `-Dbatest.filter` patterns with commas (`,`), never `|`. On low-CPU hosts (`<= 2` CPUs), stop local runs after `-crib` (new + neighboring `.batest.md` specs) and fast single-leg unit checks, then push a branch/PR and let GitHub Actions run the parallel 21-job matrix (~9–10 min) instead of timing out locally:
+**Iterate on one narrow failing scope at a time** — never run the full CI gate on every edit. Skip Spotless during rapid edit/test cycles (`--skip-spotless` or `-Dspotless.check.skip=true`), and run `mvn spotless:apply` before committing. On multi-core hosts, **default fast `./src/tools/ci_gate.sh`** is the standard pre-PR local gate (reserve `--full` for explicit requests or offline full parity checks, and let GitHub Actions enforce the 100% 7-scope JaCoCo gate). When hill-climbing a failing coverage scope, use `./src/tools/ci_gate.sh --coverage-scope <scope> --inspect <Classes>` instead of looping `--full`. Note that plain `mvn test -pl babble-tests` runs 3 sequential Surefire legs (`interpret`, `-O1`, `-O0`), so prefer single-leg `./src/tools/ci_gate.sh --skip-build --mode O1 --test ...` while iterating, and separate multiple `-Dbatest.filter` patterns with commas (`,`), never `|`. On low-CPU hosts (`<= 2` CPUs), stop local runs after `-crib` (new + neighboring `.batest.md` specs) and fast single-leg unit checks, then push a branch/PR and let GitHub Actions run the parallel 26-job matrix (~9–10 min) instead of timing out locally:
 
 ```bash
 # Tight single-mode host inner loop (~1–4s per cycle)
@@ -124,5 +125,5 @@ curl -sS -X POST "http://127.0.0.1:7331/crib?format=text&probeBaseline=babble-te
 # The batest-coverage skill (.agents/skills/batest-coverage/SKILL.md) wraps this loop (probe.py --baseline); uncovered.txt lists each line as its probe location
 
 # Formatter cleanliness check on all remaining .ba files
-java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std babble-syntax/src/main/babble babble-lsp/src/main/babble
 ```
