@@ -43,6 +43,20 @@ public final class StringLiterals {
         };
     }
 
+    /**
+     * Decodes a pure-Java {@link org.babblelang.parser.LexToken} string literal ({@code BIP015}).
+     */
+    public static String decode(org.babblelang.parser.LexToken token) {
+        String text = token.text();
+        return switch (token.kind()) {
+            case STRING -> unescape(text);
+            case RAW_STRING -> text.substring(2, text.length() - 1);
+            case MULTILINE_STRING -> decodeMultiline(text, false);
+            case RAW_MULTILINE_STRING -> decodeMultiline(text, true);
+            default -> throw new IllegalArgumentException("Not a string literal token: " + text);
+        };
+    }
+
     /** Decodes a quoted single-line {@code "..."} or {@code '...'} literal. */
     public static String unescape(String literal) {
         String body = literal.substring(1, literal.length() - 1);
@@ -64,16 +78,18 @@ public final class StringLiterals {
      * scalar range and 16-bit {@code char} width ({@code BIP069-D11}, {@code E0008}).
      */
     public static LexicalError validateSingleLine(Token token, boolean isChar) {
-        String text = token.getText();
+        return validateSingleLine(
+                token.getText(), token.getLine(), token.getCharPositionInLine(), isChar);
+    }
+
+    /** Validates a closed single-line {@code STRING} or {@code CHAR_LIT} token ({@code BIP015}). */
+    public static LexicalError validateSingleLine(
+            String text, int line, int charPosInLine, boolean isChar) {
         String body = text.substring(1, text.length() - 1);
         EscapeError err = findEscapeError(body, false, false, isChar);
         if (err != null) {
             return new LexicalError(
-                    err.message(),
-                    token.getLine(),
-                    token.getCharPositionInLine(),
-                    false,
-                    err.invalidCodePoint());
+                    err.message(), line, charPosInLine, false, err.invalidCodePoint());
         }
         return null;
     }
@@ -83,14 +99,21 @@ public final class StringLiterals {
      * {@code null} if valid or a {@link LexicalError} with {@code atEnd = false} otherwise.
      */
     public static LexicalError validateMultiline(Token token, boolean raw) {
-        String text = normalizeNewlines(token.getText());
+        return validateMultiline(
+                token.getText(), token.getLine(), token.getCharPositionInLine(), raw);
+    }
+
+    /** Validates a closed multiline string literal ({@code BIP015}). */
+    public static LexicalError validateMultiline(
+            String rawText, int line, int charPosInLine, boolean raw) {
+        String text = normalizeNewlines(rawText);
         int openLen = raw ? 4 : 3;
         int firstNl = text.indexOf('\n', openLen);
         if (firstNl < 0 || !isHorizontalWhitespaceOnly(text, openLen, firstNl)) {
             return new LexicalError(
                     "multiline string opening \"\"\" must be followed by a newline",
-                    token.getLine(),
-                    token.getCharPositionInLine(),
+                    line,
+                    charPosInLine,
                     false);
         }
         String body = text.substring(firstNl + 1, text.length() - 3);
@@ -100,8 +123,8 @@ public final class StringLiterals {
         if (minIndent < 0) {
             return new LexicalError(
                     "mixed tabs and spaces in multiline string indentation",
-                    token.getLine(),
-                    token.getCharPositionInLine(),
+                    line,
+                    charPosInLine,
                     false);
         }
         if (!raw) {
@@ -110,8 +133,8 @@ public final class StringLiterals {
             if (escapeError != null) {
                 return new LexicalError(
                         escapeError.message(),
-                        token.getLine(),
-                        token.getCharPositionInLine(),
+                        line,
+                        charPosInLine,
                         false,
                         escapeError.invalidCodePoint());
             }
@@ -126,41 +149,44 @@ public final class StringLiterals {
      * more input (used by {@code BabbleSession.classify}).
      */
     public static LexicalError validateUnterminated(Token token, boolean raw) {
-        String text = normalizeNewlines(token.getText());
+        return validateUnterminated(
+                token.getText(), token.getLine(), token.getCharPositionInLine(), raw);
+    }
+
+    /** Validates an unterminated multiline string literal ({@code BIP015}). */
+    public static LexicalError validateUnterminated(
+            String rawText, int line, int charPosInLine, boolean raw) {
+        String text = normalizeNewlines(rawText);
         int openLen = raw ? 4 : 3;
         int firstNl = text.indexOf('\n', openLen);
         if (firstNl < 0) {
             boolean validOpeningSoFar = isHorizontalWhitespaceOnly(text, openLen, text.length());
             if (validOpeningSoFar) {
-                return new LexicalError(
-                        "unterminated multiline string",
-                        token.getLine(),
-                        token.getCharPositionInLine(),
-                        true);
+                return new LexicalError("unterminated multiline string", line, charPosInLine, true);
             }
             return new LexicalError(
                     "multiline string opening \"\"\" must be followed by a newline",
-                    token.getLine(),
-                    token.getCharPositionInLine(),
+                    line,
+                    charPosInLine,
                     false);
         }
         if (!isHorizontalWhitespaceOnly(text, openLen, firstNl)) {
             return new LexicalError(
                     "multiline string opening \"\"\" must be followed by a newline",
-                    token.getLine(),
-                    token.getCharPositionInLine(),
+                    line,
+                    charPosInLine,
                     false);
         }
         String body = text.substring(firstNl + 1);
         String[] lines = body.split("\n", -1);
         boolean hasSpace = false;
         boolean hasTab = false;
-        for (String line : lines) {
-            if (isHorizontalWhitespaceOnly(line, 0, line.length())) {
+        for (String lineStr : lines) {
+            if (isHorizontalWhitespaceOnly(lineStr, 0, lineStr.length())) {
                 continue;
             }
-            for (int i = 0; i < line.length(); i++) {
-                char c = line.charAt(i);
+            for (int i = 0; i < lineStr.length(); i++) {
+                char c = lineStr.charAt(i);
                 if (c == ' ') {
                     hasSpace = true;
                 } else if (c == '\t') {
@@ -172,8 +198,8 @@ public final class StringLiterals {
             if (hasSpace && hasTab) {
                 return new LexicalError(
                         "mixed tabs and spaces in multiline string indentation",
-                        token.getLine(),
-                        token.getCharPositionInLine(),
+                        line,
+                        charPosInLine,
                         false);
             }
         }
@@ -196,17 +222,13 @@ public final class StringLiterals {
             if (escapeError != null) {
                 return new LexicalError(
                         escapeError.message(),
-                        token.getLine(),
-                        token.getCharPositionInLine(),
+                        line,
+                        charPosInLine,
                         false,
                         escapeError.invalidCodePoint());
             }
         }
-        return new LexicalError(
-                "unterminated multiline string",
-                token.getLine(),
-                token.getCharPositionInLine(),
-                true);
+        return new LexicalError("unterminated multiline string", line, charPosInLine, true);
     }
 
     private static boolean endsWithOddBackslashes(String s) {
