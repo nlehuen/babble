@@ -136,6 +136,7 @@ public final class ModuleInterface {
     void typed(TypedModuleSummary summary) {
         this.summary = summary != null ? summary : TypedModuleSummary.EMPTY;
         this.descriptor.setExportedTypes(this.summary.exports());
+        this.descriptor.setExportedCapabilities(this.summary.exportCapabilities());
         this.descriptor.setExactOverloadExports(this.summary.exactOverloadExports());
     }
 

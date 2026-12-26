@@ -57,6 +57,7 @@ final class TypedModuleSummary {
     static final TypedModuleSummary EMPTY =
             new TypedModuleSummary(
                     Map.of(),
+                    Map.of(),
                     Set.of(),
                     Map.of(),
                     Map.of(),
@@ -72,6 +73,7 @@ final class TypedModuleSummary {
                     null);
 
     private final Map<String, Type> exports;
+    private final Map<String, Capability> exportCapabilities;
     private final Set<String> exactOverloadExports;
     private final Map<String, SourceSpan> exportSpans;
     private final Map<String, Object> staticSingletons;
@@ -88,6 +90,7 @@ final class TypedModuleSummary {
 
     TypedModuleSummary(
             Map<String, Type> exports,
+            Map<String, Capability> exportCapabilities,
             Set<String> exactOverloadExports,
             Map<String, SourceSpan> exportSpans,
             Map<String, Object> staticSingletons,
@@ -103,6 +106,7 @@ final class TypedModuleSummary {
             Session session) {
         this.session = session;
         this.exports = Map.copyOf(exports);
+        this.exportCapabilities = Map.copyOf(exportCapabilities);
         this.exactOverloadExports = Set.copyOf(exactOverloadExports);
         this.exportSpans = Map.copyOf(exportSpans);
         this.staticSingletons = Map.copyOf(staticSingletons);
@@ -125,6 +129,7 @@ final class TypedModuleSummary {
     static TypedModuleSummary build(BlockScopes pass, TypeChecker checker, StaticRefs refs) {
         String sourceName = pass.analysis.sourceName();
         Map<String, Type> exports = new LinkedHashMap<>();
+        Map<String, Capability> exportCapabilities = new LinkedHashMap<>();
         Set<String> exactOverloadExports = new LinkedHashSet<>();
         Map<String, SourceSpan> exportSpans = new LinkedHashMap<>();
         Map<String, Object> staticSingletons = new LinkedHashMap<>();
@@ -134,6 +139,10 @@ final class TypedModuleSummary {
             Type t = checker.typeOfDeclaration(decl);
             if (t != null) {
                 exports.put(name, t);
+            }
+            Capability cap = checker.exportCapability(decl);
+            if (cap != null) {
+                exportCapabilities.put(name, cap);
             }
             if (decl instanceof AstExpr.Def def
                     && !def.isVar()
@@ -265,6 +274,7 @@ final class TypedModuleSummary {
         }
         return new TypedModuleSummary(
                 exports,
+                exportCapabilities,
                 exactOverloadExports,
                 exportSpans,
                 staticSingletons,
@@ -340,6 +350,11 @@ final class TypedModuleSummary {
 
     Map<String, Type> exports() {
         return exports;
+    }
+
+    /** The capability importers read each export with, by name. */
+    Map<String, Capability> exportCapabilities() {
+        return exportCapabilities;
     }
 
     Set<String> exactOverloadExports() {

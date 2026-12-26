@@ -347,7 +347,7 @@ def showAny = fn (x: int | string): string -> (show(x))  # auto-splits union at 
 
 Every `.ba` file is a module executed **once per evaluation** (`same(import("a.ba"), import("a.ba"))`).
 
-- Mark public APIs with top-level `export def` (never `export var`; `E0125` forbids exposing non-exported nominal types in exported signatures).
+- Mark public APIs with top-level `export def` (never `export var`; `E0125` forbids exposing non-exported nominal types in exported signatures). An importer reads an exported value with its declared or inferred capability: bare `export def xs: list of int` is `const shared` everywhere, so write `mut` when importers may mutate it.
 - **Static imports (always prefer string literals):** `import("vec3.ba")` (relative to calling file), `import("std/math")` (stdlib, no `.ba`), `import("org")` (Java root package; `java`/`javax` are pre-bound). Re-export via `export def Vec3 = import("vec3.ba").Vec3`.
 - Avoid dynamic `import(expr)` (untyped, rejected on Wasm, disables JVM AOT tree-shaking). Cyclic module imports work only when cross-module export reads occur inside explicitly-typed function bodies (reading a cyclic peer's export during top-level initialization fails with `E0120`), and `implements`/`extends` cannot cross an import cycle—keep shared interfaces in an acyclic file.
 

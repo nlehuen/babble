@@ -1484,6 +1484,9 @@ final class InitEffectAnalyzer {
         if (binding != null) {
             w.flow.setBindingCap(binding, globalCap);
             w.ec.recordBindingCap(binding, globalCap);
+            if (info != null && info.isFileScope()) {
+                w.ec.recordDefinedCap(binding, globalCap);
+            }
         }
         if (kind == org.babblelang.analysis.model.LoweringTargets.DefKind.STATIC
                 && w.ownerTypeDecl != null) {
