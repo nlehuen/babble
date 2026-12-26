@@ -63,7 +63,6 @@ fn checkBool (b:bool) -> bool {pure unique}
 ## Case 2
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def checkInt = fn (x: int, eAdd0: int, eAddC: int, eMul: int) -> (
     assert((x + 0) + (0 + x) == eAdd0)
     assert((5 + x) + ((x + 1) + 2) == eAddC)
@@ -114,7 +113,6 @@ fn checkInt (x:int, eAdd0:int, eAddC:int, eMul:int) -> bool {pure unique}
 ## Case 3
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def checkLong = fn (lx: long, eAdd0: long, eAddC: long, eMul: long) -> (
     assert((lx + 0L) + (0L + lx) == eAdd0)
     assert((5L + lx) + ((lx + 1L) + 2L) == eAddC)

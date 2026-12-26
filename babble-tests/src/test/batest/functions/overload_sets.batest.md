@@ -502,7 +502,7 @@ assert(f(1.5) == "d:1.5" and f(false) == "b:false")
 ## Error: Function bad violates pure guarantee (performs I/O or external mutati...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def action = overload ( fn (n: int): int -> ( n + 1 ), fn io (s: string): int -> ( println(s); s.length() ) )
 def bad = fn (s: string): int -> ( action(s) )
 ```

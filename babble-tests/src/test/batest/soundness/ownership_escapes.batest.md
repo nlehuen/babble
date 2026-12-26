@@ -9,7 +9,6 @@ interpreter-lean: expects a front-end error; unsupported: 'array'
 ## Passing same unique variable twice to unique parameters must be rejected (BIP032 round 15)
 
 ```babble
-# skip babblebabble: expects a front-end error
 def Box = class (var v: int)
 def boom = fn (a: mut unique Box, b: mut unique Box): int -> (
     def f: shared Box = freeze(a)

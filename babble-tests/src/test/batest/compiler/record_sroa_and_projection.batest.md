@@ -190,7 +190,6 @@ fn run () -> double {io}
 ## Conditional if/else record SROA, copy propagation, and self-assignment
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def pick = fn (flag: bool): double -> (
     var p = if flag then ( Vec3(1.0, 2.0, 3.0) ) else ( Vec3(4.0, 5.0, 6.0) )
     var q = p
@@ -357,7 +356,6 @@ fn run () -> bool {pure unique}
 ## Scalarized record locals inside for and try/catch/finally scopes
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'list'
 def run = fn (): double -> (
     var s = 0.0

@@ -100,7 +100,6 @@ warning[W0013]: Self-assignment to field 'x' has no effect
 ## Self-comparisons and identity binary/boolean operations emit W0013
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def check = fn (x: int, flag: bool): int -> (
     def c1 = if (x == x) and (flag or flag) then (1) else (0)
     def c2 = (x - x) + (x ^ x) + (x & x) + (x | x)
@@ -192,7 +191,6 @@ assert(next() != next() and literally (7 - 7) == 0)
 ## Duplicate if/else branches and duplicate adjacent match arms emit W0014
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'match'
 def classify = fn (c: bool, n: int): int -> (
     def a = if c then (n * 2 + 1) else (n * 2 + 1)
@@ -224,7 +222,6 @@ warning[W0014]: Duplicate adjacent match arms: body is identical to previous arm
 ## Unreachable statements after return, throw, and diverging if/else emit W0015
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def f = fn (c: bool): int -> (
     if c then (return 1) else (return 2)
     42
@@ -243,7 +240,6 @@ warning[W0015]: Unreachable statement after diverging control flow
 ## Empty catch block warns W0015 while documented comment inside catch opts out
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def run = fn (x: int): int -> (
     try (discard(10 // x)) catch _ ()
     try (discard(10 // x)) catch _ (
@@ -328,7 +324,6 @@ warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bod
 ## Uncaught throw inside finally emits W0015 while caught throw inside finally stays clean
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def okFinally = fn (): int -> (
     try (1) finally (
         try (throw exception("inner")) catch _ (

@@ -53,7 +53,6 @@ io:1
 ## Error: Function bad violates pure guarantee (performs I/O or external mutati...
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (x: int): int -> (apply(fn io (n: int): int -> (println(n); n), x))
 ```
 
@@ -68,7 +67,6 @@ error[E0301]: Function bad violates pure guarantee (performs I/O or external mut
 ## Error: Function bad violates deterministic guarantee: mark function as vola...
 
 ```babble
-# skip babblebabble: expects a front-end error
 var g: int = 1
 g = 2
 def bad = fn (x: int): int -> (apply(fn volatile (n: int): int -> (n + g), x))
@@ -106,7 +104,6 @@ pipe
 ## Error: Function bad violates pure guarantee (performs I/O or external mutati... (2)
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (x: int): int -> (pipe2(x, fn (a: int): int -> (a + 1), fn io (b: int): int -> (println(b); b)))
 ```
 
@@ -131,7 +128,6 @@ assert(res.get(0) == 2 and res.get(1) == 4 and res.get(2) == 6)
 ## Error: Function bad violates pure guarantee (performs I/O or external mutati... (3)
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (xs: shared list of int): list of int -> (
     mapList(xs, fn io (x: int): int -> (println(x); x))
 )
@@ -428,7 +424,6 @@ assert(compose(fn (x: int): int -> (x + 1), fn (x: int): string -> ("v" + x))(41
 ## BIP017-D4: fn io HOF is not implicitly specialized intra-file when given a pure callback
 
 ```babble
-# skip babblebabble: expects a front-end error
 def applyIo = fn io (f: fn io (x: int): int, v: int): int -> (f(v))
 def bad = fn (x: int): int -> (applyIo(fn (n: int): int -> (n + 1), x))
 ```

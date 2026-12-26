@@ -190,7 +190,6 @@ assert(f(4) == 8)
 ## Narrowing redundant supertype check vs subtype refinement
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def f = fn (y: Base, s: Sub): int -> (
     def r5 = if s is Base then ( s.id() ) else ( 0 )

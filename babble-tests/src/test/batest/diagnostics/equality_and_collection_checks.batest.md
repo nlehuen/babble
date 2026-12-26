@@ -14,7 +14,7 @@ def Color = enum (def R; def G; def B)
 ## Disjoint scalar and nominal equality reports E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 assert(1 == "1")
 ```
 
@@ -29,7 +29,7 @@ error[E0234]: Incompatible equality comparison: int and string can never be equa
 ## Disjoint concrete tuple arity reports E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 assert(tuple(1, 2) == tuple(1, 2, 3))
 ```
 
@@ -44,7 +44,7 @@ error[E0234]: Incompatible equality comparison: tuple of (int, int) and tuple of
 ## Disjoint concrete tuple element types report E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 assert(tuple(1, "a") == tuple(1, true))
 ```
 
@@ -83,7 +83,7 @@ assert(cmpPack(tuple(1, "x"), tuple(1, "x")) and not cmpPack(tuple(1, "x", "y"),
 ## Disjoint array element types report E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 assert(array.of(1, 2) == array.of("a", "b"))
 ```
 
@@ -113,7 +113,7 @@ error[E0234]: Incompatible equality comparison: list of int and list of long can
 ## List versus Set equality reports E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 assert(list(1, 2) == set(1, 2))
 ```
 
@@ -128,7 +128,7 @@ error[E0234]: Incompatible equality comparison: list of int and set of int can n
 ## Set versus List equality reports E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 assert(set("a") == list("a"))
 ```
 
@@ -205,7 +205,7 @@ error[E0234]: Incompatible equality comparison: range of int(1..5) and range of 
 ## Impossible null comparison on left and right reports E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def check = fn (x: int): bool -> (null == x)
 assert(not check(1))
 ```
@@ -265,7 +265,7 @@ error[E0236]: Comparison with NaN using '!=' is always true: use isNaN(...) inst
 ## std/math.NAN equality reports E0236 while literally opts out
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def math = import("std/math")
 def bad = fn (x: double): bool -> (x == math.NAN)
 assert(not bad(0.0))
@@ -294,7 +294,6 @@ assert(check(Circle(2.0), FinalTag(1)))
 ## Redundant and impossible is type tests emit W0004 while nullable is stays clean
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def check = fn (c: Circle, t: FinalTag, n: string?): bool -> (
     (c is Shape) and not (t is Color) and (n is int?)
@@ -663,7 +662,7 @@ error[E0234]: Incompatible equality comparison: entry of (string, int) and entry
 ## Disjoint list-vs-set, array, and tuple equality reports E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def b1 = (set(1) == list(1)) or (list(1) == set(1))
 def b2 = (array of int).of(1) == (array of string).of("a")
 def b3 = tuple(1, "a") == tuple(1, 2)
@@ -699,7 +698,6 @@ error[E0234]: Incompatible equality comparison: tuple of (int, string) and tuple
 ## Duplicate set elements with spread warn W0007 while helper entries in map stay clean
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'entry'
 def mkEntry = fn (): shared entry of (string, int) -> (entry("x", 1))
 def m = map(mkEntry(), entry("k", 3), entry("k", 4))

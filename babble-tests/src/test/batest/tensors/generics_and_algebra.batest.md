@@ -5,14 +5,13 @@ Covers `TensorCallSolver`, `TensorTypeAlgebra`, `TensorTypeAnnotations`,
 explicit kinded type applications, `dim` constraints, and subtyping errors.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+lean: unsupported: tensor
 ```
 
 ## Rank-polymorphic Batch... spread with 0, 1, and 2 batch axes
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def lin of (B: shape, I: dim, O: dim) = fn (x: tensor of (float, B..., I), w: tensor of (float, I, O)): tensor of (float, B..., O) -> ( x.matmul(w) )
 def w = (tensor of (float, 2, 3)).full(2.0f)
 print("" + int(lin((tensor of (float, 2)).ones(), w).sum().item()) + "," + int(lin((tensor of (float, 2, 2)).ones(), w).sum().item()))
@@ -25,6 +24,7 @@ print("" + int(lin((tensor of (float, 2)).ones(), w).sum().item()) + "," + int(l
 ## Explicit type, dim, and shape arguments on generic tensor function
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def scale of (T, N: dim) = fn (x: tensor of (T, N)): int -> ( x.dim(0) )
 def a = (tensor of (float, 4)).ones()
 def b = (tensor of (double, 5)).ones()
@@ -38,6 +38,7 @@ print("" + scale of (float, 4) (a) + "," + scale of (double, 5) (b))
 ## Dim constraints: product constraint D == H * K
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def split of (B: dim, H: dim, K: dim, D: dim == H * K) = fn (
     x: tensor of (float, B, D),
     h: tensor of (float, H),
@@ -53,6 +54,7 @@ print(split((tensor of (float, 2, 12)).ones(), (tensor of (float, 3)).ones(), (t
 ## Dim constraints: linear sum constraint M == N + 1
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def pad of (N: dim, M: dim == N + 1) = fn (x: tensor of (float, N), y: tensor of (float, M)): int -> ( N * 10 + M )
 print(pad((tensor of (float, 3)).ones(), (tensor of (float, 4)).ones()))
 ```
@@ -64,6 +66,7 @@ print(pad((tensor of (float, 3)).ones(), (tensor of (float, 4)).ones()))
 ## Tensor subtyping: static to dyn, dyn..., labeled to unlabeled, and nullable tensor
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f1 = fn (x: tensor of (float, dyn, 3)): int -> ( x.dim(0) )
 def f2 = fn (x: tensor of (float, dyn...)): int -> ( x.rank() )
 def f3 = fn (x: tensor of (float, 2, 3)): int -> ( x.dim(1) )
@@ -79,6 +82,7 @@ print("" + f1(lab) + "," + f2(lab) + "," + f3(lab) + "," + (opt == null))
 ## Error: Dim constraint violated at call site
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def splitHeads of (B: dim, H: dim, K: dim, D: dim == H * K) = fn (
     x: tensor of (float, B, D)
 ): tensor of (float, B, H, K) -> (
@@ -143,6 +147,7 @@ error[E0240]: Tensor rank mismatch: expected rank 2 (2, 3), got rank 3 (2, 3, 1)
 ## Error: Static tensor dtype mismatch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f = fn (x: tensor of (float, 2)): int -> ( x.dim(0) )
 f((tensor of (double, 2)).ones())
 ```
@@ -158,6 +163,7 @@ error[E0242]: Tensor dtype mismatch: expected float, got double (use .cast of fl
 ## Error: Kind mismatch passing type for dim parameter
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f of (N: dim) = fn (x: tensor of (float, N)): int -> ( N )
 f of float ((tensor of (float, 3)).ones())
 ```
@@ -173,6 +179,7 @@ error[E0243]: Expected dimension argument for dim parameter N, got float
 ## Error: Kind mismatch passing dim for type parameter
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f of (T, N: dim) = fn (x: tensor of (T, N)): int -> ( N )
 f of (3, 4) ((tensor of (float, 4)).ones())
 ```
@@ -188,6 +195,7 @@ error[E0220]: Expected type argument for type parameter T, got 3
 ## Error: Duplicate spread in tensor shape annotation
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f of (A: shape, B: shape) = fn (x: tensor of (float, A..., B...)): int -> ( x.rank() )
 ```
 
@@ -234,6 +242,7 @@ error[E0240]: Division by zero in tensor dimension
 ## Error: Unbound dim variable in shape annotation
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f = fn (x: tensor of (float, UnknownDim)): int -> ( x.dim(0) )
 ```
 

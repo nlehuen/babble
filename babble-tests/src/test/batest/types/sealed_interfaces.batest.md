@@ -122,7 +122,7 @@ assert(unwrapOr(adt.None(), 5) == 5)
 ## Error: non-exhaustive match on sealed interface names missing subtype
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip interpreter-lean: static type error
 def Color = sealed interface ()
 def Red = record () implements Color
 def Blue = record () implements Color

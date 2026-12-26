@@ -122,7 +122,7 @@ error[E0103]: Cannot reassign dim parameter: K
 ## Error: Tensor rank mismatch
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 3) -> ( x )
 ```
 
@@ -137,7 +137,7 @@ error[E0240]: Tensor rank mismatch: expected rank 1 (3), got rank 2 (3, 4)
 ## Error: Tensor dimension mismatch
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 3, 5) -> ( x )
 ```
 
@@ -167,7 +167,7 @@ error[E0242]: Tensor dtype mismatch: expected float, got bfloat16 (use .cast of 
 ## Error: Axis label mismatch on equal numeric sizes
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, h: 224)): tensor of (float, w: 224) -> ( x )
 ```
 
@@ -182,7 +182,7 @@ error[E0241]: Axis label mismatch: expected w, got h
 ## Error: Missing axis label when passing unlabeled to labeled
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 4)): tensor of (float, batch: 4) -> ( x )
 ```
 
@@ -197,7 +197,7 @@ error[E0241]: Missing axis label: expected batch: 4, got unlabeled 4 — use .re
 ## Error: Duplicate axis label in tensor shape
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, seq: 4, seq: 8)): int -> ( 0 )
 ```
 
@@ -212,7 +212,7 @@ error[E0102]: Duplicate axis label in tensor shape: seq
 ## Error: Cannot narrow dyn to static dimension without is or as
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, dyn, 768)): tensor of (float, 32, 768) -> ( x )
 ```
 
@@ -261,7 +261,7 @@ error[E0243]: Dimension constraint failed: expected D == H * K, got 16 == 4 * 8
 ## Error: Tensor is immutable and cannot be mut
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: mut tensor of (float, 4)): int -> ( 0 )
 ```
 
@@ -276,7 +276,7 @@ error[E0303]: Tensor is immutable and cannot be mut: tensor of (float, 4)
 ## Error: Invalid tensor dtype
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (string, 4)): int -> ( 0 )
 ```
 
@@ -291,7 +291,7 @@ error[E0242]: Invalid tensor dtype: string (expected byte, short, int, long, flo
 ## Error: Negative constant tensor dimension
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 2 - 5)): int -> ( 0 )
 ```
 
@@ -306,7 +306,7 @@ error[E0240]: Negative tensor dimension: -3
 ## Error: Division by zero in tensor dimension
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad of (N: dim) = fn (x: tensor of (float, N / 0)): int -> ( 0 )
 ```
 
@@ -321,7 +321,7 @@ error[E0240]: Division by zero in tensor dimension
 ## Error: Reshape element-count mismatch
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (float, 3, 4)): tensor of (float, 5, 2) -> (
     x.reshape of (5, 2) ()
 )

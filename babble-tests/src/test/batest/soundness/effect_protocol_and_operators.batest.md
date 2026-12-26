@@ -336,7 +336,7 @@ assert(readBuf(sb) == "ok")
 ## Top-level forward def TDZ throw must not be certified nothrow
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def peek = fn nothrow (): int -> (s.length())
 def s: string = "hello"
 ```

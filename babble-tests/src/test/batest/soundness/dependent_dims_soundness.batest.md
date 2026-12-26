@@ -11,7 +11,6 @@ lean: unsupported: tensor
 ## Mutable var root rejected in tensor shape (E0244)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 var n: dim = 4
 def x: shared tensor of (float, n) = (tensor of (float, 4)).ones()
 ```
@@ -44,7 +43,6 @@ error[E0244]: Path-dependent dimension cannot traverse mutable var field: D
 ## Nullable receiver rejected in dimension path (E0244)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim)
 def f = fn (c: Cfg?): int -> (
     def x: shared tensor of (float, c.D) = (tensor of (float, 4)).ones()
@@ -138,7 +136,6 @@ error[E0201]: Type error: expected list(tensor of (float, dyn)), got list(tensor
 ## Distinct instances of the same record do not unify paths
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim)
 def mix = fn (a: Cfg, b: Cfg, x: shared tensor of (float, a.D)): shared tensor of (float, b.D) -> (
     x
@@ -208,7 +205,6 @@ caught
 ## Unknown field in dimension path rejected (E0244)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim)
 def c = Cfg(4)
 def x: shared tensor of (float, c.nope) = (tensor of (float, 4)).ones()
@@ -225,7 +221,6 @@ error[E0244]: No such dimension field 'nope' on Cfg
 ## Method member rejected in dimension path (E0244)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (D: dim) (def getD = fn (): dim -> (this.D))
 def c = Cfg(4)
 def x: shared tensor of (float, c.getD) = (tensor of (float, 4)).ones()
@@ -242,7 +237,6 @@ error[E0244]: Path-dependent dimension cannot reference method: getD
 ## Non-nominal receiver rejected in dimension path (E0244)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def n: int = 4
 def x: shared tensor of (float, n.D) = (tensor of (float, 4)).ones()
 ```

@@ -1,14 +1,13 @@
 # Tensors: Arithmetic, Broadcasting, Ufuncs, Reductions, Matmul & Einsum (`BIP033-I4`)
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+lean: unsupported: tensor
 ```
 
 ## Elementwise +, -, *, /, unary -, scalar broadcast, and compound +=
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 var a = tensor.of(1.0f, 2.0f, 3.0f)
 def b = tensor.of(4.0f, 5.0f, 6.0f)
 def c = (a + b) * 2.0 - 1.0
@@ -40,6 +39,7 @@ error[E0242]: Tensor dtype mismatch: bfloat16 vs float (use .cast of bfloat16 ()
 ## Explicit cast enables cross-dtype arithmetic
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (bfloat16, 2)).full(2.0)
 def b = (tensor of (float, 2)).full(3.5f)
 def c = a.cast of float () + b
@@ -53,6 +53,7 @@ print(c.get(0), "|", c.get(1))
 ## Implicit labeled-subset & static-1 broadcasting (and unlabeled mismatch rejection)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def x = (tensor of (float, batch: 2, seq: 3)).of(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f)
 def bias = (tensor of (float, seq: 3)).of(10.0f, 20.0f, 30.0f)
 def y = x + bias
@@ -84,6 +85,7 @@ error[E0240]: Tensor shape mismatch: cannot broadcast (3, 1) and (3) (use .broad
 ## Elementwise comparisons, math ufuncs, clamp, where, and gather
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def x = tensor.of(-2.0f, 0.0f, 4.0f)
 def mask = x.gt(0.0f)
 def pos = tensor.where(mask, x.sqrt(), tensor.of(0.0f, 0.0f, 0.0f))
@@ -100,6 +102,7 @@ print(pos.get(2), "|", cl.get(0), "|", picked.get(0, 1), "|", picked.get(1, 0))
 ## Reductions (sum, mean, max, min, prod, argmax) and topk
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def x = (tensor of (float, batch: 2, seq: 3)).of(1.0f, 5.0f, 3.0f, 9.0f, 2.0f, 6.0f)
 def sAll = x.sum().item()
 def sSeq = x.sum("seq")
@@ -115,6 +118,7 @@ print(sAll, "|", sSeq.get(0), "|", am.get(0), ",", am.get(1), "|", tk.get(0).get
 ## Matmul, matmulAccum, dot, dotScalar, einsum, and named contract
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, m: 2, k: 3)).of(1f, 2f, 3f, 4f, 5f, 6f)
 def b = (tensor of (float, k: 3, n: 2)).of(7f, 8f, 9f, 10f, 11f, 12f)
 def c = a.matmul(b)

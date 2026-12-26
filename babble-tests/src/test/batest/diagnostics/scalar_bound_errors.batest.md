@@ -177,7 +177,6 @@ error[E0239]: Invalid scalar bound: literal 99999999999999999999 overflows int
 ## Excluded constant is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x: int(!= 0) = 0
 ```
 
@@ -193,7 +192,6 @@ error[E0201]: Type error: expected int(!= 0), got int
 ## Excluded char is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x: char(!= 'a') = 'a'
 ```
 

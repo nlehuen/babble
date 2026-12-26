@@ -54,7 +54,7 @@ assert(build().value() == 2)
 ## Error: Use of moved variable b
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (): int -> (
     def b = Box(1)
     def c = move(b)
@@ -73,7 +73,7 @@ error[E0305]: Use of moved variable b
 ## Error: Unused pure expression
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> (
     x + 1
     x
@@ -191,7 +191,7 @@ error[E0124]: Argument for unique parameter of operator method plus must be uniq
 ## Operator method with unique parameter cannot reuse moved unique param
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )

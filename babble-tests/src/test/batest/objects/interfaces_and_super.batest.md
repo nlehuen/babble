@@ -5,7 +5,6 @@ References: BIP002 (interfaces, default methods, super dispatch)
 ## Case 1
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def Shape = interface (
     def area: fn (): double
@@ -139,7 +138,7 @@ assert(mk(1) == 100)
 ## Error: Bad does not implement I.run
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def I = interface ( def run: fn (): int )
 def Bad = class () implements I
 ```

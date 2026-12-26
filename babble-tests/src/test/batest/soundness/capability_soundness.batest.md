@@ -464,7 +464,7 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Narrowing shared any to Box preserves const shared and rejects mutation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn io (x: shared any) -> (
     if x is Box then (x.v = 99)
 )
@@ -803,7 +803,7 @@ error[E0305]: Use of moved variable c
 ## Passing already-moved local to unique parameter reports use-after-move
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def take = fn (b: mut unique Box): int -> (b.v)
 def bad = fn (): int -> (
     def a = Box(1)
@@ -1110,7 +1110,7 @@ error[E0312]: Cannot transfer mut shared to const shared (local res)
 ## Compound assignment checks operator return capability instead of rhs
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def AddBox = class (var v: int) (
     def plus = fn io (n: int): mut shared AddBox -> (sharedMut)
 )

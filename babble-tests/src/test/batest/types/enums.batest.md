@@ -389,7 +389,7 @@ true
 ## Compile-time diagnostic: non-exhaustive `match`
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Color = enum ( def RED; def GREEN; def BLUE )
 def f = fn (c: Color): int -> (
     match c

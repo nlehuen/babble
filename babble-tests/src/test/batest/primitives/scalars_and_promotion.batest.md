@@ -291,7 +291,6 @@ assert(classof(takeLong(b)) == java.lang.Long and takeLong(b) == 8L)
 ## Case 21
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def a: char = 'a'
 def z: char = 'z'
 assert(a < z and a == 'a' and z > a and a <= a and z >= a)
@@ -308,7 +307,6 @@ warning[W0013]: Self-comparison using '<=' ('a')
 ## char is strictly non-numeric
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x = 'a' + 1
 ```
 
@@ -352,7 +350,6 @@ error[E0212]: Not a scope: (1L)
 ## Memberless primitives: char has no members
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x = 'a'.toString()
 ```
 

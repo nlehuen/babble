@@ -632,7 +632,6 @@ assert(pCmp(1, java.lang.Integer.valueOf(1), java.lang.Integer.valueOf(2)))
 ## Case 41
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'as'
 def f = fn (x: int): int -> ( x as int )
 assert(f(5) == 5)
@@ -745,7 +744,7 @@ error[E0306]: Cannot transfer const borrowed to const shared (field .ref)
 ## Error: Cannot mutate this (field assignment .v): function is not declared mut
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def badNoMut = fn (): null -> (
         this.v = 1

@@ -194,7 +194,6 @@ error[E0101]: No such name: unknownTwo
 ## Multi-line elided span exceeding six lines
 
 ```babble
-# skip babblebabble: expects a front-end error
 def longFn = fn (): int -> (
     def a = 1
     def b = 2
@@ -221,7 +220,6 @@ error[E0301]: Function longFn violates pure guarantee (performs I/O or external 
 ## Large gap between secondary and primary span shows ellipsis
 
 ```babble
-# skip babblebabble: expects a front-end error
 def Box = class (var n: int)
 def take = fn (b: unique Box): int -> ( b.n )
 def b: unique Box = Box(1)
@@ -267,7 +265,6 @@ error[E0201]: Type error: expected int, got string
 ## Tab-indented source expands tabs consistently
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x = 10
 	def y: int = "bad"
 ```
@@ -284,7 +281,6 @@ error[E0201]: Type error: expected int, got string
 ## Member typo suggestion via Levenshtein
 
 ```babble
-# skip babblebabble: expects a front-end error
 def Pt = record (width: int, height: int)
 Pt(1, 2).widht
 ```
@@ -338,7 +334,6 @@ error[E0402]: Cannot assign to def field: x
 ## Unreachable match arm with earlier subsuming arm
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (x: int): int -> (
     match x
         case 1 then ( 10 )
@@ -439,7 +434,6 @@ error[E0111]: No such export: sinn in std/math
 ## Static class member typo suggestion via Levenshtein
 
 ```babble
-# skip babblebabble: expects a front-end error
 def C = class () static (
     def make = fn (): int -> ( 1 )
 )
@@ -484,7 +478,6 @@ error[E0201]: Type error: expected string, got int
 ## Non-exhaustive enum match attaches missing arm help
 
 ```babble
-# skip babblebabble: expects a front-end error
 def Color = enum ( def RED; def GREEN; def BLUE )
 def f = fn (c: Color): int -> (
     match c
@@ -522,7 +515,6 @@ error[E0004]: Syntax error: unexpected 'abc'
 ## Pure function io violation shows enclosing callable header
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (): int -> (
     println("hi")
     1
@@ -645,7 +637,6 @@ error[E0010]: Syntax error: unexpected '='
 ## Nothrow violation attaches enclosing function header
 
 ```babble
-# skip babblebabble: expects a front-end error
 def pureFn = fn nothrow (): int -> (
     throw exception("boom")
     1
@@ -685,7 +676,6 @@ error[E0011]: Syntax error: unexpected end of input
 ## Volatile call inside pure function triggers E0302
 
 ```babble
-# skip babblebabble: expects a front-end error
 def v = fn volatile (): int -> ( 1 )
 def clock = fn (): int -> (
     v()

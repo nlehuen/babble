@@ -69,7 +69,6 @@ error[E0201]: Type error: expected int, got string
 ## Pure function calling io with function-header secondary span
 
 ```babble
-# skip babblebabble: expects a front-end error; expects front-end warnings
 def greet = fn (): null -> (
     println("hi")
 )
@@ -88,7 +87,6 @@ error[E0301]: Function greet violates pure guarantee (performs I/O or external m
 ## Non-exhaustive enum match with counterexample help
 
 ```babble
-# skip babblebabble: expects a front-end error; expects front-end warnings
 def Color = enum ( def RED; def GREEN; def BLUE )
 def code = fn (c: Color): int -> (
     match c

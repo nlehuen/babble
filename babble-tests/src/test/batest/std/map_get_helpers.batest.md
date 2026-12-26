@@ -44,11 +44,8 @@ assert(sm.firstKey() == "a" and sm.lastKey() == "z" and sm.size() == 3)
 
 ## Core `sortedmap` with custom comparator
 
-```skip
-wasm: not portable: java.util.Comparator
-```
-
 ```babble
+# skip wasm: not portable: java.util.Comparator
 def rev = sortedmap of (int, string) (comparator: fn (a: int, b: int): int -> (b - a))
 assert(rev.getOrFill(1, fn (k) -> ("k" + k)) == "k1" and rev.getOrFill(5, fn () -> ("five")) == "five")
 assert(rev.getOrBuild(3, fn (k) -> ("m" + k)) == "m3" and rev.firstKey() == 5 and rev.lastKey() == 1)
@@ -157,11 +154,8 @@ m0:4,m1:2
 
 ## First-class tear-offs on `map` (JVM)
 
-```skip
-wasm: tear-off of synthetic map overload uses JVM Members dispatch
-```
-
 ```babble
+# skip wasm: tear-off of synthetic map overload uses JVM Members dispatch
 def m = map of (string, int) ()
 m.put("k", 7)
 def gb = m.getOrBuild
@@ -173,11 +167,8 @@ assert(gf("abc", fn (k: string) -> (k.length() * 2)) == 6 and gf(builder: fn () 
 
 ## First-class tear-off with nullable `getOrFill` returning `null` (JVM)
 
-```skip
-wasm: tear-off of synthetic map overload uses JVM Members dispatch
-```
-
 ```babble
+# skip wasm: tear-off of synthetic map overload uses JVM Members dispatch
 def nm = map of (string, int?) ()
 def ngf = nm.getOrFill
 assert(ngf("n", fn (): int? -> (null)) == null and not nm.containsKey("n"))
@@ -299,12 +290,8 @@ assert(v.x == 9 and not m.containsKey(k))
 
 ## Java map subtypes: `ConcurrentHashMap` and `WeakHashMap` (JVM)
 
-```skip
-wasm: uses Java classes
-babblebabble: uses Java classes
-```
-
 ```babble
+# skip wasm, babblebabble: uses Java classes
 def cm: mut java.util.concurrent.ConcurrentHashMap of (string, int) = java.util.concurrent.ConcurrentHashMap()
 assert(cm.getOrBuild("a", fn () -> (1)) == 1 and cm.getOrFill("a", fn (k) -> (k.length())) == 1)
 def wm: mut java.util.WeakHashMap of (string, int) = java.util.WeakHashMap()
@@ -313,23 +300,16 @@ assert(wm.getOrBuild("k", fn () -> (2)) == 2 and wm.getOrFill("k", fn () -> (3))
 
 ## Java map subtype: `java.util.LinkedHashMap` (JVM)
 
-```skip
-wasm: uses Java classes
-babblebabble: uses Java classes
-```
-
 ```babble
+# skip wasm, babblebabble: uses Java classes
 def lhm: mut java.util.LinkedHashMap of (string, int) = java.util.LinkedHashMap()
 assert(lhm.getOrFill("x", fn () -> (4)) == 4 and lhm.getOrBuild("x", fn () -> (9)) == 4)
 ```
 
 ## Torn-off `getOrBuild` with bound method and overload set (JVM)
 
-```skip
-wasm: tear-off of synthetic map overload uses JVM Members dispatch
-```
-
 ```babble
+# skip wasm: tear-off of synthetic map overload uses JVM Members dispatch
 def Maker = class (def n: int) (def make = fn (): int -> (this.n))
 def ov = overload (fn (): int -> (7), fn (n: int): int -> (n))
 def ov1 = overload (fn (k: string): int -> (k.length()), fn (n: int): int -> (n))
@@ -410,7 +390,6 @@ assert(cmps <= 4)
 ## Compile-time rejection: `getOrFill` on `const` map
 
 ```babble
-# skip babblebabble: expects a front-end error
 def m = freeze(map of (string, int) ())
 m.getOrFill("a", fn () -> (1))
 ```

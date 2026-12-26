@@ -104,7 +104,6 @@ error[E0233]: Type error: expected java.util.function.Supplier(string), got java
 ## is string? must keep null in narrowed type
 
 ```babble
-# skip babblebabble: expects a front-end error
 def boom = fn (x: string | int | null): int -> (
     if x is string? then (x.length()) else (0)
 )

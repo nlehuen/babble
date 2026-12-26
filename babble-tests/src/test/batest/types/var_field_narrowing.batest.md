@@ -45,7 +45,6 @@ assert(evalBind(b) == -1)
 ## Soundness: aliased field write evicts Tier-2 var field narrowing
 
 ```babble
-# skip babblebabble: static type error
 # skip interpreter-lean: static type error
 def Box = class (var s: string?)
 
@@ -68,7 +67,6 @@ error[E0212]: Not a scope: a.s
 ## Soundness: mutating call evicts Tier-2 var field narrowing
 
 ```babble
-# skip babblebabble: static type error
 # skip interpreter-lean: static type error
 def Box = class (var s: string?)
 def clear = fn (b: mut Box): void -> (b.s = null)
@@ -92,7 +90,6 @@ error[E0212]: Not a scope: a.s
 ## Soundness: nested closure evicts outer Tier-2 var field narrowing
 
 ```babble
-# skip babblebabble: static type error
 # skip interpreter-lean: static type error
 def Box = class (var s: string?)
 
@@ -150,7 +147,6 @@ assert(f(Cell("!"), "k", m, list(1, 2)) == "1!1!2!")
 ## Soundness: a Java call that takes a closure evicts Tier-2 narrowing
 
 ```babble
-# skip babblebabble: static type error
 # skip interpreter-lean: static type error
 def Cell = class (var cap: string?)
 def bad = fn io (c: mut Cell, xs: mut list of int): int -> (
@@ -175,7 +171,6 @@ error[E0212]: Not a scope: c.cap
 ## Soundness: a mutating Java call evicts Tier-2 narrowing
 
 ```babble
-# skip babblebabble: static type error
 # skip interpreter-lean: static type error
 def Cell = class (var cap: string?)
 def bad = fn (c: mut Cell, cells: mut list of mut Cell): int -> (

@@ -71,7 +71,7 @@ assert("hello".length() == 5)
 ## Error: Not a number: "a" (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 print(1 - "a")
 ```
 
@@ -86,7 +86,7 @@ error[E0208]: Not a number: "a"
 ## Error: Not a number: "a" (3)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 print("a" * 2)
 ```
 

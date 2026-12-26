@@ -52,7 +52,7 @@ error[E0312]: Cannot move b: variable is not unique (mut shared)
 ## Move rejects already-moved local
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (): Box -> ( def b = Box(1); def c = move(b); discard(c); move(b) )
 ```
 
@@ -67,7 +67,7 @@ error[E0305]: Use of moved variable b
 ## Freeze rejects already-moved local
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (): shared Box -> ( def b = Box(1); def c = move(b); discard(c); freeze(b) )
 ```
 
@@ -94,7 +94,7 @@ assert(f() == 42)
 ## Freeze consumes unique parameter so later read is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (b: mut unique Box): int -> ( def fb = freeze(b); fb.v + b.v )
 ```
 
@@ -124,7 +124,7 @@ error[E0306]: Cannot freeze borrowed parameter b
 ## Reading moved unique parameter is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (b: mut unique Box): int -> ( def c = move(b); b.v + c.v )
 ```
 
@@ -157,7 +157,7 @@ error[E0305]: Use of moved variable c
 ## Passing unique local directly to Babble unique parameter moves it
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (): int -> ( def b = Box(1); def n = consumeBox(move(b)); n + b.v )
 ```
 
@@ -172,7 +172,7 @@ error[E0305]: Use of moved variable b
 ## Passing frozen value to Babble unique parameter is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (fb: shared Box): int -> ( consumeBox(fb) )
 ```
 
@@ -237,7 +237,7 @@ assert(consumeBox(Box(9)) == 9)
 ## Passing already-moved local to Babble unique parameter is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (): int -> ( def b = Box(1); def c = move(b); discard(c); consumeBox(move(b)) )
 ```
 

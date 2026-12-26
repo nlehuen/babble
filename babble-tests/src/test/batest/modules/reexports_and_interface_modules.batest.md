@@ -160,7 +160,6 @@ assert(re.ov(6) == 7 and re.ov("abc") == 3 and re.twoLocals() == 3)
 ## Diamond transitive module dependencies and hierarchy lookup
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def re = import("reexport.ba")
 def dr = import("diamond_r.ba")
 def Box = class () implements dr.rightShape ( def area = fn (): double -> ( 4.0 ) )

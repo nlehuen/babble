@@ -7,7 +7,6 @@ elimination) with explicit `-O2` HIR snapshots.
 ## SCCP propagates constants across diamond join and folds constant BrIf
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def foldBranch = fn (flag: bool): int -> (
     def k = if flag then (4) else (4)
     def d = if k == 4 then (k * 10 + 2) else (999)
@@ -189,7 +188,6 @@ fn deadLoopParam (n:int) -> int {nothrow unique}
 ## SCCP folds unary negation and arithmetic across long, float, and double
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: float literal
 def sccpNum = fn (p: bool): double -> (
     def i = if p then (6) else (6)
@@ -266,7 +264,6 @@ fn sccpNum (p:bool) -> double {nothrow unique}
 ## SCCP folds bool, char, and null comparisons
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: char literal
 def sccpBoolChar = fn (p: bool): int -> (
     def b = if p then (true) else (true)
@@ -339,7 +336,6 @@ fn sccpBoolChar (p:bool) -> int {nothrow unique}
 ## SCCP folds long, float, and double relational comparisons
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: float literal
 def sccpRel = fn (p: bool): int -> (
     def l = if p then (5L) else (5L)

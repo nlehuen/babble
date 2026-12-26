@@ -20,7 +20,6 @@ interpreter-lean: regex expectation; unsupported: 'type'; unsupported: float lit
 ## Exhaustive nested record bool matrix without else
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def xor = fn (p: Pair of (bool, bool)): bool -> (
     match p
     case is Pair(true, true) then (false)
@@ -130,7 +129,6 @@ assert(eval(Add(Num(4), Add(Num(5), Num(6)))) == 15 and fact(5) == 120)
 ## Error: non-exhaustive bool names missing constructor
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (b: bool): int -> (
     match b
     case true then (1)
@@ -151,7 +149,6 @@ error[E0410]: Non-exhaustive match: missing false
 ## Error: non-exhaustive nullable names missing null
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (x: int?): int -> (
     match x
     case def n: int then (n)
@@ -172,7 +169,6 @@ error[E0410]: Non-exhaustive match: missing null
 ## Error: non-exhaustive nullable names missing non-null type
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (x: int?): int -> (
     match x
     case null then (0)
@@ -193,7 +189,6 @@ error[E0410]: Non-exhaustive match: missing int
 ## Error: non-exhaustive ADT union names missing variant
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (s: Shape): int -> (
     match s
     case is Circle(def r) then (r)
@@ -281,7 +276,6 @@ error[E0410]: Non-exhaustive match: add an else branch
 ## Error: guarded case does not satisfy exhaustiveness
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (b: bool): int -> (
     match b
     case true if b then (1)
@@ -304,7 +298,6 @@ error[E0410]: Non-exhaustive match: missing true
 ## Error: unreachable duplicate constant arm
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (n: int): int -> (
     match n
     case 1 then (10)
@@ -333,7 +326,6 @@ assert(fb(byte(2)) == 1 and fs(short(3)) == 1 and ff(0.5f) == 1)
 ## Error: unreachable short scalar inside earlier short range
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (s: short): int -> (
     match s
     case 0..10 then (1)
@@ -373,7 +365,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable byte scalar inside earlier byte range
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (b: byte): int -> (
     match b
     case 0..10 then (1)
@@ -393,7 +384,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: Or-pattern propagates impossible alternative type error
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (n: int): int -> (
     match n
     case 1 or "nope" then (1)
@@ -464,7 +454,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable exclusive int range covered by union of earlier exclusive ranges
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (n: int): int -> (
     match n
     case 0..<5 then (1)
@@ -499,7 +488,6 @@ assert(checkCol(list(7, 8)) == 7 and checkCol(set(9)) == 2 and checkCol("x") == 
 ## Error: unreachable scalar shadowed by constant range
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (n: int): int -> (
     match n
     case 0..10 then (1)
@@ -519,7 +507,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable sub-range shadowed by interval union
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (n: int): int -> (
     match n
     case 0..5 then (1)
@@ -540,7 +527,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable stepped range element
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (n: int): int -> (
     match n
     case (0..10).step(2) then (1)
@@ -600,7 +586,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable guarded arm after exhaustive prefix
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (b: bool): int -> (
     match b
     case true then (1)
@@ -723,7 +708,6 @@ assert(fc('c') == 1 and fl(15L) == 2 and fd(0.5) == 1)
 ## Error: unreachable char scalar inside earlier char range
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (c: char): int -> (
     match c
     case 'a'..'z' then (1)
@@ -743,7 +727,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable int range covered by union of earlier discrete ranges
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (n: int): int -> (
     match n
     case 0..5 then (1)
@@ -764,7 +747,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable long range subsumed by earlier wider long range
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (n: long): int -> (
     match n
     case 0L..100L then (1)
@@ -912,7 +894,6 @@ assert(evalUnion(R1(true, false)) == 1 and evalUnion(R2(false)) == 5)
 ## Error: non-exhaustive union of two records missing one record field combination
 
 ```babble
-# skip babblebabble: expects a front-end error
 def R1 = record (a: bool, b: bool)
 def R2 = record (c: bool)
 def bad = fn (x: R1 | R2): int -> (
@@ -939,7 +920,6 @@ error[E0410]: Non-exhaustive match: missing R1(false, false)
 ## Error: unreachable record pattern shadowed by earlier wildcard record arm
 
 ```babble
-# skip babblebabble: expects a front-end error
 def R1 = record (a: bool, b: bool)
 def bad = fn (x: R1): int -> (
     match x

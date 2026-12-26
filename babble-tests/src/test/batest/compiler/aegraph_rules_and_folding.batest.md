@@ -5,7 +5,6 @@ References: `BIP057-D1`–`BIP057-D6`, `BIP057-I1`–`BIP057-I4`, `BitwiseRules`
 ## Left-constant and symmetric int/long bitwise identities and absorbers
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def bitSymI = fn (x: int): int -> ((-1 & x) + (0 & x) + (0 | x) + (-1 | x) + (0 ^ x) + (-1 ^ x) + (x | -1))
 def bitSymL = fn (x: long): long -> ((-1L & x) + (0L & x) + (0L | x) + (-1L | x) + (0L ^ x) + (-1L ^ x) + (x | -1L))
 assert(bitSymI(13) == 23 and bitSymL(13L) == 23L)
@@ -101,7 +100,6 @@ fn bitMergeL (x:long, y:long) -> long {nothrow unique}
 ## Int complement laws, xor cancellation, arithmetic shift, and div safety
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def bitCompI = fn (x: int, y: int, k: int): int -> (
     (~x & x) + (x & ~x) + (~x | x) + (x | ~x) + (~x ^ x) + (x ^ ~x) + (x ^ (x ^ y)) + (x ^ (y ^ x)) + (-1 >> k)
 )
@@ -163,7 +161,6 @@ fn bitCompL (l:long, k:int) -> long {nothrow unique}
 ## Boolean bitwise identities, absorbers, self, and xor-to-not
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def f = fn (p: bool): int -> (
     (if (true & p) and (false | p) and (p & p) and (p | p) then (1) else (0)) +
         (if (false & p) or (p & false) or (p ^ p) then (10) else (0)) +
@@ -215,7 +212,6 @@ fn f (p:bool) -> int {nothrow unique}
 ## ENodeConstFolder: rewrite-produced int bitwise, shifts, and div/mod-by-zero guards
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def foldIntShift = fn (x: int): int -> (~(x & 0) + (((x & 0) + 1) << 3) + (((x & 0) + 16) >> 2) + (((x & 0) - 4) >>> 2))
 def foldDivZero = fn (x: int): int -> (try (((x & 0) + 10) // (x & 0)) catch _ (try (((x & 0) + 10) % (x & 0)) catch _ (77)))
 assert(foldIntShift(42) == 1073741834 and foldDivZero(5) == 77)
@@ -292,7 +288,6 @@ fn foldIntShift (x:int) -> int {nothrow unique}
 ## ENodeConstFolder: rewrite-produced int ordering outcomes
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def f1 = fn (x: int): int -> ((if (x & 0) < 1 then (1) else (0)) + (if (x & 0) < 0 then (2) else (0)) + (if (x & 0) <= 0 then (4) else (0)) + (if (x & 0) <= -1 then (8) else (0)))
 def f2 = fn (x: int): int -> ((if (x & 0) > -1 then (1) else (0)) + (if (x & 0) > 0 then (2) else (0)) + (if (x & 0) >= 0 then (4) else (0)) + (if (x & 0) >= 1 then (8) else (0)))
 assert(f1(4) == 5 and f2(4) == 5)
@@ -433,7 +428,6 @@ fn foldNeq (x:int) -> int {nothrow unique}
 ## ENodeConstFolder: rewrite-produced long bitwise, shifts, and floor div/mod
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def foldLong = fn (l: long): long -> (
     ~(l & 0L) + (((l & 0L) + 10L) // 3L) + (((l & 0L) + 10L) % 3L) +
         (((l & 0L) + 7L) & 3L) + (((l & 0L) + 4L) | 2L) + (((l & 0L) + 5L) ^ 3L) +
@@ -519,7 +513,6 @@ fn foldLong (l:long) -> long {nothrow unique}
 ## ENodeConstFolder: long div/mod-by-zero guards and bool xor/equality folding
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def foldLongZero = fn (l: long): long -> (try (((l & 0L) + 10L) // (l & 0L)) catch _ (try (((l & 0L) + 10L) % (l & 0L)) catch _ (88L)))
 def foldBool = fn (x: int): bool -> (((x == x) ^ false) and not ((x == x) ^ true) and ((x == x) == true) and ((x == x) != false))
 assert(foldLongZero(9L) == 88L and foldBool(3))
@@ -805,7 +798,6 @@ fn nonNullStrAdd (s:obj) -> obj {pure unique}
 ## Scoped branch equality: const-left, var-to-const, not-eq else, and discrete kinds
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: char literal
 def brEq = fn (a: int, b: int, ch: char, l: long, f: bool): long -> (
     def k = 7

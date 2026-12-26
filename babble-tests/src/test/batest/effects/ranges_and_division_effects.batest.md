@@ -27,7 +27,7 @@ assert(divMod(-7) == -1 and mkStep(1, 10).contains(4) and sumSq(4) == 30)
 ## Variable divisor in mod violates nothrow
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (x: int, d: int): int -> ( x % d )
 ```
 
@@ -42,7 +42,7 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 ## Variable divisor in floor division violates nothrow
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (x: int, d: int): int -> ( x // d )
 ```
 
@@ -80,7 +80,7 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 ## Variable step on range violates nothrow
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (k: int): range of int -> ( (1..10).step(k) )
 ```
 
@@ -95,7 +95,7 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 ## Variable step in counted for loop violates nothrow
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (k: int): int -> (
     var acc = 0
     for i in (1..10).step(k) do ( acc += i )
@@ -188,7 +188,7 @@ error[E0124]: Operator +: int and range of int(2..5)
 ## Range arithmetic error: range + number
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = (1..5) + 2
 ```
 
@@ -203,7 +203,7 @@ error[E0124]: Operator +: range of int(1..5) and int
 ## Range arithmetic error: range variable + number
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def r = 1..5
 def bad = r + 2
 ```
@@ -229,7 +229,7 @@ assert(list(from: 1 * 2..7 % 4) == list(2, 3))
 ## Range floor division error
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = (1..5) // 2
 ```
 

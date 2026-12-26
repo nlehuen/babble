@@ -19,7 +19,6 @@ def pickI1 = fn (flag: bool): I1 -> ( if flag then ( C(4) ) else ( C2() ) )
 ## Case 1
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'as'
 def c = C(4)
 def red1 = c as C
@@ -175,7 +174,6 @@ assert(not checkReassign(false))
 ## Case 11
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def checkClosure = fn (): int | string -> (
     var u = 2

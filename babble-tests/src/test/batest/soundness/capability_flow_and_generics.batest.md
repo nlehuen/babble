@@ -80,7 +80,7 @@ error[E0312]: Cannot transfer mut shared to const shared (local f)
 ## Variable compound assignment stores mut shared operator result into var shared Item
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Item = class (var v: int) (
     def plus = fn volatile (n: int): mut shared Item -> (g)
 )
@@ -603,7 +603,7 @@ error[E0124]: Cannot transfer mut shared to const shared (receiver of operator m
 ## Assigning mut shared into module-level var shared Box skips checkTransfer
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def b0 = Box(1)
 var g: shared Box = freeze(b0)
 def smuggle = fn io (m: mut shared Box): null -> (g = m; null)
@@ -626,7 +626,7 @@ error[E0312]: Cannot transfer mut shared to const shared (variable g)
 ## Assigning mut shared into frame-outer var shared Box from closure skips checkTransfer
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def run = fn io (): int -> (
     def b = Box(1)
     def s: mut shared Box = b

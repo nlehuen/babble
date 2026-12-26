@@ -24,7 +24,7 @@ def MutBox = class (var value: int) (
 ## Error: Function badHerm violates pure guarantee (performs I/O or external mu...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 var g = 1
 g = 2
 def badHerm = fn () -> ( g = 3 )
@@ -730,7 +730,7 @@ error[E0306]: Cannot call mut method on const borrowed value
 ## Passing the same receiver to two mut parameters violates exclusivity
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def swapAdd = fn (a: mut MutBox, b: mut MutBox) -> ( a.addTo(b.value) )
 def x = MutBox(3)
 swapAdd(x, x)
@@ -747,7 +747,7 @@ error[E0306]: Exclusivity error: mut target x aliases argument x
 ## Compound-assigning an outer variable inside a pure function is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 var g = 0
 def badPure = fn (): int -> ( g += 1; g )
 ```

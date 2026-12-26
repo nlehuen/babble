@@ -408,7 +408,6 @@ fn bump (h:obj, fl:bool) -> obj {nothrow unique}
 ## Try expression inside ThisFieldAssign and DirectThisMethodCall
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def Box = class (var v: int) (
     def put = fn mut (fl: bool): int -> ( this.v = try ( if fl then ( assert(false) ); 7 ) catch e ( 8 ); this.v )
     def add = fn (n: int): int -> ( this.v + n )
@@ -487,7 +486,6 @@ fn r (fl:bool) -> int {nothrow unique}
 ## Try expression inside top-level NameAssign
 
 ```babble
-# skip babblebabble: expects front-end warnings
 var top = 0
 def r = fn io (fl: bool): int -> ( top = try ( if fl then ( assert(false) ); 10 ) catch e ( 20 ); top )
 assert(r(false) == 10 and r(true) == 20)

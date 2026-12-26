@@ -130,7 +130,6 @@ error[E0306]: Cannot freeze arr: value is borrowed by hi
 ## Slice cannot be stored in class field
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a front-end error; unsupported: 'slice'
 def Holder = class (def s: slice of int) ()
 ```
@@ -304,7 +303,6 @@ java.lang.ArithmeticException: / by zero
 ## Field-chain narrowing invalidated by mutating method call
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a front-end error; unsupported: 'class'
 def Box = class (var x: string?) (def clear = fn mut (): void -> (this.x = null))
 def b = Box("hi")

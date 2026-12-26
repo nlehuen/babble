@@ -1,7 +1,7 @@
 # Bitwise operator type and effect soundness (BIP051-I0)
 
 ```skip
-babblebabble, interpreter-lean: expects a front-end error
+interpreter-lean: expects a front-end error
 ```
 
 ## Reject bitwise complement on float and double
@@ -93,6 +93,7 @@ error[E0201]: Not an integer: 2.0
 ## Reject mut bitwise operator method on frozen receiver
 
 ```babble
+# skip babblebabble: expects a front-end error
 def MutBits = class (var v: int) (
     def bitOr = fn mut (n: int): int -> (this.v |= n; this.v)
 )
@@ -116,6 +117,7 @@ error[E0312]: Cannot call mut method bitOr on const shared value
 ## Reject io bitwise operator method inside pure function
 
 ```babble
+# skip babblebabble: expects a front-end error
 def IoBits = class (def v: int) (
     def bitAnd = fn io (n: int): int -> (print("PWNED!"); this.v & n)
 )
@@ -163,6 +165,7 @@ error[E0201]: Not an integer: x
 ## Reject io bitNot operator method inside pure function
 
 ```babble
+# skip babblebabble: expects a front-end error
 def IoNot = class (def v: int) (
     def bitNot = fn io (): int -> (print("PWNED!"); ~this.v)
 )
@@ -180,6 +183,7 @@ error[E0301]: Function f violates pure guarantee (performs I/O or external mutat
 ## Reject mut bitNot operator method on frozen receiver
 
 ```babble
+# skip babblebabble: expects a front-end error
 def MutNot = class (var v: int) (
     def bitNot = fn mut (): int -> (this.v = ~this.v; this.v)
 )
@@ -203,6 +207,7 @@ error[E0312]: Cannot call mut method bitNot on const shared value
 ## Reject io shift operator method in compound assignment inside pure function
 
 ```babble
+# skip babblebabble: expects a front-end error
 def IoShl = class (def v: int) (
     def shl = fn io (n: int): IoShl -> (print("PWNED!"); IoShl(this.v << n))
 )
@@ -220,6 +225,7 @@ error[E0301]: Function f violates pure guarantee (performs I/O or external mutat
 ## Reject frozen argument to unique operator parameter
 
 ```babble
+# skip babblebabble: expects a front-end error
 def Box = class (var v: int)
 def Consumer = class () (
     def bitAnd = fn (b: mut unique Box): int -> (b.v)
@@ -238,6 +244,7 @@ error[E0124]: Argument for unique parameter of operator method bitAnd cannot be 
 ## Reject moving borrowed parameter into unique operator parameter
 
 ```babble
+# skip babblebabble: expects a front-end error
 def Box = class (var v: int)
 def Consumer = class () (
     def bitOr = fn (b: mut unique Box): int -> (b.v)
@@ -262,6 +269,7 @@ error[E0124]: Argument for unique parameter of operator method bitOr must be uni
 ## Reject frozen argument to mut operator parameter
 
 ```babble
+# skip babblebabble: expects a front-end error
 def Box = class (var v: int)
 def Mutator = class () (
     def bitXor = fn (b: mut Box): int -> (b.v += 1; b.v)
@@ -286,6 +294,7 @@ error[E0124]: Cannot pass const shared value to mut parameter of operator method
 ## Reject io callback passed to calling operator method in pure function
 
 ```babble
+# skip babblebabble: expects a front-end error
 def Runner = class (def base: int) (
     def plus = fn calling f (f: fn io (): int): int -> (this.base + f())
 )

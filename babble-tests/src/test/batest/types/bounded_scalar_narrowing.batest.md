@@ -126,7 +126,7 @@ assert(mk(3) == 3 and mk(-1) == 255)
 `a < b` only shaves off `MAX_VALUE`, which is left to `-O2` range propagation, so `a` keeps its plain `int` type and the bounded call is rejected.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def pos = fn (x: int(< 2147483647)): int -> (x)
 def f = fn (a: int, b: int): int -> (if a < b then (pos(a)) else (0))
 ```
@@ -142,7 +142,6 @@ error[E0201]: Type error: expected int(<= 2147483646), got int
 ## Inferred bounds never report impossible memberships
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def x = 2
 assert(x in 1..3 and x not in 5..9 or false)
 assert(not x in 5..9)
@@ -262,7 +261,7 @@ assert(s == 18)
 ## Reassigned vars lose constant bounds
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (x)
 var y = 5
 y = 7

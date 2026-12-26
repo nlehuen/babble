@@ -120,7 +120,6 @@ fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
 ## HirLicmPass and HirPurity: Move, Freeze, and widened transparent Block inside while
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'list'
 def bm = fn (s: list of int): int -> (return s.size(); 0)
 def bf = fn nothrow (s: shared array of int): int -> (return s.size(); 0)
@@ -211,7 +210,6 @@ fn run (n:int, x:int) -> double {pure unique}
 ## HirLicmPass and HirPurity: unchecked As (x as any?) hoisted out of while
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'as'
 def bigAny = fn nothrow (v: any?): int -> (if same(v, null) then (return 0); 1)
 def run = fn (n: int, x: int): int -> (

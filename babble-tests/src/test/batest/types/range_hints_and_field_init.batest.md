@@ -54,7 +54,7 @@ error[E0124]: Operator +: int and range of int(2..5)
 ## Range arithmetic error: subtraction and multiplication around parenthesized range
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def a = 1 - (2..5) * 3
 ```
 
@@ -84,7 +84,7 @@ error[E0124]: Operator //: int and range of int(2..5)
 ## Range arithmetic error: named range variable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def r = 1..5
 def x = r + 1
 ```
@@ -100,7 +100,7 @@ error[E0124]: Operator +: range of int(1..5) and int
 ## Range arithmetic error: floor division on named range variable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def r = 1..5
 def x = r // 2
 ```
@@ -116,7 +116,7 @@ error[E0124]: Operator //: range of int(1..5) and int
 ## Range expression rejects nullable left bound
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def lo: int? = 1
 def r = lo..5
 ```
@@ -132,7 +132,7 @@ error[E0205]: Range bound cannot be null: int?
 ## Range expression rejects nullable right bound
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def hi: int? = 5
 def r = 1..hi
 ```
@@ -164,7 +164,6 @@ error[E0232]: Not comparable: C and C
 ## Range expression with non-existent member on right side suggests precedence
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 def C = class ()
 def c = C()
@@ -198,7 +197,7 @@ error[E0210]: No such member: plus
 ## Operator error checks `hasMember` on class value
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Box = class (def v: int)
 def a = Box + 1
 ```
@@ -284,7 +283,6 @@ error[E0103]: Cannot assign method: ping
 ## Algebraic verification with long, double, and float constants and unary/ite/ctor terms
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: float literal
 def Wrap = record (v: int)
 def fl = fn idempotent (x: long): long -> (1L)
@@ -416,7 +414,7 @@ error[E0402]: Cannot assign to def field: x
 ## Class constructor conditionally initializing `def` field in only one branch is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def x: int
     init (b: bool) -> (

@@ -167,7 +167,7 @@ java.lang.ArithmeticException: / by zero
 ## Floating-point operand rejected by mod
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x = 1.5 % 2
 ```
 
@@ -182,7 +182,7 @@ error[E0201]: Not an integer: 1.5
 ## Floating-point operand rejected by floor division
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x = 1.5 // 2
 ```
 

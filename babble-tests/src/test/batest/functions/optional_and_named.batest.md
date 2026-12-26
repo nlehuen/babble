@@ -367,7 +367,7 @@ assert(invoke(fmt) == "10-20-30")
 ## Unknown named argument reports no such parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int = 1): int -> ( a + b )
 print(f(1, z: 2))
 ```
@@ -383,7 +383,7 @@ error[E0220]: No such parameter: z
 ## Omitting required parameter when using named argument reports missing parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int, c: int = 5): int -> ( a + b + c )
 print(f(a: 1))
 ```

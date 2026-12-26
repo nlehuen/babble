@@ -45,7 +45,6 @@ error[E0201]: Type error: expected any, got null
 ## Non-null assertion can throw at runtime and therefore violates nothrow
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn nothrow (s: string?): string -> (
     s!
 )
@@ -65,7 +64,6 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
 ## Redundant non-null assertion on a non-nullable value warns and evaluates to the value
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def n: int = 42
 assert(n! == 42)
 ```

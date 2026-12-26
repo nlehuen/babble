@@ -3,7 +3,6 @@
 ## Basic int bitwise and complement
 
 ```babble
-# skip babblebabble: expects front-end warnings
 assert((~0) == -1)
 assert((~(-1)) == 0)
 assert((~42) == -43)
@@ -27,7 +26,6 @@ warning[W0011]: Bitwise AND with 0 ('0&255') always evaluates to 0
 ## Basic long bitwise and widening
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def a: long = 1L << 40
 def b: long = 255L
@@ -141,7 +139,6 @@ assert(shl(1, 32) == 1 and shl(1, 33) == 2 and ushr(-1, 32) == -1 and shlL(1L, 6
 ## Shift result type depends only on left operand
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def i: int = 1
 def l: long = 4L
@@ -361,7 +358,6 @@ assert(g(freeze(B1(1))) == 11)
 ## Constant folding and SCCP bounds with bitwise ops
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def mask = fn (x: int): int -> (
     def m = x & 255
     100 // (m + 1)
@@ -464,7 +460,7 @@ error[E0101]: No such name: missing
 ## Bitwise bool mixed with int fails
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def a = true & 1
 ```
 

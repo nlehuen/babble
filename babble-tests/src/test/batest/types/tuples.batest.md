@@ -79,7 +79,6 @@ assert(pick(0) == 10 and pick(1) == "hi" and pick(2) == 2.5)
 ## Empty tuple literal indexing is rejected at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
 def e = tuple()
 e.get(0)
 ```
@@ -418,7 +417,6 @@ warning[W0004]: Impossible type test: tuple of (int, string) can never be tuple 
 ## Overlapping is check on tuple with widened element succeeds
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def t: tuple of (any, string) = tuple(1, "a")
 assert(t is tuple of (int, string) and not (t is tuple of (bool, string)))
 ```
@@ -521,7 +519,6 @@ warning[W0015]: Unreachable statement after diverging control flow
 ## Tuple get rejects wrong arity, named arg, spread arg, and non-int index
 
 ```babble
-# skip babblebabble: expects a front-end error
 tuple(1, 2).get("bad")
 ```
 
@@ -536,7 +533,6 @@ error[E0201]: Type error: expected int, got string
 ## Tuple get rejects missing index argument
 
 ```babble
-# skip babblebabble: expects a front-end error
 tuple(1, 2).get()
 ```
 

@@ -376,7 +376,6 @@ error[E0222]: Type error: cannot spread non-tuple value of type list(int) into v
 ## Spreading tuple with unknown named argument is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 def p = tuple(1, 2)
 add2(...p, nope: 3)
 ```

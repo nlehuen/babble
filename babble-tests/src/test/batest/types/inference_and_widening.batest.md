@@ -36,7 +36,6 @@ assert(string(classof(y)) == "java.lang.Double")
 ## Error: Type error: expected int, got double
 
 ```babble
-# skip babblebabble: expects a front-end error
 def Box = class (var x: int)
 def b = Box(1)
 b.x = 2.5

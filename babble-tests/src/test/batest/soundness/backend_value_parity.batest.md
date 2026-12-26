@@ -576,7 +576,6 @@ error[E0412]: Cannot step non-discrete range pattern: double
 ## Reference array type test distinguishes Babble element classes across all backends
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def Foo = class (def a: int)
 def Bar = class (def b: int)

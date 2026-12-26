@@ -14,7 +14,7 @@ assert(name(0) == "zero" and name(2) == "two")
 ## Missing constant reports a concrete witness
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def name = fn (d: int(0..2)): string -> (match d case 0 then ("zero") case 1 then ("one"))
 ```
 
@@ -39,7 +39,7 @@ assert(rank('a') == 1 and rank('c') == 3)
 ## Missing char reports a char witness
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def rank = fn (c: char('a'..'c')): int -> (match c case 'a' then (1) case 'c' then (3))
 ```
 
@@ -92,7 +92,7 @@ assert(f(0) == 1 and f(null) == 3)
 ## Duplicate constant arm is unreachable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (d: int(0..2)): int -> (match d case 0 then (1) case 0 then (2) else (3))
 ```
 
@@ -126,7 +126,7 @@ assert(rel(-5L) == -1 and rel(5L) == 1 and rel(50L) == 2)
 ## Missing null reports a null witness
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (d: int(0..1)?): int -> (match d case 0 then (1) case 1 then (2))
 ```
 
@@ -162,7 +162,7 @@ assert(f('c') == 1 and f('d') == 2)
 Fifty-one even values exceed the exact-set limit, so the arms are not proven to cover `int(0..100)`, and no false witness is reported.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (d: int(0..100)): int -> (match d case (0..100).step(2) then (0) case (1..99).step(2) then (1))
 ```
 

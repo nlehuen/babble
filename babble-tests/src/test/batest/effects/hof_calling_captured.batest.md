@@ -287,7 +287,7 @@ assert(p(2) == 18)
 ## Error: Function p violates pure guarantee (performs I/O or external mutation... (3)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def twice = fn calling f (f: fn (x: int): int, x: int): int -> (compose(f, f)(x))
 def p = fn (x: int): int -> (twice(ioId, x))
 ```

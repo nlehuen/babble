@@ -233,7 +233,7 @@ error[E0121]: C.m is private and cannot implement I1.m
 ## Error: C does not implement I1.m
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def I2 = interface extends I1 ()
 def C = class () implements I2
 ```

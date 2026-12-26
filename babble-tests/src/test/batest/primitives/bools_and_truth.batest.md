@@ -134,7 +134,6 @@ error[E0201]: Type error: expected bool, got any
 ## Branch-merged boolean equality and inequality
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def cmpBool = fn (p: bool): bool -> (
     def a = if p then (true) else (true)
     def b = if p then (false) else (false)

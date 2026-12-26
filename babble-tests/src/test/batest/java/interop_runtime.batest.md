@@ -81,7 +81,7 @@ error[E0232]: Not comparable: dyn(C()) and dyn(C())
 ## Error: Not a number: dyn("abc")
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 -dyn("abc")
 ```
 
@@ -438,7 +438,6 @@ assert(same(null, null))
 ## Case 29
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def a: any = 3.5
 def b: any = true

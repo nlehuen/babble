@@ -37,7 +37,7 @@ assert(t.area() == 1.5)
 ## Error: Type error: expected Shape & Named, got Disk
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def t: Shape & Named = Disk()
 ```
 
@@ -233,7 +233,7 @@ error[E0201]: Conflicting member m in A & B
 ## Error: No such member: title
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: Shape & Named): string -> ( x.title() )
 ```
 

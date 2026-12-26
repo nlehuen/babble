@@ -240,7 +240,6 @@ error[E0231]: Cannot catch non-exception type: java.lang.Runnable & java.lang.Au
 ## Duplicate untyped catch-all clause is unreachable
 
 ```babble
-# skip babblebabble: expects a front-end error
 try ( 1 ) catch e ( 2 ) catch f ( 3 )
 ```
 

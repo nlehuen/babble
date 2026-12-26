@@ -2,10 +2,13 @@
 
 References: `BIP047-I1`, `BIP047-I2`, `BIP047-I3`, `BIP047-I4`, `org.babblelang.opt.hir.{HirSccpBounds,HirRangeBounds}`.
 
+```skip
+interpreter-lean: unsupported: 'array'
+```
+
 ## Symbolic array BCE in counted for-loop
 
 ```babble
-# skip interpreter-lean: unsupported: 'array'
 def sumArrayFor = fn (a: array of int): int -> (
     var s = 0
     for i in 0..<a.size() do (
@@ -106,7 +109,6 @@ fn sumArrayFor (a:obj) -> int {pure unique}
 ## Symbolic array BCE in while-loop
 
 ```babble
-# skip interpreter-lean: unsupported: 'array'
 def sumArrayWhile = fn (a: array of int): int -> (
     var i = 0
     var s = 0
@@ -194,7 +196,6 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
 ## Same-size array copy elides negative-size check and bounds checks
 
 ```babble
-# skip interpreter-lean: unsupported: 'array'
 def copySameSize = fn (a: array of int): array of int -> (
     def dst = (array of int)(a.size())
     for i in 0..<a.size() do (
@@ -268,7 +269,6 @@ fn copySameSize (a:obj) -> obj {pure unique}
 ## Modulo-wrapped array index proves in-bounds when array is non-empty
 
 ```babble
-# skip interpreter-lean: unsupported: 'array'
 def modWrap = fn (a: array of int, k: int): int -> (
     if a.size() > 0 then (a.get(k % a.size())) else (0)
 )
@@ -325,7 +325,6 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
 ## Array out-of-bounds still throws when upper bound is not proven
 
 ```babble
-# skip interpreter-lean: unsupported: 'array'
 def badGet = fn (a: array of int): int -> (a.get(a.size()))
 badGet((array of int).of(1, 2, 3))
 ```
@@ -355,8 +354,6 @@ fn badGet (a:obj) -> int {pure unique}
 ## Axiom nonneg return bounds and intra-module inferred return bounds
 
 ```babble
-# skip babblebabble: expects front-end warnings
-# skip interpreter-lean: unsupported: 'array'
 def clampNonNeg = fn (x: int): int -> (
     if x < 0 then (return 0)
     x
@@ -413,7 +410,6 @@ fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
 ## Equal length survives a branch that leaves both arrays alone
 
 ```babble
-# skip interpreter-lean: unsupported: 'array'
 def copyAfterIf = fn (a: array of int, c: bool): array of int -> (
     def dst = (array of int)(a.size())
     var s = 0
@@ -553,7 +549,6 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
 ## An array rebuilt at its own size keeps indexing by its new length
 
 ```babble
-# skip interpreter-lean: unsupported: 'array'
 def regrow = fn (a: mut array of int): int -> (
     var d = a
     d = (array of int)(d.size())

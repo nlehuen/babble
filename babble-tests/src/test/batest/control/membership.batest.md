@@ -50,7 +50,6 @@ assert(3L in array of int.of(3) and 3 in array of double.of(3.0))
 `not x in r` is `not (x in r)`, `x + 1 in 1..3` is `(x + 1) in (1..3)`, and `in` binds tighter than `==`.
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def x = 2
 assert(not x in 5..9 and x + 1 in 1..3 and (x in 1..3) == true)
 assert(x in 1..3 and x not in 5..9 or false)
@@ -178,7 +177,6 @@ error[E0230]: Impossible membership: long is never in l of int
 ## Error: a string is not a container
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 print("e" in "hello")
 ```

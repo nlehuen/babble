@@ -20,7 +20,6 @@ interpreter-lean: unsupported: 'as'
 ## 2-level interface inheritance super(G2) and ancestor is/as checks
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def G0 = interface ( def deep = fn (): string -> ( "g0" ) )
 def G1 = interface extends G0 ()
 def G2 = interface extends G1 ()
