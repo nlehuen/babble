@@ -613,14 +613,18 @@ export def registerInterfaceSkeleton = fn (
     def members = map of (string, m.MemberSig) ()
     for st in ie.body.exprs do (
         if st is ast.DefExpr then (
-            def mt = if st.typeAnn != null then (
+            def hasDefBody = st.value != null
+            def mt: shared m.TType = if st.typeAnn != null then (
                 resolveTypeAst(st.typeAnn, cScope, h, diags, resilient)
             ) else if st.value is ast.FnExpr then (
                 extractFnHeader(st.typeParams, st.value, cScope, h, diags, resilient)
+            ) else if st.value is ast.OverloadExpr then (
+                extractOverloadType(st.value, cScope, h, diags, resilient)
             ) else (
                 m.T_UNKNOWN
             )
-            members.put(st.name, m.MemberSig(st.name, mt, st.value is ast.FnExpr or mt is m.TFn, st.isVar, st.visibility == ast.Visibility.PRIVATE, false))
+            def isMeth = st.value is ast.FnExpr or st.value is ast.OverloadExpr or mt is m.TFn or mt is m.TOverload
+            members.put(st.name, m.MemberSig(st.name, mt, isMeth, st.isVar, st.visibility == ast.Visibility.PRIVATE, false, if hasDefBody then ("<default>") else ("")))
         )
     )
     def statics = collectStaticMembers(ie.staticBody, cScope, h, diags, resilient)

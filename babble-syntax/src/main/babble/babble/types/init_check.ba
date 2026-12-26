@@ -1,0 +1,377 @@
+# Constructor `init` definite field assignment, single-assignment `def` fields, and `this(...)` delegation (BIP040, BIP095-P1).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def env = import("babble/types/env.ba")
+
+def Span = tok.Span
+
+def FieldInfo = record (name: string, isVar: bool, hasInit: bool, span: Span)
+
+def InitState = class (
+    def da: mut set of string,
+    def du: mut set of string,
+    var unreachable: bool = false
+) (
+    def copy = fn (): mut shared InitState -> (
+        def nda = set of string ()
+        for s in this.da do (nda.add(s))
+        def ndu = set of string ()
+        for s in this.du do (ndu.add(s))
+        InitState(nda, ndu, this.unreachable)
+    )
+)
+
+def joinStates = fn (a: InitState, b: InitState): mut shared InitState -> (
+    if a.unreachable then (return b.copy())
+    if b.unreachable then (return a.copy())
+    def da = set of string ()
+    for s in a.da do (if b.da.contains(s) then (da.add(s)))
+    def du = set of string ()
+    for s in a.du do (if b.du.contains(s) then (du.add(s)))
+    InitState(da, du, false)
+)
+
+def isDirectThisCall = fn (e: ast.Expr): bool -> (
+    e is ast.CallExpr and e.callee is ast.ThisExpr
+)
+
+def containsThisCall = fn volatile (e: ast.Expr?): bool -> (
+    if e == null then (return false)
+    match e
+        case is ast.CallExpr then (
+            if e.callee is ast.ThisExpr then (return true)
+            if containsThisCall(e.callee) then (return true)
+            for a in e.args do (if containsThisCall(a.value) then (return true))
+            false
+        )
+        case is ast.BlockExpr then (
+            for s in e.exprs do (if containsThisCall(s) then (return true))
+            false
+        )
+        case is ast.IfExpr then (
+            containsThisCall(e.test) or containsThisCall(e.thenBlock) or containsThisCall(e.elseBranch)
+        )
+        case is ast.MatchExpr then (
+            if containsThisCall(e.scrutinee) then (return true)
+            for cc in e.cases do (
+                if containsThisCall(cc.guard) or containsThisCall(cc.body) then (return true)
+            )
+            if e.elseClause != null then (containsThisCall(e.elseClause.body)) else (false)
+        )
+        case is ast.WhileExpr then (containsThisCall(e.test) or containsThisCall(e.body))
+        case is ast.ForeverExpr then (containsThisCall(e.body))
+        case is ast.ForExpr then (containsThisCall(e.iterable) or containsThisCall(e.body))
+        case is ast.TryExpr then (
+            if containsThisCall(e.tryBlock) then (return true)
+            for cc in e.catches do (if containsThisCall(cc.body) then (return true))
+            containsThisCall(e.finallyBlock)
+        )
+        case is ast.DefExpr then (containsThisCall(e.value))
+        case is ast.AssignExpr then (containsThisCall(e.lhs) or containsThisCall(e.value))
+        case is ast.BinaryExpr then (containsThisCall(e.left) or containsThisCall(e.right))
+        case is ast.BoolOpExpr then (containsThisCall(e.left) or containsThisCall(e.right))
+        case is ast.ReturnExpr then (containsThisCall(e.value))
+        case is ast.ThrowExpr then (containsThisCall(e.value))
+        case is ast.LiterallyExpr then (containsThisCall(e.body))
+        else (false)
+)
+
+def checkNoThisRef = fn io (host: mut shared env.CheckerHost, e: ast.Expr?, msg: string): void -> (
+    if e == null then (return)
+    match e
+        case is ast.ThisExpr then (host.addErr("E0403", msg, e.span))
+        case is ast.FnExpr | ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then ()
+        case is ast.BlockExpr then (for s in e.exprs do (checkNoThisRef(host, s, msg)))
+        case is ast.CallExpr then (
+            checkNoThisRef(host, e.callee, msg)
+            for a in e.args do (checkNoThisRef(host, a.value, msg))
+        )
+        case is ast.MemberExpr then (checkNoThisRef(host, e.target, msg))
+        case is ast.BinaryExpr then (
+            checkNoThisRef(host, e.left, msg)
+            checkNoThisRef(host, e.right, msg)
+        )
+        case is ast.BoolOpExpr then (
+            checkNoThisRef(host, e.left, msg)
+            checkNoThisRef(host, e.right, msg)
+        )
+        case is ast.IfExpr then (
+            checkNoThisRef(host, e.test, msg)
+            checkNoThisRef(host, e.thenBlock, msg)
+            checkNoThisRef(host, e.elseBranch, msg)
+        )
+        case is ast.DefExpr then (checkNoThisRef(host, e.value, msg))
+        case is ast.AssignExpr then (
+            checkNoThisRef(host, e.lhs, msg)
+            checkNoThisRef(host, e.value, msg)
+        )
+        case is ast.NegateExpr then (checkNoThisRef(host, e.operand, msg))
+        case is ast.NotExpr then (checkNoThisRef(host, e.operand, msg))
+        case is ast.NonNullExpr then (checkNoThisRef(host, e.target, msg))
+        case is ast.NullCoalesceExpr then (
+            checkNoThisRef(host, e.left, msg)
+            checkNoThisRef(host, e.right, msg)
+        )
+        else ()
+)
+
+def walkInitExpr = fn io (
+    host: mut shared env.CheckerHost,
+    e: ast.Expr,
+    fields: map of (string, FieldInfo),
+    state: mut shared InitState,
+    inLoop: bool
+): mut shared InitState -> (
+    if state.unreachable then (return state)
+    match e
+        case is ast.FnExpr | ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (state)
+        case is ast.BlockExpr then (
+            var cur = state
+            for st in e.exprs do (
+                cur = walkInitExpr(host, st, fields, cur, inLoop)
+                if cur.unreachable then (break)
+            )
+            cur
+        )
+        case is ast.LiterallyExpr then (walkInitExpr(host, e.body, fields, state, inLoop))
+        case is ast.AssignExpr then (
+            var cur = state
+            if e.lhs is ast.MemberExpr and not e.lhs.safe and e.lhs.target is ast.ThisExpr then (
+                def fName = e.lhs.member
+                def fi = fields.get(fName)
+                if e.op != "=" then (
+                    # Compound assignment reads then writes
+                    if fi != null and not cur.da.contains(fName) then (
+                        host.addErr("E0401", "Field read before initialization: " + fName, e.lhs.span)
+                    )
+                )
+                cur = walkInitExpr(host, e.value, fields, cur, inLoop)
+                if fi != null then (
+                    if not fi.isVar then (
+                        if inLoop or not cur.du.contains(fName) then (
+                            host.addErr("E0402", "Cannot assign to def field: " + fName, e.span)
+                        )
+                        cur.du.remove(fName)
+                    )
+                    cur.da.add(fName)
+                )
+                return cur
+            )
+            cur = walkInitExpr(host, e.lhs, fields, cur, inLoop)
+            walkInitExpr(host, e.value, fields, cur, inLoop)
+        )
+        case is ast.MemberExpr then (
+            if e.target is ast.ThisExpr then (
+                def fi = fields.get(e.member)
+                if fi != null and not state.da.contains(e.member) then (
+                    host.addErr("E0401", "Field read before initialization: " + e.member, e.span)
+                )
+                return state
+            )
+            walkInitExpr(host, e.target, fields, state, inLoop)
+        )
+        case is ast.DefExpr then (
+            if e.value != null then (walkInitExpr(host, e.value, fields, state, inLoop)) else (state)
+        )
+        case is ast.IfExpr then (
+            def afterCond = walkInitExpr(host, e.test, fields, state, inLoop)
+            def thenSt = walkInitExpr(host, e.thenBlock, fields, afterCond.copy(), inLoop)
+            def elseSt = if e.elseBranch != null then (
+                walkInitExpr(host, e.elseBranch, fields, afterCond.copy(), inLoop)
+            ) else (
+                afterCond
+            )
+            joinStates(thenSt, elseSt)
+        )
+        case is ast.MatchExpr then (
+            def afterScrut = walkInitExpr(host, e.scrutinee, fields, state, inLoop)
+            var joined: mut shared InitState? = null
+            for cc in e.cases do (
+                def armIn = afterScrut.copy()
+                if cc.guard != null then (walkInitExpr(host, cc.guard, fields, armIn, inLoop))
+                def armOut = walkInitExpr(host, cc.body, fields, armIn, inLoop)
+                joined = if joined == null then (armOut) else (joinStates(joined, armOut))
+            )
+            if e.elseClause != null then (
+                def elseOut = walkInitExpr(host, e.elseClause.body, fields, afterScrut.copy(), inLoop)
+                return if joined == null then (elseOut) else (joinStates(joined, elseOut))
+            )
+            if joined != null then (joinStates(joined, afterScrut)) else (afterScrut)
+        )
+        case is ast.WhileExpr then (
+            def afterCond = walkInitExpr(host, e.test, fields, state, inLoop)
+            def bodyOut = walkInitExpr(host, e.body, fields, afterCond.copy(), true)
+            joinStates(afterCond, bodyOut)
+        )
+        case is ast.ForExpr then (
+            def afterIt = walkInitExpr(host, e.iterable, fields, state, inLoop)
+            def bodyOut = walkInitExpr(host, e.body, fields, afterIt.copy(), true)
+            joinStates(afterIt, bodyOut)
+        )
+        case is ast.TryExpr then (
+            def tryOut = walkInitExpr(host, e.tryBlock, fields, state.copy(), inLoop)
+            var joined = tryOut
+            for cc in e.catches do (
+                def cOut = walkInitExpr(host, cc.body, fields, state.copy(), inLoop)
+                joined = joinStates(joined, cOut)
+            )
+            if e.finallyBlock != null then (
+                return walkInitExpr(host, e.finallyBlock, fields, joined, inLoop)
+            )
+            joined
+        )
+        case is ast.ReturnExpr then (
+            var cur = state
+            if e.value != null then (cur = walkInitExpr(host, e.value, fields, cur, inLoop))
+            cur.unreachable = true
+            cur
+        )
+        case is ast.ThrowExpr then (
+            def cur = walkInitExpr(host, e.value, fields, state, inLoop)
+            cur.unreachable = true
+            cur
+        )
+        case is ast.CallExpr then (
+            var cur = walkInitExpr(host, e.callee, fields, state, inLoop)
+            for a in e.args do (cur = walkInitExpr(host, a.value, fields, cur, inLoop))
+            cur
+        )
+        case is ast.BinaryExpr then (
+            def cur = walkInitExpr(host, e.left, fields, state, inLoop)
+            walkInitExpr(host, e.right, fields, cur, inLoop)
+        )
+        case is ast.BoolOpExpr then (
+            def afterL = walkInitExpr(host, e.left, fields, state, inLoop)
+            def afterR = walkInitExpr(host, e.right, fields, afterL.copy(), inLoop)
+            joinStates(afterL, afterR)
+        )
+        case is ast.NegateExpr then (walkInitExpr(host, e.operand, fields, state, inLoop))
+        case is ast.BitNotExpr then (walkInitExpr(host, e.operand, fields, state, inLoop))
+        case is ast.NotExpr then (walkInitExpr(host, e.operand, fields, state, inLoop))
+        case is ast.NonNullExpr then (walkInitExpr(host, e.target, fields, state, inLoop))
+        case is ast.NullCoalesceExpr then (
+            def afterL = walkInitExpr(host, e.left, fields, state, inLoop)
+            def afterR = walkInitExpr(host, e.right, fields, afterL.copy(), inLoop)
+            joinStates(afterL, afterR)
+        )
+        case is ast.IsExpr then (walkInitExpr(host, e.expr, fields, state, inLoop))
+        case is ast.AsExpr then (walkInitExpr(host, e.expr, fields, state, inLoop))
+        else (state)
+)
+
+# Validates all `init` constructors and definite field initialization on a class or record (BIP040).
+export def checkClassInits = fn io (
+    host: mut shared env.CheckerHost,
+    ce: ast.ClassExpr
+): void -> (
+    def fields = map of (string, FieldInfo) ()
+    def initDa = set of string ()
+    def initDu = set of string ()
+    for cp in ce.params do (
+        if ce.isRecord or cp.hasBinding then (
+            fields.put(cp.name, FieldInfo(cp.name, cp.isVar, true, cp.span))
+            initDa.add(cp.name)
+        )
+    )
+    def primaryInits = list of ast.InitExpr ()
+    def paramInits = list of ast.InitExpr ()
+    for st in ce.body.exprs do (
+        match st
+            case is ast.DefExpr then (
+                def isMeth = not st.isVar and (st.value is ast.FnExpr or st.value is ast.OverloadExpr)
+                if not isMeth then (
+                    def hasVal = st.value != null
+                    fields.put(st.name, FieldInfo(st.name, st.isVar, hasVal, st.nameSpan otherwise st.span))
+                    if hasVal then (initDa.add(st.name)) else (initDu.add(st.name))
+                )
+            )
+            case is ast.InitExpr then (
+                if st.params == null then (primaryInits.add(st)) else (paramInits.add(st))
+            )
+            else ()
+    )
+    def hasPrimaryHeader = not ce.params.isEmpty()
+    # Mixing primary `init (...)` with parameterized `init (params) -> (...)` on `class ()`
+    if not hasPrimaryHeader and not primaryInits.isEmpty() and not paramInits.isEmpty() then (
+        host.addErr("E0403", "Cannot mix primary init with parameterized init constructors", paramInits.get(0).span)
+    )
+    # Check primary `init` blocks
+    if not primaryInits.isEmpty() then (
+        def st0 = InitState(set of string (), set of string (), false)
+        for s in initDa do (st0.da.add(s))
+        for s in initDu do (st0.du.add(s))
+        var cur = st0
+        for pi in primaryInits do (
+            if containsThisCall(pi.body) then (
+                host.addErr("E0403", "Cannot call this(...) in primary init", pi.span)
+            )
+            cur = walkInitExpr(host, pi.body, fields, cur, false)
+        )
+        if not cur.unreachable then (
+            for ent in fields.entrySet() do (
+                def fi = ent.getValue()
+                if not cur.da.contains(fi.name) then (
+                    host.addErr("E0401", "Field may not be initialized by init: " + fi.name, primaryInits.get(0).span)
+                )
+            )
+        )
+    ) else if paramInits.isEmpty() then (
+        # No init blocks: every uninitialized field is an E0401 error
+        for ent in fields.entrySet() do (
+            def fi = ent.getValue()
+            if not fi.hasInit then (
+                host.addErr("E0401", "Field may not be initialized by init: " + fi.name, fi.span)
+            )
+        )
+    )
+    # Check parameterized `init` constructors
+    for ci in paramInits do (
+        def exprs = ci.body.exprs
+        var delegateIdx = -1
+        for i in 0..<exprs.size() do (
+            if isDirectThisCall(exprs.get(i)) then (
+                delegateIdx = i
+                break
+            )
+        )
+        if delegateIdx >= 0 then (
+            # Check no `this` before delegation call
+            for i in 0..<delegateIdx do (
+                checkNoThisRef(host, exprs.get(i), "Cannot use this before delegating constructor call")
+            )
+            def delCall = exprs.get(delegateIdx) as ast.CallExpr
+            for a in delCall.args do (
+                checkNoThisRef(host, a.value, "Cannot use this before delegating constructor call")
+            )
+            if ce.isRecord and delegateIdx + 1 < exprs.size() then (
+                host.addErr("E0403", "Record delegating init cannot have statements after this(...)", exprs.get(delegateIdx + 1).span)
+            )
+            # After delegation, all fields are initialized; check no def-field reassignment
+            def postState = InitState(set of string (), set of string (), false)
+            for k in fields.keySet() do (postState.da.add(k))
+            var cur = postState
+            for i in (delegateIdx + 1)..<exprs.size() do (
+                cur = walkInitExpr(host, exprs.get(i), fields, cur, false)
+            )
+        ) else if containsThisCall(ci.body) then (
+            host.addErr("E0403", "Constructor must either delegate on all paths or initialize fields directly", ci.span)
+        ) else if hasPrimaryHeader or ce.isRecord then (
+            host.addErr("E0403", "Secondary init constructor must delegate to this(...)", ci.span)
+        ) else (
+            def st0 = InitState(set of string (), set of string (), false)
+            for s in initDa do (st0.da.add(s))
+            for s in initDu do (st0.du.add(s))
+            def endSt = walkInitExpr(host, ci.body, fields, st0, false)
+            if not endSt.unreachable then (
+                for ent in fields.entrySet() do (
+                    def fi = ent.getValue()
+                    if not endSt.da.contains(fi.name) then (
+                        host.addErr("E0401", "Field may not be initialized by init: " + fi.name, ci.span)
+                    )
+                )
+            )
+        )
+    )
+)

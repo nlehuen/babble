@@ -280,7 +280,7 @@ error[E0201]: Declaration requires an initializer: x
 ## Error: Cannot export a var
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 export var count = 0
 ```
 

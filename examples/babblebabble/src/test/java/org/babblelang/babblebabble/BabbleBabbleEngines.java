@@ -132,11 +132,16 @@ final class BabbleBabbleEngines {
                 || switch (code) {
                     case "E0101",
                             "E0103",
+                            "E0107",
+                            "E0109",
                             "E0110",
                             "E0112",
+                            "E0125",
+                            "E0126",
                             "E0203",
                             "E0214",
-                            "E0237" ->
+                            "E0237",
+                            "E0402" ->
                             true;
                     default -> false;
                 };

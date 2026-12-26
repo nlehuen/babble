@@ -423,7 +423,7 @@ error[E0111]: export only applies to the top-level definitions of a file: x
 ## Error: Definition in a while test: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 while def x = 1 do ( )
 ```
 
