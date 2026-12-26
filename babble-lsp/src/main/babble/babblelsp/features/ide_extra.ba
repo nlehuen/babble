@@ -462,7 +462,7 @@ export def computeOutgoingCalls = fn io (
 ): shared j.JsonVal -> (
     if itemVal == null then (return j.JsonArr(list()))
     def data = j.getField(itemVal, "data")
-    def itemUri = (j.getStr(data, "uri") otherwise (j.getStr(itemVal, "uri") otherwise ""))
+    def itemUri = vfsMod.canonicalUri(j.getStr(data, "uri") otherwise (j.getStr(itemVal, "uri") otherwise ""))
     def itemName = (j.getStr(data, "name") otherwise (j.getStr(itemVal, "name") otherwise ""))
     def symId = j.getInt(data, "symId") otherwise -1
     if itemUri.length() == 0 then (return j.JsonArr(list()))
@@ -560,7 +560,7 @@ export def computeSupertypes = fn io (
 ): shared j.JsonVal -> (
     if itemVal == null then (return j.JsonArr(list()))
     def data = j.getField(itemVal, "data")
-    def itemUri = (j.getStr(data, "uri") otherwise (j.getStr(itemVal, "uri") otherwise ""))
+    def itemUri = vfsMod.canonicalUri(j.getStr(data, "uri") otherwise (j.getStr(itemVal, "uri") otherwise ""))
     def itemName = (j.getStr(data, "name") otherwise (j.getStr(itemVal, "name") otherwise ""))
     if itemUri.length() == 0 then (return j.JsonArr(list()))
     def doc = ws.getDoc(itemUri)

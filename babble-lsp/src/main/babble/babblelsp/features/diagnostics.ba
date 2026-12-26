@@ -123,7 +123,7 @@ export def computeDiagnostics = fn volatile (doc: wsMod.DocState, utf8: bool): s
             def dPlan = dir.plan(merged, fileOpt)
             if dPlan.error != null then (
                 def de = dPlan.error!
-                def r = pos.oneBasedToRange(de.line, de.col, de.line, de.col + 2)
+                def r = pos.oneBasedToRange(de.line, de.col, de.line, de.col + 1)
                 def key = "BIP084:" + string(r.start.line) + ":" + string(r.start.character)
                 if not seen.contains(key) then (
                     seen.add(key)

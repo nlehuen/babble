@@ -39,17 +39,18 @@ export def LspServer = class (
     )
 
     def setOpenFile = fn mut io (uri: string, version: int, content: string): void -> (
-        this.vfs.openDocument(uri, version, content)
-        this.workspace.analyzeUri(uri)
+        def key = vfsMod.canonicalUri(uri)
+        this.vfs.openDocument(key, version, content)
+        this.workspace.analyzeUri(key)
         null
     )
 
     def getOpenFileText = fn (uri: string): string? -> (
-        this.vfs.openDocs.get(uri)
+        this.vfs.openDocs.get(vfsMod.canonicalUri(uri))
     )
 
     def getDocumentVersion = fn (uri: string): int -> (
-        this.vfs.versionOf(uri)
+        this.vfs.versionOf(vfsMod.canonicalUri(uri))
     )
 
     def getEarlyCutoffHits = fn (): int -> (
@@ -83,9 +84,10 @@ export def LspServer = class (
         version: int,
         diags: shared list of orc.OracleDiagnostic
     ): bool -> (
-        def accepted = this.workspace.setOracleDiagnostics(uri, version, diags)
+        def key = vfsMod.canonicalUri(uri)
+        def accepted = this.workspace.setOracleDiagnostics(key, version, diags)
         if accepted then (
-            def st = this.workspace.docs.get(uri)
+            def st = this.workspace.docs.get(key)
             if st != null then (
                 this.pendingNotifications.add(diagsMod.publishDiagnosticsNotification(st!, this.workspace.utf8Positions))
             )

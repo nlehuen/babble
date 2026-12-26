@@ -14,9 +14,11 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -32,13 +34,16 @@ import java.util.function.UnaryOperator;
 public final class JsonRpcTransport {
     static final long DEFAULT_DEBOUNCE_MS = 80L;
     private static final int INTERNAL_ERROR = -32603;
+    private static final int REQUEST_CANCELLED = -32800;
+    private static final Frame END = new Frame(null, null);
     private static final int MAX_LOGGED_FRAMES = 20;
 
     private final BabbleLspHost host;
     private final Path workspaceRoot;
     private final long debounceMs;
     private final Object writeLock = new Object();
-    private final Set<String> cancelledIds = ConcurrentHashMap.newKeySet();
+    // Ids of the requests that wait for their turn, and whether they were cancelled meanwhile.
+    private final Map<Object, Boolean> waiting = new ConcurrentHashMap<>();
     private final Map<String, ScheduledFuture<?>> pendingOracle = new ConcurrentHashMap<>();
     private final ScheduledExecutorService debouncer =
             Executors.newSingleThreadScheduledExecutor(r -> {
@@ -60,22 +65,23 @@ public final class JsonRpcTransport {
 
     /** Serves LSP 3.17 Content-Length framed messages until EOF or {@code exit}. */
     public void serveLsp(InputStream rawIn, OutputStream rawOut) throws IOException {
-        BufferedInputStream in = new BufferedInputStream(rawIn);
+        BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
+        Thread reader = new Thread(() -> readFrames(rawIn, frames), "babble-lsp-reader");
+        reader.setDaemon(true);
+        reader.start();
         BufferedOutputStream out = new BufferedOutputStream(rawOut);
         try {
             while (true) {
-                String payload = readLspFrame(in);
-                if (payload == null) {
+                Frame frame = frames.take();
+                if (frame == END) {
                     break;
                 }
-                Map<String, Object> msg = parseQuietly(payload);
-                String method = msg != null && msg.get("method") instanceof String s ? s : null;
+                String payload = frame.payload();
+                Map<String, Object> msg = frame.message();
+                String method = methodOf(msg);
                 Object idObj = msg != null ? msg.get("id") : null;
-                if ("$/cancelRequest".equals(method) && msg.get("params") instanceof Map<?, ?> p) {
-                    Object cid = p.get("id");
-                    if (cid != null) {
-                        cancelledIds.add(String.valueOf(cid));
-                    }
+                if (idObj != null && Boolean.TRUE.equals(waiting.remove(idObj))) {
+                    writeLspFrame(out, errorResponse(idObj, REQUEST_CANCELLED, "Cancelled"));
                     continue;
                 }
                 if ("exit".equals(method)) {
@@ -106,15 +112,16 @@ public final class JsonRpcTransport {
                 for (String n : notifications) {
                     writeLspFrame(out, n);
                 }
-                if (response != null
-                        && (idObj == null || !cancelledIds.remove(String.valueOf(idObj)))) {
+                if (response != null) {
                     writeLspFrame(out, response);
                 }
 
                 List<String> affected = host.drainAffectedUris();
                 if (host.isOracleEnabled()) {
                     Set<String> toSchedule = new java.util.LinkedHashSet<>();
-                    if (changedUri != null) {
+                    if (changedUri != null
+                            && affected.stream()
+                                    .noneMatch(u -> BabbleLspHost.isSameUri(u, changedUri))) {
                         toSchedule.add(changedUri);
                     }
                     for (String au : affected) {
@@ -128,9 +135,46 @@ public final class JsonRpcTransport {
                     }
                 }
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } finally {
             shutdown();
         }
+    }
+
+    /** A message as it was sent, and parsed. */
+    private record Frame(String payload, Map<String, Object> message) {}
+
+    /**
+     * Queues messages while earlier ones are handled, so that {@code $/cancelRequest} can reach a
+     * request before its turn. A request that already started runs to its end.
+     */
+    private void readFrames(InputStream rawIn, BlockingQueue<Frame> frames) {
+        try {
+            BufferedInputStream in = new BufferedInputStream(rawIn);
+            for (String payload = readLspFrame(in); payload != null; payload = readLspFrame(in)) {
+                Map<String, Object> msg = parseQuietly(payload);
+                Object id = msg != null ? msg.get("id") : null;
+                if ("$/cancelRequest".equals(methodOf(msg))) {
+                    if (msg.get("params") instanceof Map<?, ?> p && p.get("id") != null) {
+                        waiting.computeIfPresent(p.get("id"), (k, v) -> true);
+                    }
+                    continue;
+                }
+                if (id != null && methodOf(msg) != null) {
+                    waiting.put(id, false);
+                }
+                frames.add(new Frame(payload, msg));
+            }
+        } catch (IOException | RuntimeException e) {
+            logFailure("reading a message", e);
+        } finally {
+            frames.add(END);
+        }
+    }
+
+    private static String methodOf(Map<String, Object> message) {
+        return message != null && message.get("method") instanceof String s ? s : null;
     }
 
     /** Serves read-only MCP newline-delimited JSON-RPC 2.0 messages until EOF. */
@@ -177,15 +221,19 @@ public final class JsonRpcTransport {
             if (id == null) {
                 return null;
             }
-            return JSON.std.asString(
-                    Map.of(
-                            "jsonrpc",
-                            "2.0",
-                            "id",
-                            id,
-                            "error",
-                            Map.of("code", INTERNAL_ERROR, "message", "Internal error: " + e)));
+            return errorResponse(id, INTERNAL_ERROR, "Internal error: " + e);
         }
+    }
+
+    private static String errorResponse(Object id, int code, String message) throws IOException {
+        return JSON.std.asString(
+                Map.of(
+                        "jsonrpc",
+                        "2.0",
+                        "id",
+                        id,
+                        "error",
+                        Map.of("code", code, "message", message)));
     }
 
     private static void logFailure(String action, Throwable e) {

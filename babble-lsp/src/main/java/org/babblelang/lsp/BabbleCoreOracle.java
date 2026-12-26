@@ -12,6 +12,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,7 +81,7 @@ public final class BabbleCoreOracle {
 
     public void invalidate(String uri) {
         if (uri != null) {
-            cache.remove(uri);
+            cache.remove(uriToPathString(uri));
         }
     }
 
@@ -119,7 +120,7 @@ public final class BabbleCoreOracle {
             TypedTreeOffsetIndex idx =
                     cached != null && cached.index() != null
                             ? cached.index()
-                            : lastGoodIndexes.get(uri);
+                            : lastGoodIndexes.get(uriToPathString(uri));
             if (idx == null) {
                 return null;
             }
@@ -161,7 +162,7 @@ public final class BabbleCoreOracle {
             TypedTreeOffsetIndex idx =
                     cached != null && cached.index() != null
                             ? cached.index()
-                            : lastGoodIndexes.get(uri);
+                            : lastGoodIndexes.get(uriToPathString(uri));
             if (idx != null) {
                 TypedTreeOffsetIndex.JavaTypeHit hit =
                         idx.javaTypeByBindingName(receiverChain, line, col);
@@ -181,7 +182,8 @@ public final class BabbleCoreOracle {
     }
 
     private CachedAnalysis analyzeOrGet(String uri, String text, List<Diagnostic> outErrors) {
-        CachedAnalysis prev = cache.get(uri);
+        String sourceName = uriToPathString(uri);
+        CachedAnalysis prev = cache.get(sourceName);
         if (prev != null && prev.text().equals(text)) {
             return prev;
         }
@@ -197,14 +199,13 @@ public final class BabbleCoreOracle {
         }
         SimpleScriptContext ctx = new SimpleScriptContext();
         ctx.setErrorWriter(new StringWriter());
-        String sourceName = uriToPathString(uri);
         try {
             engine.put(BabbleScriptEngine.MODULE_SOURCE, buildOverlaySource());
             ScopeAnalysis analysis = engine.analyzeForIde(text, sourceName, ctx);
             TypedTreeOffsetIndex idx = TypedTreeOffsetIndex.build(analysis);
             CachedAnalysis next = new CachedAnalysis(text, analysis, idx);
-            cache.put(uri, next);
-            lastGoodIndexes.put(uri, idx);
+            cache.put(sourceName, next);
+            lastGoodIndexes.put(sourceName, idx);
             return next;
         } catch (DiagnosticScriptException dse) {
             outErrors.addAll(dse.diagnostics());
@@ -236,7 +237,7 @@ public final class BabbleCoreOracle {
                         directories.add(parent);
                     }
                 }
-                directories.addAll(roots);
+                directories.addAll(nearestFirst(roots, directories));
                 for (Path directory : directories) {
                     Path candidate = directory.resolve(name).normalize();
                     if (overlayText(candidate) != null || Files.isRegularFile(candidate)) {
@@ -267,6 +268,26 @@ public final class BabbleCoreOracle {
                         Files.readString(p), "file:" + Files.getLastModifiedTime(p).toMillis());
             }
         };
+    }
+
+    /** The same order as {@code nearestRoots} in {@code vfs.ba}: a file means its own project. */
+    private static List<Path> nearestFirst(List<Path> roots, List<Path> importerDirectory) {
+        if (importerDirectory.isEmpty()) {
+            return roots;
+        }
+        Path directory = importerDirectory.getFirst();
+        return roots.stream()
+                .sorted(Comparator.comparingInt((Path root) -> -sharedDepth(root, directory)))
+                .toList();
+    }
+
+    private static int sharedDepth(Path a, Path b) {
+        int depth = 0;
+        int limit = Math.min(a.getNameCount(), b.getNameCount());
+        while (depth < limit && a.getName(depth).equals(b.getName(depth))) {
+            depth++;
+        }
+        return depth;
     }
 
     private static ModuleId moduleId(Path path) {
@@ -373,7 +394,7 @@ public final class BabbleCoreOracle {
             int sl = sp.hasLocation() ? sp.line() : 1;
             int sc = sp.hasColumn() ? sp.column() : 1;
             int el = sp.endLine() > 0 ? sp.endLine() : sl;
-            int ec = sp.endColumn() > 0 ? sp.endColumn() : sc + 1;
+            int ec = sp.endColumn() > 0 ? sp.endColumn() : sc;
             obj.put("startLine", sl);
             obj.put("startCol", sc);
             obj.put("endLine", el);
@@ -393,7 +414,7 @@ public final class BabbleCoreOracle {
                 rm.put("endLine", ssp.endLine() > 0 ? ssp.endLine() : Math.max(1, ssp.line()));
                 rm.put(
                         "endCol",
-                        ssp.endColumn() > 0 ? ssp.endColumn() : Math.max(2, ssp.column() + 1));
+                        ssp.endColumn() > 0 ? ssp.endColumn() : Math.max(1, ssp.column()));
                 rm.put("message", sec.label());
                 rel.add(rm);
             }

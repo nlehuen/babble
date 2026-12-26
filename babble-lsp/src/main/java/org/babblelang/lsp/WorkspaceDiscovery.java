@@ -32,6 +32,21 @@ public final class WorkspaceDiscovery {
             Pattern.compile("<searchPath>\\s*([^<]+?)\\s*</searchPath>");
     private static final Pattern MODULE_TAG = Pattern.compile("<module>\\s*([^<]+?)\\s*</module>");
 
+    private static final Set<String> IGNORED_NAMES =
+            Set.of(
+                    ".babble",
+                    ".git",
+                    ".hg",
+                    ".idea",
+                    ".m2",
+                    ".svn",
+                    ".vscode",
+                    "build",
+                    "dist",
+                    "node_modules",
+                    "out",
+                    "target");
+
     public record WorkspaceLayout(Path root, List<Path> searchRoots, List<Path> classpathEntries) {}
 
     private WorkspaceDiscovery() {}
@@ -61,8 +76,38 @@ public final class WorkspaceDiscovery {
         // Standard Babble / Maven source roots, multi-module pom.xml, and babble-test.json
         // (BIP086-D7, BIP086-I12)
         discoverDirectory(normRoot, search, cp, 0);
+        discoverNestedProjects(normRoot, search, cp, 1);
 
         return new WorkspaceLayout(normRoot, List.copyOf(search), List.copyOf(cp));
+    }
+
+    /**
+     * Adds projects that no {@code <module>} names, such as standalone examples in a monorepo. An
+     * import looks at the roots nearest to its file first, so projects don't see each other's
+     * modules of the same name.
+     */
+    private static void discoverNestedProjects(
+            Path dir, Set<Path> search, Set<Path> cp, int depth) {
+        List<Path> children;
+        try (Stream<Path> s = Files.list(dir)) {
+            children = s.filter(Files::isDirectory).sorted().toList();
+        } catch (IOException e) {
+            return;
+        }
+        for (Path child : children) {
+            if (isIgnoredName(child.getFileName().toString())) {
+                continue;
+            }
+            if (!search.contains(child)
+                    && (Files.isRegularFile(child.resolve("pom.xml"))
+                            || Files.isRegularFile(child.resolve("babble-test.json"))
+                            || Files.isDirectory(child.resolve("src/main/babble")))) {
+                discoverDirectory(child, search, cp, depth);
+            }
+            if (depth < 2) {
+                discoverNestedProjects(child, search, cp, depth + 1);
+            }
+        }
     }
 
     private static void discoverDirectory(Path dir, Set<Path> search, Set<Path> cp, int depth) {
@@ -254,15 +299,14 @@ public final class WorkspaceDiscovery {
     private static boolean isIgnoredPath(Path root, Path file) {
         Path rel = root.relativize(file);
         for (Path seg : rel) {
-            String s = seg.toString();
-            if (s.equals("target")
-                    || s.equals(".git")
-                    || s.equals("node_modules")
-                    || s.equals(".m2")
-                    || s.equals("dist")) {
+            if (isIgnoredName(seg.toString())) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isIgnoredName(String name) {
+        return IGNORED_NAMES.contains(name);
     }
 }
