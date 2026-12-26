@@ -57,6 +57,11 @@ public final class BabbleCoreOracle {
 
     private final Map<String, CachedAnalysis> cache = new ConcurrentHashMap<>();
     private final Map<String, CachedAnalysis> lastGood = new ConcurrentHashMap<>();
+    // The texts that could not be analyzed.
+    private final Map<String, String> failed = new ConcurrentHashMap<>();
+    // How often each file, or something that it imports, has changed.
+    private final Map<String, Integer> changes = new ConcurrentHashMap<>();
+    private volatile boolean analyzedInBackground;
 
     public BabbleCoreOracle(
             WorkspaceDiscovery.WorkspaceLayout layout,
@@ -71,17 +76,36 @@ public final class BabbleCoreOracle {
     }
 
     public void updateLayout(WorkspaceDiscovery.WorkspaceLayout nextLayout) {
-        this.layout = nextLayout;
-        this.targetClassLoader =
+        ClassLoader nextClassLoader =
                 WorkspaceDiscovery.buildClassLoader(
                         nextLayout.classpathEntries(), BabbleCoreOracle.class.getClassLoader());
-        cache.clear();
-        lastGood.clear();
+        synchronized (changes) {
+            this.layout = nextLayout;
+            this.targetClassLoader = nextClassLoader;
+            changes.replaceAll((sourceName, count) -> count + 1);
+            cache.clear();
+            lastGood.clear();
+            failed.clear();
+        }
     }
 
+    /**
+     * Whether someone else calls {@link #analyzeDocumentJson} after every change. A hover then
+     * never waits for an analysis ({@code BIP086-I17}).
+     */
+    public void setAnalyzedInBackground(boolean analyzedInBackground) {
+        this.analyzedInBackground = analyzedInBackground;
+    }
+
+    /** Forgets what is known about {@code uri}, also by an analysis that is still running. */
     public void invalidate(String uri) {
         if (uri != null) {
-            cache.remove(uriToPathString(uri));
+            String sourceName = uriToPathString(uri);
+            synchronized (changes) {
+                changes.merge(sourceName, 1, Integer::sum);
+                cache.remove(sourceName);
+                failed.remove(sourceName);
+            }
         }
     }
 
@@ -109,20 +133,29 @@ public final class BabbleCoreOracle {
         }
     }
 
-    /** Returns a JSON object {@code {type, effects, capability, detail}} or {@code null}. */
+    /**
+     * Returns a JSON object {@code {type, effects, capability, detail}} for the word at a position,
+     * or {@code null} when there is nothing to say about it, or not yet.
+     */
     public String hoverAtJson(String uri, int line, int col) {
         try {
             String text = readSource(uri);
             if (text == null) {
                 return null;
             }
-            CachedAnalysis cached = analyzeOrGet(uri, text, new ArrayList<>());
-            CachedAnalysis known = cached != null ? cached : lastGood.get(uriToPathString(uri));
+            String sourceName = uriToPathString(uri);
+            CachedAnalysis known =
+                    analyzedInBackground
+                            ? cached(sourceName, text)
+                            : analyzeOrGet(uri, text, new ArrayList<>());
+            if (known == null && text.equals(failed.get(sourceName))) {
+                known = lastGood.get(sourceName);
+            }
             // Positions in an older text only hold where nothing moved.
             if (known == null || !lineAt(known.text(), line).equals(lineAt(text, line))) {
                 return null;
             }
-            TypedTreeOffsetIndex.HoverHit hit = known.index().hoverAt(line, col);
+            TypedTreeOffsetIndex.HoverHit hit = known.index().hoverAt(known.text(), line, col);
             if (hit == null || hit.typeText().isEmpty()) {
                 return null;
             }
@@ -207,16 +240,31 @@ public final class BabbleCoreOracle {
         return ExplainLoader.explain(code).orElse(null);
     }
 
+    private CachedAnalysis cached(String sourceName, String text) {
+        CachedAnalysis known = cache.get(sourceName);
+        return known != null && known.text().equals(text) ? known : null;
+    }
+
     private CachedAnalysis analyzeOrGet(String uri, String text, List<Diagnostic> outErrors) {
         String sourceName = uriToPathString(uri);
-        CachedAnalysis prev = cache.get(sourceName);
-        if (prev != null && prev.text().equals(text)) {
+        CachedAnalysis prev = cached(sourceName, text);
+        if (prev != null) {
             return prev;
         }
+        int changesBefore = changes.computeIfAbsent(sourceName, name -> 0);
         CachedAnalysis next = analyze(sourceName, text, outErrors);
-        if (next != null) {
-            cache.put(sourceName, next);
-            lastGood.put(sourceName, next);
+        synchronized (changes) {
+            // Something changed meanwhile, so this may not hold any more.
+            if (changes.get(sourceName) != changesBefore) {
+                return next;
+            }
+            if (next != null) {
+                cache.put(sourceName, next);
+                lastGood.put(sourceName, next);
+                failed.remove(sourceName);
+            } else {
+                failed.put(sourceName, text);
+            }
         }
         return next;
     }

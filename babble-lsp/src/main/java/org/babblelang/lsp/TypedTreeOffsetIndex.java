@@ -24,6 +24,7 @@ import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.common.SourceSpan;
+import org.babblelang.parser.TokenKind;
 
 /**
  * Extracts narrowest-span type, effect, {@code BIP053} capability, and Java-interop metadata from a
@@ -46,7 +47,8 @@ final class TypedTreeOffsetIndex {
             String typeText,
             String effectText,
             String capabilityText,
-            String detail) {}
+            String detail,
+            String declaredName) {}
 
     private static final Comparator<Entry> ENTRY_ORDER =
             Comparator.comparingInt(Entry::startLine)
@@ -93,7 +95,8 @@ final class TypedTreeOffsetIndex {
         for (TypedTypeDecl td : tree.types()) {
             if (td.span() != null && td.span().hasLocation()) {
                 String kindStr = td.kind().name().toLowerCase(Locale.ROOT);
-                index.addEntry(td.span(), null, td.name(), "", "", kindStr + " " + td.name());
+                index.addEntry(
+                        td.span(), null, td.name(), "", "", kindStr + " " + td.name(), td.name());
             }
             for (TypedFieldDecl f : td.fields()) {
                 if (seenBindings.add(f.binding())) {
@@ -113,7 +116,7 @@ final class TypedTreeOffsetIndex {
                             ? c.signature().effects().toString()
                             : "";
             if (c.span() != null && c.span().hasLocation() && !sigText.isEmpty()) {
-                index.addEntry(c.span(), c.signature(), sigText, effText, "", "");
+                index.addEntry(c.span(), c.signature(), sigText, effText, "", "", null);
             }
             for (TypedParam p : c.params()) {
                 if (seenBindings.add(p.binding())) {
@@ -142,7 +145,8 @@ final class TypedTreeOffsetIndex {
             String typeText,
             String effectText,
             String capabilityText,
-            String detail) {
+            String detail,
+            String declaredName) {
         if (sp == null || !sp.hasLocation()) {
             return;
         }
@@ -163,7 +167,8 @@ final class TypedTreeOffsetIndex {
                         typeText,
                         effectText,
                         capabilityText,
-                        detail);
+                        detail,
+                        declaredName);
         if (el > sl) {
             multilineEntries.add(e);
         } else {
@@ -185,7 +190,7 @@ final class TypedTreeOffsetIndex {
             eff = fn.effects().toString();
         }
         String capText = formatCapability(explicitCap, info.isVar());
-        addEntry(info.span(), t, typeStr, eff, capText, "");
+        addEntry(info.span(), t, typeStr, eff, capText, "", info.id().name());
     }
 
     private static String formatCapability(Capability cap, boolean isVar) {
@@ -208,27 +213,92 @@ final class TypedTreeOffsetIndex {
         }
         SourceSpan sp = expr.span();
         Type t = expr.type();
+        String declaredName = null;
+        String capText = "";
+        if (expr instanceof TypedExpr.LocalDecl decl) {
+            declaredName = decl.name();
+            t = decl.declaredType() != null ? decl.declaredType() : t;
+            capText = formatCapability(decl.declaredCapability(), decl.isVar());
+        } else if (expr instanceof TypedExpr.For loop) {
+            declaredName = loop.varName();
+            t = loop.varType() != null ? loop.varType() : loop.elemType();
+        }
         if (sp != null && sp.hasLocation() && t != null) {
             String typeStr = TypeDisplay.display(t);
             String eff = "";
             if (t instanceof Type.Function fn && fn.effects() != null) {
                 eff = fn.effects().toString();
             }
-            addEntry(sp, t, typeStr, eff, "", "");
+            addEntry(sp, t, typeStr, eff, capText, "", declaredName);
         }
         TypedTreeWalk.forEachChild(expr, this::walkExpr);
     }
 
     /**
-     * Looks up the narrowest typed entry containing 1-based {@code (line, col)} via binary search.
+     * What is known about the word at 1-based {@code (line, col)} of {@code text}, the source this
+     * index was built from, or {@code null}. The narrowest entry around the word may be about
+     * something larger, such as the call that it labels an argument of ({@code BIP086-I17}).
      */
-    HoverHit hoverAt(int line, int col) {
-        Entry best = findBestEntry(line, col);
+    HoverHit hoverAt(String text, int line, int col) {
+        int offset = 0;
+        for (int l = 1; l < line; l++) {
+            offset = text.indexOf('\n', offset) + 1;
+        }
+        offset = Math.min(offset + col - 1, text.length());
+        int start = offset;
+        while (start > 0 && Character.isJavaIdentifierPart(text.charAt(start - 1))) {
+            start--;
+        }
+        int end = offset;
+        while (end < text.length() && Character.isJavaIdentifierPart(text.charAt(end))) {
+            end++;
+        }
+        String word = text.substring(start, end);
+        if (word.isEmpty()) {
+            return null;
+        }
+        boolean isMember = start > 0 && text.charAt(start - 1) == '.';
+        boolean isCalled =
+                text.startsWith("(", end)
+                        && (isMember || TokenKind.lookupKeyword(word) == TokenKind.ID);
+        int wordStart = start;
+        int wordEnd = end;
+        // The end columns of the entries are inclusive, but a cursor can be right after its word.
+        Entry best =
+                findBestEntry(
+                        line,
+                        col - (offset - start),
+                        e -> {
+                            int from = e.span().startIndex();
+                            int to = e.span().stopIndex() + 1;
+                            if (from == wordStart && to == wordEnd) {
+                                return true;
+                            }
+                            if (word.equals(e.declaredName())) {
+                                return indexOfWord(text, word, from) == wordStart;
+                            }
+                            return (isMember && to == wordEnd)
+                                    || (isCalled && (isMember || from == wordStart));
+                        });
         if (best == null) {
             return null;
         }
         return new HoverHit(
                 best.typeText(), best.effectText(), best.capabilityText(), best.detail());
+    }
+
+    private static int indexOfWord(String text, String word, int from) {
+        int at = text.indexOf(word, from);
+        while (at >= 0) {
+            int end = at + word.length();
+            if ((at == 0 || !Character.isJavaIdentifierPart(text.charAt(at - 1)))
+                    && (end == text.length()
+                            || !Character.isJavaIdentifierPart(text.charAt(end)))) {
+                return at;
+            }
+            at = text.indexOf(word, end);
+        }
+        return -1;
     }
 
     /** The Java type of the smallest expression whose last character is at {@code stopIndex}. */
@@ -287,7 +357,7 @@ final class TypedTreeOffsetIndex {
         return t;
     }
 
-    private Entry findBestEntry(int line, int col) {
+    private Entry findBestEntry(int line, int col, Predicate<Entry> matches) {
         Entry best = null;
         int bestScore = Integer.MAX_VALUE;
         // Binary search single-line entries for the range with startLine == line
@@ -297,13 +367,13 @@ final class TypedTreeOffsetIndex {
             if (e.startLine() > line || e.startCol() > col) {
                 break;
             }
-            if (col <= e.endCol() && isBetter(e, best, bestScore)) {
+            if (col <= e.endCol() && isBetter(e, best, bestScore) && matches.test(e)) {
                 bestScore = e.size();
                 best = e;
             }
         }
         for (Entry e : multilineEntries) {
-            if (contains(e, line, col) && isBetter(e, best, bestScore)) {
+            if (contains(e, line, col) && isBetter(e, best, bestScore) && matches.test(e)) {
                 bestScore = e.size();
                 best = e;
             }

@@ -1,0 +1,112 @@
+# What the portable checker knows about the name at a place in the text (BIP086-I17).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def tm = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def tr = import("babble/types/type_resolve.ba")
+def idxMod = import("../index.ba")
+def wsMod = import("../workspace.ba")
+
+export def hierarchyOf = fn io (doc: wsMod.DocState): mut shared sub.NominalHierarchy -> (
+    def h: mut shared sub.NominalHierarchy = sub.NominalHierarchy()
+    for info in doc.typeRes.nominals.values() do (h.register(info))
+    h
+)
+
+export def isInComment = fn (doc: wsMod.DocState, offset: int): bool -> (
+    for c in doc.parseRes.comments do (
+        if c.start < offset and (offset < c.end or (offset == c.end and not c.isBlock)) then (return true)
+    )
+    false
+)
+
+# The last token that starts before `offset`, or -1.
+export def tokenBefore = fn (doc: wsMod.DocState, offset: int): int -> (
+    def tokens = doc.parseRes.tokens
+    var lo = 0
+    var hi = tokens.size()
+    while lo < hi do (
+        def mid = (lo + hi) // 2
+        if tokens.get(mid).start < offset then (lo = mid + 1) else (hi = mid)
+    )
+    lo - 1
+)
+
+# The innermost scope around `offset`.
+export def scopeAt = fn (modIdx: idxMod.ModuleIndex, offset: int): int -> (
+    var best = 0
+    var bestLen = 2147483647
+    for sc in modIdx.scopes do (
+        if sc.span.start <= offset and sc.span.end >= offset then (
+            def len = sc.span.end - sc.span.start
+            if len <= bestLen then (
+                bestLen = len
+                best = sc.id
+            )
+        )
+    )
+    best
+)
+
+# What `name` declares in the scopes around `offset`.
+export def symbolInScope = fn (doc: wsMod.DocState, name: string, offset: int): idxMod.Symbol? -> (
+    var id = scopeAt(doc.index, offset)
+    while id >= 0 and id < doc.index.scopes.size() do (
+        def sc = doc.index.scopes.get(id)
+        def symId = sc.locals.get(name)
+        if symId != null then (return doc.index.symbolById(symId))
+        id = sc.parentId
+    )
+    null
+)
+
+export def declaredType = fn (doc: wsMod.DocState, sym: idxMod.Symbol): shared tm.TType? -> (
+    doc.typeRes.bindingTypes.get(sym.nameSpan.start) otherwise doc.typeRes.bindingTypes.get(sym.span.start)
+)
+
+# Whether the expression that starts with token `at` surely ends with it: `x` in `f(x)`, but not in `x + 1`.
+def endsExpression = fn (doc: wsMod.DocState, at: int): bool -> (
+    def tokens = doc.parseRes.tokens
+    if at + 1 >= tokens.size() then (return true)
+    def next = tokens.get(at + 1)
+    match next.text
+        case ")" or "," or ";" or "then" or "do" or "else" then (true)
+        # An operator at the start of the next line may go on with it.
+        case "and" or "or" or "is" or "as" or "in" or "not" or "otherwise" then (false)
+        else (
+            tok.isMemberName(next.kind) and doc.text.substring(tokens.get(at).end, next.start).indexOf("\n") >= 0
+        )
+)
+
+# The type of the name or literal at `offset`. `declared` is what that name refers to, if it is known. Returns null
+# rather than the type of something around the name.
+export def typeAt = fn io (doc: wsMod.DocState, declared: wsMod.ResolvedSymbol?, offset: int): shared tm.TType? -> (
+    def tokens = doc.parseRes.tokens
+    var at = tokenBefore(doc, offset + 1)
+    if at < 0 or tokens.get(at).end < offset then (return null)
+    # Right after a name is still on it.
+    if at > 0 and tokens.get(at).start == offset and not tok.isMemberName(tokens.get(at).kind) and tokens.get(at - 1).end == offset then (at -= 1)
+    def t = tokens.get(at)
+    if at + 2 < tokens.size() and tokens.get(at + 1).text == "." then (
+        # It is a receiver itself, maybe of a narrower type than its declaration.
+        def narrowed = doc.typeRes.receiverTypes.get(tokens.get(at + 2).end)
+        if narrowed != null and not tm.isUnknown(narrowed) then (return narrowed)
+    )
+    def receiver = doc.typeRes.receiverTypes.get(t.end)
+    if receiver != null then (
+        var root = at
+        while root >= 2 and tokens.get(root - 1).text == "." and tok.isMemberName(tokens.get(root - 2).kind) do (root -= 2)
+        # `p.tag` can have a narrower type than the field.
+        def read = if endsExpression(doc, at) then (doc.typeRes.exprTypes.get(tokens.get(root).start)) else (null)
+        if read != null and not tm.isUnknown(read) then (return read)
+        return tr.lookupMember(receiver, t.text, hierarchyOf(doc))?.ty
+    )
+    def isDeclaration = declared != null and declared.uri == doc.uri and declared.symbol.nameSpan.start == t.start
+    # A use can have a narrower type than the declaration.
+    if not isDeclaration and endsExpression(doc, at) then (
+        def used = doc.typeRes.exprTypes.get(t.start)
+        if used != null and not tm.isUnknown(used) then (return used)
+    )
+    if declared != null and declared.uri == doc.uri then (declaredType(doc, declared.symbol)) else (null)
+)

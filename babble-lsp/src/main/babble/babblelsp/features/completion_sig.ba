@@ -5,6 +5,7 @@ def text = import("std/text")
 def tok = import("babble/syntax/token.ba")
 def tm = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
+def tr = import("babble/types/type_resolve.ba")
 def members = import("babble/types/members.ba")
 def j = import("../json.ba")
 def pos = import("../positions.ba")
@@ -14,6 +15,7 @@ def wsMod = import("../workspace.ba")
 def tl = import("../type_lite.ba")
 def imports = import("imports.ba")
 def occ = import("occurrences.ba")
+def types = import("type_at.ba")
 
 def symToCompletionKind = fn (k: idxMod.SymKind): int -> (
     match k
@@ -57,21 +59,6 @@ def makeCompletionItem = fn volatile (
     j.JsonObjFromMap(m)
 )
 
-def findEnclosingScope = fn (modIdx: idxMod.ModuleIndex, offset: int): int -> (
-    var bestId = 0
-    var bestSize = 2147483647
-    for sc in modIdx.scopes do (
-        if idxMod.spanContains(sc.span, offset) then (
-            def sz = sc.span.end - sc.span.start
-            if sz <= bestSize then (
-                bestSize = sz
-                bestId = sc.id
-            )
-        )
-    )
-    bestId
-)
-
 def isIdentChar = fn (c: char): bool -> (
     text.isAsciiAlnum(c) or c == '_'
 )
@@ -98,9 +85,7 @@ def importStringStart = fn (src: string, offset: int): int -> (
 
 # Whether `offset` is in a comment, or in the text of a string or character.
 def isInText = fn (doc: wsMod.DocState, offset: int): bool -> (
-    for c in doc.parseRes.comments do (
-        if c.start < offset and (offset < c.end or (offset == c.end and not c.isBlock)) then (return true)
-    )
+    if types.isInComment(doc, offset) then (return true)
     # A quote outside of any token opens a string that is not closed on its line.
     var at = doc.text.substring(0, offset).lastIndexOf("\n") + 1
     for t in doc.parseRes.tokens do (
@@ -164,6 +149,30 @@ def memberKind = fn (sig: tm.MemberSig, receiver: tm.TType): int -> (
     if receiver is tm.TModule then (tl.CK_VARIABLE) else (tl.CK_FIELD)
 )
 
+# Offers the fields that can be a dimension of a tensor type after `cfg.`, for a chain of names from token `first`.
+# Types have no receivers that the checker knows.
+def completeDimension = fn io (doc: wsMod.DocState, first: int, dotAt: int, prefix: string, items: mut list of j.JsonVal): void -> (
+    def tokens = doc.parseRes.tokens
+    def root = types.symbolInScope(doc, tokens.get(first).text, tokens.get(first).start)
+    var t: shared tm.TType? = if root != null then (types.declaredType(doc, root)) else (null)
+    def h = types.hierarchyOf(doc)
+    var at = first + 2
+    while at < dotAt and t != null do (
+        t = tr.lookupMember(t, tokens.get(at).text, h)?.ty
+        at += 2
+    )
+    if t == null or not (t is tm.TNominal) then (return)
+    for sig in members.listMembers(t, h) do (
+        if sig.isMethod or sig.isVar or sig.isPrivate or not sig.name.startsWith(prefix) then (continue)
+        def ty = sig.ty
+        # Another record can lead to a dimension.
+        if (ty is tm.TPrim and ty.name == "int") or ty is tm.TNominal then (
+            items.add(makeCompletionItem(sig.name, tl.CK_FIELD, tm.formatType(ty), null, "0_"))
+        )
+    )
+    null
+)
+
 # Completes the name after the dot at index `dotAt`.
 def completeMember = fn io (
     ws: mut wsMod.Workspace,
@@ -183,8 +192,7 @@ def completeMember = fn io (
         def isThis = dotAt > 0 and tokens.get(dotAt - 1).text == "this"
         def docs = map of (string, string) ()
         for bm in tl.builtinMembersOf(tm.formatType(core)) do (docs.put(bm.name, bm.doc))
-        def h = sub.NominalHierarchy()
-        for info in doc.typeRes.nominals.values() do (h.register(info))
+        def h = types.hierarchyOf(doc)
         for sig in members.listMembers(core, h) do (
             if not sig.name.startsWith(prefix) or (sig.isPrivate and not isThis) then (continue)
             def hit = occ.resolveOnType(ws, core, sig.name).hit
@@ -213,6 +221,7 @@ def completeMember = fn io (
             items.add(makeCompletionItem(sym.name, symToCompletionKind(sym.kind), sym.sigText otherwise sym.typeText, sym.doc, "0_"))
         )
     )
+    if items.isEmpty() then (completeDimension(doc, first, dotAt, prefix, items))
     if items.isEmpty() then (
         def at = pos.offsetToLspPos(doc.lineIndex, offset, false)
         for om in ws.oracle.completionsAt(doc.uri, at.line + 1, at.character + 1, chain) do (
@@ -253,7 +262,7 @@ export def computeCompletion = fn io (
     )
 
     def seen = set of string ()
-    var scopeId = findEnclosingScope(doc.index, offset)
+    var scopeId = types.scopeAt(doc.index, offset)
     var depth = 0
     while scopeId >= 0 and scopeId < doc.index.scopes.size() do (
         def sc = doc.index.scopes.get(scopeId)
@@ -308,6 +317,107 @@ def wrapCompletionList = fn volatile (items: list of j.JsonVal, isIncomplete: bo
     j.JsonObjFromMap(m)
 )
 
+# A call around the cursor: the last token of what is called, and where the cursor is in the arguments.
+def OpenCall = record (calleeAt: int, commas: int, label: string?)
+
+# The innermost call whose parentheses are around `offset`, found by its tokens: the arguments may not be complete.
+def openCallAt = fn (doc: wsMod.DocState, offset: int): OpenCall? -> (
+    def tokens = doc.parseRes.tokens
+    def last = types.tokenBefore(doc, offset)
+    # A bracket that ends after the cursor is not behind it.
+    var at = if last >= 0 and tokens.get(last).end > offset then (last - 1) else (last)
+    var depth = 0
+    var commas = 0
+    var argAt = at + 1
+    while at >= 0 do (
+        match tokens.get(at).text
+            case ")" or "]" or "}" then (depth += 1)
+            case "," then (
+                if depth == 0 then (
+                    if commas == 0 then (argAt = at + 1)
+                    commas += 1
+                )
+            )
+            case "(" or "[" or "{" then (
+                if depth > 0 then (
+                    depth -= 1
+                ) else (
+                    if commas == 0 then (argAt = at + 1)
+                    if at == 0 or tokens.get(at).text != "(" then (return null)
+                    def callee = tokens.get(at - 1)
+                    if callee.kind == tok.TokenKind.TK_ID or tokens.get(at - 1).end == tokens.get(at).start then (
+                        if tok.isMemberName(callee.kind) then (
+                            def isLabel = argAt + 1 < tokens.size() and tokens.get(argAt + 1).text == ":" and tokens.get(argAt + 1).start < offset
+                            return OpenCall(at - 1, commas, if isLabel then (tokens.get(argAt).text) else (null))
+                        )
+                    )
+                    # Parentheses in an argument belong to it, but a block has its own calls.
+                    match callee.text
+                        case "->" or "then" or "do" or "else" or "try" or "forever" then (return null)
+                        else ()
+                    commas = 0
+                )
+            )
+            else ()
+        at -= 1
+    )
+    null
+)
+
+def Signature = record (label: string, params: list of string, names: list of string, doc: string?)
+
+def signatureOfSymbol = fn volatile (sym: idxMod.Symbol): shared Signature -> (
+    def params = list of string ()
+    for i in 0..<sym.paramNames.size() do (
+        params.add(sym.paramNames.get(i) + ": " + (if i < sym.paramTypes.size() then (sym.paramTypes.get(i)) else ("any")))
+    )
+    Signature(sym.sigText otherwise (sym.name + "(...)"), freeze(params), sym.paramNames, sym.doc)
+)
+
+# The signatures of a value that can be called.
+def signaturesOfType = fn volatile (name: string, t: shared tm.TType, h: sub.NominalHierarchy, out: mut list of Signature): void -> (
+    def core = tm.stripNullable(t)
+    if core is tm.TFn then (
+        def params = list of string ()
+        def names = list of string ()
+        for p in core.params do (
+            def ty = tm.formatType(p.paramType)
+            params.add(if p.name.length() > 0 then (p.name + ": " + ty) else (ty))
+            names.add(p.name)
+        )
+        def written = tm.formatType(core)
+        out.add(Signature(name + written.substring(written.indexOf("("), written.length()), freeze(params), freeze(names), null))
+    ) else if core is tm.TOverload then (
+        for alt in core.alts do (signaturesOfType(name, alt, h, out))
+    ) else if core is tm.TTypeValue then (
+        def target = core.target
+        def ctor = if target is tm.TNominal then (h.lookup(target.id)?.ctor) else (null)
+        if ctor != null then (signaturesOfType(name, ctor, h, out))
+    )
+    null
+)
+
+# Adds the signatures of what the token `calleeAt` calls.
+def signaturesAt = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, calleeAt: int, out: mut list of Signature): void -> (
+    def callee = doc.parseRes.tokens.get(calleeAt)
+    def target = occ.resolveTargetAt(ws, doc.uri, callee.start)
+    if target != null and target.symbol.sigText != null then (
+        out.add(signatureOfSymbol(target.symbol))
+        return
+    )
+    def h = types.hierarchyOf(doc)
+    def receiver = doc.typeRes.receiverTypes.get(callee.end)
+    def declared = if receiver != null then (
+        tr.lookupMember(receiver, callee.text, h)?.ty
+    ) else if target != null and target.uri == doc.uri then (
+        types.declaredType(doc, target.symbol)
+    ) else (
+        null
+    )
+    if declared != null then (signaturesOfType(callee.text, declared, h, out))
+    null
+)
+
 export def computeSignatureHelp = fn io (
     ws: mut wsMod.Workspace,
     uri: string,
@@ -316,61 +426,41 @@ export def computeSignatureHelp = fn io (
 ): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JNULL)
-    def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
-    var best: idxMod.CallSiteInfo? = null
-    for cs in doc!.index.callSites do (
-        if idxMod.spanContains(cs.span, offset) then (
-            if best == null or (cs.span.end - cs.span.start) <= (best!.span.end - best!.span.start) then (
-                best = cs
-            )
-        )
+    def offset = pos.lspPosToOffset(doc.lineIndex, line, character, ws.utf8Positions)
+    if types.isInComment(doc, offset) then (return j.JNULL)
+    def call = openCallAt(doc, offset)
+    if call == null then (return j.JNULL)
+    def found = list of Signature ()
+    signaturesAt(ws, doc, call.calleeAt, found)
+    if found.isEmpty() then (return j.JNULL)
+    # The first signature that takes as many arguments.
+    var active = 0
+    while active < found.size() and found.get(active).params.size() <= call.commas do (active += 1)
+    if active == found.size() then (active = 0)
+    def names = found.get(active).names
+    var param = call.commas
+    if call.label != null then (
+        for i in 0..<names.size() do (if names.get(i) == call.label then (param = i))
     )
-    if best == null then (return j.JNULL)
-    def cs = best!
-    var targetSym: idxMod.Symbol? = null
-    if cs.receiverType != null or cs.receiverName != null then (
-        def resolved = ws.resolveMember(uri, cs.receiverType, cs.receiverName, cs.calleeName)
-        if resolved != null then (targetSym = resolved!.symbol)
-    ) else (
-        var sc = cs.scopeId
-        while sc >= 0 and sc < doc!.index.scopes.size() do (
-            def sid = doc!.index.scopes.get(sc).locals.get(cs.calleeName)
-            if sid != null then (
-                targetSym = doc!.index.symbolById(sid!)
-                break
-            )
-            sc = doc!.index.scopes.get(sc).parentId
-        )
-    )
-    if targetSym == null then (return j.JNULL)
-    def sym = targetSym!
-    var activeParam = 0
-    for asp in cs.argSpans do (
-        if offset > asp.end then (activeParam += 1)
-    )
-    if not sym.paramNames.isEmpty() and activeParam >= sym.paramNames.size() then (
-        activeParam = sym.paramNames.size() - 1
-    )
-    def paramsArr = list of j.JsonVal ()
-    var i = 0
-    while i < sym.paramNames.size() do (
-        def pm = map of (string, j.JsonVal) ()
-        def pLabel = sym.paramNames.get(i) + ": " + (if i < sym.paramTypes.size() then (sym.paramTypes.get(i)) else ("any"))
-        pm.put("label", j.JsonStr(pLabel))
-        paramsArr.add(j.JsonObj(freeze(pm)))
-        i += 1
-    )
-    def sigObj = map of (string, j.JsonVal) ()
-    sigObj.put("label", j.JsonStr(sym.sigText otherwise (sym.name + "(...)")))
-    if sym.doc != null then (
-        sigObj.put("documentation", j.JsonStr(sym.doc!))
-    )
-    sigObj.put("parameters", j.JsonArr(freeze(paramsArr)))
+    # The last parameter may take all remaining arguments.
+    if param >= names.size() then (param = if names.isEmpty() then (0) else (names.size() - 1))
     def sigs = list of j.JsonVal ()
-    sigs.add(j.JsonObjFromMap(sigObj))
+    for s in found do (
+        def params = list of j.JsonVal ()
+        for label in s.params do (
+            def p = map of (string, j.JsonVal) ()
+            p.put("label", j.JsonStr(label))
+            params.add(j.JsonObjFromMap(p))
+        )
+        def sig = map of (string, j.JsonVal) ()
+        sig.put("label", j.JsonStr(s.label))
+        if s.doc != null then (sig.put("documentation", j.JsonStr(s.doc)))
+        sig.put("parameters", j.JsonArrFromList(params))
+        sigs.add(j.JsonObjFromMap(sig))
+    )
     def res = map of (string, j.JsonVal) ()
-    res.put("signatures", j.JsonArr(freeze(sigs)))
-    res.put("activeSignature", j.JsonInt(0L))
-    res.put("activeParameter", j.JsonInt(long(activeParam)))
+    res.put("signatures", j.JsonArrFromList(sigs))
+    res.put("activeSignature", j.JsonInt(long(active)))
+    res.put("activeParameter", j.JsonInt(long(param)))
     j.JsonObjFromMap(res)
 )
