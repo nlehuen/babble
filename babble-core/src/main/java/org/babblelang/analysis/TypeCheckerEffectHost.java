@@ -207,7 +207,12 @@ final class TypeCheckerEffectHost implements EffectHost {
 
     @Override
     public void effectDiagnostic(String message, SourceSpan at) {
-        checker.effectDiagnostic(message, at);
+        checker.effectDiagnostic(message, at, null);
+    }
+
+    @Override
+    public void effectDiagnostic(String message, SourceSpan at, String help) {
+        checker.effectDiagnostic(message, at, help);
     }
 
     @Override

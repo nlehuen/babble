@@ -138,6 +138,9 @@ final class Narrowing {
         if (calleeType instanceof Type.ClassValue cv && cv.descriptor().isRecord()) {
             return true;
         }
+        if (calleeType instanceof Type.JavaMethod jm) {
+            return isMutationFreeJavaCall(call, callee, jm);
+        }
         if (!(calleeType instanceof Type.Function fn)) {
             return false;
         }
@@ -170,6 +173,42 @@ final class Narrowing {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a Java call leaves every Babble {@code var} field alone ({@code BIP100-D2}): a
+     * hermetic, non-{@code mut} method of {@code string}, a core {@code java.util} collection, or
+     * {@code Map.Entry}, such as {@code ent.getKey()} or {@code s.trim()}.
+     *
+     * <p>Every argument must be a scalar or a {@code string}. Any other argument could carry Babble
+     * code that the method calls back (a comparator, a closure, an {@code equals}).
+     */
+    private boolean isMutationFreeJavaCall(
+            AstExpr.Call call, AstExpr callee, Type.JavaMethod method) {
+        if (!(callee instanceof AstExpr.Select sel) || sel.safe()) {
+            return false;
+        }
+        Type receiver = checker.walk.types.get(sel.target());
+        boolean coreReceiver =
+                receiver == Type.STRING
+                        || (receiver instanceof Type.JavaInstance ji
+                                && (ji.type() == Map.Entry.class
+                                        || (ji.type().getName().startsWith("java.util.")
+                                                && ArrayMemberTypes.collectionCopyKind(ji)
+                                                        != null)));
+        if (!coreReceiver) {
+            return false;
+        }
+        for (AstExpr.CallArg arg : call.args()) {
+            Type argType = checker.walk.types.get(arg.value());
+            if (arg.spread()
+                    || argType == null
+                    || !(argType == Type.STRING || Type.isPrimitiveScalar(argType))) {
+                return false;
+            }
+        }
+        return checker.effectChecker.javaResolver.isMutationFree(
+                method.owner(), method.name(), call.args().size());
     }
 
     Type narrowedType(AstNode declaration) {

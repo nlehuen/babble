@@ -116,6 +116,16 @@ public final class DiagnosticHints {
     /** Builds a structured {@link Diagnostic} from an AST-free {@link SourceSpan}. */
     static Diagnostic spanDiagnostic(
             String message, SourceSpan span, Severity severity, String defaultSourceName) {
+        return spanDiagnostic(message, span, severity, defaultSourceName, null);
+    }
+
+    /** As above, with an optional {@code help:} line. */
+    static Diagnostic spanDiagnostic(
+            String message,
+            SourceSpan span,
+            Severity severity,
+            String defaultSourceName,
+            String help) {
         SourceSpan resolved =
                 span.sourceName() == null && defaultSourceName != null
                         ? span.withSourceName(defaultSourceName)
@@ -127,6 +137,9 @@ public final class DiagnosticHints {
                         : Diagnostic.error(code, message, resolved);
         if (code == DiagnosticCode.E0410) {
             attachMatchHelp(message, b);
+        }
+        if (help != null) {
+            b.help(help);
         }
         return b.build();
     }

@@ -653,6 +653,8 @@ error[E0312]: Cannot call const shared method on mut shared value
    |
 12 | def bad = fn (c: mut shared Cell): shared Cell -> (c.keep())
    |                                                    ^^^^^^^^
+   |
+   = help: a method that only reads needs no 'shared': a plain 'fn' method accepts any receiver
 ```
 
 ## Calling mut shared method on mut borrowed local or parameter is rejected

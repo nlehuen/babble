@@ -1554,6 +1554,35 @@ final class CallTransfer {
         return freshIter;
     }
 
+    /**
+     * Whether a call on a core collection hands out one of its {@code const shared} elements
+     * ({@code BIP100-D1}): {@code m.get(k)}, or the previous value returned by {@code m.put(k, v)}.
+     *
+     * <p>Such a value is deeply immutable for good, so it is a plain shared value and not a part of
+     * the container that aliases it: storing {@code const shared} values records no edge from the
+     * container, and reading one back must not cost the container its deep uniqueness either. The
+     * result has to be the element type itself. A {@code Map.Entry}, an iterator, or a view writes
+     * through to the container and stays tied to it.
+     */
+    private static boolean readsFrozenElement(
+            Type receiverType, Type resultType, EffectDiagnosticPort port) {
+        if (!(Type.withoutNull(receiverType) instanceof Type.JavaInstance ji)
+                || !ji.type().getName().startsWith("java.util.")
+                || ArrayMemberTypes.collectionCopyKind(ji) == null) {
+            return false;
+        }
+        boolean isElement = false;
+        for (int i = 0; i < ji.typeArguments().size(); i++) {
+            Type element = ji.typeArguments().get(i);
+            if (ji.typeArgCapability(i) != Capability.CONST_SHARED
+                    && !port.isDeeplyImmutable(element)) {
+                return false;
+            }
+            isElement |= Type.withoutNull(element).equals(Type.withoutNull(resultType));
+        }
+        return isElement;
+    }
+
     private static ValueRef evaluateProjection(
             CallSiteInput input,
             int siteId,
@@ -1568,9 +1597,14 @@ final class CallTransfer {
         ValueRef out = ValueRef.EMPTY;
         Set<NodeId> pinned = port.pinnedNodesAt(input.callKey());
         if (p.fromRecv() && input.hasReceiver() && !recvRef.isEmpty()) {
-            ReadResult rr = state.flow.heap.readElement(recvRef, p.literalIndexSegment(), pinned);
-            state.flow.heap = rr.heap();
-            out = rr.value();
+            if (readsFrozenElement(input.receiverType(), input.resultType(), port)) {
+                out = state.flow.allocate(siteId, Ownership.SHARED, null);
+            } else {
+                ReadResult rr =
+                        state.flow.heap.readElement(recvRef, p.literalIndexSegment(), pinned);
+                state.flow.heap = rr.heap();
+                out = rr.value();
+            }
         }
         boolean joinedArg = false;
         List<CallArg> args = input.args();

@@ -646,12 +646,6 @@ error[E0306]: Cannot pass const shared value to mut borrowed parameter
    |
  5 |     swap(xs.get(0), xs.get(1))
    |                     ^^^^^^^^^
-
-error[E0306]: Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
-  --> <input>:5:21
-   |
- 5 |     swap(xs.get(0), xs.get(1))
-   |                     ^^^^^^^^^
 ```
 
 ## Multi-hop field store must preserve alias paths for mut exclusivity (BIP032 round 22)

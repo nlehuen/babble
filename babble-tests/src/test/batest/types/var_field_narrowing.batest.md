@@ -112,3 +112,82 @@ error[E0212]: Not a scope: a.s
  5 |         fn volatile (): int -> (a.s.length())
    |                                 ^^^^^^^^^^
 ```
+
+## Tier 2: var field narrowing survives pure calls on core Java receivers (BIP100-D2)
+
+```babble
+def Cell = class (var cap: string?)
+def go = fn (cells: map of (string, mut Cell)): map of (string, string) -> (
+    def out = map of (string, string) ()
+    for ent in cells.entrySet() do (
+        def c = ent.getValue()
+        if c.cap != null then (out.put(ent.getKey(), c.cap))
+    )
+    out
+)
+def cells = map of (string, mut Cell) ()
+cells.put("a", Cell("x"))
+assert(go(cells).get("a") == "x")
+```
+
+## Tier 2: var field narrowing survives string and lookup calls (BIP100-D2)
+
+```babble
+def Cell = class (var cap: string?)
+def j = fn (a: int?, b: string): string -> ("" + a + b)
+def f = fn (c: Cell, s: string, m: map of (string, int), xs: list of int): string -> (
+    if c.cap != null then (
+        j(s.length(), c.cap) + j(m.get(s), c.cap) + j(xs.size(), c.cap)
+    ) else ("")
+)
+def m = map of (string, int) ()
+m.put("k", 1)
+assert(f(Cell("!"), "k", m, list(1, 2)) == "1!1!2!")
+```
+
+## Soundness: a Java call that takes a closure evicts Tier-2 narrowing
+
+```babble
+# skip babblebabble: static type error
+# skip interpreter-lean: static type error
+def Cell = class (var cap: string?)
+def bad = fn io (c: mut Cell, xs: mut list of int): int -> (
+    if c.cap != null then (
+        xs.removeIf(fn io (x: int) -> (
+            c.cap = null
+            false
+        ))
+        c.cap.length()
+    ) else (0)
+)
+```
+
+```diagnostic
+error[E0212]: Not a scope: c.cap
+  --> <input>:8:9
+   |
+ 8 |         c.cap.length()
+   |         ^^^^^^^^^^^^
+```
+
+## Soundness: a mutating Java call evicts Tier-2 narrowing
+
+```babble
+# skip babblebabble: static type error
+# skip interpreter-lean: static type error
+def Cell = class (var cap: string?)
+def bad = fn (c: mut Cell, cells: mut list of mut Cell): int -> (
+    if c.cap != null then (
+        cells.clear()
+        c.cap.length()
+    ) else (0)
+)
+```
+
+```diagnostic
+error[E0212]: Not a scope: c.cap
+  --> <input>:5:9
+   |
+ 5 |         c.cap.length()
+   |         ^^^^^^^^^^^^
+```

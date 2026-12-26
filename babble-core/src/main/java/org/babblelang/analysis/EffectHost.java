@@ -77,5 +77,10 @@ interface EffectHost {
 
     void effectDiagnostic(String message, SourceSpan at);
 
+    /** Reports an error with an optional {@code help:} line. */
+    default void effectDiagnostic(String message, SourceSpan at, String help) {
+        effectDiagnostic(message, at);
+    }
+
     void effectWarning(String message, SourceSpan at);
 }
