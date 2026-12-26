@@ -421,6 +421,17 @@ for e in es do (if e.getKey() == 4 then (m.put(4, 0); if es.contains(e) then (hi
 assert(hits == 1 and es.contains(entry(4, 0)) and not es.contains(entry(4, 40)))
 ```
 
+## `setValue` updates the map, but does not put back a removed key
+
+```babble
+def m = intMap(3)
+for e in m.entrySet() do (if e.getKey() == 1 then (e.setValue(7)))
+assert(m.toString() == "{0=0, 1=7, 2=20}")
+def one = map(entry(1, 10))
+for e in one.entrySet() do (one.remove(1); e.setValue(5))
+assert(one.isEmpty())
+```
+
 ## `keySet()` does not support `add`
 
 ```babble
