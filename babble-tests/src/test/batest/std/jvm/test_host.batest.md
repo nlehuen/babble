@@ -43,6 +43,17 @@ def rep = run1(fn io (t: mut C): void -> (
 assert(rep.ok and created.length() > 0 and not io.fs.exists(created))
 ```
 
+## TempDirWith takes `io.fs` and removes the directory on cleanup
+
+```babble
+var created = ""
+def rep = run1(fn io (t: mut C): void -> (
+    def d = host.tempDirWith(t, io.fs, time.clock, host.tempDir(t)); created = d
+    t.assertTrue(io.fs.isDir(d))
+))
+assert(rep.ok and created.length() > 0 and not io.fs.exists(created))
+```
+
 ## TempDir skips the names that are taken
 
 ```babble

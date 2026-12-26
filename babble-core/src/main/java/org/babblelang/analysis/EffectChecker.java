@@ -189,6 +189,26 @@ final class EffectChecker {
     /** Resolved capabilities for class/interface static fields keyed by {@code typeId#name}. */
     final Map<String, Capability> staticFieldCapabilities = new HashMap<>();
 
+    /**
+     * What each file-scope definition's initializer gave it, without the provisional capability
+     * {@link #bindingCapabilities} starts from. Importers read exports with it.
+     */
+    private final Map<BindingId, Capability> definedCapabilities = new HashMap<>();
+
+    void recordDefinedCap(BindingId binding, Capability cap) {
+        definedCapabilities.put(binding, cap.isUnique() ? shared(cap) : cap);
+    }
+
+    /** The capability a file-scope definition publishes to importers, or null when unknown. */
+    Capability exportCapability(BindingId binding) {
+        Capability defined = definedCapabilities.get(binding);
+        return defined != null ? defined : bindingCapabilities.get(binding);
+    }
+
+    private static Capability shared(Capability cap) {
+        return cap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
+    }
+
     void recordStaticFieldCap(String typeId, String fieldName, Capability cap) {
         if (typeId == null || typeId.isEmpty() || fieldName == null || cap == null) {
             return;
@@ -251,6 +271,7 @@ final class EffectChecker {
         loopNothrow.clear();
         nodeCapabilities.clear();
         bindingCapabilities.clear();
+        definedCapabilities.clear();
         staticFieldCapabilities.clear();
         cyclicCallables.clear();
         scpTerminatingCallables.clear();

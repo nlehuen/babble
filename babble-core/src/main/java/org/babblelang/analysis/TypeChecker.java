@@ -1481,6 +1481,14 @@ final class TypeChecker {
         return out;
     }
 
+    /** The capability importers read the file-scope definition {@code decl} with, or null. */
+    Capability exportCapability(AstNode decl) {
+        BindingId binding = emittedDeclBindings.get(decl);
+        return binding != null && effectChecker != null
+                ? effectChecker.exportCapability(binding)
+                : null;
+    }
+
     Map<AstNode, Capability> committedDeclarationCapabilities() {
         Map<AstNode, Capability> out = new IdentityHashMap<>();
         if (pass.session != null) {

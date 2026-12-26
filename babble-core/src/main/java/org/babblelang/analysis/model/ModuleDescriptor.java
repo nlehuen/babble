@@ -43,6 +43,7 @@ public final class ModuleDescriptor {
     private volatile Map<String, Object> exportedConstants = Map.of();
     private volatile Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies = Map.of();
     private volatile Map<String, Type> exportedTypes;
+    private volatile Map<String, Capability> exportedCapabilities = Map.of();
     private volatile Set<String> exactOverloadExports = Set.of();
 
     public ModuleDescriptor(String[] orderedExports, String moduleKey) {
@@ -270,6 +271,19 @@ public final class ModuleDescriptor {
 
     public LoweringTargets.TypeHierarchyInfo typeHierarchy(String id) {
         return id != null ? typeHierarchies.get(id) : null;
+    }
+
+    /** Publishes the capability each exported value has in its own module ({@code BIP053}). */
+    public void setExportedCapabilities(Map<String, Capability> capabilities) {
+        this.exportedCapabilities = Map.copyOf(capabilities);
+    }
+
+    /**
+     * The capability an importer reads {@code exportName} with. An export whose module published
+     * none (an import cycle, a synthetic module) reads as {@code mut shared}.
+     */
+    public Capability exportedCapability(String exportName) {
+        return exportedCapabilities.getOrDefault(exportName, Capability.MUT_SHARED);
     }
 
     /** Publishes the module's exported types once analysis finishes. */

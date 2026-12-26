@@ -104,7 +104,9 @@ final class MemberReadEffectAnalyzer {
             }
             return EvalResult.of(
                     immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL,
-                    (immRes || immExport) ? Capability.CONST_SHARED : Capability.MUT_SHARED);
+                    (immRes || immExport)
+                            ? Capability.CONST_SHARED
+                            : mod.module().exportedCapability(fieldName));
         }
         if (w.tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {
             w.accum.nothrow = false;

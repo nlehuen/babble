@@ -1339,6 +1339,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             flow.env.put(binding, bindLocalRef(binding, init, defType, boundCap));
             flow.setBindingCap(binding, boundCap);
             ec.recordBindingCap(binding, boundCap);
+            if (info.isFileScope()) {
+                ec.recordDefinedCap(binding, boundCap);
+            }
         } else {
             InitEffectAnalyzer.evalOuterDef(this, def, init, binding, info, defType, kind);
         }
