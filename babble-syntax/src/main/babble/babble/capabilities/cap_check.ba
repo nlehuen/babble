@@ -113,6 +113,7 @@ export def CapChecker = class (
     private def heap: mut shared ah.AliasHeap = ah.AliasHeap()
     private var currentLiveAfter: set of string = set()
     private var lastExprRef: ah.ValueRef = ah.EMPTY_REF
+    private def loopBreakCaps: mut list of (cm.Capability?) = list()
 
     private def addErr = fn mut shared (code: string, msg: string, sp: Span, helps: shared list of string = list()): void -> (
         this.diags.add(env.TypeDiag(code, false, msg, sp, "", helps))
@@ -603,8 +604,10 @@ export def CapChecker = class (
             )
             case is ast.WhileExpr then (
                 this.checkExpr(expr.test, scope, false)
+                this.loopBreakCaps.add(null)
                 this.checkBlock(expr.body, scope)
-                this.recordExprCap(expr.span, null)
+                def bCap = this.loopBreakCaps.remove(this.loopBreakCaps.size() - 1)
+                this.recordExprCap(expr.span, bCap)
             )
             case is ast.ForExpr then (
                 def itCap = this.checkExpr(expr.iterable, scope, false)
@@ -619,12 +622,16 @@ export def CapChecker = class (
                     null
                 )
                 fScope.put(CapEntry(expr.varName, elemCap, elemT, false, false, false))
+                this.loopBreakCaps.add(null)
                 this.checkBlock(expr.body, fScope)
-                this.recordExprCap(expr.span, null)
+                def bCap = this.loopBreakCaps.remove(this.loopBreakCaps.size() - 1)
+                this.recordExprCap(expr.span, bCap)
             )
             case is ast.ForeverExpr then (
+                this.loopBreakCaps.add(null)
                 this.checkBlock(expr.body, scope)
-                this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
+                def bCap = this.loopBreakCaps.remove(this.loopBreakCaps.size() - 1)
+                this.recordExprCap(expr.span, bCap otherwise cm.Capability.CONST_SHARED)
             )
             case is ast.TryExpr then (
                 var resCap = this.checkBlock(expr.tryBlock, scope)
@@ -662,7 +669,14 @@ export def CapChecker = class (
                 this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
             )
             case is ast.BreakExpr then (
-                if expr.value != null then (this.checkExpr(expr.value, scope, false))
+                if expr.value != null then (
+                    def bc = this.checkExpr(expr.value, scope, false)
+                    if not this.loopBreakCaps.isEmpty() and bc != null then (
+                        def idx = this.loopBreakCaps.size() - 1
+                        def prev = this.loopBreakCaps.get(idx)
+                        this.loopBreakCaps.set(idx, if prev == null then (bc) else (this.joinOpt(prev, bc)))
+                    )
+                )
                 this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
             )
             case is ast.ThrowExpr then (
@@ -1029,7 +1043,7 @@ export def CapChecker = class (
                     this.addErr("E0312", msg, e.span, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false))
                 )
                 this.checkFnArgCaps(calleeT, e.args, frozenArgCaps, scope)
-                this.checkCallExclusivity(if isMutM then (recvRef) else (null), e.callee.target, calleeT, e.args, frozenArgRefs)
+                ct.checkFnCallExclusivity(this.heap, if isMutM then (recvRef) else (null), e.callee.target, calleeT, e.args, frozenArgRefs, this.spanTypes, this.hierarchy, this.diags)
                 if calleeT.retCap.length() > 0 then (
                     def rc = cm.fromDisplay(calleeT.retCap)
                     if rc != null then (
@@ -1038,23 +1052,24 @@ export def CapChecker = class (
                     )
                 )
             ) else if isMutM and not ah.isEmptyRef(recvRef) and not mk.isDeeplyImmutable(recT, this.hierarchy) then (
-                def parts = list of ct.ExclusivityParticipant ()
-                def rLbl = if e.callee.target is ast.IdentExpr then (e.callee.target.name) else ("receiver")
-                parts.add(ct.ExclusivityParticipant(recvRef, true, true, rLbl, e.callee.target.span, 0))
-                for i in 0..<e.args.size() do (
-                    def a = e.args.get(i)
-                    def aRef = frozenArgRefs.get(i)
-                    if not ah.isEmptyRef(aRef) and not mk.isDeeplyImmutable(this.exprTypeOf(a.value.span), this.hierarchy) then (
-                        def aLbl = if a.value is ast.IdentExpr then (a.value.name) else ("arg#" + string(i))
-                        parts.add(ct.ExclusivityParticipant(aRef, false, true, aLbl, a.span, i + 1))
-                    )
-                )
-                def _ = ct.checkExclusivity(this.heap, freeze(parts), this.diags)
+                ct.checkMutRecvExclusivity(this.heap, recvRef, e.callee.target, e.args, frozenArgRefs, this.spanTypes, this.hierarchy, this.diags)
             )
             # BIP100-D1: frozen element reads return a fresh SHARED node unrelated to the container,
             # while views/iterators/entries/mutable elements stay tied to the container.
-            if ch.isCollectionStoreMethod(recT, e.callee.member) and ch.hasMutArgCap(recT, this.hierarchy) then (
-                for ar in frozenArgRefs do (this.heap.writeElem(recvRef, ar))
+            if ch.isCollectionStoreMethod(recT, e.callee.member) then (
+                def mutArgs = ch.hasMutArgCap(recT, this.hierarchy)
+                for i in 0..<e.args.size() do (
+                    def aVal = e.args.get(i).value
+                    if mutArgs then (this.heap.writeElem(recvRef, frozenArgRefs.get(i)))
+                    if aVal is ast.IdentExpr then (
+                        def aEnt = scope.lookup(aVal.name)
+                        def aCap = aEnt?.cap
+                        if aEnt != null and aCap != null and cm.isUnique(aCap) and not mk.isDeeplyImmutable(aEnt.ty, this.hierarchy) then (
+                            aEnt.cap = if cm.isMut(aCap) then (cm.Capability.MUT_SHARED) else (cm.Capability.CONST_SHARED)
+                            this.heap.demoteToShared(aEnt.ref)
+                        )
+                    )
+                )
             )
             if ch.readsFrozenElement(recT, resT, this.hierarchy) then (
                 this.lastExprRef = this.heap.allocate(e.span.start, ah.Ownership.SHARED)
@@ -1090,7 +1105,7 @@ export def CapChecker = class (
         def calleeT = this.exprTypeOf(e.callee.span)
         if calleeT is m.TFn then (
             this.checkFnArgCaps(calleeT, e.args, frozenArgCaps2, scope)
-            this.checkCallExclusivity(null, e.callee, calleeT, e.args, frozenArgRefs2)
+            ct.checkFnCallExclusivity(this.heap, null, e.callee, calleeT, e.args, frozenArgRefs2, this.spanTypes, this.hierarchy, this.diags)
             if calleeT.retCap.length() > 0 then (
                 def rc = cm.fromDisplay(calleeT.retCap)
                 if rc != null then (
@@ -1146,6 +1161,12 @@ export def CapChecker = class (
                         def msg = "Cannot pass " + cm.display(aCap) + " value to " + cm.display(pCap) + " parameter"
                         def bc = this.resolveBorrowedCallee(a.value, scope)
                         this.addErr(code, msg, a.span, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false, bc))
+                    ) else if cm.isUnique(aCap) and cm.isShared(pCap) and a.value is ast.IdentExpr then (
+                        def aEnt = scope.lookup(a.value.name)
+                        if aEnt != null then (
+                            aEnt.cap = if cm.isMut(aCap) then (cm.Capability.MUT_SHARED) else (cm.Capability.CONST_SHARED)
+                            this.heap.demoteToShared(aEnt.ref)
+                        )
                     )
                 )
                 posIdx += 1
@@ -1176,37 +1197,6 @@ export def CapChecker = class (
         )
     )
 
-    private def checkCallExclusivity = fn mut shared (
-        mutRecvRef: ah.ValueRef?,
-        recvExpr: ast.Expr,
-        fnT: m.TFn,
-        args: list of ast.CallArgAst,
-        argRefs: list of ah.ValueRef
-    ): void -> (
-        def parts = list of ct.ExclusivityParticipant ()
-        if mutRecvRef != null and not ah.isEmptyRef(mutRecvRef) then (
-            def rLbl = if recvExpr is ast.IdentExpr then (recvExpr.name) else ("receiver")
-            parts.add(ct.ExclusivityParticipant(mutRecvRef, true, true, rLbl, recvExpr.span, 0))
-        )
-        var posIdx = 0
-        for i in 0..<args.size() do (
-            def a = args.get(i)
-            if a.label != null or a.spread then (continue)
-            if posIdx < fnT.params.size() then (
-                def p = fnT.params.get(posIdx)
-                def aRef = argRefs.get(i)
-                def aTy = this.exprTypeOf(a.value.span)
-                if not ah.isEmptyRef(aRef) and not mk.isDeeplyImmutable(aTy, this.hierarchy) then (
-                    def isExcl = p.cap == "mut borrowed"
-                    def aLbl = if a.value is ast.IdentExpr then (a.value.name) else ("arg#" + string(i))
-                    parts.add(ct.ExclusivityParticipant(aRef, isExcl, true, aLbl, a.span, i + 1))
-                )
-                posIdx += 1
-            )
-        )
-        def _ = ct.checkExclusivity(this.heap, freeze(parts), this.diags)
-    )
-
     private def checkAssignExpr = fn mut shared io (e: ast.AssignExpr, scope: mut shared CapScope): cm.Capability? -> (
         def valCap = this.checkExpr(e.value, scope, false)
         def valRef = this.lastExprRef
@@ -1232,8 +1222,21 @@ export def CapChecker = class (
                 if ent != null and ent.isVar then (
                     ent.moved = false
                     ent.ref = valRef
-                    if not ent.hasExplicitCap then (
-                        ent.cap = this.joinOpt(ent.cap, valCap)
+                    def effValCap: cm.Capability? = if e.op != "=" then (
+                        def opM = ch.compoundOpMethod(e.op)
+                        def opSig = if opM.length() > 0 then (tr.lookupMember(ent.ty, opM, this.hierarchy)) else (null)
+                        if opSig != null and opSig.ty is m.TFn and opSig.ty.retCap.length() > 0 then (cm.fromDisplay(opSig.ty.retCap)) else (valCap)
+                    ) else (valCap)
+                    def eCap = ent.cap
+                    def valT = this.exprTypeOf(e.value.span)
+                    def isNullV = e.value is ast.NullLit or m.isNullType(valT) or m.isNothingType(valT)
+                    if ent.hasExplicitCap and eCap != null and effValCap != null and not isNullV and not (m.stripNullable(ent.ty) is m.TTypeVar) and not mk.isDeeplyImmutable(ent.ty, this.hierarchy) then (
+                        if cm.transfer(effValCap, eCap) == null then (
+                            def msg = "Cannot transfer " + cm.display(effValCap) + " to " + cm.display(eCap) + " (variable " + e.lhs.name + ")"
+                            this.addErr(ch.transferErrorCode(effValCap, eCap), msg, e.span)
+                        )
+                    ) else if not ent.hasExplicitCap then (
+                        ent.cap = this.joinOpt(ent.cap, effValCap)
                     )
                 )
             )

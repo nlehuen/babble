@@ -835,7 +835,9 @@ export def Checker = class (
         def sig = tr.lookupMember(recT, e.member, this.hierarchy)
         if sig == null then (
             def core = m.stripNullable(recT)
-            if core is m.TPrim and core.name == "string" then (
+            if core is m.TPrim and (core.name == "char" or core.name == "bool" or core.name == "null") then (
+                this.addErr("E0212", "Not a scope: " + df.compactExpr(e.target), e.span)
+            ) else if core is m.TPrim and core.name == "string" then (
                 this.addErr("E0201", "No such name in java.lang.String: " + e.member, e.span)
             ) else if not m.isAnyType(core) and not (core is m.TTypeVar) then (
                 this.addErr("E0210", "No such member: " + e.member, e.span, "", df.suggestMemberHelp(e.member, recT, this.hierarchy))
@@ -1136,7 +1138,7 @@ export def Checker = class (
         def rt = this.checkExpr(e.right, scope, null)
         if isIntBin then (this.integralBinDepth -= 1)
         hyg.checkBinaryHygiene(e, lt, rt, this.hierarchy, this.diags, this.shouldEmitWarnings(), this.literallyDepth > 0, this.receiverTypes)
-        def resT = tr.resolveBinaryResult(e.op, lt, rt, e.left, e.span, this.hierarchy, this.diags)
+        def resT = tr.resolveBinaryResult(e.op, lt, rt, e.left, e.right, e.span, this.hierarchy, this.diags)
         if outermost then (
             hyg.checkConstantOverflow(e, resT, this.diags, this.literallyDepth > 0)
         )

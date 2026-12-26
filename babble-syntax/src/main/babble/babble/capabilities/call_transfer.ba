@@ -2,8 +2,12 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def cm = import("babble/capabilities/cap_model.ba")
+def mk = import("babble/capabilities/modal_kind.ba")
 def ah = import("babble/capabilities/alias_heap.ba")
 
 def Span = tok.Span
@@ -79,6 +83,66 @@ export def checkExclusivity = fn (
         )
     )
     true
+)
+
+export def checkFnCallExclusivity = fn (
+    heap: ah.AliasHeap,
+    mutRecvRef: ah.ValueRef?,
+    recvExpr: ast.Expr,
+    fnT: m.TFn,
+    args: list of ast.CallArgAst,
+    argRefs: list of ah.ValueRef,
+    spanTypes: map of (string, m.TType),
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    def parts = list of ExclusivityParticipant ()
+    if mutRecvRef != null and not ah.isEmptyRef(mutRecvRef) then (
+        def rLbl = if recvExpr is ast.IdentExpr then (recvExpr.name) else ("receiver")
+        parts.add(ExclusivityParticipant(mutRecvRef, true, true, rLbl, recvExpr.span, 0))
+    )
+    var posIdx = 0
+    for i in 0..<args.size() do (
+        def a = args.get(i)
+        if a.label != null or a.spread then (continue)
+        if posIdx < fnT.params.size() then (
+            def p = fnT.params.get(posIdx)
+            def aRef = argRefs.get(i)
+            def aTy = spanTypes.get(string(a.value.span.start) + ":" + string(a.value.span.end)) otherwise m.T_UNKNOWN
+            if not ah.isEmptyRef(aRef) and not mk.isDeeplyImmutable(aTy, h) then (
+                def isExcl = p.cap == "mut borrowed"
+                def aLbl = if a.value is ast.IdentExpr then (a.value.name) else ("arg#" + string(i))
+                parts.add(ExclusivityParticipant(aRef, isExcl, true, aLbl, a.span, i + 1))
+            )
+            posIdx += 1
+        )
+    )
+    def _ = checkExclusivity(heap, freeze(parts), diags)
+)
+
+export def checkMutRecvExclusivity = fn (
+    heap: ah.AliasHeap,
+    recvRef: ah.ValueRef,
+    recvExpr: ast.Expr,
+    args: list of ast.CallArgAst,
+    argRefs: list of ah.ValueRef,
+    spanTypes: map of (string, m.TType),
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    def parts = list of ExclusivityParticipant ()
+    def rLbl = if recvExpr is ast.IdentExpr then (recvExpr.name) else ("receiver")
+    parts.add(ExclusivityParticipant(recvRef, true, true, rLbl, recvExpr.span, 0))
+    for i in 0..<args.size() do (
+        def a = args.get(i)
+        def aRef = argRefs.get(i)
+        def aTy = spanTypes.get(string(a.value.span.start) + ":" + string(a.value.span.end)) otherwise m.T_UNKNOWN
+        if not ah.isEmptyRef(aRef) and not mk.isDeeplyImmutable(aTy, h) then (
+            def aLbl = if a.value is ast.IdentExpr then (a.value.name) else ("arg#" + string(i))
+            parts.add(ExclusivityParticipant(aRef, false, true, aLbl, a.span, i + 1))
+        )
+    )
+    def _ = checkExclusivity(heap, freeze(parts), diags)
 )
 
 # Apply post-call AliasHeap effects for mutating/storing arguments and return value construction.

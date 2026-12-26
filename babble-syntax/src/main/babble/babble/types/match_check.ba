@@ -6,8 +6,44 @@ def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
+def df = import("babble/types/diag_format.ba")
 def tr = import("babble/types/type_resolve.ba")
 def se = import("babble/types/scalar_eval.ba")
+
+# Reject assignments and explicit side-effecting ops inside match case pattern expressions (BIP038).
+def checkCaseExprPurity = fn (host: mut shared env.CheckerHost, expr: ast.Expr): void -> (
+    match expr
+        case is ast.AssignExpr then (
+            if expr.lhs is ast.IdentExpr then (
+                host.addErr("E0201", "Case expression must be pure: cannot assign to variable " + expr.lhs.name, expr.span)
+            ) else if expr.lhs is ast.MemberExpr then (
+                host.addErr("E0201", "Case expression must be pure: cannot assign to field " + expr.lhs.member, expr.span)
+            ) else (
+                host.addErr("E0201", "Case expression must be pure: cannot assign", expr.span)
+            )
+        )
+        case is ast.ThrowExpr then (
+            host.addErr("E0201", "Case expression must be pure: cannot throw", expr.span)
+        )
+        case is ast.BlockExpr then (for st in expr.exprs do (checkCaseExprPurity(host, st)))
+        case is ast.BinaryExpr then (checkCaseExprPurity(host, expr.left); checkCaseExprPurity(host, expr.right))
+        case is ast.BoolOpExpr then (checkCaseExprPurity(host, expr.left); checkCaseExprPurity(host, expr.right))
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (checkCaseExprPurity(host, expr.operand))
+        case is ast.RangeExpr then (checkCaseExprPurity(host, expr.lo); checkCaseExprPurity(host, expr.hi))
+        case is ast.CallExpr then (
+            if expr.callee is ast.IdentExpr and (expr.callee.name == "move" or expr.callee.name == "freeze") then (
+                host.addErr("E0201", "Case expression must be pure: cannot call " + expr.callee.name, expr.span)
+            )
+            checkCaseExprPurity(host, expr.callee)
+            for a in expr.args do (checkCaseExprPurity(host, a.value))
+        )
+        case is ast.IfExpr then (
+            checkCaseExprPurity(host, expr.test)
+            checkCaseExprPurity(host, expr.thenBlock)
+            if expr.elseBranch != null then (checkCaseExprPurity(host, expr.elseBranch))
+        )
+        else ()
+)
 
 # Pattern IR for Maranget matrix specialization.
 export def Pat = sealed interface ()
@@ -447,9 +483,26 @@ export def lowerAndCheckPattern = fn io (
         )
         case is ast.ValuePattern then (
             if pat.expr is ast.IdentExpr and pat.expr.name == "_" then (return WILD)
-            if pat.expr is ast.NullLit then (return PNull())
-            if pat.expr is ast.BoolLit then (return PBool(pat.expr.value))
+            if pat.expr is ast.NullLit then (
+                if not m.isUnknown(scrutT) and not m.isNullable(scrutT) and not (scrutT is m.TTypeVar) then (
+                    host.addErr("E0412", "Impossible pattern: " + m.formatType(scrutT) + " cannot match null", pat.span)
+                )
+                return PNull()
+            )
+            if pat.expr is ast.BoolLit then (
+                if not m.isUnknown(scrutT) and not sub.typesOverlap(scrutT, m.T_BOOL, h) then (
+                    host.addErr("E0412", "Impossible pattern: " + m.formatType(scrutT) + " cannot match " + df.compactExpr(pat.expr), pat.span)
+                )
+                return PBool(pat.expr.value)
+            )
+            checkCaseExprPurity(host, pat.expr)
             def vt = host.checkExpr(pat.expr, scope, null)
+            if not m.isUnknown(scrutT) and not m.isUnknown(vt) and not (scrutT is m.TTypeVar) and not (vt is m.TTypeVar) then (
+                def isScalarLit = pat.expr is ast.IntLit or pat.expr is ast.LongLit or pat.expr is ast.StringLit or pat.expr is ast.CharLit or pat.expr is ast.FloatLit or pat.expr is ast.DoubleLit
+                if isScalarLit and not sub.typesOverlap(scrutT, vt, h) then (
+                    host.addErr("E0412", "Impossible pattern: " + m.formatType(scrutT) + " cannot match " + df.compactExpr(pat.expr), pat.span)
+                )
+            )
             def scrutKind: string = if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
                 scrutT.name
             ) else if vt is m.TPrim and bnd.isDiscreteName(vt.name) then (
@@ -468,6 +521,7 @@ export def lowerAndCheckPattern = fn io (
             OPAQUE
         )
         case is ast.RelationalPattern then (
+            checkCaseExprPurity(host, pat.rhs)
             def rt = host.checkExpr(pat.rhs, scope, null)
             def scrutKind: string = if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
                 scrutT.name
@@ -486,7 +540,14 @@ export def lowerAndCheckPattern = fn io (
             OPAQUE
         )
         case is ast.MembershipPattern then (
-            host.checkExpr(pat.container, scope, null)
+            checkCaseExprPurity(host, pat.container)
+            def ct = host.checkExpr(pat.container, scope, null)
+            if not m.isUnknown(scrutT) and not (scrutT is m.TTypeVar) and ct is m.TGeneric and ct.base == "range" and ct.args.size() == 1 then (
+                def elemT = ct.args.get(0)
+                if not m.isUnknown(elemT) and not (elemT is m.TTypeVar) and not sub.typesOverlap(scrutT, elemT, h) then (
+                    host.addErr("E0412", "Impossible pattern: " + m.formatType(scrutT) + " cannot match " + df.compactExpr(pat.container), pat.span)
+                )
+            )
             if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
                 def dp = lowerDiscreteValuePat(pat.container, scrutT.name, scope, h)
                 if dp != null then (return dp)
