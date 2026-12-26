@@ -756,27 +756,42 @@ final class TensorO2Optimizer {
 
     // ---------------------------------------------------------------- -O2 Sibling MATMUL_MULTI
 
-    private record MatmulCandidate(int idx, HirExpr.Def def, HirExpr.Intrinsic op) {}
+    private record MatmulCandidate(int idx, HirExpr.Def def, HirExpr.Intrinsic op, HirExpr bias) {}
 
     static List<HirExpr> fuseSiblingMatmuls(
             List<HirExpr> stmts, HirModule module, int ownerId, int[] nextVarId, int[] rewrites) {
+        return fuseSiblingMatmuls(stmts, module, null, ownerId, nextVarId, rewrites);
+    }
+
+    static List<HirExpr> fuseSiblingMatmuls(
+            List<HirExpr> stmts,
+            HirModule module,
+            HirFunction fn,
+            int ownerId,
+            int[] nextVarId,
+            int[] rewrites) {
         if (stmts.size() < 2) {
             return stmts;
         }
+        java.util.Map<Integer, org.babblelang.ir.egraph.TensorInfo> varInfos = null;
         List<HirExpr> out = null;
         int i = 0;
         while (i < stmts.size()) {
             MatmulCandidate first = matchMatmulDef(stmts.get(i), i, module);
             if (first != null) {
-                int xVarId = ((HirExpr.VarRead) tensorArgs(first.op).get(0)).var().id();
+                HirExpr.VarRead xRead = (HirExpr.VarRead) tensorArgs(first.op).get(0);
+                int xVarId = xRead.var().id();
+                boolean xImmutable = !xRead.var().mutable();
                 String accumDtype = tensorPlan(first.op).accumDtypeName();
                 if (first.def.var().id() != xVarId
-                        && !readsVar(first.op.receiver(), first.def.var().id())) {
+                        && !readsVar(first.op.receiver(), first.def.var().id())
+                        && (first.bias == null || !readsVar(first.bias, first.def.var().id()))) {
                     List<MatmulCandidate> group = new ArrayList<>();
                     group.add(first);
                     Set<Integer> groupVarIds = new HashSet<>();
                     groupVarIds.add(first.def.var().id());
                     Set<Integer> interveningVarIds = new HashSet<>();
+                    boolean crossedEffectful = false;
 
                     for (int j = i + 1; j < stmts.size(); j++) {
                         HirExpr sj = stmts.get(j);
@@ -787,7 +802,24 @@ final class TensorO2Optimizer {
                                 && Objects.equals(tensorPlan(cand.op).accumDtypeName(), accumDtype)
                                 && cand.def.var().id() != xVarId
                                 && !readsAnyVar(cand.op.receiver(), groupVarIds)
-                                && !readsAnyVar(cand.op.receiver(), interveningVarIds)) {
+                                && !readsAnyVar(cand.op.receiver(), interveningVarIds)
+                                && (cand.bias == null
+                                        || (!readsAnyVar(cand.bias, groupVarIds)
+                                                && !readsAnyVar(cand.bias, interveningVarIds)))) {
+                            if (crossedEffectful) {
+                                if (varInfos == null) {
+                                    varInfos =
+                                            HirTensorInfoInference.collectFunctionVarInfos(
+                                                    fn, module);
+                                }
+                                if (!isStaticallySafeToHoist(cand, xVarId, varInfos, module)) {
+                                    // Cannot hoist this candidate across earlier side effects;
+                                    // still safe to keep scanning if its own def is side-effect
+                                    // free, else stop.
+                                    interveningVarIds.add(cand.def.var().id());
+                                    continue;
+                                }
+                            }
                             group.add(cand);
                             groupVarIds.add(cand.def.var().id());
                             continue;
@@ -797,9 +829,14 @@ final class TensorO2Optimizer {
                                 && !idDef.var().cell()
                                 && idDef.var().id() != xVarId
                                 && idDef.value() != null
-                                && HirEffectAnalysis.isPureNothrowTerminating(idDef.value(), module)
-                                && !readsAnyVar(idDef.value(), groupVarIds)) {
+                                && HirEffectAnalysis.isPureNothrowTerminating(
+                                        idDef.value(), module)) {
                             interveningVarIds.add(idDef.var().id());
+                            continue;
+                        }
+                        if (xImmutable && canScanPastStatement(sj, xVarId)) {
+                            collectAssignedAndDeclaredVars(sj, interveningVarIds);
+                            crossedEffectful = true;
                             continue;
                         }
                         break;
@@ -830,6 +867,92 @@ final class TensorO2Optimizer {
         return out != null ? out : stmts;
     }
 
+    private static boolean canScanPastStatement(HirExpr stmt, int xVarId) {
+        if (stmt == null) {
+            return true;
+        }
+        if (stmt instanceof HirExpr.Return
+                || stmt instanceof HirExpr.Throw
+                || stmt instanceof HirExpr.Break
+                || stmt instanceof HirExpr.Continue
+                || stmt instanceof HirExpr.Try
+                || stmt instanceof HirExpr.Parallel
+                || stmt instanceof HirExpr.Literally) {
+            return false;
+        }
+        if (stmt instanceof HirExpr.VarAssign a && a.var() != null && a.var().id() == xVarId) {
+            return false;
+        }
+        if (stmt instanceof HirExpr.Def d && d.var() != null && d.var().id() == xVarId) {
+            return false;
+        }
+        boolean[] ok = {true};
+        stmt.forEachChild(c -> {
+            if (ok[0] && !canScanPastStatement(c, xVarId)) {
+                ok[0] = false;
+            }
+        });
+        return ok[0];
+    }
+
+    private static void collectAssignedAndDeclaredVars(HirExpr expr, Set<Integer> out) {
+        if (expr == null) {
+            return;
+        }
+        if (expr instanceof HirExpr.Def d && d.var() != null) {
+            out.add(d.var().id());
+        } else if (expr instanceof HirExpr.VarAssign a && a.var() != null) {
+            out.add(a.var().id());
+        } else if (expr instanceof HirExpr.For f && f.loopVar() != null) {
+            out.add(f.loopVar().id());
+        }
+        expr.forEachChild(c -> collectAssignedAndDeclaredVars(c, out));
+    }
+
+    private static boolean isStaticallySafeToHoist(
+            MatmulCandidate cand,
+            int xVarId,
+            java.util.Map<Integer, org.babblelang.ir.egraph.TensorInfo> varInfos,
+            HirModule module) {
+        if (cand.bias != null) {
+            return false;
+        }
+        org.babblelang.ir.egraph.TensorInfo xInfo = varInfos.get(xVarId);
+        org.babblelang.ir.egraph.TensorInfo wInfo =
+                HirTensorInfoInference.inferTensorInfo(cand.op.receiver(), varInfos, module);
+        if (xInfo == null
+                || wInfo == null
+                || xInfo.dtype() == null
+                || !xInfo.dtype().equals(wInfo.dtype())) {
+            return false;
+        }
+        List<Integer> wDims = wInfo.dims();
+        List<Integer> xDims = xInfo.dims();
+        if (wDims == null
+                || xDims == null
+                || wDims.size() != 2
+                || (xDims.size() != 1 && xDims.size() != 2)) {
+            return false;
+        }
+        int wk = wDims.get(1);
+        int xk = xDims.get(0);
+        if (wk > 0 && xk > 0) {
+            return wk == xk;
+        }
+        List<org.babblelang.analysis.model.TensorShape.DimExpr> wSym = wInfo.effectiveSymDims();
+        List<org.babblelang.analysis.model.TensorShape.DimExpr> xSym = xInfo.effectiveSymDims();
+        if (wSym == null || xSym == null || wSym.size() != 2 || xSym.isEmpty()) {
+            return false;
+        }
+        var wkSym = wSym.get(1);
+        var xkSym = xSym.get(0);
+        if (wkSym.hasDyn() || xkSym.hasDyn()) {
+            return false;
+        }
+        return org.babblelang.analysis.DimAlgebra.areEquivalent(
+                wkSym, xkSym, module.tensorSymMeta().dimConstraints());
+    }
+
     private static MatmulCandidate matchMatmulDef(HirExpr stmt, int idx, HirModule module) {
         if (!(stmt instanceof HirExpr.Def d) || d.var() == null || d.var().cell()) {
             return null;
@@ -840,18 +963,27 @@ final class TensorO2Optimizer {
         }
         HirIntrinsic.TensorOp to = HirMatchers.tensorOp(toIn);
         OpKind k = to.plan().kind();
-        if (k != OpKind.OP_MATMUL && k != OpKind.OP_MATMUL_ACCUM) {
+        if (k != OpKind.OP_MATMUL && k != OpKind.OP_MATMUL_ACCUM && k != OpKind.OP_MATMUL_BIAS) {
             return null;
         }
         List<HirExpr> toArgs = to.callArgs(toIn.args());
+        int expectedArgs = (k == OpKind.OP_MATMUL_BIAS) ? 2 : 1;
         if (toIn.receiver() == null
-                || toArgs.size() != 1
+                || toArgs.size() != expectedArgs
                 || !(toArgs.get(0) instanceof HirExpr.VarRead xr)
                 || xr.var().cell()
                 || !HirEffectAnalysis.isPureNothrowTerminating(toIn.receiver(), module)) {
             return null;
         }
-        return new MatmulCandidate(idx, d, toIn);
+        HirExpr bias = null;
+        if (k == OpKind.OP_MATMUL_BIAS) {
+            bias = toArgs.get(1);
+            if (!HirEffectAnalysis.isPureNothrowTerminating(bias, module)
+                    && !isPureNothrowForHoist(bias, module)) {
+                return null;
+            }
+        }
+        return new MatmulCandidate(idx, d, toIn, bias);
     }
 
     private static HirExpr buildMatmulMultiBlock(
@@ -876,15 +1008,30 @@ final class TensorO2Optimizer {
                         true,
                         false,
                         false);
-        List<HirExpr> weights = new ArrayList<>(group.size());
+        boolean hasAnyBias = false;
         for (MatmulCandidate mc : group) {
-            weights.add(mc.op.receiver());
+            if (mc.bias != null) {
+                hasAnyBias = true;
+                break;
+            }
+        }
+        List<HirExpr> mmArgs = new ArrayList<>(hasAnyBias ? group.size() * 2 : group.size());
+        for (MatmulCandidate mc : group) {
+            mmArgs.add(mc.op.receiver());
+        }
+        if (hasAnyBias) {
+            for (MatmulCandidate mc : group) {
+                mmArgs.add(
+                        mc.bias != null
+                                ? mc.bias
+                                : new HirExpr.Const(null, ExprMeta.of(line, PrimitiveKind.NONE)));
+            }
         }
         HirExpr.VarRead xRead = (HirExpr.VarRead) tensorArgs(group.get(0).op).get(0);
         TensorCallPlan mmPlan =
                 new TensorCallPlan(
                         OpKind.OP_MATMUL_MULTI,
-                        null,
+                        hasAnyBias ? "biases" : null,
                         tensorPlan(group.get(0).op).dtypeName(),
                         accumDtype,
                         null,
@@ -902,7 +1049,7 @@ final class TensorO2Optimizer {
                         mmPlan,
                         xRead,
                         List.of(),
-                        weights,
+                        mmArgs,
                         false,
                         ExprMeta.of(line, PrimitiveKind.NONE));
         HirExpr mmDef =

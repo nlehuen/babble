@@ -512,6 +512,77 @@ public final class NativeQuantKernels {
      * SpinPool} barrier, quantizing {@code x} once to {@code Q8_K}/{@code Q8_0}.
      */
     Tensor[] tryMatmulMulti(Tensor[] weights, Tensor x, DType accumDType) {
+        return tryMatmulMulti(weights, x, null, accumDType);
+    }
+
+    private static int classifyFloatBias(Tensor bias, int m, int n, boolean is1D) {
+        if (bias == null) {
+            return 0;
+        }
+        if (bias.dtype() != DType.FLOAT
+                || bias.offset() != 0L
+                || !bias.storage().isMutableDenseArray()) {
+            return -1;
+        }
+        int[] bSh = bias.shape();
+        long[] bSt = bias.strides();
+        if (is1D) {
+            return (bSh.length == 1 && bSh[0] == m && bias.isContiguous()) ? 1 : -1;
+        }
+        if (bSh.length == 2 && bSh[0] == m && bSh[1] == 1 && bias.isContiguous()) {
+            return 1;
+        }
+        if (bSh.length == 2 && bSh[0] == m && bSh[1] == n && bSt[0] == 1L && bSt[1] == 0L) {
+            return 1;
+        }
+        if (bSh.length == 1 && bSh[0] == n && bias.isContiguous()) {
+            return 2;
+        }
+        if (bSh.length == 2 && bSh[0] == 1 && bSh[1] == n && bias.isContiguous()) {
+            return 2;
+        }
+        if (bSh.length == 2 && bSh[0] == m && bSh[1] == n && bSt[0] == 0L && bSt[1] == 1L) {
+            return 2;
+        }
+        if (bSh.length == 2 && bSh[0] == m && bSh[1] == n && bias.isContiguous()) {
+            return 3;
+        }
+        return -1;
+    }
+
+    private static void applyFloatBiasRows(
+            float[] out, int r0, int r1, int n, float[] biasArr, int biasKind) {
+        if (biasKind == 1) {
+            if (n == 1) {
+                for (int r = r0; r < r1; r++) {
+                    out[r] += biasArr[r];
+                }
+            } else {
+                for (int r = r0; r < r1; r++) {
+                    float bv = biasArr[r];
+                    int base = r * n;
+                    for (int c = 0; c < n; c++) {
+                        out[base + c] += bv;
+                    }
+                }
+            }
+        } else if (biasKind == 2) {
+            for (int r = r0; r < r1; r++) {
+                int base = r * n;
+                for (int c = 0; c < n; c++) {
+                    out[base + c] += biasArr[c];
+                }
+            }
+        } else if (biasKind == 3) {
+            int lo = r0 * n;
+            int hi = r1 * n;
+            for (int i = lo; i < hi; i++) {
+                out[i] += biasArr[i];
+            }
+        }
+    }
+
+    Tensor[] tryMatmulMulti(Tensor[] weights, Tensor x, Tensor[] biases, DType accumDType) {
         if (accumDType != null
                 || weights == null
                 || weights.length == 0
@@ -533,6 +604,8 @@ public final class NativeQuantKernels {
         int[] ms = new int[nMat];
         float[][] outs = new float[nMat][];
         MemorySegment[] outSegs = new MemorySegment[nMat];
+        int[] biasKinds = new int[nMat];
+        float[][] biasArrs = new float[nMat][];
         int totalRows = 0;
 
         for (int i = 0; i < nMat; i++) {
@@ -563,6 +636,13 @@ public final class NativeQuantKernels {
             ms[i] = w.dim(0);
             outs[i] = new float[ms[i] * n];
             outSegs[i] = MemorySegment.ofArray(outs[i]);
+            if (biases != null && biases[i] != null) {
+                int bk = classifyFloatBias(biases[i], ms[i], n, is1D);
+                biasKinds[i] = bk;
+                if (bk > 0) {
+                    biasArrs[i] = biases[i].storage().floatArray();
+                }
+            }
             totalRows += ms[i];
         }
 
@@ -598,6 +678,10 @@ public final class NativeQuantKernels {
                                             1,
                                             xQSeg,
                                             outSegs[gi]);
+                                    if (biasKinds[gi] > 0) {
+                                        applyFloatBiasRows(
+                                                outs[gi], r0, r1, 1, biasArrs[gi], biasKinds[gi]);
+                                    }
                                 }
                             }
                         });
@@ -636,6 +720,10 @@ public final class NativeQuantKernels {
                                         n,
                                         xQSeg,
                                         outSegs[gi]);
+                                if (biasKinds[gi] > 0) {
+                                    applyFloatBiasRows(
+                                            outs[gi], r0, r1, n, biasArrs[gi], biasKinds[gi]);
+                                }
                             }
                         });
             }
@@ -651,15 +739,28 @@ public final class NativeQuantKernels {
                         n,
                         xQSeg,
                         outSegs[gi]);
+                if (biasKinds[gi] > 0) {
+                    applyFloatBiasRows(outs[gi], 0, ms[gi], n, biasArrs[gi], biasKinds[gi]);
+                }
             }
         }
 
         Tensor[] result = new Tensor[nMat];
         for (int i = 0; i < nMat; i++) {
-            result[i] =
+            Tensor res =
                     is1D
                             ? Tensor.fromUnique(DType.FLOAT, outs[i], ms[i])
                             : Tensor.fromUnique(DType.FLOAT, outs[i], ms[i], n);
+            if (biasKinds[i] < 0) {
+                res =
+                        org.babblelang.runtime.tensor.TensorBackend.current()
+                                .elementwiseBinary(
+                                        org.babblelang.runtime.tensor.TensorBackend.BinaryOp.ADD,
+                                        res,
+                                        biases[i],
+                                        true);
+            }
+            result[i] = res;
         }
         java.lang.ref.Reference.reachabilityFence(weights);
         return result;

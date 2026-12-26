@@ -42,6 +42,30 @@ def mt = m.transpose(0, 1)
 assert(m.silu() == mt.silu().transpose(0, 1))
 assert(m.sigmoid() == mt.sigmoid().transpose(0, 1))
 assert(m.gelu() == mt.gelu().transpose(0, 1))
+assert(m.tanh() == mt.tanh().transpose(0, 1))
+```
+
+## Shared fastTanhFloat edge cases and strict double tanh
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip interpreter-lean: unsupported: tensor
+def t = tensor.of(0.0f, -0.0f, -88.5f, 88.5f, 1.0f / 0.0f, -1.0f / 0.0f, 0.0f / 0.0f)
+def th = t.tanh()
+assert(th.get(0) == 0.0f and th.get(2) == -1.0f and th.get(3) == 1.0f)
+assert(th.get(4) == 1.0f and th.get(5) == -1.0f and th.get(6) != th.get(6))
+def dt = (tensor of (double, 2)).of(0.0, 1.0).tanh()
+assert(dt.get(0) == 0.0 and dt.get(1) > 0.761594 and dt.get(1) < 0.761595)
+```
+
+## Fused float32 tanh matches unfused bit-for-bit
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip interpreter-lean: unsupported: tensor
+def f = fn (x: tensor of (float, 4)): tensor of (float, 4) -> ((x * 0.5f).tanh() * 2.0f)
+def fin = tensor.of(-3.0f, -0.5f, 0.5f, 3.0f)
+assert(f(fin) == (fin * 0.5f).tanh() * 2.0f)
 ```
 
 ## Strict exp and double tensor boundaries

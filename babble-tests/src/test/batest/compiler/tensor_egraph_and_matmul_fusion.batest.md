@@ -553,6 +553,7 @@ fn qkvProj (wq:obj, wk:obj, wv:obj, x:obj) -> float {pure unique}
   array.new_fixed $AnyArr 3
   local.get 3
   ref.cast (ref $Tensor)
+  ref.null $AnyArr
   i32.const -1
   call $tensor_matmul_multi
   struct.new $Tuple

@@ -935,6 +935,7 @@ public class TensorRuntimeTestCase {
                     TensorBackend.UnaryOp.SILU,
                     TensorBackend.UnaryOp.SIGMOID,
                     TensorBackend.UnaryOp.GELU,
+                    TensorBackend.UnaryOp.TANH,
                     TensorBackend.UnaryOp.EXP
                 }) {
             Tensor uc =
@@ -952,8 +953,41 @@ public class TensorRuntimeTestCase {
                 }
             }
         }
-        // Fused silu(x) * 1.0f matches elementwiseUnary(SILU) bit-for-bit
+        // fastTanhFloat edge cases and accuracy
+        assertEquals(0.0f, CpuFloatKernels.fastTanhFloat(0.0f), 0.0f);
+        assertEquals(
+                Float.floatToRawIntBits(-0.0f),
+                Float.floatToRawIntBits(CpuFloatKernels.fastTanhFloat(-0.0f)));
+        assertEquals(1.0f, CpuFloatKernels.fastTanhFloat(Float.POSITIVE_INFINITY), 0.0f);
+        assertEquals(-1.0f, CpuFloatKernels.fastTanhFloat(Float.NEGATIVE_INFINITY), 0.0f);
+        assertTrue(Float.isNaN(CpuFloatKernels.fastTanhFloat(Float.NaN)));
+        for (int k = 0; k <= 2000; k++) {
+            float x = -10.0f + (k / 2000.0f) * 20.0f;
+            float approx = CpuFloatKernels.fastTanhFloat(x);
+            float exact = (float) Math.tanh(x);
+            assertEquals(exact, approx, 1e-6f, "fastTanhFloat mismatch at x=" + x);
+        }
+        // Fused silu(x) * 1.0f and tanh(x) * 1.0f match elementwiseUnary bit-for-bit
         Tensor ones = Tensor.ones(DType.FLOAT, 2, 4);
+        Tensor fusedTanh =
+                TensorRuntimeBridge.evalFusedKernel(
+                        "float",
+                        new String[] {"TANH", "MUL"},
+                        new int[] {0, 2},
+                        new int[] {0, 1},
+                        new boolean[] {true, false},
+                        new Object[] {c1, ones},
+                        false);
+        Tensor directTanh =
+                JvmCpuTensorBackend.INSTANCE.elementwiseUnary(
+                        TensorBackend.UnaryOp.TANH, c1, false);
+        for (int r = 0; r < 2; r++) {
+            for (int c = 0; c < 4; c++) {
+                assertEquals(
+                        Float.floatToRawIntBits(directTanh.getFloat2D(r, c)),
+                        Float.floatToRawIntBits(fusedTanh.getFloat2D(r, c)));
+            }
+        }
         Tensor fusedSilu =
                 TensorRuntimeBridge.evalFusedKernel(
                         "float",
@@ -1158,6 +1192,43 @@ public class TensorRuntimeTestCase {
                                 TensorRuntimeBridge.matmulMulti(
                                         new Tensor[] {w0, wBad2, wBad1}, x, null));
         assertTrue(ex2.getMessage().contains("dtype mismatch"));
+
+        // matmulMultiBias: dense 1-D & 2-D [m, 1] biases, null mix, and tiny-M/K parallel matmul
+        Tensor b0 = Tensor.fromFloatArray(new float[] {0.5f, -1.5f}, 2);
+        Tensor[] mmBias1D =
+                TensorRuntimeBridge.matmulMultiBias(
+                        new Tensor[] {w0, w1}, x, new Tensor[] {b0, null}, null);
+        assertEquals(w0.matmul(x).add(b0), mmBias1D[0]);
+        assertEquals(w1.matmul(x), mmBias1D[1]);
+
+        Tensor x2d = Tensor.fromFloatArray(new float[] {1, 2, 3, 4}, 2, 2);
+        Tensor b0Col = b0.unsqueeze(1);
+        Tensor[] mmBias2D =
+                TensorRuntimeBridge.matmulMultiBias(
+                        new Tensor[] {w0, w1}, x2d, new Tensor[] {b0Col, b0Col}, null);
+        assertEquals(w0.matmul(x2d).add(b0Col), mmBias2D[0]);
+        assertEquals(w1.matmul(x2d).add(b0Col), mmBias2D[1]);
+
+        // Tiny-M/K parallel float32 matmul (m=3, k=3, n=4096) matches reference
+        int tn = 4096;
+        float[] tinyA = {0.5f, -0.25f, 1.0f, -0.75f, 0.25f, 0.5f, 1.25f, 0.0f, -0.5f};
+        float[] tinyB = new float[3 * tn];
+        for (int i = 0; i < tinyB.length; i++) {
+            tinyB[i] = ((i % 19) - 9) * 0.125f;
+        }
+        Tensor tA = Tensor.fromFloatArray(tinyA, 3, 3);
+        Tensor tB = Tensor.fromFloatArray(tinyB, 3, tn);
+        Tensor tOut = tA.matmul(tB);
+        assertArrayEquals(new int[] {3, tn}, tOut.shape());
+        for (int r = 0; r < 3; r++) {
+            for (int c : new int[] {0, 1, 17, tn / 2, tn - 1}) {
+                float expected =
+                        tinyA[r * 3] * tinyB[c]
+                                + tinyA[r * 3 + 1] * tinyB[tn + c]
+                                + tinyA[r * 3 + 2] * tinyB[2 * tn + c];
+                assertEquals(expected, tOut.getFloat2D(r, c), 1e-5f);
+            }
+        }
     }
 
     private static void assertBitIdentical(Tensor expected, Tensor actual) {

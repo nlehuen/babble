@@ -63,13 +63,18 @@ public final class LlmTensorBackend implements TensorBackend {
 
     @Override
     public Tensor[] matmulMulti(Tensor[] weights, Tensor x, DType accumDType) {
+        return matmulMulti(weights, x, null, accumDType);
+    }
+
+    @Override
+    public Tensor[] matmulMulti(Tensor[] weights, Tensor x, Tensor[] biases, DType accumDType) {
         if (nativeKernels != null) {
-            Tensor[] fast = nativeKernels.tryMatmulMulti(weights, x, accumDType);
+            Tensor[] fast = nativeKernels.tryMatmulMulti(weights, x, biases, accumDType);
             if (fast != null) {
                 return fast;
             }
         }
-        return JvmCpuTensorBackend.INSTANCE.matmulMulti(weights, x, accumDType);
+        return JvmCpuTensorBackend.INSTANCE.matmulMulti(weights, x, biases, accumDType);
     }
 
     @Override

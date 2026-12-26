@@ -389,11 +389,26 @@ final class WasmTensorEmitter {
             }
             case OP_MATMUL_MULTI -> {
                 ops.markMatmulUsed();
-                for (HirExpr w : args) {
-                    emitTensor(w);
+                boolean hasBiases = "biases".equals(plan.opDetail());
+                int k = hasBiases ? args.size() / 2 : args.size();
+                for (int i = 0; i < k; i++) {
+                    emitTensor(args.get(i));
                 }
-                c.arrayNewFixed(ts.anyArrType, args.size());
+                c.arrayNewFixed(ts.anyArrType, k);
                 emitTensor(target);
+                if (hasBiases) {
+                    for (int i = k; i < args.size(); i++) {
+                        HirExpr b = args.get(i);
+                        if (b instanceof HirExpr.Const cst && cst.value() == null) {
+                            c.refNull(ts.tensorType);
+                        } else {
+                            emitTensor(b);
+                        }
+                    }
+                    c.arrayNewFixed(ts.anyArrType, k);
+                } else {
+                    c.refNull(ts.anyArrType);
+                }
                 c.i32Const(
                         plan.accumDtypeName() != null
                                 ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())

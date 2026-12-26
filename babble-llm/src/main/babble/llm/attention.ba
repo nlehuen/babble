@@ -132,30 +132,7 @@ def computeDecodePageTiled = fn threadsafe (
     while slot < sEnd do (
         def slotEnd = math.min(slot + GQA_DECODE_TILE_K, sEnd)
         def tk = slotEnd - slot
-        if groupSize == 4 then (
-            def q0 = qGroupBase
-            def q1 = qGroupBase + hDim
-            def q2 = qGroupBase + 2 * hDim
-            def q3 = qGroupBase + 3 * hDim
-            for j in 0..<tk do (
-                def kOff = (slot + j) * hDim
-                var d0 = 0.0f
-                var d1 = 0.0f
-                var d2 = 0.0f
-                var d3 = 0.0f
-                for d in 0..<hDim do (
-                    def kvVal = kp.at(kOff + d)
-                    d0 = d0 + qRot.at(q0 + d) * kvVal
-                    d1 = d1 + qRot.at(q1 + d) * kvVal
-                    d2 = d2 + qRot.at(q2 + d) * kvVal
-                    d3 = d3 + qRot.at(q3 + d) * kvVal
-                )
-                scores.at(j) = d0 * scale
-                scores.at(tk + j) = d1 * scale
-                scores.at(2 * tk + j) = d2 * scale
-                scores.at(3 * tk + j) = d3 * scale
-            )
-        ) else if groupSize == 6 then (
+        if groupSize == 6 then (
             def q0 = qGroupBase
             def q1 = qGroupBase + hDim
             def q2 = qGroupBase + 2 * hDim
@@ -826,10 +803,8 @@ export def computePrefillAttention = fn (
                     def mCount = mEnd - mStart
                     def gBase = tokOff * groupSize * hDim + g * hDim * mCount
                     for d in 0..<hDim do (
-                        def srcBase = gBase + d * mCount
-                        def dstBase = d * batch + mStart
-                        for mOff in 0..<mCount do (
-                            headSlice.at(dstBase + mOff) = sOut.at(srcBase + mOff)
+                        sOut.sliceLen(gBase + d * mCount, mCount).copyTo(
+                            headSlice, d * batch + mStart
                         )
                     )
                     tokOff = tokOff + mCount
@@ -853,10 +828,8 @@ export def computePrefillAttention = fn (
                         def hBase = (h0 + g) * hDim
                         def gBase = blockOutBase + g * hDim * mCount
                         for d in 0..<hDim do (
-                            def srcBase = gBase + d * mCount
-                            def dstBase = (hBase + d) * batch + mStart
-                            for mOff in 0..<mCount do (
-                                attnMatBuf.at(dstBase + mOff) = sOut.at(srcBase + mOff)
+                            sOut.sliceLen(gBase + d * mCount, mCount).copyTo(
+                                attnMatBuf, (hBase + d) * batch + mStart
                             )
                         )
                     )

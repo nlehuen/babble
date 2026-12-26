@@ -458,7 +458,7 @@ final class CpuFloatKernels {
             case RSQRT -> (float) (1.0 / Math.sqrt(v));
             case SIN -> (float) Math.sin(v);
             case COS -> (float) Math.cos(v);
-            case TANH -> (float) Math.tanh(v);
+            case TANH -> fastTanhFloat(v);
             case SIGMOID -> fastSigmoidFloat(v);
             case SILU -> fastSiluFloat(v);
             case GELU -> fastGeluFloat(v);
@@ -529,7 +529,7 @@ final class CpuFloatKernels {
                             n,
                             PARALLEL_UNARY_EXP_THRESHOLD,
                             (lo, hi) -> {
-                                for (int i = lo; i < hi; i++) fo[i] = (float) Math.tanh(fx[i]);
+                                for (int i = lo; i < hi; i++) fo[i] = fastTanhFloat(fx[i]);
                             });
             case SIGMOID ->
                     dispatch1D(
@@ -631,7 +631,7 @@ final class CpuFloatKernels {
             case "RSQRT" -> (float) (1.0 / Math.sqrt(v));
             case "SIN" -> (float) Math.sin(v);
             case "COS" -> (float) Math.cos(v);
-            case "TANH" -> (float) Math.tanh(v);
+            case "TANH" -> fastTanhFloat(v);
             case "SIGMOID" -> fastSigmoidFloat(v);
             case "SILU" -> fastSiluFloat(v);
             case "GELU" -> fastGeluFloat(v);
@@ -1613,10 +1613,132 @@ final class CpuFloatKernels {
                 });
     }
 
+    /**
+     * Parallel contiguous float matmul fast path for tiny-{@code M, K} ({@code 0 < M <= 8, 0 < K <=
+     * 8}) mixing/projection contractions ({@code [M, K] @ [K, N]}) where splitting along {@code N}
+     * keeps every worker's slice L1-hot and C2 AVX-512 auto-vectorizable while preserving exact
+     * left-to-right {@code +0.0f}-initialized IEEE-754 accumulation order.
+     */
+    static void matmulFloatTinyMK(float[] a, float[] b, float[] out, int m, int k, int n) {
+        if (m <= 0 || k <= 0 || n <= 0) {
+            return;
+        }
+        int threshold =
+                (long) m * k * n >= PARALLEL_BINARY_THRESHOLD && n >= 256 ? 1 : Integer.MAX_VALUE;
+        dispatch1D(
+                n,
+                threshold,
+                (j0, j1) -> {
+                    if (k == 3) {
+                        int b1 = n;
+                        int b2 = 2 * n;
+                        for (int i = 0; i < m; i++) {
+                            int aRow = i * 3;
+                            int cRow = i * n;
+                            float a0 = a[aRow];
+                            float a1 = a[aRow + 1];
+                            float a2 = a[aRow + 2];
+                            for (int j = j0; j < j1; j++) {
+                                out[cRow + j] =
+                                        ((0.0f + a0 * b[j]) + a1 * b[b1 + j]) + a2 * b[b2 + j];
+                            }
+                        }
+                        return;
+                    }
+                    for (int i = 0; i < m; i++) {
+                        int aRow = i * k;
+                        int cRow = i * n;
+                        for (int p = 0; p < k; p++) {
+                            float ap = a[aRow + p];
+                            int bRow = p * n;
+                            for (int j = j0; j < j1; j++) {
+                                out[cRow + j] += ap * b[bRow + j];
+                            }
+                        }
+                    }
+                });
+    }
+
     // ---------------------------------------------------------------- parallel quantized
     // matmulMulti
 
     static Tensor[] tryQuantizedMatmulMulti(Tensor[] weights, Tensor x) {
+        return tryQuantizedMatmulMulti(weights, x, null);
+    }
+
+    /**
+     * Classifies an optional float bias tensor relative to a {@code [m]} (if {@code is1D}) or
+     * {@code [m, n]} matmul output: {@code 0} = none, {@code 1} = per-row broadcast, {@code 2} =
+     * per-column broadcast, {@code 3} = exact elementwise, {@code -1} = generic fallback.
+     */
+    static int classifyFloatBias(Tensor bias, int m, int n, boolean is1D) {
+        if (bias == null) {
+            return 0;
+        }
+        if (bias.dtype() != DType.FLOAT
+                || bias.offset() != 0L
+                || !bias.storage().isMutableDenseArray()) {
+            return -1;
+        }
+        int[] bSh = bias.shapeInternal();
+        long[] bSt = bias.stridesInternal();
+        if (is1D) {
+            return (bSh.length == 1 && bSh[0] == m && bias.isContiguous()) ? 1 : -1;
+        }
+        if (bSh.length == 2 && bSh[0] == m && bSh[1] == 1 && bias.isContiguous()) {
+            return 1;
+        }
+        if (bSh.length == 2 && bSh[0] == m && bSh[1] == n && bSt[0] == 1L && bSt[1] == 0L) {
+            return 1;
+        }
+        if (bSh.length == 1 && bSh[0] == n && bias.isContiguous()) {
+            return 2;
+        }
+        if (bSh.length == 2 && bSh[0] == 1 && bSh[1] == n && bias.isContiguous()) {
+            return 2;
+        }
+        if (bSh.length == 2 && bSh[0] == m && bSh[1] == n && bSt[0] == 0L && bSt[1] == 1L) {
+            return 2;
+        }
+        if (bSh.length == 2 && bSh[0] == m && bSh[1] == n && bias.isContiguous()) {
+            return 3;
+        }
+        return -1;
+    }
+
+    static void applyFloatBiasRows(
+            float[] out, int r0, int r1, int n, float[] biasArr, int biasKind) {
+        if (biasKind == 1) {
+            if (n == 1) {
+                for (int r = r0; r < r1; r++) {
+                    out[r] += biasArr[r];
+                }
+            } else {
+                for (int r = r0; r < r1; r++) {
+                    float bv = biasArr[r];
+                    int base = r * n;
+                    for (int c = 0; c < n; c++) {
+                        out[base + c] += bv;
+                    }
+                }
+            }
+        } else if (biasKind == 2) {
+            for (int r = r0; r < r1; r++) {
+                int base = r * n;
+                for (int c = 0; c < n; c++) {
+                    out[base + c] += biasArr[c];
+                }
+            }
+        } else if (biasKind == 3) {
+            int lo = r0 * n;
+            int hi = r1 * n;
+            for (int i = lo; i < hi; i++) {
+                out[i] += biasArr[i];
+            }
+        }
+    }
+
+    static Tensor[] tryQuantizedMatmulMulti(Tensor[] weights, Tensor x, Tensor[] biases) {
         int nMat = weights.length;
         boolean is1D = x.rank() == 1;
         int k = x.dim(0);
@@ -1628,6 +1750,8 @@ final class CpuFloatKernels {
         long[] elemOffsets = new long[nMat];
         int[] ms = new int[nMat];
         float[][] outs = new float[nMat][];
+        int[] biasKinds = new int[nMat];
+        float[][] biasArrs = new float[nMat][];
         int totalRows = 0;
         boolean needSubSums = false;
 
@@ -1647,6 +1771,13 @@ final class CpuFloatKernels {
             elemOffsets[i] = w.offset();
             ms[i] = w.dim(0);
             outs[i] = new float[ms[i] * n];
+            if (biases != null && biases[i] != null) {
+                int bk = classifyFloatBias(biases[i], ms[i], n, is1D);
+                biasKinds[i] = bk;
+                if (bk > 0) {
+                    biasArrs[i] = biases[i].storage().floatArray();
+                }
+            }
             totalRows += ms[i];
             if ((fmt == StorageFormat.Q4_K || fmt == StorageFormat.Q5_K) && (k % 256 == 0)) {
                 needSubSums = true;
@@ -1715,6 +1846,9 @@ final class CpuFloatKernels {
                                                             : null);
                                 }
                             }
+                            if (biasKinds[gi] > 0) {
+                                applyFloatBiasRows(dst, r0, r1, n, biasArrs[gi], biasKinds[gi]);
+                            }
                         }
                     });
         } else {
@@ -1745,15 +1879,25 @@ final class CpuFloatKernels {
                                                 : null);
                     }
                 }
+                if (biasKinds[gi] > 0) {
+                    applyFloatBiasRows(dst, 0, m, n, biasArrs[gi], biasKinds[gi]);
+                }
             }
         }
 
         Tensor[] result = new Tensor[nMat];
         for (int i = 0; i < nMat; i++) {
-            result[i] =
+            Tensor res =
                     is1D
                             ? Tensor.fromUnique(DType.FLOAT, outs[i], ms[i])
                             : Tensor.fromUnique(DType.FLOAT, outs[i], ms[i], n);
+            if (biasKinds[i] < 0) {
+                res =
+                        TensorBackend.current()
+                                .elementwiseBinary(
+                                        TensorBackend.BinaryOp.ADD, res, biases[i], true);
+            }
+            result[i] = res;
         }
         return result;
     }

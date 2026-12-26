@@ -22,7 +22,31 @@ final class JvmTensorO2Emitter {
             HirIntrinsic.TensorOp op,
             TensorCallPlan plan) {
         JvmCodeWriter mv = base.emitter().ctx.mv;
-        base.emitTensorArray(op.callArgs(in.args()));
+        List<HirExpr> allArgs = op.callArgs(in.args());
+        boolean hasBiases = "biases".equals(plan.opDetail());
+        if (hasBiases) {
+            int k = allArgs.size() / 2;
+            base.emitTensorArray(allArgs.subList(0, k));
+            base.emitTensor(in.receiver());
+            emitNullableTensorArray(base, allArgs.subList(k, allArgs.size()));
+            if (plan.accumDtypeName() != null) {
+                mv.ldc(plan.accumDtypeName());
+            } else {
+                mv.aconst_null();
+            }
+            mv.invokestatic(
+                    JvmTensorEmitter.BRIDGE,
+                    "matmulMultiBias",
+                    "(["
+                            + JvmTensorEmitter.TENSOR_DESC
+                            + JvmTensorEmitter.TENSOR_DESC
+                            + "["
+                            + JvmTensorEmitter.TENSOR_DESC
+                            + "Ljava/lang/String;)["
+                            + JvmTensorEmitter.TENSOR_DESC);
+            return;
+        }
+        base.emitTensorArray(allArgs);
         base.emitTensor(in.receiver());
         if (plan.accumDtypeName() != null) {
             mv.ldc(plan.accumDtypeName());
@@ -37,6 +61,18 @@ final class JvmTensorO2Emitter {
                         + JvmTensorEmitter.TENSOR_DESC
                         + "Ljava/lang/String;)["
                         + JvmTensorEmitter.TENSOR_DESC);
+    }
+
+    private static void emitNullableTensorArray(JvmTensorEmitter base, List<HirExpr> exprs) {
+        JvmCodeWriter mv = base.emitter().ctx.mv;
+        ConstantPool.pushInt(mv, exprs.size());
+        mv.anewarray(JvmTensorEmitter.TENSOR);
+        for (int i = 0; i < exprs.size(); i++) {
+            mv.dup();
+            ConstantPool.pushInt(mv, i);
+            emitNullableTensor(base, exprs.get(i));
+            mv.aastore();
+        }
     }
 
     static void emitMatmulMultiGet(

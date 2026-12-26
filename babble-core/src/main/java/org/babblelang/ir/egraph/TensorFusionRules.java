@@ -665,6 +665,23 @@ final class TensorFusionRules {
                                     mm.child(0),
                                     mm.child(1),
                                     biasClass));
+                    if (mi.dims() != null && mi.dims().equals(outInfo.dims())) {
+                        for (ENode bn : g.nodesIn(biasClass)) {
+                            if (bn.op() == ENode.Op.TENSOR_BROADCAST) {
+                                TensorInfo bi = TensorRuleSupport.infoOf(bn);
+                                if (bi != null && bi.nothrow()) {
+                                    out.addAndUnion(
+                                            id,
+                                            ENode.tensor(
+                                                    ENode.Op.TENSOR_MATMUL_BIAS,
+                                                    outInfo,
+                                                    mm.child(0),
+                                                    mm.child(1),
+                                                    bn.child(0)));
+                                }
+                            }
+                        }
+                    }
                     return;
                 }
             }

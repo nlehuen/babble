@@ -470,6 +470,34 @@ final class SliceSroaHelper {
                         }
                         return;
                     }
+                    case COPY_TO -> {
+                        if (in.args().size() == 4) {
+                            if (inlineRecv != null) {
+                                verifyInlineCreate(inlineRecv, candidates, bad);
+                            }
+                            HirExpr dstExpr = in.args().get(0);
+                            int dstId = sliceVarId(dstExpr, candidates);
+                            HirExpr.Intrinsic inlineDst = dstId < 0 ? inlineCreate(dstExpr) : null;
+                            if (inlineDst != null) {
+                                verifyInlineCreate(inlineDst, candidates, bad);
+                            } else if (dstId < 0) {
+                                verifyExpr(dstExpr, true, candidates, bad);
+                            }
+                            for (int i = 1; i < 4; i++) {
+                                verifyExpr(in.args().get(i), true, candidates, bad);
+                            }
+                            return;
+                        }
+                        if (recvId >= 0) {
+                            bad.add(recvId);
+                        } else {
+                            verifyInlineCreate(inlineRecv, candidates, bad);
+                        }
+                        for (HirExpr a : in.args()) {
+                            verifyExpr(a, true, candidates, bad);
+                        }
+                        return;
+                    }
                     default -> {
                         if (recvId >= 0) {
                             switch (op.kind()) {
@@ -616,6 +644,12 @@ final class SliceSroaHelper {
                     return rewritten;
                 }
             }
+            if (op.kind() == LoweringTargets.SliceOpKind.COPY_TO && in.args().size() == 4) {
+                HirExpr rewritten = tryRewriteCopyTo(in, op, fnId, plan, nextVarId, rewrites);
+                if (rewritten != null) {
+                    return rewritten;
+                }
+            }
             if (in.receiver() instanceof HirExpr.VarRead vr) {
                 SliceCandidate cand = plan.get(vr.var().id());
                 if (cand != null) {
@@ -680,8 +714,149 @@ final class SliceSroaHelper {
                 found[0] = true;
                 return;
             }
+            if (op.kind() == LoweringTargets.SliceOpKind.COPY_TO
+                    && in.args().size() == 4
+                    && inlineCreate(in.receiver()) != null) {
+                found[0] = true;
+                return;
+            }
         }
         expr.forEachChild(c -> scanInlineBlas1(c, found));
+    }
+
+    private static HirExpr tryRewriteCopyTo(
+            HirExpr.Intrinsic in,
+            HirIntrinsic.SliceOp op,
+            int fnId,
+            Map<Integer, SliceCandidate> plan,
+            int[] nextVarId,
+            int[] rewrites) {
+        SliceCandidate srcCand =
+                in.receiver() instanceof HirExpr.VarRead vr ? plan.get(vr.var().id()) : null;
+        HirExpr.Intrinsic srcInline = srcCand == null ? inlineCreate(in.receiver()) : null;
+        if (srcCand == null && srcInline == null) {
+            return null;
+        }
+        rewrites[0]++;
+        int line = in.meta().line();
+        ExprMeta refMeta = ExprMeta.of(line, PrimitiveKind.NONE).withNonNull(true);
+        ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT);
+        ExprMeta boolMeta = ExprMeta.of(line, PrimitiveKind.BOOL);
+        List<HirExpr> stmts = new ArrayList<>();
+        List<HirVar> temps = new ArrayList<>();
+
+        SliceCandidate sUse =
+                srcCand != null
+                        ? srcCand
+                        : bindInlineSlice(
+                                srcInline, "cpSrc", line, fnId, plan, nextVarId, rewrites, stmts,
+                                temps);
+        HirExpr dstExpr = in.args().get(0);
+        SliceCandidate dstCand =
+                dstExpr instanceof HirExpr.VarRead dvr ? plan.get(dvr.var().id()) : null;
+        HirExpr.Intrinsic dstInline = dstCand == null ? inlineCreate(dstExpr) : null;
+        SliceCandidate dUse =
+                dstCand != null
+                        ? dstCand
+                        : (dstInline != null
+                                ? bindInlineSlice(
+                                        dstInline, "cpDst", line, fnId, plan, nextVarId, rewrites,
+                                        stmts, temps)
+                                : null);
+        HirExpr dstRewritten =
+                dUse == null ? rewriteExpr(dstExpr, fnId, plan, nextVarId, rewrites) : null;
+        HirVar dstVar = null;
+        if (dUse == null) {
+            dstVar = synthVar(nextVarId, "cpDstRef", fnId, PrimitiveKind.NONE, null);
+            temps.add(dstVar);
+            stmts.add(new HirExpr.Def(dstVar.name(), LEXICAL_DEF, dstVar, dstRewritten, refMeta));
+        }
+
+        HirVar dstOffVar = synthVar(nextVarId, "cpDstOff", fnId, PrimitiveKind.INT, null);
+        HirVar srcOffVar = synthVar(nextVarId, "cpSrcOff", fnId, PrimitiveKind.INT, null);
+        HirVar lenVar = synthVar(nextVarId, "cpLen", fnId, PrimitiveKind.INT, null);
+        temps.add(dstOffVar);
+        temps.add(srcOffVar);
+        temps.add(lenVar);
+        stmts.add(
+                new HirExpr.Def(
+                        dstOffVar.name(),
+                        LEXICAL_DEF,
+                        dstOffVar,
+                        rewriteExpr(in.args().get(1), fnId, plan, nextVarId, rewrites),
+                        intMeta));
+        stmts.add(
+                new HirExpr.Def(
+                        srcOffVar.name(),
+                        LEXICAL_DEF,
+                        srcOffVar,
+                        rewriteExpr(in.args().get(2), fnId, plan, nextVarId, rewrites),
+                        intMeta));
+        stmts.add(
+                new HirExpr.Def(
+                        lenVar.name(),
+                        LEXICAL_DEF,
+                        lenVar,
+                        rewriteExpr(in.args().get(3), fnId, plan, nextVarId, rewrites),
+                        intMeta));
+
+        HirExpr rSrcBase = new HirExpr.VarRead(sUse.baseVar(), refMeta);
+        HirExpr rSrcBaseOff = new HirExpr.VarRead(sUse.offVar(), intMeta);
+        HirExpr rSrcLen = new HirExpr.VarRead(sUse.lenVar(), intMeta);
+        HirExpr rDstOff = new HirExpr.VarRead(dstOffVar, intMeta);
+        HirExpr rSrcOff = new HirExpr.VarRead(srcOffVar, intMeta);
+        HirExpr rLen = new HirExpr.VarRead(lenVar, intMeta);
+        HirExpr zero = new HirExpr.Const(0, intMeta);
+        HirExpr srcRem =
+                new HirExpr.Binary(HirExpr.BinaryOp.SUB, rSrcLen, rLen, "len", "cpLen", intMeta);
+        HirExpr srcOob =
+                or(
+                        or(lt(rSrcOff, zero, boolMeta), lt(rLen, zero, boolMeta), boolMeta),
+                        gt(rSrcOff, srcRem, boolMeta),
+                        boolMeta);
+        stmts.add(oobGuard(srcOob, op, rSrcBase, line));
+        HirExpr absSrcOff =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.ADD, rSrcBaseOff, rSrcOff, "off", "srcOff", intMeta);
+
+        if (dUse != null) {
+            HirExpr rDstBase = new HirExpr.VarRead(dUse.baseVar(), refMeta);
+            HirExpr rDstBaseOff = new HirExpr.VarRead(dUse.offVar(), intMeta);
+            HirExpr rDstLen = new HirExpr.VarRead(dUse.lenVar(), intMeta);
+            HirExpr dstRem =
+                    new HirExpr.Binary(
+                            HirExpr.BinaryOp.SUB, rDstLen, rLen, "dlen", "cpLen", intMeta);
+            HirExpr dstOob =
+                    or(lt(rDstOff, zero, boolMeta), gt(rDstOff, dstRem, boolMeta), boolMeta);
+            stmts.add(oobGuard(dstOob, op, rDstBase, line));
+            HirExpr absDstOff =
+                    new HirExpr.Binary(
+                            HirExpr.BinaryOp.ADD, rDstBaseOff, rDstOff, "doff", "dstOff", intMeta);
+            stmts.add(
+                    HirExpr.Intrinsic.arrayOp(
+                            LoweringTargets.ArrayOpKind.COPY_TO,
+                            rSrcBase,
+                            op.receiverText(),
+                            op.elemKind(),
+                            op.elementType(),
+                            op.arrayClass(),
+                            op.componentClass(),
+                            List.of(rDstBase, absDstOff, absSrcOff, rLen),
+                            in.meta()));
+        } else {
+            stmts.add(
+                    HirExpr.Intrinsic.sliceOp(
+                            LoweringTargets.SliceOpKind.COPY_FROM_ARRAY,
+                            rSrcBase,
+                            op.receiverText(),
+                            op.elemKind(),
+                            op.elementType(),
+                            op.arrayClass(),
+                            op.componentClass(),
+                            List.of(new HirExpr.VarRead(dstVar, refMeta), rDstOff, absSrcOff, rLen),
+                            in.meta()));
+        }
+        return new HirExpr.Block(stmts, false, NO_NAMES, temps, -1, in.meta());
     }
 
     private static HirExpr tryRewriteBlas1(

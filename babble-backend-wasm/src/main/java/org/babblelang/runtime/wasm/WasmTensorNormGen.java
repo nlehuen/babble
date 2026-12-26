@@ -90,8 +90,10 @@ public final class WasmTensorNormGen {
         var dMatmulMulti =
                 mod.addFunction(
                         "tensor_matmul_multi",
-                        ts.internFuncType(List.of(refAnyArr, refT, i32), List.of(refAnyArr)),
-                        List.of("weights", "x", "accumDt"));
+                        ts.internFuncType(
+                                List.of(refAnyArr, refT, WasmValType.refNull(ts.anyArrType), i32),
+                                List.of(refAnyArr)),
+                        List.of("weights", "x", "biases", "accumDt"));
         var dMatmulIndexed =
                 mod.addFunction(
                         "tensor_matmul_indexed",
@@ -158,16 +160,17 @@ public final class WasmTensorNormGen {
         int nf = fn.addLocal("nf", WasmValType.F32, 1);
         int nInt = fn.addLocal("nInt", WasmValType.I32, 1);
         int r = fn.addLocal("r", WasmValType.F32, 1);
+        int r2 = fn.addLocal("r2", WasmValType.F32, 1);
         int p = fn.addLocal("p", WasmValType.F32, 1);
         int k1 = fn.addLocal("k1", WasmValType.I32, 1);
         int k2 = fn.addLocal("k2", WasmValType.I32, 1);
         int s1 = fn.addLocal("s1", WasmValType.F32, 1);
         int s2 = fn.addLocal("s2", WasmValType.F32, 1);
-        int res = fn.addLocal("res", WasmValType.F32, 1);
 
-        // xc = max(-104.0f, min(88.72284f, x)) — Wasm f32.min/f32.max propagate NaN
+        // xc = max(-104.0f, min(89.0f, x)) — Wasm f32.min/f32.max propagate NaN; x == +Inf clamps
+        // to 89.0f and overflows cleanly to +Inf during two-step scaling.
         c.f32Const(-104.0f)
-                .f32Const(88.72284f)
+                .f32Const(89.0f)
                 .localGet(0)
                 .op(SimpleOp.F32_MIN)
                 .op(SimpleOp.F32_MAX)
@@ -194,31 +197,33 @@ public final class WasmTensorNormGen {
                 .op(SimpleOp.F32_MUL)
                 .op(SimpleOp.F32_ADD)
                 .localSet(r);
-        // Horner degree-6
-        c.f32Const(0.0013888889f)
+        // Estrin degree-6 matching CpuFloatKernels.fastExpFloat bit-for-bit:
+        // r2 = r * r; p = ((1 + r) + (0.5 + c3*r)*r2) + ((c4 + c5*r) + c6*r2) * (r2 * r2)
+        c.localGet(r).localGet(r).op(SimpleOp.F32_MUL).localSet(r2);
+        c.f32Const(1.0f)
                 .localGet(r)
-                .op(SimpleOp.F32_MUL)
-                .f32Const(0.008333334f)
                 .op(SimpleOp.F32_ADD)
-                .localGet(r)
-                .op(SimpleOp.F32_MUL)
-                .f32Const(0.041666668f)
-                .op(SimpleOp.F32_ADD)
-                .localGet(r)
-                .op(SimpleOp.F32_MUL)
-                .f32Const(0.16666667f)
-                .op(SimpleOp.F32_ADD)
-                .localGet(r)
-                .op(SimpleOp.F32_MUL)
                 .f32Const(0.5f)
-                .op(SimpleOp.F32_ADD)
+                .f32Const(0.16666667f)
                 .localGet(r)
                 .op(SimpleOp.F32_MUL)
-                .f32Const(1.0f)
                 .op(SimpleOp.F32_ADD)
+                .localGet(r2)
+                .op(SimpleOp.F32_MUL)
+                .op(SimpleOp.F32_ADD)
+                .f32Const(0.041666668f)
+                .f32Const(0.008333334f)
                 .localGet(r)
                 .op(SimpleOp.F32_MUL)
-                .f32Const(1.0f)
+                .op(SimpleOp.F32_ADD)
+                .f32Const(0.0013888889f)
+                .localGet(r2)
+                .op(SimpleOp.F32_MUL)
+                .op(SimpleOp.F32_ADD)
+                .localGet(r2)
+                .localGet(r2)
+                .op(SimpleOp.F32_MUL)
+                .op(SimpleOp.F32_MUL)
                 .op(SimpleOp.F32_ADD)
                 .localSet(p);
         // Two-step scaling: k1 = nInt >> 1; k2 = nInt - k1
@@ -243,19 +248,7 @@ public final class WasmTensorNormGen {
                 .op(SimpleOp.I32_SHL)
                 .op(SimpleOp.F32_REINTERPRET_I32)
                 .localSet(s2);
-        c.localGet(p)
-                .localGet(s1)
-                .op(SimpleOp.F32_MUL)
-                .localGet(s2)
-                .op(SimpleOp.F32_MUL)
-                .localSet(res);
-        // return x == +Inf ? +Inf : res
-        c.f32Const(Float.POSITIVE_INFINITY)
-                .localGet(res)
-                .localGet(0)
-                .f32Const(Float.POSITIVE_INFINITY)
-                .op(SimpleOp.F32_EQ)
-                .select();
+        c.localGet(p).localGet(s1).op(SimpleOp.F32_MUL).localGet(s2).op(SimpleOp.F32_MUL);
     }
 
     private void emitFastTanhFloat(WasmModule.FuncDef fn) {
@@ -280,6 +273,9 @@ public final class WasmTensorNormGen {
 
     private void emitUnaryFloatFast(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
+        c.localGet(0).i32Const(WasmTensorOpsGen.U_TANH).op(SimpleOp.I32_EQ).if_();
+        c.localGet(1).call(fnFastTanhFloat).return_();
+        c.end();
         c.localGet(0).i32Const(WasmTensorOpsGen.U_SIGMOID).op(SimpleOp.I32_EQ).if_();
         c.f32Const(1.0f)
                 .f32Const(1.0f)
@@ -670,25 +666,48 @@ public final class WasmTensorNormGen {
     }
 
     private void emitMatmulMulti(WasmModule.FuncDef fn) {
+        // Params: (0: weights any[], 1: x Tensor, 2: biases any[]?, 3: accumDt i32)
         WasmCodeBuilder c = fn.code();
-        int n = fn.addLocal("n", WasmValType.I32, 3);
-        int out = fn.addLocal("out", core.refAnyArr, 3);
-        int i = fn.addLocal("i", WasmValType.I32, 3);
+        int n = fn.addLocal("n", WasmValType.I32, 4);
+        int out = fn.addLocal("out", core.refAnyArr, 4);
+        int i = fn.addLocal("i", WasmValType.I32, 4);
+        int mm = fn.addLocal("mm", WasmValType.refNull(ts.tensorType), 4);
+        int b = fn.addLocal("b", core.refAnyNull, 4);
 
         c.localGet(0).arrayLen().localTee(n).arrayNewDefault(ts.anyArrType).localSet(out);
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(n).op(SimpleOp.I32_GE_S).brIf(1);
-        c.localGet(out)
-                .localGet(i)
-                .localGet(0)
+        c.localGet(0)
                 .localGet(i)
                 .arrayGet(ts.anyArrType)
                 .refCast(ts.tensorType)
                 .localGet(1)
-                .localGet(2)
+                .localGet(3)
                 .call(ops.fnMatmul)
-                .arraySet(ts.anyArrType);
+                .localSet(mm);
+        c.localGet(2).refIsNull().op(SimpleOp.I32_EQZ).if_();
+        c.localGet(2)
+                .localGet(i)
+                .arrayGet(ts.anyArrType)
+                .localTee(b)
+                .refIsNull()
+                .op(SimpleOp.I32_EQZ)
+                .if_();
+        c.localGet(mm)
+                .refAsNonNull()
+                .localGet(b)
+                .refCast(ts.tensorType)
+                .i32Const(WasmTensorOpsGen.B_ADD)
+                .refNull(ts.i32ArrType)
+                .refNull(ts.i32ArrType)
+                .i32Const(0)
+                .i32Const(1)
+                .call(ops.fnBinary)
+                .localSet(mm);
+        c.end();
+        c.end();
+        c.localGet(out).localGet(i).localGet(mm).arraySet(ts.anyArrType);
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
         c.end().end();
         c.localGet(out);

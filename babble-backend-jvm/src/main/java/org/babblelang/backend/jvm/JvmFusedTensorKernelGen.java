@@ -525,11 +525,7 @@ final class JvmFusedTensorKernelGen {
                     mv.invokestatic("java/lang/Math", "cos", "(D)D");
                     mv.insn(Opcode.D2F);
                 }
-                case "TANH" -> {
-                    mv.insn(Opcode.F2D);
-                    mv.invokestatic("java/lang/Math", "tanh", "(D)D");
-                    mv.insn(Opcode.D2F);
-                }
+                case "TANH" -> mv.invokestatic(JvmTensorEmitter.BRIDGE, "fastTanh", "(F)F");
                 case "SIGMOID" -> mv.invokestatic(JvmTensorEmitter.BRIDGE, "fastSigmoid", "(F)F");
                 case "SILU" -> mv.invokestatic(JvmTensorEmitter.BRIDGE, "fastSilu", "(F)F");
                 case "GELU" -> mv.invokestatic(JvmTensorEmitter.BRIDGE, "fastGelu", "(F)F");

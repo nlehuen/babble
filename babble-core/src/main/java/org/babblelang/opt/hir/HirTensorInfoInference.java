@@ -584,6 +584,13 @@ final class HirTensorInfoInference {
         if (in != null) {
             HirIntrinsic.TensorOp to = HirMatchers.tensorOp(in);
             if (to.plan() != null
+                    && to.plan().kind() == OpKind.VIEW_UNSQUEEZE
+                    && isPureNothrowTensorExpr(in.receiver(), module)) {
+                List<HirExpr> callArgs = to.callArgs(in.args());
+                return callArgs.isEmpty()
+                        || (callArgs.size() == 1 && callArgs.get(0) instanceof HirExpr.Const);
+            }
+            if (to.plan() != null
                     && to.plan().kind() == OpKind.OP_BINARY
                     && (to.plan().scalarOnLeft() || to.plan().scalarOnRight())) {
                 String dt = to.plan().dtypeName();
