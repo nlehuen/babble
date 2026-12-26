@@ -104,7 +104,7 @@ def formatGuestError = fn io (gt: shared vals.GuestThrow, hook: shared vals.Call
 )
 
 def LoaderTypeResolver = record (loader: shared vals.ModuleLoader?) implements tenv.ModuleResolver (
-    def resolveAst = fn shared io (spec: string, fromPath: string?): tenv.LoadedAst? -> (
+    def resolveAst = fn mut shared io (spec: string, fromPath: string?): tenv.LoadedAst? -> (
         if this.loader == null then (return null)
         def loaded = this.loader.loadSource(spec, fromPath)
         if loaded == null then (return null)
