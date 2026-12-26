@@ -9,6 +9,7 @@ def wsMod = import("../workspace.ba")
 def tl = import("../type_lite.ba")
 def tm = import("babble/types/model.ba")
 def occ = import("occurrences.ba")
+def types = import("type_at.ba")
 
 def makeLocation = fn (uri: string, rng: pos.LspRange): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
@@ -70,10 +71,12 @@ export def computeHover = fn io (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JNULL)
     def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
+    if types.isInComment(doc, offset) then (return j.JNULL)
     def target = occ.resolveTargetAt(ws, uri, offset)
 
     # Query authoritative BabbleCoreOracle on JVM for enriched type/effects/capabilities
-    def oracleHover = ws.oracle.hoverAt(uri, line + 1, character + 1)
+    def at = pos.offsetToLspPos(doc.lineIndex, offset, false)
+    def oracleHover = ws.oracle.hoverAt(uri, at.line + 1, at.character + 1)
 
     def sb = text.StringBuilder()
     if target != null then (
@@ -105,28 +108,15 @@ export def computeHover = fn io (
             sb.append(oh.detail)
         )
     ) else (
-        # Tier-2 inferred type from babble/types (BIP086-I10, works on WasmGC & --no-oracle)
-        var inferred: tm.TType? = null
-        if target != null and target.uri == uri then (
-            inferred = doc.typeRes.exprTypes.get(target.symbol.span.start)
-        )
-        if inferred == null then (
-            var bestStart = -1
-            for ent in doc.typeRes.exprTypes.entrySet() do (
-                def k = ent.getKey()
-                if k <= offset and k > bestStart and offset - k <= 32 then (
-                    bestStart = k
-                    inferred = ent.getValue()
-                )
-            )
-        )
+        # On WasmGC, without the compiler, or until it has analyzed the text (BIP086-I10, BIP086-I17).
+        def inferred = types.typeAt(doc, target, offset)
         if inferred != null and not tm.isUnknown(inferred) then (
             def fmtT = tm.formatType(inferred)
             if sb.length() == 0 then (
                 sb.append("```babble\n")
                 sb.append(fmtT)
                 sb.append("\n```")
-            ) else if target == null or target.symbol.typeText == null then (
+            ) else if target == null or (target.symbol.sigText == null and target.symbol.typeText != fmtT) then (
                 sb.append("\n\n**Inferred type:** `")
                 sb.append(fmtT)
                 sb.append("`")

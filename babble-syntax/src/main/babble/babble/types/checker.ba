@@ -25,6 +25,7 @@ export def Checker = class (
     def exprTypes: mut map of (int, shared m.TType) = map()
     # Receiver type of each member access, by the end offset of the member name.
     def receiverTypes: mut map of (int, shared m.TType) = map()
+    private def declared: mut list of (mut shared env.Binding) = list()
     def exports: mut map of (string, shared m.TType) = map()
     def exportedTypes: mut map of (string, shared m.TType) = map()
     def hierarchy: mut shared sub.NominalHierarchy = sub.NominalHierarchy()
@@ -49,6 +50,11 @@ export def Checker = class (
         if this.emitWarnings then (this.diags.add(env.TypeDiag(code, true, msg, sp, label)))
     )
 
+    private def define = fn mut shared (scope: mut shared env.TypeScope, b: mut shared env.Binding): bool -> (
+        this.declared.add(b)
+        scope.defineLocal(b)
+    )
+
     def checkFileInScope = fn mut shared io (file: ast.FileAst, rootScope: mut shared env.TypeScope): env.CheckResult -> (
         this.hoistDeclarations(file.exprs, rootScope, true)
         for e in file.exprs do (
@@ -57,7 +63,7 @@ export def Checker = class (
         if this.emitWarnings then (
             hyg.checkScopeExitWarnings(rootScope, true, this.diags)
         )
-        env.snapshotCheckResult(this.diags, this.exprTypes, this.receiverTypes, this.exports, this.exportedTypes, this.hierarchy.byId)
+        env.snapshotCheckResult(this.diags, this.exprTypes, this.receiverTypes, this.declared, this.exports, this.exportedTypes, this.hierarchy.byId)
     )
 
     private def hoistDeclarations = fn mut shared io (
@@ -73,7 +79,7 @@ export def Checker = class (
                 if val is ast.CallExpr and val.callee is ast.IdentExpr and val.callee.name == "import" then (
                     def modT = this.checkImportCall(val, scope)
                     def b = env.Binding(e.name, modT, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "import")
-                    if not scope.defineLocal(b) then (
+                    if not this.define(scope, b) then (
                         this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
                     )
                     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
@@ -98,7 +104,7 @@ export def Checker = class (
                             )
                         )
                         def b = env.Binding(e.name, rt, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "alias")
-                        if not scope.defineLocal(b) then (
+                        if not this.define(scope, b) then (
                             this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
                         )
                         if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
@@ -135,7 +141,7 @@ export def Checker = class (
                     scope.defineType(e.name, nomT)
                     def tv = m.TTypeValue(nomT)
                     def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
-                    if not scope.defineLocal(b) then (
+                    if not this.define(scope, b) then (
                         this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
                     )
                     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
@@ -170,7 +176,7 @@ export def Checker = class (
                     scope.defineType(e.name, aliased)
                     def tv = m.TTypeValue(aliased)
                     def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
-                    if not scope.defineLocal(b) then (
+                    if not this.define(scope, b) then (
                         this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
                     )
                     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
@@ -180,7 +186,7 @@ export def Checker = class (
                 ) else if val is ast.FnExpr then (
                     def fnSig = tr.extractFnHeader(e.typeParams, val, scope, this.hierarchy, this.diags, this.resilient)
                     def b = env.Binding(e.name, fnSig, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "function")
-                    if not scope.defineLocal(b) then (
+                    if not this.define(scope, b) then (
                         this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
                     )
                     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
@@ -190,13 +196,13 @@ export def Checker = class (
                     # Pass 1c: hoist ordinary def/var bindings so forward references inside closures/blocks resolve (runtime TDZ).
                     def annT = if e.typeAnn != null then (tr.resolveTypeAst(e.typeAnn, scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
                     def b = env.Binding(e.name, annT, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, if e.isVar then ("variable") else ("value"), true, false, false, false, e.typeAnn != null)
-                    if not scope.defineLocal(b) then (
+                    if not this.define(scope, b) then (
                         this.addErr("E0102", "Duplicate definition: " + e.name, nSpan, "already defined in this scope")
                     )
                 )
             ) else if e is ast.AxiomExpr and e.target.indexOf(".") < 0 then (
                 def axT = if e.axiomTypes.size() == 1 then (tr.resolveTypeAst(e.axiomTypes.get(0), scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
-                scope.defineLocal(env.Binding(e.target, axT, false, e.isExport, false, e.span, "axiom", true, true))
+                this.define(scope, env.Binding(e.target, axT, false, e.isExport, false, e.span, "axiom", true, true))
             )
             idx += 1
         )
@@ -215,7 +221,7 @@ export def Checker = class (
         if expr is ast.AxiomExpr then (
             if expr.target.indexOf(".") < 0 and not scope.bindings.containsKey(expr.target) then (
                 def axT = if expr.axiomTypes.size() == 1 then (tr.resolveTypeAst(expr.axiomTypes.get(0), scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
-                scope.defineLocal(env.Binding(expr.target, axT, false, expr.isExport, false, expr.span, "axiom", true, true))
+                this.define(scope, env.Binding(expr.target, axT, false, expr.isExport, false, expr.span, "axiom", true, true))
             )
             return this.recordExprType(expr.span, m.T_NULL)
         )
@@ -305,7 +311,7 @@ export def Checker = class (
             if expr.params != null then (
                 for p in expr.params do (
                     def pt = if p.paramType != null then (tr.resolveTypeAst(p.paramType, initScope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
-                    initScope.defineLocal(env.Binding(p.name, pt, p.isVar, false, false, p.span, "parameter", true, false, false, true))
+                    this.define(initScope, env.Binding(p.name, pt, p.isVar, false, false, p.span, "parameter", true, false, false, true))
                 )
             )
             this.checkBlock(expr.body, initScope, null)
@@ -451,7 +457,7 @@ export def Checker = class (
                 elemT
             )
             def loopScope = env.TypeScope(scope, false, true)
-            loopScope.defineLocal(env.Binding(expr.varName, varT, false, false, false, expr.span, "loop variable", true, true))
+            this.define(loopScope, env.Binding(expr.varName, varT, false, false, false, expr.span, "loop variable", true, true))
             this.loopBreakStack.add(null)
             this.checkBlock(expr.body, loopScope, null)
             def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
@@ -622,7 +628,7 @@ export def Checker = class (
             if not isTopLevel and env.isDisallowedLocalName(e.name) then (
                 this.addErr("E0126", "Keyword '" + e.name + "' cannot be used as a local variable name", nSpan)
             )
-            scope.defineLocal(nb)
+            this.define(scope, nb)
             nb
         )
         var finalT: shared m.TType = annT otherwise m.T_UNKNOWN
@@ -687,7 +693,7 @@ export def Checker = class (
                 def elemT = if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (m.makeNullable(pt)) else (pt)
                 m.TGeneric("list", list(elemT))
             ) else (pt)
-            fnScope.defineLocal(env.Binding(p.name, localT, p.isVar, false, false, p.span, "parameter", true, false, false, true))
+            this.define(fnScope, env.Binding(p.name, localT, p.isVar, false, false, p.span, "parameter", true, false, false, true))
             ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind))
             pi += 1
         )
@@ -752,7 +758,7 @@ export def Checker = class (
             if cp.defaultValue != null then (
                 this.checkExpr(cp.defaultValue, cScope, if m.isUnknown(pt) then (null) else (pt))
             )
-            cScope.defineLocal(env.Binding(cp.name, pt, cp.isVar, false, cp.isPrivate, cp.span, if ce.isRecord or cp.hasBinding then ("field") else ("parameter"), true, true))
+            this.define(cScope, env.Binding(cp.name, pt, cp.isVar, false, cp.isPrivate, cp.span, if ce.isRecord or cp.hasBinding then ("field") else ("parameter"), true, true))
         )
         this.hoistDeclarations(ce.body.exprs, cScope, false)
         for st in ce.body.exprs do (
@@ -1146,7 +1152,7 @@ export def Checker = class (
             def eScope = env.TypeScope(scope)
             if scrutName != null and remT != st then (eScope.setNarrowed(scrutName, remT))
             if e.elseClause.bindingName != null then (
-                eScope.defineLocal(env.Binding(e.elseClause.bindingName, remT, false, false, false, e.elseClause.span, "binding", true, true))
+                this.define(eScope, env.Binding(e.elseClause.bindingName, remT, false, false, false, e.elseClause.span, "binding", true, true))
             )
             def et = this.checkBlock(e.elseClause.body, eScope, expected)
             resT = sub.lub(resT, et, this.hierarchy)
@@ -1171,7 +1177,7 @@ export def Checker = class (
             ) else (
                 scrutT
             )
-            scope.defineLocal(env.Binding(pat.name, bt, false, false, false, pat.span, "binding", true, true))
+            this.define(scope, env.Binding(pat.name, bt, false, false, false, pat.span, "binding", true, true))
             if pat.args != null then (this.checkPatternArgs(pat.args, bt, scope))
             if pat.bindingType == null and pat.args == null then (covered.add("*"))
             return null
@@ -1230,7 +1236,7 @@ export def Checker = class (
             i += 1
         )
         if pargs.rest != null and pargs.rest.bindingName != null then (
-            scope.defineLocal(env.Binding(pargs.rest.bindingName, m.T_UNKNOWN, false, false, false, pargs.rest.span, "binding", true, true))
+            this.define(scope, env.Binding(pargs.rest.bindingName, m.T_UNKNOWN, false, false, false, pargs.rest.span, "binding", true, true))
         )
         null
     )
@@ -1257,7 +1263,7 @@ export def Checker = class (
             )
             def cScope = env.TypeScope(scope)
             if cc.name != null then (
-                cScope.defineLocal(env.Binding(cc.name, ct, false, false, false, cc.span, "catch variable", true, true))
+                this.define(cScope, env.Binding(cc.name, ct, false, false, false, cc.span, "catch variable", true, true))
             )
             def bt = this.checkBlock(cc.body, cScope, expected)
             resT = sub.lub(resT, bt, this.hierarchy)

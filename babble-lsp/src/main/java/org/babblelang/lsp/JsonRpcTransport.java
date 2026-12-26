@@ -70,6 +70,9 @@ public final class JsonRpcTransport {
         reader.setDaemon(true);
         reader.start();
         BufferedOutputStream out = new BufferedOutputStream(rawOut);
+        if (host.isOracleEnabled() && debounceMs > 0L) {
+            host.oracle().setAnalyzedInBackground(true);
+        }
         try {
             while (true) {
                 Frame frame = frames.take();
